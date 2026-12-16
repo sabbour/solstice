@@ -233,6 +233,17 @@ void writeInstrument(
 }
 } // namespace
 
+TEST_CASE("the built-in sine has one full cycle without a catalog file")
+{
+    synth::LocalAssetResolver resolver({}, {});
+    const auto* table = resolver.resolveWavetable("sine");
+    REQUIRE(table != nullptr);
+    REQUIRE(table->waveformCount() == 1);
+    CHECK(table->samples.at(table->cycleLength / 4) == doctest::Approx(1.0));
+    CHECK(table->samples.at(3 * table->cycleLength / 4) == doctest::Approx(-1.0));
+    CHECK(resolver.resolveWavetable("unknown") == nullptr);
+}
+
 TEST_CASE("local resolver owns exact wavetables and complete sample region maps")
 {
     TempRoot root;

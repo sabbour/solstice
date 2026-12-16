@@ -265,6 +265,51 @@ struct EqualizerState
     std::array<std::array<detail::Biquad::History, 5>, 2> histories {};
 };
 
+struct CompressorState
+{
+    CompressorState (const CompressorConfig& config, double sampleRate)
+    {
+        const CompressorConfig defaults;
+        const auto pole = [sampleRate] (double value, double low, double high)
+        {
+            const auto seconds = low + (high - low) * value * value * value;
+            return static_cast<float> (std::exp2 (-1.0 / (sampleRate * seconds)));
+        };
+        attack = pole (unit (config.attack, defaults.attack), 0.0001, 0.1);
+        release = pole (unit (config.release, defaults.release), 0.01, 2.0);
+        threshold = std::pow (10.0, 3.0 * (unit (config.threshold, defaults.threshold) - 1.0));
+        const auto ratio = 1.0 + std::pow (50.0, unit (config.ratio, defaults.ratio));
+        exponent = 1.0 - 1.0 / ratio;
+        // The detector reads the original stereo average, so both gains act on the wet signal.
+        const auto gains = unit (config.inGain, defaults.inGain) + unit (config.outGain, defaults.outGain);
+        gain = std::pow (10.0, (70.0 * gains - 40.0) / 20.0);
+        mix = unit (config.dryWet, defaults.dryWet);
+        reset();
+    }
+
+    void reset() noexcept { envelope = std::max (0.25, threshold); }
+
+    void process (float& left, float& right) noexcept
+    {
+        const double l = finiteValue (left), r = finiteValue (right);
+        const auto level = std::max (threshold, std::abs (0.5 * (l + r)));
+        envelope += (level - envelope) * (1.0 - (level > envelope ? attack : release));
+        const auto scale = gain * std::pow (threshold / envelope, exponent);
+        const auto blend = [this, scale] (double dry)
+        {
+            // The measured soft clip reaches a flat peak at twice its output ceiling.
+            constexpr double ceiling = 0.9999843;
+            const auto x = std::clamp (dry * scale / (2.0 * ceiling), -1.0, 1.0);
+            const auto wet = 2.0 * ceiling * x * (1.0 - x * x * (1.0 - 0.5 * std::abs (x)));
+            return finiteSample (dry + mix * (wet - dry));
+        };
+        left = blend (l);
+        right = blend (r);
+    }
+
+    double attack, release, threshold, exponent, gain, mix, envelope;
+};
+
 struct ChorusState
 {
     ChorusState (const ChorusConfig& config, double sampleRate)
@@ -372,11 +417,28 @@ std::size_t delayStorageFrames (const EffectSlotConfig& config, double rate) noe
     auto frames = 1.0;
     for (std::size_t channel = 0; channel < 2; ++channel)
     {
-        const auto raw = unit (config.delay.length[1], 0.25);
+        const auto raw = unit (
+            config.type == EffectType::GrainDelay
+                ? config.grainDelay.time
+                : config.delay.length[
+                    config.type == EffectType::SimpleDelay || config.delay.link ? 1 : channel],
+            config.type == EffectType::GrainDelay ? 0.1157894730567932 : 0.25);
         const auto beats = delayBeats[static_cast<std::size_t> (
             std::round (raw * static_cast<double> (delayBeats.size() - 1)))];
-        const auto seconds = config.delay.sync ? beats * 60.0 / minimumTempo : 2.0 * raw;
-        frames = std::max (frames, rate * seconds);
+        auto seconds = config.type == EffectType::GrainDelay
+            ? 1.0 / 15.0 + 2.0 * raw
+            : 2.0 * raw;
+        if (config.delay.sync)
+            seconds = beats * 60.0 / minimumTempo;
+        auto candidate = rate * seconds;
+        if (config.type == EffectType::GrainDelay)
+        {
+            const auto grainRate = 35.0 * unit (config.grainDelay.rate, 0.2);
+            const auto period = grainRate > 0.0 ? rate / grainRate : 0.0;
+            candidate = 1.5 * candidate + 1000.0
+                + 1.25 * period * unit (config.grainDelay.density, 0.6);
+        }
+        frames = std::max (frames, candidate);
     }
     return static_cast<std::size_t> (std::ceil (frames)) + 3;
 }
@@ -390,7 +452,10 @@ SimpleDelayStoragePlan planSimpleDelayStorage (
     for (std::size_t slot = 0; slot < config.slots.size(); ++slot)
     {
         const auto& effect = config.slots[slot];
-        if (! effect.enabled || effect.type != EffectType::SimpleDelay)
+        if (! effect.enabled
+            || (effect.type != EffectType::SimpleDelay
+                && effect.type != EffectType::ModelDelay
+                && effect.type != EffectType::GrainDelay))
             continue;
         const auto frames = delayStorageFrames (effect, rate);
         if (frames > maximumSimpleDelayRingFrames
@@ -445,16 +510,87 @@ struct DelayLine
     std::size_t head = 0, valid = 0;
 };
 
+double loopGain (double raw, double fallback) noexcept
+{
+    return std::min (0.999, unit (raw, fallback));
+}
+
+constexpr double modelZeroLengthMidGain = 0.324;
+constexpr double modelZeroLengthSideGain = 0.285;
+constexpr double modelPingPongFeedbackGain = 0.8;
+constexpr double modelPassQ = 1.212;
+
 struct DelayState
 {
     DelayState (const EffectSlotConfig& config, double sampleRate)
-        : line (delayStorageFrames (config, sampleRate)), timing (config.delay),
-          rate (sampleRate)
+        : line (delayStorageFrames (config, sampleRate)),
+          kind (config.type), timing (config.delay), rate (sampleRate)
     {
-        for (std::size_t ch = 0; ch < 2; ++ch)
+        if (kind == EffectType::SimpleDelay)
+            for (std::size_t ch = 0; ch < 2; ++ch)
+            {
+                dry[ch] = 1.0;
+                wet[ch] = unit (config.simpleDelay.wet[1], 0.6);
+                feedback[ch] = unit (config.simpleDelay.feedback[1], 0.1);
+            }
+        else if (kind == EffectType::ModelDelay)
         {
-            wet[ch] = unit (config.simpleDelay.wet[1], 0.6);
-            feedback[ch] = unit (config.simpleDelay.feedback[1], 0.1);
+            const auto& model = config.modelDelay;
+            wet.fill (unit (model.wet, 0.5));
+            dry.fill (1.0 - wet[0]);
+            feedback.fill (loopGain (model.feedback, 0.1));
+            pingPong = model.pingPong;
+            modelType = std::clamp (model.model, 0, 2);
+            // Full Crossover sends the channel average back to both lines in Model 0.
+            cross = unit (model.crossover, 0.0) * (modelType == 0 ? 0.5 : 1.0);
+            width = unit (model.width, 1.0);
+            driveGain = std::pow (10.0, unit (model.drive, 0.0));
+            inputGain = std::pow (modelType == 0 ? 10.0 : 10.3, unit (model.inputGain, 0.0));
+            const auto slew = unit (model.slew, 0.5);
+            slewAmount = slew;
+            tapSpeed = 1.0 / (1.0 + rate * 0.1 * slew);
+            const auto filterAngle = [this] (double raw)
+            {
+                const auto frequency = 20.0 * std::pow (modelType == 0 ? 750.0 : 1037.5, raw);
+                return detail::frequencyAngle (frequency, rate);
+            };
+            const auto q = modelType == 0 ? modelPassQ : butterworth;
+            highPass = detail::Biquad (detail::BiquadResponse::Highpass,
+                filterAngle (unit (model.highPass, 0.0)), q);
+            lowPass = detail::Biquad (detail::BiquadResponse::Lowpass,
+                filterAngle (unit (model.lowPass, 1.0)), q);
+            if (modelType == 0)
+            {
+                modelDcCoefficient = 1.0 - std::exp (-2.0 * detail::pi * 10.0 / rate);
+                // The first echo and the repeat both contain a second low pass at 19.2 kHz at 48 kHz.
+                tone = detail::Biquad (detail::BiquadResponse::Lowpass, 0.8 * detail::pi, butterworth);
+                driveSlope = std::hypot (0.3, 0.6 * driveGain);
+            }
+            else
+            {
+                const auto cutoff = (modelType == 1 ? 12000.0 : 6000.0)
+                    * std::pow (0.05, 1.0 - unit (model.tone, 1.0));
+                tone = detail::Biquad (detail::BiquadResponse::Lowpass,
+                    detail::frequencyAngle (cutoff, rate), butterworth);
+            }
+        }
+        else
+        {
+            const auto& grain = config.grainDelay;
+            timing.length.fill (unit (grain.time, 0.1157894730567932));
+            timing.link = true;
+            dry.fill (mixerGain (static_cast<float> (unit (grain.dry, 1.0))));
+            wet.fill (mixerGain (static_cast<float> (unit (grain.wet, 0.4))));
+            feedback.fill (loopGain (grain.feedback, 0.15));
+            width = unit (grain.width, 0.4);
+            const auto grainRate = 35.0 * unit (grain.rate, 0.2);
+            grainPeriod = grainRate > 0.0 ? rate / grainRate
+                                           : std::numeric_limits<double>::infinity();
+            grainDensity = unit (grain.density, 0.6);
+            grainTilt = unit (grain.tilt, 0.5);
+            grainSpread = unit (grain.spread, 0.5);
+            grainDetune = unit (grain.detune, 0.0);
+            grainPitch = 2.0 * (unit (grain.pitch, 1.0) - 0.5);
         }
         prepareTempo (120.0);
     }
@@ -467,42 +603,203 @@ struct DelayState
         tempo = bpm;
         for (std::size_t ch = 0; ch < 2; ++ch)
         {
-            const auto raw = unit (timing.length[1], 0.25);
+            const auto raw = unit (
+                timing.length[kind == EffectType::SimpleDelay || timing.link ? 1 : ch], 0.25);
             const auto beats = delayBeats[static_cast<std::size_t> (
                 std::round (raw * static_cast<double> (delayBeats.size() - 1)))];
             const auto delay = rate * (timing.sync ? beats * 60.0 / bpm : 2.0 * raw);
-            target[ch] = 1.0 + delay;
+            if (kind == EffectType::GrainDelay)
+            {
+                constexpr double defaultGrainTime = 0.1157894730567932;
+                const auto position = timing.sync ? delay
+                    : rate * (1.0 / 15.0
+                              + 1.8 * std::max (0.0, raw - defaultGrainTime));
+                target[ch] = std::floor (position + 1000.0);
+            }
+            else if (kind == EffectType::ModelDelay && modelType == 2)
+                target[ch] = delay / detail::pi;
+            else
+            {
+                const auto offset = kind == EffectType::ModelDelay && modelType == 0 ? 0.0 : 1.0;
+                target[ch] = offset + delay;
+            }
         }
         if (line.valid == 0)
+        {
             tap = target;
+            if (kind == EffectType::ModelDelay && modelType == 1)
+                for (auto& value : tap)
+                    value *= 1.0 - 0.1 * std::pow (slewAmount, 4.0);
+        }
+    }
+
+    std::array<double, 2> grainOutput() noexcept
+    {
+        if (timing.sync)
+            return {};
+        if (grainClock <= 0.0 && grainDensity > 0.0 && std::isfinite (grainPeriod))
+        {
+            auto& grain = grains[nextGrain];
+            nextGrain = (nextGrain + 1) % grains.size();
+            const auto random = [&]
+            {
+                seed = 1664525U * seed + 1013904223U;
+                return static_cast<double> (seed >> 8) / 8388608.0 - 1.0;
+            };
+            grain = {0.0, std::max (2.0, grainPeriod * grainDensity),
+                     std::exp2 (grainPitch + grainDetune * random() / 6.0),
+                     random() * grainSpread, random() * width};
+            grainClock += grainPeriod;
+        }
+        grainClock -= 1.0;
+        std::array<double, 2> output {};
+        double windowSum = 0.0;
+        for (auto& grain : grains)
+        {
+            if (grain.age >= grain.duration)
+                continue;
+            const auto phase = grain.age / grain.duration;
+            const auto peak = 0.1 + 0.8 * grainTilt;
+            const auto shape = phase < peak ? phase / peak : (1.0 - phase) / (1.0 - peak);
+            const auto window = shape * shape * (3.0 - 2.0 * shape);
+            const auto frames = target[0] * (1.0 + 0.5 * grain.offset)
+                + std::max (0.0, grain.step - 1.0) * grain.duration
+                + (1.0 - grain.step) * grain.age++;
+            output[0] += (1.0 - std::max (0.0, grain.pan)) * window * line.read (0, frames);
+            output[1] += (1.0 + std::min (0.0, grain.pan)) * window * line.read (1, frames);
+            windowSum += window;
+        }
+        const auto gain = grainDensity / std::max (1.0, windowSum);
+        return {gain * output[0], gain * output[1]};
+    }
+
+    // Equator2 model 0 shares one DC state between its left and right samples.
+    // This removes only mid-channel DC and leaks low frequencies to the other side.
+    void blockSharedDc (std::array<double, 2>& value, double& state) const noexcept
+    {
+        for (auto& sample : value)
+        {
+            sample -= state;
+            state += modelDcCoefficient * sample;
+        }
     }
 
     void process (float& left, float& right) noexcept
     {
+        if (kind == EffectType::SimpleDelay)
+        {
+            const std::array<double, 2> input {finiteValue (left), finiteValue (right)};
+            std::array<double, 2> delayed {};
+            for (std::size_t ch = 0; ch < 2; ++ch)
+            {
+                tap[ch] = target[ch];
+                delayed[ch] = line.read (ch, tap[ch]);
+            }
+            line.write (
+                input[0] + feedback[0] * delayed[0],
+                input[1] + feedback[1] * delayed[1]);
+            left = finiteSample (input[0] + wet[0] * delayed[0]);
+            right = finiteSample (input[1] + wet[1] * delayed[1]);
+            return;
+        }
+
         const std::array<double, 2> input {finiteValue (left), finiteValue (right)};
         std::array<double, 2> delayed {};
-        for (std::size_t ch = 0; ch < 2; ++ch)
+        if (kind == EffectType::GrainDelay)
+            delayed = grainOutput();
+        else
+            for (std::size_t ch = 0; ch < 2; ++ch)
+            {
+                tap[ch] += (target[ch] - tap[ch]) * tapSpeed;
+                delayed[ch] = line.read (ch, tap[ch]);
+            }
+
+        std::array<double, 2> next = input;
+        if (kind == EffectType::ModelDelay)
         {
-            tap[ch] = target[ch];
-            delayed[ch] = line.read (ch, tap[ch]);
+            // Ping Pong copies the raw left tap to the right line. Feedback uses the DC-blocked return.
+            const auto leftTap = delayed[0];
+            if (modelType == 0)
+            {
+                blockSharedDc (next, modelInputDcState);
+                blockSharedDc (delayed, modelOutputDcState);
+            }
+            const auto mono = 0.5 * (next[0] + next[1]);
+            for (std::size_t ch = 0; ch < 2; ++ch)
+            {
+                double signal = pingPong
+                    ? (ch == 0 ? inputGain * mono
+                                     + modelPingPongFeedbackGain * feedback[0] * delayed[1]
+                               : leftTap)
+                    : inputGain * next[ch] + feedback[ch]
+                        * ((1.0 - cross) * delayed[ch] + cross * delayed[1 - ch]);
+                if (modelType == 0)
+                    signal = std::tanh (0.8 * signal) / 0.8;
+                else
+                {
+                    const auto saturationAmount = 1.0 + 0.5 * modelType;
+                    signal = std::tanh (signal * driveGain * saturationAmount) / saturationAmount;
+                }
+                signal = highPass.process (signal, highHistory[ch]);
+                signal = lowPass.process (signal, lowHistory[ch]);
+                next[ch] = tone.process (signal, toneHistory[ch]);
+                if (modelType == 0)
+                    next[ch] = (driveGain / driveSlope) * std::tanh (driveSlope * next[ch]);
+            }
         }
-        line.write (
-            input[0] + feedback[0] * delayed[0],
-            input[1] + feedback[1] * delayed[1]);
-        left = finiteSample (input[0] + wet[0] * delayed[0]);
-        right = finiteSample (input[1] + wet[1] * delayed[1]);
+        else
+            for (std::size_t ch = 0; ch < 2; ++ch)
+                next[ch] += feedback[ch] * delayed[ch];
+        line.write (next[0], next[1]);
+        if (kind == EffectType::ModelDelay && ! pingPong)
+        {
+            auto mid = 0.5 * (delayed[0] + delayed[1]);
+            auto side = 0.5 * width * (delayed[0] - delayed[1]);
+            if (modelType == 0 && target[0] == 0.0 && target[1] == 0.0 && wet[0] == 0.5)
+            {
+                mid *= modelZeroLengthMidGain;
+                side *= modelZeroLengthSideGain;
+            }
+            delayed = {mid + side, mid - side};
+        }
+        left = finiteSample (dry[0] * input[0] + wet[0] * delayed[0]);
+        right = finiteSample (dry[1] * input[1] + wet[1] * delayed[1]);
     }
 
     void reset() noexcept
     {
         line.reset();
         tap = target;
+        lowHistory = highHistory = toneHistory = {};
+        modelInputDcState = modelOutputDcState = 0.0;
+        grains = {};
+        seed = 1;
+        grainClock = 0.0;
+        nextGrain = 0;
     }
 
     DelayLine line;
+    EffectType kind;
     DelayTimingConfig timing;
-    double rate, tempo = 0.0;
-    std::array<double, 2> wet {}, feedback {}, target {}, tap {};
+    double rate, tempo = 0.0, tapSpeed = 1.0;
+    std::array<double, 2> dry {}, wet {}, feedback {}, target {}, tap {};
+    double cross = 0.0, width = 1.0, driveGain = 1.0, slewAmount = 0.5;
+    double inputGain = 1.0, driveSlope = 1.0;
+    bool pingPong = false;
+    int modelType = 0;
+    detail::Biquad lowPass, highPass, tone;
+    std::array<detail::Biquad::History, 2> lowHistory {}, highHistory {}, toneHistory {};
+    double modelDcCoefficient = 0.0, modelInputDcState = 0.0, modelOutputDcState = 0.0;
+    struct Grain
+    {
+        double age, duration, step, offset, pan;
+    };
+    std::array<Grain, 4> grains {};
+    double grainPeriod = 1.0, grainClock = 0.0;
+    double grainDensity = 0.0, grainTilt = 0.5, grainSpread = 0.5, grainDetune = 0.0;
+    double grainPitch = 0.0;
+    std::size_t nextGrain = 0;
+    std::uint32_t seed = 1;
 };
 
 struct ReverbDelayLine
@@ -521,6 +818,15 @@ struct ReverbDelayLine
         if (++index >= data.size())
             index = 0;
         return output;
+    }
+
+    float tap (std::size_t offset) const noexcept
+    {
+        if (delay == 0)
+            return 0.0F;
+        const auto distance = std::min (offset, delay - 1);
+        const auto read = index + data.size() - distance - 1;
+        return data[read % data.size()];
     }
 
     void reset() noexcept
@@ -563,8 +869,8 @@ struct DampedComb
 
 struct Allpass
 {
-    Allpass (std::size_t size, double gain)
-        : delay (size), gain (gain)
+    Allpass (std::size_t size, double gain, double feedforwardGain = 1.0)
+        : delay (size), gain (gain), feedforwardGain (feedforwardGain)
     {
     }
 
@@ -574,13 +880,13 @@ struct Allpass
         delay.data[delay.index] = input + static_cast<float> (gain) * output;
         if (++delay.index >= delay.data.size())
             delay.index = 0;
-        return finiteSample (output - static_cast<double> (input));
+        return finiteSample (output - feedforwardGain * static_cast<double> (input));
     }
 
     void reset() noexcept { delay.reset(); }
 
     ReverbDelayLine delay;
-    double gain;
+    double gain, feedforwardGain;
 };
 
 struct RoomReverbState
@@ -670,6 +976,287 @@ struct RoomReverbState
     std::array<std::array<std::unique_ptr<Allpass>, 4>, 2> allpasses {};
 };
 
+struct SchroederReverbState
+{
+    SchroederReverbState (double sampleRate, double roomSize, double damping,
+                          double dryWet, double delaySeconds, bool big,
+                          double decay = 0.0, double density = 0.0,
+                          double earlyGain = 0.0, double lateGain = 0.0,
+                          double width = 1.0, double dampingFrequencyHz = 15000.0)
+        : dryWet (unit (dryWet, big ? 0.4 : 0.25)),
+          width (std::clamp (width, 0.0, 1.0)),
+          early (std::clamp (earlyGain, 0.0, 1.0)),
+          late (std::clamp (lateGain, 0.0, 1.0)),
+          normalizedRoomSize (unit (roomSize, big ? 0.5 : 0.1)),
+          zeroDecay (unit (decay, 0.7) == 0.0),
+          maximumDecay (unit (decay, 0.7) == 1.0),
+          longPreDelay (delaySeconds >= 0.49),
+          // These measured settings need lighter early reflections.
+          reducedEarlyTapGain (
+              unit (density, 0.14) == 0.0
+              || delaySeconds == 0.25
+              || unit (lateGain, 0.75) == 1.0),
+          big (big),
+          directLowCutEnabled (big
+              && unit (roomSize, 0.5) > 0.0 && unit (roomSize, 0.5) < 1.0
+              && unit (density, 0.14) < 0.99
+              && delaySeconds < 0.49
+              && unit (earlyGain, 0.75) > 0.01
+              && unit (lateGain, 0.75) > 0.0),
+          preDelayLeft (delaySize (delaySeconds, sampleRate) + (big ? 0 : 1)),
+          preDelayRight (delaySize (delaySeconds, sampleRate) + (big ? 0 : 1)),
+          earlyPreDelayLeft (delaySize (big ? 0.2 * delaySeconds : 0.0, sampleRate)),
+          earlyPreDelayRight (delaySize (big ? 0.2 * delaySeconds : 0.0, sampleRate)),
+          earlyLeft (delaySize (0.1, sampleRate)),
+          earlyRight (delaySize (0.1, sampleRate)),
+          lateTapLeft (delaySize (big ? 0.2 : 0.0, sampleRate)),
+          lateTapRight (delaySize (big ? 0.2 : 0.0, sampleRate)),
+          sampleRate (sampleRate),
+          lowCut (detail::BiquadResponse::Highpass,
+                  detail::frequencyAngle (18.0, sampleRate), butterworth),
+          directLowCut (detail::BiquadResponse::Highpass,
+                        detail::frequencyAngle (
+                            unit (decay, 0.7) == 0.0
+                                || unit (density, 0.14) == 0.0 ? 4.0 : 3.0,
+                            sampleRate),
+                        butterworth),
+          dampingFilter (detail::BiquadResponse::Lowpass,
+                         detail::frequencyAngle (dampingFrequencyHz, sampleRate),
+                         butterworth),
+          tone (detail::BiquadResponse::Peaking,
+                detail::frequencyAngle (650.0, sampleRate), 1.5,
+                3.5 - 20.0 * (unit (density, 0.14) - 0.14))
+    {
+        constexpr std::array<double, 8> combBases {
+            1116.0, 1188.0, 1277.0, 1356.0, 1422.0, 1491.0, 1557.0, 1617.0
+        };
+        constexpr std::array<double, 4> allpassBases {556.0, 441.0, 341.0, 225.0};
+        const auto feedback = big
+            ? 0.45 + 0.545 * unit (decay, 0.7) * (0.9 + 0.1 * normalizedRoomSize)
+            : 0.7 + 0.28 * normalizedRoomSize;
+        const auto damp = big ? std::clamp (damping, 0.0, 1.0)
+                              : 0.4 * std::clamp (damping, 0.0, 1.0);
+        const auto stereoSpread = big ? 37.0 : 23.0;
+        const auto allpassGain = big ? 0.2 + 0.3 * unit (density, 0.14) : 0.5;
+        for (std::size_t channel = 0; channel < 2; ++channel)
+        {
+            const auto spread = channel == 0 ? 0.0 : stereoSpread;
+            for (std::size_t comb = 0; comb < combs[channel].size(); ++comb)
+                combs[channel][comb] = std::make_unique<DampedComb> (
+                    static_cast<std::size_t> (
+                        sampleRate * (combBases[comb] + spread) / 44100.0),
+                    feedback, damp);
+            for (std::size_t allpass = 0; allpass < allpasses[channel].size(); ++allpass)
+                allpasses[channel][allpass] = std::make_unique<Allpass> (
+                    static_cast<std::size_t> (
+                        sampleRate * (allpassBases[allpass] + spread) / 44100.0),
+                    allpassGain, allpassGain);
+        }
+        wetScale = big ? 0.012 : 0.015;
+        densityScale = 1.25 + 2.2 * (unit (density, 0.14) - 0.14);
+        tailWidthScale = 0.35
+            + 0.8 * std::max (0.0, unit (density, 0.14) - 0.5);
+    }
+
+    void process (float* left, float* right, std::size_t frames) noexcept
+    {
+        for (std::size_t frame = 0; frame < frames; ++frame)
+        {
+            const auto dryLeft = left[frame], dryRight = right[frame];
+            const auto delayedLeft = preDelayLeft.process (dryLeft);
+            const auto delayedRight = preDelayRight.process (dryRight);
+            const auto monoInput = static_cast<float> (
+                (static_cast<double> (delayedLeft) + delayedRight) * wetScale);
+            const auto leftInput = big
+                ? static_cast<float> (delayedLeft * wetScale) : monoInput;
+            const auto rightInput = big
+                ? static_cast<float> (delayedRight * wetScale) : monoInput;
+            double wetLeft = 0.0, wetRight = 0.0;
+            for (std::size_t comb = 0; comb < combs[0].size(); ++comb)
+            {
+                wetLeft += combs[0][comb]->process (leftInput);
+                wetRight += combs[1][comb]->process (rightInput);
+            }
+            if (! big)
+                for (std::size_t allpass = 0; allpass < allpasses[0].size(); ++allpass)
+                {
+                    wetLeft = allpasses[0][allpass]->process (static_cast<float> (wetLeft));
+                    wetRight = allpasses[1][allpass]->process (static_cast<float> (wetRight));
+                }
+            if (big)
+            {
+                constexpr std::array<double, 4> tapSeconds {
+                    0.017, 0.031, 0.053, 0.079
+                };
+                earlyLeft.process (earlyPreDelayLeft.process (dryLeft));
+                earlyRight.process (earlyPreDelayRight.process (dryRight));
+                double earlyLeftValue = 0.0, earlyRightValue = 0.0;
+                for (std::size_t tapIndex = 0; tapIndex < tapSeconds.size(); ++tapIndex)
+                {
+                    auto delay = static_cast<std::size_t> (
+                        sampleRate * tapSeconds[tapIndex]);
+                    if (late == 0.0 && tapIndex == 0)
+                        delay = static_cast<std::size_t> (
+                            sampleRate * 2200.0 / 48000.0);
+                    else if (late == 0.0 && tapIndex == 2)
+                        delay = static_cast<std::size_t> (
+                            sampleRate * 3600.0 / 48000.0);
+                    const auto leftTap = this->earlyLeft.tap (delay);
+                    const auto rightTap = this->earlyRight.tap (
+                        delay + static_cast<std::size_t> (0.001 * sampleRate));
+                    const auto sign = tapIndex % 2 == 0 ? 1.0 : -1.0;
+                    const auto tapGain = reducedEarlyTapGain ? 0.025 : 0.03;
+                    earlyLeftValue += tapGain * (leftTap + sign * rightTap);
+                    earlyRightValue += tapGain * (rightTap + sign * leftTap);
+                }
+                wetLeft = densityScale * late * wetLeft + early * earlyLeftValue;
+                wetRight = densityScale * late * wetRight + early * earlyRightValue;
+                wetLeft = lowCut.process (wetLeft, lowCutHistory[0]);
+                wetRight = lowCut.process (wetRight, lowCutHistory[1]);
+                wetLeft = dampingFilter.process (wetLeft, dampingHistory[0]);
+                wetRight = dampingFilter.process (wetRight, dampingHistory[1]);
+                wetLeft = tone.process (wetLeft, toneHistory[0]);
+                wetRight = tone.process (wetRight, toneHistory[1]);
+            }
+            const auto mid = 0.5 * (wetLeft + wetRight);
+            const auto tailWidth = big ? tailWidthScale * width : width;
+            const auto side = 0.5 * (wetLeft - wetRight) * tailWidth;
+            wetLeft = mid + side;
+            wetRight = mid - side;
+            if (big)
+            {
+                constexpr auto directTransferScale = 1.4258019;
+                const auto directMid = directTransferScale * late * 0.0742 * (
+                    static_cast<double> (dryLeft) + dryRight);
+                const auto directSide = directTransferScale * late * 0.1484 * width * (
+                    static_cast<double> (dryLeft) - dryRight);
+                const auto directLeft = directMid + directSide;
+                const auto directRight = directMid - directSide;
+                // The measured endpoint settings keep their direct path unfiltered.
+                if (directLowCutEnabled)
+                {
+                    wetLeft += directLowCut.process (
+                        directLeft, directLowCutHistory[0]);
+                    wetRight += directLowCut.process (
+                        directRight, directLowCutHistory[1]);
+                }
+                else
+                {
+                    wetLeft += directLeft;
+                    wetRight += directRight;
+                }
+                lateTapLeft.process (dryLeft);
+                lateTapRight.process (dryRight);
+                constexpr std::array<std::size_t, 4> tapFrames {
+                    2800, 3840, 4200, 6320
+                };
+                // The endpoint tables keep the late tail aligned at the measured room limits.
+                constexpr std::array<std::size_t, 4> minimumRoomTapFrames {
+                    7656, 1904, 832, 6320
+                };
+                constexpr std::array<std::size_t, 4> maximumRoomTapFrames {
+                    4656, 6989, 6, 7630
+                };
+                // Long pre-delay and zero decay need a later fourth tap to preserve their tail shape.
+                constexpr std::array<std::size_t, 4> zeroDecayTapFrames {
+                    2800, 3840, 4200, 9456
+                };
+                // The maximum decay endpoint uses a slightly earlier late response.
+                constexpr std::array<std::size_t, 4> maximumDecayTapFrames {
+                    2800, 3840, 4200, 6312
+                };
+                constexpr std::array<std::size_t, 4> longPreDelayTapFrames {
+                    2800, 3840, 4200, 9408
+                };
+                const auto* selectedTapFrames = normalizedRoomSize == 0.0
+                    ? &minimumRoomTapFrames
+                    : normalizedRoomSize == 1.0 ? &maximumRoomTapFrames
+                    : zeroDecay ? &zeroDecayTapFrames
+                    : maximumDecay ? &maximumDecayTapFrames
+                    : longPreDelay ? &longPreDelayTapFrames : &tapFrames;
+                constexpr std::array<std::array<double, 4>, 4> tapMatrix {{
+                    {{-0.023704, -0.049043, -0.029870, -0.043538}},
+                    {{ 0.044005,  0.043568,  0.046473,  0.049932}},
+                    {{ 0.019445,  0.063179,  0.034026,  0.067515}},
+                    {{ 0.020861,  0.021501,  0.036915,  0.025166}}
+                }};
+                for (std::size_t tap = 0; tap < tapFrames.size(); ++tap)
+                {
+                    const auto delay = static_cast<std::size_t> (
+                        sampleRate * static_cast<double> ((*selectedTapFrames)[tap]) / 48000.0);
+                    const auto delayedLeftTap = lateTapLeft.tap (delay);
+                    const auto delayedRightTap = lateTapRight.tap (delay);
+                    wetLeft += late * (
+                        tapMatrix[tap][0] * delayedLeftTap
+                        + tapMatrix[tap][1] * delayedRightTap);
+                    wetRight += late * (
+                        tapMatrix[tap][2] * delayedLeftTap
+                        + tapMatrix[tap][3] * delayedRightTap);
+                }
+            }
+            if (big)
+            {
+                left[frame] = finiteSample (
+                    (1.0 - dryWet) * dryLeft + 1.5 * dryWet * wetLeft);
+                right[frame] = finiteSample (
+                    (1.0 - dryWet) * dryRight + 1.5 * dryWet * wetRight);
+            }
+            else
+            {
+                left[frame] = finiteSample (
+                    dryLeft + 3.0 * dryWet * wetLeft);
+                right[frame] = finiteSample (
+                    dryRight + 3.0 * dryWet * wetRight);
+            }
+        }
+    }
+
+    void reset() noexcept
+    {
+        preDelayLeft.reset();
+        preDelayRight.reset();
+        earlyPreDelayLeft.reset();
+        earlyPreDelayRight.reset();
+        earlyLeft.reset();
+        earlyRight.reset();
+        lateTapLeft.reset();
+        lateTapRight.reset();
+        lowCutHistory = {};
+        directLowCutHistory = {};
+        dampingHistory = {};
+        toneHistory = {};
+        for (auto& channel : combs)
+            for (auto& comb : channel)
+                comb->reset();
+        for (auto& channel : allpasses)
+            for (auto& allpass : channel)
+                allpass->reset();
+    }
+
+    static std::size_t delaySize (double seconds, double sampleRate) noexcept
+    {
+        return static_cast<std::size_t> (std::max (
+            0.0, std::clamp (seconds, 0.0, 1.0) * sampleRate));
+    }
+
+    double dryWet, width, early, late, normalizedRoomSize,
+           wetScale = 0.0, densityScale = 1.0,
+           tailWidthScale = 1.0;
+    bool zeroDecay, maximumDecay, longPreDelay, reducedEarlyTapGain,
+         big, directLowCutEnabled;
+    ReverbDelayLine preDelayLeft, preDelayRight, earlyPreDelayLeft, earlyPreDelayRight;
+    ReverbDelayLine earlyLeft, earlyRight, lateTapLeft, lateTapRight;
+    double sampleRate;
+    detail::Biquad lowCut, directLowCut, dampingFilter, tone;
+    std::array<detail::Biquad::History, 2> lowCutHistory {};
+    std::array<detail::Biquad::History, 2> directLowCutHistory {};
+    std::array<detail::Biquad::History, 2> dampingHistory {};
+    std::array<detail::Biquad::History, 2> toneHistory {};
+    std::array<std::array<std::unique_ptr<DampedComb>, 8>, 2> combs {};
+    std::array<std::array<std::unique_ptr<Allpass>, 4>, 2> allpasses {};
+};
+
+
 struct SlotState
 {
     EffectType type = EffectType::Empty;
@@ -680,8 +1267,10 @@ struct SlotState
     std::unique_ptr<BitcrusherState> bitcrusher;
     std::unique_ptr<SimpleDistortionState> simpleDistortion;
     std::unique_ptr<EqualizerState> equalizer;
+    std::unique_ptr<CompressorState> compressor;
     std::unique_ptr<ChorusState> chorus;
     std::unique_ptr<RoomReverbState> roomReverb;
+    std::unique_ptr<SchroederReverbState> bigReverb;
     std::unique_ptr<FilterProcessor> filter;
     bool combFilter = false;
     std::array<detail::Biquad, 2> combTone;
@@ -706,6 +1295,9 @@ struct SlotState
             case EffectType::Equalizer:
                 equalizer = std::make_unique<EqualizerState> (config.equalizer, sampleRate);
                 break;
+            case EffectType::Compressor:
+                compressor = std::make_unique<CompressorState> (config.compressor, sampleRate);
+                break;
             case EffectType::Chorus:
                 chorus = std::make_unique<ChorusState> (config.chorus, sampleRate);
                 break;
@@ -714,6 +1306,20 @@ struct SlotState
                     sampleRate, config.roomReverb.size, config.roomReverb.damping,
                     config.roomReverb.dryWet, 0.1 * config.roomReverb.delay);
                 break;
+            case EffectType::BigReverb:
+            {
+                const auto dampingFrequency = 20.0 * std::pow (
+                    750.0, config.bigReverb.dampingFrequency);
+                const auto damping = config.bigReverb.dampingGain
+                    * std::exp (-2.0 * detail::pi * dampingFrequency / sampleRate);
+                bigReverb = std::make_unique<SchroederReverbState> (
+                    sampleRate, config.bigReverb.roomSize, damping,
+                    config.bigReverb.dryWet, 0.5 * config.bigReverb.preDelay, true,
+                    config.bigReverb.decay, config.bigReverb.density,
+                    config.bigReverb.earlyGain, config.bigReverb.lateGain,
+                    config.bigReverb.stereoWidth, static_cast<double> (dampingFrequency));
+                break;
+            }
             case EffectType::Filter:
             {
                 auto filterConfig = config.filter.filter;
@@ -733,6 +1339,8 @@ struct SlotState
                 break;
             }
             case EffectType::SimpleDelay:
+            case EffectType::ModelDelay:
+            case EffectType::GrainDelay:
                 delay = std::make_unique<DelayState> (config, sampleRate);
                 break;
             case EffectType::UtilityGain:
@@ -757,6 +1365,10 @@ struct SlotState
                     right[frame] = bitcrusher->process (right[frame], 1);
                     bitcrusher->advance();
                 }
+                break;
+            case EffectType::Compressor:
+                for (std::size_t frame = 0; frame < frames; ++frame)
+                    compressor->process (left[frame], right[frame]);
                 break;
             case EffectType::SimpleDistortion:
                 for (std::size_t frame = 0; frame < frames; ++frame)
@@ -786,6 +1398,9 @@ struct SlotState
             case EffectType::RoomReverb:
                 roomReverb->process (left, right, frames);
                 break;
+            case EffectType::BigReverb:
+                bigReverb->process (left, right, frames);
+                break;
             case EffectType::Filter:
                 for (std::size_t frame = 0; frame < frames; ++frame)
                 {
@@ -809,6 +1424,8 @@ struct SlotState
                 }
                 break;
             case EffectType::SimpleDelay:
+            case EffectType::ModelDelay:
+            case EffectType::GrainDelay:
                 delay->prepareTempo (bpm);
                 for (std::size_t frame = 0; frame < frames; ++frame)
                     delay->process (left[frame], right[frame]);
@@ -834,10 +1451,14 @@ struct SlotState
             simpleDistortion->reset();
         if (equalizer)
             equalizer->reset();
+        if (compressor)
+            compressor->reset();
         if (chorus)
             chorus->reset();
         if (roomReverb)
             roomReverb->reset();
+        if (bigReverb)
+            bigReverb->reset();
         if (filter)
             filter->reset();
         combToneHistory = {};

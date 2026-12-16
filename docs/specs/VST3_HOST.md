@@ -28,6 +28,8 @@ The plugin applies a state change after a delay. On startup, it can also replace
 
 The hosted VST3 is the compatibility synth engine. A live preset change loads a candidate plugin instance. The current instance keeps processing until the candidate reaches the required state. Solstice then swaps the processor at an audio-block boundary.
 
+When a preset replacement starts, Solstice releases every held note and blocks new local and external MIDI. The top bar and audition controls show the loading state. Solstice accepts new notes only after the candidate becomes active. This rule prevents a note from sounding through the previous preset during the load.
+
 A rejected full-state update leaves the last accepted sound active. The UI identifies the rejected edit and does not close the audio output. [Solstice synth engine](SYNTH_ENGINE.md) owns the independent sound path and the engine selector.
 
 Offline real-host proof can reuse one plugin instance to measure same-instance state behavior. Live preview uses candidate-and-swap because an unaccepted state must not replace the active processor.
@@ -39,7 +41,7 @@ The host must meet these results for a generated preset and for repeated reloads
 1. A preset created from `init MPE.equatorpreset` with changes to Wavetable, Filter, Envelope, Modulation, and FX loads and plays in `ROLI Studio Player.vst3`.
 2. Each of two deterministic presets loads into the same plugin instance. State readback identifies the requested preset after each load. For fixed MIDI at a fixed sample rate and block size, the offline renders produce distinct, expected output.
 3. An unsupported host returns an explicit error.
-4. A rejected full-state update keeps the last accepted preset audible. The edit shows the host error without a full audio-device close.
+4. A rejected full-state update keeps the last accepted preset audible. The edit shows the host error without a full audio-device close. New notes stay blocked until another candidate is ready.
 
 ## Delivery
 

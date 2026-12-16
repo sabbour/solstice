@@ -535,6 +535,10 @@ ListRowModel rowModel(const PresetRowModel& row, bool loaded)
     }
 
     model.title = toString(row.name);
+    if (row.type.has_value())
+        model.marker = *row.type == PresetKind::Mpe
+            ? RowMarker { Icon::Keys, "MPE preset", tokens::colour::press }
+            : RowMarker { Icon::StandardKeys, "Standard preset", tokens::colour::glide };
     model.trailingWidth = geometry::firstRow.height + tokens::space::xs;
     if (row.access == PresetAccess::PlayOnly)
     {
@@ -965,6 +969,16 @@ juce::Component& PresetBrowserPage::modeBox() noexcept
     return parts_->modeBox;
 }
 
+void PresetBrowserPage::setPianoFeedback(std::vector<PianoNoteFeedback> feedback)
+{
+    parts_->piano.setFeedback(std::move(feedback));
+}
+
+PianoKeyboard& PresetBrowserPage::piano() noexcept
+{
+    return parts_->piano;
+}
+
 void PresetBrowserPage::paint(juce::Graphics& graphics)
 {
     graphics.fillAll(colour(tokens::colour::window));
@@ -1214,6 +1228,14 @@ void PresetBrowserPage::update()
     const auto pianoHelp = catalogHelp("browser.piano", std::nullopt, model_.auditionNotices);
     parts.footer.setHelpModel(pianoHelp);
     parts.piano.setDescription(pianoHelp.has_value() ? descriptionText(*pianoHelp) : juce::String());
+    PianoKeyboardModel piano;
+    piano.id = "browser.piano";
+    piano.label = "Audition piano";
+    piano.enabled = model_.auditionNotices.empty();
+    piano.statusCaption = piano.enabled
+        ? juce::String()
+        : juce::String("Audition unavailable");
+    parts.piano.setModel(piano);
 
     const auto presets = view_ == PresetBrowserView::Presets;
     const auto playlists = view_ == PresetBrowserView::Playlists;

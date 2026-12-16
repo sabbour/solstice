@@ -256,6 +256,7 @@ juce::String iconName(ui::Icon icon)
         case ui::Icon::Analyzer: return "Analyzer";
         case ui::Icon::MidiReset: return "MIDI reset";
         case ui::Icon::Keys: return "Keys";
+        case ui::Icon::StandardKeys: return "Standard keys";
         case ui::Icon::Book: return "Book";
         case ui::Icon::External: return "External";
         case ui::Icon::File: return "File";

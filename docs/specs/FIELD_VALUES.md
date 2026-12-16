@@ -65,6 +65,10 @@ In `init MPE`, Source 1 is On. Source 3 uses Granular, Sources 4 and 5 use Sampl
 
 The two shared filters and the six source filters use the same ranges and display transforms. In the table, `<Filter>` stands for `Filter N` with N = 1 to 2 or `Source N Filter` with N = 1 to 6. Keytracking steps by one percentage point.
 
+LP12 takes the output of the second stage in a four-stage feedback filter. At resonance `0.1`, a 523.25 Hz sine has gain `1.239` at 1046.5 Hz cutoff and `0.933` at 523.25 Hz cutoff. The peak moves with the cutoff.
+
+The 48 kHz Creep Bell test uses the Source 2 sine with one oscillator, no cutoff modulation, and a constant Amp Envelope. LP12 alone changes its level by −5.74 dB. With SV HP12 in series, the change is −5.73 dB. Both values use frames 4800 through 22999 of MIDI note 60.
+
 | Field ID or pattern | Stored type and range | Step | Default | Display | Confirmed by export |
 | --- | --- | --- | --- | --- | --- |
 | `<Filter> Type` | Enum `0..14` | 1 | 0 | LP12, LP24, BP, NOTCH, HP12, HP24, COMB, SV LP12, SV BP12, SV HP12, SV LP24, SV BP24, SV HP24, SATURATION, WAVEFOLDER | [mpe-filter-1-on](../../test-data/equator2-2.0.11/evidence/mpe-filter-1-on/) for Filter 1 |
@@ -84,6 +88,10 @@ Cutoff, Tone HPF, and Tone LPF show integer Hz below 1 kHz and one decimal in kH
 ## Envelopes
 
 The envelope table gives the established values for shape, level, and time. Here, `<Envelope>` stands for `Amp Envelope` or `Envelope N` with N = 2 to 5.
+
+For decay and release, the slope changes the progress from the start level to the end level. At slope zero, progress equals the elapsed fraction `t`. At other slopes `s`, progress equals `expm1(10 × s × t) / expm1(10 × s)`. Release starts at the current envelope level.
+
+At 48 kHz, the Creep Bell release slope of `−0.408888936` leaves about 11.4% of the initial amplitude halfway through release. In the same Equator2 sine test, slopes `−0.5` and `+0.5` leave 7.6% and 92.4% at that point.
 
 | Field ID or pattern | Stored type and range | Step | Default | Display | Confirmed by export |
 | --- | --- | --- | --- | --- | --- |
@@ -292,13 +300,26 @@ The family tables cover 434 IDs. This table gives the known values and the open 
 | `Source 3 Granular Grain Size` | Continuous `0..1`. `init MPE` stores `0.4968553781509399`. | Default, slider skew, unit, and display transform | — |
 | `Source 3 Granular Pitch Random Depth` | Continuous `0..1`. Default `1/240`. | Slider skew, unit, and display transform | — |
 | `Source 3 Granular Note or Index` | Enum `0..1`, step 1. Default `0`. | Label for each index | — |
-| `Source 3 Granular Scan Rate`, `Source 3 Granular Grain Direction` | Continuous `0..1`. Default `0.5`. | Unit and display transform | — |
+| `Source 3 Granular Scan Rate` | Continuous `0..1`. Default `0.5` holds Position. The scan moves by `4 × (v − 0.5)` sample frames per output frame. | Display transform | — |
+| `Source 3 Granular Grain Direction` | Continuous `0..1`. Default `0.5`. At `0`, grains play backward. At `1`, grains play forward. | Display transform | — |
 | `<Filter> Comb Delay` | Continuous `0..1`. Default `0.5`. The display uses ms. | Transform to ms | — |
 | `Math N Scale Factor`, N = 1 to 4 | Continuous `0..1`. Default `0.5`. The display uses percent. | Transform to percent | — |
 | `Voice Count` | Integer with minimum `2` and step `1`. A voice limit sets both the maximum and the default. `init MPE` stores `16`. The display adds `Voices`. | Voice limit in each context | — |
 | `Ring Mod Enabled` | Equator2 reads this as a legacy name. `init MPE` stores `0`. In one test, the VST3 kept `1.0` and the render difference RMS was `0` with ring modulation sent to Dry. Changing the ring mod amount changed that render. | Accepted values, default, and behavior in other presets or signal paths | [help facts readback](../../test-data/equator2-2.0.11/evidence/host-vst3-help-facts/) |
 | `FMEnabled` | Equator2 reads this preset field outside its parameter list. `init MPE` stores `0`. In one test, the VST3 kept `1.0` and the render difference RMS was `0` with Source 2 modulating Source 1 at amount `0.5`. Changing the FM amount changed that render. | Accepted values, default, and behavior in other presets or signal paths | [help facts readback](../../test-data/equator2-2.0.11/evidence/host-vst3-help-facts/) |
 | `Pressure Mapping Coef`, `Strike Mapping Coef`, `Pitch Bend Mapping Coef` | Equator2 reads these fields as MPE settings. `init MPE` stores `0`. One test set all three to `1.0` and recorded render difference RMS `0` for a single note. It did not send Pressure, Strike, or Pitch Bend input. | Accepted values, defaults, and behavior with the named gestures | [help facts readback](../../test-data/equator2-2.0.11/evidence/host-vst3-help-facts/) |
+
+Each Granular voice starts its scan at Position. The Amp Envelope route to `Source N:24` adds its weighted curve to Scan Rate. The engine limits the sum to `0..1` before it advances the scan. The scan wraps inside the sample region. Each new grain uses the current position. Grain Direction changes playback inside a grain without a change to scan speed.
+
+At note-off, the voice continues to scan the sample and start grains until the Amp Envelope release ends. This keeps long releases audible after the last grain from the held note ends.
+
+With Update Grain Pitch off, each grain keeps its pitch at launch. In the 48 kHz Granular test, MIDI note 60 starts at frame 0. Channel 2 receives an octave bend at frame 1000. At 16 grains per second, the first sample that differs from the unbent note is at frame 3000.
+
+In Creep Bell, Slide 1 sets the level of a bipolar triangle in LFO 1. Each note starts its own 4 Hz cycle. With Update Grain Pitch off, each new grain takes its pitch from that cycle and its pitch variation from Press 1. Slide 1 also moves Filter 1 Cutoff and the Big Reverb mix. The shared reverb uses the highest Slide 1 curve value across the voices.
+
+Macro 1 raises Source 2 Level from zero and moves Filter 2 Cutoff. Solstice prepares the built-in `sine` wavetable before the note starts. Macro 2 increases Granular Rate and decreases Grain Size. Macro 3 changes the attacks of the Amp Envelope and Envelope 2. Macros 4 and 5 change Chorus Speed and Dry / Wet. The engine applies each amount to the stored value before it converts the result to gain, time, or frequency.
+
+In a 48 kHz Equator2 render, a 327,495-frame region started at Position `0.24`. At Scan Rate `0.25`, the scan reached the start in 1.64 seconds. At `0`, it took 0.82 seconds. A pitch change of one octave and a change of Grain Direction kept the same scan time.
 
 The family tables also leave two display details open. One is the frequency display for LFO and Multi-mod with BPM Sync Enabled On. The other is how the Quantise Resolution display converts a fractional step count to an integer.
 

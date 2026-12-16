@@ -6,6 +6,8 @@
 #include "SourceProcessor.h"
 
 #include <array>
+#include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -62,31 +64,19 @@ struct RuntimeSource
     std::array<float, 5> sends {};
 };
 
-/**
- * The shared Amp Envelope timing and output level from one preset.
- * The control thread owns the copied values. Audio code reads them through source configurations.
- * Values are finite and clamped before the compiler returns a runtime preset.
- */
-struct RuntimeAmpEnvelope
-{
-    float level = 1.0F;
-    float attackSeconds = 0.0F;
-    float decaySeconds = 0.0F;
-    float sustainLevel = 1.0F;
-    float releaseSeconds = 0.0F;
-};
-
 inline constexpr std::size_t maxRuntimeRoutes = 128;
 
 /** The route sources accepted by the runtime compiler. */
 enum class RuntimeModulationSource
 {
     AmpEnvelope,
+    Envelope2,
     Strike,
     Glide,
     Slide,
     Press,
     Lift,
+    Lfo1,
     Macro1,
     Macro2,
     Macro3,
@@ -101,7 +91,23 @@ enum class RuntimeModulationDestination
     OutputFx2,
     OutputDry,
     AmpEnvelopeLevel,
-    SourceCoarse
+    SourceCoarse,
+    Envelope2Level,
+    Filter1Cutoff,
+    WavetablePosition,
+    GranularTilt,
+    GranularScanRate,
+    Lfo1Level,
+    Filter2Cutoff,
+    SourceLevel,
+    GranularRate,
+    GranularSize,
+    GranularPitchRandom,
+    AmpAttack,
+    Envelope2Attack,
+    ChorusSpeed,
+    ChorusMix,
+    BigReverbMix
 };
 
 /**
@@ -137,13 +143,16 @@ struct RuntimePreset
     FilterRouting filterRouting = FilterRouting::Parallel;
     std::array<float, 3> outputGains {};
     float presetGain = 1.0F;
-    RuntimeAmpEnvelope ampEnvelope;
+    EnvelopeSettings ampEnvelope, envelope2;
+    float lfo1Level = 0.0F, lfo1Hz = 4.0F;
     MpeTransferCurves mpeCurves;
     bool mpeSlideRelative = true;
     float mpePitchBendRange = 48.0F;
     std::array<RuntimeModulationRoute, maxRuntimeRoutes> modulationRoutes;
     std::size_t modulationRouteCount = 0;
     EffectRackConfig effects;
+    // A hash of the preset values that set the effects. Equal values let a new processor keep the effect state.
+    std::uint64_t effectsIdentity = 0;
 };
 
 /**
@@ -174,6 +183,7 @@ enum class RuntimePresetError
     UnsupportedEffectSetting,
     EffectStorageLimitExceeded,
     UnsupportedEnvelopeRule,
+    UnsupportedEnvelope2Rule,
     UnsupportedCurveShape,
     UnsupportedRoute,
     DuplicateRoute,
@@ -207,13 +217,22 @@ struct RuntimePresetResult
 };
 
 /**
- * Compiles one valid preset on the control thread. It reads no files.
+ * Compiles one preset on the control thread. It reads no files. An older format
+ * that preset::upgradeTo2011 supports compiles from its 2.0.11 copy. Other formats give InvalidDocument.
  * The compiler applies mute and solo before it resolves assets on audible paths.
  * If compilation reports an error, the result has no runtime preset.
  * Allocation and resolver exceptions propagate.
  */
 [[nodiscard]] RuntimePresetResult compileRuntimePreset (
     const preset::PresetDocument& document, const AssetResolver& assets);
+
+/**
+ * Lists, in sorted order, the parameter IDs that the runtime compiler can read for this document.
+ * The list includes the settings of each source, filter, and effect type, not only the current types.
+ * Asset, route, and expression curve edits are not parameters and are not in the list.
+ * Call it off the audio thread. It reads no files. Allocation errors propagate.
+ */
+[[nodiscard]] std::vector<std::string> runtimePresetParameterIds (const preset::PresetDocument& document);
 
 /**
  * One stereo block of 512 frames. The caller owns both channels.
@@ -256,9 +275,20 @@ public:
                        std::size_t eventCount, std::size_t frameCount,
                        const PerformanceSnapshot& performance) noexcept;
 
+    // Audio thread, before the first block of this processor. Takes the held notes of previous
+    // after a settings change, so the notes continue with the new settings. Voices and filters keep
+    // their state when their type stays the same. If the effect settings are equal, this processor
+    // takes the effect state and tails. Previous must stop and is left in a valid state.
+    // A different sample rate takes nothing. It cannot fail or allocate.
+    void adoptVoicesFrom (PresetProcessor& previous) noexcept;
+
 private:
+    bool sourceActive (std::size_t source) const noexcept;
+
     std::array<SourceProcessor, 6> sources;
-    EffectRack effects;
+    double rate = 48000.0;
+    std::uint64_t effectsIdentity = 0;
+    std::unique_ptr<EffectRack> effects;
     std::array<std::array<std::unique_ptr<FilterProcessor>, 2>, mpeVoiceCount> filters;
     std::array<std::uint64_t, mpeVoiceCount> filterVoiceSerials {};
     std::array<StereoBlock, 3> outputBuses;
@@ -266,6 +296,16 @@ private:
     std::array<std::array<float, 3>, 2> filterSends;
     FilterRouting filterRouting;
     SourceOutputModulation outputModulation;
+    WeightedCurve filter2Cutoff, envelope2Attack;
+    struct EffectModulation
+    {
+        WeightedCurve speed, mix;
+        float baseSpeed = 0.0F, baseMix = 0.0F;
+        EffectType type = EffectType::Empty;
+    };
+    std::array<EffectModulation, 12> effectModulation {};
+    bool slideReverb = false;
+    float lastSlide = 0.0F;
     float presetGain = 1.0F;
 };
 } // namespace solstice::synth

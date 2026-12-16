@@ -60,16 +60,10 @@ void registerSaveAs(EditorParts& parts)
     if (parts.saveAs == nullptr)
         return;
 
-    const auto isUpgrade = [&parts]()
-    {
-        const auto document = parts.session.document();
-        return document != nullptr && !document->valid() && parts.session.canSaveAs();
-    };
-
-    const auto modelFor = [&parts, isUpgrade](const ui::SaveAsRequest& request)
+    const auto modelFor = [&parts](const ui::SaveAsRequest& request)
     {
         const auto folder = parts.userPresets ? parts.userPresets() : std::filesystem::path();
-        return saveAsModel(folder, request, parts.session.path(), isUpgrade());
+        return saveAsModel(folder, request, parts.session.path());
     };
 
     auto afterSave = std::make_shared<std::function<void()>>();

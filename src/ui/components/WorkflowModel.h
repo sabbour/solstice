@@ -139,6 +139,14 @@ struct IconButtonModel
     bool compact { false };
 };
 
+/** An icon before the title of a ListRow. The label names the icon in the tooltip and the accessible description. */
+struct RowMarker
+{
+    Icon icon { Icon::Keys };
+    juce::String label; // for example "MPE preset"
+    std::uint32_t colour { tokens::colour::primaryInk }; // a token from tokens::colour. A disabled row uses disabledInk.
+};
+
 /** View model for ListRow. */
 struct ListRowModel
 {
@@ -155,6 +163,7 @@ struct ListRowModel
     bool busy { false };
     bool compact { false };
     int trailingWidth { 0 }; // width at the right end for a control that the owner puts over the row
+    std::optional<RowMarker> marker; // icon before the title. No marker shows no icon.
     std::optional<HelpModel> help; // help of the row. No help keeps the help that the owner set before.
 };
 

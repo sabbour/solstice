@@ -9,6 +9,9 @@
 #include <iomanip>
 #include <limits>
 #include <sstream>
+#include <string>
+#include <string_view>
+#include <utility>
 
 namespace solstice::ui
 {
@@ -340,14 +343,45 @@ std::string formatDisplayValue(
         : formatRawToken(spec, raw);
 }
 
+bool canAddControlField(
+    const solstice::preset::PresetDocument& document,
+    const ControlSpec& spec)
+{
+    const std::string_view id = spec.schemaId;
+    const auto& parameters = document.parameters();
+    const auto stored = [&parameters](std::string_view wanted) {
+        return std::find_if(parameters.begin(), parameters.end(),
+            [wanted](const auto& parameter) { return parameter.id == wanted; });
+    };
+    if (stored(id) != parameters.end())
+        return false;
+    constexpr std::string_view prefix { "Source " };
+    if (id.size() < prefix.size() + 2 || id.substr(0, prefix.size()) != prefix
+        || id[prefix.size()] < '1' || id[prefix.size()] > '6' || id[prefix.size() + 1] != ' ')
+        return true;
+    // The Source N Type indexes: 0 Wavetable, 1 Sampler, 2 Noise, 3 Granular. The FM and Ring Mod fields go with Wavetable.
+    constexpr std::pair<std::string_view, long> types[] {
+        { "Wavetable ", 0 }, { "FM ", 0 }, { "Ring Mod ", 0 }, { "Sampler ", 1 }, { "Noise ", 2 }, { "Granular ", 3 },
+    };
+    const auto suffix = id.substr(prefix.size() + 2);
+    for (const auto& [name, index] : types)
+        if (suffix.substr(0, name.size()) == name)
+        {
+            const auto type = stored(std::string(id.substr(0, prefix.size() + 2)) + "Type");
+            return type != parameters.end()
+                && std::lround(std::strtod(type->value.value.c_str(), nullptr)) == index;
+        }
+    return true;
+}
+
 namespace
 {
 // The value checks and the edit plan that the evidence-checked and the stored-only edits share.
+// A field that the document does not store gets a new PARAM record.
 solstice::preset::PlanResult planCheckedRawValue(
     const solstice::preset::PresetDocument& document,
     const ControlSpec& spec,
-    double raw,
-    bool storedOnly)
+    double raw)
 {
     if (!dependenciesHold(document, spec))
         return planningError("dependency", "A control dependency is not active.");
@@ -369,11 +403,13 @@ solstice::preset::PlanResult planCheckedRawValue(
         document.parameters().begin(),
         document.parameters().end(),
         [&spec](const auto& parameter) { return parameter.id == spec.schemaId; });
-    if (found == document.parameters().end() && storedOnly)
-        return planningError("missing-field", "The preset does not store this control.");
     if (found == document.parameters().end())
-        return solstice::preset::planParamValue(
+    {
+        if (!canAddControlField(document, spec))
+            return planningError("missing-field", "The source type of this field does not store it.");
+        return solstice::preset::planParamAdd(
             document, std::string(spec.schemaId), formatRawToken(spec, raw));
+    }
 
     const double current = std::strtod(found->value.value.c_str(), nullptr);
     const std::string token = matches(current, raw)
@@ -396,7 +432,7 @@ solstice::preset::PlanResult planControlRawValue(
         return planningError("read-only", "The control is read-only.");
     if (spec.evidence.empty())
         return planningError("missing-evidence", "The editable control has no evidence.");
-    return planCheckedRawValue(document, spec, raw, false);
+    return planCheckedRawValue(document, spec, raw);
 }
 
 solstice::preset::PlanResult planStoredControlRawValue(
@@ -406,7 +442,7 @@ solstice::preset::PlanResult planStoredControlRawValue(
 {
     if (spec.editability != Editability::Editable)
         return planningError("read-only", "The control is read-only.");
-    return planCheckedRawValue(document, spec, raw, true);
+    return planCheckedRawValue(document, spec, raw);
 }
 
 solstice::preset::PlanResult planControlDisplayValue(

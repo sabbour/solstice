@@ -696,6 +696,18 @@ TEST_CASE("Two notes on one pitch from two inputs show two sets of marks")
     CHECK(keyboard.keyBounds(60).contains(external));
 
     const auto image = keyboard.createComponentSnapshot(keyboard.getLocalBounds(), true, 1.0f);
+    const auto containsColour = [&image](const std::uint32_t expected)
+    {
+        for (int y = 0; y < image.getHeight(); ++y)
+            for (int x = 0; x < image.getWidth(); ++x)
+                if (image.getPixelAt(x, y).getARGB() == expected)
+                    return true;
+        return false;
+    };
+    CHECK(containsColour(tokens::colour::strike));
+    CHECK(containsColour(tokens::colour::press));
+    CHECK(containsColour(tokens::colour::glide));
+    CHECK(containsColour(tokens::colour::slide));
     for (const auto lane : { local, external })
     {
         const auto pixel = image.getPixelAt(juce::roundToInt(lane.getCentreX()), juce::roundToInt(lane.getBottom()) - 3);
@@ -712,6 +724,18 @@ TEST_CASE("Two notes on one pitch from two inputs show two sets of marks")
     CHECK_FALSE(keyboard.feedbackBounds(0).isEmpty());
     CHECK(keyboard.feedbackBounds(1).isEmpty());
     CHECK(keyboard.feedbackBounds(2).isEmpty());
+    const auto releasedImage =
+        keyboard.createComponentSnapshot(keyboard.getLocalBounds(), true, 1.0f);
+    const auto containsLift = [&releasedImage]
+    {
+        for (int y = 0; y < releasedImage.getHeight(); ++y)
+            for (int x = 0; x < releasedImage.getWidth(); ++x)
+                if (releasedImage.getPixelAt(x, y).getARGB()
+                    == tokens::colour::lift)
+                    return true;
+        return false;
+    };
+    CHECK(containsLift());
 }
 
 TEST_CASE("The mouse and the first finger play separate gestures")

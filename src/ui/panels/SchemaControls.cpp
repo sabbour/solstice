@@ -49,14 +49,18 @@ ControlValues documentControlValues(const solstice::preset::PresetDocument& docu
         const auto found = parameters.find(spec.schemaId);
 
         if (found == parameters.end())
+        {
             field.present = false;
+            // A control drag of a missing field starts at the default.
+            field.raw = spec.fixtureValue;
+        }
         else
         {
             field.token = specText(found->second->value.value);
             // juce::String reads the decimal without the C locale, so the token "0.5" always gives 0.5.
             field.raw = field.token.getDoubleValue();
-            field.dependenciesHold = dependenciesHold(document, spec);
         }
+        field.dependenciesHold = dependenciesHold(document, spec);
 
         values.emplace(specText(spec.schemaId), std::move(field));
     };
@@ -146,8 +150,8 @@ void SchemaControlGrid::setValues(const ControlValues& values, bool enabled)
         model.label = entry.label;
         model.enabled = model.enabled && enabled;
         setControlModel(*entry.control, std::move(model));
-        // The editor offers no control for a field that the preset does not have.
-        entry.control->setVisible(field.present);
+        // The editor offers no control for a field that the preset does not have and that an edit cannot add.
+        entry.control->setVisible(field.present || field.settable);
     }
 
     resized();

@@ -99,12 +99,10 @@ PresetMetadata saveAsMetadata(const ui::SaveAsRequest& request)
 ui::SaveAsModel saveAsModel(
     const std::filesystem::path& myPresets,
     const ui::SaveAsRequest& request,
-    const std::optional<std::filesystem::path>& openFile,
-    const bool upgrade)
+    const std::optional<std::filesystem::path>& openFile)
 {
     ui::SaveAsModel model;
     model.request = request;
-    model.upgrade = upgrade;
     if (!validName(request.name, model.error))
         return model;
     if (myPresets.empty())
@@ -138,17 +136,6 @@ ui::SaveAsModel saveAsModel(
     if (error)
     {
         model.error = pathTextError(error);
-        return model;
-    }
-    if (upgrade)
-    {
-        model.mode = ui::SaveAsMode::SaveAs;
-        if (exists)
-        {
-            model.error = "A preset with this name exists. Choose a different name.";
-            return model;
-        }
-        model.available = true;
         return model;
     }
     model.mode = exists ? ui::SaveAsMode::Update : ui::SaveAsMode::SaveAs;

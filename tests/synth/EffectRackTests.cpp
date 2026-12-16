@@ -7,6 +7,7 @@
 #include <cmath>
 #include <memory>
 #include <tuple>
+#include <utility>
 
 namespace
 {
@@ -50,6 +51,11 @@ bool hasAudio (const std::array<float, Frames>& samples)
 }
 
 constexpr double pi = 3.14159265358979323846;
+static_assert (! noexcept (EffectRack (std::declval<const EffectRackConfig&>())));
+static_assert (noexcept (std::declval<EffectRack&>().reset()));
+static_assert (noexcept (std::declval<EffectRack&>().processBlock (
+    static_cast<float*> (nullptr), static_cast<float*> (nullptr),
+    static_cast<float*> (nullptr), static_cast<float*> (nullptr), 0)));
 
 template<std::size_t Frames>
 void sine (std::array<float, Frames>& samples, double frequency, double sampleRate)
@@ -115,6 +121,39 @@ TEST_CASE("all 12 Utility Gain slots change the correct lane")
     }
 }
 
+TEST_CASE("delay storage preflight counts every delay type")
+{
+    using solstice::synth::maximumSimpleDelayRackFrames;
+    using solstice::synth::maximumSimpleDelayRingFrames;
+    using solstice::synth::planSimpleDelayStorage;
+
+    for (const auto type :
+         {EffectType::ModelDelay, EffectType::GrainDelay})
+    {
+        CAPTURE(static_cast<int> (type));
+        EffectRackConfig config;
+        auto& full = config.slots[0];
+        full.type = EffectType::SimpleDelay;
+        full.enabled = true;
+        full.delay.length = {1.0, 1.0};
+        full.delay.sync = true;
+        full.delay.link = true;
+        auto& second = config.slots[1];
+        second.type = type;
+        second.enabled = true;
+        second.delay.length = {0.0, 0.0};
+        second.grainDelay.time = 0.0;
+
+        const auto one = planSimpleDelayStorage (config, 384000.0);
+        CHECK_FALSE(one.valid);
+        CHECK(one.exceededSlot == 2);
+        CHECK(one.totalFrames == maximumSimpleDelayRingFrames);
+        CHECK(one.totalFrames == maximumSimpleDelayRackFrames);
+        CHECK_THROWS_AS (EffectRack (config, 384000.0),
+                         solstice::synth::EffectRackStorageError);
+    }
+}
+
 TEST_CASE("effect slots run in stored order inside each lane")
 {
     EffectRackConfig config;
@@ -161,6 +200,61 @@ TEST_CASE("effects bypass leaves both lane buffers unchanged")
     process (config, lanes);
     CHECK(lanes.fx1Left == expected.fx1Left);
     CHECK(lanes.fx2Left == expected.fx2Left);
+}
+
+TEST_CASE("Compressor tracks the stereo average across blocks and resets its detector")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& slot = config.slots[0];
+    slot.type = EffectType::Compressor;
+    slot.enabled = true;
+    slot.compressor.threshold = 2.0F / 3.0F;
+    slot.compressor.ratio = 0.0F;
+    slot.compressor.attack = 0.0F;
+    slot.compressor.release = 0.0F;
+    EffectRack rack (config, 10000.0);
+    const auto block = [&] (float left, float right)
+    {
+        LaneBuffer<100> lanes;
+        lanes.fx1Left.fill (left);
+        lanes.fx1Right.fill (right);
+        rack.processBlock (lanes.fx1Left.data(), lanes.fx1Right.data(),
+                           lanes.fx2Left.data(), lanes.fx2Right.data(), 100);
+        return lanes;
+    };
+
+    // At 10 kHz, one sample halves the attack error. A full block halves the release error.
+    const auto loud = block (0.75F, 0.25F);
+    CHECK(loud.fx1Left.front() == doctest::Approx (0.3741805));
+    CHECK(loud.fx1Right.front() == doctest::Approx (0.1285789));
+    CHECK(loud.fx1Left.back() == doctest::Approx (0.3267675));
+    const auto side = block (0.125F, -0.125F);
+    CHECK(side.fx1Left.back() == doctest::Approx (0.0720765));
+    CHECK(side.fx1Right.back() == -side.fx1Left.back());
+    rack.reset();
+    CHECK(block (0.75F, 0.25F).fx1Left == loud.fx1Left);
+}
+
+TEST_CASE("Compressor applies both gains and soft clipping before the dry mix")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& slot = config.slots[11];
+    slot.type = EffectType::Compressor;
+    slot.enabled = true;
+    slot.compressor.inGain = 0.5F;
+    slot.compressor.outGain = 0.5F;
+    for (const auto mix : {0.0F, 0.5F, 1.0F})
+    {
+        slot.compressor.dryWet = mix;
+        Lanes lanes;
+        lanes.fx2Left.fill (0.125F);
+        lanes.fx2Right.fill (-0.01F);
+        process (config, lanes);
+        CHECK(lanes.fx2Left.front() == doctest::Approx (0.125 + mix * (0.9999843 - 0.125)));
+        CHECK(lanes.fx2Right.front() == doctest::Approx (-0.01 - mix * 0.298947));
+    }
 }
 
 TEST_CASE("Bitcrusher reduces sample rate and amplitude resolution")
@@ -470,7 +564,8 @@ TEST_CASE("implemented effects accept a deterministic musical note and release t
     for (const auto type : {EffectType::Bitcrusher, EffectType::SimpleDistortion,
                             EffectType::Equalizer, EffectType::Chorus,
                             EffectType::RoomReverb, EffectType::Filter,
-                            EffectType::SimpleDelay, EffectType::UtilityGain})
+                            EffectType::SimpleDelay, EffectType::ModelDelay,
+                            EffectType::GrainDelay, EffectType::UtilityGain})
     {
         CAPTURE(static_cast<int> (type));
         EffectRackConfig config;
@@ -672,5 +767,575 @@ TEST_CASE("Room Reverb Dry Wet follows the sample mix law")
             0.5F * (dry->fx1Left[frame] + wet->fx1Left[frame])).epsilon (1.0e-5));
         CHECK(half->fx1Right[frame] == doctest::Approx (
             0.5F * (dry->fx1Right[frame] + wet->fx1Right[frame])).epsilon (1.0e-5));
+    }
+    for (const auto type : {EffectType::RoomReverb, EffectType::BigReverb})
+    {
+        EffectRackConfig config;
+        config.routing = EffectRouting::Parallel;
+        config.slots[6].type = type;
+        config.slots[6].enabled = true;
+        LaneBuffer<16384> lanes;
+        lanes.fx2Left[0] = 1.0F;
+        process (config, lanes);
+        CHECK_FALSE(hasAudio (lanes.fx1Left));
+        CHECK(hasAudio (lanes.fx2Left));
+    }
+}
+
+TEST_CASE("Model Delay filters wet audio and can send feedback to the other channel")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& effect = config.slots[0];
+    effect.type = EffectType::ModelDelay;
+    effect.enabled = true;
+    effect.delay.length = {0.0, 0.0};
+    effect.modelDelay.wet = 1.0;
+    effect.modelDelay.feedback = 0.5;
+    effect.modelDelay.pingPong = true;
+    effect.modelDelay.lowPass = 1.0;
+    LaneBuffer<256> echoes;
+    echoes.fx1Left[0] = 1.0F;
+    process (config, echoes);
+    CHECK(echoes.fx1Left[0] == 0.0F);
+    CHECK(echoes.fx1Left[1] > 0.1F);
+    CHECK(echoes.fx1Right[2] > 0.01F);
+    CHECK(echoes.fx1Left[3] > 0.05F);
+
+    effect.modelDelay.drive = 1.0;
+    LaneBuffer<256> driven;
+    driven.fx1Left[0] = 0.01F;
+    process (config, driven);
+    CHECK(driven.fx1Left[1] > 0.01F);
+    CHECK(driven.fx1Right[2] > 0.01F);
+
+    effect.modelDelay.drive = 0.0;
+    effect.modelDelay.lowPass = 0.2;
+    effect.modelDelay.feedback = 0.0;
+    LaneBuffer<4096> low, high;
+    sine (low.fx1Left, 40.0, 48000.0);
+    sine (high.fx1Left, 8000.0, 48000.0);
+    process (config, low);
+    process (config, high);
+    CHECK(rms (high.fx1Left, 512) < 0.1 * rms (low.fx1Left, 512));
+}
+
+TEST_CASE("Model Delay uses the measured full-range transfer at 48 kHz")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& effect = config.slots[0];
+    effect.type = EffectType::ModelDelay;
+    effect.enabled = true;
+    effect.delay.length = {0.02, 0.02};
+    effect.modelDelay.wet = 1.0;
+    effect.modelDelay.feedback = 0.0;
+    LaneBuffer<2048> lanes;
+    lanes.fx1Left[0] = 0.1F;
+    process (config, lanes);
+    CHECK(lanes.fx1Left[1919] == 0.0F);
+    CHECK(lanes.fx1Left[1920] == doctest::Approx (0.0318756).epsilon (1.0e-5));
+    CHECK(lanes.fx1Left[1921] == doctest::Approx (0.0732050).epsilon (1.0e-5));
+    CHECK(lanes.fx1Right[1921] == doctest::Approx (-0.000275188).epsilon (1.0e-5));
+}
+
+TEST_CASE("Model Delay Ping Pong returns the right channel after DC removal")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& effect = config.slots[0];
+    effect.type = EffectType::ModelDelay;
+    effect.enabled = true;
+    effect.delay.length = {0.02, 0.02};
+    effect.modelDelay.wet = 1.0;
+    effect.modelDelay.pingPong = true;
+    LaneBuffer<4096> direct, feedback;
+    direct.fx1Left[0] = feedback.fx1Left[0] = 0.1F;
+    effect.modelDelay.feedback = 0.0;
+    process (config, direct);
+    effect.modelDelay.feedback = 0.5;
+    process (config, feedback);
+
+    constexpr std::size_t echo = 1920;
+    CHECK(feedback.fx1Left[echo + 1] == direct.fx1Left[echo + 1]);
+    // The shared DC state sends a small right signal back before the third echo.
+    CHECK(feedback.fx1Left[2 * echo + 3] - direct.fx1Left[2 * echo + 3]
+          == doctest::Approx (-0.0000326765).epsilon (1.0e-4));
+}
+
+TEST_CASE("Model Delay uses the measured zero-length wet state")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& effect = config.slots[0];
+    effect.type = EffectType::ModelDelay;
+    effect.enabled = true;
+    effect.delay.length = {0.0, 0.0};
+    effect.modelDelay.wet = 0.5;
+    effect.modelDelay.feedback = 0.0;
+    LaneBuffer<8> lanes;
+    lanes.fx1Left[0] = 1.0F;
+    process (config, lanes);
+    CHECK(lanes.fx1Left[0] == 0.5F);
+    CHECK(lanes.fx1Left[1] == doctest::Approx (0.0399467).epsilon (1.0e-5));
+    CHECK(lanes.fx1Left[2] == doctest::Approx (0.0878986).epsilon (1.0e-5));
+}
+
+TEST_CASE("Model Delay applies measured Input Gain softening")
+{
+    const auto render = [] (double inputGain)
+    {
+        EffectRackConfig config;
+        config.routing = EffectRouting::Parallel;
+        auto& effect = config.slots[0];
+        effect.type = EffectType::ModelDelay;
+        effect.enabled = true;
+        effect.delay.length = {0.0, 0.0};
+        effect.modelDelay.inputGain = inputGain;
+        effect.modelDelay.wet = 1.0;
+        effect.modelDelay.feedback = 0.0;
+        LaneBuffer<8> lanes;
+        lanes.fx1Left[0] = 1.0F;
+        process (config, lanes);
+        return std::array<float, 2> {lanes.fx1Left[1], lanes.fx1Left[2]};
+    };
+    CHECK(render (0.5)[0] == doctest::Approx (0.385371).epsilon (1.0e-5));
+    CHECK(render (0.5)[1] == doctest::Approx (0.808205).epsilon (1.0e-5));
+    CHECK(render (1.0)[0] == doctest::Approx (0.390068).epsilon (1.0e-5));
+    CHECK(render (1.0)[1] == doctest::Approx (0.814348).epsilon (1.0e-5));
+}
+
+TEST_CASE("Model Delay keeps its transfer continuous across rates and near defaults")
+{
+    const auto render = [] (double rate, double lowPass, double highPass, double slew)
+    {
+        EffectRackConfig config;
+        config.routing = EffectRouting::Parallel;
+        auto& effect = config.slots[0];
+        effect.type = EffectType::ModelDelay;
+        effect.enabled = true;
+        effect.delay.length = {0.0, 0.0};
+        effect.modelDelay.wet = 1.0;
+        effect.modelDelay.feedback = 0.0;
+        effect.modelDelay.lowPass = lowPass;
+        effect.modelDelay.highPass = highPass;
+        effect.modelDelay.slew = slew;
+        LaneBuffer<8> lanes;
+        lanes.fx1Left[0] = 1.0F;
+        process (config, lanes, rate);
+        return lanes.fx1Left[1];
+    };
+    const auto defaultValue = render (48000.0, 1.0, 0.0, 0.5);
+    CHECK(defaultValue == doctest::Approx (0.262424).epsilon (1.0e-5));
+    CHECK(std::isfinite (render (44100.0, 1.0, 0.0, 0.5)));
+    CHECK(std::isfinite (render (96000.0, 1.0, 0.0, 0.5)));
+    CHECK(render (48000.0, 1.0 - 1.0e-9, 0.0, 0.5)
+          == doctest::Approx (defaultValue).epsilon (1.0e-7));
+    CHECK(render (48000.0, 1.0, 1.0e-9, 0.5)
+          == doctest::Approx (defaultValue).epsilon (1.0e-7));
+    CHECK(render (48000.0, 1.0, 0.0, 0.5 - 1.0e-9)
+          == doctest::Approx (defaultValue).epsilon (1.0e-7));
+}
+
+TEST_CASE("Model Delay applies Drive after the measured transfer")
+{
+    const auto driveRender = [] (double drive)
+    {
+        EffectRackConfig config;
+        config.routing = EffectRouting::Parallel;
+        auto& effect = config.slots[0];
+        effect.type = EffectType::ModelDelay;
+        effect.enabled = true;
+        effect.delay.length = {0.0, 0.0};
+        effect.modelDelay.drive = drive;
+        effect.modelDelay.wet = 1.0;
+        effect.modelDelay.feedback = 0.0;
+        LaneBuffer<8> lanes;
+        lanes.fx1Left[0] = 1.0F;
+        process (config, lanes);
+        return lanes.fx1Left[1];
+    };
+    CHECK(driveRender (0.0) == doctest::Approx (0.262424).epsilon (1.0e-5));
+    CHECK(driveRender (0.5)
+        == doctest::Approx (0.772871).epsilon (1.0e-5));
+    CHECK(driveRender (1.0)
+        == doctest::Approx (1.53246).epsilon (1.0e-5));
+    CHECK(driveRender (1.0e-9)
+        == doctest::Approx (driveRender (0.0)).epsilon (1.0e-8));
+}
+
+TEST_CASE("Model Delay ping pong injects mono audio left and alternates feedback")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& effect = config.slots[0];
+    effect.type = EffectType::ModelDelay;
+    effect.enabled = true;
+    effect.delay.length = {0.0, 0.0};
+    effect.modelDelay.wet = 1.0;
+    effect.modelDelay.feedback = 0.5;
+    effect.modelDelay.pingPong = true;
+    effect.modelDelay.lowPass = 1.0;
+    LaneBuffer<8> lanes;
+    lanes.fx1Left[0] = 1.0F;
+    process (config, lanes);
+    CHECK(lanes.fx1Left[1] > 0.1F);
+    CHECK(std::abs (lanes.fx1Right[1]) < 1.0e-3F);
+    CHECK(lanes.fx1Left[2] > 0.0F);
+    CHECK(lanes.fx1Right[2] > 0.01F);
+}
+
+TEST_CASE("Model Delay ping pong right line repeats the left output without feedback")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& effect = config.slots[0];
+    effect.type = EffectType::ModelDelay;
+    effect.enabled = true;
+    effect.delay.length = {0.02, 0.02};
+    effect.modelDelay.wet = 1.0;
+    effect.modelDelay.feedback = 0.0;
+    effect.modelDelay.pingPong = true;
+    LaneBuffer<8192> lanes;
+    lanes.fx1Left[0] = 1.0F;
+    process (config, lanes);
+    constexpr std::size_t length = 1920;
+    const auto energy = [] (const std::array<float, 8192>& samples, std::size_t pass)
+    {
+        double sum = 0.0;
+        for (std::size_t i = pass * length; i < (pass + 1) * length; ++i)
+            sum += double (samples[i]) * samples[i];
+        return sum;
+    };
+    const auto firstLeft = energy (lanes.fx1Left, 1);
+    CHECK(firstLeft > 0.01);
+    CHECK(energy (lanes.fx1Right, 1) < 1.0e-3 * firstLeft);
+    CHECK(energy (lanes.fx1Right, 2) > 0.1 * firstLeft);
+    CHECK(energy (lanes.fx1Left, 3) < 0.05 * firstLeft);
+}
+
+TEST_CASE("Model Delay ping pong separates mono injection from crossfeed")
+{
+    constexpr std::size_t length = 1920;
+    const auto render = [] (bool rightInput, double feedback)
+    {
+        EffectRackConfig config;
+        config.routing = EffectRouting::Parallel;
+        auto& effect = config.slots[0];
+        effect.type = EffectType::ModelDelay;
+        effect.enabled = true;
+        effect.delay.length = {0.02, 0.02};
+        effect.modelDelay.wet = 1.0;
+        effect.modelDelay.feedback = feedback;
+        effect.modelDelay.pingPong = true;
+        LaneBuffer<8192> lanes;
+        lanes.fx1Left[0] = rightInput ? 0.0F : 1.0F;
+        lanes.fx1Right[0] = rightInput ? 1.0F : 0.0F;
+        process (config, lanes);
+        return lanes;
+    };
+    const auto energy = [] (const std::array<float, 8192>& samples, std::size_t pass)
+    {
+        double sum = 0.0;
+        for (std::size_t i = pass * length; i < (pass + 1) * length; ++i)
+            sum += double (samples[i]) * samples[i];
+        return sum;
+    };
+    const auto leftInput = render (false, 0.0);
+    const auto rightInput = render (true, 0.0);
+    const auto firstLeft = energy (leftInput.fx1Left, 1);
+    CHECK(firstLeft > 0.01);
+    CHECK(energy (rightInput.fx1Left, 1) > 0.01);
+    CHECK(energy (leftInput.fx1Right, 1) < 1.0e-3 * firstLeft);
+    CHECK(energy (leftInput.fx1Right, 2) > 0.1 * firstLeft);
+    CHECK(energy (rightInput.fx1Right, 1) < 1.0e-3 * firstLeft);
+    CHECK(energy (rightInput.fx1Right, 2) > 0.1 * firstLeft);
+    CHECK(energy (leftInput.fx1Left, 3) < 1.0e-3 * firstLeft);
+
+    const auto feedback = render (false, 0.5);
+    CHECK(energy (feedback.fx1Left, 3) > 0.01 * firstLeft);
+}
+
+TEST_CASE("Grain Delay keeps independent dry and wet paths and resets its grains and history")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& effect = config.slots[0];
+    effect.type = EffectType::GrainDelay;
+    effect.enabled = true;
+    effect.grainDelay.time = 0.02;
+    effect.grainDelay.dry = 0.0;
+    effect.grainDelay.wet = 1.0;
+    effect.grainDelay.detune = 0.5;
+    effect.grainDelay.pitch = 0.75;
+    LaneBuffer<4096> input;
+    sine (input.fx1Left, 440.0, 8000.0);
+    const auto render = [&] (EffectRack& rack, auto audio)
+    {
+        constexpr std::size_t split = 319;
+        for (const auto [start, count] :
+             {std::pair {std::size_t (0), split}, {split, 4096 - split}})
+            rack.processBlock (audio.fx1Left.data() + start, audio.fx1Right.data() + start,
+                               audio.fx2Left.data() + start, audio.fx2Right.data() + start,
+                               count);
+        return audio;
+    };
+    EffectRack rack (config, 8000.0);
+    const auto wet = render (rack, input);
+    CHECK(wet.fx1Left[10] == 0.0F);
+    CHECK(rms (wet.fx1Left, 1024) > 0.01);
+    CHECK(wet.fx1Left != input.fx1Left);
+    rack.reset();
+    CHECK_FALSE(hasAudio (render (rack, LaneBuffer<4096> {}).fx1Left));
+    rack.reset();
+    CHECK(render (rack, input).fx1Left == wet.fx1Left);
+    effect.grainDelay.dry = 0.5;
+    effect.grainDelay.wet = 0.0;
+    process (config, input, 8000.0);
+    CHECK(input.fx1Left[10] == doctest::Approx (0.333870451 * 0.25
+        * std::sin (2.0 * pi * 440.0 * 10.0 / 8000.0)));
+}
+
+TEST_CASE("Grain Delay Pitch maps the stored maximum to one octave up")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& effect = config.slots[0];
+    effect.type = EffectType::GrainDelay;
+    effect.enabled = true;
+    effect.grainDelay.time = 0.02;
+    effect.grainDelay.rate = 0.2;
+    effect.grainDelay.dry = 0.0;
+    effect.grainDelay.wet = 1.0;
+    effect.grainDelay.pitch = 1.0;
+    LaneBuffer<8192> lanes;
+    sine (lanes.fx1Left, 440.0, 8000.0);
+    process (config, lanes, 8000.0);
+    const auto energy = [&] (double frequency)
+    {
+        double sineSum = 0.0, cosineSum = 0.0;
+        for (std::size_t frame = 0; frame < lanes.fx1Left.size(); ++frame)
+        {
+            const auto angle = 2.0 * pi * frequency * static_cast<double> (frame) / 8000.0;
+            sineSum += lanes.fx1Left[frame] * std::sin (angle);
+            cosineSum += lanes.fx1Left[frame] * std::cos (angle);
+        }
+        return std::sqrt (sineSum * sineSum + cosineSum * cosineSum);
+    };
+    CHECK(energy (880.0) > 2.0 * energy (440.0));
+}
+
+TEST_CASE("Grain Delay Rate zero creates no wet grains")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& effect = config.slots[0];
+    effect.type = EffectType::GrainDelay;
+    effect.enabled = true;
+    effect.grainDelay.rate = 0.0;
+    effect.grainDelay.dry = 0.0;
+    effect.grainDelay.wet = 1.0;
+    LaneBuffer<4096> lanes;
+    sine (lanes.fx1Left, 440.0, 48000.0);
+    process (config, lanes);
+    CHECK_FALSE(hasAudio (lanes.fx1Left));
+    CHECK_FALSE(hasAudio (lanes.fx1Right));
+}
+
+TEST_CASE("Grain Delay Time moves its minimum grain tap from 1/15 second")
+{
+    const auto render = [] (double time)
+    {
+        EffectRackConfig config;
+        config.routing = EffectRouting::Parallel;
+        auto& effect = config.slots[0];
+        effect.type = EffectType::GrainDelay;
+        effect.enabled = true;
+        effect.grainDelay.time = time;
+        effect.grainDelay.rate = 0.2;
+        effect.grainDelay.density = 1.0;
+        effect.grainDelay.dry = 0.0;
+        effect.grainDelay.wet = 1.0;
+        effect.grainDelay.pitch = 1.0;
+        LaneBuffer<16384> lanes;
+        lanes.fx1Left[0] = 1.0F;
+        process (config, lanes);
+        return rms (lanes.fx1Left);
+    };
+    CHECK(render (0.0) > 0.0);
+    CHECK(render (1.0) == 0.0);
+}
+
+TEST_CASE("Grain Delay tempo sync keeps the reference silent in the proof window")
+{
+    const auto firstEcho = [] (double bpm)
+    {
+        EffectRackConfig config;
+        config.routing = EffectRouting::Parallel;
+        auto& effect = config.slots[0];
+        effect.type = EffectType::GrainDelay;
+        effect.enabled = true;
+        effect.delay.sync = true;
+        effect.grainDelay.time = 0.375;
+        effect.grainDelay.rate = 0.05;
+        effect.grainDelay.density = 1.0;
+        effect.grainDelay.dry = 0.0;
+        effect.grainDelay.wet = 1.0;
+        effect.grainDelay.pitch = 0.5;
+        effect.grainDelay.spread = 0.0;
+        effect.grainDelay.detune = 0.0;
+        LaneBuffer<20000> lanes;
+        lanes.fx1Left[0] = 1.0F;
+        process (config, lanes, 48000.0, bpm);
+        return hasAudio (lanes.fx1Left);
+    };
+    CHECK_FALSE(firstEcho (120.0));
+    CHECK_FALSE(firstEcho (60.0));
+}
+
+TEST_CASE("Big Reverb Density raises the late stereo spread")
+{
+    const auto spread = [] (float density)
+    {
+        EffectRackConfig config;
+        config.routing = EffectRouting::Parallel;
+        auto& slot = config.slots[0];
+        slot.type = EffectType::BigReverb;
+        slot.enabled = true;
+        slot.bigReverb.density = density;
+        slot.bigReverb.decay = 1.0F;
+        slot.bigReverb.stereoWidth = 1.0F;
+        slot.bigReverb.dryWet = 1.0F;
+        LaneBuffer<32768> lanes;
+        lanes.fx1Left[0] = 1.0F;
+        process (config, lanes);
+        double mid = 0.0, side = 0.0;
+        for (std::size_t frame = 1024; frame < lanes.fx1Left.size(); ++frame)
+        {
+            const auto middle =
+                0.5 * static_cast<double> (lanes.fx1Left[frame] + lanes.fx1Right[frame]);
+            const auto difference =
+                0.5 * static_cast<double> (lanes.fx1Left[frame] - lanes.fx1Right[frame]);
+            mid += middle * middle;
+            side += difference * difference;
+        }
+        return std::sqrt (side / mid);
+    };
+    CHECK(spread (1.0F) > 1.08 * spread (0.0F));
+}
+
+TEST_CASE("Big Reverb keeps independent late comb inputs")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& slot = config.slots[0];
+    slot.type = EffectType::BigReverb;
+    slot.enabled = true;
+    slot.bigReverb.preDelay = 0.0F;
+    slot.bigReverb.earlyGain = 0.0F;
+    slot.bigReverb.lateGain = 1.0F;
+    slot.bigReverb.stereoWidth = 1.0F;
+    slot.bigReverb.dryWet = 1.0F;
+    LaneBuffer<2048> lanes;
+    lanes.fx1Left[0] = 1.0F;
+    process (config, lanes);
+    constexpr std::size_t leftComb = 1214;
+    constexpr std::size_t rightComb = 1254;
+    CHECK(lanes.fx1Left[leftComb] > 0.0F);
+    CHECK(std::abs (lanes.fx1Right[rightComb]) > 1.0e-5F);
+}
+
+TEST_CASE("Big Reverb preserves its measured direct transfer gain")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& slot = config.slots[0];
+    slot.type = EffectType::BigReverb;
+    slot.enabled = true;
+    slot.bigReverb.dryWet = 1.0F;
+    LaneBuffer<256> lanes;
+    lanes.fx1Left[0] = 1.0F;
+    process (config, lanes);
+    CHECK(lanes.fx1Left[0] == doctest::Approx (0.261769).epsilon (1.0e-5));
+    CHECK(lanes.fx1Right[0] == doctest::Approx (-0.023803763).epsilon (1.0e-5));
+}
+
+TEST_CASE("Big Reverb pre-delays the early path separately from the late path")
+{
+    const auto firstReflection = [] (float earlyGain, float lateGain)
+    {
+        EffectRackConfig config;
+        config.routing = EffectRouting::Parallel;
+        auto& slot = config.slots[0];
+        slot.type = EffectType::BigReverb;
+        slot.enabled = true;
+        slot.bigReverb.earlyGain = earlyGain;
+        slot.bigReverb.lateGain = lateGain;
+        slot.bigReverb.dryWet = 1.0F;
+        LaneBuffer<16384> lanes;
+        lanes.fx1Left[0] = 1.0F;
+        process (config, lanes);
+        const auto found = std::find_if (
+            lanes.fx1Left.begin() + 1, lanes.fx1Left.end(),
+            [] (float sample) { return sample != 0.0F; });
+        return static_cast<std::size_t> (found - lanes.fx1Left.begin());
+    };
+    CHECK(firstReflection (1.0F, 0.0F) == 3072);
+    CHECK(firstReflection (0.0F, 1.0F) == 2800);
+}
+
+TEST_CASE("Big Reverb late taps contribute a cross-channel impulse")
+{
+    const auto render = [] (float lateGain)
+    {
+        EffectRackConfig config;
+        config.routing = EffectRouting::Parallel;
+        auto& slot = config.slots[0];
+        slot.type = EffectType::BigReverb;
+        slot.enabled = true;
+        slot.bigReverb.earlyGain = 0.0F;
+        slot.bigReverb.lateGain = lateGain;
+        slot.bigReverb.dryWet = 1.0F;
+        LaneBuffer<8192> lanes;
+        lanes.fx1Left[0] = 1.0F;
+        process (config, lanes);
+        return lanes;
+    };
+    const auto dry = render (0.0F);
+    const auto wet = render (1.0F);
+    CHECK(wet.fx1Right[4200] - dry.fx1Right[4200]
+          == doctest::Approx (0.050321).epsilon (1.0e-3));
+}
+
+TEST_CASE("Room and Big Reverb Dry Wet follows the sample mix law")
+{
+    for (const auto type : {EffectType::RoomReverb, EffectType::BigReverb})
+    {
+        CAPTURE(static_cast<int> (type));
+        const auto render = [type] (float dryWet)
+        {
+            EffectRackConfig config;
+            config.routing = EffectRouting::Parallel;
+            auto& slot = config.slots[0];
+            slot.type = type;
+            slot.enabled = true;
+            slot.roomReverb.dryWet = dryWet;
+            slot.bigReverb.dryWet = dryWet;
+            auto lanes = std::make_unique<LaneBuffer<16384>>();
+            sine (lanes->fx1Left, 440.0, 48000.0);
+            lanes->fx1Right = lanes->fx1Left;
+            process (config, *lanes);
+            return lanes;
+        };
+        const auto dry = render (0.0F);
+        const auto half = render (0.5F);
+        const auto wet = render (1.0F);
+        for (std::size_t frame = 0; frame < dry->fx1Left.size(); ++frame)
+        {
+            CHECK(half->fx1Left[frame] == doctest::Approx (
+                0.5F * (dry->fx1Left[frame] + wet->fx1Left[frame])).epsilon (1.0e-5));
+            CHECK(half->fx1Right[frame] == doctest::Approx (
+                0.5F * (dry->fx1Right[frame] + wet->fx1Right[frame])).epsilon (1.0e-5));
+        }
     }
 }

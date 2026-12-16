@@ -117,7 +117,7 @@ The keytracking piano shows two sounding notes with the Strike, Press, Glide, an
 - **Regions:** top bar, library and Soundpacks, FILTERS, preset list, PRESET INFO, piano, read-only banner, unsaved dialog, SAVE AS panel
 - **States:** browse, selected row, favorite, play-only, read-only editor, unsaved dialog, Save As, Update
 
-The browser replaces the top panel and the lower workspace. The top bar stays, and the three editor tabs show as unselected. The four columns are the Soundpacks, `FILTERS`, the preset list, and `PRESET INFO`. A `C-2` to `C8` piano spans the bottom. The `MPE` chip is on, so the count shows `1`. User presets show the person icon after the type icon.
+The browser replaces the top panel and the lower workspace. The top bar stays, and the three editor tabs show as unselected. The four columns are the Soundpacks, `FILTERS`, the preset list, and `PRESET INFO`. A `C-2` to `C8` piano spans the bottom. The `MPE` chip is on, so the count shows `1`. Each row shows the `MPE` type icon, piano keys with black keys. A `Standard` row shows piano keys with no black keys. User presets show the person icon after the type icon.
 
 One click on a preset row loads it. If the current preset has edits, Solstice opens the unsaved dialog first. Soundpack tiles use abstract Solstice art.
 

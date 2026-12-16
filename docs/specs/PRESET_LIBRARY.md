@@ -25,7 +25,7 @@ Installed Soundpacks and Equator 1 presets are outside the library. Equator 1 pr
 
 The preset name in the top bar opens the [preset browser](EDITOR_UI.md#preset-browser). The browser lists the presets of both sources in one list. In the `LOCATION` filter, `Factory` selects the Equator2 Factory Library and `User` selects My presets. The `Soundpacks` location and the `Equator` engine match no preset, because those sources are outside the library. The pack tiles show the factory collections, which are the first folders under the Factory Library.
 
-The type comes from the last root tag of the preset: `5D` is `MPE` and `2D` is `Standard`. Studio Player marks the type from this tag and ignores the folder, as the [Soundpack format](SOUNDPACK_FORMAT.md#preset-type) records. A preset with neither tag shows no type. In the Factory Library, the tag and the folder agree for each preset.
+The type comes from the last root tag of the preset: `5D` is `MPE` and `2D` is `Standard`. Studio Player marks the type from this tag and ignores the folder, as the [Soundpack format](SOUNDPACK_FORMAT.md#preset-type) records. Solstice also ignores the folder and the preset name, so a preset named `init MPE` with the `2D` tag shows as `Standard`. The type sets the type icon of the row in the browser list. A preset with neither tag shows no type and no type icon. In the Factory Library, the tag and the folder agree for each preset.
 
 The search field filters the list by preset name. Inside one filter group, a preset matches any selected chip. Across groups, a preset must match each group that has a selection. The tag chips match the root tags of the preset. The list sorts by name, and the sort control switches to the last modified date. If the current preset is in one of the two folders, its row is highlighted and visible when you open the browser.
 
@@ -33,7 +33,7 @@ Solstice reads the two folders in a background job when the editor opens. The li
 
 ### Play a preset
 
-When you select a row, Solstice loads that preset into the hosted plugin and shows its values in the editor. Each control, source, and graph shows the loaded preset. No value or preview from the previous preset or from the layout sample stays. The status in the top bar shows `VST3 Loading` until the plugin plays the new preset. Then it shows `VST3 Ready`. You can then play the preset from your MIDI input or the [Keytracking piano](MPE_PIANO.md).
+When you select a row, Solstice loads that preset into the audio engine and shows its values in the editor. Each control, source, and graph shows the loaded preset. No value or preview from the previous preset or from the layout sample stays. The top bar shows a loading state with the preset name. Solstice releases held notes and disables both audition pianos. MIDI input accepts no new note until the new engine is ready. The top bar then shows the ready state, and you can play the preset from a MIDI input or the [Keytracking piano](MPE_PIANO.md).
 
 You can also audition presets from the keyboard while you play. With focus in the list, Up and Down load the previous or next preset in the filtered list, as in Equator2. The highlight always marks the loaded preset. Enter does nothing, and Escape closes the browser and keeps the loaded preset. The [preset browser](EDITOR_UI.md#preset-browser) rules give the full key behavior.
 
@@ -49,18 +49,18 @@ What you can do with a preset depends on where it is and on its version:
 | --- | --- | --- | --- |
 | Preset format 2.0.11 in My presets or in another folder that you open | Editable | Writes the same file | Writes a copy in My presets |
 | Preset format 2.0.11 in the Equator2 Factory Library | Editable | Writes the same factory file | Writes a copy in My presets and opens the copy |
-| A playable older preset with a supported upgrade | Read-only | Not available | Writes an upgraded `2.0.11` copy in My presets and opens the copy |
+| A preset in format 2.0.6 through 2.0.10, in any folder | Editable | Writes the same file in format 2.0.11 | Writes a `2.0.11` copy in My presets and opens the copy |
 | Other playable formats and unsupported older presets | Read-only | Not available | Not available |
 
-You can edit a preset format 2.0.11 factory preset in place. **Save** writes your changes into the open factory file and keeps its UUID, so its favorites and playlist entries stay correct. The banner above the editor tells you that **Save** replaces the factory file. To keep the original, use **Save As**. Solstice writes a copy in My presets and opens that copy. **Save As** never writes a new file into the Factory Library folder. An older factory preset stays play-only, and **Save** does not write it.
+You can edit a preset format 2.0.11 factory preset in place. **Save** writes your changes into the open factory file and keeps its UUID, so its favorites and playlist entries stay correct. The banner above the editor tells you that **Save** replaces the factory file. To keep the original, use **Save As**. Solstice writes a copy in My presets and opens that copy. **Save As** never writes a new file into the Factory Library folder.
 
-The library row shows the source format. For a supported upgrade, **Save As** tells you that the copy uses `2.0.11` and the original stays unchanged. The upgrade covers supported structures in formats `1.9.0` through `2.0.10`. The same rule applies to a file that you open from outside the library.
+Most factory presets and Soundpack presets use an older format. Solstice opens a preset in format 2.0.6 through 2.0.10 as its `2.0.11` form, so you can edit it like any other preset. The banner shows the source format and tells you that **Save** writes format 2.0.11. The upgrade adds only the fields that format 2.0.11 requires. A setting that the older format does not store has no value until you set it. The file on disk stays in its older format until you use **Save**. The library row shows the format of the file. The same rule applies to a file that you open from outside the library.
 
 **Save As** asks for a preset name and for the type, `MPE` or `Standard`. The [SAVE AS](EDITOR_UI.md#save-as) panel also sets the tags and the description. The type of the source preset is the default. If the source has no type, `MPE` is the default. **New** starts from `init MPE`, so its first save also uses `MPE`. Solstice writes the file into the matching subfolder of My presets. It also writes the type as the last root tag, so the copy plays as the type that you chose. The name must be a valid Windows file name, and the panel tells you why a name is not valid.
 
 For a `2.0.11` source, Solstice asks before it replaces a file with the same name in the target folder. If you cancel, the existing file stays as it is. If the target is the open file, **Update** saves that file and keeps its UUID. The UUID rules for **New**, **Save**, and **Save As** stay as [Preset editing](PRESET_EDITING.md#save-or-make-a-copy) defines them.
 
-An upgrade always needs a new name if the target exists. It never offers **Update**. If the upgrade or write fails, Solstice shows the reason and keeps the original preset open. After a successful write, Solstice opens the editable copy and refreshes the library. Favorites and playlists still refer to the original UUID.
+**Save** of an older preset keeps its UUID, so its favorites and playlist entries stay correct. **Save As** gives the copy a new UUID. Favorites and playlists still refer to the original.
 
 If another app changed the open file after Solstice read it, **Save** does not write. Solstice keeps your edits and tells you to use **Save As**. There, **Update** asks first and then replaces the file, or a new name keeps both versions. If the file is gone, **Save** writes it again.
 
@@ -103,10 +103,10 @@ The library must meet these results with the Factory Library and a My presets fo
 
 1. The library lists every `.equatorpreset` file under both folders. With the `Factory` location chip, the count equals the file count of the Factory Library. With the `User` chip, it equals the file count of My presets.
 2. For each distinct `EQUATOR_PRESET` version in the Factory Library, select one preset of that version. The plugin readback holds its uuid, and a fixed-MIDI render is not silent.
-3. Select a preset format 2.0.11 factory preset, change a control, and use **Save**. The factory file holds the change and keeps its UUID, and the Factory Library folder holds no new file. Then change a control and use **Save As**. The copy is in My presets with a new UUID, and the factory file has the same SHA-256 as before **Save As**. Select an older factory preset. Its controls are read-only, **Save** is not available, and its file keeps its SHA-256.
+3. Select a preset format 2.0.11 factory preset, change a control, and use **Save**. The factory file holds the change and keeps its UUID, and the Factory Library folder holds no new file. Then change a control and use **Save As**. The copy is in My presets with a new UUID, and the factory file has the same SHA-256 as before **Save As**. Select a factory preset in format 2.0.9. Its controls are editable, and its file keeps its SHA-256 until you use **Save**.
 4. Select a format 2.0.11 preset in My presets and use **Save As**. The copy opens with editable controls and a new UUID.
 5. Select a playable preset without a supported upgrade. The library shows its format and read-only controls. **Save** and **Save As** are not available.
-6. Open an older preset with a supported upgrade from another folder. **Save** is not available. **Save As** opens a `2.0.11` copy with editable controls and a new UUID. The SHA-256 of the source stays the same.
+6. Open a preset in format 2.0.9 from another folder. Its controls are editable. **Save As** opens a `2.0.11` copy with a new UUID, and the SHA-256 of the source stays the same. **Save** writes the source in format 2.0.11 and keeps its UUID.
 7. Use **New**, then **Save As**. The file appears in the `MPE` subfolder of My presets, and the library lists it. Equator2 lists it too.
 8. Use **Save As** with the name of an existing preset and cancel the replacement. The existing file has the same SHA-256.
 9. Change a control. Then select another preset, use **New**, and use **Open**, and choose **Cancel** each time. The first preset and its change stay after each action.
@@ -119,8 +119,8 @@ The library must meet these results with the Factory Library and a My presets fo
 16. Make a playlist in Solstice, add three presets, move the last one to the top, and remove one. Equator2 shows the playlist with the two presets in the same order. A playlist that you make in Equator2 shows in Solstice with its presets in order.
 17. Open a factory playlist. `EDIT PLAYLIST` and **Delete** are not available, and the SHA-256 of each file in the Factory Library stays the same.
 18. Delete a playlist. Its file is in the Recycle Bin.
-19. Upgrade a supported factory preset with **Save As**. The copy appears in My presets. The factory file keeps its SHA-256 and its favorite and playlist references.
-20. Cancel an upgrade or submit a name that already exists. The source stays open and no file changes.
+19. Open a factory preset in format 2.0.9 and use **Save As**. The copy appears in My presets. The factory file keeps its SHA-256 and its favorite and playlist references.
+20. Open a preset in format 2.0.9, change the file in another app, then use **Save**. The file keeps the change from the other app, and the preset stays open in Solstice.
 
 ## Delivery
 

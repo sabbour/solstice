@@ -10,12 +10,13 @@
 namespace solstice::synth
 {
 /**
- * Resolves exact preset IDs from local Wavetable and instrument files.
- * The resolver owns decoded tables, samples, and region maps until it is destroyed.
- * Call scanning and resolution off the audio thread. File and identity errors return no asset.
- * Allocation errors propagate. Do not destroy the resolver while a processor borrows its assets.
+ * The file index of the local Wavetable and instrument catalogs, plus the
+ * decoded assets that resolvers share. The index does not change after the
+ * scan. A file that a later install adds needs a new catalog. Resolvers share
+ * ownership of the catalog. Construct it off the audio thread. Resolvers on
+ * different threads can use one catalog at the same time.
  */
-class LocalAssetResolver final : public AssetResolver
+class LocalAssetCatalog final
 {
 public:
     /**
@@ -23,15 +24,50 @@ public:
      * Call this constructor only on a worker thread. It scans the catalogs synchronously.
      * A missing folder or an unreadable file produces no index entry. Allocation errors propagate.
      */
-    LocalAssetResolver();
+    LocalAssetCatalog();
 
     /**
      * Scans wavetableRoots, then instrumentRoots, and keeps the first file for each exact ID.
      * Call this constructor only off the audio thread because it scans the catalogs synchronously.
      * Root order sets duplicate-ID priority. File errors produce no index entry. Allocation errors propagate.
      */
+    LocalAssetCatalog(std::vector<std::filesystem::path> wavetableRoots,
+                      std::vector<std::filesystem::path> instrumentRoots);
+
+    ~LocalAssetCatalog();
+
+    LocalAssetCatalog(const LocalAssetCatalog&) = delete;
+    LocalAssetCatalog& operator=(const LocalAssetCatalog&) = delete;
+
+private:
+    friend class LocalAssetResolver;
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+/**
+ * Resolves exact preset IDs from local Wavetable and instrument files.
+ * The resolver keeps each decoded table, sample, and region map that it returns until it is destroyed.
+ * Resolvers of one catalog share decoded assets, so a second resolver does not decode an asset again.
+ * Call scanning and resolution off the audio thread. One resolver serves one thread at a time.
+ * File and identity errors return no asset. Allocation errors propagate.
+ * Do not destroy the resolver while a processor borrows its assets.
+ */
+class LocalAssetResolver final : public AssetResolver
+{
+public:
+    /** Scans a new standard catalog. See LocalAssetCatalog(). */
+    LocalAssetResolver();
+
+    /** Scans a new catalog of explicit roots. See LocalAssetCatalog(wavetableRoots, instrumentRoots). */
     LocalAssetResolver(std::vector<std::filesystem::path> wavetableRoots,
                        std::vector<std::filesystem::path> instrumentRoots);
+
+    /**
+     * Uses a scanned catalog and does not scan. Any thread off the audio thread can call it.
+     * A null catalog throws std::invalid_argument.
+     */
+    explicit LocalAssetResolver(std::shared_ptr<LocalAssetCatalog> catalog);
 
     ~LocalAssetResolver() override;
 
@@ -41,7 +77,8 @@ public:
     LocalAssetResolver& operator=(LocalAssetResolver&&) = delete;
 
     /**
-     * Returns an owned immutable table for id, or null when the file is missing, changed, or invalid.
+     * Returns the built-in sine table or an owned immutable file table for id.
+     * A missing, changed, or invalid file returns null.
      * Call this off the audio thread. Allocation and decoder exceptions propagate.
      */
     [[nodiscard]] const DecodedWavetable* resolveWavetable(std::string_view id) const override;

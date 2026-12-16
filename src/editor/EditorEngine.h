@@ -22,12 +22,17 @@ enum class EngineState
     Error
 };
 
-/** One copyable sound status. Only the message thread writes and reads it. */
+/**
+ * One copyable sound status. Only the message thread writes and reads it.
+ * presetBlocked is true when the engine rejected the current preset, so the
+ * previous sound continues. detail then gives the reason.
+ */
 struct EngineStatus
 {
     EngineState state { EngineState::Loading };
     std::string text;
     std::string detail;
+    bool presetBlocked { false };
 };
 
 /** Performance values that do not edit preset bytes. */
@@ -148,5 +153,17 @@ public:
     virtual bool pianoReady() const { return liveMacros().available; }
     /** Returns the pitch bend range of the MPE member channels in semitones. */
     virtual int pitchBendRange() const { return 48; }
+    /**
+     * Returns true when the native Solstice synth plays the document. The
+     * editor then disables each field that the synth does not read. The
+     * default is false, because a hosted engine reads every field.
+     */
+    virtual bool nativeAudio() const { return false; }
+    /**
+     * Returns true when the engine applies each Preview edit to the running
+     * sound before the edit is stored. The default is false: the engine gets
+     * only stored edits.
+     */
+    virtual bool livePreview() const { return false; }
 };
 } // namespace solstice::editor

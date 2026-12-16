@@ -37,13 +37,16 @@ juce::String sourceText(const PresetSession& session)
             break;
         case PresetSource::Draft: parts.add("New preset"); break;
     }
-    parts.add("version " + juce::String(session.document()->version().value));
+    const auto& version = session.upgradedFrom().empty()
+        ? session.document()->version().value
+        : session.upgradedFrom();
+    parts.add("version " + juce::String(version));
     parts.removeEmptyStrings();
     return parts.joinIntoString(juce::String::fromUTF8(" \xc2\xb7 "));
 }
 } // namespace
 
-ui::DocumentModel documentModel(const PresetSession& session, juce::String name)
+ui::DocumentModel documentModel(const PresetSession& session, juce::String name, const ui::HostStatusModel& engine)
 {
     ui::DocumentModel model;
     model.name = std::move(name);
@@ -56,21 +59,39 @@ ui::DocumentModel documentModel(const PresetSession& session, juce::String name)
         return model;
     if (const auto notice = presetNotice(session))
         model.notices.push_back(*notice);
+    if (engine.state == ui::HostState::Error && engine.presetBlocked)
+    {
+        // The previous sound continues, so the banner must not show the selected preset as loaded.
+        model.bannerText = "Failed to load " + model.name;
+        model.bannerReason = engine.detail;
+        model.bannerTone = ui::StatusTone::Error;
+        return model;
+    }
 
     switch (presetAccess(*document))
     {
         case PresetAccess::Editable:
-            if (session.source() != PresetSource::FactoryLibrary)
+        {
+            juce::StringArray reasons;
+            if (session.source() == PresetSource::FactoryLibrary)
+                reasons.add("Factory preset. Save replaces this file. Use Save As to keep the original and save a copy in My presets.");
+            if (!session.upgradedFrom().empty())
+            {
+                const juce::String version(session.upgradedFrom());
+                reasons.add("Format " + version
+                    + " opens as format 2.0.11. Save writes format 2.0.11. A setting that format "
+                    + version + " does not store has no value until you set it.");
+            }
+            if (reasons.isEmpty())
                 break;
             model.bannerText = sourceText(session);
-            model.bannerReason = "Factory preset. Save replaces this file. Use Save As to keep the original and save a copy in My presets.";
+            model.bannerReason = reasons.joinIntoString(" ");
             model.bannerTone = ui::StatusTone::Information;
             break;
+        }
         case PresetAccess::PlayOnly:
             model.bannerText = sourceText(session);
-            model.bannerReason = session.canSaveAs()
-                ? "Play only. Use Save As to open an editable 2.0.11 copy in My presets."
-                : "Play only. Solstice edits version 2.0.11 presets.";
+            model.bannerReason = "Play only. Solstice edits formats 2.0.6 to 2.0.11.";
             model.bannerTone = ui::StatusTone::Warning;
             break;
         case PresetAccess::Unreadable: break;
@@ -89,18 +110,10 @@ std::optional<ui::HelpNotice> presetNotice(const PresetSession& session)
         case PresetAccess::PlayOnly:
         case PresetAccess::Unreadable: break;
     }
-    if (session.canSaveAs())
-    {
-        return ui::HelpNotice {
-            ui::HelpNoticeKind::PlayOnly,
-            "The preset is play-only.",
-            "Use Save As to open an editable 2.0.11 copy."
-        };
-    }
     return ui::HelpNotice {
         ui::HelpNoticeKind::PlayOnly,
         "The preset is play-only.",
-        "Open a format 2.0.11 preset to edit."
+        "Open a preset in format 2.0.6 to 2.0.11 to edit."
     };
 }
 } // namespace solstice::editor

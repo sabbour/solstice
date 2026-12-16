@@ -101,6 +101,8 @@ struct MpeSourceModulation
     ModulationCurve glidePitch;
     float glidePitchWeight = 0.0F;
     bool glidePitchRouted = false;
+    WeightedCurve slideLfoLevel, lfoPitch, pressPitchRandom;
+    float lfoLevel = 0.0F, lfoHz = 4.0F;
 };
 
 /**
@@ -113,6 +115,9 @@ struct PerformanceSourceModulation
     std::array<ModulationCurve, 5> sourcePitchCurves {};
     std::array<float, 5> sourcePitchWeights {};
     std::array<bool, 5> sourcePitchRouted {};
+    WeightedCurve level, grainRate, grainSize, attack;
+    float normalizedLevel = 0.0F, normalizedAttack = 0.0F;
+    float normalizedRate = 0.0F, normalizedSize = 0.0F;
 };
 
 /**
@@ -132,6 +137,8 @@ struct SourceProcessorConfig
     float decaySeconds = 0.0F;
     float sustainLevel = 1.0F; // 0 to 1.
     float releaseSeconds = 0.1F;
+    EnvelopeCurve decayCurve;
+    EnvelopeCurve releaseCurve;
     const DecodedWavetable* wavetable = nullptr;
     const SampleRegion* sampleRegions = nullptr;
     std::size_t sampleRegionCount = 0;
@@ -139,11 +146,14 @@ struct SourceProcessorConfig
     float wavetablePosition = 0.0F; // First to last cycle (0 to 1).
     float sampleStartOffset = 0.0F; // First to last frame of the region (0 to 1).
     float grainPosition = 0.0F; // First to last grain position that fits (0 to 1).
+    float grainScanRate = 0.5F; // Backward to forward (0 to 1). The center holds Position.
+    WeightedCurve ampEnvelopeScan;
     float grainRateHz = 20.0F; // Grains per second (0 to 200).
     float grainSizeSeconds = 0.08F; // Requested grain duration in seconds (0.001 to 16).
     float grainTilt = 0.5F; // Early to late envelope peak (0 to 1).
     float grainShape = 0.0F; // Triangle to squared triangle (0 to 1).
     float grainRandomDepth = 0.0F; // No pitch variation to one octave in either direction (0 to 1).
+    bool updateGrainPitch = false; // Off keeps each grain at its launch pitch.
     float grainWidth = 0.0F; // Mono to stereo with random per-grain pan (0 to 1).
     GrainDirection grainDirection = GrainDirection::Forward;
     float grainReverseChance = 0.5F; // Reverse probability in Random mode (0 to 1).
@@ -164,6 +174,7 @@ struct SourceProcessorConfig
     float mpePitchBendRange = 48.0F; // Positive semitone limit.
     MpeSourceModulation mpe;
     PerformanceSourceModulation performance;
+    ContinuousModulation sourceControl; // Wavetable Position or Granular Grain Tilt for the active type.
     FilterConfig filter; // Copied settings for the filter before the source sends.
 
     // Control thread. Returns false if this source requires an asset and has no usable asset.
@@ -213,6 +224,11 @@ struct SourceOutputModulation
     std::array<ModulationCurve, 3> curves {};
     std::array<float, 3> weights {};
     std::array<bool, 3> routed {};
+    EnvelopeSettings envelope2;
+    WeightedCurve strikeEnvelope2;
+    ContinuousModulation filter1Cutoff;
+    WeightedCurve slideCutoff;
+    bool usesEnvelope2 = false;
 };
 
 /** One source contribution to a preset voice. The audio thread copies it without failure. */
@@ -221,6 +237,8 @@ struct SourceVoiceFrame
     std::uint64_t serial = 0;
     int note = 60;
     float left = 0.0F, right = 0.0F;
+    float cutoffOffset = 0.0F;
+    float slide = 0.0F;
     std::array<float, 3> outputGains {};
 };
 
@@ -341,6 +359,14 @@ private:
     [[nodiscard]] std::array<SourceVoiceFrame, mpeVoiceCount> renderPresetFrame (
         const SourceOutputModulation& modulation, bool hasRoutes,
         const MidiEvent* events, std::size_t eventCount) noexcept;
+
+    // Audio thread. Takes the held notes of a previous processor after a settings change.
+    // same is the previous processor of this source, or null if it was silent. peers are the
+    // previous processors of all audible sources. A voice keeps its phase and envelope if its
+    // source type and sample region stay the same. Another held note starts again in the same
+    // slot. This call cannot allocate or fail.
+    void adoptPresetVoices (const SourceProcessor* same,
+                            const std::array<const SourceProcessor*, 6>& peers) noexcept;
 
     class Impl;
     std::unique_ptr<Impl> impl;

@@ -241,7 +241,8 @@ void DesktopEditorEngine::setStatusCallback(
                         ? solstice::editor::EngineState::Error
                         : solstice::editor::EngineState::Loading,
                 model.text.toStdString(),
-                model.detail.toStdString()
+                model.detail.toStdString(),
+                model.presetBlocked
             };
             if (callback)
                 callback(status_);
@@ -351,6 +352,19 @@ bool DesktopEditorEngine::pianoReady() const
 int DesktopEditorEngine::pitchBendRange() const
 {
     return host::HostMidiRouter::pitchBendRange();
+}
+
+bool DesktopEditorEngine::nativeAudio() const
+{
+    const auto status = host_.audioEngineStatus();
+    return status.activeEngine == AudioEngine::Solstice
+        || (status.requestedEngine == AudioEngine::Solstice
+            && status.phase == AudioEnginePhase::Loading);
+}
+
+bool DesktopEditorEngine::livePreview() const
+{
+    return nativeAudio();
 }
 
 std::vector<host::PresetReadbackField> presetReadbackFields(

@@ -59,10 +59,22 @@ public:
     /**
      * Projects the current document into the editor state. If the preset
      * accepts no edits, each field is locked and gets the play-only notice.
+     * If the engine plays the native Solstice synth, each field that the
+     * synth does not read is locked and gets the unsupported notice.
      * Allocation can throw an exception.
      */
     void sync();
-    /** Handles one document control. Preview and Cancel make no edit. */
+    /**
+     * Calls sync when the engine changed between the native synth and a
+     * hosted engine since the last sync. Returns true if it called sync.
+     * Allocation can throw an exception.
+     */
+    bool syncAudioEngine();
+    /**
+     * Handles one document control. Cancel makes no edit. Preview makes no
+     * edit. If the engine has live preview, Preview sends the edited document
+     * to the engine without a store.
+     */
     [[nodiscard]] PresetWiringResult control(const ui::ControlEvent& event);
     /**
      * Handles one SYNTH or lower workspace edit. A schema ID goes to control.
@@ -259,6 +271,8 @@ private:
     std::string publish(
         const preset::PlanResult& plan,
         bool keepLiveValues);
+    PresetWiringResult preview(const preset::PlanResult& plan);
+    bool previews(ui::ControlGesture gesture) const;
     PresetWiringResult applyStructuralPlan(
         std::uint64_t documentGeneration,
         const preset::PlanResult& plan);
@@ -276,6 +290,11 @@ private:
     std::array<std::uint64_t, ui::liveMacroCount> macroActive_ {};
     std::array<std::uint64_t, ui::liveMacroCount> macroBlocked_ {};
     std::array<MacroGesture, ui::liveMacroCount> macroTags_ {};
+    // True after a Preview sent a document that the session does not store.
+    bool previewPublished_ { false };
+    bool nativeAudioShown_ { false };
+    std::vector<std::string> heardKeys_;
+    std::vector<std::string> heard_;
 };
 
 /**

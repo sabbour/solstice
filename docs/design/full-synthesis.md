@@ -109,6 +109,10 @@ The [frozen effect manifest](../../test-data/equator2-2.0.11/evidence/equator2-d
 
 The Room Reverb transfer proof runs 13 frozen effect cases in one filtered campaign. Twelve cases vary the effect type or one stored setting at its minimum, midpoint, and maximum. The `Dry / Wet` zero case is a separate self-control. Each valid case uses a fresh Equator2 `Dry / Wet` zero render as the exact source input for the Solstice rack. The proof requires exact repeats, one source sample identity across the 12 valid cases, complete tail level and decay metrics, and an isolated residual below `1/32768`. The shared report keeps the source revision, runner and plug-in hashes, scalar metrics, and aligned A/B WAV pairs outside Git.
 
+The Big Reverb slice uses 31 Big Reverb cases from that frozen manifest. Each setting uses its minimum, midpoint, and maximum value. The symmetric family runner renders each Equator2 preset and the same Solstice runtime preset. It sends a fresh Equator2 Dry / Wet zero render through the isolated native rack. The paired preset has the same UUID and source settings. The proof requires exact full-render equality across all paired dry inputs. This establishes one deterministic source realization. It does not model independent stochastic seeds.
+
+The Dry / Wet zero preset is a self-control. It does not count as a parity case. The valid matrix has 30 Big Reverb cases. Each valid case needs exact reference, dry-input, isolated-rack, and Solstice repeats. It also needs audible output and complete paired and render-level transfer metrics. Each note-off tail contributes four consecutive 4,096-frame segments, with one level and one internal decay metric per segment. For case `c`, the rack residual is `R(c) = RMS(E2(c) - Rack(E2(dry), c))`. The residual must not exceed the measured repeat-noise sum plus the silence floor. The checked mix equation is `Y(m) = Y(0) + m × (Y(1) - Y(0))`. Each deterministic repeat contributes one value and serves as a repeatability check. The report keeps scalar metrics and residuals, not the controlled audio.
+
 The [first v1 result](../../test-data/equator2-2.0.11/evidence/equator2-differential.json) uses Equator2 2.5.2. Its output RMS difference was `0.016194631807302` at the v1 tolerance of `0.000030517578125`.
 
 MPE tests use the same pitch, strike, glide, slide, pressure, and lift event sequence across engines. The graph and the audio test share the same normalized point model. Slide coordinate conversion happens at compile time for the Solstice engine and on load for the VST3 reference.
@@ -191,6 +195,16 @@ The rack reads the DAW tempo at block entry. Without a host clock, it uses 120 B
 The [Simple Delay ledger](../../test-data/equator2-2.0.11/evidence/equator2-differential-effects/README.md#simple-delay) links 23 frozen cases, three asymmetric Link-off cases, and 35 control renders. The matrix keeps its original floors and hosts both engines at 120 BPM.
 
 The proof rejects a base row count other than 23 or a base WAV count other than 92. It also rejects a blocked case, a metric mismatch, or an aligned residual mismatch. Each case uses a 98,304-frame aligned range. The residual tolerance adds the two repeat residuals and `1/32768`. The unfiltered run writes the 23 base pairs, three Link-off pairs, and two dry-input renders. `index.json` records full and payload WAV hashes, the reference plugin, preset and input hashes, the full source commit, the dirty state, the executable hash, and each DSP, compiler, and host source hash.
+
+The host proof requires the target and dry renders to report the same latency. It requires every source and routing readback value to match. It also validates the tested field, the effect type, and every context field. The proof fails if either engine renders from a different input state.
+
+#### Model and Grain Delay
+
+Model Delay uses the stored Link rule for its times. It adds input drive, filters, stereo feedback, and three models. Grain Delay reads overlapping windows from a delay line and gives the dry and wet paths separate gains.
+
+The [Model and Grain ledger](../../test-data/equator2-2.0.11/evidence/equator2-differential-effects/README.md#model-and-grain-delay) links 46 Model cases and 36 Grain cases. The proof keeps the same source, routing, and latency checks as the Simple Delay proof. It keeps every case row and A/B render.
+
+The unfiltered proof selects exactly 82 cases. It rejects a different case count, a blocked case, or a metric and residual mismatch. Each case uses a 98,304-frame aligned range. The run writes 328 case WAV files and two dry-input WAV files.
 
 The host proof requires the target and dry renders to report the same latency. It requires every source and routing readback value to match. It also validates the tested field, the effect type, and every context field. The proof fails if either engine renders from a different input state.
 

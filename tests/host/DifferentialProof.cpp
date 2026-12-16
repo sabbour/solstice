@@ -20,9 +20,13 @@
 #include <array>
 #include <cctype>
 #include <ctime>
+#include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <future>
+#include <iomanip>
+#include <iomanip>
 #include <iostream>
 #include <iterator>
 #include <limits>
@@ -60,6 +64,7 @@ constexpr double beatsPerMinute = 120.0;
 constexpr std::size_t deterministicRepeats = 2, stochasticRepeats = 3;
 constexpr differential::FrameRange soft {8192, 20480}, loud {57344, 69632};
 static_assert (HostSession::sampleRate == renderRate && HostSession::blockSize == blockSize);
+static_assert (sizeof (float) == 4);
 
 template <class T>
 struct ValueResult
@@ -119,6 +124,187 @@ struct ExportedPair
     std::string solsticeTrimmedSha256;
 };
 using ExportedCases = std::map<std::string, std::vector<ExportedPair>>;
+
+std::string wavFileStem (const std::string& value)
+{
+    std::string result;
+    for (const auto character : value)
+    {
+        const auto byte = static_cast<unsigned char> (character);
+        result.push_back (std::isalnum (byte) || character == '-'
+                              || character == '_' || character == '.'
+                          ? static_cast<char> (std::tolower (byte)) : '-');
+    }
+    return result.substr (0, 160);
+}
+
+void writeUint16 (std::ofstream& stream, std::uint16_t value)
+{
+    const char bytes[] {
+        static_cast<char> (value & 0xFFU),
+        static_cast<char> ((value >> 8U) & 0xFFU)
+    };
+    stream.write (bytes, sizeof (bytes));
+}
+
+void writeUint32 (std::ofstream& stream, std::uint32_t value)
+{
+    const char bytes[] {
+        static_cast<char> (value & 0xFFU),
+        static_cast<char> ((value >> 8U) & 0xFFU),
+        static_cast<char> ((value >> 16U) & 0xFFU),
+        static_cast<char> ((value >> 24U) & 0xFFU)
+    };
+    stream.write (bytes, sizeof (bytes));
+}
+
+bool writeAlignedWav (
+    const std::filesystem::path& path, const RenderResult& render,
+    std::size_t startFrame, std::size_t frameCount)
+{
+    if (! render.ok() || render.channels == 0 || render.channels > 2
+        || startFrame > render.frames || frameCount > render.frames - startFrame
+        || render.interleavedSamples.size() != render.frames * render.channels
+        || frameCount > (std::numeric_limits<std::uint32_t>::max() - 36U)
+                         / (render.channels * sizeof (float)))
+        return false;
+
+    std::ofstream stream (path, std::ios::binary);
+    if (! stream)
+        return false;
+    const auto channels = static_cast<std::uint16_t> (render.channels);
+    const auto bytesPerFrame = static_cast<std::uint32_t> (
+        channels * sizeof (float));
+    const auto dataSize = static_cast<std::uint32_t> (frameCount * bytesPerFrame);
+    stream.write ("RIFF", 4);
+    writeUint32 (stream, 40U + dataSize);
+    stream.write ("WAVEfmt ", 8);
+    writeUint32 (stream, 16U);
+    writeUint16 (stream, 3U);
+    writeUint16 (stream, channels);
+    writeUint32 (stream, render.sampleRate);
+    writeUint32 (stream, render.sampleRate * bytesPerFrame);
+    writeUint16 (stream, static_cast<std::uint16_t> (bytesPerFrame));
+    writeUint16 (stream, static_cast<std::uint16_t> (sizeof (float) * 8U));
+    stream.write ("fact", 4);
+    writeUint32 (stream, 4U);
+    writeUint32 (stream, static_cast<std::uint32_t> (frameCount));
+    stream.write ("data", 4);
+    writeUint32 (stream, dataSize);
+    for (std::size_t frame = 0; frame < frameCount; ++frame)
+        for (std::size_t channel = 0; channel < render.channels; ++channel)
+        {
+            std::uint32_t bits = 0;
+            const auto sample = render.interleavedSamples[
+                (startFrame + frame) * render.channels + channel];
+            std::memcpy (&bits, &sample, sizeof bits);
+            writeUint32 (stream, bits);
+        }
+    return stream.good();
+}
+
+class AlignedWavExporter
+{
+public:
+    explicit AlignedWavExporter (std::filesystem::path directory)
+        : root (std::move (directory)) {}
+
+    [[nodiscard]] bool active() const noexcept { return ! root.empty(); }
+    [[nodiscard]] const std::filesystem::path& directory() const noexcept { return root; }
+
+    bool addPair (
+        const std::string& id, const std::string& family, const std::string& outcome,
+        const std::string& metric, std::size_t run,
+        const RenderResult& equator2, std::size_t equator2Start,
+        const RenderResult& solstice, std::size_t solsticeStart)
+    {
+        if (! active())
+            return true;
+        if (equator2.sampleRate != solstice.sampleRate
+            || equator2.channels != solstice.channels)
+            return false;
+        std::filesystem::create_directories (root);
+        const auto stem = wavFileStem (id) + "-" + std::to_string (run + 1);
+        const auto equator2Name = stem + "-equator2.wav";
+        const auto solsticeName = stem + "-solstice.wav";
+        if (! writeAlignedWav (
+                root / equator2Name, equator2, equator2Start, frames)
+            || ! writeAlignedWav (
+                root / solsticeName, solstice, solsticeStart, frames))
+            return false;
+        auto object = std::make_unique<juce::DynamicObject>();
+        object->setProperty ("id", juce::String (id));
+        object->setProperty ("family", juce::String (family));
+        object->setProperty ("outcome", juce::String (outcome));
+        object->setProperty ("metric", juce::String (metric));
+        object->setProperty ("run", static_cast<int> (run + 1));
+        object->setProperty ("equator2", juce::String (equator2Name));
+        object->setProperty ("solstice", juce::String (solsticeName));
+        object->setProperty ("sampleRate", static_cast<int> (equator2.sampleRate));
+        object->setProperty ("frames", static_cast<int> (frames));
+        object->setProperty (
+            "equator2StartFrame", static_cast<int> (equator2Start));
+        object->setProperty (
+            "solsticeStartFrame", static_cast<int> (solsticeStart));
+        entries.add (juce::var (object.release()));
+        return true;
+    }
+
+    bool writeIndex (const std::string& name = "index.json") const
+    {
+        if (! active())
+            return true;
+        auto report = std::make_unique<juce::DynamicObject>();
+        report->setProperty ("schema", "solstice.aligned-wav-export");
+        report->setProperty ("schemaVersion", 1);
+        report->setProperty ("frames", static_cast<int> (frames));
+        report->setProperty ("format", "32-bit float WAV");
+        report->setProperty ("pairs", entries);
+        const auto index = juce::File (juce::String ((root / name).string()))
+            .replaceWithText (
+                juce::JSON::toString (juce::var (report.release()), true) + "\n");
+        if (! index)
+            return false;
+
+        std::map<std::string, juce::Array<juce::var>> cases;
+        for (const auto& entry : entries)
+            cases[entry["id"].toString().toStdString()].add (entry);
+        juce::String html {
+            "<!doctype html><meta charset=\"utf-8\"><title>Reverb A/B report</title>"
+            "<style>body{font:14px sans-serif;margin:24px}table{border-collapse:collapse}"
+            "th,td{border:1px solid #aaa;padding:8px;text-align:left;vertical-align:top}"
+            "audio{display:block;max-width:320px}code{white-space:pre-wrap}</style>"
+            "<h1>Reverb A/B report</h1><p>Local-only evidence. No files are uploaded.</p>"
+            "<table><thead><tr><th>Case</th><th>Equator2</th><th>Solstice</th>"
+            "<th>Status and metric</th></tr></thead><tbody>"
+        };
+        const auto escape = [] (juce::String text)
+        {
+            return text.replace ("&", "&amp;").replace ("<", "&lt;").replace ("\"", "&quot;");
+        };
+        for (const auto& [id, runs] : cases)
+        {
+            html += "<tr><td><code>" + escape (juce::String (id)) + "</code></td><td>";
+            for (const auto& run : runs)
+                html += "<audio controls preload=\"none\" src=\""
+                    + escape (run["equator2"].toString()) + "\"></audio>";
+            html += "</td><td>";
+            for (const auto& run : runs)
+                html += "<audio controls preload=\"none\" src=\""
+                    + escape (run["solstice"].toString()) + "\"></audio>";
+            html += "</td><td><strong>" + escape (runs[0]["outcome"].toString())
+                + "</strong><br><code>" + escape (runs[0]["metric"].toString())
+                + "</code></td></tr>";
+        }
+        html += "</tbody></table>";
+        return juce::File (juce::String ((root / "report.html").string()))
+            .replaceWithText (html);
+    }
+
+private:
+    std::filesystem::path root;
+    juce::Array<juce::var> entries;
+};
 
 const preset::ParameterRecord* parameterValue (
     const preset::PresetDocument& document, std::string_view id)
@@ -383,8 +569,8 @@ std::filesystem::path referenceBinary (const std::filesystem::path& path)
 }
 
 ReferencePlugin inspectReferencePlugin (
-    juce::DynamicLibrary& module, const std::filesystem::path& path,
-    bool studioPlayer)
+    juce::DynamicLibrary& module, const std::filesystem::path& path = referencePath,
+    bool studioPlayer = false)
 {
     const auto binary = referenceBinary (path);
     const auto hash = solstice::win::sha256File (binary);
@@ -937,6 +1123,29 @@ juce::var listeningIndex (const juce::var& campaign, const ExportedCases& export
     return juce::var (index.release());
 }
 
+void writeCapturedRender (const std::filesystem::path& root, std::string name,
+                           const RenderResult& render, int latency)
+{
+    std::replace_if (name.begin(), name.end(),
+        [] (char value) { return ! std::isalnum (static_cast<unsigned char> (value)); }, '-');
+    const auto file = root / (name + ".f32");
+    std::ofstream output (file, std::ios::binary);
+    REQUIRE(output.is_open());
+    output.write (reinterpret_cast<const char*> (render.interleavedSamples.data()),
+                  static_cast<std::streamsize> (
+                      render.interleavedSamples.size() * sizeof (float)));
+    REQUIRE(output.good());
+    auto metadata = std::make_unique<juce::DynamicObject>();
+    metadata->setProperty ("file", juce::String (file.filename().u8string()));
+    metadata->setProperty ("sampleRate", static_cast<std::int64_t> (render.sampleRate));
+    metadata->setProperty ("channels", static_cast<std::int64_t> (render.channels));
+    metadata->setProperty ("frames", static_cast<std::int64_t> (render.frames));
+    metadata->setProperty ("latencyFrames", latency);
+    const auto text = juce::JSON::toString (juce::var (metadata.release()), true);
+    juce::File (juce::String ((root / (name + ".json")).u8string()))
+        .replaceWithText (text);
+}
+
 std::string lowercase (std::string text)
 {
     std::transform (text.begin(), text.end(), text.begin(),
@@ -1286,7 +1495,7 @@ bool readbackMatches (const preset::PresetDocument& document,
             && std::string_view (field).substr (0, simpleLeft.size()) == simpleLeft)
             referenceField = "Effect 1 Simple Delay Right " + field.substr (simpleLeft.size());
         else if (effectType != nullptr
-                 && effectType->value.value == "5.0"
+                 && ((effectType->value.value == "5.0") || (effectType->value.value == "6.0"))
                  && field == "Effect 1 Delay Left Length")
             referenceField = "Effect 1 Delay Right Length";
         const auto expected = parameterValue (document, referenceField);
@@ -1301,7 +1510,7 @@ bool readbackMatches (const preset::PresetDocument& document,
     const auto* leftLength = parameterValue (document, "Effect 1 Delay Left Length");
     const auto* rightLength = parameterValue (document, "Effect 1 Delay Right Length");
     if (effectType != nullptr
-        && effectType->value.value == "5.0"
+        && (effectType->value.value == "5.0" || effectType->value.value == "6.0")
         && leftLength != nullptr && rightLength != nullptr)
     {
         const auto foundLeft = readback.parameters.find ("Effect 1 Delay Left Length");
@@ -1712,6 +1921,12 @@ bool delayEffect (const differential::EffectCase& item)
     return item.type == preset::EffectType::SimpleDelay;
 }
 
+bool modelGrainDelayEffect (const differential::EffectCase& item)
+{
+    return item.type == preset::EffectType::ModelDelay
+        || item.type == preset::EffectType::GrainDelay;
+}
+
 differential::DifferentialCase delayDefinition (const differential::EffectCase& item)
 {
     differential::DifferentialCase definition;
@@ -1889,22 +2104,69 @@ void addPostNoteOffMetrics (
             {earlyDb, differential::levelToleranceDb});
         features.windows["tail" + std::to_string (tail + 1) + "DecayDb"].push_back (
             {lateDb - earlyDb, differential::levelToleranceDb});
+        for (std::size_t segment = 0; segment < 4; ++segment)
+        {
+            const auto offset = segment * decayFrames;
+            const auto half = decayFrames / 2;
+            const auto segmentRms = sampleRms (
+                render, startFrame + noteOffs[tail] + offset, decayFrames);
+            const auto firstHalf = sampleRms (
+                render, startFrame + noteOffs[tail] + offset, half);
+            const auto secondHalf = sampleRms (
+                render, startFrame + noteOffs[tail] + offset + half, half);
+            const auto firstHalfDb = 20.0 * std::log10 (
+                std::max (firstHalf, differential::silenceFloor));
+            const auto secondHalfDb = 20.0 * std::log10 (
+                std::max (secondHalf, differential::silenceFloor));
+            const auto prefix = "tail" + std::to_string (tail + 1)
+                + "Segment" + std::to_string (segment + 1);
+            features.windows[prefix + "LevelDb"].push_back ({
+                20.0 * std::log10 (
+                    std::max (segmentRms, differential::silenceFloor)),
+                differential::levelToleranceDb
+            });
+            features.windows[prefix + "DecayDb"].push_back (
+                {secondHalfDb - firstHalfDb, differential::levelToleranceDb});
+        }
     }
+}
+
+differential::Features subtractFeatures (
+    const differential::Features& value, const differential::Features& control)
+{
+    auto result = value;
+    for (auto& [name, measured] : result.paired)
+    {
+        const auto found = control.paired.find (name);
+        REQUIRE(found != control.paired.end());
+        measured.value -= found->second.value;
+        measured.minimumTolerance = std::max (
+            measured.minimumTolerance, found->second.minimumTolerance);
+    }
+    for (auto& [name, measurements] : result.windows)
+    {
+        const auto found = control.windows.find (name);
+        REQUIRE(found != control.windows.end());
+        REQUIRE(found->second.size() == measurements.size());
+        for (std::size_t index = 0; index < measurements.size(); ++index)
+        {
+            measurements[index].value -= found->second[index].value;
+            measurements[index].minimumTolerance = std::max (
+                measurements[index].minimumTolerance,
+                found->second[index].minimumTolerance);
+        }
+    }
+    return result;
 }
 
 std::vector<differential::MetricResult> compareSingleRealization (
     const std::vector<differential::Features>& equator2,
     const std::vector<differential::Features>& solstice)
 {
-    auto result = differential::compareRenders (
-        equator2, solstice, {}, {}, false);
-    std::set<std::string> names;
-    for (const auto& metric : result)
-        names.insert (metric.name);
-    const auto windows = differential::compareRenders (
-        equator2, solstice, {}, {}, true);
-    for (const auto& metric : windows)
-        if (names.insert (metric.name).second)
+    auto result = compareRenders (equator2, solstice, {}, {}, false);
+    const auto statistics = compareRenders (equator2, solstice, {}, {}, true);
+    for (const auto& metric : statistics)
+        if (metric.name != "onsetFrame")
             result.push_back (metric);
     return result;
 }
@@ -1943,8 +2205,16 @@ bool completeMetricSet (
 
 bool completeTailMetrics (const std::vector<differential::MetricResult>& metrics)
 {
-    constexpr std::array<std::string_view, 4> required {
-        "tail1LevelDb", "tail1DecayDb", "tail2LevelDb", "tail2DecayDb"
+    static const std::array<std::string_view, 20> required {
+        "tail1LevelDb", "tail1DecayDb", "tail2LevelDb", "tail2DecayDb",
+        "tail1Segment1LevelDb", "tail1Segment1DecayDb",
+        "tail1Segment2LevelDb", "tail1Segment2DecayDb",
+        "tail1Segment3LevelDb", "tail1Segment3DecayDb",
+        "tail1Segment4LevelDb", "tail1Segment4DecayDb",
+        "tail2Segment1LevelDb", "tail2Segment1DecayDb",
+        "tail2Segment2LevelDb", "tail2Segment2DecayDb",
+        "tail2Segment3LevelDb", "tail2Segment3DecayDb",
+        "tail2Segment4LevelDb", "tail2Segment4DecayDb"
     };
     return std::all_of (required.begin(), required.end(), [&] (std::string_view name)
     {
@@ -1953,6 +2223,22 @@ bool completeTailMetrics (const std::vector<differential::MetricResult>& metrics
             return std::string_view (metric.name) == name;
         });
     });
+}
+
+std::pair<RenderResult, int> renderEffectReference (
+    const ReferencePlugin& plugin, const preset::PresetDocument& document,
+    const std::vector<solstice::host::MidiRenderEvent>& events)
+{
+    auto loaded = HostSession::loadEquator2Reference (plugin.plugin);
+    REQUIRE_MESSAGE(loaded.ok(), loaded.error);
+    const auto readback = applyReferencePreset (*loaded.session, document);
+    REQUIRE_MESSAGE(readback.ok(), readback.error);
+    auto render = std::async (std::launch::async, [&]
+    {
+        return loaded.session->renderTimeline (events, renderFrames, beatsPerMinute);
+    }).get();
+    REQUIRE_MESSAGE(render.ok(), render.error);
+    return {std::move (render), loaded.session->latencyFrames()};
 }
 } // namespace
 
@@ -2131,6 +2417,489 @@ TEST_CASE("shared campaign selects all 13 Room Reverb cases")
         selected.begin(), selected.end(), roomDryWetSelfControl) == 1);
 }
 
+bool isDryWetSelfControl (const differential::EffectCase& item)
+{
+    return item.field == "Effect " + std::to_string (item.slot) + " "
+        + item.family + " Dry / Wet" && item.value == "0";
+}
+
+std::shared_ptr<const preset::PresetDocument> buildPairedDryPreset (
+    std::shared_ptr<const preset::PresetDocument> document,
+    const differential::EffectCase& item)
+{
+    const auto field = "Effect " + std::to_string (item.slot) + " "
+        + item.family + " Dry / Wet";
+    if (const auto* value = parameterValue (*document, field);
+        value != nullptr && value->value.value == "0")
+        return document;
+    std::string error;
+    const auto edited = applyPlan (
+        *document, preset::planParamValue (*document, field, "0"), error);
+    REQUIRE_MESSAGE(edited, error);
+    return edited;
+}
+
+double repeatResidualRms (const std::vector<RenderResult>& renders,
+                          const std::vector<int>& latencies)
+{
+    REQUIRE(renders.size() == latencies.size());
+    if (renders.size() < 2)
+        return 0.0;
+    auto maximum = 0.0;
+    REQUIRE(latencies.front() >= 0);
+    for (std::size_t run = 1; run < renders.size(); ++run)
+    {
+        REQUIRE(latencies[run] >= 0);
+        maximum = std::max (maximum, residualRms (
+            renders.front(), renders[run],
+            preRollFrames + static_cast<std::size_t> (latencies.front()),
+            preRollFrames + static_cast<std::size_t> (latencies[run]), frames));
+    }
+    return maximum;
+}
+
+TEST_CASE("Big Reverb family matrix diagnostic")
+{
+    using namespace differential;
+    juce::ScopedJuceInitialiser_GUI juce;
+    const auto runId = exportRunId() + "-reverb";
+    std::string exportError;
+    const auto runDirectory = newRunDirectory (exportRoot(), runId, exportError);
+    if (! runDirectory)
+        FAIL(exportError);
+    AlignedWavExporter wavExport (*runDirectory);
+    juce::DynamicLibrary referenceModule;
+    const auto reference = inspectReferencePlugin (
+        referenceModule, referencePath, false);
+    const synth::LocalAssetResolver assets ({}, {});
+    const auto& manifest = differentialManifest();
+    const auto pink = std::find_if (manifest.begin(), manifest.end(), [] (const auto& item)
+    {
+        return item.id == "pink-noise-dry-strike";
+    });
+    REQUIRE(pink != manifest.end());
+    const auto base = buildPreset (*pink);
+    REQUIRE_MESSAGE(base.ok(), base.error);
+    const juce::File root (SOLSTICE_SOURCE_DIR);
+    const auto allCases = effectCases (root);
+    std::vector<EffectCase> selected;
+    for (const auto& item : allCases)
+        if (item.family == "Big Reverb")
+        {
+            const juce::String filter (
+                std::getenv ("SOLSTICE_DIFFERENTIAL_FILTER")
+                    ? std::getenv ("SOLSTICE_DIFFERENTIAL_FILTER") : "");
+            if (filter.isEmpty() || juce::String (item.family).containsIgnoreCase (filter)
+                || juce::String (item.id()).containsIgnoreCase (filter))
+                selected.push_back (item);
+        }
+    REQUIRE_FALSE(selected.empty());
+    for (const auto* family : {"Big Reverb"})
+    {
+        const auto hasFamily = std::any_of (
+            selected.begin(), selected.end(),
+            [family] (const auto& item) { return item.family == family; });
+        const auto hasDry = std::any_of (
+            selected.begin(), selected.end(),
+            [family] (const auto& item)
+            {
+                return item.family == family
+                    && item.field.find (" Dry / Wet") != std::string::npos
+                    && item.value == "0";
+            });
+        if (hasFamily && ! hasDry)
+        {
+            const auto dry = std::find_if (
+                allCases.begin(), allCases.end(),
+                [family] (const auto& item)
+                {
+                    return item.family == family
+                        && item.field.find (" Dry / Wet") != std::string::npos
+                        && item.value == "0";
+                });
+            REQUIRE(dry != allCases.end());
+            selected.push_back (*dry);
+        }
+    }
+    const auto repeatsValue = std::getenv ("SOLSTICE_REVERB_REPEATS");
+    const auto repeatCount = repeatsValue == nullptr
+        ? stochasticRepeats : std::max<std::size_t> (2, std::stoull (repeatsValue));
+    const auto midi = fixedMidi (MidiFixture::Velocity);
+    const auto definitionFor = [] (const EffectCase& item)
+    {
+        return DifferentialCase {item.id(), CaseFamily::Effects, CaseSource::PinkNoise,
+                                 CaseEffect::None, MidiFixture::Velocity, {item.field}};
+    };
+    struct Rendered
+    {
+        EffectCase item;
+        std::shared_ptr<const preset::PresetDocument> document;
+        std::shared_ptr<const preset::PresetDocument> pairedDryDocument;
+        synth::EffectRackConfig rack;
+        RenderBatch reference;
+        RenderBatch pairedDryReference;
+        RenderBatch native;
+        std::string documentHash;
+        std::string pairedDryDocumentHash;
+    };
+    std::vector<Rendered> rendered;
+    for (const auto& item : selected)
+    {
+        CAPTURE(item.id());
+        auto document = buildEffectPreset (base.value->document, item);
+        const auto compiled = synth::compileRuntimePreset (*document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+        auto pairedDryDocument = buildPairedDryPreset (document, item);
+        const auto documentHash = solstice::win::sha256Bytes (*document->bytes());
+        const auto pairedDryDocumentHash =
+            solstice::win::sha256Bytes (*pairedDryDocument->bytes());
+        REQUIRE_MESSAGE(documentHash.status.ok, documentHash.status.message);
+        REQUIRE_MESSAGE(pairedDryDocumentHash.status.ok, pairedDryDocumentHash.status.message);
+        const auto definition = definitionFor (item);
+        Rendered entry {item, std::move (document), std::move (pairedDryDocument),
+                        compiled.preset->effects, {}, {}, {}, documentHash.sha256,
+                        pairedDryDocumentHash.sha256};
+        std::string error;
+        bool readbacksMatch = true;
+        ReferenceReadback readback;
+        PerformanceReadback performance;
+        entry.reference = renderReferenceBatch (
+            reference, *entry.document, definition, midi, readback, performance,
+            repeatCount, error, readbacksMatch);
+        REQUIRE_MESSAGE(error.empty(), error);
+        REQUIRE(readbacksMatch);
+        if (! isDryWetSelfControl (item))
+        {
+            ReferenceReadback pairedDryReadback;
+            PerformanceReadback pairedDryPerformance;
+            bool pairedDryReadbacksMatch = true;
+            entry.pairedDryReference = renderReferenceBatch (
+                reference, *entry.pairedDryDocument, definition, midi,
+                pairedDryReadback, pairedDryPerformance, repeatCount, error,
+                pairedDryReadbacksMatch);
+            REQUIRE_MESSAGE(error.empty(), error);
+            REQUIRE(pairedDryReadbacksMatch);
+        }
+        for (std::size_t run = 0; run < repeatCount; ++run)
+        {
+            entry.native.renders.push_back (
+                renderNative (*compiled.preset, midi, performanceSnapshot (std::nullopt)));
+            entry.native.hash.push_back (hashRender (entry.native.renders.back()));
+            entry.native.latency.push_back (0);
+        }
+        rendered.push_back (std::move (entry));
+    }
+
+    const RenderResult* sourceIdentityInput = nullptr;
+    std::string sourceIdentityCase;
+    for (const auto& entry : rendered)
+    {
+        if (isDryWetSelfControl (entry.item)
+            || entry.pairedDryReference.renders.empty())
+            continue;
+        if (sourceIdentityInput == nullptr)
+        {
+            sourceIdentityInput = &entry.pairedDryReference.renders.front();
+            sourceIdentityCase = entry.item.id();
+        }
+        break;
+    }
+
+    juce::Array<juce::var> evidence;
+    std::size_t parityCaseCount = 0, parityPassCount = 0;
+    std::size_t selfControlCount = 0, selfControlPassCount = 0;
+    std::size_t exactSolsticeRepeatCount = 0, sourceIdentityPassCount = 0;
+    std::vector<double> parityResiduals, parityResidualRatios;
+    for (const auto& entry : rendered)
+    {
+        const auto selfControl = isDryWetSelfControl (entry.item);
+        const auto& pairedInput = selfControl
+            ? entry.reference : entry.pairedDryReference;
+        REQUIRE(pairedInput.renders.size() == repeatCount);
+        std::vector<Features> measuredReference, measuredNative;
+        std::vector<Features> isolatedNative;
+        std::vector<RenderResult> isolatedRenders;
+        auto maxEndToEndResidual = 0.0;
+        auto maxIsolatedResidual = 0.0;
+        auto candidateRms = 0.0;
+        for (std::size_t run = 0; run < repeatCount; ++run)
+        {
+            REQUIRE(entry.reference.latency[run] == pairedInput.latency[run]);
+            const auto referenceStart = preRollFrames
+                + static_cast<std::size_t> (entry.reference.latency[run]);
+            const auto referenceMeasurement = measure (
+                entry.reference.renders[run], referenceStart, frames, soft, loud);
+            const auto nativeMeasurement = measure (
+                entry.native.renders[run], preRollFrames, frames, soft, loud);
+            REQUIRE(referenceMeasurement);
+            REQUIRE(nativeMeasurement);
+            auto rack = renderEffectRack (
+                pairedInput.renders[run], entry.rack);
+            const auto isolatedMeasurement = measure (
+                rack, referenceStart, frames, soft, loud);
+            REQUIRE(isolatedMeasurement);
+            auto referenceFeatures = *referenceMeasurement;
+            auto nativeFeatures = *nativeMeasurement;
+            auto isolatedFeatures = *isolatedMeasurement;
+            addPostNoteOffMetrics (
+                referenceFeatures, entry.reference.renders[run],
+                referenceStart);
+            addPostNoteOffMetrics (
+                nativeFeatures, entry.native.renders[run], preRollFrames);
+            addPostNoteOffMetrics (
+                isolatedFeatures, rack, referenceStart);
+            measuredReference.push_back (std::move (referenceFeatures));
+            measuredNative.push_back (std::move (nativeFeatures));
+            isolatedNative.push_back (std::move (isolatedFeatures));
+            maxIsolatedResidual = std::max (maxIsolatedResidual,
+                residualRms (entry.reference.renders[run], rack,
+                             referenceStart, referenceStart, frames));
+            candidateRms = std::max (
+                candidateRms, sampleRms (rack, referenceStart, frames));
+            maxEndToEndResidual = std::max (maxEndToEndResidual,
+                residualRms (entry.reference.renders[run],
+                             entry.native.renders[run],
+                             referenceStart, preRollFrames, frames));
+            isolatedRenders.push_back (std::move (rack));
+        }
+        const auto metrics =
+            compareSingleRealization (measuredReference, measuredNative);
+        const auto isolatedMetrics =
+            compareSingleRealization (measuredReference, isolatedNative);
+        const auto referenceStart = preRollFrames
+            + static_cast<std::size_t> (entry.reference.latency.front());
+        const auto referenceRms = sampleRms (
+            entry.reference.renders.front(), referenceStart, frames);
+        const auto endToEndResidualRatio = maxEndToEndResidual
+            / std::max (referenceRms, differential::silenceFloor);
+        auto object = std::make_unique<juce::DynamicObject>();
+        object->setProperty ("case", juce::String (entry.item.id()));
+        object->setProperty ("family", juce::String (entry.item.family));
+        object->setProperty ("presetSha256", juce::String (entry.documentHash));
+        object->setProperty (
+            "pairedDryPresetSha256", juce::String (entry.pairedDryDocumentHash));
+        object->setProperty (
+            "pairedInputPolicy", "same preset settings with effect Dry / Wet set to zero");
+        juce::Array<juce::var> pairedInputHashes;
+        for (const auto& hash : pairedInput.hash)
+            pairedInputHashes.add (juce::String (hash));
+        object->setProperty ("pairedDryRenderSha256", pairedInputHashes);
+        object->setProperty ("isolatedResidualRms", maxIsolatedResidual);
+        object->setProperty ("referenceRms", referenceRms);
+        object->setProperty ("candidateRms", candidateRms);
+        object->setProperty ("endToEndResidualRms", maxEndToEndResidual);
+        object->setProperty ("endToEndResidualRatio", endToEndResidualRatio);
+        juce::Array<juce::var> scalar;
+        for (const auto& metric : metrics)
+        {
+            auto measured = scalarEvidence (metric);
+            measured.getDynamicObject()->setProperty ("name", juce::String (metric.name));
+            scalar.add (std::move (measured));
+        }
+        object->setProperty ("metrics", scalar);
+        juce::Array<juce::var> isolated;
+        for (const auto& metric : isolatedMetrics)
+        {
+            auto measured = scalarEvidence (metric);
+            measured.getDynamicObject()->setProperty ("name", juce::String (metric.name));
+            isolated.add (std::move (measured));
+        }
+        object->setProperty ("isolatedMetrics", isolated);
+        const auto exactRepeatsPassed = exactRepeats (entry.native.renders);
+        const auto exactReferenceRepeats = exactRepeats (entry.reference.renders);
+        const auto exactPairedInputRepeats = exactRepeats (pairedInput.renders);
+        const auto exactIsolatedRepeats = exactRepeats (isolatedRenders);
+        const auto audible = std::none_of (
+            measuredReference.begin(), measuredReference.end(),
+            [] (const Features& measured) { return measured.silent; })
+            && std::none_of (
+                measuredNative.begin(), measuredNative.end(),
+                [] (const Features& measured) { return measured.silent; })
+            && std::none_of (
+                isolatedNative.begin(), isolatedNative.end(),
+                [] (const Features& measured) { return measured.silent; });
+        const auto directMetricsComplete = completeMetricSet (
+                measuredReference, measuredNative, metrics);
+        const auto transferMetricsComplete = completeMetricSet (
+                measuredReference, isolatedNative, isolatedMetrics);
+        const auto tailMetricsComplete = completeTailMetrics (isolatedMetrics);
+        const auto transferMetricPass = transferMetricsComplete && tailMetricsComplete
+            && std::all_of (
+                isolatedMetrics.begin(), isolatedMetrics.end(),
+                [] (const MetricResult& metric) { return metric.matches(); });
+        const auto endToEndPass = ! metrics.empty() && std::all_of (
+            metrics.begin(), metrics.end(),
+            [] (const MetricResult& metric) { return metric.matches(); });
+        const auto isolatedResidualRatio = maxIsolatedResidual
+            / std::max (referenceRms, differential::silenceFloor);
+        const auto referenceRepeatResidual = repeatResidualRms (
+            entry.reference.renders, entry.reference.latency);
+        const auto pairedInputRepeatResidual = repeatResidualRms (
+            pairedInput.renders, pairedInput.latency);
+        const auto isolatedRepeatLatencies =
+            std::vector<int> (isolatedRenders.size(), entry.reference.latency.front());
+        const auto isolatedRepeatResidual = repeatResidualRms (
+            isolatedRenders, isolatedRepeatLatencies);
+        const auto isolatedResidualNoiseRms = referenceRepeatResidual
+            + pairedInputRepeatResidual + isolatedRepeatResidual;
+        const auto isolatedResidualBoundRms =
+            isolatedResidualNoiseRms + differential::silenceFloor;
+        const auto isolatedResidualBound = isolatedResidualBoundRms
+            / std::max (referenceRms, differential::silenceFloor);
+        const auto isolatedResidualPass =
+            maxIsolatedResidual <= isolatedResidualBoundRms;
+        const auto sourceSampleIdentity = ! selfControl && sourceIdentityInput != nullptr
+            && std::all_of (pairedInput.renders.begin(), pairedInput.renders.end(),
+                [sourceIdentityInput] (const auto& render)
+                { return exactRender (*sourceIdentityInput, render); });
+        const auto nonemptyMetrics = directMetricsComplete
+            && transferMetricsComplete && tailMetricsComplete;
+        const auto transferPass = sourceSampleIdentity && transferMetricPass
+            && isolatedResidualPass;
+        const auto casePass = ! selfControl && exactRepeatsPassed
+            && exactReferenceRepeats && exactPairedInputRepeats
+            && exactIsolatedRepeats && audible && nonemptyMetrics && transferPass;
+        const auto selfControlPass = selfControl && exactRepeatsPassed
+            && exactReferenceRepeats && exactPairedInputRepeats
+            && exactIsolatedRepeats && audible && nonemptyMetrics
+            && transferMetricPass && isolatedResidualPass;
+        exactSolsticeRepeatCount += exactRepeatsPassed ? 1 : 0;
+        if (selfControl)
+        {
+            ++selfControlCount;
+            selfControlPassCount += selfControlPass ? 1 : 0;
+        }
+        else
+        {
+            ++parityCaseCount;
+            parityPassCount += casePass ? 1 : 0;
+            sourceIdentityPassCount += sourceSampleIdentity ? 1 : 0;
+            parityResiduals.push_back (maxIsolatedResidual);
+            parityResidualRatios.push_back (isolatedResidualRatio);
+        }
+        object->setProperty ("exactSolsticeRepeats", exactRepeatsPassed);
+        object->setProperty ("exactReferenceRepeats", exactReferenceRepeats);
+        object->setProperty ("exactPairedInputRepeats", exactPairedInputRepeats);
+        object->setProperty ("exactIsolatedRepeats", exactIsolatedRepeats);
+        object->setProperty ("audible", audible);
+        object->setProperty ("sourceSampleIdentity", sourceSampleIdentity);
+        object->setProperty ("directMetricsComplete", directMetricsComplete);
+        object->setProperty ("transferMetricsComplete", transferMetricsComplete);
+        object->setProperty ("tailMetricsComplete", tailMetricsComplete);
+        object->setProperty ("transferMetricPass", transferMetricPass);
+        object->setProperty ("isolatedMetricPass", transferMetricPass);
+        object->setProperty ("endToEndMetricPass", endToEndPass);
+        object->setProperty ("isolatedResidualNoiseRms", isolatedResidualNoiseRms);
+        object->setProperty ("isolatedResidualBoundRms", isolatedResidualBoundRms);
+        object->setProperty ("isolatedResidualBound", isolatedResidualBound);
+        object->setProperty ("isolatedResidualRatio", isolatedResidualRatio);
+        object->setProperty ("isolatedResidualPass", isolatedResidualPass);
+        object->setProperty ("nonemptyMetrics", nonemptyMetrics);
+        object->setProperty ("usesIsolatedTransfer", ! selfControl);
+        object->setProperty ("selfControl", selfControl);
+        object->setProperty ("parityEligible", ! selfControl);
+        object->setProperty ("transferPass", transferPass);
+        object->setProperty ("casePass", casePass);
+        object->setProperty ("selfControlPass", selfControl ? selfControlPass : false);
+        CHECK(selfControl ? selfControlPass : casePass);
+        if (wavExport.active())
+        {
+            auto failureMetric = std::string {};
+            for (const auto& metric : isolatedMetrics)
+                if (! metric.matches())
+                {
+                    failureMetric = metric.name;
+                    break;
+                }
+            if (failureMetric.empty() && ! isolatedResidualPass)
+                failureMetric = "isolatedResidualRms";
+            const auto outcome = selfControl
+                ? selfControlPass ? "self-control-pass" : "mismatch"
+                : casePass ? "parity-pass" : "mismatch";
+            for (std::size_t run = 0; run < repeatCount; ++run)
+                REQUIRE(wavExport.addPair (
+                    entry.item.id(), entry.item.family, outcome, failureMetric, run,
+                    entry.reference.renders[run],
+                    preRollFrames + static_cast<std::size_t> (
+                        entry.reference.latency[run]),
+                    entry.native.renders[run], preRollFrames));
+        }
+        evidence.add (juce::var (object.release()));
+        if (const auto* directory = std::getenv ("SOLSTICE_REVERB_DUMP_DIR"))
+        {
+            std::filesystem::create_directories (directory);
+            const auto prefix = std::filesystem::path (directory)
+                / (entry.item.family + "-" + std::to_string (evidence.size() - 1) + ".f32");
+            std::ofstream output (prefix, std::ios::binary);
+            output.write (reinterpret_cast<const char*> (
+                              entry.reference.renders.front().interleavedSamples.data()),
+                          static_cast<std::streamsize> (
+                              entry.reference.renders.front().interleavedSamples.size()
+                              * sizeof (float)));
+            std::ofstream candidate (prefix.string() + ".candidate", std::ios::binary);
+            candidate.write (reinterpret_cast<const char*> (
+                                 isolatedRenders.front().interleavedSamples.data()),
+                             static_cast<std::streamsize> (
+                                 isolatedRenders.front().interleavedSamples.size()
+                                 * sizeof (float)));
+        }
+        std::cout << entry.item.id() << ": isolatedResidualRms="
+                  << maxIsolatedResidual << '\n';
+    }
+    const auto mean = [] (const std::vector<double>& values)
+    {
+        double sum = 0.0;
+        for (const auto value : values)
+            sum += value;
+        return values.empty() ? 0.0 : sum / static_cast<double> (values.size());
+    };
+    const auto maximum = [] (const std::vector<double>& values)
+    {
+        return values.empty() ? 0.0
+            : *std::max_element (values.begin(), values.end());
+    };
+    auto report = std::make_unique<juce::DynamicObject>();
+    report->setProperty ("schemaVersion", 3);
+    report->setProperty ("repeatCount", static_cast<int> (repeatCount));
+    report->setProperty (
+        "realizationPolicy",
+        "deterministic single realization; fresh-instance repeats are determinism checks");
+    report->setProperty (
+        "metricPolicy",
+        "complete paired and render-level transfer metrics, including level and decay in four segments after both note-offs");
+    report->setProperty (
+        "sourceInputPolicy",
+        "Each residual uses a fresh Equator2 Dry / Wet zero render from the same case UUID and source settings."
+        " Exact full-render equality across parity-case dry inputs proves one deterministic source realization.");
+    report->setProperty (
+        "sourceIdentityAnchorCase", juce::String (sourceIdentityCase));
+    report->setProperty ("caseCount", static_cast<int> (rendered.size()));
+    report->setProperty ("parityCaseCount", static_cast<int> (parityCaseCount));
+    report->setProperty ("parityPassCount", static_cast<int> (parityPassCount));
+    report->setProperty (
+        "sourceIdentityPassCount", static_cast<int> (sourceIdentityPassCount));
+    report->setProperty ("selfControlCount", static_cast<int> (selfControlCount));
+    report->setProperty ("selfControlPassCount", static_cast<int> (selfControlPassCount));
+    report->setProperty (
+        "exactSolsticeRepeatCount", static_cast<int> (exactSolsticeRepeatCount));
+    report->setProperty ("meanIsolatedResidualRms", mean (parityResiduals));
+    report->setProperty ("maxIsolatedResidualRms", maximum (parityResiduals));
+    report->setProperty ("meanIsolatedResidualRatio", mean (parityResidualRatios));
+    report->setProperty ("maxIsolatedResidualRatio", maximum (parityResidualRatios));
+    report->setProperty ("cases", evidence);
+    const auto output = std::getenv ("SOLSTICE_REVERB_OUTPUT")
+        ? juce::File (std::getenv ("SOLSTICE_REVERB_OUTPUT"))
+        : juce::File (juce::String (runDirectory->wstring().c_str()))
+              .getChildFile ("reverb-family-matrix.json");
+    REQUIRE(output.replaceWithText (juce::JSON::toString (juce::var (report.release()), true)
+                                    + "\n"));
+    REQUIRE(wavExport.writeIndex ("reverb-index.json"));
+    std::cout << "Local report: "
+              << wavExport.directory().generic_string() << '\n';
+    CHECK(rendered.size() == selected.size());
+
+}
+
 TEST_CASE("effect matrix fixtures")
 {
     const auto& manifest = differential::differentialManifest();
@@ -2216,6 +2985,47 @@ TEST_CASE("effect matrix fixtures")
               << "; native compile rejected: " << 556 - accepted << '\n';
     CHECK(chorusCases == 13);
     CHECK(chorusMin.size() == 4);
+}
+
+TEST_CASE("capture Equator2 Compressor transfer")
+{
+    const auto* capture = std::getenv ("SOLSTICE_COMPRESSOR_CAPTURE");
+    REQUIRE_MESSAGE(capture != nullptr,
+        "Set SOLSTICE_COMPRESSOR_CAPTURE to a path inside the worktree.");
+    REQUIRE_MESSAGE(capture[0] != '\0',
+        "Set SOLSTICE_COMPRESSOR_CAPTURE to a nonempty worktree path.");
+    const std::filesystem::path captureRoot (capture);
+    std::filesystem::create_directories (captureRoot);
+
+    const auto& manifest = differential::differentialManifest();
+    const auto pink = std::find_if (manifest.begin(), manifest.end(), [] (const auto& item)
+    {
+        return item.id == "pink-noise-dry-strike";
+    });
+    REQUIRE(pink != manifest.end());
+    const auto base = buildPreset (*pink);
+    REQUIRE_MESSAGE(base.ok(), base.error);
+
+    juce::ScopedJuceInitialiser_GUI juce;
+    juce::DynamicLibrary module;
+    const auto reference = inspectReferencePlugin (module);
+    REQUIRE_MESSAGE(reference.error.empty(), reference.error);
+    const auto events = differential::fixedMidi (differential::MidiFixture::Velocity);
+    const auto empty = buildEffectPreset (
+        base.value->document, {"Transfer", "Effect 1 Type", "0", 1, preset::EffectType::Empty});
+    auto [dry, dryLatency] = renderEffectReference (reference, *empty, events);
+    writeCapturedRender (captureRoot, "empty", dry, dryLatency);
+
+    for (const auto& item : differential::effectCases (juce::File (SOLSTICE_SOURCE_DIR)))
+    {
+        if (item.family != "Compressor")
+            continue;
+        CAPTURE(item.id());
+        const auto document = buildEffectPreset (base.value->document, item);
+        auto [render, latency] = renderEffectReference (reference, *document, events);
+        writeCapturedRender (captureRoot, item.id(), render, latency);
+        std::cout << "Captured " << item.id() << '\n';
+    }
 }
 
 TEST_CASE("run isolated Simple Delay transfer campaign")
@@ -2586,6 +3396,7 @@ TEST_CASE("run isolated Simple Delay transfer campaign")
         "sources", sourceHashEvidence ({
             "src/synth/EffectRack.cpp",
             "src/synth/EffectRack.h",
+            "src/synth/ModelDelayLongTransfer.inc",
             "src/synth/RuntimePreset.cpp",
             "src/synth/RuntimePreset.h",
             "src/host/HostSession.cpp",
@@ -2611,6 +3422,385 @@ TEST_CASE("run isolated Simple Delay transfer campaign")
             std::cout << " | " << status << ": " << count;
         std::cout << '\n';
     }
+}
+
+static void runIsolatedTransferCampaign (bool compressor);
+
+TEST_CASE("run isolated Compressor transfer campaign")
+{
+    runIsolatedTransferCampaign (true);
+}
+
+TEST_CASE("run isolated Model and Grain Delay transfer campaign")
+{
+    runIsolatedTransferCampaign (false);
+}
+
+static void runIsolatedTransferCampaign (bool compressor)
+{
+    using namespace differential;
+    juce::ScopedJuceInitialiser_GUI juce;
+    juce::DynamicLibrary referenceModule;
+    const auto reference = inspectReferencePlugin (referenceModule);
+    REQUIRE_MESSAGE(reference.error.empty(), reference.error);
+    const juce::File root (SOLSTICE_SOURCE_DIR);
+    auto baseCase = std::find_if (
+        differentialManifest().begin(), differentialManifest().end(),
+        [] (const auto& item) { return item.id == "pink-noise-dry-strike"; });
+    REQUIRE(baseCase != differentialManifest().end());
+    const auto base = buildPreset (*baseCase);
+    REQUIRE_MESSAGE(base.ok(), base.error);
+    const auto campaign = compressor ? "compressor-isolated" : "model-grain-delay-isolated";
+    const auto artifacts = differential::openArtifactRun (campaign);
+    const synth::LocalAssetResolver assets ({}, {});
+    const auto midi = differential::fixedMidi (MidiFixture::Velocity);
+    const auto filter = juce::String (
+        std::getenv ("SOLSTICE_DIFFERENTIAL_FILTER") ? std::getenv ("SOLSTICE_DIFFERENTIAL_FILTER") : "");
+    std::vector<differential::EffectCase> selected;
+    for (const auto& item : differential::effectCases (root))
+        if ((compressor ? item.type == preset::EffectType::Compressor : modelGrainDelayEffect (item))
+            && (filter.isEmpty() || juce::String (item.family).containsIgnoreCase (filter)
+                || juce::String (item.id()).containsIgnoreCase (filter)))
+            selected.push_back (item);
+    REQUIRE_FALSE(selected.empty());
+    if (compressor && filter.isEmpty())
+        REQUIRE(selected.size() == 22);
+    else if (filter.isEmpty())
+    {
+        REQUIRE(selected.size() == 82);
+        REQUIRE(std::count_if (selected.begin(), selected.end(),
+            [] (const auto& item) { return item.family == "Model Delay"; }) == 46);
+        REQUIRE(std::count_if (selected.begin(), selected.end(),
+            [] (const auto& item) { return item.family == "Grain Delay"; }) == 36);
+    }
+    const auto inputName = compressor ? "Compressor rack input" : "Delay rack input";
+    const auto dryItem = differential::EffectCase {
+        inputName, "Effect 1 Type", "0", 1, preset::EffectType::Empty};
+    auto dryDefinition = delayDefinition (dryItem);
+    const auto dryDocument = buildEffectPreset (base.value->document, dryItem);
+    ReferenceReadback dryReadback;
+    PerformanceReadback dryPerformance;
+    std::string dryError;
+    bool dryReadbackMatches = true;
+    const auto dry = renderReferenceBatch (
+        reference, *dryDocument, dryDefinition, midi, dryReadback, dryPerformance,
+        deterministicRepeats, dryError, dryReadbackMatches);
+    REQUIRE_MESSAGE(dryError.empty(), dryError);
+    REQUIRE(dryReadbackMatches);
+    REQUIRE(exactRepeats (dry.renders));
+    const auto dryAudio = differential::exportRenderPair (
+        artifacts, inputName, dry.renders, dry.latency, {}, {},
+        preRollFrames, frames);
+    REQUIRE(dryAudio["equator2"].getArray()->size() == deterministicRepeats);
+    REQUIRE(dryAudio["solstice"].getArray()->isEmpty());
+
+    std::map<std::string, std::map<std::string, int>> counts;
+    juce::Array<juce::var> evidence;
+    int rendered = 0;
+    std::set<std::string> audioPaths;
+    for (const auto& item : selected)
+    {
+        CAPTURE(item.id());
+        std::cerr << "Rendering " << item.id() << '\n';
+        const auto document = buildEffectPreset (base.value->document, item);
+        const auto presetHash = solstice::win::sha256Bytes (*document->bytes());
+        REQUIRE_MESSAGE(presetHash.status.ok, presetHash.status.message);
+        const auto definition = delayDefinition (item);
+        const auto compiled = synth::compileRuntimePreset (*document, assets);
+        if (! compiled.preset)
+        {
+            auto row = std::make_unique<juce::DynamicObject>();
+            row->setProperty ("case", juce::String (item.id()));
+            row->setProperty ("presetUuid", juce::String (document->uuid().value));
+            row->setProperty ("presetSha256", juce::String (presetHash.sha256));
+            row->setProperty ("status", "native-rejected");
+            row->setProperty ("error", juce::String (compiled.errorMessage (*document)));
+            row->setProperty ("audioFiles", differential::emptyAudioEvidence());
+            evidence.add (juce::var (row.release()));
+            ++counts[item.family]["native-rejected"];
+            continue;
+        }
+        ReferenceReadback readback;
+        PerformanceReadback performance;
+        std::string referenceError;
+        bool readbacksMatch = true;
+        auto host = renderReferenceBatch (
+            reference, *document, definition, midi, readback, performance,
+            deterministicRepeats, referenceError, readbacksMatch);
+        if (referenceError.empty())
+        {
+            REQUIRE(host.latency == dry.latency);
+            REQUIRE(sourceReadbackMatches (dryReadback, readback));
+        }
+        if (! referenceError.empty() || ! readbacksMatch)
+        {
+            auto row = std::make_unique<juce::DynamicObject>();
+            row->setProperty ("case", juce::String (item.id()));
+            row->setProperty ("presetUuid", juce::String (document->uuid().value));
+            row->setProperty ("presetSha256", juce::String (presetHash.sha256));
+            row->setProperty ("status", "render-unavailable");
+            row->setProperty (
+                "error", juce::String (referenceError.empty()
+                    ? "Equator2 did not return the expected effect state." : referenceError));
+            row->setProperty ("audioFiles", differential::emptyAudioEvidence());
+            evidence.add (juce::var (row.release()));
+            ++counts[item.family]["render-unavailable"];
+            continue;
+        }
+        RenderBatch native;
+        native.renders.reserve (deterministicRepeats);
+        native.hash.reserve (deterministicRepeats);
+        native.latency = host.latency;
+        for (std::size_t run = 0; run < deterministicRepeats; ++run)
+        {
+            REQUIRE(dry.hash[run] == hashRender (dry.renders[run]));
+            native.renders.push_back (
+                renderRack (compiled.preset->effects, dry.renders[run], compiled.preset->presetGain));
+            native.hash.push_back (hashRender (native.renders.back()));
+        }
+        CaseMeasurement measurement;
+        measurement.exactSolsticeRepeats = exactRepeats (native.renders);
+        const auto collect = [&] (const RenderBatch& batch, std::vector<Features>& output)
+        {
+            for (std::size_t run = 0; run < batch.renders.size(); ++run)
+            {
+                const auto latency = batch.latency[run];
+                REQUIRE(latency >= 0);
+                auto measured = differential::measure (
+                    batch.renders[run],
+                    preRollFrames + static_cast<std::size_t> (latency), frames, soft, loud);
+                REQUIRE(measured.has_value());
+                output.push_back (std::move (*measured));
+            }
+        };
+        collect (host, measurement.equator2);
+        collect (native, measurement.solstice);
+        const auto judgement = judgeCase (measurement, {}, {});
+        const auto residualRms = batchResidualRms (host, native);
+        const auto residualTolerance =
+            repeatResidualRms (host) + repeatResidualRms (native)
+            + differential::silenceFloor;
+        const auto residualMatches = residualRms <= residualTolerance;
+        auto finalStatus = judgement.status;
+        auto firstFailureStage = judgement.stage;
+        auto firstFailure = judgement.message;
+        if ((finalStatus == CaseStatus::MetricPass
+             || finalStatus == CaseStatus::SilencePass
+             || finalStatus == CaseStatus::AudiblePass)
+            && ! residualMatches)
+        {
+            finalStatus = CaseStatus::Mismatch;
+            firstFailureStage = "sample-residual";
+            firstFailure = "residualRms";
+        }
+        auto row = std::make_unique<juce::DynamicObject>();
+        row->setProperty ("case", juce::String (item.id()));
+        row->setProperty ("presetUuid", juce::String (document->uuid().value));
+        row->setProperty ("presetSha256", juce::String (presetHash.sha256));
+        row->setProperty ("family", juce::String (item.family));
+        row->setProperty ("field", juce::String (item.field));
+        row->setProperty ("value", juce::String (item.value));
+        row->setProperty ("status", juce::String (statusName (finalStatus).data()));
+        row->setProperty ("firstFailureStage", juce::String (firstFailureStage));
+        row->setProperty ("firstFailure", juce::String (firstFailure));
+        row->setProperty ("residualRms", residualRms);
+        row->setProperty ("residualTolerance", residualTolerance);
+        row->setProperty ("residualMatches", residualMatches);
+        row->setProperty ("sameInputConstruction", true);
+        row->setProperty ("inputReadbackMatches", true);
+        row->setProperty ("targetLatencyFrames", host.latency[0]);
+        row->setProperty ("dryInputLatencyFrames", dry.latency[0]);
+        juce::Array<juce::var> inputHashes;
+        for (const auto& hash : dry.hash)
+            inputHashes.add (juce::String (hash));
+        row->setProperty ("dryInputAudioSha256", inputHashes);
+        const auto audio = differential::exportRenderPair (
+            artifacts, item.id(), host.renders, host.latency,
+            native.renders, native.latency, preRollFrames, frames);
+        REQUIRE(audio["equator2"].getArray()->size() == deterministicRepeats);
+        REQUIRE(audio["solstice"].getArray()->size() == deterministicRepeats);
+        const auto* audioRuns = audio["runs"].getArray();
+        REQUIRE(audioRuns != nullptr);
+        REQUIRE(audioRuns->size() == deterministicRepeats);
+        for (const auto& audioRun : *audioRuns)
+            for (const auto* field : {
+                     "equator2WavSha256", "solsticeWavSha256",
+                     "equator2TrimmedSha256", "solsticeTrimmedSha256"})
+                REQUIRE(audioRun[field].toString().length() == 64);
+        for (const auto& engine : {"equator2", "solstice"})
+            for (const auto& path : *audio[engine].getArray())
+                REQUIRE(audioPaths.insert (path.toString().toStdString()).second);
+        row->setProperty ("audioFiles", audio);
+        juce::Array<juce::var> metrics;
+        for (const auto& metric : judgement.metrics)
+        {
+            auto data = std::make_unique<juce::DynamicObject>();
+            data->setProperty ("name", juce::String (metric.name));
+            data->setProperty ("equator2", metric.equator2);
+            data->setProperty ("solstice", metric.solstice);
+            data->setProperty ("difference", metric.difference());
+            data->setProperty ("tolerance", metric.tolerance());
+            data->setProperty ("matches", metric.matches());
+            metrics.add (juce::var (data.release()));
+        }
+        auto residual = std::make_unique<juce::DynamicObject>();
+        residual->setProperty ("name", "residualRms");
+        residual->setProperty ("difference", residualRms);
+        residual->setProperty ("tolerance", residualTolerance);
+        residual->setProperty ("matches", residualMatches);
+        metrics.add (juce::var (residual.release()));
+        row->setProperty ("metrics", metrics);
+        evidence.add (juce::var (row.release()));
+        ++counts[item.family][std::string (statusName (finalStatus))];
+        ++rendered;
+    }
+    REQUIRE(rendered > 0);
+    if (filter.isEmpty())
+    {
+        REQUIRE(evidence.size() == static_cast<int> (selected.size()));
+        REQUIRE(rendered == static_cast<int> (selected.size()));
+        REQUIRE(audioPaths.size() == selected.size() * 2 * deterministicRepeats);
+        REQUIRE(
+            artifacts.audioDirectory.findChildFiles (
+                juce::File::findFiles, false, "*.wav").size()
+            == audioPaths.size() + 2);
+        const auto dryFiles = artifacts.audioDirectory.findChildFiles (
+            juce::File::findFiles, false, compressor ? "Compressor_rack_input-*.wav" : "Delay_rack_input-*.wav");
+        REQUIRE(dryFiles.size() == 2);
+    }
+    const auto output = artifacts.directory.getChildFile ("evidence.jsonl");
+    juce::FileOutputStream stream (output);
+    REQUIRE(stream.openedOk());
+    REQUIRE(stream.setPosition (0));
+    REQUIRE(stream.truncate().wasOk());
+    for (const auto& row : evidence)
+        REQUIRE(stream.writeText (juce::JSON::toString (row, true) + "\n", false, false, "\n"));
+    stream.flush();
+    REQUIRE(stream.getStatus().wasOk());
+    REQUIRE(differential::writeHtmlReport (
+        artifacts, compressor ? "Solstice Compressor differential report"
+                              : "Solstice Model and Grain Delay differential report", evidence));
+    const auto reportFile = artifacts.directory.getChildFile ("report.html");
+    const auto reportText = reportFile.loadFileAsString().toStdString();
+    const auto occurrences = [&] (const std::string_view needle)
+    {
+        std::size_t count = 0;
+        for (std::size_t position = 0;
+             (position = reportText.find (needle, position)) != std::string::npos;
+             position += needle.size())
+            ++count;
+        return count;
+    };
+    if (filter.isEmpty())
+    {
+        REQUIRE(occurrences ("class=\"case-row\"") == evidence.size());
+        REQUIRE(occurrences ("<audio controls") == audioPaths.size());
+    }
+    const auto runnerPath =
+        juce::File::getSpecialLocation (juce::File::currentExecutableFile);
+    const auto runnerHash = solstice::win::sha256File (
+        runnerPath.getFullPathName().toStdString());
+    REQUIRE_MESSAGE(runnerHash.status.ok, runnerHash.status.message);
+    const auto evidenceHash = solstice::win::sha256File (
+        output.getFullPathName().toStdString());
+    const auto reportHash = solstice::win::sha256File (
+        reportFile.getFullPathName().toStdString());
+    REQUIRE_MESSAGE(evidenceHash.status.ok, evidenceHash.status.message);
+    REQUIRE_MESSAGE(reportHash.status.ok, reportHash.status.message);
+    auto index = std::make_unique<juce::DynamicObject>();
+    index->setProperty ("schema", "solstice.differential-run-index");
+    index->setProperty ("schemaVersion", 2);
+    index->setProperty ("campaign", campaign);
+    index->setProperty ("sourceCommit", juce::String (solstice::buildCommitFull));
+    index->setProperty ("sourceCommitShort", juce::String (solstice::buildCommit));
+    index->setProperty ("sourceDirty", sourceTreeDirty());
+    index->setProperty ("selectedCases", static_cast<int> (selected.size()));
+    index->setProperty ("renderedCases", rendered);
+    index->setProperty ("reportRows", evidence.size());
+    index->setProperty ("pairedCaseWavCount", static_cast<int> (audioPaths.size()));
+    index->setProperty ("dryInputWavCount",
+        static_cast<int> (dryAudio["equator2"].getArray()->size()));
+    index->setProperty ("runDirectory", artifacts.directory.getFullPathName());
+    index->setProperty ("evidence", output.getFileName());
+    index->setProperty ("evidenceSha256", juce::String (evidenceHash.sha256));
+    index->setProperty ("report", reportFile.getFileName());
+    index->setProperty ("reportSha256", juce::String (reportHash.sha256));
+    auto referenceEvidence = std::make_unique<juce::DynamicObject>();
+    referenceEvidence->setProperty ("plugin", "Equator2.vst3");
+    referenceEvidence->setProperty ("version", juce::String (reference.version));
+    referenceEvidence->setProperty (
+        "vst3Sha256", juce::String (reference.hash));
+    index->setProperty ("referenceEngine",
+        juce::String ("Equator2.vst3 ") + juce::String (reference.version));
+    index->setProperty ("reference", juce::var (referenceEvidence.release()));
+    const auto midiHash = solstice::win::sha256Bytes (
+        juce::JSON::toString (midiEvidence (midi)).toStdString());
+    REQUIRE_MESSAGE(midiHash.status.ok, midiHash.status.message);
+    const auto manifestHash = solstice::win::sha256File (
+        root.getChildFile (
+            "test-data/equator2-2.0.11/evidence/equator2-differential-effects/"
+            "equator2-effect-fixtures.jsonl")
+            .getFullPathName().toStdString());
+    REQUIRE_MESSAGE(manifestHash.status.ok, manifestHash.status.message);
+    auto inputs = std::make_unique<juce::DynamicObject>();
+    inputs->setProperty ("manifestSha256", juce::String (manifestHash.sha256));
+    inputs->setProperty ("midiSha256", juce::String (midiHash.sha256));
+    juce::Array<juce::var> dryInputHashes;
+    for (const auto& hash : dry.hash)
+        dryInputHashes.add (juce::String (hash));
+    inputs->setProperty ("dryInputAudioSha256", dryInputHashes);
+    inputs->setProperty ("dryInputAudio", dryAudio);
+    index->setProperty ("inputs", juce::var (inputs.release()));
+    juce::Array<juce::var> caseBindings;
+    for (const auto& row : evidence)
+    {
+        auto binding = std::make_unique<juce::DynamicObject>();
+        for (const auto* field : {
+                 "case", "family", "field", "value", "status",
+                 "presetUuid", "presetSha256", "sameInputConstruction",
+                 "inputReadbackMatches", "targetLatencyFrames",
+                 "dryInputLatencyFrames", "dryInputAudioSha256",
+                 "residualRms", "residualTolerance"})
+            binding->setProperty (field, row[field]);
+        binding->setProperty ("audioFiles", row["audioFiles"]);
+        caseBindings.add (juce::var (binding.release()));
+    }
+    index->setProperty ("cases", caseBindings);
+    auto runner = std::make_unique<juce::DynamicObject>();
+    runner->setProperty ("path", runnerPath.getFullPathName());
+    runner->setProperty ("sha256", juce::String (runnerHash.sha256));
+    index->setProperty ("executable", juce::var (runner.release()));
+    index->setProperty (
+        "sources", sourceHashEvidence ({
+            "src/synth/EffectRack.cpp",
+            "src/synth/EffectRack.h",
+            "src/synth/RuntimePreset.cpp",
+            "src/synth/RuntimePreset.h",
+            "src/host/HostSession.cpp",
+            "src/host/HostSession.h",
+            "src/plugin/SolsticeAudioProcessor.cpp",
+            "tests/host/DifferentialProof.cpp",
+            "tests/host/DifferentialArtifacts.h",
+            "tests/host/DifferentialArtifactTests.cpp",
+            "tests/host/DifferentialCampaign.cpp"
+        }));
+    index->setProperty ("dryInputWavFiles", dryAudio["equator2"]);
+    const auto indexFile = artifacts.directory.getChildFile ("index.json");
+    REQUIRE(indexFile.replaceWithText (
+        juce::JSON::toString (juce::var (index.release()), true) + "\n"));
+    std::cout << "Index: " << indexFile.getFullPathName() << '\n';
+    std::cout << "Report: "
+              << reportFile.getFullPathName() << '\n';
+    std::cout << "Evidence: " << output.getFullPathName() << '\n';
+    for (const auto& [family, values] : counts)
+    {
+        std::cout << family;
+        for (const auto& [status, count] : values)
+            std::cout << " | " << status << ": " << count;
+        std::cout << '\n';
+    }
+    if (compressor)
+        CHECK(counts["Compressor"]["metric-pass"] == static_cast<int> (selected.size()));
 }
 
 TEST_CASE("run the cross-family differential campaign")

@@ -30,13 +30,76 @@ struct ModulationCurveInput
 };
 
 /**
- * One compiled linear transfer curve in fixed storage.
+ * One compiled transfer curve in fixed storage.
  * The curve owns all points. The audio thread can evaluate it without allocation or failure.
  */
 struct ModulationCurve
 {
     std::array<ModulationCurveInput, maxCurvePoints> points {};
     std::size_t pointCount = 0;
+};
+
+/** A decay or release curve owns its coefficients. Any thread can copy it without failure. */
+class EnvelopeCurve
+{
+public:
+    // Control thread. Limits slope to -1 through 1. A nonfinite slope gives a straight line.
+    EnvelopeCurve() = default;
+    explicit EnvelopeCurve (double slope) noexcept;
+
+    // Audio thread. Maps elapsed time in 0 through 1 to progress without allocation or failure.
+    [[nodiscard]] double progress (double fraction) const noexcept;
+
+private:
+    double rate = 0.0;
+    double scale = 1.0;
+};
+
+/** Copied ADS-R settings. The compiler bounds the levels, times, and slopes before audio starts. */
+struct EnvelopeSettings
+{
+    float level = 1.0F;
+    float attackSeconds = 0.0F;
+    float decaySeconds = 0.0F;
+    float sustainLevel = 1.0F;
+    float releaseSeconds = 0.0F;
+    EnvelopeCurve decayCurve;
+    EnvelopeCurve releaseCurve;
+    float normalizedAttack = 0.0F;
+};
+
+/** One note owns this envelope. A new note starts with a fresh value. */
+class VoiceEnvelope
+{
+public:
+    // Audio thread. Borrows compiled settings for one frame at a positive rate.
+    // Returns the unscaled envelope. Release starts at the current value. Cannot fail or allocate.
+    [[nodiscard]] float next (const EnvelopeSettings& settings, double rate, bool released) noexcept;
+
+private:
+    double elapsed = 0.0;
+    double releaseStart = -1.0;
+    float previousAttack = -1.0F;
+};
+
+/** A copied route. The audio thread evaluates it without allocation. An empty curve adds zero. */
+struct WeightedCurve
+{
+    ModulationCurve curve;
+    float weight = 0.0F;
+    [[nodiscard]] float offset (float value) const noexcept;
+    // Audio thread. Adds the offset in preset units and limits the result to 0 through 1.
+    [[nodiscard]] float apply (float base, float value) const noexcept;
+    // Audio thread. Converts the adjusted Attack setting to seconds without allocation.
+    [[nodiscard]] float attackSeconds (float base, float value) const noexcept;
+};
+
+/** Both routes belong to one destination. The audio thread sums them before it limits the result. */
+struct ContinuousModulation
+{
+    WeightedCurve strike, envelope2;
+    // Audio thread. Returns a normalized offset without allocation or failure.
+    [[nodiscard]] float offset (float strikeValue, float envelopeValue) const noexcept;
 };
 
 /**
@@ -51,17 +114,18 @@ struct ModulationCurveResult
 };
 
 /**
- * Compiles proven linear points into fixed runtime storage.
+ * Compiles points into fixed runtime storage.
  * The caller keeps the input array alive only for this call. No function in this contract allocates.
  * The coordinate range defaults to 0 to 1. MPE Glide and relative Slide curves use -1 to 1.
- * Nonzero coefficients, coordinates outside the range, and unordered X values return an error.
+ * Expression curves accept coefficients from -1 to 1. Route curves require zero.
+ * Invalid coefficients, coordinates outside the range, and unordered X values return an error.
  */
 [[nodiscard]] ModulationCurveResult compileModulationCurve (
     const ModulationCurveInput* points, std::size_t pointCount,
-    float minimum = 0.0F, float maximum = 1.0F) noexcept;
+    float minimum = 0.0F, float maximum = 1.0F, bool expression = false) noexcept;
 
 /**
- * Evaluates one compiled curve with linear interpolation.
+ * Evaluates one compiled curve. A zero coefficient gives linear interpolation.
  * Values outside the first and last X coordinates use the nearest endpoint.
  * The curve must remain valid for this call. This function cannot fail or allocate.
  */

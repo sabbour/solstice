@@ -139,8 +139,19 @@ public:
     void receiveExternal (std::string_view sourceId,
                           const juce::MidiMessage& message);
 
-    // Any thread. Returns one independent feedback copy.
+    /**
+     * Any thread. Returns an independent copy. Each released note leaves
+     * after this call, so the feedback reader owns its display lifetime. It
+     * cannot fail.
+     */
     [[nodiscard]] HostMidiFeedbackSnapshot feedback() const;
+
+    /**
+     * Any thread. Returns an independent copy and keeps released notes.
+     * Engine replay calls it so the piano feedback reader still gets Lift. It
+     * cannot fail.
+     */
+    [[nodiscard]] HostMidiFeedbackSnapshot feedbackSnapshot() const;
 
     // Message thread. Returns and releases every local note before close.
     [[nodiscard]] juce::MidiBuffer releaseLocalNotes();

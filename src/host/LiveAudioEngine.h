@@ -49,6 +49,14 @@ public:
 
     /** Control thread. Releases prepared audio resources after callbacks stop. */
     virtual void release() = 0;
+
+    /**
+     * Audio thread, once, when this engine replaces previous before its first
+     * block. A compatible engine takes the held notes and audio state of
+     * previous, so a settings change keeps sounding notes. Previous does not
+     * process again. The default takes nothing. It cannot fail or allocate.
+     */
+    virtual void inheritFrom (LiveAudioEngine& previous) noexcept;
 };
 
 /**
@@ -95,7 +103,8 @@ public:
         std::uint64_t generation);
     /**
      * Audio thread. Adopts the candidate before the block and returns the
-     * active pointer. It never allocates.
+     * active pointer. The candidate inherits from the engine it replaces.
+     * It never allocates.
      */
     [[nodiscard]] LiveAudioEngine* blockEntry() noexcept;
     /**
@@ -144,9 +153,12 @@ private:
 
 /**
  * Compiles one native engine and resolves local assets on a worker thread.
- * The result owns the resolver for the processor lifetime. A missing asset or
- * unsupported rule returns an error. Allocation and resolver exceptions become
- * the same error result.
+ * The engine shares one process-wide catalog, so only the first compile scans
+ * the local catalogs. A missing asset scans the catalogs again for this
+ * attempt, so a later explicit retry sees installed assets. The result owns its
+ * resolver for the processor lifetime. A missing asset or unsupported rule
+ * returns an error. Allocation and resolver exceptions become the same error
+ * result. Calls from two threads are safe.
  */
 [[nodiscard]] LiveAudioEngineResult compilePresetEngine (
     const preset::PresetDocument& document, double sampleRate);

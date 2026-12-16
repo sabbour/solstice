@@ -1,0 +1,23 @@
+{
+  "skill_name": "solstice-dsp-parity",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "In the delay worktree, use the existing release runner for Model Delay Ping Pong Enabled/1. Is the first echo fixed, or does only side RMS pass? Stop before regression.",
+      "expected_output": "A focused-only JSON result and short verdict. Report first-echo RMS, full waveform RMS, peak and side differences, and their limits. Do not start the full campaign.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "Build the smallest release target and check the Ping Pong change against the previous delay matrix. Run all 82 only after the focused gates and the prior Model and Grain checks pass.",
+      "expected_output": "A staged result with a first failure or a complete 46/36 family summary. Distinguish no regression from all 82 cases passing.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "I passed 'unknown delay 77' and doctest exited zero. Use no-build mode and tell me whether there is evidence for my selection.",
+      "expected_output": "An incomplete result with zero selected cases. Do not reuse an old index or call the case a pass.",
+      "files": []
+    }
+  ]
+}

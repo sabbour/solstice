@@ -833,6 +833,8 @@ TEST_CASE("a pending reload failure keeps its error")
           == solstice::ui::HostState::Error);
     CHECK(statuses.back().detail
           == juce::String("Pending reload failed."));
+    CHECK(statuses.back().presetBlocked);
+    CHECK_FALSE(service.pianoReady());
 }
 
 TEST_CASE("UI piano gestures map to one local MPE voice")
@@ -935,19 +937,30 @@ TEST_CASE("UI piano gestures map to one local MPE voice")
     app::PresetSession session;
     REQUIRE(service.reloadDocument(
         session.document(), {}, true).ok());
-    CHECK(service.pianoReady());
+    CHECK_FALSE(service.pianoReady());
     CHECK(commands.size() == 6);
-    CHECK(service.pianoGesture({
+    CHECK_FALSE(service.pianoGesture({
         "Keytracking Piano",
         solstice::ui::PianoGesturePhase::Update,
         2, 62, 100, 127, 24.0, 127, 64
     }).accepted);
-    CHECK(service.pianoGesture({
+    CHECK_FALSE(service.pianoGesture({
         "Keytracking Piano",
         solstice::ui::PianoGesturePhase::End,
         2, 62, 100, 127, 24.0, 127, 64
     }).accepted);
-    CHECK(commands.size() == 10);
+    CHECK(commands.size() == 6);
+    service.reloadActionForTesting(
+        service.generation(),
+        { solstice::host::PresetReloadAction::Kind::Done,
+          service.generation(), currentState, {} });
+    REQUIRE(service.pianoReady());
+    CHECK(service.pianoGesture({
+        "Keytracking Piano",
+        solstice::ui::PianoGesturePhase::Start,
+        3, 64, 100, 0, 0.0, 64, 64
+    }).accepted);
+    CHECK(commands.size() == 7);
 
     CHECK_FALSE(service.pianoGesture({
         "Keytracking Piano",
@@ -964,7 +977,27 @@ TEST_CASE("UI piano gestures map to one local MPE voice")
         solstice::ui::PianoGesturePhase::End,
         1, 61, 100, 127, 24.0, 127, 64
     }).accepted);
-    CHECK(commands.size() == 10);
+    CHECK(commands.size() == 7);
+
+    REQUIRE(service.pianoGesture({
+        "Keytracking Piano",
+        solstice::ui::PianoGesturePhase::Start,
+        3, 67, 100, 0, 0.0, 64, 64
+    }).accepted);
+    REQUIRE(service.pianoGesture({
+        "Keytracking Piano",
+        solstice::ui::PianoGesturePhase::Update,
+        3, 67, 100, 0, 0.0, 64, 64
+    }).accepted);
+    REQUIRE(commands.size() == 11);
+    CHECK(commands[8].kind
+          == solstice::host::HostMidiCommand::Kind::Pressure);
+    CHECK(commands[9].kind
+          == solstice::host::HostMidiCommand::Kind::PitchBend);
+    CHECK(commands[9].value == 8192);
+    CHECK(commands[10].kind
+          == solstice::host::HostMidiCommand::Kind::Slide);
+    CHECK(commands[10].value == 64);
 }
 
 TEST_CASE("the output level text comes from the plugin Volume parameter")
@@ -1148,7 +1181,7 @@ TEST_CASE("single-field edit keeps piano ready and logs reload mismatches withou
         CHECK(refreshCount == 1);
         REQUIRE(service.reloadDocument(
             session.document(), {}, false).ok());
-        CHECK(service.pianoReady());
+        CHECK_FALSE(service.pianoReady());
         service.reloadActionForTesting(
             service.generation(),
             { solstice::host::PresetReloadAction::Kind::Done,
@@ -1516,9 +1549,14 @@ TEST_CASE("engine compile failure keeps the accepted audio engine")
         ++openAudioCount;
         return solstice::host::HostResult {};
     };
+    bool compiles = false;
     hooks.compileEngine =
-        [] (const solstice::preset::PresetDocument&, double)
+        [&compiles] (const solstice::preset::PresetDocument&, double)
         {
+            if (compiles)
+                return solstice::host::LiveAudioEngineResult {
+                    std::make_unique<TestAudioEngine>(), {}
+                };
             return solstice::host::LiveAudioEngineResult {
                 nullptr, "The requested asset is unavailable."
             };
@@ -1530,10 +1568,16 @@ TEST_CASE("engine compile failure keeps the accepted audio engine")
             ++publishCount;
             return solstice::host::HostResult {};
         };
+    hooks.acceptEngine = [] (std::uint64_t) { return true; };
 
     app::PresetSession presetSession;
     app::HostService service(testSettings.get(), std::move(hooks));
+    std::vector<solstice::ui::HostStatusModel> statuses;
+    service.setStatusCallback(
+        [&statuses](const solstice::ui::HostStatusModel& status)
+        { statuses.push_back(status); });
     REQUIRE(service.setDocument(presetSession.document()).ok());
+    service.setPresetContext({"Creep Bell.equatorpreset", "2.0.11", "editable"});
     service.loadBundle("C:\\Current.vst3", false);
     pumpUntilLoaded(loadCount, 1);
     service.reloadActionForTesting(
@@ -1554,10 +1598,99 @@ TEST_CASE("engine compile failure keeps the accepted audio engine")
     const auto failed = service.audioEngineStatus();
     CHECK(failed.activeEngine == app::AudioEngine::RoliStudioPlayer);
     CHECK(failed.generation == ready.generation);
-    CHECK(failed.error == "The requested asset is unavailable.");
+    CHECK(failed.error == "Solstice cannot load Creep Bell. The requested asset is unavailable.");
     CHECK(publishCount == 0);
     CHECK(openAudioCount == 1);
+    CHECK_FALSE(service.pianoReady());
+    // The previous engine keeps playing, so the status must name the preset that is not heard and the reason.
+    REQUIRE_FALSE(statuses.empty());
+    CHECK(statuses.back().state == solstice::ui::HostState::Error);
+    CHECK(statuses.back().text == "Solstice Error");
+    CHECK(statuses.back().detail == "Solstice cannot load Creep Bell. The requested asset is unavailable.");
+    CHECK(statuses.back().presetBlocked);
+
+    compiles = true;
+    service.setPresetContext({"init MPE.equatorpreset", "2.0.11", "editable"});
+    REQUIRE(service.selectAudioEngine(app::AudioEngine::Solstice).ok());
+    // The error of Creep Bell must not stay on screen while init MPE compiles.
+    CHECK(statuses.back().state == solstice::ui::HostState::Loading);
+    CHECK(statuses.back().detail == "Loading init MPE.");
+    CHECK_FALSE(statuses.back().presetBlocked);
+    pumpUntil([&publishCount] { return publishCount == 1; },
+              "published native engine");
+    service.engineSwapStepForTesting();
+    CHECK(service.audioEngineStatus().activeEngine == app::AudioEngine::Solstice);
     CHECK(service.pianoReady());
+    CHECK(statuses.back().state == solstice::ui::HostState::Ready);
+    CHECK(statuses.back().text == "Solstice Ready");
+}
+
+TEST_CASE("failed native live edit keeps external note releases")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    std::atomic<bool> failCompile {false};
+
+    app::HostService::TestHooks hooks;
+    hooks.compileEngine =
+        [&failCompile](
+            const solstice::preset::PresetDocument&, double)
+        {
+            return failCompile.load()
+                ? solstice::host::LiveAudioEngineResult {
+                    nullptr, "The requested asset is unavailable."}
+                : solstice::host::LiveAudioEngineResult {
+                    std::make_unique<TestAudioEngine>(), {}};
+        };
+    hooks.openEngine =
+        [] (std::unique_ptr<solstice::host::LiveAudioEngine>)
+        { return solstice::host::HostResult {}; };
+
+    app::PresetSession presetSession;
+    app::HostService service(testSettings.get(), std::move(hooks));
+    REQUIRE(service.setDocument(presetSession.document()).ok());
+    service.start("C:\\Missing.vst3");
+    pumpUntil(
+        [&service] { return service.pianoReady(); },
+        "native engine start");
+    service.receiveExternalMidi(
+        "keyboard",
+        juce::MidiMessage::noteOn(
+            2, 60, static_cast<juce::uint8>(100)));
+    REQUIRE(service.feedback().noteCount == 1);
+
+    failCompile.store(true);
+    const auto edit = preset::planParamValue(
+        *presetSession.document(), "Source 1 Level", "0.5");
+    REQUIRE(presetSession.applyEdit(presetSession.revision(), edit).ok);
+    REQUIRE(service.reloadDocument(
+                presetSession.document(),
+                {{"PARAM.Source 1 Level.value", "0.5", 1.0}}, true).ok());
+    pumpUntil(
+        [&service]
+        {
+            return service.audioEngineStatus().phase
+                == app::AudioEnginePhase::Error;
+        },
+        "failed native live edit");
+
+    CHECK_FALSE(service.pianoReady());
+    service.receiveExternalMidi(
+        "keyboard",
+        juce::MidiMessage::noteOff(
+            2, 60, static_cast<juce::uint8>(64)));
+    const auto released = service.feedback();
+    REQUIRE(released.noteCount == 1);
+    CHECK_FALSE(released.notes[0].active);
+    service.receiveExternalMidi(
+        "keyboard",
+        juce::MidiMessage::noteOn(
+            2, 61, static_cast<juce::uint8>(100)));
+    const auto afterBlockedStart = service.feedback();
+    CHECK(std::all_of(
+        afterBlockedStart.notes.begin(),
+        afterBlockedStart.notes.begin() + afterBlockedStart.noteCount,
+        [] (const auto& note) { return ! note.active; }));
 }
 
 TEST_CASE("engine candidate swaps once after callback adoption")
@@ -1831,7 +1964,7 @@ TEST_CASE("engine compile cannot publish a stale document revision")
 
     CHECK(publishCount == 0);
     CHECK(service.audioEngineStatus().error
-          == "The preset changed before the engine candidate was ready.");
+          == "Solstice cannot load the preset. The preset changed before the engine candidate was ready.");
 }
 
 TEST_CASE("live macro updates the pending ROLI candidate")
@@ -2184,4 +2317,72 @@ TEST_CASE("ROLI candidate parameters stay separate until acceptance")
           == std::filesystem::path("C:\\Accepted.vst3"));
     CHECK(service.currentPluginBundleForTesting()
           == std::filesystem::path("C:\\Accepted.vst3"));
+}
+
+TEST_CASE("native settings edit publishes at once and stays ready")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    int publishCount = 0;
+    std::vector<std::string> compiledLevels;
+
+    app::HostService::TestHooks hooks;
+    hooks.hash = [](const std::filesystem::path&) { return std::string(); };
+    hooks.compileEngine =
+        [&compiledLevels](const solstice::preset::PresetDocument& document, double)
+        {
+            for (const auto& parameter : document.parameters())
+                if (parameter.id == "Source 1 Level")
+                    compiledLevels.push_back(parameter.value.value);
+            return solstice::host::LiveAudioEngineResult {
+                std::make_unique<TestAudioEngine>(), {}
+            };
+        };
+    hooks.openEngine =
+        [](std::unique_ptr<solstice::host::LiveAudioEngine>)
+        { return solstice::host::HostResult {}; };
+    hooks.publishEngine =
+        [&publishCount](std::unique_ptr<solstice::host::LiveAudioEngine>,
+                        std::uint64_t)
+        {
+            ++publishCount;
+            return solstice::host::HostResult {};
+        };
+    hooks.acceptEngine = [](std::uint64_t) { return true; };
+    hooks.rejectEngine = [](std::uint64_t) { return false; };
+
+    app::PresetSession presetSession;
+    app::HostService service(testSettings.get(), std::move(hooks));
+    REQUIRE(service.setDocument(presetSession.document()).ok());
+    service.start("C:\\Missing.vst3");
+    pumpUntil(
+        [&service]
+        {
+            return service.audioEngineStatus().phase
+                == app::AudioEnginePhase::Ready;
+        },
+        "native engine start");
+
+    const auto edit = preset::planParamValue(
+        *presetSession.document(), "Source 1 Level", "0.25");
+    REQUIRE(presetSession.applyEdit(presetSession.revision(), edit).ok);
+    const auto started = juce::Time::getMillisecondCounterHiRes();
+    REQUIRE(service.reloadDocument(
+                presetSession.document(),
+                {{"PARAM.Source 1 Level.value", "0.25", 1.0}}, true).ok());
+    CHECK(service.audioEngineStatus().phase == app::AudioEnginePhase::Ready);
+    pumpUntil([&publishCount] { return publishCount == 1; }, "native edit publish");
+
+    // The edit does not wait for the 350 ms ROLI reload debounce.
+    CHECK(juce::Time::getMillisecondCounterHiRes() - started < 300.0);
+    REQUIRE(! compiledLevels.empty());
+    CHECK(compiledLevels.back() == "0.25");
+    pumpUntil(
+        [&service]
+        {
+            return service.audioEngineStatus().generation == 2;
+        },
+        "native edit swap");
+    CHECK(service.audioEngineStatus().phase == app::AudioEnginePhase::Ready);
+    CHECK(service.audioEngineStatus().activeEngine == app::AudioEngine::Solstice);
 }

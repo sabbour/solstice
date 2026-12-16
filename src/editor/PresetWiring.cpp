@@ -1,5 +1,6 @@
 #include "PresetWiring.h"
 #include "PresetDocumentModel.h"
+#include "RuntimePreset.h"
 
 #include "schema/ControlValue.h"
 #include "panels/SchemaControls.h"
@@ -184,13 +185,81 @@ void PresetWiring::sync()
             entry.second.notices.push_back(*notice);
         }
     }
+    // An older preset opens as 2.0.11 without the fields that its format does not store. An edit adds such a field.
+    else if (session_.editable())
+    {
+        for (auto& [id, field] : editorState_.values)
+            if (! field.present)
+                if (const auto* spec = ui::findSourceControl(id.toStdString()))
+                    field.settable = ui::canAddControlField(*session_.document(), *spec);
+    }
+    // The native synth does not hear a field that its compiler does not read, so the field cannot change the sound.
+    nativeAudioShown_ = engine_.nativeAudio();
+    if (nativeAudioShown_)
+    {
+        // The list costs many compiles. It changes with the parameter set, not with an edit of a value.
+        std::vector<std::string> keys;
+        keys.reserve(session_.document()->parameters().size());
+        for (const auto& parameter : session_.document()->parameters())
+            keys.emplace_back(parameter.id);
+        if (keys != heardKeys_ || heard_.empty())
+        {
+            heard_ = synth::runtimePresetParameterIds(*session_.document());
+            heardKeys_ = std::move(keys);
+        }
+        const ui::HelpNotice notice {
+            ui::HelpNoticeKind::Unsupported,
+            "The Solstice engine does not play this setting.",
+            "Select the ROLI Studio Player engine to hear it."
+        };
+        for (auto& [id, field] : editorState_.values)
+            if (field.present && ! std::binary_search(heard_.begin(), heard_.end(), id.toStdString()))
+            {
+                field.presetLocked = true;
+                field.notices.push_back(notice);
+            }
+    }
     editorState_.unsaved = session_.unsaved();
+}
+
+bool PresetWiring::syncAudioEngine()
+{
+    if (engine_.nativeAudio() == nativeAudioShown_)
+        return false;
+    sync();
+    return true;
+}
+
+bool PresetWiring::previews(const ui::ControlGesture gesture) const
+{
+    return gesture == ui::ControlGesture::Preview
+        && engine_.livePreview()
+        && session_.editable();
+}
+
+PresetWiringResult PresetWiring::preview(const preset::PlanResult& plan)
+{
+    const auto applied = preset::apply(*session_.document(), plan.plan);
+    if (! applied.valid())
+        return { false, applied.diagnostics.empty() ? std::string {} : applied.diagnostics.front().message };
+    auto commit = currentCommit();
+    commit.document = applied.document;
+    previewPublished_ = true;
+    const auto result = engine_.applyPreset(std::move(commit), changedFields(plan), true);
+    return { false, result.ok() ? std::string {} : result.error };
 }
 
 PresetWiringResult PresetWiring::control(
     const ui::ControlEvent& event)
 {
-    if (! stores(event.gesture))
+    // A canceled drag sent Preview bytes, so the engine gets the stored bytes again.
+    if (event.gesture == ui::ControlGesture::Cancel && previewPublished_)
+    {
+        previewPublished_ = false;
+        const auto result = engine_.applyPreset(currentCommit(), { event.id.toStdString() }, true);
+        return { false, result.ok() ? std::string {} : result.error };
+    }
+    if (! stores(event.gesture) && ! previews(event.gesture))
         return {};
     const auto* spec =
         ui::findSourceControl(event.id.toStdString());
@@ -198,16 +267,22 @@ PresetWiringResult PresetWiring::control(
         return effectSetting(event);
 
     // A Knob gives continuous values. The schema accepts only values on the step grid.
-    // A per-source copy has no export evidence, so it changes only a value that the preset stores.
+    // A per-source copy has no export evidence. It uses the same value checks without the evidence check.
     const auto raw = ui::snapControlRawValue(*spec, event.value);
     const auto plan = ui::storedSourceControl(*spec)
         ? ui::planStoredControlRawValue(*session_.document(), *spec, raw)
         : ui::planControlRawValue(*session_.document(), *spec, raw);
     if (! plan.valid())
         return { false, planError(plan) };
+    if (! stores(event.gesture))
+        return preview(plan);
     if (noOp(plan))
     {
         sync();
+        // A Preview sent other bytes, so the engine gets the stored bytes again.
+        if (previewPublished_)
+            if (const auto error = publish(plan, true); ! error.empty())
+                return { false, error };
         return {};
     }
 
@@ -382,9 +457,14 @@ PresetWiringResult PresetWiring::effectSetting(
         const auto plan = session_.planParamValue(session_.revision(), prefix + name, decimalToken(value));
         if (! plan.valid())
             return { false, planError(plan) };
+        if (! stores(event.gesture))
+            return preview(plan);
         if (noOp(plan))
         {
             sync();
+            if (previewPublished_)
+                if (const auto error = publish(plan, true); ! error.empty())
+                    return { false, error };
             return {};
         }
         const auto result = session_.applyEdit(session_.revision(), plan);
@@ -838,6 +918,7 @@ void PresetWiring::documentReplaced(const bool preserveLiveValues)
     else
         clearMacroGestures();
     sync();
+    previewPublished_ = false;
     engine_.applyPreset(
         currentCommit(),
         {},
@@ -860,6 +941,7 @@ std::string PresetWiring::publish(
     const preset::PlanResult& plan,
     const bool keepLiveValues)
 {
+    previewPublished_ = false;
     const auto result = engine_.applyPreset(
         currentCommit(),
         changedFields(plan),

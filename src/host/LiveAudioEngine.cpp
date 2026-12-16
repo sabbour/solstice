@@ -8,6 +8,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <exception>
+#include <mutex>
 #include <stdexcept>
 #include <utility>
 
@@ -15,6 +16,10 @@ namespace solstice::host
 {
 void LiveAudioEngine::setPerformance (
     const std::array<float, 5>&, const float) noexcept
+{
+}
+
+void LiveAudioEngine::inheritFrom (LiveAudioEngine&) noexcept
 {
 }
 
@@ -85,6 +90,8 @@ LiveAudioEngine* LiveAudioEngineHandoff::blockEntry() noexcept
     {
         const auto generation =
             candidateGeneration_.load(std::memory_order_acquire);
+        if (auto* previous = active_.load(std::memory_order_acquire))
+            next->inheritFrom(*previous);
         active_.store(next, std::memory_order_release);
         generation_.store(generation, std::memory_order_release);
     }
@@ -297,6 +304,12 @@ public:
     {
     }
 
+    void inheritFrom (LiveAudioEngine& previous) noexcept override
+    {
+        if (auto* native = dynamic_cast<PresetProcessorEngine*> (&previous))
+            processor->adoptVoicesFrom (*native->processor);
+    }
+
     void setPerformance (
         const std::array<float, 5>& values, const float level) noexcept override
     {
@@ -325,13 +338,21 @@ private:
 LiveAudioEngineResult compileWithResolver (
     const preset::PresetDocument& document,
     const double sampleRate,
-    std::unique_ptr<synth::LocalAssetResolver> resolver)
+    std::unique_ptr<synth::LocalAssetResolver> resolver,
+    std::vector<std::string>* missingAssets = nullptr)
 {
     try
     {
         const auto compiled = synth::compileRuntimePreset (document, *resolver);
         if (! compiled.preset)
+        {
+            if (missingAssets != nullptr)
+                for (const auto& diagnostic : compiled.diagnostics)
+                    if (diagnostic.error == synth::RuntimePresetError::MissingAsset
+                        && ! diagnostic.assetId.empty())
+                        missingAssets->push_back (diagnostic.assetId);
             return {nullptr, compiled.errorMessage (document)};
+        }
         auto processor = std::make_unique<synth::PresetProcessor> (
             *compiled.preset, sampleRate);
         return {
@@ -350,6 +371,19 @@ LiveAudioEngineResult compileWithResolver (
     {
         return {nullptr, "The Solstice preset cannot compile."};
     }
+}
+
+// The standard catalog scan takes seconds, so all native compiles share one scan.
+struct SharedCatalog
+{
+    std::mutex mutex;
+    std::shared_ptr<synth::LocalAssetCatalog> catalog;
+};
+
+SharedCatalog& sharedCatalog()
+{
+    static SharedCatalog shared;
+    return shared;
 }
 } // namespace
 
@@ -371,9 +405,31 @@ LiveAudioEngineResult compilePresetEngine (
 {
     try
     {
+        auto& shared = sharedCatalog();
+        std::shared_ptr<synth::LocalAssetCatalog> catalog;
+        {
+            const std::lock_guard lock {shared.mutex};
+            if (shared.catalog == nullptr)
+                shared.catalog = std::make_shared<synth::LocalAssetCatalog>();
+            catalog = shared.catalog;
+        }
+        std::vector<std::string> missing;
+        auto result = compileWithResolver (
+            document, sampleRate,
+            std::make_unique<synth::LocalAssetResolver> (catalog), &missing);
+        if (result.ok() || missing.empty())
+            return result;
+
+        // A later install can make the same preset valid on an explicit retry.
+        {
+            const std::lock_guard lock {shared.mutex};
+            if (shared.catalog == catalog)
+                shared.catalog = std::make_shared<synth::LocalAssetCatalog>();
+            catalog = shared.catalog;
+        }
         return compileWithResolver (
             document, sampleRate,
-            std::make_unique<synth::LocalAssetResolver>());
+            std::make_unique<synth::LocalAssetResolver> (std::move (catalog)));
     }
     catch (const std::exception& exception)
     {

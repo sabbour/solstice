@@ -100,6 +100,8 @@ Save and Save As both use this path for imported files in format 2.0.11. The [pr
 
 An [older preset upgrade](../design/older-preset-editing.md) is a separate path. Each conversion must preserve the sound, asset references, and unknown bytes outside the format changes. If a required change discards unrecognized data, the upgrade stops. The copy must pass format `2.0.11` validation before Solstice writes it.
 
+During an upgrade, the editor tracks the original modulation source and destination pairs in memory. Edits keep that information for unchanged pairs. The editor writes no extra fields. When you reopen a saved `2.0.11` copy, the native compiler checks all routes as current routes.
+
 ### Canonical Baseline and New Preset Path
 
 The canonical fixture is a user-created blank export. It contains no sample or wavetable payload. The test corpus keeps the fixture and its SHA-256. At build time, the schema compiler reads the fixture and the versioned document schema. It produces deterministic C++ or binary data for the complete preset format 2.0.11 baseline. A separate provenance manifest records the fixture hash and the generated baseline hash.

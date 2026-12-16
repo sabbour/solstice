@@ -436,7 +436,8 @@ std::optional<std::size_t> namedIndex(std::string_view name, std::string_view pr
     return value;
 }
 
-std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint64_t revision)
+std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint64_t revision,
+    const PresetDocument* previous = nullptr)
 {
     auto data = std::make_shared<PresetDocument::Data>();
     // One shared immutable byte string owns every source span returned by the parser.
@@ -445,6 +446,11 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
     std::vector<StackEntry> stack;
     std::set<std::string> parameterIds;
     std::set<std::string> presentBlocks;
+    std::set<std::pair<std::string_view, std::string_view>> inheritedRoutes;
+    if (previous)
+        for (const auto& route : previous->connections())
+            if (route.inherited || previous->version().value != "2.0.11")
+                inheritedRoutes.emplace(route.source, route.destination);
     bool sawRoot = false;
     bool rootClosed = false;
 
@@ -580,6 +586,7 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
                 connectionIndex = data->connections.size();
                 data->connections.push_back({
                     source->value, destination->value, *source, *destination, *weight, {}, {tag.start, tag.end},
+                    inheritedRoutes.count({source->value, destination->value}) != 0,
                 });
                 validateAttributeNumber(*data, *weight, "MODMATRIX weight");
             }
@@ -1123,7 +1130,7 @@ ApplyResult apply(const PresetDocument& document, EditPlan plan)
     for (auto edit = plan.edits.rbegin(); edit != plan.edits.rend(); ++edit)
         edited.replace(edit->start, edit->end - edit->start, edit->replacement);
     // One full reparse validates all structure and refreshes spans for the revised document.
-    auto parsed = parseDocument(std::move(edited), document.revision() + 1);
+    auto parsed = parseDocument(std::move(edited), document.revision() + 1, &document);
     return {parsed, parsed->diagnostics()};
 }
 

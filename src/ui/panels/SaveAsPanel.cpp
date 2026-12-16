@@ -336,7 +336,7 @@ void SaveAsPanel::update()
 {
     auto& parts = *parts_;
     const auto& request = model_.request;
-    const auto existing = model_.mode == SaveAsMode::Update && !model_.upgrade;
+    const auto existing = model_.mode == SaveAsMode::Update;
 
     parts.mpe.setSelected(request.type == SaveAsPresetType::Mpe);
     parts.standard.setSelected(request.type == SaveAsPresetType::Standard);
@@ -374,8 +374,8 @@ void SaveAsPanel::update()
 
     const auto target = model_.target.u8string();
     parts.target.setText(juce::String::fromUTF8(target.c_str()));
-    parts.warning.setText(model_.upgrade ? upgradeText : warningText);
-    parts.warning.setVisible(existing || model_.upgrade);
+    parts.warning.setText(warningText);
+    parts.warning.setVisible(existing);
     parts.error.setText(juce::String::fromUTF8(model_.error.c_str()));
     parts.error.setVisible(!model_.error.empty());
     parts.save.setButtonText(existing ? "Update" : "Save As");

@@ -117,7 +117,7 @@ public:
 
         // The main window names a new preset init MPE. A preset from a template keeps the template name.
         if (templateName_.isNotEmpty() && !parts_.session.path() && parts_.session.revision() == templateRevision_)
-            parts_.shell.setDocument(documentModel(parts_.session, templateName_));
+            parts_.shell.setDocument(documentModel(parts_.session, templateName_, parts_.shell.hostStatus()));
 
         ui::TopBarModel model;
         model.canUndo = history().canUndo() && parts_.session.editable();
@@ -397,7 +397,10 @@ void registerTopBar(EditorParts& parts)
                                                            : ui::HostState::Loading;
         status.text = juce::String(juce::CharPointer_UTF8(value.text.c_str()));
         status.detail = juce::String(juce::CharPointer_UTF8(value.detail.c_str()));
+        status.presetBlocked = value.presetBlocked;
         parts.shell.setHostStatus(status);
+        // A change between the native synth and a hosted engine changes which fields can change the sound.
+        parts.wiring.syncAudioEngine();
         if (parts.refresh)
             parts.refresh();
         else

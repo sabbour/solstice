@@ -79,6 +79,8 @@ IconData iconData(Icon icon)
             return { SolsticeIcons::midireset_svg, SolsticeIcons::midireset_svgSize };
         case Icon::Keys:
             return { SolsticeIcons::keys_svg, SolsticeIcons::keys_svgSize };
+        case Icon::StandardKeys:
+            return { SolsticeIcons::keysstandard_svg, SolsticeIcons::keysstandard_svgSize };
         case Icon::Book:
             return { SolsticeIcons::book_svg, SolsticeIcons::book_svgSize };
         case Icon::External:
@@ -145,7 +147,7 @@ const juce::Array<Icon>& allIcons()
         Icon::Warning, Icon::Error, Icon::Information, Icon::Chevron,
         Icon::Reset, Icon::Expand, Icon::Collapse, Icon::Settings, Icon::Save, Icon::Faders,
         Icon::ChevronLeft, Icon::Synth, Icon::Routing, Icon::Effects, Icon::Undo, Icon::Redo,
-        Icon::Analyzer, Icon::MidiReset, Icon::Keys, Icon::Book, Icon::External, Icon::File,
+        Icon::Analyzer, Icon::MidiReset, Icon::Keys, Icon::StandardKeys, Icon::Book, Icon::External, Icon::File,
         Icon::EffectBitcrusher, Icon::EffectDistortion, Icon::EffectEq, Icon::EffectChorus, Icon::EffectDelay, Icon::EffectModelDelay, Icon::EffectGrainDelay, Icon::EffectRoomReverb, Icon::EffectBigReverb, Icon::EffectFilter, Icon::EffectCompressor, Icon::EffectModelDistortion, Icon::EffectFlanger, Icon::EffectPhaser, Icon::EffectNoiseGate, Icon::EffectUtility };
     return icons;
 }

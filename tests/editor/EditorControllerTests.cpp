@@ -5,6 +5,8 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <Windows.h>
+
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -44,7 +46,7 @@ public:
     editor::CommitResult pianoGesture(
         const ui::PianoGestureAction&) override { return {}; }
     void resetNotes() override {}
-    editor::EngineFeedback feedback() const override { return {}; }
+    editor::EngineFeedback feedback() const override { return feedbackValue; }
     solstice::synth::LiveOutputSnapshot output() const override { return {}; }
     editor::MpeLayout mpe() const override { return {}; }
     editor::CommitResult setMpe(
@@ -54,6 +56,7 @@ public:
     std::vector<editor::DocumentCommit> commits;
     std::vector<std::vector<std::string>> fields;
     std::vector<bool> preserve;
+    editor::EngineFeedback feedbackValue;
 };
 } // namespace
 
@@ -66,6 +69,67 @@ TEST_CASE("controller owns shared session history state and wiring")
           == controller.session().revision());
     REQUIRE(controller.session().document());
     CHECK_FALSE(controller.state().values.empty());
+}
+
+TEST_CASE("the editor feedback timer publishes every MPE gesture to the piano model")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    RecordingEngine engine;
+    auto& note = engine.feedbackValue.notes[0];
+    note.sourceId[0] = 'm';
+    note.sourceId[1] = 'i';
+    note.sourceId[2] = 'd';
+    note.sourceId[3] = 'i';
+    note.voiceId = 2;
+    note.channel = 2;
+    note.note = 60;
+    note.strikeVelocity = 100;
+    note.pressure = 90;
+    note.pitchBend = 12288;
+    note.slide = 110;
+    note.active = true;
+    engine.feedbackValue.noteCount = 1;
+
+    editor::EditorController controller(engine, {});
+    editor::EditorView view;
+    controller.attach(view);
+    controller.showPage(ui::EditorTab::Synth);
+    const auto pump = []
+    {
+        const auto end = juce::Time::getMillisecondCounter() + 100;
+        do
+        {
+            MSG message;
+            while (PeekMessageW(
+                       &message, nullptr, 0, 0, PM_REMOVE) != 0)
+            {
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+            juce::Thread::sleep(1);
+        } while (juce::Time::getMillisecondCounter() < end);
+    };
+    pump();
+
+    const auto feedback = view.workspace().piano().feedback();
+    REQUIRE(feedback.size() == 1);
+    CHECK(feedback[0].note == 60);
+    CHECK(feedback[0].strike == 100);
+    CHECK(feedback[0].press == 90);
+    CHECK(feedback[0].glide
+          == doctest::Approx(24.0).epsilon(0.001));
+    CHECK(feedback[0].slide == 110);
+    CHECK_FALSE(feedback[0].released);
+
+    note.active = false;
+    note.liftVelocity = 55;
+    pump();
+
+    const auto released = view.workspace().piano().feedback();
+    REQUIRE(released.size() == 1);
+    CHECK(released[0].released);
+    CHECK(released[0].lift == 55);
+    controller.detach();
 }
 
 TEST_CASE("shared wiring commits changed schema fields once per edit")

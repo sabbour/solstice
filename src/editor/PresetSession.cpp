@@ -308,10 +308,23 @@ PresetAccess presetAccess(const preset::PresetDocument& document)
 {
     if (! preset::playable(document))
         return PresetAccess::Unreadable;
-    if (! document.valid())
-        return PresetAccess::PlayOnly;
-    return PresetAccess::Editable;
+    if (document.valid() || preset::canUpgradeTo2011(document))
+        return PresetAccess::Editable;
+    return PresetAccess::PlayOnly;
 }
+
+namespace
+{
+// The session edits the 2.0.11 copy of a supported older preset, so each planner reads one format.
+std::shared_ptr<const preset::PresetDocument> editableForm(
+    std::shared_ptr<const preset::PresetDocument> document)
+{
+    if (! document || document->valid())
+        return document;
+    auto upgraded = preset::upgradeTo2011(*document);
+    return upgraded.valid() ? upgraded.document : document;
+}
+} // namespace
 
 PresetSession::PresetSession()
     : factoryRoot_(resolvedFactoryRoot(defaultFactoryRoot()))
@@ -388,7 +401,12 @@ const std::optional<std::string>& PresetSession::savedBytes() const
 
 const std::string& PresetSession::savedDigest() const
 {
-    return savedDigest_;
+    return fileDigest_ ? *fileDigest_ : savedDigest_;
+}
+
+const std::string& PresetSession::upgradedFrom() const
+{
+    return upgradedFrom_;
 }
 
 bool PresetSession::unsaved() const
@@ -415,13 +433,15 @@ PresetSessionResult PresetSession::restoreDocument(
         return failure("The restored preset is not readable.");
     if (source != PresetSource::Draft && !path)
         return failure("The restored preset has no path.");
-    document_ = std::move(document);
+    const auto original = document;
+    document_ = editableForm(std::move(document));
     path_ = std::move(path);
     source_ = source;
     if (!savedDigest.empty()
-        && solstice::win::sha256Bytes(*document_->bytes()).sha256 == savedDigest)
+        && solstice::win::sha256Bytes(*original->bytes()).sha256 == savedDigest)
     {
         markSaved(*document_->bytes());
+        markUpgraded(*original, std::move(savedDigest));
     }
     else
     {
@@ -439,6 +459,16 @@ void PresetSession::markSaved(std::optional<std::string> bytes)
     savedBytes_ = std::move(bytes);
     savedDigest_ = savedBytes_ ? solstice::win::sha256Bytes(*savedBytes_).sha256 : std::string {};
     digestCheck_.reset();
+    fileDigest_.reset();
+    upgradedFrom_.clear();
+}
+
+void PresetSession::markUpgraded(const preset::PresetDocument& original, std::string fileDigest)
+{
+    if (original.valid())
+        return;
+    fileDigest_ = std::move(fileDigest);
+    upgradedFrom_ = original.version().value;
 }
 
 bool PresetSession::editable() const
@@ -453,10 +483,7 @@ bool PresetSession::canSave() const
 
 bool PresetSession::canSaveAs() const
 {
-    const auto access = presetAccess(*document_);
-    if (access == PresetAccess::Editable)
-        return true;
-    return access == PresetAccess::PlayOnly && preset::canUpgradeTo2011(*document_);
+    return editable();
 }
 
 PresetSessionResult PresetSession::newDocument()
@@ -494,7 +521,7 @@ PresetTemplateResult PresetSession::readTemplate(const std::filesystem::path& fi
     if (access == PresetAccess::Unreadable)
         return { diagnosticsFailure(parsed.diagnostics()), nullptr };
 
-    auto document = parsed.document;
+    auto document = editableForm(parsed.document);
     // A copy of an editable template is a new preset, so it gets its own UUID.
     if (access == PresetAccess::Editable)
     {
@@ -513,7 +540,7 @@ PresetSessionResult PresetSession::newFromTemplate(std::shared_ptr<const preset:
 {
     if (!document)
         return failure("The template has no document.");
-    document_ = std::move(document);
+    document_ = editableForm(std::move(document));
     path_.reset();
     source_ = PresetSource::Draft;
     markSaved(std::nullopt);
@@ -550,10 +577,11 @@ PresetSessionResult PresetSession::open(const std::filesystem::path& file)
         return diagnosticsFailure(parsed.diagnostics());
     }
 
-    document_ = parsed.document;
+    document_ = editableForm(parsed.document);
     path_ = finalPath;
     source_ = source;
     markSaved(*document_->bytes());
+    markUpgraded(*parsed.document, solstice::win::sha256Bytes(*parsed.document->bytes()).sha256);
     ++revision_;
     ++documentGeneration_;
     logFileResult(log_, "preset_open", file, document_, "success");
@@ -607,7 +635,9 @@ PresetSessionResult PresetSession::save(
         const auto diskBytes = readBytes(destination.path, readOk);
         if (!readOk)
             return failed(failure("The preset file did not read."));
-        const bool changed = savedBytes_
+        const bool changed = fileDigest_
+            ? solstice::win::sha256Bytes(diskBytes).sha256 != *fileDigest_
+            : savedBytes_
             ? diskBytes != *savedBytes_
             : !savedDigest_.empty()
                 && solstice::win::sha256Bytes(diskBytes).sha256 != savedDigest_;
@@ -647,33 +677,22 @@ PresetSessionResult PresetSession::saveAs(
     };
     if (!canSaveAs())
         return failed(failure("Save As is unavailable for this version."));
-    const bool isUpgrade = !document_->valid();
     const auto destination = resolveDestination(file, factoryRoot_);
     if (!destination.error.ok)
         return failed(destination.error);
-    const bool updateOpenFile = !isUpgrade && path_
-        && samePath(*path_, destination.path);
+    const bool updateOpenFile = path_ && samePath(*path_, destination.path);
 
     std::error_code error;
     const bool exists = std::filesystem::exists(destination.path, error);
     if (error)
         return failed(failure(error.message()));
-    if (exists && (isUpgrade || !replaceExisting))
+    if (exists && !replaceExisting)
         return failed(failure("The destination exists."));
 
-    auto sourceDocument = document_;
-    if (isUpgrade)
-    {
-        const auto upgraded = preset::upgradeTo2011(*sourceDocument);
-        if (!upgraded.valid())
-            return failed(diagnosticsFailure(upgraded.diagnostics));
-        sourceDocument = upgraded.document;
-    }
-
-    const auto plan = saveAsPlan(*sourceDocument, metadata, updateOpenFile);
+    const auto plan = saveAsPlan(*document_, metadata, updateOpenFile);
     if (!plan.valid())
         return failed(diagnosticsFailure(plan.diagnostics));
-    const auto copy = preset::apply(*sourceDocument, plan.plan);
+    const auto copy = preset::apply(*document_, plan.plan);
     if (!copy.valid())
         return failed(diagnosticsFailure(copy.diagnostics));
 
@@ -681,7 +700,7 @@ PresetSessionResult PresetSession::saveAs(
     std::filesystem::create_directories(destination.path.parent_path(), directoryError);
     if (directoryError)
         return failed(failure(directoryError.message()));
-    const auto result = publish(destination.path, copy.document, exists && !isUpgrade);
+    const auto result = publish(destination.path, copy.document, exists);
     if (!result.ok)
         return failed(result);
     document_ = copy.document;

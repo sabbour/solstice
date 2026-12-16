@@ -652,6 +652,28 @@ TEST_CASE("A restored document uses its saved digest for the unsaved marker and 
     CHECK(read(path) == outside);
 }
 
+TEST_CASE("A restored supported older preset is editable and keeps the digest of its file")
+{
+    TempDirectory directory("restored-older");
+    const auto path = directory.path() / "Older.equatorpreset";
+    const auto older = replaceOnce(fixture(), "2.0.11", "2.0.9");
+    write(path, older);
+    const auto digest = solstice::win::sha256Bytes(older).sha256;
+
+    app::PresetSession session(directory.path() / "factory");
+    REQUIRE(session.restoreDocument(
+        preset::parse(older).document, path, app::PresetSource::UserFile, digest).ok);
+    CHECK(session.editable());
+    CHECK(session.document()->version().value == "2.0.11");
+    CHECK(session.upgradedFrom() == "2.0.9");
+    CHECK(session.savedDigest() == digest);
+    CHECK_FALSE(session.unsaved());
+
+    REQUIRE(session.save().ok);
+    CHECK(read(path) == *session.document()->bytes());
+    CHECK(session.upgradedFrom().empty());
+}
+
 TEST_CASE("Save of a restored document makes its deleted folder again, and a folder that cannot be made fails")
 {
     TempDirectory directory("restored-missing-folder");
@@ -825,6 +847,20 @@ TEST_CASE("The document model names the source and version and shows the banner 
     CHECK(model.bannerText.isEmpty());
     CHECK(model.canSaveAs);
     CHECK(model.canSave);
+
+    // A native compile failure keeps the previous sound, so the selected preset must not look loaded.
+    solstice::ui::HostStatusModel engine;
+    engine.state = solstice::ui::HostState::Error;
+    engine.detail = "Solstice cannot load Mine. Effect 12 (Compressor) is unsupported.";
+    engine.presetBlocked = true;
+    model = app::documentModel(session, "Mine", engine);
+    CHECK(model.bannerText == "Failed to load Mine");
+    CHECK(model.bannerReason == engine.detail);
+    CHECK(model.bannerTone == solstice::ui::StatusTone::Error);
+
+    // An error that does not block the preset keeps the source banner.
+    engine.presetBlocked = false;
+    CHECK(app::documentModel(session, "Mine", engine).bannerText.isEmpty());
 }
 
 TEST_CASE("Factory, copy, and play-only presets give the help notice that matches their edit access")

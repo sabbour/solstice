@@ -488,6 +488,17 @@ HostMidiFeedbackSnapshot HostMidiRouter::feedback() const
     return snapshot;
 }
 
+HostMidiFeedbackSnapshot HostMidiRouter::feedbackSnapshot() const
+{
+    const std::lock_guard<std::mutex> guard (impl->lock);
+    HostMidiFeedbackSnapshot snapshot;
+    snapshot.noteCount = impl->noteCount;
+    std::copy_n (impl->notes.begin(),
+                 impl->noteCount,
+                 snapshot.notes.begin());
+    return snapshot;
+}
+
 juce::MidiBuffer HostMidiRouter::releaseLocalNotes()
 {
     juce::MidiBuffer messages;

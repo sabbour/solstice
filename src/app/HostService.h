@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <array>
+#include <atomic>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -283,10 +284,12 @@ public:
     [[nodiscard]] host::HostResult setDocument(
         std::shared_ptr<const solstice::preset::PresetDocument> document);
     /**
-     * Queues one document reload. Single-field edits wait 350 ms and merge
-     * into one reload. Preset replacements cancel pending edits and start after
-     * any active reload finishes. The message thread calls it. Missing host
-     * state keeps the document.
+     * Queues one document reload. With the ROLI engine, single-field edits wait
+     * 350 ms and merge into one reload. With the Solstice engine, an edit
+     * compiles at once and the new engine takes the sounding notes. A newer
+     * edit skips an older compile that has not started. Preset replacements
+     * cancel pending edits and start after any active reload finishes. The
+     * message thread calls it. Missing host state keeps the document.
      */
     [[nodiscard]] host::HostResult reloadDocument(
         std::shared_ptr<const solstice::preset::PresetDocument> document,
@@ -437,6 +440,7 @@ private:
     void timerCallback() override;
     void stepTimer(std::uint64_t revision);
     void onDebounceTimer();
+    host::HostResult requestAudioEngine(AudioEngine engine, bool settingsEdit);
     void publishCompiledEngine(
         std::uint64_t requestRevision,
         AudioEngine engine,
@@ -450,14 +454,15 @@ private:
         std::shared_ptr<const solstice::preset::PresetDocument> document,
         std::vector<host::PresetReadbackField> expectedFields,
         bool preserveLiveValues,
-        int settlePolls,
-        bool isReplacement);
+        int settlePolls);
     void finishReload();
     void finishAcceptedReload(
         const std::filesystem::path& bundle,
         bool saveSelection,
         const std::vector<host::PresetFieldMismatch>& mismatches);
     void pollRoliSwap();
+    void beginPresetTransition(bool nativeEngine);
+    void finishPresetTransition();
     [[nodiscard]] host::HostResult writeMacroValues();
     [[nodiscard]] host::HostResult readMacroValues();
     void updateNativePerformance() noexcept;
@@ -491,7 +496,8 @@ private:
                      const char* outcome,
                      const HostPresetContext& context);
     void showError(std::string detail);
-    void showStatus(ui::HostState state, juce::String text, juce::String detail = {});
+    void showNativeEngineError(std::string detail);
+    void showStatus(ui::HostState state, juce::String text, juce::String detail = {}, bool presetBlocked = false);
 
     juce::ApplicationProperties& settings_;
     solstice::win::RuntimeLog* log_ = nullptr;
@@ -542,16 +548,24 @@ private:
     bool reloadActive_ = false;
     bool audioOpen_ = false;
     bool preserveAudioOnLoadError_ = false;
+    // True while the status shows a Solstice engine error. The next adopted Solstice engine shows Ready again.
+    bool nativeErrorShown_ = false;
+    // The file name, without the extension, of the preset of the latest Solstice engine request.
+    std::string nativePresetName_;
+    bool presetTransitionActive_ = false;
     bool pianoReady_ = false;
     bool activePreservesLiveValues_ = false;
     bool pendingPreservesLiveValues_ = true;
-    bool pendingIsReplacement_ = false;
     bool roliSwapPending_ = false;
     std::vector<host::PresetFieldMismatch> roliSwapMismatches_;
     std::uint64_t roliSwapGeneration_ = 0;
     std::uint64_t nextReloadOperation_ = 0;
     std::uint64_t activeReloadOperation_ = 0;
     std::uint64_t engineRequestRevision_ = 0;
+    // The worker skips a compile when a newer engine request exists.
+    std::atomic<std::uint64_t> latestEngineRequest_ {0};
+    // The request revision of the latest native settings edit.
+    std::uint64_t nativeEditRequest_ = 0;
     std::uint64_t engineSwapGeneration_ = 0;
     std::uint64_t stateGeneration_ = 0;
     AudioEngine engineSwapTarget_ = AudioEngine::Solstice;

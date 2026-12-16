@@ -45,6 +45,8 @@ In the Factory Library, 154 files in `1.9.0` lack a `description`. All 360 facto
 
 Choose **Option A: upgrade a copy**. This gives users the normal editor after one explicit save. It also keeps the original available for comparison and keeps its favorite and playlist references. Option B fits a requirement to keep writing the older format. This issue needs editable sounds, and a copy meets that need without adding another editor schema.
 
+Later use changed this decision to the in-place variant. Almost every factory and Soundpack preset uses an older format, so a copy before each edit made the editor read-only for nearly every preset that a user selects. The session now opens a preset in format 2.0.6 through 2.0.10 as its `2.0.11` form, and the editor edits that form at once. The same converter makes the form, so the sound and the kept bytes do not change. **Save** writes the `2.0.11` form to the open file and keeps its UUID, so favorites and playlists stay correct. The session keeps the SHA-256 of the file that it read, and **Save** refuses to write when another app changed the file. **Save As** still writes a copy and leaves the original unchanged. A field that the older format does not store has no value until the user sets it.
+
 Two methods can produce an upgraded copy. An export from hosted readback needs a projection from its `2.0.16` tree to file format `2.0.11`. It also needs the original bytes for data that the engine changes or omits. `readLoadedPreset` returns the UUID, scalar `PARAM` values, and selected modulation values rather than a complete tree. A UUID match cannot identify whether the engine kept all data or whether live controls changed it.
 
 Use deterministic conversion from the source bytes instead. Use Equator2 save-back exports to define the conversion and VST3 readback to measure the result. This keeps the input independent of the current plugin state and makes retries repeatable. The converter keeps the original bytes outside the format changes. A conversion rule covers the structure and values as well as the version.
@@ -121,4 +123,4 @@ Focused app tests cover a supported source in the Factory Library, My presets, a
 
 ## Not in this phase
 
-Direct old-format writes, in-place upgrades, batch conversion, and new Soundpack sources for the preset browser stay outside this phase.
+Direct old-format writes, batch conversion, and new Soundpack sources for the preset browser stay outside this phase.

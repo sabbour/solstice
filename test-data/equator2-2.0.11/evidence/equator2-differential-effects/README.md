@@ -20,6 +20,27 @@ Solstice now clears the direct FX 1 output in Mixed mode. Both engines return si
 
 The [frozen input manifest](equator2-effect-fixtures.jsonl) lists all 556 cases and their native compile results. The [default renders](family-defaults.json) record the first result for each family. Each RMS mismatch has a tolerance of `0.000030517578125`.
 
+### Active workstream
+
+Updated from the integrated `synth/issue-237-integration` build on 2026-12-15. Each local render writes `index.json`, `report.html`, and aligned A/B WAV files outside Git. The report command regenerates the same report from the local run.
+
+Each family follows one cycle: select a representative and a control, confirm or reject one cause, make one supported change, run the focused proof, run the family sweep, record pass or mismatch or blocked, and advance. Producer tracing runs only for one named unresolved mechanism. It stops as producer found or producer unresolved. It does not repeat a confirmed common route writer.
+
+| Area | Cases | Pass | Mismatch | Blocked | State | Audio and report | Plan and next step |
+| --- | ---: | ---: | ---: | ---: | --- | --- | --- |
+| Foundation | 42 + 6 anchors | 25 audible, 15 metric, 1 silence | 0 | 1 | Held on reference readback | Fresh integrated report: 48 rows, 136 pairs in `20261215-082005Z-e258ea21e367-dirty`. | Remove the global-master block, then restore the zero-block gate. |
+| Chorus | 13 | 13 | 0 | 0 | Merged #279 | 39 case pairs plus anchors. Run `python tools\differential\parity_run.py --filter chorus`. | Hold. Trace only on regression. |
+| Simple Delay | 23 + 3 Link-off | 26 | 0 | 0 | Merged #280 | 104 A/B WAV files plus 2 dry inputs. Run the isolated Simple Delay campaign. | Hold. |
+| Room Reverb | 12 + 1 self-control | 13 | 0 | 0 | Merged #281 | 45 pairs, 90 WAV files. Run `python tools\differential\parity_run.py --filter "Room Reverb"`. | Hold. |
+| Model Delay | 46 | 34 metric passes | 12 | 0 | Full family completed twice with no protected regressions | Full 82-row reports at `model-grain-delay-isolated-20261215T031925_776-0800` and `model-grain-delay-isolated-20261215T033426_203-0800`; each has 328 case WAV files and 2 dry inputs. Both runs use EffectRack source hash `B9BFC9CE4A36788CA7CBCC8AD7FE8EB550E11C0CAC71AE5DB45B113C5B5D9D6A`. | Resolve the 12 remaining mismatches one at a time. |
+| Grain Delay | 36 | 3 metrics, 874 / 1,512 | 33 | 0 | Exact, hold | Included in the same fresh 82-row report. | Resume after the Model Delay transfer fix. |
+| Big Reverb | 30 + 1 self-control | 1 control | 30 strict | 0 | Late-tail unresolved | Fresh 31-row report at `20261215-081404Z-reverb`; maximum residual is `0.0138705`. | Confirm one tail mechanism, then run the focused control and all 30 strict cases. |
+| Compressor | 22 | 22 | 0 | 0 | All isolated cases pass | 88 case WAV files and 2 dry inputs. See [Compressor transfer](#compressor-transfer). | Run the isolated campaign after a change to the detector or wet path. |
+| Field ledger | 458 | 0 proven | — | 439 unlinked | Diagnostic | `python tools/schema/parity_ledger.py --summary`; no A/B audio in the ledger. | Prove active mutations with generated or owned assets. |
+| Musical campaign | Not started | — | — | — | Queued | Local report only after implementation. | Add generated tones, chord, pad, bass, pluck, and tails. |
+
+The report stays outside Git. Do not copy WAV, MP3, or public report bundles into the repository. The committed ledger stores scalar evidence, source and runner hashes, and local report commands.
+
 The base compiler accepts 231 cases and rejects 325 cases. The rejected cases include 304 active effects from unimplemented families and nine non-neutral Utility settings. Eight cases select an unimplemented feedback routing mode. Four cases use the unsupported Strike route to Utility Gain.
 
 | Family | Settings | Cases | First result | RMS difference |
@@ -43,6 +64,16 @@ The base compiler accepts 231 cases and rejects 325 cases. The rejected cases in
 
 The neutral EQ has the same output RMS as the empty rack in each engine. The empty rack mismatch remains after the routing fix. The other default results show differences without isolating a DSP cause.
 
+## Compressor transfer
+
+Run `.\build\x64-release\tests\host\solstice_tests_host_differential.exe '--test-case=run isolated Compressor transfer campaign'` with `SOLSTICE_DIFFERENTIAL_ARTIFACT_ROOT` set to the local report directory. Clear `SOLSTICE_DIFFERENTIAL_FILTER` for the full family.
+
+The campaign tests the default slot and three values for each of seven settings. Both engines use the same input from an empty Equator2 rack. Each case has two reference renders and two native rack renders. The test checks parameter readback, repeat equality, 42 metrics per case, and the residual between the stereo waveforms.
+
+In `compressor-isolated-20261215T132132_932-0800`, all 924 metrics and all 22 residuals passed. The largest residual RMS was `1.34816857e-7` at maximum In Gain and maximum Out Gain in separate cases. The limit was `3.0517578125e-5`. The EffectRack source hash was `C888D798C46D3A89BCFE08B18CD80239A4A9E39C705D3561CF8F34806703B816`. The runner hash was `C2BB37FA51889D61B9DF82492084B4C58250BB917FF4637A80B2D0797ADDBE06`.
+
+The default signal stays below Threshold. Separate captures at a lower threshold drove the detector through Attack and Release. The detector follows the absolute stereo average before In Gain. Its attack and release times set the time to halve the difference between the detector and the input level.
+
 ## Room Reverb transfer
 
 The [Room Reverb matrix](room-reverb-matrix.json) records 12 strict isolated transfer cases and one separate `Dry / Wet` zero self-control. Each valid case uses a fresh Equator2 `Dry / Wet` zero render as the exact input to the Solstice rack. All 12 valid cases and the self-control pass. All 13 Solstice renders repeat sample for sample. All 12 paired dry inputs match the source identity anchor.
@@ -51,6 +82,23 @@ The proof contains all tail level and decay metrics. The mean isolated residual 
 
 Run `python tools\differential\parity_run.py --filter "Room Reverb" --no-web-audio` from the repository root. The local run has one A/B WAV pair for each of three repeats per case and each anchor repeat. The 13-case report contains 45 completed pairs, `campaign.json`, `index.json`, and `report.html`. WAV files and the report stay outside Git.
 
+## Big Reverb parity
+
+The [strict Big reverb report](reverb-family-matrix.json) reruns all frozen 31 Big Reverb cases. Each case uses three fresh Equator2 and Solstice renders. The valid parity matrix excludes the Dry / Wet zero self-control. It contains 30 Big cases. The native compiler accepts all 31 cases, and the frozen preset hashes remain unchanged.
+
+The Big matrix contains one type case, Room Size, Decay, Density, Damping Gain, Damping Frequency, Pre Delay, Early Gain, Late Gain, and Stereo Width at `0`, `0.5`, and `1`, plus Dry / Wet at `0.5` and `1`.
+
+Each valid case uses a fresh Equator2 Dry / Wet zero render as the rack input. Its preset keeps the wet case UUID and all upstream source settings. All 30 paired dry inputs are full-render sample-equal across the matrix. Each reference, paired dry, isolated rack, and Solstice render has exact repeats. This scope is one deterministic source realization. Independent stochastic seeds remain outside this proof.
+
+For case `c`, the isolated rack residual is `R(c) = RMS(E2(c) - Rack(E2(dry), c))`. A valid case must be audible, complete every paired and render-level transfer metric, and match every metric. Each note-off tail has four consecutive 4,096-frame segments. Each segment records level and decay from its first half to its second half. The residual must not exceed the measured repeat-noise sum plus the silence floor. The resulting bound is `0.000030517578125`.
+
+The 30 Big cases complete the new 20-metric tail contract and still fail every strict case. Big feeds its late comb bank with independent left and right inputs and no allpass lattice. Four sparse late taps use cross-channel coefficients. Endpoint tap timing corrects Room Size 0 and 1, and endpoint early taps correct Late Gain 0. The Room Size 0 case places its first sparse tap at 7,656 frames. The zero Density, 0.5 Pre Delay, and maximum Late Gain cases use lighter early reflections. A 3 Hz direct-path low cut applies where the endpoint probes show a lower residual. Zero Decay and zero Density use a 4 Hz low cut for their low-band response. Long pre-delay, zero-decay, and maximum-decay cases use their measured fourth tap. All 30 cases improve on the direct comb-tail baseline, and 98 more metrics pass. Mean residual falls from `0.006653554876515` to `0.006153839803782`, and maximum residual falls from `0.015136742894358` to `0.013870539298368`. Tail 1 segment level and decay pass counts are `[2, 2, 19, 19]` and `[0, 3, 3, 1]`. Tail 2 counts are `[1, 1, 18, 17]` and `[1, 20, 5, 1]`.
+
+| Family | Valid cases | Strict passes | Mean residual | Maximum residual | Maximum residual ratio |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Big Reverb | 30 | 0 | 0.006153839803782 | 0.013870539298368 | 0.784128232427738 |
+
+The residual ratio remains diagnostic. It is no longer an acceptance threshold. This run proves the 30-case deterministic single-realization matrix. Independent noise realizations, end-to-end source parity, and the other 512 effect fixtures remain outside this proof.
 The [Utility Gain sweep](utility-gain.jsonl) adds three cases. Both engines mute at `0`. Both increase their own RMS by 36 dB from `0.5` to `1`. Their absolute RMS differs at both nonzero values.
 
 The focused run has 24 cases. It records two silence matches, 11 audio mismatches, and 11 native rejections. The remaining 218 cases that compile have no audio result.
@@ -215,3 +263,21 @@ An unfiltered `index.json` binds 23 base rows and 92 base case WAV files. It als
 The [Simple Delay matrix](simple-delay-matrix.jsonl) records all 23 cases. Every preset hash matches the frozen manifest. All 23 isolated cases pass every metric and the aligned residual. The end-to-end source comparison remains separate, because the empty-rack source has its own measured difference.
 
 The default isolated residual is `5.13319503268759e-8`. The largest isolated residual is `9.777332541885733e-8` at Right Feedback `0`. The tolerance is `0.000030517578125`.
+
+## Model and Grain Delay
+
+The frozen matrix has 46 Model Delay cases and 36 Grain Delay cases. It keeps the control renders that prove the fixed source and routing state.
+
+The Model Delay cases cover its model, Ping Pong, filters, Input Gain, Drive, Slew, Feedback, Crossover, Tone, Width, Dry / Wet, times, Sync, and Link. The Grain Delay cases cover Time, Rate, Density, Tilt, Spread, Detune, Pitch, Width, Dry, Wet, Feedback, and Sync.
+
+The isolated proof renders both engines from the same dry-input WAV samples. It requires equal target and input latency. It requires every source and routing readback value to match. Every case keeps both Equator2 and Solstice WAV repeats. The run writes 328 case WAV files and two dry-input WAV files.
+
+The proof uses an aligned residual of `max(RMS(r1 - n1), RMS(r2 - n2))`. The tolerance adds the two repeat residuals and `1/32768`. The strict result requires every metric and the residual to pass.
+
+The clean run at `281bcbf` renders all 82 cases and keeps 328 case WAV files and two dry-input WAV files. Model Delay passes 1541 of 1932 scalar metrics and two of 46 cases. Grain Delay passes 874 of 1512 scalar metrics and three of 36 cases. The Grain result and every Grain WAV are exact.
+
+Three isolated Input Gain `1` repeats give the same 37 of 42 scalar passes and the same `0.030484229245142 dB` peak difference. The Model 2 peak changes across reference renders. Four clean or isolated runs give six, seven, six, and seven scalar passes for that case. The native Model 2 output stays sample-equal across the isolated repeats.
+
+The matched wet route subtracts the shared dry-input render from Ping Pong `1`. Three isolated repeats keep the same Equator2 and Solstice WAV hashes. The side RMS difference falls from `0.781958315234995 dB` to `0.029959556528034 dB` against a `0.05 dB` tolerance. The right-from-left and left-from-right gains keep the two-way product at `2.25`. Both wet channels peak in correlation at zero sample offset, so the test adds no phase shift.
+
+The Model misses group around 28 `band00Db` cases, eight `band01Db` cases, and seven residual cases. The Grain misses group around 28 `band00Db` cases and four window or stereo cases. The strict proof data in [delay-matrix.jsonl](delay-matrix.jsonl) keeps the first failed metric, residual, pairing state, and scalar metrics for each case.

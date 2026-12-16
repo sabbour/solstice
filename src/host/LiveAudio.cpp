@@ -153,6 +153,7 @@ public:
     HostMidiRouter router;
     std::mutex inputLock;
     bool acceptingMidi = false;
+    bool midiSuspended = false;
     std::atomic<std::uint64_t> audioBlocks {0};
     std::atomic<std::uint64_t> midiReplays {0};
     std::atomic<float> outputPeak {0.0F};
@@ -166,7 +167,7 @@ public:
         const std::lock_guard<std::mutex> guard (inputLock);
         const auto now =
             juce::Time::getMillisecondCounterHiRes() * 0.001;
-        const auto active = router.feedback();
+        const auto active = router.feedbackSnapshot();
         for (std::size_t index = 0; index < active.noteCount; ++index)
         {
             const auto& note = active.notes[index];
@@ -201,7 +202,7 @@ public:
         const std::lock_guard<std::mutex> guard (inputLock);
         const auto now =
             juce::Time::getMillisecondCounterHiRes() * 0.001;
-        const auto active = router.feedback();
+        const auto active = router.feedbackSnapshot();
         for (std::size_t index = 0; index < active.noteCount; ++index)
         {
             const auto& note = active.notes[index];
@@ -267,6 +268,11 @@ public:
                           const juce::MidiMessage& message)
     {
         const std::lock_guard<std::mutex> guard (inputLock);
+        const auto releasesNote = message.isNoteOff()
+            || message.isAllNotesOff()
+            || message.isAllSoundOff();
+        if (midiSuspended && ! releasesNote)
+            return;
         router.receiveExternal (sourceId, message);
         if (acceptingMidi)
             player.getMidiMessageCollector().addMessageToQueue (message);
@@ -439,7 +445,8 @@ HostResult LiveAudio::openEngine (
 
 HostResult LiveAudio::publish (
     std::unique_ptr<LiveAudioEngine> engine,
-    const std::uint64_t stateGeneration)
+    const std::uint64_t stateGeneration,
+    const bool keepNotes)
 {
     if (impl->handoff.generation() == 0)
         return {"Live audio is not open."};
@@ -470,7 +477,8 @@ HostResult LiveAudio::publish (
             std::move (engine), stateGeneration);
         if (! error.empty())
             return {error};
-        impl->scheduleCurrentMidi(stateGeneration);
+        if (! keepNotes)
+            impl->scheduleCurrentMidi(stateGeneration);
         return {};
     }
     catch (const std::exception& exception)
@@ -582,7 +590,13 @@ HostMidiCommandResult LiveAudio::sendLocalMidi (
 {
     if (impl->handoff.generation() == 0)
         return {{}, false, "Live audio is not open."};
-    auto result = impl->router.send (command);
+    HostMidiCommandResult result;
+    {
+        const std::lock_guard<std::mutex> guard (impl->inputLock);
+        if (impl->midiSuspended)
+            return {{}, false, "MIDI is suspended while the preset loads."};
+        result = impl->router.send (command);
+    }
     if (! result.accepted)
         return result;
     queueMidiMessages(
@@ -596,6 +610,41 @@ void LiveAudio::receiveExternalMidi (
     const juce::MidiMessage& message)
 {
     impl->receiveExternal (std::string (sourceId), message);
+}
+
+void LiveAudio::suspendMidi()
+{
+    const auto now = juce::Time::getMillisecondCounterHiRes() * 0.001;
+    juce::MidiBuffer releases;
+    const auto hasEngine = impl->handoff.generation() != 0;
+    {
+        const std::lock_guard<std::mutex> guard (impl->inputLock);
+        if (impl->midiSuspended)
+            return;
+        impl->midiSuspended = true;
+        releases = impl->router.releaseLocalNotes();
+        impl->router.clear();
+    }
+    if (! hasEngine)
+        return;
+    for (auto channel = 1; channel <= 16; ++channel)
+    {
+        for (auto message : {
+                 juce::MidiMessage::allNotesOff (channel),
+                 juce::MidiMessage::allSoundOff (channel) })
+        {
+            message.setTimeStamp (now);
+            releases.addEvent (message, 0);
+        }
+    }
+    queueMidiMessages (
+        releases, impl->player.getMidiMessageCollector());
+}
+
+void LiveAudio::resumeMidi()
+{
+    const std::lock_guard<std::mutex> guard (impl->inputLock);
+    impl->midiSuspended = false;
 }
 
 HostMidiFeedbackSnapshot LiveAudio::feedback() const

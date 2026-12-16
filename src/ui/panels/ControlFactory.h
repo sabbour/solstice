@@ -38,6 +38,8 @@ struct FieldValue
     double raw { 0.0 };
     juce::String token;             // exact raw token in the document. Empty text uses the fixture text or the number.
     bool present { true };          // false: the preset has no such field, so the editor offers no control
+    // true: the preset has no such field, but an edit adds it. The control shows "No value" until the user sets it.
+    bool settable { false };
     bool dependenciesHold { true }; // false: the control shows its raw token in the disabled state
     // true: the preset accepts no edits, for example a factory original or a play-only version. The control shows its
     // raw token in the disabled state. The owner notices give the reason, and the help gives no dependency reason.
@@ -52,8 +54,8 @@ struct FieldValue
 
 /**
  * Returns true if the editor can offer an edit for a field: the spec is
- * editable, the field is present, its dependencies hold, and the preset is not
- * locked. Graphs and
+ * editable, the field is present or settable, its dependencies hold, and the
+ * preset is not locked. Graphs and
  * routing cells use the same check as the value controls. Any thread can call
  * it. It cannot fail.
  */
@@ -75,6 +77,8 @@ bool fieldEditable(const ControlSpec& spec, const FieldValue& field) noexcept;
  *   gets the disabled state. Without choices, it shows its raw token.
  * - A missing field or an out-of-scope field gets the disabled state. The
  *   grid does not show it.
+ * - A settable missing field shows "No value" and accepts input, so an edit
+ *   adds the field. Its help tells the user to set a value.
  * - Error text gives the invalid state.
  * - The modulation span of the field goes to the model, so a Knob draws it.
  *

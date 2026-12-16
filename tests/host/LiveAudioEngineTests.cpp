@@ -2,14 +2,18 @@
 
 #include "LiveAudioEngine.h"
 #include "Preset.h"
+#include "Win.h"
 
 #include <algorithm>
 #include <array>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <malloc.h>
 #include <memory>
 #include <new>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace
@@ -186,6 +190,85 @@ void appendNoteEvents (juce::MidiBuffer& midi, int start, int end)
         midi.addEvent (
             juce::MidiMessage::noteOff (1, 60, 90.0F), 700 - start);
 }
+
+void appendU32 (std::vector<std::uint8_t>& bytes, std::uint32_t value)
+{
+    for (std::uint32_t shift = 0; shift < 32; shift += 8)
+        bytes.push_back (static_cast<std::uint8_t> (value >> shift));
+}
+
+void appendText (
+    std::vector<std::uint8_t>& bytes, const std::string_view text)
+{
+    bytes.insert (bytes.end(), text.begin(), text.end());
+}
+
+void writeRetryWavetable (
+    const std::filesystem::path& file, const std::string_view id)
+{
+    std::vector<std::uint8_t> bytes;
+    appendText (bytes, "ROLI");
+    appendU32 (bytes, 1);
+    appendText (bytes, id);
+    bytes.push_back (0);
+    appendU32 (bytes, 1);
+    appendText (bytes, "Synthetic");
+    bytes.push_back (0);
+    appendU32 (bytes, 4);
+    appendText (bytes, "ROLI");
+    appendU32 (bytes, 1);
+    appendU32 (bytes, 1);
+    appendU32 (bytes, 16);
+    appendU32 (bytes, 44'100);
+    appendU32 (bytes, 4);
+    appendU32 (bytes, 0);
+    appendU32 (bytes, 0);
+    appendU32 (bytes, 0);
+    constexpr std::array<std::uint32_t, 8> masks {
+        0x04AC3C12U, 0x171EEA3AU, 0x3C4A7AC0U, 0xA0DE8F11U,
+        0x5B7B4F2DU, 0xE13E0C37U, 0x8D5E6A19U, 0x2C91B5F4U};
+    for (std::uint32_t frame = 0; frame < 4; ++frame)
+    {
+        const auto scaled = frame * 0x727AC02DU;
+        const auto encoded = static_cast<std::uint16_t> (
+            frame * 4000
+            ^ static_cast<std::uint16_t> (
+                (scaled ^ masks[scaled & 7U]) >> 16U));
+        bytes.push_back (static_cast<std::uint8_t> (encoded));
+        bytes.push_back (static_cast<std::uint8_t> (encoded >> 8));
+    }
+    std::filesystem::create_directories (file.parent_path());
+    std::ofstream output (file, std::ios::binary);
+    output.write (
+        reinterpret_cast<const char*> (bytes.data()),
+        static_cast<std::streamsize> (bytes.size()));
+    REQUIRE(output.good());
+}
+
+class InstalledRetryWavetable
+{
+public:
+    InstalledRetryWavetable ()
+    {
+        const auto documents =
+            solstice::win::knownFolder (
+                solstice::win::KnownFolder::PublicDocuments);
+        REQUIRE(documents.status.ok);
+        path = documents.path / "ROLI" / "Soundpacks"
+            / "SolsticeHostRetryRegression"
+            / "Synthetic.equatorwavetable";
+        std::error_code error;
+        std::filesystem::remove_all(path.parent_path(), error);
+    }
+
+    ~InstalledRetryWavetable ()
+    {
+        std::error_code error;
+        std::filesystem::remove_all(path.parent_path(), error);
+    }
+
+    std::filesystem::path path;
+};
 } // namespace
 
 TEST_CASE("desktop engine names the rejected modulation route")
@@ -400,4 +483,135 @@ TEST_CASE("native compile reports a missing active asset")
         *edited.document, 48000.0, {}, {});
     CHECK_FALSE(result.ok());
     CHECK(result.error.find ("unavailable") != std::string::npos);
+}
+
+TEST_CASE("native compile retry refreshes an asset installed later")
+{
+    constexpr std::string_view id =
+        "deadc0de000000000000000000000001";
+    InstalledRetryWavetable installed;
+    auto wavetable = solstice::preset::planParamValue (
+        *noiseDocument(), "Source 1 Type", "0");
+    REQUIRE(wavetable.valid());
+    auto typeChanged = solstice::preset::apply (
+        *noiseDocument(), wavetable.plan);
+    REQUIRE(typeChanged.valid());
+    const auto choice = solstice::preset::planWavetableChoice (
+        *typeChanged.document, 1, std::string(id), std::string("Synthetic"));
+    REQUIRE(choice.valid());
+    const auto edited = solstice::preset::apply (
+        *typeChanged.document, choice.plan);
+    REQUIRE(edited.valid());
+
+    const auto missing = solstice::host::compilePresetEngine (
+        *edited.document, 48000.0);
+    CHECK_FALSE(missing.ok());
+    CHECK(missing.error.find (std::string(id)) != std::string::npos);
+
+    writeRetryWavetable (installed.path, id);
+    const auto retried = solstice::host::compilePresetEngine (
+        *edited.document, 48000.0);
+    CHECK(retried.ok());
+}
+
+TEST_CASE("native compile plays two different older-format presets")
+{
+    // Equator2 factory presets use older formats. The native engine must hear each one, not keep the last valid one.
+    const auto older = [] (const std::string& level)
+    {
+        const auto plan = solstice::preset::planParamValue (
+            *noiseDocument(), "Source 1 Level", level);
+        REQUIRE(plan.valid());
+        const auto edited = solstice::preset::apply (*noiseDocument(), plan.plan);
+        REQUIRE(edited.valid());
+        auto bytes = *edited.document->bytes();
+        const auto version = bytes.find ("version=\"2.0.11\"");
+        REQUIRE(version != std::string::npos);
+        bytes.replace (version, std::string_view {"version=\"2.0.11\""}.size(), "version=\"2.0.9\"");
+        const auto parsed = solstice::preset::parse (std::move (bytes));
+        REQUIRE_FALSE(parsed.document->valid());
+        REQUIRE(solstice::preset::playable (*parsed.document));
+        return parsed.document;
+    };
+    const auto render = [] (const solstice::preset::PresetDocument& document)
+    {
+        auto compiled = solstice::host::compilePresetEngine (document, 48000.0, {}, {});
+        REQUIRE(compiled.ok());
+        compiled.engine->prepare (48000.0, 512);
+        juce::AudioBuffer<float> buffer (2, 512);
+        for (int block = 0; block < 8; ++block)
+        {
+            juce::MidiBuffer midi;
+            if (block == 0)
+                midi.addEvent (juce::MidiMessage::noteOn (1, 60, 100.0F), 0);
+            compiled.engine->processBlock (buffer, midi);
+        }
+        return buffer.getRMSLevel (0, 0, 512);
+    };
+
+    const auto loud = render (*older ("1"));
+    const auto quiet = render (*older ("0.3"));
+    CHECK(loud > 0.01F);
+    CHECK(quiet > 0.001F);
+    CHECK(quiet < loud * 0.7F);
+
+    auto unsupported = *noiseDocument()->bytes();
+    unsupported.replace (unsupported.find ("version=\"2.0.11\""),
+        std::string_view {"version=\"2.0.11\""}.size(), "version=\"1.9.0\"");
+    const auto old = solstice::preset::parse (std::move (unsupported));
+    const auto rejected = solstice::host::compilePresetEngine (*old.document, 48000.0, {}, {});
+    CHECK_FALSE(rejected.ok());
+    CHECK(rejected.error == "The Solstice engine cannot play preset format 1.9.0.");
+}
+
+TEST_CASE("native settings edit changes a held note without a new note")
+{
+    auto running = compileNoise();
+    REQUIRE(running.ok());
+    running.engine->prepare (48000.0, 512);
+    solstice::host::LiveAudioEngineHandoff handoff;
+    handoff.start (std::move (running.engine), 1);
+
+    juce::AudioBuffer<float> buffer (2, 512);
+    for (int block = 0; block < 8; ++block)
+    {
+        juce::MidiBuffer midi;
+        if (block == 0)
+            midi.addEvent (juce::MidiMessage::noteOn (1, 60, 100.0F), 0);
+        handoff.blockEntry()->processBlock (buffer, midi);
+    }
+    const auto before = buffer.getRMSLevel (0, 0, 512);
+    REQUIRE(before > 0.01F);
+
+    const auto plan = solstice::preset::planParamValue (
+        *noiseDocument(), "Source 1 Level", "0.3");
+    REQUIRE(plan.valid());
+    const auto edited = solstice::preset::apply (*noiseDocument(), plan.plan);
+    REQUIRE(edited.valid());
+    auto candidate = solstice::host::compilePresetEngine (
+        *edited.document, 48000.0, {}, {});
+    REQUIRE(candidate.ok());
+    candidate.engine->prepare (48000.0, 512);
+    auto* candidatePointer = candidate.engine.get();
+    REQUIRE(handoff.publish (std::move (candidate.engine), 2).empty());
+
+    juce::MidiBuffer noMidi;
+    REQUIRE(handoff.blockEntry() == candidatePointer);
+    handoff.blockEntry()->processBlock (buffer, noMidi);
+    REQUIRE(handoff.accept (2));
+    const auto after = buffer.getRMSLevel (0, 0, 512);
+
+    // The held note continues with no new note on, and the lower level is audible at once.
+    CHECK(after > 0.001F);
+    CHECK(after < before * 0.7F);
+
+    juce::MidiBuffer release;
+    release.addEvent (juce::MidiMessage::noteOff (1, 60, 0.0F), 0);
+    for (int block = 0; block < 200; ++block)
+    {
+        handoff.blockEntry()->processBlock (buffer, release);
+        release.clear();
+    }
+    // The note off from before the edit still releases the adopted voice.
+    CHECK(buffer.getRMSLevel (0, 0, 512) < after * 0.1F);
 }

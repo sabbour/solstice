@@ -5,6 +5,77 @@
 
 namespace solstice::synth
 {
+EnvelopeCurve::EnvelopeCurve (double slope) noexcept
+{
+    if (std::isfinite (slope) && std::abs (slope) > 1.0e-12)
+    {
+        rate = 10.0 * std::clamp (slope, -1.0, 1.0);
+        scale = 1.0 / std::expm1 (rate);
+    }
+}
+
+double EnvelopeCurve::progress (double fraction) const noexcept
+{
+    return rate == 0.0 ? fraction : std::expm1 (rate * fraction) * scale;
+}
+
+float VoiceEnvelope::next (const EnvelopeSettings& settings, double rate, bool released) noexcept
+{
+    if (releaseStart < 0.0)
+    {
+        if (previousAttack >= 0.0F && previousAttack != settings.attackSeconds)
+        {
+            // A live Attack edit keeps the current stage and its progress.
+            if (elapsed < previousAttack)
+                elapsed *= static_cast<double> (settings.attackSeconds) / previousAttack;
+            else
+                elapsed = elapsed - previousAttack + settings.attackSeconds;
+        }
+        previousAttack = settings.attackSeconds;
+        const double decayTime = elapsed - settings.attackSeconds;
+        double value = settings.sustainLevel;
+        if (decayTime < 0.0)
+            value = elapsed / settings.attackSeconds;
+        else if (decayTime < settings.decaySeconds)
+            value = 1.0 + (settings.sustainLevel - 1.0)
+                * settings.decayCurve.progress (decayTime / settings.decaySeconds);
+        if (! released)
+        {
+            elapsed += 1.0 / rate;
+            return static_cast<float> (value);
+        }
+        releaseStart = value;
+        elapsed = 0.0;
+    }
+    if (elapsed >= settings.releaseSeconds)
+        return 0.0F;
+    const auto value = releaseStart
+        * (1.0 - settings.releaseCurve.progress (elapsed / settings.releaseSeconds));
+    elapsed += 1.0 / rate;
+    return static_cast<float> (value);
+}
+
+float WeightedCurve::offset (float value) const noexcept
+{
+    return weight == 0.0F ? 0.0F : evaluateModulationRoute (curve, weight, value);
+}
+
+float WeightedCurve::apply (float base, float value) const noexcept
+{
+    return std::clamp (base + offset (value), 0.0F, 1.0F);
+}
+
+float WeightedCurve::attackSeconds (float base, float value) const noexcept
+{
+    const auto attack = apply (base, value);
+    return static_cast<float> (0.0001 + 31.9999 * attack * attack);
+}
+
+float ContinuousModulation::offset (float strikeValue, float envelopeValue) const noexcept
+{
+    return strike.offset (strikeValue) + envelope2.offset (envelopeValue);
+}
+
 bool ModulationCurveResult::valid() const noexcept
 {
     return error == ModulationCurveError::None;
@@ -12,7 +83,7 @@ bool ModulationCurveResult::valid() const noexcept
 
 ModulationCurveResult compileModulationCurve (
     const ModulationCurveInput* points, const std::size_t pointCount,
-    const float minimum, const float maximum) noexcept
+    const float minimum, const float maximum, const bool expression) noexcept
 {
     ModulationCurveResult result;
     if (! std::isfinite (minimum) || ! std::isfinite (maximum) || minimum >= maximum)
@@ -47,7 +118,7 @@ ModulationCurveResult compileModulationCurve (
             result.error = ModulationCurveError::InvalidCoordinate;
             return result;
         }
-        if (point.coefficient != 0.0F)
+        if (std::abs (point.coefficient) > (expression ? 1.0F : 0.0F))
         {
             result.error = ModulationCurveError::UnsupportedCoefficient;
             return result;
@@ -77,7 +148,9 @@ float evaluateModulationCurve (
         const auto& second = curve.points[index];
         if (value <= second.x)
         {
-            const auto fraction = (value - first.x) / (second.x - first.x);
+            auto fraction = (value - first.x) / (second.x - first.x);
+            if (first.coefficient != 0.0F)
+                fraction = std::pow (fraction, std::exp2 (2.0F * first.coefficient));
             return first.y + fraction * (second.y - first.y);
         }
     }

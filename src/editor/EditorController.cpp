@@ -215,10 +215,13 @@ void EditorController::refresh()
     const auto live = engine_.liveMacros();
     const auto pianoReady = engine_.pianoReady();
     const auto hostState = view.shell().hostStatus().state;
+    const auto hostDetail = view.shell().hostStatus().detail;
     const auto plugin = platform_.profile == ShellProfile::Plugin;
     const juce::String pianoStatus = pianoReady ? juce::String()
-        : hostState == ui::HostState::Error ? juce::String(plugin ? "Engine unavailable" : "VST3 unavailable")
-                                            : juce::String(plugin ? "Waiting for engine..." : "Waiting for VST3...");
+        : hostDetail.isNotEmpty() ? hostDetail
+        : hostState == ui::HostState::Error
+            ? juce::String(plugin ? "Engine unavailable" : "VST3 unavailable")
+            : juce::String(plugin ? "Waiting for engine..." : "Waiting for VST3...");
     view.synth().setModel({ state_.values, state_.synth, true });
     view.workspace().setModel({ state_.values, state_.synth, true, live, pianoReady, pianoStatus });
     view.routing().setModel({ state_.values, true });
@@ -232,7 +235,8 @@ void EditorController::refresh()
 void EditorController::updateDocumentModel()
 {
     const auto pathName = session_.path() ? session_.path()->stem().wstring() : std::wstring(L"init MPE");
-    attachment_->view.shell().setDocument(documentModel(session_, juce::String(pathName.c_str())));
+    attachment_->view.shell().setDocument(documentModel(
+        session_, juce::String(pathName.c_str()), attachment_->view.shell().hostStatus()));
 }
 
 void EditorController::continueAfterUnsaved(std::function<void()> action)
@@ -319,7 +323,10 @@ void EditorController::timerCallback()
     if (!view.shell().isNavigationVisible() || view.shell().selectedTab() == ui::EditorTab::Install)
         return;
     // Each setter returns at once when the value did not change, so an idle tick does no UI work.
-    view.workspace().setPianoFeedback(pianoFeedback_.map(engine_.feedback(), engine_.pitchBendRange()));
+    // The workspace piano and the browser audition piano play one engine, so both show the same notes.
+    auto feedback = pianoFeedback_.map(engine_.feedback(), engine_.pitchBendRange());
+    view.browser().setPianoFeedback(feedback);
+    view.workspace().setPianoFeedback(std::move(feedback));
     if (view.shell().hostStatus().state == ui::HostState::Ready)
         view.workspace().setLiveMacros(engine_.liveMacros());
     // Only the SYNTH page draws the live output. Another page clears it, so SYNTH never shows an old trace.

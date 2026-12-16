@@ -21,11 +21,17 @@ namespace solstice::editor
  * "Equator2 Factory · Equator2 Fundamental · version 2.0.11". The notice of
  * presetNotice goes to the help of both Save As buttons.
  *
+ * When engine is in the Error state with presetBlocked, the banner has the
+ * Error tone, the text "Failed to load " and the name, and the engine detail
+ * as the reason. This banner replaces the source banner, because the previous
+ * sound continues and the selected preset is not heard.
+ *
  * The caller owns the returned value. Call it on the message thread, because
  * the session belongs to that thread. It reads only session state and cannot
  * fail. Allocation can throw an exception.
  */
-ui::DocumentModel documentModel(const PresetSession& session, juce::String name);
+ui::DocumentModel documentModel(const PresetSession& session, juce::String name,
+                                const ui::HostStatusModel& engine = {});
 
 /**
  * Returns the reason why the current preset of a session accepts no edits,

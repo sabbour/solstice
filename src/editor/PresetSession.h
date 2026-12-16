@@ -25,8 +25,9 @@ enum class PresetAccess
 };
 
 /// Returns the access allowed for one parsed document. A factory preset and a
-/// user preset get the same access. Any thread can call it. It reads immutable
-/// state and cannot fail.
+/// user preset get the same access. A 2.0.11 preset and a supported older
+/// preset that upgrades to 2.0.11 are editable. Any thread can call it. It
+/// reads immutable state and cannot fail.
 PresetAccess presetAccess(const preset::PresetDocument& document);
 
 /// A value-owned result from one session operation.
@@ -114,8 +115,13 @@ public:
     /// Returns the last saved bytes. The result is empty when New has not been saved.
     const std::optional<std::string>& savedBytes() const;
     /// Returns the uppercase SHA-256 hex of the last saved bytes, or the
-    /// digest given to restoreDocument. It is empty when no saved copy exists.
+    /// digest given to restoreDocument. For an upgraded older file, it is the
+    /// digest of the file bytes on disk. It is empty when no saved copy exists.
     const std::string& savedDigest() const;
+    /// Returns the format version of the open older file that the session
+    /// upgraded to 2.0.11. It is empty after Save, Save As, New, or when the
+    /// file was already 2.0.11.
+    const std::string& upgradedFrom() const;
     /// Returns whether current bytes differ from the saved bytes. After
     /// restoreDocument without the saved bytes, the digest decides.
     bool unsaved() const;
@@ -130,8 +136,9 @@ public:
     PresetSessionResult newDocument();
     /// Replaces the current document with an unsaved copy of a template file.
     /// The copy has no path. An editable template gets a new UUID. A
-    /// play-only template keeps its bytes and stays play-only. Unreadable
-    /// bytes leave the session unchanged.
+    /// supported older template becomes an editable 2.0.11 copy. A play-only
+    /// template keeps its bytes and stays play-only. Unreadable bytes leave
+    /// the session unchanged.
     PresetSessionResult newFromTemplate(const std::filesystem::path& file);
     /// Reads and checks a template file and makes its copy. The session does
     /// not change. An editable template gets a new UUID. Unreadable bytes
@@ -140,7 +147,9 @@ public:
     /// Replaces the current document with a copy from readTemplate. The copy
     /// has no path. A null document leaves the session unchanged.
     PresetSessionResult newFromTemplate(std::shared_ptr<const preset::PresetDocument> document);
-    /// Opens one playable preset file. Unreadable bytes leave the session unchanged.
+    /// Opens one playable preset file. A supported older preset opens as its
+    /// 2.0.11 copy, and Save writes format 2.0.11 to the file. The copy is not
+    /// unsaved until an edit. Unreadable bytes leave the session unchanged.
     PresetSessionResult open(const std::filesystem::path& file);
     /// Saves to the current path. A factory preset is saved in place and keeps
     /// its UUID. A pathless draft returns need-path. A changed file needs
@@ -153,7 +162,6 @@ public:
     /// Writes a copy and makes it current after publication succeeds.
     /// A copy gets a new UUID. Update at the open path keeps its UUID. A copy
     /// cannot go into the Factory Library.
-    /// A supported older preset upgrades to 2.0.11 as a new copy and cannot replace an existing file.
     /// Changed metadata gets a plan; unchanged metadata keeps its exact bytes.
     PresetSessionResult saveAs(
         const std::filesystem::path& file,
@@ -234,6 +242,8 @@ private:
     PresetSource source_ = PresetSource::Draft;
     std::optional<std::string> savedBytes_;
     std::string savedDigest_;
+    std::optional<std::string> fileDigest_;
+    std::string upgradedFrom_;
     mutable std::optional<std::pair<std::uint64_t, bool>> digestCheck_;
     std::filesystem::path factoryRoot_;
     std::uint64_t revision_ = 0;
@@ -242,6 +252,7 @@ private:
 
     void loadInitialDocument();
     void markSaved(std::optional<std::string> bytes);
+    void markUpgraded(const preset::PresetDocument& original, std::string fileDigest);
 };
 
 } // namespace solstice::editor

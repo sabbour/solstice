@@ -103,6 +103,18 @@ struct ChorusConfig
     float dryWet = 0.25F;
 };
 
+/** Copied Compressor settings in preset units. Any thread can copy them without failure. */
+struct CompressorConfig
+{
+    float inGain = 2.0F / 7.0F;
+    float threshold = 0.8F;
+    float ratio = 0.2168992F;
+    float attack = 0.20006669F;
+    float release = 0.69567633F;
+    float outGain = 2.0F / 7.0F;
+    float dryWet = 1.0F;
+};
+
 /** One compiled Room Reverb setting group. Any thread can copy it without failure. */
 struct RoomReverbConfig
 {
@@ -110,6 +122,21 @@ struct RoomReverbConfig
     float size = 0.1F;
     float damping = 0.7F;
     float dryWet = 0.25F;
+};
+
+/** One compiled Big Reverb setting group. Any thread can copy it without failure. */
+struct BigReverbConfig
+{
+    float roomSize = 0.5F;
+    float decay = 0.7F;
+    float density = 0.14F;
+    float dampingGain = 0.8F;
+    float dampingFrequency = 0.78F;
+    float preDelay = 0.33F;
+    float earlyGain = 0.75F;
+    float lateGain = 0.75F;
+    float stereoWidth = 0.6F;
+    float dryWet = 0.4F;
 };
 
 /**
@@ -141,6 +168,22 @@ struct SimpleDelayConfig
     std::array<double, 2> wet {0.6, 0.6};
 };
 
+/** Model Delay settings. The settings own no state and copy without failure on any thread. */
+struct ModelDelayConfig
+{
+    int model = 0;
+    bool pingPong = false;
+    double lowPass = 1.0, highPass = 0.0, inputGain = 0.0, drive = 0.0;
+    double slew = 0.5, feedback = 0.1, crossover = 0.0, tone = 1.0, width = 1.0, wet = 0.5;
+};
+
+/** Grain Delay settings. The settings own no state and copy without failure on any thread. */
+struct GrainDelayConfig
+{
+    double time = 0.1157894730567932, rate = 0.2, density = 0.6, tilt = 0.5, spread = 0.5;
+    double detune = 0.0, pitch = 1.0, width = 0.4, dry = 1.0, wet = 0.4, feedback = 0.15;
+};
+
 /**
  * One compiled effect slot. The slot owns copied values and has no state.
  * Any thread can copy it without failure.
@@ -154,12 +197,16 @@ struct EffectSlotConfig
     SimpleDistortionConfig simpleDistortion;
     EqualizerConfig equalizer;
     RoomReverbConfig roomReverb;
+    BigReverbConfig bigReverb;
     EffectFilterConfig filter;
     DelayTimingConfig delay;
     SimpleDelayConfig simpleDelay;
+    ModelDelayConfig modelDelay;
+    GrainDelayConfig grainDelay;
     // Utility coefficients map left and right input to each output before lane gain.
     std::array<std::array<float, 2>, 2> utilityStereo {{{1.0F, 0.0F}, {0.0F, 1.0F}}};
     ChorusConfig chorus;
+    CompressorConfig compressor;
 };
 
 /**
@@ -173,7 +220,7 @@ struct EffectRackConfig
     std::array<EffectSlotConfig, 12> slots {};
 };
 
-/** One allocation preflight for all enabled Simple Delay rings. Any thread can copy it without failure. */
+/** One allocation preflight for all enabled delay rings. Any thread can copy it without failure. */
 struct SimpleDelayStoragePlan
 {
     bool valid = false;
@@ -182,7 +229,7 @@ struct SimpleDelayStoragePlan
 };
 
 /**
- * Plans Simple Delay storage at one sample rate. It allocates no memory.
+ * Plans all Simple, Model, and Grain Delay storage at one sample rate. It allocates no memory.
  * The sample rate clamps to the processor limits. A false plan names the first slot over the rack budget.
  */
 [[nodiscard]] SimpleDelayStoragePlan planSimpleDelayStorage (
@@ -194,7 +241,7 @@ class EffectRackStorageError final : public std::exception
 public:
     [[nodiscard]] const char* what() const noexcept override
     {
-        return "Simple Delay storage exceeds the rack budget.";
+        return "Delay storage exceeds the rack budget.";
     }
 };
 
@@ -207,12 +254,17 @@ class EffectRack
 {
 public:
     // Control thread. Copies settings after a storage preflight. Construction can allocate.
-    // Construction throws EffectRackStorageError before allocation when Simple Delay exceeds its budget.
+    // Construction throws EffectRackStorageError before allocation when delay storage exceeds its budget.
     explicit EffectRack (const EffectRackConfig& config, double sampleRate = 48000.0);
     ~EffectRack();
 
     // Control thread. Clears every stateful effect. It cannot fail or allocate.
     void reset() noexcept;
+
+    // Audio thread. Sets normalized controls in a zero-based slot without clearing its history.
+    // Ignore absent effects and invalid slots. These calls cannot fail or allocate.
+    void setChorus (std::size_t slot, float speed, float mix) noexcept;
+    void setBigReverbMix (std::size_t slot, float mix) noexcept;
 
     // Audio thread. Overwrites four distinct buffers of at least frames samples.
     // Mixed transfers FX 1 into FX 2 and clears FX 1. Parallel keeps them separate.

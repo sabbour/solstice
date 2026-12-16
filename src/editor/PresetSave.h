@@ -27,7 +27,6 @@ PresetMetadata saveAsMetadata(const ui::SaveAsRequest& request);
 ui::SaveAsModel saveAsModel(
     const std::filesystem::path& myPresets,
     const ui::SaveAsRequest& request,
-    const std::optional<std::filesystem::path>& openFile = std::nullopt,
-    bool upgrade = false);
+    const std::optional<std::filesystem::path>& openFile = std::nullopt);
 
 } // namespace solstice::editor

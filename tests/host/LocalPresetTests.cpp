@@ -1,0 +1,183 @@
+#include "LiveAudioEngine.h"
+#include "Preset.h"
+#include "Win.h"
+
+#include <doctest/doctest.h>
+
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <initializer_list>
+#include <iterator>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace
+{
+namespace host = solstice::host;
+namespace preset = solstice::preset;
+
+struct Render
+{
+    std::uint64_t hash = 14695981039346656037ULL;
+    double rms = 0.0;
+};
+
+std::optional<std::string> readFile(const std::filesystem::path& path)
+{
+    std::ifstream file(path, std::ios::binary);
+    if (!file)
+        return std::nullopt;
+    return std::string(std::istreambuf_iterator<char>(file), {});
+}
+
+// The editor session opens an older factory preset as its 2.0.11 copy, so the engine gets the same document here.
+std::shared_ptr<const preset::PresetDocument> sessionDocument(std::string bytes)
+{
+    auto parsed = preset::parse(std::move(bytes));
+    if (parsed.document == nullptr || parsed.document->valid() || !preset::canUpgradeTo2011(*parsed.document))
+        return parsed.document;
+    return preset::upgradeTo2011(*parsed.document).document;
+}
+
+Render render(host::LiveAudioEngine& engine, bool expression = false)
+{
+    constexpr double sampleRate = 48000.0;
+    constexpr int block = 512;
+    constexpr int blocks = 94;
+    engine.prepare(sampleRate, block);
+    if (expression)
+        engine.setPerformance({0.6F, 0.35F, 0.12F, 0.7F, 0.8F}, 1.0F);
+    juce::AudioBuffer<float> buffer(2, block);
+    Render result;
+    double energy = 0.0;
+    for (int index = 0; index < blocks; ++index)
+    {
+        juce::MidiBuffer midi;
+        if (index == 0)
+            midi.addEvent(juce::MidiMessage::noteOn(2, 60, static_cast<juce::uint8>(100)), 0);
+        if (expression && index == 2)
+        {
+            midi.addEvent(juce::MidiMessage::controllerEvent(2, 74, 127), 64);
+            midi.addEvent(juce::MidiMessage::channelPressureChange(2, 120), 100);
+        }
+        if (index == blocks / 2)
+            midi.addEvent(juce::MidiMessage::noteOff(2, 60), 0);
+        buffer.clear();
+        engine.processBlock(buffer, midi);
+        for (int channel = 0; channel < 2; ++channel)
+            for (int frame = 0; frame < block; ++frame)
+            {
+                const auto sample = buffer.getSample(channel, frame);
+                energy += static_cast<double>(sample) * sample;
+                std::uint32_t bits = 0;
+                std::memcpy(&bits, &sample, sizeof(bits));
+                result.hash = (result.hash ^ bits) * 1099511628211ULL;
+            }
+    }
+    engine.release();
+    result.rms = std::sqrt(energy / (2.0 * block * blocks));
+    return result;
+}
+} // namespace
+
+TEST_CASE("Alumin Sub Bass, Creep Bell and init MPE produce distinct native audio")
+{
+    const auto publicDocuments = solstice::win::knownFolder(solstice::win::KnownFolder::PublicDocuments);
+    const auto documents = solstice::win::knownFolder(solstice::win::KnownFolder::Documents);
+    if (!publicDocuments.status.ok || !documents.status.ok)
+        std::exit(77);
+    const auto factory = publicDocuments.path / "ROLI" / "Equator2" / "Factory Library" / "Presets";
+    const std::filesystem::path paths[] {
+        documents.path / "ROLI" / "Equator2" / "Presets" / "init MPE.equatorpreset",
+        factory / "Electric Himalaya" / "MPE" / "Alumin Sub Bass.equatorpreset",
+        factory / "Rozz3r" / "MPE" / "Creep Bell.equatorpreset",
+    };
+
+    std::vector<Render> renders;
+    for (const auto& path : paths)
+    {
+        INFO(path.filename().u8string());
+        auto bytes = readFile(path);
+        if (!bytes)
+            std::exit(77);
+        const auto document = sessionDocument(std::move(*bytes));
+        REQUIRE(document != nullptr);
+        auto compiled = host::compilePresetEngine(*document, 48000.0);
+        REQUIRE_MESSAGE(compiled.ok(), compiled.error);
+        const auto rendered = render(*compiled.engine);
+        MESSAGE("hash " << rendered.hash << " rms " << rendered.rms);
+        CHECK(rendered.rms > 1.0e-4);
+        for (const auto& earlier : renders)
+        {
+            CHECK(rendered.hash != earlier.hash);
+            CHECK(std::abs(rendered.rms - earlier.rms) > 1.0e-6);
+        }
+        renders.push_back(rendered);
+    }
+}
+
+TEST_CASE("each expression and macro route changes the installed bass or bell sound")
+{
+    const auto documents = solstice::win::knownFolder(solstice::win::KnownFolder::PublicDocuments);
+    if (!documents.status.ok)
+        std::exit(77);
+    const auto factory = documents.path / "ROLI" / "Equator2" / "Factory Library" / "Presets";
+    const auto play = [](const preset::PresetDocument& document, bool expression)
+    {
+        auto compiled = host::compilePresetEngine(document, 48000.0);
+        REQUIRE_MESSAGE(compiled.ok(), compiled.error);
+        const auto audio = render(*compiled.engine, expression);
+        REQUIRE(audio.rms > 1.0e-4);
+        return audio.hash;
+    };
+    struct Route
+    {
+        std::size_t number;
+        const char* source;
+        const char* destination;
+    };
+    const auto checkRoutes = [&](const std::filesystem::path& path, std::initializer_list<Route> routes,
+                                 bool expression = false)
+    {
+        INFO(path.filename().u8string());
+        auto bytes = readFile(path);
+        if (!bytes)
+            std::exit(77);
+        const auto document = sessionDocument(std::move(*bytes));
+        REQUIRE(document != nullptr);
+        const auto reference = play(*document, expression);
+        REQUIRE(play(*document, expression) == reference);
+        for (const auto& route : routes)
+        {
+            CAPTURE(route.number);
+            REQUIRE(document->connections().size() >= route.number);
+            const auto& connection = document->connections()[route.number - 1];
+            REQUIRE(connection.source == route.source);
+            REQUIRE(connection.destination == route.destination);
+            auto plan = preset::planModMatrixWeight(*document, route.number - 1, "0.0");
+            REQUIRE(plan.valid());
+            const auto muted = preset::apply(*document, std::move(plan.plan));
+            REQUIRE(muted.valid());
+            CHECK(play(*muted.document, expression) != reference);
+        }
+    };
+    checkRoutes(factory / "Electric Himalaya" / "MPE" / "Alumin Sub Bass.equatorpreset",
+                {{15, "Envelope 2:0", "Source 1:4"}});
+    checkRoutes(factory / "Rozz3r" / "MPE" / "Creep Bell.equatorpreset",
+                {{4, "Strike 1:0", "Envelope 2:4"}, {10, "Envelope 2:0", "Source 1:18"},
+                 {12, "Amp Envelope:0", "Source 1:24"},
+                 {22, "Strike 1:0", "Filter 1:0"}, {24, "Envelope 2:0", "Filter 1:0"}});
+    checkRoutes(factory / "Rozz3r" / "MPE" / "Creep Bell.equatorpreset",
+                {{1, "Macro:2", "Amp Envelope:0"}, {3, "Macro:2", "Envelope 2:0"},
+                 {5, "Slide 1:0", "LFO 1:1"}, {7, "LFO 1:0", "Source 1:1"},
+                 {8, "Macro:1", "Source 1:15"}, {9, "Macro:1", "Source 1:17"},
+                 {11, "Press 1:0", "Source 1:20"}, {13, "Macro:0", "Source 2:0"},
+                 {19, "Macro:3", "Effect 5:14"}, {20, "Macro:4", "Effect 5:16"},
+                 {21, "Slide 1:0", "Effect 9:57"}, {23, "Slide 1:0", "Filter 1:0"},
+                 {25, "Macro:0", "Filter 2:0"}}, true);
+}
