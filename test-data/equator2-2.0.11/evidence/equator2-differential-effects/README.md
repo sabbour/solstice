@@ -32,7 +32,7 @@ Each family follows one cycle: select a representative and a control, confirm or
 | Chorus | 13 | 13 | 0 | 0 | Merged #279 | 39 case pairs plus anchors. Run `python tools\differential\parity_run.py --filter chorus`. | Hold. Trace only on regression. |
 | Simple Delay | 23 + 3 Link-off | 26 | 0 | 0 | Merged #280 | 104 A/B WAV files plus 2 dry inputs. Run the isolated Simple Delay campaign. | Hold. |
 | Room Reverb | 12 + 1 self-control | 13 | 0 | 0 | Merged #281 | 45 pairs, 90 WAV files. Run `python tools\differential\parity_run.py --filter "Room Reverb"`. | Hold. |
-| Model Delay | 46 | 35 strict | 11 | 0 | 45 close passes | [Tap and input clock](#model-delay-tap-and-input-clock) covers all 82 rows. | Model 2 exceeds the close limit across reference repeats. |
+| Model Delay | 46 | 36 strict | 10 | 0 | 45 original and 46 repeat-adjusted close passes | [Tape delay](#model-2-tape-delay) covers the 82-case replay. | Report the reference gap for each new Model 2 pair. |
 | Grain Delay | 36 | 36 strict | 0 | 0 | Merged #317, 36 close passes | The 82-row run on `f022eeaf` gives a maximum residual RMS of `2.12e-8`. The run at `04c09f2f` keeps all 36 sample hashes. | Hold. Run the 82-row campaign after a change to the grain path. |
 | Big Reverb | 30 + 1 self-control | 31 | 0 | 0 | All isolated cases pass | 93 A/B pairs. The maximum residual is `0.000013894885889`. | Run the [Big Reverb proof](#big-reverb-parity) after a change to either path. |
 | Compressor | 22 | 22 | 0 | 0 | All isolated cases pass | 88 case WAV files and 2 dry inputs. See [Compressor transfer](#compressor-transfer). | Run the isolated campaign after a change to the detector or wet path. |
@@ -304,6 +304,27 @@ The [Simple Delay matrix](simple-delay-matrix.jsonl) records all 23 cases. Every
 The default isolated residual is `5.13319503268759e-8`. The largest isolated residual is `9.777332541885733e-8` at Right Feedback `0`. The tolerance is `0.000030517578125`.
 
 ## Model and Grain Delay
+
+### Model 2 tape delay
+
+Model 2 used to start at the selected delay divided by π. An impulse at frame 5120 returned at frame 12759 for both Slew 0 and 0.5. A bounded Equator2 2.5.2 trace showed that the tape head starts at zero. The target stayed at 24049.4375 frames in one render and 24055.8359375 in another.
+
+The tape head advances in steps of 0.001 frame. It updates its speed at block entry and on each 32nd frame. At 48 kHz and Slew 0.5, the time constants for longer and shorter delays are 501 and 1001 ms. This rule reproduced the four measured tap positions of 507.211, 12400.735, 22453.726 and 23714.697 frames.
+
+Solstice uses a fixed 1.25 ms offset near the median of 18 reference renders. The tape path raises high frequencies before the delay and lowers them after the read. The two 500 Hz shelf filters use opposite gains of 6 dB. A four-point read preserves high frequencies between samples. The return filters and shared DC removal follow the moving tap.
+
+The unfiltered run `model-grain-delay-isolated-20261216T004453_060-0800` at `358e2bb0` completed all 46 Model cases and 15 Grain cases before the host stalled. The two dry WAVs and all 240 case WAVs outside Model 2 matched `a7812fab`. The offline replay used those 61 reference pairs and the other 21 Grain pairs from `a7812fab`. All 330 baseline WAV hashes matched their index.
+
+The replay compiled each preset and rendered both native repeats for all 82 cases from the same dry input. It used `renderRack`, `measure`, `judgeCase` and the aligned residual checks. All 82 preset hashes matched. All 36 Grain cases kept their strict passes and sample hashes. The other 45 Model cases kept their metrics and sample hashes. Model 2 passed the strict check in this replay. The Model totals were 36 strict, 45 original close and 46 repeat-adjusted close.
+
+| Model 2 reference pair | Reference gap | Native RMS error | Adjusted limit | Peak difference | Side RMS difference |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `04c09f2f` | 0.014290038484 | 0.014693834109 | 0.015033773927 | 0.291147 dB | 0.007162 dB |
+| `a7812fab` | 0.011421784263 | 0.009958402122 | 0.012165999701 | 0.357787 dB | 0.026351 dB |
+| `358e2bb0` unfiltered | 0.012578859478 | 0.011613034298 | 0.013322822399 | 0.157102 dB | 0.023088 dB |
+| Separate focused run | 0.005363164130 | 0.014399676595 | 0.006107256080 | 0.006521 dB | 0.007484 dB |
+
+The unfiltered reference echoes started at aligned frames 13547 and 13540. The native echo started at 13544. The separate focused pair started at 13558 and 13560. That pair missed the adjusted RMS limit because both echoes shifted together. The native samples matched across the runs. The comparison uses each pair's own gap and does not shift the audio.
 
 ### Model Delay tap and input clock
 
