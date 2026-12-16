@@ -38,6 +38,7 @@ Each family follows one cycle: select a representative and a control, confirm or
 | Compressor | 22 | 22 | 0 | 0 | All isolated cases pass | 88 case WAV files and 2 dry inputs. See [Compressor transfer](#compressor-transfer). | Run the isolated campaign after a change to the detector or wet path. |
 | Model Distortion | 44 | 42 metric, 2 silence | 0 | 0 | 37 strict and 5 close end-to-end cases | 264 isolated case WAV files and 300 end-to-end WAV files. See [Model Distortion transfer](#model-distortion-transfer). | Run both families after a change to oversampling, a Kind response, the filter path, or the mix path. |
 | Flanger | 24 + 24 end-to-end | 24 strict, 24 end-to-end, 8 controls | 0 | 0 | Complete | Three fresh renders per engine. The maximum isolated residual is `0.000017404618`. | Hold. Re-run the [Flanger proof](#flanger-transfer) after a change to the delay, clock, feedback, or mix path. |
+| Noise Gate | 25 + 2 active Hold rows | 27 close, 8 audible controls | 1 strict | 0 | Isolated proof passes | 165 WAV files. See [Noise Gate transfer](#noise-gate-transfer). | Run the isolated campaign after a change to the gate path. |
 | Field ledger | 458 | 0 proven | — | 439 unlinked | Diagnostic | `python tools/schema/parity_ledger.py --summary`; no A/B audio in the ledger. | Prove active mutations with generated or owned assets. |
 | Musical campaign | Not started | — | — | — | Queued | Local report only after implementation. | Add generated tones, chord, pad, bass, pluck, and tails. |
 
@@ -61,7 +62,7 @@ The base compiler accepts 231 cases and rejects 325 cases. The rejected cases in
 | Model Dist | 7 | 44 | 42 metric, 2 silence | `0.0003798408501` maximum isolated residual |
 | Flanger | 8 | 24 | All strict isolated cases pass | 0.000017404618 |
 | Phaser | 9 | 27 | Native rejects effect 1 | — |
-| Noise Gate | 8 | 25 | Native rejects effect 1 | — |
+| Noise Gate | 8 | 25 | 25 close transfer rows | — |
 | Utility Gain | 6 | 18 | Output RMS mismatch | 0.001059863289 |
 
 The neutral EQ has the same output RMS as the empty rack in each engine. The empty rack mismatch remains after the routing fix. The other default results show differences without isolating a DSP cause.
@@ -87,6 +88,41 @@ The frozen input manifest SHA-256 is `BBC19E939892CFF2580EB8055C182EC9CDD2E0C80E
 | `RuntimePreset.cpp` | `D3DDFE1155FFEB5C2D9D907D351541A6DE5985BABE2160511D40403E25528C34` |
 
 The installed `Sychronized.equatorpreset` format 2.0.9 audit passes compilation and asset resolution. The release render is finite and audible with RMS `0.021014504779157`. The audit scans the installed path and keeps the report local.
+
+## Noise Gate transfer
+
+Run the following command. Set `SOLSTICE_DIFFERENTIAL_ARTIFACT_ROOT` to a
+local report folder. Clear `SOLSTICE_DIFFERENTIAL_FILTER` for the campaign.
+
+```powershell
+.\build\x64-release\tests\host\solstice_tests_host_differential.exe '--test-case=run isolated Noise Gate transfer campaign'
+```
+
+The clean run at `f101cde4` processes all 25 frozen cases and two active Hold
+rows. Every row uses three fresh reference and native renders. The source,
+route, effect state, latency, and slot power match before each comparison.
+
+The frozen family has 25 close passes and 24 strict passes. Release at zero has
+the one strict miss. Its residual is `0.000060576079617`, above the strict
+`0.000030517578125` floor and below its close limit.
+
+The two active Hold rows pass strict and close proof. Their control uses
+Release zero, Hysteresis one, Dry / Wet one, and Threshold `0.5`. The frozen
+context masks Hold, so this active pair supplies the audible Hold proof.
+
+All eight fields have an audible result in the same direction in Equator2 and
+Solstice. The runner stores the 25 frozen rows in
+[noise-gate-matrix.jsonl](noise-gate-matrix.jsonl) and the eight controls in
+[noise-gate-controls.jsonl](noise-gate-controls.jsonl).
+
+The historical manifest marks slot 1 off and slot 6 on. The transfer runner
+rebuilds the active type 15 preset and checks `Effect 1 Enabled` in the
+document, native compiler, and reference readback. That power state is true
+for every Noise Gate row.
+
+The source commit is `f101cde4cf8cf3471b6b98a9510f62ca3b0dea63`. The runner
+hash is `FD54C57312B08D233171BF81DF37D50C8452F992F5B57B708962F3CFFF3860CF`.
+The clean run is `noise-gate-isolated-20261216T061349_174-0800`.
 
 ## Compressor transfer
 
