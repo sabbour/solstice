@@ -7,6 +7,7 @@
 #include <cmath>
 #include <complex>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -331,6 +332,14 @@ public:
         float strikeValue = 0.0F;
         VoiceEnvelope envelope2;
         float sourceOffset = 0.0F;
+        float fineValue = 0.0F;
+        float pan = 0.0F;
+        float ampEnvelopeOffset = 0.0F;
+        float normalizedLevelOffset = 0.0F;
+        float cutoffOffset = 0.0F;
+        std::array<float, 3> outputValues {};
+        std::array<float, 5> sourceSendValues {};
+        std::array<float, 3> filter1SendValues {};
         std::size_t samplesSinceNote = 0;
         bool local = false;
         MpeVoiceValues mpe;
@@ -541,8 +550,13 @@ public:
             performanceValues[i] = std::isfinite (performance[i])
                 ? std::clamp (performance[i], 0.0F, 1.0F) : 0.0F;
         const auto& routes = config.performance;
+        normalizedLevel = routes.normalizedLevel;
         if (routes.level.weight != 0.0F)
-            updateLevel (mixerGain (routes.level.apply (routes.normalizedLevel, performanceValues[0])));
+        {
+            normalizedLevel = routes.level.apply (
+                routes.normalizedLevel, performanceValues[0]);
+            updateLevel (mixerGain (normalizedLevel));
+        }
         if (routes.grainRate.weight != 0.0F || routes.grainSize.weight != 0.0F)
         {
             const auto rate = 1.0F + 99.0F * routes.grainRate.apply (routes.normalizedRate, performanceValues[1]);
@@ -579,21 +593,23 @@ public:
             }
     }
 
+    void processPresetEvent (
+        const MidiEvent& event, const bool hasRoutes, const bool routedAttack) noexcept
+    {
+        processEvent (event, true, hasRoutes, routedAttack);
+    }
+
     std::array<SourceVoiceFrame, mpeVoiceCount> renderPresetFrame (
         const SourceOutputModulation& modulation, bool hasRoutes,
-        const MidiEvent* events, std::size_t eventCount) noexcept
+        const std::array<VoiceModulationFrame, mpeVoiceCount>& noteValues) noexcept
     {
-        const bool routedAttack = eventCount != 0 && hasRoutes
-            && std::all_of (modulation.bases.begin(), modulation.bases.end(),
-                            [] (float gain) { return gain == 0.0F; });
-        for (std::size_t i = 0; i < eventCount; ++i)
-            processEvent (events[i], true, hasRoutes, routedAttack);
         std::array<SourceVoiceFrame, mpeVoiceCount> output {};
         for (std::size_t i = 0; i < voices.size(); ++i)
         {
             auto& voice = voices[i];
             if (! voice.active)
                 continue;
+            updateNoteModulation (voice, noteValues[i], modulation);
             float envelope2 = 0.0F;
             if (modulation.usesEnvelope2)
             {
@@ -602,7 +618,7 @@ public:
                 envelope2 = level * voice.envelope2.next (modulation.envelope2, sampleRate,
                     ! voice.gate);
             }
-            voice.sourceOffset = config.sourceControl.offset (voice.strikeValue, envelope2);
+            voice.sourceOffset += config.sourceControl.offset (voice.strikeValue, envelope2);
             const auto envelope = advanceEnvelope (voice);
             const auto level = static_cast<float> (envelope * ampEnvelopeLevel (voice));
             const auto audible = envelope > 0.0
@@ -613,7 +629,8 @@ public:
             out.serial = voice.serial;
             out.note = voice.note;
             out.slide = voice.slideValue;
-            out.cutoffOffset = modulation.filter1Cutoff.offset (voice.strikeValue, envelope2)
+            out.cutoffOffset = voice.cutoffOffset
+                + modulation.filter1Cutoff.offset (voice.strikeValue, envelope2)
                 + modulation.slideCutoff.offset (out.slide);
             out.left = frame.left;
             out.right = frame.right;
@@ -621,12 +638,28 @@ public:
             {
                 auto gain = modulation.bases[bus];
                 if (modulation.routed[bus])
-                    gain = std::clamp (gain + evaluateModulationRoute (
-                        modulation.curves[bus], modulation.weights[bus], level), 0.0F, 1.0F);
-                else if (! hasRoutes)
+                {
+                    const auto routed = evaluateModulationRoute (
+                        modulation.curves[bus], modulation.weights[bus], level);
+                    gain = std::clamp (gain + routed, 0.0F, 1.0F);
+                }
+                if (voice.outputValues[bus] != 0.0F)
+                {
+                    const auto routedBase = modulation.routed[bus]
+                        ? evaluateModulationRoute (
+                            modulation.curves[bus], modulation.weights[bus], level)
+                        : 0.0F;
+                    gain = std::clamp (
+                        mixerGain (modulation.normalizedBases[bus]
+                            + voice.outputValues[bus]) + routedBase,
+                        0.0F, 1.0F);
+                }
+                if (! hasRoutes)
                     gain *= level;
                 out.outputGains[bus] = velocity * gain;
             }
+            out.sourceSendOffsets = voice.sourceSendValues;
+            out.filter1SendOffsets = voice.filter1SendValues;
         }
         return output;
     }
@@ -746,7 +779,18 @@ private:
             return;
         cycleLength = table->cycleLength;
         movingPosition = config.sourceControl.strike.weight != 0.0F
-            || config.sourceControl.envelope2.weight != 0.0F;
+            || config.sourceControl.envelope2.weight != 0.0F
+            || std::any_of (
+                config.noteModulationRoutes,
+                config.noteModulationRoutes == nullptr
+                    ? config.noteModulationRoutes
+                    : config.noteModulationRoutes
+                        + config.noteModulationRouteCount,
+                [] (const RuntimeModulationRoute& route)
+                {
+                    return route.destination
+                        == RuntimeModulationDestination::WavetablePosition;
+                });
         cycles = selectCycles (table->samples.data(), cycleLength, config.wavetablePosition);
         if (cycleLength != storedCycleSize)
             return;
@@ -866,8 +910,13 @@ private:
                     config.performance.sourcePitchWeights[macro],
                     performanceValues[macro]));
         }
+        const auto fineCents = 99.0 * static_cast<double> (voice.fineValue)
+            * static_cast<double> (voice.fineValue) * static_cast<double> (voice.fineValue);
+        const auto baseFineCents = 99.0 * static_cast<double> (config.fineValue)
+            * static_cast<double> (config.fineValue) * static_cast<double> (config.fineValue);
         const auto pitch = std::exp2 (
-            (static_cast<double> (config.pitchSemitones) + pitchBend) / 12.0);
+            (static_cast<double> (config.pitchSemitones)
+                + 0.01 * (fineCents - baseFineCents) + pitchBend) / 12.0);
         voice.phaseStep =
             noteFrequency (config.pitchKeytracking ? voice.note : middleC)
             * pitch / sampleRate;
@@ -884,6 +933,7 @@ private:
         {
             const auto keyOffset = config.pitchKeytracking ? voice.note - voice.sample->rootNote : 0;
             const auto semitones = keyOffset + static_cast<double> (config.pitchSemitones)
+                + 0.01 * (fineCents - baseFineCents)
                 + voice.sample->pitchSemitones + pitchBend;
             voice.sampleStep = (voice.sample->sampleRate / sampleRate) * std::exp2 (semitones / 12.0);
         }
@@ -1058,7 +1108,8 @@ private:
                 return;
             }
             noteOn (
-                event.channel, event.note, event.velocity, event.local, inPreset, routedEnvelope, routedAttack);
+                event.channel, event.note, event.velocity, event.local, inPreset,
+                routedEnvelope, routedAttack, event.presetVoice, event.presetSerial);
             return;
         case MidiEvent::Type::PitchBend:
             if (event.value >= 0 && event.value <= 16383)
@@ -1102,15 +1153,20 @@ private:
         const int note,
         const int velocity,
         const bool local, const bool inPreset, const bool routedEnvelope,
-        const bool routedAttack) noexcept
+        const bool routedAttack, const std::int8_t presetVoice,
+        const std::uint64_t presetSerial) noexcept
     {
         const PreparedRegion* sample = nullptr;
         if (! matchRegion (note, velocity, inPreset, sample))
             return;
 
-        Voice* selected = nullptr;
+        Voice* selected = presetVoice >= 0
+            && static_cast<std::size_t> (presetVoice) < voices.size()
+                ? &voices[static_cast<std::size_t> (presetVoice)] : nullptr;
         for (auto& voice : voices)
         {
+            if (selected != nullptr)
+                break;
             if (voice.active
                 && voice.gate
                 && voice.envelopeStage != EnvelopeStage::Release
@@ -1140,7 +1196,9 @@ private:
                     selected = &voice;
         }
 
-        startVoice (*selected, ++nextVoiceSerial, channel, note, velocity, local, inPreset,
+        const auto serial = presetSerial != 0 ? presetSerial : ++nextVoiceSerial;
+        nextVoiceSerial = std::max (nextVoiceSerial, serial);
+        startVoice (*selected, serial, channel, note, velocity, local, inPreset,
                     routedEnvelope, routedAttack, sample);
     }
 
@@ -1173,6 +1231,8 @@ private:
         selected->active = true;
         selected->gate = true;
         selected->envelopeRepeat = config.envelopeRepeat;
+        selected->fineValue = config.fineValue;
+        selected->pan = config.pan;
         selected->note = note;
         selected->channel = channel;
         selected->local = local;
@@ -1321,12 +1381,175 @@ private:
                 voice.mpe.press = amount;
     }
 
+    [[nodiscard]] float noteSourceValue (
+        const RuntimeModulationRoute& route,
+        const VoiceModulationFrame& values,
+        bool& bipolar) const noexcept
+    {
+        bipolar = false;
+        switch (route.source)
+        {
+        case RuntimeModulationSource::Keytracking:
+            if (config.keytracking == nullptr || route.sourceTarget >= 4)
+                return 0.0F;
+            return evaluateModulationCurve (
+                config.keytracking[route.sourceTarget].curve,
+                std::min (static_cast<float> (values.note) / 120.0F, 1.0F));
+        case RuntimeModulationSource::Randomise:
+            if (route.sourceTarget >= values.randomise.size())
+                return 0.0F;
+            bipolar = config.randomiseBipolar[route.sourceTarget];
+            return bipolar ? 2.0F * values.randomise[route.sourceTarget] - 1.0F
+                           : values.randomise[route.sourceTarget];
+        case RuntimeModulationSource::MultiMod:
+            if (route.sourceTarget >= values.multiMod.size())
+                return 0.0F;
+            bipolar = config.multiModBipolar != nullptr
+                && config.multiModBipolar[route.sourceTarget];
+            return values.multiMod[route.sourceTarget];
+        case RuntimeModulationSource::FlipFlop:
+            bipolar = config.flipFlopBipolar;
+            return config.flipFlopBipolar
+                ? (values.flipFlop ? 1.0F : -1.0F)
+                : (values.flipFlop ? 1.0F : 0.0F);
+        default:
+            return 0.0F;
+        }
+    }
+
+    [[nodiscard]] float routedValue (
+        const RuntimeModulationDestination destination,
+        const std::size_t target,
+        const std::size_t parameter,
+        const VoiceModulationFrame& values,
+        const float base,
+        const float existingOffset = 0.0F) const noexcept
+    {
+        float additive = existingOffset;
+        float scale = 1.0F;
+        float minimum = -std::numeric_limits<float>::infinity();
+        float maximum = std::numeric_limits<float>::infinity();
+        for (std::size_t index = 0; index < config.noteModulationRouteCount; ++index)
+        {
+            const auto& route = config.noteModulationRoutes[index];
+            if (route.source < RuntimeModulationSource::Keytracking)
+                continue;
+            const bool sourceSpecific =
+                destination == RuntimeModulationDestination::SourceLevel
+                || destination == RuntimeModulationDestination::SourceFine
+                || destination == RuntimeModulationDestination::SourcePan
+                || destination == RuntimeModulationDestination::SourceSend
+                || destination == RuntimeModulationDestination::WavetablePosition;
+            if (route.destination != destination
+                || route.target != (sourceSpecific
+                    ? config.noteModulationTarget : target)
+                || route.parameter != parameter)
+                continue;
+            bool bipolar = false;
+            const auto source = noteSourceValue (route, values, bipolar);
+            const auto value = bipolar
+                ? evaluateBipolarModulationRoute (route.curve, route.weight, source)
+                : evaluateModulationRoute (route.curve, route.weight, source);
+            if (route.source == RuntimeModulationSource::Keytracking
+                && config.keytracking != nullptr && route.sourceTarget < 4)
+            {
+                switch (config.keytracking[route.sourceTarget].mode)
+                {
+                case KeytrackingMode::Scale:
+                    scale *= value;
+                    break;
+                case KeytrackingMode::LimitMax:
+                    maximum = std::min (maximum, value);
+                    break;
+                case KeytrackingMode::LimitMin:
+                    minimum = std::max (minimum, value);
+                    break;
+                case KeytrackingMode::Add:
+                    additive += value;
+                    break;
+                }
+            }
+            else
+                additive += value;
+        }
+        const auto result = base + additive * scale;
+        return std::clamp (result, minimum, maximum);
+    }
+
+    void updateNoteModulation (
+        Voice& voice, const VoiceModulationFrame& values,
+        const SourceOutputModulation& outputModulation) noexcept
+    {
+        voice.sourceOffset = 0.0F;
+        voice.cutoffOffset = 0.0F;
+        voice.outputValues = {};
+        voice.sourceSendValues = {};
+        voice.filter1SendValues = {};
+        voice.fineValue = config.fineValue;
+        voice.pan = config.pan;
+        voice.ampEnvelopeOffset = 0.0F;
+        voice.normalizedLevelOffset = 0.0F;
+        if (! values.active)
+            return;
+
+        voice.fineValue = std::clamp (
+            routedValue (RuntimeModulationDestination::SourceFine, 0, 0,
+                         values, config.fineValue),
+            -1.0F, 1.0F);
+        voice.pan = std::clamp (
+            routedValue (RuntimeModulationDestination::SourcePan, 0, 0,
+                         values, config.pan),
+            -1.0F, 1.0F);
+        updateVoicePitch (voice);
+
+        const auto baseLevel = config.performance.normalizedLevel;
+        voice.normalizedLevelOffset =
+            std::clamp (routedValue (RuntimeModulationDestination::SourceLevel,
+                                     0, 0, values, baseLevel), 0.0F, 1.0F) - baseLevel;
+        const auto strikeLevel = config.mpe.strikeAmpEnvelopeRouted
+            ? evaluateModulationCurve (config.mpe.strikeAmpEnvelope, voice.strikeValue)
+                * config.mpe.strikeAmpEnvelopeWeight
+            : 0.0F;
+        voice.ampEnvelopeOffset =
+            std::clamp (routedValue (RuntimeModulationDestination::AmpEnvelopeLevel,
+                                     0, 0, values, config.envelopeLevel, strikeLevel),
+                        0.0F, 1.0F)
+            - config.envelopeLevel - strikeLevel;
+        voice.cutoffOffset =
+            routedValue (RuntimeModulationDestination::Filter1Cutoff,
+                         0, 0, values, 0.0F);
+
+        if (config.source == SourceType::WavetableAsset)
+            voice.sourceOffset = routedValue (
+                RuntimeModulationDestination::WavetablePosition, 0, 0,
+                values, config.wavetablePosition) - config.wavetablePosition;
+        else if (config.source == SourceType::Granular)
+            voice.sourceOffset = routedValue (
+                RuntimeModulationDestination::GranularTilt, 0, 0,
+                values, config.grainTilt) - config.grainTilt;
+
+        for (std::size_t send = 0; send < voice.sourceSendValues.size(); ++send)
+            voice.sourceSendValues[send] = routedValue (
+                RuntimeModulationDestination::SourceSend, 0, send,
+                values, config.sourceSendValues[send]) - config.sourceSendValues[send];
+        for (std::size_t send = 0; send < voice.filter1SendValues.size(); ++send)
+            voice.filter1SendValues[send] = routedValue (
+                RuntimeModulationDestination::Filter1Send, 0, send,
+                values, config.filter1SendValues[send]) - config.filter1SendValues[send];
+        for (std::size_t output = 0; output < voice.outputValues.size(); ++output)
+            voice.outputValues[output] = routedValue (
+                static_cast<RuntimeModulationDestination> (output), 0, 0,
+                values, outputModulation.normalizedBases[output])
+                - outputModulation.normalizedBases[output];
+    }
+
     [[nodiscard]] float ampEnvelopeLevel (const Voice& voice) const noexcept
     {
         auto level = config.envelopeLevel;
         if (config.mpe.strikeAmpEnvelopeRouted)
             level += evaluateModulationCurve (config.mpe.strikeAmpEnvelope, voice.strikeValue)
                 * config.mpe.strikeAmpEnvelopeWeight;
+        level += voice.ampEnvelopeOffset;
         return std::clamp (level, 0.0F, 1.0F);
     }
 
@@ -1667,8 +1890,20 @@ private:
     StereoFrame renderFilteredVoice (Voice& voice, bool audible, float ampLevel) noexcept
     {
         auto frame = renderVoice (voice, audible, ampLevel);
-        frame.left *= leftBaseGain;
-        frame.right *= rightBaseGain;
+        if (voice.normalizedLevelOffset != 0.0F || voice.pan != config.pan)
+        {
+            auto level = mixerGain (std::clamp (
+                normalizedLevel + voice.normalizedLevelOffset, 0.0F, 1.0F));
+            if (config.source == SourceType::Sampler)
+                level *= samplerLevelGain * (config.normalizeSample ? 3.9810717F : 1.0F);
+            frame.left *= level * sourcePanGain (-voice.pan);
+            frame.right *= level * sourcePanGain (voice.pan);
+        }
+        else
+        {
+            frame.left *= leftBaseGain;
+            frame.right *= rightBaseGain;
+        }
         if (config.source == SourceType::WavetableAsset && voice.note <= 48
             && voice.samplesSinceNote < 4096)
         {
@@ -1789,6 +2024,7 @@ private:
     std::array<float, 5> performanceValues {};
     float leftBaseGain = 0.0F;
     float rightBaseGain = 0.0F;
+    float normalizedLevel = 0.0F;
     std::uint64_t nextVoiceSerial = 0;
 };
 
@@ -1836,11 +2072,17 @@ void SourceProcessor::beginPresetBlock (
     impl->beginPresetBlock (performance, tempoBpm);
 }
 
+void SourceProcessor::processPresetEvent (
+    const MidiEvent& event, const bool hasRoutes, const bool routedAttack) noexcept
+{
+    impl->processPresetEvent (event, hasRoutes, routedAttack);
+}
+
 std::array<SourceVoiceFrame, mpeVoiceCount> SourceProcessor::renderPresetFrame (
     const SourceOutputModulation& modulation, bool hasRoutes,
-    const MidiEvent* events, std::size_t eventCount) noexcept
+    const std::array<VoiceModulationFrame, mpeVoiceCount>& noteValues) noexcept
 {
-    return impl->renderPresetFrame (modulation, hasRoutes, events, eventCount);
+    return impl->renderPresetFrame (modulation, hasRoutes, noteValues);
 }
 
 bool SourceProcessor::voiceSnapshot (

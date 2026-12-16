@@ -91,6 +91,10 @@ void PresetProcessorAdapter::processBlock (
         mapped.sampleOffset = offset;
         mapped.channel = static_cast<int> (status & 0x0F) + 1;
         mapped.local = local;
+        mapped.stream = static_cast<std::uint8_t> (
+            (local ? 16 : 0)
+            + (layout.mode == MidiChannelMode::Standard
+                ? static_cast<int> (status & 0x0F) : 0));
         if (kind == 0x80 || kind == 0x90)
         {
             if (size != 3)

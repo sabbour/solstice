@@ -230,7 +230,8 @@ std::vector<std::filesystem::path> filesUnder(
 void indexRoots(
     const std::vector<std::filesystem::path>& roots,
     AssetKind kind,
-    std::unordered_map<std::string, IndexedFile>& index)
+    std::unordered_map<std::string, IndexedFile>& index,
+    std::unordered_map<std::string, IndexedFile>* aliases = nullptr)
 {
     const std::string_view extension = kind == AssetKind::Wavetable
         ? ".equatorwavetable" : ".roliinstrument";
@@ -245,8 +246,22 @@ void indexRoots(
             const auto canonical = std::filesystem::weakly_canonical(file, error);
             if (error || !confined(canonical, *root) || !hasNoReparsePoint(file))
                 continue;
-            if (auto id = indexedId(canonical, kind))
-                index.try_emplace(std::move(*id), IndexedFile {canonical, *root});
+            auto id = indexedId(canonical, kind);
+            if (! id)
+                continue;
+            index.try_emplace(std::move(*id), IndexedFile {canonical, *root});
+            if (kind == AssetKind::Wavetable && aliases != nullptr)
+            {
+                auto stem = canonical.stem().u8string();
+                std::transform(stem.begin(), stem.end(), stem.begin(),
+                    [] (const unsigned char value)
+                    {
+                        return static_cast<char> (std::tolower (value));
+                    });
+                if (stem == "digital")
+                    aliases->try_emplace(
+                        "digital_11", IndexedFile {canonical, *root});
+            }
         }
     }
 }
@@ -322,6 +337,7 @@ struct LocalAssetCatalog::Impl
 {
     std::unordered_map<std::string, IndexedFile> wavetableFiles;
     std::unordered_map<std::string, IndexedFile> instrumentFiles;
+    std::unordered_map<std::string, IndexedFile> wavetableAliases;
     // Weak entries let resolvers share decoded assets. The last resolver that uses an asset frees it.
     std::mutex mutex;
     std::unordered_map<std::string, std::weak_ptr<const DecodedWavetable>> wavetables;
@@ -332,7 +348,8 @@ LocalAssetCatalog::LocalAssetCatalog()
     : impl_(std::make_unique<Impl>())
 {
     const auto roots = installedRoots();
-    indexRoots(roots.wavetable, AssetKind::Wavetable, impl_->wavetableFiles);
+    indexRoots(roots.wavetable, AssetKind::Wavetable,
+               impl_->wavetableFiles, &impl_->wavetableAliases);
     indexRoots(roots.instrument, AssetKind::Instrument, impl_->instrumentFiles);
 }
 
@@ -341,7 +358,8 @@ LocalAssetCatalog::LocalAssetCatalog(
     std::vector<std::filesystem::path> instrumentRoots)
     : impl_(std::make_unique<Impl>())
 {
-    indexRoots(wavetableRoots, AssetKind::Wavetable, impl_->wavetableFiles);
+    indexRoots(wavetableRoots, AssetKind::Wavetable,
+               impl_->wavetableFiles, &impl_->wavetableAliases);
     indexRoots(instrumentRoots, AssetKind::Instrument, impl_->instrumentFiles);
 }
 
@@ -395,11 +413,14 @@ const DecodedWavetable* LocalAssetResolver::resolveWavetable(std::string_view id
         return result;
     }
 
-    const auto file = usableIndexEntry(catalog.wavetableFiles, id);
+    const auto primary = usableIndexEntry(catalog.wavetableFiles, id);
+    const auto legacy = primary ? std::optional<IndexedFile> {}
+                                : usableIndexEntry(catalog.wavetableAliases, id);
+    const auto file = primary ? primary : legacy;
     if (!file)
         return nullptr;
     auto decoded = decodeEquatorWavetable(file->file);
-    if (!decoded.ok() || decoded.value.id != id)
+    if (!decoded.ok() || (!legacy && decoded.value.id != id))
         return nullptr;
 
     auto owned = std::make_shared<const DecodedWavetable>(std::move(decoded.value));

@@ -18,6 +18,10 @@ namespace
 constexpr std::array<std::string_view, 5> busNames {"Filter 1", "Filter 2", "FX 1", "FX 2", "Dry"};
 constexpr std::size_t outputStart = 2;
 constexpr std::size_t performanceControlCount = 5;
+constexpr std::array<double, 17> multiModSyncBeats {
+    1.0 / 128.0, 1.0 / 96.0, 1.0 / 64.0, 1.0 / 48.0, 1.0 / 32.0,
+    1.0 / 24.0, 1.0 / 16.0, 1.0 / 12.0, 1.0 / 8.0, 1.0 / 6.0,
+    1.0 / 4.0, 1.0 / 3.0, 1.0 / 2.0, 2.0 / 3.0, 1.0, 1.5, 2.0};
 
 using Parameters = std::unordered_map<std::string_view, std::string_view>;
 
@@ -138,7 +142,11 @@ bool hasSend (const RuntimePreset& preset, std::size_t index, bool soloActive) n
                 modulation.weight * modulation.curve.points[point].y);
         if (sourceLevel)
         {
-            levelCanSound |= routeMaximum > 0.0F;
+            levelCanSound |= routeMaximum > 0.0F
+                || (modulation.source == RuntimeModulationSource::Randomise
+                    || modulation.source == RuntimeModulationSource::MultiMod
+                    || modulation.source == RuntimeModulationSource::FlipFlop)
+                    && std::abs (modulation.weight) > 0.0F;
             continue;
         }
         maximumAmpEnvelope = std::max (
@@ -173,8 +181,12 @@ bool hasSend (const RuntimePreset& preset, std::size_t index, bool soloActive) n
         for (std::size_t route = 0; route < preset.modulationRouteCount; ++route)
         {
             const auto& modulation = preset.modulationRoutes[route];
+            if (modulation.destination != static_cast<RuntimeModulationDestination> (output))
+                continue;
             if (modulation.source != RuntimeModulationSource::AmpEnvelope
-                || modulation.destination != static_cast<RuntimeModulationDestination> (output))
+                && std::abs (modulation.weight) > 0.0F)
+                return true;
+            if (modulation.source != RuntimeModulationSource::AmpEnvelope)
                 continue;
             const auto maximumInput = maximumAmpEnvelope;
             if (evaluateModulationRoute (modulation.curve, modulation.weight, maximumInput) > 0.0F)
@@ -204,8 +216,22 @@ bool hasSend (const RuntimePreset& preset, std::size_t index, bool soloActive) n
         return ! laneMuted (input)
             && (input != 0 || preset.effects.routing != EffectRouting::Mixed || ! laneMuted (1));
     };
-    const bool first = source.sends[0] > 0.0F;
-    const bool second = source.sends[1] > 0.0F;
+    const auto sourceSendCanSound = [&preset, index] (std::size_t bus)
+    {
+        if (preset.sources[index].sends[bus] > 0.0F)
+            return true;
+        for (std::size_t route = 0; route < preset.modulationRouteCount; ++route)
+        {
+            const auto& modulation = preset.modulationRoutes[route];
+            if (modulation.destination == RuntimeModulationDestination::SourceSend
+                && modulation.target == index && modulation.parameter == bus
+                && std::abs (modulation.weight) > 0.0F)
+                return true;
+        }
+        return false;
+    };
+    const bool first = sourceSendCanSound (0);
+    const bool second = sourceSendCanSound (1);
     std::array<bool, 2> filterOutputs {};
     switch (preset.filterRouting)
     {
@@ -219,11 +245,39 @@ bool hasSend (const RuntimePreset& preset, std::size_t index, bool soloActive) n
         if (! filterOutputs[i])
             continue;
         for (std::size_t input = 0; input < preset.filterSends[i].size(); ++input)
-            if (preset.filterSends[i][input] > 0.0F && outputReachable (input))
+        {
+            bool sendCanSound = preset.filterSends[i][input] > 0.0F;
+            if (i == 0)
+            {
+                for (std::size_t route = 0;
+                     route < preset.modulationRouteCount && ! sendCanSound;
+                     ++route)
+                {
+                    const auto& modulation = preset.modulationRoutes[route];
+                    if (modulation.destination
+                            != RuntimeModulationDestination::Filter1Send
+                        || modulation.parameter != input)
+                        continue;
+                    sendCanSound = std::abs (modulation.weight) > 0.0F
+                        && (modulation.source == RuntimeModulationSource::Randomise
+                            || modulation.source == RuntimeModulationSource::MultiMod
+                            || modulation.source == RuntimeModulationSource::FlipFlop)
+                        || std::any_of (
+                        modulation.curve.points.begin(),
+                        modulation.curve.points.begin()
+                            + modulation.curve.pointCount,
+                        [weight = modulation.weight] (const ModulationCurveInput& point)
+                        {
+                            return weight * point.y > 0.0F;
+                        });
+                }
+            }
+            if (sendCanSound && outputReachable (input))
                 return true;
+        }
     }
     for (std::size_t input = 0; input < preset.outputGains.size(); ++input)
-        if (source.sends[outputStart + input] > 0.0F && outputReachable (input))
+        if (sourceSendCanSound (outputStart + input) && outputReachable (input))
             return true;
     return false;
 }
@@ -247,13 +301,17 @@ bool compileSource (RuntimeSource& source, const Parameters& parameters, std::si
     const auto fine = std::clamp (raw ("Fine"), -1.0, 1.0);
     source.fineCents = static_cast<float> (99.0 * fine * fine * fine);
     auto& config = source.config;
+    config.fineValue = static_cast<float> (fine);
     config.pitchSemitones = source.coarseSemitones + 0.01F * source.fineCents;
     config.pitchKeytracking = raw ("Pitch Keytracking Enabled", 1.0) > 0.5;
     config.pan = static_cast<float> (std::clamp (raw ("Pan"), -1.0, 1.0));
     config.performance.normalizedLevel = unit ("Level", index == 0 ? 0.659695 : 0.661516);
     config.level = mixerGain (config.performance.normalizedLevel);
     for (std::size_t i = 0; i < source.sends.size(); ++i)
-        source.sends[i] = unit ("to " + std::string (busNames[i]) + " Mixer Gain");
+    {
+        source.sendValues[i] = unit ("to " + std::string (busNames[i]) + " Mixer Gain");
+        source.sends[i] = source.sendValues[i];
+    }
 
     const auto type = raw ("Type");
     if (type == static_cast<int> (preset::SourceType::Wavetable))
@@ -338,8 +396,83 @@ std::optional<std::size_t> slotDestination (
     return slot - 1;
 }
 
+struct IndexedSource
+{
+    RuntimeModulationSource kind;
+    std::size_t target;
+};
+
+std::optional<IndexedSource> indexedSource (std::string_view source) noexcept
+{
+    const auto indexed = [] (std::string_view text, std::string_view prefix,
+                            std::size_t maximum)
+        -> std::optional<std::size_t>
+    {
+        constexpr std::string_view suffix {":0"};
+        if (text.size() <= prefix.size() + suffix.size()
+            || text.substr (0, prefix.size()) != prefix
+            || text.substr (text.size() - suffix.size()) != suffix)
+            return std::nullopt;
+        unsigned instance = 0;
+        const auto number = text.substr (
+            prefix.size(), text.size() - prefix.size() - suffix.size());
+        if (number.empty() || number.front() == '0')
+            return std::nullopt;
+        const auto end = number.data() + number.size();
+        const auto parsed = std::from_chars (number.data(), end, instance);
+        if (parsed.ec != std::errc {} || parsed.ptr != end
+            || instance == 0 || instance > maximum)
+            return std::nullopt;
+        return static_cast<std::size_t> (instance - 1);
+    };
+    if (const auto key = indexed (source, "Keytracking ", 4))
+        return IndexedSource {RuntimeModulationSource::Keytracking, *key};
+    if (const auto random = indexed (source, "Note On Randomise ", 4))
+        return IndexedSource {RuntimeModulationSource::Randomise, *random};
+    if (const auto multi = indexed (source, "Multi-mod ", 2))
+        return IndexedSource {RuntimeModulationSource::MultiMod, *multi};
+    if (const auto flip = indexed (source, "Note On Flip Flop ", 1))
+        return IndexedSource {RuntimeModulationSource::FlipFlop, *flip};
+    return std::nullopt;
+}
+
+std::optional<std::pair<std::size_t, std::size_t>> mixerDestination (
+    std::string_view destination, std::string_view prefix,
+    std::size_t slotMaximum, std::size_t parameterMaximum) noexcept
+{
+    if (destination.substr (0, std::min (prefix.size(), destination.size())) != prefix)
+        return std::nullopt;
+    const auto middle = destination.find (" Mixer Gain:", prefix.size());
+    if (middle == std::string_view::npos)
+        return std::nullopt;
+    unsigned slot = 0;
+    unsigned parameter = 0;
+    const auto slotText = destination.substr (
+        prefix.size(), middle - prefix.size());
+    const auto parameterText = destination.substr (
+        middle + std::string_view (" Mixer Gain:").size());
+    if (slotText.empty() || slotText.front() == '0'
+        || parameterText.size() != 1
+        || parameterText.front() < '0' || parameterText.front() > '9')
+        return std::nullopt;
+    const auto slotEnd = slotText.data() + slotText.size();
+    const auto parameterEnd = parameterText.data() + parameterText.size();
+    const auto parsedSlot = std::from_chars (slotText.data(), slotEnd, slot);
+    const auto parsedParameter = std::from_chars (
+        parameterText.data(), parameterEnd, parameter);
+    if (parsedSlot.ec != std::errc {} || parsedSlot.ptr != slotEnd
+        || parsedParameter.ec != std::errc {}
+        || parsedParameter.ptr != parameterEnd
+        || slot == 0 || slot > slotMaximum
+        || parameter >= parameterMaximum)
+        return std::nullopt;
+    return std::pair {static_cast<std::size_t> (slot - 1),
+                      static_cast<std::size_t> (parameter)};
+}
+
 // An empty result means the upgraded preset can keep the destination at its base setting.
-std::string rejectedRouteField (const preset::ModMatrixConnection& connection, const Parameters& parameters)
+std::string rejectedRouteField (
+    const preset::ModMatrixConnection& connection, const Parameters& parameters)
 {
     const std::string_view source = connection.source;
     const auto instance = [source] (std::string_view prefix, char first, char last)
@@ -514,6 +647,138 @@ void compileMpeCurves (
         }
         (*family->curves)[instance] = curve.curve;
     }
+}
+
+bool compileKeytrackingLane (
+    const preset::PresetDocument& document, const std::size_t instance,
+    RuntimeKeytracking& runtime)
+{
+    const auto curve = std::find_if (
+        document.keytrackingCurves().begin(), document.keytrackingCurves().end(),
+        [instance] (const preset::KeytrackingCurve& candidate)
+        {
+            return candidate.curve == instance + 1;
+        });
+    if (curve == document.keytrackingCurves().end()
+        || std::count_if (
+            document.keytrackingCurves().begin(), document.keytrackingCurves().end(),
+            [instance] (const preset::KeytrackingCurve& candidate)
+            {
+                return candidate.curve == instance + 1;
+            }) != 1)
+        return false;
+    const auto mode = parsedNumber (curve->mode.value);
+    if (! mode || (*mode != 0.0 && *mode != 2.0))
+        return false;
+    std::array<ModulationCurveInput, maxCurvePoints> points {};
+    if (curve->points.size() < 2 || curve->points.size() > maxRouteCurvePoints)
+        return false;
+    for (std::size_t index = 0; index < curve->points.size(); ++index)
+    {
+        const auto x = parsedNumber (curve->points[index].pitch.value);
+        const auto y = parsedNumber (curve->points[index].amount.value);
+        if (! x || ! y)
+            return false;
+        points[index] = {
+            static_cast<float> (*x), static_cast<float> (*y), 0.0F};
+    }
+    const auto compiled = compileModulationCurve (
+        points.data(), curve->points.size());
+    if (! compiled.valid())
+        return false;
+    runtime = {
+        KeytrackingMode::Add,
+        compiled.curve};
+    return true;
+}
+
+std::optional<float> requiredNumber (
+    const Parameters& parameters, const std::string& id)
+{
+    const auto entry = parameters.find (id);
+    if (parameterReads != nullptr)
+        recordRead (id, entry == parameters.end() ? nullptr : &entry->second);
+    if (entry == parameters.end())
+        return std::nullopt;
+    const auto value = parsedNumber (entry->second);
+    return value ? std::optional<float> {static_cast<float> (*value)}
+                 : std::nullopt;
+}
+
+bool compileMultiModLane (
+    const preset::PresetDocument& document, const Parameters& parameters,
+    const std::size_t instance, RuntimeMultiMod& runtime)
+{
+    const auto source = std::find_if (
+        document.multiModCurves().begin(), document.multiModCurves().end(),
+        [instance] (const preset::MultiModCurve& candidate)
+        {
+            return candidate.instance == instance + 1;
+        });
+    if (source == document.multiModCurves().end()
+        || std::count_if (
+            document.multiModCurves().begin(), document.multiModCurves().end(),
+            [instance] (const preset::MultiModCurve& candidate)
+            {
+                return candidate.instance == instance + 1;
+            }) != 1
+        || source->points.size() < 2
+        || source->points.size() > maxMultiModCurvePoints)
+        return false;
+    std::array<ModulationCurveInput, maxMultiModCurvePoints> points {};
+    for (std::size_t point = 0; point < source->points.size(); ++point)
+    {
+        const auto x = parsedNumber (source->points[point].x.value);
+        const auto y = parsedNumber (source->points[point].y.value);
+        const auto coefficient = source->points[point].coef
+            ? parsedNumber (source->points[point].coef->value)
+            : std::optional<double> {0.0};
+        if (! x || ! y || ! coefficient)
+            return false;
+        points[point] = {
+            static_cast<float> (*x), static_cast<float> (*y),
+            static_cast<float> (*coefficient)};
+    }
+    const auto curve = compileMultiModCurve (
+        points.data(), source->points.size());
+    if (! curve.valid())
+        return false;
+
+    const auto prefix = "Multi-mod " + std::to_string (instance + 1) + " ";
+    const auto raw = [&parameters, &prefix] (const char* field)
+    {
+        return requiredNumber (parameters, prefix + field);
+    };
+    const auto mode = raw ("Mode");
+    const auto trigger = raw ("Trigger Enabled");
+    const auto release = raw ("Release Enabled");
+    const auto sync = raw ("BPM Sync Enabled");
+    const auto polarity = raw ("Polarity");
+    const auto level = raw ("Level");
+    const auto frequency = raw ("Frequency");
+    const auto loopStart = raw ("Loop Start Position");
+    const auto loopEnd = raw ("Loop End Position");
+    const auto sustain = raw ("Sustain Position");
+    const auto toggle = [] (const std::optional<float>& value)
+    {
+        return value && (*value == 0.0F || *value == 1.0F);
+    };
+    if (! mode || *mode != std::floor (*mode) || *mode < 0.0F || *mode > 2.0F
+        || ! toggle (trigger) || ! toggle (release) || ! toggle (sync)
+        || ! toggle (polarity)
+        || ! level || *level < 0.0F || *level > 1.0F
+        || ! frequency || *frequency < 0.0F || *frequency > 1.0F
+        || ! loopStart || ! loopEnd
+        || *loopStart < 0.0F || *loopEnd > 1.0F || *loopStart >= *loopEnd
+        || ! sustain || *sustain < 0.0F || *sustain > 1.0F)
+        return false;
+    if (*trigger == 0.0F && *mode != static_cast<float> (MultiModMode::Loop))
+        return false;
+    runtime = {
+        static_cast<MultiModMode> (static_cast<int> (*mode)),
+        curve.curve, *trigger > 0.5F, *release > 0.5F, *sync > 0.5F,
+        *polarity > 0.5F, *level, *frequency, *loopStart, *loopEnd, *sustain};
+    return true;
 }
 
 std::optional<EnvelopeSettings> compileEnvelope (
@@ -950,6 +1215,8 @@ std::string RuntimePresetResult::errorMessage (const preset::PresetDocument& doc
                 return route + " exceeds the limit of " + std::to_string (maxRuntimeRoutes) + " routes.";
             case RuntimePresetError::UnsupportedCurveShape:
                 return route + " has an unsupported curve or amount.";
+            case RuntimePresetError::UnsupportedModulationRule:
+                return route + " has an unsupported source shape or setting.";
             default:
                 break;
         }
@@ -999,6 +1266,8 @@ std::string RuntimePresetResult::errorMessage (const preset::PresetDocument& doc
                 : "The Amp Envelope field " + first.field + " has an unsupported value.";
         case RuntimePresetError::UnsupportedEnvelope2Rule:
             return "The Envelope 2 repeat, sync, or slope rule is unsupported.";
+        case RuntimePresetError::UnsupportedModulationRule:
+            return "A note modulation source has an unsupported shape or setting.";
         case RuntimePresetError::UnsupportedCurveShape:
             for (const char* slope : {"Attack", "Decay", "Release"})
                 if (parameter (std::string ("Amp Envelope ") + slope + " Slope").value_or (0.0) != 0.0)
@@ -1016,6 +1285,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                                        const Parameters& parameters, const AssetResolver* assets)
 {
     RuntimePreset runtime;
+    runtime.noteSources = std::make_shared<RuntimeModulationSources>();
     runtime.presetGain = mixerGain (static_cast<float> (
         number (parameters, "Preset Level", 0.6615158319473267))) * std::pow (10.0F, 0.3F);
     for (const auto& slot : document.wavetableSlots())
@@ -1030,8 +1300,14 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         runtime.filters[i] = compileFilter (
             parameters, "Filter " + std::to_string (i + 1) + " ");
         for (std::size_t output = 0; output < runtime.filterSends[i].size(); ++output)
-            runtime.filterSends[i][output] = mixerGain (number (parameters, "Input "
-                + std::to_string (i + 1) + " to " + std::string (busNames[outputStart + output]) + " Mixer Gain"));
+        {
+            runtime.filterSendValues[i][output] = static_cast<float> (std::clamp (
+                number (parameters, "Input " + std::to_string (i + 1) + " to "
+                    + std::string (busNames[outputStart + output]) + " Mixer Gain"),
+                0.0, 1.0));
+            runtime.filterSends[i][output] = mixerGain (
+                runtime.filterSendValues[i][output]);
+        }
     }
 
     RuntimePresetResult result;
@@ -1096,12 +1372,11 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             source.config.normalizedDecay = runtime.ampEnvelope.normalizedDecay;
         }
     }
-    runtime.outputGains[0] = static_cast<float> (std::clamp (
-        number (parameters, "Output to FX 1 Mixer Gain"), 0.0, 1.0));
-    runtime.outputGains[1] = static_cast<float> (std::clamp (
-        number (parameters, "Output to FX 2 Mixer Gain"), 0.0, 1.0));
-    runtime.outputGains[2] = static_cast<float> (std::clamp (
-        number (parameters, "Output to Dry Mixer Gain"), 0.0, 1.0));
+    runtime.outputValues = {{
+        static_cast<float> (std::clamp (number (parameters, "Output to FX 1 Mixer Gain"), 0.0, 1.0)),
+        static_cast<float> (std::clamp (number (parameters, "Output to FX 2 Mixer Gain"), 0.0, 1.0)),
+        static_cast<float> (std::clamp (number (parameters, "Output to Dry Mixer Gain"), 0.0, 1.0))}};
+    runtime.outputGains = runtime.outputValues;
 
     if (document.connections().size() > runtime.modulationRoutes.size())
     {
@@ -1122,6 +1397,8 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             && number (parameters, "LFO 1 Fade") == 0.0;
     };
     std::set<std::pair<std::string_view, std::string_view>> routes;
+    std::array<bool, 4> keytrackingCompiled {};
+    std::array<bool, 2> multiModCompiled {};
     for (std::size_t route = 0;
          route < document.connections().size() && route < runtime.modulationRoutes.size();
          ++route)
@@ -1129,8 +1406,11 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         const auto& connection = document.connections()[route];
         RuntimeModulationSource source {};
         RuntimeModulationDestination destination {};
+        std::size_t sourceTarget = 0;
         std::size_t target = 0;
+        std::size_t parameter = 0;
         bool baseSetting = false;
+        const auto native = indexedSource (connection.source);
         const auto output = outputDestination (connection.destination);
         const auto volume = slotDestination (connection.destination, ":0");
         const auto targetSource = slotDestination (connection.destination, ":1");
@@ -1143,6 +1423,16 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         const auto chorusSpeed = slotDestination (connection.destination, ":14", "Effect ");
         const auto chorusMix = slotDestination (connection.destination, ":16", "Effect ");
         const auto reverbMix = slotDestination (connection.destination, ":57", "Effect ");
+        const auto sourceFine = slotDestination (connection.destination, ":2");
+        const auto sourcePan = slotDestination (connection.destination, ":3");
+        const auto sourceSend = mixerDestination (
+            connection.destination, "Source ", 6, 5);
+        const auto filter1Send = mixerDestination (
+            connection.destination, "Filter ", 2, 3);
+        const auto multiFrequency = slotDestination (
+            connection.destination, ":0", "Multi-mod ");
+        const auto multiLevel = slotDestination (
+            connection.destination, ":1", "Multi-mod ");
         if (connection.source == "Amp Envelope:0" && output)
         {
             source = RuntimeModulationSource::AmpEnvelope;
@@ -1251,6 +1541,81 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             destination = RuntimeModulationDestination::SourceCoarse;
             target = *targetSource;
         }
+        else if (native
+                 && (output || volume || sourceFine || sourcePan || wavetable
+                     || connection.destination == "Amp Envelope:4"
+                     || connection.destination == "Filter 1:0"
+                     || sourceSend || (filter1Send && filter1Send->first == 0)))
+        {
+            source = native->kind;
+            sourceTarget = native->target;
+            if (output)
+                destination = *output;
+            else if (connection.destination == "Amp Envelope:4")
+                destination = RuntimeModulationDestination::AmpEnvelopeLevel;
+            else if (connection.destination == "Filter 1:0")
+                destination = RuntimeModulationDestination::Filter1Cutoff;
+            else if (volume)
+            {
+                destination = RuntimeModulationDestination::SourceLevel;
+                target = *volume;
+            }
+            else if (sourceFine || sourcePan)
+            {
+                destination = sourceFine ? RuntimeModulationDestination::SourceFine
+                                         : RuntimeModulationDestination::SourcePan;
+                target = sourceFine.value_or (sourcePan.value_or (0));
+            }
+            else if (sourceSend)
+            {
+                destination = RuntimeModulationDestination::SourceSend;
+                target = sourceSend->first;
+                parameter = sourceSend->second;
+            }
+            else if (filter1Send)
+            {
+                destination = RuntimeModulationDestination::Filter1Send;
+                target = 0;
+                parameter = filter1Send->second;
+            }
+            else
+            {
+                destination = RuntimeModulationDestination::WavetablePosition;
+                target = *wavetable;
+                baseSetting =
+                    runtime.sources[target].config.source != SourceType::WavetableAsset;
+            }
+        }
+        else if ((multiFrequency || multiLevel)
+                 && (native || macroSourceIndex (connection.source)
+                     || connection.source == "Strike 1:0"
+                     || connection.source == "Slide 1:0"
+                     || connection.source == "Press 1:0"))
+        {
+            if (native)
+            {
+                source = native->kind;
+                sourceTarget = native->target;
+            }
+            else if (const auto multiMacro = macroSourceIndex (connection.source))
+                source = static_cast<RuntimeModulationSource> (
+                    static_cast<int> (RuntimeModulationSource::Macro1) + *multiMacro);
+            else
+                source = connection.source == "Strike 1:0"
+                    ? RuntimeModulationSource::Strike
+                    : connection.source == "Slide 1:0"
+                        ? RuntimeModulationSource::Slide
+                        : RuntimeModulationSource::Press;
+            destination = multiFrequency ? RuntimeModulationDestination::MultiModFrequency
+                                         : RuntimeModulationDestination::MultiModLevel;
+            target = multiFrequency.value_or (multiLevel.value_or (0));
+            if (target >= runtime.noteSources->multiMods.size())
+            {
+                result.diagnostics.push_back ({
+                    RuntimePresetError::UnsupportedRoute, 0, {}, 0, route + 1});
+                continue;
+            }
+        }
         else
         {
             const auto rejected = rejectedRouteField (connection, parameters);
@@ -1328,9 +1693,85 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                 result.diagnostics.push_back ({RuntimePresetError::UnsupportedEnvelope2Rule, 0, {}, 0, 0, envelopeField});
             continue;
         }
+        if (source == RuntimeModulationSource::Keytracking)
+        {
+            if (! keytrackingCompiled[sourceTarget])
+                keytrackingCompiled[sourceTarget] = compileKeytrackingLane (
+                    document, sourceTarget,
+                    runtime.noteSources->keytracking[sourceTarget]);
+            if (! keytrackingCompiled[sourceTarget])
+            {
+                result.diagnostics.push_back ({
+                    RuntimePresetError::UnsupportedModulationRule, 0, {}, 0, route + 1});
+                continue;
+            }
+        }
+        else if (source == RuntimeModulationSource::Randomise)
+        {
+            const auto polarity = requiredNumber (
+                parameters, "Randomise " + std::to_string (sourceTarget + 1));
+            if (! polarity || (*polarity != 0.0F && *polarity != 1.0F))
+            {
+                result.diagnostics.push_back ({
+                    RuntimePresetError::UnsupportedModulationRule, 0, {}, 0, route + 1});
+                continue;
+            }
+            runtime.noteSources->randomiseBipolar[sourceTarget] =
+                *polarity == 0.0F;
+        }
+        else if (source == RuntimeModulationSource::FlipFlop)
+        {
+            const auto polarity = requiredNumber (parameters, "Flip Flop 1");
+            if (! polarity || (*polarity != 0.0F && *polarity != 1.0F))
+            {
+                result.diagnostics.push_back ({
+                    RuntimePresetError::UnsupportedModulationRule, 0, {}, 0, route + 1});
+                continue;
+            }
+            runtime.noteSources->flipFlopBipolar = *polarity == 0.0F;
+        }
+        const auto multiTarget =
+            source == RuntimeModulationSource::MultiMod
+                ? std::optional<std::size_t> {sourceTarget}
+                : destination == RuntimeModulationDestination::MultiModFrequency
+                    || destination == RuntimeModulationDestination::MultiModLevel
+                        ? std::optional<std::size_t> {target}
+                        : std::nullopt;
+        if (multiTarget)
+        {
+            if (! multiModCompiled[*multiTarget])
+                multiModCompiled[*multiTarget] = compileMultiModLane (
+                    document, parameters, *multiTarget,
+                    runtime.noteSources->multiMods[*multiTarget]);
+            if (! multiModCompiled[*multiTarget])
+            {
+                result.diagnostics.push_back ({
+                    RuntimePresetError::UnsupportedModulationRule, 0, {}, 0, route + 1});
+                continue;
+            }
+            if (destination == RuntimeModulationDestination::MultiModFrequency
+                && ! runtime.noteSources->multiMods[*multiTarget].trigger
+                && static_cast<float> (*weight) != 0.0F
+                && ! (source >= RuntimeModulationSource::Macro1
+                      && source <= RuntimeModulationSource::Macro5))
+            {
+                result.diagnostics.push_back ({
+                    RuntimePresetError::UnsupportedRoute, 0, {}, 0, route + 1});
+                continue;
+            }
+        }
+        if (source == RuntimeModulationSource::MultiMod
+            && (destination == RuntimeModulationDestination::MultiModFrequency
+                || destination == RuntimeModulationDestination::MultiModLevel)
+            && static_cast<float> (*weight) != 0.0F)
+        {
+            result.diagnostics.push_back ({
+                RuntimePresetError::UnsupportedRoute, 0, {}, 0, route + 1});
+            continue;
+        }
         runtime.modulationRoutes[runtime.modulationRouteCount++] = {
-            source, destination, target,
-            static_cast<float> (*weight), curve.curve};
+            source, destination, target, static_cast<float> (*weight),
+            curve.curve, sourceTarget, parameter};
     }
     if (! result.diagnostics.empty() || assets == nullptr)
         return result;
@@ -1470,8 +1911,363 @@ std::vector<std::string> runtimePresetParameterIds (const preset::PresetDocument
 
 bool PresetProcessor::sourceActive (const std::size_t source) const noexcept
 {
-    return std::any_of (sourceSends[source].begin(), sourceSends[source].end(),
-                        [] (float gain) { return gain > 0.0F; });
+    return source < configuredSources.size() && configuredSources[source];
+}
+
+void PresetProcessor::releaseModulationChannel (
+    const int channel, const bool allSoundOff) noexcept
+{
+    for (auto& voice : noteModulation)
+    {
+        if (! voice.active || voice.channel != channel)
+            continue;
+        if (allSoundOff)
+        {
+            voice = {};
+            continue;
+        }
+        voice.release = true;
+        for (std::size_t lane = 0; lane < multiMods.size(); ++lane)
+        {
+            auto& playhead = voice.multiMod[lane];
+            const auto& config = multiMods[lane];
+            playhead.release = true;
+            if (config.mode == MultiModMode::Loop && config.release)
+                playhead.position = config.loopEnd;
+        }
+    }
+}
+
+MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noexcept
+{
+    auto annotated = event;
+    if (event.type == MidiEvent::Type::Reset)
+    {
+        noteModulation = {};
+        freeMultiMod = {};
+        for (std::size_t stream = 0; stream < streams.size(); ++stream)
+            for (std::size_t lane = 0; lane < streams[stream].randomise.size(); ++lane)
+                streams[stream].randomise[lane] =
+                    detail::noteRandomiseSeed (stream, lane);
+        for (auto& stream : streams)
+            stream.nextFlipFlop = false;
+        nextModulationSerial = 0;
+        lastTempoBpm = 120.0;
+        return annotated;
+    }
+    if (event.channel < 1 || event.channel > 16)
+        return annotated;
+    if (event.type == MidiEvent::Type::ChannelPressure)
+    {
+        if (event.value < 0 || event.value > 127)
+            return annotated;
+        const auto press = static_cast<float> (event.value) / 127.0F;
+        for (auto& voice : noteModulation)
+            if (voice.active && ! voice.release && voice.channel == event.channel)
+                voice.press = press;
+        return annotated;
+    }
+    if (event.type == MidiEvent::Type::AllNotesOff)
+    {
+        releaseModulationChannel (event.channel, false);
+        return annotated;
+    }
+    if (event.type == MidiEvent::Type::AllSoundOff)
+    {
+        releaseModulationChannel (event.channel, true);
+        return annotated;
+    }
+    if (event.type != MidiEvent::Type::NoteOn && event.type != MidiEvent::Type::NoteOff)
+        return annotated;
+    if (event.note < 0 || event.note > 127
+        || event.velocity < 0 || event.velocity > 127)
+        return annotated;
+    const bool noteOff = event.type == MidiEvent::Type::NoteOff || event.velocity == 0;
+    if (noteOff)
+    {
+        for (auto& voice : noteModulation)
+        {
+            if (! voice.active || voice.release || voice.channel != event.channel
+                || voice.note != event.note || voice.local != event.local)
+                continue;
+            voice.release = true;
+            for (std::size_t lane = 0; lane < multiMods.size(); ++lane)
+            {
+                auto& playhead = voice.multiMod[lane];
+                playhead.release = true;
+                const auto& config = multiMods[lane];
+                if (config.mode == MultiModMode::Loop && config.release)
+                    playhead.position = config.loopEnd;
+            }
+        }
+        return annotated;
+    }
+
+    auto selected = noteModulation.end();
+    for (auto voice = noteModulation.begin(); voice != noteModulation.end(); ++voice)
+    {
+        if (voice->active && ! voice->release && voice->channel == event.channel
+            && voice->note == event.note && voice->local == event.local)
+        {
+            selected = voice;
+            break;
+        }
+    }
+    if (selected == noteModulation.end())
+    {
+        selected = std::find_if (
+            noteModulation.begin(), noteModulation.end(),
+            [] (const NoteModulationState& voice) { return ! voice.active; });
+    }
+    if (selected == noteModulation.end())
+    {
+        selected = std::min_element (
+            noteModulation.begin(), noteModulation.end(),
+            [] (const NoteModulationState& first, const NoteModulationState& second)
+            {
+                return first.serial < second.serial;
+            });
+    }
+    const auto streamIndex = static_cast<std::size_t> (
+        std::min<int> (event.stream, static_cast<int> (streams.size() - 1)));
+    auto& stream = streams[streamIndex];
+    *selected = {};
+    selected->active = true;
+    selected->channel = event.channel;
+    selected->note = event.note;
+    selected->local = event.local;
+    selected->stream = event.stream;
+    selected->serial = ++nextModulationSerial;
+    selected->strike = static_cast<float> (event.velocity) / 127.0F;
+    for (std::size_t lane = 0; lane < stream.randomise.size(); ++lane)
+    {
+        stream.randomise[lane] =
+            detail::nextNoteRandomise (stream.randomise[lane]);
+        selected->randomise[lane] =
+            detail::noteRandomiseValue (stream.randomise[lane]);
+    }
+    selected->flipFlop = stream.nextFlipFlop;
+    stream.nextFlipFlop = ! stream.nextFlipFlop;
+    annotated.presetVoice = static_cast<std::int8_t> (selected - noteModulation.begin());
+    annotated.presetSerial = selected->serial;
+    return annotated;
+}
+
+std::array<VoiceModulationFrame, mpeVoiceCount>
+PresetProcessor::modulationFrames (
+    const PerformanceSnapshot& performance) const noexcept
+{
+    std::array<VoiceModulationFrame, mpeVoiceCount> frames {};
+    const std::array<float, 5> performanceValues {{
+        std::isfinite (performance.macro1) ? std::clamp (performance.macro1, 0.0F, 1.0F) : 0.0F,
+        std::isfinite (performance.macro2) ? std::clamp (performance.macro2, 0.0F, 1.0F) : 0.0F,
+        std::isfinite (performance.macro3) ? std::clamp (performance.macro3, 0.0F, 1.0F) : 0.0F,
+        std::isfinite (performance.x) ? std::clamp (performance.x, 0.0F, 1.0F) : 0.0F,
+        std::isfinite (performance.y) ? std::clamp (performance.y, 0.0F, 1.0F) : 0.0F}};
+    for (std::size_t voiceIndex = 0; voiceIndex < noteModulation.size(); ++voiceIndex)
+    {
+        const auto& voice = noteModulation[voiceIndex];
+        auto& frame = frames[voiceIndex];
+        frame.active = voice.active;
+        frame.note = voice.note;
+        frame.strike = voice.strike;
+        frame.press = voice.press;
+        frame.randomise = voice.randomise;
+        frame.flipFlop = voice.flipFlop;
+        if (! voice.active)
+            continue;
+
+        const auto sourceValue = [&] (
+            const RuntimeModulationRoute& route,
+            bool& bipolar)
+        {
+            bipolar = false;
+            switch (route.source)
+            {
+            case RuntimeModulationSource::Macro1:
+            case RuntimeModulationSource::Macro2:
+            case RuntimeModulationSource::Macro3:
+            case RuntimeModulationSource::Macro4:
+            case RuntimeModulationSource::Macro5:
+                return performanceValues[
+                    static_cast<std::size_t> (route.source)
+                    - static_cast<std::size_t> (RuntimeModulationSource::Macro1)];
+            case RuntimeModulationSource::Strike:
+                return voice.strike;
+            case RuntimeModulationSource::Press:
+                return voice.press;
+            case RuntimeModulationSource::Keytracking:
+                return evaluateModulationCurve (
+                    keytracking[route.sourceTarget].curve,
+                    std::min (static_cast<float> (voice.note) / 120.0F, 1.0F));
+            case RuntimeModulationSource::Randomise:
+                bipolar = randomiseBipolar[route.sourceTarget];
+                return bipolar ? 2.0F * voice.randomise[route.sourceTarget] - 1.0F
+                               : voice.randomise[route.sourceTarget];
+            case RuntimeModulationSource::FlipFlop:
+                bipolar = flipFlopBipolar;
+                return flipFlopBipolar ? (voice.flipFlop ? 1.0F : -1.0F)
+                                       : (voice.flipFlop ? 1.0F : 0.0F);
+            default:
+                return 0.0F;
+            }
+        };
+        const auto routeSum = [&] (const RuntimeModulationDestination destination,
+                                   const std::size_t lane)
+        {
+            float offset = 0.0F;
+            for (std::size_t routeIndex = 0; routeIndex < modulationRouteCount; ++routeIndex)
+            {
+                const auto& route = (*modulationRoutes)[routeIndex];
+                if (route.destination != destination || route.target != lane)
+                    continue;
+                bool bipolar = false;
+                const auto value = sourceValue (route, bipolar);
+                offset += bipolar
+                    ? evaluateBipolarModulationRoute (route.curve, route.weight, value)
+                    : evaluateModulationRoute (route.curve, route.weight, value);
+            }
+            return offset;
+        };
+        for (std::size_t lane = 0; lane < multiMods.size(); ++lane)
+        {
+            const auto& config = multiMods[lane];
+            const auto& playhead = config.trigger
+                ? voice.multiMod[lane] : freeMultiMod[lane];
+            const auto y = evaluateMultiModCurve (
+                config.curve, static_cast<float> (playhead.position));
+            const auto level = std::clamp (
+                config.level + routeSum (
+                    RuntimeModulationDestination::MultiModLevel, lane),
+                0.0F, 1.0F);
+            const auto value = config.bipolar ? 2.0F * y - 1.0F : y;
+            frame.multiMod[lane] = level * value;
+        }
+    }
+    return frames;
+}
+
+void PresetProcessor::advanceModulation (
+    const PerformanceSnapshot& performance) noexcept
+{
+    if (std::isfinite (performance.tempoBpm) && performance.tempoBpm > 0.0)
+        lastTempoBpm = performance.tempoBpm;
+    const auto advanceLane = [this, &performance] (
+        const std::size_t lane, MultiModPlayhead& playhead,
+        const NoteModulationState* voice)
+    {
+        if (playhead.complete)
+            return;
+        const auto& config = multiMods[lane];
+        auto frequency = config.frequency;
+        for (std::size_t routeIndex = 0;
+             routeIndex < modulationRouteCount; ++routeIndex)
+        {
+            const auto& route = (*modulationRoutes)[routeIndex];
+            if (route.destination != RuntimeModulationDestination::MultiModFrequency
+                || route.target != lane)
+                continue;
+            float source = 0.0F;
+            bool bipolar = false;
+            switch (route.source)
+            {
+            case RuntimeModulationSource::Macro1:
+            case RuntimeModulationSource::Macro2:
+            case RuntimeModulationSource::Macro3:
+            case RuntimeModulationSource::Macro4:
+            case RuntimeModulationSource::Macro5:
+            {
+                const auto index = static_cast<std::size_t> (route.source)
+                    - static_cast<std::size_t> (RuntimeModulationSource::Macro1);
+                const std::array<float, 5> controls {{
+                    performance.macro1, performance.macro2, performance.macro3,
+                    performance.x, performance.y}};
+                source = std::isfinite (controls[index])
+                    ? std::clamp (controls[index], 0.0F, 1.0F) : 0.0F;
+                break;
+            }
+            case RuntimeModulationSource::Strike:
+                if (voice == nullptr) continue;
+                source = voice->strike;
+                break;
+            case RuntimeModulationSource::Press:
+                if (voice == nullptr) continue;
+                source = voice->press;
+                break;
+            case RuntimeModulationSource::Keytracking:
+                if (voice == nullptr) continue;
+                source = evaluateModulationCurve (
+                    keytracking[route.sourceTarget].curve,
+                    std::min (static_cast<float> (voice->note) / 120.0F, 1.0F));
+                break;
+            case RuntimeModulationSource::Randomise:
+                if (voice == nullptr) continue;
+                bipolar = randomiseBipolar[route.sourceTarget];
+                source = voice->randomise[route.sourceTarget];
+                if (bipolar)
+                    source = 2.0F * source - 1.0F;
+                break;
+            case RuntimeModulationSource::FlipFlop:
+                if (voice == nullptr) continue;
+                bipolar = flipFlopBipolar;
+                source = voice->flipFlop ? 1.0F : (bipolar ? -1.0F : 0.0F);
+                break;
+            default: break;
+            }
+            frequency += bipolar
+                ? evaluateBipolarModulationRoute (route.curve, route.weight, source)
+                : evaluateModulationRoute (route.curve, route.weight, source);
+        }
+        frequency = std::clamp (frequency, 0.0F, 1.0F);
+        double advance = 40.0 * static_cast<double> (frequency) / rate;
+        if (config.sync)
+        {
+            const auto division = static_cast<std::size_t> (
+                std::round (frequency * static_cast<double> (
+                    multiModSyncBeats.size() - 1)));
+            advance = lastTempoBpm / (
+                60.0 * multiModSyncBeats[division] * rate);
+        }
+        if (advance == 0.0)
+            return;
+        if (config.mode == MultiModMode::Sustain
+            && ! playhead.release)
+        {
+            playhead.position = std::min (
+                playhead.position + advance,
+                static_cast<double> (config.sustain));
+            return;
+        }
+        playhead.position += advance;
+        if (config.mode == MultiModMode::OneShot
+            || (config.mode == MultiModMode::Sustain && playhead.release)
+            || (config.mode == MultiModMode::Loop && playhead.release && config.release))
+        {
+            if (playhead.position >= 1.0)
+            {
+                playhead.position = 1.0;
+                playhead.complete = true;
+            }
+            return;
+        }
+        if (config.mode == MultiModMode::Loop)
+        {
+            if (playhead.position >= config.loopEnd)
+            {
+                const auto length = static_cast<double> (config.loopEnd - config.loopStart);
+                playhead.position = config.loopStart + std::fmod (
+                    playhead.position - config.loopEnd, length);
+            }
+        }
+    };
+    for (std::size_t lane = 0; lane < multiMods.size(); ++lane)
+    {
+        if (! multiMods[lane].trigger)
+            advanceLane (lane, freeMultiMod[lane], nullptr);
+        for (auto& voice : noteModulation)
+            if (voice.active && multiMods[lane].trigger)
+                advanceLane (lane, voice.multiMod[lane], &voice);
+    }
 }
 
 void PresetProcessor::adoptVoicesFrom (PresetProcessor& previous) noexcept
@@ -1514,23 +2310,52 @@ void PresetProcessor::adoptVoicesFrom (PresetProcessor& previous) noexcept
         std::swap (effects, previous.effects);
         lastSlide = previous.lastSlide;
     }
+    streams = previous.streams;
+    noteModulation = previous.noteModulation;
+    freeMultiMod = previous.freeMultiMod;
+    for (std::size_t lane = 0; lane < multiMods.size(); ++lane)
+    {
+        if (multiMods[lane].mode == previous.multiMods[lane].mode
+            && multiMods[lane].trigger == previous.multiMods[lane].trigger)
+            continue;
+        freeMultiMod[lane] = {};
+        for (auto& voice : noteModulation)
+            voice.multiMod[lane] = {};
+    }
+    nextModulationSerial = previous.nextModulationSerial;
+    lastTempoBpm = previous.lastTempoBpm;
 }
 
 PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate)
     : effectsIdentity (preset.effectsIdentity),
       effects (std::make_unique<EffectRack> (preset.effects, sampleRate)), filterSends (preset.filterSends),
+      filterSendValues (preset.filterSendValues),
       filterRouting (preset.filterRouting),
-      presetGain (preset.presetGain)
+      presetGain (preset.presetGain),
+      modulationRouteCount (preset.modulationRouteCount)
 {
     if (! std::isfinite (sampleRate) || sampleRate < 1.0 || sampleRate > 384000.0)
         sampleRate = 48000.0;
     rate = sampleRate;
+    if (preset.noteSources)
+    {
+        keytracking = preset.noteSources->keytracking;
+        multiMods = preset.noteSources->multiMods;
+        randomiseBipolar = preset.noteSources->randomiseBipolar;
+        flipFlopBipolar = preset.noteSources->flipFlopBipolar;
+    }
+    for (std::size_t lane = 0; lane < multiMods.size(); ++lane)
+        multiModBipolar[lane] = multiMods[lane].bipolar;
+    modulationRoutes =
+        std::make_unique<std::array<RuntimeModulationRoute, maxRuntimeRoutes>> (
+            preset.modulationRoutes);
     for (auto& lanes : filters)
         for (std::size_t filter = 0; filter < lanes.size(); ++filter)
             if (preset.filters[filter].enabled)
                 lanes[filter] = std::make_unique<FilterProcessor> (preset.filters[filter], sampleRate);
     std::transform (preset.outputGains.begin(), preset.outputGains.end(),
                     outputModulation.bases.begin(), mixerGain);
+    outputModulation.normalizedBases = preset.outputValues;
     outputModulation.envelope2 = preset.envelope2;
     for (std::size_t i = 0; i < effectModulation.size(); ++i)
     {
@@ -1561,7 +2386,10 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
             envelope2Attack = {modulation.curve, modulation.weight};
         else if (modulation.destination == RuntimeModulationDestination::Filter2Cutoff)
             filter2Cutoff = {modulation.curve, modulation.weight};
-        else if (modulation.destination == RuntimeModulationDestination::Filter1Cutoff)
+        else if (modulation.destination == RuntimeModulationDestination::Filter1Cutoff
+                 && (modulation.source == RuntimeModulationSource::Slide
+                     || modulation.source == RuntimeModulationSource::Strike
+                     || modulation.source == RuntimeModulationSource::Envelope2))
         {
             auto& cutoff = outputModulation.filter1Cutoff;
             auto& input = modulation.source == RuntimeModulationSource::Slide ? outputModulation.slideCutoff
@@ -1593,6 +2421,15 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
             config.mpe.lfoLevel = preset.lfo1Level;
             config.mpe.lfoHz = preset.lfo1Hz;
             config.performance.normalizedAttack = preset.ampEnvelope.normalizedAttack;
+            config.keytracking = keytracking.data();
+            config.multiModBipolar = multiModBipolar.data();
+            config.randomiseBipolar = randomiseBipolar;
+            config.flipFlopBipolar = flipFlopBipolar;
+            config.sourceSendValues = source.sendValues;
+            config.filter1SendValues = preset.filterSendValues[0];
+            config.noteModulationRoutes = modulationRoutes->data();
+            config.noteModulationRouteCount = modulationRouteCount;
+            config.noteModulationTarget = i;
             for (std::size_t route = 0;
                  route < preset.modulationRouteCount;
                  ++route)
@@ -1612,9 +2449,13 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
                              || (modulation.destination == RuntimeModulationDestination::GranularTilt
                                  && config.source == SourceType::Granular)))
                 {
-                    auto& input = modulation.source == RuntimeModulationSource::Strike
-                        ? config.sourceControl.strike : config.sourceControl.envelope2;
-                    input = {modulation.curve, modulation.weight};
+                    if (modulation.source == RuntimeModulationSource::Strike
+                        || modulation.source == RuntimeModulationSource::Envelope2)
+                    {
+                        auto& input = modulation.source == RuntimeModulationSource::Strike
+                            ? config.sourceControl.strike : config.sourceControl.envelope2;
+                        input = {modulation.curve, modulation.weight};
+                    }
                 }
                 else if (modulation.target == i
                          && modulation.destination == RuntimeModulationDestination::GranularScanRate)
@@ -1625,13 +2466,21 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
                     config.mpe.slideLfoLevel = {modulation.curve, modulation.weight};
                 else if (modulation.target == i && modulation.source == RuntimeModulationSource::Lfo1)
                     config.mpe.lfoPitch = {modulation.curve, modulation.weight};
-                else if (modulation.target == i && modulation.destination == RuntimeModulationDestination::GranularPitchRandom)
+                else if (modulation.target == i
+                         && modulation.source == RuntimeModulationSource::Press
+                         && modulation.destination == RuntimeModulationDestination::GranularPitchRandom)
                     config.mpe.pressPitchRandom = {modulation.curve, modulation.weight};
-                else if (modulation.target == i && modulation.destination == RuntimeModulationDestination::SourceLevel)
+                else if (modulation.target == i
+                         && modulation.source == RuntimeModulationSource::Macro1
+                         && modulation.destination == RuntimeModulationDestination::SourceLevel)
                     config.performance.level = {modulation.curve, modulation.weight};
-                else if (modulation.target == i && modulation.destination == RuntimeModulationDestination::GranularRate)
+                else if (modulation.target == i
+                         && modulation.source == RuntimeModulationSource::Macro2
+                         && modulation.destination == RuntimeModulationDestination::GranularRate)
                     config.performance.grainRate = {modulation.curve, modulation.weight};
-                else if (modulation.target == i && modulation.destination == RuntimeModulationDestination::GranularSize)
+                else if (modulation.target == i
+                         && modulation.source == RuntimeModulationSource::Macro2
+                         && modulation.destination == RuntimeModulationDestination::GranularSize)
                     config.performance.grainSize = {modulation.curve, modulation.weight};
                 else if (modulation.source == RuntimeModulationSource::Glide
                          && modulation.destination
@@ -1661,9 +2510,12 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
             }
             sources[i].configure (config);
             sources[i].prepare (sampleRate);
+            configuredSources[i] = true;
             sourceSends[i] = source.sends;
+            sourceSendValues[i] = source.sendValues;
         }
     }
+    reset();
 }
 
 void PresetProcessor::reset() noexcept
@@ -1673,6 +2525,16 @@ void PresetProcessor::reset() noexcept
     filterVoiceSerials = {};
     lastSlide = 0.0F;
     effects->reset();
+    noteModulation = {};
+    freeMultiMod = {};
+    for (std::size_t stream = 0; stream < streams.size(); ++stream)
+        for (std::size_t lane = 0; lane < streams[stream].randomise.size(); ++lane)
+            streams[stream].randomise[lane] =
+                detail::noteRandomiseSeed (stream, lane);
+    for (auto& stream : streams)
+        stream.nextFlipFlop = false;
+    nextModulationSerial = 0;
+    lastTempoBpm = 120.0;
 }
 
 void PresetProcessor::processBlock (StereoBlock& output, const MidiEvent* events,
@@ -1731,8 +2593,7 @@ void PresetProcessor::processBlock (
     std::array<std::size_t, 6> activeSources {};
     std::size_t sourceCount = 0;
     for (std::size_t source = 0; source < sources.size(); ++source)
-        if (std::any_of (sourceSends[source].begin(), sourceSends[source].end(),
-                         [] (float gain) { return gain > 0.0F; }))
+        if (sourceActive (source))
         {
             activeSources[sourceCount++] = source;
             sources[source].beginPresetBlock (
@@ -1747,27 +2608,43 @@ void PresetProcessor::processBlock (
         float cutoffOffset = 0.0F;
         std::array<float, 5> left {}, right {};
         std::array<float, 3> gains {};
+        std::array<float, 3> filter1SendOffsets {};
     };
     std::size_t eventIndex = 0;
     for (std::size_t frame = 0; frame < frameCount; ++frame)
     {
         float slide = -1.0F;
-        const auto first = eventIndex;
         while (events != nullptr && eventIndex < eventCount && events[eventIndex].sampleOffset <= frame)
         {
-            if (events[eventIndex].type == MidiEvent::Type::Reset)
+            const auto annotated = annotateModulationEvent (events[eventIndex]);
+            if (annotated.type == MidiEvent::Type::Reset)
             {
                 filterVoiceSerials = {};
                 slide = 0.0F;
+                lastSlide = 0.0F;
+                for (auto& lanes : filters)
+                    for (auto& lane : lanes)
+                        if (lane)
+                            lane->reset();
+                effects->reset();
             }
+            const bool routedAttack = annotated.type == MidiEvent::Type::NoteOn
+                && annotated.velocity > 0 && hasRoutes
+                && std::all_of (outputModulation.bases.begin(),
+                                outputModulation.bases.end(),
+                                [] (float gain) { return gain == 0.0F; });
+            for (std::size_t i = 0; i < sourceCount; ++i)
+                sources[activeSources[i]].processPresetEvent (
+                    annotated, hasRoutes, routedAttack);
             ++eventIndex;
         }
+        const auto noteValues = modulationFrames (performance);
         std::array<VoiceMix, mpeVoiceCount> voices {};
         for (std::size_t i = 0; i < sourceCount; ++i)
         {
             const auto source = activeSources[i];
-            const auto frames = sources[source].renderPresetFrame (outputModulation, hasRoutes,
-                events == nullptr ? nullptr : events + first, eventIndex - first);
+            const auto frames = sources[source].renderPresetFrame (
+                outputModulation, hasRoutes, noteValues);
             for (std::size_t voice = 0; voice < frames.size(); ++voice)
             {
                 const auto& input = frames[voice];
@@ -1780,10 +2657,15 @@ void PresetProcessor::processBlock (
                 mix.note = input.note;
                 mix.cutoffOffset = input.cutoffOffset;
                 mix.gains = input.outputGains;
+                mix.filter1SendOffsets = input.filter1SendOffsets;
                 for (std::size_t bus = 0; bus < mix.left.size(); ++bus)
                 {
-                    mix.left[bus] += input.left * sourceSends[source][bus];
-                    mix.right[bus] += input.right * sourceSends[source][bus];
+                    const auto gain = input.sourceSendOffsets[bus] == 0.0F
+                        ? sourceSends[source][bus]
+                        : std::clamp (sourceSendValues[source][bus]
+                            + input.sourceSendOffsets[bus], 0.0F, 1.0F);
+                    mix.left[bus] += input.left * gain;
+                    mix.right[bus] += input.right * gain;
                 }
             }
         }
@@ -1838,13 +2720,27 @@ void PresetProcessor::processBlock (
             {
                 for (std::size_t filter = 0; filter < outputs; ++filter)
                 {
-                    mix.left[outputStart + bus] += mix.left[filter] * filterSends[filter][bus];
-                    mix.right[outputStart + bus] += mix.right[filter] * filterSends[filter][bus];
+                    const auto gain = filter == 0 && mix.filter1SendOffsets[bus] != 0.0F
+                        ? mixerGain (std::clamp (
+                            filterSendValues[filter][bus]
+                                + mix.filter1SendOffsets[bus],
+                            0.0F, 1.0F))
+                        : filterSends[filter][bus];
+                    mix.left[outputStart + bus] += mix.left[filter] * gain;
+                    mix.right[outputStart + bus] += mix.right[filter] * gain;
                 }
                 outputBuses[bus].left[frame] += mix.left[outputStart + bus] * mix.gains[bus];
                 outputBuses[bus].right[frame] += mix.right[outputStart + bus] * mix.gains[bus];
             }
         }
+        advanceModulation (performance);
+        std::array<bool, mpeVoiceCount> rendered {};
+        for (std::size_t voice = 0; voice < voices.size(); ++voice)
+            if (voices[voice].serial != 0)
+                rendered[voice] = true;
+        for (std::size_t voice = 0; voice < noteModulation.size(); ++voice)
+            if (noteModulation[voice].release && ! rendered[voice])
+                noteModulation[voice] = {};
     }
 
     processEffectsTo (frameCount);

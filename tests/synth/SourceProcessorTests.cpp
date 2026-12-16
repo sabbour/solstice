@@ -1537,6 +1537,20 @@ std::string withAmpEnvelopeRoute (
     return bytes;
 }
 
+std::shared_ptr<const preset::PresetDocument> withRoute (
+    const preset::PresetDocument& document,
+    std::string_view source, std::string_view destination,
+    std::string_view weight = "1.0")
+{
+    auto bytes = *document.bytes();
+    const auto close = bytes.find ("</MODMATRIX>");
+    REQUIRE(close != std::string::npos);
+    bytes.insert (close, connection (source, destination, weight));
+    const auto parsed = preset::parse (std::move (bytes));
+    REQUIRE(parsed.valid());
+    return parsed.document;
+}
+
 constexpr MidiEvent graphNote {MidiEvent::Type::NoteOn, 16, 60, 127};
 
 StereoBlock renderGraph (const solstice::synth::RuntimePreset& preset)
@@ -2235,6 +2249,61 @@ TEST_CASE("route curves evaluate in fixed storage and report unsupported shapes"
         == ModulationCurveError::UnorderedPoints);
 }
 
+TEST_CASE("Multi-mod shapes keep 33 points and repeated X positions")
+{
+    std::array<ModulationCurveInput, solstice::synth::maxMultiModCurvePoints> points {};
+    for (std::size_t index = 0; index < points.size(); ++index)
+        points[index] = {
+            static_cast<float> (index) / static_cast<float> (points.size() - 1),
+            static_cast<float> (index % 2), 0.0F};
+    auto curve = solstice::synth::compileMultiModCurve (
+        points.data(), points.size());
+    REQUIRE(curve.valid());
+    CHECK(curve.curve.pointCount == points.size());
+    points[17].x = points[16].x;
+    points[17].y = 0.75F;
+    curve = solstice::synth::compileMultiModCurve (points.data(), points.size());
+    REQUIRE(curve.valid());
+    CHECK(solstice::synth::evaluateMultiModCurve (
+        curve.curve, points[17].x) == points[16].y);
+    ModulationCurveInput excess[solstice::synth::maxMultiModCurvePoints + 1] {};
+    CHECK(solstice::synth::compileMultiModCurve (
+        excess, solstice::synth::maxMultiModCurvePoints + 1).error
+        == ModulationCurveError::TooManyPoints);
+}
+
+TEST_CASE("note Randomise uses fixed stream and lane draws")
+{
+    const std::array<std::array<std::uint32_t, 4>, 2> seeds {{
+        {{2044645950U, 3242895222U, 2934557138U, 2959232455U}},
+        {{2328500245U, 845049181U, 1576862713U, 1131841516U}},
+    }};
+    const std::array<std::array<std::uint32_t, 4>, 2> first {{
+        {{3501276594U, 555850020U, 1839957339U, 3263231082U}},
+        {{4040377041U, 21227079U, 1305082424U, 3806497545U}},
+    }};
+    const std::array<std::array<float, 4>, 2> draws {{
+        {{0.8152044415F, 0.1294189095F,
+          0.4283984303F, 0.7597801685F}},
+        {{0.9407235384F, 0.0049422980F,
+          0.3038631678F, 0.8862692714F}},
+    }};
+    for (std::size_t stream = 0; stream < seeds.size(); ++stream)
+        for (std::size_t lane = 0; lane < seeds[stream].size(); ++lane)
+        {
+            const auto seed = solstice::synth::detail::noteRandomiseSeed (
+                stream, lane);
+            CAPTURE(stream);
+            CAPTURE(lane);
+            CHECK(seed == seeds[stream][lane]);
+            const auto next =
+                solstice::synth::detail::nextNoteRandomise (seed);
+            CHECK(next == first[stream][lane]);
+            CHECK(solstice::synth::detail::noteRandomiseValue (next)
+                  == doctest::Approx (draws[stream][lane]));
+        }
+}
+
 TEST_CASE("an upgrade keeps existing routes without accepting new unsupported routes")
 {
     const GeneratedAssets assets;
@@ -2335,11 +2404,11 @@ TEST_CASE("Trombone Ensemble Brass 2.0.9 route 32 keeps Fine until the Random so
     current.insert (current.find ("</MODMATRIX>"), connection ("Note On Randomise 1:0", "Source 3:2"));
     const auto reopened = preset::parse (std::move (current));
     const auto result = compileRuntimePreset (*reopened.document, assets);
-    REQUIRE(result.diagnostics.size() == 1);
-    const auto& issue = result.diagnostics.front();
-    CHECK(issue.error == RuntimePresetError::UnsupportedRoute);
-    CHECK(issue.field == "pair");
-    CHECK(issue.curve == ModulationCurveError::None);
+    REQUIRE(result.preset);
+    CHECK(result.diagnostics.empty());
+    CHECK(result.preset->modulationRouteCount == 1);
+    CHECK(result.preset->modulationRoutes[0].source
+          == solstice::synth::RuntimeModulationSource::Randomise);
 }
 
 TEST_CASE("the compiler distinguishes duplicate routes from the route limit")
@@ -3572,6 +3641,221 @@ TEST_CASE("the compiler rejects invalid filter routing")
     REQUIRE(compiled.diagnostics.size() == 1);
     CHECK(compiled.diagnostics.front().error == RuntimePresetError::UnsupportedFilterRouting);
     CHECK(compiled.diagnostics.front().source == 0);
+}
+
+TEST_CASE("the compiler accepts the four native note modulation source families")
+{
+    const GeneratedAssets assets;
+    const auto base = graphDocument();
+    const std::array<std::pair<const char*, const char*>, 4> routes {{
+        {"Keytracking 1:0", "Source 1:4"},
+        {"Note On Randomise 4:0", "Source 1:2"},
+        {"Multi-mod 1:0", "Filter 1 Mixer Gain:1"},
+        {"Note On Flip Flop 1:0", "Source 1:3"},
+    }};
+    for (const auto& route : routes)
+    {
+        const auto document = withRoute (*base, route.first, route.second);
+        const auto compiled = compileRuntimePreset (*document, assets);
+        CAPTURE(route.first);
+        CAPTURE(compiled.errorMessage (*document));
+        REQUIRE(compiled.preset);
+        REQUIRE(compiled.preset->modulationRouteCount == 1);
+    }
+
+    const auto self = withRoute (
+        *base, "Multi-mod 1:0", "Multi-mod 1:0", "0.0");
+    const auto compiled = compileRuntimePreset (*self, assets);
+    REQUIRE(compiled.preset);
+    CHECK(compiled.preset->modulationRouteCount == 1);
+
+    const auto free = graphEdit (
+        *base, "Multi-mod 1 Trigger Enabled", "0");
+    const auto perNoteRate = withRoute (
+        *free, "Strike 1:0", "Multi-mod 1:0", "0.5");
+    const auto blocked = compileRuntimePreset (*perNoteRate, assets);
+    REQUIRE_FALSE(blocked.preset);
+    CHECK(blocked.diagnostics.front().error
+          == RuntimePresetError::UnsupportedRoute);
+}
+
+TEST_CASE("Keytracking keeps the note result per voice")
+{
+    const GeneratedAssets assets;
+    const auto base = graphDocument (0x01U);
+    const auto document = withRoute (
+        *base, "Keytracking 1:0", "Source 1:4", "-0.5");
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE(compiled.preset);
+
+    auto low = graphNote;
+    auto high = graphNote;
+    low.note = 60;
+    high.note = 120;
+    CHECK(renderGraph (*compiled.preset, &low, 1).left
+          != renderGraph (*compiled.preset, &high, 1).left);
+
+    const auto muted = withRoute (
+        *base, "Keytracking 1:0", "Source 1:4", "0.0");
+    const auto control = compileRuntimePreset (*muted, assets);
+    REQUIRE(control.preset);
+    CHECK(renderGraph (*control.preset, &low, 1).left
+          == renderGraph (*control.preset, &high, 1).left);
+}
+
+TEST_CASE("Randomise and Flip Flop reset deterministically and survive block splits")
+{
+    const GeneratedAssets assets;
+    const std::array<MidiEvent, 4> strikes {{
+        {MidiEvent::Type::NoteOn, 0, 60, 127},
+        {MidiEvent::Type::NoteOn, 128, 60, 127},
+        {MidiEvent::Type::NoteOn, 256, 60, 127},
+        {MidiEvent::Type::NoteOn, 384, 60, 127}}};
+    const auto render = [&] (
+        const solstice::synth::RuntimePreset& preset, bool split)
+    {
+        PresetProcessor processor (preset, 48000.0);
+        std::vector<float> samples;
+        if (! split)
+        {
+            StereoBlock block;
+            processor.processBlock (block, strikes.data(), strikes.size());
+            samples.assign (block.left.begin(), block.left.end());
+        }
+        else
+        {
+            for (std::size_t part = 0; part < 4; ++part)
+            {
+                MidiEvent event = strikes[part];
+                event.sampleOffset = 0;
+                StereoBlock block;
+                processor.processBlock (
+                    block, &event, 1, StereoBlock::frames / 4);
+                samples.insert (
+                    samples.end(), block.left.begin(),
+                    block.left.begin() + StereoBlock::frames / 4);
+            }
+        }
+        return samples;
+    };
+    const std::array<std::pair<const char*, const char*>, 2> routes {{
+        {"Note On Randomise 1:0", "Source 1:3"},
+        {"Note On Flip Flop 1:0", "Source 1:3"}}};
+    for (const auto& route : routes)
+    {
+        const auto document = withRoute (
+            *graphDocument (0x01U), route.first, route.second);
+        const auto compiled = compileRuntimePreset (*document, assets);
+        REQUIRE(compiled.preset);
+        const auto whole = render (*compiled.preset, false);
+        CHECK(whole == render (*compiled.preset, false));
+        CHECK(whole == render (*compiled.preset, true));
+        REQUIRE(std::abs (whole[32]) + std::abs (whole[160]) > 0.0F);
+        CHECK(whole[32] != whole[160]);
+        PresetProcessor processor (*compiled.preset, 48000.0);
+        StereoBlock block;
+        allocationCount = 0;
+        countAllocations = true;
+        processor.processBlock (block, strikes.data(), strikes.size());
+        countAllocations = false;
+        CHECK(allocationCount == 0);
+    }
+
+    const auto flip = withRoute (
+        *graphDocument (0x01U), "Note On Flip Flop 1:0", "Source 1:3");
+    const auto compiled = compileRuntimePreset (*flip, assets);
+    REQUIRE(compiled.preset);
+    PresetProcessor processor (*compiled.preset, 48000.0);
+    StereoBlock block;
+    processor.processBlock (block, strikes.data(), 2);
+    CHECK(std::abs (block.left[64]) > std::abs (block.right[64]));
+    CHECK(std::abs (block.right[192]) > std::abs (block.left[192]));
+    processor.reset();
+    StereoBlock repeated;
+    processor.processBlock (repeated, strikes.data(), 2);
+    CHECK(block.left == repeated.left);
+    CHECK(block.right == repeated.right);
+
+    PresetProcessor held (*compiled.preset, 48000.0);
+    const MidiEvent heldStrikes[] {
+        {MidiEvent::Type::NoteOn, 0, 60, 127, 2},
+        {MidiEvent::Type::NoteOn, 128, 72, 127, 3}};
+    StereoBlock chord;
+    held.processBlock (chord, heldStrikes, 2);
+    CHECK(std::abs (chord.left[64]) > 0.001F);
+    CHECK(chord.right[64] == 0.0F);
+    CHECK(std::abs (chord.left[192]) > 0.001F);
+    CHECK(std::abs (chord.right[192]) > 0.001F);
+}
+
+TEST_CASE("Multi-mod advances one shared lane and keeps phase on adoption")
+{
+    const GeneratedAssets assets;
+    auto document = graphDocument (0x01U, "1", "0", "0", {
+        {"Source 1 Wavetable Position", "0"},
+        {"Multi-mod 1 Mode", "2"},
+        {"Multi-mod 1 Trigger Enabled", "1"},
+        {"Multi-mod 1 BPM Sync Enabled", "0"},
+        {"Multi-mod 1 Frequency", "0.05"}});
+    document = withRoute (
+        *document, "Multi-mod 1:0", "Source 1:4");
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE(compiled.preset);
+    PresetProcessor original (*compiled.preset, 48000.0);
+    StereoBlock start;
+    allocationCount = 0;
+    countAllocations = true;
+    original.processBlock (start, &graphNote, 1);
+    countAllocations = false;
+    CHECK(allocationCount == 0);
+    for (std::size_t block = 0; block < 31; ++block)
+        original.processBlock (start);
+
+    PresetProcessor transferred (*compiled.preset, 48000.0);
+    transferred.adoptVoicesFrom (original);
+    StereoBlock next, expected;
+    original.processBlock (expected);
+    transferred.processBlock (next);
+    CHECK(next.left == expected.left);
+    CHECK(next.right == expected.right);
+    CHECK(rms (std::vector<float> (next.left.begin(), next.left.end())) > 0.001);
+}
+
+TEST_CASE("Multi-mod compiler accepts proven modes and rejects unproven state")
+{
+    const GeneratedAssets assets;
+    for (const auto* mode : {"0", "1", "2"})
+    {
+        const auto base = graphDocument (0x01U, "1", "0", "0", {
+            {"Multi-mod 1 Mode", mode},
+            {"Multi-mod 1 Trigger Enabled", "1"}});
+        const auto document = withRoute (
+            *base, "Multi-mod 1:0", "Filter 1:0");
+        const auto compiled = compileRuntimePreset (*document, assets);
+        CAPTURE(mode);
+        REQUIRE(compiled.preset);
+        CHECK(compiled.preset->noteSources->multiMods[0].mode
+              == static_cast<solstice::synth::MultiModMode> (
+                  std::stoi (mode)));
+    }
+    for (const auto* mode : {"3", "4"})
+    {
+        const auto base = graphDocument (0x01U, "1", "0", "0", {
+            {"Multi-mod 1 Mode", mode},
+            {"Multi-mod 1 Trigger Enabled", "1"}});
+        const auto document = withRoute (
+            *base, "Multi-mod 1:0", "Filter 1:0");
+        const auto blocked = compileRuntimePreset (*document, assets);
+        REQUIRE_FALSE(blocked.preset);
+        CHECK(blocked.diagnostics.front().error
+              == RuntimePresetError::UnsupportedModulationRule);
+    }
+    const auto invalid = graphDocument (0x01U, "1", "0", "0", {
+        {"Multi-mod 1 Loop Start Position", "0.75"},
+        {"Multi-mod 1 Loop End Position", "0.5"}});
+    const auto document = withRoute (
+        *invalid, "Multi-mod 1:0", "Filter 1:0");
+    CHECK_FALSE(compileRuntimePreset (*document, assets).preset);
 }
 
 TEST_CASE("the compiler creates typed metadata for active and bypassed effect slots")

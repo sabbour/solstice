@@ -267,8 +267,10 @@ TEST_CASE("local resolver owns exact wavetables and complete sample region maps"
     const auto wavetables = root.path() / "Wavetables";
     const auto instruments = root.path() / "Samples";
     const auto tableFile = wavetables / "Synthetic.equatorwavetable";
+    const auto digitalFile = wavetables / "Digital.equatorwavetable";
     const auto instrumentFile = instruments / "Voice" / "Voice.roliinstrument";
     writeWavetable(tableFile, wavetableId);
+    writeWavetable(digitalFile, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
     writeAudio(instrumentFile.parent_path() / "voice.roliaudio");
     writeInstrument(instrumentFile, instrumentHeaderId, "voice.roliaudio");
 
@@ -278,6 +280,9 @@ TEST_CASE("local resolver owns exact wavetables and complete sample region maps"
     CHECK(table->id == wavetableId);
     CHECK(table->waveformCount() == 1);
     CHECK(resolver.resolveWavetable("ffffffffffffffffffffffffffffffff") == nullptr);
+    const auto* digital = resolver.resolveWavetable("digital_11");
+    REQUIRE(digital != nullptr);
+    CHECK(digital->id == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
 
     const auto sample = resolver.resolveSample(instrumentId);
     REQUIRE(sample.regions != nullptr);

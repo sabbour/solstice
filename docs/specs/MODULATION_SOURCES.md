@@ -76,6 +76,16 @@ An amount or curve edit keeps the pair. Replacing an endpoint creates a current 
 
 A processor reset, a fresh preset or a project restore clears the voices and restarts the sequences and clocks. An accepted live edit keeps the strike identities, draws, sides and compatible phases of continuing voices. A replay of a held note during that transfer is not another strike. A failed edit changes none of this state.
 
+## Native implementation gates
+
+Solstice uses an additive route for Keytracking mode values `0` and `2`. It blocks the other values with a named route error. The installed Gritty Sub Bass comparison gives the measured gate for mode `2`.
+
+Solstice supports Multi-mod One-Shot, Sustain and Loop behavior. It blocks Manual and Node Step Seq until controlled exports define position input and step selection. BPM Sync uses a fixed 17-step division table from a 128th note to two beats. The installed Hold the Note comparison gives a finite-audio and route-movement gate for the sync mapping.
+
+The native compiler keeps route curves at 16 points and Multi-mod shapes at 33 points. A shape can repeat an X position. Transfer curves keep exact file order. A zero-weight Multi-mod self-route stays valid and adds no input dependency.
+
+Older presets can use the text wavetable IDs `digital_11` and `sawtooth`. The local asset resolver maps `digital_11` to the installed Digital wavetable. It supplies a fixed sawtooth table for `sawtooth`. The original slot bytes remain unchanged.
+
 ## Acceptance
 
 1. Two held notes on separate member channels follow their own Keytracking curves. A point edit changes the target notes without a pitch bend.
