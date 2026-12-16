@@ -2009,8 +2009,9 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                         return true;
                     }()))
             {
-                result.diagnostics.push_back ({
-                    RuntimePresetError::UnsupportedModulationRule, 0, {}, 0, route + 1});
+                if (! connection.inherited)
+                    result.diagnostics.push_back ({
+                        RuntimePresetError::UnsupportedModulationRule, 0, {}, 0, route + 1});
                 continue;
             }
             envelopeCompiled[target] = true;

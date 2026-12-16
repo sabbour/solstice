@@ -2816,6 +2816,25 @@ TEST_CASE("Amp feedback keeps fallback only for inherited routes")
     const auto live = compileRuntimePreset (*inherited.document, assets);
     REQUIRE(live.preset);
     CHECK(live.preset->modulationRouteCount == 1);
+
+    const auto unsupportedEnvelope = graphDocument (
+        0x3FU, "1", "1", "0", {{"Envelope 2 Attack Slope", "0.2"}});
+    const auto currentEnvelopeRoute = withRoute (
+        *unsupportedEnvelope, "Macro:0", "Envelope 2:2");
+    CHECK_FALSE(compileRuntimePreset (*currentEnvelopeRoute, assets).preset);
+
+    auto inheritedEnvelopeBytes = replaceOnce (
+        *unsupportedEnvelope->bytes(), "2.0.11", "2.0.9");
+    inheritedEnvelopeBytes.insert (
+        inheritedEnvelopeBytes.find ("</MODMATRIX>"),
+        connection ("Macro:0", "Envelope 2:2"));
+    const auto inheritedEnvelope = preset::parse (
+        std::move (inheritedEnvelopeBytes));
+    REQUIRE(inheritedEnvelope.document);
+    const auto inheritedEnvelopeResult = compileRuntimePreset (
+        *inheritedEnvelope.document, assets);
+    REQUIRE(inheritedEnvelopeResult.preset);
+    CHECK(inheritedEnvelopeResult.preset->modulationRouteCount == 0);
 }
 
 TEST_CASE("an upgrade keeps existing routes without accepting new unsupported routes")
