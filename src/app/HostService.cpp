@@ -1070,7 +1070,10 @@ void HostService::receiveExternalMidi(
     const std::string_view sourceId,
     const juce::MidiMessage& message)
 {
-    if (! pianoReady_)
+    const auto releasesNote = message.isNoteOff()
+        || message.isAllNotesOff()
+        || message.isAllSoundOff();
+    if (! pianoReady_ && ! releasesNote)
         return;
     liveAudio_->receiveExternalMidi(sourceId, message);
 }

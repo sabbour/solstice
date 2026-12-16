@@ -268,7 +268,10 @@ public:
                           const juce::MidiMessage& message)
     {
         const std::lock_guard<std::mutex> guard (inputLock);
-        if (midiSuspended)
+        const auto releasesNote = message.isNoteOff()
+            || message.isAllNotesOff()
+            || message.isAllSoundOff();
+        if (midiSuspended && ! releasesNote)
             return;
         router.receiveExternal (sourceId, message);
         if (acceptingMidi)

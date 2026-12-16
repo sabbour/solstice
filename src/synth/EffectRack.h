@@ -220,7 +220,7 @@ struct EffectRackConfig
     std::array<EffectSlotConfig, 12> slots {};
 };
 
-/** One allocation preflight for all enabled Simple Delay rings. Any thread can copy it without failure. */
+/** One allocation preflight for all enabled delay rings. Any thread can copy it without failure. */
 struct SimpleDelayStoragePlan
 {
     bool valid = false;
@@ -229,7 +229,7 @@ struct SimpleDelayStoragePlan
 };
 
 /**
- * Plans Simple Delay storage at one sample rate. It allocates no memory.
+ * Plans all Simple, Model, and Grain Delay storage at one sample rate. It allocates no memory.
  * The sample rate clamps to the processor limits. A false plan names the first slot over the rack budget.
  */
 [[nodiscard]] SimpleDelayStoragePlan planSimpleDelayStorage (
@@ -241,7 +241,7 @@ class EffectRackStorageError final : public std::exception
 public:
     [[nodiscard]] const char* what() const noexcept override
     {
-        return "Simple Delay storage exceeds the rack budget.";
+        return "Delay storage exceeds the rack budget.";
     }
 };
 
@@ -254,7 +254,7 @@ class EffectRack
 {
 public:
     // Control thread. Copies settings after a storage preflight. Construction can allocate.
-    // Construction throws EffectRackStorageError before allocation when Simple Delay exceeds its budget.
+    // Construction throws EffectRackStorageError before allocation when delay storage exceeds its budget.
     explicit EffectRack (const EffectRackConfig& config, double sampleRate = 48000.0);
     ~EffectRack();
 

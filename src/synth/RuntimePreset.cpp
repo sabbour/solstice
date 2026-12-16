@@ -901,7 +901,7 @@ std::string RuntimePresetResult::errorMessage (const preset::PresetDocument& doc
         case RuntimePresetError::UnsupportedEffectSetting:
             return effect (first.effectSlot) + " has an unsupported setting.";
         case RuntimePresetError::EffectStorageLimitExceeded:
-            return effect (first.effectSlot) + " exceeds the Simple Delay storage limit of "
+            return effect (first.effectSlot) + " exceeds the delay storage limit of "
                 + std::to_string (maximumSimpleDelayRackFrames) + " frames.";
         case RuntimePresetError::UnsupportedEffectRouting:
             return "The effect routing type is unsupported.";

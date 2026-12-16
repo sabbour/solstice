@@ -1625,6 +1625,74 @@ TEST_CASE("engine compile failure keeps the accepted audio engine")
     CHECK(statuses.back().text == "Solstice Ready");
 }
 
+TEST_CASE("failed native live edit keeps external note releases")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    std::atomic<bool> failCompile {false};
+
+    app::HostService::TestHooks hooks;
+    hooks.compileEngine =
+        [&failCompile](
+            const solstice::preset::PresetDocument&, double)
+        {
+            return failCompile.load()
+                ? solstice::host::LiveAudioEngineResult {
+                    nullptr, "The requested asset is unavailable."}
+                : solstice::host::LiveAudioEngineResult {
+                    std::make_unique<TestAudioEngine>(), {}};
+        };
+    hooks.openEngine =
+        [] (std::unique_ptr<solstice::host::LiveAudioEngine>)
+        { return solstice::host::HostResult {}; };
+
+    app::PresetSession presetSession;
+    app::HostService service(testSettings.get(), std::move(hooks));
+    REQUIRE(service.setDocument(presetSession.document()).ok());
+    service.start("C:\\Missing.vst3");
+    pumpUntil(
+        [&service] { return service.pianoReady(); },
+        "native engine start");
+    service.receiveExternalMidi(
+        "keyboard",
+        juce::MidiMessage::noteOn(
+            2, 60, static_cast<juce::uint8>(100)));
+    REQUIRE(service.feedback().noteCount == 1);
+
+    failCompile.store(true);
+    const auto edit = preset::planParamValue(
+        *presetSession.document(), "Source 1 Level", "0.5");
+    REQUIRE(presetSession.applyEdit(presetSession.revision(), edit).ok);
+    REQUIRE(service.reloadDocument(
+                presetSession.document(),
+                {{"PARAM.Source 1 Level.value", "0.5", 1.0}}, true).ok());
+    pumpUntil(
+        [&service]
+        {
+            return service.audioEngineStatus().phase
+                == app::AudioEnginePhase::Error;
+        },
+        "failed native live edit");
+
+    CHECK_FALSE(service.pianoReady());
+    service.receiveExternalMidi(
+        "keyboard",
+        juce::MidiMessage::noteOff(
+            2, 60, static_cast<juce::uint8>(64)));
+    const auto released = service.feedback();
+    REQUIRE(released.noteCount == 1);
+    CHECK_FALSE(released.notes[0].active);
+    service.receiveExternalMidi(
+        "keyboard",
+        juce::MidiMessage::noteOn(
+            2, 61, static_cast<juce::uint8>(100)));
+    const auto afterBlockedStart = service.feedback();
+    CHECK(std::all_of(
+        afterBlockedStart.notes.begin(),
+        afterBlockedStart.notes.begin() + afterBlockedStart.noteCount,
+        [] (const auto& note) { return ! note.active; }));
+}
+
 TEST_CASE("engine candidate swaps once after callback adoption")
 {
     juce::ScopedJuceInitialiser_GUI initializer;

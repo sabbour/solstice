@@ -9,7 +9,6 @@
 
 #include <exception>
 #include <mutex>
-#include <set>
 #include <stdexcept>
 #include <utility>
 
@@ -379,7 +378,6 @@ struct SharedCatalog
 {
     std::mutex mutex;
     std::shared_ptr<synth::LocalAssetCatalog> catalog;
-    std::set<std::string> rescannedAssets;
 };
 
 SharedCatalog& sharedCatalog()
@@ -422,19 +420,11 @@ LiveAudioEngineResult compilePresetEngine (
         if (result.ok() || missing.empty())
             return result;
 
-        // An asset installed after the scan needs a new scan. Each asset ID gets one new scan.
+        // A later install can make the same preset valid on an explicit retry.
         {
             const std::lock_guard lock {shared.mutex};
-            bool retry = shared.catalog != catalog;
-            if (! retry)
-            {
-                for (const auto& asset : missing)
-                    retry = shared.rescannedAssets.insert (asset).second || retry;
-                if (retry)
-                    shared.catalog = std::make_shared<synth::LocalAssetCatalog>();
-            }
-            if (! retry)
-                return result;
+            if (shared.catalog == catalog)
+                shared.catalog = std::make_shared<synth::LocalAssetCatalog>();
             catalog = shared.catalog;
         }
         return compileWithResolver (

@@ -121,6 +121,39 @@ TEST_CASE("all 12 Utility Gain slots change the correct lane")
     }
 }
 
+TEST_CASE("delay storage preflight counts every delay type")
+{
+    using solstice::synth::maximumSimpleDelayRackFrames;
+    using solstice::synth::maximumSimpleDelayRingFrames;
+    using solstice::synth::planSimpleDelayStorage;
+
+    for (const auto type :
+         {EffectType::ModelDelay, EffectType::GrainDelay})
+    {
+        CAPTURE(static_cast<int> (type));
+        EffectRackConfig config;
+        auto& full = config.slots[0];
+        full.type = EffectType::SimpleDelay;
+        full.enabled = true;
+        full.delay.length = {1.0, 1.0};
+        full.delay.sync = true;
+        full.delay.link = true;
+        auto& second = config.slots[1];
+        second.type = type;
+        second.enabled = true;
+        second.delay.length = {0.0, 0.0};
+        second.grainDelay.time = 0.0;
+
+        const auto one = planSimpleDelayStorage (config, 384000.0);
+        CHECK_FALSE(one.valid);
+        CHECK(one.exceededSlot == 2);
+        CHECK(one.totalFrames == maximumSimpleDelayRingFrames);
+        CHECK(one.totalFrames == maximumSimpleDelayRackFrames);
+        CHECK_THROWS_AS (EffectRack (config, 384000.0),
+                         solstice::synth::EffectRackStorageError);
+    }
+}
+
 TEST_CASE("effect slots run in stored order inside each lane")
 {
     EffectRackConfig config;

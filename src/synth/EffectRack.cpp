@@ -452,7 +452,10 @@ SimpleDelayStoragePlan planSimpleDelayStorage (
     for (std::size_t slot = 0; slot < config.slots.size(); ++slot)
     {
         const auto& effect = config.slots[slot];
-        if (! effect.enabled || effect.type != EffectType::SimpleDelay)
+        if (! effect.enabled
+            || (effect.type != EffectType::SimpleDelay
+                && effect.type != EffectType::ModelDelay
+                && effect.type != EffectType::GrainDelay))
             continue;
         const auto frames = delayStorageFrames (effect, rate);
         if (frames > maximumSimpleDelayRingFrames
