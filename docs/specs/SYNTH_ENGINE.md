@@ -111,6 +111,31 @@ Model Delay uses the stored Link rule for its times. It adds input drive, filter
 
 Mixed adds the processed FX 1 signal to the FX 2 input before slots 7 to 12. Its output contains the second lane and Dry. A Utility Gain mute in the second lane also cuts the FX 1 path in Mixed. Parallel keeps the lane inputs separate and mixes both outputs with Dry. The two feedback configurations return a compile error.
 
+### Native Phaser, Model Distortion, and Flanger
+
+The desktop application and Solstice VST3 must play presets with these three effects in either lane. For example, a Phaser before distortion changes which frequencies drive the distortion. A Phaser after distortion also changes the new harmonics. When the user moves or swaps the two effects, Solstice must preserve that difference.
+
+**Phaser (type 14)** moves dips in the spectrum through a series of phase shifts. `Pitch` sets the center of the sweep and `Depth` sets its range. `Stages` selects the pattern of dips. `Resonance` sets the strength of the feedback and `Feedback` selects the `INVERT` state. `Phase Offset` changes the relative phase of the stereo sweep.
+
+With `Sync` off, `Rate` sets the speed independently of the host tempo. With `Sync` on, `Rate` selects a beat interval. The sweep follows tempo changes without a restart. Without a valid host tempo, Solstice uses 120 BPM.
+
+**Model Distortion (type 12)** gives the user all 25 responses that `Kind` selects. `Input Gain` changes the level into the effect and `Drive` changes the nonlinear response. `Low Cut` and `High Cut` set the frequency limits. `Output Gain` sets the output level.
+
+**Flanger (type 13)** mixes a short variable delay with the input. `Position` centers the delay sweep, `Depth` sets its range, and `Rate` sets its speed. `Feedback` returns part of the delayed signal to the delay. `Mode` selects the `INVERT` state. `Phase` and `Stereo Width` control the motion of the two channels.
+
+Each effect uses its own `Dry / Wet` setting. At zero, both channels pass through unchanged. At intermediate values and full wet, the balance and level must match Equator2 for that effect. In format 2.0.11, `Phaser Mix` stays [opaque](FIELD_VALUES.md#vst3-readback-of-effect-settings). It never replaces `Phaser Dry / Wet`.
+
+Each slot keeps its history across audio blocks and note boundaries. A note release lets the effect tail continue. A processor reset removes the tail and restores the initial sweep phase and filter state. A failed load leaves the previous sound active. Open and Save without edits preserve every source byte, even for an unsupported setting.
+
+#### Acceptance for the three effects
+
+Each family must give these results:
+
+1. In each of the 12 slots, each effect processes its own settings in slot order. Power off and rack bypass preserve the input. Mixed and Parallel keep the Dry path separate.
+2. After reset, the same input produces the same samples as a fresh rack. Two copies of an effect keep independent histories.
+3. Each family passes its [exact Equator2 comparison](../design/phase-286-effects.md#prove-the-sound-of-each-family). Each sound control has an audible reference change. A successful load alone gives no sound result.
+4. The installed preset audit covers **Big Trance Stack**, **Hybrid Bass**, and **Sychronized**. A compatible file must compile, resolve its required assets, render native audio, and retain its original bytes. A later failure in the same file remains a failure.
+
 ### Show source playback
 
 The selected source display shows a static shape for the current asset while no note plays. During playback, the display moves a playhead or phase trace at a bounded UI rate. The display uses audio feedback snapshots. It does not read the preset or the audio buffer on the message-thread paint path.
@@ -161,6 +186,7 @@ ctest --preset x64-release -R '^solstice_tests_(synth|host|plugin)$'
 | Phase | Issue | Design | What it adds |
 | --- | --- | --- | --- |
 | Complete synthesis | [#237](https://github.com/sabbour/solstice/issues/237) | [Full synthesis and feedback](../design/full-synthesis.md) | Complete source editing, Expression curves, source feedback, and the independent Solstice engine. |
+| Native effect compatibility | [#287](https://github.com/sabbour/solstice/issues/287), [#288](https://github.com/sabbour/solstice/issues/288), [#289](https://github.com/sabbour/solstice/issues/289) | [Three native effects](../design/phase-286-effects.md) | Phaser, Model Distortion, and Flanger in both lanes. |
 | Sampler and Granular | [#232](https://github.com/sabbour/solstice/issues/232) | [Full synthesis and feedback](../design/full-synthesis.md) | Asset discovery and all source transition and edit paths. |
 | MPE curves | [#231](https://github.com/sabbour/solstice/issues/231) | [Full synthesis and feedback](../design/full-synthesis.md) | Editable MPE Expression curves and VST3 proof. |
 | Real-host render contexts | [#219](https://github.com/sabbour/solstice/issues/219) | [Full synthesis and feedback](../design/full-synthesis.md) | Stable render contexts for every editable control. |
