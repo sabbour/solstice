@@ -58,6 +58,22 @@ double fold (double input) noexcept
     return 1.0 - std::abs ((phase < 0.0 ? phase + 4.0 : phase) - 2.0);
 }
 
+std::size_t nextPowerOfTwo (std::size_t value) noexcept
+{
+    std::size_t result = 1;
+    while (result < value)
+        result <<= 1U;
+    return result;
+}
+
+std::size_t flangerRingFrames (double sampleRate) noexcept
+{
+    const auto rate = static_cast<float> (sampleRateOrDefault (sampleRate));
+    const auto maximum = std::max (2.0F, rate * 0.01F);
+    return nextPowerOfTwo (
+        1U + static_cast<std::size_t> (std::floor (maximum + maximum + 4.0F)));
+}
+
 struct BitcrusherState
 {
     explicit BitcrusherState (const BitcrusherConfig& config, double sampleRate)
@@ -945,6 +961,8 @@ GrainTiming grainTiming (const GrainDelayConfig& settings, bool sync, double bpm
 
 std::size_t delayStorageFrames (const EffectSlotConfig& config, double rate) noexcept
 {
+    if (config.type == EffectType::Flanger)
+        return flangerRingFrames (rate);
     if (config.type == EffectType::GrainDelay)
     {
         // Bound the reverse speed by five samples per frame, plus one for the write head.
@@ -981,7 +999,8 @@ SimpleDelayStoragePlan planSimpleDelayStorage (
         if (! effect.enabled
             || (effect.type != EffectType::SimpleDelay
                 && effect.type != EffectType::ModelDelay
-                && effect.type != EffectType::GrainDelay))
+                && effect.type != EffectType::GrainDelay
+                && effect.type != EffectType::Flanger))
             continue;
         const auto frames = delayStorageFrames (effect, rate);
         if (frames > maximumSimpleDelayRingFrames
@@ -1210,6 +1229,143 @@ struct GrainDelayState
     std::linear_congruential_engine<std::uint64_t, 0x5deece66dULL, 11, 1ULL << 48> generator {1};
     std::array<Grain, 100> grains {};
     std::size_t active = 0;
+};
+
+struct FlangerState
+{
+    explicit FlangerState (const FlangerConfig& config, double rate)
+        : sampleRate (static_cast<float> (rate)),
+          maximumDelay (std::max (2.0F, sampleRate * 0.01F)),
+          baseDelay (std::clamp (
+              sampleRate * (static_cast<float> (unit (config.position, 0.3)) * 0.01F),
+              0.0F, maximumDelay)),
+          delaySpan (maximumDelay * static_cast<float> (unit (config.depth, 0.25))),
+          feedback (std::sqrt (static_cast<float> (unit (config.feedback, 0.65)))),
+          inputGain (std::sqrt (1.0F - 0.95F * feedback)),
+          highPass (std::min (1.0F, 251.32742309570312F / sampleRate)),
+          sign (config.mode ? -1.0F : 1.0F),
+          cross (0.5F - 0.5F * static_cast<float> (unit (config.stereoWidth, 1.0))),
+          mix (static_cast<float> (unit (config.dryWet, 0.5))),
+          phaseOffset (static_cast<float> (unit (config.phase, 0.0))),
+          ringSize (flangerRingFrames (rate))
+    {
+        for (auto& channel : ring)
+            channel.resize (ringSize);
+        ringMask = ringSize - 1;
+        const auto exponent = static_cast<float> (
+            std::log (5.0F / 0.1F) / std::log (2.0F));
+        const auto hz = std::pow (
+            std::pow (2.0F, exponent),
+            static_cast<float> (unit (config.rate, 0.4099999964237213)))
+            * std::pow (
+                2.0F, static_cast<float> (std::log (0.1F) / std::log (2.0F)));
+        phaseIncrement = std::clamp (hz / sampleRate, 0.0F, 1.0F);
+        delaySlew = std::min (1.0F, 8.0F * phaseIncrement);
+    }
+
+    void processBlock (float* left, float* right, std::size_t frames) noexcept
+    {
+        for (std::size_t frame = 0; frame < frames; ++frame)
+        {
+            write = (write + 1U) & ringMask;
+            phase = std::fmod (phase + phaseIncrement, 1.0F);
+            const auto rightSweep = std::fmod (phase + phaseOffset, 1.0F);
+            delay[0] += (target (phase) - delay[0]) * delaySlew;
+            delay[1] += (target (rightSweep) - delay[1]) * delaySlew;
+
+            const auto tapLeft = tap (0);
+            const auto tapRight = tap (1);
+            const auto fixedLeft = ring[0][(write - 2U) & ringMask];
+            const auto fixedRight = ring[1][(write - 2U) & ringMask];
+            const auto same = 1.0F - cross;
+            const auto inputLeft = left[frame], inputRight = right[frame];
+            left[frame] = finiteSample (
+                inputLeft * (1.0F - mix)
+                + ((tapRight * cross + tapLeft * same) + fixedLeft) * (0.5F * mix));
+            right[frame] = finiteSample (
+                inputRight * (1.0F - mix)
+                + ((tapRight * same + tapLeft * cross) + fixedRight) * (0.5F * mix));
+            ring[0][write] = feedbackSample (
+                inputLeft * inputGain + feedback * tapLeft, 0);
+            ring[1][write] = feedbackSample (
+                inputRight * inputGain + feedback * tapRight, 1);
+        }
+    }
+
+    void reset() noexcept
+    {
+        for (auto& channel : ring)
+            std::fill (channel.begin(), channel.end(), 0.0F);
+        write = 0;
+        phase = 0.0F;
+        delay = {};
+        dc = {};
+    }
+
+private:
+    [[nodiscard]] float wave (float phaseValue) const noexcept
+    {
+        auto angle = std::abs (phaseValue * 6.2831854820251465F);
+        angle = std::clamp (
+            angle - std::trunc (angle * 0.15915493667125702F) * 6.2831854820251465F,
+            0.0F, 6.2831850051879883F);
+        const auto quadrant = std::min (
+            3, static_cast<int> (std::trunc (angle * 0.63661974668502808F)));
+        const auto triangle = quadrant == 0 ? angle
+            : quadrant == 1 ? 3.1415927410125732F - angle
+            : quadrant == 2 ? angle - 3.1415927410125732F
+                            : 6.2831850051879883F - angle;
+        return (1.0F - triangle * triangle * 0.40528473258018494F)
+            * (quadrant == 0 || quadrant == 3 ? 1.0F : -1.0F);
+    }
+
+    [[nodiscard]] float target (float phaseValue) const noexcept
+    {
+        return (0.5F * (wave (phaseValue) + 1.0F)) * delaySpan + baseDelay;
+    }
+
+    [[nodiscard]] float read (std::size_t channel, int index) const noexcept
+    {
+        return ring[channel][static_cast<std::size_t> (index) & ringMask];
+    }
+
+    [[nodiscard]] float tap (std::size_t channel) const noexcept
+    {
+        const auto position =
+            static_cast<float> (write) - delay[channel] - 2.0F;
+        const auto index = static_cast<int> (std::floor (position));
+        const auto fraction = position - static_cast<float> (index);
+        const auto a = read (channel, index - 1);
+        const auto b = read (channel, index);
+        const auto c = read (channel, index + 1);
+        const auto d = read (channel, index + 2);
+        constexpr auto oneThird = 0.3333333432674408F;
+        constexpr auto oneSixth = 0.1666666716337204F;
+        const auto A = 0.5F * (b - c) + (d - a) * oneSixth;
+        const auto B = 0.5F * (c + a) - b;
+        const auto C = (c - a * oneThird) - b * 0.5F - d * oneSixth;
+        return sign * (((A * fraction + B) * fraction + C) * fraction + b);
+    }
+
+    [[nodiscard]] float feedbackSample (float input, std::size_t channel) noexcept
+    {
+        const auto clipped = 0.5F * (std::abs (input + 2.0F)
+                                     - std::abs (input - 2.0F));
+        const auto shaped = ((std::abs (clipped) * 0.0625F - 0.25F)
+                             * (clipped * clipped) + 1.0F) * clipped;
+        const auto filtered = shaped - dc[channel];
+        dc[channel] += highPass * filtered;
+        return filtered;
+    }
+
+    float sampleRate = 48000.0F;
+    float maximumDelay = 480.0F, baseDelay = 0.0F, delaySpan = 0.0F;
+    float feedback = 0.0F, inputGain = 1.0F, highPass = 0.0F;
+    float sign = 1.0F, cross = 0.0F, mix = 0.5F, phaseOffset = 0.0F;
+    std::size_t ringSize = 0, ringMask = 0, write = 0;
+    float phase = 0.0F, phaseIncrement = 0.0F, delaySlew = 0.0F;
+    std::array<float, 2> delay {}, dc {};
+    std::array<std::vector<float>, 2> ring {};
 };
 
 double loopGain (double raw, double fallback) noexcept
@@ -1968,6 +2124,7 @@ struct SlotState
     std::array<detail::Biquad::History, 4> combToneHistory {};
     std::unique_ptr<DelayState> delay;
     std::unique_ptr<GrainDelayState> grainDelay;
+    std::unique_ptr<FlangerState> flanger;
 
     void configure (const EffectSlotConfig& config, double sampleRate)
     {
@@ -2029,6 +2186,9 @@ struct SlotState
                 break;
             case EffectType::GrainDelay:
                 grainDelay = std::make_unique<GrainDelayState> (config, sampleRate);
+                break;
+            case EffectType::Flanger:
+                flanger = std::make_unique<FlangerState> (config.flanger, sampleRate);
                 break;
             case EffectType::UtilityGain:
                 utility.configure (config, sampleRate);
@@ -2123,6 +2283,9 @@ struct SlotState
                 for (std::size_t frame = 0; frame < frames; ++frame)
                     grainDelay->process (left[frame], right[frame]);
                 break;
+            case EffectType::Flanger:
+                flanger->processBlock (left, right, frames);
+                break;
             case EffectType::UtilityGain:
                 for (std::size_t frame = 0; frame < frames; ++frame)
                     utility.process (left[frame], right[frame]);
@@ -2157,6 +2320,8 @@ struct SlotState
             delay->reset();
         if (grainDelay)
             grainDelay->reset();
+        if (flanger)
+            flanger->reset();
         if (type == EffectType::UtilityGain)
             utility.reset();
     }

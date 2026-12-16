@@ -4716,6 +4716,62 @@ TEST_CASE("the compiler reads Chorus settings for the active slot and uses omitt
     CHECK(chorus.dryWet == 0.25F);
 }
 
+TEST_CASE("the compiler reads every Flanger setting and rejects invalid Mode")
+{
+    const GeneratedAssets assets;
+    auto document = graphEffect (*graphDocument(), 1, preset::EffectType::Flanger);
+    for (const auto& [field, value] : {
+             std::pair {"Effect 1 Flanger Rate", "0.11"},
+             std::pair {"Effect 1 Flanger Depth", "0.22"},
+             std::pair {"Effect 1 Flanger Position", "0.33"},
+             std::pair {"Effect 1 Flanger Feedback", "0.44"},
+             std::pair {"Effect 1 Flanger Stereo Width", "0.55"},
+             std::pair {"Effect 1 Flanger Phase", "0.66"},
+             std::pair {"Effect 1 Flanger Mode", "1"},
+             std::pair {"Effect 1 Flanger Dry / Wet", "0.77"}})
+        document = graphEdit (*document, field, value);
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE(compiled.preset);
+    const auto& flanger = compiled.preset->effects.slots[0].flanger;
+    CHECK(flanger.rate == doctest::Approx (0.11F));
+    CHECK(flanger.depth == doctest::Approx (0.22F));
+    CHECK(flanger.position == doctest::Approx (0.33F));
+    CHECK(flanger.feedback == doctest::Approx (0.44F));
+    CHECK(flanger.stereoWidth == doctest::Approx (0.55F));
+    CHECK(flanger.phase == doctest::Approx (0.66F));
+    CHECK(flanger.mode);
+    CHECK(flanger.dryWet == doctest::Approx (0.77F));
+
+    const auto invalid = compileRuntimePreset (
+        *graphEdit (*document, "Effect 1 Flanger Mode", "0.5"), assets);
+    CHECK_FALSE(invalid.preset);
+    REQUIRE(invalid.diagnostics.size() == 1);
+    CHECK(invalid.diagnostics.front().error
+          == RuntimePresetError::UnsupportedEffectSetting);
+    CHECK(invalid.diagnostics.front().effectSlot == 1);
+    CHECK(invalid.diagnostics.front().field == "Effect 1 Flanger Mode");
+
+    const auto omitted = compileRuntimePreset (
+        *graphDocument (0x3FU, "1", "1", "0", {
+            {"Effect 1 Type", "13"}, {"Effect 1 Enabled", "1"}}),
+        assets);
+    REQUIRE(omitted.preset);
+    const auto& defaults = omitted.preset->effects.slots[0].flanger;
+    CHECK(defaults.rate == doctest::Approx (0.4099999964237213F));
+    CHECK(defaults.depth == 0.25F);
+    CHECK(defaults.position == doctest::Approx (0.300000011920929F));
+    CHECK(defaults.feedback == doctest::Approx (0.6499999761581421F));
+    CHECK(defaults.stereoWidth == 1.0F);
+    CHECK(defaults.phase == 0.0F);
+    CHECK_FALSE(defaults.mode);
+    CHECK(defaults.dryWet == 0.5F);
+
+    auto dormant = graphEffect (*graphDocument(), 1, preset::EffectType::Flanger);
+    dormant = graphEdit (*dormant, "Effect 1 Flanger Mode", "0.5");
+    dormant = graphEdit (*dormant, "Effect 1 Enabled", "0");
+    REQUIRE(compileRuntimePreset (*dormant, assets).preset);
+}
+
 TEST_CASE("the compiler reads all Compressor settings and the older Mix field")
 {
     const auto base = graphDocument (0x3FU, "1", "1", "0", {
@@ -4975,7 +5031,8 @@ TEST_CASE("the delay graph changes tempo and resets without audio allocations")
     auto runtime = compileRuntimePreset (*graphDocument(), GeneratedAssets {});
     REQUIRE(runtime.preset);
     constexpr std::array types {
-        EffectType::SimpleDelay, EffectType::ModelDelay, EffectType::GrainDelay};
+        EffectType::SimpleDelay, EffectType::ModelDelay,
+        EffectType::GrainDelay, EffectType::Flanger};
     for (std::size_t i = 0; i < types.size(); ++i)
     {
         auto& slot = runtime.preset->effects.slots[5 + i];
@@ -5051,12 +5108,13 @@ TEST_CASE("twelve Simple Delay rings at 30 BPM and 384 kHz stop before allocatio
     CHECK(compiled.diagnostics.front().effectSlot == 2);
 }
 
-TEST_CASE("Room and Big Reverb process and reset without audio allocations")
+TEST_CASE("stateful effects process and reset without audio allocations")
 {
     using EffectRack = solstice::synth::EffectRack;
     for (const auto type : {
              solstice::synth::EffectType::RoomReverb,
-             solstice::synth::EffectType::BigReverb})
+             solstice::synth::EffectType::BigReverb,
+             solstice::synth::EffectType::Flanger})
     {
         CAPTURE(static_cast<int> (type));
         solstice::synth::EffectRackConfig config;

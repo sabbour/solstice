@@ -11,6 +11,7 @@
 #include <string_view>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 namespace
 {
@@ -54,6 +55,7 @@ bool hasAudio (const std::array<float, Frames>& samples)
 }
 
 constexpr double pi = 3.14159265358979323846;
+constexpr std::size_t effectBlockFrames = 512;
 static_assert (! noexcept (EffectRack (std::declval<const EffectRackConfig&>())));
 static_assert (noexcept (std::declval<EffectRack&>().reset()));
 static_assert (noexcept (std::declval<EffectRack&>().adoptUtilityStateFrom (
@@ -388,6 +390,22 @@ TEST_CASE("delay storage preflight counts every delay type")
         CHECK_THROWS_AS (EffectRack (config, 384000.0),
                          solstice::synth::EffectRackStorageError);
     }
+}
+
+TEST_CASE("Flanger storage preflight bounds twelve maximum-rate stereo rings")
+{
+    using solstice::synth::planSimpleDelayStorage;
+    EffectRackConfig config;
+    for (auto& slot : config.slots)
+    {
+        slot.type = EffectType::Flanger;
+        slot.enabled = true;
+    }
+    const auto plan = planSimpleDelayStorage (config, 384000.0);
+    REQUIRE(plan.valid);
+    CHECK(plan.totalFrames == 12 * 8192);
+    EffectRack rack (config, 384000.0);
+    rack.reset();
 }
 
 TEST_CASE("effect slots run in stored order inside each lane")
@@ -935,7 +953,8 @@ TEST_CASE("implemented effects accept a deterministic musical note and release t
                             EffectType::Equalizer, EffectType::Chorus,
                             EffectType::RoomReverb, EffectType::Filter,
                             EffectType::SimpleDelay, EffectType::ModelDelay,
-                            EffectType::GrainDelay, EffectType::UtilityGain})
+                            EffectType::GrainDelay, EffectType::Flanger,
+                            EffectType::UtilityGain})
     {
         CAPTURE(static_cast<int> (type));
         EffectRackConfig config;
@@ -958,6 +977,215 @@ TEST_CASE("implemented effects accept a deterministic musical note and release t
         CHECK(std::all_of (lanes.fx1Right.begin(), lanes.fx1Right.end(),
             [] (const float value) { return std::isfinite (value); }));
     }
+}
+
+TEST_CASE("Flanger reads after writes and cancels both taps in Mode 1 at zero delay")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& slot = config.slots[0];
+    slot.type = EffectType::Flanger;
+    slot.enabled = true;
+    slot.flanger = {0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, false, 1.0F};
+    LaneBuffer<8> normal;
+    normal.fx1Left[0] = 1.0F;
+    process (config, normal, 1000.0);
+    CHECK(normal.fx1Left[0] == 0.0F);
+    CHECK(normal.fx1Left[1] == 0.0F);
+    CHECK(normal.fx1Left[2] == doctest::Approx (0.8125F));
+
+    slot.flanger.mode = true;
+    LaneBuffer<8> inverted;
+    inverted.fx1Left[0] = inverted.fx1Right[0] = 1.0F;
+    process (config, inverted, 1000.0);
+    CHECK(std::all_of (
+        inverted.fx1Left.begin(), inverted.fx1Left.end(),
+        [] (float sample) { return sample == 0.0F; }));
+    CHECK(std::all_of (
+        inverted.fx1Right.begin(), inverted.fx1Right.end(),
+        [] (float sample) { return sample == 0.0F; }));
+
+    slot.flanger.mode = false;
+    slot.flanger.dryWet = 0.0F;
+    LaneBuffer<8> input, dry;
+    input.fx1Left[0] = 0.25F;
+    input.fx1Right[0] = -0.5F;
+    dry = input;
+    process (config, dry, 1000.0);
+    CHECK(dry.fx1Left == input.fx1Left);
+    CHECK(dry.fx1Right == input.fx1Right);
+}
+
+TEST_CASE("Flanger keeps fractional stereo taps across wrap, reset, and irregular blocks")
+{
+    const auto render = [] (double rate, std::size_t firstBlock)
+    {
+        EffectRackConfig config;
+        config.routing = EffectRouting::Parallel;
+        auto& slot = config.slots[0];
+        slot.type = EffectType::Flanger;
+        slot.enabled = true;
+        slot.flanger = {0.5F, 0.7F, 0.155F, 0.75F,
+                        0.35F, 0.5F, false, 1.0F};
+        std::vector<float> left (2048), right (2048);
+        left[37] = 1.0F;
+        right[41] = -0.5F;
+        EffectRack rack (config, rate);
+        std::array<float, effectBlockFrames> unusedLeft {}, unusedRight {};
+        std::size_t offset = 0;
+        while (offset < left.size())
+        {
+            const auto count = std::min (
+                offset == 0 ? firstBlock : std::size_t {113},
+                left.size() - offset);
+            rack.processBlock (
+                left.data() + offset, right.data() + offset,
+                unusedLeft.data(), unusedRight.data(), count, 90.0);
+            offset += count;
+        }
+        return std::pair {std::move (left), std::move (right)};
+    };
+    const auto whole = render (1000.0, 512);
+    const auto split = render (1000.0, 257);
+    CHECK(split == whole);
+    REQUIRE(std::all_of (
+        whole.first.begin(), whole.first.end(),
+        [] (float sample) { return std::isfinite (sample); }));
+    REQUIRE(std::all_of (
+        whole.second.begin(), whole.second.end(),
+        [] (float sample) { return std::isfinite (sample); }));
+    CHECK(std::any_of (
+        whole.first.begin() + 64, whole.first.end(),
+        [] (float sample) { return sample != 0.0F; }));
+
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& slot = config.slots[0];
+    slot.type = EffectType::Flanger;
+    slot.enabled = true;
+    slot.flanger = {0.5F, 0.7F, 0.155F, 0.75F,
+                    0.35F, 0.5F, false, 1.0F};
+    LaneBuffer<2048> input, fresh, reset;
+    input.fx1Left[37] = 1.0F;
+    input.fx1Right[41] = -0.5F;
+    fresh = input;
+    reset = input;
+    EffectRack rack (config, 1000.0);
+    rack.processBlock (
+        fresh.fx1Left.data(), fresh.fx1Right.data(),
+        fresh.fx2Left.data(), fresh.fx2Right.data(), fresh.fx1Left.size());
+    rack.reset();
+    rack.processBlock (
+        reset.fx1Left.data(), reset.fx1Right.data(),
+        reset.fx2Left.data(), reset.fx2Right.data(), reset.fx1Left.size());
+    CHECK(fresh.fx1Left == reset.fx1Left);
+    CHECK(fresh.fx1Right == reset.fx1Right);
+}
+
+TEST_CASE("two Flangers keep independent clocks, settings, lanes, and tails")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    for (const auto slot : {0U, 6U})
+    {
+        config.slots[slot].type = EffectType::Flanger;
+        config.slots[slot].enabled = true;
+        config.slots[slot].flanger.dryWet = 1.0F;
+        config.slots[slot].flanger.feedback = 0.6F;
+    }
+    config.slots[0].flanger.rate = 0.0F;
+    config.slots[0].flanger.position = 0.0F;
+    config.slots[6].flanger.rate = 1.0F;
+    config.slots[6].flanger.position = 1.0F;
+    LaneBuffer<4096> lanes;
+    lanes.fx1Left[0] = 0.5F;
+    lanes.fx2Right[0] = -0.5F;
+    process (config, lanes);
+    CHECK(hasAudio (lanes.fx1Left));
+    CHECK(hasAudio (lanes.fx2Right));
+    CHECK(lanes.fx1Left != lanes.fx2Right);
+
+    config.slots[6].enabled = false;
+    LaneBuffer<4096> muted;
+    muted.fx1Left[0] = 0.5F;
+    muted.fx2Right[0] = -0.5F;
+    process (config, muted);
+    CHECK(muted.fx2Right[0] == -0.5F);
+    CHECK(std::all_of (
+        muted.fx2Right.begin() + 1, muted.fx2Right.end(),
+        [] (float sample) { return sample == 0.0F; }));
+}
+
+TEST_CASE("Flanger Rate zero advances for twelve seconds without host tempo")
+{
+    constexpr std::size_t frames = 12 * 48000;
+    std::vector<float> left (frames), right (frames);
+    for (std::size_t frame = 0; frame < frames; ++frame)
+    {
+        left[frame] = static_cast<float> (
+            0.25 * std::sin (2.0 * pi * 311.0 * static_cast<double> (frame) / 48000.0));
+        right[frame] = -left[frame];
+    }
+    const auto render = [&] (double bpm)
+    {
+        EffectRackConfig config;
+        config.routing = EffectRouting::Parallel;
+        auto& slot = config.slots[0];
+        slot.type = EffectType::Flanger;
+        slot.enabled = true;
+        slot.flanger = {0.0F, 1.0F, 0.5F, 0.6F,
+                        0.25F, 0.5F, false, 1.0F};
+        auto outputLeft = left, outputRight = right;
+        EffectRack rack (config);
+        std::array<float, effectBlockFrames> unusedLeft {}, unusedRight {};
+        for (std::size_t start = 0; start < frames; start += effectBlockFrames)
+        {
+            const auto count = std::min (effectBlockFrames, frames - start);
+            rack.processBlock (
+                outputLeft.data() + start, outputRight.data() + start,
+                unusedLeft.data(), unusedRight.data(), count, bpm);
+        }
+        return std::pair {std::move (outputLeft), std::move (outputRight)};
+    };
+    const auto slow = render (90.0);
+    const auto fast = render (150.0);
+    CHECK(slow == fast);
+    CHECK(slow.first != left);
+    CHECK(std::all_of (
+        slow.first.begin(), slow.first.end(),
+        [] (float sample) { return std::isfinite (sample); }));
+    CHECK(std::all_of (
+        slow.second.begin(), slow.second.end(),
+        [] (float sample) { return std::isfinite (sample); }));
+}
+
+TEST_CASE("Flanger feedback stays finite at the extreme delay targets")
+{
+    for (const auto rate : {44100.0, 48000.0, 96000.0})
+        for (const auto position : {0.0F, 1.0F})
+            for (const auto mode : {false, true})
+            {
+                CAPTURE(rate);
+                CAPTURE(position);
+                CAPTURE(mode);
+                EffectRackConfig config;
+                config.routing = EffectRouting::Parallel;
+                auto& slot = config.slots[0];
+                slot.type = EffectType::Flanger;
+                slot.enabled = true;
+                slot.flanger = {1.0F, 1.0F, position, 1.0F,
+                                0.0F, 0.25F, mode, 1.0F};
+                LaneBuffer<4096> lanes;
+                lanes.fx1Left[0] = 1.0F;
+                lanes.fx1Right[0] = -0.5F;
+                process (config, lanes, rate);
+                CHECK(std::all_of (
+                    lanes.fx1Left.begin(), lanes.fx1Left.end(),
+                    [] (float sample) { return std::isfinite (sample); }));
+                CHECK(std::all_of (
+                    lanes.fx1Right.begin(), lanes.fx1Right.end(),
+                    [] (float sample) { return std::isfinite (sample); }));
+            }
 }
 
 TEST_CASE("Simple Delay uses the measured right settings when Link is off in either lane")

@@ -1309,6 +1309,19 @@ void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
                     setting ("Grain Delay Wet", 0.4),
                     setting ("Grain Delay Feedback", 0.15)};
                 break;
+            case EffectType::Flanger:
+            {
+                auto& f = slot.flanger;
+                f.rate = unit ("Flanger Rate", f.rate);
+                f.depth = unit ("Flanger Depth", f.depth);
+                f.position = unit ("Flanger Position", f.position);
+                f.feedback = unit ("Flanger Feedback", f.feedback);
+                f.stereoWidth = unit ("Flanger Stereo Width", f.stereoWidth);
+                f.phase = unit ("Flanger Phase", f.phase);
+                f.mode = toggle ("Flanger Mode", f.mode);
+                f.dryWet = unit ("Flanger Dry / Wet", f.dryWet);
+                break;
+            }
             case EffectType::UtilityGain:
             {
                 constexpr float halfPi = 1.5707963267948966F;
