@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <random>
 #include <vector>
 
 namespace solstice::synth
@@ -412,33 +413,59 @@ constexpr double minimumTempo = 30.0;
 constexpr std::array<double, 17> delayBeats {
     0.0, 1.0 / 24.0, 1.0 / 16.0, 1.0 / 12.0, 1.0 / 8.0, 3.0 / 16.0, 1.0 / 4.0,
     3.0 / 8.0, 2.0 / 3.0, 1.0, 1.5, 2.0, 3.0, 16.0 / 3.0, 8.0, 12.0, 16.0};
+
+// Keep the synth's 512-frame history origin when a caller splits a render block.
+constexpr int grainBlockFrames = 512;
+
+struct GrainTiming
+{
+    float seconds, hz, duration;
+};
+
+GrainTiming grainTiming (const GrainDelayConfig& settings, bool sync, double bpm) noexcept
+{
+    const auto time = static_cast<float> (unit (settings.time, 0.1157894730567932));
+    const auto rate = static_cast<float> (unit (settings.rate, 0.2));
+    float seconds = 0.1F + 1.9F * time;
+    float hz = 50.0F * rate;
+    if (sync)
+    {
+        // Each octave has a straight, triplet and dotted division. Rate runs in reverse.
+        const auto division = [bpm] (int index)
+        {
+            constexpr std::array factors {1.0F, 4.0F / 3.0F, 1.5F};
+            return (240.0F / static_cast<float> (bpm))
+                * std::ldexp (factors[index % 3], index / 3 - 7);
+        };
+        const int timeIndex = static_cast<int> (std::nearbyint (28.0F * time));
+        const int rateIndex = static_cast<int> (std::nearbyint (28.0F * rate));
+        seconds = timeIndex == 0 ? 0.1F : std::max (0.1F, division (timeIndex - 1));
+        hz = rateIndex == 0 ? 0.0F : std::min (50.0F, 1.0F / division (28 - rateIndex));
+    }
+    const auto intervals = 0.1F + 3.9F * static_cast<float> (unit (settings.density, 0.6));
+    return {seconds, hz, intervals / std::max (1.0F, hz)};
+}
+
 std::size_t delayStorageFrames (const EffectSlotConfig& config, double rate) noexcept
 {
+    if (config.type == EffectType::GrainDelay)
+    {
+        // Bound the reverse speed by five samples per frame, plus one for the write head.
+        // Both envelope stages have a 1 ms minimum and an extra endpoint sample.
+        const auto timing = grainTiming (config.grainDelay, config.delay.sync, minimumTempo);
+        const auto span = std::min (timing.seconds, timing.duration) + 0.002;
+        return static_cast<std::size_t> (std::ceil (rate * timing.seconds + 6.0 * (rate * span + 2)))
+            + grainBlockFrames + 3;
+    }
     auto frames = 1.0;
     for (std::size_t channel = 0; channel < 2; ++channel)
     {
-        const auto raw = unit (
-            config.type == EffectType::GrainDelay
-                ? config.grainDelay.time
-                : config.delay.length[
-                    config.type == EffectType::SimpleDelay || config.delay.link ? 1 : channel],
-            config.type == EffectType::GrainDelay ? 0.1157894730567932 : 0.25);
+        const auto raw = unit (config.delay.length[
+            config.type == EffectType::SimpleDelay || config.delay.link ? 1 : channel], 0.25);
         const auto beats = delayBeats[static_cast<std::size_t> (
             std::round (raw * static_cast<double> (delayBeats.size() - 1)))];
-        auto seconds = config.type == EffectType::GrainDelay
-            ? 1.0 / 15.0 + 2.0 * raw
-            : 2.0 * raw;
-        if (config.delay.sync)
-            seconds = beats * 60.0 / minimumTempo;
-        auto candidate = rate * seconds;
-        if (config.type == EffectType::GrainDelay)
-        {
-            const auto grainRate = 35.0 * unit (config.grainDelay.rate, 0.2);
-            const auto period = grainRate > 0.0 ? rate / grainRate : 0.0;
-            candidate = 1.5 * candidate + 1000.0
-                + 1.25 * period * unit (config.grainDelay.density, 0.6);
-        }
-        frames = std::max (frames, candidate);
+        const auto seconds = config.delay.sync ? beats * 60.0 / minimumTempo : 2.0 * raw;
+        frames = std::max (frames, rate * seconds);
     }
     return static_cast<std::size_t> (std::ceil (frames)) + 3;
 }
@@ -510,6 +537,172 @@ struct DelayLine
     std::size_t head = 0, valid = 0;
 };
 
+struct GrainDelayState
+{
+    struct Grain
+    {
+        double position;
+        float step, left, right;
+        int age, peak, end;
+    };
+
+    GrainDelayState (const EffectSlotConfig& config, double rate)
+        : line (delayStorageFrames (config, rate)), settings (config.grainDelay),
+          sync (config.delay.sync), sampleRate (static_cast<float> (rate)),
+          dcPole (std::exp (-100.0F * static_cast<float> (detail::pi) / sampleRate))
+    {
+        dry = mixerGain (static_cast<float> (unit (settings.dry, 1.0)));
+        wet = mixerGain (static_cast<float> (unit (settings.wet, 0.4)));
+        feedback = static_cast<float> (unit (settings.feedback, 0.15));
+        tilt = static_cast<float> (unit (settings.tilt, 0.5));
+        width = static_cast<float> (unit (settings.width, 0.4));
+        detune = 1.0F + static_cast<float> (unit (settings.detune, 0.0));
+        const auto semitones = 24.0F * static_cast<float> (unit (settings.pitch, 1.0)) - 12.0F;
+        // The pitch curve approximates exp(x) with six squarings. Exact octaves drift from it.
+        const auto x = (semitones / 12.0F) * std::log (2.0F);
+        pitch = (128.0F + x) / (128.0F - x);
+        for (int i = 0; i < 6; ++i)
+            pitch *= pitch;
+        pitch *= 440.0F;
+        prepareTempo (120.0);
+    }
+
+    void prepareTempo (double bpm) noexcept
+    {
+        bpm = std::isfinite (bpm) && bpm > 0.0 ? std::max (minimumTempo, bpm) : 120.0;
+        if (tempo == bpm || (tempo != 0.0 && ! sync))
+            return;
+        tempo = bpm;
+        const auto [seconds, hz, length] = grainTiming (settings, sync, bpm);
+        delay = seconds * sampleRate;
+        period = hz > 0.0F ? std::max (1.0, std::floor (static_cast<double> (sampleRate / hz)) - 1.0)
+                           : 0.0;
+        countdown = std::min (countdown, period);
+        gain = hz > 0.0F ? std::min (1.0F, (2.0F / hz) * (1.0F / length)) : 0.0F;
+        const auto frames = std::floor (delay);
+        const auto duration = std::min (frames / sampleRate, length);
+        const auto attack = std::max (0.001F, duration * tilt);
+        peak = 1 + static_cast<int> (attack * sampleRate);
+        end = peak + 1 + static_cast<int> (std::max (0.001F, duration - attack) * sampleRate);
+        start = std::min (frames - 0.001F * frames, sampleRate * length);
+        range = frames - start;
+        spread = frames > 0.0F ? (0.5F * seconds / (frames / sampleRate))
+            * static_cast<float> (unit (settings.spread, 0.5)) : 0.0F;
+    }
+
+    float random() noexcept
+    {
+        return std::min (1.0F - std::numeric_limits<float>::epsilon(),
+                         static_cast<float> (generator() >> 16) * 0x1p-32F);
+    }
+
+    void launch() noexcept
+    {
+        // Each pair shares one start jitter. Each grain draws its own position, speed and pan.
+        const auto jitter = 0.001F * random();
+        const auto low = 1.0F / detune;
+        constexpr auto halfPi = static_cast<float> (detail::pi / 2.0);
+        const auto panGain = [this] (float angle)
+        {
+            // Normalize the fourth-order cosine so the opposite channel reaches zero.
+            constexpr auto scale = 1.0 / ((detail::pi * detail::pi / 4.0)
+                * (1.0 - detail::pi * detail::pi / 48.0));
+            const auto square = angle * angle;
+            return gain * (1.0F - square * (static_cast<float> (scale)
+                - static_cast<float> (scale / 12.0) * square));
+        };
+        for (int side = 0; side < 2; ++side)
+        {
+            const auto position = start + range * std::min (1.0F, jitter + 0.999F * spread * random());
+            // Convert the detuned frequency to the read step at the delay line's sample rate.
+            const auto speed = pitch * (low + (detune - low) * random())
+                * (sampleRate / (440.0F * sampleRate));
+            const auto pan = width * random();
+            const auto angle = halfPi * (side == 0 ? pan : 1.0F - pan);
+            if (active < grains.size())
+                grains[active++] = {position, speed, panGain (angle), panGain (halfPi - angle),
+                                    0, peak, end};
+        }
+    }
+
+    void process (float& left, float& right) noexcept
+    {
+        if (period > 0.0 && countdown == 0.0)
+        {
+            launch();
+            countdown = period;
+        }
+        if (countdown > 0.0)
+            --countdown;
+        std::array<float, 2> output {};
+        for (std::size_t i = 0; i < active;)
+        {
+            auto& grain = grains[i];
+            const float window = grain.age < grain.peak
+                ? static_cast<float> (grain.age) / grain.peak
+                : static_cast<float> (grain.end - grain.age) / (grain.end - grain.peak);
+            // Positions refer to the last written sample before this render block.
+            const float offset = delay - static_cast<float> (grain.position);
+            if (offset >= 0.0F)
+            {
+                const auto tap = blockOffset + 1.0 + offset;
+                output[0] += (2.0F * window * grain.left) * static_cast<float> (line.read (0, tap));
+                output[1] += (2.0F * window * grain.right) * static_cast<float> (line.read (1, tap));
+            }
+            grain.position -= grain.step;
+            if (++grain.age == grain.end)
+                grain = grains[--active];
+            else
+                ++i;
+        }
+        if (++blockOffset == grainBlockFrames)
+        {
+            blockOffset = 0;
+            for (std::size_t i = 0; i < active; ++i)
+                grains[i].position -= grainBlockFrames;
+        }
+        const std::array<float, 2> input {finiteSample (left), finiteSample (right)};
+        std::array<float, 2> nextInput {};
+        for (std::size_t ch = 0; ch < 2; ++ch)
+        {
+            const auto sum = input[ch] + feedback * output[ch];
+            const auto filtered = finiteSample (sum - previousInput[ch] + dcPole * previousOutput[ch]);
+            previousInput[ch] = sum;
+            previousOutput[ch] = filtered;
+            // This soft clip has unit slope at zero and a flat slope at both limits.
+            const auto x = std::clamp (filtered * (8.0F / 15.0F), -1.0F, 1.0F);
+            const auto square = x * x;
+            nextInput[ch] = x * (1.875F + square * (-1.25F + 0.375F * square));
+        }
+        line.write (nextInput[0], nextInput[1]);
+        left = finiteSample (dry * input[0] + wet * output[0]);
+        right = finiteSample (dry * input[1] + wet * output[1]);
+    }
+
+    void reset() noexcept
+    {
+        line.reset();
+        generator.seed (1);
+        active = 0;
+        countdown = 0.0;
+        blockOffset = 0;
+        previousInput = previousOutput = {};
+    }
+
+    DelayLine line;
+    GrainDelayConfig settings;
+    bool sync;
+    float sampleRate, dcPole;
+    double tempo = 0.0, period = 0.0, countdown = 0.0;
+    float dry, wet, feedback, width, tilt, detune, pitch;
+    float delay, gain, start, range, spread;
+    int peak, end, blockOffset = 0;
+    std::array<float, 2> previousInput {}, previousOutput {};
+    std::linear_congruential_engine<std::uint64_t, 0x5deece66dULL, 11, 1ULL << 48> generator {1};
+    std::array<Grain, 100> grains {};
+    std::size_t active = 0;
+};
+
 double loopGain (double raw, double fallback) noexcept
 {
     return std::min (0.999, unit (raw, fallback));
@@ -574,24 +767,6 @@ struct DelayState
                     detail::frequencyAngle (cutoff, rate), butterworth);
             }
         }
-        else
-        {
-            const auto& grain = config.grainDelay;
-            timing.length.fill (unit (grain.time, 0.1157894730567932));
-            timing.link = true;
-            dry.fill (mixerGain (static_cast<float> (unit (grain.dry, 1.0))));
-            wet.fill (mixerGain (static_cast<float> (unit (grain.wet, 0.4))));
-            feedback.fill (loopGain (grain.feedback, 0.15));
-            width = unit (grain.width, 0.4);
-            const auto grainRate = 35.0 * unit (grain.rate, 0.2);
-            grainPeriod = grainRate > 0.0 ? rate / grainRate
-                                           : std::numeric_limits<double>::infinity();
-            grainDensity = unit (grain.density, 0.6);
-            grainTilt = unit (grain.tilt, 0.5);
-            grainSpread = unit (grain.spread, 0.5);
-            grainDetune = unit (grain.detune, 0.0);
-            grainPitch = 2.0 * (unit (grain.pitch, 1.0) - 0.5);
-        }
         prepareTempo (120.0);
     }
 
@@ -608,15 +783,7 @@ struct DelayState
             const auto beats = delayBeats[static_cast<std::size_t> (
                 std::round (raw * static_cast<double> (delayBeats.size() - 1)))];
             const auto delay = rate * (timing.sync ? beats * 60.0 / bpm : 2.0 * raw);
-            if (kind == EffectType::GrainDelay)
-            {
-                constexpr double defaultGrainTime = 0.1157894730567932;
-                const auto position = timing.sync ? delay
-                    : rate * (1.0 / 15.0
-                              + 1.8 * std::max (0.0, raw - defaultGrainTime));
-                target[ch] = std::floor (position + 1000.0);
-            }
-            else if (kind == EffectType::ModelDelay && modelType == 2)
+            if (kind == EffectType::ModelDelay && modelType == 2)
                 target[ch] = delay / detail::pi;
             else
             {
@@ -631,46 +798,6 @@ struct DelayState
                 for (auto& value : tap)
                     value *= 1.0 - 0.1 * std::pow (slewAmount, 4.0);
         }
-    }
-
-    std::array<double, 2> grainOutput() noexcept
-    {
-        if (timing.sync)
-            return {};
-        if (grainClock <= 0.0 && grainDensity > 0.0 && std::isfinite (grainPeriod))
-        {
-            auto& grain = grains[nextGrain];
-            nextGrain = (nextGrain + 1) % grains.size();
-            const auto random = [&]
-            {
-                seed = 1664525U * seed + 1013904223U;
-                return static_cast<double> (seed >> 8) / 8388608.0 - 1.0;
-            };
-            grain = {0.0, std::max (2.0, grainPeriod * grainDensity),
-                     std::exp2 (grainPitch + grainDetune * random() / 6.0),
-                     random() * grainSpread, random() * width};
-            grainClock += grainPeriod;
-        }
-        grainClock -= 1.0;
-        std::array<double, 2> output {};
-        double windowSum = 0.0;
-        for (auto& grain : grains)
-        {
-            if (grain.age >= grain.duration)
-                continue;
-            const auto phase = grain.age / grain.duration;
-            const auto peak = 0.1 + 0.8 * grainTilt;
-            const auto shape = phase < peak ? phase / peak : (1.0 - phase) / (1.0 - peak);
-            const auto window = shape * shape * (3.0 - 2.0 * shape);
-            const auto frames = target[0] * (1.0 + 0.5 * grain.offset)
-                + std::max (0.0, grain.step - 1.0) * grain.duration
-                + (1.0 - grain.step) * grain.age++;
-            output[0] += (1.0 - std::max (0.0, grain.pan)) * window * line.read (0, frames);
-            output[1] += (1.0 + std::min (0.0, grain.pan)) * window * line.read (1, frames);
-            windowSum += window;
-        }
-        const auto gain = grainDensity / std::max (1.0, windowSum);
-        return {gain * output[0], gain * output[1]};
     }
 
     // Equator2 model 0 shares one DC state between its left and right samples.
@@ -705,14 +832,11 @@ struct DelayState
 
         const std::array<double, 2> input {finiteValue (left), finiteValue (right)};
         std::array<double, 2> delayed {};
-        if (kind == EffectType::GrainDelay)
-            delayed = grainOutput();
-        else
-            for (std::size_t ch = 0; ch < 2; ++ch)
-            {
-                tap[ch] += (target[ch] - tap[ch]) * tapSpeed;
-                delayed[ch] = line.read (ch, tap[ch]);
-            }
+        for (std::size_t ch = 0; ch < 2; ++ch)
+        {
+            tap[ch] += (target[ch] - tap[ch]) * tapSpeed;
+            delayed[ch] = line.read (ch, tap[ch]);
+        }
 
         std::array<double, 2> next = input;
         if (kind == EffectType::ModelDelay)
@@ -747,9 +871,6 @@ struct DelayState
                     next[ch] = (driveGain / driveSlope) * std::tanh (driveSlope * next[ch]);
             }
         }
-        else
-            for (std::size_t ch = 0; ch < 2; ++ch)
-                next[ch] += feedback[ch] * delayed[ch];
         line.write (next[0], next[1]);
         if (kind == EffectType::ModelDelay && ! pingPong)
         {
@@ -772,10 +893,6 @@ struct DelayState
         tap = target;
         lowHistory = highHistory = toneHistory = {};
         modelInputDcState = modelOutputDcState = 0.0;
-        grains = {};
-        seed = 1;
-        grainClock = 0.0;
-        nextGrain = 0;
     }
 
     DelayLine line;
@@ -790,16 +907,6 @@ struct DelayState
     detail::Biquad lowPass, highPass, tone;
     std::array<detail::Biquad::History, 2> lowHistory {}, highHistory {}, toneHistory {};
     double modelDcCoefficient = 0.0, modelInputDcState = 0.0, modelOutputDcState = 0.0;
-    struct Grain
-    {
-        double age, duration, step, offset, pan;
-    };
-    std::array<Grain, 4> grains {};
-    double grainPeriod = 1.0, grainClock = 0.0;
-    double grainDensity = 0.0, grainTilt = 0.5, grainSpread = 0.5, grainDetune = 0.0;
-    double grainPitch = 0.0;
-    std::size_t nextGrain = 0;
-    std::uint32_t seed = 1;
 };
 
 struct ReverbDelayLine
@@ -1186,6 +1293,7 @@ struct SlotState
     std::array<detail::Biquad, 2> combTone;
     std::array<detail::Biquad::History, 4> combToneHistory {};
     std::unique_ptr<DelayState> delay;
+    std::unique_ptr<GrainDelayState> grainDelay;
 
     void configure (const EffectSlotConfig& config, double sampleRate)
     {
@@ -1239,8 +1347,10 @@ struct SlotState
             }
             case EffectType::SimpleDelay:
             case EffectType::ModelDelay:
-            case EffectType::GrainDelay:
                 delay = std::make_unique<DelayState> (config, sampleRate);
+                break;
+            case EffectType::GrainDelay:
+                grainDelay = std::make_unique<GrainDelayState> (config, sampleRate);
                 break;
             case EffectType::UtilityGain:
                 utilityGain = std::max (0.0F, config.utilityGain);
@@ -1324,10 +1434,14 @@ struct SlotState
                 break;
             case EffectType::SimpleDelay:
             case EffectType::ModelDelay:
-            case EffectType::GrainDelay:
                 delay->prepareTempo (bpm);
                 for (std::size_t frame = 0; frame < frames; ++frame)
                     delay->process (left[frame], right[frame]);
+                break;
+            case EffectType::GrainDelay:
+                grainDelay->prepareTempo (bpm);
+                for (std::size_t frame = 0; frame < frames; ++frame)
+                    grainDelay->process (left[frame], right[frame]);
                 break;
             case EffectType::UtilityGain:
                 for (std::size_t frame = 0; frame < frames; ++frame)
@@ -1363,6 +1477,8 @@ struct SlotState
         combToneHistory = {};
         if (delay)
             delay->reset();
+        if (grainDelay)
+            grainDelay->reset();
     }
 };
 } // namespace
