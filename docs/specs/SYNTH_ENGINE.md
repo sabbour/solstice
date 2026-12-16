@@ -24,7 +24,7 @@ The Solstice engine compiles the immutable preset document before audio starts. 
 
 The compiler reports a blocked preset when it cannot resolve a required asset or a required sound rule. The active audio engine keeps the last sound until a new compiled preset is ready. The application then swaps the completed runtime state at a safe audio boundary.
 
-After an upgrade, Solstice plays supported connections from Keytracking, Note On Randomise, Multi-mod and Note On Flip Flop. The [live connection matrix](MODULATION_SOURCES.md#live-connection-matrix) distinguishes source support from support for a particular destination.
+After an upgrade, Solstice plays supported connections from Keytracking, Note On Randomise, Multi-mod and Note On Flip Flop. The [live connection matrix](MODULATION_SOURCES.md#live-connection-matrix) distinguishes source support from support for a particular destination. The [Amp Envelope inputs](#live-amp-envelope-inputs) show which pairs control the rise, tail and level of each note.
 
 An inherited pair outside live support can keep a known destination at its stored setting. It adds no offset and leaves other live connections intact. A setting of an inactive source or effect type receives no write. The [empty endpoint and curve rules](#empty-endpoints-and-curves) define which slots make no connection. Unknown endpoints, invalid curves and new unsupported connections stop compilation.
 
@@ -129,6 +129,7 @@ output = y0 + (y1 - y0) * f
 Here `^` means exponentiation. Zero gives a straight line. On a rising segment, positive coefficients delay the rise and negative coefficients advance it. A vertical segment and the final point have no outgoing interval of positive width, so their coefficients add no bend.
 
 For an MPE source, the Expression output feeds the route curve. The engine multiplies the route output by the signed stored `weight` once. The destination then applies its existing range and sum rules. The amount scale of the MOD MATRIX display does not rescale the stored weight.
+
 ### Amp Envelope playback
 
 In [AMP ENV](EDITOR_UI.md#lower-workspace), you can change how fast a note rises, how it repeats and how it ends. Each note follows its own envelope, even when two MPE channels play the same pitch. The six sources of that note follow the same shape. Each output route receives the envelope with Level and Strike applied once.
@@ -151,6 +152,80 @@ With **SYNC** off, Attack and Decay use the [free times](FIELD_VALUES.md#envelop
 The [editor](PRESET_LIBRARY.md#edit-and-save) keeps the same field permissions for supported older presets and format 2.0.11. A mode change preserves inactive values. An unsupported value names the field and leaves the previous sound active. Opening and playing a preset preserve its bytes. A no-edit save preserves unknown bytes, including during an explicit format upgrade.
 
 The [Amp Envelope design](../design/amp-envelope-compatibility.md) covers [#297](https://github.com/sabbour/solstice/issues/297), [#298](https://github.com/sabbour/solstice/issues/298) and [#299](https://github.com/sabbour/solstice/issues/299). Acceptance requires an audible comparison for each control, a clock change during a note and a clean restart after voice theft. Each installed case must compile, resolve its active assets and render audio through the common audit.
+
+### Live Amp Envelope inputs
+
+You can use a macro to change the rise and tail of a chord. Press can shorten the rise of one note while Strike sets its level. These are playback targets for [#274](https://github.com/sabbour/solstice/issues/274) in both native players. [#314](https://github.com/sabbour/solstice/pull/314) added slope, repeat and sync behavior to the envelope itself.
+
+The [audit](../../test-data/equator2-2.0.11/evidence/preset-audit.md#existing-route-work) counted ten Macro to Attack failures, four Macro to Release failures and four Press to Attack failures. It counted the first error per file. Dark Tunnels has both Macro routes. The two Macro to Envelope Sustain failures concern `Envelope 4:2` in Complex Ambience. They give no evidence for Amp Sustain.
+
+#### Which pairs play
+
+The columns give the [destination indexes](../../test-data/equator2-2.0.11/evidence/mpe-init-route-indexes/README.md) after `Amp Envelope`. In the [native compiler at `c4a391ea`](https://github.com/sabbour/solstice/blob/c4a391ea2115989c6c61a770d9b721fa568003c9/src/synth/RuntimePreset.cpp#L1483-L1668), **Live** means that the pair drives the destination for supported source settings. **Missing** means that the compiler rejects a current pair. Neither a recognized ID nor an inherited fallback proves playback.
+
+| Stored source | Attack `:0` | Release `:3` | Sustain `:2` | Level `:4` |
+| --- | --- | --- | --- | --- |
+| `Macro:2` (Macro 3) | Live | Missing | Missing | Missing |
+| `Macro:0`, `Macro:1`, `Macro:3`, `Macro:4` | Missing | Missing | Missing | Missing |
+| `Press N:0` (1–4) | Missing | Missing | Missing | Missing |
+| `Strike 1:0` | Missing | Missing | Missing | Live |
+| `Strike N:0` (2–4) | Missing | Missing | Missing | Missing |
+| `Keytracking N:0` (1–4), `Note On Randomise N:0` (1–4), `Multi-mod N:0` (1–2), `Note On Flip Flop 1:0` | Missing | Missing | Missing | Live |
+| `Slide N:0` (1–4), `Glide N:0` (1–4), `Lift N:0` (1–4), `Glidetracking:0` | Missing | Missing | Missing | Missing |
+| `Envelope N:0` (2–5), `LFO N:0` (1–5), `Math N:0` (1–4) | Missing | Missing | Missing | Missing |
+| `Amp Envelope:0` (feedback) | Missing | Missing | Missing | Missing |
+
+All five macros and all four Press and Strike lanes must drive each of the four destinations. The same rules apply to the other independent sources in the table. Each pair needs a valid source mode and its own audio proof. The [source limits](MODULATION_SOURCES.md#native-implementation-gates) still apply. An unknown mode cannot use a default waveform or another lane.
+
+As a source, `Amp Envelope:0` supplies the finished envelope. As a destination, it means Attack. A direct or indirect return to the same envelope needs a measured feedback rule. Until then, the pair stays unsupported. Decay `:1` and Pluck controls `:5` and `:6` remain separate destinations.
+
+#### How the inputs combine
+
+At each frame, the engine processes events in input order before it reads the sources. The five [macro values](SOLSTICE_VST3.md#automate-performance-controls) apply to all voices from the start of the host block. `Macro:0` through `Macro:4` select Macro 1, Macro 2, Macro 3, X and Y in that order. Each voice reads its own note sources once for all six slots. A numbered gesture uses its own Expression curve before the route curve. `Glidetracking:0` stays distinct from the numbered Glide lanes.
+
+For each destination, the engine sums [signed offsets](MODULATION_SOURCES.md#apply-a-connection) in `MODMATRIX` order. Each nonzero route uses its unipolar or bipolar transfer and stored weight once. Keytracking Scale multiplies the sum before addition to the stored base. Keytracking limits follow the addition. The engine then clamps once to `[0,1]`. A base of `0.8` with offsets `+0.4` and `−0.3` gives `0.9` on every frame.
+
+The resulting value `v` controls one part of the note:
+
+| Destination | Response |
+| --- | --- |
+| Attack | Free time is `0.0001 + 31.9999 × v²` seconds. With Sync on, the nearest integer to `28 × v` selects the [beat division](../../test-data/equator2-2.0.11/evidence/amp-envelope-compatibility/README.md#bpm-sync). Ties round up. Index zero takes one frame. Other divisions take `60 × beats / BPM` seconds. |
+| Release | Time is `0.005 + 31.995 × v²` seconds in both Sync states. A change during Release changes the remaining time. |
+| Sustain | Decay moves from one toward the current `v` at its current curve position. A held plateau follows `v` directly. |
+| Level | The unscaled envelope times `v` feeds the direct path, output routes and Granular Scan Rate. Level stays live through Pluck and Release. |
+
+When a duration changes, the engine keeps the slope, fractional progress and any remaining hold or delay. It emits the current level before the next increment. A tempo change affects synced Attack and Decay from the first frame of the block. The [output timing rules](#route-and-modulate-sound) apply after conversion. An input alone never adds a minimum ramp, onset hold or release grid.
+
+An output route uses its own curve instead of a second envelope gain. On the direct path, a live Strike to Level route replaces the default velocity multiplier. Strike to Attack alone keeps that multiplier. A zero base Level still needs the source assets because a route can raise it.
+
+#### Which note changes
+
+Strike keeps the note-on velocity. Press follows channel pressure on held notes of that channel. At note-off, the voice retains the last pressure and takes Lift from the release velocity. Each of these three inputs uses the MIDI value divided by 127 before Expression. A new note on that channel cannot change the old tail. Lift cannot move a completed Attack.
+
+At note-off, ADS-R captures the current unscaled envelope for Release. Later Sustain changes cannot move the tail. ADS-PR returns from one Pluck to the captured value before Release. ADR uses the Decay endpoint for automatic Release. A later Lift can change the remaining time but cannot restart Release.
+
+ADADR starts each repeat at the current Decay endpoint with the latest Attack and no new onset hold. A zero Sustain or Level never frees a held looping voice. Note-off stops the loop even at a boundary. The voice starts Release at its current unscaled value.
+
+A new strike first selects a held voice with the same origin, channel and key. Otherwise it takes a free slot or steals the oldest serial. The new serial starts with fresh expression, offsets, stage, loop and delays. A note-off for a different identity cannot end the replacement. The latest strike owns the next matching note-off, including a zero-velocity note-on.
+
+[All Notes Off and All Sound Off](SOLSTICE_VST3.md#play-midi-and-mpe) release and clear the affected voices, respectively. Reset clears all voices. A compatible live edit keeps each continuing voice and its progress without another strike. A mode change applies to the next note.
+
+#### Edit and save
+
+The [matrix, pop-up and ring](EDITOR_UI.md#right-click-modulation-pop-up) share the same routes. In an editable preset, you can add or remove a supported pair and edit its amount or curve. The four knobs keep their base values and show live movement. Amount shows `100 × weight`. Read-only presets disable edits. An unavailable pair shows the reason and offers no new connection.
+
+The [upgrade](PRESET_FORMAT.md#imported-preset-path) from `2.0.6` through `2.0.10` plays supported pairs exactly like `2.0.11`. An unsupported inherited pair between known endpoints contributes nothing to the sum. An amount or curve edit retains the pair. Replacing an endpoint or reopening a saved current copy requires current validation.
+
+The [curve and endpoint rules](#empty-endpoints-and-curves) still apply. A rejection names the route number and both endpoints and keeps the accepted sound. Undo to the opened state and a no-edit save preserve the original bytes. Playback never writes voice state or live values to the preset.
+
+#### Audio proof for each pair
+
+1. A steady Dry tone uses the same preset, assets, events and tempo in Equator2 and Solstice. Each pair needs an [audible-pass](../design/differential-parity.md#decide-the-case-outcome) against a zero-weight control. Scalar results include readback, onset, quarter-stage levels, Sustain RMS, peak, loop periods, Pluck timing, tail end and the first failed metric.
+2. Positive, negative, bent and stepped routes give the expected movement. Opposing routes test both clamps and cancellation. Zero weight matches removal. Direct and routed output tests detect double gain. A change during Attack or Release changes the remaining duration without another onset.
+3. Two member channels play the same pitch with different velocities and pressure. Each voice matches its isolated render. All four modes cover early release, boundary release, voice theft and reset. A curved loop crosses a division boundary and a 120 to 60 BPM change. Release and Pluck keep their free times.
+4. Native repeats match sample for sample across irregular splits at frames 511, 512 and 513 with the same event and clock timeline. Rejected edits keep the held sound. A supported inherited pair and its reopened copy sound alike and preserve unknown bytes.
+5. The common audit checks Dark Tunnels, A Billion Light Years and Veridis Quo - Arpeggiator. Balcony (`2.0.9`, route 2) tests `Macro:0` to Sustain. Dreaming of Bali (`2.0.11`, route 1) tests `Lift 2:0` to Release. Creep Bell checks the existing Macro 3 and Strike 1 routes. Each result needs resolved assets, finite audible audio and measured movement. A later blocker stays visible.
+
 ### Process voices and effects
 
 The engine honors the preset voice mode, polyphony, portamento, and pitch rules. One voice owns its source phase, envelope state, MPE values, and local modulation values. The engine processes each block in this order:
