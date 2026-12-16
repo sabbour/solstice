@@ -106,7 +106,7 @@ During an upgrade, the editor tracks the original modulation source and destinat
 
 You can play an older sound without converting the file on disk. Solstice reads the original root `version` before it interprets a field. Formats `2.0.6`, `2.0.7`, `2.0.8`, `2.0.9`, and `2.0.10` use an editable `2.0.11` copy in memory. A `2.0.11` file goes straight to current validation. Other versions have no native upgrade.
 
-The [import design](../design/preset-import-compatibility.md) covers issues #300 through #304. The rules below distinguish a stored number, an empty string, a missing attribute, and a missing record. Only a stored number supplies an explicit value. In particular, zero never requests a default.
+The [import design](../design/preset-import-compatibility.md) covers issues #300 through #305. A stored number supplies an explicit value, including zero. An empty string, a missing attribute, and a missing record have different meanings.
 
 #### Stored numbers
 
@@ -148,11 +148,15 @@ An older file can store an initial Math value and a later value for the same ID.
 | `2.0.6`, `2.0.9` | `Math N Quantise Resolution`, where `N` is 1 through 4 |
 | `2.0.9` | `Math 1 Mode`, `Math 1 Lag Amount`, `Math 1 Source 1 Amount` |
 
-The editable copy keeps the winning record at its own position. Both records must have exactly one `id` and one `value` and no other attributes. A third occurrence, another repeated ID, or a duplicate in `2.0.11` fails. A pair with a malformed number fails even when the other value is valid. This rule does not merge routes.
+The editable copy keeps the winning record at its own position. Both records must have exactly one `id` and one `value` and no other attributes. Each listed ID can form one pair independently. A third occurrence, an unlisted collision, or a duplicate in `2.0.11` fails. A malformed number in either record invalidates the pair. This rule does not merge routes.
+
+#### Repeated sampler offsets
+
+[The Dark Choir Standard](https://github.com/sabbour/solstice/issues/305) in `2.0.9` repeats `Source 3 Sampler Start Offset` and `Source 4 Sampler Start Offset`. Each pair has equal values. The MPE file has one record per ID. Solstice rejects these collisions with `duplicate-param` until a [host comparison](../design/preset-import-compatibility.md#6-sampler-offsets-305) establishes the supported form. The Math rule never applies to sampler offsets.
 
 #### Empty values in 2.0.9
 
-Some effect settings in `2.0.9` contain `value=""`. The following exact IDs and slot types select the Solstice compatibility defaults. The [effect defaults](../../src/preset/StructuralDefaults.inc) supply the setting tokens. The empty slot stays off.
+Some effect settings in `2.0.9` contain `value=""`. The following exact IDs and slot types select the Solstice compatibility defaults. The [effect defaults](../../src/preset/StructuralDefaults.inc) supply the setting tokens. The empty slot stays off. The [host comparison](../design/preset-import-compatibility.md#4-empty-effect-values-303) compares these tokens with explicit zero and an omitted record.
 
 | ID | Required `Effect N Type` in the same slot | Replacement token |
 | --- | --- | --- |
@@ -169,7 +173,7 @@ The `2.0.11` FM Pluck templates use `<PARAM id="Lift Mapping Coef"/>` and twelve
 
 The template form has all 13 distinct ID-only records, once each, in any order. The three unnumbered Pressure, Strike, and Pitch Bend fields still require numbers when present. Recognition uses the document structure so that a copy or a restored project works without the template folder. A partial set, a repeated ID, an extra attribute on a placeholder, or another valueless `PARAM` fails.
 
-Each placeholder means an absent optional coefficient. It contributes no adjustment and never replaces an Expression curve. Solstice preserves the tag and supplies no editable value span. It never inserts `value="0"` on save.
+Each placeholder means an absent optional coefficient. It contributes no adjustment and never replaces an Expression curve. Solstice preserves the tag and supplies no editable value span. The ID stays occupied, so an edit cannot add a second record or supply a value. Solstice never inserts `value="0"` on save.
 
 #### File and error contracts
 
@@ -210,7 +214,7 @@ Each `CONNECTION` has one `CURVE_STATE`. The empty form is `<CURVE_STATE/>`. A p
 
 Each endpoint has the form `name:index`. The name includes the instance where applicable, as in `Source 1:4`. The index uses unsigned decimal digits. Solstice compares the full stored IDs, including case and spaces. The [route index evidence](../../test-data/equator2-2.0.11/evidence/mpe-init-route-indexes/README.md) identifies settings. `No Modulation:0` identifies an empty endpoint, not a setting that the editor can select.
 
-The parser requires `source`, `dest`, and `weight` on a connection and `x` and `y` on a node. The decimal form for `weight`, `x`, `y`, and a present `coef` is `-?[0-9]+(\.[0-9]+)?` for the whole token. A missing required attribute, invalid number, or broken tag structure gives a parse error at the source span. An unknown endpoint or an unsupported curve shape stays in the document. The [native compiler](SYNTH_ENGINE.md#route-and-expression-curves) decides whether the preset can play.
+The parser requires `source`, `dest`, and `weight` on a connection and `x` and `y` on a node. An imported `weight` uses the [stored number grammar](#stored-numbers). The entire `x`, `y`, or `coef` token must match `-?[0-9]+(\.[0-9]+)?`. A missing required attribute, invalid number, or broken tag structure gives a parse error at the source span. An unknown endpoint or an unsupported curve shape stays in the document. The [native compiler](SYNTH_ENGINE.md#route-and-expression-curves) decides whether the preset can play.
 
 Each edit owns the span of one connection, one curve node, or one scalar attribute. Add and remove operations keep the order of the other connections. An amount edit keeps the curve nodes in order.
 
