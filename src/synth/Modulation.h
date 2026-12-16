@@ -107,7 +107,11 @@ enum class RuntimeModulationDestination
     MultiModFrequency,
     MultiModLevel,
     AmpEnvelopeRelease,
-    AmpEnvelopeSustain
+    AmpEnvelopeSustain,
+    LfoLevel,
+    LfoFrequency,
+    MathSource1,
+    EnvelopeSustain
 };
 
 /** Selects how Keytracking combines with another destination contribution. */
@@ -164,6 +168,7 @@ struct RuntimeLfo
     enum class Shape { Square, SawRise, SawFall, Sine, Triangle, Random, SampleHold };
     Shape shape = Shape::Square;
     bool trigger = true;
+    bool sync = false;
     bool bipolar = false;
     float frequency = 0.5F;
     float level = 1.0F;
@@ -181,6 +186,7 @@ struct RuntimeMath
     Mode mode = Mode::Add;
     float first = 0.0F;
     float second = 0.0F;
+    float scale = 0.5F;
     float lag = 0.05F;
     float quantise = 0.25F;
 };
@@ -278,6 +284,12 @@ struct EnvelopeSettings
  * division. A nonfinite or nonpositive tempo selects 120 BPM. It cannot fail.
  */
 [[nodiscard]] double syncedEnvelopeSeconds (double raw, double tempoBpm) noexcept;
+
+/**
+ * Returns the measured 17-step musical division for one normalized control.
+ * The value selects the nearest entry from a 128th note to two beats.
+ */
+[[nodiscard]] double modulationSyncBeats (double raw) noexcept;
 
 /** One note owns this envelope. A new note starts with a fresh value. */
 class VoiceEnvelope

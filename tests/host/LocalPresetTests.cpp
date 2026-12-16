@@ -46,7 +46,14 @@ Render render(host::LiveAudioEngine& engine, bool expression = false,
     {
         juce::MidiBuffer midi;
         if (index == 0)
+        {
             midi.addEvent(juce::MidiMessage::noteOn(2, 60, static_cast<juce::uint8>(100)), 0);
+            if (expression)
+            {
+                midi.addEvent(juce::MidiMessage::controllerEvent(2, 74, 127), 0);
+                midi.addEvent(juce::MidiMessage::channelPressureChange(2, 120), 0);
+            }
+        }
         if (strikes > 1 && index > 0 && index < strikes * 16
             && index % 16 == 0)
             midi.addEvent(juce::MidiMessage::noteOn(2, 60, static_cast<juce::uint8>(100)), 0);
@@ -284,6 +291,99 @@ TEST_CASE("each expression and macro route changes the installed bass or bell so
                  {19, "Macro:3", "Effect 5:14"}, {20, "Macro:4", "Effect 5:16"},
                  {21, "Slide 1:0", "Effect 9:57"}, {23, "Slide 1:0", "Filter 1:0"},
                  {25, "Macro:0", "Filter 2:0"}}, true);
+}
+
+TEST_CASE("installed historical live connection groups move past the first failure")
+{
+    const auto publicDocuments = solstice::win::knownFolder(
+        solstice::win::KnownFolder::PublicDocuments);
+    if (! publicDocuments.status.ok)
+        std::exit(77);
+    const auto library = publicDocuments.path / "ROLI" / "Equator2" / "Factory Library";
+    const auto packs = publicDocuments.path / "ROLI" / "Soundpacks";
+    struct Case
+    {
+        std::filesystem::path path;
+        const char* source;
+        const char* destination;
+    };
+    const std::array cases {
+        Case {packs / "Granular Motion" / "Equator2" / "Presets" / "MPE"
+                  / "Dark Tunnels.equatorpreset",
+              "Macro:0", "Amp Envelope:0"},
+        Case {packs / "Granular Motion" / "Equator2" / "Presets" / "MPE"
+                  / "Ice Cave Pad.equatorpreset",
+              "Press 1:0", "Math 1:0"},
+        Case {library / "Preset Templates" / "MPE"
+                  / "Granular Basic Scan.equatorpreset",
+              "Slide 1:0", "LFO 1:1"},
+        Case {library / "Preset Templates" / "MPE"
+                  / "Acoustic Guitar.equatorpreset",
+              "LFO 1:0", "Source 1:2"},
+        Case {packs / "Granular Motion" / "Equator2" / "Presets" / "MPE"
+                  / "Myrasmic Slide.equatorpreset",
+              "Macro:0", "LFO 2:1"},
+        Case {packs / "Granular Motion" / "Equator2" / "Presets" / "MPE"
+                  / "A Billion Light Years.equatorpreset",
+              "Macro:0", "Amp Envelope:3"},
+        Case {packs / "Veridis Quo" / "Equator2" / "Presets" / "MPE"
+                  / "Veridis Quo - Arpeggiator.equatorpreset",
+              "Press 1:0", "Amp Envelope:0"},
+        Case {packs / "Granular Motion" / "Equator2" / "Presets" / "MPE"
+                  / "Complex Ambience.equatorpreset",
+              "Macro:0", "Envelope 4:2"},
+        Case {packs / "Granular Motion" / "Equator2" / "Presets" / "MPE"
+                  / "Grandiose Granulation Pad.equatorpreset",
+              "Macro:3", "LFO 3:0"},
+        Case {packs / "Granular Motion" / "Equator2" / "Presets" / "MPE"
+                  / "Percussionista.equatorpreset",
+              "Macro:3", "Source 1:0"},
+        Case {packs / "Granular Motion" / "Equator2" / "Presets" / "MPE"
+                  / "Granular Piano.equatorpreset",
+              "Macro:3", "Multi-mod 1:1"}};
+    for (const auto& item : cases)
+    {
+        INFO(item.path.filename().u8string());
+        auto bytes = readFile(item.path);
+        if (! bytes)
+            std::exit(77);
+        const auto document = sessionDocument(std::move(*bytes));
+        REQUIRE(document != nullptr);
+        const auto route = std::find_if (
+            document->connections().begin(), document->connections().end(),
+            [&item] (const preset::ModMatrixConnection& connection)
+            {
+                return connection.source == item.source
+                    && connection.destination == item.destination;
+            });
+        REQUIRE(route != document->connections().end());
+        const auto routeNumber = static_cast<std::size_t>(
+            route - document->connections().begin()) + 1;
+        auto compiled = host::compilePresetEngine(*document, 48000.0);
+        if (! compiled.ok())
+        {
+            const auto target = "Modulation route " + std::to_string(routeNumber)
+                + " (" + item.source + " to " + item.destination + ")";
+            CHECK_MESSAGE(compiled.error.find(target) == std::string::npos,
+                          compiled.error);
+            MESSAGE(item.path.filename().u8string() << ": " << compiled.error);
+            continue;
+        }
+        const auto reference = render(*compiled.engine, true, 2);
+        REQUIRE(reference.finite);
+        REQUIRE(reference.rms > 1.0e-4);
+
+        auto plan = preset::planModMatrixWeight(
+            *document, routeNumber - 1, "0.0");
+        REQUIRE(plan.valid());
+        const auto muted = preset::apply(*document, std::move(plan.plan));
+        REQUIRE(muted.valid());
+        auto control = host::compilePresetEngine(*muted.document, 48000.0);
+        REQUIRE_MESSAGE(control.ok(), control.error);
+        const auto controlRender = render(*control.engine, true, 2);
+        REQUIRE(controlRender.finite);
+        CHECK(reference.hash != controlRender.hash);
+    }
 }
 
 TEST_CASE("older presets with curved and inactive routes compile and play")

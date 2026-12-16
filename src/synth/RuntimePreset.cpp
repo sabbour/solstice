@@ -918,14 +918,14 @@ bool compileLfoLane (
     {
         return value && (*value == 0.0F || *value == 1.0F);
     };
-    if (! toggle (sync) || *sync != 0.0F || ! toggle (trigger)
+    if (! toggle (sync) || ! toggle (trigger)
         || ! unit (frequency) || ! unit (fade) || ! unit (level)
         || ! toggle (polarity) || ! shape || *shape != std::floor (*shape)
         || *shape < 0.0F || *shape > 6.0F)
         return false;
     runtime = {
         static_cast<RuntimeLfo::Shape> (static_cast<int> (*shape)),
-        *trigger > 0.5F, *polarity > 0.5F, *frequency, *level,
+        *trigger > 0.5F, *sync > 0.5F, *polarity > 0.5F, *frequency, *level,
         0.0001F + 4.9999F * *fade};
     return true;
 }
@@ -941,6 +941,7 @@ bool compileMathLane (
     const auto mode = raw ("Mode");
     const auto first = raw ("Source 1 Amount");
     const auto second = raw ("Source 2 Amount");
+    const auto scale = raw ("Scale Factor");
     const auto lag = raw ("Lag Amount");
     const auto quantise = raw ("Quantise Resolution");
     const auto unit = [] (const std::optional<float>& value)
@@ -948,11 +949,12 @@ bool compileMathLane (
         return value && *value >= 0.0F && *value <= 1.0F;
     };
     if (! mode || *mode != std::floor (*mode) || *mode < 0.0F || *mode > 6.0F
-        || ! unit (first) || ! unit (second) || ! unit (lag) || ! unit (quantise))
+        || ! unit (first) || ! unit (second) || ! unit (scale)
+        || ! unit (lag) || ! unit (quantise))
         return false;
     runtime = {
         static_cast<RuntimeMath::Mode> (static_cast<int> (*mode)),
-        *first, *second, *lag, *quantise};
+        *first, *second, *scale, *lag, *quantise};
     return true;
 }
 
@@ -1583,6 +1585,20 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             && number (parameters, "LFO 1 BPM Sync Enabled") == 0.0
             && number (parameters, "LFO 1 Fade") == 0.0;
     };
+    const auto legacyLfoCoarse = triggeredTriangle()
+        && std::any_of (
+            document.connections().begin(), document.connections().end(),
+            [&runtime] (const preset::ModMatrixConnection& connection)
+            {
+                if (connection.source != "LFO 1:0")
+                    return false;
+                const auto target = slotDestination (
+                    connection.destination, ":1");
+                return target
+                    && runtime.sources[*target].config.source
+                        == SourceType::Granular
+                    && ! runtime.sources[*target].config.updateGrainPitch;
+            });
     std::set<std::pair<std::string_view, std::string_view>> routes;
     std::array<bool, 4> keytrackingCompiled {};
     std::array<bool, 2> multiModCompiled {};
@@ -1623,6 +1639,14 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             connection.destination, ":0", "Multi-mod ");
         const auto multiLevel = slotDestination (
             connection.destination, ":1", "Multi-mod ");
+        const auto lfoFrequency = slotDestination (
+            connection.destination, ":0", "LFO ");
+        const auto lfoLevel = slotDestination (
+            connection.destination, ":1", "LFO ");
+        const auto mathSource1 = slotDestination (
+            connection.destination, ":0", "Math ");
+        const auto envelopeSustain = slotDestination (
+            connection.destination, ":2", "Envelope ");
         const auto ampInput = indexedAmpSource (connection.source);
         const auto ampOutput = ampDestination (connection.destination);
         if (ampInput && ampOutput)
@@ -1630,6 +1654,34 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             source = ampInput->kind;
             sourceTarget = ampInput->target;
             destination = *ampOutput;
+        }
+        else if (ampInput && envelopeSustain
+                 && *envelopeSustain >= 1 && *envelopeSustain < 5)
+        {
+            source = ampInput->kind;
+            sourceTarget = ampInput->target;
+            destination = RuntimeModulationDestination::EnvelopeSustain;
+            target = *envelopeSustain - 1;
+        }
+        else if (ampInput && (lfoFrequency || lfoLevel)
+                 && lfoFrequency.value_or (lfoLevel.value_or (5)) < 5
+                 && ! (connection.source == "Slide 1:0"
+                       && connection.destination == "LFO 1:1"
+                       && legacyLfoCoarse))
+        {
+            source = ampInput->kind;
+            sourceTarget = ampInput->target;
+            destination = lfoFrequency
+                ? RuntimeModulationDestination::LfoFrequency
+                : RuntimeModulationDestination::LfoLevel;
+            target = lfoFrequency.value_or (lfoLevel.value_or (0));
+        }
+        else if (ampInput && mathSource1 && *mathSource1 < 4)
+        {
+            source = ampInput->kind;
+            sourceTarget = ampInput->target;
+            destination = RuntimeModulationDestination::MathSource1;
+            target = *mathSource1;
         }
         else if (connection.source == "Amp Envelope:0" && output)
         {
@@ -1668,12 +1720,13 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             source = RuntimeModulationSource::Slide;
             destination = RuntimeModulationDestination::Filter1Cutoff;
         }
-        else if (connection.source == "Slide 1:0" && connection.destination == "LFO 1:1" && triggeredTriangle())
+        else if (connection.source == "Slide 1:0" && connection.destination == "LFO 1:1"
+                 && legacyLfoCoarse)
         {
             source = RuntimeModulationSource::Slide;
             destination = RuntimeModulationDestination::Lfo1Level;
         }
-        else if (connection.source == "LFO 1:0" && targetSource && triggeredTriangle()
+        else if (connection.source == "LFO 1:0" && targetSource && legacyLfoCoarse
                  && runtime.sources[*targetSource].config.source == SourceType::Granular
                  && ! runtime.sources[*targetSource].config.updateGrainPitch)
         {
@@ -1747,14 +1800,15 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             destination = RuntimeModulationDestination::SourceCoarse;
             target = *targetSource;
         }
-        else if (native
+        else if ((native || ampInput)
                  && (output || volume || sourceFine || sourcePan || wavetable
                      || connection.destination == "Amp Envelope:4"
                      || connection.destination == "Filter 1:0"
                      || sourceSend || (filter1Send && filter1Send->first == 0)))
         {
-            source = native->kind;
-            sourceTarget = native->target;
+            const auto input = native ? *native : *ampInput;
+            source = input.kind;
+            sourceTarget = input.target;
             if (output)
                 destination = *output;
             else if (connection.destination == "Amp Envelope:4")
@@ -1866,6 +1920,59 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             if (! connection.inherited)
                 result.diagnostics.push_back ({RuntimePresetError::UnsupportedEnvelope2Rule, 0, {}, 0, 0, envelopeField});
             continue;
+        }
+        if (destination == RuntimeModulationDestination::LfoLevel
+            || destination == RuntimeModulationDestination::LfoFrequency)
+        {
+            if (target >= lfoCompiled.size()
+                || (! lfoCompiled[target]
+                    && ! compileLfoLane (
+                        parameters, target, runtime.noteSources->lfos[target])))
+            {
+                result.diagnostics.push_back ({
+                    RuntimePresetError::UnsupportedModulationRule, 0, {}, 0, route + 1});
+                continue;
+            }
+            lfoCompiled[target] = true;
+            runtime.noteSources->lfoCompiled[target] = true;
+        }
+        if (destination == RuntimeModulationDestination::MathSource1)
+        {
+            if (target >= mathCompiled.size()
+                || (! mathCompiled[target]
+                    && ! compileMathLane (
+                        parameters, target, runtime.noteSources->maths[target])))
+            {
+                result.diagnostics.push_back ({
+                    RuntimePresetError::UnsupportedModulationRule, 0, {}, 0, route + 1});
+                continue;
+            }
+            mathCompiled[target] = true;
+            runtime.noteSources->mathCompiled[target] = true;
+        }
+        if (destination == RuntimeModulationDestination::EnvelopeSustain)
+        {
+            if (target >= envelopeCompiled.size()
+                || (! envelopeCompiled[target]
+                    && ! [&]
+                    {
+                        std::string rejected;
+                        const auto envelope = compileEnvelope (
+                            parameters,
+                            "Envelope " + std::to_string (target + 2) + " ",
+                            false, rejected);
+                        if (! envelope)
+                            return false;
+                        runtime.noteSources->envelopes[target] = *envelope;
+                        return true;
+                    }()))
+            {
+                result.diagnostics.push_back ({
+                    RuntimePresetError::UnsupportedModulationRule, 0, {}, 0, route + 1});
+                continue;
+            }
+            envelopeCompiled[target] = true;
+            runtime.noteSources->envelopeCompiled[target] = true;
         }
         if (source == RuntimeModulationSource::Keytracking)
         {
@@ -2423,11 +2530,41 @@ PresetProcessor::modulationFrames (
         }
         frame.glideTracking = voice.glide;
 
+        const auto routeSum = [&] (
+            const RuntimeModulationDestination destination,
+            const std::size_t lane)
+        {
+            float offset = 0.0F;
+            for (std::size_t routeIndex = 0;
+                 routeIndex < modulationRouteCount; ++routeIndex)
+            {
+                const auto& route = (*modulationRoutes)[routeIndex];
+                if (route.destination != destination || route.target != lane)
+                    continue;
+                bool bipolar = false;
+                const auto value = modulationSourceValue (
+                    route, &voice, performance, bipolar);
+                offset += bipolar
+                    ? evaluateBipolarModulationRoute (
+                        route.curve, route.weight, value)
+                    : evaluateModulationRoute (
+                        route.curve, route.weight, value);
+            }
+            return offset;
+        };
+
         for (std::size_t lane = 0; lane < modulationEnvelopes.size(); ++lane)
             if (envelopeCompiled[lane])
-                frame.envelopes[lane] = modulationEnvelopes[lane].level
+            {
+                auto settings = modulationEnvelopes[lane];
+                settings.sustainLevel = std::clamp (
+                    settings.sustainLevel + routeSum (
+                        RuntimeModulationDestination::EnvelopeSustain, lane),
+                    0.0F, 1.0F);
+                frame.envelopes[lane] = settings.level
                     * voice.envelopes[lane].next (
-                        modulationEnvelopes[lane], rate, voice.release);
+                        settings, rate, voice.release);
+            }
 
         const auto wave = [] (const RuntimeLfo::Shape shape, const double phase)
         {
@@ -2463,7 +2600,11 @@ PresetProcessor::modulationFrames (
             const auto fade = std::clamp (
                 static_cast<float> (playhead.age / config.fadeSeconds), 0.0F, 1.0F);
             const auto value = config.bipolar ? 2.0F * raw - 1.0F : raw;
-            frame.lfos[lane] = config.level * fade * value;
+            const auto level = std::clamp (
+                config.level + routeSum (
+                    RuntimeModulationDestination::LfoLevel, lane),
+                0.0F, 1.0F);
+            frame.lfos[lane] = level * fade * value;
         }
 
         for (std::size_t lane = 0; lane < maths.size(); ++lane)
@@ -2472,38 +2613,42 @@ PresetProcessor::modulationFrames (
                 continue;
             const auto& config = maths[lane];
             auto& state = voice.maths[lane];
+            const auto first = std::clamp (
+                config.first + routeSum (
+                    RuntimeModulationDestination::MathSource1, lane),
+                0.0F, 1.0F);
             float value = 0.0F;
             switch (config.mode)
             {
             case RuntimeMath::Mode::Add:
-                value = config.first + config.second;
+                value = (first + config.second) * config.scale;
                 break;
             case RuntimeMath::Mode::Multiply:
-                value = config.first * config.second;
+                value = first * config.second * config.scale;
                 break;
             case RuntimeMath::Mode::Quantise:
             {
                 const auto steps = std::max (2.0F, std::round (253.0F * config.quantise + 2.0F));
-                value = std::round (config.first * (steps - 1.0F)) / (steps - 1.0F);
+                value = std::round (first * (steps - 1.0F)) / (steps - 1.0F);
                 break;
             }
             case RuntimeMath::Mode::MaxThreshold:
-                value = config.first >= config.second ? 1.0F : 0.0F;
+                value = first >= config.second ? 1.0F : 0.0F;
                 break;
             case RuntimeMath::Mode::MinThreshold:
-                value = config.first <= config.second ? 1.0F : 0.0F;
+                value = first <= config.second ? 1.0F : 0.0F;
                 break;
             case RuntimeMath::Mode::Lag:
             {
                 const auto amount = std::clamp (
                     1.0F - std::exp (-1.0F / std::max (
                         1.0F, config.lag * static_cast<float> (rate))), 0.0F, 1.0F);
-                state.previous += amount * (config.first - state.previous);
+                state.previous += amount * (first - state.previous);
                 value = state.previous;
                 break;
             }
             case RuntimeMath::Mode::RateOfChange:
-                value = state.valid ? std::abs (config.first - state.previous) : 0.0F;
+                value = state.valid ? std::abs (first - state.previous) : 0.0F;
                 break;
             }
             state.previous = value;
@@ -2511,24 +2656,6 @@ PresetProcessor::modulationFrames (
             frame.maths[lane] = std::clamp (value, 0.0F, 1.0F);
         }
 
-        const auto routeSum = [&] (const RuntimeModulationDestination destination,
-                                   const std::size_t lane)
-        {
-            float offset = 0.0F;
-            for (std::size_t routeIndex = 0; routeIndex < modulationRouteCount; ++routeIndex)
-            {
-                const auto& route = (*modulationRoutes)[routeIndex];
-                if (route.destination != destination || route.target != lane)
-                    continue;
-                bool bipolar = false;
-                const auto value = modulationSourceValue (
-                    route, &voice, performance, bipolar);
-                offset += bipolar
-                    ? evaluateBipolarModulationRoute (route.curve, route.weight, value)
-                    : evaluateModulationRoute (route.curve, route.weight, value);
-            }
-            return offset;
-        };
         for (std::size_t lane = 0; lane < multiMods.size(); ++lane)
         {
             const auto& config = multiMods[lane];
@@ -2552,11 +2679,38 @@ void PresetProcessor::advanceModulation (
 {
     if (std::isfinite (performance.tempoBpm) && performance.tempoBpm > 0.0)
         lastTempoBpm = performance.tempoBpm;
-    const auto advanceLfo = [this] (
-        const RuntimeLfo& config, LfoPlayhead& playhead)
+    const auto advanceLfo = [this, &performance] (
+        const std::size_t lane, LfoPlayhead& playhead,
+        const NoteModulationState* voice)
     {
+        const auto& config = lfos[lane];
+        auto frequency = config.frequency;
+        for (std::size_t routeIndex = 0;
+             routeIndex < modulationRouteCount; ++routeIndex)
+        {
+            const auto& route = (*modulationRoutes)[routeIndex];
+            if (route.destination
+                    != RuntimeModulationDestination::LfoFrequency
+                || route.target != lane)
+                continue;
+            bool bipolar = false;
+            const auto source = modulationSourceValue (
+                route, voice, performance, bipolar);
+            frequency += bipolar
+                ? evaluateBipolarModulationRoute (
+                    route.curve, route.weight, source)
+                : evaluateModulationRoute (
+                    route.curve, route.weight, source);
+        }
+        frequency = std::clamp (frequency, 0.0F, 1.0F);
         playhead.age += 1.0 / rate;
-        playhead.phase += 40.0 * static_cast<double> (config.frequency) / rate;
+        playhead.phase += config.sync
+            ? lastTempoBpm / (
+                60.0 * multiModSyncBeats[static_cast<std::size_t> (
+                    std::round (
+                        frequency * static_cast<double> (
+                            multiModSyncBeats.size() - 1)))] * rate)
+            : 40.0 * static_cast<double> (frequency) / rate;
         const bool wrapped = playhead.phase >= 1.0;
         playhead.phase -= std::floor (playhead.phase);
         if (config.shape == RuntimeLfo::Shape::Random || wrapped)
@@ -2573,12 +2727,12 @@ void PresetProcessor::advanceModulation (
             continue;
         if (! lfos[lane].trigger)
         {
-            advanceLfo (lfos[lane], freeLfos[lane]);
+            advanceLfo (lane, freeLfos[lane], nullptr);
             continue;
         }
         for (auto& voice : noteModulation)
             if (voice.active)
-                advanceLfo (lfos[lane], voice.lfos[lane]);
+                advanceLfo (lane, voice.lfos[lane], &voice);
     }
     const auto advanceLane = [this, &performance] (
         const std::size_t lane, MultiModPlayhead& playhead,
