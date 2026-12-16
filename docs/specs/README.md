@@ -14,6 +14,8 @@ Solstice is a Windows desktop application with MIT code and JUCE 8 binaries unde
 
 [Solstice synth engine](SYNTH_ENGINE.md) describes the independent source, routing, modulation, MPE, and effect path. It also owns measured comparison with Equator2.
 
+[Performance layers](PERFORMANCE.md) describes how Smart Chords, the Arpeggiator, macros and stereo effects work together in the desktop application and Solstice VST3.
+
 [Note and Multi-mod sources](MODULATION_SOURCES.md) defines Keytracking, Note On Randomise, Multi-mod and Note On Flip Flop playback.
 
 [Modulation connections](MODULATION_CONNECTIONS.md) defines endpoint roles, live routes, curve behavior and the installed connection count.
@@ -62,6 +64,7 @@ The phase issues track delivery. Each feature specification contains its accepta
 | Runtime diagnostics | [#193](https://github.com/sabbour/solstice/issues/193) | [Runtime logging and crash dump capture](../design/logging.md) | Local logs for preset and VST3 activity, plus Windows minidumps |
 | CI and acceptance | [#8](https://github.com/sabbour/solstice/issues/8) | [CI, architecture docs, and host acceptance](../design/phase-6-ci-release.md) | Build and test automation, host acceptance, contributor documentation, application versioning, and release checks |
 | Complete synthesis | [#237](https://github.com/sabbour/solstice/issues/237) | [Full synthesis and feedback](../design/full-synthesis.md) | Complete source editing, MPE Expression curves, sound feedback, and an independent engine. |
+| Native performance | [#237](https://github.com/sabbour/solstice/issues/237) | [Performance layers](../design/performance-layers.md) | [Smart Chords, the Arpeggiator, live macro routes and stereo effects](PERFORMANCE.md) in both native players. |
 | Native effect compatibility | [#287](https://github.com/sabbour/solstice/issues/287), [#288](https://github.com/sabbour/solstice/issues/288), [#289](https://github.com/sabbour/solstice/issues/289) | [Three native effects](../design/phase-286-effects.md) | [Phaser, Model Distortion, and Flanger](SYNTH_ENGINE.md#native-phaser-model-distortion-and-flanger) in both effect lanes. |
 | Noise Gate | [#320](https://github.com/sabbour/solstice/issues/320) | [Noise Gate](../design/phase-320-noise-gate.md) | [Native Noise Gate](SYNTH_ENGINE.md#native-noise-gate) in both effect lanes. |
 | Note and Multi-mod sources | [#286](https://github.com/sabbour/solstice/issues/286) | [Designs for #290 to #293](MODULATION_SOURCES.md#delivery) | Live modulation from active routes in older and current presets. |
@@ -77,6 +80,7 @@ The owner of a decision depends on what the decision controls:
 | Native C++ patch helper and manual PowerShell fallback | [Patch implementation boundary](../ARCHITECTURE.md#patch-implementation-boundary) |
 | Exact preset format 2.0.11, lossless import, and canonical generation | [Preset format](PRESET_FORMAT.md) |
 | Solstice engine as the default desktop engine | [Solstice synth engine](SYNTH_ENGINE.md) |
+| Shared native note scheduling, macro routes and effect processing | [Native performance](../ARCHITECTURE.md#native-performance) |
 | ROLI Studio Player VST3 as the compatibility engine | [VST3 auditioning](VST3_HOST.md) |
 | Solstice VST3 state, processor, and plug-in shell boundary | [Solstice VST3](SOLSTICE_VST3.md) |
 | One shared editor module for the application and the plug-in | [Dependency rules](../ARCHITECTURE.md#dependency-rules) |
