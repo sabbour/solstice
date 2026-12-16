@@ -36,6 +36,7 @@ Each family follows one cycle: select a representative and a control, confirm or
 | Grain Delay | 36 | 36 strict | 0 | 0 | Merged #317, 36 close passes | The 82-row run on `f022eeaf` gives a maximum residual RMS of `2.12e-8`. The run at `04c09f2f` keeps all 36 sample hashes. | Hold. Run the 82-row campaign after a change to the grain path. |
 | Big Reverb | 30 + 1 self-control | 31 | 0 | 0 | All isolated cases pass | 93 A/B pairs. The maximum residual is `0.000013894885889`. | Run the [Big Reverb proof](#big-reverb-parity) after a change to either path. |
 | Compressor | 22 | 22 | 0 | 0 | All isolated cases pass | 88 case WAV files and 2 dry inputs. See [Compressor transfer](#compressor-transfer). | Run the isolated campaign after a change to the detector or wet path. |
+| Model Distortion | 44 | 42 metric, 2 silence | 0 | 0 | 37 strict and 5 close end-to-end cases | 264 isolated case WAV files and 300 end-to-end WAV files. See [Model Distortion transfer](#model-distortion-transfer). | Run both families after a change to oversampling, a Kind response, the filter path, or the mix path. |
 | Field ledger | 458 | 0 proven | — | 439 unlinked | Diagnostic | `python tools/schema/parity_ledger.py --summary`; no A/B audio in the ledger. | Prove active mutations with generated or owned assets. |
 | Musical campaign | Not started | — | — | — | Queued | Local report only after implementation. | Add generated tones, chord, pad, bass, pluck, and tails. |
 
@@ -56,7 +57,7 @@ The base compiler accepts 231 cases and rejects 325 cases. The rejected cases in
 | Big Reverb | 10 | 31 | Native rejects effect 1 | — |
 | Filter | 14 | 53 | Output RMS mismatch | 0.006286246261 |
 | Compressor | 7 | 22 | Native rejects effect 1 | — |
-| Model Dist | 7 | 44 | Native rejects effect 1 | — |
+| Model Dist | 7 | 44 | 42 metric, 2 silence | `0.0003798408501` maximum isolated residual |
 | Flanger | 8 | 24 | Native rejects effect 1 | — |
 | Phaser | 9 | 27 | Native rejects effect 1 | — |
 | Noise Gate | 8 | 25 | Native rejects effect 1 | — |
@@ -73,6 +74,24 @@ The campaign tests the default slot and three values for each of seven settings.
 In `compressor-isolated-20261215T132132_932-0800`, all 924 metrics and all 22 residuals passed. The largest residual RMS was `1.34816857e-7` at maximum In Gain and maximum Out Gain in separate cases. The limit was `3.0517578125e-5`. The EffectRack source hash was `C888D798C46D3A89BCFE08B18CD80239A4A9E39C705D3561CF8F34806703B816`. The runner hash was `C2BB37FA51889D61B9DF82492084B4C58250BB917FF4637A80B2D0797ADDBE06`.
 
 The default signal stays below Threshold. Separate captures at a lower threshold drove the detector through Attack and Release. The detector follows the absolute stereo average before In Gain. Its attack and release times set the time to halve the difference between the detector and the input level.
+
+## Model Distortion transfer
+
+Run `python tools\differential\parity_run.py --filter "Model Dist" --no-web-audio` for the clean end-to-end campaign. Run `.\build\x64-release\tests\host\solstice_tests_host_differential.exe '--test-case=run isolated Model Distortion transfer campaign'` with a local `SOLSTICE_DIFFERENTIAL_ARTIFACT_ROOT` for the isolated transfer campaign. Clear `SOLSTICE_DIFFERENTIAL_FILTER` for all 44 cases.
+
+The isolated campaign uses three fresh Equator2 renders and three fresh native renders for every frozen row. Forty-two rows pass the metric gate. Input Gain 0 and Output Gain 0 pass the silence gate. Thirty-eight rows pass the strict residual limit. The zero-mix row passes a separate sample-exact transparency check, so 39 rows pass strict residual or transparency proof. The maximum wet residual is `0.0003798408501` at Kind 24. The measured close limit is `0.001161464079444`. The 44 rows produce 264 case WAV files and three dry inputs outside Git.
+
+The clean end-to-end run uses the preset, native Pink Noise, and native routing. It has 42 metric rows, two silence rows, no mismatch, and no blocked row. Each of the 44 rows and six anchors has three exact native repeats. The zero-mix row matches the native empty rack sample for sample. All seven controls change output in the same direction as Equator2.
+
+Thirty-seven rows pass every end-to-end metric. Five rows pass the documented close gate. Kind 6 has one side-to-mid difference of 1.449043 dB. Low Cut 0 has one onset difference of 1,728 frames. Low Cut 0.5 has one soft-level difference of 1.242393 dB. High Cut 0.5 has one side-to-mid difference of 2.340128 dB. High Cut 1 has a 2.324040 dB side-to-mid difference and a 0.317626 dB soft-level difference. The close limits are 3 dB for side to mid, 1.5 dB for soft level, and 2,048 frames for onset. Each close row keeps at least 36 strict metrics.
+
+The clean end-to-end run completed 150 A/B pairs and 300 WAV files from source revision `8d66518394d713b347d3d3428a1a80ce57a2b8b2`. Its source tree was clean.
+
+| File | SHA-256 |
+| --- | --- |
+| `EffectRack.cpp` | `7130B3E6F599E1A3665AF85EC363DF5F449AFB1F01ABA8F995CC327B5C7C7DC5` |
+| `solstice_tests_host_differential.exe` | `FE0FBD125CC13FD121C0627CB15C813B38208865FAE5B007C8B35EA48C6180B7` |
+| `Equator2.vst3` | `CE44F48D4A9FDE9272E8AF87702786659A3354F55AF9BB3F4F6DF3DAD1233280` |
 
 ## Room Reverb transfer
 
