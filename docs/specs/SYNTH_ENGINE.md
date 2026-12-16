@@ -267,9 +267,11 @@ Simple Delay adds the wet signal to the unchanged dry signal. The reference host
 
 The rack caps one Simple Delay ring at 12,288,003 frames. It caps the total ring storage at the same frame count. This range covers 16 beats at 30 BPM and 384 kHz. The compiler and processor preflight the complete rack before delay allocation.
 
-Model Delay uses the stored Link rule for its times. Models 0 and 1 start with a short delay and move to the selected time. Their minimum target is 5 ms. Both models filter the return from earlier blocks. The filters continue to ring after the tap reaches the current block.
+Model Delay uses the stored Link rule for its times. All three models start with a short delay and move to the selected time. The minimum target is 5 ms. Each model filters the return from earlier blocks. The filters continue to ring after the tap reaches the current block.
 
 In Model 1, Tone sets how often the delay samples the input and feedback. Lower Tone values hold each sample longer. The processor blends each held sample with a ramp from the preceding sample. A higher Slew value makes the tap move more slowly toward the selected time. As a result, the first echo arrives earlier after a reset.
+
+Model 2 simulates a tape delay. Slew controls how fast the tape head moves. It approaches a shorter time more slowly than a longer time. Tone sets the low-pass frequency of the return. Solstice uses a fixed 1.25 ms tape offset so that each reset gives the same sound.
 
 Delay tails continue across blocks. Reset discards the tails without allocation or a large buffer clear.
 
