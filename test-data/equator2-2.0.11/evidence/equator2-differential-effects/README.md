@@ -286,6 +286,26 @@ The default isolated residual is `5.13319503268759e-8`. The largest isolated res
 
 ## Model and Grain Delay
 
+### Model Delay tap and input clock
+
+The isolated run at `583b4aa1` passed 34 of 46 strict checks and 36 of 46 close checks. The ten close failures split into three groups.
+
+| Cases | Observation |
+| --- | --- |
+| Model 1, Slew 0, 0.5 and 1, Tone 0, 0.5 and 1 | The first return moves with Slew. Tone changes which input frames enter the delay. |
+| Right Length 0 and BPM Sync Enabled 1 | The tap moves from startup to the selected time. At short times, the read uses samples from the preceding block. |
+| Model 2 | Repeated reference renders differ. The two native renders are identical. |
+
+The close check compares the larger aligned RMS error with `max(1/32768, 0.0316 * referenceRms)`. The reference RMS comes from `10^(outputRmsDb.equator2/20)`. Peak and side RMS differences must each be at most 0.5 dB. The strict check uses the original metric and repeat limits.
+
+At 48 kHz, Model 1 samples the input and feedback every `floor(32 / (1 + 15 * Tone))` frames. Tone values 0, 0.5 and 1 give intervals of 32, 3 and 2 frames. Eleven additional Tone settings from 0.01 to 0.9 gave the same rule. The measured transfer combines a held sample and a linear ramp in equal parts. The return has a 10 kHz low-pass filter.
+
+The tap moves by a fraction of the remaining distance each frame. The fitted step rounds up to a thousandth of a frame. At 48 kHz, the divisor for Model 0 is 1229. The fit for Model 1 is `81 + 16 * floor(624 * Slew)`. Additional Slew probes at 0.65, 0.75 and 0.9 distinguish the stepped response from a continuous slope.
+
+The Model 0 return has its largest correlation with the input at lags of 241, 241, 385, 481, 961 and 1921 frames. The corresponding Right Length values are 0, 0.001, 0.004, 0.005, 0.01 and 0.02. These measurements include the filter delay. The 5 ms minimum replaces the gain adjustment at zero length and half mix.
+
+The `583b4aa1` Model 2 reference pair differs by `0.01218546` RMS. For identical native repeats, at least one error must reach half that difference. The lower bound of `0.00609273` exceeds the close limit of `0.00074441`.
+
 The frozen matrix has 46 Model Delay cases and 36 Grain Delay cases. It keeps the control renders that prove the fixed source and routing state.
 
 The Model Delay cases cover its model, Ping Pong, filters, Input Gain, Drive, Slew, Feedback, Crossover, Tone, Width, Dry / Wet, times, Sync, and Link. The Grain Delay cases cover Time, Rate, Density, Tilt, Spread, Detune, Pitch, Width, Dry, Wet, Feedback, and Sync.

@@ -186,7 +186,11 @@ Simple Delay adds the wet signal to the unchanged dry signal. The reference host
 
 The rack caps one Simple Delay ring at 12,288,003 frames. It caps the total ring storage at the same frame count. This range covers 16 beats at 30 BPM and 384 kHz. The compiler and processor preflight the complete rack before delay allocation.
 
-Model Delay uses the stored Link rule for its times. It adds input drive, filters, stereo feedback, and three models. Delay tails continue across blocks. Reset discards the tails without allocation or a large buffer clear.
+Model Delay uses the stored Link rule for its times. Models 0 and 1 start with a short delay and move to the selected time. Their minimum target is 5 ms. Both models filter the return from earlier blocks. The filters continue to ring after the tap reaches the current block.
+
+In Model 1, Tone sets how often the delay samples the input and feedback. Lower Tone values hold each sample longer. The processor blends each held sample with a ramp from the preceding sample. A higher Slew value makes the tap move more slowly toward the selected time. As a result, the first echo arrives earlier after a reset.
+
+Delay tails continue across blocks. Reset discards the tails without allocation or a large buffer clear.
 
 Grain Delay plays pairs of short samples in reverse from the stereo delay line. Time sets the history length from 100 ms to 2 seconds. Rate sets the start frequency from zero to 50 pairs per second. At zero Rate, the effect starts no pairs. With BPM Sync, Time and Rate use note divisions instead.
 
