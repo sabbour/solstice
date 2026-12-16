@@ -182,7 +182,13 @@ Simple Delay adds the wet signal to the unchanged dry signal. The reference host
 
 The rack caps one Simple Delay ring at 12,288,003 frames. It caps the total ring storage at the same frame count. This range covers 16 beats at 30 BPM and 384 kHz. The compiler and processor preflight the complete rack before delay allocation.
 
-Model Delay uses the stored Link rule for its times. It adds input drive, filters, stereo feedback, and three models. Grain Delay reads overlapping windows from a delay line and gives the dry and wet paths separate gains. Delay tails continue across blocks. Reset discards the tails without allocating or clearing a large buffer.
+Model Delay uses the stored Link rule for its times. It adds input drive, filters, stereo feedback, and three models. Delay tails continue across blocks. Reset discards the tails without allocation or a large buffer clear.
+
+Grain Delay plays pairs of short samples in reverse from the stereo delay line. Time sets the history length from 100 ms to 2 seconds. Rate sets the start frequency from zero to 50 pairs per second. At zero Rate, the effect starts no pairs. With BPM Sync, Time and Rate use note divisions instead.
+
+Density sets the duration from 0.1 to 4 intervals between pairs. Below one pair per second, the duration calculation uses a one-second interval. A grain fits inside the selected history. Tilt moves the peak of its triangular envelope from the start to the end. Longer overlapping grains use less gain.
+
+Pitch shifts playback by up to one octave in either direction. Spread varies the start position, Detune varies the speed, and Width varies the pan of each grain. Reset restarts the same sequence of random values. Feedback returns the grain mix to the input before a 50 Hz high-pass filter and soft clip. Dry and Wet set separate output gains.
 
 Mixed adds the processed FX 1 signal to the FX 2 input before slots 7 to 12. Its output contains the second lane and Dry. A Utility Gain mute in the second lane also cuts the FX 1 path in Mixed. Parallel keeps the lane inputs separate and mixes both outputs with Dry. The two feedback configurations return a compile error.
 

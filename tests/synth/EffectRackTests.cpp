@@ -1142,7 +1142,52 @@ TEST_CASE("Grain Delay Rate zero creates no wet grains")
     CHECK_FALSE(hasAudio (lanes.fx1Right));
 }
 
-TEST_CASE("Grain Delay Time moves its minimum grain tap from 1/15 second")
+TEST_CASE("Grain Delay schedules stereo pairs across block boundaries and keeps grains at minimum Density")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& effect = config.slots[0];
+    effect.type = EffectType::GrainDelay;
+    effect.enabled = true;
+    effect.grainDelay.dry = 0.0;
+    effect.grainDelay.wet = 1.0;
+    const auto render = [&] (std::size_t block)
+    {
+        auto lanes = std::make_unique<LaneBuffer<24000>>();
+        sine (lanes->fx1Left, 387.0, 48000.0);
+        std::fill_n (lanes->fx1Left.begin(), 5120, 0.0F);
+        lanes->fx1Right = lanes->fx1Left;
+        EffectRack rack (config);
+        for (std::size_t i = 0; i < lanes->fx1Left.size(); i += block)
+            rack.processBlock (lanes->fx1Left.data() + i, lanes->fx1Right.data() + i,
+                               lanes->fx2Left.data() + i, lanes->fx2Right.data() + i,
+                               std::min (block, lanes->fx1Left.size() - i));
+        return lanes;
+    };
+    const auto onset = [] (const auto& samples)
+    {
+        return std::find_if (samples.begin(), samples.end(),
+            [] (float value) { return value != 0.0F; }) - samples.begin();
+    };
+    const auto normal = render (512);
+    // The first two pairs read silence. The third starts at frame 9598 with zero gain.
+    CHECK(onset (normal->fx1Left) == 9599);
+    CHECK(onset (normal->fx1Right) == 9599);
+    CHECK(normal->fx1Left != normal->fx1Right);
+    const auto split = render (319);
+    CHECK(normal->fx1Left == split->fx1Left);
+    CHECK(normal->fx1Right == split->fx1Right);
+
+    effect.grainDelay.tilt = 0.0;
+    const auto early = render (512);
+    CHECK(std::abs (early->fx1Left[9600]) > 50.0F * std::abs (normal->fx1Left[9600]));
+    effect.grainDelay.density = 0.0;
+    const auto sparse = render (512);
+    CHECK(onset (sparse->fx1Left) == 19197);
+    CHECK(rms (sparse->fx1Left) < rms (normal->fx1Left));
+}
+
+TEST_CASE("Grain Delay Time moves the read position away from the newest samples")
 {
     const auto render = [] (double time)
     {
@@ -1191,6 +1236,29 @@ TEST_CASE("Grain Delay tempo sync keeps the reference silent in the proof window
     };
     CHECK_FALSE(firstEcho (120.0));
     CHECK_FALSE(firstEcho (60.0));
+}
+
+TEST_CASE("Grain Delay plays synchronized grains at the selected beat interval")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& effect = config.slots[0];
+    effect.type = EffectType::GrainDelay;
+    effect.enabled = true;
+    effect.delay.sync = true;
+    effect.grainDelay.rate = 0.65;
+    effect.grainDelay.dry = 0.0;
+    effect.grainDelay.wet = 1.0;
+    const auto onset = [&] (double bpm)
+    {
+        LaneBuffer<20000> lanes;
+        sine (lanes.fx1Left, 440.0, 48000.0);
+        process (config, lanes, 48000.0, bpm);
+        return std::find_if (lanes.fx1Left.begin(), lanes.fx1Left.end(),
+            [] (float value) { return value != 0.0F; }) - lanes.fx1Left.begin();
+    };
+    CHECK(onset (120.0) == 8000);
+    CHECK(onset (60.0) == 16000);
 }
 
 TEST_CASE("Big Reverb Density sets the first two fractional returns relative to the direct signal")
