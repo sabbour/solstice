@@ -1092,7 +1092,8 @@ def validate_phaser_isolated(run_dir):
     if index.get("sourceDirty") is not False:
         raise ValueError("The isolated Phaser proof must use a clean source tree.")
     inputs = index.get("inputs") or {}
-    if inputs.get("repeatsPerEngine") != 3:
+    repeats = index.get("repeatsPerEngine", inputs.get("repeatsPerEngine"))
+    if repeats != 3:
         raise ValueError("The isolated Phaser campaign needs three repeats per engine.")
     dry_audio = (inputs.get("dryInputAudio") or {}).get("equator2") or []
     dry_hashes = inputs.get("dryInputAudioSha256") or []
