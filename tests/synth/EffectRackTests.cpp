@@ -1193,9 +1193,9 @@ TEST_CASE("Grain Delay tempo sync keeps the reference silent in the proof window
     CHECK_FALSE(firstEcho (60.0));
 }
 
-TEST_CASE("Big Reverb Density raises the late stereo spread")
+TEST_CASE("Big Reverb Density sets the first two fractional returns relative to the direct signal")
 {
-    const auto spread = [] (float density)
+    const auto returns = [] (float density)
     {
         EffectRackConfig config;
         config.routing = EffectRouting::Parallel;
@@ -1203,46 +1203,46 @@ TEST_CASE("Big Reverb Density raises the late stereo spread")
         slot.type = EffectType::BigReverb;
         slot.enabled = true;
         slot.bigReverb.density = density;
-        slot.bigReverb.decay = 1.0F;
-        slot.bigReverb.stereoWidth = 1.0F;
+        slot.bigReverb.earlyGain = 0.0F;
         slot.bigReverb.dryWet = 1.0F;
-        LaneBuffer<32768> lanes;
-        lanes.fx1Left[0] = 1.0F;
+        // Start after the pre-roll and first MIDI offset of the frozen render.
+        constexpr std::size_t onset = 5120;
+        LaneBuffer<onset + 2048> lanes;
+        lanes.fx1Left[onset] = lanes.fx1Right[onset] = 1.0F;
         process (config, lanes);
-        double mid = 0.0, side = 0.0;
-        for (std::size_t frame = 1024; frame < lanes.fx1Left.size(); ++frame)
-        {
-            const auto middle =
-                0.5 * static_cast<double> (lanes.fx1Left[frame] + lanes.fx1Right[frame]);
-            const auto difference =
-                0.5 * static_cast<double> (lanes.fx1Left[frame] - lanes.fx1Right[frame]);
-            mid += middle * middle;
-            side += difference * difference;
-        }
-        return std::sqrt (side / mid);
+        CHECK(lanes.fx1Left == lanes.fx1Right);
+        const auto* x = lanes.fx1Left.data() + onset;
+        REQUIRE(x[0] > 0.0F);
+        return std::array<float, 4> {
+            x[1580] / x[0], x[1581] / x[0], x[1724] / x[0], x[1725] / x[0]};
     };
-    CHECK(spread (1.0F) > 1.08 * spread (0.0F));
+    const auto low = returns (0.0F);
+    const auto high = returns (1.0F);
+    CHECK(low[0] == doctest::Approx (0.05326172));
+    CHECK(low[1] == doctest::Approx (0.03673828));
+    CHECK(low[2] == doctest::Approx (0.08266119));
+    CHECK(low[3] == doctest::Approx (0.00733884));
+    CHECK(high[0] + high[1] == doctest::Approx (0.49));
+    CHECK(high[2] + high[3] == doctest::Approx (0.49));
 }
 
-TEST_CASE("Big Reverb keeps independent late comb inputs")
+TEST_CASE("Big Reverb sends the stereo average into the late feedback loop")
 {
     EffectRackConfig config;
     config.routing = EffectRouting::Parallel;
     auto& slot = config.slots[0];
     slot.type = EffectType::BigReverb;
     slot.enabled = true;
-    slot.bigReverb.preDelay = 0.0F;
     slot.bigReverb.earlyGain = 0.0F;
-    slot.bigReverb.lateGain = 1.0F;
-    slot.bigReverb.stereoWidth = 1.0F;
     slot.bigReverb.dryWet = 1.0F;
-    LaneBuffer<2048> lanes;
+    LaneBuffer<8192> lanes;
     lanes.fx1Left[0] = 1.0F;
+    lanes.fx1Right[0] = -1.0F;
     process (config, lanes);
-    constexpr std::size_t leftComb = 1214;
-    constexpr std::size_t rightComb = 1254;
-    CHECK(lanes.fx1Left[leftComb] > 0.0F);
-    CHECK(std::abs (lanes.fx1Right[rightComb]) > 1.0e-5F);
+    CHECK(lanes.fx1Left[0] > 0.0F);
+    CHECK(lanes.fx1Right[0] == -lanes.fx1Left[0]);
+    CHECK(rms (lanes.fx1Left, 1) == 0.0);
+    CHECK(rms (lanes.fx1Right, 1) == 0.0);
 }
 
 TEST_CASE("Big Reverb preserves its measured direct transfer gain")
@@ -1256,55 +1256,82 @@ TEST_CASE("Big Reverb preserves its measured direct transfer gain")
     LaneBuffer<256> lanes;
     lanes.fx1Left[0] = 1.0F;
     process (config, lanes);
-    CHECK(lanes.fx1Left[0] == doctest::Approx (0.261769).epsilon (1.0e-5));
+    CHECK(lanes.fx1Left[0] == doctest::Approx (0.26184147).epsilon (1.0e-5));
     CHECK(lanes.fx1Right[0] == doctest::Approx (-0.023803763).epsilon (1.0e-5));
 }
 
 TEST_CASE("Big Reverb pre-delays the early path separately from the late path")
 {
-    const auto firstReflection = [] (float earlyGain, float lateGain)
+    const auto firstReflection = [] (bool early, float preDelay, double rate)
     {
         EffectRackConfig config;
         config.routing = EffectRouting::Parallel;
         auto& slot = config.slots[0];
         slot.type = EffectType::BigReverb;
         slot.enabled = true;
-        slot.bigReverb.earlyGain = earlyGain;
-        slot.bigReverb.lateGain = lateGain;
+        slot.bigReverb.earlyGain = early ? 1.0F : 0.0F;
+        slot.bigReverb.lateGain = early ? 0.0F : 1.0F;
+        slot.bigReverb.preDelay = preDelay;
         slot.bigReverb.dryWet = 1.0F;
         LaneBuffer<16384> lanes;
         lanes.fx1Left[0] = 1.0F;
-        process (config, lanes);
+        process (config, lanes, rate);
         const auto found = std::find_if (
             lanes.fx1Left.begin() + 1, lanes.fx1Left.end(),
             [] (float sample) { return sample != 0.0F; });
         return static_cast<std::size_t> (found - lanes.fx1Left.begin());
     };
-    CHECK(firstReflection (1.0F, 0.0F) == 3072);
-    CHECK(firstReflection (0.0F, 1.0F) == 2800);
+    CHECK(firstReflection (true, 0.33F, 44100.0) == 5830);
+    CHECK(firstReflection (true, 0.33F, 48000.0) == 6345);
+    CHECK(firstReflection (true, 1.0F, 48000.0) == 11474);
+    CHECK(firstReflection (false, 0.33F, 48000.0) == 1580);
+    CHECK(firstReflection (false, 1.0F, 48000.0) == 1580);
 }
 
-TEST_CASE("Big Reverb late taps contribute a cross-channel impulse")
+TEST_CASE("Big Reverb separates the first stereo reflection pair before the early return")
 {
-    const auto render = [] (float lateGain)
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& slot = config.slots[0];
+    slot.type = EffectType::BigReverb;
+    slot.enabled = true;
+    slot.bigReverb.lateGain = 0.0F;
+    slot.bigReverb.dryWet = 1.0F;
+    LaneBuffer<16384> lanes;
+    lanes.fx1Left[0] = lanes.fx1Right[0] = 1.0F;
+    process (config, lanes);
+    CHECK(lanes.fx1Left[6345] == doctest::Approx (0.03160108));
+    CHECK(lanes.fx1Right[6345] == doctest::Approx (0.00514439));
+    CHECK(lanes.fx1Left[6802] == lanes.fx1Right[6345]);
+    CHECK(lanes.fx1Right[6802] == lanes.fx1Left[6345]);
+    CHECK(lanes.fx1Left[12691] > 0.0F);
+}
+
+TEST_CASE("Big Reverb keeps the modulation clock across blocks and restarts it on reset")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& slot = config.slots[0];
+    slot.type = EffectType::BigReverb;
+    slot.enabled = true;
+    slot.bigReverb.dryWet = 1.0F;
+    EffectRack rack (config);
+    const auto render = [&] (std::size_t block)
     {
-        EffectRackConfig config;
-        config.routing = EffectRouting::Parallel;
-        auto& slot = config.slots[0];
-        slot.type = EffectType::BigReverb;
-        slot.enabled = true;
-        slot.bigReverb.earlyGain = 0.0F;
-        slot.bigReverb.lateGain = lateGain;
-        slot.bigReverb.dryWet = 1.0F;
-        LaneBuffer<8192> lanes;
-        lanes.fx1Left[0] = 1.0F;
-        process (config, lanes);
+        auto lanes = std::make_unique<LaneBuffer<70000>>();
+        sine (lanes->fx1Left, 440.0, 48000.0);
+        const auto frames = lanes->fx1Left.size();
+        for (std::size_t i = 0; i < frames; i += block)
+            rack.processBlock (lanes->fx1Left.data() + i, lanes->fx1Right.data() + i,
+                               lanes->fx2Left.data() + i, lanes->fx2Right.data() + i,
+                               std::min (block, frames - i));
         return lanes;
     };
-    const auto dry = render (0.0F);
-    const auto wet = render (1.0F);
-    CHECK(wet.fx1Right[4200] - dry.fx1Right[4200]
-          == doctest::Approx (0.050321).epsilon (1.0e-3));
+    const auto original = render (512);
+    rack.reset();
+    const auto split = render (137);
+    CHECK(original->fx1Left == split->fx1Left);
+    CHECK(original->fx1Right == split->fx1Right);
 }
 
 TEST_CASE("Room and Big Reverb Dry Wet follows the sample mix law")
