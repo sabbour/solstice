@@ -3117,13 +3117,6 @@ TEST_CASE("source and shared filter cutoff follow the voice note")
     const GeneratedAssets assets;
     auto note = graphNote;
     note.note = 72;
-    const auto power = [] (const StereoBlock& block)
-    {
-        double sum = 0.0;
-        for (const auto sample : block.left)
-            sum += static_cast<double> (sample) * sample;
-        return sum;
-    };
     for (const bool source : {false, true})
     {
         const auto doc = graphDocument (0x02U, "0", source ? "0" : "1", source ? "1" : "0", {
@@ -3132,17 +3125,24 @@ TEST_CASE("source and shared filter cutoff follow the voice note")
             {"Source 2 Filter Enabled", source ? "1" : "0"}
         });
         const auto field = source ? "Source 2 Filter Keytracking" : "Filter 2 Keytracking";
-        const auto base = compileRuntimePreset (*graphEdit (*doc, field, "0"), assets);
+        auto base = compileRuntimePreset (*graphEdit (*doc, field, "0"), assets);
         const auto positive = compileRuntimePreset (*graphEdit (*doc, field, "1"), assets);
         const auto negative = compileRuntimePreset (*graphEdit (*doc, field, "-1"), assets);
         REQUIRE(base.preset);
         REQUIRE(positive.preset);
         REQUIRE(negative.preset);
         CHECK(renderGraph (*positive.preset).left == renderGraph (*base.preset).left);
-        const auto middle = power (renderGraph (*base.preset, &note, 1));
-        REQUIRE(middle > 0.0);
-        CHECK(power (renderGraph (*positive.preset, &note, 1)) > middle);
-        CHECK(power (renderGraph (*negative.preset, &note, 1)) < middle);
+        const auto middle = renderGraph (*base.preset, &note, 1);
+        REQUIRE(hasAudio (middle.left));
+        auto& filter = source ? base.preset->sources[1].config.filter : base.preset->filters[1];
+        filter.cutoffHz *= 2.0;
+        const auto higher = renderGraph (*base.preset, &note, 1);
+        CHECK(higher.left != middle.left);
+        CHECK(renderGraph (*positive.preset, &note, 1).left == higher.left);
+        filter.cutoffHz *= 0.25;
+        const auto lower = renderGraph (*base.preset, &note, 1);
+        CHECK(lower.left != middle.left);
+        CHECK(renderGraph (*negative.preset, &note, 1).left == lower.left);
     }
 }
 

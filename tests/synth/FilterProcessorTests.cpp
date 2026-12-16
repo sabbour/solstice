@@ -53,12 +53,12 @@ TEST_CASE("linear filter types have the expected pass bands and slopes")
     enum class Band { Low, Middle, High, Notch };
     struct Case { FilterType type; Band band; bool steep; double center; };
     constexpr Case cases[] {
-        {FilterType::LP12, Band::Low, false, 0.879}, {FilterType::LP24, Band::Low, true, 0.465},
+        {FilterType::LP12, Band::Low, false, 0.935}, {FilterType::LP24, Band::Low, true, 0.465},
         {FilterType::BP, Band::Middle, false, 1.056}, {FilterType::Notch, Band::Notch, false, 0.0},
         {FilterType::HP12, Band::High, false, 0.616}, {FilterType::HP24, Band::High, true, 0.285},
         {FilterType::SvLP12, Band::Low, false, 0.500}, {FilterType::SvLP24, Band::Low, true, 0.527},
         {FilterType::SvBP12, Band::Middle, false, 1.055}, {FilterType::SvBP24, Band::Middle, true, 0.759},
-        {FilterType::SvHP12, Band::High, false, 0.556}, {FilterType::SvHP24, Band::High, true, 0.527}
+        {FilterType::SvHP12, Band::High, false, 0.524}, {FilterType::SvHP24, Band::High, true, 0.527}
     };
     for (const auto& item : cases)
     {
@@ -67,18 +67,18 @@ TEST_CASE("linear filter types have the expected pass bands and slopes")
         const double low = response (config, 250.0);
         const double middle = response (config, 1000.0);
         const double high = response (config, 4000.0);
-        CHECK(middle > 0.0);
+        CHECK(std::abs (middle - item.center) < 0.015);
         if (item.band == Band::Low || item.band == Band::High)
         {
             const double pass = item.band == Band::Low ? low : high;
             const double stop = item.band == Band::Low ? high : low;
-            CHECK(pass > 0.65);
-            CHECK(stop < 0.45);
+            CHECK(pass > 0.90);
+            CHECK(stop < (item.steep ? 0.005 : 0.10));
         }
         else if (item.band == Band::Middle)
         {
-            CHECK(low < 1.1);
-            CHECK(high < 1.1);
+            CHECK(low < (item.steep ? 0.15 : 0.53));
+            CHECK(high < (item.steep ? 0.15 : 0.53));
         }
         else
         {
@@ -87,6 +87,40 @@ TEST_CASE("linear filter types have the expected pass bands and slopes")
             CHECK(high > 0.55);
         }
     }
+}
+
+TEST_CASE("Creep Bell filters preserve the measured sine level through both stages")
+{
+    constexpr double hz = 523.25113;
+    auto low = enabled (FilterType::LP12);
+    low.cutoffHz = 20.0 * std::pow (750.0, 0.4364262521266937);
+    auto high = enabled (FilterType::SvHP12);
+    high.cutoffHz = 20.0;
+    high.keytracking = 1.0;
+    FilterProcessor first (low, sampleRate), second (high, sampleRate);
+    first.startNote (60);
+    second.startNote (60);
+    std::array<float, 23000> left {}, right {};
+    for (std::size_t i = 0; i < left.size(); ++i)
+        left[i] = static_cast<float> (0.1 * std::sin (2.0 * pi * hz * i / sampleRate));
+    const auto energy = [&]
+    {
+        double sum = 0.0;
+        for (std::size_t i = 4800; i < left.size(); ++i)
+            sum += left[i] * left[i];
+        return sum;
+    };
+    const double dry = energy();
+    first.processBlock (left.data(), right.data(), left.size());
+    CHECK(std::abs (10.0 * std::log10 (energy() / dry) + 5.742) < 0.05);
+    second.processBlock (left.data(), right.data(), left.size());
+    CHECK(std::abs (10.0 * std::log10 (energy() / dry) + 5.730) < 0.05);
+    CHECK(std::all_of (right.begin(), right.end(), [] (float v) { return v == 0.0F; }));
+
+    low.cutoffHz = hz * 2.0;
+    CHECK(response (low, hz) == doctest::Approx (1.241).epsilon (0.015));
+    low.resonance = 0.3;
+    CHECK(response (low, hz) == doctest::Approx (1.316).epsilon (0.015));
 }
 
 TEST_CASE("cutoff and resonance move the pass band and drive adds harmonics")

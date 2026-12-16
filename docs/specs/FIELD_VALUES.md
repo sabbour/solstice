@@ -65,6 +65,10 @@ In `init MPE`, Source 1 is On. Source 3 uses Granular, Sources 4 and 5 use Sampl
 
 The two shared filters and the six source filters use the same ranges and display transforms. In the table, `<Filter>` stands for `Filter N` with N = 1 to 2 or `Source N Filter` with N = 1 to 6. Keytracking steps by one percentage point.
 
+LP12 takes the output of the second stage in a four-stage feedback filter. At resonance `0.1`, a 523.25 Hz sine has gain `1.239` at 1046.5 Hz cutoff and `0.933` at 523.25 Hz cutoff. The peak moves with the cutoff.
+
+The 48 kHz Creep Bell test uses the Source 2 sine with one oscillator, no cutoff modulation, and a constant Amp Envelope. LP12 alone changes its level by −5.74 dB. With SV HP12 in series, the change is −5.73 dB. Both values use frames 4800 through 22999 of MIDI note 60.
+
 | Field ID or pattern | Stored type and range | Step | Default | Display | Confirmed by export |
 | --- | --- | --- | --- | --- | --- |
 | `<Filter> Type` | Enum `0..14` | 1 | 0 | LP12, LP24, BP, NOTCH, HP12, HP24, COMB, SV LP12, SV BP12, SV HP12, SV LP24, SV BP24, SV HP24, SATURATION, WAVEFOLDER | [mpe-filter-1-on](../../test-data/equator2-2.0.11/evidence/mpe-filter-1-on/) for Filter 1 |
