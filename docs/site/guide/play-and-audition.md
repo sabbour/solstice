@@ -1,6 +1,12 @@
 # Play and audition
 
-Solstice plays each sound through the ROLI Studio Player VST3 engine. The top bar shows the VST3 status. When you release a control, Solstice applies the edit and reloads the sound.
+Solstice plays each sound with its own synth engine. The top bar shows the engine status: `Solstice Loading`, `Solstice Ready`, or `Solstice Error`. While you drag a control, you hear the change on the notes that you hold. When you release the control, Solstice stores the value as one undo step.
+
+## Change presets
+
+When you select a preset, the status shows `Solstice Loading` while the engine prepares the new sound. The current sound continues, and Solstice holds new notes until the new preset is ready. Then the engine swaps the sound in one step.
+
+If the engine cannot play the preset, the status shows `Solstice Error` and the reason, for example an effect that the engine does not play yet. The previous sound continues. Select `Select VST3` to play the preset through the patched ROLI Studio Player VST3. With that engine, Solstice reloads the sound when you release a control.
 
 ## Play the on-screen piano
 
@@ -24,6 +30,8 @@ The keytracking piano in the lower workspace sends MPE notes on separate MIDI ch
 - **Press:** a fill from the bottom of the key.
 - **Lift:** an up arrow for 200 ms after release.
 
+The preset browser shows the same piano. Play it with the same gestures to hear each preset while you browse.
+
 Read [Modulation and expression](/guide/modulation) to see how MPE gestures, expression curves, and `KEYTRACKING` shape each sound. For the rest of the synth engine, see [Sources](/guide/sources), [Filters](/guide/filters), [Routing](/guide/routing), [Effects](/guide/effects), and [Global settings](/guide/global-settings).
 
 ## Connect a controller
@@ -39,4 +47,4 @@ Read [Modulation and expression](/guide/modulation) to see how MPE gestures, exp
 
 ## Use the macros
 
-The five macros move the sound live. The preset file keeps its bytes. `MASTER` sets the output level of the plugin. The MIDI reset button stops all sounding notes.
+The five macros move the sound live. The preset file keeps its bytes. `MASTER` sets the output level. The MIDI reset button stops all sounding notes.

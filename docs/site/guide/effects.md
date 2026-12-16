@@ -64,6 +64,12 @@ In `Mixed with Feedback` and `Parallel with Feedback`, the feedback amount sets 
 
 The preset stores the lane feedback amount outside the inspector.
 
+## Effects that the Solstice engine plays
+
+The Solstice engine plays Bitcrusher, Simple Distortion, EQ, Chorus, Room Reverb, Big Reverb, Filter, Compressor, Utility Gain, Simple Delay, Model Delay, and Grain Delay. It plays an older Reverb2 slot as Big Reverb. It plays both lanes in `Mixed` and `Parallel`.
+
+The engine does not play Phaser, Model Distortion, Flanger, or Noise Gate yet. It also does not play `Mixed with Feedback` or `Parallel with Feedback`. If an active slot or the lane configuration needs one of these, the status shows `Solstice Error` and names the reason. Select `Select VST3` to hear the preset through ROLI Studio Player.
+
 ## Control access in 0.1.0
 
 - **Editable:** Loaded slot power and `EFFECTS BYPASS`. Select any slot to inspect it.

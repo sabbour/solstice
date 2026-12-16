@@ -12,7 +12,7 @@ Use the tabs in the top bar to switch between `SYNTH`, `ROUTING`, and `EFFECTS`.
 </figure>
 
 <ol class="sol-legend">
-  <li><span class="sol-badge">1</span><div><strong>Top bar:</strong> switches pages, opens the preset browser, saves presets, undoes edits, and shows VST3 status.</div></li>
+  <li><span class="sol-badge">1</span><div><strong>Top bar:</strong> switches pages, opens the preset browser, saves presets, undoes edits, and shows the engine status.</div></li>
   <li><span class="sol-badge">2</span><div><strong>Sources 1 to 6:</strong> shows the six sound sources, three on each side of the center panel.</div></li>
   <li><span class="sol-badge">3</span><div><strong>Center panel:</strong> displays the controls of the selected source or the <code>WAVEFORM</code> and <code>SPECTRUM</code> analyzer.</div></li>
   <li><span class="sol-badge">4</span><div><strong>Filters:</strong> configures <code>FILTER 1</code> and <code>FILTER 2</code> with cutoff, resonance, drive, key tracking, and tone.</div></li>
@@ -25,7 +25,7 @@ Use the tabs in the top bar to switch between `SYNTH`, `ROUTING`, and `EFFECTS`.
 
 - A Wavetable source shows the Wavetable, `FM`, `RING MOD`, and filter groups. Unison goes from 1 to 10 voices. ROLI Studio Player plays a maximum of 5 unison voices.
 - A Noise source shows the noise type, `Width`, and `Density`.
-- A Sampler or Granular source shows a `READ-ONLY` badge.
+- A Sampler or Granular source shows its sample set and the common source controls. The Solstice engine plays the samples from your ROLI installation.
 
 Click the number of the selected source again to show the `WAVEFORM` and `SPECTRUM` analyzer. `FILTER 1` and `FILTER 2` run under the three columns. Read [Sources](/guide/sources) and [Filters](/guide/filters) for details on every control and its 0.1.0 access.
 

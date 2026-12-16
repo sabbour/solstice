@@ -51,7 +51,7 @@ In `Absolute` slide mode, the position of your finger sets the starting Slide va
 
 A standard MIDI keyboard sends the overlapping notes for this example. The glide comes from portamento, not from an MPE gesture.
 
-1. Select `NEW` and create `init MPE`. Wait for `VST3 Ready`.
+1. Select `NEW` and create `init MPE`. Wait for `Solstice Ready`.
 2. In `AMP ENV`, set `Attack` near `40 ms`. Set `Sustain` near `80%`.
 3. Open `GLOBAL`. Set `VOICE MODE` to `Mono Legato`.
 4. Leave `TIME SYNC` off. Set `Time` under `PORTAMENTO DURATION` near `0.12 s`.

@@ -1,6 +1,6 @@
 # Solstice product specifications
 
-Solstice is a Windows desktop application with MIT code and JUCE 8 binaries under the AGPLv3. You can edit Equator2 presets and hear the changes through `ROLI Studio Player.vst3`. Solstice also installs Soundpacks and patches the ROLI Studio Player 1.4.1 binaries.
+Solstice is a Windows desktop application with MIT code and JUCE 8 binaries under the AGPLv3. You can edit Equator2 presets and hear the changes through the Solstice synth engine. The patched `ROLI Studio Player.vst3` stays available as the compatibility reference. Solstice also installs Soundpacks and patches the ROLI Studio Player 1.4.1 binaries.
 
 ## Features
 
@@ -73,6 +73,7 @@ The owner of a decision depends on what the decision controls:
 | --- | --- |
 | Native C++ patch helper and manual PowerShell fallback | [Patch implementation boundary](../ARCHITECTURE.md#patch-implementation-boundary) |
 | Exact preset format 2.0.11, lossless import, and canonical generation | [Preset format](PRESET_FORMAT.md) |
+| Solstice engine as the default desktop engine | [Solstice synth engine](SYNTH_ENGINE.md) |
 | ROLI Studio Player VST3 as the compatibility engine | [VST3 auditioning](VST3_HOST.md) |
 | Solstice VST3 state, processor, and plug-in shell boundary | [Solstice VST3](SOLSTICE_VST3.md) |
 | One shared editor module for the application and the plug-in | [Dependency rules](../ARCHITECTURE.md#dependency-rules) |

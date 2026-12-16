@@ -52,7 +52,7 @@ Filter power, type, and the controls for the selected type are **Editable**. The
 
 This bass fades even if you hold the key. The filter sets the color. The amp envelope sets the length of the pluck.
 
-1. Select `NEW` and create `init MPE`. Wait for `VST3 Ready`.
+1. Select `NEW` and create `init MPE`. Wait for `Solstice Ready`.
 2. On `SYNTH`, turn on `FILTER 1`. Select `LP24`.
 3. Set `Cut` near `450 Hz`. Set `Res` near `35%`.
 4. In `AMP ENV`, set `Attack` near `5 ms`. Set `Decay` near `350 ms`. Set `Sustain` to `0%`.

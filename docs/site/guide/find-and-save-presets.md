@@ -22,8 +22,11 @@ Select the preset name in the top bar to open the preset browser. The browser ha
 ## Load a preset
 
 - Click a preset to load it. If the open preset has edits, the unsaved dialog opens first.
+- While the new sound loads, the status shows `Solstice Loading`, and the current sound continues. New notes start when the preset is ready.
 - Press Up or Down to load the previous or next preset in the list or in the open playlist.
 - Press Escape to close the browser and keep the loaded preset.
+
+Each row shows a type icon. The blue icon marks an `MPE` preset, and the orange icon marks a `Standard` preset. A dot and a version number mark a preset in an older format.
 
 ## Keep favorites and playlists
 
@@ -42,6 +45,6 @@ Select `SAVE` to write the open preset. Select `SAVE AS` to set the name, the ty
 | Preset kind | Format | Controls | Save behavior |
 | --- | --- | --- | --- |
 | User preset | 2.0.11 | Editable | `SAVE` overwrites the file. `SAVE AS` writes a new copy. |
-| Factory preset | 2.0.11 | Read-only | Banner shows `Save As` to write an editable copy in My presets. |
+| Factory preset | 2.0.11 | Editable | The banner tells you that `SAVE` replaces the factory file. The banner `Save As` keeps the original and writes a copy in My presets. |
 | Older preset | 2.0.6 to 2.0.10 | Editable | Opens as format 2.0.11. A setting that the older format does not store has no value until you set it. `SAVE` writes the file in format 2.0.11. `SAVE AS` writes a 2.0.11 copy and keeps the original. |
 | Other formats | Before 2.0.6 | Play-only | Plays with read-only controls. |

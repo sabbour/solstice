@@ -4,7 +4,7 @@ Solstice can play and edit a complete Equator2 preset with its own synth engine.
 
 ## Background
 
-The patched ROLI Studio Player VST3 plays Equator2 presets in the current application. It remains the compatibility reference. Its source state, readback behavior, and limits come from the [VST3 state contract](PRESET_FORMAT.md#vst3-state-contract).
+The desktop application starts the Solstice engine. The patched ROLI Studio Player VST3 plays a preset after the user selects it with `Select VST3`, and it remains the compatibility reference. Its source state, readback behavior, and limits come from the [VST3 state contract](PRESET_FORMAT.md#vst3-state-contract).
 
 The independent engine follows the documented preset model. It reads Wavetable and sample assets from the local computer. It does not ship ROLI binaries, factory presets, samples, wavetables, or other extracted assets.
 

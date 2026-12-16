@@ -71,7 +71,7 @@ If a factory preset has the sound you want, make an editable copy with [`SAVE AS
 
 ### Example: Build a thick, detuned pad
 
-1. Select `NEW` and create `init MPE`. Wait for `VST3 Ready`.
+1. Select `NEW` and create `init MPE`. Wait for `Solstice Ready`.
 2. Open Source 1. Play a chord at the stored `WT Pos`. Then compare it with `WT Pos` near `50%`.
 3. Keep the position with more upper harmonics. Leave `MORPH` on to blend adjacent frames.
 4. Set `Unison` to `5`. Set `Detune` near `12%`. Set `Spread` near `65%`.
@@ -82,7 +82,7 @@ If a factory preset has the sound you want, make an editable copy with [`SAVE AS
 
 ### Example: Build a metallic FM bell
 
-1. Create a fresh `init MPE` preset. Wait for `VST3 Ready`.
+1. Create a fresh `init MPE` preset. Wait for `Solstice Ready`.
 2. Turn on Source 2. Set its `Coarse` to `+19` semitones. Click `M` on Source 2.
 3. Open Source 1. Set its first `FM` selector to `Source 2`. Set the paired `Amount` near `15%`.
 4. In `AMP ENV`, set `Attack` near `5 ms`. Set `Decay` near `750 ms`. Set `Sustain` to `0%`.

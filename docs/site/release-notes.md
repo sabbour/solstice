@@ -4,7 +4,7 @@ All Solstice releases appear on this page. Read the full [CHANGELOG](https://git
 
 ## 0.1.0
 
-Solstice 0.1.0 is the first release. It edits MPE presets, plays them through the ROLI Studio Player VST3 engine, and installs Soundpacks.
+Solstice 0.1.0 is the first release. It edits MPE presets, plays them with the Solstice synth engine, and installs Soundpacks.
 
 ### Setup
 
@@ -24,7 +24,9 @@ Solstice 0.1.0 is the first release. It edits MPE presets, plays them through th
 
 ### Sound
 
-- Solstice hosts the ROLI Studio Player VST3 and reloads the sound when you release a control.
+- The Solstice engine plays each preset. A control edit changes the sound of held notes while you drag.
+- A preset change holds new notes until the new sound is ready, and then swaps the sound in one step.
+- `Solstice Error` names the reason when the engine cannot play a preset. `Select VST3` plays the preset through the patched ROLI Studio Player VST3.
 - The piano sends MPE notes on separate MIDI channels and shows the gestures of each note.
 - `Audio and MIDI Settings` selects the audio device, the MIDI inputs, and the MPE layout.
 
@@ -32,7 +34,10 @@ Solstice 0.1.0 is the first release. It edits MPE presets, plays them through th
 
 - The preset browser has filters, favorites, playlists, and an audition piano.
 - `SAVE AS` writes presets into My presets.
-- Factory and older presets play with read-only controls.
+- Factory presets are editable. `SAVE` replaces the factory file, and `SAVE AS` keeps the original.
+- Presets in formats 2.0.6 to 2.0.10 open as format 2.0.11, and `SAVE` writes format 2.0.11.
+- Presets before format 2.0.6 play with read-only controls.
+- Each row in the browser shows an `MPE` or `Standard` type icon.
 
 ### Soundpacks
 

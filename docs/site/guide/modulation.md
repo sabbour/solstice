@@ -91,7 +91,7 @@ Macros and the [Keytracking piano](/guide/play-and-audition) are **Live**. They 
 Use a lead preset with existing `Slide` to `Filter 1 Cut` and `Press` to vibrato routes. A fresh `init MPE` preset lacks those routes.
 
 1. Open an MPE lead. Look for both assignments in `MOD MATRIX`. If either route is absent, audition another preset.
-2. Make a copy with `SAVE AS`. Wait for `VST3 Ready`.
+2. Make a copy with `SAVE AS`. Wait for `Solstice Ready`.
 3. On `SYNTH`, turn on `FILTER 1` and select a low-pass type. Set its `Cut` near `700 Hz`.
 4. In `MOD MATRIX`, set the amount of the existing `Slide` route to `Cut` near `+25%`.
 5. If `Press` controls the `Level` of a pitch LFO, turn `SYNC` off. Set its `Freq` near `5 Hz`.
