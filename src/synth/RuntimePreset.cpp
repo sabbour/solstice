@@ -1089,6 +1089,21 @@ void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
                 c.dryWet = unit ("Compressor Dry / Wet", unit ("Compressor Mix", c.dryWet));
                 break;
             }
+            case EffectType::ModelDistortion:
+            {
+                const auto kind = raw ("Model Distortion Kind", slot.modelDistortion.kind);
+                if (rejected.empty() && (kind < 0.0 || kind > 24.0 || kind != std::floor (kind)))
+                    rejected = "Model Distortion Kind";
+                auto& model = slot.modelDistortion;
+                model.drive = unit ("Model Distortion Drive", model.drive);
+                model.kind = static_cast<int> (std::clamp (kind, 0.0, 24.0));
+                model.lowCut = unit ("Model Distortion Low Cut", model.lowCut);
+                model.highCut = unit ("Model Distortion High Cut", model.highCut);
+                model.inputGain = unit ("Model Distortion Input Gain", model.inputGain);
+                model.outputGain = unit ("Model Distortion Output Gain", model.outputGain);
+                model.dryWet = unit ("Model Distortion Dry / Wet", model.dryWet);
+                break;
+            }
             case EffectType::Chorus:
                 slot.chorus = {
                     unit ("Chorus Depth", slot.chorus.depth),

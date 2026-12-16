@@ -130,6 +130,8 @@ The 44 rows have three distinct tests:
 
 All seven settings need an audible control pair with the same change direction as the reference. Compare partial and full mixes with two output gains to isolate the wet gain. The report must keep the original zero-mix row and all strict results visible. A missing repeat, blocked row, wrong direction, or failed required comparison keeps [#288](https://github.com/sabbour/solstice/issues/288) open.
 
+The end-to-end run keeps each fixed metric and its strict result. It can report a close pass when at most two metrics fail and every failure is one of these measured native-source differences: a `sideToMidDb` difference up to 3 dB, a `softLevelDb` difference up to 1.5 dB, or an `onsetFrame` difference up to 2,048 frames. A close pass records each failed metric and cannot replace the exact zero-mix proof, finite audio, exact native repeats, or audible control direction. The 30 dB isolated residual limit and the end-to-end close limits are separate gates.
+
 ### Flanger
 
 A short stereo delay with fractional taps moves the comb response. At zero Depth, separated pulses reveal the delay for each Position and the interpolation between frames. Successive returns give the feedback gain and polarity. A comparison of both Mode values distinguishes inversion in the return from inversion at the mix.

@@ -3,6 +3,8 @@
 #include "Modulation.h"
 #include "RuntimePreset.h"
 
+#include <juce_dsp/juce_dsp.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -310,6 +312,492 @@ struct CompressorState
     }
 
     double attack, release, threshold, exponent, gain, mix, envelope;
+};
+
+struct ModelDistortionState
+{
+    explicit ModelDistortionState (const ModelDistortionConfig& config, double rate)
+        : sampleRate (rate),
+          driveControl (unit (config.drive, 0.2)),
+          kind (std::clamp (config.kind, 0, 24)),
+          dryWet (unit (config.dryWet, 1.0)),
+          inputTarget (gainValue (unit (config.inputGain, 0.3))),
+          outputTarget (gainValue (unit (config.outputGain, 0.9))),
+          oversampling (2, 2, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR,
+                        false, false)
+    {
+        oversampling.initProcessing (512);
+        const juce::dsp::ProcessSpec spec {
+            sampleRate * oversamplingFactor, 512 * oversamplingFactor, 2};
+        lowPass.prepare (spec);
+        highPass.prepare (spec);
+        lowPass.setMode (juce::dsp::LadderFilterMode::LPF24);
+        highPass.setMode (juce::dsp::LadderFilterMode::HPF24);
+        lowPass.setResonance (0.15F);
+        highPass.setResonance (0.15F);
+        lowPass.setDrive (1.2F);
+        highPass.setDrive (1.2F);
+        lowPass.setCutoffFrequencyHz (static_cast<float> (
+            20.0 + 21980.0 * std::pow (unit (config.lowCut, 1.0), 4.0)));
+        highPass.setCutoffFrequencyHz (static_cast<float> (
+            20.0 + 21980.0 * std::pow (unit (config.highCut, 0.0), 4.0)));
+        lowPass.reset();
+        highPass.reset();
+        dcCoefficient = static_cast<float> (
+            1.0 - std::exp (-62.831855773925781 / (sampleRate * oversamplingFactor)));
+        buildTable();
+        if (kind == 6)
+            warmTube();
+    }
+
+    void processBlock (float* left, float* right, std::size_t frames) noexcept
+    {
+        if (dryWet == 0.0)
+            return;
+        while (frames > 0)
+        {
+            const auto count = std::min<std::size_t> (frames, 512);
+            processChunk (left, right, count);
+            left += count;
+            right += count;
+            frames -= count;
+        }
+    }
+
+    void reset() noexcept
+    {
+        oversampling.reset();
+        lowPass.reset();
+        highPass.reset();
+        dc = 0.0F;
+        held = {};
+        reduceCounter = 0.0F;
+        inputGain = 1.0F;
+        outputGain = 1.0F;
+        drive = 0.0F;
+        rampRemaining = 512 * oversamplingFactor;
+        tube = initialTube;
+    }
+
+private:
+    void processChunk (float* left, float* right, std::size_t frames) noexcept
+    {
+        const std::array<float*, 2> channels {left, right};
+        juce::dsp::AudioBlock<float> input (
+            channels.data(), channels.size(), 0, frames);
+        auto upsampled = oversampling.processSamplesUp (input);
+        const auto upFrames = upsampled.getNumSamples();
+        if (upFrames == 0)
+            return;
+        auto* upLeft = upsampled.getChannelPointer (0);
+        auto* upRight = upsampled.getChannelPointer (1);
+        for (std::size_t frame = 0; frame < upFrames; ++frame)
+        {
+            advanceRamp (inputGain, inputTarget);
+            advanceRamp (outputGain, outputTarget);
+            advanceRamp (drive, static_cast<float> (driveControl));
+            if (rampRemaining != 0)
+                --rampRemaining;
+            outputGainFrames[frame] = outputGain;
+            const auto dryLeft = upLeft[frame], dryRight = upRight[frame];
+            dry[0][frame] = dryLeft;
+            dry[1][frame] = dryRight;
+            float shapedLeft, shapedRight;
+            if (kind == 6)
+            {
+                tubeProcess (inputGain * dryLeft, inputGain * dryRight, drive);
+                shapedLeft = tube.output[0];
+                shapedRight = tube.output[1];
+            }
+            else
+            {
+                shapedLeft = shape (inputGain * dryLeft, drive);
+                shapedRight = shape (inputGain * dryRight, drive);
+            }
+            shapedLeft -= dc;
+            dc += dcCoefficient * shapedLeft;
+            shapedRight -= dc;
+            dc += dcCoefficient * shapedRight;
+            upLeft[frame] = shapedLeft;
+            upRight[frame] = shapedRight;
+            if (kind == 24)
+            {
+                reduceCounter += 0.01F + 0.99F * std::pow (1.0F - drive, 3.0F);
+                if (reduceCounter >= 1.0F)
+                {
+                    reduceCounter -= 1.0F;
+                    held = {upLeft[frame], upRight[frame]};
+                }
+                upLeft[frame] = held[0];
+                upRight[frame] = held[1];
+            }
+        }
+        juce::dsp::ProcessContextReplacing<float> context (upsampled);
+        lowPass.process (context);
+        highPass.process (context);
+        for (std::size_t frame = 0; frame < upFrames; ++frame)
+        {
+            const auto wetLeft = outputGainFrames[frame] * upLeft[frame];
+            const auto wetRight = outputGainFrames[frame] * upRight[frame];
+            upLeft[frame] = finiteSample (
+                (1.0 - dryWet) * dry[0][frame] + dryWet * wetLeft);
+            upRight[frame] = finiteSample (
+                (1.0 - dryWet) * dry[1][frame] + dryWet * wetRight);
+        }
+        oversampling.processSamplesDown (input);
+    }
+
+    static constexpr std::size_t oversamplingFactor = 4;
+    static constexpr std::size_t tableSize = 2049;
+
+    [[nodiscard]] static float gainValue (double normalized) noexcept
+    {
+        const auto value = 1.5835F * static_cast<float> (normalized);
+        return 2.0F * value * value * value;
+    }
+
+    void advanceRamp (float& current, float target) noexcept
+    {
+        if (rampRemaining == 0)
+        {
+            current = target;
+            return;
+        }
+        current += (target - current) / static_cast<float> (rampRemaining);
+    }
+
+    [[nodiscard]] static float clip (float value) noexcept
+    {
+        const auto x = 0.5F * (std::abs (value + 2.0F) - std::abs (value - 2.0F));
+        return (((std::abs (x) * 0.0625F - 0.25F) * x * x) + 1.0F) * x;
+    }
+
+    [[nodiscard]] static float diodeCurrent (
+        float input, float thermal, float saturation) noexcept
+    {
+        float current = 1.0e-12F;
+        for (std::size_t iteration = 0; iteration < 5; ++iteration)
+        {
+            const auto next = std::max (0.0F, current
+                - (((thermal * std::log (current + saturation)
+                     + current * diodeResistance)
+                    - thermal * std::log (saturation)) - input)
+                    / (thermal / (current + saturation) + diodeResistance));
+            if (std::abs (next - current) < 0.001F * next)
+            {
+                current = next;
+                break;
+            }
+            current = next;
+        }
+        return current;
+    }
+
+    [[nodiscard]] static float diodeShape (float value, int model) noexcept
+    {
+        constexpr float resistance = diodeResistance;
+        constexpr float scale = diodeScale;
+        if (model == 1)
+        {
+            const auto positive = value >= 0.0F;
+            const auto scaled = std::abs (value) * scale;
+            const auto current = diodeCurrent (
+                scaled, positive ? 0.05F : 0.049F,
+                positive ? 5.09e-9F : 3.07e-9F);
+            const auto shaped = (scaled - current * resistance) / scale;
+            return positive ? shaped : -shaped;
+        }
+        if (model == 3)
+        {
+            const auto input = std::min (value, 2.0F);
+            const auto scaled = -(input - 0.25F * input * input) * scale;
+            return -(scaled - resistance * diodeCurrent (
+                scaled - 4.0F, 0.049F, 3.07e-9F)) / scale;
+        }
+        const auto scaled = value * scale;
+        return (scaled - resistance * diodeCurrent (
+            scaled, 0.15F, 5.09e-9F)) / scale;
+    }
+
+    [[nodiscard]] static float base10Gain (float exponent) noexcept
+    {
+        return std::pow (10.0F, exponent);
+    }
+
+    void buildTable()
+    {
+        if (kind >= 1 && kind <= 5)
+            for (std::size_t index = 0; index < table.size(); ++index)
+            {
+                const auto input = static_cast<float> (
+                    static_cast<int> (index) - 1024) / 32.0F;
+                if (kind == 2 || kind == 5)
+                {
+                    const auto t = input / 3.3F;
+                    const auto a = kind == 2 ? 0.7407407760620117F
+                                             : 0.9098918437957764F;
+                    const auto b = kind == 2 ? 1.2592593431472778F
+                                             : 1.0901081562042236F;
+                    const auto difference =
+                        1.0F / (a * std::exp (-2.0F * t) + b)
+                        - 1.0F / (b * std::exp (2.0F * t) + a);
+                    table[index] = kind == 2
+                        ? 3.3F * difference : 32.0F * 3.3F * difference;
+                }
+                else
+                    table[index] = diodeShape (input, kind);
+            }
+        else if (kind == 6)
+            buildTubeTable();
+    }
+
+    void buildTubeTable()
+    {
+        constexpr float resistance = 500000.0F;
+        constexpr float thermal = 0.16051363945F;
+        constexpr float saturation = 0.00010000002F;
+        tubeTable.resize (1999);
+        for (std::size_t index = 0; index < tubeTable.size(); ++index)
+        {
+            const auto voltage = static_cast<float> (
+                static_cast<int> (index) - 1000) / 100.0F;
+            float current = 1.0e-12F;
+            for (std::size_t iteration = 0; iteration < 12; ++iteration)
+            {
+                const auto next = std::max (1.0e-11F, current - (
+                    ((std::log (current) * thermal + current * resistance)
+                     - std::log (saturation) * thermal) - voltage)
+                    / (thermal / current + resistance));
+                if (std::abs (next - current) < next * 0.0001F)
+                {
+                    current = next;
+                    break;
+                }
+                current = next;
+            }
+            const auto output = std::clamp (
+                voltage - resistance * current, -4.0F, 1.0F);
+            const auto square = output * output;
+            tubeTable[index] = 0.321F * square * square
+                + 2.7351F * output * square - 1.5452F * square
+                - 61.7825F * output + 121.3769F;
+        }
+    }
+
+    [[nodiscard]] float tableSample (float position) const noexcept
+    {
+        const auto index = std::clamp (
+            static_cast<int> (position), 0, static_cast<int> (table.size() - 2));
+        const auto fraction = std::clamp (
+            position - static_cast<float> (index), 0.0F, 1.0F);
+        return table[index] + (table[index + 1] - table[index]) * fraction;
+    }
+
+    [[nodiscard]] float tubeSample (float input) const noexcept
+    {
+        const auto position = std::clamp (
+            1000.0F + input * 100.0F, 0.0F,
+            static_cast<float> (tubeTable.size() - 2));
+        const auto index = static_cast<std::size_t> (position);
+        const auto fraction = position - static_cast<float> (index);
+        return tubeTable[index]
+            + (tubeTable[index + 1] - tubeTable[index]) * fraction;
+    }
+
+    void warmTube()
+    {
+        const auto frames = static_cast<std::size_t> (std::nearbyint (
+            static_cast<float> (sampleRate) * oversamplingFactor));
+        const auto step = 1.0F / static_cast<float> (frames - 1);
+        float warmDrive = 0.0F;
+        for (auto& value : tube.inLow) value += 1.0e-8F;
+        for (auto& value : tube.outLow) value += 1.0e-8F;
+        for (auto& value : tube.servo) value += 1.0e-8F;
+        for (std::size_t frame = 0; frame < frames; ++frame)
+        {
+            warmDrive += step;
+            tubeProcess (0.0F, 0.0F, warmDrive);
+        }
+        for (auto& value : tube.inLow) value -= 1.0e-8F;
+        for (auto& value : tube.outLow) value -= 1.0e-8F;
+        for (auto& value : tube.servo) value -= 1.0e-8F;
+        initialTube = tube;
+    }
+
+    void tubeProcess (float left, float right, float currentDrive) noexcept
+    {
+        constexpr float resistance = 500000.0F;
+        constexpr float h = 3500.0018F;
+        const auto f = static_cast<float> (sampleRate) * oversamplingFactor;
+        const auto inputPole = 1.0F - std::exp (-1.0F / (
+            resistance * 1.7e-12F * f * 60.0F));
+        const auto servoPole = std::exp (-1.0F / (
+            (1.0F / (std::pow (2.0F, 2.3219280243F)
+             * (1.0F / (1.0F / h + 0.00066666666F) * 6.28318548F)))
+            * h * f));
+        const auto outputPole = 1.0F - std::exp (-1.0F / (
+            (1.0F / (std::pow (2.0F, 6.965784073F) * 3141592.75F))
+            * 500000.0F * f));
+        const auto gain = currentDrive * 1.6902757883F + 0.46415886283F;
+        tube.inLow[0] += inputPole * (left * gain - tube.inLow[0]);
+        tube.inLow[1] += inputPole * (right * gain - tube.inLow[1]);
+        const auto oldServoLeft = tube.servo[0];
+        const std::array<float, 2> shaped {
+            tubeSample (tube.inLow[0] - oldServoLeft),
+            tubeSample (tube.inLow[1] - oldServoLeft)};
+        for (std::size_t channel = 0; channel < 2; ++channel)
+        {
+            tube.servo[channel] = servoPole * tube.servo[channel]
+                - shaped[channel] * 1.0e-5F * h * (1.0F - servoPole);
+            tube.outLow[channel] += outputPole
+                * (shaped[channel] - tube.outLow[channel]);
+            tube.output[channel] = shaped[channel] - tube.outLow[channel];
+        }
+    }
+
+    [[nodiscard]] float shape (float input, float currentDrive) noexcept
+    {
+        const auto driveSquared = currentDrive * currentDrive;
+        switch (kind)
+        {
+            case 0:
+                return clip (input * (1.0F + 39.0F * driveSquared));
+            case 1:
+            case 2:
+            case 3:
+            case 4:
+            case 5:
+            {
+                constexpr std::array<float, 5> driveScale {4.0F, 4.0F, 3.0F, 4.0F, 4.0F};
+                const auto position = 1024.0F + 32.0F * input
+                    * (1.0F + driveScale[kind - 1] * driveSquared);
+                if (position <= 0.0F) return table.front();
+                if (position >= tableSize - 1) return table.back();
+                return tableSample (position);
+            }
+            case 6:
+                return input;
+            case 7:
+            case 8:
+            {
+                const auto scaled = input * (1.0F + 19.0F * currentDrive
+                    * currentDrive * currentDrive) * 20.1F;
+                const auto low = kind == 7 ? -19.0F : -1.0F;
+                if (scaled > 19.0F)
+                    return (clip (scaled - 19.0F) + 19.0F) / 20.1F;
+                if (scaled < low)
+                    return (clip (scaled - low) + low) / 20.1F;
+                return scaled / 20.1F;
+            }
+            case 9:
+            case 10:
+            {
+                const auto scaled = input * base10Gain (
+                    (59.0F * currentDrive + 1.0F) / 20.0F);
+                if (kind == 9)
+                {
+                    const auto compressed = scaled * 16.0F;
+                    const auto result = compressed > 2.0F
+                        ? 3.0F - 1.0F / (compressed - 1.0F)
+                        : compressed < -15.0F
+                            ? -16.0F - 1.0F / (compressed + 14.0F)
+                            : compressed;
+                    return result / 16.0F;
+                }
+                return scaled >= 0.0F
+                    ? 1.0F - 1.0F / (scaled + 1.0F)
+                    : -1.0F - 1.0F / (scaled - 1.0F);
+            }
+            case 11:
+                return std::clamp (clip (input * std::pow (
+                    1.0F + driveSquared * 0.4F * 5.8129210472F, 3.0F)),
+                    -1.0F, 1.0F);
+            case 12:
+            {
+                const auto gain = std::pow (
+                    1.0F + driveSquared * 0.5F * 5.8129210472F, 3.0F);
+                const auto scaled = input * gain;
+                return clip ((scaled - 3.0F * (scaled - clip (scaled)))
+                             / clip (gain));
+            }
+            case 13:
+            case 15:
+            case 16:
+            {
+                const auto scale = kind == 15 ? 9.0F : 19.0F;
+                const auto scaled = input * (1.0F + scale
+                    * currentDrive * currentDrive * currentDrive);
+                const auto lower = kind == 16 ? 0.0F : -1.0F;
+                return std::clamp (scaled, lower, 1.0F);
+            }
+            case 14:
+            {
+                const auto scaled = std::clamp (input * base10Gain (
+                    (1.0F + 59.0F * driveSquared) / 60.0F),
+                    -1.5F, 1.5F);
+                return scaled - 0.14814814925F * scaled * scaled * scaled;
+            }
+            case 17:
+            case 18:
+            {
+                const auto gain = base10Gain (
+                    (1.0F + 11.0F * currentDrive) / 12.0F);
+                const auto width = std::pow (1.0F - gain / 30.0F, 2.0F);
+                const auto scaled = input * gain;
+                if (kind == 17)
+                    return std::clamp (scaled, -width, 1.0F);
+                const auto clipped = std::clamp (scaled, -1.0F, 1.0F);
+                return clipped * width + std::abs (clipped) * (1.0F - width);
+            }
+            case 19:
+            case 20:
+            case 21:
+            case 22:
+            {
+                const auto scale = kind == 19 ? 1.5F
+                    : kind == 20 ? 3.0F
+                    : 2.5F;
+                const auto scaled = input * (1.0F + scale * driveSquared) + 1.0e-8F;
+                if (kind == 19)
+                    return scaled * scaled * std::sin (1.0F / (0.5F * scaled));
+                if (kind == 20)
+                    return 0.5F * scaled
+                        + 0.5F * scaled * std::sin (1.0F / (0.5F * scaled));
+                if (kind == 21)
+                    return 0.8F * scaled + 0.2F * scaled * std::sin (20.0F * scaled);
+                return 0.8F * scaled
+                    + 0.2F * scaled * std::sin (40.0F * scaled * scaled * scaled);
+            }
+            case 23:
+            {
+                const auto release = 1.0F - currentDrive;
+                const auto quantize = std::pow (
+                    2.0F, 2.0F + 16.0F * std::pow (release, 2.5F));
+                return std::floor (input * quantize) / quantize;
+            }
+            default:
+                return input;
+        }
+    }
+
+    static constexpr float diodeResistance = 4077.669921875F;
+    static constexpr float diodeScale = 0.7281553149223328F;
+    double sampleRate, driveControl, dryWet;
+    int kind;
+    float inputTarget, outputTarget, inputGain = 1.0F, outputGain = 1.0F;
+    float drive = 0.0F, dc = 0.0F, dcCoefficient = 0.0F, reduceCounter = 0.0F;
+    std::size_t rampRemaining = 512 * oversamplingFactor;
+    std::array<float, 2> held {};
+    std::array<std::array<float, 512 * oversamplingFactor>, 2> dry {};
+    std::array<float, 512 * oversamplingFactor> outputGainFrames {};
+    std::array<float, tableSize> table {};
+    struct TubeState
+    {
+        std::array<float, 2> inLow {}, servo {}, outLow {}, output {};
+    } tube, initialTube;
+    std::vector<float> tubeTable;
+    juce::dsp::Oversampling<float> oversampling;
+    juce::dsp::LadderFilter<float> lowPass, highPass;
 };
 
 struct ChorusState
@@ -1311,6 +1799,7 @@ struct SlotState
     std::unique_ptr<SimpleDistortionState> simpleDistortion;
     std::unique_ptr<EqualizerState> equalizer;
     std::unique_ptr<CompressorState> compressor;
+    std::unique_ptr<ModelDistortionState> modelDistortion;
     std::unique_ptr<ChorusState> chorus;
     std::unique_ptr<RoomReverbState> roomReverb;
     std::unique_ptr<BigReverbState> bigReverb;
@@ -1341,6 +1830,10 @@ struct SlotState
                 break;
             case EffectType::Compressor:
                 compressor = std::make_unique<CompressorState> (config.compressor, sampleRate);
+                break;
+            case EffectType::ModelDistortion:
+                modelDistortion = std::make_unique<ModelDistortionState> (
+                    config.modelDistortion, sampleRate);
                 break;
             case EffectType::Chorus:
                 chorus = std::make_unique<ChorusState> (config.chorus, sampleRate);
@@ -1404,6 +1897,9 @@ struct SlotState
             case EffectType::Compressor:
                 for (std::size_t frame = 0; frame < frames; ++frame)
                     compressor->process (left[frame], right[frame]);
+                break;
+            case EffectType::ModelDistortion:
+                modelDistortion->processBlock (left, right, frames);
                 break;
             case EffectType::SimpleDistortion:
                 for (std::size_t frame = 0; frame < frames; ++frame)
@@ -1492,6 +1988,8 @@ struct SlotState
             equalizer->reset();
         if (compressor)
             compressor->reset();
+        if (modelDistortion)
+            modelDistortion->reset();
         if (chorus)
             chorus->reset();
         if (roomReverb)

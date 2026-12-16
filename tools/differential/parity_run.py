@@ -37,6 +37,7 @@ CAMPAIGN_TEST = "--test-case=run the cross-family differential campaign"
 MANIFEST_FILES = (
     REPO / "tests/host/DifferentialCampaign.cpp",
     REPO / "tests/host/DifferentialCampaign.h",
+    REPO / "tests/host/EffectDifferentialCases.h",
 )
 EFFECT_FIXTURE_PATH = (
     REPO / "test-data/equator2-2.0.11/evidence"
@@ -117,6 +118,52 @@ EXPECTED_ROOM_REVERB_CASE_IDS = (
     "Room Reverb/slot-1/Effect 1 Room Reverb Dry / Wet/0",
     "Room Reverb/slot-1/Effect 1 Room Reverb Dry / Wet/0.5",
     "Room Reverb/slot-1/Effect 1 Room Reverb Dry / Wet/1",
+)
+EXPECTED_MODEL_DISTORTION_CASE_IDS = (
+    "Model Dist/slot-1/Effect 1 Type/12",
+    "Model Dist/slot-1/Effect 1 Model Distortion Drive/0",
+    "Model Dist/slot-1/Effect 1 Model Distortion Drive/0.5",
+    "Model Dist/slot-1/Effect 1 Model Distortion Drive/1",
+    "Model Dist/slot-1/Effect 1 Model Distortion Kind/0",
+    "Model Dist/slot-1/Effect 1 Model Distortion Kind/1",
+    "Model Dist/slot-1/Effect 1 Model Distortion Kind/2",
+    "Model Dist/slot-1/Effect 1 Model Distortion Kind/3",
+    "Model Dist/slot-1/Effect 1 Model Distortion Kind/4",
+    "Model Dist/slot-1/Effect 1 Model Distortion Kind/5",
+    "Model Dist/slot-1/Effect 1 Model Distortion Kind/6",
+    "Model Dist/slot-1/Effect 1 Model Distortion Kind/7",
+    "Model Dist/slot-1/Effect 1 Model Distortion Kind/8",
+    "Model Dist/slot-1/Effect 1 Model Distortion Kind/9",
+    "Model Dist/slot-1/Effect 1 Model Distortion Kind/10",
+    "Model Dist/slot-1/Effect 1 Model Distortion Kind/11",
+    "Model Dist/slot-1/Effect 1 Model Distortion Kind/12",
+    "Model Dist/slot-1/Effect 1 Model Distortion Kind/13",
+    "Model Dist/slot-1/Effect 1 Model Distortion Kind/14",
+    "Model Dist/slot-1/Effect 1 Model Distortion Kind/15",
+    "Model Dist/slot-1/Effect 1 Model Distortion Kind/16",
+    "Model Dist/slot-1/Effect 1 Model Distortion Kind/17",
+    "Model Dist/slot-1/Effect 1 Model Distortion Kind/18",
+    "Model Dist/slot-1/Effect 1 Model Distortion Kind/19",
+    "Model Dist/slot-1/Effect 1 Model Distortion Kind/20",
+    "Model Dist/slot-1/Effect 1 Model Distortion Kind/21",
+    "Model Dist/slot-1/Effect 1 Model Distortion Kind/22",
+    "Model Dist/slot-1/Effect 1 Model Distortion Kind/23",
+    "Model Dist/slot-1/Effect 1 Model Distortion Kind/24",
+    "Model Dist/slot-1/Effect 1 Model Distortion Low Cut/0",
+    "Model Dist/slot-1/Effect 1 Model Distortion Low Cut/0.5",
+    "Model Dist/slot-1/Effect 1 Model Distortion Low Cut/1",
+    "Model Dist/slot-1/Effect 1 Model Distortion High Cut/0",
+    "Model Dist/slot-1/Effect 1 Model Distortion High Cut/0.5",
+    "Model Dist/slot-1/Effect 1 Model Distortion High Cut/1",
+    "Model Dist/slot-1/Effect 1 Model Distortion Input Gain/0",
+    "Model Dist/slot-1/Effect 1 Model Distortion Input Gain/0.5",
+    "Model Dist/slot-1/Effect 1 Model Distortion Input Gain/1",
+    "Model Dist/slot-1/Effect 1 Model Distortion Output Gain/0",
+    "Model Dist/slot-1/Effect 1 Model Distortion Output Gain/0.5",
+    "Model Dist/slot-1/Effect 1 Model Distortion Output Gain/1",
+    "Model Dist/slot-1/Effect 1 Model Distortion Dry / Wet/0",
+    "Model Dist/slot-1/Effect 1 Model Distortion Dry / Wet/0.5",
+    "Model Dist/slot-1/Effect 1 Model Distortion Dry / Wet/1",
 )
 EXPECTED_ANCHORS = (
     ("anchor-wavetable-default", 0),
@@ -245,8 +292,10 @@ def validate_campaign(campaign, filtered=False):
         raise ValueError("The campaign has a missing or duplicate case ID.")
     chorus = ids == list(EXPECTED_CHORUS_CASE_IDS)
     room_reverb = ids == list(EXPECTED_ROOM_REVERB_CASE_IDS)
+    model_distortion = ids == list(EXPECTED_MODEL_DISTORTION_CASE_IDS)
     allowed = (set(EXPECTED_CASE_IDS) | set(EXPECTED_CHORUS_CASE_IDS)
-               | set(EXPECTED_ROOM_REVERB_CASE_IDS))
+               | set(EXPECTED_ROOM_REVERB_CASE_IDS)
+               | set(EXPECTED_MODEL_DISTORTION_CASE_IDS))
     if any(case_id not in allowed for case_id in ids):
         raise ValueError("The campaign has an unknown case ID.")
     if chorus and not filtered:
@@ -257,6 +306,12 @@ def validate_campaign(campaign, filtered=False):
         raise ValueError("The Room Reverb matrix is a filtered family run.")
     if any(case_id in EXPECTED_ROOM_REVERB_CASE_IDS for case_id in ids) and not room_reverb:
         raise ValueError("The Room Reverb campaign does not contain the exact 13 frozen cases.")
+    if model_distortion and not filtered:
+        raise ValueError("The Model Distortion matrix is a filtered family run.")
+    if (any(case_id in EXPECTED_MODEL_DISTORTION_CASE_IDS for case_id in ids)
+            and not model_distortion):
+        raise ValueError(
+            "The Model Distortion campaign does not contain the exact 44 frozen cases.")
     expected_reference = {
         case_id: (
             "ROLI Studio Player.vst3 1.4.1"
@@ -287,6 +342,8 @@ def validate_campaign(campaign, filtered=False):
             raise ValueError("The Chorus campaign caseCount is not 13.")
         if room_reverb:
             validate_room_reverb_campaign(campaign)
+        if model_distortion:
+            validate_model_distortion_campaign(campaign)
         return
     if ids != list(EXPECTED_CASE_IDS):
         raise ValueError("The full campaign case IDs do not match the exact 42-case manifest.")
@@ -318,6 +375,8 @@ def validate_index(index, campaign, filtered=False):
     }
     room_reverb = [case.get("id") for case in campaign["cases"]] == list(
         EXPECTED_ROOM_REVERB_CASE_IDS)
+    model_distortion = [case.get("id") for case in campaign["cases"]] == list(
+        EXPECTED_MODEL_DISTORTION_CASE_IDS)
     for entry in entries:
         runs = entry.get("runs")
         if not isinstance(runs, list):
@@ -420,6 +479,16 @@ def validate_index(index, campaign, filtered=False):
                     for entry in anchors):
                 raise ValueError(
                     "Each Room Reverb anchor needs exactly two pairs.")
+        if model_distortion:
+            case_pairs = sum(
+                len(entry.get("runs") or []) for entry in entries
+                if entry.get("caseId") in EXPECTED_MODEL_DISTORTION_CASE_IDS)
+            anchor_pairs = completed - case_pairs
+            if case_pairs != 132 or anchor_pairs != 18 or completed != 150:
+                raise ValueError(
+                    "The Model Distortion campaign needs 132 case and 18 anchor pairs.")
+            if index["wavFileCount"] != 300:
+                raise ValueError("The Model Distortion campaign needs 300 WAV files.")
     else:
         index["expectedPairs"] = EXPECTED_PAIR_COUNT
         index["minimumPairs"] = EXPECTED_PAIR_COUNT
@@ -542,6 +611,91 @@ def room_fixture_hashes():
     if set(primary) != expected or set(paired) != expected:
         raise ValueError("The frozen Room Reverb preset hashes are incomplete.")
     return primary, paired
+
+
+def model_distortion_fixtures():
+    result = {}
+    with EFFECT_FIXTURE_PATH.open(encoding="utf-8") as source:
+        for line in source:
+            row = json.loads(line)
+            if row.get("case") in EXPECTED_MODEL_DISTORTION_CASE_IDS:
+                result[row["case"]] = row
+    if set(result) != set(EXPECTED_MODEL_DISTORTION_CASE_IDS):
+        raise ValueError("The frozen Model Distortion fixtures are incomplete.")
+    return result
+
+
+def validate_model_distortion_campaign(campaign):
+    cases = campaign.get("cases")
+    expected = list(EXPECTED_MODEL_DISTORTION_CASE_IDS)
+    if not isinstance(cases, list) or [case.get("id") for case in cases] != expected:
+        raise ValueError(
+            "The Model Distortion campaign does not contain the exact 44 cases.")
+    frozen = model_distortion_fixtures()
+    silence_ids = {
+        "Model Dist/slot-1/Effect 1 Model Distortion Input Gain/0",
+        "Model Dist/slot-1/Effect 1 Model Distortion Output Gain/0",
+    }
+    status_counts = collections.Counter()
+    proof = campaign.get("modelDistortionProof") or {}
+    if (proof.get("caseCount") != 44
+            or proof.get("audibleControlCount") != 7
+            or proof.get("exactEmptyRack") is not True):
+        raise ValueError("The Model Distortion campaign has incomplete family proof.")
+    strict_end_to_end = proof.get("strictEndToEndPassCount")
+    close_end_to_end = proof.get("closeEndToEndPassCount")
+    if (not isinstance(strict_end_to_end, int)
+            or not isinstance(close_end_to_end, int)
+            or strict_end_to_end < 37
+            or close_end_to_end > 5
+            or strict_end_to_end + close_end_to_end != 42):
+        raise ValueError("The Model Distortion end-to-end close proof is incomplete.")
+    controls = proof.get("audibleControls")
+    if (not isinstance(controls, list) or len(controls) != 7
+            or any(control.get("pass") is not True for control in controls)):
+        raise ValueError("The Model Distortion campaign has a masked control.")
+    for case in cases:
+        case_id = case["id"]
+        expected_row = frozen[case_id]
+        preset = case.get("preset") or {}
+        if (preset.get("sha256") != expected_row.get("presetSha256")
+                or preset.get("uuid") != expected_row.get("presetUuid")):
+            raise ValueError(f"{case_id} changed its frozen preset identity.")
+        requested = (case.get("requested") or {}).get("parameters") or {}
+        expected_request = {expected_row["field"]: expected_row["value"]}
+        if (expected_row["field"] == "Effect 1 Type"
+                and requested == {"Effect 1 Type": "12.0"}):
+            requested = expected_request
+        if requested != expected_request:
+            raise ValueError(f"{case_id} changed its requested parameter.")
+        if case.get("audio", {}).get("repeatsPerEngine") != 3:
+            raise ValueError(f"{case_id} does not have three repeats per engine.")
+        runs = case.get("runs") or {}
+        if (len(runs.get("equator2") or []) != 3
+                or len(runs.get("solstice") or []) != 3
+                or runs.get("exactSolsticeRepeats") is not True):
+            raise ValueError(f"{case_id} has no exact three-repeat native proof.")
+        expected_status = "silence-pass" if case_id in silence_ids else "metric-pass"
+        if case.get("status") != expected_status:
+            raise ValueError(f"{case_id} has no expected {expected_status}.")
+        close_metrics = case.get("endToEndCloseMetrics")
+        if case.get("endToEndClosePass") is True:
+            if not isinstance(close_metrics, list) or not close_metrics:
+                raise ValueError(f"{case_id} has no close-metric evidence.")
+        status_counts[case["status"]] += 1
+    anchors = campaign.get("anchors")
+    expected_anchors = [0, 10, 20, 30, 40, 44]
+    if (not isinstance(anchors, list)
+            or [anchor.get("position") for anchor in anchors] != expected_anchors):
+        raise ValueError("The Model Distortion anchor schedule changed.")
+    for anchor in anchors:
+        runs = anchor.get("runs") or {}
+        if (len(runs.get("equator2") or []) != 3
+                or len(runs.get("solstice") or []) != 3):
+            raise ValueError("A Model Distortion anchor has no three-repeat evidence.")
+    if status_counts != {"metric-pass": 42, "silence-pass": 2}:
+        raise ValueError(
+            "The Model Distortion campaign needs 42 metric passes and 2 silence passes.")
 
 
 def validate_room_reverb_campaign(campaign):

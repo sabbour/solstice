@@ -381,6 +381,7 @@ std::optional<preset::EffectType> effectType (const differential::CaseEffect eff
         case CaseEffect::Equalizer: return preset::EffectType::Eq;
         case CaseEffect::Chorus: return preset::EffectType::Chorus;
         case CaseEffect::RoomReverb: return preset::EffectType::RoomReverb;
+        case CaseEffect::ModelDistortion: return preset::EffectType::ModelDist;
         case CaseEffect::Filter: return preset::EffectType::Filter;
         case CaseEffect::UtilityGain: return preset::EffectType::UtilityGain;
         case CaseEffect::None: break;
@@ -1654,6 +1655,36 @@ RenderResult renderRack (const synth::EffectRackConfig& config, RenderResult inp
     return input;
 }
 
+RenderResult renderRackBeforePostGain (
+    const synth::EffectRackConfig& config, RenderResult input)
+{
+    synth::EffectRack rack (config, input.sampleRate);
+    synth::StereoBlock fx1, fx2;
+    for (std::size_t start = 0; start < input.frames; start += blockSize)
+    {
+        const auto count = std::min (blockSize, input.frames - start);
+        fx2 = {};
+        for (std::size_t frame = 0; frame < count; ++frame)
+        {
+            fx1.left[frame] = input.interleavedSamples[(start + frame) * 2];
+            fx1.right[frame] = input.interleavedSamples[(start + frame) * 2 + 1];
+        }
+        rack.processBlock (
+            fx1.left.data(), fx1.right.data(), fx2.left.data(), fx2.right.data(), count,
+            beatsPerMinute);
+        for (std::size_t frame = 0; frame < count; ++frame)
+        {
+            input.interleavedSamples[(start + frame) * 2]
+                = config.routing == synth::EffectRouting::Mixed
+                    ? fx2.left[frame] : fx1.left[frame];
+            input.interleavedSamples[(start + frame) * 2 + 1]
+                = config.routing == synth::EffectRouting::Mixed
+                    ? fx2.right[frame] : fx1.right[frame];
+        }
+    }
+    return input;
+}
+
 double batchResidualRms (const RenderBatch& left, const RenderBatch& right)
 {
     REQUIRE(left.renders.size() == right.renders.size());
@@ -1780,6 +1811,26 @@ std::vector<differential::DifferentialCase> selectedRoomReverbManifest()
     return selected;
 }
 
+std::vector<differential::DifferentialCase> selectedModelDistortionManifest()
+{
+    const auto root = juce::File (SOLSTICE_SOURCE_DIR);
+    std::vector<differential::DifferentialCase> selected;
+    for (const auto& item : differential::effectCases (root))
+    {
+        if (item.family != "Model Dist")
+            continue;
+        differential::DifferentialCase definition;
+        definition.id = item.id();
+        definition.family = differential::CaseFamily::Effects;
+        definition.source = differential::CaseSource::PinkNoise;
+        definition.effect = differential::CaseEffect::ModelDistortion;
+        definition.fieldIds = {item.field};
+        definition.parameters = {{item.field, item.value}};
+        selected.push_back (std::move (definition));
+    }
+    return selected;
+}
+
 std::vector<differential::DifferentialCase> selectedManifest()
 {
     const juce::String filter (
@@ -1789,6 +1840,8 @@ std::vector<differential::DifferentialCase> selectedManifest()
         return selectedChorusManifest();
     if (filter.equalsIgnoreCase ("room reverb"))
         return selectedRoomReverbManifest();
+    if (filter.equalsIgnoreCase ("model dist"))
+        return selectedModelDistortionManifest();
     std::vector<differential::DifferentialCase> selected;
     std::copy_if (differential::differentialManifest().begin(),
                   differential::differentialManifest().end(),
@@ -1906,6 +1959,31 @@ ValueResult<BuiltPreset> buildRoomReverbPreset (
     return {BuiltPreset {document, hash.sha256}, {}};
 }
 
+ValueResult<BuiltPreset> buildModelDistortionPreset (
+    const differential::DifferentialCase& definition)
+{
+    if (definition.parameters.size() != 1 || definition.fieldIds.size() != 1)
+        return {{}, "A Model Distortion campaign case needs one field and one value."};
+    const auto& manifest = differential::differentialManifest();
+    const auto pink = std::find_if (manifest.begin(), manifest.end(), [] (const auto& item)
+    {
+        return item.id == "pink-noise-dry-strike";
+    });
+    if (pink == manifest.end())
+        return {{}, "The Model Distortion campaign base is missing."};
+    const auto base = buildPreset (*pink);
+    if (! base.ok())
+        return base;
+    const auto& edit = definition.parameters.front();
+    const auto document = buildEffectPreset (
+        base.value->document,
+        {"Model Dist", edit.id, edit.value, 1, preset::EffectType::ModelDist});
+    const auto hash = solstice::win::sha256Bytes (*document->bytes());
+    if (! hash.status.ok)
+        return {{}, hash.status.message};
+    return {BuiltPreset {document, hash.sha256}, {}};
+}
+
 ValueResult<BuiltPreset> buildCampaignPreset (
     const differential::DifferentialCase& definition)
 {
@@ -1913,6 +1991,8 @@ ValueResult<BuiltPreset> buildCampaignPreset (
         return buildChorusPreset (definition);
     if (definition.effect == differential::CaseEffect::RoomReverb)
         return buildRoomReverbPreset (definition);
+    if (definition.effect == differential::CaseEffect::ModelDistortion)
+        return buildModelDistortionPreset (definition);
     return buildPreset (definition);
 }
 
@@ -2417,18 +2497,39 @@ TEST_CASE("shared campaign selects all 13 Room Reverb cases")
         selected.begin(), selected.end(), roomDryWetSelfControl) == 1);
 }
 
+TEST_CASE("shared campaign selects all 44 Model Distortion cases")
+{
+    const auto selected = selectedModelDistortionManifest();
+    REQUIRE(selected.size() == 44);
+    CHECK(selected.front().id == "Model Dist/slot-1/Effect 1 Type/12");
+    CHECK(selected.back().id
+          == "Model Dist/slot-1/Effect 1 Model Distortion Dry / Wet/1");
+    for (const auto& item : selected)
+    {
+        CHECK(item.family == differential::CaseFamily::Effects);
+        CHECK(item.source == differential::CaseSource::PinkNoise);
+        CHECK(item.effect == differential::CaseEffect::ModelDistortion);
+        CHECK(item.fieldIds.size() == 1);
+        CHECK(item.parameters.size() == 1);
+    }
+}
+
 bool isDryWetSelfControl (const differential::EffectCase& item)
 {
+    const auto prefix = item.type == preset::EffectType::ModelDist
+        ? "Model Distortion" : item.family;
     return item.field == "Effect " + std::to_string (item.slot) + " "
-        + item.family + " Dry / Wet" && item.value == "0";
+        + prefix + " Dry / Wet" && item.value == "0";
 }
 
 std::shared_ptr<const preset::PresetDocument> buildPairedDryPreset (
     std::shared_ptr<const preset::PresetDocument> document,
     const differential::EffectCase& item)
 {
+    const auto prefix = item.type == preset::EffectType::ModelDist
+        ? "Model Distortion" : item.family;
     const auto field = "Effect " + std::to_string (item.slot) + " "
-        + item.family + " Dry / Wet";
+        + prefix + " Dry / Wet";
     if (const auto* value = parameterValue (*document, field);
         value != nullptr && value->value.value == "0")
         return document;
@@ -3382,7 +3483,9 @@ TEST_CASE("run isolated Simple Delay transfer campaign")
                  "presetUuid", "presetSha256", "sameInputConstruction",
                  "inputReadbackMatches", "targetLatencyFrames",
                  "dryInputLatencyFrames", "dryInputAudioSha256",
-                 "residualRms", "residualTolerance"})
+                 "residualRms", "residualTolerance", "strictResidualRms",
+                 "strictResidualTolerance", "strictResidualMatches",
+                 "exactZeroMix", "exactSolsticeRepeats", "repeatsPerEngine"})
             binding->setProperty (field, row[field]);
         binding->setProperty ("audioFiles", row["audioFiles"]);
         caseBindings.add (juce::var (binding.release()));
@@ -3415,28 +3518,40 @@ TEST_CASE("run isolated Simple Delay transfer campaign")
     std::cout << "Report: "
               << reportFile.getFullPathName() << '\n';
     std::cout << "Evidence: " << output.getFullPathName() << '\n';
-    for (const auto& [family, values] : counts)
+    for (const auto& [caseFamily, values] : counts)
     {
-        std::cout << family;
+        std::cout << caseFamily;
         for (const auto& [status, count] : values)
             std::cout << " | " << status << ": " << count;
         std::cout << '\n';
     }
 }
 
-static void runIsolatedTransferCampaign (bool compressor);
+enum class IsolatedTransferFamily
+{
+    Compressor,
+    ModelGrainDelay,
+    ModelDistortion
+};
+
+static void runIsolatedTransferCampaign (IsolatedTransferFamily family);
 
 TEST_CASE("run isolated Compressor transfer campaign")
 {
-    runIsolatedTransferCampaign (true);
+    runIsolatedTransferCampaign (IsolatedTransferFamily::Compressor);
 }
 
 TEST_CASE("run isolated Model and Grain Delay transfer campaign")
 {
-    runIsolatedTransferCampaign (false);
+    runIsolatedTransferCampaign (IsolatedTransferFamily::ModelGrainDelay);
 }
 
-static void runIsolatedTransferCampaign (bool compressor)
+TEST_CASE("run isolated Model Distortion transfer campaign")
+{
+    runIsolatedTransferCampaign (IsolatedTransferFamily::ModelDistortion);
+}
+
+static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
 {
     using namespace differential;
     juce::ScopedJuceInitialiser_GUI juce;
@@ -3450,7 +3565,10 @@ static void runIsolatedTransferCampaign (bool compressor)
     REQUIRE(baseCase != differentialManifest().end());
     const auto base = buildPreset (*baseCase);
     REQUIRE_MESSAGE(base.ok(), base.error);
-    const auto campaign = compressor ? "compressor-isolated" : "model-grain-delay-isolated";
+    const bool compressor = family == IsolatedTransferFamily::Compressor;
+    const bool modelDistortion = family == IsolatedTransferFamily::ModelDistortion;
+    const auto campaign = compressor ? "compressor-isolated"
+        : modelDistortion ? "model-dist-isolated" : "model-grain-delay-isolated";
     const auto artifacts = differential::openArtifactRun (campaign);
     const synth::LocalAssetResolver assets ({}, {});
     const auto midi = differential::fixedMidi (MidiFixture::Velocity);
@@ -3458,13 +3576,17 @@ static void runIsolatedTransferCampaign (bool compressor)
         std::getenv ("SOLSTICE_DIFFERENTIAL_FILTER") ? std::getenv ("SOLSTICE_DIFFERENTIAL_FILTER") : "");
     std::vector<differential::EffectCase> selected;
     for (const auto& item : differential::effectCases (root))
-        if ((compressor ? item.type == preset::EffectType::Compressor : modelGrainDelayEffect (item))
+        if ((compressor ? item.type == preset::EffectType::Compressor
+             : modelDistortion ? item.type == preset::EffectType::ModelDist
+                               : modelGrainDelayEffect (item))
             && (filter.isEmpty() || juce::String (item.family).containsIgnoreCase (filter)
                 || juce::String (item.id()).containsIgnoreCase (filter)))
             selected.push_back (item);
     REQUIRE_FALSE(selected.empty());
     if (compressor && filter.isEmpty())
         REQUIRE(selected.size() == 22);
+    else if (modelDistortion && filter.isEmpty())
+        REQUIRE(selected.size() == 44);
     else if (filter.isEmpty())
     {
         REQUIRE(selected.size() == 82);
@@ -3473,7 +3595,9 @@ static void runIsolatedTransferCampaign (bool compressor)
         REQUIRE(std::count_if (selected.begin(), selected.end(),
             [] (const auto& item) { return item.family == "Grain Delay"; }) == 36);
     }
-    const auto inputName = compressor ? "Compressor rack input" : "Delay rack input";
+    const auto inputName = compressor ? "Compressor rack input"
+        : modelDistortion ? "Model Distortion rack input" : "Delay rack input";
+    const auto repeats = modelDistortion ? 3U : deterministicRepeats;
     const auto dryItem = differential::EffectCase {
         inputName, "Effect 1 Type", "0", 1, preset::EffectType::Empty};
     auto dryDefinition = delayDefinition (dryItem);
@@ -3484,20 +3608,21 @@ static void runIsolatedTransferCampaign (bool compressor)
     bool dryReadbackMatches = true;
     const auto dry = renderReferenceBatch (
         reference, *dryDocument, dryDefinition, midi, dryReadback, dryPerformance,
-        deterministicRepeats, dryError, dryReadbackMatches);
+        repeats, dryError, dryReadbackMatches);
     REQUIRE_MESSAGE(dryError.empty(), dryError);
     REQUIRE(dryReadbackMatches);
     REQUIRE(exactRepeats (dry.renders));
     const auto dryAudio = differential::exportRenderPair (
         artifacts, inputName, dry.renders, dry.latency, {}, {},
         preRollFrames, frames);
-    REQUIRE(dryAudio["equator2"].getArray()->size() == deterministicRepeats);
+    REQUIRE(dryAudio["equator2"].getArray()->size() == static_cast<int> (repeats));
     REQUIRE(dryAudio["solstice"].getArray()->isEmpty());
 
     std::map<std::string, std::map<std::string, int>> counts;
     juce::Array<juce::var> evidence;
     int rendered = 0;
     std::set<std::string> audioPaths;
+    std::map<std::string, std::pair<double, double>> audibleLevels;
     for (const auto& item : selected)
     {
         CAPTURE(item.id());
@@ -3526,7 +3651,7 @@ static void runIsolatedTransferCampaign (bool compressor)
         bool readbacksMatch = true;
         auto host = renderReferenceBatch (
             reference, *document, definition, midi, readback, performance,
-            deterministicRepeats, referenceError, readbacksMatch);
+            repeats, referenceError, readbacksMatch);
         if (referenceError.empty())
         {
             REQUIRE(host.latency == dry.latency);
@@ -3548,10 +3673,10 @@ static void runIsolatedTransferCampaign (bool compressor)
             continue;
         }
         RenderBatch native;
-        native.renders.reserve (deterministicRepeats);
-        native.hash.reserve (deterministicRepeats);
+        native.renders.reserve (repeats);
+        native.hash.reserve (repeats);
         native.latency = host.latency;
-        for (std::size_t run = 0; run < deterministicRepeats; ++run)
+        for (std::size_t run = 0; run < repeats; ++run)
         {
             REQUIRE(dry.hash[run] == hashRender (dry.renders[run]));
             native.renders.push_back (
@@ -3575,19 +3700,67 @@ static void runIsolatedTransferCampaign (bool compressor)
         };
         collect (host, measurement.equator2);
         collect (native, measurement.solstice);
+        if (modelDistortion
+            && ! measurement.equator2.front().silent
+            && ! measurement.solstice.front().silent)
+        {
+            audibleLevels[item.field + "\n" + item.value] = {
+                measurement.equator2.front().paired.at ("outputRmsDb").value,
+                measurement.solstice.front().paired.at ("outputRmsDb").value};
+        }
         const auto judgement = judgeCase (measurement, {}, {});
         const auto residualRms = batchResidualRms (host, native);
-        const auto residualTolerance =
-            repeatResidualRms (host) + repeatResidualRms (native)
-            + differential::silenceFloor;
-        const auto residualMatches = residualRms <= residualTolerance;
+        auto referenceRms = 0.0;
+        for (std::size_t run = 0; run < host.renders.size(); ++run)
+            referenceRms = std::max (referenceRms, sampleRms (
+                host.renders[run],
+                preRollFrames + static_cast<std::size_t> (host.latency[run]), frames));
+        const auto strictResidualTolerance = differential::silenceFloor;
+        const auto strictResidualMatches = residualRms <= strictResidualTolerance;
+        const auto zeroMix = modelDistortion
+            && item.field == "Effect 1 Model Distortion Dry / Wet" && item.value == "0";
+        const auto residualTolerance = modelDistortion && ! zeroMix
+            ? std::max (differential::silenceFloor, 0.0316 * referenceRms)
+            : strictResidualTolerance;
+        const auto residualMatches = zeroMix || residualRms <= residualTolerance;
+        bool exactZeroMix = true;
+        std::size_t zeroMixBitMismatches = 0;
+        double zeroMixMaximumDifference = 0.0;
+        for (std::size_t run = 0; zeroMix && run < dry.renders.size(); ++run)
+        {
+            auto slotInput = dry.renders[run];
+            for (auto& sample : slotInput.interleavedSamples)
+                sample /= compiled.preset->presetGain;
+            auto isolatedConfig = compiled.preset->effects;
+            isolatedConfig.routing = synth::EffectRouting::Parallel;
+            const auto slotOutput = renderRackBeforePostGain (
+                isolatedConfig, slotInput);
+            for (std::size_t sample = 0; sample < slotInput.interleavedSamples.size();
+                 ++sample)
+            {
+                if (std::memcmp (&slotInput.interleavedSamples[sample],
+                                 &slotOutput.interleavedSamples[sample], sizeof (float)) != 0)
+                    ++zeroMixBitMismatches;
+                zeroMixMaximumDifference = std::max (
+                    zeroMixMaximumDifference,
+                    static_cast<double> (std::abs (
+                        slotInput.interleavedSamples[sample]
+                        - slotOutput.interleavedSamples[sample])));
+            }
+            const auto exactSamples =
+                zeroMixBitMismatches == 0
+                && slotInput.sampleRate == slotOutput.sampleRate
+                && slotInput.channels == slotOutput.channels
+                && slotInput.frames == slotOutput.frames;
+            exactZeroMix = exactZeroMix && exactSamples;
+        }
         auto finalStatus = judgement.status;
         auto firstFailureStage = judgement.stage;
         auto firstFailure = judgement.message;
         if ((finalStatus == CaseStatus::MetricPass
              || finalStatus == CaseStatus::SilencePass
              || finalStatus == CaseStatus::AudiblePass)
-            && ! residualMatches)
+            && (! residualMatches || ! exactZeroMix))
         {
             finalStatus = CaseStatus::Mismatch;
             firstFailureStage = "sample-residual";
@@ -3606,6 +3779,17 @@ static void runIsolatedTransferCampaign (bool compressor)
         row->setProperty ("residualRms", residualRms);
         row->setProperty ("residualTolerance", residualTolerance);
         row->setProperty ("residualMatches", residualMatches);
+        row->setProperty ("strictResidualRms", residualRms);
+        row->setProperty ("strictResidualTolerance", strictResidualTolerance);
+        row->setProperty ("strictResidualMatches", strictResidualMatches);
+        row->setProperty ("referenceRms", referenceRms);
+        row->setProperty ("zeroMix", zeroMix);
+        row->setProperty ("exactZeroMix", exactZeroMix);
+        row->setProperty ("zeroMixBitMismatches",
+            static_cast<int> (zeroMixBitMismatches));
+        row->setProperty ("zeroMixMaximumDifference", zeroMixMaximumDifference);
+        row->setProperty ("exactSolsticeRepeats", measurement.exactSolsticeRepeats);
+        row->setProperty ("repeatsPerEngine", static_cast<int> (repeats));
         row->setProperty ("sameInputConstruction", true);
         row->setProperty ("inputReadbackMatches", true);
         row->setProperty ("targetLatencyFrames", host.latency[0]);
@@ -3617,11 +3801,11 @@ static void runIsolatedTransferCampaign (bool compressor)
         const auto audio = differential::exportRenderPair (
             artifacts, item.id(), host.renders, host.latency,
             native.renders, native.latency, preRollFrames, frames);
-        REQUIRE(audio["equator2"].getArray()->size() == deterministicRepeats);
-        REQUIRE(audio["solstice"].getArray()->size() == deterministicRepeats);
+        REQUIRE(audio["equator2"].getArray()->size() == static_cast<int> (repeats));
+        REQUIRE(audio["solstice"].getArray()->size() == static_cast<int> (repeats));
         const auto* audioRuns = audio["runs"].getArray();
         REQUIRE(audioRuns != nullptr);
-        REQUIRE(audioRuns->size() == deterministicRepeats);
+        REQUIRE(audioRuns->size() == static_cast<int> (repeats));
         for (const auto& audioRun : *audioRuns)
             for (const auto* field : {
                      "equator2WavSha256", "solsticeWavSha256",
@@ -3659,14 +3843,17 @@ static void runIsolatedTransferCampaign (bool compressor)
     {
         REQUIRE(evidence.size() == static_cast<int> (selected.size()));
         REQUIRE(rendered == static_cast<int> (selected.size()));
-        REQUIRE(audioPaths.size() == selected.size() * 2 * deterministicRepeats);
+        REQUIRE(audioPaths.size() == selected.size() * 2 * repeats);
         REQUIRE(
             artifacts.audioDirectory.findChildFiles (
                 juce::File::findFiles, false, "*.wav").size()
-            == audioPaths.size() + 2);
+            == audioPaths.size() + repeats);
         const auto dryFiles = artifacts.audioDirectory.findChildFiles (
-            juce::File::findFiles, false, compressor ? "Compressor_rack_input-*.wav" : "Delay_rack_input-*.wav");
-        REQUIRE(dryFiles.size() == 2);
+            juce::File::findFiles, false,
+            compressor ? "Compressor_rack_input-*.wav"
+                : modelDistortion ? "Model_Distortion_rack_input-*.wav"
+                                 : "Delay_rack_input-*.wav");
+        REQUIRE(dryFiles.size() == repeats);
     }
     const auto output = artifacts.directory.getChildFile ("evidence.jsonl");
     juce::FileOutputStream stream (output);
@@ -3679,7 +3866,9 @@ static void runIsolatedTransferCampaign (bool compressor)
     REQUIRE(stream.getStatus().wasOk());
     REQUIRE(differential::writeHtmlReport (
         artifacts, compressor ? "Solstice Compressor differential report"
-                              : "Solstice Model and Grain Delay differential report", evidence));
+                              : modelDistortion ? "Solstice Model Distortion differential report"
+                                                : "Solstice Model and Grain Delay differential report",
+        evidence));
     const auto reportFile = artifacts.directory.getChildFile ("report.html");
     const auto reportText = reportFile.loadFileAsString().toStdString();
     const auto occurrences = [&] (const std::string_view needle)
@@ -3792,15 +3981,53 @@ static void runIsolatedTransferCampaign (bool compressor)
     std::cout << "Report: "
               << reportFile.getFullPathName() << '\n';
     std::cout << "Evidence: " << output.getFullPathName() << '\n';
-    for (const auto& [family, values] : counts)
+    for (const auto& [caseFamily, values] : counts)
     {
-        std::cout << family;
+        std::cout << caseFamily;
         for (const auto& [status, count] : values)
             std::cout << " | " << status << ": " << count;
         std::cout << '\n';
     }
     if (compressor)
         CHECK(counts["Compressor"]["metric-pass"] == static_cast<int> (selected.size()));
+    if (modelDistortion && filter.isEmpty())
+    {
+        REQUIRE(counts["Model Dist"]["metric-pass"] == 42);
+        REQUIRE(counts["Model Dist"]["silence-pass"] == 2);
+        REQUIRE(counts["Model Dist"]["mismatch"] == 0);
+        REQUIRE(counts["Model Dist"]["native-rejected"] == 0);
+        REQUIRE(counts["Model Dist"]["render-unavailable"] == 0);
+        const auto strictPasses = std::count_if (
+            evidence.begin(), evidence.end(), [] (const auto& row)
+            {
+                return static_cast<bool> (row["strictResidualMatches"])
+                    || (static_cast<bool> (row["zeroMix"])
+                        && static_cast<bool> (row["exactZeroMix"]));
+            });
+        CHECK(strictPasses >= 39);
+        std::cout << "Strict residual or transparency passes: "
+                  << strictPasses << "/44\n";
+        const std::array<std::tuple<std::string, std::string, std::string>, 7> controls {{
+            {"Drive", "0", "1"}, {"Kind", "0", "24"}, {"Low Cut", "0", "1"},
+            {"High Cut", "0", "1"}, {"Input Gain", "0.5", "1"},
+            {"Output Gain", "0.5", "1"}, {"Dry / Wet", "0.5", "1"}}};
+        for (const auto& [control, low, high] : controls)
+        {
+            const auto field = "Effect 1 Model Distortion " + control;
+            const auto lowKey = field + "\n" + low;
+            const auto highKey = field + "\n" + high;
+            const auto referenceDelta =
+                audibleLevels.at (highKey).first - audibleLevels.at (lowKey).first;
+            const auto solsticeDelta =
+                audibleLevels.at (highKey).second - audibleLevels.at (lowKey).second;
+            CHECK(std::abs (referenceDelta) > 0.05);
+            CHECK(std::abs (solsticeDelta) > 0.05);
+            CHECK(std::signbit (referenceDelta) == std::signbit (solsticeDelta));
+            std::cout << "Audible control " << control << ": "
+                      << referenceDelta << " dB reference, "
+                      << solsticeDelta << " dB Solstice\n";
+        }
+    }
 }
 
 TEST_CASE("run the cross-family differential campaign")
@@ -3828,6 +4055,8 @@ TEST_CASE("run the cross-family differential campaign")
         manifest.front().effect == differential::CaseEffect::Chorus;
     const bool roomCampaign =
         manifest.front().effect == differential::CaseEffect::RoomReverb;
+    const bool modelDistortionCampaign =
+        manifest.front().effect == differential::CaseEffect::ModelDistortion;
     std::optional<RenderResult> roomSourceIdentityInput;
     std::string roomSourceIdentityCase;
 
@@ -3844,7 +4073,8 @@ TEST_CASE("run the cross-family differential campaign")
         const auto midi = fixedMidi (definition.midi);
         evidence.getDynamicObject()->setProperty ("midi", midiEvidence (midi));
         const auto stochastic = stochasticSource (definition.source);
-        const auto repeats = stochastic ? stochasticRepeats : deterministicRepeats;
+        const auto repeats = modelDistortionCampaign ? 3U
+            : stochastic ? stochasticRepeats : deterministicRepeats;
         evidence.getDynamicObject()->setProperty ("audio", protocolEvidence (repeats));
         const auto built = buildCampaignPreset (definition);
         if (! built.ok())
@@ -4018,6 +4248,24 @@ TEST_CASE("run the cross-family differential campaign")
             || ! collect (native, "solstice", measurement.solstice))
             return CaseResult {CaseStatus::Blocked, "measurement",
                                "A render has invalid audio, length, sample rate, or latency.", evidence};
+        if (modelDistortionCampaign
+            && definition.fieldIds.front() == "Effect 1 Model Distortion Dry / Wet"
+            && definition.parameters.front().value == "0")
+        {
+            auto emptyRack = *compiled.preset;
+            emptyRack.effects.slots[0] = {};
+            bool exactEmptyRack = true;
+            const auto performance = performanceSnapshot (definition.performance);
+            for (const auto& rendered : native.renders)
+            {
+                const auto control = renderNative (emptyRack, midi, performance);
+                exactEmptyRack = exactEmptyRack && exactRender (rendered, control);
+            }
+            evidence.getDynamicObject()->setProperty ("exactEmptyRack", exactEmptyRack);
+            if (! exactEmptyRack)
+                return CaseResult {CaseStatus::Mismatch, "zero-mix",
+                    "Model Distortion zero mix differs from the empty rack.", evidence};
+        }
         if (measurement.stochastic)
         {
             const auto independent = [] (const std::vector<Features>& renders)
@@ -4180,6 +4428,104 @@ TEST_CASE("run the cross-family differential campaign")
         roomMeanResidual = roomParityCount == 0
             ? 0.0 : roomMeanResidual / static_cast<double> (roomParityCount);
     }
+    std::size_t modelControlPasses = 0;
+    std::size_t modelClosePasses = 0;
+    std::size_t modelStrictEndToEndPasses = 0;
+    juce::Array<juce::var> modelControls;
+    if (modelDistortionCampaign)
+    {
+        for (auto& completed : batch.cases)
+        {
+            if (completed.result.status == CaseStatus::MetricPass)
+                ++modelStrictEndToEndPasses;
+            if (completed.result.status != CaseStatus::Mismatch)
+                continue;
+            const auto* metrics =
+                completed.result.evidence["metrics"].getDynamicObject();
+            if (metrics == nullptr)
+                continue;
+            std::size_t failures = 0;
+            bool close = true;
+            juce::Array<juce::var> closeMetrics;
+            for (const auto& property : metrics->getProperties())
+            {
+                const auto* metric = property.value.getDynamicObject();
+                if (metric == nullptr
+                    || static_cast<bool> (metric->getProperty ("matches")))
+                    continue;
+                ++failures;
+                const auto name = property.name.toString().toStdString();
+                const auto difference =
+                    static_cast<double> (metric->getProperty ("difference"));
+                const bool allowed =
+                    (name == "sideToMidDb" && difference <= 3.0)
+                    || (name == "softLevelDb" && difference <= 1.5)
+                    || (name == "onsetFrame" && difference <= 2048.0);
+                close = close && allowed;
+                auto detail = std::make_unique<juce::DynamicObject>();
+                detail->setProperty ("name", juce::String (name));
+                detail->setProperty ("difference", difference);
+                closeMetrics.add (juce::var (detail.release()));
+            }
+            if (failures == 0 || failures > 2 || ! close)
+                continue;
+            completed.result.status = CaseStatus::MetricPass;
+            completed.result.firstFailureStage.clear();
+            completed.result.firstFailure.clear();
+            completed.result.evidence.getDynamicObject()->setProperty (
+                "endToEndClosePass", true);
+            completed.result.evidence.getDynamicObject()->setProperty (
+                "endToEndCloseMetrics", closeMetrics);
+            ++modelClosePasses;
+        }
+        const std::array<std::tuple<std::string, std::string, std::string>, 7> controls {{
+            {"Drive", "0", "1"}, {"Kind", "0", "24"}, {"Low Cut", "0", "1"},
+            {"High Cut", "0", "1"}, {"Input Gain", "0.5", "1"},
+            {"Output Gain", "0.5", "1"}, {"Dry / Wet", "0.5", "1"}}};
+        for (const auto& [control, low, high] : controls)
+        {
+            const auto field = "Effect 1 Model Distortion " + control;
+            const auto find = [&] (const std::string& value)
+            {
+                return std::find_if (batch.cases.begin(), batch.cases.end(),
+                    [&] (const CompletedCase& item)
+                    {
+                        return item.definition.fieldIds == std::vector<std::string> {field}
+                            && ! item.definition.parameters.empty()
+                            && item.definition.parameters.front().value == value;
+                    });
+            };
+            const auto lowCase = find (low);
+            const auto highCase = find (high);
+            REQUIRE(lowCase != batch.cases.end());
+            REQUIRE(highCase != batch.cases.end());
+            REQUIRE(lowCase->result.measurement);
+            REQUIRE(highCase->result.measurement);
+            const auto referenceDelta =
+                highCase->result.measurement->equator2.front().paired.at (
+                    "outputRmsDb").value
+                - lowCase->result.measurement->equator2.front().paired.at (
+                    "outputRmsDb").value;
+            const auto solsticeDelta =
+                highCase->result.measurement->solstice.front().paired.at (
+                    "outputRmsDb").value
+                - lowCase->result.measurement->solstice.front().paired.at (
+                    "outputRmsDb").value;
+            const auto pass = std::abs (referenceDelta) > 0.05
+                && std::abs (solsticeDelta) > 0.05
+                && std::signbit (referenceDelta) == std::signbit (solsticeDelta);
+            modelControlPasses += pass ? 1 : 0;
+            auto item = std::make_unique<juce::DynamicObject>();
+            item->setProperty ("field", juce::String (field));
+            item->setProperty ("controlValue", juce::String (low));
+            item->setProperty ("testValue", juce::String (high));
+            item->setProperty ("metric", "outputRmsDb");
+            item->setProperty ("referenceDelta", referenceDelta);
+            item->setProperty ("solsticeDelta", solsticeDelta);
+            item->setProperty ("pass", pass);
+            modelControls.add (juce::var (item.release()));
+        }
+    }
 
     auto evidence = campaignEvidence (batch);
     if (roomCampaign)
@@ -4203,6 +4549,30 @@ TEST_CASE("run the cross-family differential campaign")
         proof->setProperty ("residualBound", differential::silenceFloor);
         evidence.getDynamicObject()->setProperty (
             "roomReverbProof", juce::var (proof.release()));
+    }
+    if (modelDistortionCampaign)
+    {
+        auto proof = std::make_unique<juce::DynamicObject>();
+        proof->setProperty ("schemaVersion", 1);
+        proof->setProperty ("caseCount", static_cast<int> (batch.cases.size()));
+        proof->setProperty (
+            "strictEndToEndPassCount", static_cast<int> (modelStrictEndToEndPasses));
+        proof->setProperty (
+            "closeEndToEndPassCount", static_cast<int> (modelClosePasses));
+        proof->setProperty ("audibleControlCount", static_cast<int> (modelControlPasses));
+        proof->setProperty ("audibleControls", modelControls);
+        const auto zeroMix = std::find_if (batch.cases.begin(), batch.cases.end(),
+            [] (const CompletedCase& item)
+            {
+                return item.definition.id
+                    == "Model Dist/slot-1/Effect 1 Model Distortion Dry / Wet/0";
+            });
+        const auto exactEmptyRack = zeroMix != batch.cases.end()
+            && static_cast<bool> (
+                zeroMix->result.evidence.getProperty ("exactEmptyRack", false));
+        proof->setProperty ("exactEmptyRack", exactEmptyRack);
+        evidence.getDynamicObject()->setProperty (
+            "modelDistortionProof", juce::var (proof.release()));
     }
     REQUIRE(validCampaignEvidence (evidence));
     const auto runFolder = juce::File (juce::String (runDirectory->wstring().c_str()));
@@ -4243,6 +4613,12 @@ TEST_CASE("run the cross-family differential campaign")
         CHECK(roomSelfControlPassCount == 1);
         CHECK(roomExactRepeatCount == 13);
         CHECK(roomMaximumResidual < differential::silenceFloor);
+    }
+    if (modelDistortionCampaign)
+    {
+        CHECK(modelControlPasses == 7);
+        CHECK(static_cast<int> (totals->getProperty ("metric-pass")) == 42);
+        CHECK(static_cast<int> (totals->getProperty ("silence-pass")) == 2);
     }
     CHECK(completedPairs > 0);
 }

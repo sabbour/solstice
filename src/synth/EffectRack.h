@@ -115,6 +115,18 @@ struct CompressorConfig
     float dryWet = 1.0F;
 };
 
+/** Copied Model Distortion settings in preset units. Any thread can copy them without failure. */
+struct ModelDistortionConfig
+{
+    float drive = 0.2F;
+    int kind = 2;
+    float lowCut = 1.0F;
+    float highCut = 0.0F;
+    float inputGain = 0.3F;
+    float outputGain = 0.9F;
+    float dryWet = 1.0F;
+};
+
 /** One compiled Room Reverb setting group. Any thread can copy it without failure. */
 struct RoomReverbConfig
 {
@@ -207,6 +219,7 @@ struct EffectSlotConfig
     std::array<std::array<float, 2>, 2> utilityStereo {{{1.0F, 0.0F}, {0.0F, 1.0F}}};
     ChorusConfig chorus;
     CompressorConfig compressor;
+    ModelDistortionConfig modelDistortion;
 };
 
 /**
