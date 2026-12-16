@@ -447,6 +447,7 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
     std::set<std::string> parameterIds;
     std::set<std::string> presentBlocks;
     std::set<std::pair<std::string_view, std::string_view>> inheritedRoutes;
+    std::vector<std::size_t> routeCurveStates;
     if (previous)
         for (const auto& route : previous->connections())
             if (route.inherited || previous->version().value != "2.0.11")
@@ -588,8 +589,14 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
                     source->value, destination->value, *source, *destination, *weight, {}, {tag.start, tag.end},
                     inheritedRoutes.count({source->value, destination->value}) != 0,
                 });
+                routeCurveStates.push_back(0);
                 validateAttributeNumber(*data, *weight, "MODMATRIX weight");
             }
+        }
+        else if (tag.name == "CURVE_STATE" && stack.size() > 1
+            && stack.back().name == "CONNECTION" && stack.back().connectionIndex)
+        {
+            ++routeCurveStates[*stack.back().connectionIndex];
         }
         else if (tag.name == "NODE" && insideModMatrix(stack))
         {
@@ -598,20 +605,29 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
             });
             if (connection != stack.rend())
             {
-                // The nearest open CONNECTION owns ordered curve NODE records.
-                const AttributeValue* x = findAttribute(tag, "x");
-                const AttributeValue* y = findAttribute(tag, "y");
-                const AttributeValue* coef = findAttribute(tag, "coef");
-                if (!x || !y)
-                    addDiagnostic(*data, "invalid-node", "MODMATRIX NODE requires x and y attributes.", tag.start);
+                const bool directCurve = tag.selfClosing && stack.size() > 1
+                    && stack.back().name == "CURVE_STATE"
+                    && stack[stack.size() - 2].connectionIndex == connection->connectionIndex;
+                if (!directCurve)
+                    addDiagnostic(*data, "invalid-node",
+                        "MODMATRIX NODE must be a self-closing child of CURVE_STATE.", tag.start);
                 else
                 {
-                    ModMatrixNode node{*x, *y, coef ? std::optional<AttributeValue>(*coef) : std::nullopt};
-                    data->connections[*connection->connectionIndex].nodes.push_back(std::move(node));
-                    validateAttributeNumber(*data, *x, "MODMATRIX node x");
-                    validateAttributeNumber(*data, *y, "MODMATRIX node y");
-                    if (coef)
-                        validateAttributeNumber(*data, *coef, "MODMATRIX node coef");
+                    // The nearest open CONNECTION owns ordered curve NODE records.
+                    const AttributeValue* x = findAttribute(tag, "x");
+                    const AttributeValue* y = findAttribute(tag, "y");
+                    const AttributeValue* coef = findAttribute(tag, "coef");
+                    if (!x || !y)
+                        addDiagnostic(*data, "invalid-node", "MODMATRIX NODE requires x and y attributes.", tag.start);
+                    else
+                    {
+                        ModMatrixNode node{*x, *y, coef ? std::optional<AttributeValue>(*coef) : std::nullopt};
+                        data->connections[*connection->connectionIndex].nodes.push_back(std::move(node));
+                        validateAttributeNumber(*data, *x, "MODMATRIX node x");
+                        validateAttributeNumber(*data, *y, "MODMATRIX node y");
+                        if (coef)
+                            validateAttributeNumber(*data, *coef, "MODMATRIX node coef");
+                    }
                 }
             }
         }
@@ -859,6 +875,10 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
         addDiagnostic(*data, "unbalanced-root", "EQUATOR_PRESET root is not closed.", 0);
     for (const StackEntry& entry : stack)
         addDiagnostic(*data, "unclosed-tag", std::string("Tag ") + entry.name + " is not closed.", entry.start);
+    for (std::size_t route = 0; route < data->connections.size(); ++route)
+        if (routeCurveStates[route] != 1)
+            addDiagnostic(*data, "invalid-connection",
+                "CONNECTION requires exactly one direct CURVE_STATE.", data->connections[route].span.start);
     if (data->version.value != "2.0.11")
         addDiagnostic(*data, "invalid-version", "Preset format must be 2.0.11.", data->version.valueSpan.start);
     if (!validUuid(data->uuid.value))

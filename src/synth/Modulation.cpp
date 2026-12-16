@@ -213,6 +213,8 @@ float evaluateModulationCurve (
     {
         const auto& first = curve.points[index - 1];
         const auto& second = curve.points[index];
+        if (first.x == second.x)
+            continue;
         if (value <= second.x)
         {
             auto fraction = (value - first.x) / (second.x - first.x);

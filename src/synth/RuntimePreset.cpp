@@ -102,6 +102,58 @@ std::optional<double> parsedNumber (std::string_view token)
     return std::nullopt;
 }
 
+enum class CurveConversion
+{
+    None,
+    AbsoluteToRelative,
+    RelativeToAbsolute
+};
+
+template <typename StoredPoints>
+ModulationCurveResult compileStoredCurve (
+    const StoredPoints& stored, const float minimum, const float maximum,
+    const CurveConversion conversion = CurveConversion::None) noexcept
+{
+    if (stored.size() > maxCurvePoints)
+        return {{}, ModulationCurveError::TooManyPoints};
+    std::array<ModulationCurveInput, maxCurvePoints> points {};
+    std::optional<double> previousX;
+    for (std::size_t point = 0; point < stored.size(); ++point)
+    {
+        const auto& node = stored[point];
+        auto x = parsedNumber (node.x.value);
+        auto y = parsedNumber (node.y.value);
+        const auto coefficient = node.coef
+            ? parsedNumber (node.coef->value)
+            : std::optional<double> {0.0};
+        if (! x || ! y || ! coefficient)
+            return {{}, ModulationCurveError::InvalidCoordinate};
+        if (conversion == CurveConversion::AbsoluteToRelative)
+        {
+            *x = 2.0 * *x - 1.0;
+            *y = 2.0 * *y - 1.0;
+        }
+        else if (conversion == CurveConversion::RelativeToAbsolute)
+        {
+            *x = (*x + 1.0) * 0.5;
+            *y = (*y + 1.0) * 0.5;
+        }
+        if (*x < minimum || *x > maximum || *y < minimum || *y > maximum)
+            return {{}, ModulationCurveError::InvalidCoordinate};
+        if (*coefficient < -1.0 || *coefficient > 1.0)
+            return {{}, ModulationCurveError::UnsupportedCoefficient};
+        if (previousX && *x < *previousX)
+            return {{}, ModulationCurveError::UnorderedPoints};
+        previousX = *x;
+        points[point] = {
+            static_cast<float> (*x),
+            static_cast<float> (*y),
+            static_cast<float> (*coefficient)
+        };
+    }
+    return compileModulationCurve (points.data(), stored.size(), minimum, maximum);
+}
+
 double number (const Parameters& parameters, const std::string& name, double fallback = 0.0)
 {
     const auto entry = parameters.find (name);
@@ -470,6 +522,48 @@ std::optional<std::pair<std::size_t, std::size_t>> mixerDestination (
                       static_cast<std::size_t> (parameter)};
 }
 
+bool validRouteDestinationInstance (const std::string_view destination)
+{
+    const auto colon = destination.rfind (':');
+    if (colon == std::string_view::npos)
+        return false;
+    const auto module = destination.substr (0, colon);
+    const auto valid = [&module] (
+        std::string_view prefix, std::string_view suffix,
+        unsigned first, unsigned last)
+    {
+        if (module.size() <= prefix.size() + suffix.size()
+            || module.substr (0, prefix.size()) != prefix
+            || module.substr (module.size() - suffix.size()) != suffix)
+            return false;
+        const auto text = module.substr (
+            prefix.size(), module.size() - prefix.size() - suffix.size());
+        unsigned instance = 0;
+        const auto end = text.data() + text.size();
+        const auto parsed = std::from_chars (text.data(), end, instance);
+        return parsed.ec == std::errc {} && parsed.ptr == end
+            && instance >= first && instance <= last;
+    };
+    if (module.substr (0, 7) == "Source ")
+        return valid ("Source ", " Mixer Gain", 1, 6)
+            || valid ("Source ", " Filter", 1, 6)
+            || valid ("Source ", "", 1, 6);
+    if (module.substr (0, 7) == "Filter ")
+        return valid ("Filter ", " Mixer Gain", 1, 2)
+            || valid ("Filter ", "", 1, 2);
+    if (module.substr (0, 7) == "Effect ")
+        return valid ("Effect ", "", 1, 12);
+    if (module.substr (0, 9) == "Envelope ")
+        return valid ("Envelope ", "", 2, 5);
+    if (module.substr (0, 4) == "LFO ")
+        return valid ("LFO ", "", 1, 5);
+    if (module.substr (0, 10) == "Multi-mod ")
+        return valid ("Multi-mod ", "", 1, 2);
+    if (module.substr (0, 5) == "Math ")
+        return valid ("Math ", "", 1, 4);
+    return true;
+}
+
 // An empty result means the upgraded preset can keep the destination at its base setting.
 std::string rejectedRouteField (
     const preset::ModMatrixConnection& connection, const Parameters& parameters)
@@ -490,12 +584,15 @@ std::string rejectedRouteField (
         || instance ("Keytracking ", '1', '4') || instance ("Note On Randomise ", '1', '4')
         || instance ("Multi-mod ", '1', '2');
     const auto destination = preset::routeDestinationField (connection.destination);
+    const bool validDestination = destination
+        && validRouteDestinationInstance (connection.destination);
     // An inherited slot with one empty endpoint has no effect. The other endpoint must be known.
     const bool emptySource = source == "No Modulation:0";
     const bool emptyDestination = connection.destination == "No Modulation:0";
     if (connection.inherited && emptySource != emptyDestination)
-        return emptySource ? (destination ? std::string {} : "dest") : (known ? std::string {} : "source");
-    if (! destination)
+        return emptySource ? (validDestination ? std::string {} : "dest")
+                           : (known ? std::string {} : "source");
+    if (! validDestination)
         return "dest";
     // A setting of an inactive effect or source type is not in the document.
     // Check the slot type, not the setting name.
@@ -571,73 +668,23 @@ void compileMpeCurves (
             (*family->curves)[instance] = curve.curve;
             continue;
         }
-        std::array<ModulationCurveInput, maxCurvePoints> points {};
-        if (expression.points.size() > points.size())
-        {
-            result.diagnostics.push_back ({
-                RuntimePresetError::UnsupportedCurveShape, 0, {}, 0, 0, expression.name, ModulationCurveError::TooManyPoints});
-            continue;
-        }
         bool parsed = true;
-        bool convertSlide = false;
+        auto conversion = CurveConversion::None;
         if (family->prefix == "SLIDE")
         {
             const auto first = parsedNumber (expression.points.front().x.value);
             if (! first)
                 parsed = false;
             else if (runtime.mpeSlideRelative && *first == 0.0)
-                convertSlide = true;
+                conversion = CurveConversion::AbsoluteToRelative;
             else if (! runtime.mpeSlideRelative && *first == -1.0)
-                convertSlide = true;
+                conversion = CurveConversion::RelativeToAbsolute;
             else if (*first != (runtime.mpeSlideRelative ? -1.0 : 0.0))
                 parsed = false;
         }
-        for (std::size_t point = 0; parsed && point < expression.points.size(); ++point)
-        {
-            const auto& node = expression.points[point];
-            auto x = parsedNumber (node.x.value);
-            auto y = parsedNumber (node.y.value);
-            auto coefficient = node.coef
-                ? parsedNumber (node.coef->value)
-                : std::optional<double> {0.0};
-            if (! x || ! y || ! coefficient)
-            {
-                parsed = false;
-                break;
-            }
-            if (convertSlide)
-            {
-                if (runtime.mpeSlideRelative)
-                {
-                    *x = 2.0 * *x - 1.0;
-                    *y = 2.0 * *y - 1.0;
-                }
-                else
-                {
-                    *x = (*x + 1.0) * 0.5;
-                    *y = (*y + 1.0) * 0.5;
-                }
-            }
-            if (*x < -std::numeric_limits<float>::max()
-                || *x > std::numeric_limits<float>::max()
-                || *y < -std::numeric_limits<float>::max()
-                || *y > std::numeric_limits<float>::max()
-                || *coefficient < -std::numeric_limits<float>::max()
-                || *coefficient > std::numeric_limits<float>::max())
-            {
-                parsed = false;
-                break;
-            }
-            points[point] = {
-                static_cast<float> (*x),
-                static_cast<float> (*y),
-                static_cast<float> (*coefficient)
-            };
-        }
         const auto curve = parsed
-            ? compileModulationCurve (
-                points.data(), expression.points.size(),
-                family->minimum, family->maximum)
+            ? compileStoredCurve (
+                expression.points, family->minimum, family->maximum, conversion)
             : ModulationCurveResult { {}, ModulationCurveError::InvalidCoordinate};
         if (! curve.valid())
         {
@@ -1628,37 +1675,6 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             baseSetting = true;
         }
 
-        std::array<ModulationCurveInput, maxCurvePoints> points {};
-        if (connection.nodes.size() > points.size())
-        {
-            result.diagnostics.push_back ({
-                RuntimePresetError::UnsupportedCurveShape, 0, {}, 0, route + 1, "curve", ModulationCurveError::TooManyPoints});
-            continue;
-        }
-        bool parsed = true;
-        for (std::size_t node = 0; node < connection.nodes.size(); ++node)
-        {
-            const auto& input = connection.nodes[node];
-            const auto x = parsedNumber (input.x.value);
-            const auto y = parsedNumber (input.y.value);
-            const auto coefficient = input.coef ? parsedNumber (input.coef->value) : std::optional<double> {0.0};
-            if (! x || ! y || ! coefficient
-                || *x < -std::numeric_limits<float>::max()
-                || *x > std::numeric_limits<float>::max()
-                || *y < -std::numeric_limits<float>::max()
-                || *y > std::numeric_limits<float>::max()
-                || *coefficient < -std::numeric_limits<float>::max()
-                || *coefficient > std::numeric_limits<float>::max())
-            {
-                parsed = false;
-                break;
-            }
-            points[node] = {
-                static_cast<float> (*x),
-                static_cast<float> (*y),
-                static_cast<float> (*coefficient),
-            };
-        }
         const auto weight = parsedNumber (connection.weight.value);
         // A route with zero weight and no curve points has no effect. It still counts as a pair.
         if (connection.nodes.empty() && weight && *weight == 0.0)
@@ -1668,16 +1684,15 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                     RuntimePresetError::DuplicateRoute, 0, {}, 0, route + 1});
             continue;
         }
-        const auto curve = compileModulationCurve (points.data(), connection.nodes.size());
-        if (! parsed || ! weight || ! curve.valid()
+        const auto curve = compileStoredCurve (connection.nodes, 0.0F, 1.0F);
+        if (! weight || ! curve.valid()
             || *weight < -std::numeric_limits<float>::max()
             || *weight > std::numeric_limits<float>::max()
             || ! std::isfinite (static_cast<float> (*weight)))
         {
-            const auto error = parsed ? curve.error : ModulationCurveError::InvalidCoordinate;
             result.diagnostics.push_back ({
                 RuntimePresetError::UnsupportedCurveShape, 0, {}, 0, route + 1,
-                error == ModulationCurveError::None ? "weight" : "curve", error});
+                curve.error == ModulationCurveError::None ? "weight" : "curve", curve.error});
             continue;
         }
         if (! routes.emplace (connection.source, connection.destination).second)

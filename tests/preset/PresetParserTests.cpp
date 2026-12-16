@@ -214,6 +214,88 @@ TEST_CASE("parser reports document validation errors")
     }
 }
 
+TEST_CASE("parser requires complete route and Expression curve records")
+{
+    const auto fixture = readFixture();
+    const std::string route =
+        "    <CONNECTION source=\"Lift 1:0\" dest=\"No Modulation:0\" weight=\"0.5\">\r\n"
+        "      <CURVE_STATE>\r\n"
+        "        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\r\n"
+        "        <NODE x=\"1.0\" y=\"1.0\"/>\r\n"
+        "      </CURVE_STATE>\r\n"
+        "    </CONNECTION>\r\n";
+    const auto addRoute = [&fixture] (const std::string& value)
+    {
+        return replaceOnce(fixture, "  </MODMATRIX>", value + "  </MODMATRIX>");
+    };
+
+    const auto complete = solstice::preset::parse(addRoute(route));
+    REQUIRE(complete.valid());
+    CHECK(complete.document->connections().back().destination == "No Modulation:0");
+
+    const auto missingDestination = solstice::preset::parse(
+        addRoute(replaceOnce(route, " dest=\"No Modulation:0\"", "")));
+    CHECK(hasDiagnostic(missingDestination, "invalid-connection"));
+    const auto missingRouteY = solstice::preset::parse(
+        addRoute(replaceOnce(route, " x=\"0.0\" y=\"0.0\"", " x=\"0.0\"")));
+    CHECK(hasDiagnostic(missingRouteY, "invalid-node"));
+    const auto emptyCoefficient = solstice::preset::parse(
+        addRoute(replaceOnce(route, "coef=\"0.0\"", "coef=\"\"")));
+    CHECK(hasDiagnostic(emptyCoefficient, "invalid-number"));
+    auto withoutWrapper = replaceOnce(route, "      <CURVE_STATE>\r\n", "");
+    withoutWrapper = replaceOnce(withoutWrapper, "      </CURVE_STATE>\r\n", "");
+    const auto missingWrapper = solstice::preset::parse(addRoute(withoutWrapper));
+    CHECK(hasDiagnostic(missingWrapper, "invalid-connection"));
+    const auto duplicateWrapper = solstice::preset::parse(addRoute(
+        replaceOnce(route, "      <CURVE_STATE>\r\n",
+            "      <CURVE_STATE/>\r\n      <CURVE_STATE>\r\n")));
+    CHECK(hasDiagnostic(duplicateWrapper, "invalid-connection"));
+
+    const auto expressionY = solstice::preset::parse(replaceOnce(fixture,
+        "  <GLIDE0>\r\n"
+        "    <CURVE_STATE>\r\n"
+        "      <NODE x=\"-1.0\" y=\"-1.0\" coef=\"0.0\"/>",
+        "  <GLIDE0>\r\n"
+        "    <CURVE_STATE>\r\n"
+        "      <NODE x=\"-1.0\" coef=\"0.0\"/>"));
+    CHECK(hasDiagnostic(expressionY, "invalid-expression-node"));
+}
+
+TEST_CASE("upgrade preserves complete route bytes with repeated X and unknown attributes")
+{
+    const std::string route =
+        "    <CONNECTION opaque=\"keep\" source=\"Lift 1:0\" dest=\"No Modulation:0\" weight=\"0.5\">\r\n"
+        "      <CURVE_STATE>\r\n"
+        "        <NODE x=\"0.0\" y=\"1.0\" coef=\"-0.25\" opaque=\"keep\"/>\r\n"
+        "        <NODE x=\"0.5\" y=\"0.0\"/>\r\n"
+        "        <NODE x=\"0.5\" y=\"1.0\" coef=\"0.75\"/>\r\n"
+        "      </CURVE_STATE>\r\n"
+        "    </CONNECTION>\r\n";
+    auto source = replaceOnce(readFixture(), "version=\"2.0.11\"", "version=\"2.0.9\"");
+    source = replaceOnce(source, "  </MODMATRIX>", route + "  </MODMATRIX>");
+    const auto parsed = solstice::preset::parse(std::move(source));
+    REQUIRE(parsed.document);
+    const auto upgraded = solstice::preset::upgradeTo2011(*parsed.document);
+    REQUIRE(upgraded.valid());
+    CHECK(upgraded.document->bytes()->find(route) != std::string::npos);
+    REQUIRE_FALSE(upgraded.document->connections().empty());
+    CHECK(upgraded.document->connections().back().nodes.size() == 3);
+    CHECK(upgraded.document->connections().back().nodes[1].coef == std::nullopt);
+    CHECK(upgraded.document->connections().back().inherited);
+
+    const auto edit = solstice::preset::planModMatrixWeight(
+        *upgraded.document, upgraded.document->connections().size() - 1, "0.75");
+    const auto weighted = applyPlan(upgraded.document, edit);
+    REQUIRE(weighted.valid());
+    CHECK(weighted.document->bytes()->find(
+        replaceOnce(route, "weight=\"0.5\"", "weight=\"0.75\"")) != std::string::npos);
+    const auto unrelated = solstice::preset::planParamValue(
+        *upgraded.document, "Source 1 Level", "0.5");
+    const auto changed = applyPlan(upgraded.document, unrelated);
+    REQUIRE(changed.valid());
+    CHECK(changed.document->bytes()->find(route) != std::string::npos);
+}
+
 TEST_CASE("playable accepts complete documents from older preset formats")
 {
     const auto fixture = readFixture();
