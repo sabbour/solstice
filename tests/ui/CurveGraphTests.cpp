@@ -284,6 +284,13 @@ TEST_CASE("An envelope node moves its stage values and the next nodes follow")
     const auto next = envelopeCurve(moved);
     CHECK(next.nodes[static_cast<std::size_t>(EnvelopeNode::Sustain)].position.y == doctest::Approx(0.2));
 
+    model.attackSlope = -1.0;
+    const auto slow = envelopeCurve(model);
+    CHECK(slow.trace[8].y == doctest::Approx (0.01).epsilon (0.01));
+    model.attackSlope = 1.0;
+    const auto fast = envelopeCurve(model);
+    CHECK(fast.trace[8].y == doctest::Approx (0.99).epsilon (0.01));
+
     EnvelopeGraph graph;
     Recorder recorder;
     graph.setModel(model);

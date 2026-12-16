@@ -140,7 +140,7 @@ Repeat Type controls what follows Decay and what happens when you release a key:
 
 Each new note starts a fresh Attack. A repeat changes the envelope without restarting the source or triggering a new note. A stolen voice loses its old loop and release. Reset stops all envelopes immediately.
 
-With **SYNC** off, the time controls use the [free times](FIELD_VALUES.md#envelopes). With **SYNC** on, the controls use musical divisions. One quarter note lasts 500 ms at 120 BPM and 1 s at 60 BPM. A tempo change keeps the stage position and changes the time left. The standalone engine and a plug-in without a valid host tempo use 120 BPM.
+With **SYNC** off, Attack and Decay use the [free times](FIELD_VALUES.md#envelopes). With **SYNC** on, Attack and Decay use musical divisions. One quarter note lasts 500 ms at 120 BPM and 1 s at 60 BPM. Release and Pluck Off Width keep their free times in both states. A tempo change keeps the stage position and changes the time left. The standalone engine and a plug-in without a valid host tempo use 120 BPM.
 
 The [editor](PRESET_LIBRARY.md#edit-and-save) keeps the same field permissions for supported older presets and format 2.0.11. A mode change preserves inactive values. An unsupported value names the field and leaves the previous sound active. Opening and playing a preset preserve its bytes. A no-edit save preserves unknown bytes, including during an explicit format upgrade.
 

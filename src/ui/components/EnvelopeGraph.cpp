@@ -18,10 +18,13 @@ double unit(double value)
     return juce::jlimit(0.0, 1.0, value);
 }
 
-// Bends the progress t of a segment. The exponent 4^slope gives 1 for a straight line.
+// Bends the progress of a segment with the same curve as the audio engine.
 double bend(double t, double slope)
 {
-    return std::pow(t, std::pow(4.0, juce::jlimit(-1.0, 1.0, slope)));
+    const auto rate = 10.0 * juce::jlimit(-1.0, 1.0, slope);
+    return std::abs(rate) <= 1.0e-12
+        ? t
+        : std::expm1(rate * t) / std::expm1(rate);
 }
 
 void addSegment(std::vector<GraphPoint>& trace, GraphPoint from, GraphPoint to, double slope)
@@ -70,7 +73,7 @@ CurveModel envelopeCurve(const EnvelopeModel& model)
     curve.fillUnderTrace = true;
 
     curve.trace.push_back({ 0.0, 0.0 });
-    addSegment(curve.trace, { 0.0, 0.0 }, c.peak, model.attackSlope);
+    addSegment(curve.trace, { 0.0, 0.0 }, c.peak, -model.attackSlope);
     addSegment(curve.trace, c.peak, c.decayEnd, model.decaySlope);
     curve.trace.push_back(c.sustainEnd);
     addSegment(curve.trace, c.sustainEnd, c.releaseEnd, model.releaseSlope);

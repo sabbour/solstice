@@ -555,6 +555,33 @@ juce::StringArray choiceLabels(const ControlSpec& spec, bool shortLabels)
     return result;
 }
 
+bool envelopeTimeField(juce::String id, juce::String& syncId)
+{
+    for (const auto* suffix : {" Attack", " Decay"})
+    {
+        if (! id.endsWith(suffix))
+            continue;
+        syncId = id.dropLastCharacters(
+            static_cast<int>(std::char_traits<char>::length(suffix)))
+            + " BPM Sync Enabled";
+        return true;
+    }
+    return false;
+}
+
+juce::String envelopeDivision(double raw)
+{
+    static constexpr std::array labels {
+        "0", "1/32", "1/24", "3/64", "1/16", "1/12", "3/32", "1/8",
+        "1/6", "3/16", "1/4", "1/3", "3/8", "1/2", "2/3", "3/4",
+        "1", "4/3", "3/2", "2", "8/3", "3", "4", "16/3", "6", "8",
+        "32/3", "12", "16"};
+    const auto unit = std::isfinite(raw) ? juce::jlimit(0.0, 1.0, raw) : 0.0;
+    const auto index = static_cast<std::size_t>(
+        std::round(unit * static_cast<double>(labels.size() - 1)));
+    return juce::String(labels[index]) + " beats";
+}
+
 /**
  * Makes the schema controls of the workspace and owns them. Each control has
  * its schema ID as the component ID and sends its events to the callback.
@@ -606,6 +633,22 @@ public:
             if (binding.spec == nullptr)
                 continue;
             auto model = makeControlModel(*binding.spec, fieldValue(values, *binding.spec));
+            juce::String syncId;
+            if (envelopeTimeField(specText(binding.spec->schemaId), syncId))
+            {
+                if (const auto* sync = catalogSpec(syncId))
+                {
+                    const auto value = fieldValue(values, *sync);
+                    if (value.present && value.raw >= 0.5 && fieldEditable(
+                            *binding.spec, fieldValue(values, *binding.spec)))
+                    {
+                        model.valueText = envelopeDivision(model.value);
+                        model.exactText = model.valueText;
+                        model.unit.clear();
+                        model.format = envelopeDivision;
+                    }
+                }
+            }
             model.label = binding.label;
             model.compact = binding.compact;
             model.enabled = model.enabled && enabled;

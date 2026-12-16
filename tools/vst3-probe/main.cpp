@@ -42,6 +42,10 @@ struct Step
     std::filesystem::path dumpStatePath;
     std::filesystem::path renderPath;
     int pumpMilliseconds = 0;
+    std::size_t renderFrames = 48000U * 2U;
+    std::size_t noteOnFrame = 0;
+    std::size_t noteOffFrame = 48000U;
+    double tempoBpm = 0.0;
 };
 
 struct Options
@@ -110,6 +114,34 @@ bool parseOptions (const std::vector<std::string>& arguments, Options& options)
             && takeValue (
                 arguments, index, options.steps.back().renderPath))
             continue;
+        if (arguments[index] == "--render-frames"
+            && index + 1 < arguments.size())
+        {
+            options.steps.back().renderFrames =
+                std::stoull (arguments[++index]);
+            continue;
+        }
+        if (arguments[index] == "--note-on-frame"
+            && index + 1 < arguments.size())
+        {
+            options.steps.back().noteOnFrame =
+                std::stoull (arguments[++index]);
+            continue;
+        }
+        if (arguments[index] == "--note-off-frame"
+            && index + 1 < arguments.size())
+        {
+            options.steps.back().noteOffFrame =
+                std::stoull (arguments[++index]);
+            continue;
+        }
+        if (arguments[index] == "--tempo"
+            && index + 1 < arguments.size())
+        {
+            options.steps.back().tempoBpm =
+                std::stod (arguments[++index]);
+            continue;
+        }
         if (arguments[index] == "--pump-ms"
             && index + 1 < arguments.size())
         {
@@ -570,7 +602,13 @@ int run (const Options& options)
 
         if (! step.renderPath.empty())
         {
-            const auto render = loaded.session->renderFixedMidi();
+            const std::vector<solstice::host::MidiRenderEvent> events {
+                {step.noteOnFrame,
+                 juce::MidiMessage::noteOn (1, 60, static_cast<juce::uint8> (100))},
+                {step.noteOffFrame, juce::MidiMessage::noteOff (1, 60)}
+            };
+            const auto render = loaded.session->renderMidi (
+                events, step.renderFrames, step.tempoBpm);
             if (! render.ok())
             {
                 std::cerr << render.error << '\n';

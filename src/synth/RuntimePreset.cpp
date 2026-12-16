@@ -516,37 +516,102 @@ void compileMpeCurves (
     }
 }
 
-std::optional<EnvelopeSettings> compileEnvelope (const Parameters& parameters, const std::string& prefix,
-                                                  std::string& rejected)
+std::optional<EnvelopeSettings> compileEnvelope (
+    const Parameters& parameters, const std::string& prefix,
+    const bool ampEnvelope, std::string& rejected)
 {
-    for (const auto* field : {"Repeat Type", "BPM Sync Enabled", "Attack Slope", "Decay Slope", "Release Slope"})
+    const auto value = [&] (const char* field, const double fallback = 0.0)
     {
-        const auto limit = field == std::string_view ("Decay Slope") || field == std::string_view ("Release Slope")
-            ? 1.0 : 0.0;
-        if (std::abs (number (parameters, prefix + field)) > limit)
-        {
-            rejected = prefix + field;
-            return std::nullopt;
-        }
+        const auto name = prefix + field;
+        const auto entry = parameters.find (name);
+        if (parameterReads != nullptr)
+            recordRead (name, entry == parameters.end() ? nullptr : &entry->second);
+        return entry == parameters.end()
+            ? std::optional<double> {fallback}
+            : parsedNumber (entry->second);
+    };
+    const auto repeatValue = value ("Repeat Type");
+    const auto syncValue = value ("BPM Sync Enabled");
+    if (! repeatValue || *repeatValue < 0.0 || *repeatValue > 3.0
+        || *repeatValue != std::floor (*repeatValue))
+    {
+        rejected = prefix + "Repeat Type";
+        return std::nullopt;
     }
-    const auto decaySlope = number (parameters, prefix + "Decay Slope");
-    const auto releaseSlope = number (parameters, prefix + "Release Slope");
-
-    const auto time = [&] (const char* field, double offset)
+    if (! syncValue || (*syncValue != 0.0 && *syncValue != 1.0))
     {
-        const auto raw = std::clamp (number (parameters, prefix + field), 0.0, 1.0);
-        return static_cast<float> (offset + (32.0 - offset) * raw * raw);
+        rejected = prefix + "BPM Sync Enabled";
+        return std::nullopt;
+    }
+    const auto attackSlope = value ("Attack Slope");
+    const auto decaySlope = value ("Decay Slope");
+    const auto releaseSlope = value ("Release Slope");
+    if (! attackSlope || std::abs (*attackSlope) > 1.0)
+        rejected = prefix + "Attack Slope";
+    else if (! decaySlope || std::abs (*decaySlope) > 1.0)
+        rejected = prefix + "Decay Slope";
+    else if (! releaseSlope || std::abs (*releaseSlope) > 1.0)
+        rejected = prefix + "Release Slope";
+    if (! attackSlope || ! decaySlope || ! releaseSlope
+        || std::abs (*attackSlope) > 1.0 || std::abs (*decaySlope) > 1.0
+        || std::abs (*releaseSlope) > 1.0)
+        return std::nullopt;
+    if (! ampEnvelope && (*repeatValue != 0.0 || *syncValue != 0.0
+                          || *attackSlope != 0.0))
+    {
+        rejected = prefix + (*repeatValue != 0.0 ? "Repeat Type"
+            : *syncValue != 0.0 ? "BPM Sync Enabled" : "Attack Slope");
+        return std::nullopt;
+    }
+
+    const auto unitValue = [&] (const char* field, const double fallback = 0.0)
+    {
+        const auto raw = value (field, fallback);
+        return raw && *raw >= 0.0 && *raw <= 1.0
+            ? std::optional<double> {*raw} : std::nullopt;
     };
-    return EnvelopeSettings {
-        static_cast<float> (std::clamp (number (parameters, prefix + "Level", 1.0), 0.0, 1.0)),
-        time ("Attack", 0.0001),
-        time ("Decay", 0.0001),
-        static_cast<float> (std::clamp (number (parameters, prefix + "Sustain", 1.0), 0.0, 1.0)),
-        time ("Release", 0.005),
-        EnvelopeCurve (decaySlope),
-        EnvelopeCurve (releaseSlope),
-        static_cast<float> (std::clamp (number (parameters, prefix + "Attack"), 0.0, 1.0)),
+    const auto attack = unitValue ("Attack");
+    const auto decay = unitValue ("Decay");
+    const auto sustain = unitValue ("Sustain", 1.0);
+    const auto release = unitValue ("Release");
+    const auto level = unitValue ("Level", 1.0);
+    const auto pluckLevel = unitValue ("Pluck Off Level", 1.0);
+    const auto pluckWidth = unitValue ("Pluck Off Width", 0.1);
+    rejected = prefix + (! attack ? "Attack" : ! decay ? "Decay"
+        : ! sustain ? "Sustain" : ! release ? "Release"
+        : ! level ? "Level" : ! pluckLevel ? "Pluck Off Level" : "Pluck Off Width");
+    if (! attack || ! decay || ! sustain || ! release || ! level
+        || ! pluckLevel || ! pluckWidth)
+        return std::nullopt;
+    const auto seconds = [] (double raw, double offset, double maximum)
+    {
+        return static_cast<float> (offset + (maximum - offset) * raw * raw);
     };
+    EnvelopeSettings result {
+        static_cast<float> (*level),
+        seconds (*attack, 0.0001, 32.0),
+        seconds (*decay, 0.0001, 32.0),
+        static_cast<float> (*sustain),
+        seconds (*release, 0.005, 32.0),
+        EnvelopeCurve (*decaySlope),
+        EnvelopeCurve (*releaseSlope),
+        static_cast<float> (*attack),
+        EnvelopeCurve (-*attackSlope),
+        static_cast<EnvelopeRepeat> (static_cast<int> (*repeatValue)),
+        static_cast<float> (*pluckLevel),
+        seconds (*pluckWidth, 0.0001, 2.0),
+        *syncValue == 1.0,
+        static_cast<float> (*decay),
+    };
+    if (result.sync)
+    {
+        result.attackSeconds = static_cast<float> (
+            syncedEnvelopeSeconds (*attack, 120.0));
+        result.decaySeconds = static_cast<float> (
+            syncedEnvelopeSeconds (*decay, 120.0));
+    }
+    rejected.clear();
+    return result;
 }
 
 FilterConfig compileFilter (const Parameters& parameters, const std::string& prefix,
@@ -929,7 +994,9 @@ std::string RuntimePresetResult::errorMessage (const preset::PresetDocument& doc
         case RuntimePresetError::UnsupportedFilterRouting:
             return "The filter routing type is unsupported.";
         case RuntimePresetError::UnsupportedEnvelopeRule:
-            return "The Amp Envelope repeat, sync, or slope rule is unsupported.";
+            return first.field.empty()
+                ? "The Amp Envelope rule is unsupported."
+                : "The Amp Envelope field " + first.field + " has an unsupported value.";
         case RuntimePresetError::UnsupportedEnvelope2Rule:
             return "The Envelope 2 repeat, sync, or slope rule is unsupported.";
         case RuntimePresetError::UnsupportedCurveShape:
@@ -995,11 +1062,12 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
     compileMpeCurves (document, runtime, result);
 
     std::string ampField;
-    const auto ampEnvelope = compileEnvelope (parameters, "Amp Envelope ", ampField);
+    const auto ampEnvelope = compileEnvelope (
+        parameters, "Amp Envelope ", true, ampField);
     if (! ampEnvelope)
     {
         const bool unsupportedShape =
-            number (parameters, "Amp Envelope Attack Slope") != 0.0
+            std::abs (number (parameters, "Amp Envelope Attack Slope")) > 1.0
             || std::abs (number (parameters, "Amp Envelope Decay Slope")) > 1.0
             || std::abs (number (parameters, "Amp Envelope Release Slope")) > 1.0;
         result.diagnostics.push_back ({
@@ -1017,8 +1085,15 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             source.config.decaySeconds = runtime.ampEnvelope.decaySeconds;
             source.config.sustainLevel = runtime.ampEnvelope.sustainLevel;
             source.config.releaseSeconds = runtime.ampEnvelope.releaseSeconds;
+            source.config.attackCurve = runtime.ampEnvelope.attackCurve;
             source.config.decayCurve = runtime.ampEnvelope.decayCurve;
             source.config.releaseCurve = runtime.ampEnvelope.releaseCurve;
+            source.config.envelopeRepeat = runtime.ampEnvelope.repeat;
+            source.config.pluckLevel = runtime.ampEnvelope.pluckLevel;
+            source.config.pluckWidthSeconds = runtime.ampEnvelope.pluckWidthSeconds;
+            source.config.envelopeSync = runtime.ampEnvelope.sync;
+            source.config.normalizedAttack = runtime.ampEnvelope.normalizedAttack;
+            source.config.normalizedDecay = runtime.ampEnvelope.normalizedDecay;
         }
     }
     runtime.outputGains[0] = static_cast<float> (std::clamp (
@@ -1034,7 +1109,8 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             RuntimePresetError::RouteLimitExceeded, 0, {}, 0, runtime.modulationRoutes.size() + 1});
     }
     std::string envelopeField;
-    const auto envelope2 = compileEnvelope (parameters, "Envelope 2 ", envelopeField);
+    const auto envelope2 = compileEnvelope (
+        parameters, "Envelope 2 ", false, envelopeField);
     if (envelope2)
         runtime.envelope2 = *envelope2;
     const auto triggeredTriangle = [&]
@@ -1659,7 +1735,8 @@ void PresetProcessor::processBlock (
                          [] (float gain) { return gain > 0.0F; }))
         {
             activeSources[sourceCount++] = source;
-            sources[source].beginPresetBlock (performanceValues);
+            sources[source].beginPresetBlock (
+                performanceValues, performance.tempoBpm);
         }
     const bool hasRoutes = std::any_of (outputModulation.routed.begin(), outputModulation.routed.end(),
                                         [] (bool routed) { return routed; });
