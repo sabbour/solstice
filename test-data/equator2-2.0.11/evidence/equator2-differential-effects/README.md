@@ -316,6 +316,16 @@ At Slew 0, 0.5 and 1, both engines start the left return at aligned frames 25027
 
 Model 2 has an RMS error of `0.021353323` against a limit of `0.000743735`. The reference repeats differ by `0.014290038` RMS. The lower bound for identical native repeats is `0.007145019` RMS. The peak and side differences are `0.365595` dB and `0.030687` dB.
 
+### Repeat-adjusted close check
+
+The repeat-adjusted check adds the full reference gap to the original RMS limit. It keeps the 0.5 dB peak and side limits and the control direction checks. The runner adds both repeat gaps and `1/32768` to get `residualTolerance`. For identical native repeats, `residualTolerance - 1/32768` gives the reference gap. The adjustment uses this measured gap once.
+
+The two Model 2 errors are `0.021347174721` and `0.021353323024`. The larger error exceeds `0.014290038484 + 0.000743735443 = 0.015033773927` by `0.006319549097`. The midpoint of the reference waveforms gives the smallest possible maximum error for a deterministic output. The native waveform differs from that midpoint by `0.020119190749` RMS. Thus the measured reference variation does not account for the full difference.
+
+The adjusted result stays at 45 of 46. The separate Model 2 run also exceeds its adjusted limit: `0.021369389586` against `0.014798783318`. Its peak difference is `0.732579` dB. The native sample hashes match across the baseline, focused and full runs.
+
+Run `python tools\differential\delay_close.py <run-folder>` to compare the original and adjusted metrics. Use the folder that contains `index.json` and `evidence.jsonl`. The control direction measurements appear in the full run result.
+
 ### Original matrix
 
 The frozen matrix has 46 Model Delay cases and 36 Grain Delay cases. It keeps the control renders that prove the fixed source and routing state.

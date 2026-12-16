@@ -13,6 +13,7 @@ import urllib.parse
 from pathlib import Path
 from unittest import mock
 
+import delay_close
 import parity_report
 import parity_run
 
@@ -124,6 +125,36 @@ def write_run(run_dir):
     (run_dir / "index.json").write_text(json.dumps(index), encoding="utf-8")
     (run_dir / "campaign.json").write_text(json.dumps(campaign), encoding="utf-8")
     return index, campaign
+
+
+class DelayCloseTests(unittest.TestCase):
+    def test_reference_gap_expands_only_the_rms_limit(self):
+        row = {
+            "case": "repeat probe",
+            "sameInputConstruction": True, "inputReadbackMatches": True,
+            "targetLatencyFrames": 0, "dryInputLatencyFrames": 0,
+            "audioFiles": {"runs": [{"solsticeTrimmedSha256": "A" * 64} for _ in range(2)]},
+            "metrics": [{"name": "outputRmsDb", "equator2": -20.0},
+                        {"name": "peakDb", "difference": 0.5},
+                        {"name": "sideRmsDb", "difference": 0.5}],
+            "residualTolerance": 0.01 + 1 / 32768,
+            "residualRms": 0.012,
+        }
+        result = delay_close.close_metrics(row)
+        self.assertFalse(result["close"])
+        self.assertTrue(result["adjustedClose"])
+        self.assertAlmostEqual(result["deterministicLowerBound"], 0.005)
+        row["residualRms"] = 0.014
+        self.assertFalse(delay_close.close_metrics(row)["adjustedClose"])
+        row["residualRms"] = 0.005
+        row["residualTolerance"] = 1 / 32768
+        self.assertFalse(delay_close.close_metrics(row)["adjustedClose"])
+        row["residualTolerance"] += 0.01
+        row["metrics"][2]["difference"] = 0.51
+        self.assertFalse(delay_close.close_metrics(row)["adjustedClose"])
+        row["audioFiles"]["runs"][1]["solsticeTrimmedSha256"] = "B" * 64
+        with self.assertRaisesRegex(ValueError, "identical native"):
+            delay_close.close_metrics(row)
 
 
 class ParityReportTests(unittest.TestCase):
