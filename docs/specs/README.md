@@ -16,6 +16,8 @@ Solstice is a Windows desktop application with MIT code and JUCE 8 binaries unde
 
 [Note and Multi-mod sources](MODULATION_SOURCES.md) defines Keytracking, Note On Randomise, Multi-mod and Note On Flip Flop playback.
 
+[Modulation connections](MODULATION_CONNECTIONS.md) defines endpoint roles, live routes, curve behavior and the installed connection count.
+
 [Solstice VST3](SOLSTICE_VST3.md) describes the DAW instrument that runs the original Solstice processor and shows the full standalone editor. It owns plug-in state, stable performance controls, MIDI, local asset resolution, the plug-in shell, and project restore.
 
 [MPE piano](MPE_PIANO.md) describes how you play the five ROLI gestures on the Keytracking piano. It also describes how the piano shows the gestures from your MIDI instrument.

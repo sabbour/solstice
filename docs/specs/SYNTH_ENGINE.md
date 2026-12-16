@@ -24,7 +24,7 @@ The Solstice engine compiles the immutable preset document before audio starts. 
 
 The compiler reports a blocked preset when it cannot resolve a required asset or a required sound rule. The active audio engine keeps the last sound until a new compiled preset is ready. The application then swaps the completed runtime state at a safe audio boundary.
 
-After an upgrade, Solstice plays supported connections from Keytracking, Note On Randomise, Multi-mod and Note On Flip Flop. The [live connection matrix](MODULATION_SOURCES.md#live-connection-matrix) distinguishes source support from support for a particular destination. The [Amp Envelope inputs](#live-amp-envelope-inputs) show which pairs control the rise, tail and level of each note.
+After an upgrade, Solstice plays supported connections from Keytracking, Note On Randomise, Multi-mod and Note On Flip Flop. The [live connection matrix](MODULATION_SOURCES.md#live-connection-matrix) distinguishes source support from support for a particular destination. The [native coverage table](MODULATION_CONNECTIONS.md#native-coverage) separates pairs that compile from pairs that read the source during playback. The [Amp Envelope inputs](#live-amp-envelope-inputs) show which pairs control the rise, tail and level of each note.
 
 An inherited pair outside live support can keep a known destination at its stored setting. It adds no offset and leaves other live connections intact. A setting of an inactive source or effect type receives no write. The [empty endpoint and curve rules](#empty-endpoints-and-curves) define which slots make no connection. Unknown endpoints, invalid curves and new unsupported connections stop compilation.
 
@@ -388,7 +388,7 @@ An isolated effect comparison must use the same input samples on both sides. A z
 
 ### Modulation rejection evidence
 
-The [route index batch](../../test-data/equator2-2.0.11/evidence/mpe-init-route-indexes/README.md) records `LFO 1:0` to `Source 1:1` as an Equator2 route to coarse pitch. The native compiler does not implement that route. On main at `9998d9c`, the desktop reports `The Solstice preset cannot compile for route 2.` without either endpoint.
+The [route index batch](../../test-data/equator2-2.0.11/evidence/mpe-init-route-indexes/README.md) records `LFO 1:0` to `Source 1:1` as an Equator2 route to coarse pitch. The native compiler supports this pair for a [specific Granular configuration](MODULATION_CONNECTIONS.md#native-coverage). It rejects the current pair on Noise.
 
 The desktop regression adds the route after a supported Glide route in a generated Noise preset. It expects `Modulation route 2 (LFO 1:0 to Source 1:1) is unsupported.` The plug-in regression adds the same LFO route to its Noise preset. It expects the route 1 message and confirms that the plug-in retains the requested and accepted bytes. The rendered output shows that a held note continues to play.
 
