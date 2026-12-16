@@ -4947,7 +4947,8 @@ static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
             juce::File::findFiles, false,
             compressor ? "Compressor_rack_input-*.wav"
                 : modelDistortion ? "Model_Distortion_rack_input-*.wav"
-                : flanger ? "Flanger_rack_input-*.wav" : "Delay_rack_input-*.wav");
+                : flanger ? "Flanger_rack_input-*.wav"
+                : noiseGate ? "Noise_Gate_rack_input-*.wav" : "Delay_rack_input-*.wav");
         REQUIRE(dryFiles.size() == static_cast<int> (repeats));
         if (flanger)
         {
