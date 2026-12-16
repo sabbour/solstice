@@ -115,6 +115,19 @@ struct CompressorConfig
     float dryWet = 1.0F;
 };
 
+/** Copied Noise Gate settings in preset units. Any thread can copy them without failure. */
+struct NoiseGateConfig
+{
+    float attack = 0.045F;
+    float hold = 0.0F;
+    float release = 0.315F;
+    float threshold = 0.5F;
+    float hysteresis = 0.0F;
+    float dryWet = 0.5F;
+    float lowPass = 1.0F;
+    float highPass = 0.0F;
+};
+
 /** Copied Model Distortion settings in preset units. Any thread can copy them without failure. */
 struct ModelDistortionConfig
 {
@@ -235,6 +248,7 @@ struct EffectSlotConfig
     GrainDelayConfig grainDelay;
     ChorusConfig chorus;
     CompressorConfig compressor;
+    NoiseGateConfig noiseGate;
     ModelDistortionConfig modelDistortion;
     FlangerConfig flanger;
 };

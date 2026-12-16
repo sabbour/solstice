@@ -330,6 +330,84 @@ struct CompressorState
     double attack, release, threshold, exponent, gain, mix, envelope;
 };
 
+struct NoiseGateState
+{
+    NoiseGateState (const NoiseGateConfig& config, double sampleRate)
+        : attack (pole (unit (config.attack, 0.045), sampleRate)),
+          release (pole (unit (config.release, 0.315), sampleRate)),
+          opening (std::pow (10.0, 3.0 * (unit (config.threshold, 0.5) - 1.0))),
+          closing (opening * std::pow (
+              10.0, 0.6 * (unit (config.hysteresis, 0.0) - 1.0))),
+          dryWet (unit (config.dryWet, 0.5)),
+          lowPass (filterPole (unit (config.lowPass, 1.0), sampleRate)),
+          highPass (filterPole (unit (config.highPass, 0.0), sampleRate)),
+          hold (static_cast<std::int64_t> (std::nearbyint (
+              sampleRate * time (unit (config.hold, 0.0)))))
+    {
+    }
+
+    void process (float& left, float& right) noexcept
+    {
+        const std::array<double, 2> input {finiteValue (left), finiteValue (right)};
+        double detector = 0.0;
+        for (std::size_t channel = 0; channel < input.size(); ++channel)
+        {
+            low[channel] += lowPass * (input[channel] - low[channel]);
+            const auto difference = low[channel] - high[channel];
+            high[channel] += highPass * difference;
+            detector = std::max (detector, std::abs ((1.0 - highPass) * difference));
+        }
+        peak = std::max (detector, (1.0 - release) * peak);
+
+        const auto previous = counter - 1;
+        if (detector > opening || (peak > closing && previous > 0))
+            counter = hold;
+        else if (counter >= 0)
+            counter = std::max (std::int64_t {-1}, previous - 1);
+
+        if (counter >= 0)
+            gain += attack * (1.0 - gain);
+        else
+            gain *= 1.0 - release;
+        left = finiteSample (input[0] * (1.0 + dryWet * (gain - 1.0)));
+        right = finiteSample (input[1] * (1.0 + dryWet * (gain - 1.0)));
+    }
+
+    void reset() noexcept
+    {
+        low = {};
+        high = {};
+        peak = gain = 0.0;
+        counter = -1;
+    }
+
+    static double time (double value) noexcept
+    {
+        return 0.0001 + 4.9999 * value * value;
+    }
+
+    static double pole (double value, double sampleRate) noexcept
+    {
+        return -std::expm1 (
+            -twoPi / std::max (1.0, sampleRate * time (value)));
+    }
+
+    static double filterPole (double value, double sampleRate) noexcept
+    {
+        return -std::expm1 (
+            -twoPi * 20.0 * std::pow (1000.0, value) / sampleRate);
+    }
+
+    double attack, release, opening, closing, dryWet, lowPass, highPass;
+    std::int64_t hold;
+    std::array<double, 2> low {}, high {};
+    double peak = 0.0, gain = 0.0;
+    std::int64_t counter = -1;
+
+private:
+    static constexpr double twoPi = 6.28318530717958647692;
+};
+
 struct ModelDistortionState
 {
     explicit ModelDistortionState (const ModelDistortionConfig& config, double rate)
@@ -2114,6 +2192,7 @@ struct SlotState
     std::unique_ptr<SimpleDistortionState> simpleDistortion;
     std::unique_ptr<EqualizerState> equalizer;
     std::unique_ptr<CompressorState> compressor;
+    std::unique_ptr<NoiseGateState> noiseGate;
     std::unique_ptr<ModelDistortionState> modelDistortion;
     std::unique_ptr<ChorusState> chorus;
     std::unique_ptr<RoomReverbState> roomReverb;
@@ -2146,6 +2225,9 @@ struct SlotState
                 break;
             case EffectType::Compressor:
                 compressor = std::make_unique<CompressorState> (config.compressor, sampleRate);
+                break;
+            case EffectType::NoiseGate:
+                noiseGate = std::make_unique<NoiseGateState> (config.noiseGate, sampleRate);
                 break;
             case EffectType::ModelDistortion:
                 modelDistortion = std::make_unique<ModelDistortionState> (
@@ -2215,6 +2297,10 @@ struct SlotState
             case EffectType::Compressor:
                 for (std::size_t frame = 0; frame < frames; ++frame)
                     compressor->process (left[frame], right[frame]);
+                break;
+            case EffectType::NoiseGate:
+                for (std::size_t frame = 0; frame < frames; ++frame)
+                    noiseGate->process (left[frame], right[frame]);
                 break;
             case EffectType::ModelDistortion:
                 modelDistortion->processBlock (left, right, frames);
@@ -2305,6 +2391,8 @@ struct SlotState
             equalizer->reset();
         if (compressor)
             compressor->reset();
+        if (noiseGate)
+            noiseGate->reset();
         if (modelDistortion)
             modelDistortion->reset();
         if (chorus)

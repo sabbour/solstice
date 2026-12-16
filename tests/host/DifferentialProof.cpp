@@ -64,6 +64,7 @@ constexpr std::size_t renderFrames = preRollFrames + frames + latencyPadding;
 constexpr double beatsPerMinute = 120.0;
 constexpr std::size_t deterministicRepeats = 2, stochasticRepeats = 3;
 constexpr std::size_t flangerRepeats = 3;
+constexpr std::size_t noiseGateRepeats = 3;
 constexpr differential::FrameRange soft {8192, 20480}, loud {57344, 69632};
 static_assert (HostSession::sampleRate == renderRate && HostSession::blockSize == blockSize);
 static_assert (sizeof (float) == 4);
@@ -2369,6 +2370,41 @@ differential::DifferentialCase delayDefinition (const differential::EffectCase& 
     return definition;
 }
 
+differential::DifferentialCase noiseGateDefinition (const differential::EffectCase& item)
+{
+    auto definition = delayDefinition (item);
+    definition.fieldIds.clear();
+    std::set<std::string> fields {
+        item.field,
+        "Effect 1 Type",
+        "Effect 1 Enabled",
+        "Effect 1 Noise Gate Attack",
+        "Effect 1 Noise Gate Hold",
+        "Effect 1 Noise Gate Release",
+        "Effect 1 Noise Gate Threshold",
+        "Effect 1 Noise Gate Hysteresis",
+        "Effect 1 Noise Gate Dry / Wet",
+        "Effect 1 Noise Gate Low Pass",
+        "Effect 1 Noise Gate High Pass",
+        "Source 1 Type",
+        "Source 1 Noise Type",
+        "Source 1 Noise Width",
+        "Source 1 to FX 1 Mixer Gain",
+        "Source 1 to FX 2 Mixer Gain",
+        "Source 1 to Dry Mixer Gain",
+        "Effect Routing Type",
+        "Effect Routing Feedback",
+        "Effects Bypass",
+        "Output to FX 1 Mixer Gain",
+        "Output to FX 2 Mixer Gain",
+        "Output to Dry Mixer Gain"
+    };
+    for (const auto& entry : item.context)
+        fields.insert (entry.first);
+    definition.fieldIds.assign (fields.begin(), fields.end());
+    return definition;
+}
+
 juce::var sourceHashEvidence (std::initializer_list<const char*> paths)
 {
     const juce::File root (SOLSTICE_SOURCE_DIR);
@@ -3711,6 +3747,7 @@ TEST_CASE("effect matrix fixtures")
     const synth::LocalAssetResolver assets ({}, {});
     std::set<std::pair<std::string, std::string>> settings;
     std::size_t accepted = 0;
+    std::size_t noiseGateCases = 0;
     const auto events = differential::fixedMidi (differential::MidiFixture::Velocity);
     const synth::PerformanceSnapshot performance;
     const auto empty = buildEffectPreset (
@@ -3745,6 +3782,20 @@ TEST_CASE("effect matrix fixtures")
             settings.emplace (item.family, item.field);
         const auto compiled = synth::compileRuntimePreset (*document, assets);
         accepted += compiled.preset.has_value();
+        if (item.family == "Noise Gate")
+        {
+            ++noiseGateCases;
+            REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+            const auto& runtimeSlot = compiled.preset->effects.slots[item.slot - 1];
+            REQUIRE(runtimeSlot.type == synth::EffectType::NoiseGate);
+            REQUIRE(runtimeSlot.enabled);
+            const auto* enabled = parameterValue (*document,
+                "Effect " + std::to_string (item.slot) + " Enabled");
+            REQUIRE(enabled != nullptr);
+            CHECK(enabled->value.value == "1.0");
+            CHECK(row["slotEnabled"][static_cast<int> (item.slot - 1)].operator bool() == false);
+            CHECK(row["slotEnabled"][5].operator bool() == true);
+        }
         if (item.family == "Chorus")
         {
             ++chorusCases;
@@ -3823,6 +3874,7 @@ TEST_CASE("effect matrix fixtures")
         for (const auto* value : values)
             CHECK(utility (field, control) != utility (field, value));
     }
+    CHECK(noiseGateCases == 25);
 }
 
 TEST_CASE("capture Equator2 Compressor transfer")
@@ -4270,7 +4322,8 @@ enum class IsolatedTransferFamily
     Compressor,
     ModelGrainDelay,
     ModelDistortion,
-    Flanger
+    Flanger,
+    NoiseGate
 };
 
 static void runIsolatedTransferCampaign (IsolatedTransferFamily family);
@@ -4295,6 +4348,11 @@ TEST_CASE("run isolated Flanger transfer campaign")
     runIsolatedTransferCampaign (IsolatedTransferFamily::Flanger);
 }
 
+TEST_CASE("run isolated Noise Gate transfer campaign")
+{
+    runIsolatedTransferCampaign (IsolatedTransferFamily::NoiseGate);
+}
+
 static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
 {
     using namespace differential;
@@ -4312,10 +4370,13 @@ static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
     const bool compressor = family == IsolatedTransferFamily::Compressor;
     const bool modelDistortion = family == IsolatedTransferFamily::ModelDistortion;
     const bool flanger = family == IsolatedTransferFamily::Flanger;
-    const auto repeats = flanger || modelDistortion ? flangerRepeats : deterministicRepeats;
+    const bool noiseGate = family == IsolatedTransferFamily::NoiseGate;
+    const auto repeats = noiseGate ? noiseGateRepeats
+        : flanger || modelDistortion ? flangerRepeats : deterministicRepeats;
     const auto campaign = compressor ? "compressor-isolated"
         : modelDistortion ? "model-dist-isolated"
-        : flanger ? "flanger-isolated" : "model-grain-delay-isolated";
+        : flanger ? "flanger-isolated"
+        : noiseGate ? "noise-gate-isolated" : "model-grain-delay-isolated";
     const auto artifacts = differential::openArtifactRun (campaign);
     const synth::LocalAssetResolver assets ({}, {});
     const auto midi = differential::fixedMidi (MidiFixture::Velocity);
@@ -4329,6 +4390,7 @@ static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
         if ((compressor ? item.type == preset::EffectType::Compressor
              : modelDistortion ? item.type == preset::EffectType::ModelDist
              : flanger ? item.type == preset::EffectType::Flanger
+             : noiseGate ? item.type == preset::EffectType::NoiseGate
                        : modelGrainDelayEffect (item))
             && (filter.isEmpty()
                 || (exactFilter
@@ -4336,8 +4398,36 @@ static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
                     : juce::String (item.family).containsIgnoreCase (filter)
                         || juce::String (item.id()).containsIgnoreCase (filter))))
             selected.push_back (item);
+    if (noiseGate)
+    {
+        const auto addActiveHold = [&] (const char* value)
+        {
+            differential::EffectCase item {
+                "Noise Gate Active Hold",
+                "Effect 1 Noise Gate Hold",
+                value,
+                1,
+                preset::EffectType::NoiseGate,
+                {
+                    {"Effect 1 Noise Gate Attack", "0"},
+                    {"Effect 1 Noise Gate Release", "0"},
+                    {"Effect 1 Noise Gate Threshold", "0.5"},
+                    {"Effect 1 Noise Gate Hysteresis", "1"},
+                    {"Effect 1 Noise Gate Dry / Wet", "1"},
+                    {"Effect 1 Noise Gate Low Pass", "1"},
+                    {"Effect 1 Noise Gate High Pass", "0"}
+                }};
+            if (filter.isEmpty() || juce::String (item.id()).containsIgnoreCase (filter)
+                || juce::String ("Noise Gate Hold active control").containsIgnoreCase (filter))
+                selected.push_back (std::move (item));
+        };
+        addActiveHold ("0");
+        addActiveHold ("1");
+    }
     REQUIRE_FALSE(selected.empty());
-    if (compressor && filter.isEmpty())
+    if (noiseGate && filter.isEmpty())
+        REQUIRE(selected.size() == 27);
+    else if (compressor && filter.isEmpty())
         REQUIRE(selected.size() == 22);
     else if (modelDistortion && filter.isEmpty())
         REQUIRE(selected.size() == 44);
@@ -4353,7 +4443,8 @@ static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
     }
     const auto inputName = compressor ? "Compressor rack input"
         : modelDistortion ? "Model Distortion rack input"
-        : flanger ? "Flanger rack input" : "Delay rack input";
+        : flanger ? "Flanger rack input"
+        : noiseGate ? "Noise Gate rack input" : "Delay rack input";
     const auto dryItem = differential::EffectCase {
         inputName, "Effect 1 Type", "0", 1, preset::EffectType::Empty};
     auto dryDefinition = delayDefinition (dryItem);
@@ -4380,6 +4471,7 @@ static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
     std::size_t strictPassCount = 0, closePassCount = 0;
     std::set<std::string> audioPaths;
     std::map<std::string, std::pair<double, double>> audibleLevels;
+    std::map<std::string, CaseMeasurement> noiseGateMeasurements;
     for (const auto& item : selected)
     {
         CAPTURE(item.id());
@@ -4387,7 +4479,8 @@ static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
         const auto document = buildEffectPreset (base.value->document, item);
         const auto presetHash = solstice::win::sha256Bytes (*document->bytes());
         REQUIRE_MESSAGE(presetHash.status.ok, presetHash.status.message);
-        const auto definition = delayDefinition (item);
+        const auto definition = noiseGate
+            ? noiseGateDefinition (item) : delayDefinition (item);
         const auto compiled = synth::compileRuntimePreset (*document, assets);
         if (! compiled.preset)
         {
@@ -4401,6 +4494,13 @@ static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
             evidence.add (juce::var (row.release()));
             ++counts[item.family]["native-rejected"];
             continue;
+        }
+        if (noiseGate)
+        {
+            REQUIRE(compiled.preset->effects.slots[item.slot - 1].enabled);
+            const auto* enabled = parameterValue (*document, "Effect 1 Enabled");
+            REQUIRE(enabled != nullptr);
+            REQUIRE(enabled->value.value == "1.0");
         }
         ReferenceReadback readback;
         PerformanceReadback performance;
@@ -4499,6 +4599,16 @@ static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
             referenceRms = std::max (referenceRms, sampleRms (
                 host.renders[run],
                 preRollFrames + static_cast<std::size_t> (host.latency[run]), frames));
+        double peakDbDifference = 0.0, sideDbDifference = 0.0;
+        for (const auto& metric : judgement.metrics)
+        {
+            if (metric.name == "peakDb")
+                peakDbDifference = metric.difference();
+            else if (metric.name == "sideRmsDb")
+                sideDbDifference = metric.difference();
+        }
+        const auto closeLimit = std::max (
+            differential::silenceFloor, 0.0316 * referenceRms);
         const auto zeroMix = modelDistortion
             && item.field == "Effect 1 Model Distortion Dry / Wet" && item.value == "0";
         bool exactZeroMix = true;
@@ -4534,7 +4644,9 @@ static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
         }
         const auto strictResidualTolerance = flanger || modelDistortion
             ? differential::silenceFloor : defaultResidualTolerance;
-        const auto residualTolerance = flanger
+        const auto residualTolerance = noiseGate
+            ? closeLimit
+            : flanger
             ? std::max (differential::silenceFloor,
                         0.03162277660168379 * referenceRms)
             : modelDistortion && ! zeroMix
@@ -4565,7 +4677,21 @@ static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
             strictFailure = "residualRms";
         }
         const auto strictPass = basePass && strictResidualMatches && exactZeroMix;
-        const auto closePass = flanger
+        if (noiseGate)
+        {
+            REQUIRE(exactRepeats (host.renders));
+            REQUIRE(measurement.exactSolsticeRepeats);
+        }
+        const auto closePass = noiseGate
+            ? judgement.stage != "silence"
+                && std::isfinite (residualRms)
+                && std::isfinite (referenceRms)
+                && std::isfinite (peakDbDifference)
+                && std::isfinite (sideDbDifference)
+                && residualRms <= closeLimit
+                && peakDbDifference <= 0.5
+                && sideDbDifference <= 0.5
+            : flanger
             ? (basePass || judgement.stage == "metric")
                 && closeMetricsPass && residualMatches && measurement.exactSolsticeRepeats
             : modelDistortion
@@ -4599,6 +4725,19 @@ static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
         row->setProperty ("field", juce::String (item.field));
         row->setProperty ("value", juce::String (item.value));
         row->setProperty ("status", juce::String (statusName (finalStatus).data()));
+        if (noiseGate)
+        {
+            row->setProperty ("strictStatus", strictPass ? "strict-pass" : "strict-mismatch");
+            row->setProperty ("strictPass", strictPass);
+            row->setProperty ("closeStatus", closePass ? "close-pass" : "close-mismatch");
+            row->setProperty ("closePass", closePass);
+            row->setProperty ("closeLimit", closeLimit);
+            row->setProperty ("peakDbDifference", peakDbDifference);
+            row->setProperty ("sideDbDifference", sideDbDifference);
+            row->setProperty ("slotPowerRequested", true);
+            row->setProperty ("slotPowerReadback", true);
+            row->setProperty ("historicalSlotPower", false);
+        }
         row->setProperty ("firstFailureStage", juce::String (firstFailureStage));
         row->setProperty ("firstFailure", juce::String (firstFailure));
         row->setProperty ("residualRms", residualRms);
@@ -4674,11 +4813,125 @@ static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
         residual->setProperty ("matches", residualMatches);
         metrics.add (juce::var (residual.release()));
         row->setProperty ("metrics", metrics);
+        if (noiseGate)
+            REQUIRE(noiseGateMeasurements.emplace (item.id(), measurement).second);
         evidence.add (juce::var (row.release()));
         ++counts[item.family][std::string (statusName (finalStatus))];
+        if (noiseGate)
+        {
+            ++counts[item.family][strictPass ? "strict-pass" : "strict-mismatch"];
+            ++counts[item.family][closePass ? "close-pass" : "close-mismatch"];
+        }
         ++rendered;
     }
     REQUIRE(rendered > 0);
+    if (noiseGate && filter.isEmpty())
+    {
+        juce::StringArray frozenLines;
+        root.getChildFile (
+            "test-data/equator2-2.0.11/evidence/equator2-differential-effects/"
+            "equator2-effect-fixtures.jsonl").readLines (frozenLines);
+        std::map<std::string, juce::var> frozen;
+        std::vector<std::string> frozenOrder;
+        for (const auto& line : frozenLines)
+        {
+            if (line.isEmpty())
+                continue;
+            const auto row = juce::JSON::parse (line);
+            if (row["family"].toString() != "Noise Gate")
+                continue;
+            const auto id = row["case"].toString().toStdString();
+            REQUIRE(frozen.emplace (id, row).second);
+            frozenOrder.push_back (id);
+        }
+        REQUIRE(frozenOrder.size() == 25);
+        REQUIRE(frozen.size() == 25);
+        REQUIRE(selected.size() == frozenOrder.size() + 2);
+        for (std::size_t i = 0; i < frozenOrder.size(); ++i)
+            REQUIRE(selected[i].id() == frozenOrder[i]);
+        REQUIRE(evidence.size() == static_cast<int> (selected.size()));
+        for (std::size_t i = 0; i < frozenOrder.size(); ++i)
+        {
+            const auto expected = frozen.find (selected[i].id());
+            REQUIRE(expected != frozen.end());
+            const auto& row = expected->second;
+            REQUIRE(row["slotEnabled"][0].operator bool() == false);
+            REQUIRE(row["slotEnabled"][5].operator bool() == true);
+            REQUIRE(reference.hash == row["equator2Vst3Sha256"].toString().toStdString());
+            REQUIRE(evidence[static_cast<int> (i)]["case"].toString().toStdString()
+                    == selected[i].id());
+            REQUIRE(evidence[static_cast<int> (i)]["presetUuid"].toString()
+                    == row["presetUuid"].toString());
+            REQUIRE(evidence[static_cast<int> (i)]["presetSha256"].toString()
+                    == row["presetSha256"].toString());
+        }
+    }
+    juce::Array<juce::var> audibleControls;
+    int audibleControlPasses = 0;
+    if (noiseGate && filter.isEmpty())
+    {
+        REQUIRE(noiseGateMeasurements.size() == 27);
+        constexpr std::array<const char*, 8> fields {
+            "Effect 1 Noise Gate Attack", "Effect 1 Noise Gate Hold",
+            "Effect 1 Noise Gate Release", "Effect 1 Noise Gate Threshold",
+            "Effect 1 Noise Gate Hysteresis", "Effect 1 Noise Gate Dry / Wet",
+            "Effect 1 Noise Gate Low Pass", "Effect 1 Noise Gate High Pass"};
+        for (const auto field : fields)
+        {
+            const auto zero = field == std::string_view {"Effect 1 Noise Gate Hold"}
+                ? std::string {
+                    "Noise Gate Active Hold/slot-1/Effect 1 Noise Gate Hold/0"}
+                : "Noise Gate/slot-1/" + std::string (field) + "/0";
+            const auto one = field == std::string_view {"Effect 1 Noise Gate Hold"}
+                ? std::string {
+                    "Noise Gate Active Hold/slot-1/Effect 1 Noise Gate Hold/1"}
+                : "Noise Gate/slot-1/" + std::string (field) + "/1";
+            const auto low = noiseGateMeasurements.find (zero);
+            const auto high = noiseGateMeasurements.find (one);
+            REQUIRE(low != noiseGateMeasurements.end());
+            REQUIRE(high != noiseGateMeasurements.end());
+            const auto referenceMetrics = compareRenders (
+                low->second.equator2, high->second.equator2, {}, {}, false);
+            const auto native = compareRenders (
+                low->second.solstice, high->second.solstice, {}, {}, false);
+            std::string metricName;
+            double referenceDirection = 0.0, nativeDirection = 0.0;
+            bool pass = false;
+            for (const auto& left : referenceMetrics)
+            {
+                if (left.matches())
+                    continue;
+                const auto right = std::find_if (
+                    native.begin(), native.end(),
+                    [&] (const MetricResult& candidate)
+                    { return candidate.name == left.name && ! candidate.matches(); });
+                if (right == native.end())
+                    continue;
+                referenceDirection = left.equator2 - left.solstice;
+                nativeDirection = right->equator2 - right->solstice;
+                if (referenceDirection * nativeDirection > 0.0)
+                {
+                    metricName = left.name;
+                    pass = true;
+                    break;
+                }
+            }
+            auto control = std::make_unique<juce::DynamicObject>();
+            control->setProperty ("field", juce::String (field));
+            control->setProperty ("lowCase", juce::String (zero));
+            control->setProperty ("highCase", juce::String (one));
+            control->setProperty ("repeats", static_cast<int> (repeats));
+            control->setProperty ("activePair",
+                field == std::string_view {"Effect 1 Noise Gate Hold"});
+            control->setProperty ("metric", juce::String (metricName));
+            control->setProperty ("referenceDirection", referenceDirection);
+            control->setProperty ("solsticeDirection", nativeDirection);
+            control->setProperty ("status", pass ? "audible-pass" : "no-audible-match");
+            audibleControls.add (juce::var (control.release()));
+            audibleControlPasses += pass ? 1 : 0;
+        }
+        REQUIRE(audibleControls.size() == 8);
+    }
     if (filter.isEmpty())
     {
         REQUIRE(evidence.size() == static_cast<int> (selected.size()));
@@ -4703,6 +4956,13 @@ static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
             REQUIRE(counts["Flanger"]["native-rejected"] == 0);
             REQUIRE(counts["Flanger"]["render-unavailable"] == 0);
         }
+        if (noiseGate)
+        {
+            CHECK(counts["Noise Gate"]["close-pass"] == 25);
+            CHECK(counts["Noise Gate"]["native-rejected"] == 0);
+            CHECK(counts["Noise Gate"]["render-unavailable"] == 0);
+            CHECK(audibleControlPasses == 8);
+        }
     }
     const auto output = artifacts.directory.getChildFile ("evidence.jsonl");
     juce::FileOutputStream stream (output);
@@ -4713,10 +4973,27 @@ static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
         REQUIRE(stream.writeText (juce::JSON::toString (row, true) + "\n", false, false, "\n"));
     stream.flush();
     REQUIRE(stream.getStatus().wasOk());
+    const auto controlsOutput = artifacts.directory.getChildFile ("audible-controls.jsonl");
+    std::string controlsSha256;
+    if (noiseGate)
+    {
+        juce::FileOutputStream controlsStream (controlsOutput);
+        REQUIRE(controlsStream.openedOk());
+        for (const auto& control : audibleControls)
+            REQUIRE(controlsStream.writeText (
+                juce::JSON::toString (control, true) + "\n", false, false, "\n"));
+        controlsStream.flush();
+        REQUIRE(controlsStream.getStatus().wasOk());
+        const auto hash = solstice::win::sha256File (
+            controlsOutput.getFullPathName().toStdString());
+        REQUIRE_MESSAGE(hash.status.ok, hash.status.message);
+        controlsSha256 = hash.sha256;
+    }
     REQUIRE(differential::writeHtmlReport (
         artifacts, compressor ? "Solstice Compressor differential report"
             : modelDistortion ? "Solstice Model Distortion differential report"
             : flanger ? "Solstice Flanger differential report"
+            : noiseGate ? "Solstice Noise Gate differential report"
                       : "Solstice Model and Grain Delay differential report", evidence));
     const auto reportFile = artifacts.directory.getChildFile ("report.html");
     const auto reportText = reportFile.loadFileAsString().toStdString();
@@ -4753,6 +5030,7 @@ static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
     index->setProperty ("sourceCommitShort", juce::String (solstice::buildCommit));
     index->setProperty ("sourceDirty", sourceTreeDirty());
     index->setProperty ("selectedCases", static_cast<int> (selected.size()));
+    index->setProperty ("repeatCount", static_cast<int> (repeats));
     index->setProperty ("renderedCases", rendered);
     index->setProperty ("repeatsPerEngine", static_cast<int> (repeats));
     index->setProperty ("strictPassCount", static_cast<int> (strictPassCount));
@@ -4812,6 +5090,14 @@ static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
         caseBindings.add (juce::var (binding.release()));
     }
     index->setProperty ("cases", caseBindings);
+    index->setProperty ("audibleControls", audibleControls);
+    index->setProperty ("audibleControlCount", audibleControls.size());
+    index->setProperty ("audibleControlPassCount", audibleControlPasses);
+    if (noiseGate)
+    {
+        index->setProperty ("audibleControlFile", controlsOutput.getFileName());
+        index->setProperty ("audibleControlFileSha256", juce::String (controlsSha256));
+    }
     auto runner = std::make_unique<juce::DynamicObject>();
     runner->setProperty ("path", runnerPath.getFullPathName());
     runner->setProperty ("sha256", juce::String (runnerHash.sha256));
