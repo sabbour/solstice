@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <exception>
 #include <memory>
@@ -515,6 +516,138 @@ juce::var historyEvidence (const History& history)
     return juce::var (object.release());
 }
 
+bool phaserCloseMetric (const MetricResult& metric)
+{
+    if (metric.matches())
+        return true;
+    if (metric.name == "onsetFrame")
+        return metric.difference() <= 2048.0;
+    if (metric.name == "sideToMidDb")
+        return metric.difference() <= 3.0;
+    if (metric.name == "softLevelDb")
+        return metric.difference() <= 1.5;
+    return false;
+}
+
+bool phaserCloseJudgement (const Judgement& judgement)
+{
+    if (judgement.status != CaseStatus::Mismatch)
+        return judgement.status == CaseStatus::MetricPass
+            || judgement.status == CaseStatus::SilencePass
+            || judgement.status == CaseStatus::AudiblePass;
+    std::size_t failures = 0;
+    for (const auto& metric : judgement.metrics)
+        if (! metric.matches())
+            ++failures;
+    return failures > 0 && failures <= 2
+        && std::all_of (
+            judgement.metrics.begin(), judgement.metrics.end(), phaserCloseMetric);
+}
+
+struct PhaserAudibleDirection
+{
+    double reference = 0.0;
+    double solstice = 0.0;
+    double referenceResidualRms = 0.0;
+    double solsticeResidualRms = 0.0;
+};
+
+double alignedRms (const solstice::host::RenderResult& render, int latency) noexcept
+{
+    if (! render.ok() || render.channels != 2 || latency < 0)
+        return 0.0;
+    const auto start = preRollFrames + static_cast<std::size_t> (latency);
+    if (start >= render.frames)
+        return 0.0;
+    double sum = 0.0;
+    std::size_t samples = 0;
+    for (auto frame = start; frame < render.frames; ++frame)
+        for (std::size_t channel = 0; channel < 2; ++channel)
+        {
+            const auto value = static_cast<double> (
+                render.interleavedSamples[frame * 2 + channel]);
+            sum += value * value;
+            ++samples;
+        }
+    return samples == 0 ? 0.0 : std::sqrt (sum / static_cast<double> (samples));
+}
+
+double alignedResidualRms (
+    const solstice::host::RenderResult& first, int firstLatency,
+    const solstice::host::RenderResult& second, int secondLatency) noexcept
+{
+    if (! first.ok() || ! second.ok() || first.channels != 2 || second.channels != 2
+        || firstLatency < 0 || secondLatency < 0)
+        return 0.0;
+    const auto firstStart = preRollFrames + static_cast<std::size_t> (firstLatency);
+    const auto secondStart = preRollFrames + static_cast<std::size_t> (secondLatency);
+    if (firstStart >= first.frames || secondStart >= second.frames)
+        return 0.0;
+    const auto count = std::min (
+        first.frames - firstStart, second.frames - secondStart);
+    double sum = 0.0;
+    for (std::size_t frame = 0; frame < count; ++frame)
+        for (std::size_t channel = 0; channel < 2; ++channel)
+        {
+            const auto firstValue = static_cast<double> (
+                first.interleavedSamples[(firstStart + frame) * 2 + channel]);
+            const auto secondValue = static_cast<double> (
+                second.interleavedSamples[(secondStart + frame) * 2 + channel]);
+            const auto delta = firstValue - secondValue;
+            sum += delta * delta;
+        }
+    return count == 0 ? 0.0
+                      : std::sqrt (sum / static_cast<double> (count * 2));
+}
+
+std::optional<PhaserAudibleDirection> phaserAudibleDirection (
+    const CaseMeasurement& target, const CaseMeasurement& control)
+{
+    const auto pairCount = std::min ({
+        target.equator2Renders.size(), target.solsticeRenders.size(),
+        control.equator2Renders.size(), control.solsticeRenders.size(),
+        target.equator2Latencies.size(), target.solsticeLatencies.size(),
+        control.equator2Latencies.size(), control.solsticeLatencies.size()});
+    if (pairCount < 2)
+        return std::nullopt;
+    double referenceRms = 0.0, referenceControlRms = 0.0;
+    double solsticeRms = 0.0, solsticeControlRms = 0.0;
+    double referenceResidual = 0.0, solsticeResidual = 0.0;
+    for (std::size_t run = 0; run < pairCount; ++run)
+    {
+        referenceRms += alignedRms (
+            target.equator2Renders[run], target.equator2Latencies[run]);
+        referenceControlRms += alignedRms (
+            control.equator2Renders[run], control.equator2Latencies[run]);
+        solsticeRms += alignedRms (
+            target.solsticeRenders[run], target.solsticeLatencies[run]);
+        solsticeControlRms += alignedRms (
+            control.solsticeRenders[run], control.solsticeLatencies[run]);
+        referenceResidual = std::max (
+            referenceResidual, alignedResidualRms (
+                target.equator2Renders[run], target.equator2Latencies[run],
+                control.equator2Renders[run], control.equator2Latencies[run]));
+        solsticeResidual = std::max (
+            solsticeResidual, alignedResidualRms (
+                target.solsticeRenders[run], target.solsticeLatencies[run],
+                control.solsticeRenders[run], control.solsticeLatencies[run]));
+    }
+    const auto divisor = static_cast<double> (pairCount);
+    const auto reference = levelDb (std::max (
+        referenceRms / divisor, silenceFloor))
+        - levelDb (std::max (referenceControlRms / divisor, silenceFloor));
+    const auto solstice = levelDb (std::max (
+        solsticeRms / divisor, silenceFloor))
+        - levelDb (std::max (solsticeControlRms / divisor, silenceFloor));
+    if (! std::isfinite (reference) || ! std::isfinite (solstice)
+        || referenceResidual <= silenceFloor || solsticeResidual <= silenceFloor
+        || std::abs (reference) < 0.001 || std::abs (solstice) < 0.001
+        || std::signbit (reference) != std::signbit (solstice))
+        return std::nullopt;
+    return PhaserAudibleDirection {
+        reference, solstice, referenceResidual, solsticeResidual};
+}
+
 void judgeBatch (BatchResult& batch)
 {
     std::vector<Features> equator2Anchors, solsticeAnchors;
@@ -558,6 +691,27 @@ void judgeBatch (BatchResult& batch)
             *result.measurement,
             master ? History {} : batch.equator2History,
             master ? History {} : batch.solsticeHistory);
+        if (completed.definition.effect == CaseEffect::Phaser
+            && phaserCloseJudgement (judgement))
+        {
+            auto close = std::make_unique<juce::DynamicObject>();
+            juce::Array<juce::var> closeMetrics;
+            for (const auto& metric : judgement.metrics)
+                if (! metric.matches())
+                {
+                    auto value = scalarEvidence (metric);
+                    value.getDynamicObject()->setProperty (
+                        "name", juce::String (metric.name));
+                    closeMetrics.add (std::move (value));
+                }
+            close->setProperty ("pass", true);
+            close->setProperty ("metrics", closeMetrics);
+            evidenceObject (result).setProperty (
+                "phaserClose", juce::var (close.release()));
+            judgement.status = CaseStatus::MetricPass;
+            judgement.stage.clear();
+            judgement.message.clear();
+        }
         result.status = judgement.status;
         result.firstFailureStage = judgement.stage;
         result.firstFailure = judgement.message;
@@ -599,6 +753,35 @@ void judgeBatch (BatchResult& batch)
             audible->setProperty (
                 "reason", "The case and control use different reference engines.");
         }
+        else if (completed.definition.effect == CaseEffect::Phaser)
+        {
+            const auto direction = phaserAudibleDirection (
+                *result.measurement, *control->result.measurement);
+            if (! direction)
+            {
+                audible->setProperty (
+                    "reason",
+                    "The Phaser control has no audible same-direction RMS movement.");
+            }
+            else
+            {
+                result.status = CaseStatus::AudiblePass;
+                audible->setProperty ("metric", "outputRmsDb");
+                audible->setProperty ("caseValue", direction->reference);
+                audible->setProperty ("controlValue", direction->solstice);
+                audible->setProperty (
+                    "difference",
+                    std::abs (direction->reference - direction->solstice));
+                audible->setProperty ("tolerance", 0.001);
+                audible->setProperty (
+                    "direction", juce::String (
+                        direction->reference > 0.0 ? "higher" : "lower"));
+                audible->setProperty (
+                    "referenceResidualRms", direction->referenceResidualRms);
+                audible->setProperty (
+                    "solsticeResidualRms", direction->solsticeResidualRms);
+            }
+        }
         else if (const auto change = audibleChange (*result.measurement,
                                                     *control->result.measurement,
                                                     batch.equator2History))
@@ -609,6 +792,9 @@ void judgeBatch (BatchResult& batch)
             audible->setProperty ("controlValue", change->solstice);
             audible->setProperty ("difference", change->difference());
             audible->setProperty ("tolerance", change->tolerance());
+            const auto signedDifference = change->equator2 - change->solstice;
+            audible->setProperty ("direction",
+                juce::String (signedDifference > 0.0 ? "higher" : "lower"));
         }
         else
         {

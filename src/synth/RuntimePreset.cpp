@@ -1215,6 +1215,24 @@ void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
                 c.dryWet = unit ("Compressor Dry / Wet", unit ("Compressor Mix", c.dryWet));
                 break;
             }
+            case EffectType::Phaser:
+            {
+                const auto stages = raw ("Phaser Stages", slot.phaser.stages);
+                if (rejected.empty()
+                    && (stages < 0.0 || stages > 3.0 || stages != std::floor (stages)))
+                    rejected = "Phaser Stages";
+                auto& p = slot.phaser;
+                p.pitch = unit ("Phaser Pitch", p.pitch);
+                p.resonance = unit ("Phaser Resonance", p.resonance);
+                p.depth = unit ("Phaser Depth", p.depth);
+                p.rate = unit ("Phaser Rate", p.rate);
+                p.phaseOffset = unit ("Phaser Phase Offset", p.phaseOffset);
+                p.dryWet = unit ("Phaser Dry / Wet", p.dryWet);
+                p.sync = toggle ("Phaser Sync", p.sync);
+                p.feedback = toggle ("Phaser Feedback", p.feedback);
+                p.stages = static_cast<int> (std::clamp (stages, 0.0, 3.0));
+                break;
+            }
             case EffectType::NoiseGate:
                 slot.noiseGate = {
                     unit ("Noise Gate Attack", slot.noiseGate.attack),

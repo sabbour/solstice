@@ -780,6 +780,163 @@ class ParityRunTests(unittest.TestCase):
         }
         parity_run.validate_campaign(gain_group, filtered=True)
 
+    def test_phaser_campaign_requires_close_evidence_and_nine_controls(self):
+        source = json.loads(CAMPAIGN_42.read_text(encoding="utf-8"))
+        pink = next(
+            case for case in source["cases"]
+            if case["id"] == "pink-noise-dry-strike")
+        campaign = copy.deepcopy(source)
+        campaign["provenance"]["sourceRevision"] = parity_run.git(
+            "rev-parse", "HEAD")
+        campaign["cases"] = []
+        identities = parity_run.phaser_fixture_identities()
+        for case_id in parity_run.EXPECTED_PHASER_CASE_IDS:
+            case = copy.deepcopy(pink)
+            case["id"] = case_id
+            case["status"] = (
+                "audible-pass"
+                if case_id in parity_run.PHASER_CONTROLS
+                else "metric-pass")
+            case["preset"]["uuid"], case["preset"]["sha256"] = identities[case_id]
+            case["audio"]["repeatsPerEngine"] = 3
+            case["runs"]["equator2"] = [
+                {"audioSha256": f"{run:064x}", "ok": True}
+                for run in range(3)]
+            case["runs"]["solstice"] = [
+                {"audioSha256": "C" * 64, "ok": True}
+                for _ in range(3)]
+            case["runs"]["exactSolsticeRepeats"] = True
+            case["controlCaseId"] = parity_run.PHASER_CONTROLS.get(case_id, "")
+            if case_id.endswith("Phaser Dry / Wet/0"):
+                case["exactEmptyRack"] = True
+            if case_id in parity_run.PHASER_CONTROLS:
+                case["audibleChange"] = {
+                    "controlCaseId": parity_run.PHASER_CONTROLS[case_id],
+                    "metric": "outputRmsDb",
+                    "caseValue": 0.1,
+                    "controlValue": 0.08,
+                    "difference": 0.02,
+                    "tolerance": 0.001,
+                    "direction": "higher",
+                    "referenceResidualRms": 0.01,
+                    "solsticeResidualRms": 0.01,
+                }
+            campaign["cases"].append(case)
+        campaign["caseCount"] = 27
+        campaign["statusCounts"] = {
+            "silence-pass": 0,
+            "metric-pass": 18,
+            "audible-pass": 9,
+            "mismatch": 0,
+            "blocked": 0,
+        }
+        campaign["anchors"] = copy.deepcopy(source["anchors"][:4])
+        for anchor, position in zip(campaign["anchors"], (0, 10, 20, 27)):
+            anchor["position"] = position
+        parity_run.validate_campaign(campaign, filtered=True)
+
+        short = copy.deepcopy(campaign)
+        short["cases"][0]["audio"]["repeatsPerEngine"] = 2
+        with self.assertRaisesRegex(ValueError, "three repeats"):
+            parity_run.validate_campaign(short, filtered=True)
+
+        wrong_control = copy.deepcopy(campaign)
+        target = next(
+            case for case in wrong_control["cases"]
+            if case["id"] in parity_run.PHASER_CONTROLS)
+        target["audibleChange"]["direction"] = "same"
+        with self.assertRaisesRegex(ValueError, "same-direction audible"):
+            parity_run.validate_campaign(wrong_control, filtered=True)
+
+        entries = [{
+            "caseId": case["id"],
+            "kind": "case",
+            "pairCount": 3,
+            "runs": [{"run": number} for number in range(1, 4)],
+        } for case in campaign["cases"]]
+        for number, anchor in enumerate(campaign["anchors"], 1):
+            entries.append({
+                "caseId": f"anchor-wavetable-default-{number}",
+                "kind": "anchor",
+                "position": anchor["position"],
+                "pairCount": len(anchor["runs"]["equator2"]),
+                "runs": [
+                    {"run": run}
+                    for run in range(1, len(anchor["runs"]["equator2"]) + 1)
+                ],
+            })
+        index = {"campaign": "campaign.json", "cases": entries}
+        parity_run.validate_index(index, campaign, filtered=True)
+        self.assertEqual(index["completedPairs"], 89)
+        self.assertEqual(index["wavFileCount"], 178)
+
+    def test_isolated_phaser_accepts_close_only_three_repeat_evidence(self):
+        identities = parity_run.phaser_fixture_identities()
+        rows = []
+        bindings = []
+        for case_id in parity_run.EXPECTED_PHASER_CASE_IDS:
+            row = {
+                "case": case_id,
+                "presetUuid": identities[case_id][0],
+                "presetSha256": identities[case_id][1],
+                "status": "metric-pass",
+                "closePass": True,
+                "residualMatches": True,
+                "residualRms": 1.0e-5,
+                "residualTolerance": 2.0e-5,
+                "exactSolsticeRepeats": True,
+                "repeatsPerEngine": 3,
+                "dryInputAudioSha256": ["D" * 64] * 3,
+                "audioFiles": {"runs": [{
+                    "solsticeTrimmedSha256": "A" * 64,
+                    "equator2TrimmedSha256": f"{run:064x}",
+                } for run in range(3)]},
+                "metrics": [
+                    {"name": "peakDb", "difference": 0.1},
+                    {"name": "sideRmsDb", "difference": 0.1},
+                ],
+            }
+            if case_id.endswith("Phaser Dry / Wet/0"):
+                row["exactZeroMix"] = True
+            else:
+                row["pairedDryAudio"] = {"equator2": [1, 2, 3]}
+            rows.append(row)
+            bindings.append({
+                "case": case_id,
+                "presetUuid": identities[case_id][0],
+                "presetSha256": identities[case_id][1],
+            })
+        index = {
+            "campaign": "phaser-isolated",
+            "selectedCases": 27,
+            "renderedCases": 27,
+            "reportRows": 27,
+            "closePassCount": 27,
+            "sourceDirty": False,
+            "pairedCaseWavCount": 240,
+            "inputs": {
+                "repeatsPerEngine": 3,
+                "dryInputAudio": {"equator2": [1, 2, 3]},
+                "dryInputAudioSha256": ["D" * 64] * 3,
+            },
+            "cases": bindings,
+        }
+        with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root:
+            folder = Path(root)
+            (folder / "index.json").write_text(json.dumps(index), encoding="utf-8")
+            (folder / "evidence.jsonl").write_text(
+                "\n".join(json.dumps(row) for row in rows) + "\n",
+                encoding="utf-8")
+            result = parity_run.validate_phaser_isolated(folder)
+            self.assertEqual(result["closePassCount"], 27)
+
+            rows[1]["audioFiles"]["runs"].pop()
+            (folder / "evidence.jsonl").write_text(
+                "\n".join(json.dumps(row) for row in rows) + "\n",
+                encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "three isolated A/B pairs"):
+                parity_run.validate_phaser_isolated(folder)
+
     def test_room_reverb_requires_strict_13_case_transfer_proof(self):
         source = json.loads(CAMPAIGN_42.read_text(encoding="utf-8"))
         pink = next(

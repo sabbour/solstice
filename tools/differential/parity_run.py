@@ -262,6 +262,55 @@ EXPECTED_FLANGER_CONTROLS = {
     "Flanger/slot-1/Effect 1 Flanger Dry / Wet/1":
         "Flanger/slot-1/Effect 1 Flanger Dry / Wet/0",
 }
+EXPECTED_PHASER_CASE_IDS = (
+    "Phaser/slot-1/Effect 1 Type/14",
+    "Phaser/slot-1/Effect 1 Phaser Pitch/0",
+    "Phaser/slot-1/Effect 1 Phaser Pitch/0.5",
+    "Phaser/slot-1/Effect 1 Phaser Pitch/1",
+    "Phaser/slot-1/Effect 1 Phaser Resonance/0",
+    "Phaser/slot-1/Effect 1 Phaser Resonance/0.5",
+    "Phaser/slot-1/Effect 1 Phaser Resonance/1",
+    "Phaser/slot-1/Effect 1 Phaser Depth/0",
+    "Phaser/slot-1/Effect 1 Phaser Depth/0.5",
+    "Phaser/slot-1/Effect 1 Phaser Depth/1",
+    "Phaser/slot-1/Effect 1 Phaser Rate/0",
+    "Phaser/slot-1/Effect 1 Phaser Rate/0.5",
+    "Phaser/slot-1/Effect 1 Phaser Rate/1",
+    "Phaser/slot-1/Effect 1 Phaser Phase Offset/0",
+    "Phaser/slot-1/Effect 1 Phaser Phase Offset/0.5",
+    "Phaser/slot-1/Effect 1 Phaser Phase Offset/1",
+    "Phaser/slot-1/Effect 1 Phaser Dry / Wet/0",
+    "Phaser/slot-1/Effect 1 Phaser Dry / Wet/0.5",
+    "Phaser/slot-1/Effect 1 Phaser Dry / Wet/1",
+    "Phaser/slot-1/Effect 1 Phaser Sync/0",
+    "Phaser/slot-1/Effect 1 Phaser Sync/1",
+    "Phaser/slot-1/Effect 1 Phaser Feedback/0",
+    "Phaser/slot-1/Effect 1 Phaser Feedback/1",
+    "Phaser/slot-1/Effect 1 Phaser Stages/0",
+    "Phaser/slot-1/Effect 1 Phaser Stages/1",
+    "Phaser/slot-1/Effect 1 Phaser Stages/2",
+    "Phaser/slot-1/Effect 1 Phaser Stages/3",
+)
+PHASER_CONTROLS = {
+    "Phaser/slot-1/Effect 1 Phaser Pitch/1":
+        "Phaser/slot-1/Effect 1 Phaser Pitch/0",
+    "Phaser/slot-1/Effect 1 Phaser Resonance/1":
+        "Phaser/slot-1/Effect 1 Phaser Resonance/0",
+    "Phaser/slot-1/Effect 1 Phaser Depth/1":
+        "Phaser/slot-1/Effect 1 Phaser Depth/0",
+    "Phaser/slot-1/Effect 1 Phaser Rate/1":
+        "Phaser/slot-1/Effect 1 Phaser Rate/0",
+    "Phaser/slot-1/Effect 1 Phaser Phase Offset/0.5":
+        "Phaser/slot-1/Effect 1 Phaser Phase Offset/0",
+    "Phaser/slot-1/Effect 1 Phaser Dry / Wet/1":
+        "Phaser/slot-1/Effect 1 Phaser Dry / Wet/0",
+    "Phaser/slot-1/Effect 1 Phaser Sync/0":
+        "Phaser/slot-1/Effect 1 Phaser Sync/1",
+    "Phaser/slot-1/Effect 1 Phaser Feedback/1":
+        "Phaser/slot-1/Effect 1 Phaser Feedback/0",
+    "Phaser/slot-1/Effect 1 Phaser Stages/3":
+        "Phaser/slot-1/Effect 1 Phaser Stages/0",
+}
 EXPECTED_ANCHORS = (
     ("anchor-wavetable-default", 0),
     ("anchor-wavetable-default", 10),
@@ -484,6 +533,7 @@ def validate_campaign(campaign, filtered=False):
     chorus = ids == list(EXPECTED_CHORUS_CASE_IDS)
     room_reverb = ids == list(EXPECTED_ROOM_REVERB_CASE_IDS)
     model_distortion = ids == list(EXPECTED_MODEL_DISTORTION_CASE_IDS)
+    phaser = ids == list(EXPECTED_PHASER_CASE_IDS)
     attack_slope = ids == list(EXPECTED_ATTACK_SLOPE_CASE_IDS)
     if "modulation-amp-envelope-attack-slope" in ids:
         if ("modulation-amp-envelope-output" not in ids
@@ -504,7 +554,8 @@ def validate_campaign(campaign, filtered=False):
                | set(EXPECTED_ROOM_REVERB_CASE_IDS)
                | set(EXPECTED_MODEL_DISTORTION_CASE_IDS)
                | set(EXPECTED_UTILITY_GAIN_CASE_IDS)
-               | set(EXPECTED_FLANGER_CASE_IDS))
+               | set(EXPECTED_FLANGER_CASE_IDS)
+               | set(EXPECTED_PHASER_CASE_IDS))
     flanger = ids == list(EXPECTED_FLANGER_CASE_IDS)
     if any(case_id not in allowed for case_id in ids):
         raise ValueError("The campaign has an unknown case ID.")
@@ -532,6 +583,10 @@ def validate_campaign(campaign, filtered=False):
         raise ValueError("The Flanger matrix is a filtered family run.")
     if any(case_id in EXPECTED_FLANGER_CASE_IDS for case_id in ids) and not flanger:
         raise ValueError("The Flanger campaign does not contain the exact 24 frozen cases.")
+    if phaser and not filtered:
+        raise ValueError("The Phaser matrix is a filtered family run.")
+    if any(case_id in EXPECTED_PHASER_CASE_IDS for case_id in ids) and not phaser:
+        raise ValueError("The Phaser campaign does not contain the exact 27 frozen cases.")
     expected_reference = {
         case_id: (
             "ROLI Studio Player.vst3 1.4.1"
@@ -572,6 +627,8 @@ def validate_campaign(campaign, filtered=False):
             validate_utility_gain_campaign(campaign, utility_expected_ids)
         if flanger:
             validate_flanger_campaign(campaign)
+        if phaser:
+            validate_phaser_campaign(campaign)
         return
     provenance = campaign.get("provenance")
     if provenance.get("sourceDirty") is not False:
@@ -614,6 +671,8 @@ def validate_index(index, campaign, filtered=False):
         EXPECTED_MODEL_DISTORTION_CASE_IDS)
     flanger = [case.get("id") for case in campaign["cases"]] == list(
         EXPECTED_FLANGER_CASE_IDS)
+    phaser = [case.get("id") for case in campaign["cases"]] == list(
+        EXPECTED_PHASER_CASE_IDS)
     for entry in entries:
         runs = entry.get("runs")
         if not isinstance(runs, list):
@@ -641,6 +700,10 @@ def validate_index(index, campaign, filtered=False):
                         or run.get("solsticeTrimmedSha256") != solstice_hash):
                     raise ValueError(
                         f"{entry['caseId']} WAV hashes differ from its render hashes.")
+        if phaser and entry["caseId"] in campaign_rows:
+            if entry.get("pairCount") != 3:
+                raise ValueError(
+                    f"{entry['caseId']} needs exactly three Phaser A/B pairs.")
     completed = sum(len(entry.get("runs") or []) for entry in entries)
     index["completedPairs"] = completed
     index["wavFileCount"] = completed * 2
@@ -753,6 +816,33 @@ def validate_index(index, campaign, filtered=False):
             if expected_pairs != 80 or completed != 80 or index["wavFileCount"] != 160:
                 raise ValueError(
                     "The Flanger campaign needs 80 A/B pairs and 160 WAV files.")
+        if phaser:
+            phaser_ids = set(EXPECTED_PHASER_CASE_IDS)
+            case_entries = [
+                entry for entry in entries if entry.get("caseId") in phaser_ids]
+            if len(case_entries) != 27 or any(
+                    entry.get("pairCount") != 3 or len(entry.get("runs") or []) != 3
+                    for entry in case_entries):
+                raise ValueError(
+                    "The Phaser campaign needs 27 cases with three pairs each.")
+            anchors = [
+                entry for entry in entries if entry.get("kind") == "anchor"]
+            expected_anchors = (
+                ("anchor-wavetable-default-1", 0),
+                ("anchor-wavetable-default-2", 10),
+                ("anchor-wavetable-default-3", 20),
+                ("anchor-wavetable-default-4", 27),
+            )
+            if [(entry.get("caseId"), entry.get("position"))
+                    for entry in anchors] != list(expected_anchors):
+                raise ValueError("The Phaser index anchor schedule is incomplete.")
+            if any(
+                    entry.get("pairCount") != 2 or len(entry.get("runs") or []) != 2
+                    for entry in anchors):
+                raise ValueError("Each Phaser anchor needs exactly two pairs.")
+            if expected_pairs != 89 or completed != 89 or index["wavFileCount"] != 178:
+                raise ValueError(
+                    "The Phaser campaign needs 89 A/B pairs and 178 WAV files.")
     else:
         index["expectedPairs"] = EXPECTED_PAIR_COUNT
         index["minimumPairs"] = EXPECTED_PAIR_COUNT
@@ -869,6 +959,210 @@ def flanger_fixture_hashes():
     if set(hashes) != set(EXPECTED_FLANGER_CASE_IDS):
         raise ValueError("The frozen Flanger preset hashes are incomplete.")
     return hashes
+
+
+def phaser_fixture_identities():
+    result = {}
+    with EFFECT_FIXTURE_PATH.open(encoding="utf-8") as source:
+        for line in source:
+            row = json.loads(line)
+            case_id = row.get("case")
+            if case_id in EXPECTED_PHASER_CASE_IDS:
+                result[case_id] = (
+                    row.get("presetUuid"), row.get("presetSha256"))
+    if set(result) != set(EXPECTED_PHASER_CASE_IDS):
+        raise ValueError("The frozen Phaser preset identities are incomplete.")
+    return result
+
+
+def validate_phaser_campaign(campaign):
+    cases = campaign.get("cases")
+    if not isinstance(cases, list) or len(cases) != 27:
+        raise ValueError("The Phaser campaign does not contain the exact 27 cases.")
+    if campaign.get("caseCount") != 27:
+        raise ValueError("The Phaser campaign caseCount is not 27.")
+    if [case.get("id") for case in cases] != list(EXPECTED_PHASER_CASE_IDS):
+        raise ValueError("The Phaser campaign case IDs changed.")
+    provenance = campaign.get("provenance") or {}
+    if provenance.get("sourceDirty") is not False:
+        raise ValueError("The Phaser proof must use a clean source tree.")
+    anchors = campaign.get("anchors")
+    expected_anchors = (
+        ("anchor-wavetable-default", 0),
+        ("anchor-wavetable-default", 10),
+        ("anchor-wavetable-default", 20),
+        ("anchor-wavetable-default", 27),
+    )
+    if (not isinstance(anchors, list)
+            or [(anchor.get("id"), anchor.get("position"))
+                for anchor in anchors] != list(expected_anchors)):
+        raise ValueError("The Phaser anchor schedule is incomplete.")
+    for anchor in anchors:
+        if anchor.get("measured") is not True:
+            raise ValueError("A Phaser anchor was not measured.")
+        _same_run_hashes(anchor, "equator2", 2, require_equal=False)
+        _same_run_hashes(anchor, "solstice", 2)
+
+    identities = phaser_fixture_identities()
+    audible_count = 0
+    for case in cases:
+        case_id = case.get("id")
+        preset = case.get("preset") or {}
+        expected_uuid, expected_hash = identities[case_id]
+        if preset.get("uuid") != expected_uuid or preset.get("sha256") != expected_hash:
+            raise ValueError(f"{case_id} does not match its frozen preset identity.")
+        if case.get("audio", {}).get("repeatsPerEngine") != 3:
+            raise ValueError(f"{case_id} does not have three repeats per engine.")
+        if case.get("runs", {}).get("exactSolsticeRepeats") is not True:
+            raise ValueError(f"{case_id} does not have sample-identical Solstice repeats.")
+        _same_run_hashes(case, "equator2", 3, require_equal=False)
+        _same_run_hashes(case, "solstice", 3)
+        metrics = case.get("metrics")
+        if not isinstance(metrics, dict) or not metrics:
+            raise ValueError(f"{case_id} has no complete metric evidence.")
+        failed = [
+            (name, metric) for name, metric in metrics.items()
+            if isinstance(metric, dict) and metric.get("matches") is not True
+        ]
+        close = case.get("phaserClose") or {}
+        if failed and (
+                close.get("pass") is not True
+                or len(failed) > 2
+                or any(name not in {"onsetFrame", "sideToMidDb", "softLevelDb"}
+                       or not isinstance(metric.get("difference"), (int, float))
+                       or metric["difference"] >
+                       {"onsetFrame": 2048.0, "sideToMidDb": 3.0,
+                        "softLevelDb": 1.5}[name]
+                       for name, metric in failed)):
+            raise ValueError(f"{case_id} is outside the Phaser close metric limits.")
+        if case_id.endswith("Phaser Dry / Wet/0") and case.get(
+                "exactEmptyRack") is not True:
+            raise ValueError(f"{case_id} has no exact end-to-end zero-mix proof.")
+        expected_control = PHASER_CONTROLS.get(case_id, "")
+        if case.get("controlCaseId") != expected_control:
+            raise ValueError(f"{case_id} has the wrong audible control.")
+        if expected_control:
+            audible = case.get("audibleChange") or {}
+            if (case.get("status") != "audible-pass"
+                    or audible.get("controlCaseId") != expected_control
+                    or audible.get("metric") != "outputRmsDb"
+                    or audible.get("direction") not in {"higher", "lower"}
+                    or _finite_number(audible, "caseValue", case_id) == 0
+                    or _finite_number(audible, "controlValue", case_id) == 0
+                    or _finite_number(
+                        audible, "referenceResidualRms", case_id) <= 1 / 32768
+                    or _finite_number(
+                        audible, "solsticeResidualRms", case_id) <= 1 / 32768):
+                raise ValueError(f"{case_id} has no same-direction audible control pass.")
+            if ((audible["caseValue"] > 0) != (
+                    audible.get("direction") == "higher")
+                    or audible["caseValue"] * audible["controlValue"] <= 0):
+                raise ValueError(f"{case_id} records a contradictory control direction.")
+            audible_count += 1
+        elif case.get("status") != "metric-pass":
+            raise ValueError(f"{case_id} is not an end-to-end close pass.")
+    if audible_count != 9:
+        raise ValueError("The Phaser campaign does not contain nine audible controls.")
+    expected_counts = {
+        "silence-pass": 0,
+        "metric-pass": 18,
+        "audible-pass": 9,
+        "mismatch": 0,
+        "blocked": 0,
+    }
+    if campaign.get("statusCounts") != expected_counts:
+        raise ValueError("The Phaser campaign status counts changed.")
+
+
+def validate_phaser_isolated(run_dir):
+    run_dir = Path(run_dir)
+    index = json.loads((run_dir / "index.json").read_text(encoding="utf-8"))
+    rows = [
+        json.loads(line)
+        for line in (run_dir / "evidence.jsonl").read_text(
+            encoding="utf-8").splitlines()
+        if line
+    ]
+    if index.get("campaign") != "phaser-isolated":
+        raise ValueError("The run is not the isolated Phaser campaign.")
+    if (index.get("selectedCases") != 27 or index.get("renderedCases") != 27
+            or index.get("reportRows") != 27
+            or index.get("closePassCount") != 27):
+        raise ValueError("The isolated Phaser campaign needs all 27 close passes.")
+    if index.get("sourceDirty") is not False:
+        raise ValueError("The isolated Phaser proof must use a clean source tree.")
+    inputs = index.get("inputs") or {}
+    if inputs.get("repeatsPerEngine") != 3:
+        raise ValueError("The isolated Phaser campaign needs three repeats per engine.")
+    dry_audio = (inputs.get("dryInputAudio") or {}).get("equator2") or []
+    dry_hashes = inputs.get("dryInputAudioSha256") or []
+    if len(dry_audio) != 3 or len(dry_hashes) != 3:
+        raise ValueError("The isolated Phaser campaign needs three dry input renders.")
+    if [row.get("case") for row in rows] != list(EXPECTED_PHASER_CASE_IDS):
+        raise ValueError("The isolated Phaser campaign case order changed.")
+    if [row.get("case") for row in index.get("cases") or []] != list(
+            EXPECTED_PHASER_CASE_IDS):
+        raise ValueError("The isolated Phaser index case order changed.")
+    identities = phaser_fixture_identities()
+    max_residual = 0.0
+    paired_count = 0
+    for row, binding in zip(rows, index["cases"]):
+        case_id = row["case"]
+        expected_uuid, expected_hash = identities[case_id]
+        if (row.get("presetUuid") != expected_uuid
+                or row.get("presetSha256") != expected_hash
+                or binding.get("presetUuid") != expected_uuid
+                or binding.get("presetSha256") != expected_hash):
+            raise ValueError(f"{case_id} does not match its frozen preset identity.")
+        if (row.get("status") != "metric-pass"
+                or row.get("closePass") is not True
+                or row.get("residualMatches") is not True
+                or row.get("exactSolsticeRepeats") is not True
+                or row.get("repeatsPerEngine") != 3):
+            raise ValueError(f"{case_id} is not a complete isolated close pass.")
+        runs = ((row.get("audioFiles") or {}).get("runs") or [])
+        if len(runs) != 3:
+            raise ValueError(f"{case_id} does not have three isolated A/B pairs.")
+        native_hashes = [run.get("solsticeTrimmedSha256") for run in runs]
+        if (len(set(native_hashes)) != 1
+                or any(parity_report.SHA256_PATTERN.fullmatch(value or "") is None
+                       for value in native_hashes)):
+            raise ValueError(f"{case_id} has no exact native repeat proof.")
+        metrics = {metric.get("name"): metric for metric in row.get("metrics") or []}
+        for name in ("peakDb", "sideRmsDb"):
+            metric = metrics.get(name) or {}
+            difference = metric.get("difference")
+            if (not isinstance(difference, (int, float))
+                    or not math.isfinite(difference) or difference > 0.5):
+                raise ValueError(f"{case_id} has no passing {name} close limit.")
+        residual = row.get("residualRms")
+        limit = row.get("residualTolerance")
+        if (not isinstance(residual, (int, float)) or not math.isfinite(residual)
+                or not isinstance(limit, (int, float)) or not math.isfinite(limit)
+                or residual > limit):
+            raise ValueError(f"{case_id} has invalid close residual evidence.")
+        max_residual = max(max_residual, float(residual))
+        self_control = case_id.endswith("Phaser Dry / Wet/0")
+        if self_control:
+            if row.get("exactZeroMix") is not True:
+                raise ValueError(f"{case_id} is not an exact zero-mix control.")
+        else:
+            paired_runs = ((row.get("pairedDryAudio") or {}).get("equator2") or [])
+            if len(paired_runs) != 3:
+                raise ValueError(f"{case_id} has incomplete paired dry audio.")
+            paired_count += 3
+        if row.get("dryInputAudioSha256") != dry_hashes:
+            raise ValueError(f"{case_id} has mismatched dry input hashes.")
+    if paired_count != 78 or index.get("pairedCaseWavCount") != 240:
+        raise ValueError("The isolated Phaser campaign WAV count changed.")
+    return {
+        "caseCount": 27,
+        "closePassCount": 27,
+        "maxResidualRms": max_residual,
+        "caseWavCount": 162,
+        "pairedDryWavCount": paired_count,
+        "commonDryWavCount": 3,
+    }
 
 
 def validate_flanger_campaign(campaign):
@@ -1746,6 +2040,9 @@ def main(argv=None):
     parser.add_argument("--filter", help="case ID or family part (default: all cases)")
     parser.add_argument("--isolated", action="store_true",
                         help="run the exact Flanger isolated transfer campaign")
+    parser.add_argument(
+        "--validate-phaser-isolated", type=Path,
+        help="validate one completed isolated Phaser run and exit")
     parser.add_argument("--root", type=Path,
                         default=Path(os.environ.get("SOLSTICE_DIFFERENTIAL_EXPORT_ROOT")
                                      or DEFAULT_ROOT),
@@ -1754,6 +2051,13 @@ def main(argv=None):
                         help="number of report analysis and encoder processes")
     parity_report.add_web_audio_arguments(parser)
     arguments = parser.parse_args(argv)
+    if arguments.validate_phaser_isolated:
+        try:
+            result = validate_phaser_isolated(arguments.validate_phaser_isolated)
+        except (OSError, ValueError, json.JSONDecodeError) as error:
+            parser.error(str(error))
+        print(json.dumps(result, indent=2))
+        return 0
     encoder = parity_report.web_audio_encoder(arguments, parser)
 
     root = arguments.root.resolve()

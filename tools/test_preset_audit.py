@@ -57,6 +57,23 @@ class PresetAuditTests(unittest.TestCase):
         self.assertIn("finite=true", text)
         self.assertIn("uneditedSaveExact=true", text)
 
+    def test_big_trance_stack_requires_render_and_byte_proof(self):
+        row = {"name": "Big Trance Stack", "path": "Big Trance Stack",
+               "format": "2.0.9", "library": "Factory"}
+        data = preset_audit.report([dict(row)])
+        self.assertEqual(data["counts"]["fail"], 1)
+        self.assertEqual(data["presets"][0]["error"],
+                         "installed-check:incomplete")
+
+        row.update({
+            "saveBytesIdentical": True,
+            "nativeRender": {
+                "frames": 81920, "finite": True,
+                "peakLeft": 0.2, "peakRight": 0.1,
+            },
+        })
+        self.assertEqual(preset_audit.report([row])["counts"]["pass"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

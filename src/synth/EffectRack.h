@@ -153,6 +153,20 @@ struct FlangerConfig
     float dryWet = 0.5F;
 };
 
+/** Copied Phaser settings in preset units. Any thread can copy them without failure. */
+struct PhaserConfig
+{
+    float pitch = 0.56632334F;
+    float resonance = 0.3F;
+    float depth = 0.52083331F;
+    float rate = 0.36F;
+    float phaseOffset = 0.0F;
+    float dryWet = 0.5F;
+    bool sync = true;
+    bool feedback = false;
+    int stages = 2;
+};
+
 /** One compiled Room Reverb setting group. Any thread can copy it without failure. */
 struct RoomReverbConfig
 {
@@ -251,6 +265,7 @@ struct EffectSlotConfig
     NoiseGateConfig noiseGate;
     ModelDistortionConfig modelDistortion;
     FlangerConfig flanger;
+    PhaserConfig phaser;
 };
 
 /**

@@ -226,6 +226,54 @@ void audit(juce::var& row, const ui::PresetRowModel& entry,
         object.setProperty("renderAudible", peak > 1.0 / 32768.0);
         object.setProperty("saveBytesUnchanged", true);
     }
+    else if (entry.name == "Big Trance Stack")
+    {
+        synth::PresetProcessor processor(*compiled.preset, 48000.0);
+        const synth::MidiEvent noteOn {
+            synth::MidiEvent::Type::NoteOn, 0, 60, 110, 1};
+        const synth::MidiEvent noteOff {
+            synth::MidiEvent::Type::NoteOff, 0, 60, 0, 1};
+        constexpr std::size_t blocks = 160;
+        double peakLeft = 0.0, peakRight = 0.0;
+        bool finite = true;
+        for (std::size_t block = 0; block < blocks; ++block)
+        {
+            synth::StereoBlock output;
+            const synth::MidiEvent* event = block == 0 ? &noteOn
+                : block == 128 ? &noteOff : nullptr;
+            processor.processBlock (output, event, event == nullptr ? 0 : 1);
+            for (const auto sample : output.left)
+            {
+                finite = finite && std::isfinite (sample);
+                peakLeft = std::max (peakLeft, std::abs (static_cast<double> (sample)));
+            }
+            for (const auto sample : output.right)
+            {
+                finite = finite && std::isfinite (sample);
+                peakRight = std::max (peakRight, std::abs (static_cast<double> (sample)));
+            }
+        }
+        const auto nativeRender = juce::var(new juce::DynamicObject());
+        nativeRender.getDynamicObject()->setProperty(
+            "frames", static_cast<int>(blocks * synth::StereoBlock::frames));
+        nativeRender.getDynamicObject()->setProperty("finite", finite);
+        nativeRender.getDynamicObject()->setProperty("peakLeft", peakLeft);
+        nativeRender.getDynamicObject()->setProperty("peakRight", peakRight);
+        object.setProperty("nativeRender", nativeRender);
+
+        std::string reopenedFailure;
+        const auto reopened = test::sessionDocument(
+            *document->bytes(), &reopenedFailure);
+        const auto identical = reopenedFailure.empty() && reopened
+            && *reopened->bytes() == *document->bytes();
+        object.setProperty("saveBytesIdentical", identical);
+        if (!finite)
+            object.setProperty("error", "native-render:nonfinite");
+        else if (peakLeft <= 1.0 / 32768.0 || peakRight <= 1.0 / 32768.0)
+            object.setProperty("error", "native-render:inaudible");
+        else if (!identical)
+            object.setProperty("error", "save:bytes-changed");
+    }
     else
     {
         const auto audio = render(*compiled.preset);

@@ -9,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <random>
@@ -328,6 +329,196 @@ struct CompressorState
     }
 
     double attack, release, threshold, exponent, gain, mix, envelope;
+};
+
+struct PhaserState
+{
+    explicit PhaserState (const PhaserConfig& config, double sampleRate)
+        : sampleRate (sampleRate),
+          pitch (unit (config.pitch, 0.5663233399391174)),
+          resonance (unit (config.resonance, 0.3)),
+          depth (unit (config.depth, 0.5208333134651184)),
+          rate (unit (config.rate, 0.36)),
+          phaseOffset (twoPi * unit (config.phaseOffset, 0.0)),
+          dryWet (unit (config.dryWet, 0.5)),
+          sync (config.sync),
+          feedbackSign (config.feedback ? -1.0F : 1.0F),
+          stageCount (stageCounts[static_cast<std::size_t> (
+              std::clamp (config.stages, 0, 3))])
+    {
+    }
+
+    void prepareTempo (double bpm) noexcept
+    {
+        if (! sync)
+        {
+            std::uint32_t bits = 0;
+            const auto rateValue = static_cast<float> (rate);
+            std::memcpy (&bits, &rateValue, sizeof bits);
+            const auto mantissaBits = (bits & 0x007FFFFFU) | 0x3F000000U;
+            float mantissa;
+            std::memcpy (&mantissa, &mantissaBits, sizeof mantissa);
+            const auto exponent =
+                (static_cast<float> (bits) * 1.1920928955078125e-7F - 124.22551727294922F
+                 - mantissa * 1.4980303049087524F
+                 - 1.7258800268173218F
+                       / (mantissa + 0.35208871960639954F)) * 5.0F;
+            phaseAdvanceHz = 0.03F + 63.97F * fastPow2 (
+                std::max (-126.0F, exponent));
+            return;
+        }
+        constexpr std::array<float, 3> divisions {1.0F, 4.0F / 3.0F, 1.5F};
+        const auto validBpm = std::isfinite (bpm) && bpm > 0.0 ? bpm : 120.0;
+        const auto index = static_cast<int> (std::nearbyint (28.0F * static_cast<float> (rate)));
+        if (index == 0)
+        {
+            phaseAdvanceHz = 0.03F;
+            return;
+        }
+        const auto selection = 28 - std::clamp (index, 1, 28);
+        const auto fraction = static_cast<float> (
+            std::exp2 (std::floor (selection / 3.0F) - 7.0F))
+            * divisions[selection % 3];
+        const auto seconds = static_cast<float> ((60.0 / validBpm) * 4.0 * fraction);
+        phaseAdvanceHz = std::clamp (1.0F / seconds, 0.03F, 64.0F);
+    }
+
+    void processBlock (float* left, float* right, std::size_t frames) noexcept
+    {
+        for (std::size_t frame = 0; frame < frames; ++frame)
+        {
+            const auto dryLeft = left[frame], dryRight = right[frame];
+            for (std::size_t channel = 0; channel < coefficient.size(); ++channel)
+                if (remaining[channel] > 0)
+                {
+                    --remaining[channel];
+                    if (remaining[channel] > 0)
+                        coefficient[channel] += coefficientStep[channel];
+                    else
+                        coefficient[channel] = coefficientTarget[channel];
+                }
+            random = (random * 0x5DEECE66DULL + 11ULL) & 0x0000FFFFFFFFFFFFULL;
+            const auto uniform = std::min (
+                static_cast<float> (random >> 16) * 2.3283064365386963e-10F,
+                0.99999988079071045F);
+            const auto noise = (2.0F * uniform - 1.0F) * 1.0e-10F;
+            const auto wetLeft = process (dryLeft, 0, noise);
+            const auto wetRight = process (dryLeft, 1, noise);
+            left[frame] = finiteSample ((1.0 - dryWet) * dryLeft + dryWet * wetLeft);
+            right[frame] = finiteSample ((1.0 - dryWet) * dryRight + dryWet * wetRight);
+            if (++chunkFrame == 64)
+            {
+                chunkFrame = 0;
+                phase += phaseAdvanceHz * 64.0F / static_cast<float> (sampleRate);
+                phase -= std::floor (phase);
+                updateCoefficients();
+            }
+        }
+    }
+
+    void reset() noexcept
+    {
+        phase = 0.0F;
+        chunkFrame = 0;
+        coefficient = {};
+        coefficientStep = {};
+        coefficientTarget = {};
+        remaining = {};
+        low = {};
+        feedback = {};
+        histories = {};
+        random = 1;
+    }
+
+    static constexpr double twoPi = 6.28318530717958647692;
+    static constexpr std::array<std::size_t, 4> stageCounts {4, 6, 8, 12};
+
+private:
+    float process (float input, std::size_t channel, float noise) noexcept
+    {
+        float signal = feedbackSign * static_cast<float> (input)
+            + feedbackSign * static_cast<float> (resonance) * feedback[channel];
+        const auto square = signal * signal;
+        if (signal < -3.0F)
+            signal = -1.0F;
+        else if (signal > 3.0F)
+            signal = 1.0F;
+        else
+            signal = ((square + 27.0F) * signal) / (9.0F * square + 27.0F);
+        for (std::size_t stage = 0; stage < stageCount; ++stage)
+        {
+            auto& history = histories[channel][stage];
+            history.delta = (((noise - signal) - history.input) - history.delta)
+                * static_cast<float> (coefficient[channel]) + history.delta;
+            history.input = signal;
+            signal += history.delta;
+        }
+        feedback[channel] = signal - low[channel];
+        low[channel] += (0.1F * static_cast<float> (coefficient[channel]))
+            * feedback[channel];
+        return finiteSample (signal);
+    }
+
+    void updateCoefficients() noexcept
+    {
+        for (std::size_t channel = 0; channel < 2; ++channel)
+        {
+            const auto target = targetCoefficient (channel);
+            coefficientTarget[channel] = target;
+            coefficientStep[channel] =
+                (target - coefficient[channel]) / coefficientRampFrames;
+            remaining[channel] = coefficientRampFrames;
+        }
+    }
+
+    [[nodiscard]] float targetCoefficient (std::size_t channel) const noexcept
+    {
+        const auto phasePosition = phase + (channel == 1 ? static_cast<float> (phaseOffset / twoPi) : 0.0F);
+        const auto wrapped = phasePosition - std::floor (phasePosition);
+        const auto triangle = wrapped < 0.5 ? 4.0 * wrapped - 1.0
+                                            : 3.0 - 4.0 * wrapped;
+        const auto octave = static_cast<float> (triangle)
+            * (48.0F * static_cast<float> (depth) - 24.0F);
+        const auto approximation = fastPow2 (static_cast<float> (octave));
+        const auto pitchHz = 20.0 * std::pow (1000.0, pitch);
+        return 1.0F - std::exp (
+            -static_cast<float> (twoPi) * static_cast<float> (pitchHz)
+            * approximation / static_cast<float> (sampleRate));
+    }
+
+    [[nodiscard]] static float fastPow2 (float exponent) noexcept
+    {
+        const auto fraction = exponent - std::trunc (exponent) + (exponent < 0.0F);
+        const auto value =
+            27.728023529052734F / (4.842525482177734F - fraction)
+            + (exponent + 121.27405548095703F)
+            - fraction * 1.4901291131973267F;
+        const auto bits = static_cast<std::uint32_t> (value * 8388608.0F);
+        float result;
+        std::memcpy (&result, &bits, sizeof result);
+        return result;
+    }
+
+    struct AllpassHistory
+    {
+        float input = 0.0F, delta = 0.0F;
+    };
+
+    double sampleRate, pitch, resonance, depth, rate, phaseOffset, dryWet;
+    bool sync;
+    float feedbackSign;
+    std::size_t stageCount;
+    float phase = 0.0F, phaseAdvanceHz = 0.0F;
+    std::size_t chunkFrame = 0;
+    std::size_t coefficientRampFrames = std::max<std::size_t> (
+        1, static_cast<std::size_t> (std::floor (
+            static_cast<double> (64.0F / static_cast<float> (sampleRate))
+            * static_cast<double> (static_cast<float> (sampleRate)))));
+    std::array<float, 2> coefficient {}, coefficientTarget {}, coefficientStep {};
+    std::array<std::size_t, 2> remaining {};
+    std::array<float, 2> low {}, feedback {};
+    std::uint64_t random = 1;
+    std::array<std::array<AllpassHistory, 12>, 2> histories {};
 };
 
 struct NoiseGateState
@@ -2203,6 +2394,7 @@ struct SlotState
     std::unique_ptr<SimpleDistortionState> simpleDistortion;
     std::unique_ptr<EqualizerState> equalizer;
     std::unique_ptr<CompressorState> compressor;
+    std::unique_ptr<PhaserState> phaser;
     std::unique_ptr<NoiseGateState> noiseGate;
     std::unique_ptr<ModelDistortionState> modelDistortion;
     std::unique_ptr<ChorusState> chorus;
@@ -2236,6 +2428,9 @@ struct SlotState
                 break;
             case EffectType::Compressor:
                 compressor = std::make_unique<CompressorState> (config.compressor, sampleRate);
+                break;
+            case EffectType::Phaser:
+                phaser = std::make_unique<PhaserState> (config.phaser, sampleRate);
                 break;
             case EffectType::NoiseGate:
                 noiseGate = std::make_unique<NoiseGateState> (config.noiseGate, sampleRate);
@@ -2308,6 +2503,10 @@ struct SlotState
             case EffectType::Compressor:
                 for (std::size_t frame = 0; frame < frames; ++frame)
                     compressor->process (left[frame], right[frame]);
+                break;
+            case EffectType::Phaser:
+                phaser->prepareTempo (bpm);
+                phaser->processBlock (left, right, frames);
                 break;
             case EffectType::NoiseGate:
                 for (std::size_t frame = 0; frame < frames; ++frame)
@@ -2402,6 +2601,8 @@ struct SlotState
             equalizer->reset();
         if (compressor)
             compressor->reset();
+        if (phaser)
+            phaser->reset();
         if (noiseGate)
             noiseGate->reset();
         if (modelDistortion)

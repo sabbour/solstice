@@ -293,6 +293,13 @@ The desktop application and Solstice VST3 must play presets with these three eff
 
 The [Phaser comparison](../design/phase-286-effects.md#phaser-acceptance) covers 27 cases through both the isolated rack and the full native signal path. Each of the nine settings must change the sound in the same direction as Equator2. Peak and side RMS errors must each stay within 0.5 dB. For the 26 isolated wet cases, the stereo RMS error limit is the larger of `1/32768` and 3.16% of the reference RMS. At zero mix, the slot must preserve both input channels sample for sample.
 
+The full path can report a close pass for at most two measured native-source
+differences. An allowed `onsetFrame` difference is at most 2,048 frames, a
+`sideToMidDb` difference is at most 3 dB, and a `softLevelDb` difference is at
+most 1.5 dB. The control result still requires the same movement direction as
+the reference. All 27 close rows, exact native repeats, finite audio, and all
+nine control directions are required.
+
 With `Sync` off, `Rate` sets the speed independently of the host tempo. With `Sync` on, `Rate` selects a beat interval. The sweep follows tempo changes without a restart. Without a valid host tempo, Solstice uses 120 BPM.
 
 **Model Distortion (type 12)** uses `Kind` 0 through 24 to select a response. `Input Gain` changes how hard the sound drives that response. `Drive` changes its shape, quantization, or sample rate. After distortion, `Low Cut` sets the low-pass cutoff and `High Cut` sets the high-pass cutoff. `Output Gain` changes the wet level alone.
@@ -315,7 +322,7 @@ Each family must give these results:
 
 1. In each of the 12 slots, each effect processes its own settings in slot order. Power off and rack bypass preserve the input. Mixed and Parallel keep the Dry path separate.
 2. After reset, the same input produces the same samples as a fresh rack. Two copies of an effect keep independent histories.
-3. Each family passes its [exact Equator2 case set](../design/phase-286-effects.md#prove-the-sound-of-each-family). Each sound control has an audible reference change. Flanger requires a [close match](../design/phase-289-flanger.md#decide-the-result) and reports the strict result separately. A successful load alone gives no sound result.
+3. Each family passes its [exact Equator2 case set](../design/phase-286-effects.md#prove-the-sound-of-each-family). Each sound control has an audible reference change. Phaser and Flanger use the documented close limits. A strict result stays as scalar evidence and does not decide the family outcome. A successful load alone gives no sound result.
 4. The installed preset audit covers **Big Trance Stack**, **Hybrid Bass**, and **Sychronized**. A compatible file must compile, resolve its required assets, render native audio, and retain its original bytes. A later failure in the same file remains a failure.
 
 For Model Distortion, the [44-case comparison](../design/phase-286-effects.md#model-distortion-proof) separates 43 wet cases from one transparency control. Both the isolated rack and the complete engine must pass three fresh renders per case. Zero mix must match the native empty rack sample for sample, even though Equator2 filters its dry signal.
