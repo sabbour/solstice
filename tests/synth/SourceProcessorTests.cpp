@@ -1353,6 +1353,10 @@ using solstice::synth::mixerGain;
 using solstice::synth::PerformanceSnapshot;
 using solstice::synth::PresetProcessor;
 using solstice::synth::ResolvedSample;
+using solstice::synth::RuntimePreset;
+using solstice::synth::RuntimePresetResult;
+using solstice::synth::RuntimeModulationDestination;
+using solstice::synth::RuntimeModulationSource;
 using solstice::synth::RuntimePresetError;
 using solstice::synth::StereoBlock;
 using solstice::synth::compileModulationCurve;
@@ -1551,6 +1555,26 @@ std::shared_ptr<const preset::PresetDocument> withRoute (
     const auto close = bytes.find ("</MODMATRIX>");
     REQUIRE(close != std::string::npos);
     bytes.insert (close, connection (source, destination, weight));
+    const auto parsed = preset::parse (std::move (bytes));
+    REQUIRE(parsed.valid());
+    return parsed.document;
+}
+
+std::shared_ptr<const preset::PresetDocument> withExpressionCurve (
+    const preset::PresetDocument& document,
+    std::string_view name, std::string_view points)
+{
+    auto bytes = *document.bytes();
+    const auto open = "<" + std::string (name) + ">";
+    const auto close = "</" + std::string (name) + ">";
+    const auto first = bytes.find (open);
+    const auto last = bytes.find (close, first);
+    REQUIRE(first != std::string::npos);
+    REQUIRE(last != std::string::npos);
+    bytes.replace (
+        first, last + close.size() - first,
+        "  " + open + "\r\n    <CURVE_STATE>\r\n" + std::string (points)
+        + "    </CURVE_STATE>\r\n  " + close);
     const auto parsed = preset::parse (std::move (bytes));
     REQUIRE(parsed.valid());
     return parsed.document;
@@ -4139,6 +4163,212 @@ TEST_CASE("the compiler accepts the four native note modulation source families"
     REQUIRE_FALSE(blocked.preset);
     CHECK(blocked.diagnostics.front().error
           == RuntimePresetError::UnsupportedRoute);
+}
+
+TEST_CASE("Slide Strike and Press reach both Multi-mod destinations through Expression")
+{
+    const GeneratedAssets assets;
+    const auto base = graphDocument (0x01U, "1", "0", "0", {
+        {"Source 1 Level", "0"}, {"Source 1 Wavetable Position", "0.5"},
+        {"Multi-mod 1 Mode", "2"}, {"Multi-mod 1 Trigger Enabled", "1"},
+        {"Multi-mod 1 BPM Sync Enabled", "0"},
+        {"Multi-mod 2 Mode", "2"}, {"Multi-mod 2 Trigger Enabled", "1"},
+        {"Multi-mod 2 BPM Sync Enabled", "0"}});
+    const std::array<std::pair<const char*, solstice::synth::RuntimeModulationSource>, 3>
+        sources {{
+            {"Strike 1:0", solstice::synth::RuntimeModulationSource::Strike},
+            {"Slide 1:0", solstice::synth::RuntimeModulationSource::Slide},
+            {"Press 1:0", solstice::synth::RuntimeModulationSource::Press}}};
+    for (std::size_t lane = 0; lane < 2; ++lane)
+        for (std::size_t destination = 0; destination < 2; ++destination)
+            for (const auto& source : sources)
+            {
+                CAPTURE(source.first);
+                CAPTURE(lane);
+                CAPTURE(destination);
+                const auto document = withRoute (
+                    *base, source.first,
+                    "Multi-mod " + std::to_string (lane + 1) + ":"
+                        + std::to_string (destination), "0.5");
+                const auto compiled = compileRuntimePreset (*document, assets);
+                REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+                REQUIRE(compiled.preset->modulationRouteCount == 1);
+                CHECK(compiled.preset->modulationRoutes[0].source == source.second);
+                CHECK(compiled.preset->modulationRoutes[0].target == lane);
+                CHECK(compiled.preset->modulationRoutes[0].destination
+                    == (destination == 0
+                        ? solstice::synth::RuntimeModulationDestination::MultiModFrequency
+                        : solstice::synth::RuntimeModulationDestination::MultiModLevel));
+            }
+
+    const auto render = [&] (
+        const RuntimePreset& preset, const MidiEvent* events, std::size_t eventCount)
+    {
+        PresetProcessor processor (preset, 48000.0);
+        StereoBlock block;
+        allocationCount = 0;
+        countAllocations = true;
+        processor.processBlock (block, events, eventCount);
+        countAllocations = false;
+        CHECK(allocationCount == 0);
+        return block;
+    };
+    const auto pointsFor = [] (std::string_view source)
+    {
+        const auto slide = source == "Slide 1:0";
+        const auto firstX = slide ? "-1.0" : "0.0";
+        const auto y = slide ? "1.0" : "0.0";
+        return std::string {"      <NODE x=\""} + firstX + "\" y=\"" + y
+            + "\" coef=\"0.0\"/>\r\n"
+            + "      <NODE x=\"1.0\" y=\"" + y + "\" coef=\"0.0\"/>\r\n";
+    };
+    for (std::size_t lane = 0; lane < 2; ++lane)
+        for (std::size_t destination = 0; destination < 2; ++destination)
+            for (const auto& source : sources)
+            {
+                CAPTURE(source.first);
+                CAPTURE(lane);
+                CAPTURE(destination);
+                const auto laneName = "Multi-mod " + std::to_string (lane + 1);
+                auto document = graphDocument (0x01U, "1", "0", "0", {
+                    {"Source 1 Pan", "0"}, {"Source 1 Wavetable Position", "0.5"},
+                    {"Multi-mod 1 Mode", "2"},
+                    {"Multi-mod 1 Trigger Enabled", "1"},
+                    {"Multi-mod 1 BPM Sync Enabled", "0"},
+                    {"Multi-mod 1 Frequency", destination == 0 ? "0" : "0.25"},
+                    {"Multi-mod 1 Level", destination == 0 ? "1" : "0"},
+                    {"Multi-mod 2 Mode", "2"},
+                    {"Multi-mod 2 Trigger Enabled", "1"},
+                    {"Multi-mod 2 BPM Sync Enabled", "0"},
+                    {"Multi-mod 2 Frequency", destination == 0 ? "0" : "0.25"},
+                    {"Multi-mod 2 Level", destination == 0 ? "1" : "0"}});
+                document = withRoute (
+                    *document, source.first,
+                    laneName + ":" + std::to_string (destination));
+                document = withRoute (
+                    *document, laneName + ":0", "Source 1:3");
+                const auto expression = source.second == RuntimeModulationSource::Strike
+                    ? "STRIKE0"
+                    : source.second == RuntimeModulationSource::Slide ? "SLIDE0" : "PRESS0";
+                const auto mutePlan = preset::planModMatrixWeight (*document, 0, "0.0");
+                REQUIRE(mutePlan.valid());
+                const auto muted = preset::apply (*document, mutePlan.plan);
+                REQUIRE(muted.valid());
+                const auto control = compileRuntimePreset (*muted.document, assets);
+                auto identity = compileRuntimePreset (*document, assets);
+                auto shaped = compileRuntimePreset (
+                    *withExpressionCurve (
+                        *document, expression, pointsFor (source.first)), assets);
+                REQUIRE(control.preset);
+                REQUIRE_MESSAGE(identity.preset, identity.errorMessage (*document));
+                REQUIRE(shaped.preset);
+
+                const MidiEvent note {MidiEvent::Type::NoteOn, 0, 60, 127};
+                MidiEvent expressionEvent {
+                    source.second == RuntimeModulationSource::Press
+                        ? MidiEvent::Type::ChannelPressure : MidiEvent::Type::ControlChange,
+                    32, 0, 0, 1, 74, 127};
+                const std::array<MidiEvent, 2> events {note, expressionEvent};
+                const auto eventCount = source.second == RuntimeModulationSource::Strike
+                    ? std::size_t {1} : events.size();
+                const auto controlAudio = render (
+                    *control.preset, events.data(), eventCount);
+                const auto identityAudio = render (
+                    *identity.preset, events.data(), eventCount);
+                const auto shapedAudio = render (
+                    *shaped.preset, events.data(), eventCount);
+                REQUIRE(hasAudio (identityAudio.left));
+                REQUIRE(hasAudio (shapedAudio.left));
+                CHECK(identityAudio.left != controlAudio.left);
+                if (source.second == RuntimeModulationSource::Slide)
+                    CHECK(shapedAudio.left != controlAudio.left);
+                else
+                {
+                    CHECK(shapedAudio.left == controlAudio.left);
+                    CHECK(shapedAudio.right == controlAudio.right);
+                }
+            }
+}
+
+TEST_CASE("the validated macro pairs drive Source Level and Multi-mod Level")
+{
+    const GeneratedAssets assets;
+    const auto performance = [] (std::size_t macro)
+    {
+        PerformanceSnapshot value;
+        std::array<float*, 5> controls {
+            &value.macro1, &value.macro2, &value.macro3, &value.x, &value.y};
+        *controls[macro] = 1.0F;
+        return value;
+    };
+    const auto base = graphDocument (0x3FU, "1", "0", "0", {
+        {"Source 1 Level", "0"}, {"Multi-mod 1 Level", "0"},
+        {"Multi-mod 2 Level", "0"}, {"Multi-mod 1 Frequency", "0.25"},
+        {"Multi-mod 2 Frequency", "0.25"}, {"Multi-mod 1 Mode", "2"},
+        {"Multi-mod 2 Mode", "2"}, {"Multi-mod 1 Trigger Enabled", "1"},
+        {"Multi-mod 2 Trigger Enabled", "1"}});
+    for (std::size_t macro = 0; macro < 5; ++macro)
+        for (std::size_t source = 0; source < 6; ++source)
+        {
+            CAPTURE(macro);
+            CAPTURE(source);
+            const auto document = withRoute (
+                *base, "Macro:" + std::to_string (macro),
+                "Source " + std::to_string (source + 1) + ":0");
+            const auto compiled = compileRuntimePreset (*document, assets);
+            REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+            CHECK(compiled.preset->modulationRouteCount == 1);
+        }
+    const auto audioBase = graphDocument (0x01U, "1", "0", "0", {
+        {"Source 1 Level", "0"}, {"Multi-mod 1 Level", "0"},
+        {"Multi-mod 2 Level", "0"}, {"Multi-mod 1 Frequency", "0.25"},
+        {"Multi-mod 2 Frequency", "0.25"}, {"Multi-mod 1 Mode", "2"},
+        {"Multi-mod 2 Mode", "2"}, {"Multi-mod 1 Trigger Enabled", "1"},
+        {"Multi-mod 2 Trigger Enabled", "1"}});
+    for (std::size_t macro = 0; macro < 5; ++macro)
+    {
+        const auto direct = withRoute (
+            *audioBase, "Macro:" + std::to_string (macro), "Source 1:0");
+        const auto compiled = compileRuntimePreset (*direct, assets);
+        REQUIRE(compiled.preset);
+        CHECK_FALSE(hasAudio (renderGraph (*compiled.preset).left));
+        CHECK(hasAudio (renderGraph (*compiled.preset, performance (macro)).left));
+        for (std::size_t lane = 0; lane < 2; ++lane)
+        {
+            const auto laneName = "Multi-mod " + std::to_string (lane + 1);
+            auto throughLane = withRoute (
+                *audioBase, "Macro:" + std::to_string (macro), laneName + ":1");
+            throughLane = withRoute (*throughLane, laneName + ":0", "Source 1:0");
+            const auto compiledLane = compileRuntimePreset (*throughLane, assets);
+            REQUIRE(compiledLane.preset);
+            CHECK_FALSE(hasAudio (renderGraph (*compiledLane.preset).left));
+            CHECK(hasAudio (
+                renderGraph (*compiledLane.preset, performance (macro)).left));
+        }
+    }
+}
+
+TEST_CASE("nonzero Multi-mod feedback routes remain blocked")
+{
+    const GeneratedAssets assets;
+    const auto base = graphDocument();
+    for (std::size_t source = 0; source < 2; ++source)
+        for (std::size_t destination = 0; destination < 2; ++destination)
+            for (std::size_t parameter = 0; parameter < 2; ++parameter)
+            {
+                const auto document = withRoute (
+                    *base, "Multi-mod " + std::to_string (source + 1) + ":0",
+                    "Multi-mod " + std::to_string (destination + 1) + ":"
+                        + std::to_string (parameter), "0.5");
+                const auto compiled = compileRuntimePreset (*document, assets);
+                REQUIRE_FALSE(compiled.preset);
+                CHECK(std::any_of (
+                    compiled.diagnostics.begin(), compiled.diagnostics.end(),
+                    [] (const RuntimePresetResult::Diagnostic& diagnostic)
+                    {
+                        return diagnostic.error == RuntimePresetError::UnsupportedRoute;
+                    }));
+            }
 }
 
 TEST_CASE("Keytracking keeps the note result per voice")

@@ -299,6 +299,9 @@ private:
 
     [[nodiscard]] MidiEvent annotateModulationEvent (const MidiEvent& event) noexcept;
     void releaseModulationChannel (int channel, bool allSoundOff) noexcept;
+    [[nodiscard]] float modulationSourceValue (
+        const RuntimeModulationRoute& route, const NoteModulationState* voice,
+        const PerformanceSnapshot& performance, bool& bipolar) const noexcept;
     [[nodiscard]] std::array<VoiceModulationFrame, mpeVoiceCount>
         modulationFrames (const PerformanceSnapshot& performance) noexcept;
     void advanceModulation (const PerformanceSnapshot& performance) noexcept;
