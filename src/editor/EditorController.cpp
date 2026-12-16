@@ -2,6 +2,7 @@
 
 #include "EditorView.h"
 #include "PresetDocumentModel.h"
+#include "WavetableCatalog.h"
 #include "Win.h"
 #include "registrations/EditorRegistration.h"
 
@@ -38,6 +39,7 @@ EditorPaths standardEditorPaths(std::filesystem::path myPresets)
         paths.favorites = local.path / "Solstice" / "favorites.json";
         paths.playlists = documents.path / "ROLI" / "Equator2" / "Playlists";
     }
+    paths.soundpacks = defaultSoundpacksRoot();
     return paths;
 }
 
@@ -265,7 +267,8 @@ void EditorController::scanLibrary()
 {
     if (platform_.paths.myPresets.empty())
         return;
-    library_.scan(session_.factoryRoot() / "Presets", platform_.paths.myPresets);
+    library_.scan(session_.factoryRoot() / "Presets", platform_.paths.myPresets,
+                  platform_.paths.soundpacks);
 }
 
 void EditorController::documentReplaced()

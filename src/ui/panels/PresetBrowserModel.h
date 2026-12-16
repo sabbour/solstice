@@ -1,5 +1,7 @@
 #pragma once
 
+#include <juce_graphics/juce_graphics.h>
+
 #include <optional>
 #include <string>
 #include <variant>
@@ -123,6 +125,22 @@ struct LibraryStatus
 };
 
 /**
+ * One pack tile in the preset browser. A tile is a Factory Library collection
+ * or an installed Soundpack.
+ *
+ * art is a software image, so any thread can make, copy, or destroy the value.
+ * A null art image shows the display color. soundpack is true when the
+ * library has no rows for the tile, because the pack presets stay outside the
+ * library. The value performs no I/O and cannot fail.
+ */
+struct PackTileModel
+{
+    std::string name;
+    juce::Image art;
+    bool soundpack = false;
+};
+
+/**
  * One service-free model for the preset browser.
  *
  * The app owns the source rows and sends a copied model on the message thread.
@@ -132,7 +150,7 @@ struct LibraryStatus
 struct PresetBrowserModel
 {
     std::vector<PresetRowModel> rows;
-    std::vector<std::string> collections;
+    std::vector<PackTileModel> packs;
     std::optional<std::string> loadedId;
     PresetQuery query;
     LibraryStatus status;

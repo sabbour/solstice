@@ -1,5 +1,6 @@
 #include "PresetLibrary.h"
 
+#include "SoundpackTiles.h"
 #include "Win.h"
 
 #include <juce_events/juce_events.h>
@@ -434,10 +435,12 @@ PresetLibrary::~PresetLibrary()
 
 void PresetLibrary::scan(
     const std::filesystem::path& factoryPresets,
-    const std::filesystem::path& myPresets)
+    const std::filesystem::path& myPresets,
+    const std::filesystem::path& soundpacks)
 {
     factoryPresets_ = factoryPresets;
     myPresets_ = myPresets;
+    soundpacks_ = soundpacks;
     refresh();
 }
 
@@ -462,6 +465,7 @@ void PresetLibrary::refresh()
             generation,
             factoryPresets_,
             myPresets_,
+            soundpacks_,
             std::make_shared<std::atomic<bool>>(false)
         };
     }
@@ -492,18 +496,27 @@ ui::PresetBrowserModel PresetLibrary::browserModel(ui::PresetQuery query) const
     model.rows = visibleRows(query);
     model.query = std::move(query);
     model.status = result_.status;
-    model.collections.reserve(result_.rows.size());
+    model.packs.reserve(result_.rows.size() + result_.soundpacks.size());
     for (const auto& row : result_.rows)
     {
         if (row.location == ui::PresetLocation::Factory
             && !row.collection.empty()
-            && std::find(model.collections.begin(), model.collections.end(), row.collection)
-               == model.collections.end())
-            model.collections.push_back(row.collection);
+            && std::none_of(model.packs.begin(), model.packs.end(),
+                            [&row](const ui::PackTileModel& pack) { return pack.name == row.collection; }))
+            model.packs.push_back({ row.collection, {}, false });
     }
-    std::sort(model.collections.begin(), model.collections.end(),
-              [](const std::string& left, const std::string& right) {
-                  return naturalCompare(left, right) < 0;
+    for (const auto& soundpack : result_.soundpacks)
+    {
+        const auto found = std::find_if(model.packs.begin(), model.packs.end(),
+            [&soundpack](const ui::PackTileModel& pack) { return pack.name == soundpack.name; });
+        if (found == model.packs.end())
+            model.packs.push_back(soundpack);
+        else if (!found->art.isValid())
+            found->art = soundpack.art;
+    }
+    std::sort(model.packs.begin(), model.packs.end(),
+              [](const ui::PackTileModel& left, const ui::PackTileModel& right) {
+                  return naturalCompare(left.name, right.name) < 0;
               });
     if (loadedPath_)
         model.loadedId = rowId(*loadedPath_);
@@ -621,6 +634,8 @@ void PresetLibrary::workerLoop()
         try
         {
             scan = scan_(work.factoryPresets, work.myPresets, *work.cancel);
+            if (!work.soundpacks.empty())
+                scan.soundpacks = discoverSoundpackTiles(work.soundpacks, *work.cancel);
         }
         catch (const std::exception& error)
         {
