@@ -50,6 +50,12 @@ An edited save publishes the validated copy atomically and resets the baseline a
 
 An exact built-in match returns the same stable table on repeated calls, even with empty catalog roots. Other IDs use the existing exact UUID path or return null. File lookup still checks the root and decoded identity. The compiler uses its existing signal-path test, including sources that modulation can make audible. It reports `MissingAsset` with the one-based source and exact ID for each unresolved active source. It never substitutes sine or bypasses the wavetable processor.
 
+For `digital_12`, the resolver adds sine waves at the measured harmonic ratios and normalizes the cycle to a peak of 1.
+
+| Harmonic | 1 | 2 | 3 | 4 | 7 | 8 | 9 | 10 | 12 | 13 | 14 | 15 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Ratio | 0.670 | 0.195 | 0.035 | 0.003 | 0.003 | 0.017 | 0.184 | 0.874 | 1.000 | 0.162 | 0.017 | 0.003 |
+
 `RuntimePreset` copies values and borrows the tables. Built-in storage lives for the process. The owner of each candidate keeps the resolver alive until its processor stops and the control thread retires it. The audio callback adopts a complete candidate at block entry. It never parses, resolves, initializes a table, allocates, or destroys a candidate.
 
 ## Report the first remaining error

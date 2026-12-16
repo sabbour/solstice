@@ -233,15 +233,32 @@ void writeInstrument(
 }
 } // namespace
 
-TEST_CASE("the built-in sine has one full cycle without a catalog file")
+TEST_CASE("all named built-in tables have stable distinct cycles without a catalog file")
 {
     synth::LocalAssetResolver resolver({}, {});
-    const auto* table = resolver.resolveWavetable("sine");
-    REQUIRE(table != nullptr);
-    REQUIRE(table->waveformCount() == 1);
-    CHECK(table->samples.at(table->cycleLength / 4) == doctest::Approx(1.0));
-    CHECK(table->samples.at(3 * table->cycleLength / 4) == doctest::Approx(-1.0));
+    std::vector<const synth::DecodedWavetable*> tables;
+    for (const char* id : {"sine", "sawtooth", "square", "triangle", "pulse", "digital_12"})
+    {
+        INFO(id);
+        const auto* table = resolver.resolveWavetable(id);
+        REQUIRE(table != nullptr);
+        REQUIRE(table->waveformCount() == 1);
+        CHECK(table->id == id);
+        CHECK(resolver.resolveWavetable(id) == table);
+        CHECK(std::any_of(table->samples.begin(), table->samples.end(),
+            [](float sample) { return std::abs(sample) > 0.01F; }));
+        tables.push_back(table);
+    }
+    REQUIRE(tables.size() == 6);
+    CHECK(tables[0]->samples.at(tables[0]->cycleLength / 4) == doctest::Approx(1.0));
+    CHECK(tables[0]->samples.at(3 * tables[0]->cycleLength / 4) == doctest::Approx(-1.0));
+    for (std::size_t left = 0; left < tables.size(); ++left)
+        for (std::size_t right = left + 1; right < tables.size(); ++right)
+            CHECK(tables[left]->samples != tables[right]->samples);
     CHECK(resolver.resolveWavetable("unknown") == nullptr);
+    CHECK(resolver.resolveWavetable("Square") == nullptr);
+    CHECK(resolver.resolveWavetable("pulse ") == nullptr);
+    CHECK(resolver.resolveWavetable("digital_13") == nullptr);
 }
 
 TEST_CASE("local resolver owns exact wavetables and complete sample region maps")

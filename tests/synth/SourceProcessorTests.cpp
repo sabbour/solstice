@@ -1574,6 +1574,44 @@ bool hasAudio (const std::array<float, StereoBlock::frames>& channel)
 }
 } // namespace
 
+TEST_CASE("named built-in wavetables render distinct owned waveforms")
+{
+    solstice::synth::LocalAssetResolver assets({}, {});
+    std::vector<std::array<float, StereoBlock::frames>> renders;
+    for (const char* id : {"sine", "sawtooth", "square", "triangle", "pulse", "digital_12"})
+    {
+        INFO(id);
+        auto document = graphDocument(0x01U);
+        const auto choice = preset::planWavetableChoice(*document, 1, id, "");
+        REQUIRE(choice.valid());
+        const auto changed = preset::apply(*document, choice.plan);
+        REQUIRE(changed.valid());
+        const auto compiled = compileRuntimePreset(*changed.document, assets);
+        REQUIRE(compiled.preset);
+        auto output = renderGraph(*compiled.preset);
+        const auto repeat = renderGraph(*compiled.preset);
+        CHECK(output.left == repeat.left);
+        CHECK(output.right == repeat.right);
+        for (const auto* channel : {&output.left, &output.right})
+        {
+            REQUIRE(hasAudio(*channel));
+            REQUIRE(std::all_of(channel->begin(), channel->end(),
+                [](float value) { return std::isfinite(value); }));
+        }
+        float peak = 0.0F;
+        for (const auto sample : output.left)
+            peak = std::max(peak, std::abs(sample));
+        for (auto& sample : output.left)
+            sample /= peak;
+        renders.push_back(output.left);
+    }
+    REQUIRE(renders.size() == 6);
+    for (std::size_t left = 0; left < renders.size(); ++left)
+        for (std::size_t right = left + 1; right < renders.size(); ++right)
+            CHECK_FALSE(std::equal(renders[left].begin(), renders[left].end(), renders[right].begin(),
+                [](float a, float b) { return std::abs(a - b) < 0.001F; }));
+}
+
 TEST_CASE("a level route resolves a silent wavetable before the first macro change")
 {
     GeneratedAssets assets;
