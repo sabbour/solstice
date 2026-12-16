@@ -206,7 +206,11 @@ Mixed adds the processed FX 1 signal to the FX 2 input before slots 7 to 12. Its
 
 The desktop application and Solstice VST3 must play presets with these three effects in either lane. For example, a Phaser before distortion changes which frequencies drive the distortion. A Phaser after distortion also changes the new harmonics. When the user moves or swaps the two effects, Solstice must preserve that difference.
 
-**Phaser (type 14)** moves dips in the spectrum through a series of phase shifts. `Pitch` sets the center of the sweep and `Depth` sets its range. `Stages` selects the pattern of dips. `Resonance` sets the strength of the feedback and `Feedback` selects the `INVERT` state. `Phase Offset` changes the relative phase of the stereo sweep.
+**Phaser (type 14)** moves dips in the spectrum through a series of phase shifts. `Pitch` sets the center of the sweep. At `Depth` 0.5, the dips stay at fixed frequencies. The farther `Depth` moves from 0.5, the wider the sweep. The two halves of the control sweep in opposite directions.
+
+`Stages` values 0 through 3 select 4, 6, 8, and 12 phase shifts. `Resonance` sets the strength of the feedback and `Feedback` selects the `INVERT` state. `Phase Offset` shifts the right sweep by up to one cycle. A half cycle puts the sweeps in opposite directions. A full cycle aligns them again.
+
+The [Phaser comparison](../design/phase-286-effects.md#phaser-acceptance) covers 27 cases through both the isolated rack and the full native signal path. Each of the nine settings must change the sound in the same direction as Equator2. Peak and side RMS errors must each stay within 0.5 dB. For the 26 isolated wet cases, the stereo RMS error limit is the larger of `1/32768` and 3.16% of the reference RMS. At zero mix, the slot must preserve both input channels sample for sample.
 
 With `Sync` off, `Rate` sets the speed independently of the host tempo. With `Sync` on, `Rate` selects a beat interval. The sweep follows tempo changes without a restart. Without a valid host tempo, Solstice uses 120 BPM.
 
