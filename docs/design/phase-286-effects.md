@@ -67,9 +67,11 @@ For each family, the dry path carries the slot input beside the wet processor. C
 
 ### Phaser
 
-An allpass cascade changes phase with frequency. Its sum with the dry path produces the dips that reveal the stage count. With Depth at zero, a frequency sweep shows the dip positions for each `Stages` value and the frequency curve for `Pitch`. The stored stage index is not a section count. A pulse at two Resonance values reveals the return level and the sign that `Feedback` changes.
+The Binary Ninja and CDB findings for Equator2 2.5.2 correct the sweep model in [#306](https://github.com/sabbour/solstice/pull/306). A stationary sweep needs `Depth` 0.5, not zero. The Phaser advances the sweep and updates targets every 64 frames. At 48 kHz the coefficient ramp takes 63 samples. A split inside that interval must preserve the ramp position and the sweep clock.
 
-With Depth above zero, the motion of the dips gives the sweep shape, range, and phase difference between channels. Long renders at two tempos separate the free rate in Hz from the beat divisions for Sync. Cases on each side of a division change locate its boundary. The oscillator advances once per frame. A change to `tempoBpm` at block entry changes its increment without a phase reset.
+The local candidate `cdd8c08c` adds the nine compiler mappings, slot state, reset and family selectors. Its triangular sweep uses a center of `20 × 1000^Pitch` Hz and a signed range of `48 × Depth − 24` octaves. The right sweep adds `Phase Offset` in cycles. Each channel applies the feedback sign to the input and return before soft clipping. The signal then passes through 4, 6, 8 or 12 allpass sections. The return removes a low-pass component.
+
+The candidate feeds the left input to both wet paths. Each dry channel keeps its own input for the linear blend. In the first frozen mix sweep, the largest absolute difference between reference channels was `0.11852` at zero mix. At full wet with zero offset, it fell below `4 × 10⁻¹⁷`. Separate left-only and right-only pulses at full wet and half mix test this distinction.
 
 ### Model Distortion
 
@@ -187,7 +189,45 @@ Each slice adds the compiler mapping, processor, reset, portable tests, exact fa
 
 ### Slice A: Phaser
 
-Branch `synth/issue-287-phaser` adds the nine settings and the first family selector. Tests cover all four stage choices, both feedback states, free and synced motion, invalid tempo, and a live tempo change. A split block across a tempo change must produce the same sweep as the same timeline in smaller blocks.
+At `c4a391ea`, `main` still rejects active type 14. The local run `phaser-isolated-20261215T193730_173-0800` used two repeats from a modified `5a32be7c` checkout. All 27 IDs, UUIDs and preset hashes match the frozen rows. The runner used an earlier `DifferentialProof.cpp` than `cdd8c08c`. These results describe the candidate, not the final build.
+
+All 27 rows meet the close limits. The 26 strict passes include 25 wet rows and one zero-mix control. At `Resonance` 1, the worst residual was `0.000088207306641`. It exceeded both the original `1/32768` limit and the candidate limit of `0.00004883404509` with the reference repeat gap. The fixed close limit was about `0.0038751`. The old report used `0.003877902403311` from its 30 dB rule.
+
+The candidate gives that case a special limit and requires exactly 26 strict passes. That assertion rejects an improvement to 27. The isolated run lacks results for the full native path, audible control changes and the installed preset.
+
+#### Phaser acceptance
+
+For the 26 isolated wet Phaser rows, the close limit replaces the [shared residual requirement](#prove-the-sound-of-each-family). The [product limit](../specs/SYNTH_ENGINE.md#native-phaser-model-distortion-and-flanger) scales with signal level because high resonance increases the return level. The report keeps the original strict result and the repeat gaps beside the close result so that changes in accuracy stay visible.
+
+```text
+R = maximum stereo RMS of the aligned Equator2 minus Solstice samples over the three pairs
+A = 10^(outputRmsDb.equator2 / 20)
+strict residual: R < 1/32768
+candidate diagnostic: R <= 1/32768 + Equator2 repeat gap + Solstice repeat gap
+close residual:  R <= max(1/32768, 0.0316 × A)
+```
+
+Each repeat gap is the larger stereo RMS difference between run 1 and runs 2 and 3 of that engine. A nonzero native gap fails determinism. The close limit uses neither a repeat multiplier nor a case override. Both comparisons also require absolute `peakDb` and `sideRmsDb` differences of at most 0.5 dB each. The fixed metrics cover output level, gesture response and the envelope through release. Missing or nonfinite measurements block the result.
+
+Each wet row needs three fresh Equator2 renders of the same preset with just `Dry / Wet` at zero. Each full dry input must match the empty-rack control before the isolated rack processes it. The zero-mix row must match the empty rack directly. The native slot must also pass distinct left and right samples unchanged before the final preset gain.
+
+Both runs use the frozen MIDI after 4,096 frames of shared pre-roll. Each comparison covers 98,304 frames after pre-roll and the reported latency. Three repeats give 162 case WAV files per comparison plus the separate anchor files. The isolated run also needs 78 paired dry files and three empty-rack files. The end-to-end run starts from the native Pink Noise source. It tests routing, the rack and final gain without a reference audio input.
+
+#### Finish the implementation
+
+After this specification lands, start a fresh branch and worktree from current `origin/main`. Port the Phaser changes from `cdd8c08c` without its earlier specification commit or its pass claims. The implementation has three slices:
+
+**Compiler and rack.** The mappings and processor belong in `src/synth/RuntimePreset.cpp`, `EffectRack.h` and `EffectRack.cpp`. `tests/synth/SourceProcessorTests.cpp` and `EffectRackTests.cpp` extend the [shared tests](#tests-in-each-slice). They cover both feedback states, all stage counts, invalid tempo, free rates at two tempos and both sides of a sync division. Different block splits across the same tempo change must give identical samples on both channels.
+
+**Family proof.** `tests/host/DifferentialCampaign.h` and `DifferentialProof.cpp` select the exact rows. The isolated path needs three repeats instead of two. The candidate validator checks the ID list and count. `tools/differential/parity_run.py` and `test_parity_report.py` must also reject changed inputs, missing repeats, mismatched dry hashes and incomplete results.
+
+Run `run isolated Phaser transfer campaign` without a filter. Run `python tools\differential\parity_run.py --filter Phaser` for the end-to-end comparison. Record one active `audible-pass` pair per setting, its metric and the direction of change. For `Phase Offset`, compare 0 with 0.5 because 1 wraps to 0.
+
+**Installed sound.** The common audit currently stops after compilation and asset resolution. The shared render and byte checks belong in `tests/editor/PresetAudit.cpp`, `tools/preset_audit.py` and `tools/test_preset_audit.py`. The run of `python tools\preset_audit.py` on the same library must show the [installed result](#check-the-installed-files) for **Big Trance Stack**. This preset needs finite, audible output and a byte-identical unedited save. A later error remains a failure.
+
+Use `Part of #287` until all three slices pass on one clean revision. Include a Changeset with the processor. Record both complete 27-row results and all nine control pairs in the effect ledger. Run the portable synth and preset tests, `host_effect_matrix` and the [repository checks](../../CONTRIBUTING.md#required-checks).
+
+Review the diff before submission. For dependent PRs, use `gh stack` in the [build order](#build-order). Use `Closes #287` for the verified result. Merge by rebase after review.
 
 ### Slice B: Model Distortion
 
