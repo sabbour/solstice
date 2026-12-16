@@ -1068,16 +1068,16 @@ TEST_CASE("Model Delay reads the previous block before it filters the short retu
     CHECK(combined.fx1Left[512 + 239] == doctest::Approx (0.0318756).epsilon (1.0e-5));
 }
 
-TEST_CASE("Model Delay Tone clocks the input across blocks and Slew moves the first echo")
+TEST_CASE("Model Delay clocks Model 1 input and moves the first echo in Models 1 and 2")
 {
-    const auto firstEcho = [] (double tone, double slew, std::size_t impulse)
+    const auto firstEcho = [] (double tone, double slew, std::size_t impulse, int model = 1)
     {
         EffectRackConfig config;
         config.routing = EffectRouting::Parallel;
         auto& effect = config.slots[0];
         effect.type = EffectType::ModelDelay;
         effect.enabled = true;
-        effect.modelDelay.model = 1;
+        effect.modelDelay.model = model;
         effect.modelDelay.tone = tone;
         effect.modelDelay.slew = slew;
         effect.modelDelay.wet = 1.0;
@@ -1114,6 +1114,34 @@ TEST_CASE("Model Delay Tone clocks the input across blocks and Slew moves the fi
     CHECK(medium < 29060);
     CHECK(slow > 27500);
     CHECK(slow < 27650);
+
+    // The tape head still moves when the first note arrives after the pre-roll.
+    const auto tape = firstEcho (1.0, 0.5, 5120, 2);
+    CHECK(tape > 17600);
+    CHECK(tape < 17700);
+    const auto settled = firstEcho (1.0, 0.0, 5120, 2);
+    CHECK(settled >= 29120);
+    CHECK(settled < 29220);
+}
+
+TEST_CASE("Model Delay tape removes shared DC from the stereo return")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& effect = config.slots[0];
+    effect.type = EffectType::ModelDelay;
+    effect.enabled = true;
+    effect.delay.length.fill (0.01);
+    effect.modelDelay.model = 2;
+    effect.modelDelay.slew = 0.0;
+    effect.modelDelay.wet = 1.0;
+    effect.modelDelay.feedback = 0.0;
+    LaneBuffer<1100> lanes;
+    lanes.fx1Left[0] = 0.1F;
+    settledModelDelay (config, lanes);
+    CHECK(lanes.fx1Left[1019] == 0.0F);
+    CHECK(lanes.fx1Left[1020] > 0.0F);
+    CHECK(lanes.fx1Right[1020] < 0.0F);
 }
 
 TEST_CASE("Model Delay applies measured Input Gain softening")
