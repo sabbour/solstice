@@ -1006,7 +1006,8 @@ struct DelayLine
     {
     }
 
-    double read (std::size_t channel, double frames, std::size_t currentBlockFrames = 0) const noexcept
+    double read (std::size_t channel, double frames, std::size_t currentBlockFrames = 0,
+                 bool cubic = false) const noexcept
     {
         const auto size = history.size();
         frames = std::clamp (frames, 1.0, static_cast<double> (size - 2));
@@ -1017,7 +1018,16 @@ struct DelayLine
         // Model taps read the preceding blocks. Check both sides of a fractional tap.
         const double a = offset <= valid && offset > currentBlockFrames ? history[index][channel] : 0.0;
         const double b = offset < valid && offset >= currentBlockFrames ? history[next][channel] : 0.0;
-        return a + fraction * (b - a);
+        const auto linear = a + fraction * (b - a);
+        if (! cubic || fraction == 0.0)
+            return linear;
+        // Four-point Lagrange interpolation preserves the highs as the tape head moves.
+        const double before = offset - 1 <= valid && offset - 1 > currentBlockFrames
+            ? history[(index + 1) % size][channel] : 0.0;
+        const double after = offset + 2 <= valid && offset + 2 > currentBlockFrames
+            ? history[(next == 0 ? size : next) - 1][channel] : 0.0;
+        return linear + fraction * (fraction - 1.0) / 6.0
+            * ((2.0 - fraction) * (before - 2.0 * a + b) + (1.0 + fraction) * (a - 2.0 * b + after));
     }
 
     void write (double left, double right) noexcept
@@ -1266,6 +1276,9 @@ struct DelayState
                 const auto cutoff = 1000.0 + 6500.0 * unit (model.tone, 1.0);
                 tone = detail::Biquad (detail::BiquadResponse::Lowpass,
                     detail::frequencyAngle (cutoff, rate), butterworth);
+                const auto shelf = detail::frequencyAngle (500.0, rate);
+                emphasis = detail::Biquad (detail::BiquadResponse::HighShelf, shelf, 0.5, 6.0);
+                deEmphasis = detail::Biquad (detail::BiquadResponse::HighShelf, shelf, 0.5, -6.0);
             }
         }
         prepareTempo (120.0);
@@ -1356,9 +1369,10 @@ struct DelayState
                 step[ch] = std::ceil (std::abs (distance) * speed * 1000.0) / 1000.0;
             }
             tap[ch] += std::copysign (std::min (step[ch], std::abs (distance)), distance);
-            const auto raw = line.read (ch, tap[ch], frame % StereoBlock::frames);
+            const auto raw = line.read (ch, tap[ch], frame % StereoBlock::frames, modelType == 2);
             const auto filtered = filter (raw, ch);
-            delayed[ch] = modelType == 2 ? filtered : (driveGain / driveSlope) * std::tanh (driveSlope * filtered);
+            delayed[ch] = modelType == 2 ? deEmphasis.process (filtered, deEmphasisHistory[ch])
+                                         : (driveGain / driveSlope) * std::tanh (driveSlope * filtered);
         }
         if (modelType == 2)
             tapeFrame = (tapeFrame + 1) % StereoBlock::frames;
@@ -1370,6 +1384,9 @@ struct DelayState
             const auto leftTap = delayed[0];
             if (modelType == 0)
                 blockSharedDc (next, modelInputDcState);
+            if (modelType == 2)
+                for (std::size_t ch = 0; ch < 2; ++ch)
+                    next[ch] = emphasis.process (next[ch], emphasisHistory[ch]);
             blockSharedDc (delayed, modelOutputDcState);
             const auto mono = 0.5 * (next[0] + next[1]);
             for (std::size_t ch = 0; ch < 2; ++ch)
@@ -1411,6 +1428,7 @@ struct DelayState
         held = previous = {};
         holdPhase = 0;
         lowHistory = highHistory = toneHistory = {};
+        emphasisHistory = deEmphasisHistory = {};
         modelInputDcState = modelOutputDcState = 0.0;
     }
 
@@ -1428,6 +1446,8 @@ struct DelayState
     int modelType = 0;
     detail::Biquad lowPass, highPass, tone;
     std::array<detail::Biquad::History, 2> lowHistory {}, highHistory {}, toneHistory {};
+    detail::Biquad emphasis, deEmphasis;
+    std::array<detail::Biquad::History, 2> emphasisHistory {}, deEmphasisHistory {};
     double modelDcCoefficient = 0.0, modelInputDcState = 0.0, modelOutputDcState = 0.0;
 };
 
