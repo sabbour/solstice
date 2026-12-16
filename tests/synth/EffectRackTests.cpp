@@ -56,6 +56,8 @@ bool hasAudio (const std::array<float, Frames>& samples)
 constexpr double pi = 3.14159265358979323846;
 static_assert (! noexcept (EffectRack (std::declval<const EffectRackConfig&>())));
 static_assert (noexcept (std::declval<EffectRack&>().reset()));
+static_assert (noexcept (std::declval<EffectRack&>().adoptUtilityStateFrom (
+    std::declval<EffectRack&>())));
 static_assert (noexcept (std::declval<EffectRack&>().processBlock (
     static_cast<float*> (nullptr), static_cast<float*> (nullptr),
     static_cast<float*> (nullptr), static_cast<float*> (nullptr), 0)));
@@ -66,6 +68,26 @@ void sine (std::array<float, Frames>& samples, double frequency, double sampleRa
     for (std::size_t i = 0; i < samples.size(); ++i)
         samples[i] = static_cast<float> (0.25 * std::sin (
             2.0 * pi * frequency * static_cast<double> (i) / sampleRate));
+}
+
+float utilityPanAngle (float pan)
+{
+    return 0.5F * (pan + 1.0F) * 1.5707963267948966F;
+}
+
+float utilityPanGain (float angle)
+{
+    const float squared = angle * angle;
+    return 1.0F - squared * (0.510187924F - 0.0425156616F * squared);
+}
+
+EffectRackConfig utilityConfig (std::size_t slot = 0)
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    config.slots[slot].type = EffectType::UtilityGain;
+    config.slots[slot].enabled = true;
+    return config;
 }
 } // namespace
 
@@ -109,8 +131,10 @@ TEST_CASE("all 12 Utility Gain slots change the correct lane")
         process (config, lanes);
         if (active < 6)
         {
-            CHECK(lanes.fx1Left.front() == 0.25F);
-            CHECK(lanes.fx1Right.front() == -0.25F);
+            CHECK(lanes.fx1Left.front()
+                  == doctest::Approx (0.25F * 0.99202526F).epsilon (1e-6));
+            CHECK(lanes.fx1Right.front()
+                  == doctest::Approx (-0.25F * 0.99202526F).epsilon (1e-6));
             CHECK(lanes.fx2Left.front() == 0.25F);
             CHECK(lanes.fx2Right.front() == -0.25F);
         }
@@ -118,10 +142,219 @@ TEST_CASE("all 12 Utility Gain slots change the correct lane")
         {
             CHECK(lanes.fx1Left.front() == 0.5F);
             CHECK(lanes.fx1Right.front() == -0.5F);
-            CHECK(lanes.fx2Left.front() == 0.125F);
-            CHECK(lanes.fx2Right.front() == -0.125F);
+            CHECK(lanes.fx2Left.front()
+                  == doctest::Approx (0.125F * 0.99202526F).epsilon (1e-6));
+            CHECK(lanes.fx2Right.front()
+                  == doctest::Approx (-0.125F * 0.99202526F).epsilon (1e-6));
         }
     }
+}
+
+TEST_CASE("Utility Pan uses the quartic law in both directions")
+{
+    constexpr std::array<float, 5> positive {0.0F, 0.25F, 0.5F, 0.75F, 1.0F};
+    constexpr std::array<float, 5> leftGains {
+        0.99202526F, 0.77465224F, 0.5286352F, 0.26577044F, -0.00000016858739F};
+    constexpr std::array<float, 5> rightGains {
+        0.99202526F, 1.1711024F, 1.3043768F, 1.3864862F, 1.4142135F};
+    for (std::size_t lane = 0; lane < 2; ++lane)
+    {
+        CAPTURE(lane);
+        for (std::size_t index = 0; index < positive.size(); ++index)
+        {
+            CAPTURE(positive[index]);
+            auto check = [&] (const float pan, const float expectedLeft, const float expectedRight)
+            {
+                auto config = utilityConfig (lane == 0 ? 0 : 6);
+                auto& utility = config.slots[lane == 0 ? 0 : 6];
+                utility.utilityGain = 1.0F;
+                utility.utilityPanAngle = utilityPanAngle (pan);
+                LaneBuffer<1> leftImpulse;
+                if (lane == 0)
+                    leftImpulse.fx1Left[0] = 1.0F;
+                else
+                    leftImpulse.fx2Left[0] = 1.0F;
+                process (config, leftImpulse);
+                const float actualLeft = lane == 0
+                    ? leftImpulse.fx1Left[0] : leftImpulse.fx2Left[0];
+                CHECK(actualLeft == doctest::Approx (expectedLeft).epsilon (1e-6));
+
+                LaneBuffer<1> rightImpulse;
+                if (lane == 0)
+                    rightImpulse.fx1Right[0] = 1.0F;
+                else
+                    rightImpulse.fx2Right[0] = 1.0F;
+                process (config, rightImpulse);
+                const float actualRight = lane == 0
+                    ? rightImpulse.fx1Right[0] : rightImpulse.fx2Right[0];
+                CHECK(actualRight == doctest::Approx (expectedRight).epsilon (1e-6));
+            };
+            check (positive[index], leftGains[index], rightGains[index]);
+            check (-positive[index], rightGains[index], leftGains[index]);
+        }
+    }
+}
+
+TEST_CASE("Utility applies Pan before every output selection and polarity")
+{
+    using Matrix = std::array<std::array<float, 2>, 2>;
+    constexpr std::array<Matrix, 4> selections {{
+        Matrix {{{1.0F, 0.0F}, {0.0F, 1.0F}}},
+        Matrix {{{1.0F, 0.0F}, {1.0F, 0.0F}}},
+        Matrix {{{0.0F, 1.0F}, {0.0F, 1.0F}}},
+        Matrix {{{0.0F, 1.0F}, {1.0F, 0.0F}}}
+    }};
+    for (std::size_t output = 0; output < selections.size(); ++output)
+        for (int phases = 0; phases < 4; ++phases)
+        {
+            CAPTURE(output);
+            CAPTURE(phases);
+            auto config = utilityConfig();
+            auto& utility = config.slots[0];
+            utility.utilityGain = 1.0F;
+            utility.utilitySide = 2.0F;
+            utility.utilityPanAngle = utilityPanAngle (0.5F);
+            utility.utilityOutput = selections[output];
+            utility.utilityPhaseLeft = (phases & 1) != 0;
+            utility.utilityPhaseRight = (phases & 2) != 0;
+            LaneBuffer<1> lanes;
+            lanes.fx1Left[0] = 1.0F;
+            lanes.fx1Right[0] = 0.0F;
+            process (config, lanes);
+            const float panLeft = 1.5F * utilityPanGain (utility.utilityPanAngle);
+            const float panRight = -0.5F * utilityPanGain (
+                1.5707963267948966F - utility.utilityPanAngle);
+            const auto selectedLeft =
+                utility.utilityOutput[0][0] * panLeft
+                + utility.utilityOutput[0][1] * panRight;
+            const auto selectedRight =
+                utility.utilityOutput[1][0] * panLeft
+                + utility.utilityOutput[1][1] * panRight;
+            const float expectedLeft =
+                (utility.utilityPhaseLeft ? -1.0F : 1.0F)
+                * selectedLeft * 1.4142135623730951F;
+            const float expectedRight =
+                (utility.utilityPhaseRight ? -1.0F : 1.0F)
+                * selectedRight * 1.4142135623730951F;
+            CHECK(lanes.fx1Left[0] == doctest::Approx (expectedLeft).epsilon (1e-6));
+            CHECK(lanes.fx1Right[0] == doctest::Approx (expectedRight).epsilon (1e-6));
+        }
+}
+
+TEST_CASE("Utility live changes ramp, split identically, and reset to the target")
+{
+    for (const double rate : {44100.0, 48000.0, 96000.0})
+    {
+        CAPTURE(rate);
+        auto before = utilityConfig();
+        before.slots[0].utilityGain = 0.0F;
+        auto after = before;
+        after.slots[0].utilityGain = 1.0F;
+        EffectRack previous (before, rate);
+        EffectRack whole (after, rate);
+        whole.adoptUtilityStateFrom (previous);
+        EffectRack reset (after, rate);
+        EffectRack resetPrevious (before, rate);
+        reset.adoptUtilityStateFrom (resetPrevious);
+
+        LaneBuffer<1000> lanes;
+        lanes.fx1Left.fill (1.0F);
+        lanes.fx1Right.fill (1.0F);
+        whole.processBlock (
+            lanes.fx1Left.data(), lanes.fx1Right.data(),
+            lanes.fx2Left.data(), lanes.fx2Right.data(), lanes.fx1Left.size());
+        const auto frames = static_cast<std::size_t> (
+            std::floor (static_cast<double> (static_cast<float> (0.01))
+                        * static_cast<double> (static_cast<float> (rate))));
+        const float center = 0.99202526F;
+        CHECK(lanes.fx1Left[0]
+              == doctest::Approx (center / static_cast<float> (frames)).epsilon (1e-6));
+        CHECK(lanes.fx1Left[frames - 1]
+              == doctest::Approx (center).epsilon (1e-6));
+
+        reset.processBlock (
+            lanes.fx1Left.data(), lanes.fx1Right.data(),
+            lanes.fx2Left.data(), lanes.fx2Right.data(), 13);
+        reset.reset();
+        lanes.fx1Left[0] = lanes.fx1Right[0] = 1.0F;
+        reset.processBlock (
+            lanes.fx1Left.data(), lanes.fx1Right.data(),
+            lanes.fx2Left.data(), lanes.fx2Right.data(), 1);
+        CHECK(lanes.fx1Left[0] == doctest::Approx (center).epsilon (1e-6));
+
+        auto split = utilityConfig();
+        split.slots[0].utilityGain = 0.0F;
+        EffectRack splitPrevious (split, rate);
+        split.slots[0].utilityGain = 1.0F;
+        EffectRack irregular (split, rate);
+        irregular.adoptUtilityStateFrom (splitPrevious);
+        LaneBuffer<1000> regularLanes, irregularLanes;
+        regularLanes.fx1Left.fill (1.0F);
+        regularLanes.fx1Right.fill (1.0F);
+        irregularLanes = regularLanes;
+        EffectRack regularPrevious (before, rate);
+        EffectRack regular (after, rate);
+        regular.adoptUtilityStateFrom (regularPrevious);
+        regular.processBlock (
+            regularLanes.fx1Left.data(), regularLanes.fx1Right.data(),
+            regularLanes.fx2Left.data(), regularLanes.fx2Right.data(), 613);
+        std::size_t start = 0;
+        for (const auto count : {17U, 1U, 209U, 386U})
+        {
+            irregular.processBlock (
+                irregularLanes.fx1Left.data() + start,
+                irregularLanes.fx1Right.data() + start,
+                irregularLanes.fx2Left.data() + start,
+                irregularLanes.fx2Right.data() + start, count);
+            start += count;
+        }
+        CHECK(irregularLanes.fx1Left == regularLanes.fx1Left);
+        CHECK(irregularLanes.fx1Right == regularLanes.fx1Right);
+    }
+}
+
+TEST_CASE("Utility live ramps are independent in both lanes")
+{
+    auto before = utilityConfig();
+    auto& first = before.slots[0];
+    auto& second = before.slots[6];
+    first.utilityGain = second.utilityGain = 0.0F;
+    second.type = EffectType::UtilityGain;
+    second.enabled = true;
+    auto after = before;
+    after.slots[0].utilityGain = 1.0F;
+    after.slots[6].utilityGain = 0.5F;
+    EffectRack previous (before);
+    EffectRack next (after);
+    next.adoptUtilityStateFrom (previous);
+    LaneBuffer<1> lanes;
+    lanes.fx1Left[0] = lanes.fx1Right[0] = 1.0F;
+    lanes.fx2Left[0] = lanes.fx2Right[0] = 1.0F;
+    next.processBlock (
+        lanes.fx1Left.data(), lanes.fx1Right.data(),
+        lanes.fx2Left.data(), lanes.fx2Right.data(), 1);
+    CHECK(lanes.fx1Left[0] > lanes.fx2Left[0]);
+    CHECK(lanes.fx1Left[0] == doctest::Approx (0.99202526F / 479.0F).epsilon (1e-6));
+    CHECK(lanes.fx2Left[0] == doctest::Approx (0.5F * lanes.fx1Left[0]).epsilon (1e-6));
+}
+
+TEST_CASE("Utility structural changes start at the target")
+{
+    auto before = utilityConfig();
+    before.slots[0].utilityGain = 0.0F;
+    auto moved = utilityConfig();
+    moved.slots[0].utilityGain = 1.0F;
+    moved.slots[1].type = EffectType::UtilityGain;
+    moved.slots[1].enabled = true;
+    EffectRack previous (before);
+    EffectRack next (moved);
+    next.adoptUtilityStateFrom (previous);
+    LaneBuffer<1> lanes;
+    lanes.fx1Left[0] = lanes.fx1Right[0] = 1.0F;
+    next.processBlock (
+        lanes.fx1Left.data(), lanes.fx1Right.data(),
+        lanes.fx2Left.data(), lanes.fx2Right.data(), 1);
+    CHECK(lanes.fx1Left[0] > 0.9F);
 }
 
 TEST_CASE("delay storage preflight counts every delay type")
@@ -169,8 +402,10 @@ TEST_CASE("effect slots run in stored order inside each lane")
     lanes.fx1Left.fill (1.0F);
     lanes.fx2Left.fill (1.0F);
     process (config, lanes);
-    CHECK(lanes.fx1Left.front() == 0.125F);
-    CHECK(lanes.fx2Left.front() == 1.0F);
+    CHECK(lanes.fx1Left.front()
+          == doctest::Approx (0.125F * 0.99202526F * 0.99202526F).epsilon (1e-6));
+    CHECK(lanes.fx2Left.front()
+          == doctest::Approx (0.99202526F * 0.99202526F).epsilon (1e-6));
 }
 
 TEST_CASE("Mixed sends the processed FX 1 signal to FX 2 without a direct copy")
@@ -186,8 +421,15 @@ TEST_CASE("Mixed sends the processed FX 1 signal to FX 2 without a direct copy")
         lanes.fx1Left.fill (0.5F);
         lanes.fx2Left.fill (0.25F);
         process (config, lanes);
-        CHECK(lanes.fx1Left.front() == (routing == EffectRouting::Mixed ? 0.0F : 0.25F));
-        CHECK(lanes.fx2Left.front() == (routing == EffectRouting::Mixed ? 0.25F : 0.125F));
+        if (routing == EffectRouting::Mixed)
+            CHECK(lanes.fx1Left.front() == 0.0F);
+        else
+            CHECK(lanes.fx1Left.front()
+                  == doctest::Approx (0.25F * 0.99202526F).epsilon (1e-6));
+        CHECK(lanes.fx2Left.front() == doctest::Approx (
+            routing == EffectRouting::Mixed
+                ? (0.25F + 0.25F * 0.99202526F) * 0.5F * 0.99202526F
+                : 0.125F * 0.99202526F).epsilon (1e-6));
     }
 }
 

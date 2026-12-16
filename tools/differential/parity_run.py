@@ -4,7 +4,8 @@
 This is the one command for every campaign run. It builds the runner, records
 the source and executable hashes, and validates the full result. The default
 run has 42 cases. `--filter chorus` selects 13 frozen Chorus cases. `--filter
-"Room Reverb"` selects 13 frozen Room cases. Each
+"Room Reverb"` selects 13 frozen Room cases. `--filter "Utility Gain"` selects
+18 frozen Utility Gain cases. Each
 run writes a new folder `<root>/<UTC time>Z-<Git revision>` with aligned WAV
 pairs, `index.json`, `campaign.json`, and `report.html`. The WAV files stay on
 the local computer. Do not commit or upload them.
@@ -173,6 +174,46 @@ EXPECTED_MODEL_DISTORTION_CASE_IDS = (
     "Model Dist/slot-1/Effect 1 Model Distortion Dry / Wet/0.5",
     "Model Dist/slot-1/Effect 1 Model Distortion Dry / Wet/1",
 )
+EXPECTED_UTILITY_GAIN_CASE_IDS = (
+    "Utility Gain/slot-1/Effect 1 Type/16",
+    "Utility Gain/slot-1/Effect 1 Utility Gain/0",
+    "Utility Gain/slot-1/Effect 1 Utility Gain/0.5",
+    "Utility Gain/slot-1/Effect 1 Utility Gain/1",
+    "Utility Gain/slot-1/Effect 1 Utility Pan/-1",
+    "Utility Gain/slot-1/Effect 1 Utility Pan/0",
+    "Utility Gain/slot-1/Effect 1 Utility Pan/1",
+    "Utility Gain/slot-1/Effect 1 Utility Width/0",
+    "Utility Gain/slot-1/Effect 1 Utility Width/0.5",
+    "Utility Gain/slot-1/Effect 1 Utility Width/1",
+    "Utility Gain/slot-1/Effect 1 Utility Phase Shift L/0",
+    "Utility Gain/slot-1/Effect 1 Utility Phase Shift L/1",
+    "Utility Gain/slot-1/Effect 1 Utility Phase Shift R/0",
+    "Utility Gain/slot-1/Effect 1 Utility Phase Shift R/1",
+    "Utility Gain/slot-1/Effect 1 Utility Output Config/0",
+    "Utility Gain/slot-1/Effect 1 Utility Output Config/1",
+    "Utility Gain/slot-1/Effect 1 Utility Output Config/2",
+    "Utility Gain/slot-1/Effect 1 Utility Output Config/3",
+)
+EXPECTED_UTILITY_GAIN_GROUPS = {
+    "gain": EXPECTED_UTILITY_GAIN_CASE_IDS[:4],
+    "pan": EXPECTED_UTILITY_GAIN_CASE_IDS[4:7],
+    "width": EXPECTED_UTILITY_GAIN_CASE_IDS[7:10],
+    "phase": EXPECTED_UTILITY_GAIN_CASE_IDS[10:14],
+    "output": EXPECTED_UTILITY_GAIN_CASE_IDS[14:],
+}
+EXPECTED_UTILITY_CONTROLS = {
+    EXPECTED_UTILITY_GAIN_CASE_IDS[1]: EXPECTED_UTILITY_GAIN_CASE_IDS[2],
+    EXPECTED_UTILITY_GAIN_CASE_IDS[3]: EXPECTED_UTILITY_GAIN_CASE_IDS[2],
+    EXPECTED_UTILITY_GAIN_CASE_IDS[4]: EXPECTED_UTILITY_GAIN_CASE_IDS[5],
+    EXPECTED_UTILITY_GAIN_CASE_IDS[6]: EXPECTED_UTILITY_GAIN_CASE_IDS[5],
+    EXPECTED_UTILITY_GAIN_CASE_IDS[7]: EXPECTED_UTILITY_GAIN_CASE_IDS[8],
+    EXPECTED_UTILITY_GAIN_CASE_IDS[9]: EXPECTED_UTILITY_GAIN_CASE_IDS[8],
+    EXPECTED_UTILITY_GAIN_CASE_IDS[11]: EXPECTED_UTILITY_GAIN_CASE_IDS[10],
+    EXPECTED_UTILITY_GAIN_CASE_IDS[13]: EXPECTED_UTILITY_GAIN_CASE_IDS[12],
+    EXPECTED_UTILITY_GAIN_CASE_IDS[15]: EXPECTED_UTILITY_GAIN_CASE_IDS[14],
+    EXPECTED_UTILITY_GAIN_CASE_IDS[16]: EXPECTED_UTILITY_GAIN_CASE_IDS[14],
+    EXPECTED_UTILITY_GAIN_CASE_IDS[17]: EXPECTED_UTILITY_GAIN_CASE_IDS[14],
+}
 EXPECTED_ANCHORS = (
     ("anchor-wavetable-default", 0),
     ("anchor-wavetable-default", 10),
@@ -402,9 +443,19 @@ def validate_campaign(campaign, filtered=False):
                 > ids.index("modulation-amp-envelope-attack-slope")):
             raise ValueError(
                 "The Attack Slope campaign does not keep its Amp Envelope control first.")
+    utility_expected_ids = None
+    if ids == list(EXPECTED_UTILITY_GAIN_CASE_IDS):
+        utility_expected_ids = EXPECTED_UTILITY_GAIN_CASE_IDS
+    else:
+        for group in EXPECTED_UTILITY_GAIN_GROUPS.values():
+            if ids == list(group):
+                utility_expected_ids = group
+                break
     allowed = (set(EXPECTED_CASE_IDS) | set(EXPECTED_ATTACK_SLOPE_CASE_IDS)
-               | set(EXPECTED_CHORUS_CASE_IDS) | set(EXPECTED_ROOM_REVERB_CASE_IDS)
-               | set(EXPECTED_MODEL_DISTORTION_CASE_IDS))
+               | set(EXPECTED_CHORUS_CASE_IDS)
+               | set(EXPECTED_ROOM_REVERB_CASE_IDS)
+               | set(EXPECTED_MODEL_DISTORTION_CASE_IDS)
+               | set(EXPECTED_UTILITY_GAIN_CASE_IDS))
     if any(case_id not in allowed for case_id in ids):
         raise ValueError("The campaign has an unknown case ID.")
     if chorus and not filtered:
@@ -421,6 +472,12 @@ def validate_campaign(campaign, filtered=False):
             and not model_distortion):
         raise ValueError(
             "The Model Distortion campaign does not contain the exact 44 frozen cases.")
+    if utility_expected_ids and not filtered:
+        raise ValueError("The Utility Gain matrix is a filtered family run.")
+    if (any(case_id in EXPECTED_UTILITY_GAIN_CASE_IDS for case_id in ids)
+            and utility_expected_ids is None):
+        raise ValueError(
+            "The Utility Gain campaign does not contain an exact frozen case group.")
     expected_reference = {
         case_id: (
             "ROLI Studio Player.vst3 1.4.1"
@@ -457,6 +514,8 @@ def validate_campaign(campaign, filtered=False):
             validate_room_reverb_campaign(campaign)
         if model_distortion:
             validate_model_distortion_campaign(campaign)
+        if utility_expected_ids:
+            validate_utility_gain_campaign(campaign, utility_expected_ids)
         return
     provenance = campaign.get("provenance")
     if provenance.get("sourceDirty") is not False:
@@ -816,6 +875,151 @@ def validate_model_distortion_campaign(campaign):
     if status_counts != {"metric-pass": 42, "silence-pass": 2}:
         raise ValueError(
             "The Model Distortion campaign needs 42 metric passes and 2 silence passes.")
+
+
+def utility_fixture_hashes():
+    result = {}
+    with EFFECT_FIXTURE_PATH.open(encoding="utf-8") as source:
+        for line in source:
+            row = json.loads(line)
+            if row.get("case") in EXPECTED_UTILITY_GAIN_CASE_IDS:
+                result[row["case"]] = row.get("presetSha256")
+    if set(result) != set(EXPECTED_UTILITY_GAIN_CASE_IDS):
+        raise ValueError("The frozen Utility Gain preset hashes are incomplete.")
+    return result
+
+
+def _validate_utility_comparison(
+        case_id, comparison, expected_silence=False, require_accepted=True):
+    if not isinstance(comparison, dict):
+        raise ValueError(f"{case_id} has no Utility Gain comparison.")
+    residual = _finite_number(comparison, "residualRms", case_id)
+    reference = _finite_number(comparison, "referenceRms", case_id)
+    close_limit = _finite_number(comparison, "closeLimit", case_id)
+    peak = _finite_number(comparison, "peakDifferenceDb", case_id)
+    side = _finite_number(comparison, "sideDifferenceDb", case_id)
+    if min(residual, reference, close_limit, peak, side) < 0.0:
+        raise ValueError(f"{case_id} has a negative Utility Gain comparison value.")
+    expected_limit = max(1.0 / 32768.0, 0.0316 * reference)
+    if not math.isclose(close_limit, expected_limit, rel_tol=1.0e-12, abs_tol=1.0e-12):
+        raise ValueError(f"{case_id} has a contradictory Utility close limit.")
+    exact = comparison.get("exact") is True
+    strict = comparison.get("strict") is True
+    silence = comparison.get("silence") is True
+    close = comparison.get("close") is True
+    one_sided = comparison.get("oneSidedSilence") is True
+    expected_close = (
+        not one_sided and residual <= close_limit and peak <= 0.5 and side <= 0.5)
+    if close != expected_close:
+        raise ValueError(f"{case_id} has a contradictory Utility close result.")
+    if silence != expected_silence:
+        raise ValueError(f"{case_id} has the wrong Utility silence role.")
+    if one_sided or (require_accepted and not (exact or strict or close or silence)):
+        raise ValueError(f"{case_id} has no accepted Utility comparison.")
+    metrics = comparison.get("metrics")
+    if (not isinstance(metrics, dict)
+            or (not metrics and not expected_silence)):
+        raise ValueError(f"{case_id} has incomplete Utility comparison metrics.")
+    if strict and any(metric.get("matches") is not True for metric in metrics.values()):
+        raise ValueError(f"{case_id} has a strict comparison with a failed metric.")
+    return exact, strict, close
+
+
+def validate_utility_gain_campaign(
+        campaign, expected_ids=EXPECTED_UTILITY_GAIN_CASE_IDS):
+    cases = campaign.get("cases")
+    expected_ids = list(expected_ids)
+    if not isinstance(cases, list) or len(cases) != len(expected_ids):
+        raise ValueError(
+            f"The Utility Gain campaign does not contain its {len(expected_ids)} frozen cases.")
+    if campaign.get("provenance", {}).get("sourceDirty") is not False:
+        raise ValueError("The Utility Gain proof must come from a clean source tree.")
+    if [case.get("id") for case in cases] != expected_ids:
+        raise ValueError("The Utility Gain campaign case IDs changed.")
+    anchors = campaign.get("anchors")
+    positions = [0, *range(10, len(cases), 10), len(cases)]
+    expected_anchors = [("anchor-wavetable-default", position) for position in positions]
+    if (not isinstance(anchors, list)
+            or [(anchor.get("id"), anchor.get("position"))
+                for anchor in anchors] != expected_anchors):
+        raise ValueError("The Utility Gain anchor schedule changed.")
+    for anchor in anchors:
+        if anchor.get("measured") is not True:
+            raise ValueError("A Utility Gain anchor was not measured.")
+        _same_run_hashes(anchor, "equator2", 2, require_equal=False)
+        _same_run_hashes(anchor, "solstice", 2, require_equal=False)
+
+    expected_hashes = utility_fixture_hashes()
+    exact_count = strict_count = close_count = control_count = control_pass_count = 0
+    silence_count = 0
+    for case in cases:
+        case_id = case.get("id")
+        expected_control = EXPECTED_UTILITY_CONTROLS.get(case_id, "")
+        if case.get("controlCaseId") != expected_control:
+            raise ValueError(f"{case_id} has the wrong one-field control.")
+        control_count += bool(expected_control)
+        if case.get("utilityControlPass") is not True:
+            raise ValueError(f"{case_id} failed its one-field control direction.")
+        if expected_control:
+            control_pass_count += 1
+            signed = _finite_number(
+                case, "utilityControlSignedResidual", case_id)
+            if ("Phase Shift" in case_id or "Output Config" in case_id) and signed > 1.0 / 32768.0:
+                raise ValueError(f"{case_id} failed the signed channel control.")
+        if case.get("audio", {}).get("repeatsPerEngine") != 3:
+            raise ValueError(f"{case_id} does not have three repeats per engine.")
+        for engine in ("equator2", "pairedInput", "isolated", "solstice"):
+            _same_run_hashes(case, engine, 3)
+        for repeat in ("exactReferenceRepeats", "exactPairedInputRepeats",
+                       "exactIsolatedRepeats", "exactSolsticeRepeats"):
+            if case.get(repeat) is not True:
+                raise ValueError(f"{case_id} does not have exact {repeat}.")
+        if case.get("sourceSampleIdentity") is not True:
+            raise ValueError(f"{case_id} does not retain the paired source identity.")
+        preset_hash = case.get("preset", {}).get("sha256")
+        if preset_hash != expected_hashes[case_id]:
+            raise ValueError(f"{case_id} does not match its frozen preset SHA-256.")
+        if case.get("utilityParityPass") is not True:
+            raise ValueError(f"{case_id} has no Utility parity pass.")
+        expected_silence = case_id == EXPECTED_UTILITY_GAIN_CASE_IDS[1]
+        if case.get("utilitySilencePass") is not expected_silence:
+            raise ValueError(f"{case_id} has the wrong Utility silence pass state.")
+        isolated = _validate_utility_comparison(
+            case_id, case.get("isolatedUtility"), expected_silence)
+        _validate_utility_comparison(
+            case_id, case.get("endToEndUtility"), expected_silence,
+            require_accepted=False)
+        exact_count += isolated[0]
+        strict_count += isolated[1]
+        close_count += isolated[2]
+        silence_count += expected_silence
+        expected_status = (
+            "silence-pass" if expected_silence
+            else "audible-pass" if expected_control else "metric-pass")
+        if case.get("status") != expected_status:
+            raise ValueError(f"{case_id} has the wrong pass status.")
+
+    proof = campaign.get("utilityGainProof")
+    expected = {
+        "caseCount": len(cases),
+        "passCount": len(cases),
+        "silencePassCount": silence_count,
+        "controlCount": control_count,
+        "controlPassCount": control_pass_count,
+        "exactComparisonCount": exact_count,
+        "strictComparisonCount": strict_count,
+        "closeComparisonCount": close_count,
+    }
+    if not isinstance(proof, dict) or proof != expected:
+        raise ValueError("The Utility Gain proof aggregate does not match its rows.")
+    audible_count = control_count - silence_count
+    expected_status_counts = {
+        "silence-pass": silence_count,
+        "metric-pass": len(cases) - silence_count - audible_count,
+        "audible-pass": audible_count,
+        "mismatch": 0, "blocked": 0}
+    if campaign.get("statusCounts") != expected_status_counts:
+        raise ValueError("The Utility Gain campaign needs all exact, strict, or close passes.")
 
 
 def validate_room_reverb_campaign(campaign):

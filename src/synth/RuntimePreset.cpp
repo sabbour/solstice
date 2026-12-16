@@ -1098,13 +1098,8 @@ float utilityGain (double raw)
     if (raw <= 0.0)
         return 0.0F;
     const double decibels = -100.0 + 136.0 * std::pow (std::clamp (raw, 0.0, 1.0),
-                                                        1.0 / 2.254249);
+                                                        1.0 / 2.254249334335327);
     return static_cast<float> (std::pow (10.0, decibels / 20.0));
-}
-
-bool neutralEffectSetting (const Parameters& parameters, const std::string& id, double neutral)
-{
-    return std::abs (number (parameters, id, neutral) - neutral) < 1.0e-7;
 }
 
 void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
@@ -1316,33 +1311,30 @@ void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
                 break;
             case EffectType::UtilityGain:
             {
-                constexpr float centeredPanGain = 0.9920253F;
-                slot.utilityGain = centeredPanGain * utilityGain (raw ("Utility Gain", 0.5));
-                const auto width = unit ("Utility Width", 0.5);
+                constexpr float halfPi = 1.5707963267948966F;
+                slot.utilityGain = utilityGain (raw ("Utility Gain", 0.5));
+                const auto pan = static_cast<float> (std::clamp (
+                    raw ("Utility Pan", 0.0), -1.0, 1.0));
+                slot.utilityPanAngle = 0.5F * (pan + 1.0F) * halfPi;
+                slot.utilitySide = 2.0F * unit ("Utility Width", 0.5);
                 const auto output = raw ("Utility Output Config");
                 const auto phaseLeft = raw ("Utility Phase Shift L");
                 const auto phaseRight = raw ("Utility Phase Shift R");
-                if (! neutralEffectSetting (parameters, prefix + "Utility Pan", 0.0))
-                    rejected = "Utility Pan";
-                else if (output != 0.0 && output != 1.0 && output != 2.0 && output != 3.0)
+                if (output != 0.0 && output != 1.0 && output != 2.0 && output != 3.0)
                     rejected = "Utility Output Config";
                 else if (phaseLeft != 0.0 && phaseLeft != 1.0)
                     rejected = "Utility Phase Shift L";
                 else if (phaseRight != 0.0 && phaseRight != 1.0)
                     rejected = "Utility Phase Shift R";
-                auto& [left, right] = slot.utilityStereo;
-                left = {width + 0.5F, 0.5F - width};
-                right = {left[1], left[0]};
+                slot.utilityOutput = {{{1.0F, 0.0F}, {0.0F, 1.0F}}};
                 if (output == 1.0)
-                    right = left;
+                    slot.utilityOutput = {{{1.0F, 0.0F}, {1.0F, 0.0F}}};
                 else if (output == 2.0)
-                    left = right;
+                    slot.utilityOutput = {{{0.0F, 1.0F}, {0.0F, 1.0F}}};
                 else if (output == 3.0)
-                    std::swap (left, right);
-                if (phaseLeft == 1.0)
-                    left = {-left[0], -left[1]};
-                if (phaseRight == 1.0)
-                    right = {-right[0], -right[1]};
+                    slot.utilityOutput = {{{0.0F, 1.0F}, {1.0F, 0.0F}}};
+                slot.utilityPhaseLeft = phaseLeft == 1.0;
+                slot.utilityPhaseRight = phaseRight == 1.0;
                 break;
             }
             default:
@@ -1476,6 +1468,9 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                                        const Parameters& parameters, const AssetResolver* assets)
 {
     RuntimePreset runtime;
+    std::uint64_t presetIdentity = 14695981039346656037ULL;
+    hashText (presetIdentity, document.uuid().value);
+    runtime.presetIdentity = presetIdentity;
     runtime.noteSources = std::make_shared<RuntimeModulationSources>();
     runtime.presetGain = mixerGain (static_cast<float> (
         number (parameters, "Preset Level", 0.6615158319473267))) * std::pow (10.0F, 0.3F);
@@ -2694,11 +2689,14 @@ void PresetProcessor::adoptVoicesFrom (PresetProcessor& previous) noexcept
                 lane->startNote (note);
         }
     }
-    if (effectsIdentity == previous.effectsIdentity)
+    if (presetIdentity == previous.presetIdentity
+        && effectsIdentity == previous.effectsIdentity)
     {
         std::swap (effects, previous.effects);
         lastSlide = previous.lastSlide;
     }
+    else if (presetIdentity == previous.presetIdentity)
+        effects->adoptUtilityStateFrom (*previous.effects);
     streams = previous.streams;
     noteModulation = previous.noteModulation;
     freeMultiMod = previous.freeMultiMod;
@@ -2717,7 +2715,8 @@ void PresetProcessor::adoptVoicesFrom (PresetProcessor& previous) noexcept
 }
 
 PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate)
-    : effectsIdentity (preset.effectsIdentity),
+    : presetIdentity (preset.presetIdentity),
+      effectsIdentity (preset.effectsIdentity),
       effects (std::make_unique<EffectRack> (preset.effects, sampleRate)), filterSends (preset.filterSends),
       filterSendValues (preset.filterSendValues),
       filterRouting (preset.filterRouting),

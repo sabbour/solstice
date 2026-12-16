@@ -4564,7 +4564,10 @@ TEST_CASE("the compiler creates typed metadata for active and bypassed effect sl
         CAPTURE(slot);
         CHECK(compiled.preset->effects.slots[slot].type == solstice::synth::EffectType::UtilityGain);
         CHECK(compiled.preset->effects.slots[slot].enabled);
-        CHECK(compiled.preset->effects.slots[slot].utilityGain == doctest::Approx (0.9920253F));
+        CHECK(compiled.preset->effects.slots[slot].utilityGain == doctest::Approx (1.0F));
+        CHECK(compiled.preset->effects.slots[slot].utilityPanAngle
+              == doctest::Approx (0.7853981634F));
+        CHECK(compiled.preset->effects.slots[slot].utilitySide == doctest::Approx (1.0F));
     }
 
     const auto poweredOff = compileRuntimePreset (*graphDocument (0x3FU, "1", "1", "0", {
@@ -4922,13 +4925,32 @@ TEST_CASE("the compiler reports every unsupported active effect type and setting
     }
 
     auto utility = graphEffect (*graphDocument(), 4, preset::EffectType::UtilityGain);
-    utility = graphEdit (*utility, "Effect 4 Utility Pan", "0.5");
+    utility = graphEdit (*utility, "Effect 4 Utility Output Config", "1.5");
     const auto setting = compileRuntimePreset (*utility, assets);
     CHECK_FALSE(setting.preset);
     REQUIRE(setting.diagnostics.size() == 1);
     CHECK(setting.diagnostics.front().error == RuntimePresetError::UnsupportedEffectSetting);
     CHECK(setting.diagnostics.front().effectSlot == 4);
-    CHECK(setting.diagnostics.front().field == "Effect 4 Utility Pan");
+    CHECK(setting.diagnostics.front().field == "Effect 4 Utility Output Config");
+}
+
+TEST_CASE("Utility Gain clamps continuous values without writing preset bytes")
+{
+    const GeneratedAssets assets;
+    auto document = graphEffect (
+        *graphDocument(), 1, preset::EffectType::UtilityGain);
+    document = graphEdit (*document, "Effect 1 Utility Gain", "2");
+    document = graphEdit (*document, "Effect 1 Utility Pan", "2");
+    document = graphEdit (*document, "Effect 1 Utility Width", "2");
+    const auto original = *document->bytes();
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE(compiled.preset);
+    CHECK(compiled.diagnostics.empty());
+    const auto& slot = compiled.preset->effects.slots[0];
+    CHECK(slot.utilityGain == doctest::Approx (63.09573444801933).epsilon (1e-6));
+    CHECK(slot.utilityPanAngle == doctest::Approx (1.5707963267948966F));
+    CHECK(slot.utilitySide == doctest::Approx (2.0F));
+    CHECK(*document->bytes() == original);
 }
 
 TEST_CASE("a bypassed effect rack ignores unsupported effect settings and routing")
@@ -4940,7 +4962,7 @@ TEST_CASE("a bypassed effect rack ignores unsupported effect settings and routin
         {"Effect 1 Type", "15"}, {"Effect 1 Enabled", "1"}
     });
     document = graphEffect (*document, 1, preset::EffectType::UtilityGain);
-    document = graphEdit (*document, "Effect 1 Utility Pan", "0.5");
+    document = graphEdit (*document, "Effect 1 Utility Output Config", "1.5");
     const auto bypassed = compileRuntimePreset (*document, assets);
     REQUIRE(bypassed.preset);
     CHECK(bypassed.diagnostics.empty());
@@ -5147,6 +5169,31 @@ TEST_CASE("the compiler accepts Mixed and Parallel but blocks feedback effect ro
     }
 }
 
+TEST_CASE("Utility live adoption and reset allocate no audio-thread memory")
+{
+    const GeneratedAssets assets;
+    auto document = graphEffect (
+        *graphDocument (0x02U), 1, preset::EffectType::UtilityGain);
+    document = graphEdit (*document, "Effect 1 Utility Gain", "0");
+    const auto before = compileRuntimePreset (*document, assets);
+    REQUIRE(before.preset);
+    document = graphEdit (*document, "Effect 1 Utility Gain", "1");
+    const auto after = compileRuntimePreset (*document, assets);
+    REQUIRE(after.preset);
+    PresetProcessor previous (*before.preset, 48000.0);
+    PresetProcessor next (*after.preset, 48000.0);
+    StereoBlock output;
+
+    allocationCount = 0;
+    countAllocations = true;
+    next.adoptVoicesFrom (previous);
+    next.processBlock (output, &graphNote, 1);
+    next.reset();
+    next.processBlock (output);
+    countAllocations = false;
+    CHECK(allocationCount == 0);
+}
+
 TEST_CASE("Utility Gain and output VCAs change output by the stored mappings")
 {
     const GeneratedAssets assets;
@@ -5160,7 +5207,8 @@ TEST_CASE("Utility Gain and output VCAs change output by the stored mappings")
     REQUIRE(quieter.preset);
     const auto changed = renderGraph (*quieter.preset);
     const auto expected = std::pow (10.0, (-100.0 + 136.0
-                                           * std::pow (0.25, 1.0 / 2.254249)) / 20.0);
+                                           * std::pow (
+                                               0.25, 1.0 / 2.254249334335327)) / 20.0);
     REQUIRE(hasAudio (unity.left));
     for (std::size_t sample = 0; sample < StereoBlock::frames; ++sample)
         CHECK(changed.left[sample] == doctest::Approx (expected * unity.left[sample]).epsilon (0.0001));
@@ -5170,6 +5218,56 @@ TEST_CASE("Utility Gain and output VCAs change output by the stored mappings")
     const auto vca = renderGraph (*outputGain.preset);
     CHECK(vca.left[graphNote.sampleOffset]
           == doctest::Approx (0.33387048 / 0.9920253 * unity.left[graphNote.sampleOffset]).epsilon (0.0001));
+}
+
+TEST_CASE("Utility Pan uses the quartic channel law and moves in the stored direction")
+{
+    const GeneratedAssets assets;
+    auto document = graphEffect (*graphDocument (0x02U, "0", "1", "0",
+        {{"Source 2 Pan", "-1"}}), 7, preset::EffectType::UtilityGain);
+    const auto center = compileRuntimePreset (*document, assets);
+    REQUIRE(center.preset);
+    const auto centered = renderGraph (*center.preset);
+    REQUIRE(hasAudio (centered.left));
+    REQUIRE_FALSE(hasAudio (centered.right));
+    const auto sample = std::find_if (
+        centered.left.begin(), centered.left.end(),
+        [] (float value) { return std::abs (value) > 0.001F; });
+    REQUIRE(sample != centered.left.end());
+    const auto sampleIndex =
+        static_cast<std::size_t> (sample - centered.left.begin());
+
+    const auto ratio = [] (const double pan)
+    {
+        constexpr double pi = 3.14159265358979323846;
+        const auto curve = [] (const double angle)
+        {
+            const auto squared = static_cast<float> (angle * angle);
+            return static_cast<float> (
+                1.0F - squared * (0.510187924F - 0.0425156616F * squared));
+        };
+        const auto angle = static_cast<float> (
+            ((static_cast<float> (pan) + 1.0F) * 0.5F) * static_cast<float> (pi * 0.5));
+        constexpr float centerAngle = 0.7853981633974483F;
+        return static_cast<double> (curve (angle) / curve (centerAngle));
+    };
+    const auto renderPan = [&] (const char* value)
+    {
+        const auto edited = graphEdit (*document, "Effect 7 Utility Pan", value);
+        const auto compiled = compileRuntimePreset (*edited, assets);
+        REQUIRE(compiled.preset);
+        return renderGraph (*compiled.preset);
+    };
+    const auto left = renderPan ("-0.5");
+    const auto right = renderPan ("0.5");
+    const auto end = renderPan ("1");
+    CHECK(left.left[sampleIndex]
+          == doctest::Approx (ratio (-0.5) * centered.left[sampleIndex]).epsilon (1e-6));
+    CHECK(right.left[sampleIndex]
+          == doctest::Approx (ratio (0.5) * centered.left[sampleIndex]).epsilon (1e-6));
+    CHECK(std::abs (left.left[sampleIndex]) > std::abs (centered.left[sampleIndex]));
+    CHECK(std::abs (right.left[sampleIndex]) < std::abs (centered.left[sampleIndex]));
+    CHECK(std::abs (end.left[sampleIndex]) < 1e-6F);
 }
 
 TEST_CASE("Utility applies width before output selection and phase")
