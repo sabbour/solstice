@@ -127,6 +127,19 @@ struct ModelDistortionConfig
     float dryWet = 1.0F;
 };
 
+/** Copied Flanger settings in preset units. Any thread can copy them without failure. */
+struct FlangerConfig
+{
+    float rate = 0.4099999964237213F;
+    float depth = 0.25F;
+    float position = 0.300000011920929F;
+    float feedback = 0.6499999761581421F;
+    float stereoWidth = 1.0F;
+    float phase = 0.0F;
+    bool mode = false;
+    float dryWet = 0.5F;
+};
+
 /** One compiled Room Reverb setting group. Any thread can copy it without failure. */
 struct RoomReverbConfig
 {
@@ -223,6 +236,7 @@ struct EffectSlotConfig
     ChorusConfig chorus;
     CompressorConfig compressor;
     ModelDistortionConfig modelDistortion;
+    FlangerConfig flanger;
 };
 
 /**
@@ -245,7 +259,7 @@ struct SimpleDelayStoragePlan
 };
 
 /**
- * Plans all Simple, Model, and Grain Delay storage at one sample rate. It allocates no memory.
+ * Plans all Simple, Model, Grain Delay, and Flanger storage at one sample rate. It allocates no memory.
  * The sample rate clamps to the processor limits. A false plan names the first slot over the rack budget.
  */
 [[nodiscard]] SimpleDelayStoragePlan planSimpleDelayStorage (
