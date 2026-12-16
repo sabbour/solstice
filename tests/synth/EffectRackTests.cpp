@@ -1139,9 +1139,17 @@ TEST_CASE("Model Delay tape removes shared DC from the stereo return")
     LaneBuffer<1100> lanes;
     lanes.fx1Left[0] = 0.1F;
     settledModelDelay (config, lanes);
-    CHECK(lanes.fx1Left[1019] == 0.0F);
+    CHECK(std::abs (lanes.fx1Left[1019]) < 1.0e-8F);
     CHECK(lanes.fx1Left[1020] > 0.0F);
     CHECK(lanes.fx1Right[1020] < 0.0F);
+
+    // At a half-frame offset the cubic read has a small negative leading lobe.
+    effect.delay.length.fill (0.01 + 0.5 / 96000.0);
+    lanes = {};
+    lanes.fx1Left[0] = 0.1F;
+    settledModelDelay (config, lanes);
+    CHECK(lanes.fx1Left[1019] < -1.0e-5F);
+    CHECK(lanes.fx1Left[1021] > 0.0F);
 }
 
 TEST_CASE("Model Delay applies measured Input Gain softening")
