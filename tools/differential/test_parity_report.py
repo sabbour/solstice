@@ -482,8 +482,39 @@ class ParityRunTests(unittest.TestCase):
         changed_counts = copy.deepcopy(campaign)
         changed_counts["statusCounts"]["audible-pass"] -= 1
         changed_counts["statusCounts"]["metric-pass"] += 1
-        with self.assertRaisesRegex(ValueError, "status counts changed"):
+        with self.assertRaisesRegex(ValueError, "statusCounts do not match"):
             parity_run.validate_campaign(changed_counts)
+
+        swapped = copy.deepcopy(campaign)
+        audible = next(
+            case for case in swapped["cases"] if case["status"] == "audible-pass")
+        metric = next(
+            case for case in swapped["cases"] if case["status"] == "metric-pass")
+        audible["status"], metric["status"] = metric["status"], audible["status"]
+        with self.assertRaisesRegex(ValueError, "frozen Foundation reference"):
+            parity_run.validate_campaign(swapped)
+
+        changed_input = copy.deepcopy(campaign)
+        changed_input["cases"][0]["preset"]["sha256"] = "F" * 64
+        with self.assertRaisesRegex(ValueError, "frozen Foundation reference"):
+            parity_run.validate_campaign(changed_input)
+
+        dirty = copy.deepcopy(campaign)
+        dirty["provenance"]["sourceDirty"] = True
+        with self.assertRaisesRegex(ValueError, "clean source tree"):
+            parity_run.validate_campaign(dirty)
+
+        missing_live_repeats = copy.deepcopy(campaign)
+        missing_live_repeats["provenance"]["sourceRevision"] = "D" * 40
+        missing_master = next(
+            case for case in missing_live_repeats["cases"]
+            if case["id"] == "global-master-level")
+        missing_master["readback"]["performance"].update({
+            "masterParameterId": 1335647034,
+            "masterParameterName": "Volume",
+        })
+        with self.assertRaisesRegex(ValueError, "repeat 1"):
+            parity_run.validate_campaign(missing_live_repeats)
 
         missing_provenance = copy.deepcopy(campaign)
         del missing_provenance["provenance"]
@@ -499,6 +530,48 @@ class ParityRunTests(unittest.TestCase):
         changed_reference["anchors"][0]["engines"]["equator2"]["vst3Sha256"] = "E" * 64
         with self.assertRaisesRegex(ValueError, "within the campaign"):
             parity_run.validate_campaign(changed_reference)
+
+    def test_attack_slope_campaign_keeps_its_amp_envelope_control(self):
+        source = json.loads(CAMPAIGN_42.read_text(encoding="utf-8"))
+        output = next(
+            case for case in source["cases"]
+            if case["id"] == "modulation-amp-envelope-output")
+        campaign = copy.deepcopy(source)
+        campaign["cases"] = [copy.deepcopy(output), copy.deepcopy(output)]
+        campaign["cases"][1]["id"] = "modulation-amp-envelope-attack-slope"
+        campaign["cases"][1]["controlCaseId"] = "modulation-amp-envelope-output"
+        campaign["caseCount"] = 2
+        campaign["statusCounts"] = {}
+        parity_run.validate_campaign(campaign, filtered=True)
+
+        reversed_rows = copy.deepcopy(campaign)
+        reversed_rows["cases"].reverse()
+        with self.assertRaisesRegex(ValueError, "control first"):
+            parity_run.validate_campaign(reversed_rows, filtered=True)
+
+    def test_master_campaign_requires_each_live_volume_repeat(self):
+        source = json.loads(CAMPAIGN_42.read_text(encoding="utf-8"))
+        master = copy.deepcopy(next(
+            case for case in source["cases"]
+            if case["id"] == "global-master-level"))
+        campaign = copy.deepcopy(source)
+        campaign["cases"] = [master]
+        campaign["anchors"] = source["anchors"][:2]
+        campaign["caseCount"] = 1
+        campaign["statusCounts"] = {}
+        with self.assertRaisesRegex(ValueError, "repeat 1"):
+            parity_run.validate_campaign(campaign, filtered=True)
+
+        expected = {
+            "macro1": 0.0, "macro2": 0.0, "macro3": 0.0,
+            "macro4": 0.0, "macro5": 0.0, "master": 0.5,
+            "masterAvailable": True,
+            "masterParameterId": 1335647034,
+            "masterParameterName": "Volume",
+        }
+        for run in master["runs"]["equator2"]:
+            run["performance"] = copy.deepcopy(expected)
+        parity_run.validate_campaign(campaign, filtered=True)
 
     def test_full_campaign_requires_all_expected_wav_pairs(self):
         campaign = json.loads(CAMPAIGN_42.read_text(encoding="utf-8"))

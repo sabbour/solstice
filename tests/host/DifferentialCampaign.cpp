@@ -553,8 +553,11 @@ void judgeBatch (BatchResult& batch)
             result.firstFailure = "At least one load-history anchor did not produce valid audible repeats.";
             continue;
         }
-        auto judgement = judgeCase (*result.measurement, batch.equator2History,
-                                    batch.solsticeHistory);
+        const auto master = completed.definition.id == "global-master-level";
+        auto judgement = judgeCase (
+            *result.measurement,
+            master ? History {} : batch.equator2History,
+            master ? History {} : batch.solsticeHistory);
         result.status = judgement.status;
         result.firstFailureStage = judgement.stage;
         result.firstFailure = judgement.message;
@@ -621,10 +624,20 @@ BatchResult executeBatch (const std::vector<DifferentialCase>& manifest,
 {
     BatchResult batch;
     batch.cases.reserve (manifest.size());
+    std::optional<CaseResult> masterResult;
+    const auto master = std::find_if (
+        manifest.begin(), manifest.end(),
+        [] (const auto& item) { return item.id == "global-master-level"; });
     batch.anchors.push_back ({0, runCase (anchorCase(), executor)});
+    if (master != manifest.end())
+        masterResult = runCase (*master, executor);
     for (const auto& definition : manifest)
     {
-        batch.cases.push_back ({definition, runCase (definition, executor)});
+        batch.cases.push_back ({
+            definition,
+            masterResult && definition.id == "global-master-level"
+                ? std::move (*masterResult)
+                : runCase (definition, executor)});
         if (batch.cases.size() % anchorInterval == 0 && batch.cases.size() < manifest.size())
             batch.anchors.push_back ({batch.cases.size(), runCase (anchorCase(), executor)});
     }

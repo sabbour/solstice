@@ -40,9 +40,9 @@ struct PerformanceParameters
 };
 
 /**
- * Finds the six performance slots by exact parameter name.
+ * Finds the six performance slots by exact public name and native ID.
  * The function borrows the parameter list and owns the result.
- * The message thread calls it. A missing name returns an error.
+ * The message thread calls it. A missing identity returns an error.
  */
 [[nodiscard]] PerformanceParameters findPerformanceParameters (
     const ParameterResult& parameters);

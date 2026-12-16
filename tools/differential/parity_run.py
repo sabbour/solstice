@@ -18,6 +18,7 @@ MP3 or public bundle. Do not publish the files.
 
 import argparse
 import collections
+import copy
 import datetime
 import hashlib
 import json
@@ -45,6 +46,9 @@ EFFECT_FIXTURE_PATH = (
 ROOM_PAIRED_FIXTURE_PATH = (
     REPO / "test-data/equator2-2.0.11/evidence"
     / "equator2-differential-effects/room-reverb-paired-fixtures.json")
+FOUNDATION_REFERENCE_PATH = (
+    REPO / "test-data/equator2-2.0.11/evidence"
+    / "equator2-differential-symmetric-42.json")
 EXPECTED_CASE_IDS = (
     "source-wavetable-digital",
     "source-sampler-nylon-guitar",
@@ -88,6 +92,10 @@ EXPECTED_CASE_IDS = (
     "mpe-glide-source-pitch",
     "global-preset-level",
     "global-master-level",
+)
+EXPECTED_ATTACK_SLOPE_CASE_IDS = (
+    "modulation-amp-envelope-output",
+    "modulation-amp-envelope-attack-slope",
 )
 EXPECTED_CHORUS_CASE_IDS = (
     "Chorus/slot-1/Effect 1 Type/4",
@@ -267,6 +275,100 @@ def campaign_provenance(executable):
     }
 
 
+def foundation_reference():
+    return json.loads(FOUNDATION_REFERENCE_PATH.read_text(encoding="utf-8"))
+
+
+def foundation_status_counts(cases):
+    counts = {name: 0 for name in EXPECTED_STATUS_COUNTS}
+    for case in cases:
+        status = case.get("status")
+        if status not in counts:
+            raise ValueError(f"{case.get('id')} has an unknown status.")
+        counts[status] += 1
+    return counts
+
+
+def normalized_readback(case):
+    readback = copy.deepcopy(case.get("readback") or {})
+    performance = readback.get("performance")
+    if isinstance(performance, dict):
+        performance.pop("masterParameterId", None)
+        performance.pop("masterParameterName", None)
+    return readback
+
+
+def validate_live_master_reads(master):
+    run_records = ((master.get("runs") or {}).get("equator2") or [])
+    expected_repeats = master.get("audio", {}).get("repeatsPerEngine")
+    if expected_repeats != 3 or len(run_records) != expected_repeats:
+        raise ValueError(
+            "global-master-level has no complete Studio Player repeat evidence.")
+    expected_live = {
+        "macro1": 0.0, "macro2": 0.0, "macro3": 0.0,
+        "macro4": 0.0, "macro5": 0.0, "master": 0.5,
+        "masterAvailable": True,
+        "masterParameterId": 1335647034,
+        "masterParameterName": "Volume",
+    }
+    for number, run in enumerate(run_records, 1):
+        live = (run.get("performance") or {}) if isinstance(run, dict) else {}
+        if live != expected_live:
+            raise ValueError(
+                f"global-master-level repeat {number} has no exact "
+                "Studio Player Volume readback.")
+
+
+def validate_foundation_reference(campaign):
+    reference = foundation_reference()
+    cases = campaign.get("cases") or []
+    expected = reference.get("cases") or []
+    if len(cases) != len(expected):
+        raise ValueError("The Foundation case count differs from the frozen reference.")
+    expected_by_id = {case.get("id"): case for case in expected}
+    if len(expected_by_id) != len(expected):
+        raise ValueError("The frozen Foundation reference has duplicate case IDs.")
+    identity_keys = (
+        "family", "status", "controlCaseId", "fieldIds", "source",
+        "stochastic", "stochasticSource", "preset", "assets", "midi", "audio",
+        "requested",
+    )
+    for case in cases:
+        expected_case = expected_by_id.get(case.get("id"))
+        if expected_case is None:
+            raise ValueError(f"{case.get('id')} is missing from the frozen reference.")
+        for key in identity_keys:
+            if case.get(key) != expected_case.get(key):
+                raise ValueError(
+                    f"{case['id']} changed {key} from the frozen Foundation reference.")
+        if (case.get("referenceEngine") != expected_case.get("referenceEngine")
+                or (case.get("engines") or {}).get("equator2")
+                != (expected_case.get("engines") or {}).get("equator2")):
+            raise ValueError(
+                f"{case['id']} changed its reference engine identity or binary hash.")
+        if normalized_readback(case) != normalized_readback(expected_case):
+            raise ValueError(
+                f"{case['id']} changed its requested state or live readback.")
+    master = next(
+        case for case in cases if case.get("id") == "global-master-level")
+    performance = ((master.get("readback") or {}).get("performance") or {})
+    if (performance.get("masterAvailable") is not True
+            or performance.get("master") != 0.5
+            or not math.isfinite(performance.get("master", math.nan))):
+        raise ValueError(
+            "global-master-level has no finite Studio Player Volume readback at 0.5.")
+    identity = (performance.get("masterParameterId"),
+                performance.get("masterParameterName"))
+    fresh = campaign.get("provenance") != reference.get("provenance")
+    if (fresh and identity != (1335647034, "Volume")
+            or not fresh and any(value is not None for value in identity)
+            and identity != (1335647034, "Volume")):
+        raise ValueError(
+            "global-master-level records the wrong Studio Player Volume identity.")
+    if fresh:
+        validate_live_master_reads(master)
+
+
 def validate_campaign(campaign, filtered=False):
     cases = campaign.get("cases")
     anchors = campaign.get("anchors")
@@ -293,8 +395,15 @@ def validate_campaign(campaign, filtered=False):
     chorus = ids == list(EXPECTED_CHORUS_CASE_IDS)
     room_reverb = ids == list(EXPECTED_ROOM_REVERB_CASE_IDS)
     model_distortion = ids == list(EXPECTED_MODEL_DISTORTION_CASE_IDS)
-    allowed = (set(EXPECTED_CASE_IDS) | set(EXPECTED_CHORUS_CASE_IDS)
-               | set(EXPECTED_ROOM_REVERB_CASE_IDS)
+    attack_slope = ids == list(EXPECTED_ATTACK_SLOPE_CASE_IDS)
+    if "modulation-amp-envelope-attack-slope" in ids:
+        if ("modulation-amp-envelope-output" not in ids
+                or ids.index("modulation-amp-envelope-output")
+                > ids.index("modulation-amp-envelope-attack-slope")):
+            raise ValueError(
+                "The Attack Slope campaign does not keep its Amp Envelope control first.")
+    allowed = (set(EXPECTED_CASE_IDS) | set(EXPECTED_ATTACK_SLOPE_CASE_IDS)
+               | set(EXPECTED_CHORUS_CASE_IDS) | set(EXPECTED_ROOM_REVERB_CASE_IDS)
                | set(EXPECTED_MODEL_DISTORTION_CASE_IDS))
     if any(case_id not in allowed for case_id in ids):
         raise ValueError("The campaign has an unknown case ID.")
@@ -326,10 +435,10 @@ def validate_campaign(campaign, filtered=False):
             raise ValueError(
                 f"{case['id']} does not record its exact reference engine identity.")
     master_cases = [case for case in cases if case.get("id") == "global-master-level"]
-    if master_cases and (
-            master_cases[0].get("status") != "metric-pass"
-            or master_cases[0].get("controlCaseId")):
-        raise ValueError("global-master-level needs a Studio Player control to be audible.")
+    if master_cases and master_cases[0].get("status") != "metric-pass":
+        raise ValueError("global-master-level needs a Studio Player metric pass.")
+    if master_cases and master_cases[0].get("controlCaseId"):
+        raise ValueError("global-master-level must not use an Equator2 control.")
     for anchor in anchors:
         validate_identities(anchor)
         if anchor.get("referenceEngine") != "Equator2.vst3 2.5.2":
@@ -338,21 +447,32 @@ def validate_campaign(campaign, filtered=False):
     if any(not anchor.get("measured") for anchor in anchors):
         raise ValueError("The campaign has an unmeasured anchor.")
     if filtered:
+        if master_cases:
+            validate_live_master_reads(master_cases[0])
         if chorus and campaign.get("caseCount") != len(EXPECTED_CHORUS_CASE_IDS):
             raise ValueError("The Chorus campaign caseCount is not 13.")
+        if attack_slope and campaign.get("caseCount") != 2:
+            raise ValueError("The Attack Slope campaign caseCount is not 2.")
         if room_reverb:
             validate_room_reverb_campaign(campaign)
         if model_distortion:
             validate_model_distortion_campaign(campaign)
         return
+    provenance = campaign.get("provenance")
+    if provenance.get("sourceDirty") is not False:
+        raise ValueError("The full Foundation campaign needs a clean source tree.")
     if ids != list(EXPECTED_CASE_IDS):
         raise ValueError("The full campaign case IDs do not match the exact 42-case manifest.")
     if anchor_values != list(EXPECTED_ANCHORS):
         raise ValueError("The full campaign anchors do not match the exact positions.")
     if campaign.get("caseCount") != len(EXPECTED_CASE_IDS):
         raise ValueError("The full campaign caseCount is not 42.")
-    if campaign.get("statusCounts") != EXPECTED_STATUS_COUNTS:
+    recomputed = foundation_status_counts(cases)
+    if campaign.get("statusCounts") != recomputed:
+        raise ValueError("The full campaign statusCounts do not match its case rows.")
+    if recomputed != EXPECTED_STATUS_COUNTS:
         raise ValueError("The full campaign status counts changed from 28 audible, 13 metric, and 1 silence.")
+    validate_foundation_reference(campaign)
 
 
 def validate_index(index, campaign, filtered=False):
