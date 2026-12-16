@@ -122,7 +122,7 @@ The default Soundpack covers in [`assets/soundpack-covers/`](assets/soundpack-co
 
 ## Development model usage
 
-AI agents helped build Solstice.
+AI agents helped build Solstice over 90.18 agent compute hours.
 
 Snapshot: 2026-12-16. The percentages use AIU, the relative compute unit in the local session ledger. Agent hours sum model-request runtime and include overlapping agent work.
 
