@@ -133,4 +133,4 @@ Snapshot: 2026-12-16. The percentages use AIU, the relative compute unit in the 
 | <img src="assets/model-icons/gemini.svg" width="16" height="16" alt=""> Gemini | Gemini 4 Hydrogen | 5.75% | 1,997 | 0.451 B | 1.225 M | 0.430 B | 0 |
 | <img src="assets/model-icons/other.svg" width="16" height="16" alt=""> Other | Other models | 2.76% | 2,123 | 0.193 B | 1.292 M | 0.181 B | 7.891 M |
 
-The snapshot covers 38,978 model calls and 126,478.60 AIU across five local Solstice sessions.
+The snapshot covers 38,978 model calls across five local Solstice sessions.
