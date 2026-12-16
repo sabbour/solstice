@@ -12,6 +12,7 @@ add_library(solstice_editor STATIC
     PresetSave.cpp
     PresetSession.cpp
     PresetWiring.cpp
+    SoundpackTiles.cpp
     StructureProjection.cpp
     WavetableCatalog.cpp
     registrations/EffectsRegistration.cpp

@@ -35,6 +35,7 @@ struct LibraryScan
     ui::LibraryStatus status;
     std::uint64_t durationMilliseconds = 0;
     std::vector<std::int64_t> modifiedTicks;
+    std::vector<ui::PackTileModel> soundpacks;
 };
 
 /**
@@ -90,9 +91,13 @@ public:
     PresetLibrary(const PresetLibrary&) = delete;
     PresetLibrary& operator=(const PresetLibrary&) = delete;
 
-    /** Stores the roots and starts a read-only background scan. */
+    /**
+     * Stores the roots and starts a read-only background scan. A non-empty
+     * soundpacks root also gives Soundpack tiles from discoverSoundpackTiles.
+     */
     void scan(const std::filesystem::path& factoryPresets,
-              const std::filesystem::path& myPresets);
+              const std::filesystem::path& myPresets,
+              const std::filesystem::path& soundpacks = {});
     /** Starts a new scan with the stored roots. It does nothing before the first scan call. */
     void refresh();
 
@@ -124,6 +129,7 @@ private:
         std::uint64_t generation = 0;
         std::filesystem::path factoryPresets;
         std::filesystem::path myPresets;
+        std::filesystem::path soundpacks;
         std::shared_ptr<std::atomic<bool>> cancel;
     };
 
@@ -133,6 +139,7 @@ private:
     std::function<void()> changed_;
     std::filesystem::path factoryPresets_;
     std::filesystem::path myPresets_;
+    std::filesystem::path soundpacks_;
     std::optional<std::filesystem::path> loadedPath_;
     LibraryScan result_;
     std::vector<std::string> favorites_;

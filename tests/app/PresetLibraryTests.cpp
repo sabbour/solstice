@@ -1,8 +1,10 @@
 #include "PresetLibrary.h"
 #include "PresetSession.h"
+#include "SoundpackTiles.h"
 #include "Win.h"
 
 #include <doctest/doctest.h>
+#include <juce_graphics/juce_graphics.h>
 
 #include <Windows.h>
 
@@ -10,6 +12,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -99,6 +102,39 @@ std::vector<std::string> names(const std::vector<ui::PresetRowModel>& rows)
     for (const auto& row : rows)
         values.push_back(row.name);
     return values;
+}
+
+// Writes a 40 x 80 image with a top band, a middle band, and a bottom band.
+std::string bandedImage(juce::ImageFileFormat& format, juce::Colour top, juce::Colour middle)
+{
+    juce::Image image(juce::Image::RGB, 40, 80, true, juce::SoftwareImageType());
+    image.clear(image.getBounds(), juce::Colours::black);
+    image.clear({ 0, 0, 40, 20 }, top);
+    image.clear({ 0, 20, 40, 40 }, middle);
+    juce::MemoryOutputStream stream;
+    REQUIRE(format.writeImageToStream(image, stream));
+    return { static_cast<const char*>(stream.getData()), stream.getDataSize() };
+}
+
+std::string packManifest(const std::string& name, const std::string& engine, const std::string& cover)
+{
+    return "\xEF\xBB\xBF<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<SoundPack name=\"" + name
+        + "\" version=\"1.0.0\">\n" + cover + "\n<Presets><Preset engine=\"" + engine
+        + "\" name=\"One\" path=\"" + engine + "/Presets/One.equatorpreset\"/></Presets>\n</SoundPack>\n";
+}
+
+const ui::PackTileModel* tileNamed(const std::vector<ui::PackTileModel>& tiles, const std::string& name)
+{
+    const auto found = std::find_if(tiles.begin(), tiles.end(),
+        [&name](const ui::PackTileModel& tile) { return tile.name == name; });
+    return found == tiles.end() ? nullptr : &*found;
+}
+
+bool closeTo(juce::Colour actual, juce::Colour expected)
+{
+    return std::abs(actual.getRed() - expected.getRed()) < 40
+        && std::abs(actual.getGreen() - expected.getGreen()) < 40
+        && std::abs(actual.getBlue() - expected.getBlue()) < 40;
 }
 
 class DispatchQueue
@@ -474,4 +510,127 @@ TEST_CASE("PresetSession exposes the resolved factory root")
     app::PresetSession session(root);
 
     CHECK(session.factoryRoot() == solstice::win::resolveFinalPath(root).path);
+}
+
+TEST_CASE("Soundpack tiles read the pack name and cover art and skip bad art without a failure")
+{
+    TempDirectory directory("soundpacks");
+    const auto root = directory.path() / "Soundpacks";
+    juce::JPEGImageFormat jpeg;
+    juce::PNGImageFormat png;
+    const auto red = juce::Colour(220, 30, 30);
+    const auto blue = juce::Colour(30, 30, 220);
+    const auto green = juce::Colour(30, 200, 30);
+
+    // A Unicode name with spaces, a backslash path, an upper-case extension, and a square Crop.
+    const auto unicode = root / std::filesystem::u8path(u8"Pack \u00DCn\u00EFcode");
+    write(unicode / std::filesystem::u8path(u8"CoverArt/\u00DCn Cover.JPG"), bandedImage(jpeg, red, blue));
+    write(unicode / "pack.manifest", packManifest(u8"\u00DCn\u00EFcode Pack", "Equator",
+        u8"<CoverArt mainPath=\"CoverArt\\\u00DCn Cover.JPG\"><Crop x=\"0\" y=\"0\" width=\"40\" height=\"25\"/>"
+        u8"<Crop x=\"0\" y=\"0\" width=\"40\" height=\"40\"/></CoverArt>"));
+
+    // An absolute path in the pack folder, a PNG file, and no Crop, so the art is the center square.
+    const auto absolute = root / "Absolute";
+    const auto absoluteArt = absolute / "Art" / "Cover.PNG";
+    write(absoluteArt, bandedImage(png, red, green));
+    write(absolute / "Absolute.MANIFEST", packManifest("Absolute Pack", "Equator2",
+        "<CoverArt mainPath=\"" + absoluteArt.u8string() + "\"/>"));
+
+    // A main image that does not decode falls back to the thumbnail.
+    const auto fallback = root / "Fallback";
+    write(fallback / "CoverArt" / "main.jpg", "not an image");
+    write(fallback / "CoverArt" / "thumb.png", bandedImage(png, blue, red));
+    write(fallback / "pack.manifest", packManifest("Fallback Pack", "Equator",
+        "<CoverArt mainPath=\"CoverArt/main.jpg\" thumbnailPath=\"CoverArt/thumb.png\"/>"));
+
+    // Paths outside the pack folder and missing files give a tile with no art.
+    const auto outside = root / "Outside";
+    write(outside / "pack.manifest", packManifest("Outside Pack", "Equator",
+        "<CoverArt mainPath=\"../Absolute/Art/Cover.PNG\" thumbnailPath=\"" + absoluteArt.u8string() + "\"/>"));
+    const auto missing = root / "Missing";
+    write(missing / "pack.manifest", packManifest("Missing Pack", "Equator",
+        "<CoverArt mainPath=\"CoverArt/None.jpg\"/>"));
+
+    // Packs with no Equator presets, no manifest, or a bad manifest give no tile.
+    write(root / "Cypher" / "pack.manifest", packManifest("Cypher Pack", "Cypher2",
+        "<CoverArt mainPath=\"CoverArt/c.jpg\"/>"));
+    REQUIRE(std::filesystem::create_directories(root / "Empty"));
+    write(root / "Broken" / "pack.manifest", "<SoundPack name=\"Broken\"");
+
+    const std::atomic<bool> cancel { false };
+    const auto tiles = solstice::editor::discoverSoundpackTiles(root, cancel);
+    CHECK(tiles.size() == 5);
+
+    const auto* named = tileNamed(tiles, u8"\u00DCn\u00EFcode Pack");
+    REQUIRE(named != nullptr);
+    CHECK(named->soundpack);
+    REQUIRE(named->art.isValid());
+    CHECK(named->art.getWidth() == 40);
+    CHECK(named->art.getHeight() == 40);
+    CHECK(closeTo(named->art.getPixelAt(20, 5), red));
+    CHECK(closeTo(named->art.getPixelAt(20, 35), blue));
+
+    const auto* placed = tileNamed(tiles, "Absolute Pack");
+    REQUIRE(placed != nullptr);
+    REQUIRE(placed->art.isValid());
+    CHECK(closeTo(placed->art.getPixelAt(20, 5), green));
+    CHECK(closeTo(placed->art.getPixelAt(20, 35), green));
+
+    const auto* thumbnail = tileNamed(tiles, "Fallback Pack");
+    REQUIRE(thumbnail != nullptr);
+    REQUIRE(thumbnail->art.isValid());
+    CHECK(closeTo(thumbnail->art.getPixelAt(20, 20), red));
+
+    for (const auto* name : { "Outside Pack", "Missing Pack" })
+    {
+        CAPTURE(name);
+        const auto* tile = tileNamed(tiles, name);
+        REQUIRE(tile != nullptr);
+        CHECK_FALSE(tile->art.isValid());
+    }
+    CHECK(solstice::editor::discoverSoundpackTiles(directory.path() / "None", cancel).empty());
+}
+
+TEST_CASE("Browser pack tiles merge Factory collections with installed Soundpacks")
+{
+    TempDirectory directory("pack-tiles");
+    const auto root = directory.path() / "Soundpacks";
+    juce::PNGImageFormat png;
+    write(root / "Shared" / "pack.manifest", packManifest("Shared", "Equator2",
+        "<CoverArt mainPath=\"art.png\"/>"));
+    write(root / "Shared" / "art.png", bandedImage(png, juce::Colours::red, juce::Colours::red));
+    write(root / "Only" / "pack.manifest", packManifest("Only Pack", "Equator", ""));
+
+    DispatchQueue dispatch;
+    app::PresetLibraryOptions options;
+    options.dispatch = [&dispatch](std::function<void()> callback) {
+        dispatch.dispatch(std::move(callback));
+    };
+    options.scan = [](const auto&, const auto&, const auto&) {
+        app::LibraryScan result;
+        ui::PresetRowModel row;
+        row.id = "a";
+        row.name = "A";
+        row.location = ui::PresetLocation::Factory;
+        row.collection = "Shared";
+        result.rows.push_back(row);
+        row.id = "b";
+        row.collection = "Artist";
+        result.rows.push_back(row);
+        return result;
+    };
+    app::PresetLibrary library(std::move(options));
+    library.scan(directory.path(), directory.path(), root);
+    dispatch.runNext();
+
+    const auto packs = library.browserModel({}).packs;
+    REQUIRE(packs.size() == 3);
+    CHECK(packs[0].name == "Artist");
+    CHECK_FALSE(packs[0].soundpack);
+    CHECK_FALSE(packs[0].art.isValid());
+    CHECK(packs[1].name == "Only Pack");
+    CHECK(packs[1].soundpack);
+    CHECK(packs[2].name == "Shared");
+    CHECK_FALSE(packs[2].soundpack);
+    CHECK(packs[2].art.isValid());
 }

@@ -19,6 +19,7 @@ struct EditorPaths
     std::filesystem::path myPresets;
     std::filesystem::path favorites;
     std::filesystem::path playlists;
+    std::filesystem::path soundpacks;
 };
 
 /** A file choice requested by the editor. */
@@ -55,8 +56,10 @@ struct EditorPlatform
  * Returns the shared file locations with myPresets. factoryPresets stays
  * empty, so PresetSession uses the default Equator2 factory root. favorites is
  * LocalAppData\Solstice\favorites.json and playlists is
- * Documents\ROLI\Equator2\Playlists. A missing known folder gives empty
- * favorites and playlists paths, so the editor has no collections. Call it on
+ * Documents\ROLI\Equator2\Playlists. soundpacks is the installed Soundpacks
+ * folder that gives the pack tiles. A missing known folder gives empty
+ * favorites and playlists paths, so the editor has no collections, and an
+ * empty soundpacks path, so the browser shows no Soundpack tiles. Call it on
  * the message thread. Allocation can throw an exception.
  */
 EditorPaths standardEditorPaths(std::filesystem::path myPresets);

@@ -49,7 +49,8 @@ inline ui::PresetBrowserModel presetBrowserLibrary()
     using ui::PresetAccess;
     using ui::PresetLocation;
     ui::PresetBrowserModel library;
-    library.collections = { "Factory", "Glass Keys", "Night Signals", "Low Tides", "Paper Drums", "Wide Air" };
+    for (const auto* name : { "Factory", "Glass Keys", "Night Signals", "Low Tides", "Paper Drums", "Wide Air" })
+        library.packs.push_back({ name, {}, false });
     for (const auto* name : { "Afterglow Pad", "Bright Pluck", "Cello Swell", "Deep Sub", "Echo Bells", "Field Choir",
                               "Glass Bow", "Harbor Lead" })
         library.rows.push_back(presetBrowserRow(name, PresetLocation::User, PresetAccess::Editable));

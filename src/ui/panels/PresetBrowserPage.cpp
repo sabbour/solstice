@@ -177,8 +177,11 @@ public:
         setMouseClickGrabsKeyboardFocus(false);
     }
 
-    void setPack(const juce::String& name, bool selected)
+    void setPack(const juce::String& name, const juce::Image& art, bool selected)
     {
+        if (art_ != art)
+            repaint();
+        art_ = art;
         setButtonText(name);
         setTitle(name);
         setComponentID("browser.pack." + name);
@@ -197,10 +200,19 @@ public:
         graphics.setColour(fill);
         graphics.fillRoundedRectangle(area, tokens::size::equator2TileRadius);
 
-        // The art well. The app sends no art yet, so the well shows the display color.
+        // The art well. A pack with no art shows the display color.
         const auto art = area.withHeight(area.getWidth()).reduced(static_cast<float>(tokens::space::xs));
+        const auto artRadius = tokens::size::equator2TileRadius - static_cast<float>(tokens::space::xs);
         graphics.setColour(colour(tokens::colour::display));
-        graphics.fillRoundedRectangle(art, tokens::size::equator2TileRadius - static_cast<float>(tokens::space::xs));
+        graphics.fillRoundedRectangle(art, artRadius);
+        if (art_.isValid())
+        {
+            juce::Graphics::ScopedSaveState state(graphics);
+            juce::Path well;
+            well.addRoundedRectangle(art, artRadius);
+            graphics.reduceClipRegion(well);
+            graphics.drawImage(art_, art, juce::RectanglePlacement::fillDestination);
+        }
 
         graphics.setColour(colour(getToggleState() ? tokens::colour::primaryInk : tokens::colour::hairline));
         graphics.drawRoundedRectangle(area, tokens::size::equator2TileRadius, tokens::size::hairline);
@@ -210,6 +222,9 @@ public:
         drawText(graphics, getButtonText(), name.reduced(tokens::space::xs, 0), tokens::type::coverName,
                  juce::Justification::centred);
     }
+
+private:
+    juce::Image art_;
 };
 
 /** The drag handle of one playlist entry. A vertical drag asks to move the entry by whole rows. */
@@ -1150,9 +1165,9 @@ void PresetBrowserPage::update()
 
     // Library tiles. The search text narrows the tiles.
     std::size_t shown = 0;
-    for (const auto& collection : model_.library.collections)
+    for (const auto& packModel : model_.library.packs)
     {
-        const auto name = toString(collection);
+        const auto name = toString(packModel.name);
         if (parts.packSearch.isNotEmpty() && !name.containsIgnoreCase(parts.packSearch))
             continue;
         auto& tile = pooled(parts.tiles, shown, [this](PackTile& item, std::size_t)
@@ -1166,7 +1181,7 @@ void PresetBrowserPage::update()
                                     sendQuery(std::move(next));
                                 };
                             });
-        tile.setPack(name, hasValue(query.collections, collection));
+        tile.setPack(name, packModel.art, hasValue(query.collections, packModel.name));
         tile.setVisible(true);
         ++shown;
     }
@@ -1302,7 +1317,11 @@ void PresetBrowserPage::updateRows()
     }
 
     const auto& query = model_.library.query;
-    const auto outside = hasValue(query.locations, PresetLocation::Soundpacks) || hasValue(query.engines, PresetEngine::Equator);
+    const auto& packs = model_.library.packs;
+    const auto soundpackSelected = std::any_of(packs.begin(), packs.end(), [&query](const auto& pack)
+                                               { return pack.soundpack && hasValue(query.collections, pack.name); });
+    const auto outside = soundpackSelected || hasValue(query.locations, PresetLocation::Soundpacks)
+                      || hasValue(query.engines, PresetEngine::Equator);
     parts.empty.setText(outside ? "Soundpacks and Equator 1 presets are outside the library."
                                 : "No presets match the filters.");
     parts.empty.setVisible(rows.empty());

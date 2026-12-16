@@ -454,3 +454,22 @@ TEST_CASE("Escape in the pack filter field shows the pack tiles of the text from
     CHECK(editor->getText().isEmpty());
     CHECK(visibleTiles() == all);
 }
+TEST_CASE("A pack tile shows its cover art, and a pack with no art shows the empty well")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    Fixture fixture("browser");
+    auto model = fixture.page.model();
+    juce::Image art(juce::Image::ARGB, 8, 8, true, juce::SoftwareImageType());
+    art.clear(art.getBounds(), juce::Colours::red);
+    model.library.packs = { { "Art Pack", art, true }, { "Plain Pack", {}, false } };
+    fixture.page.setModel(model);
+
+    const auto wellCentre = [](juce::Component& tile)
+    {
+        REQUIRE(tile.getWidth() > 0);
+        const auto image = tile.createComponentSnapshot(tile.getLocalBounds(), true, 1.0f);
+        return image.getPixelAt(tile.getWidth() / 2, tile.getWidth() / 2);
+    };
+    CHECK(wellCentre(find(fixture.page, "browser.pack.Art Pack")) == juce::Colours::red);
+    CHECK(wellCentre(find(fixture.page, "browser.pack.Plain Pack")) != juce::Colours::red);
+}
