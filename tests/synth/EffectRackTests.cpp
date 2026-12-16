@@ -5,7 +5,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
 #include <memory>
+#include <set>
+#include <string_view>
 #include <tuple>
 #include <utility>
 
@@ -255,6 +258,131 @@ TEST_CASE("Compressor applies both gains and soft clipping before the dry mix")
         CHECK(lanes.fx2Left.front() == doctest::Approx (0.125 + mix * (0.9999843 - 0.125)));
         CHECK(lanes.fx2Right.front() == doctest::Approx (-0.01 - mix * 0.298947));
     }
+}
+
+TEST_CASE("Model Distortion maps all 25 kinds and keeps zero mix exact")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& slot = config.slots[0];
+    slot.type = EffectType::ModelDistortion;
+    slot.enabled = true;
+    slot.modelDistortion.drive = 0.75F;
+    slot.modelDistortion.inputGain = 0.8F;
+    slot.modelDistortion.outputGain = 0.7F;
+    std::array<std::array<float, 512>, 25> outputs {};
+    for (int kind = 0; kind < 25; ++kind)
+    {
+        CAPTURE(kind);
+        slot.modelDistortion.kind = kind;
+        LaneBuffer<512> input;
+        sine (input.fx1Left, 311.0, 48000.0);
+        sine (input.fx1Right, 997.0, 48000.0);
+        process (config, input);
+        outputs[static_cast<std::size_t> (kind)] = input.fx1Left;
+        CHECK(hasAudio (input.fx1Left));
+        CHECK(std::all_of (
+            input.fx1Left.begin(), input.fx1Left.end(),
+            [] (float value) { return std::isfinite (value); }));
+        CHECK(std::all_of (
+            input.fx1Right.begin(), input.fx1Right.end(),
+            [] (float value) { return std::isfinite (value); }));
+    }
+    std::set<std::size_t> fingerprints;
+    for (const auto& output : outputs)
+        fingerprints.insert (std::hash<std::string_view> {} (
+            std::string_view (reinterpret_cast<const char*> (output.data()),
+                              output.size() * sizeof (float))));
+    CHECK(fingerprints.size() >= 20);
+
+    slot.modelDistortion.kind = 24;
+    slot.modelDistortion.dryWet = 0.0F;
+    LaneBuffer<512> dry;
+    sine (dry.fx1Left, 433.0, 48000.0);
+    sine (dry.fx1Right, 733.0, 48000.0);
+    const auto expected = dry;
+    process (config, dry);
+    CHECK(dry.fx1Left == expected.fx1Left);
+    CHECK(dry.fx1Right == expected.fx1Right);
+}
+
+TEST_CASE("Model Distortion controls are audible and reset preserves the warm state")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& slot = config.slots[0];
+    slot.type = EffectType::ModelDistortion;
+    slot.enabled = true;
+    slot.modelDistortion.kind = 2;
+    slot.modelDistortion.drive = 0.8F;
+    slot.modelDistortion.inputGain = 0.6F;
+    slot.modelDistortion.outputGain = 0.8F;
+    LaneBuffer<1024> source;
+    sine (source.fx1Left, 220.0, 48000.0);
+    sine (source.fx1Right, 661.0, 48000.0);
+
+    const auto render = [&] (const EffectRackConfig& selected)
+    {
+        auto lanes = source;
+        process (selected, lanes);
+        return lanes;
+    };
+    const auto baseline = render (config);
+    for (const auto control : {0, 1, 2, 3, 4, 5})
+    {
+        auto changed = config;
+        auto& model = changed.slots[0].modelDistortion;
+        if (control == 0) model.drive = 0.1F;
+        if (control == 1) model.lowCut = 0.45F;
+        if (control == 2) model.highCut = 0.55F;
+        if (control == 3) model.inputGain = 0.4F;
+        if (control == 4) model.outputGain = 0.45F;
+        if (control == 5) model.dryWet = 0.25F;
+        const auto output = render (changed);
+        CHECK(output.fx1Left != baseline.fx1Left);
+        CHECK(output.fx1Right != baseline.fx1Right);
+    }
+    for (const auto mix : {0.5F, 1.0F})
+    {
+        auto lowGain = config;
+        auto& low = lowGain.slots[0].modelDistortion;
+        low.dryWet = mix;
+        low.outputGain = 0.45F;
+        auto highGain = lowGain;
+        highGain.slots[0].modelDistortion.outputGain = 0.8F;
+        CHECK(render (lowGain).fx1Left != render (highGain).fx1Left);
+    }
+
+    slot.modelDistortion.kind = 6;
+    auto whole = source, split = source;
+    EffectRack wholeRack (config), splitRack (config);
+    wholeRack.processBlock (
+        whole.fx1Left.data(), whole.fx1Right.data(),
+        whole.fx2Left.data(), whole.fx2Right.data(), whole.fx1Left.size());
+    splitRack.processBlock (
+        split.fx1Left.data(), split.fx1Right.data(),
+        split.fx2Left.data(), split.fx2Right.data(), 113);
+    splitRack.processBlock (
+        split.fx1Left.data() + 113, split.fx1Right.data() + 113,
+        split.fx2Left.data() + 113, split.fx2Right.data() + 113, 911);
+    CHECK(split.fx1Left == whole.fx1Left);
+    CHECK(split.fx1Right == whole.fx1Right);
+
+    EffectRack fresh (config), reset (config);
+    reset.processBlock (
+        split.fx1Left.data(), split.fx1Right.data(),
+        split.fx2Left.data(), split.fx2Right.data(), 1024);
+    reset.reset();
+    auto resetOutput = source;
+    auto freshOutput = source;
+    reset.processBlock (
+        resetOutput.fx1Left.data(), resetOutput.fx1Right.data(),
+        resetOutput.fx2Left.data(), resetOutput.fx2Right.data(), 1024);
+    fresh.processBlock (
+        freshOutput.fx1Left.data(), freshOutput.fx1Right.data(),
+        freshOutput.fx2Left.data(), freshOutput.fx2Right.data(), 1024);
+    CHECK(resetOutput.fx1Left == freshOutput.fx1Left);
+    CHECK(resetOutput.fx1Right == freshOutput.fx1Right);
 }
 
 TEST_CASE("Bitcrusher reduces sample rate and amplitude resolution")

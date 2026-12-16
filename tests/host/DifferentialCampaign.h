@@ -41,6 +41,7 @@ enum class CaseEffect
     Equalizer,
     Chorus,
     RoomReverb,
+    ModelDistortion,
     Filter,
     UtilityGain
 };

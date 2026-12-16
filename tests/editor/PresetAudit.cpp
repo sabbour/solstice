@@ -1,12 +1,14 @@
 #include "../host/LocalPreset.h"
 #include "LocalAssetResolver.h"
 #include "PresetLibrary.h"
+#include "RuntimePreset.h"
 #include "Win.h"
 
 #include <doctest/doctest.h>
 #include <juce_core/juce_core.h>
 
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 
 namespace
@@ -29,6 +31,7 @@ const char* errorName(Error error)
         case Error::UnsupportedEnvelopeRule: return "envelope";
         case Error::UnsupportedEnvelope2Rule: return "envelope";
         case Error::UnsupportedCurveShape: return "curve";
+        case Error::UnsupportedModulationRule: return "modulation-rule";
         case Error::UnsupportedRoute: return "route";
         case Error::DuplicateRoute: return "duplicate-route";
         case Error::RouteLimitExceeded: return "route-limit";
@@ -138,6 +141,41 @@ void audit(juce::var& row, const ui::PresetRowModel& entry, const synth::LocalAs
     const auto compiled = synth::compileRuntimePreset(*document, assets);
     if (!compiled.preset)
         object.setProperty("first", describe(*document, compiled.diagnostics.at(0)));
+    else if (entry.name == "Hybrid Bass")
+    {
+        const auto original = *document->bytes();
+        synth::PresetProcessor processor(*compiled.preset, 48000.0);
+        synth::StereoBlock output;
+        const synth::MidiEvent on {synth::MidiEvent::Type::NoteOn, 0, 60, 127};
+        const synth::MidiEvent off {synth::MidiEvent::Type::NoteOff, 0, 60, 0};
+        double peak = 0.0;
+        bool finite = true;
+        for (std::size_t block = 0; block < 128; ++block)
+        {
+            if (block == 0)
+                processor.processBlock(output, &on, 1);
+            else if (block == 48)
+                processor.processBlock(output, &off, 1);
+            else
+                processor.processBlock(output);
+            for (std::size_t frame = 0; frame < synth::StereoBlock::frames; ++frame)
+            {
+                finite = finite && std::isfinite(output.left[frame])
+                    && std::isfinite(output.right[frame]);
+                peak = std::max({peak,
+                    static_cast<double>(std::abs(output.left[frame])),
+                    static_cast<double>(std::abs(output.right[frame]))});
+            }
+        }
+        REQUIRE(finite);
+        REQUIRE(peak > 1.0 / 32768.0);
+        REQUIRE(*document->bytes() == original);
+        object.setProperty("renderPeak", peak);
+        object.setProperty("renderBlocks", 128);
+        object.setProperty("renderFinite", finite);
+        object.setProperty("renderAudible", peak > 1.0 / 32768.0);
+        object.setProperty("saveBytesUnchanged", true);
+    }
 
     // A reported route can differ from the first failure, or compile after a fix.
     for (const auto& [name, source, destination] : {

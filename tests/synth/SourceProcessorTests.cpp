@@ -4484,6 +4484,55 @@ TEST_CASE("the compiler models the measured Model Delay length load state")
     CHECK_FALSE(compiled.preset->effects.slots[0].delay.link);
 }
 
+TEST_CASE("the compiler reads Model Distortion settings and checks Kind")
+{
+    const GeneratedAssets assets;
+    auto document = graphEffect (*graphDocument(), 5, preset::EffectType::ModelDist);
+    document = graphEdit (*document, "Effect 5 Model Distortion Drive", "0.11");
+    document = graphEdit (*document, "Effect 5 Model Distortion Kind", "24");
+    document = graphEdit (*document, "Effect 5 Model Distortion Low Cut", "0.33");
+    document = graphEdit (*document, "Effect 5 Model Distortion High Cut", "0.44");
+    document = graphEdit (*document, "Effect 5 Model Distortion Input Gain", "0.55");
+    document = graphEdit (*document, "Effect 5 Model Distortion Output Gain", "0.66");
+    document = graphEdit (*document, "Effect 5 Model Distortion Dry / Wet", "0.77");
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE(compiled.preset);
+    const auto& model = compiled.preset->effects.slots[4].modelDistortion;
+    CHECK(model.drive == doctest::Approx (0.11F));
+    CHECK(model.kind == 24);
+    CHECK(model.lowCut == doctest::Approx (0.33F));
+    CHECK(model.highCut == doctest::Approx (0.44F));
+    CHECK(model.inputGain == doctest::Approx (0.55F));
+    CHECK(model.outputGain == doctest::Approx (0.66F));
+    CHECK(model.dryWet == doctest::Approx (0.77F));
+
+    for (const auto* invalidKind : {"-1", "1.5", "25"})
+    {
+        const auto invalid = graphEdit (*document, "Effect 5 Model Distortion Kind", invalidKind);
+        const auto rejected = compileRuntimePreset (*invalid, assets);
+        CHECK_FALSE(rejected.preset);
+        REQUIRE(rejected.diagnostics.size() == 1);
+        CHECK(rejected.diagnostics.front().error
+              == RuntimePresetError::UnsupportedEffectSetting);
+        CHECK(rejected.diagnostics.front().effectSlot == 5);
+        CHECK(rejected.diagnostics.front().field == "Effect 5 Model Distortion Kind");
+    }
+
+    const auto omitted = compileRuntimePreset (
+        *graphDocument (0x3FU, "1", "1", "0", {
+            {"Effect 5 Type", "12"}, {"Effect 5 Enabled", "1"}}),
+        assets);
+    REQUIRE(omitted.preset);
+    const auto& defaults = omitted.preset->effects.slots[4].modelDistortion;
+    CHECK(defaults.drive == 0.2F);
+    CHECK(defaults.kind == 2);
+    CHECK(defaults.lowCut == 1.0F);
+    CHECK(defaults.highCut == 0.0F);
+    CHECK(defaults.inputGain == doctest::Approx (0.3F));
+    CHECK(defaults.outputGain == doctest::Approx (0.9F));
+    CHECK(defaults.dryWet == 1.0F);
+}
+
 TEST_CASE("the compiler reports every unsupported active effect type and setting")
 {
     const GeneratedAssets assets;

@@ -177,6 +177,7 @@ target_compile_definitions(solstice_juce_headers
         JUCE_MODULE_AVAILABLE_juce_audio_utils=1
         JUCE_MODULE_AVAILABLE_juce_core=1
         JUCE_MODULE_AVAILABLE_juce_data_structures=1
+        JUCE_MODULE_AVAILABLE_juce_dsp=1
         JUCE_MODULE_AVAILABLE_juce_events=1
         JUCE_MODULE_AVAILABLE_juce_graphics=1
         JUCE_MODULE_AVAILABLE_juce_gui_basics=1
@@ -199,6 +200,7 @@ target_link_libraries(solstice_juce
         juce::juce_audio_processors
         juce::juce_audio_utils
         juce::juce_audio_formats
+        juce::juce_dsp
         juce::juce_gui_basics
         juce::juce_gui_extra
 )
