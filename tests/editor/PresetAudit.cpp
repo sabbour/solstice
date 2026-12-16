@@ -216,10 +216,16 @@ TEST_CASE("audit local factory and Soundpack presets")
     }
     REQUIRE_FALSE(scan.rows.empty());
     auto catalog = std::make_shared<synth::LocalAssetCatalog>();
+    const auto filter = juce::SystemStats::getEnvironmentVariable(
+        "SOLSTICE_PRESET_AUDIT_FILTER", {}).toStdString();
     std::ofstream out("presets.jsonl", std::ios::binary);
     REQUIRE(out.good());
+    std::size_t selected = 0;
     for (const auto& entry : scan.rows)
     {
+        if (!filter.empty() && entry.id.find(filter) == std::string::npos)
+            continue;
+        ++selected;
         INFO(entry.id);
         juce::var row(new juce::DynamicObject());
         auto& object = *row.getDynamicObject();
@@ -236,4 +242,5 @@ TEST_CASE("audit local factory and Soundpack presets")
     }
     out.close();
     REQUIRE(out.good());
+    REQUIRE(selected > 0);
 }

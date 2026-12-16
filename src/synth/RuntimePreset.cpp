@@ -1695,11 +1695,18 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             target = *random;
             baseSetting = runtime.sources[target].config.source != SourceType::Granular;
         }
-        else if (connection.source == "Macro:0" && (volume || connection.destination == "Filter 2:0"))
+        else if (const auto macro = macroSourceIndex (connection.source);
+                 macro && volume)
+        {
+            source = static_cast<RuntimeModulationSource> (
+                static_cast<int> (RuntimeModulationSource::Macro1) + *macro);
+            destination = RuntimeModulationDestination::SourceLevel;
+            target = *volume;
+        }
+        else if (connection.source == "Macro:0" && connection.destination == "Filter 2:0")
         {
             source = RuntimeModulationSource::Macro1;
-            destination = volume ? RuntimeModulationDestination::SourceLevel : RuntimeModulationDestination::Filter2Cutoff;
-            target = volume.value_or (0);
+            destination = RuntimeModulationDestination::Filter2Cutoff;
         }
         else if (connection.source == "Macro:1" && (rate || size))
         {
@@ -1737,10 +1744,11 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             destination = RuntimeModulationDestination::SourceCoarse;
             target = *targetSource;
         }
-        else if (const auto macro = macroSourceIndex (connection.source); macro && targetSource)
+        else if (const auto pitchMacro = macroSourceIndex (connection.source);
+                 pitchMacro && targetSource)
         {
             source = static_cast<RuntimeModulationSource> (
-                static_cast<int> (RuntimeModulationSource::Macro1) + *macro);
+                static_cast<int> (RuntimeModulationSource::Macro1) + *pitchMacro);
             destination = RuntimeModulationDestination::SourceCoarse;
             target = *targetSource;
         }
@@ -2207,7 +2215,7 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
             : static_cast<float> (event.value) / 127.0F;
         for (auto& voice : noteModulation)
             if (voice.active && ! voice.release && voice.channel == event.channel)
-                voice.slide = slide;
+                voice.slide = std::clamp (slide, -1.0F, 1.0F);
         return annotated;
     }
     if (event.type == MidiEvent::Type::ChannelPressure)
@@ -2313,6 +2321,73 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
     annotated.presetVoice = static_cast<std::int8_t> (selected - noteModulation.begin());
     annotated.presetSerial = selected->serial;
     return annotated;
+}
+
+float PresetProcessor::modulationSourceValue (
+    const RuntimeModulationRoute& route, const NoteModulationState* voice,
+    const PerformanceSnapshot& performance, bool& bipolar) const noexcept
+{
+    bipolar = false;
+    switch (route.source)
+    {
+    case RuntimeModulationSource::Macro1:
+    case RuntimeModulationSource::Macro2:
+    case RuntimeModulationSource::Macro3:
+    case RuntimeModulationSource::Macro4:
+    case RuntimeModulationSource::Macro5:
+    {
+        const std::array<float, 5> controls {{
+            performance.macro1, performance.macro2, performance.macro3,
+            performance.x, performance.y}};
+        const auto index = static_cast<std::size_t> (route.source)
+            - static_cast<std::size_t> (RuntimeModulationSource::Macro1);
+        return std::isfinite (controls[index])
+            ? std::clamp (controls[index], 0.0F, 1.0F) : 0.0F;
+    }
+    case RuntimeModulationSource::Strike:
+        return voice == nullptr || route.sourceTarget >= mpeCurves.strike.size()
+            ? 0.0F : evaluateModulationCurve (
+                mpeCurves.strike[route.sourceTarget], voice->strike);
+    case RuntimeModulationSource::Glide:
+        if (voice == nullptr)
+            return 0.0F;
+        bipolar = true;
+        return route.sourceTarget < mpeCurves.glide.size()
+            ? evaluateModulationCurve (mpeCurves.glide[route.sourceTarget], voice->glide)
+            : voice->glide;
+    case RuntimeModulationSource::Slide:
+        bipolar = mpeSlideRelative;
+        return voice == nullptr || route.sourceTarget >= mpeCurves.slide.size()
+            ? 0.0F : evaluateModulationCurve (
+                mpeCurves.slide[route.sourceTarget], voice->slide);
+    case RuntimeModulationSource::Press:
+        return voice == nullptr || route.sourceTarget >= mpeCurves.press.size()
+            ? 0.0F : evaluateModulationCurve (
+                mpeCurves.press[route.sourceTarget], voice->press);
+    case RuntimeModulationSource::Lift:
+        return voice == nullptr || route.sourceTarget >= mpeCurves.lift.size()
+            ? 0.0F : evaluateModulationCurve (
+                mpeCurves.lift[route.sourceTarget], voice->lift);
+    case RuntimeModulationSource::Keytracking:
+        return voice == nullptr ? 0.0F
+            : evaluateModulationCurve (
+                keytracking[route.sourceTarget].curve,
+                std::min (static_cast<float> (voice->note) / 120.0F, 1.0F));
+    case RuntimeModulationSource::Randomise:
+        if (voice == nullptr)
+            return 0.0F;
+        bipolar = randomiseBipolar[route.sourceTarget];
+        return bipolar ? 2.0F * voice->randomise[route.sourceTarget] - 1.0F
+                       : voice->randomise[route.sourceTarget];
+    case RuntimeModulationSource::FlipFlop:
+        if (voice == nullptr)
+            return 0.0F;
+        bipolar = flipFlopBipolar;
+        return flipFlopBipolar ? (voice->flipFlop ? 1.0F : -1.0F)
+                               : (voice->flipFlop ? 1.0F : 0.0F);
+    default:
+        return 0.0F;
+    }
 }
 
 std::array<VoiceModulationFrame, mpeVoiceCount>
@@ -2441,41 +2516,6 @@ PresetProcessor::modulationFrames (
             frame.maths[lane] = std::clamp (value, 0.0F, 1.0F);
         }
 
-        const auto sourceValue = [&] (
-            const RuntimeModulationRoute& route,
-            bool& bipolar)
-        {
-            bipolar = false;
-            switch (route.source)
-            {
-            case RuntimeModulationSource::Macro1:
-            case RuntimeModulationSource::Macro2:
-            case RuntimeModulationSource::Macro3:
-            case RuntimeModulationSource::Macro4:
-            case RuntimeModulationSource::Macro5:
-                return performanceValues[
-                    static_cast<std::size_t> (route.source)
-                    - static_cast<std::size_t> (RuntimeModulationSource::Macro1)];
-            case RuntimeModulationSource::Strike:
-                return voice.strike;
-            case RuntimeModulationSource::Press:
-                return voice.press;
-            case RuntimeModulationSource::Keytracking:
-                return evaluateModulationCurve (
-                    keytracking[route.sourceTarget].curve,
-                    std::min (static_cast<float> (voice.note) / 120.0F, 1.0F));
-            case RuntimeModulationSource::Randomise:
-                bipolar = randomiseBipolar[route.sourceTarget];
-                return bipolar ? 2.0F * voice.randomise[route.sourceTarget] - 1.0F
-                               : voice.randomise[route.sourceTarget];
-            case RuntimeModulationSource::FlipFlop:
-                bipolar = flipFlopBipolar;
-                return flipFlopBipolar ? (voice.flipFlop ? 1.0F : -1.0F)
-                                       : (voice.flipFlop ? 1.0F : 0.0F);
-            default:
-                return 0.0F;
-            }
-        };
         const auto routeSum = [&] (const RuntimeModulationDestination destination,
                                    const std::size_t lane)
         {
@@ -2486,7 +2526,8 @@ PresetProcessor::modulationFrames (
                 if (route.destination != destination || route.target != lane)
                     continue;
                 bool bipolar = false;
-                const auto value = sourceValue (route, bipolar);
+                const auto value = modulationSourceValue (
+                    route, &voice, performance, bipolar);
                 offset += bipolar
                     ? evaluateBipolarModulationRoute (route.curve, route.weight, value)
                     : evaluateModulationRoute (route.curve, route.weight, value);
@@ -2559,53 +2600,9 @@ void PresetProcessor::advanceModulation (
             if (route.destination != RuntimeModulationDestination::MultiModFrequency
                 || route.target != lane)
                 continue;
-            float source = 0.0F;
             bool bipolar = false;
-            switch (route.source)
-            {
-            case RuntimeModulationSource::Macro1:
-            case RuntimeModulationSource::Macro2:
-            case RuntimeModulationSource::Macro3:
-            case RuntimeModulationSource::Macro4:
-            case RuntimeModulationSource::Macro5:
-            {
-                const auto index = static_cast<std::size_t> (route.source)
-                    - static_cast<std::size_t> (RuntimeModulationSource::Macro1);
-                const std::array<float, 5> controls {{
-                    performance.macro1, performance.macro2, performance.macro3,
-                    performance.x, performance.y}};
-                source = std::isfinite (controls[index])
-                    ? std::clamp (controls[index], 0.0F, 1.0F) : 0.0F;
-                break;
-            }
-            case RuntimeModulationSource::Strike:
-                if (voice == nullptr) continue;
-                source = voice->strike;
-                break;
-            case RuntimeModulationSource::Press:
-                if (voice == nullptr) continue;
-                source = voice->press;
-                break;
-            case RuntimeModulationSource::Keytracking:
-                if (voice == nullptr) continue;
-                source = evaluateModulationCurve (
-                    keytracking[route.sourceTarget].curve,
-                    std::min (static_cast<float> (voice->note) / 120.0F, 1.0F));
-                break;
-            case RuntimeModulationSource::Randomise:
-                if (voice == nullptr) continue;
-                bipolar = randomiseBipolar[route.sourceTarget];
-                source = voice->randomise[route.sourceTarget];
-                if (bipolar)
-                    source = 2.0F * source - 1.0F;
-                break;
-            case RuntimeModulationSource::FlipFlop:
-                if (voice == nullptr) continue;
-                bipolar = flipFlopBipolar;
-                source = voice->flipFlop ? 1.0F : (bipolar ? -1.0F : 0.0F);
-                break;
-            default: break;
-            }
+            const auto source = modulationSourceValue (
+                route, voice, performance, bipolar);
             frequency += bipolar
                 ? evaluateBipolarModulationRoute (route.curve, route.weight, source)
                 : evaluateModulationRoute (route.curve, route.weight, source);
@@ -2725,6 +2722,8 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
       filterSendValues (preset.filterSendValues),
       filterRouting (preset.filterRouting),
       presetGain (preset.presetGain),
+      mpeCurves (preset.mpeCurves),
+      mpeSlideRelative (preset.mpeSlideRelative),
       modulationRouteCount (preset.modulationRouteCount)
 {
     if (! std::isfinite (sampleRate) || sampleRate < 1.0 || sampleRate > 384000.0)
@@ -2880,10 +2879,6 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
                          && modulation.source == RuntimeModulationSource::Press
                          && modulation.destination == RuntimeModulationDestination::GranularPitchRandom)
                     config.mpe.pressPitchRandom = {modulation.curve, modulation.weight};
-                else if (modulation.target == i
-                         && modulation.source == RuntimeModulationSource::Macro1
-                         && modulation.destination == RuntimeModulationDestination::SourceLevel)
-                    config.performance.level = {modulation.curve, modulation.weight};
                 else if (modulation.target == i
                          && modulation.source == RuntimeModulationSource::Macro2
                          && modulation.destination == RuntimeModulationDestination::GranularRate)

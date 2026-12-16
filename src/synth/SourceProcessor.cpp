@@ -1481,7 +1481,10 @@ private:
                 || destination == RuntimeModulationDestination::AmpEnvelopeRelease
                 || destination == RuntimeModulationDestination::AmpEnvelopeSustain
                 || destination == RuntimeModulationDestination::AmpEnvelopeLevel;
-            if (! ampInput && route.source < RuntimeModulationSource::Keytracking)
+            const bool macro = route.source >= RuntimeModulationSource::Macro1
+                && route.source <= RuntimeModulationSource::Macro5;
+            if (! ampInput && ! macro
+                && route.source < RuntimeModulationSource::Keytracking)
                 continue;
             if (destination == RuntimeModulationDestination::AmpEnvelopeLevel
                 && route.source == RuntimeModulationSource::Strike

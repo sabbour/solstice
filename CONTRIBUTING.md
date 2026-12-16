@@ -72,6 +72,8 @@ python tools\preset_audit.py
 
 The audit scans both folders under Public Documents, upgrades older presets in memory, and resolves the active assets. It counts files, not unique names. The [audit summary](test-data/equator2-2.0.11/evidence/preset-audit.md) lists the first failures by cause.
 
+Set `SOLSTICE_PRESET_AUDIT_FILTER` to one case-sensitive path part when the audit needs selected installed files.
+
 `build\x64-release\preset-audit\report.json` contains each file path and its result. `report.md` gives counts, examples, and the reported routes. Keep both files local. Run `python tools\test_preset_audit.py` to check the report logic without installed content.
 
 ### Local host acceptance
