@@ -1,2 +1,5 @@
 solstice_add_test(editor SOURCES EditorControllerTests.cpp)
 target_link_libraries(solstice_tests_editor PRIVATE solstice_juce)
+
+solstice_add_test(editor NAME preset_audit SOURCES PresetAudit.cpp NO_CTEST)
+target_link_libraries(solstice_tests_preset_audit PRIVATE solstice_juce)

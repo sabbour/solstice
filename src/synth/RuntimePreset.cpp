@@ -338,13 +338,12 @@ std::optional<std::size_t> slotDestination (
     return slot - 1;
 }
 
-bool inheritedBaseSetting (const preset::ModMatrixConnection& connection, const Parameters& parameters)
+// An empty result means the upgraded preset can keep the destination at its base setting.
+std::string rejectedRouteField (const preset::ModMatrixConnection& connection, const Parameters& parameters)
 {
-    if (! connection.inherited)
-        return false;
     const auto destination = preset::routeDestinationField (connection.destination);
     if (! destination)
-        return false;
+        return "dest";
     // Older effects use different field names. Check the slot, not the current setting name.
     const auto effect = connection.destination.compare (0, 7, "Effect ") == 0;
     const auto field = effect
@@ -354,20 +353,22 @@ bool inheritedBaseSetting (const preset::ModMatrixConnection& connection, const 
     if (! parameters.count (field)
         && std::none_of (defaults.begin(), defaults.end(),
             [&] (const auto& item) { return item.id == field; }))
-        return false;
+        return field;
     const std::string_view source = connection.source;
-    if (macroSourceIndex (source) || source == "Amp Envelope:0")
-        return true;
     const auto instance = [source] (std::string_view prefix, char first, char last)
     {
         return source.size() == prefix.size() + 3 && source.substr (0, prefix.size()) == prefix
             && source[prefix.size()] >= first && source[prefix.size()] <= last
             && source.substr (prefix.size() + 1) == ":0";
     };
-    return instance ("Envelope ", '2', '5') || instance ("LFO ", '1', '5')
+    const bool known = macroSourceIndex (source) || source == "Amp Envelope:0"
+        || instance ("Envelope ", '2', '5') || instance ("LFO ", '1', '5')
         || instance ("Math ", '1', '4') || instance ("Strike ", '1', '4')
         || instance ("Slide ", '1', '4') || instance ("Press ", '1', '4')
         || instance ("Glide ", '1', '4') || instance ("Lift ", '1', '4');
+    if (known && connection.inherited)
+        return {};
+    return known || source == "Glidetracking:0" ? "pair" : "source";
 }
 
 void compileMpeCurves (
@@ -404,7 +405,7 @@ void compileMpeCurves (
             || expression.name.back() < '0' || expression.name.back() > '3')
         {
             result.diagnostics.push_back ({
-                RuntimePresetError::UnsupportedCurveShape, 0, {}});
+                RuntimePresetError::UnsupportedCurveShape, 0, {}, 0, 0, expression.name});
             continue;
         }
 
@@ -422,7 +423,7 @@ void compileMpeCurves (
             if (! curve.valid())
             {
                 result.diagnostics.push_back ({
-                    RuntimePresetError::UnsupportedCurveShape, 0, {}});
+                    RuntimePresetError::UnsupportedCurveShape, 0, {}, 0, 0, expression.name, curve.error});
                 continue;
             }
             (*family->curves)[instance] = curve.curve;
@@ -432,7 +433,7 @@ void compileMpeCurves (
         if (expression.points.size() > points.size())
         {
             result.diagnostics.push_back ({
-                RuntimePresetError::UnsupportedCurveShape, 0, {}});
+                RuntimePresetError::UnsupportedCurveShape, 0, {}, 0, 0, expression.name, ModulationCurveError::TooManyPoints});
             continue;
         }
         bool parsed = true;
@@ -499,23 +500,28 @@ void compileMpeCurves (
         if (! curve.valid())
         {
             result.diagnostics.push_back ({
-                RuntimePresetError::UnsupportedCurveShape, 0, {}});
+                RuntimePresetError::UnsupportedCurveShape, 0, {}, 0, 0, expression.name, curve.error});
             continue;
         }
         (*family->curves)[instance] = curve.curve;
     }
 }
 
-std::optional<EnvelopeSettings> compileEnvelope (const Parameters& parameters, const std::string& prefix)
+std::optional<EnvelopeSettings> compileEnvelope (const Parameters& parameters, const std::string& prefix,
+                                                  std::string& rejected)
 {
-    if (number (parameters, prefix + "Repeat Type") != 0.0
-        || number (parameters, prefix + "BPM Sync Enabled") != 0.0)
-        return std::nullopt;
+    for (const auto* field : {"Repeat Type", "BPM Sync Enabled", "Attack Slope", "Decay Slope", "Release Slope"})
+    {
+        const auto limit = field == std::string_view ("Decay Slope") || field == std::string_view ("Release Slope")
+            ? 1.0 : 0.0;
+        if (std::abs (number (parameters, prefix + field)) > limit)
+        {
+            rejected = prefix + field;
+            return std::nullopt;
+        }
+    }
     const auto decaySlope = number (parameters, prefix + "Decay Slope");
     const auto releaseSlope = number (parameters, prefix + "Release Slope");
-    if (number (parameters, prefix + "Attack Slope") != 0.0
-        || std::abs (decaySlope) > 1.0 || std::abs (releaseSlope) > 1.0)
-        return std::nullopt;
 
     const auto time = [&] (const char* field, double offset)
     {
@@ -622,7 +628,7 @@ void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
         {
             return static_cast<float> (std::clamp (raw (field, fallback), 0.0, 1.0));
         };
-        bool supportedSettings = true;
+        std::string rejected;
         const auto setting = [&] (const char* field, double fallback)
         {
             return std::clamp (raw (field, fallback), 0.0, 1.0);
@@ -630,7 +636,8 @@ void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
         const auto toggle = [&] (const char* field, bool fallback)
         {
             const auto value = raw (field, fallback ? 1.0 : 0.0);
-            supportedSettings = supportedSettings && (value == 0.0 || value == 1.0);
+            if (rejected.empty() && value != 0.0 && value != 1.0)
+                rejected = field;
             return value == 1.0;
         };
         if (slot.type == EffectType::SimpleDelay || slot.type == EffectType::ModelDelay
@@ -672,8 +679,8 @@ void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
                     const auto numberText = std::to_string (band + 1);
                     const double frequencyDefault = (static_cast<double> (band) + 1.0) / 6.0;
                     const auto typeValue = raw ("EQ Type " + numberText, 0.0);
-                    if (typeValue < 0.0 || typeValue > 2.0 || typeValue != std::floor (typeValue))
-                        supportedSettings = false;
+                    if (rejected.empty() && (typeValue < 0.0 || typeValue > 2.0 || typeValue != std::floor (typeValue)))
+                        rejected = "EQ Type " + numberText;
                     auto& compiled = slot.equalizer.bands[band];
                     compiled.frequency = unit ("EQ Frequency " + numberText, frequencyDefault);
                     compiled.gain = static_cast<float> (std::clamp (
@@ -727,7 +734,7 @@ void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
             {
                 const auto typeValue = raw ("Filter Type", 7.0);
                 if (typeValue < 0.0 || typeValue > 14.0 || typeValue != std::floor (typeValue))
-                    supportedSettings = false;
+                    rejected = "Filter Type";
                 slot.filter.filter = compileFilter (
                     parameters, prefix + "Filter ", 7.0, 1.0, 0.0);
                 slot.filter.filter.enabled = true;
@@ -746,7 +753,8 @@ void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
             {
                 const auto model = raw ("Model Delay Model");
                 const auto validModel = model == 0.0 || model == 1.0 || model == 2.0;
-                supportedSettings = supportedSettings && validModel;
+                if (! validModel && rejected.empty())
+                    rejected = "Model Delay Model";
                 slot.modelDelay = {
                     validModel ? static_cast<int> (model) : 0,
                     toggle ("Model Delay Ping Pong Enabled", false),
@@ -784,10 +792,14 @@ void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
                 const auto output = raw ("Utility Output Config");
                 const auto phaseLeft = raw ("Utility Phase Shift L");
                 const auto phaseRight = raw ("Utility Phase Shift R");
-                supportedSettings = neutralEffectSetting (parameters, prefix + "Utility Pan", 0.0)
-                    && (output == 0.0 || output == 1.0 || output == 2.0 || output == 3.0)
-                    && (phaseLeft == 0.0 || phaseLeft == 1.0)
-                    && (phaseRight == 0.0 || phaseRight == 1.0);
+                if (! neutralEffectSetting (parameters, prefix + "Utility Pan", 0.0))
+                    rejected = "Utility Pan";
+                else if (output != 0.0 && output != 1.0 && output != 2.0 && output != 3.0)
+                    rejected = "Utility Output Config";
+                else if (phaseLeft != 0.0 && phaseLeft != 1.0)
+                    rejected = "Utility Phase Shift L";
+                else if (phaseRight != 0.0 && phaseRight != 1.0)
+                    rejected = "Utility Phase Shift R";
                 auto& [left, right] = slot.utilityStereo;
                 left = {width + 0.5F, 0.5F - width};
                 right = {left[1], left[0]};
@@ -808,9 +820,9 @@ void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
                     RuntimePresetError::UnsupportedEffectType, 0, {}, i + 1});
                 continue;
         }
-        if (! supportedSettings)
+        if (! rejected.empty())
             result.diagnostics.push_back ({
-                RuntimePresetError::UnsupportedEffectSetting, 0, {}, i + 1});
+                RuntimePresetError::UnsupportedEffectSetting, 0, {}, i + 1, 0, prefix + rejected});
     }
     const auto storage = planSimpleDelayStorage (effects, maximumEffectSampleRate);
     if (! storage.valid)
@@ -973,7 +985,8 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         number (parameters, "Slide Absolute To Relative Mode Enabled", 1.0) > 0.5;
     compileMpeCurves (document, runtime, result);
 
-    const auto ampEnvelope = compileEnvelope (parameters, "Amp Envelope ");
+    std::string ampField;
+    const auto ampEnvelope = compileEnvelope (parameters, "Amp Envelope ", ampField);
     if (! ampEnvelope)
     {
         const bool unsupportedShape =
@@ -983,7 +996,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         result.diagnostics.push_back ({
             unsupportedShape ? RuntimePresetError::UnsupportedCurveShape
                              : RuntimePresetError::UnsupportedEnvelopeRule,
-            0, {}});
+            0, {}, 0, 0, ampField});
     }
     else
     {
@@ -1011,7 +1024,8 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         result.diagnostics.push_back ({
             RuntimePresetError::RouteLimitExceeded, 0, {}, 0, runtime.modulationRoutes.size() + 1});
     }
-    const auto envelope2 = compileEnvelope (parameters, "Envelope 2 ");
+    std::string envelopeField;
+    const auto envelope2 = compileEnvelope (parameters, "Envelope 2 ", envelopeField);
     if (envelope2)
         runtime.envelope2 = *envelope2;
     const auto triggeredTriangle = [&]
@@ -1152,20 +1166,23 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             destination = RuntimeModulationDestination::SourceCoarse;
             target = *targetSource;
         }
-        else if (inheritedBaseSetting (connection, parameters))
-            baseSetting = true;
         else
         {
-            result.diagnostics.push_back ({
-                RuntimePresetError::UnsupportedRoute, 0, {}, 0, route + 1});
-            continue;
+            const auto rejected = rejectedRouteField (connection, parameters);
+            if (! rejected.empty())
+            {
+                result.diagnostics.push_back ({
+                    RuntimePresetError::UnsupportedRoute, 0, {}, 0, route + 1, rejected});
+                continue;
+            }
+            baseSetting = true;
         }
 
         std::array<ModulationCurveInput, maxCurvePoints> points {};
         if (connection.nodes.size() > points.size())
         {
             result.diagnostics.push_back ({
-                RuntimePresetError::UnsupportedCurveShape, 0, {}, 0, route + 1});
+                RuntimePresetError::UnsupportedCurveShape, 0, {}, 0, route + 1, "curve", ModulationCurveError::TooManyPoints});
             continue;
         }
         bool parsed = true;
@@ -1199,8 +1216,10 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             || *weight > std::numeric_limits<float>::max()
             || ! std::isfinite (static_cast<float> (*weight)))
         {
+            const auto error = parsed ? curve.error : ModulationCurveError::InvalidCoordinate;
             result.diagnostics.push_back ({
-                RuntimePresetError::UnsupportedCurveShape, 0, {}, 0, route + 1});
+                RuntimePresetError::UnsupportedCurveShape, 0, {}, 0, route + 1,
+                error == ModulationCurveError::None ? "weight" : "curve", error});
             continue;
         }
         if (! routes.emplace (connection.source, connection.destination).second)
@@ -1213,7 +1232,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             && ! envelope2)
         {
             if (! connection.inherited)
-                result.diagnostics.push_back ({RuntimePresetError::UnsupportedEnvelope2Rule, 0, {}});
+                result.diagnostics.push_back ({RuntimePresetError::UnsupportedEnvelope2Rule, 0, {}, 0, 0, envelopeField});
             continue;
         }
         runtime.modulationRoutes[runtime.modulationRouteCount++] = {

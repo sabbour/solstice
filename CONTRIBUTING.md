@@ -60,6 +60,20 @@ CTest skips tests labeled `realhost` unless `SOLSTICE_REAL_HOST=1`. A real-host 
 Tests run without desktop windows by default. Tests that prove native desktop integration run when `SOLSTICE_DESKTOP_TESTS=1`.
 CI sets this variable. The headless test check rejects desktop APIs outside `tests/ui/DesktopTest.h`.
 
+### Local preset compatibility
+
+Run the native compiler on the installed Factory Library and Soundpacks from an x64 Visual Studio tools prompt:
+
+```powershell
+.\tools\dev.ps1 configure -Preset x64-release
+cmake --build --preset x64-release --target solstice_tests_preset_audit
+python tools\preset_audit.py
+```
+
+The audit scans both folders under Public Documents, upgrades older presets in memory, and resolves the active assets. It counts files, not unique names. The [audit summary](test-data/equator2-2.0.11/evidence/preset-audit.md) lists the first failures by cause.
+
+`build\x64-release\preset-audit\report.json` contains each file path and its result. `report.md` gives counts, examples, and the reported routes. Keep both files local. Run `python tools\test_preset_audit.py` to check the report logic without installed content.
+
 ### Local host acceptance
 
 Run host acceptance from a clean tracked checkout before you submit a host change:
