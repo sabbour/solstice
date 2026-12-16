@@ -5,6 +5,7 @@
 
 #include <doctest/doctest.h>
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -28,7 +29,8 @@ struct Render
 using solstice::test::readFile;
 using solstice::test::sessionDocument;
 
-Render render(host::LiveAudioEngine& engine, bool expression = false)
+Render render(host::LiveAudioEngine& engine, bool expression = false,
+              int strikes = 1)
 {
     constexpr double sampleRate = 48000.0;
     constexpr int block = 512;
@@ -43,6 +45,9 @@ Render render(host::LiveAudioEngine& engine, bool expression = false)
     {
         juce::MidiBuffer midi;
         if (index == 0)
+            midi.addEvent(juce::MidiMessage::noteOn(2, 60, static_cast<juce::uint8>(100)), 0);
+        if (strikes > 1 && index > 0 && index < strikes * 16
+            && index % 16 == 0)
             midi.addEvent(juce::MidiMessage::noteOn(2, 60, static_cast<juce::uint8>(100)), 0);
         if (expression && index == 2)
         {
@@ -235,5 +240,69 @@ TEST_CASE("older presets with curved and inactive routes compile and play")
         auto compiled = host::compilePresetEngine(*document, 48000.0);
         REQUIRE_MESSAGE(compiled.ok(), compiled.error);
         CHECK(render(*compiled.engine).rms > 1.0e-4);
+    }
+}
+
+TEST_CASE("installed native note modulation presets compile and produce live route movement")
+{
+    const auto publicDocuments = solstice::win::knownFolder(solstice::win::KnownFolder::PublicDocuments);
+    if (!publicDocuments.status.ok)
+        std::exit(77);
+    const auto factory = publicDocuments.path / "ROLI" / "Equator2" / "Factory Library" / "Presets";
+    struct Case
+    {
+        std::filesystem::path path;
+        const char* source;
+        const char* destination;
+        int strikes = 1;
+    };
+    const std::array cases {
+        Case {factory / "Aiyn Zahev" / "Standard" / "Gritty Sub Bass.equatorpreset",
+              "Keytracking 1:0", "Source 2:4"},
+        Case {factory / "Electric Himalaya" / "MPE" / "Trombone Ensemble Brass.equatorpreset",
+              "Note On Randomise 1:0", "Source 3:2"},
+        Case {factory / "Rozz3r" / "MPE" / "Triple Suns.equatorpreset",
+              "Note On Randomise 4:0", "Source 5:4"},
+        Case {factory / "Aiyn Zahev" / "Standard" / "Hold the Note.equatorpreset",
+              "Multi-mod 2:0", "Filter 1:0"},
+        Case {factory / "Electric Himalaya" / "MPE" / "Bamboo Garden Granularium.equatorpreset",
+              "Note On Flip Flop 1:0", "Source 3:3", 4}};
+    for (const auto& test : cases)
+    {
+        INFO(test.path.filename().u8string());
+        auto bytes = readFile(test.path);
+        if (!bytes)
+            std::exit(77);
+        const auto document = sessionDocument(std::move(*bytes));
+        REQUIRE(document != nullptr);
+        Render reference;
+        {
+            auto compiled = host::compilePresetEngine(*document, 48000.0);
+            REQUIRE_MESSAGE(compiled.ok(), compiled.error);
+            reference = render(*compiled.engine, false, test.strikes);
+        }
+        REQUIRE(reference.rms > 1.0e-4);
+        const auto route = std::find_if (
+            document->connections().begin(), document->connections().end(),
+            [&test] (const preset::ModMatrixConnection& connection)
+            {
+                return connection.source == test.source
+                    && connection.destination == test.destination;
+            });
+        REQUIRE(route != document->connections().end());
+        auto plan = preset::planModMatrixWeight(
+            *document, static_cast<std::size_t> (
+                route - document->connections().begin()), "0.0");
+        REQUIRE(plan.valid());
+        const auto muted = preset::apply(*document, std::move(plan.plan));
+        REQUIRE(muted.valid());
+        {
+            auto control = host::compilePresetEngine(*muted.document, 48000.0);
+            REQUIRE_MESSAGE(control.ok(), control.error);
+            const auto controlRender = render(
+                *control.engine, false, test.strikes);
+            CHECK(controlRender.hash != reference.hash);
+            CHECK(controlRender.rms > 1.0e-4);
+        }
     }
 }

@@ -64,6 +64,10 @@ If a modulation route blocks compilation, the desktop engine and Solstice VST3 n
 
 The preset parser exposes each Keytracking mode and point list. It also exposes both Multi-mod point lists and both `MULTI_MOD` references. Open and save preserve these blocks byte for byte. The runtime compiler copies [route and Expression curves](#route-and-expression-curves) into fixed storage.
 
+The runtime compiler accepts Keytracking, Note On Randomise, Multi-mod and Note On Flip Flop as note-owned or global modulation sources. It keeps 33-point Multi-mod shapes separate from 16-point route curves. The same compiler serves the desktop engine and the Solstice VST3. Preset state contains no random sequence, flip side, clock phase or note value.
+
+The compiler keeps a valid 2.0.11 sound path when a 2.0.6 preset has no Multi-mod blocks. The preset upgrade supplies the existing triangle defaults. The runtime asset resolver also reads the legacy `digital_11` and `sawtooth` wavetable IDs without changing preset bytes. The native gates in [Modulation sources](MODULATION_SOURCES.md#native-implementation-gates) name the unmeasured source rules that stop compilation.
+
 The six source slots share the Amp Envelope settings. The compiler accepts `Amp Envelope:0` routes to `Output Mixer Gain:0`, `Output Mixer Gain:1`, and `Output Mixer Gain:2`. The processor evaluates the curve for each voice. It adds the result to the linear base gain of the bus, then clamps the sum to 0 to 1. The filter sends and direct source sends join before these gains apply.
 
 A route can use a positive or negative amount. Duplicate connections and unknown source or destination IDs stop compilation. [Amp Envelope playback](#amp-envelope-playback) defines the signal that feeds these routes.

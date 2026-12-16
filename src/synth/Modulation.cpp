@@ -101,6 +101,11 @@ bool ModulationCurveResult::valid() const noexcept
     return error == ModulationCurveError::None;
 }
 
+bool MultiModCurveResult::valid() const noexcept
+{
+    return error == ModulationCurveError::None;
+}
+
 ModulationCurveResult compileModulationCurve (
     const ModulationCurveInput* points, const std::size_t pointCount,
     const float minimum, const float maximum) noexcept
@@ -154,6 +159,48 @@ ModulationCurveResult compileModulationCurve (
     return result;
 }
 
+MultiModCurveResult compileMultiModCurve (
+    const ModulationCurveInput* points, const std::size_t pointCount) noexcept
+{
+    MultiModCurveResult result;
+    if (pointCount < 2)
+    {
+        result.error = ModulationCurveError::TooFewPoints;
+        return result;
+    }
+    if (points == nullptr)
+    {
+        result.error = ModulationCurveError::InvalidCoordinate;
+        return result;
+    }
+    if (pointCount > maxMultiModCurvePoints)
+    {
+        result.error = ModulationCurveError::TooManyPoints;
+        return result;
+    }
+    for (std::size_t index = 0; index < pointCount; ++index)
+    {
+        const auto& point = points[index];
+        if (! std::isfinite (point.x) || ! std::isfinite (point.y)
+            || point.x < 0.0F || point.x > 1.0F
+            || point.y < 0.0F || point.y > 1.0F
+            || ! std::isfinite (point.coefficient)
+            || std::abs (point.coefficient) > 1.0F)
+        {
+            result.error = ModulationCurveError::InvalidCoordinate;
+            return result;
+        }
+        if (index > 0 && point.x < points[index - 1].x)
+        {
+            result.error = ModulationCurveError::UnorderedPoints;
+            return result;
+        }
+        result.curve.points[index] = point;
+    }
+    result.curve.pointCount = pointCount;
+    return result;
+}
+
 float evaluateModulationCurve (
     const ModulationCurve& curve, const float requested) noexcept
 {
@@ -182,6 +229,66 @@ float evaluateModulationRoute (
 {
     const auto result = weight * evaluateModulationCurve (curve, value);
     return std::isfinite (result) ? result : 0.0F;
+}
+
+float evaluateMultiModCurve (
+    const MultiModCurve& curve, const float requested) noexcept
+{
+    if (curve.pointCount == 0)
+        return 0.0F;
+    const auto value = std::isfinite (requested) ? requested : curve.points[0].x;
+    if (value <= curve.points[0].x)
+        return curve.points[0].y;
+    for (std::size_t index = 1; index < curve.pointCount; ++index)
+    {
+        const auto& first = curve.points[index - 1];
+        const auto& second = curve.points[index];
+        if (value <= second.x)
+        {
+            if (second.x == first.x)
+                return second.y;
+            auto fraction = (value - first.x) / (second.x - first.x);
+            if (first.coefficient != 0.0F)
+                fraction = std::pow (fraction, std::exp2 (2.0F * first.coefficient));
+            return first.y + fraction * (second.y - first.y);
+        }
+    }
+    return curve.points[curve.pointCount - 1].y;
+}
+
+float evaluateBipolarModulationRoute (
+    const ModulationCurve& curve, const float weight, const float value) noexcept
+{
+    const auto input = std::isfinite (value) ? std::clamp (value, -1.0F, 1.0F) : 0.0F;
+    const auto output = 2.0F * evaluateModulationCurve (
+        curve, 0.5F + 0.5F * input) - 1.0F;
+    const auto result = weight * output;
+    return std::isfinite (result) ? result : 0.0F;
+}
+
+std::uint32_t detail::noteRandomiseSeed (
+    const std::size_t stream, const std::size_t lane) noexcept
+{
+    const auto value = 0x6D2B79F5U
+        ^ static_cast<std::uint32_t> (stream + 1) * 0x9E3779B9U
+        ^ static_cast<std::uint32_t> (lane + 1) * 0x85EBCA6BU;
+    const auto state = detail::nextNoteRandomise (value);
+    return state == 0 ? 1 : state;
+}
+
+std::uint32_t detail::nextNoteRandomise (
+    std::uint32_t value) noexcept
+{
+    value ^= value << 13;
+    value ^= value >> 17;
+    value ^= value << 5;
+    return value;
+}
+
+float detail::noteRandomiseValue (
+    const std::uint32_t state) noexcept
+{
+    return static_cast<float> (state >> 8) / 16777216.0F;
 }
 
 float mixerGain (float value) noexcept

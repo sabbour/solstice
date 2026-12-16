@@ -124,6 +124,7 @@ struct PerformanceSourceModulation
  * One source configuration. Any thread can copy it without failure.
  * The region array must be valid for the duration of configure. The processor copies the region data.
  * The caller keeps the decoded assets alive and unchanged until the next successful configure or destruction.
+ * The caller keeps note route, Keytracking and Multi-mod polarity arrays alive for the processor.
  * Missing assets produce silence. Configure clamps scalar values to the ranges shown.
  */
 struct SourceProcessorConfig
@@ -150,6 +151,7 @@ struct SourceProcessorConfig
     const SampleRegion* sampleRegions = nullptr;
     std::size_t sampleRegionCount = 0;
     float pitchSemitones = 0.0F; // -49 to 49.
+    float fineValue = 0.0F; // Stored Fine value from -1 to 1.
     float wavetablePosition = 0.0F; // First to last cycle (0 to 1).
     float sampleStartOffset = 0.0F; // First to last frame of the region (0 to 1).
     float grainPosition = 0.0F; // First to last grain position that fits (0 to 1).
@@ -183,6 +185,15 @@ struct SourceProcessorConfig
     PerformanceSourceModulation performance;
     ContinuousModulation sourceControl; // Wavetable Position or Granular Grain Tilt for the active type.
     FilterConfig filter; // Copied settings for the filter before the source sends.
+    const RuntimeModulationRoute* noteModulationRoutes = nullptr;
+    std::size_t noteModulationRouteCount = 0;
+    std::size_t noteModulationTarget = 0;
+    const RuntimeKeytracking* keytracking = nullptr;
+    const bool* multiModBipolar = nullptr;
+    std::array<bool, 4> randomiseBipolar {};
+    bool flipFlopBipolar = false;
+    std::array<float, 5> sourceSendValues {};
+    std::array<float, 3> filter1SendValues {};
 
     // Control thread. Returns false if this source requires an asset and has no usable asset.
     // Reads borrowed data without allocation. It cannot fail.
@@ -228,6 +239,7 @@ struct MpeVoiceSnapshot
 struct SourceOutputModulation
 {
     std::array<float, 3> bases {};
+    std::array<float, 3> normalizedBases {};
     std::array<ModulationCurve, 3> curves {};
     std::array<float, 3> weights {};
     std::array<bool, 3> routed {};
@@ -247,6 +259,8 @@ struct SourceVoiceFrame
     float cutoffOffset = 0.0F;
     float slide = 0.0F;
     std::array<float, 3> outputGains {};
+    std::array<float, 5> sourceSendOffsets {};
+    std::array<float, 3> filter1SendOffsets {};
 };
 
 /**
@@ -255,6 +269,8 @@ struct SourceVoiceFrame
  * NoteOn and NoteOff use note and velocity. ControlChange uses controller and value.
  * PitchBend and ChannelPressure use value. Pitch bend runs from 0 to 16383.
  * local marks a note that the Solstice editor owns. Invalid values are ignored.
+ * stream groups member channels or separates Standard channels and local notes.
+ * presetVoice and presetSerial are preset-processor annotations for a new strike.
  * NoteOn velocity zero acts as NoteOff for the same owner.
  */
 struct MidiEvent
@@ -279,6 +295,9 @@ struct MidiEvent
     int controller = 0;
     int value = 0;
     bool local = false;
+    std::uint8_t stream = 0;
+    std::int8_t presetVoice = -1;
+    std::uint64_t presetSerial = 0;
 };
 
 /**
@@ -360,12 +379,15 @@ private:
     // Audio thread. Copies performance values and updates active voice pitches. Cannot fail.
     void beginPresetBlock (const std::array<float, 5>& performance, double tempoBpm) noexcept;
 
-    // Audio thread. Borrows the MIDI events for one frame and fills the fixed voice slots.
+    // Audio thread. Applies one event annotated by PresetProcessor. It cannot fail or allocate.
+    void processPresetEvent (const MidiEvent& event, bool hasRoutes, bool routedAttack) noexcept;
+
+    // Audio thread. Fills the fixed voice slots from the current note-owned modulation values.
     // Preset sources keep the same note slots even when a sample ends or has no region.
     // The result owns its values. This call cannot allocate or fail.
     [[nodiscard]] std::array<SourceVoiceFrame, mpeVoiceCount> renderPresetFrame (
         const SourceOutputModulation& modulation, bool hasRoutes,
-        const MidiEvent* events, std::size_t eventCount) noexcept;
+        const std::array<VoiceModulationFrame, mpeVoiceCount>& noteValues) noexcept;
 
     // Audio thread. Takes the held notes of a previous processor after a settings change.
     // same is the previous processor of this source, or null if it was silent. peers are the

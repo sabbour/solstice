@@ -62,69 +62,24 @@ struct RuntimeSource
     std::string wavetableId;
     std::string instrumentId;
     std::array<float, 5> sends {};
-};
-
-inline constexpr std::size_t maxRuntimeRoutes = 128;
-
-/** The route sources accepted by the runtime compiler. */
-enum class RuntimeModulationSource
-{
-    AmpEnvelope,
-    Envelope2,
-    Strike,
-    Glide,
-    Slide,
-    Press,
-    Lift,
-    Lfo1,
-    Macro1,
-    Macro2,
-    Macro3,
-    Macro4,
-    Macro5
-};
-
-/** The route outputs accepted by the runtime compiler. */
-enum class RuntimeModulationDestination
-{
-    OutputFx1,
-    OutputFx2,
-    OutputDry,
-    AmpEnvelopeLevel,
-    SourceCoarse,
-    Envelope2Level,
-    Filter1Cutoff,
-    WavetablePosition,
-    GranularTilt,
-    GranularScanRate,
-    Lfo1Level,
-    Filter2Cutoff,
-    SourceLevel,
-    GranularRate,
-    GranularSize,
-    GranularPitchRandom,
-    AmpAttack,
-    Envelope2Attack,
-    ChorusSpeed,
-    ChorusMix,
-    BigReverbMix
-};
-
-/**
- * One compiled modulation route in fixed storage.
- * The control thread compiles route order from the document. The audio thread can evaluate it without allocation.
- */
-struct RuntimeModulationRoute
-{
-    RuntimeModulationSource source = RuntimeModulationSource::AmpEnvelope;
-    RuntimeModulationDestination destination = RuntimeModulationDestination::OutputFx1;
-    std::size_t target = 0;
-    float weight = 0.0F;
-    ModulationCurve curve;
+    std::array<float, 5> sendValues {};
 };
 
 /** Supported graphs for the shared filters. Any thread can copy this value without failure. */
 enum class FilterRouting { Serial, Parallel, Summed, Mixed };
+
+/**
+ * Copied source shapes and polarity switches shared by RuntimePreset copies.
+ * The control thread prepares this value before audio starts and never changes
+ * it after publication. Audio threads only read it and cannot fail.
+ */
+struct RuntimeModulationSources
+{
+    std::array<RuntimeKeytracking, 4> keytracking;
+    std::array<RuntimeMultiMod, 2> multiMods;
+    std::array<bool, 4> randomiseBipolar {};
+    bool flipFlopBipolar = false;
+};
 
 /**
  * The control thread owns these compiled values. The preset does not retain the document or resolver.
@@ -140,14 +95,17 @@ struct RuntimePreset
     std::array<RuntimeSource, 6> sources;
     std::array<FilterConfig, 2> filters;
     std::array<std::array<float, 3>, 2> filterSends {};
+    std::array<std::array<float, 3>, 2> filterSendValues {};
     FilterRouting filterRouting = FilterRouting::Parallel;
     std::array<float, 3> outputGains {};
+    std::array<float, 3> outputValues {};
     float presetGain = 1.0F;
     EnvelopeSettings ampEnvelope, envelope2;
     float lfo1Level = 0.0F, lfo1Hz = 4.0F;
     MpeTransferCurves mpeCurves;
     bool mpeSlideRelative = true;
     float mpePitchBendRange = 48.0F;
+    std::shared_ptr<RuntimeModulationSources> noteSources;
     std::array<RuntimeModulationRoute, maxRuntimeRoutes> modulationRoutes;
     std::size_t modulationRouteCount = 0;
     EffectRackConfig effects;
@@ -185,6 +143,7 @@ enum class RuntimePresetError
     UnsupportedEnvelopeRule,
     UnsupportedEnvelope2Rule,
     UnsupportedCurveShape,
+    UnsupportedModulationRule,
     UnsupportedRoute,
     DuplicateRoute,
     RouteLimitExceeded,
@@ -287,8 +246,41 @@ public:
 
 private:
     bool sourceActive (std::size_t source) const noexcept;
+    struct StreamModulationState
+    {
+        std::array<std::uint32_t, 4> randomise {};
+        bool nextFlipFlop = false;
+    };
+    struct MultiModPlayhead
+    {
+        double position = 0.0;
+        bool release = false;
+        bool complete = false;
+    };
+    struct NoteModulationState
+    {
+        bool active = false;
+        bool release = false;
+        int channel = 0;
+        int note = 60;
+        bool local = false;
+        std::uint8_t stream = 0;
+        std::uint64_t serial = 0;
+        float strike = 0.0F;
+        float press = 0.0F;
+        std::array<float, 4> randomise {};
+        bool flipFlop = false;
+        std::array<MultiModPlayhead, 2> multiMod;
+    };
+
+    [[nodiscard]] MidiEvent annotateModulationEvent (const MidiEvent& event) noexcept;
+    void releaseModulationChannel (int channel, bool allSoundOff) noexcept;
+    [[nodiscard]] std::array<VoiceModulationFrame, mpeVoiceCount>
+        modulationFrames (const PerformanceSnapshot& performance) const noexcept;
+    void advanceModulation (const PerformanceSnapshot& performance) noexcept;
 
     std::array<SourceProcessor, 6> sources;
+    std::array<bool, 6> configuredSources {};
     double rate = 48000.0;
     std::uint64_t effectsIdentity = 0;
     std::unique_ptr<EffectRack> effects;
@@ -296,7 +288,9 @@ private:
     std::array<std::uint64_t, mpeVoiceCount> filterVoiceSerials {};
     std::array<StereoBlock, 3> outputBuses;
     std::array<std::array<float, 5>, 6> sourceSends {};
+    std::array<std::array<float, 5>, 6> sourceSendValues {};
     std::array<std::array<float, 3>, 2> filterSends;
+    std::array<std::array<float, 3>, 2> filterSendValues;
     FilterRouting filterRouting;
     SourceOutputModulation outputModulation;
     WeightedCurve filter2Cutoff, envelope2Attack;
@@ -310,5 +304,17 @@ private:
     bool slideReverb = false;
     float lastSlide = 0.0F;
     float presetGain = 1.0F;
+    std::array<RuntimeKeytracking, 4> keytracking;
+    std::array<RuntimeMultiMod, 2> multiMods;
+    std::array<bool, 2> multiModBipolar {};
+    std::unique_ptr<std::array<RuntimeModulationRoute, maxRuntimeRoutes>> modulationRoutes;
+    std::size_t modulationRouteCount = 0;
+    std::array<bool, 4> randomiseBipolar {};
+    bool flipFlopBipolar = false;
+    std::array<StreamModulationState, 32> streams;
+    std::array<NoteModulationState, mpeVoiceCount> noteModulation;
+    std::array<MultiModPlayhead, 2> freeMultiMod;
+    std::uint64_t nextModulationSerial = 0;
+    double lastTempoBpm = 120.0;
 };
 } // namespace solstice::synth

@@ -2,10 +2,13 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 
 namespace solstice::synth
 {
-inline constexpr std::size_t maxCurvePoints = 16;
+inline constexpr std::size_t maxRouteCurvePoints = 16;
+inline constexpr std::size_t maxMultiModCurvePoints = 33;
+inline constexpr std::size_t maxCurvePoints = maxRouteCurvePoints;
 
 /** Identifies why one modulation curve cannot enter the runtime graph. */
 enum class ModulationCurveError
@@ -37,6 +40,141 @@ struct ModulationCurve
 {
     std::array<ModulationCurveInput, maxCurvePoints> points {};
     std::size_t pointCount = 0;
+};
+
+/** One copied Multi-mod shape. Its storage is independent from 16-point route curves. */
+struct MultiModCurve
+{
+    std::array<ModulationCurveInput, maxMultiModCurvePoints> points {};
+    std::size_t pointCount = 0;
+};
+
+inline constexpr std::size_t maxRuntimeRoutes = 128;
+
+/** The route sources accepted by the runtime compiler. */
+enum class RuntimeModulationSource
+{
+    AmpEnvelope,
+    Envelope2,
+    Strike,
+    Glide,
+    Slide,
+    Press,
+    Lift,
+    Lfo1,
+    Macro1,
+    Macro2,
+    Macro3,
+    Macro4,
+    Macro5,
+    Keytracking,
+    Randomise,
+    MultiMod,
+    FlipFlop
+};
+
+/** The route outputs accepted by the runtime compiler. */
+enum class RuntimeModulationDestination
+{
+    OutputFx1,
+    OutputFx2,
+    OutputDry,
+    AmpEnvelopeLevel,
+    SourceCoarse,
+    Envelope2Level,
+    Filter1Cutoff,
+    WavetablePosition,
+    GranularTilt,
+    GranularScanRate,
+    Lfo1Level,
+    Filter2Cutoff,
+    SourceLevel,
+    GranularRate,
+    GranularSize,
+    GranularPitchRandom,
+    AmpAttack,
+    Envelope2Attack,
+    ChorusSpeed,
+    ChorusMix,
+    BigReverbMix,
+    SourceFine,
+    SourcePan,
+    SourceSend,
+    Filter1Send,
+    MultiModFrequency,
+    MultiModLevel
+};
+
+/** Selects how Keytracking combines with another destination contribution. */
+enum class KeytrackingMode
+{
+    Add,
+    Scale,
+    LimitMax,
+    LimitMin
+};
+
+/** One copied Keytracking shape. The audio thread owns no preset data. */
+struct RuntimeKeytracking
+{
+    KeytrackingMode mode = KeytrackingMode::Add;
+    ModulationCurve curve;
+};
+
+/** Selects the playback state of one Multi-mod lane. */
+enum class MultiModMode
+{
+    OneShot,
+    Sustain,
+    Loop,
+    Manual,
+    NodeStep
+};
+
+/**
+ * One copied Multi-mod lane. The control thread prepares the shape and settings.
+ * The processor owns the playhead and never writes state into this value.
+ */
+struct RuntimeMultiMod
+{
+    MultiModMode mode = MultiModMode::Loop;
+    MultiModCurve curve;
+    bool trigger = false;
+    bool release = false;
+    bool sync = false;
+    bool bipolar = false;
+    float level = 1.0F;
+    float frequency = 0.5F;
+    float loopStart = 0.0F;
+    float loopEnd = 1.0F;
+    float sustain = 0.5F;
+};
+
+/**
+ * One compiled modulation route in fixed storage.
+ * The control thread copies document order. The audio thread can evaluate it without allocation.
+ */
+struct RuntimeModulationRoute
+{
+    RuntimeModulationSource source = RuntimeModulationSource::AmpEnvelope;
+    RuntimeModulationDestination destination = RuntimeModulationDestination::OutputFx1;
+    std::size_t target = 0;
+    float weight = 0.0F;
+    ModulationCurve curve;
+    std::size_t sourceTarget = 0;
+    std::size_t parameter = 0;
+};
+
+/** Current note-owned source values used by every active source slot. */
+struct VoiceModulationFrame
+{
+    bool active = false;
+    int note = 60;
+    float strike = 0.0F;
+    float press = 0.0F;
+    std::array<float, 4> randomise {};
+    bool flipFlop = false;
+    std::array<float, 2> multiMod {};
 };
 
 /** An envelope curve owns its coefficients. Any thread can copy it without failure. */
@@ -141,6 +279,14 @@ struct ModulationCurveResult
     [[nodiscard]] bool valid() const noexcept;
 };
 
+/** The result of one Multi-mod shape compilation. */
+struct MultiModCurveResult
+{
+    MultiModCurve curve;
+    ModulationCurveError error = ModulationCurveError::None;
+    [[nodiscard]] bool valid() const noexcept;
+};
+
 /**
  * Compiles points into fixed runtime storage.
  * The caller keeps the input array alive only for this call. No function in this contract allocates.
@@ -154,6 +300,13 @@ struct ModulationCurveResult
     float minimum = 0.0F, float maximum = 1.0F) noexcept;
 
 /**
+ * Compiles one Multi-mod shape with a 33-point limit and nondecreasing X values.
+ * The caller owns the points only for this call. The function allocates nothing.
+ */
+[[nodiscard]] MultiModCurveResult compileMultiModCurve (
+    const ModulationCurveInput* points, std::size_t pointCount) noexcept;
+
+/**
  * Evaluates one compiled curve. A zero coefficient gives linear interpolation.
  * Values outside the first and last X coordinates use the nearest endpoint.
  * At a step, the X value of the step gives the Y value before the step.
@@ -162,12 +315,46 @@ struct ModulationCurveResult
 [[nodiscard]] float evaluateModulationCurve (
     const ModulationCurve& curve, float value) noexcept;
 
+/** Evaluates one Multi-mod shape with the same bend rule as a route curve. */
+[[nodiscard]] float evaluateMultiModCurve (
+    const MultiModCurve& curve, float value) noexcept;
+
 /**
  * Applies one route weight to a source value after curve evaluation.
  * The route owns no external state. This function cannot fail or allocate.
  */
 [[nodiscard]] float evaluateModulationRoute (
     const ModulationCurve& curve, float weight, float value) noexcept;
+
+/**
+ * Applies one bipolar source through a unipolar transfer curve.
+ * The source input and result run from -1 through 1. The call cannot fail or allocate.
+ */
+[[nodiscard]] float evaluateBipolarModulationRoute (
+    const ModulationCurve& curve, float weight, float value) noexcept;
+
+namespace detail
+{
+/**
+ * Returns the fixed initial xorshift state for one stream and lane.
+ * Any thread can call it without state, allocation or failure.
+ */
+[[nodiscard]] std::uint32_t noteRandomiseSeed (
+    std::size_t stream, std::size_t lane) noexcept;
+
+/**
+ * Advances one note-random state. Any thread can call it without allocation or failure.
+ */
+[[nodiscard]] std::uint32_t nextNoteRandomise (
+    std::uint32_t state) noexcept;
+
+/**
+ * Maps the high 24 bits of one xorshift state to [0,1).
+ * Any thread can call it without allocation or failure.
+ */
+[[nodiscard]] float noteRandomiseValue (
+    std::uint32_t state) noexcept;
+}
 
 /**
  * Converts one normalized mixer value to the Equator2 gain curve.
