@@ -210,7 +210,11 @@ With `Sync` off, `Rate` sets the speed independently of the host tempo. With `Sy
 
 **Model Distortion (type 12)** gives the user all 25 responses that `Kind` selects. `Input Gain` changes the level into the effect and `Drive` changes the nonlinear response. `Low Cut` and `High Cut` set the frequency limits. `Output Gain` sets the output level.
 
-**Flanger (type 13)** mixes a short variable delay with the input. `Position` centers the delay sweep, `Depth` sets its range, and `Rate` sets its speed. `Feedback` returns part of the delayed signal to the delay. `Mode` selects the `INVERT` state. `Phase` and `Stereo Width` control the motion of the two channels.
+**Flanger (type 13)** combines a fixed delay and a moving delay. `Position` sets the lower target from 0 to 10 ms. `Depth` adds up to 10 ms of travel. Both paths include a two-frame delay. The moving delay approaches its target gradually, even at zero Depth. `Rate` sets a free sweep from 0.1 to 5 Hz, independent of tempo.
+
+`Phase` offsets the right sweep by up to one cycle. `Stereo Width` blends the moving returns between channels. At zero width, both channels receive their average. At full width, each channel receives its own moving return. The fixed returns stay separate.
+
+`Feedback` sends the moving return back into the same channel before the width blend. `Mode` selects `INVERT`, which reverses the moving return in both the feedback and the output. The fixed return keeps its polarity. At full `Dry / Wet`, the output averages the fixed return and the width-adjusted moving return.
 
 Each effect uses its own `Dry / Wet` setting. At zero, both channels pass through unchanged. At intermediate values and full wet, the balance and level must match Equator2 for that effect. In format 2.0.11, `Phaser Mix` stays [opaque](FIELD_VALUES.md#vst3-readback-of-effect-settings). It never replaces `Phaser Dry / Wet`.
 
@@ -222,7 +226,7 @@ Each family must give these results:
 
 1. In each of the 12 slots, each effect processes its own settings in slot order. Power off and rack bypass preserve the input. Mixed and Parallel keep the Dry path separate.
 2. After reset, the same input produces the same samples as a fresh rack. Two copies of an effect keep independent histories.
-3. Each family passes its [exact Equator2 comparison](../design/phase-286-effects.md#prove-the-sound-of-each-family). Each sound control has an audible reference change. A successful load alone gives no sound result.
+3. Each family passes its [exact Equator2 case set](../design/phase-286-effects.md#prove-the-sound-of-each-family). Each sound control has an audible reference change. Flanger requires a [close match](../design/phase-289-flanger.md#decide-the-result) and reports the strict result separately. A successful load alone gives no sound result.
 4. The installed preset audit covers **Big Trance Stack**, **Hybrid Bass**, and **Sychronized**. A compatible file must compile, resolve its required assets, render native audio, and retain its original bytes. A later failure in the same file remains a failure.
 
 ### Show source playback

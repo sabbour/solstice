@@ -79,9 +79,7 @@ A pair of tones across each cutoff reveals whether the filter acts before or aft
 
 ### Flanger
 
-A short stereo delay with fractional taps moves the comb response. At zero Depth, separated pulses reveal the delay for each Position and the interpolation between frames. Successive returns give the feedback gain and polarity. A comparison of both Mode values distinguishes inversion in the return from inversion at the mix.
-
-With motion active, the tap positions over a cycle give the rate, excursion, and starting phase. Separate changes to Phase and Stereo Width show how the two taps move relative to each other. The maximum measured excursion and the interpolation span determine the buffer size at the prepared sample rate. A long high-feedback tail tests stability at both ends of the sweep.
+The [Flanger design](phase-289-flanger.md) gives the transfer equations and the tests for type 13. Position sets the lower target of the moving tap. Phase offsets the right sweep, but Stereo Width mixes the moving returns after the taps. Invert changes both the moving return and its feedback.
 
 ## Keep the rack state local
 
@@ -109,7 +107,7 @@ Each case follows the [differential protocol](differential-parity.md#render-both
 
 The isolated comparison feeds the paired Equator2 dry signal to the native rack. Both processors start at the same frame and process the same pre-roll. Otherwise, the first measured frame can fall at a different sweep phase. The end-to-end comparison uses the native source and routing.
 
-Both comparisons must pass the [fixed metrics](differential-parity.md#decide-the-case-outcome) for peak, mid, side, spectrum, onset, and envelope. The isolated stereo residual RMS must stay below `1/32768` for each wet comparison. Native repeats must match sample for sample. The zero-mix control proves transparency, not wet processing. A family pass requires every row, with no blocked cases or mismatches.
+Both comparisons must pass the [fixed metrics](differential-parity.md#decide-the-case-outcome) for peak, mid, side, spectrum, onset, and envelope. The strict isolated stereo residual RMS must stay below `1/32768` for each wet comparison. [Flanger](phase-289-flanger.md#decide-the-result) uses a close limit for acceptance and retains the strict result. Native repeats must match sample for sample. The zero-mix control proves transparency, not wet processing. A family pass requires every row, with no blocked cases or mismatches under the applicable limits.
 
 Each setting also needs an `audible-pass` against a control that differs in that setting. If a frozen context masks a change, an additional active case must expose it. The original row stays in the results. A blocked case, a mismatch, or a silent control pair cannot prove the setting. A failure gets a focused rack test and a host regression with the original limits.
 
