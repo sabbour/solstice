@@ -205,6 +205,11 @@ struct EffectSlotConfig
     EffectType type = EffectType::Empty;
     bool enabled = false;
     float utilityGain = 1.0F;
+    float utilityPanAngle = 0.7853981633974483F;
+    float utilitySide = 1.0F;
+    std::array<std::array<float, 2>, 2> utilityOutput {{{1.0F, 0.0F}, {0.0F, 1.0F}}};
+    bool utilityPhaseLeft = false;
+    bool utilityPhaseRight = false;
     BitcrusherConfig bitcrusher;
     SimpleDistortionConfig simpleDistortion;
     EqualizerConfig equalizer;
@@ -215,8 +220,6 @@ struct EffectSlotConfig
     SimpleDelayConfig simpleDelay;
     ModelDelayConfig modelDelay;
     GrainDelayConfig grainDelay;
-    // Utility coefficients map left and right input to each output before lane gain.
-    std::array<std::array<float, 2>, 2> utilityStereo {{{1.0F, 0.0F}, {0.0F, 1.0F}}};
     ChorusConfig chorus;
     CompressorConfig compressor;
     ModelDistortionConfig modelDistortion;
@@ -278,6 +281,11 @@ public:
     // Ignore absent effects and invalid slots. These calls cannot fail or allocate.
     void setChorus (std::size_t slot, float speed, float mix) noexcept;
     void setBigReverbMix (std::size_t slot, float mix) noexcept;
+
+    // Audio thread, before the first block of a same-preset settings change.
+    // Matching active Utility slots start from the previous values and ramp changed targets.
+    // Replaced or moved slots keep their prepared targets. This call cannot fail or allocate.
+    void adoptUtilityStateFrom (EffectRack& previous) noexcept;
 
     // Audio thread. Overwrites four distinct buffers of at least frames samples.
     // Mixed transfers FX 1 into FX 2 and clears FX 1. Parallel keeps them separate.

@@ -115,6 +115,8 @@ struct RuntimePreset
     std::array<RuntimeModulationRoute, maxRuntimeRoutes> modulationRoutes;
     std::size_t modulationRouteCount = 0;
     EffectRackConfig effects;
+    // A stable hash of the preset UUID. A different value starts effect state from the new targets.
+    std::uint64_t presetIdentity = 0;
     // A hash of the preset values that set the effects. Equal values let a new processor keep the effect state.
     std::uint64_t effectsIdentity = 0;
 };
@@ -309,6 +311,7 @@ private:
     std::array<SourceProcessor, 6> sources;
     std::array<bool, 6> configuredSources {};
     double rate = 48000.0;
+    std::uint64_t presetIdentity = 0;
     std::uint64_t effectsIdentity = 0;
     std::unique_ptr<EffectRack> effects;
     std::array<std::array<std::unique_ptr<FilterProcessor>, 2>, mpeVoiceCount> filters;

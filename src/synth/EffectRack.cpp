@@ -1816,12 +1816,143 @@ struct BigReverbState
     std::array<detail::Biquad::History, 2> lowHistory {}, highHistory {};
 };
 
+struct FloatRamp
+{
+    void select (float value) noexcept
+    {
+        current = target = value;
+        step = 0.0F;
+        remaining = 0;
+    }
+
+    void retarget (float value, std::size_t frames) noexcept
+    {
+        if (target == value)
+            return;
+        target = value;
+        step = frames == 0 ? 0.0F : (target - current) / static_cast<float> (frames);
+        remaining = frames;
+        if (frames == 0)
+            current = target;
+    }
+
+    void advance() noexcept
+    {
+        if (remaining == 0)
+            return;
+        current += step;
+        if (--remaining == 0)
+            current = target;
+    }
+
+    float current = 0.0F, target = 0.0F, step = 0.0F;
+    std::size_t remaining = 0;
+};
+
+struct UtilityGainState
+{
+    static float panGain (float angle) noexcept
+    {
+        const float squared = angle * angle;
+        return 1.0F - squared * (0.510187924F - 0.0425156616F * squared);
+    }
+
+    void configure (const EffectSlotConfig& config, double sampleRate) noexcept
+    {
+        rampFrames = static_cast<std::size_t> (
+            std::floor (static_cast<double> (static_cast<float> (0.01))
+                        * static_cast<double> (static_cast<float> (sampleRate))));
+        gain.select (config.utilityGain);
+        angle.select (config.utilityPanAngle);
+        side.select (config.utilitySide);
+        for (std::size_t output = 0; output < outputMatrix.size(); ++output)
+            for (std::size_t input = 0; input < outputMatrix[output].size(); ++input)
+                outputMatrix[output][input].select (config.utilityOutput[output][input]);
+        phaseLeft = config.utilityPhaseLeft;
+        phaseRight = config.utilityPhaseRight;
+    }
+
+    void adoptFrom (const UtilityGainState& previous) noexcept
+    {
+        const auto nextGain = gain.target;
+        const auto nextAngle = angle.target;
+        const auto nextSide = side.target;
+        const auto nextMatrix = [&]
+        {
+            std::array<std::array<float, 2>, 2> result {};
+            for (std::size_t output = 0; output < outputMatrix.size(); ++output)
+                for (std::size_t input = 0; input < outputMatrix[output].size(); ++input)
+                    result[output][input] = outputMatrix[output][input].target;
+            return result;
+        }();
+        const auto nextPhaseLeft = phaseLeft, nextPhaseRight = phaseRight;
+        *this = previous;
+        gain.retarget (nextGain, rampFrames);
+        angle.retarget (nextAngle, rampFrames);
+        side.retarget (nextSide, rampFrames);
+        for (std::size_t output = 0; output < outputMatrix.size(); ++output)
+            for (std::size_t input = 0; input < outputMatrix[output].size(); ++input)
+                outputMatrix[output][input].retarget (nextMatrix[output][input], rampFrames);
+        phaseLeft = nextPhaseLeft;
+        phaseRight = nextPhaseRight;
+    }
+
+    void reset() noexcept
+    {
+        gain.select (gain.target);
+        angle.select (angle.target);
+        side.select (side.target);
+        for (auto& output : outputMatrix)
+            for (auto& input : output)
+                input.select (input.target);
+    }
+
+    void process (float& left, float& right) noexcept
+    {
+        gain.advance();
+        angle.advance();
+        side.advance();
+        for (auto& output : outputMatrix)
+            for (auto& input : output)
+                input.advance();
+
+        const float l = gain.current * left;
+        const float r = gain.current * right;
+        const float a = (1.0F + side.current) * 0.5F;
+        const float b = (1.0F - side.current) * 0.5F;
+        const float u = a * l + b * r;
+        const float v = b * l + a * r;
+        constexpr float halfPi = 1.5707963267948966F;
+        const float panLeft = u * panGain (angle.current);
+        const float panRight = v * panGain (halfPi - angle.current);
+        float selectedLeft =
+            outputMatrix[0][0].current * panLeft
+            + outputMatrix[0][1].current * panRight;
+        float selectedRight =
+            outputMatrix[1][0].current * panLeft
+            + outputMatrix[1][1].current * panRight;
+        constexpr float squareRootTwo = 1.4142135623730951F;
+        selectedLeft *= squareRootTwo;
+        selectedRight *= squareRootTwo;
+        if (phaseLeft)
+            selectedLeft = -selectedLeft;
+        if (phaseRight)
+            selectedRight = -selectedRight;
+        left = finiteSample (selectedLeft);
+        right = finiteSample (selectedRight);
+    }
+
+    FloatRamp gain, angle, side;
+    std::array<std::array<FloatRamp, 2>, 2> outputMatrix;
+    std::size_t rampFrames = 479;
+    bool phaseLeft = false, phaseRight = false;
+};
+
 struct SlotState
 {
     EffectType type = EffectType::Empty;
     bool enabled = false;
-    float utilityGain = 1.0F;
-    std::array<std::array<float, 2>, 2> utilityStereo {};
+    UtilityGainState utility;
     double dryWet = 1.0;
     std::unique_ptr<BitcrusherState> bitcrusher;
     std::unique_ptr<SimpleDistortionState> simpleDistortion;
@@ -1900,8 +2031,7 @@ struct SlotState
                 grainDelay = std::make_unique<GrainDelayState> (config, sampleRate);
                 break;
             case EffectType::UtilityGain:
-                utilityGain = std::max (0.0F, config.utilityGain);
-                utilityStereo = config.utilityStereo;
+                utility.configure (config, sampleRate);
                 break;
             default:
                 break;
@@ -1995,11 +2125,7 @@ struct SlotState
                 break;
             case EffectType::UtilityGain:
                 for (std::size_t frame = 0; frame < frames; ++frame)
-                {
-                    const double l = left[frame], r = right[frame];
-                    left[frame] = finiteSample (utilityGain * (utilityStereo[0][0] * l + utilityStereo[0][1] * r));
-                    right[frame] = finiteSample (utilityGain * (utilityStereo[1][0] * l + utilityStereo[1][1] * r));
-                }
+                    utility.process (left[frame], right[frame]);
                 break;
             default:
                 break;
@@ -2031,6 +2157,14 @@ struct SlotState
             delay->reset();
         if (grainDelay)
             grainDelay->reset();
+        if (type == EffectType::UtilityGain)
+            utility.reset();
+    }
+
+    void adoptUtilityStateFrom (const SlotState& previous) noexcept
+    {
+        if (type == EffectType::UtilityGain && enabled && previous.type == type && previous.enabled)
+            utility.adoptFrom (previous.utility);
     }
 };
 } // namespace
@@ -2038,14 +2172,15 @@ struct SlotState
 struct EffectRack::State
 {
     State (const EffectRackConfig& config, double sampleRate)
-        : bypass (config.bypass), routing (config.routing)
+        : rate (sampleRateOrDefault (sampleRate)),
+          bypass (config.bypass), routing (config.routing)
     {
-        const auto rate = sampleRateOrDefault (sampleRate);
         for (std::size_t slot = 0; slot < slots.size(); ++slot)
             slots[slot].configure (config.slots[slot], rate);
     }
 
     std::array<SlotState, 12> slots;
+    double rate = 48000.0;
     bool bypass = false;
     EffectRouting routing = EffectRouting::Mixed;
 };
@@ -2064,6 +2199,22 @@ void EffectRack::reset() noexcept
 {
     for (auto& slot : state->slots)
         slot.reset();
+}
+
+void EffectRack::adoptUtilityStateFrom (EffectRack& previous) noexcept
+{
+    if (state->rate != previous.state->rate
+        || state->bypass != previous.state->bypass
+        || state->routing != previous.state->routing
+        || ! std::equal (
+            state->slots.begin(), state->slots.end(), previous.state->slots.begin(),
+            [] (const SlotState& current, const SlotState& before)
+            {
+                return current.type == before.type && current.enabled == before.enabled;
+            }))
+        return;
+    for (std::size_t slot = 0; slot < state->slots.size(); ++slot)
+        state->slots[slot].adoptUtilityStateFrom (previous.state->slots[slot]);
 }
 
 void EffectRack::processBlock (float* fx1Left, float* fx1Right, float* fx2Left, float* fx2Right,

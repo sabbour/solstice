@@ -670,6 +670,116 @@ class ParityRunTests(unittest.TestCase):
         self.assertEqual(index["completedPairs"], 45)
         self.assertEqual(index["expectedPairs"], 45)
 
+    def test_utility_gain_requires_all_18_frozen_controlled_rows(self):
+        source = json.loads(CAMPAIGN_42.read_text(encoding="utf-8"))
+        pink = next(
+            case for case in source["cases"]
+            if case["id"] == "pink-noise-dry-strike"
+        )
+        hashes = parity_run.utility_fixture_hashes()
+        campaign = copy.deepcopy(source)
+        campaign["provenance"]["sourceDirty"] = False
+        campaign["cases"] = []
+        comparison = {
+            "exact": True,
+            "strict": True,
+            "close": True,
+            "silence": False,
+            "oneSidedSilence": False,
+            "residualRms": 0.0,
+            "referenceRms": 0.1,
+            "closeLimit": 0.00316,
+            "peakDifferenceDb": 0.0,
+            "sideDifferenceDb": 0.0,
+            "metrics": {"peakDb": {"matches": True}},
+        }
+        for case_id in parity_run.EXPECTED_UTILITY_GAIN_CASE_IDS:
+            case = copy.deepcopy(pink)
+            case["id"] = case_id
+            case["controlCaseId"] = parity_run.EXPECTED_UTILITY_CONTROLS.get(
+                case_id, "")
+            silence = case_id == parity_run.EXPECTED_UTILITY_GAIN_CASE_IDS[1]
+            case["status"] = (
+                "silence-pass" if silence else
+                "audible-pass" if case["controlCaseId"] else "metric-pass")
+            case["audio"]["repeatsPerEngine"] = 3
+            case["runs"]["pairedInput"] = copy.deepcopy(case["runs"]["equator2"])
+            case["runs"]["isolated"] = copy.deepcopy(case["runs"]["solstice"])
+            for key in ("exactReferenceRepeats", "exactPairedInputRepeats",
+                        "exactIsolatedRepeats", "exactSolsticeRepeats"):
+                case[key] = True
+            case["sourceSampleIdentity"] = True
+            case["preset"]["sha256"] = hashes[case_id]
+            case["utilityParityPass"] = True
+            case["utilitySilencePass"] = silence
+            case["utilityControlPass"] = True
+            case["utilityControlSignedResidual"] = 0.0
+            case["isolatedUtility"] = copy.deepcopy(comparison)
+            case["endToEndUtility"] = copy.deepcopy(comparison)
+            case["isolatedUtility"]["silence"] = silence
+            case["endToEndUtility"]["silence"] = silence
+            if silence:
+                case["isolatedUtility"]["referenceRms"] = 0.0
+                case["isolatedUtility"]["closeLimit"] = 1 / 32768
+                case["endToEndUtility"]["referenceRms"] = 0.0
+                case["endToEndUtility"]["closeLimit"] = 1 / 32768
+            campaign["cases"].append(case)
+        campaign["cases"][0]["endToEndUtility"].update({
+            "exact": False, "strict": False, "close": False,
+            "residualRms": 0.004,
+        })
+        campaign["anchors"] = copy.deepcopy(source["anchors"][:3])
+        for anchor, position in zip(campaign["anchors"], (0, 10, 18)):
+            anchor["position"] = position
+        campaign["caseCount"] = 18
+        campaign["statusCounts"] = {
+            "silence-pass": 1, "metric-pass": 7, "audible-pass": 10,
+            "mismatch": 0, "blocked": 0}
+        campaign["utilityGainProof"] = {
+            "caseCount": 18,
+            "passCount": 18,
+            "silencePassCount": 1,
+            "controlCount": 11,
+            "controlPassCount": 11,
+            "exactComparisonCount": 18,
+            "strictComparisonCount": 18,
+            "closeComparisonCount": 18,
+        }
+        parity_run.validate_campaign(campaign, filtered=True)
+
+        missing = copy.deepcopy(campaign)
+        missing["cases"].pop()
+        with self.assertRaisesRegex(ValueError, "exact frozen case group"):
+            parity_run.validate_campaign(missing, filtered=True)
+        wrong_control = copy.deepcopy(campaign)
+        wrong_control["cases"][4]["controlCaseId"] = ""
+        with self.assertRaisesRegex(ValueError, "one-field control"):
+            parity_run.validate_campaign(wrong_control, filtered=True)
+        missing_input = copy.deepcopy(campaign)
+        missing_input["cases"][0]["runs"].pop("pairedInput")
+        with self.assertRaisesRegex(ValueError, "complete pairedInput"):
+            parity_run.validate_campaign(missing_input, filtered=True)
+
+        gain_group = copy.deepcopy(campaign)
+        gain_group["cases"] = gain_group["cases"][:4]
+        gain_group["anchors"] = gain_group["anchors"][:2]
+        gain_group["anchors"][1]["position"] = 4
+        gain_group["caseCount"] = 4
+        gain_group["statusCounts"] = {
+            "silence-pass": 1, "metric-pass": 2, "audible-pass": 1,
+            "mismatch": 0, "blocked": 0}
+        gain_group["utilityGainProof"] = {
+            "caseCount": 4,
+            "passCount": 4,
+            "silencePassCount": 1,
+            "controlCount": 2,
+            "controlPassCount": 2,
+            "exactComparisonCount": 4,
+            "strictComparisonCount": 4,
+            "closeComparisonCount": 4,
+        }
+        parity_run.validate_campaign(gain_group, filtered=True)
+
     def test_room_reverb_requires_strict_13_case_transfer_proof(self):
         source = json.loads(CAMPAIGN_42.read_text(encoding="utf-8"))
         pink = next(
