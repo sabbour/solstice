@@ -235,6 +235,23 @@ Each family must give these results:
 
 For Model Distortion, the [44-case comparison](../design/phase-286-effects.md#model-distortion-proof) separates 43 wet cases from one transparency control. Both the isolated rack and the complete engine must pass three fresh renders per case. Zero mix must match the native empty rack sample for sample, even though Equator2 filters its dry signal.
 
+### Native Noise Gate
+
+The desktop application and Solstice VST3 must play Noise Gate (type 15) in either effect lane. A player can suppress quiet noise between notes without a change to the stereo position of a note.
+
+`Low Pass` and `High Pass` select which frequencies trigger the gate. They filter the detector input, so an open gate still passes the full sound. The louder filtered channel controls one gain for both channels. Opposite channel polarities cannot cancel the trigger.
+
+`Threshold` sets the level that starts an attack. `Hysteresis` sets the lower level that can keep the gate open. At zero, the two levels differ by 12 dB. At one, they coincide. `Attack` controls the rise in gain. After the last trigger or sustained opening, `Hold` keeps the gate open before `Release` reduces the gain.
+
+`Dry / Wet` blends the original slot input with the gated signal. Zero passes the input unchanged. At one, a closed gate suppresses the entire slot input. The rack Dry path stays separate from this blend.
+
+#### Noise Gate acceptance
+
+1. All 12 positions honor slot order, power, rack bypass, and the [lane rules](#process-voices-and-effects). A move or swap carries the settings and power to the new slot.
+2. Two gates keep independent histories. Notes, note releases, and block splits do not restart a gate. Reset gives the same output as a fresh rack.
+3. A failed load preserves the previous sound. Open and Save without edits preserve the original bytes, including inactive settings.
+4. All 25 [frozen comparisons](../design/phase-320-noise-gate.md#prove-the-sound) meet the close limits. Each of the eight settings has a separate audible result. The report keeps strict results distinct from close results.
+
 ### Show source playback
 
 The selected source display shows a static shape for the current asset while no note plays. During playback, the display moves a playhead or phase trace at a bounded UI rate. The display uses audio feedback snapshots. It does not read the preset or the audio buffer on the message-thread paint path.
@@ -304,6 +321,7 @@ ctest --preset x64-release -R '^solstice_tests_(synth|host|plugin)$'
 | --- | --- | --- | --- |
 | Complete synthesis | [#237](https://github.com/sabbour/solstice/issues/237) | [Full synthesis and feedback](../design/full-synthesis.md) | Complete source editing, Expression curves, source feedback, and the independent Solstice engine. |
 | Native effect compatibility | [#287](https://github.com/sabbour/solstice/issues/287), [#288](https://github.com/sabbour/solstice/issues/288), [#289](https://github.com/sabbour/solstice/issues/289) | [Three native effects](../design/phase-286-effects.md) | Phaser, Model Distortion, and Flanger in both lanes. |
+| Noise Gate | [#320](https://github.com/sabbour/solstice/issues/320) | [Noise Gate](../design/phase-320-noise-gate.md) | Stereo gating in both lanes. |
 | Sampler and Granular | [#232](https://github.com/sabbour/solstice/issues/232) | [Full synthesis and feedback](../design/full-synthesis.md) | Asset discovery and all source transition and edit paths. |
 | MPE curves | [#231](https://github.com/sabbour/solstice/issues/231) | [Full synthesis and feedback](../design/full-synthesis.md) | Editable MPE Expression curves and VST3 proof. |
 | Route compatibility | [#294](https://github.com/sabbour/solstice/issues/294), [#295](https://github.com/sabbour/solstice/issues/295), [#296](https://github.com/sabbour/solstice/issues/296) | [Route and Expression compatibility](../design/route-curve-compatibility.md) | Empty endpoints, bends, and vertical steps. |
