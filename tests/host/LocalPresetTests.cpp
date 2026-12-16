@@ -24,6 +24,7 @@ struct Render
 {
     std::uint64_t hash = 14695981039346656037ULL;
     double rms = 0.0;
+    bool finite = true;
 };
 
 using solstice::test::readFile;
@@ -62,6 +63,7 @@ Render render(host::LiveAudioEngine& engine, bool expression = false,
             for (int frame = 0; frame < block; ++frame)
             {
                 const auto sample = buffer.getSample(channel, frame);
+                result.finite = result.finite && std::isfinite(sample);
                 energy += static_cast<double>(sample) * sample;
                 std::uint32_t bits = 0;
                 std::memcpy(&bits, &sample, sizeof(bits));
@@ -158,6 +160,66 @@ TEST_CASE("Alumin Sub Bass plays its stored Reverb2 Mix of 0 with no Big Reverb 
     // 0.4 is the Big Reverb default that played before the upgrade copied Reverb2 Mix.
     const auto defaultMix = play(*edited("Effect 12 Big Reverb Dry / Wet", "0.4000000059604645"));
     CHECK(defaultMix.hash != stored.hash);
+}
+
+TEST_CASE("empty routes, route bends, and Expression steps compile and render")
+{
+    const auto documents = solstice::win::knownFolder(solstice::win::KnownFolder::PublicDocuments);
+    if (!documents.status.ok)
+        std::exit(77);
+    const auto factory = documents.path / "ROLI" / "Equator2" / "Factory Library" / "Presets";
+    struct Case
+    {
+        std::filesystem::path path;
+        bool expression;
+    };
+    const std::array<Case, 6> cases {{
+        {factory / "biomechanoid" / "MPE" / "Hunter Killer.equatorpreset", true},
+        {factory / "biomechanoid" / "Standard" / "Hunter Killer.equatorpreset", false},
+        {factory / "biomechanoid" / "MPE" / "Trigger Happy.equatorpreset", true},
+        {factory / "biomechanoid" / "Standard" / "Trigger Happy.equatorpreset", false},
+        {factory / "Electric Himalaya" / "MPE" / "Amazon Gold Texture.equatorpreset", true},
+        {factory / "Electric Himalaya" / "Standard" / "Amazon Gold Texture.equatorpreset", false},
+    }};
+    for (const auto& item : cases)
+    {
+        INFO(item.path.filename().u8string());
+        auto bytes = readFile(item.path);
+        if (!bytes)
+            std::exit(77);
+        const auto document = sessionDocument(std::move(*bytes));
+        REQUIRE(document != nullptr);
+        const auto unchanged = *document->bytes();
+        auto compiled = host::compilePresetEngine(*document, 48000.0);
+        REQUIRE_MESSAGE(compiled.ok(), compiled.error);
+        const auto rendered = render(*compiled.engine, item.expression);
+        CHECK(rendered.finite);
+        const bool hunterKiller = item.path.stem() == "Hunter Killer";
+        CHECK(rendered.rms > (hunterKiller ? 0.0 : 1.0e-4));
+        CHECK(*document->bytes() == unchanged);
+
+        if (! hunterKiller)
+            continue;
+        auto withoutPlaceholders = document;
+        for (std::size_t route = withoutPlaceholders->connections().size(); route > 0; --route)
+        {
+            const auto& connection = withoutPlaceholders->connections()[route - 1];
+            if (connection.source != "No Modulation:0"
+                && connection.destination != "No Modulation:0")
+                continue;
+            const auto plan = preset::planModMatrixRemove(*withoutPlaceholders, route - 1);
+            REQUIRE(plan.valid());
+            const auto removed = preset::apply(*withoutPlaceholders, plan.plan);
+            REQUIRE(removed.valid());
+            withoutPlaceholders = removed.document;
+        }
+        auto withoutEmpty = host::compilePresetEngine(*withoutPlaceholders, 48000.0);
+        REQUIRE_MESSAGE(withoutEmpty.ok(), withoutEmpty.error);
+        const auto reference = render(*withoutEmpty.engine, item.expression);
+        CHECK(reference.finite);
+        CHECK(reference.rms == rendered.rms);
+        CHECK(reference.hash == rendered.hash);
+    }
 }
 
 TEST_CASE("each expression and macro route changes the installed bass or bell sound")

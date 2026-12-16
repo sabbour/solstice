@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <initializer_list>
+#include <limits>
 #include <malloc.h>
 #include <new>
 #include <string_view>
@@ -1288,12 +1289,15 @@ TEST_CASE("decoded source callbacks allocate no memory")
 
 TEST_CASE("MPE processing is deterministic and allocates no memory")
 {
-    const std::array<solstice::synth::ModulationCurveInput, 2> unipolar {{
-        {0.0F, 0.0F, 0.0F},
-        {1.0F, 1.0F, 0.0F}
+    const std::array<solstice::synth::ModulationCurveInput, 3> unipolar {{
+        {0.0F, 0.0F, 0.5F},
+        {0.5F, 1.0F, -0.5F},
+        {1.0F, 0.0F, 0.0F}
     }};
-    const std::array<solstice::synth::ModulationCurveInput, 2> bipolar {{
+    const std::array<solstice::synth::ModulationCurveInput, 4> bipolar {{
         {-1.0F, -1.0F, 0.0F},
+        {0.0F, -1.0F, 0.5F},
+        {0.0F, 1.0F, -0.5F},
         {1.0F, 1.0F, 0.0F}
     }};
     const auto route = solstice::synth::compileModulationCurve (
@@ -1352,6 +1356,7 @@ using solstice::synth::ResolvedSample;
 using solstice::synth::RuntimePresetError;
 using solstice::synth::StereoBlock;
 using solstice::synth::compileModulationCurve;
+using solstice::synth::evaluateModulationCurve;
 using solstice::synth::evaluateModulationRoute;
 
 constexpr auto granularId = "11111111-1111-1111-1111-111111111111";
@@ -2211,42 +2216,98 @@ TEST_CASE("a zero-base output VCA delays the routed attack in real time")
 
 TEST_CASE("route curves evaluate in fixed storage and report unsupported shapes")
 {
-    const std::array<ModulationCurveInput, 3> points {{
+    struct Bend
+    {
+        float coefficient;
+        float expected;
+    };
+    for (const Bend bend : {
+             Bend {-1.0F, 0.8408964F},
+             Bend {-0.5F, 0.7071068F},
+             Bend {0.0F, 0.5F},
+             Bend {0.5F, 0.25F},
+             Bend {1.0F, 0.0625F},
+         })
+    {
+        CAPTURE(bend.coefficient);
+        const std::array<ModulationCurveInput, 2> points {{
+            {0.0F, 0.0F, bend.coefficient},
+            {1.0F, 1.0F, 0.0F}
+        }};
+        const auto curve = compileModulationCurve (points.data(), points.size());
+        REQUIRE(curve.valid());
+        CHECK(evaluateModulationCurve (curve.curve, 0.5F)
+            == doctest::Approx (bend.expected).epsilon (1.0e-6));
+    }
+
+    const std::array<ModulationCurveInput, 3> bent {{
         {0.0F, 0.0F, 0.0F},
-        {0.5F, 1.0F, 0.0F},
+        {0.5F, 1.0F, 0.5F},
         {1.0F, 0.0F, 0.0F},
     }};
-    const auto curve = compileModulationCurve (points.data(), points.size());
-    REQUIRE(curve.valid());
-    CHECK(evaluateModulationRoute (curve.curve, 0.5F, 0.25F) == doctest::Approx (0.25));
-    CHECK(evaluateModulationRoute (curve.curve, 0.5F, 0.75F) == doctest::Approx (0.25));
-    CHECK(evaluateModulationRoute (curve.curve, 0.5F, -1.0F) == 0.0F);
-    CHECK(evaluateModulationRoute (curve.curve, 0.5F, 2.0F) == 0.0F);
-
-    auto curved = points;
-    curved[1].coefficient = 0.5F;
-    const auto bent = compileModulationCurve (curved.data(), curved.size());
-    REQUIRE(bent.valid());
-    CHECK(evaluateModulationRoute (bent.curve, 1.0F, 0.75F) == doctest::Approx (0.75));
-    curved[1].coefficient = 1.1F;
-    CHECK(compileModulationCurve (curved.data(), curved.size()).error
-        == ModulationCurveError::UnsupportedCoefficient);
+    const auto bentCurve = compileModulationCurve (bent.data(), bent.size());
+    REQUIRE(bentCurve.valid());
+    CHECK(evaluateModulationCurve (bentCurve.curve, 0.25F) == doctest::Approx (0.5));
+    CHECK(evaluateModulationCurve (bentCurve.curve, 0.75F) == doctest::Approx (0.75));
+    CHECK(evaluateModulationRoute (bentCurve.curve, -2.0F, 0.75F)
+        == doctest::Approx (-1.5));
+    CHECK(evaluateModulationCurve (bentCurve.curve, -1.0F) == 0.0F);
+    CHECK(evaluateModulationCurve (bentCurve.curve, 2.0F) == 0.0F);
 
     const std::array<ModulationCurveInput, 4> step {{
         {0.0F, 0.0F, 0.0F},
-        {0.5F, 0.0F, 0.0F},
-        {0.5F, 1.0F, 0.0F},
-        {1.0F, 1.0F, 0.0F},
+        {0.5F, 0.0F, 1.0F},
+        {0.5F, 1.0F, -1.0F},
+        {1.0F, 1.0F, 0.5F},
     }};
     const auto stepped = compileModulationCurve (step.data(), step.size());
     REQUIRE(stepped.valid());
-    CHECK(evaluateModulationCurve (stepped.curve, 0.25F) == 0.0F);
+    CHECK(evaluateModulationCurve (
+        stepped.curve, std::nextafter (0.5F, 0.0F)) == 0.0F);
     CHECK(evaluateModulationCurve (stepped.curve, 0.5F) == 0.0F);
-    CHECK(evaluateModulationCurve (stepped.curve, 0.75F) == 1.0F);
-    auto backwards = step;
-    backwards[2].x = 0.4F;
-    CHECK(compileModulationCurve (backwards.data(), backwards.size()).error
+    CHECK(evaluateModulationCurve (
+        stepped.curve, std::nextafter (0.5F, 1.0F)) == 1.0F);
+
+    const std::array<ModulationCurveInput, 4> repeatedEnds {{
+        {0.0F, 1.0F, 0.5F},
+        {0.0F, 0.0F, -0.5F},
+        {1.0F, 0.0F, 0.0F},
+        {1.0F, 1.0F, 1.0F},
+    }};
+    const auto repeated = compileModulationCurve (repeatedEnds.data(), repeatedEnds.size());
+    REQUIRE(repeated.valid());
+    CHECK(evaluateModulationCurve (repeated.curve, -1.0F) == 1.0F);
+    CHECK(evaluateModulationCurve (repeated.curve, 0.0F) == 1.0F);
+    CHECK(evaluateModulationCurve (repeated.curve, 0.5F) == 0.0F);
+    CHECK(evaluateModulationCurve (repeated.curve, 1.0F) == 0.0F);
+    CHECK(evaluateModulationCurve (repeated.curve, 2.0F) == 1.0F);
+
+    std::array<ModulationCurveInput, 17> many {};
+    for (std::size_t point = 0; point < many.size(); ++point)
+        many[point] = {static_cast<float> (point), 0.0F, 0.0F};
+    CHECK(compileModulationCurve (many.data(), 1).error == ModulationCurveError::TooFewPoints);
+    CHECK(compileModulationCurve (many.data(), many.size()).error
+        == ModulationCurveError::TooManyPoints);
+    for (std::size_t point = 0; point < 16; ++point)
+        many[point].x = static_cast<float> (point) / 15.0F;
+    CHECK(compileModulationCurve (many.data(), 16).valid());
+
+    auto invalid = step;
+    invalid[2].x = 0.4F;
+    CHECK(compileModulationCurve (invalid.data(), invalid.size()).error
         == ModulationCurveError::UnorderedPoints);
+    invalid = step;
+    invalid[1].y = 1.0000001F;
+    CHECK(compileModulationCurve (invalid.data(), invalid.size()).error
+        == ModulationCurveError::InvalidCoordinate);
+    invalid = step;
+    invalid[2].x = std::numeric_limits<float>::infinity();
+    CHECK(compileModulationCurve (invalid.data(), invalid.size()).error
+        == ModulationCurveError::InvalidCoordinate);
+    invalid = step;
+    invalid.back().coefficient = 1.0000001F;
+    CHECK(compileModulationCurve (invalid.data(), invalid.size()).error
+        == ModulationCurveError::UnsupportedCoefficient);
 }
 
 TEST_CASE("Multi-mod shapes keep 33 points and repeated X positions")
@@ -2304,6 +2365,132 @@ TEST_CASE("note Randomise uses fixed stream and lane draws")
         }
 }
 
+TEST_CASE("a bent route changes generated runtime audio")
+{
+    const GeneratedAssets assets;
+    const auto routeBytes = [] (std::string bytes, const std::string_view coefficient)
+    {
+        auto route = connection ("Strike 1:0", "Amp Envelope:4", "0.5");
+        route = replaceOnce (
+            std::move (route), "coef=\"0.0\"", "coef=\"" + std::string (coefficient) + "\"");
+        bytes.insert (bytes.find ("</MODMATRIX>"),
+            route + connection ("Amp Envelope:0", "Output Mixer Gain:2"));
+        const auto parsed = preset::parse (std::move (bytes));
+        REQUIRE(parsed.valid());
+        return parsed.document;
+    };
+    const auto base = graphDocument (0x02U, "0", "0", "1", {
+        {"Output to FX 1 Mixer Gain", "0"},
+        {"Output to FX 2 Mixer Gain", "0"},
+        {"Output to Dry Mixer Gain", "0"},
+        {"Amp Envelope Level", "0"},
+        {"Amp Envelope Attack", "0"},
+        {"Amp Envelope Decay", "0"},
+        {"Amp Envelope Sustain", "1"},
+    });
+    const auto straight = compileRuntimePreset (*routeBytes (*base->bytes(), "0.0"), assets);
+    const auto bent = compileRuntimePreset (*routeBytes (*base->bytes(), "0.5"), assets);
+    REQUIRE(straight.preset);
+    REQUIRE(bent.preset);
+    CHECK(evaluateModulationCurve (
+        bent.preset->modulationRoutes[0].curve, 0.5F) == doctest::Approx (0.25));
+    constexpr MidiEvent strike {MidiEvent::Type::NoteOn, 16, 60, 64};
+    CHECK(renderGraph (*bent.preset, &strike, 1).left
+        != renderGraph (*straight.preset, &strike, 1).left);
+}
+
+TEST_CASE("all MPE curves compile empty curves and repeated X coordinates")
+{
+    const GeneratedAssets assets;
+    const auto replaceCurve = [] (
+        std::string bytes, const std::string& name, std::string_view curve)
+    {
+        const auto blockStart = bytes.find ("<" + name + ">");
+        REQUIRE(blockStart != std::string::npos);
+        const auto curveStart = bytes.find ("<CURVE_STATE", blockStart);
+        const auto blockEnd = bytes.find ("</" + name + ">", blockStart);
+        REQUIRE(curveStart != std::string::npos);
+        REQUIRE(blockEnd != std::string::npos);
+        const auto close = bytes.find ("</CURVE_STATE>", curveStart);
+        const auto selfClose = bytes.find ("/>\r\n", curveStart);
+        const auto curveEnd = close != std::string::npos && close < blockEnd
+            ? close + std::string_view {"</CURVE_STATE>"}.size()
+            : selfClose != std::string::npos && selfClose < blockEnd
+                ? selfClose + 2 : std::string::npos;
+        REQUIRE(curveEnd != std::string::npos);
+        bytes.replace (curveStart, curveEnd - curveStart, curve);
+        return bytes;
+    };
+
+    auto steppedBytes = *graphDocument()->bytes();
+    std::array<std::string, 20> names;
+    std::size_t next = 0;
+    for (const std::string_view family : {"STRIKE", "GLIDE", "SLIDE", "PRESS", "LIFT"})
+        for (std::size_t instance = 0; instance < 4; ++instance)
+            names[next++] = std::string (family) + std::to_string (instance);
+    for (const auto& name : names)
+    {
+        const bool bipolar = name.rfind ("GLIDE", 0) == 0 || name.rfind ("SLIDE", 0) == 0;
+        steppedBytes = replaceCurve (std::move (steppedBytes), name,
+            bipolar
+                ? (name.rfind ("SLIDE", 0) == 0
+                    ? "<CURVE_STATE>\r\n"
+                      "      <NODE x=\"0.0\" y=\"0.0\" coef=\"0.5\"/>\r\n"
+                      "      <NODE x=\"0.5\" y=\"0.0\"/>\r\n"
+                      "      <NODE x=\"0.5\" y=\"1.0\" coef=\"-0.5\"/>\r\n"
+                      "      <NODE x=\"1.0\" y=\"1.0\"/>\r\n"
+                      "    </CURVE_STATE>"
+                    : "<CURVE_STATE>\r\n"
+                      "      <NODE x=\"-1.0\" y=\"-1.0\" coef=\"0.5\"/>\r\n"
+                      "      <NODE x=\"0.0\" y=\"-1.0\"/>\r\n"
+                      "      <NODE x=\"0.0\" y=\"1.0\" coef=\"-0.5\"/>\r\n"
+                      "      <NODE x=\"1.0\" y=\"1.0\"/>\r\n"
+                      "    </CURVE_STATE>")
+                : "<CURVE_STATE>\r\n"
+                  "      <NODE x=\"0.0\" y=\"0.0\" coef=\"0.5\"/>\r\n"
+                  "      <NODE x=\"0.5\" y=\"0.0\"/>\r\n"
+                  "      <NODE x=\"0.5\" y=\"1.0\" coef=\"-0.5\"/>\r\n"
+                  "      <NODE x=\"1.0\" y=\"1.0\"/>\r\n"
+                  "    </CURVE_STATE>");
+    }
+    const auto steppedDocument = preset::parse (std::move (steppedBytes));
+    REQUIRE(steppedDocument.valid());
+    const auto stepped = compileRuntimePreset (*steppedDocument.document, assets);
+    REQUIRE(stepped.preset);
+    CHECK(evaluateModulationCurve (stepped.preset->mpeCurves.strike[0], 0.5F) == 0.0F);
+    CHECK(evaluateModulationCurve (stepped.preset->mpeCurves.glide[0], 0.0F) == -1.0F);
+    CHECK(evaluateModulationCurve (stepped.preset->mpeCurves.slide[0], 0.0F) == -1.0F);
+    CHECK(evaluateModulationCurve (stepped.preset->mpeCurves.press[0], 0.5F) == 0.0F);
+    CHECK(evaluateModulationCurve (stepped.preset->mpeCurves.lift[0], 0.5F) == 0.0F);
+    for (const auto& family : {stepped.preset->mpeCurves.strike, stepped.preset->mpeCurves.glide,
+                              stepped.preset->mpeCurves.slide, stepped.preset->mpeCurves.press,
+                              stepped.preset->mpeCurves.lift})
+        for (const auto& curve : family)
+            CHECK(curve.pointCount == 4);
+
+    auto emptyBytes = *graphDocument()->bytes();
+    for (const auto& name : names)
+        emptyBytes = replaceCurve (std::move (emptyBytes), name, "<CURVE_STATE/>");
+    const auto emptyDocument = preset::parse (std::move (emptyBytes));
+    REQUIRE(emptyDocument.valid());
+    const auto empty = compileRuntimePreset (*emptyDocument.document, assets);
+    REQUIRE(empty.preset);
+    for (const auto& family : {empty.preset->mpeCurves.strike, empty.preset->mpeCurves.glide,
+                              empty.preset->mpeCurves.slide, empty.preset->mpeCurves.press,
+                              empty.preset->mpeCurves.lift})
+        for (const auto& curve : family)
+            CHECK(curve.pointCount == 2);
+
+    const auto invalidSlide = replaceCurve (*graphDocument()->bytes(), "SLIDE0",
+        "<CURVE_STATE>"
+        "<NODE x=\"-0.5\" y=\"-0.5\"/>"
+        "<NODE x=\"1.0\" y=\"1.0\"/>"
+        "</CURVE_STATE>");
+    const auto invalidDocument = preset::parse (invalidSlide);
+    REQUIRE(invalidDocument.valid());
+    CHECK_FALSE(compileRuntimePreset (*invalidDocument.document, assets).preset);
+}
+
 TEST_CASE("an upgrade keeps existing routes without accepting new unsupported routes")
 {
     const GeneratedAssets assets;
@@ -2357,6 +2544,130 @@ TEST_CASE("an upgrade keeps existing routes without accepting new unsupported ro
     CHECK_FALSE(failure (*bothEmpty).empty());
 }
 
+TEST_CASE("inherited empty endpoints stay byte-stable and produce no runtime route")
+{
+    const GeneratedAssets assets;
+    const auto old = replaceOnce (*graphDocument()->bytes(), "2.0.11", "2.0.9");
+    const auto constantConnection = [] (
+        std::string_view source, std::string_view destination, std::string_view weight)
+    {
+        return "    <CONNECTION source=\"" + std::string (source)
+            + "\" dest=\"" + std::string (destination) + "\" weight=\"" + std::string (weight)
+            + "\">\r\n"
+            + "      <CURVE_STATE>\r\n"
+            + "        <NODE x=\"0.0\" y=\"1.0\" coef=\"0.5\"/>\r\n"
+            + "        <NODE x=\"1.0\" y=\"1.0\"/>\r\n"
+            + "      </CURVE_STATE>\r\n"
+            + "    </CONNECTION>\r\n";
+    };
+    const auto upgrade = [&] (const std::string& routes)
+    {
+        auto bytes = old;
+        bytes.insert (bytes.find ("</MODMATRIX>"), routes);
+        const auto parsed = preset::parse (std::move (bytes));
+        REQUIRE(parsed.document);
+        const auto upgraded = preset::upgradeTo2011 (*parsed.document);
+        REQUIRE(upgraded.valid());
+        return upgraded.document;
+    };
+    const auto placeholders =
+        constantConnection ("Lift 1:0", "No Modulation:0", "0.75")
+        + constantConnection ("No Modulation:0", "Source 1:15", "-0.5");
+    const auto glide = connection ("Glidetracking:0", "Source 1:1");
+    const auto withPlaceholders = upgrade (placeholders + glide);
+    const auto withoutPlaceholders = upgrade (glide);
+    const auto compiled = compileRuntimePreset (*withPlaceholders, assets);
+    const auto reference = compileRuntimePreset (*withoutPlaceholders, assets);
+    REQUIRE(compiled.preset);
+    REQUIRE(reference.preset);
+    CHECK(compiled.preset->modulationRouteCount == 1);
+    CHECK(renderGraph (*compiled.preset).left == renderGraph (*reference.preset).left);
+    CHECK(renderGraph (*compiled.preset).right == renderGraph (*reference.preset).right);
+    REQUIRE(withPlaceholders->connections().size() == 3);
+    CHECK(withPlaceholders->bytes()->find (placeholders) != std::string::npos);
+    CHECK(withPlaceholders->connections()[0].inherited);
+    CHECK(withPlaceholders->connections()[1].inherited);
+
+    const auto failure = [&assets] (const preset::PresetDocument& document)
+    {
+        const auto result = compileRuntimePreset (document, assets);
+        CHECK_FALSE(result.preset);
+        REQUIRE_FALSE(result.diagnostics.empty());
+        return result.diagnostics.front();
+    };
+    for (const auto& bad : {
+             constantConnection ("Unknown:0", "No Modulation:0", "0.5"),
+             constantConnection ("No Modulation:0", "Unknown:0", "0.5"),
+             constantConnection ("No Modulation:0", "Source 99:1", "0.5"),
+             constantConnection ("No Modulation:1", "Source 1:1", "0.5"),
+             constantConnection ("No Modulation:0", "No Modulation:0", "0.5"),
+             replaceOnce (constantConnection ("Lift 1:0", "No Modulation:0", "0.5"),
+                 "coef=\"0.5\"", "coef=\"1.1\""),
+         })
+    {
+        INFO(bad);
+        const auto diagnostic = failure (*upgrade (bad));
+        CHECK((diagnostic.error == RuntimePresetError::UnsupportedRoute
+            || diagnostic.error == RuntimePresetError::UnsupportedCurveShape));
+        CHECK(diagnostic.route == 1);
+    }
+
+    const auto current = preset::parse (withPlaceholders->bytes()->substr (0));
+    REQUIRE(current.valid());
+    const auto reopened = failure (*current.document);
+    CHECK(reopened.error == RuntimePresetError::UnsupportedRoute);
+    CHECK(reopened.route == 1);
+
+    const auto duplicate = upgrade (constantConnection (
+        "Lift 1:0", "No Modulation:0", "0.5") + constantConnection (
+        "Lift 1:0", "No Modulation:0", "0.5"));
+    const auto duplicateResult = compileRuntimePreset (*duplicate, assets);
+    REQUIRE_FALSE(duplicateResult.preset);
+    CHECK(duplicateResult.diagnostics.back().error == RuntimePresetError::DuplicateRoute);
+    CHECK(duplicateResult.diagnostics.back().route == 2);
+}
+
+TEST_CASE("zero-weight empty routes do not bypass route validation")
+{
+    const GeneratedAssets assets;
+    const std::string empty =
+        "    <CONNECTION source=\"Amp Envelope:0\" dest=\"Output Mixer Gain:0\" weight=\"-0.0\">\r\n"
+        "      <CURVE_STATE/>\r\n"
+        "    </CONNECTION>\r\n";
+    const auto compile = [&assets] (const std::string& route)
+    {
+        auto bytes = *graphDocument()->bytes();
+        bytes.insert (bytes.find ("</MODMATRIX>"), route);
+        const auto parsed = preset::parse (std::move (bytes));
+        REQUIRE(parsed.valid());
+        return compileRuntimePreset (*parsed.document, assets);
+    };
+    const auto omitted = compile (empty);
+    REQUIRE(omitted.preset);
+    CHECK(omitted.preset->modulationRouteCount == 0);
+    const auto duplicate = compile (empty + empty);
+    REQUIRE_FALSE(duplicate.preset);
+    CHECK(duplicate.diagnostics.back().error == RuntimePresetError::DuplicateRoute);
+    CHECK(duplicate.diagnostics.back().route == 2);
+
+    const auto nonzero = compile (replaceOnce (empty, "weight=\"-0.0\"", "weight=\"1\""));
+    REQUIRE_FALSE(nonzero.preset);
+    CHECK(nonzero.diagnostics.front().error == RuntimePresetError::UnsupportedCurveShape);
+    const auto unsupported = compile (replaceOnce (
+        empty, "Amp Envelope:0\" dest=", "Unknown:0\" dest="));
+    REQUIRE_FALSE(unsupported.preset);
+    CHECK(unsupported.diagnostics.front().error == RuntimePresetError::UnsupportedRoute);
+    const auto onePoint = compile (replaceOnce (empty, "<CURVE_STATE/>",
+        "<CURVE_STATE><NODE x=\"0.0\" y=\"0.0\"/></CURVE_STATE>"));
+    REQUIRE_FALSE(onePoint.preset);
+    CHECK(onePoint.diagnostics.front().error == RuntimePresetError::UnsupportedCurveShape);
+    const auto invalidZero = compile (replaceOnce (empty, "<CURVE_STATE/>",
+        "<CURVE_STATE><NODE x=\"0.0\" y=\"0.0\" coef=\"1.1\"/>"
+        "<NODE x=\"1.0\" y=\"1.0\"/></CURVE_STATE>"));
+    REQUIRE_FALSE(invalidZero.preset);
+    CHECK(invalidZero.diagnostics.front().error == RuntimePresetError::UnsupportedCurveShape);
+}
+
 TEST_CASE("the compiler reports unsupported route curves and route rules")
 {
     const GeneratedAssets assets;
@@ -2370,6 +2681,17 @@ TEST_CASE("the compiler reports unsupported route curves and route rules")
     CHECK(curveResult.diagnostics.front().curve == ModulationCurveError::UnsupportedCoefficient);
     CHECK(curveResult.errorMessage (*curved.document)
         == "Modulation route 1 (Amp Envelope:0 to Output Mixer Gain:0) has an unsupported curve or amount.");
+
+    const auto roundedCoefficient = preset::parse (replaceOnce (
+        withAmpEnvelopeRoutes (*graphDocument()->bytes()),
+        "coef=\"0.0\"", "coef=\"1.000000001\""));
+    REQUIRE(roundedCoefficient.valid());
+    CHECK_FALSE(compileRuntimePreset (*roundedCoefficient.document, assets).preset);
+
+    const auto expressionCoefficient = preset::parse (replaceOnce (
+        *graphDocument()->bytes(), "coef=\"0.0\"", "coef=\"1.000000001\""));
+    REQUIRE(expressionCoefficient.valid());
+    CHECK_FALSE(compileRuntimePreset (*expressionCoefficient.document, assets).preset);
 
     bytes = *graphDocument()->bytes();
     const auto close = bytes.find ("</MODMATRIX>");
