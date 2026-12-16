@@ -5031,6 +5031,51 @@ TEST_CASE("the compiler reads all Compressor settings and the older Mix field")
     CHECK(c.dryWet == 0.7F);
 }
 
+TEST_CASE("the compiler reads all Noise Gate settings and omitted defaults")
+{
+    auto document = graphEffect (
+        *graphDocument(), 12, preset::EffectType::NoiseGate);
+    const std::initializer_list<std::pair<const char*, const char*>> edits {
+        {"Effect 12 Noise Gate Attack", "0.1"},
+        {"Effect 12 Noise Gate Hold", "0.2"},
+        {"Effect 12 Noise Gate Release", "0.3"},
+        {"Effect 12 Noise Gate Threshold", "0.4"},
+        {"Effect 12 Noise Gate Hysteresis", "0.5"},
+        {"Effect 12 Noise Gate Dry / Wet", "0.6"},
+        {"Effect 12 Noise Gate Low Pass", "0.7"},
+        {"Effect 12 Noise Gate High Pass", "0.8"}};
+    for (const auto& edit : edits)
+        document = graphEdit (*document, edit.first, edit.second);
+    const auto compiled = compileRuntimePreset (*document, GeneratedAssets {});
+    REQUIRE(compiled.preset);
+    CHECK(compiled.diagnostics.empty());
+    const auto& slot = compiled.preset->effects.slots[11];
+    REQUIRE(slot.type == solstice::synth::EffectType::NoiseGate);
+    REQUIRE(slot.enabled);
+    CHECK(slot.noiseGate.attack == 0.1F);
+    CHECK(slot.noiseGate.hold == 0.2F);
+    CHECK(slot.noiseGate.release == 0.3F);
+    CHECK(slot.noiseGate.threshold == 0.4F);
+    CHECK(slot.noiseGate.hysteresis == 0.5F);
+    CHECK(slot.noiseGate.dryWet == 0.6F);
+    CHECK(slot.noiseGate.lowPass == 0.7F);
+    CHECK(slot.noiseGate.highPass == 0.8F);
+
+    const auto omitted = graphDocument (0x3FU, "1", "1", "0", {
+        {"Effect 2 Type", "15"}, {"Effect 2 Enabled", "1"}});
+    const auto defaults = compileRuntimePreset (*omitted, GeneratedAssets {});
+    REQUIRE(defaults.preset);
+    const auto& gate = defaults.preset->effects.slots[1].noiseGate;
+    CHECK(gate.attack == doctest::Approx (0.045F));
+    CHECK(gate.hold == 0.0F);
+    CHECK(gate.release == doctest::Approx (0.315F));
+    CHECK(gate.threshold == 0.5F);
+    CHECK(gate.hysteresis == 0.0F);
+    CHECK(gate.dryWet == 0.5F);
+    CHECK(gate.lowPass == 1.0F);
+    CHECK(gate.highPass == 0.0F);
+}
+
 TEST_CASE("an older preset plays its Reverb2 settings as Big Reverb, and Reverb2 Mix 0 adds no wet sound")
 {
     const GeneratedAssets assets;
@@ -5194,17 +5239,16 @@ TEST_CASE("the compiler reports every unsupported active effect type and setting
     const GeneratedAssets assets;
     const auto unsupported = graphDocument (0x3FU, "1", "1", "0", {
         {"Effect 1 Type", "9"}, {"Effect 1 Enabled", "1"},
-        {"Effect 6 Type", "17"}, {"Effect 6 Enabled", "1"},
-        {"Effect 12 Type", "15"}, {"Effect 12 Enabled", "1"}
+        {"Effect 6 Type", "17"}, {"Effect 6 Enabled", "1"}
     });
     const auto compiled = compileRuntimePreset (*unsupported, assets);
     CHECK_FALSE(compiled.preset);
-    REQUIRE(compiled.diagnostics.size() == 2);
+    REQUIRE(compiled.diagnostics.size() == 1);
     for (std::size_t i = 0; i < compiled.diagnostics.size(); ++i)
     {
         CHECK(compiled.diagnostics[i].error == RuntimePresetError::UnsupportedEffectType);
         CHECK(compiled.diagnostics[i].source == 0);
-        CHECK(compiled.diagnostics[i].effectSlot == std::array<std::size_t, 2> {6, 12}[i]);
+        CHECK(compiled.diagnostics[i].effectSlot == 6);
     }
 
     auto utility = graphEffect (*graphDocument(), 4, preset::EffectType::UtilityGain);
@@ -5339,6 +5383,7 @@ TEST_CASE("stateful effects process and reset without audio allocations")
 {
     using EffectRack = solstice::synth::EffectRack;
     for (const auto type : {
+             solstice::synth::EffectType::NoiseGate,
              solstice::synth::EffectType::RoomReverb,
              solstice::synth::EffectType::BigReverb,
              solstice::synth::EffectType::Flanger})

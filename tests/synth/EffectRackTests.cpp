@@ -645,6 +645,211 @@ TEST_CASE("Model Distortion controls are audible and reset preserves the warm st
     CHECK(resetOutput.fx1Right == freshOutput.fx1Right);
 }
 
+TEST_CASE("Noise Gate opens one stereo gain from either channel and honors dry mix")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& slot = config.slots[0];
+    slot.type = EffectType::NoiseGate;
+    slot.enabled = true;
+    slot.noiseGate.threshold = 0.5F;
+    slot.noiseGate.attack = 0.0F;
+    slot.noiseGate.dryWet = 1.0F;
+
+    LaneBuffer<256> gated;
+    gated.fx1Left.fill (0.1F);
+    gated.fx1Right.fill (-0.1F);
+    process (config, gated);
+    CHECK(gated.fx1Left.back() > 0.09F);
+    CHECK(gated.fx1Right.back() < -0.09F);
+
+    slot.noiseGate.dryWet = 0.0F;
+    LaneBuffer<256> dry;
+    dry.fx1Left.fill (0.1F);
+    dry.fx1Right.fill (-0.1F);
+    const auto expected = dry;
+    process (config, dry);
+    CHECK(dry.fx1Left == expected.fx1Left);
+    CHECK(dry.fx1Right == expected.fx1Right);
+}
+
+TEST_CASE("Noise Gate filters only the detector input")
+{
+    for (const auto filter : {"low", "high"})
+    {
+        CAPTURE(filter);
+        EffectRackConfig config;
+        config.routing = EffectRouting::Parallel;
+        auto& slot = config.slots[0];
+        slot.type = EffectType::NoiseGate;
+        slot.enabled = true;
+        slot.noiseGate.threshold = 0.55F;
+        slot.noiseGate.attack = 0.0F;
+        slot.noiseGate.dryWet = 1.0F;
+        if (filter == std::string_view {"low"})
+            slot.noiseGate.lowPass = 0.0F;
+        else
+            slot.noiseGate.highPass = 1.0F;
+        LaneBuffer<2048> blocked;
+        sine (blocked.fx1Left, 1000.0, 48000.0);
+        blocked.fx1Right = blocked.fx1Left;
+        process (config, blocked);
+        CHECK(rms (blocked.fx1Left, 1024) < 0.001);
+
+        if (filter == std::string_view {"low"})
+            slot.noiseGate.lowPass = 1.0F;
+        else
+            slot.noiseGate.highPass = 0.0F;
+        LaneBuffer<2048> passed;
+        sine (passed.fx1Left, 1000.0, 48000.0);
+        passed.fx1Right = passed.fx1Left;
+        process (config, passed);
+        CHECK(rms (passed.fx1Left, 1024) > 0.1);
+    }
+}
+
+TEST_CASE("Noise Gate hold, release, retrigger, and reset keep one timeline")
+{
+    const auto make = [] (float hold, float release)
+    {
+        EffectRackConfig config;
+        config.routing = EffectRouting::Parallel;
+        auto& slot = config.slots[0];
+        slot.type = EffectType::NoiseGate;
+        slot.enabled = true;
+        slot.noiseGate.attack = 0.0F;
+        slot.noiseGate.hold = hold;
+        slot.noiseGate.release = release;
+        slot.noiseGate.threshold = 0.5F;
+        slot.noiseGate.hysteresis = 1.0F;
+        slot.noiseGate.dryWet = 1.0F;
+        return config;
+    };
+    const auto render = [] (const EffectRackConfig& config)
+    {
+        LaneBuffer<2048> lanes;
+        std::fill_n (lanes.fx1Left.begin(), 128, 0.2F);
+        std::fill_n (lanes.fx1Right.begin(), 128, 0.2F);
+        std::fill (lanes.fx1Left.begin() + 128, lanes.fx1Left.end(), 0.01F);
+        std::fill (lanes.fx1Right.begin() + 128, lanes.fx1Right.end(), 0.01F);
+        process (config, lanes);
+        return lanes.fx1Left;
+    };
+    const auto shortHold = render (make (0.0F, 0.0F));
+    const auto longHold = render (make (1.0F, 0.0F));
+    const auto slowRelease = render (make (0.0F, 1.0F));
+    CHECK(rms (longHold, 192) > 4.0 * rms (shortHold, 192));
+    CHECK(rms (slowRelease, 192) > 4.0 * rms (shortHold, 192));
+
+    EffectRackConfig config = make (1.0F, 0.0F);
+    EffectRack rack (config);
+    LaneBuffer<512> first, second;
+    first.fx1Left.fill (0.2F);
+    first.fx1Right.fill (0.2F);
+    rack.processBlock (first.fx1Left.data(), first.fx1Right.data(),
+                       first.fx2Left.data(), first.fx2Right.data(), 512);
+    second.fx1Left.fill (0.01F);
+    second.fx1Right.fill (0.01F);
+    rack.processBlock (second.fx1Left.data(), second.fx1Right.data(),
+                       second.fx2Left.data(), second.fx2Right.data(), 512);
+    CHECK(second.fx1Left.back() > 0.009F);
+    rack.reset();
+    std::fill (second.fx1Left.begin(), second.fx1Left.end(), 0.01F);
+    std::fill (second.fx1Right.begin(), second.fx1Right.end(), 0.01F);
+    rack.processBlock (second.fx1Left.data(), second.fx1Right.data(),
+                       second.fx2Left.data(), second.fx2Right.data(), 512);
+    CHECK(second.fx1Left.back() == 0.0F);
+
+    const auto checkReset = [] (const EffectRackConfig& config,
+                                std::size_t loudFrames, std::size_t quietFrames)
+    {
+        LaneBuffer<256> previous;
+        previous.fx1Left.fill (0.2F);
+        previous.fx1Right.fill (0.2F);
+        EffectRack used (config);
+        used.processBlock (previous.fx1Left.data(), previous.fx1Right.data(),
+                           previous.fx2Left.data(), previous.fx2Right.data(), loudFrames);
+        previous.fx1Left.fill (0.01F);
+        previous.fx1Right.fill (0.01F);
+        used.processBlock (previous.fx1Left.data(), previous.fx1Right.data(),
+                           previous.fx2Left.data(), previous.fx2Right.data(), quietFrames);
+        used.reset();
+        LaneBuffer<256> reset, fresh;
+        reset.fx1Left.fill (0.01F);
+        reset.fx1Right.fill (0.01F);
+        fresh = reset;
+        used.processBlock (reset.fx1Left.data(), reset.fx1Right.data(),
+                           reset.fx2Left.data(), reset.fx2Right.data(), 256);
+        EffectRack rack (config);
+        rack.processBlock (fresh.fx1Left.data(), fresh.fx1Right.data(),
+                           fresh.fx2Left.data(), fresh.fx2Right.data(), 256);
+        CHECK(reset.fx1Left == fresh.fx1Left);
+        CHECK(reset.fx1Right == fresh.fx1Right);
+    };
+    auto attackConfig = make (1.0F, 0.0F);
+    attackConfig.slots[0].noiseGate.attack = 1.0F;
+    checkReset (attackConfig, 1, 0);
+    checkReset (make (1.0F, 0.0F), 128, 0);
+    checkReset (make (0.0F, 0.0F), 128, 128);
+}
+
+TEST_CASE("Noise Gate matches continuous blocks and stays in all 12 slots")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    for (std::size_t active = 0; active < config.slots.size(); ++active)
+    {
+        CAPTURE(active);
+        EffectRackConfig slotConfig;
+        slotConfig.routing = EffectRouting::Parallel;
+        auto& slot = slotConfig.slots[active];
+        slot.type = EffectType::NoiseGate;
+        slot.enabled = true;
+        slot.noiseGate.threshold = 1.0F;
+        slot.noiseGate.dryWet = 1.0F;
+        LaneBuffer<16> lanes;
+        lanes.fx1Left.fill (0.2F);
+        lanes.fx1Right.fill (-0.2F);
+        lanes.fx2Left.fill (0.2F);
+        lanes.fx2Right.fill (-0.2F);
+        process (slotConfig, lanes);
+        CHECK(lanes.fx1Left.front() == (active < 6 ? 0.0F : 0.2F));
+        CHECK(lanes.fx2Left.front() == (active < 6 ? 0.2F : 0.0F));
+    }
+
+    auto& slot = config.slots[0];
+    slot.type = EffectType::NoiseGate;
+    slot.enabled = true;
+    slot.noiseGate.attack = 0.2F;
+    slot.noiseGate.hold = 0.2F;
+    slot.noiseGate.release = 0.4F;
+    slot.noiseGate.threshold = 0.4F;
+    slot.noiseGate.dryWet = 1.0F;
+    for (const auto sampleRate : {44100.0, 48000.0, 96000.0})
+    {
+        CAPTURE(sampleRate);
+        LaneBuffer<1024> source, continuous = {};
+        sine (source.fx1Left, 440.0, sampleRate);
+        source.fx1Right = source.fx1Left;
+        continuous.fx1Left = source.fx1Left;
+        continuous.fx1Right = source.fx1Right;
+        EffectRack one (config, sampleRate);
+        one.processBlock (continuous.fx1Left.data(), continuous.fx1Right.data(),
+                          continuous.fx2Left.data(), continuous.fx2Right.data(), 1024);
+        auto split = source;
+        EffectRack two (config, sampleRate);
+        for (std::size_t start = 0; start < 1024; start += 173)
+        {
+            const auto count = std::min<std::size_t> (173, 1024 - start);
+            two.processBlock (
+                split.fx1Left.data() + start, split.fx1Right.data() + start,
+                split.fx2Left.data() + start, split.fx2Right.data() + start, count);
+        }
+        CHECK(split.fx1Left == continuous.fx1Left);
+        CHECK(split.fx1Right == continuous.fx1Right);
+    }
+}
+
 TEST_CASE("Bitcrusher reduces sample rate and amplitude resolution")
 {
     EffectRackConfig neutral;

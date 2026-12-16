@@ -1215,6 +1215,17 @@ void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
                 c.dryWet = unit ("Compressor Dry / Wet", unit ("Compressor Mix", c.dryWet));
                 break;
             }
+            case EffectType::NoiseGate:
+                slot.noiseGate = {
+                    unit ("Noise Gate Attack", slot.noiseGate.attack),
+                    unit ("Noise Gate Hold", slot.noiseGate.hold),
+                    unit ("Noise Gate Release", slot.noiseGate.release),
+                    unit ("Noise Gate Threshold", slot.noiseGate.threshold),
+                    unit ("Noise Gate Hysteresis", slot.noiseGate.hysteresis),
+                    unit ("Noise Gate Dry / Wet", slot.noiseGate.dryWet),
+                    unit ("Noise Gate Low Pass", slot.noiseGate.lowPass),
+                    unit ("Noise Gate High Pass", slot.noiseGate.highPass)};
+                break;
             case EffectType::ModelDistortion:
             {
                 const auto kind = raw ("Model Distortion Kind", slot.modelDistortion.kind);
