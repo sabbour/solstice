@@ -3553,6 +3553,76 @@ TEST_CASE("the compiler reads all Compressor settings and the older Mix field")
     CHECK(c.dryWet == 0.7F);
 }
 
+TEST_CASE("an older preset plays its Reverb2 settings as Big Reverb, and Reverb2 Mix 0 adds no wet sound")
+{
+    const GeneratedAssets assets;
+    const auto older = [] (const char* enabled, const char* mix, const char* canonical = nullptr)
+    {
+        const auto base = graphDocument (0x3FU, "1", "1", "0", {
+            {"Effect 12 Type", "9"}, {"Effect 12 Enabled", enabled}
+        });
+        auto bytes = replaceOnce (*base->bytes(), "version=\"2.0.11\"", "version=\"2.0.8\"");
+        std::string records = std::string ("  <PARAM id=\"Effect 12 Reverb2 Mix\" value=\"") + mix + "\"/>\r\n"
+            "  <PARAM id=\"Effect 12 Reverb2 Room Size\" value=\"0.21\"/>\r\n"
+            "  <PARAM id=\"Effect 12 Reverb2 Decay\" value=\"0.37\"/>\r\n"
+            "  <PARAM id=\"Effect 12 Reverb2 Density\" value=\"0.04\"/>\r\n"
+            "  <PARAM id=\"Effect 12 Reverb2 Damping Gain\" value=\"0.9\"/>\r\n"
+            "  <PARAM id=\"Effect 12 Reverb2 Damping Frequency\" value=\"0.63\"/>\r\n"
+            "  <PARAM id=\"Effect 12 Reverb2 Pre Delay\" value=\"0.0\"/>\r\n"
+            "  <PARAM id=\"Effect 12 Reverb2 Early Gain\" value=\"0.49\"/>\r\n"
+            "  <PARAM id=\"Effect 12 Reverb2 Late Gain\" value=\"0.25\"/>\r\n"
+            "  <PARAM id=\"Effect 12 Reverb2 Stereo Width\" value=\"0.74\"/>\r\n";
+        if (canonical != nullptr)
+            records += std::string ("  <PARAM id=\"Effect 12 Big Reverb Dry / Wet\" value=\"") + canonical + "\"/>\r\n";
+        bytes.insert (bytes.find ("  <PARAM "), records);
+        auto parsed = preset::parse (std::move (bytes));
+        REQUIRE(parsed.document);
+        REQUIRE_FALSE(parsed.valid());
+        return parsed.document;
+    };
+    const auto compile = [&] (const preset::PresetDocument& document)
+    {
+        auto compiled = compileRuntimePreset (document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (document));
+        CHECK(compiled.diagnostics.empty());
+        return std::move (*compiled.preset);
+    };
+    const auto play = [] (const solstice::synth::RuntimePreset& runtime)
+    {
+        PresetProcessor processor (runtime, 48000.0);
+        std::vector<float> samples;
+        for (int block = 0; block < 48; ++block)
+        {
+            StereoBlock output;
+            processor.processBlock (output, block == 0 ? &graphNote : nullptr, block == 0 ? 1 : 0);
+            samples.insert (samples.end(), output.left.begin(), output.left.end());
+            samples.insert (samples.end(), output.right.begin(), output.right.end());
+        }
+        return samples;
+    };
+
+    const auto silent = compile (*older ("1", "0.0"));
+    const auto& reverb = silent.effects.slots[11];
+    REQUIRE(reverb.type == solstice::synth::EffectType::BigReverb);
+    REQUIRE(reverb.enabled);
+    CHECK(reverb.bigReverb.dryWet == 0.0F);
+    CHECK(reverb.bigReverb.roomSize == 0.21F);
+    CHECK(reverb.bigReverb.decay == 0.37F);
+    CHECK(reverb.bigReverb.density == 0.04F);
+    CHECK(reverb.bigReverb.dampingGain == 0.9F);
+    CHECK(reverb.bigReverb.dampingFrequency == 0.63F);
+    CHECK(reverb.bigReverb.preDelay == 0.0F);
+    CHECK(reverb.bigReverb.earlyGain == 0.49F);
+    CHECK(reverb.bigReverb.lateGain == 0.25F);
+    CHECK(reverb.bigReverb.stereoWidth == 0.74F);
+    CHECK(compile (*older ("1", "0.0", "0.6")).effects.slots[11].bigReverb.dryWet == 0.6F);
+
+    const auto dry = play (compile (*older ("0", "0.0")));
+    REQUIRE(std::any_of (dry.begin(), dry.end(), [] (float value) { return std::abs (value) > 0.001F; }));
+    CHECK(play (silent) == dry);
+    CHECK(play (compile (*older ("1", "0.5"))) != dry);
+}
+
 TEST_CASE("the compiler models the measured delay length load state")
 {
     const GeneratedAssets assets;

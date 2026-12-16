@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <random>
 #include <string>
 #include <string_view>
@@ -1092,6 +1093,63 @@ TEST_CASE("upgradeTo2011 converts 2.0.7 and 2.0.8 presets")
         CHECK(upgraded.document->bytes()->find("<PARAM id=\"Source 1 Oscillator Pulse Width\" value=\"0.25\"/>") != std::string::npos);
         CHECK(upgraded.document->bytes()->find("<PARAM id=\"Effects Bypass\" value=\"0.0\"/>") != std::string::npos);
     }
+}
+
+TEST_CASE("upgradeTo2011 copies older Reverb2 settings to Big Reverb IDs and keeps stored Big Reverb records")
+{
+    std::string source = replaceOnce(readFixture(), "version=\"2.0.11\"", "version=\"2.0.8\"");
+    source = replaceOnce(source, "  <PARAM id=\"Effects Bypass\" value=\"0.0\"/>\r\n", "");
+    const std::string older =
+        "  <PARAM id=\"Effect 12 Reverb2 Mix\" value=\"0.0\"/>\r\n"
+        "  <PARAM id=\"Effect 12 Reverb2 Room Size\" value=\"0.2147727161645889\"/>\r\n"
+        "  <PARAM id=\"Effect 12 Reverb2 Decay\" value=\"0.37\"/>\r\n"
+        "  <PARAM id=\"Effect 12 Reverb2 Density\" value=\"0.04\"/>\r\n"
+        "  <PARAM id=\"Effect 12 Reverb2 Damping Gain\" value=\"0.9\"/>\r\n"
+        "  <PARAM id=\"Effect 12 Reverb2 Damping Frequency\" value=\"0.63\"/>\r\n"
+        "  <PARAM id=\"Effect 12 Reverb2 Pre Delay\" value=\"0.2\"/>\r\n"
+        "  <PARAM id=\"Effect 12 Reverb2 Early Gain\" value=\"0.49\"/>\r\n"
+        "  <PARAM id=\"Effect 12 Reverb2 Late Gain\" value=\"0.0\"/>\r\n"
+        "  <PARAM id=\"Effect 12 Reverb2 Stereo Width\" value=\"0.74\"/>\r\n"
+        "  <PARAM id=\"Effect 3 Reverb2 Mix\" value=\"0.7\"/>\r\n"
+        "  <PARAM id=\"Effect 3 Big Reverb Dry / Wet\" value=\"0.25\"/>\r\n"
+        "  <PARAM id=\"Effect 4 Reverb2 Unknown\" value=\"0.5\"/>\r\n";
+    source = replaceOnce(source, "</EQUATOR_PRESET>", older + "</EQUATOR_PRESET>");
+
+    const auto parsed = solstice::preset::parse(source);
+    REQUIRE(parsed.document != nullptr);
+    const auto upgraded = solstice::preset::upgradeTo2011(*parsed.document);
+    REQUIRE(upgraded.valid());
+    const auto again = solstice::preset::upgradeTo2011(*parsed.document);
+    REQUIRE(again.valid());
+    CHECK(*again.document->bytes() == *upgraded.document->bytes());
+
+    std::map<std::string, std::vector<std::string>> values;
+    for (const auto& param : upgraded.document->parameters())
+        values[param.id].push_back(param.value.value);
+    const std::pair<const char*, const char*> expected[] = {
+        {"Effect 12 Big Reverb Dry / Wet", "0.0"},
+        {"Effect 12 Big Reverb Room Size", "0.2147727161645889"},
+        {"Effect 12 Big Reverb Decay", "0.37"},
+        {"Effect 12 Big Reverb Density", "0.04"},
+        {"Effect 12 Big Reverb Damping Gain", "0.9"},
+        {"Effect 12 Big Reverb Damping Frequency", "0.63"},
+        {"Effect 12 Big Reverb Pre Delay", "0.2"},
+        {"Effect 12 Big Reverb Early Gain", "0.49"},
+        {"Effect 12 Big Reverb Late Gain", "0.0"},
+        {"Effect 12 Big Reverb Stereo Width", "0.74"},
+        {"Effect 3 Big Reverb Dry / Wet", "0.25"},
+        {"Effect 12 Reverb2 Mix", "0.0"},
+        {"Effect 3 Reverb2 Mix", "0.7"},
+        {"Effect 4 Reverb2 Unknown", "0.5"},
+    };
+    for (const auto& [id, value] : expected)
+    {
+        INFO(id);
+        REQUIRE(values[id].size() == 1);
+        CHECK(values[id][0] == value);
+    }
+    CHECK(values.count("Effect 4 Big Reverb Unknown") == 0);
+    CHECK(upgraded.document->bytes()->find(older) != std::string::npos);
 }
 
 TEST_CASE("upgradeTo2011 converts 2.0.6 with missing multi-mod blocks and effect slot attributes")
