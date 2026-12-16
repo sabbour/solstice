@@ -83,7 +83,7 @@ bool ModulationCurveResult::valid() const noexcept
 
 ModulationCurveResult compileModulationCurve (
     const ModulationCurveInput* points, const std::size_t pointCount,
-    const float minimum, const float maximum, const bool expression) noexcept
+    const float minimum, const float maximum) noexcept
 {
     ModulationCurveResult result;
     if (! std::isfinite (minimum) || ! std::isfinite (maximum) || minimum >= maximum)
@@ -118,12 +118,12 @@ ModulationCurveResult compileModulationCurve (
             result.error = ModulationCurveError::InvalidCoordinate;
             return result;
         }
-        if (std::abs (point.coefficient) > (expression ? 1.0F : 0.0F))
+        if (std::abs (point.coefficient) > 1.0F)
         {
             result.error = ModulationCurveError::UnsupportedCoefficient;
             return result;
         }
-        if (index > 0 && point.x <= points[index - 1].x)
+        if (index > 0 && point.x < points[index - 1].x)
         {
             result.error = ModulationCurveError::UnorderedPoints;
             return result;

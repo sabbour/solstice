@@ -341,19 +341,6 @@ std::optional<std::size_t> slotDestination (
 // An empty result means the upgraded preset can keep the destination at its base setting.
 std::string rejectedRouteField (const preset::ModMatrixConnection& connection, const Parameters& parameters)
 {
-    const auto destination = preset::routeDestinationField (connection.destination);
-    if (! destination)
-        return "dest";
-    // Older effects use different field names. Check the slot, not the current setting name.
-    const auto effect = connection.destination.compare (0, 7, "Effect ") == 0;
-    const auto field = effect
-        ? connection.destination.substr (0, connection.destination.find (':')) + " Type"
-        : destination->field;
-    const auto& defaults = preset::baseline().parameters;
-    if (! parameters.count (field)
-        && std::none_of (defaults.begin(), defaults.end(),
-            [&] (const auto& item) { return item.id == field; }))
-        return field;
     const std::string_view source = connection.source;
     const auto instance = [source] (std::string_view prefix, char first, char last)
     {
@@ -362,13 +349,35 @@ std::string rejectedRouteField (const preset::ModMatrixConnection& connection, c
             && source.substr (prefix.size() + 1) == ":0";
     };
     const bool known = macroSourceIndex (source) || source == "Amp Envelope:0"
+        || source == "Glidetracking:0" || source == "Note On Flip Flop 1:0"
         || instance ("Envelope ", '2', '5') || instance ("LFO ", '1', '5')
         || instance ("Math ", '1', '4') || instance ("Strike ", '1', '4')
         || instance ("Slide ", '1', '4') || instance ("Press ", '1', '4')
-        || instance ("Glide ", '1', '4') || instance ("Lift ", '1', '4');
+        || instance ("Glide ", '1', '4') || instance ("Lift ", '1', '4')
+        || instance ("Keytracking ", '1', '4') || instance ("Note On Randomise ", '1', '4')
+        || instance ("Multi-mod ", '1', '2');
+    const auto destination = preset::routeDestinationField (connection.destination);
+    // An inherited slot with one empty endpoint has no effect. The other endpoint must be known.
+    const bool emptySource = source == "No Modulation:0";
+    const bool emptyDestination = connection.destination == "No Modulation:0";
+    if (connection.inherited && emptySource != emptyDestination)
+        return emptySource ? (destination ? std::string {} : "dest") : (known ? std::string {} : "source");
+    if (! destination)
+        return "dest";
+    // A setting of an inactive effect or source type is not in the document.
+    // Check the slot type, not the setting name.
+    const auto module = connection.destination.substr (0, connection.destination.find (':'));
+    const auto slot = slotDestination (connection.destination, connection.destination.substr (module.size()))
+                   || slotDestination (connection.destination, connection.destination.substr (module.size()), "Effect ");
+    const auto field = slot ? module + " Type" : destination->field;
+    const auto& defaults = preset::baseline().parameters;
+    if (! parameters.count (field)
+        && std::none_of (defaults.begin(), defaults.end(),
+            [&] (const auto& item) { return item.id == field; }))
+        return field;
     if (known && connection.inherited)
         return {};
-    return known || source == "Glidetracking:0" ? "pair" : "source";
+    return known ? "pair" : "source";
 }
 
 void compileMpeCurves (
@@ -495,7 +504,7 @@ void compileMpeCurves (
         const auto curve = parsed
             ? compileModulationCurve (
                 points.data(), expression.points.size(),
-                family->minimum, family->maximum, true)
+                family->minimum, family->maximum)
             : ModulationCurveResult { {}, ModulationCurveError::InvalidCoordinate};
         if (! curve.valid())
         {
@@ -1210,6 +1219,14 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             };
         }
         const auto weight = parsedNumber (connection.weight.value);
+        // A route with zero weight and no curve points has no effect. It still counts as a pair.
+        if (connection.nodes.empty() && weight && *weight == 0.0)
+        {
+            if (! routes.emplace (connection.source, connection.destination).second)
+                result.diagnostics.push_back ({
+                    RuntimePresetError::DuplicateRoute, 0, {}, 0, route + 1});
+            continue;
+        }
         const auto curve = compileModulationCurve (points.data(), connection.nodes.size());
         if (! parsed || ! weight || ! curve.valid()
             || *weight < -std::numeric_limits<float>::max()
