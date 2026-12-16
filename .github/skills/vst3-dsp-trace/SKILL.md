@@ -18,6 +18,9 @@ python -B $tool @selection --mode plan
 python -B $tool @selection --mode proof --timeout 35
 ```
 
+For Noise Gate, use the `run isolated Noise Gate transfer campaign` doctest.
+The full campaign has 25 cases, eight control pairs, and three repeats.
+
 For a repository copy, set `$tool` to `.github\skills\vst3-dsp-trace\scripts\trace.py`.
 
 `plan` checks the fixture, exact doctest, AMD64 executables, repeat, and offsets. `proof` tests a separate CDB handler during doctest enumeration. Neither mode renders audio.
