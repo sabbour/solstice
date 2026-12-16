@@ -8,6 +8,32 @@ The [library audit](https://github.com/sabbour/solstice/blob/88ee428047d91969b9c
 
 The [Equator2 manual](https://roli.com/eu/manuals/equator2) describes the controls. [Field values](FIELD_VALUES.md#lfos-and-multi-mod) gives the stored ranges. This spec sets the Solstice playback targets. The [comparison campaign](../design/differential-parity.md) measures the reference timing, mode mappings and destination response before a pair counts as supported.
 
+### Live connection matrix
+
+In Granular Basic Scan, Slide controls the depth of a pitch change. Slide sets LFO Level, then the LFO moves Fine. If the second connection fails, the pitch stays fixed.
+
+[PR #315](https://github.com/sabbour/solstice/pull/315) delivered the [four source families](#delivery) for #290 through #293. Their native outputs can drive Source Level, Fine, Pan, Wavetable Position, Amp Envelope Level and Filter 1 Cutoff. They also feed source sends, Filter 1 sends and output gains. The [mode limits](#native-implementation-gates) still apply.
+
+[Issue #274](https://github.com/sabbour/solstice/issues/274) covers the connections between sources and destinations. The [audit](../../test-data/equator2-2.0.11/evidence/preset-audit.md#existing-route-work) counted 53 first failures in `2.0.11` files at `655831ff`. Each row gives a required family, one installed pair and the native path at [c4a391ea](https://github.com/sabbour/solstice/blob/c4a391ea2115989c6c61a770d9b721fa568003c9/src/synth/RuntimePreset.cpp). The counts describe that audit, not the number of files still blocked.
+
+| Required connection | Files | Stored source → destination | Native path |
+| --- | ---: | --- | --- |
+| Macro → Amp Envelope Attack | 10 | `Macro:0` → `Amp Envelope:0` | `Macro:2` only |
+| Press → Math Source 1 Amount | 9 | `Press 1:0` → `Math 1:0` | Missing |
+| Slide → LFO Level | 7 | `Slide 1:0` → `LFO 1:1` | Limited to the triggered triangle path below |
+| LFO → Source Fine | 6 | `LFO 1:0` → `Source 1:2` | Missing. Index `1` controls Coarse. |
+| Macro → LFO Level | 6 | `Macro:0` → `LFO 2:1` | Missing |
+| Macro → Amp Envelope Release | 4 | `Macro:0` → `Amp Envelope:3` | Missing |
+| Press → Amp Envelope Attack | 4 | `Press 1:0` → `Amp Envelope:0` | Missing |
+| Macro → Envelope Sustain | 2 | `Macro:0` → `Envelope 4:2` | Missing |
+| Macro → LFO Frequency | 2 | `Macro:3` → `LFO 3:0` | Missing |
+| Macro → Source Level | 2 | `Macro:3` → `Source 1:0` | `Macro:0` only |
+| Macro → Multi-mod Level | 1 | `Macro:3` → `Multi-mod 1:1` | Both lanes accept all five macros. Prove the audible result. |
+
+Each row covers every combination of its named instances. Macro indexes run from 0 to 4. Press and Slide use lanes 1 to 4, LFOs 1 to 5, Math 1 to 4 and Multi-mod 1 to 2. Envelope numbers run from 2 to 5, separate from Amp Envelope. Source slots run from 1 to 6. The endpoint role matters: `LFO 3:0` supplies an output as a source and selects Frequency as a destination.
+
+The existing Slide path uses Slide 1 and LFO 1 with a bipolar triangle, Trigger on, Sync off and Fade zero. Its pitch output drives Granular Coarse with Update Grain Pitch off. Granular Basic Scan needs a free clock and Fine instead. The [Creep Bell](FIELD_VALUES.md) path must keep its original response.
+
 ## Behavior
 
 ### Start and release a note
@@ -66,13 +92,45 @@ The engine sums additive offsets with other live modulation in preset units. Key
 
 For example, a base of 0.8 with offsets +0.4 and −0.3 gives 0.9, not 0.7. A voice applies its own cutoff and mixer gains before voices mix. A shared effect needs a separate rule for simultaneous notes. It cannot use whichever voice happens to play last.
 
+### Follow a connection through a note
+
+The [performance controls](SOLSTICE_VST3.md#automate-performance-controls) supply Macro 1, Macro 2, Macro 3, X and Y in index order. Each value in `[0,1]` applies to all voices from the next block boundary. Master stays outside the matrix. At each sample, MIDI events update the addressed notes before the engine reads the sources.
+
+Channel pressure drives Press and CC 74 drives Slide. Each lane applies its own [Expression curve](SYNTH_ENGINE.md#route-and-expression-curves) before the connection curve. Press and absolute Slide use `[0,1]`. Relative Slide uses `[-1,1]`. Two notes on separate member channels keep separate values, even at the same pitch.
+
+The engine resolves all inputs to a modulator before it reads that output for the sample. All consumers share that result. The number and order of the connections cannot advance a clock twice. A nonzero cycle without a measured feedback rule blocks the candidate. A valid zero weight adds no dependency.
+
+The [matrix](#live-connection-matrix) destinations use `[0,1]` after the sum, except Fine. The destination determines what that value changes:
+
+| Destination | Response to the limited value `v` |
+| --- | --- |
+| Amp Envelope Attack and Release | The [envelope](SYNTH_ENGINE.md#amp-envelope-playback) uses the note's Attack at each rise and Release at release entry. A control change never triggers another strike. |
+| Envelope Sustain | The note decays to `v` and follows `v` during sustain. Release starts at the current level. |
+| Math Source 1 Amount | `v` feeds the first input before the selected Math operation. Each voice keeps its own Lag history. Source 2 and the mode keep their settings. |
+| LFO and Multi-mod Level | `v` multiplies the lane output after polarity and before its outgoing curves. Unipolar output spans `[0,v]` and bipolar output spans `[-v,v]`. |
+| LFO Frequency | With Sync off, the rate is `40 × v` Hz. Zero holds phase. With Sync on, the selected division and tempo set the rate. |
+| Source Fine | `v` in `[-1,1]` replaces the base Fine contribution with `99 × v³` cents before pitch calculation. Coarse stays unchanged. |
+| Source Level | The source gain curve converts `v` to gain before the sends. A positive offset can open a zero base. The asset must be ready before playback. |
+
+A triggered LFO starts a phase per note. A free LFO shares one phase per lane across notes and through silence. Slide changes the level for its own voice even on a shared clock. A level, frequency or tempo change preserves phase. The clock advances after the sample. Controlled exports at two tempos must establish each sync division before playback uses it.
+
+### Edit a connection
+
+The [matrix, pop-ups and knob rings](EDITOR_UI.md#right-click-modulation-pop-up) share one route list. The editor offers proven, writable endpoints for the active type. A known file index alone gives no live playback credit. Read-only presets disable edits. Inactive and inherited base-only routes retain their bytes and show no live movement.
+
+A new connection starts at 50% with a linear curve. The amount range is −100% to +100%. For Fine this maps to a weight of −2 to +2. The other rows use −1 to +1. These edit ranges do not truncate imported weights.
+
+Selecting an existing pair focuses its amount without a write. A completed edit makes one undo step. A canceled or unchanged edit preserves the bytes, dirty state and audition.
+
 ## Rules
 
 An [upgrade](PRESET_FORMAT.md#imported-preset-path) marks the original endpoint pairs in memory. A supported active pair always plays live, even on an inherited route. A known inactive destination keeps its bytes and receives no write. Once the correct type returns, the engine checks the pair again.
 
 An inherited pair with a known destination outside live support can keep the base setting under the [older route rule](SYNTH_ENGINE.md#load-a-preset). It contributes no offset and cannot cancel another live route. It earns no live support credit. A new unsupported pair, an unknown endpoint, a duplicate or an invalid active curve stops compilation. The error names the route number and both endpoints. The previous sound continues.
 
-An amount or curve edit keeps the pair. Replacing an endpoint creates a current pair. A reopened `2.0.11` file has no inherited status. Playback writes no counters, draws, phases or voice values to preset or project state. A no-edit save preserves every byte of a current file. An explicit [older format save](PRESET_EDITING.md#save-or-make-a-copy) preserves all bytes outside the format changes, including unknown data.
+An amount or curve edit keeps the pair. Replacing an endpoint creates a current pair. A reopened `2.0.11` file has no inherited status. The [empty slot and curve rules](SYNTH_ENGINE.md#empty-endpoints-and-curves) apply to all 128 positions, including silent rows.
+
+Playback writes no counters, draws, phases or voice values to preset or project state. Open and Save without an edit preserve every original byte, including after undo. An explicit [older format save](PRESET_EDITING.md#save-or-make-a-copy) preserves all bytes outside the format changes, including unknown data.
 
 A processor reset, a fresh preset or a project restore clears the voices and restarts the sequences and clocks. An accepted live edit keeps the strike identities, draws, sides and compatible phases of continuing voices. A replay of a held note during that transfer is not another strike. A failed edit changes none of this state.
 
@@ -94,6 +152,22 @@ Older presets can use the text wavetable IDs `digital_11` and `sawtooth`. The lo
 4. Four successive Flip Flop strikes give low, high, low, high. A held first note stays low. A separate stream starts low.
 5. A live inherited pair and the same current pair give equal sound. A zero amount gives the control sound. An unsupported replacement leaves the accepted sound intact.
 6. Each design names an installed preset and a controlled comparison. A pass requires native compilation, active assets, rendered audio, live destination movement and byte preservation.
+
+### Prove a live connection
+
+For each pair, compare the active route with a zero-weight control in Equator2 and both Solstice products. Use the same preset settings, assets and fixed MIDI. Cover positive and negative weights, a bent curve, both limits and opposing offsets in both orders. Play a chord with different Press and Slide values across frames 511 and 512. Compare release, retrigger, reset and a live edit across block splits.
+
+Measure the destination and its audible result. Use attack and release times, sustain and source gains, pitch in cents, modulation depth and period. In Ice Cave Pad, follow Press through Math 1 Lag to Source 2 Level. In Granular Piano, follow Multi-mod 1 to Source 2 Level and Filter 1 Cutoff. Record a missing downstream route as a blocker for that preset. A controlled carrier can prove the input separately.
+
+Run the [installed audit](../../CONTRIBUTING.md#local-preset-compatibility) again for the named examples. Link each file hash to its pair, mode, curve, amount, assets and render. Compare an upgraded pair with its current equivalent. Include an inherited fallback beside a live route, an invalid replacement and a reopened copy.
+
+Record **strict** and **close** results separately for the same aligned repeats. Both require finite audio, identical native repeats, audible reference movement and the correct direction, timing and voice. Silence, readback and an unchanged control cannot prove movement.
+
+**Strict** requires the [campaign's `audible-pass`](../design/differential-parity.md#decide-the-case-outcome) with every original metric in tolerance. **Close** keeps the destination and gesture checks. For matched deterministic carriers, the [repeat-adjusted limit](../../test-data/equator2-2.0.11/evidence/equator2-differential-effects/README.md#repeat-adjusted-close-check) applies to the largest aligned RMS error across both render pairs. The limit is `max(1/32768, 0.0316 × reference RMS)` plus the RMS difference between reference repeats once. Peak and stereo side RMS must each agree within 0.5 dB. A silent side must stay silent.
+
+For independent random carriers, use the campaign's repeat distributions instead of waveform subtraction. Keep the same timing, direction and level limits.
+
+Report the revision, case and control hashes, MIDI offsets, tempo, sample rate, block size, repeats, measured limits and first failure. Keep scalar results in Git and audio local. A close result leaves a strict miss visible.
 
 ## Delivery
 
