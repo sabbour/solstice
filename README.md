@@ -124,15 +124,15 @@ The default Soundpack covers in [`assets/soundpack-covers/`](assets/soundpack-co
 
 AI agents helped build Solstice.
 
-Snapshot: 2026-12-16. The percentages use AIU, the relative compute unit in the local session ledger.
+Snapshot: 2026-12-16. The percentages use AIU, the relative compute unit in the local session ledger. Agent hours sum model-request runtime and include overlapping agent work.
 
-| Family | Group | AIU share | Calls | Input | Output | Cache read | Cache write |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| <img src="assets/model-icons/claude.svg" width="16" height="16" alt=""> Claude | Claude Opus 5.5 | 54.88% | 13,668 | 1.607 B | 8.794 M | 1.566 B | 40.975 M |
-| <img src="assets/model-icons/microsoft.svg" width="16" height="16" alt=""> Microsoft | MAI Code 2 | 14.81% | 15,305 | 4.390 B | 6.306 M | 4.260 B | 0 |
-| <img src="assets/model-icons/openai.svg" width="16" height="16" alt=""> GPT | GPT-6.3-Astra | 13.81% | 1,654 | 0.211 B | 0.871 M | 0.205 B | 5.755 M |
-| <img src="assets/model-icons/openai.svg" width="16" height="16" alt=""> GPT | GPT-6.2-Sol | 7.99% | 4,231 | 0.522 B | 1.870 M | 0.510 B | 12.515 M |
-| <img src="assets/model-icons/gemini.svg" width="16" height="16" alt=""> Gemini | Gemini 4 Hydrogen | 5.75% | 1,997 | 0.451 B | 1.225 M | 0.430 B | 0 |
-| <img src="assets/model-icons/other.svg" width="16" height="16" alt=""> Other | Other models | 2.76% | 2,123 | 0.193 B | 1.292 M | 0.181 B | 7.891 M |
+| Family | Group | AIU share | Calls | Agent hours | Input | Output | Cache read | Cache write |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| <img src="assets/model-icons/claude.svg" width="16" height="16" alt=""> Claude | Claude Opus 5.5 | 54.73% | 13,675 | 27.59 h | 1.608 B | 8.797 M | 1.567 B | 41.133 M |
+| <img src="assets/model-icons/microsoft.svg" width="16" height="16" alt=""> Microsoft | MAI Code 2 | 14.91% | 15,493 | 42.87 h | 4.445 B | 6.383 M | 4.314 B | 0 |
+| <img src="assets/model-icons/openai.svg" width="16" height="16" alt=""> GPT | GPT-6.3-Astra | 13.92% | 1,674 | 3.71 h | 0.216 B | 0.879 M | 0.210 B | 5.775 M |
+| <img src="assets/model-icons/openai.svg" width="16" height="16" alt=""> GPT | GPT-6.2-Sol | 7.96% | 4,231 | 7.60 h | 0.522 B | 1.870 M | 0.510 B | 12.515 M |
+| <img src="assets/model-icons/gemini.svg" width="16" height="16" alt=""> Gemini | Gemini 4 Hydrogen | 5.73% | 1,997 | 3.78 h | 0.451 B | 1.225 M | 0.430 B | 0 |
+| <img src="assets/model-icons/other.svg" width="16" height="16" alt=""> Other | Other models | 2.75% | 2,123 | 4.63 h | 0.193 B | 1.292 M | 0.181 B | 7.891 M |
 
-The snapshot covers 38,978 model calls across five local Solstice sessions.
+The snapshot covers 39,193 model calls and 90.18 agent hours across five local Solstice sessions.
