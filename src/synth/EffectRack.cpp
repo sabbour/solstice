@@ -341,8 +341,7 @@ struct NoiseGateState
           dryWet (unit (config.dryWet, 0.5)),
           lowPass (filterPole (unit (config.lowPass, 1.0), sampleRate)),
           highPass (filterPole (unit (config.highPass, 0.0), sampleRate)),
-          hold (static_cast<std::int64_t> (std::nearbyint (
-              sampleRate * time (unit (config.hold, 0.0)))))
+          hold (roundNearestEven (sampleRate * time (unit (config.hold, 0.0))))
     {
     }
 
@@ -396,6 +395,18 @@ struct NoiseGateState
     {
         return -std::expm1 (
             -twoPi * 20.0 * std::pow (1000.0, value) / sampleRate);
+    }
+
+    static std::int64_t roundNearestEven (double value) noexcept
+    {
+        const auto lower = std::floor (value);
+        const auto upper = std::ceil (value);
+        if (value - lower < 0.5)
+            return static_cast<std::int64_t> (lower);
+        if (value - lower > 0.5)
+            return static_cast<std::int64_t> (upper);
+        return static_cast<std::int64_t> (
+            std::fmod (lower, 2.0) == 0.0 ? lower : upper);
     }
 
     double attack, release, opening, closing, dryWet, lowPass, highPass;
