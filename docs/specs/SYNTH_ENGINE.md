@@ -62,7 +62,7 @@ The preset parser exposes each Keytracking mode and point list. It also exposes 
 
 The six source slots share the Amp Envelope settings. The compiler accepts `Amp Envelope:0` routes to `Output Mixer Gain:0`, `Output Mixer Gain:1`, and `Output Mixer Gain:2`. The processor evaluates the curve for each voice. It adds the result to the linear base gain of the bus, then clamps the sum to 0 to 1. The filter sends and direct source sends join before these gains apply.
 
-A route can use a positive or negative amount. Duplicate connections and unknown source or destination IDs stop compilation. The compiler accepts the `ADS-R` repeat type, an unsynced envelope, and a linear attack. Decay and Release use the same slope curve as the envelope graph. The processor uses fixed voice state.
+A route can use a positive or negative amount. Duplicate connections and unknown source or destination IDs stop compilation. [Amp Envelope playback](#amp-envelope-playback) defines the signal that feeds these routes.
 
 An Amp Envelope output route gives short nonzero attacks a minimum ramp of 2.25 ms. A longer attack with all output base gains at zero starts with a 2.5 ms hold. Routed release follows a voice timing grid of 109 frames at 48 kHz.
 
@@ -70,7 +70,7 @@ The five MPE curve families use the native `STRIKE`, `GLIDE`, `SLIDE`, `PRESS`, 
 
 The processor accepts channel-aware Note-on, Note-off, Pitch Bend, CC 74, Channel Pressure, and Reset events with sample offsets. Each voice keeps Strike, Glide, Slide, Press, and Lift values. Note-on and Note-off keep the note velocity. Glide, Slide, and Press messages update only voices on the message channel.
 
-Glide (`Glidetracking:0` to `Source N:1`) bends source pitch over a 48-semitone range. Strike 1 changes the level of the Amp Envelope (`Amp Envelope:4`) or Envelope 2 (`Envelope 2:4`). Each note starts its own Envelope 2. It uses the same unsynced ADS-R settings and slope rules as the Amp Envelope. At note-off, Envelope 2 starts its release from its current value. Its release does not stop the voice.
+Glide (`Glidetracking:0` to `Source N:1`) bends source pitch over a 48-semitone range. Strike 1 changes the level of the Amp Envelope (`Amp Envelope:4`) or Envelope 2 (`Envelope 2:4`). Each note starts its own Envelope 2. Envelope 2 uses unsynced ADS-R with a linear attack. At note-off, Envelope 2 starts its release from its current value. Its release does not stop the voice.
 
 Strike 1 and Envelope 2 can both move Filter 1 Cutoff (`Filter 1:0`), Wavetable Position (`Source N:4`), and Granular Grain Tilt (`Source N:18`). The engine applies the Strike expression curve before the route curve. It adds the weighted route values to the normalized base setting and limits the sum to 0 through 1. Cutoff then follows the logarithmic frequency scale. Each voice reads the current wavetable cycles or grain window without a change to other notes. If a preset omits Wavetable Position, the engine reads the older Oscillator Wavetable Position field.
 
@@ -119,7 +119,28 @@ output = y0 + (y1 - y0) * f
 Here `^` means exponentiation. Zero gives a straight line. On a rising segment, positive coefficients delay the rise and negative coefficients advance it. A vertical segment and the final point have no outgoing interval of positive width, so their coefficients add no bend.
 
 For an MPE source, the Expression output feeds the route curve. The engine multiplies the route output by the signed stored `weight` once. The destination then applies its existing range and sum rules. The amount scale of the MOD MATRIX display does not rescale the stored weight.
+### Amp Envelope playback
 
+In [AMP ENV](EDITOR_UI.md#lower-workspace), you can change how fast a note rises, how it repeats and how it ends. Each note follows its own envelope, even when two MPE channels play the same pitch. The six sources of that note follow the same shape. Each output route receives the envelope with Level and Strike applied once.
+
+Attack Slope changes the shape of the rise without changing its duration. A negative slope starts slowly. A positive slope starts quickly. Zero keeps the original ramp, including the short routed attack. The graph and the sound must bend in the same direction.
+
+Repeat Type controls what follows Decay and what happens when you release a key:
+
+| Value | Mode | While you hold the key | At note-off |
+| --- | --- | --- | --- |
+| 0 | ADS-R | Attack and Decay lead to a steady Sustain level. | Release starts at the current level. |
+| 1 | ADR | Release follows Decay without a hold. | An early note-off starts Release. A later note-off cannot restart it. |
+| 2 | ADADR | Attack and Decay repeat until note-off. | The loop stops and Release starts at the current level. |
+| 3 | ADS-PR | Attack and Decay lead to Sustain. | One Pluck stage precedes Release. Pluck Off Level sets its peak and Pluck Off Width sets its duration. |
+
+Each new note starts a fresh Attack. A repeat changes the envelope without restarting the source or triggering a new note. A stolen voice loses its old loop and release. Reset stops all envelopes immediately.
+
+With **SYNC** off, the time controls use the [free times](FIELD_VALUES.md#envelopes). With **SYNC** on, the controls use musical divisions. One quarter note lasts 500 ms at 120 BPM and 1 s at 60 BPM. A tempo change keeps the stage position and changes the time left. The standalone engine and a plug-in without a valid host tempo use 120 BPM.
+
+The [editor](PRESET_LIBRARY.md#edit-and-save) keeps the same field permissions for supported older presets and format 2.0.11. A mode change preserves inactive values. An unsupported value names the field and leaves the previous sound active. Opening and playing a preset preserve its bytes. A no-edit save preserves unknown bytes, including during an explicit format upgrade.
+
+The [Amp Envelope design](../design/amp-envelope-compatibility.md) covers [#297](https://github.com/sabbour/solstice/issues/297), [#298](https://github.com/sabbour/solstice/issues/298) and [#299](https://github.com/sabbour/solstice/issues/299). Acceptance requires an audible comparison for each control, a clock change during a note and a clean restart after voice theft. Each installed case must compile, resolve its active assets and render audio through the common audit.
 ### Process voices and effects
 
 The engine honors the preset voice mode, polyphony, portamento, and pitch rules. One voice owns its source phase, envelope state, MPE values, and local modulation values. The engine processes each block in this order:
