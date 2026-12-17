@@ -240,6 +240,13 @@ HelpModel copyCurveHelp()
                      "the destination, or the amount.");
 }
 
+HelpModel curveFileHelp(const juce::String& id, const juce::String& title, const juce::String& detail)
+{
+    return popupHelp(id, title, detail,
+                     "This button is disabled. Copy curve copies the points and bends to the clipboard.",
+                     { { HelpNoticeKind::Unsupported, "Solstice does not support separate curve files yet.", {} } });
+}
+
 HelpModel closeHelp()
 {
     return popupHelp("modulation.close", "Close", "Closes the modulation pop-up.",
@@ -302,6 +309,51 @@ public:
     }
 
     ActionButton button;
+};
+
+/**
+ * A frame around an icon button that is always disabled. Like ButtonFrame, the
+ * frame takes the focus and the pointer, so the help tells why the button
+ * cannot be used.
+ */
+class DisabledIconFrame final : public juce::Component, public SettableHelpTarget, public juce::SettableTooltipClient
+{
+public:
+    DisabledIconFrame(const juce::String& id, const juce::String& label, Icon icon, HelpModel help)
+    {
+        IconButtonModel model;
+        model.id = id;
+        model.label = label;
+        model.icon = icon;
+        model.enabled = false;
+        model.compact = true;
+        button.setModel(model);
+        button.setInterceptsMouseClicks(false, false);
+        addAndMakeVisible(button);
+        setTitle(label);
+        setDescription(descriptionText(help));
+        setTooltip(tooltipText(help));
+        setHelpModel(std::move(help));
+        setWantsKeyboardFocus(true);
+    }
+
+    void resized() override { button.setBounds(getLocalBounds()); }
+
+    void paintOverChildren(juce::Graphics& graphics) override
+    {
+        if (hasKeyboardFocus(false))
+            drawFocusRing(graphics, getLocalBounds().toFloat(), false);
+    }
+
+    void focusGained(FocusChangeType) override { repaint(); }
+    void focusLost(FocusChangeType) override { repaint(); }
+
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
+    {
+        return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::group);
+    }
+
+    IconButton button;
 };
 
 // The read-only destination text. It gives the catalog topic of the target.
@@ -515,10 +567,17 @@ public:
     bool transfer { false };
 };
 
-// Reset curve and Copy curve right of the transfer function caption. They follow the graph in the Tab order.
+// The curve buttons right of the transfer function caption. They follow the graph in the Tab order.
+// Export curve and Import curve stay disabled until Solstice supports separate curve files.
 class ModulationPopup::CurveTools
 {
 public:
+    DisabledIconFrame exportCurve { "modulation.curve.export", "Export curve", Icon::Save,
+                                    curveFileHelp("modulation.curve.export", "Export curve",
+                                                  "Saves the transfer function to a separate curve file.") };
+    DisabledIconFrame importCurve { "modulation.curve.import", "Import curve", Icon::Import,
+                                    curveFileHelp("modulation.curve.import", "Import curve",
+                                                  "Loads a transfer function from a separate curve file.") };
     ButtonFrame reset { "Reset curve" };
     ButtonFrame copy { "Copy curve" };
 };
@@ -622,8 +681,12 @@ ModulationPopup::ModulationPopup()
         if (editing_)
             send({ ModulationPopupRequest::CopyCurve, *editing_ });
     };
+    setRegion(curveTools_->exportCurve, "Transfer function", "Right", dash());
+    setRegion(curveTools_->importCurve, "Transfer function", "Right", dash());
     setRegion(curveTools_->reset, "Transfer function", "Right", dash());
     setRegion(curveTools_->copy, "Transfer function", "Right", dash());
+    addChildComponent(curveTools_->exportCurve);
+    addChildComponent(curveTools_->importCurve);
     addChildComponent(curveTools_->reset);
     addChildComponent(curveTools_->copy);
     sync();
@@ -767,6 +830,16 @@ ActionButton& ModulationPopup::resetCurveButton()
 ActionButton& ModulationPopup::copyCurveButton()
 {
     return curveTools_->copy.button;
+}
+
+IconButton& ModulationPopup::exportCurveButton()
+{
+    return curveTools_->exportCurve.button;
+}
+
+IconButton& ModulationPopup::importCurveButton()
+{
+    return curveTools_->importCurve.button;
 }
 
 ActionButton& ModulationPopup::addButton()
@@ -1009,6 +1082,8 @@ void ModulationPopup::sync()
 
     // The transfer function editor of the edited row.
     curve_.setVisible(editing_.has_value());
+    curveTools_->exportCurve.setVisible(editing_.has_value());
+    curveTools_->importCurve.setVisible(editing_.has_value());
     curveTools_->reset.setVisible(editing_.has_value());
     curveTools_->copy.setVisible(editing_.has_value());
     if (editing_)
@@ -1123,6 +1198,8 @@ void ModulationPopup::resized()
     addRow_->setBounds(card.getX(), card.getY() + layout::rowsTop + rowsHigh, layout::cardWidth, layout::addRowHeight);
     curve_.setBounds(rect(layout::curveGraph) + juce::Point<int> { card.getX(), card.getBottom() - layout::curveEditorHeight });
     const juce::Point<int> editor { card.getX(), card.getBottom() - layout::curveEditorHeight };
+    curveTools_->exportCurve.setBounds(rect(layout::curveExport) + editor);
+    curveTools_->importCurve.setBounds(rect(layout::curveImport) + editor);
     curveTools_->reset.setBounds(rect(layout::curveReset) + editor);
     curveTools_->copy.setBounds(rect(layout::curveCopy) + editor);
 }

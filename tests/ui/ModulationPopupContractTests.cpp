@@ -778,6 +778,37 @@ TEST_CASE("C-mod-popup: Reset curve and Copy curve send their requests for the e
     CHECK(popup.copyCurveButton().isEnabled());
 }
 
+TEST_CASE("C-mod-popup: Export curve and Import curve stay disabled and tell why")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    Fixture fixture(1.0);
+    auto& popup = fixture.popup;
+    fixture.shell.setVisible(true);
+    std::vector<ui::ModulationPopupAction> actions;
+    popup.setActionCallback([&actions](const ui::ModulationPopupAction& action) { actions.push_back(action); });
+    popup.setModel(ampEnvelopeConnections());
+
+    CHECK_FALSE(shownIn(popup, popup.exportCurveButton()));
+    popup.editButton(0).onClick();
+    actions.clear();
+    for (auto* button : { &popup.exportCurveButton(), &popup.importCurveButton() })
+    {
+        const auto label = button->model().label.toStdString();
+        CAPTURE(label);
+        REQUIRE(shownIn(popup, *button));
+        CHECK_FALSE(button->isEnabled());
+        CHECK(reachable(popup, *button));
+        const auto topic = pointerTopic(fixture.shell, *button);
+        REQUIRE(topic.has_value());
+        CHECK(topic->title == button->model().label);
+        const auto* notice = findNotice(*topic, ui::HelpNoticeKind::Unsupported);
+        REQUIRE(notice != nullptr);
+        CHECK(notice->reason == juce::String("Solstice does not support separate curve files yet."));
+        button->press();
+    }
+    CHECK(actions.empty());
+}
+
 namespace
 {
 const juce::String blockedReason { "The app cannot add a connection to this setting." };

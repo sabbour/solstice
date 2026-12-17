@@ -836,7 +836,9 @@ inline constexpr int curveEditorHeight { 180 };
  * leave. This height shows four rows with the editor open.
  */
 inline constexpr int maxCardHeight { rowsTop + 4 * rowHeight + addRowHeight + curveEditorHeight };
-inline constexpr Bounds curveCaption { 12, 6, 536, 18 };  // offset from the editor
+inline constexpr Bounds curveCaption { 12, 6, 480, 18 };  // offset from the editor
+inline constexpr Bounds curveExport { 500, 4, 20, 20 };   // Export curve, offset from the editor
+inline constexpr Bounds curveImport { 528, 4, 20, 20 };   // Import curve, offset from the editor
 inline constexpr Bounds curveReset { 556, 4, 112, 20 };   // Reset curve, offset from the editor
 inline constexpr Bounds curveCopy { 676, 4, 112, 20 };    // Copy curve, offset from the editor
 inline constexpr Bounds curveGraph { 12, 28, 776, 144 };  // offset from the editor
