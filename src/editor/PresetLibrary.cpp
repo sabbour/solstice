@@ -330,7 +330,37 @@ bool tagGroupMatches(const ui::PresetRowModel& row, const std::vector<std::strin
         [&row](const std::string& tag) { return containsTag(row, tag); });
 }
 
-bool matches(const ui::PresetRowModel& row, const ui::PresetQuery& query)
+bool hasName(const std::vector<std::string>& names, const std::string& name)
+{
+    return std::find(names.begin(), names.end(), name) != names.end();
+}
+
+// A Factory tile selects its Factory collection by folder name. A Soundpack
+// tile selects rows by preset UUID only, so a row with the pack name and a
+// different UUID does not match. uuids must be sorted and lowercase.
+bool inPacks(const ui::PresetRowModel& row, const std::vector<std::string>& names,
+             const std::vector<std::string>& uuids)
+{
+    if (row.location == ui::PresetLocation::Factory && !row.collection.empty()
+        && hasName(names, row.collection))
+        return true;
+    return !row.uuid.empty() && std::binary_search(uuids.begin(), uuids.end(), lower(row.uuid));
+}
+
+std::vector<std::string> packUuids(const std::vector<ui::PackTileModel>& soundpacks,
+                                   const std::vector<std::string>& names)
+{
+    std::vector<std::string> uuids;
+    for (const auto& pack : soundpacks)
+        if (hasName(names, pack.name))
+            uuids.insert(uuids.end(), pack.presetUuids.begin(), pack.presetUuids.end());
+    std::sort(uuids.begin(), uuids.end());
+    uuids.erase(std::unique(uuids.begin(), uuids.end()), uuids.end());
+    return uuids;
+}
+
+bool matches(const ui::PresetRowModel& row, const ui::PresetQuery& query,
+             const std::vector<std::string>& uuids)
 {
     if (query.favoritesOnly && !row.favorite)
         return false;
@@ -349,9 +379,7 @@ bool matches(const ui::PresetRowModel& row, const ui::PresetQuery& query)
         && std::find(query.locations.begin(), query.locations.end(), row.location)
            == query.locations.end())
         return false;
-    if (!query.collections.empty()
-        && std::find(query.collections.begin(), query.collections.end(), row.collection)
-           == query.collections.end())
+    if (!query.collections.empty() && !inPacks(row, query.collections, uuids))
         return false;
     return tagGroupMatches(row, query.tags)
         && tagGroupMatches(row, query.sources)
@@ -511,8 +539,18 @@ ui::PresetBrowserModel PresetLibrary::browserModel(ui::PresetQuery query) const
             [&soundpack](const ui::PackTileModel& pack) { return pack.name == soundpack.name; });
         if (found == model.packs.end())
             model.packs.push_back(soundpack);
-        else if (!found->art.isValid())
-            found->art = soundpack.art;
+        else
+        {
+            if (!found->art.isValid())
+                found->art = soundpack.art;
+            found->presetUuids = soundpack.presetUuids;
+        }
+    }
+    for (auto& pack : model.packs)
+    {
+        const std::vector<std::string> names { pack.name };
+        pack.libraryRows = static_cast<std::size_t>(std::count_if(result_.rows.begin(), result_.rows.end(),
+            [&](const ui::PresetRowModel& row) { return inPacks(row, names, pack.presetUuids); }));
     }
     std::sort(model.packs.begin(), model.packs.end(),
               [](const ui::PackTileModel& left, const ui::PackTileModel& right) {
@@ -528,13 +566,14 @@ std::vector<ui::PresetRowModel> PresetLibrary::visibleRows(
 {
     std::vector<std::size_t> indices;
     indices.reserve(result_.rows.size());
+    const auto uuids = packUuids(result_.soundpacks, query.collections);
     for (std::size_t index = 0; index < result_.rows.size(); ++index)
     {
         auto row = result_.rows[index];
         row.favorite = favoritesLoaded_
             ? std::binary_search(favorites_.begin(), favorites_.end(), row.uuid)
             : row.favorite;
-        if (matches(row, query))
+        if (matches(row, query, uuids))
             indices.push_back(index);
     }
 

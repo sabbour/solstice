@@ -26,6 +26,12 @@ public:
      * An empty name makes the text the title again.
      */
     void setAccessibleName(juce::String name);
+    /**
+     * Lets long text wrap at word breaks to this number of lines. The default
+     * is one line. Text that does not fit ends with an ellipsis. Values less
+     * than one are one.
+     */
+    void setMaximumLines(int lines);
     /** Returns the current text. */
     const juce::String& getText() const;
 
@@ -39,6 +45,7 @@ private:
     juce::Justification justification_;
     juce::String text_;
     juce::String name_;
+    int maximumLines_ { 1 };
 
     void updateTitle();
 };

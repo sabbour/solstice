@@ -634,3 +634,90 @@ TEST_CASE("Browser pack tiles merge Factory collections with installed Soundpack
     CHECK_FALSE(packs[2].soundpack);
     CHECK(packs[2].art.isValid());
 }
+
+TEST_CASE("A Soundpack tile selects library rows by manifest UUID and never by name")
+{
+    TempDirectory directory("pack-filter");
+    const auto factory = directory.path() / "factory";
+    const auto user = directory.path() / "user";
+    const auto root = directory.path() / "Soundpacks";
+    const std::string mpeArp = "8133e751cc625007b0145823cbb95514";
+    const std::string standardArp = "a7ac1e524424531995c69a7c67443011";
+    const std::string mpeBass = "5b8bba7403ef5dada234c5ef996f4fb2";
+    const std::string standardBass = "dcd300f4ceca5b86819da923f9644489";
+    const auto withUuid = [](const std::string& uuid, const std::string& tags) {
+        return replaceOnce(preset("2.0.11", tags), "848d262d8ecb4782b64c0cf785589366", uuid);
+    };
+    const auto entry = [](const std::string& name, const std::string& folder, const std::string& uuid) {
+        return "<Preset engine=\"Equator2\" name=\"" + name + "\" path=\"Equator2/Presets/" + folder + "/" + name
+            + ".equatorpreset\" uuid=\"" + uuid + "\"/>";
+    };
+    // The manifest repeats each name for the MPE and Standard copies, as Veridis Quo does.
+    write(root / "Veridis Quo" / "Veridis Quo.manifest",
+          "<SoundPack name=\"Veridis Quo\">" + entry("Veridis Quo - Arpeggiator", "MPE", mpeArp)
+              + entry("Veridis Quo - Saw Bass", "MPE", mpeBass)
+              + entry("Veridis Quo - Arpeggiator", "Standard", standardArp)
+              + entry("Veridis Quo - Saw Bass", "Standard", standardBass) + "</SoundPack>");
+    write(root / "Veridis Quo" / "Equator2" / "Presets" / "MPE" / "Veridis Quo - Arpeggiator.equatorpreset",
+          withUuid(mpeArp, "Pad,5D"));
+    write(root / "Quiet" / "Quiet.manifest",
+          "<SoundPack name=\"Quiet Pack\">" + entry("Quiet", "MPE", "0123456789abcdef0123456789abcdef")
+              + "</SoundPack>");
+
+    write(user / "Veridis Quo - Arpeggiator.equatorpreset", withUuid(mpeArp, "Pad,5D"));
+    write(user / "Standard" / "Veridis Quo - Arpeggiator.equatorpreset", withUuid(standardArp, "Pad,2D"));
+    write(user / "Veridis Quo - Saw Bass.equatorpreset", withUuid("5B8BBA7403EF5DADA234C5EF996F4FB2", "Bass,5D"));
+    // These rows only share a name or a folder name with the pack.
+    write(user / "Veridis Quo - Organ Bass.equatorpreset", withUuid("11111111111111111111111111111111", "Bass,5D"));
+    write(user / "Veridis Quo" / "Folder Copy.equatorpreset", withUuid("22222222222222222222222222222222", "Pad,5D"));
+    write(user / "Artist" / "User Artist.equatorpreset", withUuid("33333333333333333333333333333333", "Pad,5D"));
+    write(factory / "Artist" / "Veridis Lookalike.equatorpreset", withUuid("44444444444444444444444444444444", "Pad,5D"));
+    write(factory / "Artist" / "Factory Copy.equatorpreset", withUuid(standardBass, "Bass,2D"));
+
+    DispatchQueue dispatch;
+    app::PresetLibraryOptions options;
+    options.dispatch = [&dispatch](std::function<void()> callback) {
+        dispatch.dispatch(std::move(callback));
+    };
+    app::PresetLibrary library(std::move(options));
+    library.scan(factory, user, root);
+    dispatch.runNext();
+
+    ui::PresetQuery query;
+    query.search = "ver";
+    CHECK(names(library.visibleRows(query)) == std::vector<std::string> {
+        "Veridis Lookalike", "Veridis Quo - Arpeggiator", "Veridis Quo - Arpeggiator",
+        "Veridis Quo - Organ Bass", "Veridis Quo - Saw Bass" });
+
+    query = {};
+    query.collections = { "Veridis Quo" };
+    CHECK(names(library.visibleRows(query)) == std::vector<std::string> {
+        "Factory Copy", "Veridis Quo - Arpeggiator", "Veridis Quo - Arpeggiator", "Veridis Quo - Saw Bass" });
+    query.types = { ui::PresetKind::Standard };
+    CHECK(names(library.visibleRows(query))
+          == std::vector<std::string> { "Factory Copy", "Veridis Quo - Arpeggiator" });
+
+    query = {};
+    query.collections = { "Artist" };
+    CHECK(names(library.visibleRows(query))
+          == std::vector<std::string> { "Factory Copy", "Veridis Lookalike" });
+
+    query = {};
+    query.collections = { "Quiet Pack" };
+    CHECK(library.visibleRows(query).empty());
+
+    const auto packs = library.browserModel(query).packs;
+    const auto* veridis = tileNamed(packs, "Veridis Quo");
+    const auto* quiet = tileNamed(packs, "Quiet Pack");
+    const auto* artist = tileNamed(packs, "Artist");
+    REQUIRE(veridis != nullptr);
+    REQUIRE(quiet != nullptr);
+    REQUIRE(artist != nullptr);
+    CHECK(veridis->soundpack);
+    CHECK(veridis->presetUuids.size() == 4);
+    CHECK(veridis->libraryRows == 4);
+    CHECK(quiet->soundpack);
+    CHECK(quiet->libraryRows == 0);
+    CHECK_FALSE(artist->soundpack);
+    CHECK(artist->libraryRows == 2);
+}

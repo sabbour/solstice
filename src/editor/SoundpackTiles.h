@@ -17,7 +17,10 @@ namespace solstice::editor
  * Each direct child folder of root is one pack. The function reads the first
  * .manifest file in that folder, takes the pack name from the SoundPack
  * element, and decodes the CoverArt mainPath image, or the thumbnailPath
- * image when mainPath does not decode. A relative path is relative to the pack
+ * image when mainPath does not decode. The tile keeps the lowercase UUIDs of
+ * the Equator and Equator2 Preset elements, so the browser can find library
+ * rows with the same preset identity. A UUID that is not 32 hexadecimal
+ * characters is ignored. A relative art path is relative to the pack
  * folder, and an absolute path must be in the pack folder. The tile art is a
  * software image with a square crop and an edge of at most 256 pixels. The
  * crop is the first square Crop element, or the center square when there is

@@ -751,6 +751,7 @@ PresetBrowserPage::PresetBrowserPage() : parts_(std::make_unique<Parts>(*this))
     parts.list.setComponentID("browser.list");
     parts.list.addAndMakeVisible(parts.rows.viewport);
     parts.list.addChildComponent(parts.empty);
+    parts.empty.setMaximumLines(2);
     parts.scanFooter.setRegion("Results/Scan footer", "Center right");
     setControl(parts.scanSummary, "Read-only text", "Scan summary");
     setControl(parts.refresh, "Button");
@@ -1317,13 +1318,21 @@ void PresetBrowserPage::updateRows()
     }
 
     const auto& query = model_.library.query;
-    const auto& packs = model_.library.packs;
-    const auto soundpackSelected = std::any_of(packs.begin(), packs.end(), [&query](const auto& pack)
-                                               { return pack.soundpack && hasValue(query.collections, pack.name); });
-    const auto outside = soundpackSelected || hasValue(query.locations, PresetLocation::Soundpacks)
-                      || hasValue(query.engines, PresetEngine::Equator);
-    parts.empty.setText(outside ? "Soundpacks and Equator 1 presets are outside the library."
-                                : "No presets match the filters.");
+    std::vector<const PackTileModel*> selected;
+    for (const auto& pack : model_.library.packs)
+        if (hasValue(query.collections, pack.name))
+            selected.push_back(&pack);
+    const auto noLibraryRows = !selected.empty()
+                            && std::none_of(selected.begin(), selected.end(),
+                                            [](const auto* pack) { return pack->libraryRows > 0; });
+    if (hasValue(query.locations, PresetLocation::Soundpacks) || hasValue(query.engines, PresetEngine::Equator))
+        parts.empty.setText("Soundpacks and Equator 1 presets are outside the library.");
+    else if (noLibraryRows)
+        parts.empty.setText((selected.size() == 1 ? toString(selected.front()->name) + " has"
+                                                  : juce::String("The selected packs have"))
+                            + " no presets in the library. Soundpack files stay outside the library.");
+    else
+        parts.empty.setText("No presets match the filters.");
     parts.empty.setVisible(rows.empty());
 }
 

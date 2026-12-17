@@ -50,8 +50,10 @@ enum class PresetSort
 /**
  * One filter state in the preset browser.
  *
- * The values are plain copied data. Any thread can read or copy them. The
- * type has no I/O and cannot fail.
+ * collections holds the names of the selected pack tiles. A Factory tile
+ * selects the rows of its Factory collection. A Soundpack tile selects the
+ * rows whose UUID is in the pack manifest. The values are plain copied data.
+ * Any thread can read or copy them. The type has no I/O and cannot fail.
  */
 struct PresetQuery
 {
@@ -129,15 +131,20 @@ struct LibraryStatus
  * or an installed Soundpack.
  *
  * art is a software image, so any thread can make, copy, or destroy the value.
- * A null art image shows the display color. soundpack is true when the
- * library has no rows for the tile, because the pack presets stay outside the
- * library. The value performs no I/O and cannot fail.
+ * A null art image shows the display color. soundpack is true for an installed
+ * Soundpack that has no Factory collection of the same name. presetUuids holds
+ * the lowercase UUIDs of the Equator and Equator2 presets in the pack
+ * manifest. A library row with one of these UUIDs belongs to the tile.
+ * libraryRows is the number of library rows that belong to the tile before
+ * the other filters apply. The value performs no I/O and cannot fail.
  */
 struct PackTileModel
 {
     std::string name;
     juce::Image art;
     bool soundpack = false;
+    std::vector<std::string> presetUuids;
+    std::size_t libraryRows = 0;
 };
 
 /**
