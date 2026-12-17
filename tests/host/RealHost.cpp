@@ -1263,7 +1263,7 @@ std::optional<std::size_t> findConnection (
 }
 
 // One MPE note on a member channel. The gesture value goes through the app MIDI router, so
-// Glide is a per-note pitch bend, Press is channel pressure, and Lift is the note-off velocity.
+// Glide is a per-note pitch bend, Slide is CC74, Press is channel pressure, and Lift is the note-off velocity.
 std::vector<solstice::host::MidiRenderEvent> gestureEvents (
     const solstice::host::HostMidiCommand::Kind gesture, const int value)
 {
@@ -1280,7 +1280,7 @@ std::vector<solstice::host::MidiRenderEvent> gestureEvents (
     const auto start = router.send ({Kind::NoteStart, 1, 60, gesture == Kind::NoteStart ? value : 100});
     REQUIRE(start.accepted);
     append (start.messages, 1024);
-    if (gesture == Kind::PitchBend || gesture == Kind::Pressure)
+    if (gesture == Kind::PitchBend || gesture == Kind::Pressure || gesture == Kind::Slide)
     {
         const auto moved = router.send ({gesture, 1, 60, value});
         REQUIRE(moved.accepted);
@@ -1791,27 +1791,37 @@ TEST_CASE("real host plays MPE Expression curve edits")
 
     struct Case
     {
-        const char* curve;
-        const char* source;
+        std::string curve;
+        std::string source;
         Kind gesture;
         int value;
-        const char* y;
+        std::string y;
+        double readX;
+        double readY;
     };
-    // Each gesture reads the inner part of its curve, where the x = 0.5 point moves the curve far from the line.
+    // Each gesture reads the inner part of its curve, where the new point moves the curve far from the line.
     // Equator2 holds Glide at its end for a large bend, so the Glide gesture is a 6 semitone bend.
-    const std::vector<Case> cases {
-        {"GLIDE0", "Glide 1:0", Kind::PitchBend, 9216, "-0.8"},
-        {"PRESS0", "Press 1:0", Kind::Pressure, 64, "0.95"},
-        {"LIFT0", "Lift 1:0", Kind::NoteEnd, 64, "0.95"},
-        {"STRIKE1", "Strike 2:0", Kind::NoteStart, 64, "0.95"},
-        {"GLIDE2", "Glide 3:0", Kind::PitchBend, 9216, "-0.8"},
-        {"PRESS3", "Press 4:0", Kind::Pressure, 64, "0.95"},
-    };
+    // With the Absolute flag, the host converts the stored Relative Slide points (v + 1) / 2 on load, so the
+    // stored point (0.5, 0.95) reads back at (0.75, 0.975), and the Slide gesture is CC74 95 near x = 0.75.
+    std::vector<Case> cases;
+    for (int instance = 0; instance < 4; ++instance)
+    {
+        const auto index = std::to_string (instance);
+        const auto source = [&instance] (const char* gesture)
+        { return std::string (gesture) + " " + std::to_string (instance + 1) + ":0"; };
+        cases.push_back ({"STRIKE" + index, source ("Strike"), Kind::NoteStart, 64, "0.95", 0.5, 0.95});
+        cases.push_back ({"GLIDE" + index, source ("Glide"), Kind::PitchBend, 9216, "-0.8", 0.5, -0.8});
+        cases.push_back ({"SLIDE" + index, source ("Slide"), Kind::Slide, 95, "0.95", 0.75, 0.975});
+        cases.push_back ({"PRESS" + index, source ("Press"), Kind::Pressure, 64, "0.95", 0.5, 0.95});
+        cases.push_back ({"LIFT" + index, source ("Lift"), Kind::NoteEnd, 64, "0.95", 0.5, 0.95});
+    }
 
     auto base = setParam (initMpeDocument(), "Filter 1 Enabled", "1.0");
     base = setParam (base, "Filter 1 Cutoff", "0.0");
     // A long release lets the Lift route change the filter after the note-off.
     base = setParam (base, "Amp Envelope Release", "0.5");
+    // The test uses the Absolute Slide mode, so the CC74 value sets the Slide curve input.
+    base = setParam (base, "Slide Absolute To Relative Mode Enabled", "0.0");
     int uuidSuffix = 1;
     for (const auto& item : cases)
     {
@@ -1820,9 +1830,13 @@ TEST_CASE("real host plays MPE Expression curve edits")
         const auto events = gestureEvents (item.gesture, item.value);
         auto routed = applyChecked (
             base, solstice::preset::planModMatrixAdd (*base, item.source, "Filter 1:0"));
-        routed = applyChecked (
-            routed,
-            solstice::preset::planModMatrixWeight (*routed, routed->connections().size() - 1, "1.0"));
+        const auto& connections = routed->connections();
+        const auto route = std::find_if (connections.begin(), connections.end(), [&item] (const auto& connection) {
+            return connection.source == item.source && connection.destination == "Filter 1:0";
+        });
+        REQUIRE(route != connections.end());
+        const auto routeIndex = static_cast<std::size_t> (std::distance (connections.begin(), route));
+        routed = applyChecked (routed, solstice::preset::planModMatrixWeight (*routed, routeIndex, "1.0"));
         char uuid[33];
         std::snprintf (uuid, sizeof (uuid), "777777777777777777777777777777%02d", uuidSuffix++);
         routed = withUuid (routed, uuid);
@@ -1833,7 +1847,7 @@ TEST_CASE("real host plays MPE Expression curve edits")
             solstice::host::PresetStateAdapter::readLoadedPreset (loadedRouted.state);
         REQUIRE(readRouted.error.empty());
         CHECK(findConnection (readRouted, item.source, "Filter 1:0").has_value());
-        const auto countKey = std::string (item.curve) + ".node.count";
+        const auto countKey = item.curve + ".node.count";
         const auto routedCount = std::stoul (readRouted.values.at (countKey));
         const auto renderRouted = loaded.session->renderMidi (events);
         REQUIRE(renderRouted.ok());
@@ -1847,18 +1861,19 @@ TEST_CASE("real host plays MPE Expression curve edits")
         const auto readEdited =
             solstice::host::PresetStateAdapter::readLoadedPreset (loadedEdited.state);
         REQUIRE(readEdited.error.empty());
+        CHECK(std::stod (readEdited.values.at ("PARAM.Slide Absolute To Relative Mode Enabled.value")) == 0.0);
         // An empty curve gets its two end points with the new point.
         const auto editedCount = std::stoul (readEdited.values.at (countKey));
         CHECK(editedCount == (routedCount == 0 ? 3U : routedCount + 1));
         bool found = false;
         for (std::size_t index = 0; index < editedCount; ++index)
         {
-            const auto prefix = std::string (item.curve) + ".node." + std::to_string (index);
-            if (std::stod (readEdited.values.at (prefix + ".x")) == doctest::Approx (0.5))
+            const auto prefix = item.curve + ".node." + std::to_string (index);
+            if (std::stod (readEdited.values.at (prefix + ".x")) == doctest::Approx (item.readX))
             {
                 found = true;
                 CHECK(std::stod (readEdited.values.at (prefix + ".y"))
-                      == doctest::Approx (std::stod (item.y)).epsilon (1e-6));
+                      == doctest::Approx (item.readY).epsilon (1e-6));
             }
         }
         CHECK(found);
