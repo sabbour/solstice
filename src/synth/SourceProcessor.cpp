@@ -1168,7 +1168,7 @@ private:
     {
         if (! sync)
             return 1.0 + 99.0 * std::clamp (normalizedRate, 0.0, 1.0);
-        const auto beats = envelopeBeats (normalizedRate);
+        const auto beats = envelopeBeats (1.0 - normalizedRate);
         if (beats <= 0.0)
             return 0.0;
         return tempoBpm / (60.0 * beats);
