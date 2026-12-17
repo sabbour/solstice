@@ -477,6 +477,7 @@ public:
         config.wavetableDetune = bounded (config.wavetableDetune, 0.0F, 1.0F);
         config.wavetableStereoSpread = bounded (config.wavetableStereoSpread, 0.0F, 1.0F);
         config.sampleStartOffset = bounded (config.sampleStartOffset, 0.0F, 1.0F);
+        config.grainSamplerIndex = bounded (config.grainSamplerIndex, 0.0F, 1.0F, 0.5F);
         config.grainPosition = bounded (config.grainPosition, 0.0F, 1.0F);
         config.grainScanRate = bounded (config.grainScanRate, 0.0F, 1.0F, 0.5F);
         config.grainRateHz = bounded (config.grainRateHz, 0.0F, 200.0F);
@@ -1240,6 +1241,12 @@ private:
         sample = nullptr;
         if (! usesSampleRegions (config.source))
             return true;
+        if (config.source == SourceType::Granular && config.grainUseIndex && ! regions.empty())
+        {
+            const auto last = static_cast<double> (regions.size() - 1);
+            sample = &regions[static_cast<std::size_t> (std::round (config.grainSamplerIndex * last))];
+            return true;
+        }
         const auto match = std::find_if (regions.begin(), regions.end(),
             [note, velocity] (const PreparedRegion& region)
             {
