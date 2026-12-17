@@ -667,11 +667,23 @@ TEST_CASE("A restored supported older preset is editable and keeps the digest of
     CHECK(session.document()->version().value == "2.0.11");
     CHECK(session.upgradedFrom() == "2.0.9");
     CHECK(session.savedDigest() == digest);
+    CHECK(session.originalBytes() == older);
     CHECK_FALSE(session.unsaved());
 
     REQUIRE(session.save().ok);
+    CHECK(read(path) == older);
+    CHECK(session.savedDigest() == digest);
+    CHECK(session.upgradedFrom() == "2.0.9");
+    CHECK(session.originalBytes() == older);
+    CHECK_FALSE(session.unsaved());
+
+    const auto plan = session.planParamValue(session.revision(), "Preset Level", "0.2");
+    REQUIRE(plan.valid());
+    REQUIRE(session.applyEdit(session.revision(), plan).ok);
+    REQUIRE(session.save().ok);
     CHECK(read(path) == *session.document()->bytes());
     CHECK(session.upgradedFrom().empty());
+    CHECK_FALSE(session.originalBytes().has_value());
 }
 
 TEST_CASE("Save of a restored document makes its deleted folder again, and a folder that cannot be made fails")

@@ -562,6 +562,22 @@ TEST_CASE("native compile plays two different older-format presets")
     const auto rejected = solstice::host::compilePresetEngine (*old.document, 48000.0, {}, {});
     CHECK_FALSE(rejected.ok());
     CHECK(rejected.error == "The Solstice engine cannot play preset format 1.9.0.");
+
+    auto brokenImport = *older ("0.5")->bytes();
+    const auto level = brokenImport.find (
+        "<PARAM id=\"Source 1 Level\" value=\"0.5\"/>");
+    REQUIRE(level != std::string::npos);
+    brokenImport.insert (
+        brokenImport.find ('\n', level) + 1,
+        "  <PARAM id=\"Source 1 Level\" value=\"0.5\"/>\r\n");
+    const auto repeated = solstice::preset::parse (std::move (brokenImport));
+    const auto importFailure = solstice::host::compilePresetEngine (
+        *repeated.document, 48000.0, {}, {});
+    CHECK_FALSE(importFailure.ok());
+    CHECK(importFailure.error.find ("preset format 2.0.9")
+        != std::string::npos);
+    CHECK(importFailure.error.find ("repeated PARAM id")
+        != std::string::npos);
 }
 
 TEST_CASE("native settings edit changes a held note without a new note")

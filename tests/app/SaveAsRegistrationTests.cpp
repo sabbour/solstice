@@ -481,7 +481,7 @@ TEST_CASE("A supported older Factory Library preset opens as an editable 2.0.11 
     CHECK(read(factoryFile) == sourceBytes);
 }
 
-TEST_CASE("Save writes format 2.0.11 over a supported older preset and keeps its UUID")
+TEST_CASE("Unedited Save keeps a supported older preset exact and an edit upgrades it")
 {
     Fixture fixture;
     const auto myFile = fixture.folder / "Presets" / "MPE" / "My Old.equatorpreset";
@@ -499,6 +499,17 @@ TEST_CASE("Save writes format 2.0.11 over a supported older preset and keeps its
     CHECK(read(myFile) == changedBytes);
     write(myFile, sourceBytes);
 
+    REQUIRE(fixture.session.save().ok);
+    CHECK(read(myFile) == sourceBytes);
+    CHECK(fixture.session.document()->uuid().value == oldUuid);
+    CHECK(fixture.session.upgradedFrom() == "2.0.10");
+    CHECK(fixture.session.savedDigest() == savedDigest);
+    CHECK_FALSE(fixture.session.unsaved());
+
+    const auto plan = fixture.session.planParamValue(
+        fixture.session.revision(), "Preset Level", "0.2");
+    REQUIRE(plan.valid());
+    REQUIRE(fixture.session.applyEdit(fixture.session.revision(), plan).ok);
     REQUIRE(fixture.session.save().ok);
     CHECK(read(myFile) == *fixture.session.document()->bytes());
     CHECK(read(myFile).find("version=\"2.0.11\"") != std::string::npos);

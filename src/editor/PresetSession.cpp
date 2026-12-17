@@ -164,15 +164,19 @@ bool samePath(const std::filesystem::path& left,
         && rightPart == rightNormal.end();
 }
 
-std::optional<std::vector<std::byte>> documentBytes(
-    const std::shared_ptr<const preset::PresetDocument>& document)
+std::vector<std::byte> textBytes(const std::string& text)
 {
-    const std::string& text = *document->bytes();
     std::vector<std::byte> bytes(text.size());
     std::transform(text.begin(), text.end(), bytes.begin(), [](char value) {
         return static_cast<std::byte>(static_cast<unsigned char>(value));
     });
     return bytes;
+}
+
+std::optional<std::vector<std::byte>> documentBytes(
+    const std::shared_ptr<const preset::PresetDocument>& document)
+{
+    return textBytes(*document->bytes());
 }
 
 struct WritableDestination
@@ -205,16 +209,12 @@ WritableDestination resolveDestination(
 
 PresetSessionResult publish(
     const std::filesystem::path& destination,
-    const std::shared_ptr<const preset::PresetDocument>& document,
+    const std::vector<std::byte>& bytes,
     bool replaceExisting)
 {
-    const auto bytes = documentBytes(document);
-    if (!bytes)
-        return failure("The preset bytes are unavailable.");
-
     if (!replaceExisting)
     {
-        const auto temp = win::writeTempFile(destination, *bytes);
+        const auto temp = win::writeTempFile(destination, bytes);
         if (!temp.status.ok)
             return failure(temp.status.message);
         const auto status = win::publishNewFile(temp.path, destination);
@@ -226,8 +226,19 @@ PresetSessionResult publish(
         return { true, {}, {} };
     }
 
-    const auto status = win::writeFileDurable(destination, *bytes);
+    const auto status = win::writeFileDurable(destination, bytes);
     return status.ok ? PresetSessionResult { true, {}, {} } : failure(status.message);
+}
+
+PresetSessionResult publish(
+    const std::filesystem::path& destination,
+    const std::shared_ptr<const preset::PresetDocument>& document,
+    bool replaceExisting)
+{
+    const auto bytes = documentBytes(document);
+    if (!bytes)
+        return failure("The preset bytes are unavailable.");
+    return publish(destination, *bytes, replaceExisting);
 }
 
 preset::PlanResult saveAsPlan(
@@ -404,6 +415,11 @@ const std::string& PresetSession::savedDigest() const
     return fileDigest_ ? *fileDigest_ : savedDigest_;
 }
 
+const std::optional<std::string>& PresetSession::originalBytes() const
+{
+    return originalBytes_;
+}
+
 const std::string& PresetSession::upgradedFrom() const
 {
     return upgradedFrom_;
@@ -460,6 +476,7 @@ void PresetSession::markSaved(std::optional<std::string> bytes)
     savedDigest_ = savedBytes_ ? solstice::win::sha256Bytes(*savedBytes_).sha256 : std::string {};
     digestCheck_.reset();
     fileDigest_.reset();
+    originalBytes_.reset();
     upgradedFrom_.clear();
 }
 
@@ -468,6 +485,7 @@ void PresetSession::markUpgraded(const preset::PresetDocument& original, std::st
     if (original.valid())
         return;
     fileDigest_ = std::move(fileDigest);
+    originalBytes_ = *original.bytes();
     upgradedFrom_ = original.version().value;
 }
 
@@ -648,18 +666,40 @@ PresetSessionResult PresetSession::save(
         }
     }
 
+    const bool exactOlderSave = originalBytes_ && fileDigest_ && !unsaved();
+    if (exists && exactOlderSave)
+    {
+        logFileResult(log_, "preset_save", destination.path, document_, "unchanged");
+        return { true, {}, {} };
+    }
+
     // Save of a file whose folder was deleted makes the folder again.
     std::error_code directoryError;
     std::filesystem::create_directories(destination.path.parent_path(), directoryError);
     if (directoryError)
         return failed(failure(directoryError.message()));
-    const auto result = publish(destination.path, document_, exists);
+    const auto result = exactOlderSave
+        ? publish(destination.path, textBytes(*originalBytes_), exists)
+        : publish(destination.path, document_, exists);
     if (!result.ok)
         return failed(result);
     path_ = destination.path;
     if (source_ != PresetSource::FactoryLibrary)
         source_ = PresetSource::UserFile;
-    markSaved(*document_->bytes());
+    if (exactOlderSave)
+    {
+        const auto original = *originalBytes_;
+        const auto digest = *fileDigest_;
+        const auto version = upgradedFrom_;
+        savedBytes_ = *document_->bytes();
+        savedDigest_ = digest;
+        fileDigest_ = digest;
+        originalBytes_ = original;
+        upgradedFrom_ = version;
+        digestCheck_.reset();
+    }
+    else
+        markSaved(*document_->bytes());
     logFileResult(log_, "preset_save", destination.path, document_, "success");
     return result;
 }

@@ -40,12 +40,16 @@ struct Diagnostic
 };
 
 /// One PARAM record. id is the native Equator2 parameter ID.
-/// value owns the copied text, and its span locates that text in the source document.
+/// value owns the copied text. span includes the line. tagSpan and idSpan
+/// locate exact conversion spans. Values and spans use the document lifetime.
 struct ParameterRecord
 {
     std::string id;
     AttributeValue value;
     ByteSpan span;
+    ByteSpan tagSpan;
+    ByteSpan idSpan;
+    std::size_t attributeCount = 0;
 };
 
 /// One top-level element range. span is half-open.
@@ -243,6 +247,11 @@ struct ParseResult
 /// Parses exact source bytes and returns format errors as diagnostics.
 /// The function does not use an XML DOM. Allocation exceptions propagate.
 ParseResult parse(std::string bytes);
+
+/// Parses the stored-number grammar for a PARAM value or MODMATRIX weight.
+/// The call is thread-safe and has no retained state. It returns no value for
+/// malformed, nonfinite, overflow, or nonzero underflow tokens.
+std::optional<double> parseStoredNumber(std::string_view token) noexcept;
 
 /// Returns true when the host can play the parsed document.
 /// Any thread can call it. It reads immutable state, owns no result state, and cannot fail.

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <map>
 #include <set>
 #include <string>
 #include <string_view>
@@ -177,6 +178,37 @@ bool hasParameter(const PresetDocument& document, std::string_view id)
         [id](const ParameterRecord& param) { return param.id == id; });
 }
 
+bool allowedMathDuplicate(std::string_view version, std::string_view id)
+{
+    constexpr std::string_view prefix = "Math ";
+    if (id.size() <= prefix.size() + 1U
+        || id.substr(0, prefix.size()) != prefix
+        || id[prefix.size()] < '1' || id[prefix.size()] > '4'
+        || id[prefix.size() + 1U] != ' ')
+        return false;
+    const std::string_view suffix = id.substr(prefix.size() + 2U);
+    if (suffix == "Quantise Resolution")
+        return version == "2.0.6" || version == "2.0.9";
+    if (version != "2.0.9" || id[prefix.size()] != '1')
+        return false;
+    return suffix == "Mode" || suffix == "Lag Amount" || suffix == "Source 1 Amount";
+}
+
+bool removableRecord(const std::string& bytes, const ParameterRecord& record)
+{
+    if (record.tagSpan.start < record.span.start || record.tagSpan.end > record.span.end)
+        return false;
+    for (std::size_t index = record.span.start; index < record.span.end; ++index)
+    {
+        if (index >= record.tagSpan.start && index < record.tagSpan.end)
+            continue;
+        const char value = bytes[index];
+        if (value != ' ' && value != '\t' && value != '\r' && value != '\n')
+            return false;
+    }
+    return true;
+}
+
 // Returns the 2.0.11 Big Reverb ID for an older "Effect N Reverb2 <setting>" ID, or an empty string.
 std::string bigReverbId(std::string_view id)
 {
@@ -234,6 +266,60 @@ UpgradeResult upgradeTo2011(const PresetDocument& document)
             document.version().valueSpan.start);
     }
 
+    if ((document.version().valueSpan.start == 0 && document.version().valueSpan.end == 0)
+        || (document.uuid().valueSpan.start == 0 && document.uuid().valueSpan.end == 0)
+        || (document.tags().valueSpan.start == 0 && document.tags().valueSpan.end == 0))
+    {
+        return failure("missing-root-attribute",
+            "Root must include version, uuid, and tags attributes.");
+    }
+
+    const std::string& bytes = *document.bytes();
+    std::vector<Edit> edits;
+    std::map<std::string, std::vector<const ParameterRecord*>> records;
+    for (const auto& parameter : document.parameters())
+        records[parameter.id].push_back(&parameter);
+    std::set<std::size_t> repairedDuplicates;
+    std::set<std::size_t> repairedNumbers;
+    std::set<std::string> checkedDuplicates;
+    for (const auto& record : document.parameters())
+    {
+        if (!checkedDuplicates.insert(record.id).second)
+            continue;
+        const auto& matching = records.at(record.id);
+        if (matching.size() < 2U)
+            continue;
+        if (matching.size() != 2U || !allowedMathDuplicate(version, record.id))
+            return failure("duplicate-param",
+                "A repeated PARAM id is not allowed in this format.",
+                matching[1]->idSpan.start);
+        for (const auto* parameter : matching)
+        {
+            if (parameter->attributeCount != 2U)
+                return failure("invalid-param",
+                    "A repeated Math record must contain only id and value.",
+                    parameter->tagSpan.start);
+            if (!parseStoredNumber(parameter->value.value).has_value())
+                return failure("invalid-number",
+                    "A repeated Math record has an invalid stored number.",
+                    parameter->value.valueSpan.start);
+            repairedNumbers.insert(parameter->value.valueSpan.start);
+        }
+        if (!removableRecord(bytes, *matching.front()))
+            return failure("unsupported-structure",
+                "A repeated Math record cannot be removed without changing unknown bytes.",
+                matching.front()->tagSpan.start);
+        edits.push_back({
+            matching.front()->span.start,
+            matching.front()->span.end,
+            "",
+            "EQUATOR_PRESET.duplicate." + record.id,
+            bytes.substr(matching.front()->span.start,
+                matching.front()->span.end - matching.front()->span.start),
+        });
+        repairedDuplicates.insert(matching.back()->idSpan.start);
+    }
+
     for (const Diagnostic& item : document.diagnostics())
     {
         if (item.code == "invalid-version"
@@ -241,15 +327,11 @@ UpgradeResult upgradeTo2011(const PresetDocument& document)
             || item.code == "invalid-effect-slot"
             || item.code == "missing-block")
             continue;
+        if (item.code == "duplicate-param" && repairedDuplicates.count(item.offset))
+            continue;
+        if (item.code == "invalid-number" && repairedNumbers.count(item.offset))
+            continue;
         return {nullptr, {item}};
-    }
-
-    if ((document.version().valueSpan.start == 0 && document.version().valueSpan.end == 0)
-        || (document.uuid().valueSpan.start == 0 && document.uuid().valueSpan.end == 0)
-        || (document.tags().valueSpan.start == 0 && document.tags().valueSpan.end == 0))
-    {
-        return failure("missing-root-attribute",
-            "Root must include version, uuid, and tags attributes.");
     }
 
     std::size_t effectChainCount = 0;
@@ -290,12 +372,9 @@ UpgradeResult upgradeTo2011(const PresetDocument& document)
             return {nullptr, {item}};
     }
 
-    const std::string& bytes = *document.bytes();
     const std::size_t tailOffset = rootInsertionOffset(bytes);
     if (tailOffset == std::string::npos)
         return failure("unbalanced-root", "EQUATOR_PRESET closing tag is missing.");
-
-    std::vector<Edit> edits;
 
     // 1. Upgrade root version attribute to 2.0.11.
     edits.push_back({

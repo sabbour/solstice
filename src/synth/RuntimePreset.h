@@ -162,7 +162,8 @@ enum class RuntimePresetError
  * The compile result owns its diagnostics and, on success, its runtime preset.
  * A diagnostic gives a one-based source, effect slot, or MODMATRIX route.
  * Zero means the location does not apply. Field names the rejected parameter,
- * expression, or route part. A curve error describes the first rejected shape.
+ * expression, route part, or preset import error. A curve error describes the
+ * first rejected shape.
  * The asset ID is empty if the preset has no reference. Copying can throw std::bad_alloc.
  */
 struct RuntimePresetResult
