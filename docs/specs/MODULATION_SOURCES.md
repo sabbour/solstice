@@ -128,7 +128,7 @@ An [upgrade](PRESET_FORMAT.md#imported-preset-path) marks the original endpoint 
 
 An inherited pair with a known destination outside live support can keep the base setting under the [older route rule](SYNTH_ENGINE.md#load-a-preset). It contributes no offset and cannot cancel another live route. It earns no live support credit. A new unsupported pair, an unknown endpoint, a duplicate or an invalid active curve stops compilation. The error names the route number and both endpoints. The previous sound continues.
 
-An amount or curve edit keeps the pair. Replacing an endpoint creates a current pair. A reopened `2.0.11` file has no inherited status. The [empty slot and curve rules](SYNTH_ENGINE.md#empty-endpoints-and-curves) apply to all 128 positions, including silent rows.
+An amount or curve edit keeps the pair. Replacing an endpoint creates a current pair. A reopened `2.0.11` file has no inherited status. The [empty slot and curve rules](SYNTH_ENGINE.md#empty-endpoints-and-curves) apply to all 256 positions, including silent rows.
 
 Playback writes no counters, draws, phases or voice values to preset or project state. Open and Save without an edit preserve every original byte, including after undo. An explicit [older format save](PRESET_EDITING.md#save-or-make-a-copy) preserves all bytes outside the format changes, including unknown data.
 
@@ -136,11 +136,11 @@ A processor reset, a fresh preset or a project restore clears the voices and res
 
 ## Native implementation gates
 
-Solstice uses an additive route for Keytracking mode values `0` and `2`. It blocks the other values with a named route error. The installed Gritty Sub Bass comparison gives the measured gate for mode `2`.
+Solstice uses an additive route for Keytracking mode values `0` and `2`. Mode `1` scales the other modulation at that destination. Mode `3` stays blocked with a named route error. The installed Gritty Sub Bass comparison gives the measured gate for mode `2`.
 
 Solstice supports Multi-mod One-Shot, Sustain and Loop behavior. It blocks Manual and Node Step Seq until controlled exports define position input and step selection. BPM Sync uses a fixed 17-step division table from a 128th note to two beats. The installed Hold the Note comparison gives a finite-audio and route-movement gate for the sync mapping.
 
-The native compiler keeps route curves at 16 points and Multi-mod shapes at 33 points. A shape can repeat an X position. Transfer curves keep exact file order. A zero-weight Multi-mod self-route stays valid and adds no input dependency.
+The native compiler keeps route curves at 16 points and Multi-mod shapes at 128 points. A shape can repeat an X position. Transfer curves keep exact file order. A zero-weight Multi-mod self-route stays valid and adds no input dependency.
 
 Older presets can use the text wavetable IDs `digital_1`, `digital_11`, and `sawtooth`. The local asset resolver maps the first two IDs to the installed Digital wavetable. It supplies a fixed sawtooth table for `sawtooth`. The original slot bytes remain unchanged.
 

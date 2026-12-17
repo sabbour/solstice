@@ -97,7 +97,7 @@ If the adapter exceeds its raw or expanded input budget, it discards the incompl
 
 ## Compile each macro connection once
 
-`compileRuntimePreset` resolves each `MODMATRIX` pair on the worker. A `MacroRoute` is the macro form of [RuntimeModulationRoute](../../src/synth/Modulation.h) in the same ordered table of 128 routes. It uses the existing compiled curve and stores the following facts:
+`compileRuntimePreset` resolves each `MODMATRIX` pair on the worker. A `MacroRoute` is the macro form of [RuntimeModulationRoute](../../src/synth/Modulation.h) in the same ordered table of 256 routes. It uses the existing compiled curve and stores the following facts:
 
 | Field | Meaning |
 | --- | --- |

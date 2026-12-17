@@ -41,12 +41,12 @@ TEST_CASE("differential manifest covers every implemented sound family")
 {
     using namespace differential;
     const auto& manifest = differentialManifest();
-    CHECK(manifest.size() == 43);
+    CHECK(manifest.size() == 65);
     CHECK(familyCount (CaseFamily::Sources) == 6);
     CHECK(familyCount (CaseFamily::Filters) == 15);
     CHECK(familyCount (CaseFamily::Routing) == 6);
     CHECK(familyCount (CaseFamily::Effects) == 5);
-    CHECK(familyCount (CaseFamily::Modulation) == 7);
+    CHECK(familyCount (CaseFamily::Modulation) == 29);
     CHECK(familyCount (CaseFamily::Mpe) == 2);
     CHECK(familyCount (CaseFamily::Global) == 2);
     std::set<std::string> ids;
@@ -188,11 +188,12 @@ TEST_CASE("differential batch continues after a case failure or blocker")
         return completeEvidence (CaseStatus::SilencePass);
     });
     // The master runs after the first anchor. Anchors keep the reported case positions.
-    CHECK(executed.size() == differentialManifest().size() + 6);
+    const auto anchorCount = 2 + differentialManifest().size() / 10;
+    CHECK(executed.size() == differentialManifest().size() + anchorCount);
     CHECK(executed[0] == anchorCase().id);
     CHECK(executed[1] == "global-master-level");
     CHECK(executed[12] == anchorCase().id);
-    CHECK(batch.anchors.size() == 6);
+    CHECK(batch.anchors.size() == anchorCount);
     CHECK(batch.anchors[1].position == 10);
     CHECK(batch.anchors.back().position == differentialManifest().size());
     CHECK(batch.cases.back().definition.id == differentialManifest().back().id);
