@@ -152,11 +152,13 @@ struct SourceProcessorConfig
     const SampleRegion* sampleRegions = nullptr;
     std::size_t sampleRegionCount = 0;
     float pitchSemitones = 0.0F; // -49 to 49.
+    float coarseValue = 0.0F; // Stored Coarse value from -1 to 1.
     float fineValue = 0.0F; // Stored Fine value from -1 to 1.
     float wavetablePosition = 0.0F; // First to last cycle (0 to 1).
     float sampleStartOffset = 0.0F; // First to last frame of the region (0 to 1).
     bool grainUseIndex = false;
     float grainSamplerIndex = 0.5F; // First to last region of the instrument (0 to 1).
+    bool grainIndexRouted = false;
     float grainPosition = 0.0F; // First to last grain position that fits (0 to 1).
     float grainScanRate = 0.5F; // Backward to forward (0 to 1). The center holds Position.
     WeightedCurve ampEnvelopeScan;
@@ -182,6 +184,7 @@ struct SourceProcessorConfig
     float wavetableDetune = 0.1F; // From no detune to 30 cents from center (0 to 1).
     float wavetableStereoSpread = 0.0F; // From mono to full stereo spread (0 to 1).
     float grainStartRandomDepth = 0.0F; // Start position variation (0 to 1).
+    float granularSamplerIndex = 0.0F; // Normalized region index (0 to 1).
     bool mpeSlideRelative = true;
     float mpePitchBendRange = 48.0F; // Positive semitone limit.
     MpeSourceModulation mpe;
@@ -264,6 +267,15 @@ struct SourceVoiceFrame
     int note = 60;
     float left = 0.0F, right = 0.0F;
     float cutoffOffset = 0.0F;
+    float resonanceOffset = 0.0F;
+    float driveOffset = 0.0F;
+    float filter2DriveOffset = 0.0F;
+    float toneLowpassOffset = 0.0F;
+    float filter2CombDelayOffset = 0.0F;
+    float filter2CombMixOffset = 0.0F;
+    float filter2CombFeedbackOffset = 0.0F;
+    float filter2WaveshaperBiasOffset = 0.0F;
+    float filter2WaveshaperLevelOffset = 0.0F;
     float slide = 0.0F;
     std::array<float, 3> outputGains {};
     std::array<float, 5> sourceSendOffsets {};

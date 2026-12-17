@@ -125,23 +125,35 @@ struct FilterProcessor::State
         : type (config.type), toneEnabled (config.toneEnabled), tonePost (config.tonePost),
           sampleRate (rate)
     {
-        const double drive = bounded (config.drive, 0.0, 1.0, 0.0);
-        driveGain = std::exp2 (4.0 * drive);
+        baseDrive = bounded (config.drive, 0.0, 1.0, 0.0);
+        updateDrive (baseDrive);
         if (type == FilterType::Comb)
         {
             const double samples = std::max (1.0, rate * bounded (config.combDelaySeconds, 0.0005, 0.05, 0.005));
             delayFrames = static_cast<std::size_t> (samples);
             delayFraction = samples - static_cast<double> (delayFrames);
-            delay.resize (delayFrames + 2);
-            combWet = 0.5 + 0.5 * bounded (config.combMix, -1.0, 1.0, 0.0);
-            feedback = bounded (config.combFeedback, -0.99, 0.99, 0.0);
+            delay.resize (static_cast<std::size_t> (std::ceil (rate * 0.05)) + 2);
+            baseCombDelay = std::clamp (
+                std::log (bounded (
+                    config.combDelaySeconds, 0.0005, 0.05, 0.005) / 0.0005)
+                    / std::log (100.0),
+                0.0, 1.0);
+            baseCombMix = bounded (config.combMix, -1.0, 1.0, 0.0);
+            combWet = 0.5 + 0.5 * baseCombMix;
+            baseCombFeedback = bounded (
+                config.combFeedback, -0.99, 0.99, 0.0);
+            feedback = baseCombFeedback;
         }
         else if (type == FilterType::Saturation || type == FilterType::Wavefolder)
         {
-            driveGain = 1.0 + 15.0 * drive;
-            bias = 0.75 * bounded (config.waveshaperBias, 0.0, 1.0, 0.0);
-            level = bounded (config.waveshaperLevel, 0.0, 1.0, 1.0);
-            level *= type == FilterType::Saturation ? 1.40 : 1.29;
+            driveGain = 1.0 + 15.0 * baseDrive;
+            baseWaveBias = bounded (
+                config.waveshaperBias, 0.0, 1.0, 0.0);
+            baseWaveLevel = bounded (
+                config.waveshaperLevel, 0.0, 1.0, 1.0);
+            bias = 0.75 * baseWaveBias;
+            level = baseWaveLevel
+                * (type == FilterType::Saturation ? 1.40 : 1.29);
             biasOutput = shape (bias);
             shaperHighpass = Biquad (Response::Highpass, angle (25.0, rate), butterworth);
             shaperLowpass = Biquad (Response::Lowpass, angle (0.22 * rate, rate), butterworth);
@@ -160,32 +172,29 @@ struct FilterProcessor::State
             cascade = type == FilterType::LP24 || type == FilterType::HP24
                 || (type >= FilterType::SvLP24 && type <= FilterType::SvHP24);
             stateVariable = type >= FilterType::SvLP12 && type <= FilterType::SvHP24;
-            const double resonance = bounded (config.resonance, 0.0, 1.0, 0.1);
-            q = resonanceQ (type, resonance);
+            baseResonance = bounded (config.resonance, 0.0, 1.0, 0.1);
             secondQ = stateVariable ? 0.775 : type == FilterType::HP24 ? 0.42 : 0.782;
-            if (type == FilterType::LP12)
-            {
-                // The feedback stays below the four-pole oscillation threshold of 4.
-                const double amount = 0.1 + 0.9 * resonance;
-                ladder.feedback = 3.96 * amount;
-                responseGain = 1.1 * (1.0 + 2.0 * amount);
-            }
-            else if (type == FilterType::SvBP24)
-                responseGain = 0.759;
-            else if (type == FilterType::HP24)
-                responseGain = 1.02;
-            else if (response == Response::Bandpass || type == FilterType::HP12)
-                responseGain = 1.055;
+            updateResonance (baseResonance);
             cutoff = bounded (config.cutoffHz, 20.0, 15000.0, 1000.0);
             keytracking = bounded (config.keytracking, -1.0, 1.0, 0.0);
             tune (60);
         }
         if (toneEnabled)
         {
+            baseToneHighpass = std::clamp (
+                std::log (bounded (
+                    config.toneHighpassHz, 10.0, 15000.0, 10.0) / 10.0)
+                    / std::log (1500.0),
+                0.0, 1.0);
+            baseToneLowpass = std::clamp (
+                std::log (bounded (
+                    config.toneLowpassHz, 10.0, 15000.0, 15000.0) / 10.0)
+                    / std::log (1500.0),
+                0.0, 1.0);
             toneHighpass = Biquad (Response::Highpass,
-                angle (bounded (config.toneHighpassHz, 10.0, 15000.0, 10.0), rate), butterworth);
+                angle (toneFrequency (baseToneHighpass), rate), butterworth);
             toneLowpass = Biquad (Response::Lowpass,
-                angle (bounded (config.toneLowpassHz, 10.0, 15000.0, 15000.0), rate), butterworth);
+                angle (toneFrequency (baseToneLowpass), rate), butterworth);
         }
     }
 
@@ -197,9 +206,14 @@ struct FilterProcessor::State
         startupFrames = noteStart && (type == FilterType::LP12 || type == FilterType::LP24
             || type == FilterType::Notch || type == FilterType::SvLP12
             || type == FilterType::SvLP24) ? startupSilenceFrames + startupFadeFrames : 0;
-        if (cutoffOffset != 0.0 || (keytracking != 0.0 && note != tunedNote))
+        const bool tunedResonance = resonanceOffset != 0.0;
+        if (cutoffOffset != 0.0 || tunedResonance
+            || (keytracking != 0.0 && note != tunedNote))
         {
             cutoffOffset = 0.0;
+            resonanceOffset = 0.0;
+            if (tunedResonance)
+                updateResonance (baseResonance);
             tune (note);
         }
     }
@@ -210,6 +224,103 @@ struct FilterProcessor::State
             return;
         cutoffOffset = bounded (offset, -1.0, 1.0, 0.0);
         tune (tunedNote);
+    }
+
+    void modulateResonance (float offset) noexcept
+    {
+        if (cutoff == 0.0 || offset == resonanceOffset)
+            return;
+        resonanceOffset = bounded (offset, -1.0, 1.0, 0.0);
+        updateResonance (std::clamp (
+            baseResonance + resonanceOffset, 0.0, 1.0));
+        tune (tunedNote);
+    }
+
+    void modulateDrive (float offset) noexcept
+    {
+        if (offset == driveOffset)
+            return;
+        driveOffset = bounded (offset, -1.0, 1.0, 0.0);
+        updateDrive (std::clamp (
+            baseDrive + driveOffset, 0.0, 1.0));
+    }
+
+    void modulateToneHighpass (float offset) noexcept
+    {
+        if (! toneEnabled || offset == toneHighpassOffset)
+            return;
+        toneHighpassOffset = bounded (offset, -1.0, 1.0, 0.0);
+        toneHighpass = Biquad (
+            Response::Highpass,
+            angle (toneFrequency (std::clamp (
+                baseToneHighpass + toneHighpassOffset, 0.0, 1.0)),
+                sampleRate),
+            butterworth);
+    }
+
+    void modulateToneLowpass (float offset) noexcept
+    {
+        if (! toneEnabled || offset == toneLowpassOffset)
+            return;
+        toneLowpassOffset = bounded (offset, -1.0, 1.0, 0.0);
+        toneLowpass = Biquad (
+            Response::Lowpass,
+            angle (toneFrequency (std::clamp (
+                baseToneLowpass + toneLowpassOffset, 0.0, 1.0)),
+                sampleRate),
+            butterworth);
+    }
+
+    void modulateCombDelay (float offset) noexcept
+    {
+        if (type != FilterType::Comb || offset == combDelayOffset)
+            return;
+        combDelayOffset = bounded (offset, -1.0, 1.0, 0.0);
+        const auto seconds = 0.0005 * std::pow (
+            100.0, std::clamp (
+                baseCombDelay + combDelayOffset, 0.0, 1.0));
+        const auto samples = std::max (1.0, sampleRate * seconds);
+        delayFrames = static_cast<std::size_t> (samples);
+        delayFraction = samples - static_cast<double> (delayFrames);
+        validFrames = std::min (validFrames, delayFrames);
+    }
+
+    void modulateCombMix (float offset) noexcept
+    {
+        if (type != FilterType::Comb || offset == combMixOffset)
+            return;
+        combMixOffset = bounded (offset, -1.0, 1.0, 0.0);
+        combWet = 0.5 + 0.5 * std::clamp (
+            baseCombMix + combMixOffset, -1.0, 1.0);
+    }
+
+    void modulateCombFeedback (float offset) noexcept
+    {
+        if (type != FilterType::Comb || offset == combFeedbackOffset)
+            return;
+        combFeedbackOffset = bounded (offset, -1.0, 1.0, 0.0);
+        feedback = std::clamp (
+            baseCombFeedback + combFeedbackOffset, -0.99, 0.99);
+    }
+
+    void modulateWaveshaperBias (float offset) noexcept
+    {
+        if (offset == waveBiasOffset)
+            return;
+        waveBiasOffset = bounded (offset, -1.0, 1.0, 0.0);
+        bias = 0.75 * std::clamp (
+            baseWaveBias + waveBiasOffset, 0.0, 1.0);
+        biasOutput = shape (bias);
+    }
+
+    void modulateWaveshaperLevel (float offset) noexcept
+    {
+        if (offset == waveLevelOffset)
+            return;
+        waveLevelOffset = bounded (offset, -1.0, 1.0, 0.0);
+        level = std::clamp (
+            baseWaveLevel + waveLevelOffset, 0.0, 1.0)
+            * (type == FilterType::Saturation ? 1.40 : 1.29);
     }
 
     void continueFrom (const State& previous, int note) noexcept
@@ -330,9 +441,49 @@ private:
         return toneLowpass.process (toneHighpass.process (input, channel.toneHighpass), channel.toneLowpass);
     }
 
+    static double toneFrequency (double value) noexcept
+    {
+        return 10.0 * std::pow (1500.0, std::clamp (value, 0.0, 1.0));
+    }
+
+    void updateResonance (double resonance) noexcept
+    {
+        q = resonanceQ (type, resonance);
+        responseGain = 1.0;
+        if (type == FilterType::LP12)
+        {
+            const auto amount = 0.1 + 0.9 * resonance;
+            ladder.feedback = 3.96 * amount;
+            responseGain = 1.1 * (1.0 + 2.0 * amount);
+        }
+        else if (type == FilterType::SvBP24)
+            responseGain = 0.759;
+        else if (type == FilterType::HP24)
+            responseGain = 1.02;
+        else if (response == Response::Bandpass || type == FilterType::HP12)
+            responseGain = 1.055;
+    }
+
+    void updateDrive (double drive) noexcept
+    {
+        if (type == FilterType::Saturation || type == FilterType::Wavefolder)
+            driveGain = 1.0 + 15.0 * drive;
+        else
+            driveGain = std::exp2 (4.0 * drive);
+    }
+
     FilterType type;
     bool toneEnabled, tonePost;
     double sampleRate, cutoff = 0.0, q = butterworth, secondQ = butterworth, keytracking = 0.0;
+    double baseResonance = 0.1, resonanceOffset = 0.0;
+    double baseDrive = 0.0, driveOffset = 0.0;
+    double baseToneHighpass = 0.0, baseToneLowpass = 1.0;
+    double toneHighpassOffset = 0.0, toneLowpassOffset = 0.0;
+    double baseCombDelay = 0.5, combDelayOffset = 0.0;
+    double baseCombMix = 0.0, combMixOffset = 0.0;
+    double baseCombFeedback = 0.0, combFeedbackOffset = 0.0;
+    double baseWaveBias = 0.0, waveBiasOffset = 0.0;
+    double baseWaveLevel = 1.0, waveLevelOffset = 0.0;
     double cutoffOffset = 0.0;
     double responseGain = 1.0;
     int tunedNote = 60;
@@ -376,6 +527,60 @@ void FilterProcessor::modulateCutoff (float offset) noexcept
 {
     if (state)
         state->modulateCutoff (offset);
+}
+
+void FilterProcessor::modulateResonance (float offset) noexcept
+{
+    if (state)
+        state->modulateResonance (offset);
+}
+
+void FilterProcessor::modulateDrive (float offset) noexcept
+{
+    if (state)
+        state->modulateDrive (offset);
+}
+
+void FilterProcessor::modulateToneHighpass (float offset) noexcept
+{
+    if (state)
+        state->modulateToneHighpass (offset);
+}
+
+void FilterProcessor::modulateToneLowpass (float offset) noexcept
+{
+    if (state)
+        state->modulateToneLowpass (offset);
+}
+
+void FilterProcessor::modulateCombDelay (float offset) noexcept
+{
+    if (state)
+        state->modulateCombDelay (offset);
+}
+
+void FilterProcessor::modulateCombMix (float offset) noexcept
+{
+    if (state)
+        state->modulateCombMix (offset);
+}
+
+void FilterProcessor::modulateCombFeedback (float offset) noexcept
+{
+    if (state)
+        state->modulateCombFeedback (offset);
+}
+
+void FilterProcessor::modulateWaveshaperBias (float offset) noexcept
+{
+    if (state)
+        state->modulateWaveshaperBias (offset);
+}
+
+void FilterProcessor::modulateWaveshaperLevel (float offset) noexcept
+{
+    if (state)
+        state->modulateWaveshaperLevel (offset);
 }
 
 void FilterProcessor::continueFrom (const FilterProcessor& previous, int note) noexcept

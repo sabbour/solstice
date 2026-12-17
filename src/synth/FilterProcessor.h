@@ -63,6 +63,29 @@ public:
     // Audio thread. Adds a normalized offset to the stored cutoff without a history reset.
     // Nonfinite offsets restore the base cutoff. It cannot fail or allocate.
     void modulateCutoff (float offset) noexcept;
+    // Audio thread. Adds a normalized offset to resonance and retunes the current note.
+    // Nonfinite offsets restore the base resonance. It cannot fail or allocate.
+    void modulateResonance (float offset) noexcept;
+    // Audio thread. Adds a normalized offset to Drive and retunes the distortion.
+    // It cannot fail or allocate.
+    void modulateDrive (float offset) noexcept;
+    // Audio thread. Adds normalized offsets to the Tone shelf frequencies.
+    // The calls cannot fail or allocate.
+    void modulateToneHighpass (float offset) noexcept;
+    void modulateToneLowpass (float offset) noexcept;
+    // Audio thread. Adds a normalized offset to Comb Delay without moving its history.
+    // It cannot fail or allocate.
+    void modulateCombDelay (float offset) noexcept;
+    // Audio thread. Adds a normalized offset to Comb Mix.
+    // It cannot fail or allocate.
+    void modulateCombMix (float offset) noexcept;
+    // Audio thread. Adds a normalized offset to Comb Feedback.
+    // It cannot fail or allocate.
+    void modulateCombFeedback (float offset) noexcept;
+    // Audio thread. Adds normalized offsets to Waveshaper Bias and Level.
+    // The calls cannot fail or allocate.
+    void modulateWaveshaperBias (float offset) noexcept;
+    void modulateWaveshaperLevel (float offset) noexcept;
 
     // Audio thread. Borrows and overwrites two distinct arrays of at least frames samples.
     // A disabled lane leaves them unchanged. It cannot fail or allocate.

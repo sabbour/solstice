@@ -114,6 +114,9 @@ struct RuntimePreset
     std::shared_ptr<RuntimeModulationSources> noteSources;
     std::array<RuntimeModulationRoute, maxRuntimeRoutes> modulationRoutes;
     std::size_t modulationRouteCount = 0;
+    std::array<RuntimeModulationModule, 15> modulationOrder {};
+    std::size_t modulationOrderCount = 0;
+    std::array<float, 5> macroDefaults {};
     EffectRackConfig effects;
     // A stable hash of the preset UUID. A different value starts effect state from the new targets.
     std::uint64_t presetIdentity = 0;
@@ -306,10 +309,13 @@ private:
     void releaseModulationChannel (int channel, bool allSoundOff) noexcept;
     [[nodiscard]] float modulationSourceValue (
         const RuntimeModulationRoute& route, const NoteModulationState* voice,
+        const VoiceModulationFrame& values,
         const PerformanceSnapshot& performance, bool& bipolar) const noexcept;
     [[nodiscard]] std::array<VoiceModulationFrame, mpeVoiceCount>
         modulationFrames (const PerformanceSnapshot& performance) noexcept;
-    void advanceModulation (const PerformanceSnapshot& performance) noexcept;
+    void advanceModulation (
+        const PerformanceSnapshot& performance,
+        const std::array<VoiceModulationFrame, mpeVoiceCount>& frames) noexcept;
 
     std::array<SourceProcessor, 6> sources;
     std::array<bool, 6> configuredSources {};
@@ -329,12 +335,29 @@ private:
     WeightedCurve filter2Cutoff, envelope2Attack;
     struct EffectModulation
     {
-        WeightedCurve speed, mix;
-        float baseSpeed = 0.0F, baseMix = 0.0F;
+        WeightedCurve speed, mix, decay, density, utilityGain;
+        std::array<WeightedCurve, 11> grainDelay;
+        std::array<WeightedCurve, 6> bitcrusher;
+        std::array<WeightedCurve, 10> modelDelay;
+        std::array<WeightedCurve, 7> simpleDistortion;
+        WeightedCurve equalizerGain2;
+        std::array<WeightedCurve, 6> simpleDelay;
+        float baseSpeed = 0.0F, baseMix = 0.0F, baseDecay = 0.0F;
+        float baseDensity = 0.0F;
+        std::array<float, 11> baseGrainDelay {};
+        float baseUtilityGain = 0.0F;
+        std::array<float, 6> baseBitcrusher {};
+        std::array<float, 10> baseModelDelay {};
+        std::array<float, 7> baseSimpleDistortion {};
+        float baseEqualizerGain2 = 0.0F;
+        std::array<float, 6> baseSimpleDelay {};
+        WeightedCurve phaserMix;
+        float basePhaserMix = 0.0F;
+        WeightedCurve flangerMix;
+        float baseFlangerMix = 0.0F;
         EffectType type = EffectType::Empty;
     };
     std::array<EffectModulation, 12> effectModulation {};
-    bool slideReverb = false;
     float lastSlide = 0.0F;
     float presetGain = 1.0F;
     std::array<RuntimeKeytracking, 4> keytracking;
@@ -346,12 +369,16 @@ private:
     std::array<bool, 5> lfoCompiled {};
     std::array<bool, 4> mathCompiled {};
     std::array<bool, 2> multiModBipolar {};
+    std::array<RuntimeModulationModule, 15> modulationOrder {};
+    std::size_t modulationOrderCount = 0;
     std::unique_ptr<std::array<RuntimeModulationRoute, maxRuntimeRoutes>> modulationRoutes;
     std::size_t modulationRouteCount = 0;
     std::array<bool, 4> randomiseBipolar {};
     bool flipFlopBipolar = false;
     std::array<StreamModulationState, 32> streams;
     std::array<int, 16> channelSlide {};
+    std::array<float, 16> channelGlide {};
+    std::array<float, 16> channelPress {};
     std::array<NoteModulationState, mpeVoiceCount> noteModulation;
     std::array<MultiModPlayhead, 2> freeMultiMod;
     std::array<LfoPlayhead, 5> freeLfos;

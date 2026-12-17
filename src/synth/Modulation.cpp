@@ -19,6 +19,11 @@ double EnvelopeCurve::progress (double fraction) const noexcept
     return rate == 0.0 ? fraction : std::expm1 (rate * fraction) * scale;
 }
 
+bool EnvelopeCurve::linear() const noexcept
+{
+    return rate == 0.0;
+}
+
 double envelopeBeats (double raw) noexcept
 {
     static constexpr std::array<double, 29> beats {
@@ -52,37 +57,174 @@ double modulationSyncBeats (const double raw) noexcept
 
 float VoiceEnvelope::next (const EnvelopeSettings& settings, double rate, bool released) noexcept
 {
-    if (releaseStart < 0.0)
+    if (! std::isfinite (rate) || rate <= 0.0)
+        rate = 48000.0;
+    if (settings.repeat == EnvelopeRepeat::AdsR && settings.attackCurve.linear())
     {
-        if (previousAttack >= 0.0F && previousAttack != settings.attackSeconds)
+        if (releaseStart < 0.0)
         {
-            // A live Attack edit keeps the current stage and its progress.
-            if (elapsed < previousAttack)
-                elapsed *= static_cast<double> (settings.attackSeconds) / previousAttack;
-            else
-                elapsed = elapsed - previousAttack + settings.attackSeconds;
+            if (previousAttack >= 0.0 && previousAttack != settings.attackSeconds)
+            {
+                if (elapsed < previousAttack)
+                    elapsed *= static_cast<double> (settings.attackSeconds)
+                        / previousAttack;
+                else
+                    elapsed = elapsed - previousAttack + settings.attackSeconds;
+            }
+            previousAttack = settings.attackSeconds;
+            const double decayTime = elapsed - settings.attackSeconds;
+            double value = settings.sustainLevel;
+            if (decayTime < 0.0)
+                value = elapsed / settings.attackSeconds;
+            else if (decayTime < settings.decaySeconds)
+                value = 1.0 + (settings.sustainLevel - 1.0)
+                    * settings.decayCurve.progress (
+                        decayTime / settings.decaySeconds);
+            if (! released)
+            {
+                elapsed += 1.0 / rate;
+                return static_cast<float> (value);
+            }
+            releaseStart = value;
+            elapsed = 0.0;
         }
-        previousAttack = settings.attackSeconds;
-        const double decayTime = elapsed - settings.attackSeconds;
-        double value = settings.sustainLevel;
-        if (decayTime < 0.0)
-            value = elapsed / settings.attackSeconds;
-        else if (decayTime < settings.decaySeconds)
-            value = 1.0 + (settings.sustainLevel - 1.0)
-                * settings.decayCurve.progress (decayTime / settings.decaySeconds);
-        if (! released)
-        {
-            elapsed += 1.0 / rate;
-            return static_cast<float> (value);
-        }
-        releaseStart = value;
-        elapsed = 0.0;
+        if (elapsed >= settings.releaseSeconds)
+            return 0.0F;
+        const auto value = releaseStart
+            * (1.0 - settings.releaseCurve.progress (
+                elapsed / settings.releaseSeconds));
+        elapsed += 1.0 / rate;
+        return static_cast<float> (value);
     }
-    if (elapsed >= settings.releaseSeconds)
-        return 0.0F;
-    const auto value = releaseStart
-        * (1.0 - settings.releaseCurve.progress (elapsed / settings.releaseSeconds));
-    elapsed += 1.0 / rate;
+    if (previousAttack >= 0.0 && previousAttack != settings.attackSeconds
+        && stage == Stage::Attack)
+    {
+        elapsed *= previousAttack > 0.0
+            ? static_cast<double> (settings.attackSeconds) / previousAttack : 1.0;
+    }
+    previousAttack = settings.attackSeconds;
+    previousDecay = settings.decaySeconds;
+    previousRelease = settings.releaseSeconds;
+    if (stage != Stage::Complete
+        && stage != Stage::Release
+        && stage != Stage::Pluck
+        && released)
+    {
+        if (settings.repeat == EnvelopeRepeat::AdsPr)
+        {
+            stage = Stage::Pluck;
+            releaseStart = current;
+            elapsed = 0.0;
+        }
+        else
+        {
+            stage = Stage::Release;
+            releaseStart = current;
+            elapsed = 0.0;
+        }
+    }
+    const auto increment = 1.0 / rate;
+    const auto startStage = stage;
+    double value = current;
+    switch (stage)
+    {
+    case Stage::Attack:
+    {
+        if (settings.attackSeconds <= 0.0)
+        {
+            value = 1.0;
+            stage = Stage::Decay;
+            elapsed = 0.0;
+            break;
+        }
+        const auto fraction = std::clamp (
+            elapsed / static_cast<double> (settings.attackSeconds), 0.0, 1.0);
+        value = attackStart + (1.0 - attackStart)
+            * settings.attackCurve.progress (fraction);
+        if (fraction >= 1.0)
+        {
+            value = 1.0;
+            stage = Stage::Decay;
+            elapsed = 0.0;
+        }
+        break;
+    }
+    case Stage::Decay:
+    {
+        if (settings.decaySeconds <= 0.0)
+        {
+            value = settings.sustainLevel;
+            elapsed = 0.0;
+            stage = settings.repeat == EnvelopeRepeat::Adr ? Stage::Release
+                : settings.repeat == EnvelopeRepeat::AdAdr ? Stage::Attack
+                : Stage::Sustain;
+            if (stage == Stage::Release)
+                releaseStart = value;
+            if (stage == Stage::Attack)
+                attackStart = value;
+            break;
+        }
+        const auto fraction = std::clamp (
+            elapsed / static_cast<double> (settings.decaySeconds), 0.0, 1.0);
+        value = 1.0 + (settings.sustainLevel - 1.0)
+            * settings.decayCurve.progress (fraction);
+        if (fraction >= 1.0)
+        {
+            value = settings.sustainLevel;
+            elapsed = 0.0;
+            stage = settings.repeat == EnvelopeRepeat::Adr ? Stage::Release
+                : settings.repeat == EnvelopeRepeat::AdAdr ? Stage::Attack
+                : Stage::Sustain;
+            if (stage == Stage::Release)
+                releaseStart = value;
+            if (stage == Stage::Attack)
+                attackStart = value;
+        }
+        break;
+    }
+    case Stage::Sustain:
+        value = settings.sustainLevel;
+        break;
+    case Stage::Pluck:
+    {
+        const auto fraction = std::clamp (
+            settings.pluckWidthSeconds > 0.0F
+                ? elapsed / static_cast<double> (settings.pluckWidthSeconds)
+                : 1.0,
+            0.0, 1.0);
+        const auto rise = std::min (fraction * 2.0, 1.0);
+        const auto fall = std::max (2.0 * fraction - 1.0, 0.0);
+        const auto peak = releaseStart
+            + (1.0 - releaseStart) * settings.pluckLevel;
+        value = fraction < 0.5
+            ? releaseStart + (peak - releaseStart) * rise
+            : peak + (releaseStart - peak) * fall;
+        if (fraction >= 1.0)
+        {
+            stage = Stage::Release;
+            elapsed = 0.0;
+            releaseStart = current;
+        }
+        break;
+    }
+    case Stage::Release:
+    {
+        const auto fraction = settings.releaseSeconds > 0.0F
+            ? elapsed / static_cast<double> (settings.releaseSeconds) : 1.0;
+        value = fraction >= 1.0 ? 0.0
+            : releaseStart * (1.0 - settings.releaseCurve.progress (
+                std::clamp (fraction, 0.0, 1.0)));
+        if (fraction >= 1.0)
+            stage = Stage::Complete;
+        break;
+    }
+    case Stage::Complete:
+        value = 0.0;
+        break;
+    }
+    current = value;
+    if (stage == startStage)
+        elapsed += increment;
     return static_cast<float> (value);
 }
 

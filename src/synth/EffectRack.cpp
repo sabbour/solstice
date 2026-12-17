@@ -114,6 +114,7 @@ float reductionRate (float reduce) noexcept
 struct BitcrusherState
 {
     explicit BitcrusherState (const BitcrusherConfig& config, double sampleRate)
+        : sampleRate (sampleRate)
     {
         constexpr auto halfPi = static_cast<float> (detail::pi / 2.0);
         const auto mix = static_cast<float> (unit (config.dryWet, 1.0));
@@ -130,6 +131,28 @@ struct BitcrusherState
         const double cutoff = 0.0247461 * std::exp (tone * (4.74223 - 0.81095 * tone));
         coefficient = std::min (1.4, cutoff * 48000.0 / sampleRate);
         reset();
+    }
+
+    void set (const std::array<float, 6>& values) noexcept
+    {
+        constexpr auto halfPi = static_cast<float> (detail::pi / 2.0);
+        const auto mix = static_cast<float> (unit (values[4], 1.0));
+        dryGain = mix == 1.0F ? 0.0F : panGain (halfPi * mix);
+        wetGain = mix == 0.0F ? 0.0F : panGain (
+            halfPi * (1.0F - mix))
+            * mixerGain (static_cast<float> (unit (values[5], 1.0)));
+        rate = reductionRate (static_cast<float> (unit (values[2], 0.0)));
+        resolution = std::exp2 (16.0 - 15.9 * unit (values[1], 0.0));
+        drive = driveTarget = std::pow (
+            10.0, 2.65 * unit (values[0], 0.0));
+        driveTicks = std::max (
+            1, static_cast<int> (0.005 * sampleRate));
+        driveStep = 0.0;
+        remaining = 0;
+        const double tone = unit (values[3], 1.0);
+        const double cutoff =
+            0.0247461 * std::exp (tone * (4.74223 - 0.81095 * tone));
+        coefficient = std::min (1.4, cutoff * 48000.0 / sampleRate);
     }
 
     void process (float& left, float& right) noexcept
@@ -168,6 +191,7 @@ struct BitcrusherState
     }
 
     static constexpr double initialDrive = 21.1348904; // 26.5 dB at the centre of the drive range.
+    double sampleRate;
     int driveTicks, remaining;
     float phase, rate, wetGain, dryGain;
     double drive, driveStep, driveTarget, resolution, coefficient;
@@ -194,7 +218,8 @@ struct SimpleDistortionState
     }
 
     SimpleDistortionState (const SimpleDistortionConfig& config, double sampleRate)
-        : drive (exponential (10000.0, unit (config.drive, 0.2))),
+        : sampleRate (sampleRate),
+          drive (exponential (10000.0, unit (config.drive, 0.2))),
           bassGain (1.0 + 4.0 * unit (config.bass, 0.5)),
           biteGain (std::pow (10.0, 1.2) * unit (config.bite, 0.2)),
           fuzz (2.5 * unit (config.fuzz, 0.75)),
@@ -220,6 +245,29 @@ struct SimpleDistortionState
         const auto cutoff = 200.0 * exponential (75.0, unit (config.tone, 1.0));
         tone = 2.0 * panGain (halfPi - static_cast<float> (
             detail::pi * std::min (0.22, cutoff / sampleRate)));
+        damping = std::min (2.0 - tone, 2.0 - 1.9 * 0.45);
+    }
+
+    void set (const std::array<float, 7>& values) noexcept
+    {
+        constexpr auto halfPi = static_cast<float> (detail::pi / 2.0);
+        drive = exponential (10000.0, unit (values[0], 0.2));
+        bassGain = 1.0 + 4.0 * unit (values[1], 0.5);
+        biteGain = std::pow (10.0, 1.2) * unit (values[4], 0.2);
+        fuzz = 2.5 * unit (values[3], 0.75);
+        const auto mix = static_cast<float> (unit (values[5], 1.0));
+        const auto level = mixerGain (
+            static_cast<float> (unit (values[6], 0.4)));
+        dryGain = mix == 1.0F ? 0.0F : level * panGain (halfPi * mix);
+        wetGain = mix == 0.0F ? 0.0F
+            : level * panGain (halfPi * (1.0F - mix))
+                * std::pow (10.0, -0.9);
+        const auto cutoff = 200.0 * exponential (
+            75.0, unit (values[2], 1.0));
+        tone = 2.0 * panGain (
+            halfPi - static_cast<float> (
+                detail::pi * std::min (
+                    0.22, cutoff / sampleRate)));
         damping = std::min (2.0 - tone, 2.0 - 1.9 * 0.45);
     }
 
@@ -284,7 +332,7 @@ struct SimpleDistortionState
 
     void reset() noexcept { histories = {}; }
 
-    double drive, bassGain, biteGain, fuzz, attack, release;
+    double sampleRate, drive, bassGain, biteGain, fuzz, attack, release;
     double dryGain, wetGain, tone, damping;
     detail::Biquad inputFilter, bass, bite, shelf, peak;
     std::array<History, 2> histories {};
@@ -306,7 +354,23 @@ struct EqualizerState
                 detail::frequencyAngle (
                     frequency (unit (source.frequency, (band + 1.0) / 6.0)), sampleRate),
                 q, gainDb);
+            angles[band] = detail::frequencyAngle (
+                frequency (unit (
+                    source.frequency, (band + 1.0) / 6.0)),
+                sampleRate);
+            qs[band] = q;
         }
+    }
+
+    void setGain (std::size_t band, float gain) noexcept
+    {
+        if (band >= bands.size())
+            return;
+        bands[band] = detail::Biquad (
+            detail::BiquadResponse::Peaking,
+            angles[band], qs[band],
+            24.0 * std::clamp (
+                static_cast<double> (gain), -1.0, 1.0));
     }
 
     float process (float input, std::size_t channel) noexcept
@@ -320,6 +384,7 @@ struct EqualizerState
     void reset() noexcept { histories = {}; }
 
     std::array<detail::Biquad, 5> bands {};
+    std::array<double, 5> angles {}, qs {};
     std::array<std::array<detail::Biquad::History, 5>, 2> histories {};
 };
 
@@ -465,6 +530,11 @@ struct PhaserState
         feedback = {};
         histories = {};
         random = 1;
+    }
+
+    void setMix (float mix) noexcept
+    {
+        dryWet = unit (mix, 0.5);
     }
 
     static constexpr double twoPi = 6.28318530717958647692;
@@ -1511,6 +1581,35 @@ struct GrainDelayState
         right = finiteSample (dry * input[1] + wet * output[1]);
     }
 
+    void set (const std::array<float, 11>& values) noexcept
+    {
+        settings.time = unit (values[0], 0.1157894730567932);
+        settings.rate = unit (values[1], 0.2);
+        settings.density = unit (values[2], 0.6);
+        settings.tilt = unit (values[3], 0.5);
+        settings.spread = unit (values[4], 0.5);
+        settings.detune = unit (values[5], 0.0);
+        settings.pitch = unit (values[6], 1.0);
+        settings.width = unit (values[7], 0.4);
+        settings.dry = unit (values[8], 1.0);
+        settings.wet = unit (values[9], 0.4);
+        settings.feedback = unit (values[10], 0.15);
+        dry = mixerGain (static_cast<float> (settings.dry));
+        wet = mixerGain (static_cast<float> (settings.wet));
+        feedback = static_cast<float> (settings.feedback);
+        tilt = static_cast<float> (settings.tilt);
+        width = static_cast<float> (settings.width);
+        detune = 1.0F + static_cast<float> (settings.detune);
+        const auto semitones =
+            24.0F * static_cast<float> (settings.pitch) - 12.0F;
+        const auto x = (semitones / 12.0F) * std::log (2.0F);
+        pitch = (128.0F + x) / (128.0F - x);
+        for (int index = 0; index < 6; ++index)
+            pitch *= pitch;
+        pitch *= 440.0F;
+        tempo = 0.0;
+    }
+
     void reset() noexcept
     {
         line.reset();
@@ -1604,6 +1703,11 @@ struct FlangerState
         phase = 0.0F;
         delay = {};
         dc = {};
+    }
+
+    void setMix (float value) noexcept
+    {
+        mix = static_cast<float> (unit (value, 0.5));
     }
 
 private:
@@ -1876,6 +1980,47 @@ struct DelayState
         }
         left = finiteSample (dry[0] * input[0] + wet[0] * delayed[0]);
         right = finiteSample (dry[1] * input[1] + wet[1] * delayed[1]);
+    }
+
+    void setModel (const std::array<float, 10>& values) noexcept
+    {
+        const auto filterAngle = [this] (double raw)
+        {
+            return detail::frequencyAngle (frequency (raw), rate);
+        };
+        lowPass = detail::Biquad (
+            detail::BiquadResponse::Lowpass,
+            filterAngle (unit (values[0], 1.0)), modelPassQ);
+        highPass = detail::Biquad (
+            detail::BiquadResponse::Highpass,
+            filterAngle (unit (values[1], 0.0)), modelPassQ);
+        inputGain = std::pow (
+            modelType == 2 ? 10.3 : 10.0, unit (values[2], 0.0));
+        const auto slew = unit (values[3], 0.5);
+        if (modelType != 2)
+        {
+            const auto slewFrames = modelType == 0
+                ? 1229.0
+                : 81.0 + 16.0 * std::floor (624.0 * slew);
+            tapSpeed = std::min (
+                1.0, 48000.0 / (rate * slewFrames));
+        }
+        feedback.fill (loopGain (values[4], 0.1));
+        cross = unit (values[5], 0.0)
+            * (modelType == 0 ? 0.5 : 1.0);
+        if (modelType == 1)
+            holdFrames = static_cast<int> (
+                32.0 / (1.0 + 15.0 * unit (values[6], 1.0)));
+        tone = detail::Biquad (
+            detail::BiquadResponse::Lowpass,
+            detail::frequencyAngle (
+                1000.0 + 6500.0 * unit (values[6], 1.0), rate),
+            butterworth);
+        width = unit (values[7], 1.0);
+        wet.fill (unit (values[8], 0.5));
+        dry.fill (1.0 - wet[0]);
+        driveGain = std::pow (10.0, unit (values[9], 0.0));
+        driveSlope = std::hypot (0.3, 0.6 * driveGain);
     }
 
     void reset() noexcept
@@ -2174,6 +2319,7 @@ struct BigReverbState
           width (unit (config.stereoWidth, 0.6)),
           earlyGain (1.5 * unit (config.earlyGain, 0.75)),
           decay (unit (config.decay, 0.7)),
+          baseLateGain (unit (config.lateGain, 0.75)),
           diffusion (static_cast<float> (0.3 + 0.4 * unit (config.density, 0.14))),
           earlyLeft (static_cast<std::size_t> ((0.12 + 486.4 / 882.0) * rate) + 1),
           earlyRight (earlyLeft.delay),
@@ -2205,7 +2351,7 @@ struct BigReverbState
             detail::frequencyAngle (500.0 + 19500.0 * damping * damping, rate),
             butterworth, -24.0 + 22.0 * unit (config.dampingGain, 0.8));
         const auto scale = 0.5 * (1.0 + diffusion * diffusion);
-        lateGain = unit (config.lateGain, 0.75) * scale * scale;
+        lateGain = baseLateGain * scale * scale;
         constexpr std::array<float, 4> lengths {5.5F, 8.0F, 6.0F, 7.5F};
         constexpr std::array<float, 4> ratesHz {0.9F, 0.90059114F, 0.92497855F, 1.00598563F};
         const auto size = static_cast<float> (30.0 + 270.0 * room);
@@ -2218,6 +2364,14 @@ struct BigReverbState
     {
         const auto low = lowShelf.process (input, lowHistory[path]);
         return finiteSample (decay * decay * highShelf.process (low, highHistory[path]));
+    }
+
+    void setDensity (float density) noexcept
+    {
+        diffusion = static_cast<float> (
+            0.3 + 0.4 * unit (density, 0.14));
+        const auto scale = 0.5 * (1.0 + diffusion * diffusion);
+        lateGain = baseLateGain * scale * scale;
     }
 
     void process (float* left, float* right, std::size_t frames) noexcept
@@ -2266,7 +2420,7 @@ struct BigReverbState
             stage.reset();
     }
 
-    double dryWet, width, earlyGain, decay, lateGain;
+    double dryWet, width, earlyGain, decay, baseLateGain, lateGain;
     float diffusion, returnLeft = 0.0F, returnRight = 0.0F, lateReturn = 0.0F;
     ReverbDelayLine earlyLeft, earlyRight;
     std::array<Reflection, 16> reflections {};

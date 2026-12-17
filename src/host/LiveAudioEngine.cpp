@@ -270,11 +270,15 @@ class PresetProcessorEngine final : public LiveAudioEngine
 public:
     PresetProcessorEngine (
         std::unique_ptr<synth::LocalAssetResolver> resolverIn,
-        std::unique_ptr<synth::PresetProcessor> processorIn)
+        std::unique_ptr<synth::PresetProcessor> processorIn,
+        const std::array<float, 5>& macroDefaults)
         : resolver (std::move (resolverIn)),
           processor (std::move (processorIn)),
           adapter (*processor)
     {
+        for (std::size_t index = 0; index < macros.size(); ++index)
+            macros[index].store (
+                macroDefaults[index], std::memory_order_release);
     }
 
     void prepare (const double, const int) override
@@ -357,7 +361,8 @@ LiveAudioEngineResult compileWithResolver (
             *compiled.preset, sampleRate);
         return {
             std::make_unique<PresetProcessorEngine> (
-                std::move (resolver), std::move (processor)),
+                std::move (resolver), std::move (processor),
+                compiled.preset->macroDefaults),
             {}};
     }
     catch (const std::exception& exception)

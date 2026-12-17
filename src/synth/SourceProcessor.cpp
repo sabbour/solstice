@@ -296,6 +296,7 @@ public:
         double pitch = 0.0;
         double launchStep = 0.0;
         float pan = 0.0F;
+        const PreparedRegion* sample = nullptr;
     };
 
     struct NoiseChannel
@@ -333,13 +334,39 @@ public:
         float strikeValue = 0.0F;
         VoiceEnvelope envelope2;
         float sourceOffset = 0.0F;
+        float coarseValue = 0.0F;
         float fineValue = 0.0F;
         float pan = 0.0F;
+        float wavetableDetune = 0.0F;
+        float granularRate = 0.0F;
+        float granularSize = 0.0F;
+        float granularPosition = 0.0F;
+        float granularPitchRandom = 0.0F;
+        float granularScanRate = 0.5F;
+        float granularShape = 0.0F;
+        float granularStartRandom = 0.0F;
+        float granularStereoWidth = 0.0F;
+        float granularSamplerIndex = 0.0F;
+        float granularDirection = 1.0F;
         float ampEnvelopeOffset = 0.0F;
         double ampAttackSeconds = 0.0;
         double ampReleaseSeconds = 0.0;
         float normalizedLevelOffset = 0.0F;
         float cutoffOffset = 0.0F;
+        float sourceFilterOffset = 0.0F;
+        float sourceFilterDrive = 0.0F;
+        float sourceFilterToneHpf = 0.0F;
+        float sampleStartOffset = 0.0F;
+        bool sampleStartApplied = false;
+        float resonanceOffset = 0.0F;
+        float driveOffset = 0.0F;
+        float filter2DriveOffset = 0.0F;
+        float toneLowpassOffset = 0.0F;
+        float filter2CombDelayOffset = 0.0F;
+        float filter2CombMixOffset = 0.0F;
+        float filter2CombFeedbackOffset = 0.0F;
+        float filter2WaveshaperBiasOffset = 0.0F;
+        float filter2WaveshaperLevelOffset = 0.0F;
         std::array<float, 3> outputValues {};
         std::array<float, 5> sourceSendValues {};
         std::array<float, 3> filter1SendValues {};
@@ -392,6 +419,8 @@ public:
     Impl()
     {
         channelSlide.fill (detail::defaultMpeSlide);
+        channelGlide = {};
+        channelPress = {};
         for (std::size_t index = 0; index < wavetableSize; ++index)
         {
             const auto phase =
@@ -471,6 +500,7 @@ public:
         config.normalizedDecay = bounded (config.normalizedDecay, 0.0F, 1.0F);
         config.normalizedRelease = bounded (config.normalizedRelease, 0.0F, 1.0F);
         config.pitchSemitones = bounded (config.pitchSemitones, -49.0F, 49.0F);
+        config.coarseValue = bounded (config.coarseValue, -1.0F, 1.0F);
         config.wavetablePosition = bounded (config.wavetablePosition, 0.0F, 1.0F);
         config.wavetableSymmetry = bounded (config.wavetableSymmetry, -1.0F, 1.0F);
         config.wavetableUnison = std::clamp (config.wavetableUnison, 1, maxUnison);
@@ -486,6 +516,8 @@ public:
         config.grainShape = bounded (config.grainShape, 0.0F, 1.0F);
         config.grainRandomDepth = bounded (config.grainRandomDepth, 0.0F, 1.0F);
         config.grainStartRandomDepth = bounded (config.grainStartRandomDepth, 0.0F, 1.0F);
+        config.granularSamplerIndex = bounded (
+            config.granularSamplerIndex, 0.0F, 1.0F);
         config.grainWidth = bounded (config.grainWidth, 0.0F, 1.0F);
         config.grainReverseChance = bounded (config.grainReverseChance, 0.0F, 1.0F, 0.5F);
         config.noiseWidth = bounded (config.noiseWidth, 0.0F, 1.0F);
@@ -506,6 +538,8 @@ public:
     {
         voices = {};
         channelSlide.fill (detail::defaultMpeSlide);
+        channelGlide = {};
+        channelPress = {};
         nextVoiceSerial = 0;
     }
 
@@ -629,9 +663,150 @@ public:
                 envelope2 = level * voice.envelope2.next (modulation.envelope2, sampleRate,
                     ! voice.gate);
             }
-            voice.sourceOffset += config.sourceControl.offset (voice.strikeValue, envelope2);
+            const auto continuousSourceOffset =
+                config.sourceControl.offset (voice.strikeValue, envelope2);
+            voice.sourceOffset += continuousSourceOffset;
             const auto envelope = advanceEnvelope (voice);
             const auto level = static_cast<float> (envelope * ampEnvelopeLevel (voice));
+            const auto values = noteValues[i];
+            voice.normalizedLevelOffset = std::clamp (
+                routedValue (RuntimeModulationDestination::SourceLevel,
+                             0, 0, values, config.performance.normalizedLevel,
+                             0.0F, level),
+                0.0F, 1.0F) - config.performance.normalizedLevel;
+            voice.cutoffOffset = routedValue (
+                RuntimeModulationDestination::Filter1Cutoff, 0, 0,
+                values, 0.0F, 0.0F, level);
+            voice.sourceFilterOffset = routedValue (
+                RuntimeModulationDestination::SourceFilterCutoff, 0, 0,
+                values, 0.0F, 0.0F, level);
+            voice.sourceFilterDrive = routedValue (
+                RuntimeModulationDestination::SourceFilterDrive, 0, 0,
+                values, 0.0F, 0.0F, level);
+            voice.sourceFilterToneHpf = routedValue (
+                RuntimeModulationDestination::SourceFilterToneHpf, 0, 0,
+                values, 0.0F, 0.0F, level);
+            voice.resonanceOffset = routedValue (
+                RuntimeModulationDestination::Filter1Resonance, 0, 0,
+                values, 0.0F, 0.0F, level);
+            voice.driveOffset = routedValue (
+                RuntimeModulationDestination::Filter1Drive, 0, 0,
+                values, 0.0F, 0.0F, level);
+            voice.filter2DriveOffset = routedValue (
+                RuntimeModulationDestination::Filter2Drive, 1, 0,
+                values, 0.0F, 0.0F, level);
+            voice.toneLowpassOffset = routedValue (
+                RuntimeModulationDestination::Filter1ToneLpf, 0, 0,
+                values, 0.0F, 0.0F, level);
+            voice.filter2CombDelayOffset = routedValue (
+                RuntimeModulationDestination::Filter2CombDelay, 1, 0,
+                values, 0.0F, 0.0F, level);
+            voice.filter2CombMixOffset = routedValue (
+                RuntimeModulationDestination::Filter2CombMix, 1, 0,
+                values, 0.0F, 0.0F, level);
+            voice.filter2CombFeedbackOffset = routedValue (
+                RuntimeModulationDestination::Filter2CombFeedback, 1, 0,
+                values, 0.0F, 0.0F, level);
+            voice.filter2WaveshaperBiasOffset = routedValue (
+                RuntimeModulationDestination::Filter2WaveshaperBias, 1, 0,
+                values, 0.0F, 0.0F, level);
+            voice.filter2WaveshaperLevelOffset = routedValue (
+                RuntimeModulationDestination::Filter2WaveshaperLevel, 1, 0,
+                values, 0.0F, 0.0F, level);
+            voice.coarseValue = std::clamp (
+                routedValue (RuntimeModulationDestination::SourceCoarse,
+                             0, 0, values, config.coarseValue, 0.0F, level),
+                -1.0F, 1.0F);
+            voice.fineValue = std::clamp (
+                routedValue (RuntimeModulationDestination::SourceFine,
+                             0, 0, values, config.fineValue, 0.0F, level),
+                -1.0F, 1.0F);
+            voice.pan = std::clamp (
+                routedValue (RuntimeModulationDestination::SourcePan,
+                             0, 0, values, config.pan, 0.0F, level),
+                -1.0F, 1.0F);
+            if (config.source == SourceType::WavetableAsset)
+            {
+                voice.wavetableDetune = std::clamp (
+                    routedValue (RuntimeModulationDestination::WavetableDetune,
+                                 0, 0, values, config.wavetableDetune,
+                                 0.0F, level),
+                    0.0F, 1.0F);
+                voice.sourceOffset =
+                    routedValue (RuntimeModulationDestination::WavetablePosition,
+                                 0, 0, values, config.wavetablePosition,
+                                 0.0F, level)
+                    - config.wavetablePosition + continuousSourceOffset;
+            }
+            else if (config.source == SourceType::Granular)
+            {
+                voice.granularRate = std::clamp (
+                    routedValue (RuntimeModulationDestination::GranularRate,
+                                 0, 0, values,
+                                 config.performance.normalizedRate,
+                                 0.0F, level),
+                    0.0F, 1.0F);
+                voice.granularSize = std::clamp (
+                    routedValue (RuntimeModulationDestination::GranularSize,
+                                 0, 0, values,
+                                 config.performance.normalizedSize,
+                                 0.0F, level),
+                    0.0F, 1.0F);
+                voice.granularPosition = std::clamp (
+                    routedValue (RuntimeModulationDestination::GranularPosition,
+                                 0, 0, values, config.grainPosition,
+                                 0.0F, level),
+                    0.0F, 1.0F);
+                voice.granularPitchRandom = std::clamp (
+                    routedValue (
+                        RuntimeModulationDestination::GranularPitchRandom,
+                        0, 0, values, config.grainRandomDepth, 0.0F, level),
+                    0.0F, 1.0F);
+                voice.granularShape = std::clamp (
+                    routedValue (
+                        RuntimeModulationDestination::GranularShape,
+                        0, 0, values, config.grainShape, 0.0F, level),
+                    0.0F, 1.0F);
+                voice.granularStartRandom = std::clamp (
+                    routedValue (
+                        RuntimeModulationDestination::GranularStartRandom,
+                        0, 0, values, config.grainStartRandomDepth,
+                        0.0F, level),
+                    0.0F, 1.0F);
+                voice.granularStereoWidth = std::clamp (
+                    routedValue (
+                        RuntimeModulationDestination::GranularStereoWidth,
+                        0, 0, values, config.grainWidth, 0.0F, level),
+                    0.0F, 1.0F);
+                voice.granularSamplerIndex = std::clamp (
+                    routedValue (
+                        RuntimeModulationDestination::GranularSamplerIndex,
+                        0, 0, values, config.granularSamplerIndex,
+                        0.0F, level),
+                    0.0F, 1.0F);
+                voice.granularDirection = std::clamp (
+                    routedValue (
+                        RuntimeModulationDestination::GranularDirection,
+                        0, 0, values, 1.0F - config.grainReverseChance,
+                        0.0F, level),
+                    0.0F, 1.0F);
+                voice.sourceOffset =
+                    routedValue (RuntimeModulationDestination::GranularTilt,
+                                 0, 0, values, config.grainTilt, 0.0F, level)
+                    - config.grainTilt + continuousSourceOffset;
+            }
+            updateVoicePitch (voice);
+            for (std::size_t send = 0; send < voice.sourceSendValues.size(); ++send)
+                voice.sourceSendValues[send] = routedValue (
+                    RuntimeModulationDestination::SourceSend, 0, send,
+                    values, config.sourceSendValues[send], 0.0F, level)
+                    - config.sourceSendValues[send];
+            for (std::size_t send = 0;
+                 send < voice.filter1SendValues.size(); ++send)
+                voice.filter1SendValues[send] = routedValue (
+                    RuntimeModulationDestination::Filter1Send, 0, send,
+                    values, config.filter1SendValues[send], 0.0F, level)
+                    - config.filter1SendValues[send];
             const auto audible = envelope > 0.0
                 || (voice.attackPosition <= 0.0 && routedAttackHold (
                     static_cast<float> (voice.ampAttackSeconds), voice.routedAttack) > 0.0);
@@ -644,6 +819,18 @@ public:
             out.cutoffOffset = voice.cutoffOffset
                 + modulation.filter1Cutoff.offset (voice.strikeValue, envelope2)
                 + modulation.slideCutoff.offset (out.slide);
+            out.resonanceOffset = voice.resonanceOffset;
+            out.driveOffset = voice.driveOffset;
+            out.filter2DriveOffset = voice.filter2DriveOffset;
+            out.toneLowpassOffset = voice.toneLowpassOffset;
+            out.filter2CombDelayOffset = voice.filter2CombDelayOffset;
+            out.filter2CombMixOffset = voice.filter2CombMixOffset;
+            out.filter2CombFeedbackOffset =
+                voice.filter2CombFeedbackOffset;
+            out.filter2WaveshaperBiasOffset =
+                voice.filter2WaveshaperBiasOffset;
+            out.filter2WaveshaperLevelOffset =
+                voice.filter2WaveshaperLevelOffset;
             out.left = frame.left;
             out.right = frame.right;
             for (std::size_t bus = 0; bus < out.outputGains.size(); ++bus)
@@ -718,7 +905,11 @@ public:
                 slidePeer = *peer;
         }
         if (slidePeer != nullptr)
+        {
             channelSlide = slidePeer->channelSlide;
+            channelGlide = slidePeer->channelGlide;
+            channelPress = slidePeer->channelPress;
+        }
         for (std::size_t slot = 0; slot < voices.size(); ++slot)
         {
             const Voice* held = same != nullptr && same->voices[slot].active ? &same->voices[slot] : nullptr;
@@ -942,9 +1133,12 @@ private:
             * static_cast<double> (voice.fineValue) * static_cast<double> (voice.fineValue);
         const auto baseFineCents = 99.0 * static_cast<double> (config.fineValue)
             * static_cast<double> (config.fineValue) * static_cast<double> (config.fineValue);
+        const auto coarse = 48.0 * static_cast<double> (voice.coarseValue)
+            - static_cast<double> (std::round (
+                48.0 * static_cast<double> (config.coarseValue)));
         const auto pitch = std::exp2 (
             (static_cast<double> (config.pitchSemitones)
-                + 0.01 * (fineCents - baseFineCents) + pitchBend) / 12.0);
+                + coarse + 0.01 * (fineCents - baseFineCents) + pitchBend) / 12.0);
         voice.phaseStep =
             noteFrequency (config.pitchKeytracking ? voice.note : middleC)
             * pitch / sampleRate;
@@ -953,15 +1147,21 @@ private:
             for (int i = 0; i < config.wavetableUnison; ++i)
             {
                 const auto index = static_cast<std::size_t> (i);
+                const auto oscillatorOffset =
+                    config.wavetableUnison == 1 ? 0.0
+                    : 2.0 * static_cast<double> (i)
+                        / static_cast<double> (config.wavetableUnison - 1) - 1.0;
+                const auto pitchRatio = std::exp2 (
+                    oscillatorOffset * voice.wavetableDetune * (30.0 / 1200.0));
                 voice.wavetableReads[index] = selectWavetableBand (
-                    voice.phaseStep * wavetableOscillators[index].pitchRatio);
+                    voice.phaseStep * pitchRatio);
             }
         }
         if (voice.sample != nullptr)
         {
             const auto keyOffset = config.pitchKeytracking ? voice.note - voice.sample->rootNote : 0;
             const auto semitones = keyOffset + static_cast<double> (config.pitchSemitones)
-                + 0.01 * (fineCents - baseFineCents)
+                + coarse + 0.01 * (fineCents - baseFineCents)
                 + voice.sample->pitchSemitones + pitchBend;
             voice.sampleStep = (voice.sample->sampleRate / sampleRate) * std::exp2 (semitones / 12.0);
         }
@@ -1280,12 +1480,28 @@ private:
         const auto strike = velocity == 127 ? 16383 : 128 * velocity + 2 * std::max (0, velocity - 64);
         selected->strikeInput = static_cast<float> (strike) / 16383.0F;
         selected->strikeValue = transferCurveValue (config.mpe.curves.strike[0], selected->strikeInput);
+        selected->coarseValue = config.coarseValue;
+        selected->wavetableDetune = config.wavetableDetune;
+        selected->granularRate = config.performance.normalizedRate;
+        selected->granularSize = config.performance.normalizedSize;
+        selected->granularPosition = config.grainPosition;
+        selected->granularPitchRandom = config.grainRandomDepth;
+        selected->granularScanRate = config.grainScanRate;
+        selected->granularShape = config.grainShape;
+        selected->granularStartRandom = config.grainStartRandomDepth;
+        selected->granularStereoWidth = config.grainWidth;
+        selected->granularSamplerIndex = config.granularSamplerIndex;
+        selected->granularDirection = 1.0F - config.grainReverseChance;
         selected->mpe.strike = selected->velocity;
+        selected->mpe.glide =
+            channelGlide[static_cast<std::size_t> (channel - 1)];
         selected->slideOrigin = channelSlide[static_cast<std::size_t> (channel - 1)];
         selected->slideOriginPending = true;
         selected->mpe.slide = detail::mpeSlidePosition (
             config.mpeSlideRelative, selected->slideOrigin, selected->slideOrigin);
         selected->slideValue = transferCurveValue (config.mpe.curves.slide[0], selected->mpe.slide);
+        selected->mpe.press =
+            channelPress[static_cast<std::size_t> (channel - 1)];
         selected->sample = sample;
         selected->inPreset = inPreset;
         selected->routedAttack = routedAttack;
@@ -1397,6 +1613,7 @@ private:
     void pitchBend (const int channel, const int value) noexcept
     {
         const auto bend = static_cast<float> (value - 8192) / 8192.0F;
+        channelGlide[static_cast<std::size_t> (channel - 1)] = bend;
         for (auto& voice : voices)
             if (voice.active && voice.gate && voice.channel == channel)
             {
@@ -1435,6 +1652,7 @@ private:
     void pressure (const int channel, const int value) noexcept
     {
         const auto amount = static_cast<float> (value) / 127.0F;
+        channelPress[static_cast<std::size_t> (channel - 1)] = amount;
         for (auto& voice : voices)
             if (voice.active && voice.gate && voice.channel == channel)
                 voice.mpe.press = amount;
@@ -1443,11 +1661,13 @@ private:
     [[nodiscard]] float noteSourceValue (
         const RuntimeModulationRoute& route,
         const VoiceModulationFrame& values,
-        bool& bipolar) const noexcept
+        const float ampEnvelope, bool& bipolar) const noexcept
     {
         bipolar = false;
         switch (route.source)
         {
+        case RuntimeModulationSource::AmpEnvelope:
+            return ampEnvelope;
         case RuntimeModulationSource::Macro1:
         case RuntimeModulationSource::Macro2:
         case RuntimeModulationSource::Macro3:
@@ -1518,7 +1738,8 @@ private:
         const std::size_t parameter,
         const VoiceModulationFrame& values,
         const float base,
-        const float existingOffset = 0.0F) const noexcept
+        const float existingOffset = 0.0F,
+        const float ampEnvelope = 0.0F) const noexcept
     {
         float additive = existingOffset;
         float scale = 1.0F;
@@ -1536,7 +1757,9 @@ private:
                 && route.source <= RuntimeModulationSource::Macro5;
             const bool gesture = route.source >= RuntimeModulationSource::Strike
                 && route.source <= RuntimeModulationSource::Lift;
-            if (! ampInput && ! macro && ! gesture
+            const bool ampSource = route.source
+                == RuntimeModulationSource::AmpEnvelope;
+            if (! ampInput && ! macro && ! gesture && ! ampSource
                 && route.source < RuntimeModulationSource::Keytracking)
                 continue;
             // PresetProcessor applies these gesture routes through dedicated controls. Strike and Slide
@@ -1554,22 +1777,53 @@ private:
                 && route.sourceTarget == 0
                 && config.mpe.strikeAmpEnvelopeRouted)
                 continue;
+            if (destination == RuntimeModulationDestination::SourceCoarse
+                && ((route.source == RuntimeModulationSource::Glide
+                     && route.sourceTarget == 4
+                     && config.mpe.glidePitchRouted)
+                    || (route.source >= RuntimeModulationSource::Macro1
+                        && route.source <= RuntimeModulationSource::Macro5
+                        && config.performance.sourcePitchRouted[
+                            static_cast<std::size_t> (route.source)
+                            - static_cast<std::size_t> (
+                                RuntimeModulationSource::Macro1)])))
+                continue;
             const bool sourceSpecific =
                 destination == RuntimeModulationDestination::SourceLevel
                 || destination == RuntimeModulationDestination::SourceFine
                 || destination == RuntimeModulationDestination::SourcePan
                 || destination == RuntimeModulationDestination::SourceSend
-                || destination == RuntimeModulationDestination::WavetablePosition;
+                || destination == RuntimeModulationDestination::SourceFilterCutoff
+                || destination == RuntimeModulationDestination::SourceFilterDrive
+                || destination == RuntimeModulationDestination::SourceFilterToneHpf
+                || destination == RuntimeModulationDestination::SourceSampleStartOffset
+                || destination == RuntimeModulationDestination::WavetablePosition
+                || destination == RuntimeModulationDestination::WavetableDetune
+                || destination == RuntimeModulationDestination::GranularTilt
+                || destination == RuntimeModulationDestination::GranularRate
+                || destination == RuntimeModulationDestination::GranularSize
+                || destination == RuntimeModulationDestination::GranularPitchRandom
+                || destination == RuntimeModulationDestination::GranularScanRate
+                || destination == RuntimeModulationDestination::GranularPosition
+                || destination == RuntimeModulationDestination::GranularShape
+                || destination == RuntimeModulationDestination::GranularStartRandom
+                || destination == RuntimeModulationDestination::GranularStereoWidth
+                || destination == RuntimeModulationDestination::GranularSamplerIndex
+                || destination == RuntimeModulationDestination::GranularDirection
+                || destination == RuntimeModulationDestination::SourceCoarse;
             if (route.destination != destination
                 || route.target != (sourceSpecific
                     ? config.noteModulationTarget : target)
                 || route.parameter != parameter)
                 continue;
             bool bipolar = false;
-            const auto source = noteSourceValue (route, values, bipolar);
-            const auto value = bipolar
+            const auto source = noteSourceValue (route, values, ampEnvelope, bipolar);
+            auto value = bipolar
                 ? evaluateBipolarModulationRoute (route.curve, route.weight, source)
                 : evaluateModulationRoute (route.curve, route.weight, source);
+            if (destination == RuntimeModulationDestination::SourceFine
+                || destination == RuntimeModulationDestination::SourcePan)
+                value *= 1.5F;
             if (route.source == RuntimeModulationSource::Keytracking
                 && config.keytracking != nullptr && route.sourceTarget < 4)
             {
@@ -1667,11 +1921,36 @@ private:
     {
         voice.sourceOffset = 0.0F;
         voice.cutoffOffset = 0.0F;
+        voice.sourceFilterOffset = 0.0F;
+        voice.sourceFilterDrive = 0.0F;
+        voice.sourceFilterToneHpf = 0.0F;
+        voice.resonanceOffset = 0.0F;
+        voice.driveOffset = 0.0F;
+        voice.filter2DriveOffset = 0.0F;
+        voice.toneLowpassOffset = 0.0F;
+        voice.filter2CombDelayOffset = 0.0F;
+        voice.filter2CombMixOffset = 0.0F;
+        voice.filter2CombFeedbackOffset = 0.0F;
+        voice.filter2WaveshaperBiasOffset = 0.0F;
+        voice.filter2WaveshaperLevelOffset = 0.0F;
         voice.outputValues = {};
         voice.sourceSendValues = {};
         voice.filter1SendValues = {};
+        voice.coarseValue = config.coarseValue;
         voice.fineValue = config.fineValue;
         voice.pan = config.pan;
+        voice.wavetableDetune = config.wavetableDetune;
+        voice.granularRate = config.performance.normalizedRate;
+        voice.granularSize = config.performance.normalizedSize;
+        voice.granularPosition = config.grainPosition;
+        voice.granularPitchRandom = config.grainRandomDepth;
+        voice.granularScanRate = config.grainScanRate;
+        voice.granularShape = config.grainShape;
+        voice.granularStartRandom = config.grainStartRandomDepth;
+        voice.granularStereoWidth = config.grainWidth;
+        voice.granularSamplerIndex = config.granularSamplerIndex;
+        voice.granularDirection = 1.0F - config.grainReverseChance;
+        voice.sampleStartOffset = config.sampleStartOffset;
         voice.ampEnvelopeOffset = 0.0F;
         voice.normalizedLevelOffset = 0.0F;
         if (! values.active)
@@ -1685,6 +1964,15 @@ private:
             routedValue (RuntimeModulationDestination::SourcePan, 0, 0,
                          values, config.pan),
             -1.0F, 1.0F);
+        voice.coarseValue = std::clamp (
+            routedValue (RuntimeModulationDestination::SourceCoarse, 0, 0,
+                         values, config.coarseValue),
+            -1.0F, 1.0F);
+        if (config.source == SourceType::WavetableAsset)
+            voice.wavetableDetune = std::clamp (
+                routedValue (RuntimeModulationDestination::WavetableDetune,
+                             0, 0, values, config.wavetableDetune),
+                0.0F, 1.0F);
         updateVoicePitch (voice);
 
         const auto baseLevel = config.performance.normalizedLevel;
@@ -1705,15 +1993,113 @@ private:
         voice.cutoffOffset =
             routedValue (RuntimeModulationDestination::Filter1Cutoff,
                          0, 0, values, 0.0F);
+        voice.sourceFilterOffset =
+            routedValue (RuntimeModulationDestination::SourceFilterCutoff,
+                         0, 0, values, 0.0F);
+        voice.sourceFilterDrive =
+            routedValue (RuntimeModulationDestination::SourceFilterDrive,
+                         0, 0, values, 0.0F);
+        voice.sourceFilterToneHpf =
+            routedValue (RuntimeModulationDestination::SourceFilterToneHpf,
+                         0, 0, values, 0.0F);
+        if (config.source == SourceType::Sampler)
+        {
+            voice.sampleStartOffset = std::clamp (
+                routedValue (
+                    RuntimeModulationDestination::SourceSampleStartOffset,
+                    0, 0, values, config.sampleStartOffset),
+                0.0F, 1.0F);
+            if (! voice.sampleStartApplied && voice.sample != nullptr)
+            {
+                voice.samplePosition =
+                    static_cast<double> (voice.sample->start)
+                    + voice.sampleStartOffset
+                        * static_cast<double> (
+                            voice.sample->end - voice.sample->start - 1);
+                voice.sampleStartApplied = true;
+            }
+        }
+        voice.resonanceOffset =
+            routedValue (RuntimeModulationDestination::Filter1Resonance,
+                         0, 0, values, 0.0F);
+        voice.driveOffset =
+            routedValue (RuntimeModulationDestination::Filter1Drive,
+                         0, 0, values, 0.0F);
+        voice.filter2DriveOffset =
+            routedValue (RuntimeModulationDestination::Filter2Drive,
+                         1, 0, values, 0.0F);
+        voice.toneLowpassOffset =
+            routedValue (RuntimeModulationDestination::Filter1ToneLpf,
+                         0, 0, values, 0.0F);
+        voice.filter2CombDelayOffset =
+            routedValue (RuntimeModulationDestination::Filter2CombDelay,
+                         1, 0, values, 0.0F);
+        voice.filter2CombMixOffset =
+            routedValue (RuntimeModulationDestination::Filter2CombMix,
+                         1, 0, values, 0.0F);
+        voice.filter2CombFeedbackOffset =
+            routedValue (RuntimeModulationDestination::Filter2CombFeedback,
+                         1, 0, values, 0.0F);
+        voice.filter2WaveshaperBiasOffset =
+            routedValue (RuntimeModulationDestination::Filter2WaveshaperBias,
+                         1, 0, values, 0.0F);
+        voice.filter2WaveshaperLevelOffset =
+            routedValue (RuntimeModulationDestination::Filter2WaveshaperLevel,
+                         1, 0, values, 0.0F);
 
         if (config.source == SourceType::WavetableAsset)
+        {
             voice.sourceOffset = routedValue (
                 RuntimeModulationDestination::WavetablePosition, 0, 0,
                 values, config.wavetablePosition) - config.wavetablePosition;
+        }
         else if (config.source == SourceType::Granular)
+        {
             voice.sourceOffset = routedValue (
                 RuntimeModulationDestination::GranularTilt, 0, 0,
                 values, config.grainTilt) - config.grainTilt;
+            voice.granularRate = std::clamp (
+                routedValue (RuntimeModulationDestination::GranularRate, 0, 0,
+                             values, config.performance.normalizedRate),
+                0.0F, 1.0F);
+            voice.granularSize = std::clamp (
+                routedValue (RuntimeModulationDestination::GranularSize, 0, 0,
+                             values, config.performance.normalizedSize),
+                0.0F, 1.0F);
+            voice.granularPosition = std::clamp (
+                routedValue (RuntimeModulationDestination::GranularPosition, 0, 0,
+                             values, config.grainPosition),
+                0.0F, 1.0F);
+            voice.granularPitchRandom = std::clamp (
+                routedValue (RuntimeModulationDestination::GranularPitchRandom, 0, 0,
+                             values, config.grainRandomDepth),
+                0.0F, 1.0F);
+            voice.granularScanRate = std::clamp (
+                routedValue (RuntimeModulationDestination::GranularScanRate, 0, 0,
+                             values, config.grainScanRate),
+                0.0F, 1.0F);
+            voice.granularShape = std::clamp (
+                routedValue (RuntimeModulationDestination::GranularShape,
+                             0, 0, values, config.grainShape),
+                0.0F, 1.0F);
+            voice.granularStartRandom = std::clamp (
+                routedValue (RuntimeModulationDestination::GranularStartRandom,
+                             0, 0, values, config.grainStartRandomDepth),
+                0.0F, 1.0F);
+            voice.granularStereoWidth = std::clamp (
+                routedValue (RuntimeModulationDestination::GranularStereoWidth,
+                             0, 0, values, config.grainWidth),
+                0.0F, 1.0F);
+            voice.granularSamplerIndex = std::clamp (
+                routedValue (RuntimeModulationDestination::GranularSamplerIndex,
+                             0, 0, values, config.granularSamplerIndex),
+                0.0F, 1.0F);
+            voice.granularDirection = std::clamp (
+                routedValue (
+                    RuntimeModulationDestination::GranularDirection,
+                    0, 0, values, 1.0F - config.grainReverseChance),
+                0.0F, 1.0F);
+        }
 
         for (std::size_t send = 0; send < voice.sourceSendValues.size(); ++send)
             voice.sourceSendValues[send] = routedValue (
@@ -1851,6 +2237,40 @@ private:
         return frame;
     }
 
+    [[nodiscard]] const PreparedRegion* granularRegion (
+        const Voice& voice) const noexcept
+    {
+        if (voice.sample == nullptr || regions.empty())
+            return voice.sample;
+        if (config.grainUseIndex || config.grainIndexRouted)
+        {
+            const auto last = static_cast<double> (regions.size() - 1);
+            return &regions[static_cast<std::size_t> (
+                std::round (voice.granularSamplerIndex * last))];
+        }
+        std::size_t matches = 0;
+        for (const auto& region : regions)
+            if (voice.note >= region.lowNote && voice.note <= region.highNote
+                && voice.velocity * 127.0F >= region.lowVelocity
+                && voice.velocity * 127.0F <= region.highVelocity)
+                ++matches;
+        if (matches == 0)
+            return voice.sample;
+        const auto selected = std::min (
+            matches - 1,
+            static_cast<std::size_t> (
+                std::round (voice.granularSamplerIndex
+                    * static_cast<float> (matches - 1))));
+        std::size_t match = 0;
+        for (const auto& region : regions)
+            if (voice.note >= region.lowNote && voice.note <= region.highNote
+                && voice.velocity * 127.0F >= region.lowVelocity
+                && voice.velocity * 127.0F <= region.highVelocity
+                && match++ == selected)
+                return &region;
+        return voice.sample;
+    }
+
     void startGrain (Voice& voice, double grainPeak) const noexcept
     {
         const auto grain = std::find_if (voice.grains.begin(), voice.grains.end(),
@@ -1861,11 +2281,18 @@ private:
 
         const auto pitchRandom = noiseSample (voice.noiseState) + noiseBinWidth * 0.5F;
         const auto panRandom = noiseSample (voice.noiseState);
-        const bool reverse = config.grainDirection == GrainDirection::Reverse
-            || (config.grainDirection == GrainDirection::Random
-                && noiseSample (voice.noiseState) < 2.0F * config.grainReverseChance - 1.0F);
-        const auto press = transferCurveValue (config.mpe.curves.press[0], voice.mpe.press);
-        const auto depth = config.mpe.pressPitchRandom.apply (config.grainRandomDepth, press);
+        const auto reverseChance = 1.0F - voice.granularDirection;
+        const bool reverse = voice.inPreset
+            ? reverseChance >= 1.0F
+                || (reverseChance > 0.0F
+                    && noiseSample (voice.noiseState)
+                        < 2.0F * reverseChance - 1.0F)
+            : config.grainDirection == GrainDirection::Reverse
+                || (config.grainDirection == GrainDirection::Random
+                    && noiseSample (voice.noiseState)
+                        < 2.0F * config.grainReverseChance - 1.0F);
+        const auto depth = voice.inPreset
+            ? voice.granularPitchRandom : config.grainRandomDepth;
         double octaves = pitchRandom * depth;
         if (config.mpe.lfoPitch.weight != 0.0F)
         {
@@ -1877,15 +2304,23 @@ private:
             octaves += 4.0 * route.weight * (2.0F * value - 1.0F);
         }
         const auto pitch = std::exp2 (octaves);
-        const auto& region = *voice.sample;
+        const auto& region = *granularRegion (voice);
         const auto last = static_cast<double> (region.end - region.start - 1);
         const auto step = voice.sampleStep * pitch;
-        const auto travel = std::min (last, step * grainSpan);
-        auto start = config.grainPosition;
-        if (config.grainStartRandomDepth > 0.0F)
+        const auto routedGrainRate = 1.0 + 99.0
+            * static_cast<double> (voice.granularRate);
+        const auto routedGrainSpan = std::max (
+            2.0, std::round ((0.1 + 15.9 * static_cast<double> (
+                voice.granularSize)) / routedGrainRate * sampleRate) - 1.0);
+        const auto voiceSpan = voice.inPreset ? routedGrainSpan : grainSpan;
+        const auto travel = std::min (last, step * voiceSpan);
+        auto start = voice.inPreset ? voice.granularPosition : config.grainPosition;
+        const auto startRandom = voice.inPreset
+            ? voice.granularStartRandom : config.grainStartRandomDepth;
+        if (startRandom > 0.0F)
         {
-            const auto lower = std::max (0.0F, start - config.grainStartRandomDepth);
-            const auto upper = std::min (1.0F, start + config.grainStartRandomDepth);
+            const auto lower = std::max (0.0F, start - startRandom);
+            const auto upper = std::min (1.0F, start + startRandom);
             start = interpolate (lower, upper, 0.5F * (noiseSample (voice.grainStartSeed) + 1.0F));
         }
         auto offset = start * (last - travel) + (reverse ? travel : 0.0) + voice.grainScanOffset;
@@ -1895,21 +2330,28 @@ private:
             offset -= last + 1.0;
         const auto position = static_cast<double> (region.start) + offset;
         const auto available = reverse ? offset : last - offset;
-        const auto span = available >= step * grainSpan ? grainSpan : std::floor (available / step);
+        const auto span = available >= step * voiceSpan
+            ? voiceSpan : std::floor (available / step);
         if (span < 2.0)
             return;
         const auto age = sampleRate >= 40000.0 && voice.firstGrain
             ? grainPeak * span : 1.0;
         voice.firstGrain = false;
         *grain = {age, span, position, reverse ? -pitch : pitch, voice.sampleStep,
-                  panRandom * config.grainWidth};
+                  panRandom * (voice.inPreset
+                      ? voice.granularStereoWidth : config.grainWidth),
+                  &region};
     }
 
     StereoFrame renderGrains (Voice& voice, float ampLevel) const noexcept
     {
-        const auto& region = *voice.sample;
         const auto grainPeak = 0.1 + 0.8 * std::clamp (config.grainTilt + voice.sourceOffset, 0.0F, 1.0F);
-        const bool running = voice.active && grainRate > 0.0;
+        const auto noteGrainRate = voice.inPreset
+            ? std::min (
+                sampleRate,
+                1.0 + 99.0 * static_cast<double> (voice.granularRate))
+            : grainRate;
+        const bool running = voice.active && noteGrainRate > 0.0;
         const bool launch = running && voice.grainClock <= 0.0;
         // The first grain starts after the silent onset. Later grains sound on the clock tick.
         const bool onTick = sampleRate >= 40000.0 && ! voice.firstGrain;
@@ -1920,6 +2362,7 @@ private:
         {
             if (grain.age >= grain.span)
                 continue;
+            const auto& region = *grain.sample;
             const auto step = config.updateGrainPitch ? voice.sampleStep : grain.launchStep;
             const auto position = grain.start + grain.age * (step * grain.pitch);
             if (! (position >= static_cast<double> (region.start)
@@ -1933,11 +2376,15 @@ private:
             const auto ramp = static_cast<float> (phase < grainPeak
                 ? phase / grainPeak
                 : (1.0 - phase) / (1.0 - grainPeak));
-            const auto window = interpolate (ramp, ramp * ramp, config.grainShape) * grainGain;
+            const auto grainShape = voice.inPreset
+                ? voice.granularShape : config.grainShape;
+            const auto grainWidth = voice.inPreset
+                ? voice.granularStereoWidth : config.grainWidth;
+            const auto window = interpolate (ramp, ramp * ramp, grainShape) * grainGain;
             const auto frame = readFrames (region, position, false);
             const auto mid = (frame.left + frame.right) * 0.5F;
             const auto side = (frame.left - frame.right)
-                * (0.5F * config.grainWidth * granularSideGain);
+                * (0.5F * grainWidth * granularSideGain);
             output.left += granularLevelGain * (mid + side)
                 * (1.0F - std::max (grain.pan, 0.0F)) * window;
             output.right += granularLevelGain * (mid - side)
@@ -1955,15 +2402,19 @@ private:
                 voice.grainClock += sampleRate;
             }
             // Count in rate units. Adding 16 / 48000 to a fraction can miss frame 3000.
-            voice.grainClock -= grainRate;
+            voice.grainClock -= noteGrainRate;
             if (config.mpe.lfoPitch.weight != 0.0F)
             {
                 voice.lfoPhase += config.mpe.lfoHz / sampleRate;
                 voice.lfoPhase -= std::floor (voice.lfoPhase);
             }
-            const auto scan = std::clamp (config.grainScanRate + config.ampEnvelopeScan.offset (ampLevel), 0.0F, 1.0F);
+            const auto scan = std::clamp (
+                (voice.inPreset ? voice.granularScanRate : config.grainScanRate)
+                    + config.ampEnvelopeScan.offset (ampLevel),
+                0.0F, 1.0F);
             voice.grainScanOffset += 4.0 * (scan - 0.5);
-            const auto length = static_cast<double> (region.end - region.start);
+            const auto length = static_cast<double> (
+                voice.sample->end - voice.sample->start);
             if (std::abs (voice.grainScanOffset) >= length)
                 voice.grainScanOffset = std::fmod (voice.grainScanOffset, length);
         }
@@ -2039,6 +2490,11 @@ private:
         {
             const auto index = static_cast<std::size_t> (i);
             const auto& oscillator = wavetableOscillators[index];
+            const auto offset = config.wavetableUnison == 1 ? 0.0
+                : 2.0 * static_cast<double> (i)
+                    / static_cast<double> (config.wavetableUnison - 1) - 1.0;
+            const auto pitchRatio = std::exp2 (
+                offset * voice.wavetableDetune * (30.0 / 1200.0));
             auto& phase = voice.phases[index];
             if (audible && pair.first != nullptr)
             {
@@ -2059,7 +2515,7 @@ private:
                 output.right += sample * oscillator.right;
             }
             // Round the accumulated phase before the wrap.
-            phase = static_cast<float> (phase + voice.phaseStep * oscillator.pitchRatio);
+            phase = static_cast<float> (phase + voice.phaseStep * pitchRatio);
             phase -= std::floor (phase);
         }
         return output;
@@ -2122,8 +2578,14 @@ private:
                     frame.right, voice.granularLow[filter * 2 + 1]));
             }
         if (filters)
-            (*filters)[static_cast<std::size_t> (&voice - voices.data())]->processBlock (
-                &frame.left, &frame.right, 1);
+        {
+            auto& filter =
+                *(*filters)[static_cast<std::size_t> (&voice - voices.data())];
+            filter.modulateCutoff (voice.sourceFilterOffset);
+            filter.modulateDrive (voice.sourceFilterDrive);
+            filter.modulateToneHighpass (voice.sourceFilterToneHpf);
+            filter.processBlock (&frame.left, &frame.right, 1);
+        }
         return frame;
     }
 
@@ -2207,6 +2669,8 @@ private:
     std::array<float, wavetableSize> sawTable {};
     std::array<Voice, voiceCount> voices {};
     std::array<int, 16> channelSlide {};
+    std::array<float, 16> channelGlide {};
+    std::array<float, 16> channelPress {};
     std::unique_ptr<VoiceFilters> filters;
     std::array<detail::Biquad, 2> wavetableShape;
     std::array<detail::Biquad, 3> granularLow;
