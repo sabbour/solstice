@@ -43,7 +43,7 @@ public:
     {
         about_.setModel({ solstice::nativeVersion, solstice::buildCommit });
         about_.setActionCallback([this](const ui::AboutAction& action) { aboutAction(action); });
-        menu_.setModel({ false, false, animationReason, parts_.profile });
+        menu_.setModel(menuModel());
         menu_.setCommandCallback([this](ui::AppMenuCommand command) { menuCommand(command); });
         midi_.setActionCallback([this](const ui::AudioMidiAction& action) { midiAction(action); });
         newPreset_.setActionCallback([this](const ui::NewPresetAction& action) { newPresetAction(action); });
@@ -138,9 +138,26 @@ public:
             return shown.isNotEmpty() ? shown : juce::String(juce::roundToInt(value * 100.0)) + "%";
         };
         parts_.shell.setTopBarModel(model);
+        // The engine check mark follows each engine change, also while the menu shows.
+        menu_.setModel(menuModel());
     }
 
 private:
+    ui::AppMenuModel menuModel() const
+    {
+        ui::AppMenuModel model { false, false, animationReason, parts_.profile };
+        model.engine = parts_.engine.engineChoice() == EngineChoice::Vst3 ? ui::AppMenuEngine::Vst3 : ui::AppMenuEngine::Solstice;
+        return model;
+    }
+
+    void selectEngine(EngineChoice engine)
+    {
+        parts_.shell.closeModal();
+        if (const auto result = parts_.engine.selectEngine(engine); !result.ok() && parts_.showMessage)
+            parts_.showMessage(result.error);
+        update();
+    }
+
     // Undo and Redo give this notice while the current preset cannot take edits.
     std::optional<ui::HelpNotice> historyNotice() const
     {
@@ -210,6 +227,20 @@ private:
             case ui::AppMenuCommand::Support:
                 parts_.shell.closeModal();
                 juce::URL(ui::solsticeIssuesUrl).launchInDefaultBrowser();
+                return;
+            case ui::AppMenuCommand::SolsticeEngine:
+                selectEngine(EngineChoice::Solstice);
+                return;
+            case ui::AppMenuCommand::Vst3Engine:
+                selectEngine(EngineChoice::Vst3);
+                return;
+            case ui::AppMenuCommand::SelectVst3:
+                parts_.shell.closeModal();
+                parts_.engine.chooseVst3();
+                return;
+            case ui::AppMenuCommand::About:
+                // About replaces the menu. Its close gives the focus back to the menu button.
+                parts_.shell.showModal(&about_, &parts_.shell.menuButton());
                 return;
             case ui::AppMenuCommand::Animation:
                 return;

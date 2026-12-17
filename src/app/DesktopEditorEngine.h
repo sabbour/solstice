@@ -54,6 +54,13 @@ public:
     bool nativeAudio() const override;
     /** True while the Solstice engine plays or loads, because it applies each edit to the held notes. */
     bool livePreview() const override;
+    /** Solstice before the first engine starts, the requested engine while a change loads, else the active engine. */
+    solstice::editor::EngineChoice engineChoice() const override;
+    /** Sends the change to HostService::switchAudioEngine. */
+    solstice::editor::CommitResult selectEngine(
+        solstice::editor::EngineChoice engine) override;
+    /** Opens the VST3 picker of the host service. */
+    void chooseVst3() override;
 
 private:
     HostService& host_;

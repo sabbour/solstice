@@ -3,6 +3,7 @@
 #include "DesktopEditorEngine.h"
 
 #include "PresetHistory.h"
+#include "panels/AboutPanel.h"
 #include "panels/AppMenu.h"
 #include "panels/AudioMidiSettings.h"
 #include "panels/NewPresetPanel.h"
@@ -388,4 +389,44 @@ TEST_CASE("Audio and MIDI Settings sets one MPE layout for all inputs")
     CHECK(layout.enabled);
     CHECK(layout.upperZone);
     CHECK(layout.memberChannels == 14);
+}
+
+TEST_CASE("The app menu marks the engine that plays and opens About Solstice")
+{
+    Fixture fixture;
+    fixture.shell.menuButton().press();
+    auto* menu = dynamic_cast<ui::AppMenu*>(fixture.shell.modal());
+    REQUIRE(menu != nullptr);
+
+    // The desktop starts the Solstice engine, so its row has the check mark.
+    auto& solstice = menu->row(ui::AppMenuCommand::SolsticeEngine);
+    auto& vst3 = menu->row(ui::AppMenuCommand::Vst3Engine);
+    CHECK(solstice.isVisible());
+    CHECK(vst3.isVisible());
+    CHECK(menu->row(ui::AppMenuCommand::SelectVst3).isVisible());
+    CHECK(solstice.getToggleState());
+    CHECK_FALSE(vst3.getToggleState());
+    CHECK(menu->cardBounds().getHeight() == ui::tokens::canvas::appMenu.height);
+
+    // About Solstice replaces the menu. Escape closes it.
+    menu->row(ui::AppMenuCommand::About).onClick();
+    auto* about = dynamic_cast<ui::AboutPanel*>(fixture.shell.modal());
+    REQUIRE(about != nullptr);
+    CHECK(about->keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
+    CHECK(fixture.shell.modal() == nullptr);
+}
+
+TEST_CASE("The plug-in app menu has no engine rows")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    ui::AppMenu menu;
+    ui::AppMenuModel model;
+    model.profile = ui::ShellProfile::Plugin;
+    menu.setModel(model);
+    menu.setSize(ui::tokens::canvas::width, ui::tokens::canvas::height);
+
+    for (const auto command : { ui::AppMenuCommand::SolsticeEngine, ui::AppMenuCommand::Vst3Engine, ui::AppMenuCommand::SelectVst3 })
+        CHECK_FALSE(menu.row(command).isVisible());
+    CHECK(menu.controls().size() == 6);
+    CHECK(menu.cardBounds().getHeight() == ui::tokens::canvas::appMenu.height - 3 * ui::tokens::canvas::appMenuRowHeight);
 }

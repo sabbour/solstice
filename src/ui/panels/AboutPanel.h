@@ -24,6 +24,9 @@ struct AboutModel
     juce::String commit;
 };
 
+/** The GitHub repository of Solstice. Static data. Any thread can read it. */
+inline constexpr const char* solsticeRepositoryUrl { "https://github.com/sabbour/solstice" };
+
 /** The GitHub Issues page of Solstice. Static data. Any thread can read it. */
 inline constexpr const char* solsticeIssuesUrl { "https://github.com/sabbour/solstice/issues" };
 
@@ -50,9 +53,9 @@ struct AboutAction
 /**
  * About Solstice. It covers the whole canvas with the scrim and shows one
  * card of tokens::canvas::aboutCard size at the centre. The card shows the
- * banner with a Close button, the version, the build, the credits with the
- * Licenses link, the feedback line with the GitHub Issues link, and the
- * trademark note. The build line hides when the model has no commit.
+ * banner with a Close button, the version, the build, the author, the
+ * credits with the Licenses link, the source line with the repository link,
+ * the feedback line with the GitHub Issues link, and the trademark note. The build line hides when the model has no commit.
  * AppShell::showModal shows the panel. The panel is a keyboard focus
  * container, so Tab stays in the card.
  *
@@ -93,6 +96,8 @@ public:
     IconButton& closeButton() noexcept { return close_; }
     /** Returns the Licenses link. The panel owns it. */
     LinkButton& licensesLink() noexcept { return licenses_; }
+    /** Returns the repository link. The panel owns it. */
+    LinkButton& repositoryLink() noexcept { return repository_; }
     /** Returns the GitHub Issues link. The panel owns it. */
     LinkButton& issuesLink() noexcept { return issues_; }
 
@@ -114,8 +119,11 @@ private:
     IconButton close_;
     TextLine version_ { tokens::type::itemTitle, juce::Justification::centred };
     TextLine build_ { tokens::type::caption, juce::Justification::centred };
+    TextLine author_ { tokens::type::detail, juce::Justification::centred };
     TextLine credits_ { tokens::type::detail };
     LinkButton licenses_ { "Licenses", tokens::type::detail };
+    TextLine source_ { tokens::type::detail };
+    LinkButton repository_ { "github.com/sabbour/solstice", tokens::type::detail };
     TextLine feedback_ { tokens::type::detail };
     LinkButton issues_ { "GitHub Issues", tokens::type::detail };
     std::unique_ptr<Paragraph> trademarks_;

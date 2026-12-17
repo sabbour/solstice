@@ -64,6 +64,13 @@ struct MpeLayout
 
 inline constexpr std::size_t engineFeedbackCapacity { 80 };
 
+/** One sound engine that the desktop editor can choose. */
+enum class EngineChoice
+{
+    Solstice,
+    Vst3
+};
+
 /** One fixed-size, processor-independent note feedback value. */
 struct EngineFeedbackNote
 {
@@ -165,5 +172,24 @@ public:
      * only stored edits.
      */
     virtual bool livePreview() const { return false; }
+    /**
+     * Returns the engine that plays the document, or the engine that loads
+     * while a change runs. The default is Solstice, because a product with one
+     * engine plays only Solstice. It cannot fail.
+     */
+    virtual EngineChoice engineChoice() const { return EngineChoice::Solstice; }
+    /**
+     * Starts a change to an engine. The open document stays open, and the
+     * engine stops the held notes first. Vst3 loads the configured VST3, or
+     * opens the VST3 picker when no VST3 is configured. A change to the active
+     * ready engine does nothing. Load failures go to the status. The default
+     * rejects the change, because a product with one engine cannot switch.
+     */
+    virtual CommitResult selectEngine(EngineChoice)
+    {
+        return { false, "This product has one engine." };
+    }
+    /** Opens the VST3 picker. A selected bundle loads as the VST3 engine. The default does nothing. */
+    virtual void chooseVst3() {}
 };
 } // namespace solstice::editor

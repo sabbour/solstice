@@ -302,6 +302,16 @@ public:
      * for invalid input only.
      */
     [[nodiscard]] host::HostResult selectAudioEngine(AudioEngine engine);
+    /**
+     * Changes the engine from the app menu. The message thread calls it. It
+     * releases the held notes first and keeps the document. Solstice cancels a
+     * VST3 load that has not finished and compiles the document. RoliStudioPlayer
+     * reuses the loaded VST3, else loads the configured bundle, else opens the
+     * VST3 picker. A change to the active ready engine does nothing. Load
+     * failures go to the status callback, and the active engine keeps playing.
+     * It returns the request error for invalid input only.
+     */
+    [[nodiscard]] host::HostResult switchAudioEngine(AudioEngine engine);
     /** Returns the backend engine lifecycle state. It cannot fail. */
     [[nodiscard]] AudioEngineStatus audioEngineStatus() const noexcept;
     /**
@@ -524,6 +534,8 @@ private:
     RevisionGuard revisions_;
     std::uint64_t timerRevision_ = 0;
     bool started_ = false;
+    // The VST3 target of onboarding. The VST3 Engine command loads it when the settings have no selected bundle.
+    std::filesystem::path setupVst3Target_;
     bool saveSelection_ = false;
     bool activeSaveSelection_ = false;
     std::filesystem::path loadingBundle_;

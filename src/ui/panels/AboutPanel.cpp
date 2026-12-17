@@ -9,7 +9,9 @@ namespace solstice::ui
 {
 namespace
 {
-const juce::String creditsText { "Created with JUCE. Solstice is MIT licensed." };
+const juce::String authorText { "Created by Ahmed Sabbour." };
+const juce::String creditsText { "Made with JUCE. Solstice is MIT licensed." };
+const juce::String sourceText { "Source code:" };
 const juce::String feedbackText { "Send feedback or report a problem in" };
 const juce::String trademarkText { "ROLI, Equator2, and Studio Player are trademarks of their owners." };
 const juce::String affiliationText { "Solstice is not affiliated with ROLI." };
@@ -111,13 +113,19 @@ AboutPanel::AboutPanel() : banner_(std::make_unique<Banner>()), trademarks_(std:
 
     version_.setAccessibleName("Version");
     build_.setAccessibleName("Build");
+    author_.setAccessibleName("Author");
+    author_.setText(authorText);
     credits_.setAccessibleName("Credits");
     credits_.setText(creditsText);
+    source_.setAccessibleName("Source code");
+    source_.setText(sourceText);
     feedback_.setAccessibleName("Feedback");
     feedback_.setText(feedbackText);
     licenses_.onClick = [this] { send({ AboutAction::Kind::OpenLink, licensesUrl(model_) }); };
+    repository_.onClick = [this] { send({ AboutAction::Kind::OpenLink, solsticeRepositoryUrl }); };
     issues_.onClick = [this] { send({ AboutAction::Kind::OpenLink, solsticeIssuesUrl }); };
     attachHelp(licenses_, catalogHelp("about.licenses"));
+    attachHelp(repository_, catalogHelp("about.repository"));
     attachHelp(issues_, catalogHelp("about.issues"));
 
     for (auto* control : controls())
@@ -155,7 +163,8 @@ void AboutPanel::send(AboutAction action)
 
 std::vector<juce::Component*> AboutPanel::controls()
 {
-    return { banner_.get(), &close_, &version_, &build_, &credits_, &licenses_, &feedback_, &issues_, trademarks_.get() };
+    return { banner_.get(), &close_,    &version_,    &build_,    &author_, &credits_,
+             &licenses_,    &source_,   &repository_, &feedback_, &issues_, trademarks_.get() };
 }
 
 juce::Rectangle<int> AboutPanel::cardBounds() const
@@ -194,7 +203,7 @@ void AboutPanel::resized()
     // The text block sits at the centre of the space under the banner.
     const auto line = tokens::type::detail.lineHeight;
     const auto showsBuild = build_.isVisible();
-    const auto blockHeight = line + (showsBuild ? line : 0) + tokens::space::md + line * 2 + tokens::space::md * 2
+    const auto blockHeight = line + (showsBuild ? line : 0) + tokens::space::md + line * 4 + tokens::space::md * 2
                            + static_cast<int>(tokens::size::hairline) + Paragraph::preferredHeight();
     content.removeFromTop(juce::jmax(0, (content.getHeight() - blockHeight) / 2));
 
@@ -203,7 +212,7 @@ void AboutPanel::resized()
         build_.setBounds(content.removeFromTop(line));
     content.removeFromTop(tokens::space::md);
 
-    // Each support line and its link are one centred group.
+    // Each credit and support line and its link are one centred group.
     const auto linkRow = [this, line, &content](TextLine& text, LinkButton& link, int trailing)
     {
         const auto textWidth = widthOf(text.getText(), tokens::type::detail);
@@ -213,7 +222,9 @@ void AboutPanel::resized()
         row.removeFromLeft(linkGap());
         link.setBounds(row.removeFromLeft(link.preferredWidth()));
     };
+    author_.setBounds(content.removeFromTop(line));
     linkRow(credits_, licenses_, 0);
+    linkRow(source_, repository_, 0);
     linkRow(feedback_, issues_, widthOf(".", tokens::type::detail));
 
     content.removeFromTop(tokens::space::md * 2 + static_cast<int>(tokens::size::hairline));

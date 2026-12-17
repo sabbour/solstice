@@ -18,17 +18,30 @@ enum class AppMenuCommand
     Open,
     AudioMidiSettings,
     Animation,
+    SolsticeEngine,
+    Vst3Engine,
+    SelectVst3,
     Manual,
     Support,
+    About,
     Close
+};
+
+/** The sound engine that the desktop app menu marks as active. Any thread can read it. It cannot fail. */
+enum class AppMenuEngine
+{
+    Solstice,
+    Vst3
 };
 
 /**
  * View model of the app menu. The Animation toggle shows animation. While
  * animationEnabled is false, the toggle is disabled and animationReason is
  * its tooltip. In the Plugin profile the settings row reads "MIDI Settings…"
- * and still sends AudioMidiSettings. A value type. Any thread can make and
- * copy it. Copy can throw an allocation exception.
+ * and still sends AudioMidiSettings, and the engine rows do not show. engine
+ * is the engine row that shows a check mark in the Desktop profile. A value
+ * type. Any thread can make and copy it. Copy can throw an allocation
+ * exception.
  */
 struct AppMenuModel
 {
@@ -36,6 +49,7 @@ struct AppMenuModel
     bool animationEnabled { false };
     juce::String animationReason;
     ShellProfile profile { ShellProfile::Desktop };
+    AppMenuEngine engine { AppMenuEngine::Solstice };
 };
 
 /**
@@ -43,7 +57,9 @@ struct AppMenuModel
  * scrim and shows its rows in one card under the top bar at the right edge,
  * as tokens::canvas::appMenu gives. The rows are Open…, Audio and MIDI
  * Settings… (MIDI Settings… in the Plugin profile), the Animation toggle,
- * Manual, and Support. Manual and Support
+ * Solstice Engine, VST3 Engine, Select VST3…, Manual, Support, and About
+ * Solstice. The Plugin profile omits the three engine rows, so the card is
+ * shorter. The active engine row shows a check mark. Manual and Support
  * show an external link icon. AppShell::showModal shows the panel. The panel
  * is a keyboard focus container, so Tab and the Up and Down keys stay in the
  * card.
@@ -79,7 +95,7 @@ public:
 
     /** Returns the card bounds in local coordinates. */
     juce::Rectangle<int> cardBounds() const;
-    /** Returns the rows in order. The Animation row is the toggle. The panel owns them. */
+    /** Returns the visible rows in order. The Animation row is the toggle. The panel owns them. */
     std::vector<juce::Component*> controls();
     /** Returns the button of a command row. The command must not be Animation or Close. The panel owns it. */
     juce::Button& row(AppMenuCommand command) noexcept;
@@ -100,8 +116,9 @@ private:
 
     void send(AppMenuCommand command);
 
-    std::array<std::unique_ptr<Row>, 4> rows_;
+    std::array<std::unique_ptr<Row>, 8> rows_;
     Toggle animation_;
+    ShellProfile profile_ { ShellProfile::Desktop };
     std::function<void(AppMenuCommand)> callback_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AppMenu)
