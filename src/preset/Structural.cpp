@@ -90,6 +90,11 @@ std::optional<long double> number(std::string_view token)
     return value;
 }
 
+std::optional<double> storedNumber(std::string_view token)
+{
+    return preset::parseStoredNumber(token);
+}
+
 bool validText(const std::string& text)
 {
     return text.find_first_of("\"&<\r\n") == std::string::npos
@@ -301,7 +306,7 @@ std::optional<EffectType> parsedEffectType(const PresetDocument& document, std::
     const auto* type = parameter(document, effectPrefix(slot) + "Type");
     if (!type)
         return std::nullopt;
-    const auto value = number(type->value.value);
+    const auto value = storedNumber(type->value.value);
     if (!value || *value < 0 || *value > 16 || std::floor(*value) != *value)
         return std::nullopt;
     return static_cast<EffectType>(static_cast<int>(*value));
@@ -1025,7 +1030,7 @@ PlanResult planSourceType(const PresetDocument& document, std::size_t source, So
     const auto* typeRecord = parameter(document, prefix + "Type");
     if (!typeRecord)
         return {{}, {missing("The source type record is missing.")}};
-    const auto currentValue = number(typeRecord->value.value);
+    const auto currentValue = storedNumber(typeRecord->value.value);
     if (!currentValue || std::floor(*currentValue) != *currentValue
         || *currentValue < static_cast<int>(SourceType::Wavetable)
         || *currentValue > static_cast<int>(SourceType::Granular))
@@ -1371,7 +1376,7 @@ std::optional<std::pair<std::string, std::string>> expressionBounds(
     const auto* mode = parameter(document, "Slide Absolute To Relative Mode Enabled");
     if (!mode)
         return std::nullopt;
-    const auto value = number(mode->value.value);
+    const auto value = storedNumber(mode->value.value);
     if (!value || (*value != 0 && *value != 1))
         return std::nullopt;
     return *value == 0

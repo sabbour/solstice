@@ -283,6 +283,10 @@ TEST_CASE("local resolver owns exact wavetables and complete sample region maps"
     const auto* digital = resolver.resolveWavetable("digital_11");
     REQUIRE(digital != nullptr);
     CHECK(digital->id == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+    const auto* digitalLegacy = resolver.resolveWavetable("digital_1");
+    REQUIRE(digitalLegacy != nullptr);
+    CHECK(digitalLegacy->id == digital->id);
+    CHECK(digitalLegacy->samples == digital->samples);
 
     const auto sample = resolver.resolveSample(instrumentId);
     REQUIRE(sample.regions != nullptr);

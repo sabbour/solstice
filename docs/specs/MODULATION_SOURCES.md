@@ -142,7 +142,7 @@ Solstice supports Multi-mod One-Shot, Sustain and Loop behavior. It blocks Manua
 
 The native compiler keeps route curves at 16 points and Multi-mod shapes at 33 points. A shape can repeat an X position. Transfer curves keep exact file order. A zero-weight Multi-mod self-route stays valid and adds no input dependency.
 
-Older presets can use the text wavetable IDs `digital_11` and `sawtooth`. The local asset resolver maps `digital_11` to the installed Digital wavetable. It supplies a fixed sawtooth table for `sawtooth`. The original slot bytes remain unchanged.
+Older presets can use the text wavetable IDs `digital_1`, `digital_11`, and `sawtooth`. The local asset resolver maps the first two IDs to the installed Digital wavetable. It supplies a fixed sawtooth table for `sawtooth`. The original slot bytes remain unchanged.
 
 ## Acceptance
 

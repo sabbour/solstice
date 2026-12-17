@@ -3105,6 +3105,25 @@ TEST_CASE("the compiler distinguishes duplicate routes from the route limit")
         == "Modulation route 129 (LFO 1:0 to Source 1:1) exceeds the limit of 128 routes.");
 }
 
+TEST_CASE("the compiler reads exponent parameters and route weights")
+{
+    const GeneratedAssets assets;
+    const auto decimal = withRoute (
+        *graphDocument (0x01U, "1", "0", "0", {{"Source 1 Level", "0.5"}}),
+        "Macro:0", "Source 1:0", "0.5");
+    const auto exponent = withRoute (
+        *graphDocument (0x01U, "1", "0", "0", {{"Source 1 Level", "5e-1"}}),
+        "Macro:0", "Source 1:0", "5e-1");
+    const auto decimalCompiled = compileRuntimePreset (*decimal, assets);
+    const auto exponentCompiled = compileRuntimePreset (*exponent, assets);
+    REQUIRE_MESSAGE(decimalCompiled.preset, decimalCompiled.errorMessage (*decimal));
+    REQUIRE_MESSAGE(exponentCompiled.preset, exponentCompiled.errorMessage (*exponent));
+    const auto expected = renderGraph (*decimalCompiled.preset);
+    const auto actual = renderGraph (*exponentCompiled.preset);
+    CHECK(actual.left == expected.left);
+    CHECK(actual.right == expected.right);
+}
+
 TEST_CASE("the compiler keeps five MPE curve families and proven route rules")
 {
     const GeneratedAssets assets;

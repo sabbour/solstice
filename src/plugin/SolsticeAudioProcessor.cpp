@@ -83,7 +83,7 @@ std::string baselineNoisePreset()
 std::string presetUuid (const std::string& bytes)
 {
     const auto parsed = preset::parse (bytes);
-    if (! parsed.valid())
+    if (parsed.document == nullptr)
         return {};
     return parsed.document->uuid().value;
 }
@@ -92,26 +92,33 @@ std::array<float, 5> presetMacroValues (const std::string& bytes)
 {
     std::array<float, 5> values {};
     const auto parsed = preset::parse (bytes);
-    if (! parsed.valid())
+    auto document = parsed.document;
+    if (document == nullptr)
         return values;
+    if (! parsed.valid())
+    {
+        if (! preset::playable (*document))
+            return values;
+        const auto upgraded = preset::upgradeTo2011 (*document);
+        if (! upgraded.valid())
+            return values;
+        document = upgraded.document;
+    }
     for (std::size_t index = 0; index < values.size(); ++index)
     {
         const auto id = "Macro " + std::to_string (index + 1);
         const auto found = std::find_if (
-            parsed.document->parameters().begin(),
-            parsed.document->parameters().end(),
+            document->parameters().begin(),
+            document->parameters().end(),
             [&] (const preset::ParameterRecord& parameter)
             { return parameter.id == id; });
-        if (found == parsed.document->parameters().end())
+        if (found == document->parameters().end())
             continue;
         const auto& token = found->value.value;
-        float value = 0.0F;
-        const auto converted = std::from_chars (
-            token.data(), token.data() + token.size(), value);
-        if (converted.ec == std::errc {}
-            && converted.ptr == token.data() + token.size()
-            && std::isfinite (value))
-            values[index] = std::clamp (value, 0.0F, 1.0F);
+        const auto value = preset::parseStoredNumber (token);
+        if (value)
+            values[index] = std::clamp (
+                static_cast<float> (*value), 0.0F, 1.0F);
     }
     return values;
 }
