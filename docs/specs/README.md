@@ -4,7 +4,7 @@ Solstice is a Windows desktop application with MIT code and JUCE 8 binaries unde
 
 ## Features
 
-[First-launch onboarding](ONBOARDING.md) prepares ROLI Studio Player and the preset and Soundpack folders before you enter the editor. It owns the startup checks and the patch operation for the two binaries.
+[Standalone launch and ROLI Setup](ONBOARDING.md) describes how Solstice opens `SYNTH` without ROLI software. It covers the preset folder, optional Studio Player patching, and recovery before editor entry.
 
 [Editor interface](EDITOR_UI.md) describes the workspaces and the native controls that you use to shape a preset. It shows where to find each group of controls as you move between views.
 
@@ -56,6 +56,7 @@ The phase issues track delivery. Each feature specification contains its accepta
 | --- | --- | --- | --- |
 | 0: Exact-Format and Host Feasibility | [#2](https://github.com/sabbour/solstice/issues/2) | [Exact preset core](../design/phase-0-preset-core.md) | [Preset format evidence](PRESET_EDITING.md#delivery) and [VST3 probe](VST3_HOST.md#phase-0-host-feasibility) |
 | 1: First-Launch Onboarding | [#3](https://github.com/sabbour/solstice/issues/3) | [Onboarding and native patching](../design/phase-1-onboarding.md) | [Startup checks and patching](ONBOARDING.md#delivery) |
+| Standalone launch | [#384](https://github.com/sabbour/solstice/issues/384) | [Standalone launch](../design/standalone-launch.md) | [Native startup and optional ROLI Setup](ONBOARDING.md#start-solstice) |
 | 2: Unwired Editor UI | [#4](https://github.com/sabbour/solstice/issues/4) | [Reusable JUCE controls and editor pages](../design/phase-2-editor-ui.md) | [Editor views, fixture controls, and component gallery](EDITOR_UI.md#delivery) |
 | 3: VST3 Host | [#5](https://github.com/sabbour/solstice/issues/5) | [VST3 host and audible preview](../design/phase-3-vst3-host.md) | [Plugin loading, state reload, audio output, and MIDI input](VST3_HOST.md#phase-3-vst3-host) |
 | 4: Preset Control Wiring | [#6](https://github.com/sabbour/solstice/issues/6) | Not written | [Preset control wiring](PRESET_EDITING.md#delivery) and [MPE piano](MPE_PIANO.md#delivery) |
