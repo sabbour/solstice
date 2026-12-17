@@ -32,7 +32,8 @@ $version = & (Join-Path $PSScriptRoot 'validate.ps1') `
     -ChangelogPath $ChangelogPath
 
 $BuildDirectory = (Resolve-Path -LiteralPath $BuildDirectory).Path
-$OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
+$OutputDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
+    $OutputDirectory)
 if (Test-Path -LiteralPath $OutputDirectory) {
     Remove-Item -LiteralPath $OutputDirectory -Recurse -Force
 }
@@ -57,6 +58,21 @@ $crashHelperPath = Join-Path $appMatches[0].DirectoryName 'solstice-crash-helper
 if (-not (Test-Path -LiteralPath $crashHelperPath -PathType Leaf)) {
     throw "The crash helper is not next to Solstice.exe: $crashHelperPath"
 }
+$pluginSearchRoot = Join-Path $BuildDirectory 'src\plugin'
+if (-not (Test-Path -LiteralPath $pluginSearchRoot -PathType Container)) {
+    throw "The plug-in output directory was not found: $pluginSearchRoot"
+}
+$pluginMatches = @(Get-ChildItem -LiteralPath $pluginSearchRoot -Recurse -Directory `
+    -Filter 'Solstice.vst3')
+if ($pluginMatches.Count -ne 1) {
+    throw "Expected one Solstice.vst3 bundle under '$pluginSearchRoot'. Found $($pluginMatches.Count)."
+}
+$pluginBundlePath = $pluginMatches[0].FullName
+$pluginBinaryPath = Join-Path $pluginBundlePath `
+    'Contents\x86_64-win\Solstice.vst3'
+if (-not (Test-Path -LiteralPath $pluginBinaryPath -PathType Leaf)) {
+    throw "The x64 VST3 binary was not found in the bundle: $pluginBinaryPath"
+}
 
 function Assert-X64Pe([string] $Path) {
     $bytes = [IO.File]::ReadAllBytes($Path)
@@ -78,6 +94,7 @@ function Assert-X64Pe([string] $Path) {
 Assert-X64Pe $appPath
 Assert-X64Pe $helperPath
 Assert-X64Pe $crashHelperPath
+Assert-X64Pe $pluginBinaryPath
 
 $stagePath = Join-Path $OutputDirectory '.binary-stage'
 New-Item -ItemType Directory -Path $stagePath | Out-Null
@@ -85,6 +102,8 @@ New-Item -ItemType Directory -Path $stagePath | Out-Null
 Copy-Item -LiteralPath $appPath -Destination (Join-Path $stagePath 'Solstice.exe')
 Copy-Item -LiteralPath $helperPath -Destination (Join-Path $stagePath 'solstice-setup-helper.exe')
 Copy-Item -LiteralPath $crashHelperPath -Destination (Join-Path $stagePath 'solstice-crash-helper.exe')
+Copy-Item -LiteralPath $pluginBundlePath `
+    -Destination (Join-Path $stagePath 'Solstice.vst3') -Recurse
 Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'LICENSE') `
     -Destination (Join-Path $stagePath 'LICENSE')
 Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'THIRD_PARTY_NOTICES.md') `
@@ -147,6 +166,8 @@ foreach ($licenseCopy in $licenseCopies) {
 $startGuide = @'
 Extract the files to one folder.
 Keep Solstice.exe, solstice-setup-helper.exe, and solstice-crash-helper.exe in the same folder.
+To install the VST3 manually, copy the complete Solstice.vst3 bundle to the
+64-bit Common Files\VST3 folder.
 Install the Microsoft Visual C++ 2015-2022 Redistributable (x64).
 Start Solstice.exe.
 
@@ -155,6 +176,13 @@ Solstice opens onboarding when the setup state is incomplete.
 Set-Content -LiteralPath (Join-Path $stagePath 'START-HERE.txt') `
     -Value $startGuide -Encoding utf8
 
+$pluginFiles = @(Get-ChildItem -LiteralPath $pluginBundlePath -Recurse -File |
+    ForEach-Object {
+        $relativePath = [IO.Path]::GetRelativePath(
+            $pluginBundlePath,
+            $_.FullName).Replace('\', '/')
+        "Solstice.vst3/$relativePath"
+    })
 $expectedFiles = @(
     'LICENSE'
     'Solstice.exe'
@@ -172,7 +200,8 @@ $expectedFiles = @(
     'licenses/Red-Hat-Display-OFL.txt'
     'solstice-crash-helper.exe'
     'solstice-setup-helper.exe'
-)
+) + $pluginFiles
+$expectedFiles = @($expectedFiles | Sort-Object)
 $actualFiles = @((Get-ChildItem -LiteralPath $stagePath -Recurse -File |
     ForEach-Object {
         [IO.Path]::GetRelativePath($stagePath, $_.FullName).Replace('\', '/')
@@ -192,6 +221,7 @@ if ($Sign) {
         (Join-Path $stagePath 'Solstice.exe')
         (Join-Path $stagePath 'solstice-setup-helper.exe')
         (Join-Path $stagePath 'solstice-crash-helper.exe')
+        (Join-Path $stagePath 'Solstice.vst3\Contents\x86_64-win\Solstice.vst3')
     )
 }
 

@@ -37,10 +37,14 @@ WizardStyle=modern
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
+[Tasks]
+Name: "installvst3"; Description: "Install the Solstice VST3 plug-in for all users"; Check: IsAdminInstallMode
+
 [Files]
 Source: "{#StageDir}\Solstice.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\solstice-setup-helper.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\solstice-crash-helper.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StageDir}\Solstice.vst3\*"; DestDir: "{commoncf64}\VST3\Solstice.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs; Tasks: installvst3; Check: IsAdminInstallMode
 Source: "{#StageDir}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\START-HERE.txt"; DestDir: "{app}"; Flags: ignoreversion
