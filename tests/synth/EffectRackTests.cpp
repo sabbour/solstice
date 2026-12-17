@@ -1329,6 +1329,54 @@ TEST_CASE("Effect Filter attenuates high frequencies and supports Dry / Wet")
     CHECK(dry.fx1Left == input);
 }
 
+TEST_CASE("Effect Filter comb adds a signed echo and clears feedback on reset")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& slot = config.slots[0];
+    slot.type = EffectType::Filter;
+    slot.enabled = true;
+    auto& filter = slot.filter.filter;
+    filter.type = FilterType::Comb;
+    filter.combDelaySeconds = 0.001;
+    filter.combMix = -0.5;
+    filter.combFeedback = 1.0;
+    EffectRack rack (config, 48000.0);
+    LaneBuffer<128> lanes;
+    lanes.fx1Left[0] = 1.0F;
+    const auto render = [&]
+    {
+        rack.processBlock (lanes.fx1Left.data(), lanes.fx1Right.data(),
+                           lanes.fx2Left.data(), lanes.fx2Right.data(), lanes.fx1Left.size());
+    };
+    render();
+    CHECK(lanes.fx1Left[0] == 1.0F);
+    CHECK(lanes.fx1Left[49] == -0.5F);
+    CHECK(lanes.fx1Left[98] == doctest::Approx (-0.495));
+    CHECK_FALSE(hasAudio (lanes.fx1Right));
+    rack.reset();
+    lanes = {};
+    render();
+    CHECK_FALSE(hasAudio (lanes.fx1Left));
+}
+
+TEST_CASE("The effect state variable lowpass responds one sample after its input")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& slot = config.slots[0];
+    slot.type = EffectType::Filter;
+    slot.enabled = true;
+    slot.filter.filter.type = FilterType::SvLP12;
+    slot.filter.filter.cutoffHz = 15000.0;
+    Lanes lanes;
+    lanes.fx1Left[0] = 0.5F;
+    process (config, lanes);
+    CHECK(lanes.fx1Left[0] == 0.0F);
+    CHECK(lanes.fx1Left[1] == doctest::Approx (0.79552).epsilon (0.0001));
+    CHECK_FALSE(hasAudio (lanes.fx1Right));
+}
+
 TEST_CASE("implemented effects accept a deterministic musical note and release tail")
 {
     for (const auto type : {EffectType::Bitcrusher, EffectType::SimpleDistortion,

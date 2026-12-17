@@ -2375,12 +2375,194 @@ struct UtilityGainState
     bool phaseLeft = false, phaseRight = false;
 };
 
+struct RackFilter
+{
+    using Response = detail::BiquadResponse;
+    struct Ladder : juce::dsp::LadderFilter<float>
+    {
+        using juce::dsp::LadderFilter<float>::processSample;
+        using juce::dsp::LadderFilter<float>::updateSmoothers;
+    };
+
+    RackFilter (const EffectFilterConfig& settings, double sampleRate)
+        : config (settings.filter), mix (unit (settings.dryWet, 1.0))
+    {
+        const auto type = config.type;
+        const auto hz = std::clamp (finiteValue (config.cutoffHz), 20.0, 15000.0);
+        const auto angle = detail::frequencyAngle (hz, sampleRate);
+        const double resonance = unit (config.resonance, 0.0);
+        if (config.toneEnabled)
+        {
+            toneHP = detail::Biquad (Response::Highpass,
+                detail::frequencyAngle (config.toneHighpassHz, sampleRate), 1.0 / 1.4);
+            toneLP = detail::Biquad (Response::Lowpass,
+                detail::frequencyAngle (config.toneLowpassHz, sampleRate), 1.0 / 1.4);
+        }
+        if (type == FilterType::Comb)
+        {
+            const double frames = 1.0 + sampleRate
+                * std::clamp (finiteValue (config.combDelaySeconds), 0.0002, 0.02);
+            const double fraction = frames - std::floor (frames);
+            delay.resize (static_cast<std::size_t> (frames));
+            allpass = (1.0 - fraction) / (1.0 + fraction);
+            feedback = 0.99 * std::clamp (config.combFeedback, -1.0, 1.0);
+        }
+        else if (type == FilterType::Saturation || type == FilterType::Wavefolder)
+        {
+            drive = std::exp2 (4.0 * unit (config.drive, 0.0));
+            envelopeStep = 1.0 - std::exp (-45.0 / sampleRate);
+            dcPole = std::exp (-20.0 * detail::pi / sampleRate);
+        }
+        else if (type >= FilterType::SvLP12 && type <= FilterType::SvHP12)
+        {
+            // The state variable filter limits both the step and the damping near Nyquist.
+            const double normalized = std::log (hz / 20.0) / std::log (750.0);
+            step = std::min (1.26136756,
+                0.00247096 * std::exp (6.629075 * normalized) * 48000.0 / sampleRate);
+            damping = std::min (2.0 - step, 2.0 - 1.9 * resonance);
+        }
+        else if (type == FilterType::BP || type == FilterType::Notch
+                 || (type >= FilterType::SvLP24 && type <= FilterType::SvHP24))
+        {
+            const auto response = type == FilterType::Notch ? Response::Notch
+                : type == FilterType::SvLP24 ? Response::Lowpass
+                : type == FilterType::SvHP24 ? Response::Highpass : Response::Bandpass;
+            const double q = (type == FilterType::Notch ? 0.25 : 0.5) + 9.5 * resonance;
+            first = detail::Biquad (response, angle, q);
+            second = detail::Biquad (response, angle, 0.95);
+        }
+        else if (type == FilterType::LP12 || type == FilterType::LP24
+                 || type == FilterType::HP12 || type == FilterType::HP24)
+        {
+            using Mode = juce::dsp::LadderFilterMode;
+            ladder = std::make_unique<Ladder>();
+            ladder->prepare ({sampleRate, 1, 2});
+            ladder->setMode (type == FilterType::LP12 ? Mode::LPF12
+                : type == FilterType::LP24 ? Mode::LPF24
+                : type == FilterType::HP12 ? Mode::HPF12 : Mode::HPF24);
+            ladder->setResonance (static_cast<float> (resonance));
+            ladder->setDrive (static_cast<float> (1.2 + 8.8 * unit (config.drive, 0.0)));
+            ladder->setCutoffFrequencyHz (static_cast<float> (1.5244 * hz));
+            ladder->reset();
+            ladder->updateSmoothers();
+        }
+    }
+
+    struct History
+    {
+        detail::Biquad::History first, second, hp, lp;
+        double low = 0.0, band = 0.0, previous = 0.0, envelope = 0.0, dc = 0.0;
+        std::array<double, 13> shaper {};
+    };
+
+    double tone (double input, History& state) const noexcept
+    {
+        return toneLP.process (toneHP.process (input, state.hp), state.lp);
+    }
+
+    double shape (double input, History& state) const noexcept
+    {
+        // The shaper follows the absolute input. A DC blocker removes the steady bias.
+        state.envelope += envelopeStep * (std::abs (input) - state.envelope);
+        const double biased = drive * input + 1.38 * config.waveshaperBias * state.envelope;
+        const double shaped = config.type == FilterType::Saturation ? std::tanh (biased) : fold (biased);
+        constexpr std::array<double, 13> lowpass {
+            0.0, -0.000068, 0.001568, -0.013262, -0.038858, 0.169857, 0.515468,
+            0.385156, 0.019040, -0.042570, 0.002738, 0.000791, -0.000157
+        };
+        double output = 0.0;
+        for (auto i = lowpass.size() - 1; i > 0; --i)
+        {
+            state.shaper[i] = state.shaper[i - 1];
+            output += lowpass[i] * state.shaper[i];
+        }
+        state.shaper[0] = shaped;
+        const double high = output - state.previous + dcPole * state.dc;
+        state.previous = output;
+        state.dc = detail::cleanSample (high);
+        return config.waveshaperLevel * high;
+    }
+
+    double filter (double input, std::size_t channel, History& state) noexcept
+    {
+        switch (config.type)
+        {
+            case FilterType::LP12: case FilterType::LP24:
+            case FilterType::HP12: case FilterType::HP24:
+                return ladder->processSample (finiteSample (input), channel);
+            case FilterType::SvLP12: case FilterType::SvBP12: case FilterType::SvHP12:
+            {
+                state.low += step * state.band;
+                const double high = input - state.low - damping * state.band;
+                state.band += step * high;
+                return config.type == FilterType::SvLP12 ? state.low
+                    : config.type == FilterType::SvBP12 ? 2.0 * state.band : high;
+            }
+            case FilterType::BP: case FilterType::Notch:
+                return first.process (input, state.first);
+            case FilterType::SvLP24: case FilterType::SvBP24: case FilterType::SvHP24:
+                return second.process (first.process (input, state.first), state.second)
+                    * (config.type == FilterType::SvBP24 ? 0.684 : 1.0);
+            case FilterType::Comb:
+            {
+                auto& tap = delay[write][channel];
+                const double past = allpass * tap + state.previous;
+                state.previous = tap - allpass * past;
+                tap = input + feedback * past;
+                return input + config.combMix * past;
+            }
+            case FilterType::Saturation: case FilterType::Wavefolder:
+                return shape (input, state);
+        }
+        return input;
+    }
+
+    float process (float sample, std::size_t channel) noexcept
+    {
+        auto& state = history[channel];
+        const double dry = finiteValue (sample);
+        double wet = config.toneEnabled && ! config.tonePost ? tone (dry, state) : dry;
+        wet = filter (wet, channel, state);
+        if (config.toneEnabled && config.tonePost)
+            wet = tone (wet, state);
+        return finiteSample (dry + mix * (wet - dry));
+    }
+
+    void processBlock (float* left, float* right, std::size_t frames) noexcept
+    {
+        for (std::size_t frame = 0; frame < frames; ++frame)
+        {
+            left[frame] = process (left[frame], 0);
+            right[frame] = process (right[frame], 1);
+            if (! delay.empty() && ++write == delay.size())
+                write = 0;
+        }
+    }
+
+    void reset() noexcept
+    {
+        history = {};
+        write = 0;
+        if (ladder)
+            ladder->reset();
+        std::fill (delay.begin(), delay.end(), std::array<double, 2> {});
+    }
+
+    FilterConfig config;
+    double mix, step = 0.0, damping = 0.0, drive = 1.0, feedback = 0.0;
+    double allpass = 0.0, envelopeStep = 0.0, dcPole = 0.0;
+    std::unique_ptr<Ladder> ladder;
+    detail::Biquad first, second, toneHP, toneLP;
+    std::array<History, 2> history {};
+    std::vector<std::array<double, 2>> delay;
+    std::size_t write = 0;
+};
+
 struct SlotState
 {
     EffectType type = EffectType::Empty;
     bool enabled = false;
     UtilityGainState utility;
-    double dryWet = 1.0;
     std::unique_ptr<BitcrusherState> bitcrusher;
     std::unique_ptr<SimpleDistortionState> simpleDistortion;
     std::unique_ptr<EqualizerState> equalizer;
@@ -2391,10 +2573,7 @@ struct SlotState
     std::unique_ptr<ChorusState> chorus;
     std::unique_ptr<RoomReverbState> roomReverb;
     std::unique_ptr<BigReverbState> bigReverb;
-    std::unique_ptr<FilterProcessor> filter;
-    bool combFilter = false;
-    std::array<detail::Biquad, 2> combTone;
-    std::array<detail::Biquad::History, 4> combToneHistory {};
+    std::unique_ptr<RackFilter> filter;
     std::unique_ptr<DelayState> delay;
     std::unique_ptr<GrainDelayState> grainDelay;
     std::unique_ptr<FlangerState> flanger;
@@ -2442,23 +2621,8 @@ struct SlotState
                 bigReverb = std::make_unique<BigReverbState> (sampleRate, config.bigReverb);
                 break;
             case EffectType::Filter:
-            {
-                auto filterConfig = config.filter.filter;
-                filterConfig.enabled = true;
-                filter = std::make_unique<FilterProcessor> (filterConfig, sampleRate);
-                combFilter = filterConfig.type == FilterType::Comb;
-                if (combFilter)
-                {
-                    combTone[0] = detail::Biquad (
-                        detail::BiquadResponse::Peaking,
-                        detail::frequencyAngle (70.0, sampleRate), 1.414, -2.0);
-                    combTone[1] = detail::Biquad (
-                        detail::BiquadResponse::Peaking,
-                        detail::frequencyAngle (17000.0, sampleRate), 1.414, 8.0);
-                }
-                dryWet = unit (config.filter.dryWet, 1.0);
+                filter = std::make_unique<RackFilter> (config.filter, sampleRate);
                 break;
-            }
             case EffectType::SimpleDelay:
             case EffectType::ModelDelay:
                 delay = std::make_unique<DelayState> (config, sampleRate);
@@ -2534,26 +2698,7 @@ struct SlotState
                 bigReverb->process (left, right, frames);
                 break;
             case EffectType::Filter:
-                for (std::size_t frame = 0; frame < frames; ++frame)
-                {
-                    const auto dryLeft = left[frame];
-                    const auto dryRight = right[frame];
-                    filter->processBlock (left + frame, right + frame, 1);
-                    if (combFilter)
-                    {
-                        for (std::size_t tone = 0; tone < combTone.size(); ++tone)
-                        {
-                            left[frame] = static_cast<float> (combTone[tone].process (
-                                left[frame], combToneHistory[tone * 2]));
-                            right[frame] = static_cast<float> (combTone[tone].process (
-                                right[frame], combToneHistory[tone * 2 + 1]));
-                        }
-                    }
-                    left[frame] = finiteSample (
-                        (1.0 - dryWet) * dryLeft + dryWet * left[frame]);
-                    right[frame] = finiteSample (
-                        (1.0 - dryWet) * dryRight + dryWet * right[frame]);
-                }
+                filter->processBlock (left, right, frames);
                 break;
             case EffectType::SimpleDelay:
             case EffectType::ModelDelay:
@@ -2602,7 +2747,6 @@ struct SlotState
             bigReverb->reset();
         if (filter)
             filter->reset();
-        combToneHistory = {};
         if (delay)
             delay->reset();
         if (grainDelay)
