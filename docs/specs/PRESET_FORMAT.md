@@ -132,12 +132,29 @@ These mappings retain the raw number. `N` is the original source number from 1 t
 
 | Original format | Stored ID | Current ID | Suffixes |
 | --- | --- | --- | --- |
-| `2.0.6` through `2.0.8` | `Source N Oscillator S` | `Source N Wavetable S` | `Pulse Width`, `Detune`, `Symmetry`, `Stereo Spread`, `Unison` |
-| `2.0.6` through `2.0.8` | `Source N Oscillator Wavetable S` | `Source N Wavetable S` | `Morph`, `Position` |
-| `2.0.6` through `2.0.8` | `Effect N Reverb2 Mix` | `Effect N Big Reverb Dry / Wet` | None |
-| `2.0.6` through `2.0.8` | `Effect N Reverb2 S` | `Effect N Big Reverb S` | `Room Size`, `Decay`, `Density`, `Damping Gain`, `Damping Frequency`, `Pre Delay`, `Early Gain`, `Late Gain`, `Stereo Width` |
+| `2.0.6` through `2.0.8` | `Source N Oscillator S` | `Source N Wavetable S` | `Pulse Width`, `Detune`, `Symmetry`, `Stereo Spread`, `Unison`, `Wavetable Position` to `Position`, `Wavetable Morph` to `Morph` |
+| `2.0.6` through `2.0.8` | `Effect N Distortion S` | `Effect N Simple Distortion S` | `Drive`, `Bass`, `Tone`, `Fuzz`, `Bite`, `Blend` to `Dry / Wet`, `Level` |
+| `2.0.6` through `2.0.8` | `Effect N Distortion 2 S` | `Effect N Model Distortion S` | `Drive`, `Kind`, `Low Cut`, `High Cut`, `Input Gain`, `Output Gain`, `Mix` to `Dry / Wet` |
+| `2.0.6` through `2.0.8` | `Effect N Chorus S` | `Effect N Chorus S` | `Wet` to `Dry / Wet`, `Width` to `Stereo Width` |
+| `2.0.6` through `2.0.8` | `Effect N Delay2 S` | `Effect N Model Delay S` | `Drive`, `Feedback`, `HPF Frequency`, `Input Gain`, `LPF Frequency`, `Mix` to `Dry / Wet`, `Model`, `Ping Pong Enabled`, `Slew`, `Tone`, `Width`, `XFeedback` to `Crossover` |
+| `2.0.6` through `2.0.8` | `Effect N Reverb S` | `Effect N Room Reverb S` | `Wet` to `Dry / Wet`, `Pre Delay` to `Delay`, `Size`, `Damping` |
+| `2.0.6` through `2.0.8` | `Effect N Reverb2 S` | `Effect N Big Reverb S` | `Room Size`, `Decay`, `Density`, `Damping Gain`, `Damping Frequency`, `Pre Delay`, `Early Gain`, `Late Gain`, `Stereo Width`, `Mix` to `Dry / Wet` |
+| `2.0.6` through `2.0.8` | `Effect N Compressor S` | `Effect N Compressor S` | `Mix` to `Dry / Wet` |
+| `2.0.6` through `2.0.9` | `Modifier N S` | `Math N S` | `Mode`, `Quantise Resolution`, `Source 1 Amount`, `Source 2 Amount`, `Scale Factor`, `Lag Amount` |
 
-For example, `Reverb2 Mix` at zero keeps the Big Reverb output dry. A default wet level changes that sound. The [existing position fallback](SYNTH_ENGINE.md#route-and-modulate-sound) still applies to current files. [#283](https://github.com/sabbour/solstice/issues/283) owns the full version map and the evidence for each changed name and absent setting. An unlisted name does not authorize a prefix substitution.
+The [structural defaults](../../src/preset/StructuralDefaults.inc) and the 2.0.11 schema own each current default. Formats `2.0.6` and `2.0.7` use the following active-slot defaults instead. Format `2.0.8` uses the current defaults. A `2.0.6` or `2.0.7` upgrade inserts only these exceptions. Other absent aliases stay absent and use the current default.
+
+| Effect type | Current field | Old default |
+| --- | --- | ---: |
+| `Simple Distortion` | `Bite`, `Drive`, `Fuzz`, `Level` | `0`, `0.5`, `0.6`, `0.2` |
+| `Chorus` | `Dry / Wet` | `0.5` |
+| `Model Delay` | `Slew`, `Tone`, `Width` | `0`, `0.1`, `0` |
+| `Room Reverb` | `Damping`, `Delay`, `Size`, `Dry / Wet` | `0.5`, `0`, `0.5`, `0.5` |
+| `Big Reverb` | `Decay`, `Density`, `Damping Gain`, `Damping Frequency`, `Pre Delay`, `Early Gain`, `Late Gain`, `Stereo Width`, `Dry / Wet` | `0.5` for each |
+| `Compressor` | `Dry / Wet` | `0.5` |
+| `Model Distortion` | `Drive`, `Input Gain`, `Kind`, `Dry / Wet`, `Output Gain` | `0.1`, `1`, `0`, `0.5`, `0.7` |
+
+For example, `Reverb2 Mix` at zero keeps the Big Reverb output dry. A current-format field takes priority. A 2.0.10 file has no legacy field aliases. A 2.0.11 file receives no import additions and keeps its current runtime behavior. An unlisted name does not authorize a prefix substitution.
 
 #### Repeated Math records
 

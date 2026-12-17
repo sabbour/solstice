@@ -2354,6 +2354,67 @@ TEST_CASE("the compiler configures six source slots that each reach the mix")
     }
 }
 
+TEST_CASE("the compiler applies legacy source aliases only through the versioned upgrade")
+{
+    const GeneratedAssets assets;
+    const auto base = *graphDocument()->bytes();
+    const auto compileOlder = [&] (std::string bytes)
+    {
+        bytes = replaceOnce(bytes, "version=\"2.0.11\"", "version=\"2.0.8\"");
+        const auto parsed = preset::parse(std::move(bytes));
+        REQUIRE(parsed.document);
+        const auto upgraded = preset::upgradeTo2011(*parsed.document);
+        REQUIRE(upgraded.valid());
+        return compileRuntimePreset(*upgraded.document, assets);
+    };
+    const auto detuneLine =
+        "<PARAM id=\"Source 1 Wavetable Detune\" value=\"0.75\"/>";
+    const auto legacyLine =
+        "<PARAM id=\"Source 1 Oscillator Detune\" value=\"0.25\"/>";
+
+    auto prioritized = base;
+    prioritized = replaceOnce(prioritized, "</EQUATOR_PRESET>",
+        "  " + std::string(legacyLine) + "\r\n</EQUATOR_PRESET>");
+    const auto currentWins = compileOlder(std::move(prioritized));
+    REQUIRE(currentWins.preset);
+    CHECK(currentWins.preset->sources[0].config.wavetableDetune == 0.75F);
+
+    auto legacy = replaceOnce(base, detuneLine, legacyLine);
+    const auto alias = compileOlder(std::move(legacy));
+    REQUIRE(alias.preset);
+    CHECK(alias.preset->sources[0].config.wavetableDetune == 0.25F);
+
+    const auto missing = compileOlder(replaceOnce(base, detuneLine, ""));
+    REQUIRE(missing.preset);
+    CHECK(missing.preset->sources[0].config.wavetableDetune == 0.1F);
+
+    auto currentFormat = replaceOnce(base, detuneLine, legacyLine);
+    const auto currentParsed = preset::parse(std::move(currentFormat));
+    REQUIRE(currentParsed.valid());
+    const auto current = compileRuntimePreset(*currentParsed.document, assets);
+    REQUIRE(current.preset);
+    CHECK(current.preset->sources[0].config.wavetableDetune == 0.1F);
+}
+
+TEST_CASE("the compiler reads materialized older effect defaults")
+{
+    auto base = graphEffect(*graphDocument(), 2, preset::EffectType::SimpleDist);
+    auto bytes = *base->bytes();
+    bytes = replaceOnce(bytes, "version=\"2.0.11\"", "version=\"2.0.6\"");
+    const auto drive =
+        "<PARAM id=\"Effect 2 Simple Distortion Drive\" value=\"0.2000000029802322\"/>";
+    bytes = replaceOnce(bytes, drive, "");
+    bytes = replaceOnce(bytes, "<PARAM id=\"Effect 2 Type\" value=\"2.0\"/>",
+        "<PARAM id=\"Effect 2 Type\" value=\"2\"/>");
+    const auto parsed = preset::parse(std::move(bytes));
+    REQUIRE(parsed.document);
+    const auto upgraded = preset::upgradeTo2011(*parsed.document);
+    REQUIRE(upgraded.valid());
+    const auto compiled = compileRuntimePreset(*upgraded.document, GeneratedAssets {});
+    REQUIRE(compiled.preset);
+    CHECK(compiled.preset->effects.slots[1].simpleDistortion.drive == 0.5F);
+}
+
 TEST_CASE("the compiler applies the shared Amp Envelope to all six sources")
 {
     const GeneratedAssets assets;

@@ -238,7 +238,8 @@ TEST_CASE("all named built-in tables have stable distinct cycles without a catal
 {
     synth::LocalAssetResolver resolver({}, {});
     std::vector<const synth::DecodedWavetable*> tables;
-    for (const char* id : {"sine", "sawtooth", "square", "triangle", "pulse", "digital_12"})
+    for (const char* id : {"sine", "sawtooth", "square", "triangle", "pulse", "digital_4",
+        "digital_8", "digital_9", "digital_12", "digital_19", "digital_21", "digital_22"})
     {
         INFO(id);
         const auto* table = resolver.resolveWavetable(id);
@@ -250,7 +251,7 @@ TEST_CASE("all named built-in tables have stable distinct cycles without a catal
             [](float sample) { return std::abs(sample) > 0.01F; }));
         tables.push_back(table);
     }
-    REQUIRE(tables.size() == 6);
+    REQUIRE(tables.size() == 12);
     CHECK(tables[0]->samples.at(tables[0]->cycleLength / 4) == doctest::Approx(1.0));
     CHECK(tables[0]->samples.at(3 * tables[0]->cycleLength / 4) == doctest::Approx(-1.0));
     for (std::size_t left = 0; left < tables.size(); ++left)
@@ -260,6 +261,13 @@ TEST_CASE("all named built-in tables have stable distinct cycles without a catal
     CHECK(resolver.resolveWavetable("Square") == nullptr);
     CHECK(resolver.resolveWavetable("pulse ") == nullptr);
     CHECK(resolver.resolveWavetable("digital_13") == nullptr);
+    for (const char* id : {"Analog - Pro-1 Hard Sync", "Cyberentix", "Hard-to-Comb"})
+    {
+        const auto* silent = resolver.resolveWavetable(id);
+        REQUIRE(silent != nullptr);
+        CHECK(std::all_of(silent->samples.begin(), silent->samples.end(),
+            [](float sample) { return sample == 0.0F; }));
+    }
 }
 
 TEST_CASE("a region that extends past its sample stops at the last decoded frame")
