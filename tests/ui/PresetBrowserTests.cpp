@@ -4,9 +4,11 @@
 #include "components/IconButton.h"
 #include "components/ListRow.h"
 #include "components/StatusBadge.h"
+#include "components/TextLine.h"
 #include "editor/PresetBrowserFixture.h"
 #include "panels/PresetBrowserPage.h"
 #include "shell/AppShell.h"
+#include "theme/SolsticeTheme.h"
 
 #include <algorithm>
 #include <cmath>
@@ -472,4 +474,54 @@ TEST_CASE("A pack tile shows its cover art, and a pack with no art shows the emp
     };
     CHECK(wellCentre(find(fixture.page, "browser.pack.Art Pack")) == juce::Colours::red);
     CHECK(wellCentre(find(fixture.page, "browser.pack.Plain Pack")) != juce::Colours::red);
+}
+
+TEST_CASE("A selected Soundpack tile with no library rows says that its files stay outside the library")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    Fixture fixture("browser");
+    const auto emptyLabel = [&fixture]() -> ui::TextLine&
+    {
+        for (auto* child : find(fixture.page, "browser.list").getChildren())
+            if (auto* line = dynamic_cast<ui::TextLine*>(child))
+                return *line;
+        FAIL("no empty label");
+        throw;
+    };
+
+    auto model = fixture.page.model();
+    const auto rows = model.library.rows;
+    model.library.query = {};
+    model.library.query.collections = { "Cinematic Soundscapes Vol 2" };
+    model.library.packs = { { "Cinematic Soundscapes Vol 2", {}, true, { "2f1c" }, 0 } };
+    model.library.rows.clear();
+    fixture.page.setModel(model);
+    auto& label = emptyLabel();
+    CHECK(label.isVisible());
+    CHECK(label.getText()
+          == "Cinematic Soundscapes Vol 2 has no presets in the library. Soundpack files stay outside the library.");
+    // The message wraps to two lines and keeps the type size.
+    const auto type = ui::font(ui::tokens::type::detail);
+    juce::GlyphArrangement wrapped;
+    wrapped.addJustifiedText(type, label.getText(), 0.0f, 0.0f, static_cast<float>(label.getWidth()),
+                             juce::Justification::centred);
+    CHECK(wrapped.getBoundingBox(0, -1, true).getHeight() <= type.getHeight() * 2.0f + 1.0f);
+    CHECK(type.getHeight() * 2.0f <= static_cast<float>(label.getHeight()));
+
+    auto both = model;
+    both.library.packs.push_back({ "Glass Pack", {}, true, { "9a0b" }, 0 });
+    both.library.query.collections.push_back("Glass Pack");
+    fixture.page.setModel(both);
+    CHECK(label.getText()
+          == "The selected packs have no presets in the library. Soundpack files stay outside the library.");
+
+    // Search can hide the rows of a tile that has library rows.
+    model.library.packs.front().libraryRows = 2;
+    fixture.page.setModel(model);
+    CHECK(label.isVisible());
+    CHECK(label.getText() == "No presets match the filters.");
+
+    model.library.rows = rows;
+    fixture.page.setModel(model);
+    CHECK_FALSE(label.isVisible());
 }

@@ -13,6 +13,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
 #include <system_error>
 
 #pragma comment(lib, "gdiplus.lib")
@@ -153,24 +154,36 @@ std::optional<std::filesystem::path> manifestIn(const std::filesystem::path& pac
     return *std::min_element(manifests.begin(), manifests.end());
 }
 
-bool hasEquatorPreset(const juce::XmlElement& manifest)
+bool equatorEngine(const juce::XmlElement& preset)
+{
+    const auto engine = preset.getStringAttribute("engine");
+    return engine == "Equator" || engine == "Equator2";
+}
+
+// Returns true when the manifest has an Equator or Equator2 preset, and adds
+// the valid UUIDs of these presets to uuids.
+bool readEquatorPresets(const juce::XmlElement& manifest, std::vector<std::string>& uuids)
 {
     bool found = false;
     std::function<void(const juce::XmlElement&)> visit = [&](const juce::XmlElement& element) {
         for (const auto* child : element.getChildIterator())
         {
-            if (found)
-                return;
             if (child->hasTagName("Preset"))
             {
-                const auto engine = child->getStringAttribute("engine");
-                found = engine == "Equator" || engine == "Equator2";
+                if (!equatorEngine(*child))
+                    continue;
+                found = true;
+                const auto uuid = child->getStringAttribute("uuid").trim().toLowerCase();
+                if (uuid.length() == 32 && uuid.containsOnly("0123456789abcdef"))
+                    uuids.push_back(uuid.toStdString());
             }
             else
                 visit(*child);
         }
     };
     visit(manifest);
+    std::sort(uuids.begin(), uuids.end());
+    uuids.erase(std::unique(uuids.begin(), uuids.end()), uuids.end());
     return found;
 }
 
@@ -185,13 +198,15 @@ std::optional<ui::PackTileModel> readPack(const std::filesystem::path& pack)
         return std::nullopt;
 
     const auto xml = juce::parseXML(juce::File(juce::String(manifest->wstring().c_str())));
-    if (xml == nullptr || !xml->hasTagName("SoundPack") || !hasEquatorPreset(*xml))
+    if (xml == nullptr || !xml->hasTagName("SoundPack"))
+        return std::nullopt;
+    ui::PackTileModel tile;
+    if (!readEquatorPresets(*xml, tile.presetUuids))
         return std::nullopt;
     const auto name = xml->getStringAttribute("name").trim();
     if (name.isEmpty())
         return std::nullopt;
 
-    ui::PackTileModel tile;
     tile.name = name.toStdString();
     tile.soundpack = true;
     if (const auto* cover = xml->getChildByName("CoverArt"))
