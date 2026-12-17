@@ -2064,6 +2064,8 @@ RenderResult renderRackBeforePostGain (
     const synth::EffectRackConfig& config, RenderResult input)
 {
     synth::EffectRack rack (config, input.sampleRate);
+    const bool mixed = config.routing == synth::EffectRouting::Mixed
+        || config.routing == synth::EffectRouting::MixedFeedback;
     synth::StereoBlock fx1, fx2;
     for (std::size_t start = 0; start < input.frames; start += blockSize)
     {
@@ -2080,11 +2082,9 @@ RenderResult renderRackBeforePostGain (
         for (std::size_t frame = 0; frame < count; ++frame)
         {
             input.interleavedSamples[(start + frame) * 2]
-                = config.routing == synth::EffectRouting::Mixed
-                    ? fx2.left[frame] : fx1.left[frame];
+                = mixed ? fx2.left[frame] : fx1.left[frame];
             input.interleavedSamples[(start + frame) * 2 + 1]
-                = config.routing == synth::EffectRouting::Mixed
-                    ? fx2.right[frame] : fx1.right[frame];
+                = mixed ? fx2.right[frame] : fx1.right[frame];
         }
     }
     return input;
@@ -2936,6 +2936,8 @@ RenderResult renderEffectRack (
         std::vector<float> (input.interleavedSamples.size())};
     std::array<std::array<float, blockSize>, 4> lanes {};
     synth::EffectRack rack (config, input.sampleRate);
+    const bool mixed = config.routing == synth::EffectRouting::Mixed
+        || config.routing == synth::EffectRouting::MixedFeedback;
     for (std::size_t start = 0; start < input.frames; start += blockSize)
     {
         const auto count = std::min (blockSize, input.frames - start);
@@ -2948,10 +2950,8 @@ RenderResult renderEffectRack (
         std::fill (lanes[3].begin(), lanes[3].end(), 0.0F);
         rack.processBlock (
             lanes[0].data(), lanes[1].data(), lanes[2].data(), lanes[3].data(), count);
-        const auto& outLeft =
-            config.routing == synth::EffectRouting::Mixed ? lanes[2] : lanes[0];
-        const auto& outRight =
-            config.routing == synth::EffectRouting::Mixed ? lanes[3] : lanes[1];
+        const auto& outLeft = mixed ? lanes[2] : lanes[0];
+        const auto& outRight = mixed ? lanes[3] : lanes[1];
         for (std::size_t frame = 0; frame < count; ++frame)
         {
             result.interleavedSamples[2 * (start + frame)] = outLeft[frame];

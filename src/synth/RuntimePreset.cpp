@@ -266,8 +266,10 @@ bool hasSend (const RuntimePreset& preset, std::size_t index, bool soloActive) n
             return false;
         if (input == 2 || preset.effects.bypass)
             return true;
+        const bool mixed = preset.effects.routing == EffectRouting::Mixed
+            || preset.effects.routing == EffectRouting::MixedFeedback;
         return ! laneMuted (input)
-            && (input != 0 || preset.effects.routing != EffectRouting::Mixed || ! laneMuted (1));
+            && (input != 0 || ! mixed || ! laneMuted (1));
     };
     const auto sourceSendCanSound = [&preset, index] (std::size_t bus)
     {
@@ -1143,8 +1145,14 @@ void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
         effects.routing = EffectRouting::Mixed;
     else if (routing == 1.0)
         effects.routing = EffectRouting::Parallel;
+    else if (routing == 2.0)
+        effects.routing = EffectRouting::MixedFeedback;
+    else if (routing == 3.0)
+        effects.routing = EffectRouting::ParallelFeedback;
     else
         result.diagnostics.push_back ({RuntimePresetError::UnsupportedEffectRouting, 0, {}});
+    effects.feedback = static_cast<float> (std::clamp (
+        number (parameters, "Effect Routing Feedback"), 0.0, 1.0));
 
     for (std::size_t i = 0; i < effects.slots.size(); ++i)
     {

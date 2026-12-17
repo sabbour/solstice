@@ -453,6 +453,144 @@ TEST_CASE("Mixed sends the processed FX 1 signal to FX 2 without a direct copy")
     }
 }
 
+TEST_CASE("feedback routing conditions stereo lanes and returns after 140 samples")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::ParallelFeedback;
+    config.feedback = 0.5F;
+    LaneBuffer<384> lanes;
+    lanes.fx1Left[0] = 0.25F;
+    lanes.fx1Right[0] = -0.125F;
+    const auto expectedLeftInput = lanes.fx1Left;
+    const auto expectedRightInput = lanes.fx1Right;
+    EffectRack rack (config, 48000.0);
+    rack.processBlock (
+        lanes.fx1Left.data(), lanes.fx1Right.data(),
+        lanes.fx2Left.data(), lanes.fx2Right.data(), lanes.fx1Left.size());
+
+    constexpr std::size_t delayFrames = 140;
+    constexpr double rate = 48000.0;
+    const double envelopeCoefficient =
+        -std::expm1 (-1.0 / (0.010 * rate));
+    std::array<std::array<float, delayFrames>, 2> delay {};
+    std::array<double, 2> envelopes {};
+    std::size_t write = 0;
+    for (std::size_t frame = 0; frame < lanes.fx1Left.size(); ++frame)
+    {
+        for (std::size_t channel = 0; channel < 2; ++channel)
+        {
+            const auto input = channel == 0
+                ? static_cast<double> (expectedLeftInput[frame])
+                : static_cast<double> (expectedRightInput[frame]);
+            const double sample = input + 0.5 * delay[channel][write];
+            auto& envelope = envelopes[channel];
+            envelope += envelopeCoefficient * (std::abs (sample) - envelope);
+            const auto expected = static_cast<float> (
+                sample / std::sqrt (
+                    1.0 + 0.3 * sample * sample + 3.0 * envelope * envelope));
+            delay[channel][write] = expected;
+            const auto actual = channel == 0
+                ? lanes.fx1Left[frame] : lanes.fx1Right[frame];
+            CHECK(actual == doctest::Approx (expected).epsilon (1e-6));
+        }
+        if (++write == delayFrames)
+            write = 0;
+    }
+    CHECK(lanes.fx1Left[139] == 0.0F);
+    CHECK(lanes.fx1Left[140] > 0.0F);
+    CHECK(lanes.fx1Right[140] < 0.0F);
+}
+
+TEST_CASE("feedback Mixed routes FX 1 after feedback and Parallel keeps its return")
+{
+    for (const auto routing : {
+             EffectRouting::MixedFeedback, EffectRouting::ParallelFeedback})
+    {
+        CAPTURE(static_cast<int> (routing));
+        EffectRackConfig config;
+        config.routing = routing;
+        config.feedback = 0.5F;
+        LaneBuffer<160> lanes;
+        lanes.fx1Left[0] = 0.25F;
+        lanes.fx1Right[0] = -0.125F;
+        lanes.fx2Left.fill (0.1F);
+        lanes.fx2Right.fill (-0.05F);
+        EffectRack rack (config, 48000.0);
+        rack.processBlock (
+            lanes.fx1Left.data(), lanes.fx1Right.data(),
+            lanes.fx2Left.data(), lanes.fx2Right.data(), lanes.fx1Left.size());
+        const auto conditioned = static_cast<float> (
+            0.25 / std::sqrt (
+                1.0 + 0.3 * 0.25 * 0.25
+                + 3.0 * std::pow (
+                    -std::expm1 (-1.0 / (0.010 * 48000.0)) * 0.25, 2.0)));
+        if (routing == EffectRouting::MixedFeedback)
+        {
+            CHECK(lanes.fx1Left.front() == 0.0F);
+            CHECK(lanes.fx1Right.front() == 0.0F);
+            CHECK(lanes.fx2Left.front()
+                  == doctest::Approx (0.1F + conditioned).epsilon (1e-6));
+            CHECK(lanes.fx2Left[140] != 0.1F);
+        }
+        else
+        {
+            CHECK(lanes.fx1Left.front()
+                  == doctest::Approx (conditioned).epsilon (1e-6));
+            CHECK(lanes.fx2Left.front() == 0.1F);
+            CHECK(lanes.fx2Left[140] == 0.1F);
+            CHECK(lanes.fx1Left[140] != 0.0F);
+        }
+    }
+}
+
+TEST_CASE("feedback delay is reset and independent of block splits")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::ParallelFeedback;
+    config.feedback = 0.75F;
+    std::array<float, 640> inputLeft {}, inputRight {}, continuousLeft, continuousRight;
+    std::array<float, 640> splitLeft {}, splitRight {};
+    std::array<float, 640> resetLeft, resetRight;
+    inputLeft[0] = 0.25F;
+    inputRight[0] = -0.1F;
+    inputLeft[311] = -0.2F;
+    inputRight[411] = 0.15F;
+    continuousLeft = inputLeft;
+    continuousRight = inputRight;
+    EffectRack continuous (config, 48000.0);
+    std::array<float, 640> continuousOtherLeft {}, continuousOtherRight {};
+    continuous.processBlock (
+        continuousLeft.data(), continuousRight.data(),
+        continuousOtherLeft.data(), continuousOtherRight.data(),
+        continuousLeft.size());
+    EffectRack split (config, 48000.0);
+    splitLeft = inputLeft;
+    splitRight = inputRight;
+    std::array<float, 640> splitOtherLeft {}, splitOtherRight {};
+    for (const auto start : {0, 97, 233, 511})
+    {
+        const auto end = start == 0 ? 97 : start == 97 ? 233
+            : start == 233 ? 511 : static_cast<int> (splitLeft.size());
+        split.processBlock (
+            splitLeft.data() + start, splitRight.data() + start,
+            splitOtherLeft.data() + start, splitOtherRight.data() + start,
+            static_cast<std::size_t> (end - start));
+    }
+    CHECK(splitLeft == continuousLeft);
+    CHECK(splitRight == continuousRight);
+
+    split.reset();
+    resetLeft = inputLeft;
+    resetRight = inputRight;
+    std::fill (splitOtherLeft.begin(), splitOtherLeft.end(), 0.0F);
+    std::fill (splitOtherRight.begin(), splitOtherRight.end(), 0.0F);
+    split.processBlock (
+        resetLeft.data(), resetRight.data(),
+        splitOtherLeft.data(), splitOtherRight.data(), resetLeft.size());
+    CHECK(resetLeft == continuousLeft);
+    CHECK(resetRight == continuousRight);
+}
+
 TEST_CASE("effects bypass leaves both lane buffers unchanged")
 {
     EffectRackConfig config;

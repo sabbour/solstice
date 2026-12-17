@@ -549,6 +549,105 @@ class ParityRunTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "within the campaign"):
             parity_run.validate_campaign(changed_reference)
 
+    def test_routing_and_filter_campaigns_bind_frozen_inputs_and_pairs(self):
+        source = json.loads(CAMPAIGN_42.read_text(encoding="utf-8"))
+        groups = (
+            (
+                parity_run.EXPECTED_FILTER_CASE_IDS,
+                parity_run.EXPECTED_FILTER_ANCHORS,
+                parity_run.EXPECTED_FILTER_STATUS_COUNTS,
+                parity_run.EXPECTED_FILTER_PAIR_COUNT,
+            ),
+            (
+                parity_run.EXPECTED_ROUTING_CASE_IDS,
+                parity_run.EXPECTED_ROUTING_ANCHORS,
+                parity_run.EXPECTED_ROUTING_STATUS_COUNTS,
+                parity_run.EXPECTED_ROUTING_PAIR_COUNT,
+            ),
+        )
+        for ids, anchor_schedule, status_counts, pair_count in groups:
+            campaign = copy.deepcopy(source)
+            campaign["cases"] = [
+                copy.deepcopy(case)
+                for case_id in ids
+                for case in source["cases"]
+                if case["id"] == case_id
+            ]
+            for case in campaign["cases"]:
+                if ids == parity_run.EXPECTED_FILTER_CASE_IDS:
+                    case["status"] = "metric-pass"
+                case["routingFilterClose"] = {
+                    "pass": True,
+                    "strictStatus": (
+                        "silence-pass"
+                        if case["status"] == "silence-pass"
+                        else "metric-pass"
+                    ),
+                    "metrics": [],
+                }
+            campaign["anchors"] = []
+            for number, (_, position) in enumerate(anchor_schedule):
+                anchor = copy.deepcopy(source["anchors"][number])
+                anchor["position"] = position
+                campaign["anchors"].append(anchor)
+            campaign["caseCount"] = len(ids)
+            campaign["statusCounts"] = dict(status_counts)
+            parity_run.validate_campaign(campaign, filtered=True)
+
+            changed_input = copy.deepcopy(campaign)
+            changed_input["cases"][0]["preset"]["sha256"] = "F" * 64
+            with self.assertRaisesRegex(ValueError, "frozen Foundation reference"):
+                parity_run.validate_campaign(changed_input, filtered=True)
+
+            dirty = copy.deepcopy(campaign)
+            dirty["provenance"]["sourceDirty"] = True
+            with self.assertRaisesRegex(ValueError, "clean source tree"):
+                parity_run.validate_campaign(dirty, filtered=True)
+
+            close_failed = copy.deepcopy(campaign)
+            close_failed["cases"][0]["routingFilterClose"]["pass"] = False
+            with self.assertRaisesRegex(ValueError, "accepted close proof"):
+                parity_run.validate_campaign(close_failed, filtered=True)
+
+            entries = []
+            for case in campaign["cases"]:
+                runs = []
+                for number, (equator2, solstice) in enumerate(
+                        zip(case["runs"]["equator2"], case["runs"]["solstice"]), 1):
+                    runs.append({
+                        "run": number,
+                        "equator2TrimmedSha256": equator2["audioSha256"],
+                        "solsticeTrimmedSha256": solstice["audioSha256"],
+                    })
+                entries.append({
+                    "caseId": case["id"],
+                    "kind": "case",
+                    "pairCount": len(runs),
+                    "runs": runs,
+                })
+            for number, anchor in enumerate(campaign["anchors"], 1):
+                runs = [{
+                    "run": run,
+                    "equator2A": f"anchor-{number}-{run}-a.wav",
+                    "solsticeB": f"anchor-{number}-{run}-b.wav",
+                } for run in range(1, len(anchor["runs"]["equator2"]) + 1)]
+                entries.append({
+                    "caseId": f"anchor-wavetable-default-{number}",
+                    "kind": "anchor",
+                    "position": anchor["position"],
+                    "pairCount": len(runs),
+                    "runs": runs,
+                })
+            index = {"campaign": "campaign.json", "cases": entries}
+            parity_run.validate_index(index, campaign, filtered=True)
+            self.assertEqual(index["completedPairs"], pair_count)
+            self.assertEqual(index["wavFileCount"], pair_count * 2)
+
+            incomplete = copy.deepcopy(index)
+            incomplete["cases"][0]["runs"].pop()
+            with self.assertRaisesRegex(ValueError, "pairCount"):
+                parity_run.validate_index(incomplete, campaign, filtered=True)
+
     def test_attack_slope_campaign_keeps_its_amp_envelope_control(self):
         source = json.loads(CAMPAIGN_42.read_text(encoding="utf-8"))
         output = next(

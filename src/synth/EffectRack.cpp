@@ -2942,16 +2942,70 @@ struct EffectRack::State
 {
     State (const EffectRackConfig& config, double sampleRate)
         : rate (sampleRateOrDefault (sampleRate)),
-          bypass (config.bypass), routing (config.routing)
+          bypass (config.bypass), routing (config.routing),
+          feedback (unit (config.feedback, 0.0)),
+          feedbackCoefficient (-std::expm1 (-1.0 / (0.010 * rate)))
     {
         for (std::size_t slot = 0; slot < slots.size(); ++slot)
             slots[slot].configure (config.slots[slot], rate);
+        if (usesFeedback())
+            feedbackDelay.resize (
+                static_cast<std::size_t> (
+                    1 + std::lround (0.0029 * rate)));
+    }
+
+    [[nodiscard]] bool usesMixedRouting() const noexcept
+    {
+        return routing == EffectRouting::Mixed
+            || routing == EffectRouting::MixedFeedback;
+    }
+
+    [[nodiscard]] bool usesFeedback() const noexcept
+    {
+        return routing == EffectRouting::MixedFeedback
+            || routing == EffectRouting::ParallelFeedback;
+    }
+
+    void resetFeedback() noexcept
+    {
+        std::fill (feedbackDelay.begin(), feedbackDelay.end(),
+                   std::array<float, 2> {});
+        feedbackEnvelope = {};
+        feedbackWrite = 0;
+    }
+
+    void conditionFeedbackInput (float& left, float& right) noexcept
+    {
+        const auto delayed = feedbackDelay[feedbackWrite];
+        for (std::size_t channel = 0; channel < delayed.size(); ++channel)
+        {
+            auto& output = channel == 0 ? left : right;
+            const double sample = static_cast<double> (output)
+                + feedback * delayed[channel];
+            feedbackEnvelope[channel] += feedbackCoefficient
+                * (std::abs (sample) - feedbackEnvelope[channel]);
+            output = finiteSample (
+                sample / std::sqrt (
+                    1.0 + 0.3 * sample * sample
+                    + 3.0 * feedbackEnvelope[channel] * feedbackEnvelope[channel]));
+        }
+    }
+
+    void storeFeedbackOutput (float left, float right) noexcept
+    {
+        feedbackDelay[feedbackWrite] = {left, right};
+        if (++feedbackWrite == feedbackDelay.size())
+            feedbackWrite = 0;
     }
 
     std::array<SlotState, 12> slots;
     double rate = 48000.0;
     bool bypass = false;
     EffectRouting routing = EffectRouting::Mixed;
+    double feedback = 0.0, feedbackCoefficient = 0.0;
+    std::array<double, 2> feedbackEnvelope {};
+    std::vector<std::array<float, 2>> feedbackDelay;
+    std::size_t feedbackWrite = 0;
 };
 
 EffectRack::EffectRack (const EffectRackConfig& config, double sampleRate)
@@ -2968,6 +3022,7 @@ void EffectRack::reset() noexcept
 {
     for (auto& slot : state->slots)
         slot.reset();
+    state->resetFeedback();
 }
 
 void EffectRack::adoptUtilityStateFrom (EffectRack& previous) noexcept
@@ -2991,9 +3046,21 @@ void EffectRack::processBlock (float* fx1Left, float* fx1Right, float* fx2Left, 
 {
     if (state->bypass)
         return;
-    for (std::size_t slot = 0; slot < 6; ++slot)
-        state->slots[slot].processBlock (fx1Left, fx1Right, frames, tempoBpm);
-    if (state->routing == EffectRouting::Mixed)
+    if (state->usesFeedback())
+    {
+        for (std::size_t frame = 0; frame < frames; ++frame)
+        {
+            state->conditionFeedbackInput (fx1Left[frame], fx1Right[frame]);
+            for (std::size_t slot = 0; slot < 6; ++slot)
+                state->slots[slot].processBlock (
+                    fx1Left + frame, fx1Right + frame, 1, tempoBpm);
+            state->storeFeedbackOutput (fx1Left[frame], fx1Right[frame]);
+        }
+    }
+    else
+        for (std::size_t slot = 0; slot < 6; ++slot)
+            state->slots[slot].processBlock (fx1Left, fx1Right, frames, tempoBpm);
+    if (state->usesMixedRouting())
         for (std::size_t frame = 0; frame < frames; ++frame)
         {
             fx2Left[frame] = finiteAdd (fx2Left[frame], fx1Left[frame]);

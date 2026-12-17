@@ -270,4 +270,4 @@ Lane tests use all 12 positions, power off, rack bypass, and an independent Dry 
 
 ## Not in this phase
 
-[Effect parity](https://github.com/sabbour/solstice/issues/273) owns the other families and rack-wide proof. [Routing parity](https://github.com/sabbour/solstice/issues/272) owns the two unsupported rack feedback modes. [Modulation parity](https://github.com/sabbour/solstice/issues/274) owns new live source and destination pairs. This phase changes neither the editor layout nor the preset grammar.
+[Effect parity](https://github.com/sabbour/solstice/issues/273) owns the other families and rack-wide proof. [Routing parity](https://github.com/sabbour/solstice/issues/272) owns the two rack feedback modes. [Modulation parity](https://github.com/sabbour/solstice/issues/274) owns new live source and destination pairs. This phase changes neither the editor layout nor the preset grammar.

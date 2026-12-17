@@ -6075,6 +6075,31 @@ TEST_CASE("stateful effects process and reset without audio allocations")
     }
 }
 
+TEST_CASE("feedback rack processes and resets without audio allocations")
+{
+    using solstice::synth::EffectRack;
+    solstice::synth::EffectRackConfig config;
+    config.routing = solstice::synth::EffectRouting::MixedFeedback;
+    config.feedback = 1.0F;
+    config.slots[0] = {
+        solstice::synth::EffectType::UtilityGain, true, 0.5F};
+    std::array<float, 512> fx1Left {}, fx1Right {}, fx2Left {}, fx2Right {};
+    fx1Left[0] = 0.25F;
+    fx1Right[0] = -0.125F;
+    EffectRack rack (config);
+    allocationCount = 0;
+    countAllocations = true;
+    rack.processBlock (
+        fx1Left.data(), fx1Right.data(), fx2Left.data(), fx2Right.data(),
+        fx1Left.size());
+    rack.reset();
+    rack.processBlock (
+        fx1Left.data(), fx1Right.data(), fx2Left.data(), fx2Right.data(),
+        fx1Left.size());
+    countAllocations = false;
+    CHECK(allocationCount == 0);
+}
+
 TEST_CASE("a silent Utility Gain lane does not require its source asset")
 {
     GeneratedAssets assets;
@@ -6119,8 +6144,6 @@ TEST_CASE("a bypassed or zero FX 1 VCA cannot feed FX 2 during Mixed asset reach
 
 TEST_CASE("a silent FX 2 return masks FX 1 assets in Mixed routing")
 {
-    GeneratedAssets assets;
-    assets.available = false;
     auto document = graphDocument (0x01U, "0", "0", "0", {
         {"Source 1 to Filter 1 Mixer Gain", "0"},
         {"Source 1 to FX 1 Mixer Gain", "1"},
@@ -6131,29 +6154,44 @@ TEST_CASE("a silent FX 2 return masks FX 1 assets in Mixed routing")
     });
     document = graphEffect (*document, 7, preset::EffectType::UtilityGain);
     document = graphEdit (*document, "Effect 7 Utility Gain", "0");
-    const auto mixed = compileRuntimePreset (*document, assets);
-    REQUIRE(mixed.preset);
-    CHECK(assets.requests == 0);
-    const auto parallel = compileRuntimePreset (*graphEdit (*document, "Effect Routing Type", "1"), assets);
-    CHECK_FALSE(parallel.preset);
-    CHECK(assets.requests == 1);
+    for (const auto routing : {"0", "2"})
+    {
+        GeneratedAssets assets;
+        assets.available = false;
+        const auto mixed = compileRuntimePreset (
+            *graphEdit (*document, "Effect Routing Type", routing), assets);
+        REQUIRE(mixed.preset);
+        CHECK(assets.requests == 0);
+    }
+    for (const auto routing : {"1", "3"})
+    {
+        GeneratedAssets assets;
+        assets.available = false;
+        const auto parallel = compileRuntimePreset (
+            *graphEdit (*document, "Effect Routing Type", routing), assets);
+        CHECK_FALSE(parallel.preset);
+        CHECK(assets.requests == 1);
+    }
 }
 
-TEST_CASE("the compiler accepts Mixed and Parallel but blocks feedback effect routing")
+TEST_CASE("the compiler accepts all four effect routing modes")
 {
     const GeneratedAssets assets;
-    for (const auto routing : {"0", "1"})
+    for (const auto routing : {"0", "1", "2", "3"})
     {
         CAPTURE(routing);
         const auto compiled = compileRuntimePreset (*graphDocument (0x3FU, "1", "1", "0", {
             {"Effect Routing Type", routing}
         }), assets);
         REQUIRE(compiled.preset);
-        CHECK(compiled.preset->effects.routing
-              == (routing == std::string_view {"0"} ? solstice::synth::EffectRouting::Mixed
-                                                    : solstice::synth::EffectRouting::Parallel));
+        const auto expected = routing == std::string_view {"0"} ? solstice::synth::EffectRouting::Mixed
+            : routing == std::string_view {"1"} ? solstice::synth::EffectRouting::Parallel
+            : routing == std::string_view {"2"} ? solstice::synth::EffectRouting::MixedFeedback
+                                                : solstice::synth::EffectRouting::ParallelFeedback;
+        CHECK(compiled.preset->effects.routing == expected);
+        CHECK(compiled.preset->effects.feedback == doctest::Approx (0.0F));
     }
-    for (const auto routing : {"2", "3", "1.5"})
+    for (const auto routing : {"4", "-1", "1.5"})
     {
         CAPTURE(routing);
         const auto compiled = compileRuntimePreset (*graphDocument (0x3FU, "1", "1", "0", {
@@ -6163,6 +6201,22 @@ TEST_CASE("the compiler accepts Mixed and Parallel but blocks feedback effect ro
         REQUIRE(compiled.diagnostics.size() == 1);
         CHECK(compiled.diagnostics.front().error == RuntimePresetError::UnsupportedEffectRouting);
         CHECK(compiled.diagnostics.front().effectSlot == 0);
+    }
+}
+
+TEST_CASE("the compiler clamps effect routing feedback to a unit gain")
+{
+    const GeneratedAssets assets;
+    for (const auto [raw, expected] : {
+             std::pair {"-1", 0.0F}, std::pair {"0.5", 0.5F}, std::pair {"2", 1.0F}})
+    {
+        CAPTURE(raw);
+        const auto compiled = compileRuntimePreset (*graphDocument (0x3FU, "1", "1", "0", {
+            {"Effect Routing Type", "2"},
+            {"Effect Routing Feedback", raw}
+        }), assets);
+        REQUIRE(compiled.preset);
+        CHECK(compiled.preset->effects.feedback == doctest::Approx (expected));
     }
 }
 
