@@ -1917,6 +1917,28 @@ TEST_CASE("runtime Glide and Press capture values received before note-on")
     CHECK(voice.values.press == doctest::Approx (96.0F / 127.0F));
 }
 
+TEST_CASE("runtime Press resets when the channel releases its last held note")
+{
+    SourceProcessor processor;
+    processor.prepare (48000.0);
+    SourceProcessorConfig config;
+    config.source = SourceType::Sine;
+    processor.configure (config);
+    const std::array<MidiEvent, 4> events {{
+        {MidiEvent::Type::NoteOn, 0, 60, 100, 1},
+        {MidiEvent::Type::ChannelPressure, 1, 0, 0, 1, 0, 127},
+        {MidiEvent::Type::NoteOff, 2, 60, 64, 1},
+        {MidiEvent::Type::NoteOn, 3, 60, 100, 1}
+    }};
+    std::array<float, 8> left {}, right {};
+    processor.processBlock (
+        left.data(), right.data(), left.size(), events.data(), events.size());
+    MpeVoiceSnapshot voice;
+    REQUIRE(processor.voiceSnapshot (1, voice));
+    CHECK(voice.active);
+    CHECK(voice.values.press == 0.0F);
+}
+
 TEST_CASE("historical module connections change downstream audio")
 {
     const GeneratedAssets assets;
