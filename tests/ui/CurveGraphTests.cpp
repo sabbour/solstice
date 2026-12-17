@@ -221,6 +221,106 @@ TEST_CASE("Tab selects the next node and arrow keys move the selected node")
     CHECK(graph.selectedNode() == 1);
 }
 
+TEST_CASE("A bend handle drag previews the bend, sends one commit, and Escape cancels it")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    CurveGraph graph;
+    Recorder recorder;
+    auto model = threeNodes();
+    model.bends = true;
+    model.trace = { { 0.0, 0.2 }, { 1.0, 0.8 } };
+    graph.setModel(model);
+    graph.setEventCallback(recorder.callback());
+    graph.setSize(400, graph.preferredHeight());
+
+    // The handle sits at the middle of the first segment. A half-way value of 0.25 is a bend of 0.5.
+    REQUIRE(graph.hasBendHandle(0));
+    CHECK_FALSE(graph.hasBendHandle(2));
+    CHECK(bendSegment(0.0, 1.0, 0.5, 0.5) == doctest::Approx(0.25));
+    const auto handle = graph.bendHandlePosition(0);
+    CHECK(graph.toGraph(handle).x == doctest::Approx(0.25).epsilon(0.01));
+    CHECK(graph.toGraph(handle).y == doctest::Approx(0.35).epsilon(0.01));
+    const auto target = graph.toLocal({ 0.25, 0.2 + 0.25 * 0.3 });
+    graph.mouseDown(mouseEvent(graph, handle, handle));
+    CHECK(graph.bendSelected());
+    CHECK(graph.selectedNode() == 0);
+    graph.mouseDrag(mouseEvent(graph, target, handle));
+    // The handle follows the shown bend during the drag.
+    CHECK(graph.bendHandlePosition(0).y == doctest::Approx(target.y).epsilon(0.02));
+    graph.mouseUp(mouseEvent(graph, target, handle));
+
+    REQUIRE(recorder.events.size() == 2);
+    CHECK(recorder.events[0].gesture == ControlGesture::Preview);
+    CHECK(recorder.events[1].gesture == ControlGesture::Commit);
+    CHECK(recorder.events[1].change == NodeChange::Bend);
+    CHECK(recorder.events[1].node == 0);
+    CHECK(recorder.events[1].bend == doctest::Approx(0.5).epsilon(0.05));
+    // The graph does not store the committed bend. The owner sends a new model.
+    CHECK(graph.model().nodes[0].bend == 0.0);
+
+    recorder.events.clear();
+    graph.beginBendDrag(1);
+    graph.bendTo(-2.0);
+    CHECK(graph.selectedNodeText() == "Middle bend: -1");
+    CHECK(graph.keyPressed(key(juce::KeyPress::escapeKey)));
+    graph.endDrag();
+    REQUIRE(recorder.events.size() == 2);
+    CHECK(recorder.events[0].bend == -1.0);
+    CHECK(recorder.events[1].gesture == ControlGesture::Cancel);
+    CHECK(recorder.events[1].bend == 0.0);
+}
+
+TEST_CASE("Tab visits each bend handle, and keys change, reset, and divide the bent segment")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    CurveGraph graph;
+    Recorder recorder;
+    auto model = threeNodes();
+    model.bends = true;
+    model.editsNodes = true;
+    model.nodes[1].bend = 0.5;
+    graph.setModel(model);
+    graph.setEventCallback(recorder.callback());
+
+    graph.focusGained(juce::Component::focusChangedByTabKey);
+    CHECK(graph.keyPressed(key(juce::KeyPress::tabKey)));
+    CHECK((graph.selectedNode() == 0 && graph.bendSelected()));
+    CHECK(graph.keyPressed(key(juce::KeyPress::tabKey)));
+    CHECK((graph.selectedNode() == 1 && !graph.bendSelected()));
+    CHECK(graph.keyPressed(key(juce::KeyPress::tabKey)));
+    CHECK(graph.selectedNodeText() == "Middle bend: 0.5");
+    CHECK(graph.keyPressed(key(juce::KeyPress::tabKey)));
+    CHECK(graph.selectedNode() == 2);
+    CHECK_FALSE(graph.keyPressed(key(juce::KeyPress::tabKey)));
+    CHECK(graph.keyPressed(key(juce::KeyPress::tabKey, juce::ModifierKeys::shiftModifier)));
+    CHECK((graph.selectedNode() == 1 && graph.bendSelected()));
+
+    // On a rising segment, Up moves the handle up, so the bend goes down.
+    CHECK(graph.keyPressed(key(juce::KeyPress::upKey)));
+    CHECK(graph.keyPressed(key(juce::KeyPress::downKey, juce::ModifierKeys::shiftModifier)));
+    CHECK(graph.keyPressed(key(juce::KeyPress::homeKey)));
+    // Delete does not remove the node of a selected handle.
+    CHECK(graph.keyPressed(key(juce::KeyPress::deleteKey)));
+    CHECK(graph.keyPressed(key(juce::KeyPress::insertKey)));
+
+    REQUIRE(recorder.events.size() == 4);
+    CHECK(recorder.events[0].bend == doctest::Approx(0.45));
+    CHECK(recorder.events[1].bend == doctest::Approx(0.51));
+    CHECK(recorder.events[2].bend == 0.0);
+    for (std::size_t index = 0; index < 3; ++index)
+        CHECK((recorder.events[index].change == NodeChange::Bend && recorder.events[index].node == 1
+               && recorder.events[index].gesture == ControlGesture::Commit));
+    // Insert puts the new node on the bent line.
+    CHECK(recorder.events[3].change == NodeChange::Add);
+    CHECK(near(recorder.events[3].position, { 0.75, 0.5 + 0.25 * 0.3 }));
+
+    // A graph without bends shows no handle.
+    model.bends = false;
+    graph.setModel(model);
+    CHECK_FALSE(graph.bendSelected());
+    CHECK_FALSE(graph.hasBendHandle(1));
+}
+
 TEST_CASE("A disabled or read-only graph sends no node event")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

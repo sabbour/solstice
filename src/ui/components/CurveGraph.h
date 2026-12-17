@@ -44,6 +44,7 @@ struct CurveNode
     bool movesY { true };
     bool readOnly { false };
     bool hidden { false };
+    double bend { 0.0 };     // bend of the segment from this node to the next shown node, from -1 to 1
 };
 
 /**
@@ -77,20 +78,24 @@ struct CurveModel
     // True lets the user ask for a new node or the removal of a node. The graph sends Add or Remove events. The owner
     // changes the nodes and sends a new model.
     bool editsNodes { false };
+    // True makes the node bends part of the line. Without a trace, the graph draws the bent segments. A graph that
+    // accepts input shows one bend handle at the middle of each segment with a positive width.
+    bool bends { false };
 };
 
 /**
  * One node action from a graph. The gesture is Preview, Commit, or Cancel. A
  * graph never sends Reset. The position is the new node position in graph
- * space. Cancel gives the start position. The graph sends the event on the
- * JUCE message thread. The event is a copy. The receiver can keep it.
+ * space. Cancel gives the start position or bend. The graph sends the event on
+ * the JUCE message thread. The event is a copy. The receiver can keep it.
  */
 /** The kind of a node action. */
 enum class NodeChange
 {
-    Move,  // the node moves to the position
-    Add,   // a new node at the position. The node index is -1.
-    Remove // the node goes. The position is its current position.
+    Move,   // the node moves to the position
+    Add,    // a new node at the position. The node index is -1.
+    Remove, // the node goes. The position is its current position.
+    Bend    // the segment that starts at the node gets the bend. The position is the node position.
 };
 
 struct NodeEvent
@@ -100,6 +105,7 @@ struct NodeEvent
     ControlGesture gesture { ControlGesture::Commit };
     GraphPoint position;
     NodeChange change { NodeChange::Move };
+    double bend { 0.0 };
 };
 
 /** Receives each node event from a graph. */
@@ -119,6 +125,14 @@ using NodeMover = std::function<CurveModel(int node, GraphPoint position)>;
 GraphPoint limitNode(const CurveNode& node, GraphPoint position);
 
 /**
+ * Returns the value of one bent segment at a fraction from 0 to 1 of its
+ * width. Zero bend gives a straight line. A positive bend delays the change
+ * and a negative bend advances it, the same as the sound engine. Any thread
+ * can call it. It cannot fail.
+ */
+double bendSegment(double from, double to, double fraction, double bend) noexcept;
+
+/**
  * Point curve in a recessed display well with a quarter grid. The user can drag a
  * node, or select a node and move it with the arrow keys.
  *
@@ -130,9 +144,16 @@ GraphPoint limitNode(const CurveNode& node, GraphPoint position);
  * read-only or hidden node sends no event.
  *
  * If the model sets editsNodes, a double click on an empty point sends one Add
- * Commit at that point. Insert sends one Add Commit halfway between the
- * selected node and the next node. Delete or Backspace sends one Remove Commit
- * for the selected node, if that node accepts input.
+ * Commit at that point. Insert sends one Add Commit on the line halfway across
+ * the selected segment. Delete or Backspace sends one Remove Commit for the
+ * selected node, if that node accepts input.
+ *
+ * If the model sets bends, Tab also visits the bend handle after each node
+ * that starts a segment with a positive width. A vertical drag of a handle
+ * sends Bend Preview events and one Bend Commit on release. Up and Down move
+ * the selected handle up or down by a bend step of 0.05, and Shift gives 0.01.
+ * Home or a double click on the handle sets the bend to zero. Escape during a
+ * drag sends Bend Cancel with the start bend.
  *
  * The graph does not store a committed position. The owner sends a new model.
  * The selected node is view state, the same as focus. Its parent owns it.
@@ -171,10 +192,18 @@ public:
     bool acceptsInput() const noexcept;
     /** Returns true if the graph accepts input and the node exists, is not read-only, and is not hidden. */
     bool nodeAcceptsInput(int node) const noexcept;
-    /** Returns the selected node index, or -1. */
+    /** Returns the selected node index, or -1. If a bend handle is selected, it is the start node of the segment. */
     int selectedNode() const noexcept { return selected_; }
+    /** Returns true if the selection is the bend handle of the selected node. */
+    bool bendSelected() const noexcept { return selectedBend_; }
     /** Selects a node. An index outside the nodes or of a hidden node clears the selection. */
     void selectNode(int node);
+    /** Selects the bend handle of a node. A node without a handle clears the selection. */
+    void selectBend(int node);
+    /** Returns true if the graph accepts input and the segment that starts at the node has a bend handle. */
+    bool hasBendHandle(int node) const noexcept;
+    /** Returns the local centre of the bend handle of a node. The node must have a handle. */
+    juce::Point<float> bendHandlePosition(int node) const;
     /** Returns the dragged node index, or -1. */
     int draggedNode() const noexcept { return drag_.node; }
 
@@ -193,13 +222,23 @@ public:
      */
     bool moveSelected(double dx, double dy);
 
+    /** Starts a bend drag on a node with a handle and selects the handle. Otherwise it does nothing. */
+    void beginBendDrag(int node);
+    /** Sets the bend of the dragged handle, limited to -1 to 1, and sends Bend Preview if it changes. */
+    void bendTo(double bend);
+    /** Sends one Bend Commit for the selected handle if the limited bend changes. Returns false if no handle is selected. */
+    bool setSelectedBend(double bend);
+
     /** Returns the plot area in local coordinates. Node centres are inside it. */
     juce::Rectangle<float> plotBounds() const;
     /** Converts a graph point to a local pixel position. */
     juce::Point<float> toLocal(GraphPoint point) const;
     /** Converts a local pixel position to a graph point. It does not limit the point. */
     GraphPoint toGraph(juce::Point<float> position) const;
-    /** Returns the accessible text of the selected node, for example "Attack: 0.25, 1". Empty if no node is selected. */
+    /**
+     * Returns the accessible text of the selection, for example "Attack: 0.25, 1"
+     * or "Point 1 bend: 0.5". Empty if nothing is selected.
+     */
     juce::String selectedNodeText() const;
 
     /** JUCE calls this method on the message thread for painting. It cannot fail. */
@@ -231,10 +270,15 @@ private:
         GraphPoint start;
         GraphPoint shown;
         juce::Point<float> grabOffset;
+        bool bend { false };
+        double startBend { 0.0 };
+        double shownBend { 0.0 };
     };
 
     CurveModel shownModel() const;
     int nodeAt(juce::Point<float> position) const;
+    int bendHandleAt(juce::Point<float> position) const;
+    void sendBend(int node, ControlGesture gesture, double bend);
     int nextShownNode(int from, int direction) const;
     void send(int node, ControlGesture gesture, GraphPoint position);
     void sync();
@@ -245,6 +289,7 @@ private:
     NodeMover mover_;
     Drag drag_;
     int selected_ { -1 };
+    bool selectedBend_ { false };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(CurveGraph)
 };
