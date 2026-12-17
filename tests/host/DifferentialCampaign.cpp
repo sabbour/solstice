@@ -359,12 +359,16 @@ std::vector<solstice::host::MidiRenderEvent> fixedMidi (MidiFixture fixture)
     {
         events.push_back ({preRollFrames + frame, std::move (message)});
     };
-    const auto note = fixture == MidiFixture::Bass ? 36 : 60;
+    const auto note = fixture == MidiFixture::Bass ? 36 : fixture == MidiFixture::SourceSweep ? 62 : 60;
     add (1024,
          juce::MidiMessage::noteOn (2, note, juce::uint8 (48)));
     if (fixture == MidiFixture::Glide)
         add (4096, juce::MidiMessage::pitchWheel (2, 12288));
+    if (fixture == MidiFixture::SourceSweep)
+        add (12288, juce::MidiMessage::pitchWheel (2, 9216));
     add (24576, juce::MidiMessage::noteOff (2, note, juce::uint8 (64)));
+    if (fixture == MidiFixture::SourceSweep)
+        add (32768, juce::MidiMessage::pitchWheel (2, 8192));
     add (50176, juce::MidiMessage::noteOn (2, note, juce::uint8 (112)));
     if (fixture == MidiFixture::Glide)
         add (53248, juce::MidiMessage::pitchWheel (2, 4096));

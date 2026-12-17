@@ -5,8 +5,9 @@ This is the one command for every campaign run. It builds the runner, records
 the source and executable hashes, and validates the full result. The default
 run has 42 cases. `--filter chorus` selects 13 frozen Chorus cases. `--filter
 "Room Reverb"` selects 13 frozen Room cases. `--filter "Utility Gain"` selects
-18 frozen Utility Gain cases. Each
-run writes a new folder `<root>/<UTC time>Z-<Git revision>` with aligned WAV
+18 frozen Utility Gain cases. `--filter source-matrix` selects all 150 source
+cases across six slots. Each run writes a new folder
+`<root>/<UTC time>Z-<Git revision>` with aligned WAV
 pairs, `index.json`, `campaign.json`, and `report.html`. The WAV files stay on
 the local computer. Do not commit or upload them.
 
@@ -44,7 +45,10 @@ MANIFEST_FILES = (
     REPO / "tests/host/DifferentialCampaign.cpp",
     REPO / "tests/host/DifferentialCampaign.h",
     REPO / "tests/host/EffectDifferentialCases.h",
+    REPO / "tests/host/SourceDifferentialCases.h",
 )
+SOURCE_FIXTURE_PATH = REPO / "test-data/equator2-2.0.11/evidence/equator2-source-differential.json"
+SOURCE_SLOTS_PATH = SOURCE_FIXTURE_PATH.with_name("equator2-source-slots.json")
 EFFECT_FIXTURE_PATH = (
     REPO / "test-data/equator2-2.0.11/evidence"
     / "equator2-differential-effects/equator2-effect-fixtures.jsonl")
@@ -507,6 +511,99 @@ def validate_foundation_reference(campaign):
         validate_live_master_reads(master)
 
 
+def validate_source_controls(cases):
+    controls = {}
+    audible = set()
+    for case in cases:
+        case_id = case["id"]
+        if "/baseline" in case_id or "/no-send/" in case_id:
+            continue
+        field = case_id.rsplit("/", 1)[0]
+        control = controls.setdefault(field, case)
+        if control is case:
+            continue
+        if case.get("controlCaseId") != control["id"]:
+            raise ValueError(f"{case_id} has the wrong source control.")
+        if case["status"] == "silence-pass" and control["status"] != "silence-pass":
+            audible.add(field)
+        if case["status"] != "audible-pass":
+            continue
+        metric = case["audibleChange"]["metric"]
+        if metric == "audibleSignal" and control["status"] == "silence-pass":
+            audible.add(field)
+            continue
+        target = case["metrics"].get(metric, {})
+        base = control["metrics"].get(metric, {})
+        if (not target or not base
+                or not (target["solstice"] - base["solstice"])
+                * (target["equator2"] - base["equator2"]) > 0):
+            raise ValueError(f"{case_id} has no matching native control direction.")
+        audible.add(field)
+    missing = sorted(controls.keys() - audible)
+    if missing:
+        raise ValueError(f"The source matrix has no audible control for {', '.join(missing)}.")
+
+
+def validate_source_matrix(campaign):
+    frozen = json.loads(SOURCE_FIXTURE_PATH.read_text(encoding="utf-8"))
+    rows = frozen["cases"]
+    expected = {"source-matrix/" + row["case"]: row["presetSha256"] for row in rows}
+    expected.update(json.loads(SOURCE_SLOTS_PATH.read_text(encoding="utf-8")))
+    assets = {"source-matrix/" + row["case"]: row["assets"] for row in rows}
+    silent = {"source-matrix/" + row["case"] for row in rows if row["status"] == "expected-silence"}
+    cases = campaign["cases"]
+    if len(expected) != 150 or [row["id"] for row in cases] != list(expected):
+        raise ValueError("The source matrix needs all 150 frozen cases in order.")
+    if campaign.get("caseCount") != len(cases) or campaign.get("statusCounts") != foundation_status_counts(cases):
+        raise ValueError("The source matrix counts differ from the recorded cases.")
+    if campaign["provenance"].get("sourceDirty") is not False:
+        raise ValueError("The source matrix needs a clean source tree.")
+    if [(row["id"], row["position"]) for row in campaign["anchors"]] != [
+            ("anchor-wavetable-default", i) for i in range(0, 151, 10)]:
+        raise ValueError("The source matrix has a missing or misplaced load-history anchor.")
+    for anchor in campaign["anchors"]:
+        _same_run_hashes(anchor, "solstice", 2)
+        _same_run_hashes(anchor, "equator2", 2, require_equal=False)
+    foundation = foundation_reference()["cases"]
+    protocol = foundation[0]["audio"]
+    expected_midi = [item for item in foundation[0]["midi"] if item["frame"] < protocol["preRollFrames"]]
+    expected_midi += [{"frame": item["frame"] + protocol["preRollFrames"], "bytes": item["bytes"]}
+                      for item in frozen["midi"]]
+    metric_names = {row["stochastic"]: set(row["metrics"]) for row in foundation[:6]}
+    for case in cases:
+        case_id = case["id"]
+        group = case_id.split("/")[1]
+        stochastic = group in ("noise", "granular")
+        repeats = 3 if stochastic else 2
+        if case["preset"]["sha256"] != expected[case_id]:
+            raise ValueError(f"{case_id} differs from the frozen source preset.")
+        if (case["engines"]["equator2"]["vst3Sha256"] != frozen["equator2Vst3Sha256"]
+                or case["midi"] != expected_midi
+                or case["audio"] != dict(protocol, repeatsPerEngine=repeats)):
+            raise ValueError(f"{case_id} differs from the frozen source reference, MIDI or audio protocol.")
+        expected_assets = assets.get(case_id, assets[f"source-matrix/{group}/baseline"])
+        if [asset["id"] for asset in case["assets"]] != expected_assets:
+            raise ValueError(f"{case_id} differs from the frozen source asset list.")
+        for asset in case["assets"]:
+            inputs = frozen["assets"].get(asset["id"])
+            if (not inputs or not asset["available"]
+                    or sorted(i["sha256"] for i in asset["inputs"]) != sorted(inputs.values())):
+                raise ValueError(f"{case_id} has a missing or changed source asset.")
+        if case["status"] not in ("metric-pass", "audible-pass", "silence-pass"):
+            raise ValueError(f"{case_id} did not pass: {case['status']}.")
+        if (case_id in silent or "/no-send/" in case_id) != (case["status"] == "silence-pass"):
+            raise ValueError(f"{case_id} has unexpected signal or silence.")
+        if case["status"] != "silence-pass" and (
+                set(case["metrics"]) != metric_names[stochastic]
+                or not all(metric["matches"] for metric in case["metrics"].values())):
+            raise ValueError(f"{case_id} has missing or mismatched source measurements.")
+        if case["runs"].get("exactSolsticeRepeats") is not True:
+            raise ValueError(f"{case_id} has missing or different repeats.")
+        _same_run_hashes(case, "solstice", repeats)
+        _same_run_hashes(case, "equator2", repeats, require_equal=False)
+    validate_source_controls(cases)
+
+
 def validate_campaign(campaign, filtered=False):
     cases = campaign.get("cases")
     anchors = campaign.get("anchors")
@@ -557,6 +654,11 @@ def validate_campaign(campaign, filtered=False):
                | set(EXPECTED_FLANGER_CASE_IDS)
                | set(EXPECTED_PHASER_CASE_IDS))
     flanger = ids == list(EXPECTED_FLANGER_CASE_IDS)
+    if any(case_id.startswith("source-matrix/") for case_id in ids):
+        if not filtered:
+            raise ValueError("The source matrix needs a filtered run.")
+        validate_source_matrix(campaign)
+        allowed.update(ids)
     if any(case_id not in allowed for case_id in ids):
         raise ValueError("The campaign has an unknown case ID.")
     if chorus and not filtered:

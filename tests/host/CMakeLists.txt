@@ -30,3 +30,5 @@ target_compile_definitions(solstice_tests_host_differential PRIVATE
     _CRT_SECURE_NO_WARNINGS)
 add_test(NAME host_effect_matrix COMMAND solstice_tests_host_differential
     "--test-case=effect matrix fixtures")
+add_test(NAME host_source_matrix COMMAND solstice_tests_host_differential
+    "--test-case=source matrix fixtures")

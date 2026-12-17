@@ -52,7 +52,8 @@ enum class MidiFixture
 {
     Velocity,
     Glide,
-    Bass
+    Bass,
+    SourceSweep
 };
 
 struct ParameterEdit
@@ -96,6 +97,12 @@ struct DifferentialCase
     // A case whose Equator2 output must differ from this case to prove that the
     // edited fields are audible. Empty when the case has no control.
     std::string controlCaseId;
+    struct SourceFixture
+    {
+        int slot = 1;
+        std::string assetId, assetName, uuid, hash;
+    };
+    std::optional<SourceFixture> sourceFixture;
 };
 
 enum class CaseStatus
