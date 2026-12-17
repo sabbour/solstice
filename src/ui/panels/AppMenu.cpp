@@ -14,13 +14,19 @@ struct RowSpec
     Icon icon;
     bool external;
     const char* help;
+    // An engine row shows a check mark in place of its icon while its engine is active.
+    bool engine { false };
 };
 
-constexpr std::array<RowSpec, 4> rowSpecs { {
+constexpr std::array<RowSpec, 8> rowSpecs { {
     { AppMenuCommand::Open, "Open\xe2\x80\xa6", Icon::Folder, false, "menu.open" },
     { AppMenuCommand::AudioMidiSettings, "Audio and MIDI Settings\xe2\x80\xa6", Icon::Settings, false, "menu.audio-midi" },
+    { AppMenuCommand::SolsticeEngine, "Solstice Engine", Icon::Check, false, "menu.engine-solstice", true },
+    { AppMenuCommand::Vst3Engine, "VST3 Engine", Icon::Check, false, "menu.engine-vst3", true },
+    { AppMenuCommand::SelectVst3, "Select VST3\xe2\x80\xa6", Icon::Import, false, "menu.select-vst3" },
     { AppMenuCommand::Manual, "Manual", Icon::Book, true, "menu.manual" },
     { AppMenuCommand::Support, "Support", Icon::Information, true, "menu.support" },
+    { AppMenuCommand::About, "About Solstice", Icon::Information, false, "menu.about" },
 } };
 
 const juce::String animationText { "Animation" };
@@ -67,8 +73,9 @@ public:
 
         auto area = getLocalBounds().reduced(tokens::space::md, 0);
         const auto size = iconSize(false);
-        drawIcon(graphics, spec_.icon, area.removeFromLeft(size).withSizeKeepingCentre(size, size).toFloat(),
-                 colour(tokens::colour::secondaryInk));
+        const auto iconArea = area.removeFromLeft(size).withSizeKeepingCentre(size, size).toFloat();
+        if (!spec_.engine || getToggleState())
+            drawIcon(graphics, spec_.icon, iconArea, colour(tokens::colour::secondaryInk));
         area.removeFromLeft(tokens::space::sm);
         if (spec_.external)
         {
@@ -81,12 +88,37 @@ public:
 
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
     {
-        return std::make_unique<juce::AccessibilityHandler>(
-            *this, juce::AccessibilityRole::menuItem,
-            juce::AccessibilityActions {}.addAction(juce::AccessibilityActionType::press, [this] { triggerClick(); }));
+        return std::make_unique<Handler>(*this);
     }
 
+    bool isEngine() const noexcept { return spec_.engine; }
+
 private:
+    // An engine row reports a checked state, as a radio item in a native menu does.
+    class Handler final : public juce::AccessibilityHandler
+    {
+    public:
+        explicit Handler(Row& row)
+            : juce::AccessibilityHandler(
+                  row, juce::AccessibilityRole::menuItem,
+                  juce::AccessibilityActions {}.addAction(juce::AccessibilityActionType::press, [&row] { row.triggerClick(); })),
+              row_(row)
+        {
+        }
+
+        juce::AccessibleState getCurrentState() const override
+        {
+            auto state = juce::AccessibilityHandler::getCurrentState();
+            if (!row_.isEngine())
+                return state;
+            state = state.withCheckable();
+            return row_.getToggleState() ? state.withChecked() : state;
+        }
+
+    private:
+        Row& row_;
+    };
+
     RowSpec spec_;
 };
 
@@ -103,8 +135,11 @@ AppMenu::AppMenu()
     }
     animation_.setEventCallback([this](const ControlEvent&) { send(AppMenuCommand::Animation); });
 
+    std::vector<juce::Component*> all { rows_[0].get(), rows_[1].get(), &animation_ };
+    for (std::size_t index = 2; index < rows_.size(); ++index)
+        all.push_back(rows_[index].get());
     auto order = 1;
-    for (auto* control : controls())
+    for (auto* control : all)
     {
         control->setExplicitFocusOrder(order++);
         addAndMakeVisible(control);
@@ -139,6 +174,14 @@ void AppMenu::setModel(AppMenuModel model)
         rows_[1]->setText(juce::String::fromUTF8("MIDI Settings\xe2\x80\xa6"), "menu.midi-settings");
     else
         rows_[1]->setText(juce::String::fromUTF8(rowSpecs[1].text), rowSpecs[1].help);
+    // The plug-in plays only its own Solstice engine, so it has no engine rows.
+    profile_ = model.profile;
+    const auto engines = profile_ == ShellProfile::Desktop;
+    for (const auto command : { AppMenuCommand::SolsticeEngine, AppMenuCommand::Vst3Engine, AppMenuCommand::SelectVst3 })
+        row(command).setVisible(engines);
+    row(AppMenuCommand::SolsticeEngine).setToggleState(model.engine == AppMenuEngine::Solstice, juce::dontSendNotification);
+    row(AppMenuCommand::Vst3Engine).setToggleState(model.engine == AppMenuEngine::Vst3, juce::dontSendNotification);
+    resized();
     repaint();
 }
 
@@ -155,7 +198,11 @@ void AppMenu::send(AppMenuCommand command)
 
 std::vector<juce::Component*> AppMenu::controls()
 {
-    return { rows_[0].get(), rows_[1].get(), &animation_, rows_[2].get(), rows_[3].get() };
+    std::vector<juce::Component*> result { rows_[0].get(), rows_[1].get(), &animation_ };
+    for (std::size_t index = 2; index < rows_.size(); ++index)
+        if (rows_[index]->isVisible())
+            result.push_back(rows_[index].get());
+    return result;
 }
 
 juce::Button& AppMenu::row(AppMenuCommand command) noexcept
@@ -166,7 +213,9 @@ juce::Button& AppMenu::row(AppMenuCommand command) noexcept
 juce::Rectangle<int> AppMenu::cardBounds() const
 {
     const auto& menu = tokens::canvas::appMenu;
-    return { getWidth() - rightMargin - menu.width, menu.y, menu.width, menu.height };
+    // The desktop menu shows each row. The plug-in menu omits the engine rows, so its card is shorter.
+    const auto hidden = profile_ == ShellProfile::Desktop ? 0 : 3;
+    return { getWidth() - rightMargin - menu.width, menu.y, menu.width, menu.height - hidden * tokens::canvas::appMenuRowHeight };
 }
 
 void AppMenu::paint(juce::Graphics& graphics)

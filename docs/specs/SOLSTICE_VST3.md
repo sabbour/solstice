@@ -46,6 +46,7 @@ The plug-in shows only the controls that act on the instance. The DAW owns the d
 | `INSTALL` | Not shown | Soundpack installation prepares the computer. The application owns it. |
 | `VST3 Loading`, `VST3 Ready`, `VST3 Error` | `Engine Loading`, `Engine Ready`, `Engine Error` | The badge shows the Solstice engine of the instance. No ROLI VST3 is loaded. |
 | `Select VST3` | `Retry` | Retry compiles the requested preset again, for example after the user installs a Soundpack. |
+| `Solstice Engine`, `VST3 Engine`, `Select VST3…` menu items | Not shown | The instance plays only its own Solstice engine and never hosts a ROLI VST3. |
 | `Audio and MIDI Settings…` | `MIDI Settings…` | The DAW selects the audio driver, device, sample rate, buffer size, and MIDI inputs. |
 | `MASTER` | `MASTER` | The knob sets the `Master` automation parameter of the instance. |
 | MIDI reset | MIDI reset | The button releases the held notes and clears the effect tails of the instance. |

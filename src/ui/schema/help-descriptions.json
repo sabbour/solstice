@@ -1083,7 +1083,7 @@
       "id": "menu",
       "title": "Menu",
       "summary": "Opens the app menu.",
-      "detail": "The menu has Open, Audio and MIDI Settings, Animation, Manual, and Support."
+      "detail": "The menu has Open, Audio and MIDI Settings, Animation, the engine choice, Manual, Support, and About Solstice."
     },
     {
       "id": "tab.install",
@@ -1118,20 +1118,26 @@
     {
       "id": "dialog.about",
       "title": "About Solstice",
-      "summary": "Gives the version, the build, and the credits of Solstice.",
-      "detail": "Use the links to read the licenses or to report an issue on GitHub."
+      "summary": "Gives the version, the build, the author, and the credits of Solstice.",
+      "detail": "Use the links to read the licenses, to see the source code, or to report an issue on GitHub."
     },
     {
       "id": "about.close",
       "title": "Close",
       "summary": "Closes About Solstice.",
-      "detail": "Escape also closes it. The focus goes back to the wordmark."
+      "detail": "Escape also closes it. The focus goes back to the control that opened it."
     },
     {
       "id": "about.licenses",
       "title": "Licenses",
       "summary": "Opens the license list in the browser.",
       "detail": "The list names the open source parts of Solstice and their licenses."
+    },
+    {
+      "id": "about.repository",
+      "title": "github.com/sabbour/solstice",
+      "summary": "Opens the Solstice source code on GitHub in the browser.",
+      "detail": "The repository has the source code, the manual, and the releases of Solstice."
     },
     {
       "id": "about.issues",
@@ -1170,6 +1176,24 @@
       "detail": "Solstice has no interface motion, so the switch stays off and disabled."
     },
     {
+      "id": "menu.engine-solstice",
+      "title": "Solstice Engine",
+      "summary": "Plays the preset with the Solstice engine.",
+      "detail": "The open preset stays open. Solstice stops the held notes, and the badge shows Solstice Loading until the engine is ready. A check mark shows the engine that plays."
+    },
+    {
+      "id": "menu.engine-vst3",
+      "title": "VST3 Engine",
+      "summary": "Plays the preset with the hosted ROLI Studio Player VST3.",
+      "detail": "Solstice loads the VST3 that you selected before. If you did not select a VST3, a file dialog opens. The open preset stays open, and Solstice stops the held notes."
+    },
+    {
+      "id": "menu.select-vst3",
+      "title": "Select VST3…",
+      "summary": "Selects the Equator2 VST3 bundle that Solstice hosts.",
+      "detail": "Choose the patched ROLI Studio Player .vst3 bundle. Solstice loads it and then plays the preset with the VST3 engine."
+    },
+    {
       "id": "menu.manual",
       "title": "Manual",
       "summary": "Opens the Solstice manual in the browser.",
@@ -1180,6 +1204,12 @@
       "title": "Support",
       "summary": "Opens the Solstice issue list in the browser.",
       "detail": "Report a problem or ask a question there. Give the version and the build from About Solstice."
+    },
+    {
+      "id": "menu.about",
+      "title": "About Solstice",
+      "summary": "Shows the version, the build, and the credits of Solstice.",
+      "detail": "A click on the SOLSTICE wordmark also opens it."
     },
     {
       "id": "dialog.audio-midi",

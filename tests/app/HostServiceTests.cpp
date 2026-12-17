@@ -2386,3 +2386,148 @@ TEST_CASE("native settings edit publishes at once and stays ready")
     CHECK(service.audioEngineStatus().phase == app::AudioEnginePhase::Ready);
     CHECK(service.audioEngineStatus().activeEngine == app::AudioEngine::Solstice);
 }
+
+namespace
+{
+// Host steps for the app menu engine change: a hosted VST3 that loads in the test and a Solstice engine that the
+// audio callback adopts at once.
+struct EngineSwitchHost
+{
+    explicit EngineSwitchHost(juce::ApplicationProperties& settings)
+    {
+        app::HostService::TestHooks hooks;
+        hooks.hash = [this](const std::filesystem::path&)
+        {
+            ++hashCount;
+            return std::string();
+        };
+        hooks.load = [this](std::uint64_t, const std::filesystem::path& bundle, bool)
+        {
+            ++loadCount;
+            loadedBundle = bundle;
+        };
+        hooks.parameterList = [] { return performanceParameterList(); };
+        hooks.state = [this] { return currentState; };
+        hooks.setState = [this](const solstice::host::PluginStateBlob& state)
+        {
+            currentState = state;
+            return solstice::host::HostResult {};
+        };
+        hooks.readParameter = [](const solstice::host::PerformanceParameter&)
+        { return solstice::host::ParameterValueResult {{}, 0.0F}; };
+        hooks.setParameter = [](const solstice::host::PerformanceParameter&, float)
+        { return solstice::host::HostResult {}; };
+        hooks.openAudio = [] { return solstice::host::HostResult {}; };
+        hooks.refreshAudio = [] { return solstice::host::HostResult {}; };
+        hooks.compileEngine = [](const solstice::preset::PresetDocument&, double)
+        {
+            return solstice::host::LiveAudioEngineResult {
+                std::make_unique<TestAudioEngine>(), {}
+            };
+        };
+        hooks.openEngine = [](std::unique_ptr<solstice::host::LiveAudioEngine>)
+        { return solstice::host::HostResult {}; };
+        hooks.publishEngine = [this](std::unique_ptr<solstice::host::LiveAudioEngine>, std::uint64_t)
+        {
+            ++publishCount;
+            return solstice::host::HostResult {};
+        };
+        hooks.acceptEngine = [](std::uint64_t) { return true; };
+        service = std::make_unique<app::HostService>(settings, std::move(hooks));
+        REQUIRE(service->setDocument(presetSession.document()).ok());
+    }
+
+    void finishReload()
+    {
+        service->reloadActionForTesting(
+            service->generation(),
+            { solstice::host::PresetReloadAction::Kind::Done,
+              service->generation(), currentState, {} });
+    }
+
+    solstice::host::PluginStateBlob currentState = playerState();
+    std::atomic<int> hashCount { 0 };
+    int loadCount = 0;
+    int publishCount = 0;
+    std::filesystem::path loadedBundle;
+    app::PresetSession presetSession;
+    std::unique_ptr<app::HostService> service;
+};
+} // namespace
+
+TEST_CASE("the engine switch goes to a loaded VST3 and back without a new load")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    EngineSwitchHost host(testSettings.get());
+    auto& service = *host.service;
+    const auto document = host.presetSession.document();
+
+    service.loadBundle("C:\\Current.vst3", false);
+    pumpUntilLoaded(host.loadCount, 1);
+    host.finishReload();
+    REQUIRE(service.audioEngineStatus().activeEngine == app::AudioEngine::RoliStudioPlayer);
+
+    REQUIRE(service.switchAudioEngine(app::AudioEngine::Solstice).ok());
+    pumpUntil([&host] { return host.publishCount == 1; }, "published Solstice engine");
+    service.engineSwapStepForTesting();
+    CHECK(service.audioEngineStatus().activeEngine == app::AudioEngine::Solstice);
+    CHECK(service.audioEngineStatus().phase == app::AudioEnginePhase::Ready);
+
+    REQUIRE(service.switchAudioEngine(app::AudioEngine::RoliStudioPlayer).ok());
+    CHECK(service.audioEngineStatus().requestedEngine == app::AudioEngine::RoliStudioPlayer);
+    host.finishReload();
+    const auto status = service.audioEngineStatus();
+    CHECK(status.activeEngine == app::AudioEngine::RoliStudioPlayer);
+    CHECK(status.phase == app::AudioEnginePhase::Ready);
+    CHECK(host.loadCount == 1);
+    CHECK(service.acceptedPluginBundleForTesting() == std::filesystem::path("C:\\Current.vst3"));
+
+    // A change to the engine that plays does nothing.
+    REQUIRE(service.switchAudioEngine(app::AudioEngine::RoliStudioPlayer).ok());
+    CHECK(service.audioEngineStatus().phase == app::AudioEnginePhase::Ready);
+    CHECK(host.presetSession.document() == document);
+}
+
+TEST_CASE("the VST3 engine switch loads the configured bundle and Solstice cancels it")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    testSettings.get().getUserSettings()->setValue("host.pluginPath", "C:\\Configured.vst3");
+
+    SUBCASE("the configured bundle loads")
+    {
+        EngineSwitchHost host(testSettings.get());
+        auto& service = *host.service;
+        service.start({});
+        pumpUntil([&service] { return service.audioEngineStatus().phase == app::AudioEnginePhase::Ready; },
+                  "Solstice start");
+
+        REQUIRE(service.switchAudioEngine(app::AudioEngine::RoliStudioPlayer).ok());
+        pumpUntilLoaded(host.loadCount, 1);
+        CHECK(host.loadedBundle == std::filesystem::path("C:\\Configured.vst3"));
+        host.finishReload();
+        CHECK(service.audioEngineStatus().activeEngine == app::AudioEngine::RoliStudioPlayer);
+    }
+
+    SUBCASE("Solstice Engine cancels an unfinished VST3 load")
+    {
+        EngineSwitchHost host(testSettings.get());
+        auto& service = *host.service;
+        service.start({});
+        pumpUntil([&service] { return service.audioEngineStatus().phase == app::AudioEnginePhase::Ready; },
+                  "Solstice start");
+
+        REQUIRE(service.switchAudioEngine(app::AudioEngine::RoliStudioPlayer).ok());
+        REQUIRE(service.switchAudioEngine(app::AudioEngine::Solstice).ok());
+        pumpUntil([&host] { return host.publishCount == 1 && host.hashCount == 1; }, "Solstice candidate and hash");
+        service.engineSwapStepForTesting();
+        dispatchPendingMessages();
+
+        const auto status = service.audioEngineStatus();
+        CHECK(host.loadCount == 0);
+        CHECK(status.activeEngine == app::AudioEngine::Solstice);
+        CHECK(status.requestedEngine == app::AudioEngine::Solstice);
+        CHECK(status.phase == app::AudioEnginePhase::Ready);
+    }
+}

@@ -12,11 +12,21 @@ You can hear an Equator2 preset through the patched `ROLI Studio Player.vst3` wh
 
 At [standalone launch](ONBOARDING.md#start-solstice), `SYNTH` starts the [Solstice engine](SYNTH_ENGINE.md#select-an-engine) without Studio Player or Equator2. The top bar shows `Solstice Loading` while the engine compiles the `init MPE` preset, and then `Solstice Ready`. If the engine cannot compile a preset, the top bar shows `Solstice Error`, the reason, and a `Select VST3` button. A [missing asset](SYNTH_ENGINE.md#play-a-source) leaves the editor open and the last accepted processor active.
 
-The VST3 path starts only after you select a bundle with `Select VST3`. Solstice opens the patched plugin with JUCE `VST3PluginFormat`. The top bar shows `VST3 Loading` while the plugin loads the preset. Once the preset is ready, Solstice connects the audio output and the MIDI inputs. The top bar then shows `VST3 Ready`.
+The VST3 path starts only after you choose it. Use `VST3 Engine` or `Select VST3…` in the app menu, or `Select VST3` in the top bar after an error. Solstice opens the patched plugin with JUCE `VST3PluginFormat`. The top bar shows `VST3 Loading` while the plugin loads the preset. Once the preset is ready, Solstice connects the audio output and the MIDI inputs. The top bar then shows `VST3 Ready`.
 
 Solstice uses the default audio output and turns on each MIDI input until you change them in `Audio and MIDI Settings`. All inputs and the piano strip use one MPE layout. Its default is the Studio Player default: MPE on, the lower zone, and 15 member channels. Solstice sends the MPE Configuration Message of the layout when live audio opens and when the layout changes. It also sets the MPE parameters of the plugin after each load, so the plugin keeps the same layout as Solstice. It stores the driver, the device, the sample rate, the buffer size, and the inputs that you turn off, and it uses them at the next start. If the stored device does not open, Solstice uses the default output. `Reset to Defaults` clears the stored choices, opens the default output, and turns each input on again.
 
 If the plugin fails to load, the top bar shows `VST3 Error` and a `Select VST3` button. The button opens a native file dialog for a `.vst3` bundle. Solstice checks the selected plugin against the patched VST3 hash because the unpatched plugin cannot load Equator2 presets.
+
+### Change the engine
+
+You can change the engine at any time in the desktop app menu. The menu shows `Solstice Engine` and `VST3 Engine`, and a check mark shows the active engine. This lets you compare the Solstice sound with the Equator2 sound of the same preset without a restart, and it lets you go back to Solstice when the VST3 cannot play a preset.
+
+A change keeps the open preset, its edits, and its undo history, because the engines read the same document. Before the change starts, Solstice releases the notes of the piano strip and sends All Notes Off and All Sound Off on each MIDI channel. As in a preset load, the previous engine keeps its output until the new engine is ready, and new notes wait for the new engine. Thus no note stays on after the swap.
+
+`VST3 Engine` uses the VST3 that is already loaded. If no VST3 is loaded, Solstice loads the bundle that you selected before, or the bundle that onboarding installed. If Solstice knows no bundle, the menu item opens the same file dialog as `Select VST3`. `Select VST3…` always opens the file dialog, so you can choose a different binary. A bundle that fails the hash check or the load shows `VST3 Error`, and the previous engine keeps playing. `Solstice Engine` cancels a VST3 load that has not finished, so a late VST3 cannot replace the Solstice sound. A change to the engine that already plays does nothing.
+
+The Solstice VST3 plug-in has no engine items in its menu. It plays only its own Solstice engine, and it never hosts a ROLI VST3. See [Solstice VST3](SOLSTICE_VST3.md#what-the-daw-owns).
 
 ### Play and hear changes
 
@@ -44,6 +54,7 @@ The host must meet these results for a generated preset and for repeated reloads
 2. Each of two deterministic presets loads into the same plugin instance. State readback identifies the requested preset after each load. For fixed MIDI at a fixed sample rate and block size, the offline renders produce distinct, expected output.
 3. An unsupported host returns an explicit error.
 4. A rejected full-state update keeps the last accepted preset audible. The edit shows the host error without a full audio-device close. New notes stay blocked until another candidate is ready.
+5. The app menu changes from the Solstice engine to a loaded VST3 and back without a file dialog, a new hash check, or a change to the open preset. `Solstice Engine` during a VST3 load cancels that load.
 
 ## Delivery
 

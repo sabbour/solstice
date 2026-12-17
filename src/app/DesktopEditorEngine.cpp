@@ -367,6 +367,35 @@ bool DesktopEditorEngine::livePreview() const
     return nativeAudio();
 }
 
+solstice::editor::EngineChoice DesktopEditorEngine::engineChoice() const
+{
+    const auto status = host_.audioEngineStatus();
+    // The desktop editor starts the Solstice engine, so an engine that has not started counts as Solstice.
+    if (status.phase == AudioEnginePhase::Idle)
+        return solstice::editor::EngineChoice::Solstice;
+    const auto engine = status.phase == AudioEnginePhase::Loading
+        ? status.requestedEngine
+        : status.activeEngine;
+    return engine == AudioEngine::Solstice
+        ? solstice::editor::EngineChoice::Solstice
+        : solstice::editor::EngineChoice::Vst3;
+}
+
+solstice::editor::CommitResult DesktopEditorEngine::selectEngine(
+    const solstice::editor::EngineChoice engine)
+{
+    return commit(host_.switchAudioEngine(
+        engine == solstice::editor::EngineChoice::Solstice
+            ? AudioEngine::Solstice
+            : AudioEngine::RoliStudioPlayer));
+}
+
+void DesktopEditorEngine::chooseVst3()
+{
+    host_.resetMidi();
+    host_.selectPlugin();
+}
+
 std::vector<host::PresetReadbackField> presetReadbackFields(
     const preset::PresetDocument& document,
     const preset::PlanResult& plan)

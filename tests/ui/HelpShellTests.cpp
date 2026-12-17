@@ -1208,19 +1208,24 @@ TEST_CASE("C-top-bar: each dialog and menu control gives its catalog topic and t
     TopBarFixture about(TopBarView::About, 1.0);
     checkCatalogTopic(pointerTopic(about.shell(), about.about().closeButton()), "about.close");
     checkCatalogTopic(pointerTopic(about.shell(), about.about().licensesLink()), "about.licenses");
+    checkCatalogTopic(pointerTopic(about.shell(), about.about().repositoryLink()), "about.repository");
     checkCatalogTopic(pointerTopic(about.shell(), about.about().issuesLink()), "about.issues");
 
     TopBarFixture menu(TopBarView::AppMenu, 1.0);
     std::set<juce::String> menuIds;
     for (auto* control : menu.menu().controls())
         menuIds.insert(pointerTopic(menu.shell(), *control)->id);
-    CHECK(menuIds == std::set<juce::String> { "menu.open", "menu.audio-midi", "menu.animation", "menu.manual", "menu.support" });
+    CHECK(menuIds == std::set<juce::String> { "menu.open", "menu.audio-midi", "menu.animation", "menu.engine-solstice",
+                                              "menu.engine-vst3", "menu.select-vst3", "menu.manual", "menu.support",
+                                              "menu.about" });
 
     TopBarFixture pluginMenu(TopBarView::PluginAppMenu, 1.0);
     std::set<juce::String> pluginMenuIds;
     for (auto* control : pluginMenu.menu().controls())
         pluginMenuIds.insert(pointerTopic(pluginMenu.shell(), *control)->id);
-    CHECK(pluginMenuIds == std::set<juce::String> { "menu.open", "menu.midi-settings", "menu.animation", "menu.manual", "menu.support" });
+    // The plug-in plays only its own engine, so its menu has no engine rows.
+    CHECK(pluginMenuIds == std::set<juce::String> { "menu.open", "menu.midi-settings", "menu.animation", "menu.manual",
+                                                    "menu.support", "menu.about" });
 
     TopBarFixture midi(TopBarView::MidiSettings, 1.0);
     std::set<juce::String> midiIds;

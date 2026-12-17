@@ -85,6 +85,8 @@ TopBarFixture::TopBarFixture(TopBarView view, double scale, ui::ShellProfile pro
     about_.setModel({ "0.1.0-alpha.4", "54fb69e" });
     ui::AppMenuModel menu;
     menu.profile = profile;
+    // The badge shows VST3 Ready, so the menu marks the VST3 engine.
+    menu.engine = ui::AppMenuEngine::Vst3;
     menu_.setModel(menu);
     audio_.setModel(audioMidiFixture());
     newPreset_.setModel(newPresetFixture());

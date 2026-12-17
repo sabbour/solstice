@@ -261,7 +261,7 @@ void HostService::start(const std::filesystem::path& setupVst3Target)
     if (started_)
         return;
     started_ = true;
-    static_cast<void>(setupVst3Target);
+    setupVst3Target_ = setupVst3Target;
     if (document_ == nullptr)
     {
         const auto parsed = solstice::preset::parse(
@@ -403,6 +403,40 @@ host::HostResult HostService::reloadDocument(
 host::HostResult HostService::selectAudioEngine(const AudioEngine engine)
 {
     return requestAudioEngine(engine, false);
+}
+
+host::HostResult HostService::switchAudioEngine(const AudioEngine engine)
+{
+    if (activeAudioEngine_ == engine && requestedAudioEngine_ == engine
+        && audioEnginePhase_ == AudioEnginePhase::Ready
+        && engineSwapGeneration_ == 0 && ! reloadActive_
+        && loadingBundle_ == activeBundle_)
+        return {};
+    resetMidi();
+
+    if (engine == AudioEngine::Solstice)
+    {
+        // A VST3 load that has not finished must not replace the Solstice engine later.
+        timerRevision_ = revisions_.advance();
+        stopAndClose(true);
+        discardCandidateMetadata();
+        preserveAudioOnLoadError_ = false;
+        loadingBundle_ = activeBundle_;
+        saveSelection_ = activeSaveSelection_;
+        return selectAudioEngine(AudioEngine::Solstice);
+    }
+
+    if (audioOpen_ && (session_ != nullptr || testSessionLoaded_)
+        && ! activeBundle_.empty())
+        return selectAudioEngine(AudioEngine::RoliStudioPlayer);
+    const auto bundle = resolvePluginPath(settingPath(settings_), setupVst3Target_);
+    if (bundle.empty())
+    {
+        selectPlugin();
+        return {};
+    }
+    loadBundle(bundle, false);
+    return {};
 }
 
 host::HostResult HostService::requestAudioEngine(
