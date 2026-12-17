@@ -210,7 +210,8 @@ inline constexpr double newConnectionAmount { 50.0 };
  * stays between its neighbors. The editor also shows a bend handle on each
  * segment. A bend, a new inner node, or the removal of an inner node sends
  * a Curve request with that change. Reset curve sends a ResetCurve request,
- * and Copy curve sends a CopyCurve request for the edited row. In a
+ * and Copy curve sends a CopyCurve request for the edited row. Export curve
+ * and Import curve are always disabled, and their help tells why. In a
  * read-only or disabled model, Edit still opens the editor for inspection,
  * and Copy curve stays available. The add row has the "No Destination"
  * selector and ADD NEW CONNECTION.
@@ -271,6 +272,10 @@ public:
     ActionButton& resetCurveButton();
     /** Source mode: returns Copy curve of the transfer function editor. */
     ActionButton& copyCurveButton();
+    /** Source mode: returns Export curve of the transfer function editor. It is always disabled. */
+    IconButton& exportCurveButton();
+    /** Source mode: returns Import curve of the transfer function editor. It is always disabled. */
+    IconButton& importCurveButton();
     /** Returns the SOURCE selector of the add row. */
     ComboBox& addSourceSelector();
     /** Returns ADD NEW CONNECTION. */
