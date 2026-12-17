@@ -99,7 +99,7 @@ def counts(rows):
     return {"total": len(rows), **{k: totals[k] for k in ("pass", "fail", "unsupported")}}
 
 
-def report(rows, expected_count=None, baseline=None):
+def report(rows, expected_count=None, baseline=None, filtered=False):
     if not rows or (expected_count is not None and len(rows) != expected_count):
         raise ValueError(f"Expected {expected_count or 'at least one'} paths, got {len(rows)}")
     if len({row["path"].casefold() for row in rows}) != len(rows):
@@ -126,7 +126,9 @@ def report(rows, expected_count=None, baseline=None):
     summary = {"counts": counts(rows), "withoutTemplates": counts([r for r in rows if r["library"] != "Templates"])}
     if baseline is not None:
         previous = {row["path"]: row for row in baseline["presets"]}
-        if len(previous) != len(baseline["presets"]) or previous.keys() != {row["path"] for row in rows}:
+        selected_paths = {row["path"] for row in rows}
+        paths_match = selected_paths.issubset(previous) if filtered else set(previous) == selected_paths
+        if len(previous) != len(baseline["presets"]) or not paths_match:
             raise ValueError("The installed paths differ from the baseline")
         for row in rows:
             old = previous[row["path"]]
@@ -141,6 +143,7 @@ def report(rows, expected_count=None, baseline=None):
     summary["causes"] = [{"cause": name, "count": len(items), "examples": items[:3]}
                          for name, items in sorted(groups.items(), key=lambda item: (-len(item[1]), item[0]))]
     summary["presets"] = rows
+    summary["filtered"] = filtered
     return summary
 
 
@@ -188,7 +191,9 @@ def markdown(data):
             lines.append(f"- {example(row, 'anchor')}: {row['anchor']['cause']}.")
     lines += ["", "## Flanger acceptance", ""]
     matches = [row for row in data["presets"] if row.get("name") == "Sychronized"]
-    if not matches:
+    if not matches and data.get("filtered"):
+        lines.append("The filtered audit did not select `Sychronized`.")
+    elif not matches:
         lines.append("The installed library does not contain `Sychronized`.")
     for row in matches:
         exact = str(row.get("uneditedSaveExact", "not-applicable")).lower()
@@ -200,9 +205,13 @@ def markdown(data):
     return "\n".join(lines) + "\n"
 
 
-def write_reports(folder, expected_count=None, baseline=None):
+def audit_folder(build, filtered):
+    return build / ("preset-audit-filtered" if filtered else "preset-audit")
+
+
+def write_reports(folder, expected_count=None, baseline=None, filtered=False):
     with (folder / "presets.jsonl").open(encoding="utf-8") as records:
-        data = report([json.loads(line) for line in records], expected_count, baseline)
+        data = report([json.loads(line) for line in records], expected_count, baseline, filtered)
     (folder / "report.json").write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (folder / "report.md").write_text(markdown(data), encoding="utf-8")
     print(folder, data["counts"])
@@ -217,12 +226,13 @@ if __name__ == "__main__":
     parser.add_argument("--jobs", type=int, default=1, help="split a full scan across native processes")
     arguments = parser.parse_args()
     build = Path(__file__).resolve().parents[1] / "build" / arguments.preset
-    folder = build / "preset-audit"
-    folder.mkdir(parents=True, exist_ok=True)
     environment = dict(os.environ)
     environment.pop("SOLSTICE_PRESET_AUDIT_RENDER_NAME", None)
     if arguments.render_name:
         environment["SOLSTICE_PRESET_AUDIT_RENDER_NAME"] = arguments.render_name
+    filtered = bool(arguments.render_name or environment.get("SOLSTICE_PRESET_AUDIT_FILTER"))
+    folder = audit_folder(build, filtered)
+    folder.mkdir(parents=True, exist_ok=True)
     if arguments.jobs < 1:
         parser.error("--jobs must be positive")
     if arguments.jobs > 1 and (arguments.render_name or environment.get("SOLSTICE_PRESET_AUDIT_FILTER")):
@@ -243,4 +253,4 @@ if __name__ == "__main__":
         with (folder / "presets.jsonl").open("wb") as records:
             for part in parts:
                 records.write(part.read_bytes())
-    write_reports(folder, arguments.expect_count, baseline)
+    write_reports(folder, arguments.expect_count, baseline, filtered)

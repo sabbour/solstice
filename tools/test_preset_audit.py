@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 
 import preset_audit
 
@@ -57,12 +58,40 @@ class PresetAuditTests(unittest.TestCase):
         data = preset_audit.report(rows, baseline=baseline)
         self.assertEqual(data["transitions"], {"fail -> pass": 1, "pass -> fail": 1})
         self.assertIn("| pass -> fail | 1 |", preset_audit.markdown(data))
+        with self.assertRaisesRegex(ValueError, "installed paths differ"):
+            preset_audit.report([self.rendered("MPE")], baseline=baseline)
         with self.assertRaises(ValueError):
             preset_audit.report([self.rendered("MPE"), self.rendered("Other")], baseline=baseline)
         baseline["presets"][0]["sha256"] = "original"
         with self.assertRaisesRegex(ValueError, "Preset bytes differ"):
             preset_audit.report([dict(self.rendered("MPE"), sha256="changed"), self.rendered("Standard")],
                                 baseline=baseline)
+
+    def test_filtered_comparison_uses_only_selected_baseline_paths(self):
+        baseline = {"presets": [
+            {**self.rendered("MPE"), "sha256": "same", "status": "pass"},
+            {**self.rendered("Standard"), "sha256": "other", "status": "fail"},
+        ]}
+        data = preset_audit.report([dict(self.rendered("MPE"), sha256="same")],
+                                   baseline=baseline, filtered=True)
+        self.assertTrue(data["filtered"])
+        self.assertEqual(data["transitions"], {"pass -> pass": 1})
+        self.assertIn("filtered audit did not select `Sychronized`",
+                      preset_audit.markdown(data))
+        with self.assertRaisesRegex(ValueError, "Preset bytes differ"):
+            preset_audit.report([dict(self.rendered("MPE"), sha256="changed")],
+                                baseline=baseline, filtered=True)
+        with self.assertRaisesRegex(ValueError, "installed paths differ"):
+            preset_audit.report([self.rendered("Other")], baseline=baseline, filtered=True)
+
+    def test_filtered_reports_use_a_separate_output_folder(self):
+        build = Path("build") / "x64-release"
+        self.assertEqual(preset_audit.audit_folder(build, False),
+                         build / "preset-audit")
+        self.assertEqual(preset_audit.audit_folder(build, True),
+                         build / "preset-audit-filtered")
+        self.assertNotEqual(preset_audit.audit_folder(build, False),
+                            preset_audit.audit_folder(build, True))
 
     def test_positive_audio_needs_a_full_finite_render_and_exact_bytes(self):
         for change, error in [

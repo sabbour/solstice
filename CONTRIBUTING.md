@@ -73,7 +73,7 @@ python tools\preset_audit.py
 
 The audit scans both folders under Public Documents. It upgrades older presets in memory and resolves active assets. It compares unedited bytes and the saved digest with the original file. It renders each compiled preset through note release. The [audit summary](test-data/equator2-2.0.11/evidence/preset-audit.md) lists the first failures by cause.
 
-For one exact name, use `--render-name Sychronized`. For part of a path, set `SOLSTICE_PRESET_AUDIT_FILTER` to the case-sensitive text. Before a full audit, clear the filter. To compare all 2,434 paths with a previous report, save the report outside the output folder and run:
+For one exact name, use `--render-name Sychronized`. For part of a path, set `SOLSTICE_PRESET_AUDIT_FILTER` to the case-sensitive text. Filtered reports go to `build\<preset>\preset-audit-filtered`, so they do not replace the full report. Before a full audit, clear the filter. A filtered baseline comparison checks the selected paths and their hashes. To compare all 2,434 paths with a previous report, save the report outside the output folder and run:
 
 ```powershell
 python tools\preset_audit.py --jobs 4 --expect-count 2434 --baseline build\previous-report.json
