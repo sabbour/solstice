@@ -86,6 +86,7 @@ struct ModulationPopupRow
     std::vector<GraphPoint> curve;          // source mode: the transfer function nodes
     std::vector<double> bends;              // source mode: the bend of the segment after each node, -1 to 1, or empty for none
     std::vector<GraphPoint> trace;          // source mode: the line that the engine plays, or empty for straight segments
+    juce::String curveLocked;               // source mode: why the curve cannot change, for example unknown bytes, or empty
 };
 
 /**
@@ -124,6 +125,8 @@ enum class ModulationPopupRequest
     Source,      // replace the source of the connection in row
     Destination, // source mode: replace the destination of the connection in row
     Curve,       // source mode: change the transfer function of the connection in row, as change tells
+    ResetCurve,  // source mode: set the transfer function of the connection in row to the straight line
+    CopyCurve,   // source mode: copy the transfer function points and bends of the connection in row
     Delete,      // remove the connection in row
     Close        // X, Escape, or a click outside the card
 };
@@ -206,7 +209,10 @@ inline constexpr double newConnectionAmount { 50.0 };
  * request. The first and the last node move only up and down. An inner node
  * stays between its neighbors. The editor also shows a bend handle on each
  * segment. A bend, a new inner node, or the removal of an inner node sends
- * a Curve request with that change. The add row has the "No Destination"
+ * a Curve request with that change. Reset curve sends a ResetCurve request,
+ * and Copy curve sends a CopyCurve request for the edited row. In a
+ * read-only or disabled model, Edit still opens the editor for inspection,
+ * and Copy curve stays available. The add row has the "No Destination"
  * selector and ADD NEW CONNECTION.
  *
  * Its owner keeps it alive while the shell shows it. The pop-up owns its
@@ -261,6 +267,10 @@ public:
     ComboBox& addDestinationSelector();
     /** Source mode: returns the transfer function editor. It shows only while editedCurve has a value. */
     CurveGraph& curveEditor() noexcept { return curve_; }
+    /** Source mode: returns Reset curve of the transfer function editor. */
+    ActionButton& resetCurveButton();
+    /** Source mode: returns Copy curve of the transfer function editor. */
+    ActionButton& copyCurveButton();
     /** Returns the SOURCE selector of the add row. */
     ComboBox& addSourceSelector();
     /** Returns ADD NEW CONNECTION. */
@@ -283,6 +293,7 @@ public:
 private:
     class Row;
     class AddRow;
+    class CurveTools;
 
     void send(ModulationPopupAction action);
     void openInstances(ComboBox& opener, int category, std::function<void(const ModulationSourceId&)> chosen);
@@ -311,6 +322,7 @@ private:
     std::vector<std::unique_ptr<Row>> rows_;
     std::unique_ptr<AddRow> addRow_;
     CurveGraph curve_;
+    std::unique_ptr<CurveTools> curveTools_;
     std::unique_ptr<SelectorPopup> instances_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ModulationPopup)

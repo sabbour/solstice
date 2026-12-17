@@ -392,6 +392,13 @@ PlanResult planModMatrixNodeAdd(const PresetDocument& document, std::size_t conn
 /// Pure function. Any thread can call it. Allocation can throw an exception.
 PlanResult planModMatrixNodeRemove(const PresetDocument& document, std::size_t connectionIndex,
     std::size_t nodeIndex);
+/// Sets a route curve back to the straight line from (0,0) to (1,1). The plan removes each
+/// interior node line and writes only the end node values that differ from 0 or 1 and each
+/// nonzero end bend. A straight curve gives an empty plan. The weight, the endpoints of the
+/// connection, and the other bytes stay. Unknown connection bytes, a curve with fewer than two
+/// nodes, or a node that shares its line return blocked-plan.
+/// Pure function. Any thread can call it. Allocation can throw an exception.
+PlanResult planModMatrixCurveReset(const PresetDocument& document, std::size_t connectionIndex);
 /// Plans one exact effect type change. Routes to removed settings stay in place.
 /// A missing-destination warning names those routes. Slot numbers are one-based.
 /// The plan owns all replacements and returns unsupported-format errors.

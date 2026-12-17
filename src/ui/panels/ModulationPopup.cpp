@@ -223,6 +223,23 @@ HelpModel curveHelp(std::vector<HelpNotice> notices)
                      std::move(notices));
 }
 
+HelpModel resetCurveHelp(std::vector<HelpNotice> notices)
+{
+    return popupHelp("modulation.curve.reset", "Reset curve",
+                     "Sets the transfer function back to a straight line.",
+                     "The line goes from 0 to 1 with no bend. The source, the destination, and the amount stay. "
+                     "Undo restores the previous curve.",
+                     std::move(notices));
+}
+
+HelpModel copyCurveHelp()
+{
+    return popupHelp("modulation.curve.copy", "Copy curve",
+                     "Copies the points and bends of the transfer function.",
+                     "The clipboard gets the curve points in order with their bends. It does not get the source, "
+                     "the destination, or the amount.");
+}
+
 HelpModel closeHelp()
 {
     return popupHelp("modulation.close", "Close", "Closes the modulation pop-up.",
@@ -498,9 +515,18 @@ public:
     bool transfer { false };
 };
 
+// Reset curve and Copy curve right of the transfer function caption. They follow the graph in the Tab order.
+class ModulationPopup::CurveTools
+{
+public:
+    ButtonFrame reset { "Reset curve" };
+    ButtonFrame copy { "Copy curve" };
+};
+
 ModulationPopup::ModulationPopup()
     : rowsScroll_(rowsContent_, [this](int) { return static_cast<int>(model_.rows.size()) * layout::rowHeight; }),
-      addRow_(std::make_unique<AddRow>())
+      addRow_(std::make_unique<AddRow>()),
+      curveTools_(std::make_unique<CurveTools>())
 {
     setTitle("Modulation");
     // The pop-up is a focus container, so Tab and Shift+Tab stay in the card.
@@ -586,6 +612,20 @@ ModulationPopup::ModulationPopup()
         send(std::move(action));
     });
     addChildComponent(curve_);
+    curveTools_->reset.button.onClick = [this]
+    {
+        if (editing_)
+            send({ ModulationPopupRequest::ResetCurve, *editing_ });
+    };
+    curveTools_->copy.button.onClick = [this]
+    {
+        if (editing_)
+            send({ ModulationPopupRequest::CopyCurve, *editing_ });
+    };
+    setRegion(curveTools_->reset, "Transfer function", "Right", dash());
+    setRegion(curveTools_->copy, "Transfer function", "Right", dash());
+    addChildComponent(curveTools_->reset);
+    addChildComponent(curveTools_->copy);
     sync();
 }
 
@@ -717,6 +757,16 @@ ActionButton& ModulationPopup::editButton(int row)
 ComboBox& ModulationPopup::addDestinationSelector()
 {
     return addRow_->destination.control;
+}
+
+ActionButton& ModulationPopup::resetCurveButton()
+{
+    return curveTools_->reset.button;
+}
+
+ActionButton& ModulationPopup::copyCurveButton()
+{
+    return curveTools_->copy.button;
 }
 
 ActionButton& ModulationPopup::addButton()
@@ -894,8 +944,8 @@ void ModulationPopup::sync()
             row.target.control.setModel(menuModel("modulation.destination." + juce::String(number + 1), "Destination",
                                                   data.destinationText, groups.size(), structural,
                                                   destinationSelectorHelp(number, blocked)));
-            row.edit.show(model_.enabled && !model_.readOnly && data.curve.size() >= 2,
-                          editHelp(number, model_.notices));
+            // A read-only curve still opens for inspection and copy.
+            row.edit.show(data.curve.size() >= 2, editHelp(number, model_.notices));
         }
         const auto id = "modulation.source." + juce::String(number + 1);
         row.source.control.setModel(sourceModel(id, data.source, structural, sourceHelp(number, blocked)));
@@ -959,16 +1009,24 @@ void ModulationPopup::sync()
 
     // The transfer function editor of the edited row.
     curve_.setVisible(editing_.has_value());
+    curveTools_->reset.setVisible(editing_.has_value());
+    curveTools_->copy.setVisible(editing_.has_value());
     if (editing_)
     {
         const auto& data = model_.rows[static_cast<std::size_t>(*editing_)];
+        auto locked = model_.notices;
+        if (data.curveLocked.isNotEmpty())
+            locked.push_back({ HelpNoticeKind::Unsupported, data.curveLocked, {} });
+        const auto changes = model_.enabled && !model_.readOnly && data.curveLocked.isEmpty();
+        curveTools_->reset.show(changes, resetCurveHelp(changes ? std::vector<HelpNotice> {} : locked));
+        curveTools_->copy.show(data.curve.size() >= 2, copyCurveHelp());
         CurveModel curve;
         curve.id = "modulation.curve";
         curve.label = "Transfer function, " + data.destinationText;
         // Without a trace from the owner, the graph draws the bent segments.
         curve.trace = data.trace;
         curve.enabled = model_.enabled;
-        curve.readOnly = model_.readOnly;
+        curve.readOnly = !changes;
         curve.bends = true;
         curve.editsNodes = true;
         const auto last = static_cast<int>(data.curve.size()) - 1;
@@ -1064,6 +1122,9 @@ void ModulationPopup::resized()
         rows_[index]->setBounds(0, static_cast<int>(index) * layout::rowHeight, rowsContent_.getWidth(), layout::rowHeight);
     addRow_->setBounds(card.getX(), card.getY() + layout::rowsTop + rowsHigh, layout::cardWidth, layout::addRowHeight);
     curve_.setBounds(rect(layout::curveGraph) + juce::Point<int> { card.getX(), card.getBottom() - layout::curveEditorHeight });
+    const juce::Point<int> editor { card.getX(), card.getBottom() - layout::curveEditorHeight };
+    curveTools_->reset.setBounds(rect(layout::curveReset) + editor);
+    curveTools_->copy.setBounds(rect(layout::curveCopy) + editor);
 }
 
 bool ModulationPopup::keyPressed(const juce::KeyPress& key)

@@ -170,6 +170,10 @@ ui::ModulationPopupModel projectSource(const EditorParts& parts, PopupState& sta
             row.bends.push_back(node.coef ? juce::jlimit(-1.0, 1.0, number(*node.coef)) : 0.0);
         }
         row.trace = curveTrace(row.curve, row.bends);
+        if (!model.readOnly)
+            if (const auto reset = preset::planModMatrixCurveReset(document, index);
+                !reset.valid() && !reset.diagnostics.empty())
+                row.curveLocked = juce::String(reset.diagnostics.front().message);
         model.rows.push_back(std::move(row));
         state.connections.push_back(shown);
     }
@@ -419,6 +423,24 @@ void registerModulationPopup(EditorParts& parts)
             if (!result.ok() && parts.showMessage)
                 parts.showMessage(result.error);
             if (parts.refresh)
+                parts.refresh();
+            return;
+        }
+        if (action.request == ui::ModulationPopupRequest::ResetCurve)
+        {
+            // A stale row writes nothing. The refresh shows the current rows.
+            const auto result = parts.wiring.connectionCurveReset(connection.index, state->revision);
+            if (!result.ok() && parts.showMessage)
+                parts.showMessage(result.error);
+            if (parts.refresh)
+                parts.refresh();
+            return;
+        }
+        if (action.request == ui::ModulationPopupRequest::CopyCurve)
+        {
+            if (const auto text = parts.wiring.connectionCurveText(connection.index, state->revision))
+                juce::SystemClipboard::copyTextToClipboard(juce::String(*text));
+            else if (parts.refresh)
                 parts.refresh();
             return;
         }

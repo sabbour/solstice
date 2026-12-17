@@ -745,6 +745,37 @@ PresetWiringResult PresetWiring::connectionNodeRemove(
     return connectionPlan(revision, plan);
 }
 
+PresetWiringResult PresetWiring::connectionCurveReset(const std::size_t index, const std::uint64_t revision)
+{
+    if (revision != session_.revision())
+        return { false, "The preset changed. Open the pop-up again." };
+    if (! session_.editable())
+        return { false, "This preset is read-only." };
+    const auto plan = preset::planModMatrixCurveReset(*session_.document(), index);
+    if (! plan.valid())
+        return { false, planError(plan) };
+    return connectionPlan(revision, plan);
+}
+
+std::optional<std::string> PresetWiring::connectionCurveText(const std::size_t index, const std::uint64_t revision) const
+{
+    if (revision != session_.revision() || index >= session_.document()->connections().size())
+        return std::nullopt;
+    const auto& bytes = *session_.document()->bytes();
+    std::string text;
+    for (const auto& node : session_.document()->connections()[index].nodes)
+    {
+        // The node span is its whole line. The copy keeps only the NODE tag.
+        const auto line = bytes.substr(node.span.start, node.span.end - node.span.start);
+        const auto start = line.find('<');
+        const auto end = line.find("/>", start);
+        if (start == std::string::npos || end == std::string::npos)
+            return std::nullopt;
+        text += line.substr(start, end + 2 - start) + "\n";
+    }
+    return text;
+}
+
 PresetWiringResult PresetWiring::cancelPreview(const std::string& field)
 {
     // A canceled drag sent Preview bytes, so the engine gets the stored bytes again.

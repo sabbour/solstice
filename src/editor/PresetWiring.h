@@ -200,6 +200,23 @@ public:
     [[nodiscard]] PresetWiringResult connectionNodeRemove(
         std::size_t index, std::uint64_t revision, std::size_t node);
     /**
+     * Sets the transfer function of connection index back to the straight
+     * line from (0,0) to (1,1) through planModMatrixCurveReset, as one undo
+     * step. Only the curve spans change. A straight curve writes nothing.
+     * Unknown curve bytes or a stale revision return an error and write
+     * nothing. Call it on the message thread. Allocation can throw an
+     * exception.
+     */
+    [[nodiscard]] PresetWiringResult connectionCurveReset(std::size_t index, std::uint64_t revision);
+    /**
+     * Returns the NODE tags of the transfer function of connection index,
+     * one tag on each line in curve order, with their stored bytes. The text
+     * has no source, destination, or weight. A read-only preset gives the
+     * text too. A stale revision or a missing connection gives no value.
+     * Call it on the message thread. Allocation can throw an exception.
+     */
+    [[nodiscard]] std::optional<std::string> connectionCurveText(std::size_t index, std::uint64_t revision) const;
+    /**
      * Returns the current document generation of the session.
      * Structural edit calls pass this value so stale actions after undo,
      * redo, or document replacement do nothing. Call it on the message thread.
