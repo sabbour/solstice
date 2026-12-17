@@ -176,91 +176,118 @@ struct BitcrusherState
 
 struct SimpleDistortionState
 {
-    SimpleDistortionState (const SimpleDistortionConfig& config, double sampleRate)
-        : drive (1.0 + 400.0 * std::pow (unit (config.drive, 0.2), 2.0)),
-          fuzz (unit (config.fuzz, 0.75)),
-          dryWet (unit (config.dryWet, 1.0)),
-          level (mixerGain (static_cast<float> (unit (config.level, 0.4)))),
-          bass (detail::BiquadResponse::LowShelf,
-              detail::frequencyAngle (120.0, sampleRate), butterworth,
-              24.0 * (unit (config.bass, 0.5) - 0.5)),
-          bite (detail::BiquadResponse::HighShelf,
-              detail::frequencyAngle (2500.0, sampleRate), butterworth,
-              24.0 * (unit (config.bite, 0.2) - 0.2)),
-          tone (detail::BiquadResponse::Lowpass,
-              detail::frequencyAngle (frequency (unit (config.tone, 1.0)), sampleRate),
-              butterworth),
-          air (detail::BiquadResponse::HighShelf,
-              detail::frequencyAngle (6000.0, sampleRate), butterworth, 39.0),
-          upper (detail::BiquadResponse::Peaking,
-              detail::frequencyAngle (8500.0, sampleRate), 3.0, -9.86),
-          edge (detail::BiquadResponse::Peaking,
-              detail::frequencyAngle (7000.0, sampleRate), 4.0, 7.5),
-          ceiling (detail::BiquadResponse::Peaking,
-              detail::frequencyAngle (14000.0, sampleRate), 1.0, -4.0),
-          presence (detail::BiquadResponse::Peaking,
-              detail::frequencyAngle (2500.0, sampleRate), 3.0, -2.1),
-          middle (detail::BiquadResponse::Peaking,
-              detail::frequencyAngle (4000.0, sampleRate), 2.0, 1.4),
-          toneEnabled (unit (config.tone, 1.0) < 1.0)
+    struct History
     {
-        for (auto& filter : antiAlias)
-            filter = detail::Biquad (
-                detail::BiquadResponse::Lowpass,
-                detail::frequencyAngle (1800.0, sampleRate), butterworth);
+        detail::Biquad::History input, bass, bite, shelf, peak;
+        double envelope = 0.0, low = 0.0, band = 0.0;
+        std::array<double, 5> samples {};
+        std::array<double, 33> clipped {};
+    };
+
+    // Drive and Tone interpolate between 64 logarithmically spaced control values.
+    static double exponential (double range, double control) noexcept
+    {
+        const double index = control * 63.0;
+        const double step = std::floor (index);
+        return std::pow (range, step / 63.0)
+            * (1.0 + (index - step) * (std::pow (range, 1.0 / 63.0) - 1.0));
+    }
+
+    SimpleDistortionState (const SimpleDistortionConfig& config, double sampleRate)
+        : drive (exponential (10000.0, unit (config.drive, 0.2))),
+          bassGain (1.0 + 4.0 * unit (config.bass, 0.5)),
+          biteGain (std::pow (10.0, 1.2) * unit (config.bite, 0.2)),
+          fuzz (2.5 * unit (config.fuzz, 0.75)),
+          attack (1.0 - std::exp (-1.0 / (0.057 * sampleRate))),
+          release (1.0 - std::exp (-1.0 / (0.0095 * sampleRate))),
+          inputFilter (detail::BiquadResponse::Lowpass,
+              detail::frequencyAngle (875.51, sampleRate), std::pow (10.0, 0.475)),
+          bass (detail::BiquadResponse::Bandpass,
+              detail::frequencyAngle (93.69, sampleRate), 0.478),
+          bite (detail::BiquadResponse::Bandpass,
+              detail::frequencyAngle (861.24, sampleRate), 0.947),
+          shelf (detail::BiquadResponse::LowShelf,
+              detail::frequencyAngle (484.56, sampleRate), 0.70709346, 19.2),
+          peak (detail::BiquadResponse::Peaking,
+              detail::frequencyAngle (1958.6, sampleRate), 0.34430507, 15.3)
+    {
+        constexpr auto halfPi = static_cast<float> (detail::pi / 2.0);
+        const auto mix = static_cast<float> (unit (config.dryWet, 1.0));
+        const auto level = mixerGain (static_cast<float> (unit (config.level, 0.4)));
+        dryGain = mix == 1.0F ? 0.0 : level * panGain (halfPi * mix);
+        wetGain = mix == 0.0F ? 0.0 : level * panGain (halfPi * (1.0F - mix))
+            * std::pow (10.0, -0.9);
+        const auto cutoff = 200.0 * exponential (75.0, unit (config.tone, 1.0));
+        tone = 2.0 * panGain (halfPi - static_cast<float> (
+            detail::pi * std::min (0.22, cutoff / sampleRate)));
+        damping = std::min (2.0 - tone, 2.0 - 1.9 * 0.45);
+    }
+
+    static double clip (double input, History& history) noexcept
+    {
+        // Five-point Lagrange interpolation starts two input frames behind the newest sample.
+        static constexpr auto weights = []
+        {
+            std::array<std::array<double, 5>, 8> table {};
+            for (int phase = 0; phase < 8; ++phase)
+                for (int i = 0; i < 5; ++i)
+                {
+                    double weight = 1.0;
+                    for (int j = 0; j < 5; ++j)
+                        if (i != j)
+                            weight *= (2.0 + phase / 8.0 - j) / (i - j);
+                    table[phase][i] = weight;
+                }
+            return table;
+        }();
+
+        auto& samples = history.samples;
+        std::move (samples.begin() + 1, samples.end(), samples.begin());
+        samples.back() = input;
+        auto& clipped = history.clipped;
+        std::move (clipped.begin() + 8, clipped.end(), clipped.begin());
+        for (std::size_t phase = 0; phase < weights.size(); ++phase)
+        {
+            double value = 0.0;
+            for (std::size_t i = 0; i < samples.size(); ++i)
+                value += weights[phase][i] * samples[i];
+            const double x = std::clamp (value * (8.0 / 15.0), -1.0, 1.0);
+            clipped[clipped.size() - 8 + phase] = x * (1.875 + x * x * (-1.25 + 0.375 * x * x));
+        }
+
+        // Combine three 30 dB Kaiser filters (8, 5, 5 taps) at 0.275, 0.5 and 0.5 of each Nyquist rate.
+        // The nonzero taps span delays 6 to 25 at the first phase of each frame.
+        constexpr std::array taps {0.00029530204, 0.00476288713, 0.01267153750, 0.02705309203,
+            0.04195462220, 0.06028972423, 0.07541086229, 0.09311483502, 0.10648504306, 0.11529540947};
+        double result = 0.0;
+        for (std::size_t i = 0; i < taps.size(); ++i)
+            result += taps[i] * (clipped[i] + clipped[2 * taps.size() - 1 - i]);
+        return result;
     }
 
     float process (float input, std::size_t channel) noexcept
     {
         const double dry = finiteValue (input);
         auto& history = histories[channel];
-        double shaped = bass.process (dry, history.bass);
-        shaped = bite.process (shaped, history.bite);
-        shaped *= drive;
-        shaped = (1.0 - fuzz) * std::tanh (shaped) + fuzz * fold (shaped);
-        if (toneEnabled)
-            shaped = tone.process (shaped, history.tone);
-        for (std::size_t stage = 0; stage < antiAlias.size(); ++stage)
-            shaped = antiAlias[stage].process (shaped, history.antiAlias[stage]);
-        shaped = air.process (shaped, history.air);
-        shaped = upper.process (shaped, history.upper);
-        shaped = edge.process (shaped, history.edge);
-        shaped = ceiling.process (shaped, history.ceiling);
-        shaped = presence.process (shaped, history.presence);
-        shaped = middle.process (shaped, history.middle);
-        const auto wet = delay[channel][delayWrite];
-        delay[channel][delayWrite] = static_cast<float> (shaped);
-        return finiteSample (level * ((1.0 - dryWet) * dry + dryWet * 1.99 * wet));
+        double wet = inputFilter.process (dry, history.input);
+        wet -= bassGain * bass.process (wet, history.bass);
+        wet -= biteGain * bite.process (wet, history.bite);
+        const double delta = std::abs (wet) - history.envelope;
+        history.envelope += delta * (delta > 0.0 ? attack : release);
+        wet = clip (drive * (wet + fuzz * history.envelope), history);
+        wet = shelf.process (wet, history.shelf);
+        wet = peak.process (wet, history.peak);
+        history.low += tone * history.band;
+        history.band += tone * (wet - history.low - damping * history.band);
+        return finiteSample (dryGain * dry + wetGain * history.low);
     }
 
-    void advance() noexcept
-    {
-        if (++delayWrite == delay[0].size())
-            delayWrite = 0;
-    }
+    void reset() noexcept { histories = {}; }
 
-    [[nodiscard]] bool stereoEnabled() const noexcept { return dryWet > 0.0; }
-
-    void reset() noexcept { histories = {}; delay = {}; delayWrite = 0; }
-
-    double drive, fuzz, dryWet, level;
-    detail::Biquad bass, bite, tone, air, upper, edge, ceiling, presence, middle;
-    std::array<detail::Biquad, 3> antiAlias;
-    bool toneEnabled;
-    struct History
-    {
-        detail::Biquad::History bass, bite, tone;
-        std::array<detail::Biquad::History, 3> antiAlias;
-        detail::Biquad::History air;
-        detail::Biquad::History upper;
-        detail::Biquad::History edge;
-        detail::Biquad::History ceiling;
-        detail::Biquad::History presence;
-        detail::Biquad::History middle;
-    };
+    double drive, bassGain, biteGain, fuzz, attack, release;
+    double dryGain, wetGain, tone, damping;
+    detail::Biquad inputFilter, bass, bite, shelf, peak;
     std::array<History, 2> histories {};
-    std::array<std::array<float, 128>, 2> delay {};
-    std::size_t delayWrite = 0;
 };
 
 struct EqualizerState
@@ -2671,14 +2698,6 @@ struct SlotState
                 {
                     left[frame] = simpleDistortion->process (left[frame], 0);
                     right[frame] = simpleDistortion->process (right[frame], 1);
-                    if (simpleDistortion->stereoEnabled())
-                    {
-                        const double mid = 0.5 * (static_cast<double> (left[frame]) + right[frame]);
-                        const double side = 0.34 * (static_cast<double> (left[frame]) - right[frame]);
-                        left[frame] = finiteSample (mid + side);
-                        right[frame] = finiteSample (mid - side);
-                    }
-                    simpleDistortion->advance();
                 }
                 break;
             case EffectType::Equalizer:

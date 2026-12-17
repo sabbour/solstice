@@ -261,7 +261,9 @@ Slots 1 to 6 process FX 1, and slots 7 to 12 process FX 2. Empty slots and power
 
 The runtime effect rack processes Bitcrusher, Simple Distortion, five-band EQ, Chorus, Room Reverb, Big Reverb, Filter, Compressor, Utility Gain, Simple Delay, Model Delay, and Grain Delay. Each active slot uses stored settings and the native defaults for records that the preset omits.
 
-Bitcrusher and Simple Distortion use the [Source Level curve](FIELD_VALUES.md#sources) for Level. Bitcrusher applies Drive, Crush, and Tone at the rate that Reduce sets. It holds each result until the next tick. Level scales the wet signal before the Dry / Wet mix. Simple Distortion sets level after the Dry / Wet mix.
+Bitcrusher and Simple Distortion use the [Source Level curve](FIELD_VALUES.md#sources) for Level. Bitcrusher applies Drive, Crush, and Tone at the rate that Reduce sets. It holds each result until the next tick. Level scales the wet signal before the Dry / Wet mix.
+
+Simple Distortion processes each stereo channel separately. Bass and Bite shape the low and middle frequencies before the clipper. Fuzz adds a bias that follows the signal envelope. Drive adds up to 80 dB of gain before soft clipping at eight times the sample rate. The output filters and Tone shape the clipped signal. Level scales the result of the equal-power Dry / Wet mix.
 
 The EQ uses the documented frequency, Q, and gain mappings for its five bands. All three band types use a peak response, as in Equator2. Solstice keeps the stored band type.
 
