@@ -53,6 +53,11 @@ try {
         throw "The parity report tests failed."
     }
 
+    python tools/test_preset_audit.py
+    if ($LASTEXITCODE -ne 0) {
+        throw "The preset audit tests failed."
+    }
+
     python tools/repo/validate_assets.py
     if ($LASTEXITCODE -ne 0) {
         throw "The asset check failed."

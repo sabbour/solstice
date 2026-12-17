@@ -23,9 +23,9 @@ inline std::optional<std::string> readFile(const std::filesystem::path& path)
 }
 
 // Worker thread. Returns the same shared in-memory copy as the editor.
-// On failure, keeps the original document and copies the first diagnostic code.
+// On failure, keeps the original document and copies the first diagnostic code and byte offset.
 inline std::shared_ptr<const preset::PresetDocument> sessionDocument(
-    std::string bytes, std::string* failure = nullptr)
+    std::string bytes, std::string* failure = nullptr, std::size_t* offset = nullptr)
 {
     auto parsed = preset::parse(std::move(bytes));
     if (parsed.valid())
@@ -37,13 +37,19 @@ inline std::shared_ptr<const preset::PresetDocument> sessionDocument(
             return upgraded.document;
         if (failure)
             *failure = "upgrade:" + upgraded.diagnostics.front().code;
+        if (offset)
+            *offset = upgraded.diagnostics.front().offset;
     }
-    else if (failure)
+    else if (failure || offset)
     {
         const auto& diagnostics = parsed.diagnostics();
         const auto item = std::find_if(diagnostics.begin(), diagnostics.end(),
             [](const auto& d) { return d.code != "invalid-version"; });
-        *failure = "parser:" + (item == diagnostics.end() ? diagnostics.front() : *item).code;
+        const auto& diagnostic = item == diagnostics.end() ? diagnostics.front() : *item;
+        if (failure)
+            *failure = "parser:" + diagnostic.code;
+        if (offset)
+            *offset = diagnostic.offset;
     }
     return parsed.document;
 }
