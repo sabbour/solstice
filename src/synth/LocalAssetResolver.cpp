@@ -45,8 +45,35 @@ const DecodedWavetable* builtInWavetable(std::string_view id)
     static const auto tables = []
     {
         std::unordered_map<std::string, DecodedWavetable> result;
-        constexpr std::array<std::string_view, 6> ids {
-            "sine", "sawtooth", "square", "triangle", "pulse", "digital_12",
+        // Low-note Equator2 renders supply the phase-aligned coefficients for digital_8.
+        constexpr std::array<std::array<double, 2>, 64> digital8 {{
+            {{ .0213795, .4413207}}, {{ .0489433, 0}}, {{ .0602034, 0}},
+            {{ .0277143, .1100162}}, {{ .0082589, 0}}, {{-.0108133, .1100141}},
+            {{-.0418475,-.0000001}}, {{-.0258136,-.0000001}}, {{-.0079967,-.0287252}},
+            {{ .0094900, 0}}, {{-.0018215, .0287240}}, {{-.0106710, 0}},
+            {{-.0049058, 0}}, {{-.0043630, .0048902}}, {{-.0040960, 0}},
+            {{-.0041790, .0048899}}, {{-.0049849, .0000001}}, {{-.0037643, 0}},
+            {{-.0028840,-.0006190}}, {{-.0021518, 0}}, {{-.0021205, .0006190}},
+            {{-.0020905, .0000001}}, {{-.0017887, .0000001}}, {{-.0016091, .0000625}},
+            {{-.0014625, 0}}, {{-.0013416, .0000625}}, {{-.0012463, 0}},
+            {{-.0011381, .0000001}}, {{-.0010466,-.0000052}}, {{-.0009664, 0}},
+            {{-.0009004, .0000053}}, {{-.0008414, 0}}, {{-.0007859, 0}},
+            {{-.0007366, .0000004}}, {{-.0006920, .0000001}}, {{-.0006515, .0000004}},
+            {{-.0006146, 0}}, {{-.0005807, 0}}, {{-.0005496,-.0000001}},
+            {{-.0005210, 0}}, {{-.0004947, .0000001}}, {{-.0004703, 0}},
+            {{-.0004477, 0}}, {{-.0004268, 0}}, {{-.0004073, 0}},
+            {{-.0003891, 0}}, {{-.0003722, 0}}, {{-.0003563, 0}},
+            {{-.0003414, 0}}, {{-.0003275, 0}}, {{-.0003144, .0000001}},
+            {{-.0003021, 0}}, {{-.0002905, 0}}, {{-.0002796, 0}},
+            {{-.0002692, 0}}, {{-.0002595, 0}}, {{-.0002502, 0}},
+            {{-.0002415, 0}}, {{-.0002332, 0}}, {{-.0002253, 0}},
+            {{-.0002178, .0000001}}, {{-.0002108, 0}}, {{-.0002040, 0}},
+            {{-.0001975, 0}},
+        }};
+        constexpr std::array<std::string_view, 15> ids {
+            "sine", "sawtooth", "square", "triangle", "pulse", "digital_4", "digital_8",
+            "digital_9", "digital_12", "digital_19", "digital_21", "digital_22",
+            "Analog - Pro-1 Hard Sync", "Cyberentix", "Hard-to-Comb",
         };
         for (const auto tableId : ids)
         {
@@ -68,6 +95,50 @@ const DecodedWavetable* builtInWavetable(std::string_view id)
                     sample = 1.0 - 4.0 * std::abs(phase - 0.5);
                 else if (tableId == "pulse")
                     sample = phase < 0.25 ? 1.0 : -1.0;
+                else if (tableId == "digital_4")
+                {
+                    // The old numbered tables keep the measured amplitudes, without normalization.
+                    for (std::size_t harmonic = 2; harmonic <= 32; ++harmonic)
+                        sample += 0.25059 * std::sin(
+                            tau * static_cast<double>(harmonic) * phase)
+                            / static_cast<double>(harmonic);
+                }
+                else if (tableId == "digital_8")
+                {
+                    sample = -0.004070390;
+                    for (std::size_t harmonic = 0; harmonic < digital8.size(); ++harmonic)
+                    {
+                        const auto angle = tau * static_cast<double>(harmonic + 1U) * phase;
+                        sample += digital8[harmonic][0] * std::cos(angle)
+                            + digital8[harmonic][1] * std::sin(angle);
+                    }
+                }
+                else if (tableId == "digital_9")
+                {
+                    sample = 0.25 * (
+                        std::cos(4.0 * tau * phase) - std::cos(2.0 * tau * phase));
+                }
+                else if (tableId == "digital_19")
+                {
+                    sample = 0.34656338 * std::sin(tau * phase)
+                        + 0.17328116 * std::sin(2.0 * tau * phase)
+                        + 0.11552013 * std::sin(3.0 * tau * phase);
+                }
+                else if (tableId == "digital_21")
+                {
+                    sample = 0.34805175 * std::sin(tau * phase)
+                        + 0.17402530 * std::sin(2.0 * tau * phase)
+                        + 0.04971944 * std::sin(7.0 * tau * phase);
+                }
+                else if (tableId == "digital_22")
+                {
+                    sample = 0.46190401 * std::sin(tau * phase)
+                        + 0.15396685 * std::sin(3.0 * tau * phase)
+                        + 0.11547428 * std::sin(4.0 * tau * phase);
+                }
+                else if (tableId == "Analog - Pro-1 Hard Sync"
+                    || tableId == "Cyberentix" || tableId == "Hard-to-Comb")
+                    sample = 0.0;
                 else
                 {
                     constexpr std::array<std::pair<std::size_t, double>, 12> harmonics {{

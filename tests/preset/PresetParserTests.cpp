@@ -3,6 +3,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <fstream>
 #include <iterator>
@@ -1320,6 +1321,217 @@ TEST_CASE("upgradeTo2011 copies older Reverb2 settings to Big Reverb IDs and kee
     }
     CHECK(values.count("Effect 4 Big Reverb Unknown") == 0);
     CHECK(upgraded.document->bytes()->find(older) != std::string::npos);
+}
+
+TEST_CASE("upgradeTo2011 maps every reviewed source, effect and modulation alias")
+{
+    const auto check = [](const char* version, const std::string& oldId,
+        const std::string& currentId)
+    {
+        INFO(version);
+        INFO(oldId);
+        std::string source = replaceOnce(readFixture(), "version=\"2.0.11\"",
+            std::string("version=\"") + version + "\"");
+        const std::string current = "<PARAM id=\"" + currentId + "\"";
+        const auto start = source.find(current);
+        if (start != std::string::npos)
+        {
+            const auto line = source.rfind("  ", start);
+            const auto end = source.find("\r\n", start);
+            REQUIRE(line != std::string::npos);
+            REQUIRE(end != std::string::npos);
+            source.erase(line, end + 2U - line);
+        }
+        source = replaceOnce(source, "</EQUATOR_PRESET>",
+            "  <PARAM id=\"" + oldId + "\" value=\"0.375\"/>\r\n</EQUATOR_PRESET>");
+
+        const auto parsed = solstice::preset::parse(source);
+        REQUIRE(parsed.document);
+        const auto upgraded = solstice::preset::upgradeTo2011(*parsed.document);
+        REQUIRE(upgraded.valid());
+        const auto values = upgraded.document->parameters();
+        const auto old = std::find_if(values.begin(), values.end(),
+            [&oldId](const auto& value) { return value.id == oldId; });
+        const auto currentValue = std::find_if(values.begin(), values.end(),
+            [&currentId](const auto& value) { return value.id == currentId; });
+        REQUIRE(old != values.end());
+        REQUIRE(currentValue != values.end());
+        CHECK(old->value.value == "0.375");
+        CHECK(currentValue->value.value == "0.375");
+    };
+
+    for (const char* version : {"2.0.6", "2.0.7", "2.0.8"})
+    {
+        const std::pair<const char*, const char*> sourceAliases[] {
+            {"Oscillator Pulse Width", "Wavetable Pulse Width"},
+            {"Oscillator Detune", "Wavetable Detune"},
+            {"Oscillator Symmetry", "Wavetable Symmetry"},
+            {"Oscillator Stereo Spread", "Wavetable Stereo Spread"},
+            {"Oscillator Unison", "Wavetable Unison"},
+            {"Oscillator Wavetable Position", "Wavetable Position"},
+            {"Oscillator Wavetable Morph", "Wavetable Morph"},
+        };
+        const std::pair<const char*, const char*> effectAliases[] {
+            {"Chorus Wet", "Chorus Dry / Wet"},
+            {"Chorus Width", "Chorus Stereo Width"},
+            {"Compressor Mix", "Compressor Dry / Wet"},
+            {"Delay2 Drive", "Model Delay Drive"},
+            {"Delay2 Feedback", "Model Delay Feedback"},
+            {"Delay2 HPF Frequency", "Model Delay HPF Frequency"},
+            {"Delay2 Input Gain", "Model Delay Input Gain"},
+            {"Delay2 LPF Frequency", "Model Delay LPF Frequency"},
+            {"Delay2 Mix", "Model Delay Dry / Wet"},
+            {"Delay2 Model", "Model Delay Model"},
+            {"Delay2 Ping Pong Enabled", "Model Delay Ping Pong Enabled"},
+            {"Delay2 Slew", "Model Delay Slew"},
+            {"Delay2 Tone", "Model Delay Tone"},
+            {"Delay2 Width", "Model Delay Width"},
+            {"Delay2 XFeedback", "Model Delay Crossover"},
+            {"Distortion Bass", "Simple Distortion Bass"},
+            {"Distortion Bite", "Simple Distortion Bite"},
+            {"Distortion Blend", "Simple Distortion Dry / Wet"},
+            {"Distortion Drive", "Simple Distortion Drive"},
+            {"Distortion Fuzz", "Simple Distortion Fuzz"},
+            {"Distortion Level", "Simple Distortion Level"},
+            {"Distortion Tone", "Simple Distortion Tone"},
+            {"Distortion 2 Drive", "Model Distortion Drive"},
+            {"Distortion 2 High Cut", "Model Distortion High Cut"},
+            {"Distortion 2 Input Gain", "Model Distortion Input Gain"},
+            {"Distortion 2 Kind", "Model Distortion Kind"},
+            {"Distortion 2 Low Cut", "Model Distortion Low Cut"},
+            {"Distortion 2 Mix", "Model Distortion Dry / Wet"},
+            {"Distortion 2 Output Gain", "Model Distortion Output Gain"},
+            {"Reverb Damping", "Room Reverb Damping"},
+            {"Reverb Pre Delay", "Room Reverb Delay"},
+            {"Reverb Size", "Room Reverb Size"},
+            {"Reverb Wet", "Room Reverb Dry / Wet"},
+            {"Reverb2 Room Size", "Big Reverb Room Size"},
+            {"Reverb2 Decay", "Big Reverb Decay"},
+            {"Reverb2 Density", "Big Reverb Density"},
+            {"Reverb2 Damping Gain", "Big Reverb Damping Gain"},
+            {"Reverb2 Damping Frequency", "Big Reverb Damping Frequency"},
+            {"Reverb2 Pre Delay", "Big Reverb Pre Delay"},
+            {"Reverb2 Early Gain", "Big Reverb Early Gain"},
+            {"Reverb2 Late Gain", "Big Reverb Late Gain"},
+            {"Reverb2 Stereo Width", "Big Reverb Stereo Width"},
+            {"Reverb2 Mix", "Big Reverb Dry / Wet"},
+        };
+        for (const auto& [older, current] : sourceAliases)
+            check(version, "Source 1 " + std::string(older),
+                "Source 1 " + std::string(current));
+        for (const auto& [older, current] : effectAliases)
+            check(version, "Effect 1 " + std::string(older),
+                "Effect 1 " + std::string(current));
+    }
+
+    for (const char* version : {"2.0.6", "2.0.7", "2.0.8", "2.0.9"})
+        for (const char* suffix : {"Mode", "Quantise Resolution", "Source 1 Amount",
+            "Source 2 Amount", "Scale Factor", "Lag Amount"})
+            check(version, "Modifier 1 " + std::string(suffix),
+                "Math 1 " + std::string(suffix));
+}
+
+TEST_CASE("upgradeTo2011 gives current IDs priority and keeps absent legacy fields absent")
+{
+    std::string source = replaceOnce(readFixture(), "version=\"2.0.11\"", "version=\"2.0.8\"");
+    const auto insert = source.find("</EQUATOR_PRESET>");
+    REQUIRE(insert != std::string::npos);
+    source.insert(insert,
+        "  <PARAM id=\"Source 1 Oscillator Detune\" value=\"0.9\"/>\r\n"
+        "  <PARAM id=\"Effect 1 Compressor Mix\" value=\"0.1\"/>\r\n");
+    auto parsed = solstice::preset::parse(source);
+    REQUIRE(parsed.document);
+    auto upgraded = solstice::preset::upgradeTo2011(*parsed.document);
+    REQUIRE(upgraded.valid());
+
+    const auto value = [](const solstice::preset::PresetDocument& document,
+        const std::string& id)
+    {
+        const auto found = std::find_if(document.parameters().begin(),
+            document.parameters().end(),
+            [&id](const auto& parameter) { return parameter.id == id; });
+        return found == document.parameters().end()
+            ? std::string {} : found->value.value;
+    };
+    CHECK(value(*upgraded.document, "Source 1 Wavetable Detune") == "0.1000000014901161");
+    CHECK(value(*upgraded.document, "Effect 1 Compressor Dry / Wet") == "0.1");
+
+    source = replaceOnce(source,
+        "<PARAM id=\"Source 1 Wavetable Detune\" value=\"0.1000000014901161\"/>",
+        "<PARAM id=\"Source 1 Wavetable Detune\" value=\"invalid\"/>");
+    parsed = solstice::preset::parse(source);
+    REQUIRE(parsed.document);
+    upgraded = solstice::preset::upgradeTo2011(*parsed.document);
+    CHECK_FALSE(upgraded.valid());
+    CHECK(std::any_of(upgraded.diagnostics.begin(), upgraded.diagnostics.end(),
+        [](const auto& diagnostic) { return diagnostic.code == "invalid-number"; }));
+}
+
+TEST_CASE("upgradeTo2011 materializes proven 2.0.6 and 2.0.7 absence defaults")
+{
+    struct Default
+    {
+        int slot;
+        int type;
+        const char* id;
+        const char* oldValue;
+    };
+    const std::array<Default, 27> defaults {{
+        {2, 2, "Simple Distortion Bite", "0.0"},
+        {2, 2, "Simple Distortion Drive", "0.5"},
+        {2, 2, "Simple Distortion Fuzz", "0.6"},
+        {2, 2, "Simple Distortion Level", "0.2"},
+        {4, 4, "Chorus Dry / Wet", "0.5"},
+        {6, 6, "Model Delay Slew", "0.0"},
+        {6, 6, "Model Delay Tone", "0.1"},
+        {6, 6, "Model Delay Width", "0.0"},
+        {8, 8, "Room Reverb Damping", "0.5"},
+        {8, 8, "Room Reverb Delay", "0.0"},
+        {8, 8, "Room Reverb Size", "0.5"},
+        {8, 8, "Room Reverb Dry / Wet", "0.5"},
+        {9, 9, "Big Reverb Decay", "0.5"},
+        {9, 9, "Big Reverb Density", "0.5"},
+        {9, 9, "Big Reverb Damping Gain", "0.5"},
+        {9, 9, "Big Reverb Damping Frequency", "0.5"},
+        {9, 9, "Big Reverb Pre Delay", "0.5"},
+        {9, 9, "Big Reverb Early Gain", "0.5"},
+        {9, 9, "Big Reverb Late Gain", "0.5"},
+        {9, 9, "Big Reverb Stereo Width", "0.5"},
+        {9, 9, "Big Reverb Dry / Wet", "0.5"},
+        {11, 11, "Compressor Dry / Wet", "0.5"},
+        {12, 12, "Model Distortion Drive", "0.1"},
+        {12, 12, "Model Distortion Input Gain", "1.0"},
+        {12, 12, "Model Distortion Kind", "0.0"},
+        {12, 12, "Model Distortion Dry / Wet", "0.5"},
+        {12, 12, "Model Distortion Output Gain", "0.7"},
+    }};
+    for (const char* version : {"2.0.6", "2.0.7", "2.0.8"})
+        for (const auto& item : defaults)
+        {
+            INFO(version);
+            INFO(item.id);
+            std::string source = replaceOnce(readFixture(), "version=\"2.0.11\"",
+                std::string("version=\"") + version + "\"");
+            source = replaceOnce(source,
+                "<PARAM id=\"Effect " + std::to_string(item.slot) + " Type\" value=\"0.0\"/>",
+                "<PARAM id=\"Effect " + std::to_string(item.slot) + " Type\" value=\""
+                    + std::to_string(item.type) + "\"/>");
+            const auto parsed = solstice::preset::parse(source);
+            REQUIRE(parsed.document);
+            const auto upgraded = solstice::preset::upgradeTo2011(*parsed.document);
+            REQUIRE(upgraded.valid());
+            const auto id = "Effect " + std::to_string(item.slot) + " " + item.id;
+            const auto found = std::find_if(upgraded.document->parameters().begin(),
+                upgraded.document->parameters().end(),
+                [&id](const auto& parameter) { return parameter.id == id; });
+            if (std::string(version) == "2.0.8")
+                CHECK(found == upgraded.document->parameters().end());
+            else
+            {
+                REQUIRE(found != upgraded.document->parameters().end());
+                CHECK(found->value.value == item.oldValue);
+            }
+        }
 }
 
 TEST_CASE("upgradeTo2011 keeps the last approved Math record")

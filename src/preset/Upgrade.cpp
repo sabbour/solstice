@@ -250,35 +250,224 @@ std::optional<double> parameterNumber(
         : parseStoredNumber(found->value.value);
 }
 
-// Returns the 2.0.11 Big Reverb ID for an older "Effect N Reverb2 <setting>" ID, or an empty string.
-std::string bigReverbId(std::string_view id)
+std::optional<std::pair<std::size_t, std::string_view>> numberedRest(
+    std::string_view id, std::string_view prefix, std::size_t minimum, std::size_t maximum)
 {
-    static constexpr std::string_view effect = "Effect ";
-    static constexpr std::string_view reverb2 = " Reverb2 ";
-    static constexpr std::array<std::pair<std::string_view, std::string_view>, 10> settings = {{
-        {"Room Size", "Room Size"},
-        {"Decay", "Decay"},
-        {"Density", "Density"},
-        {"Damping Gain", "Damping Gain"},
-        {"Damping Frequency", "Damping Frequency"},
-        {"Pre Delay", "Pre Delay"},
-        {"Early Gain", "Early Gain"},
-        {"Late Gain", "Late Gain"},
-        {"Stereo Width", "Stereo Width"},
-        {"Mix", "Dry / Wet"},
+    if (id.substr(0, prefix.size()) != prefix)
+        return std::nullopt;
+    const std::size_t space = id.find(' ', prefix.size());
+    if (space == std::string_view::npos || space == prefix.size())
+        return std::nullopt;
+    const std::string_view number = id.substr(prefix.size(), space - prefix.size());
+    std::size_t value = 0;
+    if (number.size() > 2U || (number.size() == 2U && number.front() == '0'))
+        return std::nullopt;
+    for (const char character : number)
+    {
+        if (character < '0' || character > '9')
+            return std::nullopt;
+        value = value * 10U + static_cast<std::size_t>(character - '0');
+    }
+    if (value < minimum || value > maximum)
+        return std::nullopt;
+    return std::pair<std::size_t, std::string_view> {space, id.substr(space)};
+}
+
+template<std::size_t Count>
+std::string_view mappedSuffix(
+    std::string_view suffix,
+    const std::array<std::pair<std::string_view, std::string_view>, Count>& aliases)
+{
+    const auto found = std::find_if(aliases.begin(), aliases.end(),
+        [suffix](const auto& alias) { return alias.first == suffix; });
+    return found == aliases.end() ? std::string_view {} : found->second;
+}
+
+std::string compatibilityId(std::string_view version, std::string_view id)
+{
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 7> sourceSettings {{
+        {" Oscillator Pulse Width", " Wavetable Pulse Width"},
+        {" Oscillator Detune", " Wavetable Detune"},
+        {" Oscillator Symmetry", " Wavetable Symmetry"},
+        {" Oscillator Stereo Spread", " Wavetable Stereo Spread"},
+        {" Oscillator Unison", " Wavetable Unison"},
+        {" Oscillator Wavetable Position", " Wavetable Position"},
+        {" Oscillator Wavetable Morph", " Wavetable Morph"},
     }};
-    if (id.substr(0, effect.size()) != effect)
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 2> chorusSettings {{
+        {"Chorus Wet", "Chorus Dry / Wet"},
+        {"Chorus Width", "Chorus Stereo Width"},
+    }};
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 12> delaySettings {{
+        {"Delay2 Drive", "Model Delay Drive"},
+        {"Delay2 Feedback", "Model Delay Feedback"},
+        {"Delay2 HPF Frequency", "Model Delay HPF Frequency"},
+        {"Delay2 Input Gain", "Model Delay Input Gain"},
+        {"Delay2 LPF Frequency", "Model Delay LPF Frequency"},
+        {"Delay2 Mix", "Model Delay Dry / Wet"},
+        {"Delay2 Model", "Model Delay Model"},
+        {"Delay2 Ping Pong Enabled", "Model Delay Ping Pong Enabled"},
+        {"Delay2 Slew", "Model Delay Slew"},
+        {"Delay2 Tone", "Model Delay Tone"},
+        {"Delay2 Width", "Model Delay Width"},
+        {"Delay2 XFeedback", "Model Delay Crossover"},
+    }};
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 7> distortionSettings {{
+        {"Distortion Bass", "Simple Distortion Bass"},
+        {"Distortion Bite", "Simple Distortion Bite"},
+        {"Distortion Blend", "Simple Distortion Dry / Wet"},
+        {"Distortion Drive", "Simple Distortion Drive"},
+        {"Distortion Fuzz", "Simple Distortion Fuzz"},
+        {"Distortion Level", "Simple Distortion Level"},
+        {"Distortion Tone", "Simple Distortion Tone"},
+    }};
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 7> modelDistortionSettings {{
+        {"Distortion 2 Drive", "Model Distortion Drive"},
+        {"Distortion 2 High Cut", "Model Distortion High Cut"},
+        {"Distortion 2 Input Gain", "Model Distortion Input Gain"},
+        {"Distortion 2 Kind", "Model Distortion Kind"},
+        {"Distortion 2 Low Cut", "Model Distortion Low Cut"},
+        {"Distortion 2 Mix", "Model Distortion Dry / Wet"},
+        {"Distortion 2 Output Gain", "Model Distortion Output Gain"},
+    }};
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 4> roomReverbSettings {{
+        {"Reverb Damping", "Room Reverb Damping"},
+        {"Reverb Pre Delay", "Room Reverb Delay"},
+        {"Reverb Size", "Room Reverb Size"},
+        {"Reverb Wet", "Room Reverb Dry / Wet"},
+    }};
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 10> bigReverbSettings {{
+        {"Reverb2 Room Size", "Big Reverb Room Size"},
+        {"Reverb2 Decay", "Big Reverb Decay"},
+        {"Reverb2 Density", "Big Reverb Density"},
+        {"Reverb2 Damping Gain", "Big Reverb Damping Gain"},
+        {"Reverb2 Damping Frequency", "Big Reverb Damping Frequency"},
+        {"Reverb2 Pre Delay", "Big Reverb Pre Delay"},
+        {"Reverb2 Early Gain", "Big Reverb Early Gain"},
+        {"Reverb2 Late Gain", "Big Reverb Late Gain"},
+        {"Reverb2 Stereo Width", "Big Reverb Stereo Width"},
+        {"Reverb2 Mix", "Big Reverb Dry / Wet"},
+    }};
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 1> compressorSettings {{
+        {"Compressor Mix", "Compressor Dry / Wet"},
+    }};
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 6> mathSettings {{
+        {"Mode", "Mode"},
+        {"Quantise Resolution", "Quantise Resolution"},
+        {"Source 1 Amount", "Source 1 Amount"},
+        {"Source 2 Amount", "Source 2 Amount"},
+        {"Scale Factor", "Scale Factor"},
+        {"Lag Amount", "Lag Amount"},
+    }};
+
+    if (version == "2.0.6" || version == "2.0.7" || version == "2.0.8")
+    {
+        if (const auto source = numberedRest(id, "Source ", 1, 6))
+        {
+            for (const auto& [older, current] : sourceSettings)
+                if (source->second == older)
+                    return std::string(id.substr(0, source->first)) + std::string(current);
+        }
+        if (const auto effect = numberedRest(id, "Effect ", 1, 12))
+        {
+            const auto setting = effect->second.substr(1);
+            const auto select = [&] (const auto& aliases)
+            {
+                const auto current = mappedSuffix(setting, aliases);
+                return current.empty() ? std::string {}
+                    : std::string(id.substr(0, effect->first)) + " " + std::string(current);
+            };
+            if (auto current = select(chorusSettings); !current.empty())
+                return current;
+            if (auto current = select(delaySettings); !current.empty())
+                return current;
+            if (auto current = select(modelDistortionSettings); !current.empty())
+                return current;
+            if (auto current = select(distortionSettings); !current.empty())
+                return current;
+            if (auto current = select(roomReverbSettings); !current.empty())
+                return current;
+            if (auto current = select(bigReverbSettings); !current.empty())
+                return current;
+            if (auto current = select(compressorSettings); !current.empty())
+                return current;
+        }
+    }
+    if (version == "2.0.6" || version == "2.0.7" || version == "2.0.8"
+        || version == "2.0.9")
+    {
+        if (const auto math = numberedRest(id, "Modifier ", 1, 4))
+        {
+            const auto suffix = math->second.substr(1);
+            if (mappedSuffix(suffix, mathSettings).empty())
+                return {};
+            constexpr std::string_view prefix = "Modifier ";
+            return "Math " + std::string(id.substr(
+                prefix.size(), math->first - prefix.size()))
+                + std::string(math->second);
+        }
+    }
+    return {};
+}
+
+std::vector<std::pair<std::string, std::string>> compatibilityDefaults(
+    std::string_view version, std::size_t slot, double type)
+{
+    if (version != "2.0.6" && version != "2.0.7")
         return {};
-    const std::size_t marker = id.find(reverb2, effect.size());
-    if (marker == std::string_view::npos || marker == effect.size())
-        return {};
-    for (std::size_t cursor = effect.size(); cursor < marker; ++cursor)
-        if (id[cursor] < '0' || id[cursor] > '9')
-            return {};
-    const std::string_view setting = id.substr(marker + reverb2.size());
-    for (const auto& [older, current] : settings)
-        if (setting == older)
-            return std::string(id.substr(0, marker)) + " Big Reverb " + std::string(current);
+    const std::string prefix = "Effect " + std::to_string(slot) + " ";
+    const auto settings = [&prefix](
+        std::initializer_list<std::pair<std::string_view, std::string_view>> entries)
+    {
+        std::vector<std::pair<std::string, std::string>> result;
+        for (const auto& [name, value] : entries)
+            result.emplace_back(prefix + std::string(name), value);
+        return result;
+    };
+    if (type == 2.0)
+        return settings({
+            {"Simple Distortion Bite", "0.0"},
+            {"Simple Distortion Drive", "0.5"},
+            {"Simple Distortion Fuzz", "0.6"},
+            {"Simple Distortion Level", "0.2"},
+        });
+    if (type == 4.0)
+        return settings({{"Chorus Dry / Wet", "0.5"}});
+    if (type == 6.0)
+        return settings({
+            {"Model Delay Slew", "0.0"},
+            {"Model Delay Tone", "0.1"},
+            {"Model Delay Width", "0.0"},
+        });
+    if (type == 8.0)
+        return settings({
+            {"Room Reverb Damping", "0.5"},
+            {"Room Reverb Delay", "0.0"},
+            {"Room Reverb Size", "0.5"},
+            {"Room Reverb Dry / Wet", "0.5"},
+        });
+    if (type == 9.0)
+        return settings({
+            {"Big Reverb Decay", "0.5"},
+            {"Big Reverb Density", "0.5"},
+            {"Big Reverb Damping Gain", "0.5"},
+            {"Big Reverb Damping Frequency", "0.5"},
+            {"Big Reverb Pre Delay", "0.5"},
+            {"Big Reverb Early Gain", "0.5"},
+            {"Big Reverb Late Gain", "0.5"},
+            {"Big Reverb Stereo Width", "0.5"},
+            {"Big Reverb Dry / Wet", "0.5"},
+        });
+    if (type == 11.0)
+        return settings({{"Compressor Dry / Wet", "0.5"}});
+    if (type == 12.0)
+        return settings({
+            {"Model Distortion Drive", "0.1"},
+            {"Model Distortion Input Gain", "1.0"},
+            {"Model Distortion Kind", "0.0"},
+            {"Model Distortion Dry / Wet", "0.5"},
+            {"Model Distortion Output Gain", "0.7"},
+        });
     return {};
 }
 
@@ -536,18 +725,31 @@ UpgradeResult upgradeTo2011(const PresetDocument& document)
     if (!hasParameter(document, "Effects Bypass"))
         tailInsertions += indent + "<PARAM id=\"Effects Bypass\" value=\"0.0\"/>" + lineEnd;
 
-    // 5. Copy each older Reverb2 setting to its Big Reverb ID. Format 2.0.11 reads only the
-    // Big Reverb IDs, so without the copy Big Reverb uses its defaults. A stored Big Reverb
-    // record takes priority, and the Reverb2 record stays unchanged.
+    // 5. Copy each legacy field to its 2.0.11 ID. Current IDs take priority, and all
+    // source tags stay unchanged.
     std::set<std::string> copiedIds;
     for (const ParameterRecord& param : document.parameters())
     {
-        std::string id = bigReverbId(param.id);
+        std::string id = compatibilityId(version, param.id);
         if (id.empty() || hasParameter(document, id) || !copiedIds.insert(id).second)
             continue;
         const ByteSpan& value = param.value.valueSpan;
         tailInsertions += indent + "<PARAM id=\"" + id + "\" value=\""
             + bytes.substr(value.start, value.end - value.start) + "\"/>" + lineEnd;
+    }
+    for (std::size_t slot = 1; slot <= 12; ++slot)
+    {
+        const auto type = parameterNumber(document, "Effect " + std::to_string(slot) + " Type");
+        if (!type)
+            continue;
+        for (const auto& replacement : compatibilityDefaults(version, slot, *type))
+        {
+            if (hasParameter(document, replacement.first)
+                || copiedIds.find(replacement.first) != copiedIds.end())
+                continue;
+            tailInsertions += indent + "<PARAM id=\"" + replacement.first + "\" value=\""
+                + replacement.second + "\"/>" + lineEnd;
+        }
     }
 
     if (!tailInsertions.empty())
