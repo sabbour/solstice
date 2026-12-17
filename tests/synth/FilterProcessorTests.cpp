@@ -165,6 +165,20 @@ TEST_CASE("cutoff and resonance move the pass band and drive adds harmonics")
     CHECK(response (config, 300.0, 900.0) > 0.1);
 }
 
+TEST_CASE("HP24 and LP24 keep the measured gain at low Drive")
+{
+    auto config = enabled (FilterType::HP24);
+    const auto gain = [&] (double hz) { return response (config, hz, hz, 0.01); };
+    const auto high = gain (4000.0);
+    config.drive = 0.2012;
+    CHECK(gain (4000.0) / high == doctest::Approx (1.148).epsilon (0.01));
+
+    config = enabled (FilterType::LP24);
+    const auto low = gain (250.0);
+    config.drive = 0.232;
+    CHECK(gain (250.0) / low == doctest::Approx (1.244).epsilon (0.01));
+}
+
 TEST_CASE("comb mixes a fractional stereo delay and signed feedback")
 {
     auto config = enabled (FilterType::Comb);
@@ -254,6 +268,18 @@ TEST_CASE("saturation compresses and wavefolder folds with independent bias and 
         config->waveshaperLevel = 0.25;
         CHECK(response (*config, 1000.0, 2000.0, 0.5) == doctest::Approx (0.25 * biased));
     }
+}
+
+TEST_CASE("Wavefolder Drive follows the measured gain before the first fold")
+{
+    auto config = enabled (FilterType::Wavefolder);
+    const auto gain = [&] { return response (config, 1000.0, 1000.0, 0.01); };
+    const auto initial = gain();
+    CHECK(initial == doctest::Approx (1.0).epsilon (0.01));
+    config.drive = 0.175;
+    CHECK(gain() / initial == doctest::Approx (2.234).epsilon (0.01));
+    config.drive = 0.25;
+    CHECK(gain() / initial == doctest::Approx (3.148).epsilon (0.01));
 }
 
 TEST_CASE("tone removes lows and highs and POST removes harmonics made by the shaper")

@@ -120,6 +120,20 @@ double fold (double input) noexcept
     return 1.0 - std::abs ((phase < 0.0 ? phase + 4.0 : phase) - 2.0);
 }
 
+double fourPoleDrive (double drive) noexcept
+{
+    // Small-signal gain from the HP24 and LP24 sweeps. Keep the full-drive endpoint.
+    constexpr std::array positions {0.0, 0.1, 0.2, 0.3, 0.5, 0.75, 1.0};
+    constexpr std::array gains {1.0, 0.995, 1.15, 1.47, 2.65, 5.8, 16.0};
+    for (std::size_t i = 1; i < positions.size(); ++i)
+        if (drive <= positions[i])
+        {
+            const auto fraction = (drive - positions[i - 1]) / (positions[i] - positions[i - 1]);
+            return gains[i - 1] + fraction * (gains[i] - gains[i - 1]);
+        }
+    return gains.back();
+}
+
 } // namespace
 
 struct FilterProcessor::State
@@ -149,14 +163,14 @@ struct FilterProcessor::State
         }
         else if (type == FilterType::Saturation || type == FilterType::Wavefolder)
         {
-            driveGain = 1.0 + 15.0 * baseDrive;
             baseWaveBias = bounded (
                 config.waveshaperBias, 0.0, 1.0, 0.0);
             baseWaveLevel = bounded (
                 config.waveshaperLevel, 0.0, 1.0, 1.0);
             bias = 0.75 * baseWaveBias;
-            level = baseWaveLevel
-                * (type == FilterType::Saturation ? 1.40 : 1.29);
+            level = baseWaveLevel;
+            if (type == FilterType::Saturation)
+                level *= 1.40;
             biasOutput = shape (bias);
             shaperHighpass = Biquad (Response::Highpass, angle (25.0, rate), butterworth);
             shaperLowpass = Biquad (Response::Lowpass, angle (0.22 * rate, rate), butterworth);
@@ -474,8 +488,12 @@ private:
 
     void updateDrive (double drive) noexcept
     {
-        if (type == FilterType::Saturation || type == FilterType::Wavefolder)
+        if (type == FilterType::Saturation)
             driveGain = 1.0 + 15.0 * drive;
+        else if (type == FilterType::Wavefolder)
+            driveGain = std::pow (10.0, 2.0 * drive);
+        else if (type == FilterType::HP24 || type == FilterType::LP24)
+            driveGain = fourPoleDrive (drive);
         else
             driveGain = std::exp2 (4.0 * drive);
     }
