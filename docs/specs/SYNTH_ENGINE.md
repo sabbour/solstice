@@ -102,7 +102,7 @@ Strike 1 and Envelope 2 can both move Filter 1 Cutoff (`Filter 1:0`), Wavetable 
 
 ### Route and Expression curves
 
-The native engine plays bends and vertical steps in both upgraded presets and current `2.0.11` presets. The [preset format](PRESET_FORMAT.md#modulation-and-curves) defines the stored tokens. The same transfer rule applies to a live route and to each of the four curves per MPE dimension.
+The native engine plays bends and vertical steps in both upgraded presets and current `2.0.11` presets. The [preset format](PRESET_FORMAT.md#modulation-and-curves) defines the stored tokens. Expression curves and route curves use the same point order but different bend rules.
 
 #### Empty endpoints and curves
 
@@ -133,16 +133,20 @@ For an input below the first X, the result is the first Y. For an input above th
 
 Between distinct X values, the left point is the last point at the lower X. The right point is the first point at the higher X. Thus the curve approaches the first Y of a step and leaves from its last Y. No calculation divides by a vertical segment's width.
 
-For left point `(x0, y0)` and right point `(x1, y1)`, the left coefficient `c` bends the segment:
+For left point `(x0, y0)` and right point `(x1, y1)`, the left coefficient `c` bends the segment. A positive Expression coefficient raises the output. A negative coefficient lowers it. The change has the same direction on rising and falling segments.
 
 ```text
 t = (input - x0) / (x1 - x0)
-f = t                         for c = 0
-f = t ^ (2 ^ (2 * c))         otherwise
+r = (1 - 0.9 * abs(c)) / (1 + abs(c))
+k = r if c * (y1 - y0) >= 0 else 1 / r
+f = t / (t + (1 - t) * k)    for Expression
+f = t ^ (2 ^ (2 * c))         for a route
 output = y0 + (y1 - y0) * f
 ```
 
-Here `^` means exponentiation. Zero gives a straight line. On a rising segment, positive coefficients delay the rise and negative coefficients advance it. A vertical segment and the final point have no outgoing interval of positive width, so their coefficients add no bend.
+Here `^` means exponentiation. Zero gives a straight line. A vertical segment and the final point have no outgoing interval of positive width, so their coefficients add no bend.
+
+For example, velocity 82 gives a Strike input of `10532 / 16383`. With endpoints `(0, 0)` and `(1, 1)` and `c = −2/3`, the output is `0.30168`. A single Strike curve can set the note level, the filter cutoff and the envelope that moves Wavetable Position.
 
 For an MPE source, the Expression output feeds the route curve. The engine multiplies the route output by the signed stored `weight` once. The destination then applies its existing range and sum rules. The amount scale of the MOD MATRIX display does not rescale the stored weight.
 
@@ -276,6 +280,8 @@ Compressor measures the absolute value of the stereo average before In Gain. Att
 Room Reverb maps Delay from 0 to 100 ms. Size controls the feedback time, and Damping controls the loss in each reflection cycle. Both reverbs use a linear Dry / Wet mix: `Y(m) = Y(0) + m × (Y(1) - Y(0))`. The constructor allocates the delay lines before audio starts.
 
 Big Reverb has 16 pairs of early reflections and a separate late tail. Room Size sets the travel times for both paths. Pre Delay adds `0.1 + 119.9 × Pre Delay²` ms to the early reflections. Decay sets the early reflection levels and the feedback in both paths.
+
+Each macro can change Big Reverb Dry / Wet at `Effect N:57`. The rack adds the macro offsets and the Slide offset to the stored mix. It limits the sum to 0 through 1.
 
 The late path mixes the direct signal with four delay stages. Each stage has two modulated allpass filters and a fixed delay. Density sets the allpass gain. Damping Gain and Damping Frequency shape the high frequencies in the feedback between pairs of stages. Early Gain, Late Gain, and Stereo Width change the output mix without a change to the feedback.
 

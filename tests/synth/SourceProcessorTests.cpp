@@ -2332,13 +2332,14 @@ TEST_CASE("performance routes apply the same normalized values as preset edits")
         + connection ("Macro:2", "Amp Envelope:0", "0.015625") + connection ("Macro:2", "Envelope 2:0", "0.03125")
         + connection ("Envelope 2:0", "Filter 1:0", "0.125")
         + connection ("Macro:3", "Effect 5:14", "0.5") + connection ("Macro:4", "Effect 5:16", "0.5")
+        + connection ("Macro:2", "Effect 9:57", "0.25")
         + connection ("Slide 1:0", "Effect 9:57", "0.5") + connection ("Slide 1:0", "Filter 1:0", "0.25"));
     const auto parsed = preset::parse (std::move (bytes));
     REQUIRE(parsed.valid());
     auto compiled = compileRuntimePreset (*parsed.document, assets);
     REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
     auto& runtime = *compiled.preset;
-    REQUIRE(runtime.modulationRouteCount == 11);
+    REQUIRE(runtime.modulationRouteCount == 12);
     const PerformanceSnapshot performance {1.0F, 0.5F, 1.0F, 0.25F, 0.75F};
     const MidiEvent events[] {graphNote, {MidiEvent::Type::ControlChange, 244, 0, 0, 1, 74, 127}};
     const auto play = [&]
@@ -2361,7 +2362,7 @@ TEST_CASE("performance routes apply the same normalized values as preset edits")
         const auto saved = std::exchange (weight, 0.0F);
         const auto muted = play();
         CHECK(muted != reference);
-        if (i >= 9)
+        if (runtime.modulationRoutes[i].source == solstice::synth::RuntimeModulationSource::Slide)
             CHECK(std::equal (reference.begin(), reference.begin() + 244, muted.begin()));
         weight = saved;
     }
@@ -2373,6 +2374,7 @@ TEST_CASE("performance routes apply the same normalized values as preset edits")
     edited = graphEdit (*edited, "Envelope 2 Attack", "0.03125");
     edited = graphEdit (*edited, "Effect 5 Chorus Speed", "0.25");
     edited = graphEdit (*edited, "Effect 5 Chorus Dry / Wet", "0.375");
+    edited = graphEdit (*edited, "Effect 9 Big Reverb Dry / Wet", "0.25");
     bytes = *edited->bytes();
     bytes.insert (bytes.find ("</MODMATRIX>"), connection ("Envelope 2:0", "Filter 1:0", "0.125"));
     const auto fixed = preset::parse (std::move (bytes));
@@ -3039,12 +3041,23 @@ TEST_CASE("an editor bend on an Expression curve changes the audio, and a handle
     REQUIRE(straight.preset);
     REQUIRE(bent.preset);
     REQUIRE(reset.preset);
-    CHECK(evaluateModulationCurve (bent.preset->mpeCurves.strike[0], 0.5F) == doctest::Approx (0.25));
+    CHECK(evaluateModulationCurve (bent.preset->mpeCurves.strike[0], 0.5F) == doctest::Approx (0.7317073));
     CHECK(evaluateModulationCurve (reset.preset->mpeCurves.strike[0], 0.5F) == doctest::Approx (0.5));
     constexpr MidiEvent strike {MidiEvent::Type::NoteOn, 16, 60, 64};
     const auto straightAudio = renderGraph (*straight.preset, &strike, 1).left;
     CHECK(renderGraph (*bent.preset, &strike, 1).left != straightAudio);
     CHECK(renderGraph (*reset.preset, &strike, 1).left == straightAudio);
+
+    // The host output at velocity 82 is 30.168% of the full Strike level.
+    const auto soft = compileRuntimePreset (*edit (*parsed.document, "-0.6666666865348816"), assets);
+    REQUIRE(soft.preset);
+    constexpr MidiEvent medium {MidiEvent::Type::NoteOn, 16, 60, 82};
+    constexpr MidiEvent full {MidiEvent::Type::NoteOn, 16, 60, 127};
+    const auto mediumAudio = renderGraph (*soft.preset, &medium, 1).left;
+    const auto fullAudio = renderGraph (*soft.preset, &full, 1).left;
+    REQUIRE(hasAudio (fullAudio));
+    for (std::size_t i = 0; i < fullAudio.size(); ++i)
+        CHECK(mediumAudio[i] == doctest::Approx (0.30168 * fullAudio[i]).epsilon (0.00002));
 }
 
 TEST_CASE("all MPE curves compile empty curves and repeated X coordinates")

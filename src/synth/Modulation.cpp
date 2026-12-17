@@ -1,4 +1,5 @@
 #include "Modulation.h"
+#include "ExpressionBend.h"
 
 #include <algorithm>
 #include <cmath>
@@ -371,6 +372,9 @@ float evaluateModulationCurve (
         if (value <= second.x)
         {
             auto fraction = (value - first.x) / (second.x - first.x);
+            if (curve.expression && first.coefficient != 0.0F)
+                return static_cast<float> (preset::expressionSegment (
+                    first.y, second.y, fraction, first.coefficient));
             if (first.coefficient != 0.0F)
                 fraction = std::pow (fraction, std::exp2 (2.0F * first.coefficient));
             return first.y + fraction * (second.y - first.y);

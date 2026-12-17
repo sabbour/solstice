@@ -1,4 +1,5 @@
 #include "components/CurveGraph.h"
+#include "ExpressionBend.h"
 
 #include "components/ValueControl.h"
 #include "theme/SolsticeTheme.h"
@@ -35,6 +36,13 @@ int nextShown(const CurveModel& model, int from, int direction)
     return -1;
 }
 
+double segment(const CurveModel& model, const CurveNode& from, double to, double fraction)
+{
+    const auto bend = model.bends ? from.bend : 0.0;
+    return model.expression ? preset::expressionSegment(from.position.y, to, fraction, bend)
+                            : bendSegment(from.position.y, to, fraction, bend);
+}
+
 // Returns the graph point of the bend handle of a segment, or nothing if the segment has no width.
 std::optional<GraphPoint> handlePoint(const CurveModel& model, int node)
 {
@@ -52,7 +60,7 @@ std::optional<GraphPoint> handlePoint(const CurveModel& model, int node)
     if (to.x <= from.position.x)
         return std::nullopt;
 
-    return GraphPoint { (from.position.x + to.x) * 0.5, bendSegment(from.position.y, to.y, 0.5, from.bend) };
+    return GraphPoint { (from.position.x + to.x) * 0.5, segment(model, from, to.y, 0.5) };
 }
 
 std::vector<GraphPoint> lineOf(const CurveModel& model)
@@ -82,7 +90,7 @@ std::vector<GraphPoint> lineOf(const CurveModel& model)
         {
             const auto fraction = static_cast<double>(piece) / bendPieces;
             points.push_back({ node.position.x + fraction * (to.x - node.position.x),
-                               bendSegment(node.position.y, to.y, fraction, node.bend) });
+                               segment(model, node, to.y, fraction) });
         }
     }
     return points;
@@ -215,7 +223,7 @@ std::optional<GraphPoint> CurveGraph::markerPoint() const
         if (end.x <= start.position.x || x > end.x)
             continue;
         const auto fraction = (x - start.position.x) / (end.x - start.position.x);
-        return GraphPoint { x, bendSegment(start.position.y, end.y, fraction, shown.bends ? start.bend : 0.0) };
+        return GraphPoint { x, segment(shown, start, end.y, fraction) };
     }
     return GraphPoint { x, shown.nodes[static_cast<std::size_t>(from)].position.y };
 }
@@ -779,10 +787,18 @@ void CurveGraph::mouseDrag(const juce::MouseEvent& event)
     const auto& to = model_.nodes[static_cast<std::size_t>(nextShownNode(drag_.node, 1))].position.y;
     const auto y = toGraph(event.position + drag_.grabOffset).y;
 
-    // A flat segment has no middle value to match. Up gives a negative bend, the same as on a rising segment.
+    // A flat segment has no middle value to match.
     if (std::abs(to - from) < 1.0e-6)
     {
-        bendTo(drag_.startBend - (y - drag_.start.y) * 2.0);
+        bendTo(drag_.startBend + (y - drag_.start.y) * (model_.expression ? 2.0 : -2.0));
+        return;
+    }
+
+    if (model_.expression)
+    {
+        // Invert the Expression segment at its midpoint.
+        const auto offset = (2.0 * y - from - to) / std::abs(to - from);
+        bendTo(2.0 * offset / (1.9 - 0.1 * std::min(1.0, std::abs(offset))));
         return;
     }
 
@@ -847,10 +863,9 @@ bool CurveGraph::keyPressed(const juce::KeyPress& key)
             if (next < 0)
                 return false;
             const auto& after = model_.nodes[static_cast<std::size_t>(next)].position;
-            const auto bend = model_.bends ? selected.bend : 0.0;
             callback_({ model_.id, -1, ControlGesture::Commit,
                         { (selected.position.x + after.x) * 0.5,
-                          bendSegment(selected.position.y, after.y, 0.5, bend) },
+                          segment(model_, selected, after.y, 0.5) },
                         NodeChange::Add });
             return true;
         }
@@ -904,9 +919,9 @@ bool CurveGraph::keyPressed(const juce::KeyPress& key)
     {
         const auto& node = model_.nodes[static_cast<std::size_t>(selected_)];
         const auto next = nextShownNode(selected_, 1);
-        // Up moves the handle up. On a rising or flat segment that is a negative bend.
+        // An Expression bend always moves up with a positive coefficient.
         const auto falling = next >= 0 && model_.nodes[static_cast<std::size_t>(next)].position.y < node.position.y;
-        const auto step = (modifiers.isShiftDown() ? fineBendStep : bendStep) * (falling ? 1.0 : -1.0);
+        const auto step = (modifiers.isShiftDown() ? fineBendStep : bendStep) * (model_.expression || falling ? 1.0 : -1.0);
 
         if (code == juce::KeyPress::upKey)
             return setSelectedBend(node.bend + step);

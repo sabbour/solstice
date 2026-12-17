@@ -40,6 +40,7 @@ struct ModulationCurve
 {
     std::array<ModulationCurveInput, maxCurvePoints> points {};
     std::size_t pointCount = 0;
+    bool expression = false;
 };
 
 /** One copied Multi-mod shape. Its storage is independent from 16-point route curves. */

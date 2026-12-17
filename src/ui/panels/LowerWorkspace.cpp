@@ -1222,6 +1222,7 @@ CurveModel expressionCurve(const DimensionCurveModel* curve, MpeDimension dimens
     model.readOnly = readOnly;
     model.editsNodes = !readOnly && curve != nullptr;
     model.bends = curve != nullptr;
+    model.expression = true;
     if (curve == nullptr)
         return model;
 

@@ -10,7 +10,7 @@
 namespace solstice::editor
 {
 /**
- * Returns the output of a curve in graph space at input x. bends gives the
+ * Returns the output of an Expression curve in graph space at input x. bends gives the
  * bend of the segment after each point. The synth curve evaluator gives the
  * value, so it matches the sound. Points that the engine cannot compile give
  * no value. Pure function. Any thread except the audio thread can call it.

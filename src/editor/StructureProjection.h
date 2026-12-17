@@ -73,13 +73,13 @@ struct ExpressionChoice
 /**
  * Returns the line that the sound engine plays for curve points in graph space.
  * bends gives the bend of the segment after each point, from -1 to 1. Each
- * sample comes from the synth curve evaluator, so the line matches the sound.
+ * sample uses the Expression evaluator when expression is true and the route evaluator otherwise.
  * A curve without a bend, or points that the engine cannot compile, give an
  * empty trace. The graph then draws the segments itself. Pure function. Any
  * thread can call it. Allocation can throw an exception.
  */
 [[nodiscard]] std::vector<ui::GraphPoint> curveTrace(const std::vector<ui::GraphPoint>& points,
-                                                     const std::vector<double>& bends);
+                                                     const std::vector<double>& bends, bool expression = false);
 
 /**
  * The document text behind each structural choice of the SYNTH structure. The

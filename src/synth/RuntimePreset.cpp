@@ -791,6 +791,7 @@ void compileMpeCurves (
             continue;
         }
         (*family->curves)[instance] = curve.curve;
+        (*family->curves)[instance].expression = true;
     }
 }
 
@@ -2367,7 +2368,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         }
         else if (connection.source == "Slide 1:0" && reverbMix)
         {
-            source = RuntimeModulationSource::Slide;
+            source = ampInput->kind;
             destination = RuntimeModulationDestination::BigReverbMix;
             target = *reverbMix;
             const auto& slot = runtime.effects.slots[target];
@@ -3858,7 +3859,8 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
         }
         else if (modulation.destination == RuntimeModulationDestination::ChorusSpeed
                  || modulation.destination == RuntimeModulationDestination::ChorusMix
-                 || modulation.destination == RuntimeModulationDestination::BigReverbMix)
+                 || (modulation.destination == RuntimeModulationDestination::BigReverbMix
+                     && modulation.source == RuntimeModulationSource::Slide))
         {
             auto& control = effectModulation[modulation.target];
             auto& input = modulation.destination == RuntimeModulationDestination::ChorusSpeed
