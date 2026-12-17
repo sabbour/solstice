@@ -769,7 +769,7 @@ host::HostResult HostService::applyOutputLevel()
 {
     if (activeAudioEngine_ == AudioEngine::Solstice)
     {
-        outputLevel_ = outputLevel().value_or (1.0);
+        outputLevel_ = outputLevel().value_or (host::nativeUnityMaster);
         updateNativePerformance();
         return {};
     }
@@ -1751,7 +1751,7 @@ void HostService::updateNativePerformance() noexcept
         macros[index] = static_cast<float> (liveMacroValues_[index]);
     liveAudio_->setPerformance (
         macros,
-        static_cast<float> (outputLevel_.value_or (1.0)));
+        static_cast<float> (outputLevel_.value_or (host::nativeUnityMaster)));
 }
 
 host::ParameterResult HostService::listParameters()

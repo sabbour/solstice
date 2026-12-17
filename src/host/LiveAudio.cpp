@@ -145,7 +145,7 @@ public:
     PlayerCallback playerCallback {*this};
     LiveAudioEngineHandoff handoff;
     std::array<float, 5> performanceMacros {};
-    float performanceMaster = 1.0F;
+    float performanceMaster = nativeUnityMaster;
     std::atomic<std::uint64_t> resetRequested {0};
     std::atomic<double> currentSampleRate {HostSession::sampleRate};
     std::atomic<int> currentMaximumBlockSize {HostSession::blockSize};
@@ -501,7 +501,7 @@ void LiveAudio::setPerformance (
             : 0.0F;
     impl->performanceMaster = std::isfinite (master)
         ? std::clamp (master, 0.0F, 1.0F)
-        : 1.0F;
+        : nativeUnityMaster;
     if (auto* active = impl->handoff.active())
         active->setPerformance (
             impl->performanceMacros, impl->performanceMaster);

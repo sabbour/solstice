@@ -326,7 +326,7 @@ public:
         master.store (
             std::isfinite (level)
                 ? std::clamp (level, 0.0F, 1.0F)
-                : 1.0F,
+                : nativeUnityMaster,
             std::memory_order_release);
     }
 
@@ -336,7 +336,7 @@ private:
     synth::PresetProcessorAdapter adapter;
     std::array<std::atomic<float>, 5> macros {
         0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
-    std::atomic<float> master {1.0F};
+    std::atomic<float> master {nativeUnityMaster};
 };
 
 LiveAudioEngineResult compileWithResolver (
