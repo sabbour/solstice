@@ -1357,7 +1357,8 @@ TEST_CASE("upgradeTo2011 maps every reviewed source, effect and modulation alias
         REQUIRE(old != values.end());
         REQUIRE(currentValue != values.end());
         CHECK(old->value.value == "0.375");
-        const bool scaledUnison = currentId.ends_with(" Wavetable Unison");
+        const bool scaledUnison =
+            currentId.find(" Wavetable Unison") != std::string::npos;
         CHECK(currentValue->value.value
             == (scaledUnison ? "0.166666666667" : "0.375"));
     };
@@ -1534,6 +1535,8 @@ TEST_CASE("upgradeTo2011 materializes proven 2.0.6 and 2.0.7 absence defaults")
                 CHECK(found->value.value == item.oldValue);
             }
         }
+}
+
 TEST_CASE("older oscillator and effect settings keep their slot and explicit dry mix")
 {
     const std::string older =

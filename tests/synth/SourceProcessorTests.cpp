@@ -1871,6 +1871,64 @@ TEST_CASE("Slide opens a Source send that has no stored level")
     CHECK((hasAudio (open.left) || hasAudio (open.right)));
 }
 
+TEST_CASE("preset tuning adds to the source pitch without changing the note")
+{
+    const GeneratedAssets assets;
+    const auto shifted = graphDocument (0x01U, "1", "0", "0", {
+        {"Octave Shift", "-1"}, {"Transpose", "3"}, {"Fine Tune", "25"}});
+    const auto direct = graphDocument (0x01U, "1", "0", "0", {
+        {"Source 1 Coarse", "0.0625"}, {"Fine Tune", "25"}});
+    const auto tuned = compileRuntimePreset (*shifted, assets);
+    const auto reference = compileRuntimePreset (*direct, assets);
+    REQUIRE(tuned.preset);
+    REQUIRE(reference.preset);
+    CHECK(tuned.preset->sources[0].config.pitchSemitones == doctest::Approx (3.12625));
+    const auto expected = renderGraph (*reference.preset);
+    REQUIRE(hasAudio (expected.left));
+    CHECK(renderGraph (*tuned.preset).left == expected.left);
+}
+
+TEST_CASE("Filter 2 sums Slide with the live macro on the note channel")
+{
+    const GeneratedAssets assets;
+    const auto base = graphDocument (0x02U, "0", "1", "0", {
+        {"Filter 2 Enabled", "1"}, {"Filter 2 Type", "1"}, {"Filter 2 Cutoff", "0.5"}});
+    auto routed = withRoute (*base, "Slide 1:0", "Filter 2:0", "-0.25");
+    routed = withRoute (*routed, "Macro:0", "Filter 2:0", "0.25");
+    const auto compiled = compileRuntimePreset (*routed, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*routed));
+    const auto reference = renderGraph (*compiled.preset);
+    REQUIRE(hasAudio (reference.left));
+    MidiEvent events[] {graphNote, {MidiEvent::Type::ControlChange, 257, 0, 0, 2, 74, 127}};
+    CHECK(renderGraph (*compiled.preset, events, 2).left == reference.left);
+    events[1].channel = 1;
+    const auto moved = renderGraph (*compiled.preset, events, 2);
+    CHECK(std::equal (reference.left.begin(), reference.left.begin() + 257, moved.left.begin()));
+    CHECK(moved.left != reference.left);
+    const auto macro = renderGraph (*compiled.preset, PerformanceSnapshot {1.0F});
+    CHECK(macro.left != reference.left);
+}
+
+TEST_CASE("Slide changes each wavetable oscillator control after the note starts")
+{
+    const GeneratedAssets assets;
+    const auto base = graphDocument (0x01U, "1", "0", "0", {
+        {"Source 1 Wavetable Unison", "0.3"}, {"Source 1 Wavetable Detune", "0.25"},
+        {"Source 1 Wavetable Stereo Spread", "0.3"}});
+    const MidiEvent events[] {graphNote, {MidiEvent::Type::ControlChange, 128, 0, 0, 1, 74, 127}};
+    for (const auto dest : {"Source 1:6", "Source 1:7", "Source 1:8", "Source 1:9"})
+    {
+        CAPTURE(dest);
+        const auto routed = withRoute (*base, "Slide 1:0", dest, "0.5");
+        const auto compiled = compileRuntimePreset (*routed, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*routed));
+        const auto still = renderGraph (*compiled.preset);
+        const auto moved = renderGraph (*compiled.preset, events, 2);
+        CHECK(std::equal (still.left.begin(), still.left.begin() + 128, moved.left.begin()));
+        CHECK(moved.left != still.left);
+    }
+}
+
 TEST_CASE("runtime Slide uses a pre-note CC74 as the relative origin")
 {
     const GeneratedAssets assets;
@@ -4622,6 +4680,9 @@ TEST_CASE("wavetable unison detunes and spreads its oscillators deterministicall
     config.wavetableDetune = 0.0F;
     const std::vector<MidiEvent> note {{MidiEvent::Type::NoteOn, 0, 69, 127}};
     const auto single = render (config, note, 1024);
+    config.wavetableUnison = 2;
+    const auto pair = render (config, note, 1024);
+    CHECK(rms (pair.left) == doctest::Approx (2.0 * rms (single.left)));
     config.wavetableUnison = 10;
     const auto centered = render (config, note, 1024);
     CHECK(centered.left != single.left);
