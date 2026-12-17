@@ -740,7 +740,7 @@ TEST_CASE("C-mod-popup: a read-only preset disables each edit in a source pop-up
 
 namespace
 {
-const juce::String blockedReason { "Press cannot move the resonance of Filter 1." };
+const juce::String blockedReason { "The app cannot add a connection to this setting." };
 
 // Press 1 moves four Amp Envelope controls and Filter 1 Cutoff. The pop-up shows the rows of the model only.
 ui::ModulationPopupModel pressConnections()
@@ -837,7 +837,7 @@ TEST_CASE("C-mod-popup: a source pop-up with more rows than the card holds scrol
     CHECK(rows.getViewArea().contains(rowOf(popup, 4)));
 }
 
-TEST_CASE("C-mod-popup: a destination that the source cannot move shows its reason and cannot be chosen")
+TEST_CASE("C-mod-popup: a destination that the app cannot add shows its reason and cannot be chosen")
 {
     juce::ScopedJuceInitialiser_GUI initialiser;
     Fixture fixture(1.0);

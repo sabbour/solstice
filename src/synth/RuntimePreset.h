@@ -206,17 +206,6 @@ struct RuntimePresetResult
 [[nodiscard]] std::vector<std::string> runtimePresetParameterIds (const preset::PresetDocument& document);
 
 /**
- * Lists, in sorted order without repeats, the one-based MODMATRIX routes that the runtime
- * compiler rejects. Routes past the route limit are in the list. A rejection that names no
- * route gives 0, which sorts first. The editor adds a
- * candidate route to a copy of the document and compares the two lists to block a route that
- * would stop the preset from loading. It reads no files and resolves no assets.
- * An older format that preset::upgradeTo2011 supports uses its 2.0.11 copy. Other formats give an empty list.
- * Call it off the audio thread. Allocation errors propagate.
- */
-[[nodiscard]] std::vector<std::size_t> rejectedRuntimeRoutes (const preset::PresetDocument& document);
-
-/**
  * One stereo block of 512 frames. The caller owns both channels.
  * Any thread can copy the block without failure. Do not read it during writes.
  */

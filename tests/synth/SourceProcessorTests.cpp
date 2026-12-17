@@ -3831,7 +3831,6 @@ TEST_CASE("Press lane routes change only the held note on their own channel")
             + connection ("Press 2:0", "Filter 1:0", cutoff));
         const auto parsed = preset::parse (std::move (bytes));
         REQUIRE(parsed.valid());
-        CHECK(solstice::synth::rejectedRuntimeRoutes (*parsed.document).empty());
         auto compiled = compileRuntimePreset (*parsed.document, assets);
         REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
         REQUIRE(compiled.preset->modulationRouteCount == 2);
@@ -3893,28 +3892,6 @@ TEST_CASE("a Strike 2 cutoff route keeps the Strike 1 cutoff route")
     const auto alone = render (strike1);
     CHECK(alone.left != render ("").left);
     CHECK(render (strike1 + connection ("Strike 2:0", "Filter 1:0", "0")).left == alone.left);
-}
-
-TEST_CASE("rejected runtime routes name each route that stops a preset from loading")
-{
-    const auto base = graphDocument (0x01U, "1", "1", "0", {{"Filter 1 Enabled", "1"}});
-    auto bytes = *base->bytes();
-    std::string routes;
-    for (int lane = 1; lane <= 4; ++lane)
-    {
-        const auto source = "Press " + std::to_string (lane) + ":0";
-        routes += connection (source, "Amp Envelope:4", "0.25") + connection (source, "Filter 1:0", "-0.25");
-    }
-    bytes.insert (bytes.find ("</MODMATRIX>"), routes);
-    const auto accepted = preset::parse (bytes);
-    REQUIRE(accepted.valid());
-    CHECK(solstice::synth::rejectedRuntimeRoutes (*accepted.document).empty());
-
-    bytes.insert (bytes.find ("</MODMATRIX>"), connection ("Press 1:0", "Filter 1:1"));
-    const auto rejected = preset::parse (std::move (bytes));
-    REQUIRE(rejected.valid());
-    const auto routeCount = rejected.document->connections().size();
-    CHECK(solstice::synth::rejectedRuntimeRoutes (*rejected.document) == std::vector<std::size_t> {routeCount});
 }
 
 TEST_CASE("the compiler reports unsupported Amp Envelope rules and slopes")

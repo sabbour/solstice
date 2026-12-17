@@ -2281,34 +2281,6 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
     return compileParameters (document, parameters, &assets);
 }
 
-std::vector<std::size_t> rejectedRuntimeRoutes (const preset::PresetDocument& document)
-{
-    if (! document.valid())
-    {
-        if (! preset::playable (document))
-            return {};
-        const auto upgraded = preset::upgradeTo2011 (document);
-        return upgraded.valid() ? rejectedRuntimeRoutes (*upgraded.document) : std::vector<std::size_t> {};
-    }
-
-    Parameters parameters;
-    for (const auto& parameter : document.parameters())
-        parameters.emplace (parameter.id, parameter.value.value);
-    const auto result = compileParameters (document, parameters, nullptr);
-    std::set<std::size_t> routes;
-    for (const auto& diagnostic : result.diagnostics)
-    {
-        if (diagnostic.error == RuntimePresetError::RouteLimitExceeded && diagnostic.route != 0)
-        {
-            for (auto route = diagnostic.route; route <= document.connections().size(); ++route)
-                routes.insert (route);
-            continue;
-        }
-        routes.insert (diagnostic.route);
-    }
-    return {routes.begin(), routes.end()};
-}
-
 std::vector<std::string> runtimePresetParameterIds (const preset::PresetDocument& document)
 {
     if (! document.valid())
