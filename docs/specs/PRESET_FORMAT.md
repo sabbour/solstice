@@ -128,11 +128,13 @@ Other numeric attributes keep their existing grammar. New values and replacement
 
 An alias is a stored ID for a current field in the same slot. Solstice matches complete, case-sensitive IDs on direct, self-closing `PARAM` children of `EQUATOR_PRESET`. It validates each record before selection. A valid current ID takes priority over its alias in either order. An invalid current value stops the load instead of exposing the alias. If neither ID exists, the original format sets the default. An absent optional record stays absent unless conversion needs an explicit value to preserve the sound.
 
-These mappings retain the raw number. `N` is the original source number from 1 to 6 or effect number from 1 to 12. `S` represents one exact suffix from the corresponding row.
+These mappings retain the raw number except for Unison. `N` is the original source number from 1 to 6 or effect number from 1 to 12. `S` represents one exact suffix from the corresponding row.
 
 | Original format | Stored ID | Current ID | Suffixes |
 | --- | --- | --- | --- |
-| `2.0.6` through `2.0.8` | `Source N Oscillator S` | `Source N Wavetable S` | `Pulse Width`, `Detune`, `Symmetry`, `Stereo Spread`, `Unison`, `Wavetable Position` to `Position`, `Wavetable Morph` to `Morph` |
+| `2.0.6` through `2.0.8` | `Source N Oscillator S` | `Source N Wavetable S` | `Pulse Width`, `Detune`, `Symmetry`, `Stereo Spread` |
+| `2.0.6` through `2.0.8` | `Source N Oscillator Unison` | `Source N Wavetable Unison` | Multiply by `4/9` to preserve the range of one to five voices. |
+| `2.0.6` through `2.0.8` | `Source N Oscillator Wavetable S` | `Source N Wavetable S` | `Position`, `Morph` |
 | `2.0.6` through `2.0.8` | `Effect N Distortion S` | `Effect N Simple Distortion S` | `Drive`, `Bass`, `Tone`, `Fuzz`, `Bite`, `Blend` to `Dry / Wet`, `Level` |
 | `2.0.6` through `2.0.8` | `Effect N Distortion 2 S` | `Effect N Model Distortion S` | `Drive`, `Kind`, `Low Cut`, `High Cut`, `Input Gain`, `Output Gain`, `Mix` to `Dry / Wet` |
 | `2.0.6` through `2.0.8` | `Effect N Chorus S` | `Effect N Chorus S` | `Wet` to `Dry / Wet`, `Width` to `Stereo Width` |
