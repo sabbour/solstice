@@ -2774,6 +2774,47 @@ TEST_CASE("a bent route changes generated runtime audio")
         != renderGraph (*straight.preset, &strike, 1).left);
 }
 
+TEST_CASE("an editor bend on an Expression curve changes the audio, and a handle reset restores it")
+{
+    const GeneratedAssets assets;
+    auto bytes = *graphDocument (0x02U, "0", "0", "1", {
+        {"Output to FX 1 Mixer Gain", "0"},
+        {"Output to FX 2 Mixer Gain", "0"},
+        {"Output to Dry Mixer Gain", "0"},
+        {"Amp Envelope Level", "0"},
+        {"Amp Envelope Attack", "0"},
+        {"Amp Envelope Decay", "0"},
+        {"Amp Envelope Sustain", "1"},
+    })->bytes();
+    bytes.insert (bytes.find ("</MODMATRIX>"),
+        connection ("Strike 1:0", "Amp Envelope:4", "0.5")
+            + connection ("Amp Envelope:0", "Output Mixer Gain:2"));
+    const auto parsed = preset::parse (std::move (bytes));
+    REQUIRE(parsed.valid());
+    const auto edit = [] (const preset::PresetDocument& document, const char* coef)
+    {
+        const auto plan = preset::planExpressionPointCoef (document, "STRIKE0", 0, coef);
+        REQUIRE(plan.valid());
+        const auto applied = preset::apply (document, plan.plan);
+        REQUIRE(applied.valid());
+        return applied.document;
+    };
+    const auto bentDocument = edit (*parsed.document, "0.5");
+    const auto resetDocument = edit (*bentDocument, "0.0");
+    const auto straight = compileRuntimePreset (*parsed.document, assets);
+    const auto bent = compileRuntimePreset (*bentDocument, assets);
+    const auto reset = compileRuntimePreset (*resetDocument, assets);
+    REQUIRE(straight.preset);
+    REQUIRE(bent.preset);
+    REQUIRE(reset.preset);
+    CHECK(evaluateModulationCurve (bent.preset->mpeCurves.strike[0], 0.5F) == doctest::Approx (0.25));
+    CHECK(evaluateModulationCurve (reset.preset->mpeCurves.strike[0], 0.5F) == doctest::Approx (0.5));
+    constexpr MidiEvent strike {MidiEvent::Type::NoteOn, 16, 60, 64};
+    const auto straightAudio = renderGraph (*straight.preset, &strike, 1).left;
+    CHECK(renderGraph (*bent.preset, &strike, 1).left != straightAudio);
+    CHECK(renderGraph (*reset.preset, &strike, 1).left == straightAudio);
+}
+
 TEST_CASE("all MPE curves compile empty curves and repeated X coordinates")
 {
     const GeneratedAssets assets;
