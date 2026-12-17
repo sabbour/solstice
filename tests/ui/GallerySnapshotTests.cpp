@@ -401,7 +401,7 @@ TEST_CASE("Editor pages match the committed snapshots on the full canvas and at 
             sourcePopupModel.rows.push_back(std::move(sourceRow));
         }
         sourcePopupModel.destinations.push_back(
-            { "Filter 1", "Resonance", "Filter 1 Resonance", false, "Press cannot move the resonance of Filter 1." });
+            { "Filter 1", "Resonance", "Filter 1 Resonance", false, "The app cannot add a connection to this setting." });
         popup.setModel(std::move(sourcePopupModel));
         popupShell.showModal(&popup, nullptr);
         popup.editButton(0).onClick();

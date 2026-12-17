@@ -465,7 +465,7 @@ Each row has these controls from left to right:
 | Column | Action |
 | --- | --- |
 | `TRANSFER FUNCTION` | The preview shows the curve. `Edit` opens the [curve graph](#edit-a-transfer-curve) for that row. A second activation closes the graph. |
-| `DESTINATION` | The selector lists controls by group. A replacement keeps the weight and starts with the default curve. Unsupported destinations stay disabled and give the reason. A destination that the sound engine cannot play from this gesture is unsupported, because the new route would stop the preset from loading. |
+| `DESTINATION` | The selector lists controls by group. A replacement keeps the weight and starts with the default curve. Unsupported destinations stay disabled and give the reason. A destination that the sound engine cannot play yet stays enabled. The preset keeps the new route, and the engine keeps the previous sound and names the route. |
 | `AMOUNT` | The slider and signed value show the same percentage. Drag or use the arrow keys to adjust it. Zero keeps the row without a contribution. |
 | `DELETE` | The button removes that connection. Focus moves to the next row or to the empty selector at the bottom. An unsafe removal stays disabled. |
 

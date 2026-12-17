@@ -469,13 +469,13 @@ TEST_CASE("A source pop-up edits the routes of its source, and the edits persist
 
     // A new destination replaces the route and keeps its weight.
     const auto weight = routes[0].weight.value;
-    chooseDestination(*popup, popup->destinationSelector(0), "Amp Envelope Level");
+    chooseDestination(*popup, popup->destinationSelector(0), "Filter 1 Resonance");
     REQUIRE(fixture.messages.empty());
     routes = fromSource(*fixture.session.document(), "LFO 1:0");
     REQUIRE(routes.size() == 1);
     CHECK(routes[0].weight.value == weight);
     REQUIRE(popup->model().rows.size() == 1);
-    CHECK(popup->model().rows[0].destination == "Amp Envelope Level");
+    CHECK(popup->model().rows[0].destination == "Filter 1 Resonance");
 
     // The amount and one transfer function node.
     REQUIRE(popup->amountSlider(0).keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
@@ -517,8 +517,8 @@ TEST_CASE("A source pop-up edits the routes of its source, and the edits persist
     CHECK(popup->model().rows.empty());
 }
 
-TEST_CASE("A Press lane pop-up adds weighted routes in one reload each, blocks engine-rejected routes, and inert "
-          "actions write nothing")
+TEST_CASE("A Press lane pop-up adds weighted routes in one reload each, keeps engine-rejected routes available, and "
+          "inert actions write nothing")
 {
     Fixture fixture(true);
     fixture.shell.setVisible(true);
@@ -542,10 +542,8 @@ TEST_CASE("A Press lane pop-up adds weighted routes in one reload each, blocks e
     };
     CHECK(choice(field("Amp Envelope:4")).enabled);
     CHECK(choice(field("Filter 1:0")).enabled);
-    // The runtime compiler rejects Press to Filter 1 Resonance, so the add would stop the preset from loading.
-    const auto blocked = choice(field("Filter 1:1"));
-    CHECK_FALSE(blocked.enabled);
-    CHECK(blocked.reason.isNotEmpty());
+    // The sound engine cannot play Press to Filter 1 Resonance yet. The preset can still store the route.
+    CHECK(choice(field("Filter 1:1")).enabled);
 
     // ADD NEW CONNECTION with no destination writes nothing.
     popup->addButton().onClick();

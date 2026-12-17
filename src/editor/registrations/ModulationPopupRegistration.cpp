@@ -6,10 +6,7 @@
 #include "schema/ControlCatalog.h"
 
 #include "Preset.h"
-#include "RuntimePreset.h"
 
-#include <algorithm>
-#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -82,40 +79,19 @@ struct PopupState
 };
 
 const juce::String plannerReason { "The app cannot add a connection to this setting." };
-const juce::String engineReason { "The sound engine cannot play this connection. The preset would not load." };
 
-// Tries each new connection on a copy of the document. A destination that the planner rejects, or that adds a
-// runtime compiler rejection, is blocked, so the add never writes a preset that cannot load.
+// Tries each new connection on a copy of the document. A destination that the planner rejects is blocked.
+// A connection that the sound engine cannot play is not blocked: the preset keeps it, and the engine keeps the
+// previous sound and names the connection.
 std::map<std::string, juce::String> blockedDestinations(const preset::PresetDocument& document, const std::string& source,
                                                         const std::vector<std::string>& destinations)
 {
     std::map<std::string, juce::String> blocked;
-    const auto baseRejected = synth::rejectedRuntimeRoutes(document);
     for (const auto& destination : destinations)
     {
         auto plan = preset::planModMatrixAdd(document, source, destination);
-        if (!plan.valid())
-        {
+        if (!plan.valid() || (!plan.plan.edits.empty() && !preset::apply(document, std::move(plan.plan)).valid()))
             blocked[destination] = plannerReason;
-            continue;
-        }
-        if (plan.plan.edits.empty())
-            continue;
-        const auto trial = preset::apply(document, std::move(plan.plan));
-        if (!trial.valid())
-        {
-            blocked[destination] = plannerReason;
-            continue;
-        }
-        const auto& routes = trial.document->connections();
-        const auto added = std::find_if(routes.begin(), routes.end(), [&](const preset::ModMatrixConnection& route)
-                                        { return route.source == source && route.destination == destination; });
-        const auto rejected = synth::rejectedRuntimeRoutes(*trial.document);
-        const auto route = static_cast<std::size_t>(std::distance(routes.begin(), added)) + 1;
-        // A new rejection anywhere, such as a shifted route past the limit, also stops the preset from loading.
-        if (added == routes.end() || rejected.size() > baseRejected.size()
-            || std::binary_search(rejected.begin(), rejected.end(), route))
-            blocked[destination] = engineReason;
     }
     return blocked;
 }
