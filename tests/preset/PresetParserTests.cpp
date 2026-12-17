@@ -1546,6 +1546,116 @@ TEST_CASE("upgradeTo2011 rejects empty values outside the approved shape")
     }
 }
 
+std::vector<std::string> templatePlaceholders()
+{
+    std::vector<std::string> ids {"Lift Mapping Coef"};
+    for (const char* dimension : {"Pressure", "Strike", "Lift", "Pitch Bend"})
+        for (const char* index : {"2", "3", "4"})
+            ids.push_back(std::string(dimension) + " Mapping Coef " + index);
+    return ids;
+}
+
+std::string templatePreset()
+{
+    std::string records;
+    auto ids = templatePlaceholders();
+    std::reverse(ids.begin(), ids.end());
+    for (const auto& id : ids)
+        records += "  <PARAM id=\"" + id + "\"/>\r\n";
+    return replaceOnce(readFixture(), "</EQUATOR_PRESET>",
+        records + "</EQUATOR_PRESET>");
+}
+
+TEST_CASE("parser preserves the complete FM Pluck template placeholder set")
+{
+    const auto source = templatePreset();
+    const auto parsed = solstice::preset::parse(source);
+    REQUIRE(parsed.valid());
+    REQUIRE(parsed.document->placeholders().size() == 13);
+    CHECK(*parsed.document->bytes() == source);
+    for (const auto& id : templatePlaceholders())
+    {
+        INFO(id);
+        CHECK(std::find(parsed.document->placeholders().begin(),
+            parsed.document->placeholders().end(), id)
+            != parsed.document->placeholders().end());
+        CHECK_FALSE(solstice::preset::planParamAdd(
+            *parsed.document, id, "0.0").valid());
+        CHECK_FALSE(solstice::preset::planParamValue(
+            *parsed.document, id, "0.0").valid());
+    }
+
+    const auto plan = solstice::preset::planParamValue(
+        *parsed.document, "FMEnabled", "1.0");
+    REQUIRE(plan.valid());
+    const auto edited = solstice::preset::apply(*parsed.document, plan.plan);
+    REQUIRE(edited.valid());
+    for (const auto& id : templatePlaceholders())
+        CHECK(edited.document->bytes()->find("<PARAM id=\"" + id + "\"/>")
+            != std::string::npos);
+}
+
+TEST_CASE("parser rejects malformed template placeholder sets")
+{
+    const auto complete = templatePreset();
+    SUBCASE("partial set")
+    {
+        const auto parsed = solstice::preset::parse(replaceOnce(complete,
+            "  <PARAM id=\"Lift Mapping Coef\"/>\r\n", ""));
+        CHECK(hasDiagnostic(parsed, "invalid-param"));
+    }
+    SUBCASE("repeated placeholder")
+    {
+        const auto parsed = solstice::preset::parse(replaceOnce(complete,
+            "</EQUATOR_PRESET>",
+            "  <PARAM id=\"Lift Mapping Coef\"/>\r\n</EQUATOR_PRESET>"));
+        CHECK(hasDiagnostic(parsed, "duplicate-param"));
+    }
+    SUBCASE("valued collision")
+    {
+        const auto parsed = solstice::preset::parse(replaceOnce(complete,
+            "</EQUATOR_PRESET>",
+            "  <PARAM id=\"Lift Mapping Coef\" value=\"0.5\"/>\r\n</EQUATOR_PRESET>"));
+        CHECK(hasDiagnostic(parsed, "duplicate-param"));
+    }
+    SUBCASE("extra attribute")
+    {
+        const auto parsed = solstice::preset::parse(replaceOnce(complete,
+            "<PARAM id=\"Lift Mapping Coef\"/>",
+            "<PARAM id=\"Lift Mapping Coef\" note=\"unknown\"/>"));
+        CHECK(hasDiagnostic(parsed, "invalid-param"));
+    }
+    SUBCASE("empty value")
+    {
+        const auto parsed = solstice::preset::parse(replaceOnce(complete,
+            "<PARAM id=\"Lift Mapping Coef\"/>",
+            "<PARAM id=\"Lift Mapping Coef\" value=\"\"/>"));
+        CHECK(hasDiagnostic(parsed, "invalid-number"));
+    }
+    SUBCASE("wrong version")
+    {
+        const auto parsed = solstice::preset::parse(replaceOnce(complete,
+            "version=\"2.0.11\"", "version=\"2.0.9\""));
+        CHECK(hasDiagnostic(parsed, "invalid-param"));
+    }
+    SUBCASE("unrelated ID")
+    {
+        const auto parsed = solstice::preset::parse(replaceOnce(readFixture(),
+            "</EQUATOR_PRESET>",
+            "  <PARAM id=\"Unknown Coef\"/>\r\n</EQUATOR_PRESET>"));
+        CHECK(hasDiagnostic(parsed, "invalid-param"));
+    }
+    SUBCASE("nested lookalike")
+    {
+        const std::string nested =
+            "  <UNKNOWN><PARAM id=\"Unknown Coef\"/></UNKNOWN>\r\n";
+        const auto parsed = solstice::preset::parse(replaceOnce(complete,
+            "</EQUATOR_PRESET>", nested + "</EQUATOR_PRESET>"));
+        REQUIRE(parsed.valid());
+        CHECK(parsed.document->bytes()->find(nested) != std::string::npos);
+    }
+}
+
 TEST_CASE("upgradeTo2011 converts 2.0.6 with missing multi-mod blocks and effect slot attributes")
 {
     std::string source = replaceOnce(readFixture(), "version=\"2.0.11\"", "version=\"2.0.6\"");

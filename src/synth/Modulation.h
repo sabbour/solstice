@@ -111,7 +111,11 @@ enum class RuntimeModulationDestination
     LfoLevel,
     LfoFrequency,
     MathSource1,
-    EnvelopeSustain
+    EnvelopeSustain,
+    EnvelopeDecay,
+    EnvelopeLevel,
+    SourceFmAmount1,
+    SourceFmAmount2
 };
 
 /** Selects how Keytracking combines with another destination contribution. */

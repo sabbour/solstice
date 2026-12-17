@@ -787,10 +787,18 @@ bool compileKeytrackingLane (
     std::array<ModulationCurveInput, maxCurvePoints> points {};
     if (curve->points.size() < 2 || curve->points.size() > maxRouteCurvePoints)
         return false;
+    const bool descending = [&]
+    {
+        const auto first = parsedNumber (curve->points.front().pitch.value);
+        const auto last = parsedNumber (curve->points.back().pitch.value);
+        return first && last && *first > *last;
+    }();
     for (std::size_t index = 0; index < curve->points.size(); ++index)
     {
-        const auto x = parsedNumber (curve->points[index].pitch.value);
-        const auto y = parsedNumber (curve->points[index].amount.value);
+        const auto& point = curve->points[
+            descending ? curve->points.size() - index - 1U : index];
+        const auto x = parsedNumber (point.pitch.value);
+        const auto y = parsedNumber (point.amount.value);
         if (! x || ! y)
             return false;
         points[index] = {
@@ -1678,6 +1686,8 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         const auto reverbMix = slotDestination (connection.destination, ":57", "Effect ");
         const auto sourceFine = slotDestination (connection.destination, ":2");
         const auto sourcePan = slotDestination (connection.destination, ":3");
+        const auto sourceFmAmount1 = slotDestination (connection.destination, ":10");
+        const auto sourceFmAmount2 = slotDestination (connection.destination, ":11");
         const auto sourceSend = mixerDestination (
             connection.destination, "Source ", 6, 5);
         const auto filter1Send = mixerDestination (
@@ -1694,6 +1704,10 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             connection.destination, ":0", "Math ");
         const auto envelopeSustain = slotDestination (
             connection.destination, ":2", "Envelope ");
+        const auto envelopeDecay = slotDestination (
+            connection.destination, ":1", "Envelope ");
+        const auto envelopeLevel = slotDestination (
+            connection.destination, ":4", "Envelope ");
         const auto ampInput = indexedAmpSource (connection.source);
         const auto ampOutput = ampDestination (connection.destination);
         if (ampInput && ampOutput)
@@ -1709,6 +1723,22 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             sourceTarget = ampInput->target;
             destination = RuntimeModulationDestination::EnvelopeSustain;
             target = *envelopeSustain - 1;
+        }
+        else if (ampInput && envelopeDecay
+                 && *envelopeDecay >= 1 && *envelopeDecay < 5)
+        {
+            source = ampInput->kind;
+            sourceTarget = ampInput->target;
+            destination = RuntimeModulationDestination::EnvelopeDecay;
+            target = *envelopeDecay - 1;
+        }
+        else if (ampInput && envelopeLevel
+                 && *envelopeLevel >= 1 && *envelopeLevel < 5)
+        {
+            source = ampInput->kind;
+            sourceTarget = ampInput->target;
+            destination = RuntimeModulationDestination::EnvelopeLevel;
+            target = *envelopeLevel - 1;
         }
         else if (ampInput && (lfoFrequency || lfoLevel)
                  && lfoFrequency.value_or (lfoLevel.value_or (5)) < 5
@@ -1735,6 +1765,12 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             source = RuntimeModulationSource::AmpEnvelope;
             destination = *output;
         }
+        else if (connection.source == "Amp Envelope:0" && volume)
+        {
+            source = RuntimeModulationSource::AmpEnvelope;
+            destination = RuntimeModulationDestination::SourceLevel;
+            target = *volume;
+        }
         else if (connection.source == "Amp Envelope:0" && scan)
         {
             source = RuntimeModulationSource::AmpEnvelope;
@@ -1742,12 +1778,11 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             target = *scan;
             baseSetting = runtime.sources[target].config.source != SourceType::Granular;
         }
-        else if (connection.source == "Strike 1:0" && (connection.destination == "Amp Envelope:4"
-                 || connection.destination == "Envelope 2:4"))
+        else if (connection.source == "Strike 1:0"
+                 && connection.destination == "Amp Envelope:4")
         {
             source = RuntimeModulationSource::Strike;
-            destination = connection.destination == "Amp Envelope:4"
-                ? RuntimeModulationDestination::AmpEnvelopeLevel : RuntimeModulationDestination::Envelope2Level;
+            destination = RuntimeModulationDestination::AmpEnvelopeLevel;
         }
         else if ((connection.source == "Envelope 2:0" || connection.source == "Strike 1:0")
                  && (connection.destination == "Filter 1:0" || wavetable || tilt))
@@ -1848,7 +1883,8 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             target = *targetSource;
         }
         else if ((native || ampInput)
-                 && (output || volume || sourceFine || sourcePan || wavetable
+                 && (output || volume || targetSource || sourceFine || sourcePan
+                     || sourceFmAmount1 || sourceFmAmount2 || wavetable
                      || connection.destination == "Amp Envelope:4"
                      || connection.destination == "Filter 1:0"
                      || sourceSend || (filter1Send && filter1Send->first == 0)))
@@ -1867,11 +1903,25 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                 destination = RuntimeModulationDestination::SourceLevel;
                 target = *volume;
             }
+            else if (targetSource)
+            {
+                destination = RuntimeModulationDestination::SourceCoarse;
+                target = *targetSource;
+            }
             else if (sourceFine || sourcePan)
             {
                 destination = sourceFine ? RuntimeModulationDestination::SourceFine
                                          : RuntimeModulationDestination::SourcePan;
                 target = sourceFine.value_or (sourcePan.value_or (0));
+            }
+            else if (sourceFmAmount1 || sourceFmAmount2)
+            {
+                destination = sourceFmAmount1
+                    ? RuntimeModulationDestination::SourceFmAmount1
+                    : RuntimeModulationDestination::SourceFmAmount2;
+                target = sourceFmAmount1.value_or (sourceFmAmount2.value_or (0));
+                baseSetting = runtime.sources[target].config.source
+                    != SourceType::WavetableAsset;
             }
             else if (sourceSend)
             {
@@ -1997,7 +2047,9 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             mathCompiled[target] = true;
             runtime.noteSources->mathCompiled[target] = true;
         }
-        if (destination == RuntimeModulationDestination::EnvelopeSustain)
+        if (destination == RuntimeModulationDestination::EnvelopeSustain
+            || destination == RuntimeModulationDestination::EnvelopeDecay
+            || destination == RuntimeModulationDestination::EnvelopeLevel)
         {
             if (target >= envelopeCompiled.size()
                 || (! envelopeCompiled[target]
@@ -2617,6 +2669,17 @@ PresetProcessor::modulationFrames (
                     settings.sustainLevel + routeSum (
                         RuntimeModulationDestination::EnvelopeSustain, lane),
                     0.0F, 1.0F);
+                settings.level = std::clamp (
+                    settings.level + routeSum (
+                        RuntimeModulationDestination::EnvelopeLevel, lane),
+                    0.0F, 1.0F);
+                settings.normalizedDecay = std::clamp (
+                    settings.normalizedDecay + routeSum (
+                        RuntimeModulationDestination::EnvelopeDecay, lane),
+                    0.0F, 1.0F);
+                settings.decaySeconds = 0.0001F
+                    + (32.0F - 0.0001F)
+                        * settings.normalizedDecay * settings.normalizedDecay;
                 frame.envelopes[lane] = settings.level
                     * voice.envelopes[lane].next (
                         settings, rate, voice.release);
