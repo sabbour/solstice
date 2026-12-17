@@ -401,29 +401,24 @@ std::shared_ptr<const preset::PresetDocument> updateParameter (
     std::shared_ptr<const preset::PresetDocument> document,
     const differential::ParameterEdit& edit, std::string& error)
 {
-    return applyPlan (*document, preset::planParamValue (*document, edit.id, edit.value), error);
+    auto plan = preset::planParamValue (*document, edit.id, edit.value);
+    // Frozen hashes distinguish equal numbers with different spellings, such as 1 and 1.0.
+    if (plan.valid() && plan.plan.edits.empty())
+    {
+        const auto& stored = parameterValue (*document, edit.id)->value;
+        if (stored.value != edit.value)
+            plan.plan.edits.push_back ({stored.valueSpan.start, stored.valueSpan.end,
+                                        edit.value, edit.id, stored.value});
+    }
+    return applyPlan (*document, std::move (plan), error);
 }
 
 std::shared_ptr<const preset::PresetDocument> addRoute (
     std::shared_ptr<const preset::PresetDocument> document,
     const differential::RouteEdit& edit, std::string& error)
 {
-    const auto added = applyPlan (
-        *document, preset::planModMatrixAdd (*document, edit.source, edit.destination), error);
-    if (! added)
-        return {};
-    const auto& connections = added->connections();
-    const auto route = std::find_if (connections.begin(), connections.end(), [&] (const auto& item)
-    {
-        return item.source == edit.source && item.destination == edit.destination;
-    });
-    if (route == connections.end())
-    {
-        error = "Cannot find the added modulation route.";
-        return {};
-    }
-    return applyPlan (*added, preset::planModMatrixWeight (
-        *added, static_cast<std::size_t> (route - connections.begin()), edit.weight), error);
+    return applyPlan (*document, preset::planModMatrixAdd (
+        *document, edit.source, edit.destination, edit.weight), error);
 }
 
 ValueResult<BuiltPreset> buildPreset (const differential::DifferentialCase& definition)
@@ -2232,7 +2227,8 @@ std::shared_ptr<const preset::PresetDocument> buildEffectPreset (
     };
     const auto set = [&] (const std::string& field, const std::string& token)
     {
-        commit (preset::planParamValue (*document, field, token));
+        document = updateParameter (document, {field, token}, error);
+        REQUIRE_MESSAGE(document, error);
     };
     const auto route = [&] (const differential::RouteEdit& edit)
     {
