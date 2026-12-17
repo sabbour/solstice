@@ -1751,6 +1751,123 @@ TEST_CASE("real host proves structural edits")
     }
 }
 
+TEST_CASE("real host plays MPE Expression curve edits")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    const auto loaded = solstice::host::HostSession::load (pluginPath);
+    REQUIRE_MESSAGE(loaded.ok(), loaded.error);
+
+    using Kind = solstice::host::HostMidiCommand::Kind;
+    // One MPE note on a member channel. The gesture value goes through the app MIDI router, so
+    // Glide is a per-note pitch bend, Press is channel pressure, and Lift is the note-off velocity.
+    const auto gestureEvents = [] (const Kind gesture, const int value)
+    {
+        std::vector<solstice::host::MidiRenderEvent> events;
+        const auto append = [&events] (const juce::MidiBuffer& buffer, const std::size_t offset)
+        {
+            std::size_t index = 0;
+            for (const auto event : buffer)
+                events.push_back ({offset + index++, event.getMessage()});
+        };
+        solstice::host::HostMidiRouter router;
+        append (router.configurationMessages(), 512);
+        const auto start = router.send ({Kind::NoteStart, 1, 60, gesture == Kind::NoteStart ? value : 100});
+        REQUIRE(start.accepted);
+        append (start.messages, 1024);
+        if (gesture == Kind::PitchBend || gesture == Kind::Pressure)
+        {
+            const auto moved = router.send ({gesture, 1, 60, value});
+            REQUIRE(moved.accepted);
+            append (moved.messages, 2048);
+        }
+        const auto end = router.send ({Kind::NoteEnd, 1, 60, gesture == Kind::NoteEnd ? value : 64});
+        REQUIRE(end.accepted);
+        append (end.messages, 24000);
+        return events;
+    };
+
+    struct Case
+    {
+        const char* curve;
+        const char* source;
+        Kind gesture;
+        int value;
+        const char* y;
+    };
+    // Each gesture reads the inner part of its curve, where the x = 0.5 point moves the curve far from the line.
+    // Equator2 holds Glide at its end for a large bend, so the Glide gesture is a 6 semitone bend.
+    const std::vector<Case> cases {
+        {"GLIDE0", "Glide 1:0", Kind::PitchBend, 9216, "-0.8"},
+        {"PRESS0", "Press 1:0", Kind::Pressure, 64, "0.95"},
+        {"LIFT0", "Lift 1:0", Kind::NoteEnd, 64, "0.95"},
+        {"STRIKE1", "Strike 2:0", Kind::NoteStart, 64, "0.95"},
+        {"GLIDE2", "Glide 3:0", Kind::PitchBend, 9216, "-0.8"},
+        {"PRESS3", "Press 4:0", Kind::Pressure, 64, "0.95"},
+    };
+
+    auto base = setParam (initMpeDocument(), "Filter 1 Enabled", "1.0");
+    base = setParam (base, "Filter 1 Cutoff", "0.0");
+    // A long release lets the Lift route change the filter after the note-off.
+    base = setParam (base, "Amp Envelope Release", "0.5");
+    int uuidSuffix = 1;
+    for (const auto& item : cases)
+    {
+        const std::string curveName = item.curve;
+        CAPTURE(curveName);
+        const auto events = gestureEvents (item.gesture, item.value);
+        auto routed = applyChecked (
+            base, solstice::preset::planModMatrixAdd (*base, item.source, "Filter 1:0"));
+        routed = applyChecked (
+            routed,
+            solstice::preset::planModMatrixWeight (*routed, routed->connections().size() - 1, "1.0"));
+        char uuid[33];
+        std::snprintf (uuid, sizeof (uuid), "777777777777777777777777777777%02d", uuidSuffix++);
+        routed = withUuid (routed, uuid);
+
+        const auto loadedRouted = solstice::host::reloadBlocking (*loaded.session, *routed, 0);
+        REQUIRE_MESSAGE(loadedRouted.ok(), loadedRouted.error);
+        const auto readRouted =
+            solstice::host::PresetStateAdapter::readLoadedPreset (loadedRouted.state);
+        REQUIRE(readRouted.error.empty());
+        CHECK(findConnection (readRouted, item.source, "Filter 1:0").has_value());
+        const auto countKey = std::string (item.curve) + ".node.count";
+        const auto routedCount = std::stoul (readRouted.values.at (countKey));
+        const auto renderRouted = loaded.session->renderMidi (events);
+        REQUIRE(renderRouted.ok());
+
+        const auto add = solstice::preset::planExpressionPointAdd (*routed, item.curve, "0.5", item.y);
+        std::snprintf (uuid, sizeof (uuid), "777777777777777777777777777777%02d", uuidSuffix++);
+        const auto edited = withUuid (applyChecked (routed, add), uuid);
+        const auto loadedEdited = solstice::host::reloadBlocking (
+            *loaded.session, *edited, 0, solstice::app::presetReadbackFields (*edited, add));
+        REQUIRE_MESSAGE(loadedEdited.ok(), loadedEdited.error);
+        const auto readEdited =
+            solstice::host::PresetStateAdapter::readLoadedPreset (loadedEdited.state);
+        REQUIRE(readEdited.error.empty());
+        // An empty curve gets its two end points with the new point.
+        const auto editedCount = std::stoul (readEdited.values.at (countKey));
+        CHECK(editedCount == (routedCount == 0 ? 3U : routedCount + 1));
+        bool found = false;
+        for (std::size_t index = 0; index < editedCount; ++index)
+        {
+            const auto prefix = std::string (item.curve) + ".node." + std::to_string (index);
+            if (std::stod (readEdited.values.at (prefix + ".x")) == doctest::Approx (0.5))
+            {
+                found = true;
+                CHECK(std::stod (readEdited.values.at (prefix + ".y"))
+                      == doctest::Approx (std::stod (item.y)).epsilon (1e-6));
+            }
+        }
+        CHECK(found);
+        const auto renderEdited = loaded.session->renderMidi (events);
+        REQUIRE(renderEdited.ok());
+        const auto delta = differenceRms (renderRouted, renderEdited);
+        std::cout << item.curve << " via " << item.source << " difference RMS=" << std::setprecision (9)
+                  << delta << '\n';
+        CHECK(delta > 0.001);
+    }
+}
+
 namespace
 {
 std::string extractModule0Instrument(const std::string& bytes)
