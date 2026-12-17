@@ -245,6 +245,7 @@ struct EffectSlotConfig
     EffectType type = EffectType::Empty;
     bool enabled = false;
     float utilityGain = 1.0F;
+    float utilityGainNormalized = 0.5F;
     float utilityPanAngle = 0.7853981633974483F;
     float utilitySide = 1.0F;
     std::array<std::array<float, 2>, 2> utilityOutput {{{1.0F, 0.0F}, {0.0F, 1.0F}}};
@@ -324,6 +325,22 @@ public:
     // Ignore absent effects and invalid slots. These calls cannot fail or allocate.
     void setChorus (std::size_t slot, float speed, float mix) noexcept;
     void setBigReverbMix (std::size_t slot, float mix) noexcept;
+    void setBigReverbDecay (std::size_t slot, float decay) noexcept;
+    void setBigReverbDensity (std::size_t slot, float density) noexcept;
+    void setGrainDelay (
+        std::size_t slot, const std::array<float, 11>& values) noexcept;
+    void setUtilityGain (std::size_t slot, float gain) noexcept;
+    void setBitcrusher (
+        std::size_t slot, const std::array<float, 6>& values) noexcept;
+    void setSimpleDistortion (
+        std::size_t slot, const std::array<float, 7>& values) noexcept;
+    void setModelDelay (
+        std::size_t slot, const std::array<float, 10>& values) noexcept;
+    void setEqualizerGain (std::size_t slot, std::size_t band, float gain) noexcept;
+    void setPhaserMix (std::size_t slot, float mix) noexcept;
+    void setFlangerMix (std::size_t slot, float mix) noexcept;
+    void setSimpleDelay (
+        std::size_t slot, const std::array<float, 6>& values) noexcept;
 
     // Audio thread, before the first block of a same-preset settings change.
     // Matching active Utility slots start from the previous values and ramp changed targets.

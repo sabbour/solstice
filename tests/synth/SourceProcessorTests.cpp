@@ -17,6 +17,7 @@
 #include <malloc.h>
 #include <new>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -1761,6 +1762,68 @@ TEST_CASE("the compiler accepts every historical live connection endpoint")
     CHECK(checked == 190);
 }
 
+TEST_CASE("the compiler keeps every downstream installed route endpoint live")
+{
+    const GeneratedAssets assets;
+    const auto granular = [&] (std::size_t source)
+    {
+        auto document = graphEdit (
+            *graphDocument(),
+            "Source " + std::to_string (source) + " Type", "3");
+        const auto choice = preset::planSamplerInstrumentChoice (
+            *document, source, granularId, "Generated");
+        REQUIRE(choice.valid());
+        const auto changed = preset::apply (*document, choice.plan);
+        REQUIRE(changed.valid());
+        return changed.document;
+    };
+    const std::array<std::tuple<const char*, const char*, std::size_t>, 25> pairs {{
+        {"Amp Envelope:0", "Filter 1:0", 0},
+        {"Slide 1:0", "Source 1:15", 1},
+        {"Slide 1:0", "Source 1:24", 1},
+        {"Slide 1:0", "Source 1:16", 1},
+        {"Slide 1:0", "Source 1:17", 1},
+        {"Slide 1:0", "Source 1:8", 0},
+        {"Multi-mod 1:0", "Source 1:20", 1},
+        {"Macro:0", "Source 2:15", 2},
+        {"Envelope 2:0", "Source 2:16", 2},
+        {"Lift 2:0", "Source 1:1", 0},
+        {"Lift 1:0", "Source 1:1", 0},
+        {"Slide 1:0", "Math 1:1", 0},
+        {"Press 1:0", "Math 1:1", 0},
+        {"LFO 4:0", "Source 1:15", 1},
+        {"Macro:2", "Source 1:16", 1},
+        {"Slide 1:0", "Source 2:15", 2},
+        {"Macro:0", "Source 1:15", 1},
+        {"Slide 1:0", "Source 1:1", 0},
+        {"Math 1:0", "Source 1:16", 1},
+        {"Macro:1", "Math 2:1", 0},
+        {"Press 1:0", "Source 1:17", 1},
+        {"LFO 2:0", "Source 1:23", 1},
+        {"Slide 1:0", "Source 1:25", 1},
+        {"Macro:0", "Source 2:21", 2},
+        {"Macro:1", "Source 1:19", 1},
+    }};
+    for (const auto& [source, destination, granularSource] : pairs)
+    {
+        CAPTURE(source);
+        CAPTURE(destination);
+        const auto base = granularSource == 0
+            ? graphDocument() : granular (granularSource);
+        const auto document = withRoute (*base, source, destination, "0.5");
+        const auto compiled = compileRuntimePreset (*document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+        REQUIRE(compiled.preset->modulationRouteCount == 1);
+    }
+    const auto effectBase = graphEffect (
+        *graphDocument(), 3, preset::EffectType::BigReverb);
+    const auto effectRoute = withRoute (
+        *effectBase, "Macro:2", "Effect 3:49", "0.5");
+    const auto effect = compileRuntimePreset (*effectRoute, assets);
+    REQUIRE_MESSAGE(effect.preset, effect.errorMessage (*effectRoute));
+    CHECK(effect.preset->modulationRouteCount == 1);
+}
+
 TEST_CASE("Slide opens a Source send that has no stored level")
 {
     const GeneratedAssets assets;
@@ -1802,6 +1865,27 @@ TEST_CASE("runtime Slide uses a pre-note CC74 as the relative origin")
         *constantRuntime.preset, events.data(), events.size());
     CHECK(identity.left == expected.left);
     CHECK(identity.right == expected.right);
+}
+
+TEST_CASE("runtime Glide and Press capture values received before note-on")
+{
+    SourceProcessor processor;
+    processor.prepare (48000.0);
+    SourceProcessorConfig config;
+    config.source = SourceType::Sine;
+    processor.configure (config);
+    const std::array<MidiEvent, 3> events {{
+        {MidiEvent::Type::PitchBend, 0, 0, 0, 2, 0, 16383},
+        {MidiEvent::Type::ChannelPressure, 1, 0, 0, 2, 0, 96},
+        {MidiEvent::Type::NoteOn, 2, 60, 100, 2}
+    }};
+    std::array<float, 8> left {}, right {};
+    processor.processBlock (
+        left.data(), right.data(), left.size(), events.data(), events.size());
+    MpeVoiceSnapshot voice;
+    REQUIRE(processor.voiceSnapshot (0, voice));
+    CHECK(voice.values.glide == 8191.0F / 8192.0F);
+    CHECK(voice.values.press == doctest::Approx (96.0F / 127.0F));
 }
 
 TEST_CASE("historical module connections change downstream audio")
@@ -2782,7 +2866,7 @@ TEST_CASE("route curves evaluate in fixed storage and report unsupported shapes"
         == ModulationCurveError::UnsupportedCoefficient);
 }
 
-TEST_CASE("Multi-mod shapes keep 33 points and repeated X positions")
+TEST_CASE("Multi-mod shapes keep 128 points and repeated X positions")
 {
     std::array<ModulationCurveInput, solstice::synth::maxMultiModCurvePoints> points {};
     for (std::size_t index = 0; index < points.size(); ++index)
@@ -3079,14 +3163,17 @@ TEST_CASE("Amp feedback keeps fallback only for inherited routes")
     REQUIRE(live.preset);
     CHECK(live.preset->modulationRouteCount == 1);
 
-    const auto unsupportedEnvelope = graphDocument (
+    const auto curvedEnvelope = graphDocument (
         0x3FU, "1", "1", "0", {{"Envelope 2 Attack Slope", "0.2"}});
     const auto currentEnvelopeRoute = withRoute (
-        *unsupportedEnvelope, "Macro:0", "Envelope 2:2");
-    CHECK_FALSE(compileRuntimePreset (*currentEnvelopeRoute, assets).preset);
+        *curvedEnvelope, "Macro:0", "Envelope 2:2");
+    const auto currentEnvelopeResult = compileRuntimePreset (
+        *currentEnvelopeRoute, assets);
+    REQUIRE(currentEnvelopeResult.preset);
+    CHECK(currentEnvelopeResult.preset->modulationRouteCount == 1);
 
     auto inheritedEnvelopeBytes = replaceOnce (
-        *unsupportedEnvelope->bytes(), "2.0.11", "2.0.9");
+        *curvedEnvelope->bytes(), "2.0.11", "2.0.9");
     inheritedEnvelopeBytes.insert (
         inheritedEnvelopeBytes.find ("</MODMATRIX>"),
         connection ("Macro:0", "Envelope 2:2"));
@@ -3096,7 +3183,7 @@ TEST_CASE("Amp feedback keeps fallback only for inherited routes")
     const auto inheritedEnvelopeResult = compileRuntimePreset (
         *inheritedEnvelope.document, assets);
     REQUIRE(inheritedEnvelopeResult.preset);
-    CHECK(inheritedEnvelopeResult.preset->modulationRouteCount == 0);
+    CHECK(inheritedEnvelopeResult.preset->modulationRouteCount == 1);
 }
 
 TEST_CASE("an upgrade keeps existing routes without accepting new unsupported routes")
@@ -3118,11 +3205,16 @@ TEST_CASE("an upgrade keeps existing routes without accepting new unsupported ro
     const auto edited = upgrade (route);
     const auto compiled = compileRuntimePreset (*edited, assets);
     REQUIRE(compiled.preset);
-    REQUIRE(compiled.preset->modulationRouteCount == 1);
-    CHECK(compiled.preset->modulationRoutes[0].source == solstice::synth::RuntimeModulationSource::Glide);
-    const auto plan = preset::planModMatrixAdd (*edited, "LFO 2:0", "Source 1:1");
-    REQUIRE(plan.valid());
-    const auto changed = preset::apply (*edited, plan.plan);
+    REQUIRE(compiled.preset->modulationRouteCount == 2);
+    CHECK(compiled.preset->modulationRoutes[0].source
+          == solstice::synth::RuntimeModulationSource::Lfo);
+    CHECK(compiled.preset->modulationRoutes[1].source
+          == solstice::synth::RuntimeModulationSource::Glide);
+    auto current = *edited->bytes();
+    current.insert (
+        current.find ("</MODMATRIX>"),
+        connection ("Multi-mod 1:0", "Multi-mod 2:0"));
+    const auto changed = preset::parse (std::move (current));
     REQUIRE(changed.valid());
     const auto rejected = compileRuntimePreset (*changed.document, assets);
     REQUIRE_FALSE(rejected.preset);
@@ -3364,7 +3456,7 @@ TEST_CASE("the compiler distinguishes duplicate routes from the route limit")
     const auto limitResult = compileRuntimePreset (*overLimit.document, assets);
     REQUIRE_FALSE(limitResult.preset);
     CHECK(limitResult.errorMessage (*overLimit.document)
-        == "Modulation route 129 (LFO 1:0 to Source 1:1) exceeds the limit of 128 routes.");
+        == "Modulation route 257 (LFO 1:0 to Source 1:1) exceeds the limit of 256 routes.");
 }
 
 TEST_CASE("the compiler reads exponent parameters and route weights")
@@ -4065,6 +4157,31 @@ TEST_CASE("the compiler reports unsupported Amp Envelope rules and slopes")
     CHECK(invalid.errorMessage (
         *graphDocument (0x3FU, "1", "1", "0"))
         == "The Amp Envelope field Amp Envelope Repeat Type has an unsupported value.");
+}
+
+TEST_CASE("the compiler plays every native Envelope 2 through 5 rule")
+{
+    const GeneratedAssets assets;
+    for (std::size_t envelope = 2; envelope <= 5; ++envelope)
+        for (std::size_t repeat = 0; repeat <= 3; ++repeat)
+        {
+            CAPTURE(envelope);
+            CAPTURE(repeat);
+            const auto prefix = "Envelope " + std::to_string (envelope) + " ";
+            const auto base = graphDocument (0x01U, "1", "0", "0", {
+                {(prefix + "Repeat Type").c_str(), std::to_string (repeat).c_str()},
+                {(prefix + "Attack Slope").c_str(), "0.25"},
+                {(prefix + "BPM Sync Enabled").c_str(), "1"}});
+            const auto document = withRoute (
+                *base, prefix.substr (0, prefix.size() - 1) + ":0", "Source 1:0");
+            const auto compiled = compileRuntimePreset (*document, assets);
+            REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+            const auto& settings =
+                compiled.preset->noteSources->envelopes[envelope - 2];
+            CHECK(settings.repeat == static_cast<EnvelopeRepeat> (repeat));
+            CHECK(settings.sync);
+            CHECK_FALSE(settings.attackCurve.linear());
+        }
 }
 
 TEST_CASE("the Amp Envelope uses measured musical divisions at the block tempo")
@@ -5186,6 +5303,14 @@ TEST_CASE("Multi-mod compiler accepts proven modes and rejects unproven state")
         CHECK(compiled.preset->noteSources->multiMods[0].mode
               == static_cast<solstice::synth::MultiModMode> (
                   std::stoi (mode)));
+        const auto freeBase = graphDocument (0x01U, "1", "0", "0", {
+            {"Multi-mod 1 Mode", mode},
+            {"Multi-mod 1 Trigger Enabled", "0"}});
+        const auto freeDocument = withRoute (
+            *freeBase, "Multi-mod 1:0", "Filter 1:0");
+        const auto free = compileRuntimePreset (*freeDocument, assets);
+        REQUIRE_MESSAGE(free.preset, free.errorMessage (*freeDocument));
+        CHECK_FALSE(free.preset->noteSources->multiMods[0].trigger);
     }
     for (const auto* mode : {"3", "4"})
     {

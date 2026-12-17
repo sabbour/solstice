@@ -7,7 +7,7 @@
 namespace solstice::synth
 {
 inline constexpr std::size_t maxRouteCurvePoints = 16;
-inline constexpr std::size_t maxMultiModCurvePoints = 33;
+inline constexpr std::size_t maxMultiModCurvePoints = 128;
 inline constexpr std::size_t maxCurvePoints = maxRouteCurvePoints;
 
 /** Identifies why one modulation curve cannot enter the runtime graph. */
@@ -49,7 +49,7 @@ struct MultiModCurve
     std::size_t pointCount = 0;
 };
 
-inline constexpr std::size_t maxRuntimeRoutes = 128;
+inline constexpr std::size_t maxRuntimeRoutes = 256;
 
 /** The route sources accepted by the runtime compiler. */
 enum class RuntimeModulationSource
@@ -86,6 +86,19 @@ enum class RuntimeModulationDestination
     SourceCoarse,
     Envelope2Level,
     Filter1Cutoff,
+    Filter1Resonance,
+    Filter1Drive,
+    Filter1ToneLpf,
+    Filter2CombDelay,
+    Filter2Drive,
+    Filter2CombMix,
+    Filter2CombFeedback,
+    Filter2WaveshaperBias,
+    Filter2WaveshaperLevel,
+    SourceFilterCutoff,
+    SourceFilterDrive,
+    SourceFilterToneHpf,
+    SourceSampleStartOffset,
     WavetablePosition,
     GranularTilt,
     GranularScanRate,
@@ -100,6 +113,52 @@ enum class RuntimeModulationDestination
     ChorusSpeed,
     ChorusMix,
     BigReverbMix,
+    BigReverbDecay,
+    BigReverbDensity,
+    GrainDelayTime,
+    GrainDelayDry,
+    GrainDelayWet,
+    GrainDelayRate,
+    GrainDelayDensity,
+    GrainDelayTilt,
+    GrainDelaySpread,
+    GrainDelayDetune,
+    GrainDelayPitch,
+    GrainDelayWidth,
+    GrainDelayFeedback,
+    UtilityGain,
+    BitcrusherReduce,
+    BitcrusherDrive,
+    BitcrusherCrush,
+    BitcrusherTone,
+    BitcrusherMix,
+    BitcrusherLevel,
+    SimpleDistortionDrive,
+    SimpleDistortionBass,
+    SimpleDistortionTone,
+    SimpleDistortionFuzz,
+    SimpleDistortionBite,
+    SimpleDistortionMix,
+    SimpleDistortionLevel,
+    ModelDelayInputGain,
+    ModelDelayLowPass,
+    ModelDelayHighPass,
+    ModelDelaySlew,
+    ModelDelayDrive,
+    ModelDelayFeedback,
+    ModelDelayCrossover,
+    ModelDelayTone,
+    ModelDelayWidth,
+    ModelDelayMix,
+    EqualizerGain2,
+    SimpleDelayTimeLeft,
+    SimpleDelayWetLeft,
+    SimpleDelayFeedbackLeft,
+    SimpleDelayTimeRight,
+    SimpleDelayFeedbackRight,
+    SimpleDelayWetRight,
+    PhaserMix,
+    FlangerMix,
     SourceFine,
     SourcePan,
     SourceSend,
@@ -115,7 +174,25 @@ enum class RuntimeModulationDestination
     EnvelopeDecay,
     EnvelopeLevel,
     SourceFmAmount1,
-    SourceFmAmount2
+    SourceFmAmount2,
+    MathSource2,
+    WavetableDetune,
+    GranularPosition,
+    GranularShape,
+    GranularStartRandom,
+    GranularStereoWidth,
+    GranularSamplerIndex,
+    GranularDirection
+};
+
+/** Identifies one fixed modulation lane for runtime dependency ordering. */
+enum class RuntimeModulationModuleKind { Envelope, Lfo, Math, MultiMod };
+
+/** One copied modulation module. The audio thread reads the fixed lane order. */
+struct RuntimeModulationModule
+{
+    RuntimeModulationModuleKind kind = RuntimeModulationModuleKind::Envelope;
+    std::size_t target = 0;
 };
 
 /** Selects how Keytracking combines with another destination contribution. */
@@ -228,6 +305,8 @@ struct VoiceModulationFrame
     std::array<float, 4> envelopes {};
     std::array<float, 5> lfos {};
     std::array<float, 4> maths {};
+    std::array<float, 5> lfoFrequencies {};
+    std::array<float, 2> multiModFrequencies {};
     bool slideBipolar = false;
 };
 
@@ -241,6 +320,8 @@ public:
 
     // Audio thread. Maps elapsed time in 0 through 1 to progress without allocation or failure.
     [[nodiscard]] double progress (double fraction) const noexcept;
+    // Audio thread. Returns true when this curve is linear. It cannot fail.
+    [[nodiscard]] bool linear() const noexcept;
 
 private:
     double rate = 0.0;
@@ -304,9 +385,15 @@ public:
     [[nodiscard]] float next (const EnvelopeSettings& settings, double rate, bool released) noexcept;
 
 private:
+    enum class Stage { Attack, Decay, Sustain, Release, Pluck, Complete };
+    Stage stage = Stage::Attack;
     double elapsed = 0.0;
+    double current = 0.0;
+    double attackStart = 0.0;
+    double previousAttack = -1.0;
     double releaseStart = -1.0;
-    float previousAttack = -1.0F;
+    double previousDecay = -1.0;
+    double previousRelease = -1.0;
 };
 
 /** A copied route. The audio thread evaluates it without allocation. An empty curve adds zero. */
@@ -361,7 +448,7 @@ struct MultiModCurveResult
     float minimum = 0.0F, float maximum = 1.0F) noexcept;
 
 /**
- * Compiles one Multi-mod shape with a 33-point limit and nondecreasing X values.
+ * Compiles one Multi-mod shape with a 128-point limit and nondecreasing X values.
  * The caller owns the points only for this call. The function allocates nothing.
  */
 [[nodiscard]] MultiModCurveResult compileMultiModCurve (
