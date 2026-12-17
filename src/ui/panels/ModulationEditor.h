@@ -31,9 +31,10 @@ struct DimensionCurveModel
 
 /**
  * One modulation connection. The source and destination are indexes into the
- * option lists of the ModulationModel. The weight goes from -1 to 1. The curve
- * uses graph space. It is plain data. Any thread can make or copy it.
- * Allocation can throw an exception.
+ * option lists of the ModulationModel. The weight goes from -1 to 1. The
+ * curve uses graph space. Bends has one value for each outgoing curve
+ * segment, or it stays empty. It is plain data. Any thread can make or copy
+ * it. Allocation can throw an exception.
  */
 struct ModulationConnectionModel
 {
@@ -42,6 +43,7 @@ struct ModulationConnectionModel
     int destination { 0 };
     double weight { 0.0 };
     std::vector<GraphPoint> curve;
+    std::vector<double> bends; // outgoing segment bends, -1 to 1
 };
 
 /**

@@ -302,7 +302,39 @@ PresetWiringResult PresetWiring::synth(
     const ui::SynthPageAction& action)
 {
     if (const auto* node = std::get_if<ui::NodeEvent>(&action))
-        return node->id.startsWith("expression.") ? expression(*node) : keytracking(*node);
+    {
+        if (node->id.startsWith("route."))
+        {
+            const auto index = indexAfter(node->id, "route.");
+            if (! index)
+                return { false, "The connection is not in the preset." };
+            switch (node->change)
+            {
+                case ui::NodeChange::Move:
+                    return connectionNode(
+                        *index, session_.revision(),
+                        static_cast<std::size_t>(node->node),
+                        node->position.x, node->position.y,
+                        node->gesture);
+                case ui::NodeChange::Add:
+                    return connectionNodeAdd(
+                        *index, session_.revision(),
+                        node->position.x, node->position.y);
+                case ui::NodeChange::Remove:
+                    return connectionNodeRemove(
+                        *index, session_.revision(),
+                        static_cast<std::size_t>(node->node));
+                case ui::NodeChange::Bend:
+                    return connectionBend(
+                        *index, session_.revision(),
+                        static_cast<std::size_t>(node->node),
+                        node->bend, node->gesture);
+            }
+            return { false, "The curve change is not known." };
+        }
+        return node->id.startsWith("expression.")
+            ? expression(*node) : keytracking(*node);
+    }
     const auto* control = std::get_if<ui::ControlEvent>(&action);
     if (control == nullptr)
         return { false, "The preset structure is read-only." };
@@ -483,6 +515,32 @@ PresetWiringResult PresetWiring::route(
 {
     if (! stores(event.gesture))
         return {};
+    const juce::String addPrefix { "route.add." };
+    if (event.id.startsWith(addPrefix))
+    {
+        const auto endpoints =
+            event.id.substring(addPrefix.length());
+        const auto separator = endpoints.indexOfChar('.');
+        if (separator <= 0
+            || endpoints.indexOfChar(separator + 1, '.') >= 0)
+            return { false, "The new connection endpoints are invalid." };
+        const auto sourceText = endpoints.substring(0, separator);
+        const auto destinationText =
+            endpoints.substring(separator + 1);
+        if (! sourceText.containsOnly("0123456789")
+            || ! destinationText.containsOnly("0123456789"))
+            return { false, "The new connection endpoints are invalid." };
+        const auto source =
+            static_cast<std::size_t>(std::stoull(sourceText.toStdString()));
+        const auto destination =
+            static_cast<std::size_t>(std::stoull(destinationText.toStdString()));
+        if (source >= choices_.sources.size()
+            || destination >= choices_.destinations.size())
+            return { false, "The new connection endpoints are not available." };
+        return setConnection(
+            choices_.sources[source], choices_.destinations[destination],
+            std::nullopt);
+    }
     if (event.id == "route.add")
     {
         // The first source and destination choice pair that the preset does not have and the plan accepts.
@@ -509,6 +567,8 @@ PresetWiringResult PresetWiring::route(
     }
     if (event.id.endsWith(".delete"))
         return removeConnection(*index, documentGeneration());
+    if (event.id.endsWith(".reset"))
+        return connectionCurveReset(*index, session_.revision());
     if (event.id.endsWith(".source"))
     {
         if (choice >= choices_.sources.size())

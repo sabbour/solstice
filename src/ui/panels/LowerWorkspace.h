@@ -66,6 +66,7 @@ struct WorkspaceView
     ExpressionBank noteMode { ExpressionBank::Mpe };
     int keytrackingCurve { 0 };   // the shown Keytracking curve, 0 to 3
     std::array<int, 5> expressionCurve {}; // the shown instance of each expression curve, 0 to 3
+    std::optional<int> matrixCurve; // the open MOD MATRIX connection
 };
 
 /** Field-by-field equality. Any thread can call it. It cannot fail. */

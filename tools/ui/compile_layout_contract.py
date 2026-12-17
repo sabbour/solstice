@@ -213,7 +213,7 @@ def parse_geometry(document):
         if line.startswith("## Equator2 geometry"):
             inside = True
             continue
-        if inside and line.startswith("### "):
+        if inside and re.match(r"^#{3,}\s", line):
             expected_header = None
         if inside and line.startswith("## "):
             break

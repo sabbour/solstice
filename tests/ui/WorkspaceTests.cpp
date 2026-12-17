@@ -850,6 +850,7 @@ struct ContractCase
     bool envelopesExpanded { false };
     bool lfosExpanded { false };
     bool notes { false };
+    bool openRoute { false };
 };
 
 int occurrenceNumber(const std::string& occurrence)
@@ -857,7 +858,8 @@ int occurrenceNumber(const std::string& occurrence)
     return occurrence.empty() || !std::isdigit(static_cast<unsigned char>(occurrence.front())) ? 0 : std::stoi(occurrence);
 }
 
-std::vector<Entry> expected(const ContractCase& fixture, int connections)
+std::vector<Entry> expected(
+    const ContractCase& fixture, int connections, int groups)
 {
     std::vector<Entry> result;
     for (const auto& control : contract::controls)
@@ -885,6 +887,12 @@ std::vector<Entry> expected(const ContractCase& fixture, int connections)
             occurrences = { text(juce::String::fromUTF8("\xe2\x80\x94")) };
         if (expandedInstances)
             occurrences = { "1", "2", "3", "4", "5" };
+        if (occurrences.front() == "Each group")
+        {
+            occurrences.clear();
+            for (int index = 1; index <= groups; ++index)
+                occurrences.push_back(std::to_string(index));
+        }
         if (occurrences.front() == "Each connection")
         {
             occurrences.clear();
@@ -929,7 +937,12 @@ const std::vector<ContractCase>& contractCases()
     const auto firstRow = replace(replace(normal, "Normal envelope", {}), "Normal LFO", {});
     static const std::vector<ContractCase> cases {
         { "workspace", normal },
-        { "page-mod-matrix", { "Normal", "Dials", "Matrix", "Math", "Normal envelope", "Normal LFO", "Mode readout" } },
+        { "page-mod-matrix",
+          { "Normal", "Dials", "Matrix", "Math", "Normal envelope", "Normal LFO", "Mode readout" },
+          { { "Matrix", "Modulation/Transfer function" } } },
+        { "page-mod-matrix",
+          { "Normal", "Dials", "Matrix", "Math", "Normal envelope", "Normal LFO", "Mode readout" },
+          {}, false, false, false, true },
         { "macros-faders", replace(normal, "Dials", "Faders") },
         { "mod-panels-standard", replace(normal, "MPE", "Standard") },
         { "mod-note-settings", normal, {}, false, false, true },
@@ -948,7 +961,7 @@ TEST_CASE("The live lower workspace matches the layout contract in each workspac
     juce::ScopedJuceInitialiser_GUI initialiser;
     auto cases = contractCases();
     // An expanded Multi-mod uses the expanded LFO tabs and the Multi-mod controls.
-    auto expandedMultiMod = cases[8];
+    auto expandedMultiMod = cases[9];
     expandedMultiMod.fixture = "multi-mod";
     expandedMultiMod.states.erase("Expanded LFO");
     expandedMultiMod.states.insert("Expanded Multi-mod");
@@ -960,13 +973,25 @@ TEST_CASE("The live lower workspace matches the layout contract in each workspac
         CAPTURE(contractCase.fixture);
         CAPTURE(index);
         auto fixture = makeFixture(1.0, contractCase.fixture);
+        if (contractCase.openRoute)
+        {
+            auto view = fixture->workspace().view();
+            view.matrixCurve = 0;
+            fixture->workspace().setView(view);
+        }
         if (index + 1 == cases.size())
             fixture->send(ui::ToggleExpansion { ui::WorkspaceExpansion::Lfos });
 
         std::vector<Entry> actual;
         collect(fixture->workspace(), {}, actual);
-        const auto connections = static_cast<int>(fixture->workspace().model().structure.modulation.connections.size());
-        const auto want = group(expected(contractCase, connections));
+        const auto& connections =
+            fixture->workspace().model().structure.modulation.connections;
+        std::set<int> sources;
+        for (const auto& connection : connections)
+            sources.insert(connection.source);
+        const auto want = group(expected(
+            contractCase, static_cast<int>(connections.size()),
+            static_cast<int>(sources.size())));
         const auto got = group(actual);
 
         for (const auto& [key, entries] : want)
@@ -1126,11 +1151,15 @@ juce::String expectedHelp(juce::Component& component)
             return notes[static_cast<std::size_t>(row)];
     if (id == "workspace.random.flipflop")
         return "Flip Flop 1";
-    static const std::array<std::pair<const char*, const char*>, 5> matrix { {
+    if (id.startsWith("workspace.matrix.curve."))
+        return "workspace.matrix.curve";
+    static const std::array<std::pair<const char*, const char*>, 7> matrix { {
+        { ".group", "workspace.matrix.source" },
         { ".source", "workspace.matrix.source" },
         { ".destination", "workspace.matrix.destination" },
         { ".weight", "workspace.matrix.amount" },
         { ".curve", "workspace.matrix.curve" },
+        { ".edit", "workspace.matrix.curve" },
         { ".delete", "workspace.matrix.delete" },
     } };
     if (!id.startsWith("workspace."))
@@ -1167,7 +1196,8 @@ std::vector<juce::Component*> shownControls(WorkspaceFixture& fixture)
 
 juce::String helpLabel(juce::Component& component)
 {
-    if (dynamic_cast<ui::ActionButton*>(&component) != nullptr && !component.getComponentID().endsWith(".delete"))
+    if (dynamic_cast<ui::ActionButton*>(&component) != nullptr
+        && component.getComponentID() == "route.add")
         return "workspace.matrix.add";
     return expectedHelp(component);
 }

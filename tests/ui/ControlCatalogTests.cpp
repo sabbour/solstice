@@ -131,12 +131,12 @@ TEST_CASE("Every control has help and captured display facts")
 {
     const auto& catalog = controlCatalog();
     const auto& help = helpCatalog();
-    // The 8 page and workflow topics of Slice B, the 48 top bar, dialog, and menu topics of Slice C-top-bar, the 3
-    // SYNTH topics of Slice C-synth, the 54 lower workspace topics of Slice C-workspace, the 4 GLOBAL topics of
-    // Slice C-global, the 5 unsaved dialog topics of Slice C-unsaved, the 38 INSTALL, crop, and onboarding topics of
+    // The 8 page and workflow topics of Slice B, the 54 top bar, dialog, and menu topics of Slice C-top-bar, the 3
+    // SYNTH topics of Slice C-synth, the 55 lower workspace topics of Slice C-workspace, the 4 GLOBAL topics of
+    // Slice C-global, the 5 unsaved dialog topics of Slice C-unsaved, the 40 INSTALL, crop, and onboarding topics of
     // Slice C-workflow, the 53 preset browser, SAVE AS, and banner topics of Slice D, and the 6 plug-in shell and MIDI
     // Settings topics of Solstice VST3 E.
-    CHECK(help.size() == catalog.size() + 8 + 48 + 3 + 54 + 4 + 5 + 38 + 53 + 6);
+    CHECK(help.size() == catalog.size() + 8 + 54 + 3 + 55 + 4 + 5 + 40 + 53 + 6);
     for (const auto& spec : catalog)
     {
         CAPTURE(spec.schemaId);
@@ -388,8 +388,16 @@ TEST_CASE("raw step controls expose every display step")
         const auto plan = solstice::preset::planParamValue(
             *parsed.document, "Source 1 Coarse", token);
         REQUIRE(plan.valid());
-        CHECK(plan.plan.edits.front().replacement == token);
-        CHECK(solstice::preset::apply(*parsed.document, plan.plan).valid());
+        const auto* parameter = findParameter(*parsed.document, "Source 1 Coarse");
+        REQUIRE(parameter != nullptr);
+        const bool same = std::stod(parameter->value.value) == raw;
+        REQUIRE(plan.plan.edits.size() == (same ? 0U : 1U));
+        if (!same)
+            CHECK(plan.plan.edits.front().replacement == token);
+        const auto applied = solstice::preset::apply(*parsed.document, plan.plan);
+        REQUIRE(applied.valid());
+        if (same)
+            CHECK(*applied.document->bytes() == *parsed.document->bytes());
     }
 
     for (const auto& spec : controlCatalog())
@@ -406,7 +414,8 @@ TEST_CASE("raw step controls expose every display step")
               == doctest::Approx(rawToDisplay(spec, spec.minimum) + 1.0));
         const auto plan =
             planControlRawValue(*parsed.document, spec, *next);
-        CHECK(plan.valid());
+        REQUIRE(plan.valid());
+        CHECK(solstice::preset::apply(*parsed.document, plan.plan).valid());
     }
 }
 
@@ -473,8 +482,15 @@ TEST_CASE("control writer accepts confirmed range and enum values")
                 const double raw = std::stod(std::string(choice.raw));
                 const auto plan = planControlRawValue(*parsed.document, spec, raw);
                 REQUIRE(plan.valid());
-                REQUIRE(plan.plan.edits.size() == 1);
-                CHECK(solstice::preset::apply(*parsed.document, plan.plan).valid());
+                const auto* parameter = findParameter(*parsed.document, spec.schemaId);
+                const bool same = parameter != nullptr
+                    && std::stod(parameter->value.value) == raw;
+                REQUIRE(plan.plan.edits.size() == (same ? 0U : 1U));
+                const auto applied =
+                    solstice::preset::apply(*parsed.document, plan.plan);
+                REQUIRE(applied.valid());
+                if (same)
+                    CHECK(*applied.document->bytes() == *parsed.document->bytes());
             }
             CHECK_FALSE(planControlRawValue(
                 *parsed.document, spec, spec.maximum + 1.0).valid());
@@ -485,7 +501,15 @@ TEST_CASE("control writer accepts confirmed range and enum values")
             {
                 const auto plan = planControlRawValue(*parsed.document, spec, raw);
                 REQUIRE(plan.valid());
-                CHECK(solstice::preset::apply(*parsed.document, plan.plan).valid());
+                const auto* parameter = findParameter(*parsed.document, spec.schemaId);
+                const bool same = parameter != nullptr
+                    && std::stod(parameter->value.value) == raw;
+                REQUIRE(plan.plan.edits.size() == (same ? 0U : 1U));
+                const auto applied =
+                    solstice::preset::apply(*parsed.document, plan.plan);
+                REQUIRE(applied.valid());
+                if (same)
+                    CHECK(*applied.document->bytes() == *parsed.document->bytes());
             }
             CHECK_FALSE(planControlRawValue(
                 *parsed.document, spec, spec.minimum - 0.1).valid());
@@ -506,8 +530,7 @@ TEST_CASE("equal control value preserves the original decimal token")
 
     const auto plan = planControlRawValue(*parsed.document, *enabled, 1.0);
     REQUIRE(plan.valid());
-    REQUIRE(plan.plan.edits.size() == 1);
-    CHECK(plan.plan.edits[0].replacement == "1.0");
+    CHECK(plan.plan.edits.empty());
     const auto applied = solstice::preset::apply(*parsed.document, plan.plan);
     REQUIRE(applied.valid());
     CHECK(*applied.document->bytes() == *parsed.document->bytes());

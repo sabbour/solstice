@@ -405,7 +405,9 @@ TEST_CASE("route spans add each amount times its curve range on the destination 
         "        <NODE x=\"1.0\" y=\"0.6\" coef=\"0.0\"/>\n"
         "      </CURVE_STATE>\n"
         "    </CONNECTION>\n"
-        "    <CONNECTION source=\"Strike 1:0\" dest=\"Source 1:3\" weight=\"-2.0\"/>\n"
+        "    <CONNECTION source=\"Strike 1:0\" dest=\"Source 1:3\" weight=\"-2.0\">\n"
+        "      <CURVE_STATE/>\n"
+        "    </CONNECTION>\n"
         "    <CONNECTION source=\"Strike 1:0\" dest=\"Source 2:3\" weight=\"0.3\">\n"
         "      <CURVE_STATE>\n"
         "        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\n"
@@ -1507,6 +1509,43 @@ TEST_CASE("a weighted MPE route add is one reload and one undo step, and inert a
     wiring.documentReplaced(true);
     CHECK(*session.document()->bytes() == original);
     CHECK_FALSE(history.canUndo());
+}
+
+TEST_CASE("the matrix draft adds the chosen source and destination")
+{
+    app::PresetSession session;
+    auto editor = app::makeEditorViewState();
+    int reloads = 0;
+    int macroCalls = 0;
+    std::uint64_t generation = 1;
+    std::vector<host::PresetReadbackField> fields;
+    bool preserve = false;
+    app::PresetWiring wiring(
+        session, editor,
+        testHost(reloads, macroCalls, generation, fields, preserve));
+
+    const auto& modulation = editor.synth.modulation;
+    const auto sourceIndex = modulation.sources.indexOf("LFO 5");
+    const auto destinationIndex =
+        modulation.destinations.indexOf("Amp Envelope Level");
+    REQUIRE(sourceIndex >= 0);
+    REQUIRE(destinationIndex >= 0);
+    CAPTURE(sourceIndex);
+    CAPTURE(destinationIndex);
+    const auto eventId =
+        "route.add." + juce::String(sourceIndex) + "."
+        + juce::String(destinationIndex);
+    CAPTURE(eventId);
+    const auto result = wiring.synth(ui::ControlEvent {
+        eventId,
+        ui::ControlGesture::Commit, 0.0 });
+    REQUIRE_MESSAGE(result.ok(), result.error);
+    CHECK(result.changed);
+    CHECK(reloads == 1);
+    REQUIRE(session.document()->connections().size() > 0);
+    const auto connection =
+        wiring.findConnection("LFO 5:0", "Amp Envelope:4");
+    CHECK(connection.has_value());
 }
 
 TEST_CASE("stale structural actions after undo or document replacement are inert")

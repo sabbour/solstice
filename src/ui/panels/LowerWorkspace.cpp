@@ -10,6 +10,7 @@
 #include "components/Knob.h"
 #include "components/LfoGraph.h"
 #include "components/PianoKeyboard.h"
+#include "components/SearchField.h"
 #include "components/SegmentedSelector.h"
 #include "components/TextLine.h"
 #include "components/Toggle.h"
@@ -23,7 +24,9 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <map>
 #include <optional>
+#include <set>
 #include <utility>
 
 namespace solstice::ui
@@ -341,7 +344,8 @@ public:
         SourceDot,
         Square,
         Segment,
-        CurvePreview
+        CurvePreview,
+        Disclosure
     };
 
     WorkspaceButton(Style style, const juce::String& id, const juce::String& label, bool showText = true)
@@ -369,6 +373,8 @@ public:
                 return "Segment button";
             case Style::CurvePreview:
                 return "Curve selector";
+            case Style::Disclosure:
+                return "Disclosure button";
         }
         return {};
     }
@@ -455,6 +461,11 @@ public:
         }
 
         auto content = getLocalBounds().reduced(tokens::space::xs, 0);
+        if (style_ == Style::Disclosure)
+        {
+            const auto icon = content.removeFromLeft(iconSize(true));
+            drawIcon(graphics, Icon::Chevron, icon.toFloat(), ink);
+        }
         if (style_ == Style::SourceTab || style_ == Style::SourceDot)
         {
             const auto dot = tokens::size::statusDot;
@@ -1505,30 +1516,48 @@ private:
     Bare<ComboBox>& polarity_;
 };
 
-/** One Mod Matrix row: SOURCE, DESTINATION, AMOUNT, CURVE, and DELETE. */
+/** One Mod Matrix row: source group, transfer function, destination, amount, and delete. */
 class MatrixRow final : public Box
 {
 public:
-    explicit MatrixRow(ControlEventCallback send)
-        : curve_(WorkspaceButton::Style::CurvePreview, {}, "CURVE"), delete_("DELETE", ActionButton::Variant::Secondary)
+    MatrixRow(
+        ControlEventCallback send,
+        std::function<void(int)> edit,
+        std::function<void(int)> toggleGroup)
+        : source_(WorkspaceButton::Style::Disclosure, "workspace.matrix.group", "SOURCE"),
+          curve_(WorkspaceButton::Style::CurvePreview, {}, "TRANSFER FUNCTION"),
+          edit_("Edit", ActionButton::Variant::Secondary),
+          delete_("DELETE", ActionButton::Variant::Secondary)
     {
-        source_.control.setEventCallback(send);
+        source_.setWantsKeyboardFocus(true);
         destination_.control.setEventCallback(send);
         amount_.control.setEventCallback(send);
+        curve_.getProperties().set(controlKey, "Read-only graph");
+        edit_.setCompact(true);
         delete_.setCompact(true);
+        edit_.onClick = [this, edit = std::move(edit)] { edit(number_ - 1); };
         delete_.onClick = [this, send] { send({ delete_.getComponentID(), ControlGesture::Commit, 0.0 }); };
-        // A curve change needs a plan for the curve nodes, so the curve stays unavailable.
-        curve_.setEnabled(false);
-        delete_.setEnabled(false);
-        const auto fixed = connectionNotice("Solstice cannot reshape modulation connections.");
-        attachHelp(curve_, workspaceHelp("workspace.matrix.curve", { fixed }));
-        attachHelp(delete_, workspaceHelp("workspace.matrix.delete", { fixed }));
-        setChildren(*this, { &source_, &destination_, &amount_, &curve_, &delete_ });
+        source_.onClick = [this, toggleGroup = std::move(toggleGroup)]
+            { toggleGroup(sourceIndex_); };
+        setChildren(sourceRegion_, { &source_ });
+        setChildren(*this, { &sourceRegion_, &curve_, &edit_, &destination_, &amount_, &delete_ });
     }
 
-    void setModel(const ModulationConnectionModel& connection, int number, const ModulationModel& owner, bool enabled)
+    void setModel(const ModulationConnectionModel& connection, int number, int group,
+                  const ModulationModel& owner, bool enabled)
     {
+        number_ = number;
+        sourceIndex_ = connection.source;
+        group_ = group;
         setRegion("Modulation/Matrix", "Center", juce::String(number));
+        sourceRegion_.setRegion(
+            "Modulation/Matrix", "Center",
+            group > 0 ? juce::String(group) : juce::String());
+        sourceRegion_.setVisible(group > 0);
+        source_.setComponentID(connection.id + ".group");
+        source_.setTitle(owner.sources[static_cast<std::size_t>(connection.source)]);
+        source_.setTooltip(owner.sources[static_cast<std::size_t>(connection.source)]);
+        source_.setState(true);
         const auto help = [&](std::string_view id)
         {
             std::vector<HelpNotice> notices;
@@ -1549,8 +1578,6 @@ public:
             model.help = help(suffix == ".source" ? "workspace.matrix.source" : "workspace.matrix.destination");
             return model;
         };
-        source_.control.setOptions(owner.sources);
-        source_.control.setModel(choice(".source", "SOURCE", connection.source, owner.sources.size()));
         destination_.control.setOptions(owner.destinations);
         destination_.control.setModel(choice(".destination", "DESTINATION", connection.destination,
                                              owner.destinations.size()));
@@ -1570,30 +1597,61 @@ public:
         amount_.control.setModel(std::move(amount));
         curve_.setComponentID(connection.id + ".curve");
         curve_.setPreview(connection.curve);
+        curve_.setEnabled(enabled && owner.enabled);
+        attachHelp(curve_, help("workspace.matrix.curve"));
+        edit_.setComponentID(connection.id + ".edit");
+        edit_.setEnabled(enabled && owner.enabled);
+        attachHelp(edit_, help("workspace.matrix.curve"));
+        source_.setEnabled(enabled && owner.enabled);
+        attachHelp(source_, help("workspace.matrix.source"));
         delete_.setComponentID(connection.id + ".delete");
         const auto removable = enabled && owner.enabled && !owner.readOnly;
         delete_.setEnabled(removable);
-        attachHelp(delete_, workspaceHelp("workspace.matrix.delete",
-                                          removable ? std::vector<HelpNotice> {}
-                                                    : std::vector<HelpNotice> { connectionNotice(
-                                                          "Solstice keeps the stored modulation connections of this "
-                                                          "preset.") }));
+        attachHelp(delete_, workspaceHelp(
+            "workspace.matrix.delete",
+            removable ? std::vector<HelpNotice> {}
+                      : std::vector<HelpNotice> {
+                          connectionNotice(
+                              "Solstice keeps the stored modulation connections of this preset.")
+                      }));
+    }
+
+    void setRowState(bool visible, bool collapsed)
+    {
+        setVisible(visible);
+        sourceRegion_.setVisible(group_ > 0);
+        curve_.setVisible(!collapsed);
+        edit_.setVisible(!collapsed);
+        destination_.setVisible(!collapsed);
+        amount_.setVisible(!collapsed);
+        delete_.setVisible(!collapsed);
+        source_.setState(!collapsed);
     }
 
     void layout(int top)
     {
-        place(source_, offset(geometry::matrixSource, 0, top));
+        place(sourceRegion_, offset(geometry::matrixSource, 0, top));
+        sourceRegion_.place(source_, sourceRegion_.getLocalBounds());
         place(destination_, offset(geometry::matrixDestination, 0, top));
         place(amount_, offset(geometry::matrixAmount, 0, top));
-        place(curve_, offset(geometry::matrixCurve, 0, top));
+        const auto curve = offset(geometry::matrixCurve, 0, top);
+        const auto editWidth =
+            juce::jmin(tokens::size::compactControlHeight, curve.getWidth());
+        place(curve_, curve.withTrimmedRight(editWidth));
+        place(edit_, curve.withTrimmedLeft(curve.getWidth() - editWidth));
         place(delete_, offset(geometry::matrixDelete, 0, top));
     }
 
 private:
-    Bare<ComboBox> source_;
+    int number_ { 0 };
+    int sourceIndex_ { 0 };
+    int group_ { 0 };
+    Box sourceRegion_;
+    WorkspaceButton source_;
+    WorkspaceButton curve_;
+    ActionButton edit_;
     Bare<ComboBox> destination_;
     Bare<HorizontalSlider> amount_;
-    WorkspaceButton curve_;
     ActionButton delete_;
 };
 
@@ -1659,7 +1717,8 @@ bool operator==(const WorkspaceView& left, const WorkspaceView& right) noexcept
     return left.macros == right.macros && left.modulation == right.modulation && left.bank == right.bank
         && left.math == right.math && left.noteConfiguration == right.noteConfiguration
         && left.noteMode == right.noteMode && left.keytrackingCurve == right.keytrackingCurve
-        && left.expressionCurve == right.expressionCurve;
+        && left.expressionCurve == right.expressionCurve
+        && left.matrixCurve == right.matrixCurve;
 }
 
 struct LowerWorkspace::Parts
@@ -1671,6 +1730,7 @@ struct LowerWorkspace::Parts
                 const std::array<double, liveMacroCount>& macros);
     void showMacros(const LowerWorkspaceModel& model, const std::array<double, liveMacroCount>& macros);
     void updateMatrix(const LowerWorkspaceModel& model);
+    const ModulationConnectionModel* workspaceTransferRoute() const;
     void updateKeytracking(const LowerWorkspaceModel& model, const WorkspaceView& view);
 
     LowerWorkspace& owner;
@@ -1700,11 +1760,27 @@ struct LowerWorkspace::Parts
     IconButton collapseExpression;
     std::vector<std::unique_ptr<CurveView>> curves;
     Box matrix;
+    Box matrixSearchRegion;
+    SearchField matrixSearch;
     juce::Viewport matrixViewport;
     Box matrixContent;
     std::vector<std::unique_ptr<MatrixRow>> matrixRows;
     Box addRegion;
+    Bare<ComboBox> addSource;
+    Bare<ComboBox> addDestination;
     ActionButton addConnection { "ADD NEW CONNECTION", ActionButton::Variant::Secondary };
+    int matrixDraftSource { -1 };
+    int matrixDraftDestination { -1 };
+    juce::String matrixFilter;
+    std::set<int> matrixCollapsed;
+    Box transferRegion { Box::Fill::Tile };
+    CurveGraph transferGraph;
+    IconButton transferReset;
+    IconButton transferCopy;
+    IconButton transferExport;
+    IconButton transferImport;
+    IconButton transferCollapse;
+    IconButton transferClose;
 
     Box math { Box::Fill::Tile };
     Box mathTabs;
@@ -1894,22 +1970,90 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
     }
 
     modulationBody.addAndMakeVisible(matrix);
-    for (const auto& [text, column] : std::array<std::pair<const char*, Bounds>, 4> {
-             { { "SOURCE", geometry::matrixSource },
-               { "DESTINATION", geometry::matrixDestination },
-               { "AMOUNT", geometry::matrixAmount },
-               { "CURVE", geometry::matrixCurve } } })
-        matrix.caption(text, rect(column).withY(geometry::matrixCaptionY).withHeight(geometry::matrixCaptionHeight),
-                       tokens::type::status);
+    matrixSearchRegion.setRegion("Modulation/Matrix", "Center");
+    matrix.addAndMakeVisible(matrixSearchRegion);
+    matrixSearchRegion.addAndMakeVisible(matrixSearch);
+    matrixSearch.getProperties().set(controlKey, "Search field");
+    matrixSearch.setEventCallback([this](const TextEvent& event)
+    {
+        matrixFilter = event.text.trim();
+        updateMatrix(owner.model());
+    });
     matrix.addAndMakeVisible(matrixViewport);
     matrixViewport.setViewedComponent(&matrixContent, false);
     matrixViewport.setScrollBarsShown(true, false);
     addRegion.setRegion("Modulation/Add connection", "Center");
-    // A structural document adds a free route, and the row selectors then change its source and destination.
     addConnection.setCompact(true);
     addConnection.setEnabled(false);
-    addConnection.onClick = [&workspace] { workspace.send(ControlEvent { "route.add", ControlGesture::Commit, 0.0 }); };
-    setChildren(addRegion, { &addConnection });
+    addConnection.setComponentID("route.add");
+    addSource.control.setEventCallback([this](const ControlEvent& event)
+    {
+        matrixDraftSource = juce::roundToInt(event.value);
+        updateMatrix(owner.model());
+    });
+    addDestination.control.setEventCallback([this](const ControlEvent& event)
+    {
+        matrixDraftDestination = juce::roundToInt(event.value);
+        updateMatrix(owner.model());
+    });
+    addConnection.onClick = [this]
+    {
+        if (matrixDraftSource >= 0 && matrixDraftDestination >= 0)
+        {
+            const auto source = matrixDraftSource;
+            const auto destination = matrixDraftDestination;
+            matrixDraftSource = -1;
+            matrixDraftDestination = -1;
+            owner.send(ControlEvent {
+                "route.add." + juce::String(source) + "."
+                    + juce::String(destination),
+                ControlGesture::Commit, 0.0 });
+            updateMatrix(owner.model());
+        }
+    };
+    setChildren(addRegion, { &addSource, &addDestination, &addConnection });
+
+    transferRegion.setRegion("Modulation/Transfer function", "Center", "Open route");
+    matrix.addChildComponent(transferRegion);
+    transferReset.setModel(iconModel("workspace.matrix.curve.reset", "Reset curve", Icon::Reset));
+    transferCopy.setModel(iconModel("workspace.matrix.curve.copy", "Copy curve", Icon::Duplicate));
+    transferExport.setModel(iconModel("workspace.matrix.curve.export", "Export curve", Icon::File, false));
+    transferImport.setModel(iconModel("workspace.matrix.curve.import", "Import curve", Icon::Import, false));
+    transferCollapse.setModel(iconModel("workspace.matrix.curve.collapse", "Collapse", Icon::Collapse));
+    transferClose.setModel(iconModel("workspace.matrix.curve.close", "Close", Icon::Close));
+    const auto closeTransfer = [&workspace](const ItemEvent&)
+    {
+        auto view = workspace.view();
+        view.matrixCurve.reset();
+        workspace.changeView(view);
+    };
+    transferCollapse.setEventCallback(closeTransfer);
+    transferClose.setEventCallback(closeTransfer);
+    transferReset.setEventCallback([&workspace, this](const ItemEvent&)
+    {
+        if (workspace.view().matrixCurve)
+            workspace.send(ControlEvent {
+                "route." + juce::String(*workspace.view().matrixCurve) + ".reset",
+                ControlGesture::Commit, 0.0 });
+    });
+    transferCopy.setEventCallback([this](const ItemEvent&)
+    {
+        const auto* route = workspaceTransferRoute();
+        if (route == nullptr)
+            return;
+        juce::StringArray points;
+        for (std::size_t index = 0; index < route->curve.size(); ++index)
+            points.add(
+                juce::String(route->curve[index].x, 6) + " "
+                + juce::String(route->curve[index].y, 6) + " "
+                + juce::String(
+                    index < route->bends.size() ? route->bends[index] : 0.0,
+                    6));
+        juce::SystemClipboard::copyTextToClipboard(points.joinIntoString("\n"));
+    });
+    transferGraph.setEventCallback([&workspace](const NodeEvent& event) { workspace.send(event); });
+    setChildren(transferRegion, { &transferGraph, &transferReset, &transferCopy, &transferExport,
+                                  &transferImport, &transferCollapse, &transferClose });
 
     // MATH 1 to MATH 4 and RANDOM. Each Math tab shows one instance. RANDOM shows the five random sources.
     root.addAndMakeVisible(math);
@@ -2273,7 +2417,22 @@ void LowerWorkspace::Parts::layoutPanels(const EditorPanelState& state, const Wo
     for (auto& curve : curves)
         curve->layout(modulationBody, expression, view.bank);
     modulationBody.place(matrix, rect(tokens::canvas::modulationBody));
+    const auto matrixSearchBounds =
+        rect(geometry::matrixViewport).withY(geometry::matrixCaptionY)
+            .withHeight(geometry::matrixCaptionHeight + tokens::space::xs);
+    matrix.place(matrixSearchRegion, matrixSearchBounds);
+    matrixSearchRegion.place(matrixSearch, matrixSearchRegion.getLocalBounds());
     matrix.place(matrixViewport, rect(geometry::matrixViewport));
+    matrix.place(transferRegion, rect(geometry::matrixViewport));
+    auto transferArea = transferRegion.getLocalBounds();
+    auto toolbar = transferArea.removeFromTop(tokens::size::controlHeight);
+    transferRegion.place(transferClose, toolbar.removeFromRight(tokens::size::compactControlHeight));
+    transferRegion.place(transferCollapse, toolbar.removeFromRight(tokens::size::compactControlHeight));
+    transferRegion.place(transferImport, toolbar.removeFromRight(tokens::size::compactControlHeight));
+    transferRegion.place(transferExport, toolbar.removeFromRight(tokens::size::compactControlHeight));
+    transferRegion.place(transferCopy, toolbar.removeFromRight(tokens::size::compactControlHeight));
+    transferRegion.place(transferReset, toolbar.removeFromRight(tokens::size::compactControlHeight));
+    transferRegion.place(transferGraph, transferArea);
 
     root.place(envelopes, rect(envelopesOpen ? geometry::expandedRow : tokens::canvas::envelopes));
     envelopes.place(envelopeTabs, rect(geometry::envelopeTabs));
@@ -2363,6 +2522,15 @@ void LowerWorkspace::Parts::showMacros(const LowerWorkspaceModel& model, const s
                                   "Macro X " + percentText(values[macroX]) + ", Macro Y " + percentText(values[macroY])));
 }
 
+const ModulationConnectionModel* LowerWorkspace::Parts::workspaceTransferRoute() const
+{
+    const auto route = owner.view().matrixCurve;
+    const auto& connections = owner.model().structure.modulation.connections;
+    return route && *route >= 0 && static_cast<std::size_t>(*route) < connections.size()
+        ? &connections[static_cast<std::size_t>(*route)]
+        : nullptr;
+}
+
 void LowerWorkspace::Parts::updateMatrix(const LowerWorkspaceModel& model)
 {
     const auto& modulation = model.structure.modulation;
@@ -2371,7 +2539,20 @@ void LowerWorkspace::Parts::updateMatrix(const LowerWorkspaceModel& model)
     {
         matrixRows.clear();
         for (std::size_t index = 0; index < count; ++index)
-            matrixRows.push_back(std::make_unique<MatrixRow>([this](const ControlEvent& event) { owner.send(event); }));
+            matrixRows.push_back(std::make_unique<MatrixRow>(
+                [this](const ControlEvent& event) { owner.send(event); },
+                [this](int route)
+                {
+                    auto view = owner.view();
+                    view.matrixCurve = route;
+                    owner.changeView(view);
+                },
+                [this](int source)
+                {
+                    if (!matrixCollapsed.insert(source).second)
+                        matrixCollapsed.erase(source);
+                    updateMatrix(owner.model());
+                }));
         matrixContent.removeAllChildren();
         for (auto& row : matrixRows)
             matrixContent.addAndMakeVisible(*row);
@@ -2390,24 +2571,183 @@ void LowerWorkspace::Parts::updateMatrix(const LowerWorkspaceModel& model)
             matrixRows[index]->layout(row.getY());
         }
         matrixContent.place(addRegion, addRow);
-        addRegion.place(addConnection, offset(geometry::addConnection, 0, addRow.getY()));
+        addRegion.place(addSource, offset(geometry::matrixSource, 0, addRow.getY()));
+        addRegion.place(addDestination, offset(geometry::matrixDestination, 0, addRow.getY()));
+        addRegion.place(addConnection, offset(geometry::matrixAmount, 0, addRow.getY()));
     }
 
     const auto structural =
         modulation.readOnly || !(model.structure.structureEditable || model.structure.structuralEdits);
     auto shown = modulation;
     shown.readOnly = structural;
+    std::map<int, std::size_t> groupRows;
+    std::map<int, bool> groupMatches;
+    const auto matches = [&](const ModulationConnectionModel& connection)
+    {
+        if (matrixFilter.isEmpty())
+            return true;
+        if (connection.source < 0
+            || connection.source >= modulation.sources.size()
+            || connection.destination < 0
+            || connection.destination >= modulation.destinations.size())
+            return false;
+        return modulation.sources[connection.source].containsIgnoreCase(matrixFilter)
+            || modulation.destinations[connection.destination]
+                .containsIgnoreCase(matrixFilter);
+    };
     for (std::size_t index = 0; index < count; ++index)
-        matrixRows[index]->setModel(modulation.connections[index], static_cast<int>(index) + 1, shown, model.enabled);
+    {
+        const auto& connection = modulation.connections[index];
+        groupRows.try_emplace(connection.source, index);
+        groupMatches[connection.source] |= matches(connection);
+    }
+
+    std::map<int, int> groupNumbers;
+    auto group = 0;
+    for (std::size_t index = 0; index < count; ++index)
+    {
+        const auto& connection = modulation.connections[index];
+        const auto first = groupRows.at(connection.source);
+        const auto groupNumber = first == index
+            ? groupNumbers[connection.source] = ++group : 0;
+        matrixRows[index]->setModel(
+            connection, static_cast<int>(index) + 1,
+            groupNumber, shown, model.enabled);
+        const auto collapsed = matrixFilter.isEmpty()
+            && matrixCollapsed.count(connection.source) != 0;
+        const auto matching = matches(connection);
+        const auto visible = matrixFilter.isEmpty()
+            ? (!collapsed || first == index)
+            : groupMatches[connection.source] && (matching || first == index);
+        matrixRows[index]->setRowState(
+            visible,
+            collapsed || (!matching && first == index));
+    }
 
     const auto adds = model.enabled && !structural;
-    addConnection.setEnabled(adds);
+    matrixDraftSource = juce::jlimit(
+        -1, static_cast<int>(modulation.sources.size()) - 1, matrixDraftSource);
+    matrixDraftDestination = juce::jlimit(
+        -1, static_cast<int>(modulation.destinations.size()) - 1,
+        matrixDraftDestination);
+
+    TextModel search;
+    search.id = "workspace.matrix.search";
+    search.label = "Search connections";
+    search.placeholder = "Search connections";
+    search.text = matrixFilter;
+    search.enabled = model.enabled;
+    search.compact = true;
+    search.help = workspaceHelp("workspace.matrix.search");
+    matrixSearch.setModel(std::move(search));
+
+    ControlModel source;
+    source.id = "route.add.source";
+    source.label = "No Modulation";
+    source.value = matrixDraftSource;
+    source.minimum = -1.0;
+    source.maximum = static_cast<double>(modulation.sources.size()) - 1.0;
+    source.compact = true;
+    source.enabled = adds;
+    source.readOnly = !adds;
+    source.help = workspaceHelp("workspace.matrix.source");
+    addSource.control.setOptions(modulation.sources);
+    addSource.control.setModel(std::move(source));
+
+    ControlModel destination;
+    destination.id = "route.add.destination";
+    destination.label = "No Destination";
+    destination.value = matrixDraftDestination;
+    destination.minimum = -1.0;
+    destination.maximum = static_cast<double>(modulation.destinations.size()) - 1.0;
+    destination.compact = true;
+    destination.enabled = adds;
+    destination.readOnly = !adds;
+    destination.help = workspaceHelp("workspace.matrix.destination");
+    addDestination.control.setOptions(modulation.destinations);
+    addDestination.control.setModel(std::move(destination));
+
+    const auto addReady =
+        adds && matrixDraftSource >= 0 && matrixDraftDestination >= 0;
+    addConnection.setEnabled(addReady);
+    std::vector<HelpNotice> addNotices;
+    if (!adds)
+        addNotices.push_back({
+            HelpNoticeKind::Unsupported,
+            "This preset keeps its stored modulation connections.",
+            "Open an editable preset to add a connection."
+        });
+    else if (!addReady)
+        addNotices.push_back({
+            HelpNoticeKind::DisabledDependency,
+            "The new connection has no complete endpoint pair.",
+            "Select a source and a destination to add the connection."
+        });
     attachHelp(addConnection,
-               workspaceHelp("workspace.matrix.add",
-                             adds ? std::vector<HelpNotice> {}
-                                  : std::vector<HelpNotice> { unsupported(
-                                        "This preset keeps its stored modulation connections.",
-                                        "Open an editable preset to add a connection.") }));
+               workspaceHelp("workspace.matrix.add", std::move(addNotices)));
+
+    auto* route = workspaceTransferRoute();
+    transferRegion.setVisible(route != nullptr);
+    if (route == nullptr)
+        return;
+
+    CurveModel curve;
+    curve.id = route->id + ".curve";
+    curve.label = "Transfer function";
+    curve.enabled = model.enabled;
+    curve.readOnly = structural;
+    curve.editsNodes = !structural;
+    curve.bends = !route->bends.empty();
+    for (std::size_t index = 0; index < route->curve.size(); ++index)
+    {
+        const auto end = index == 0 || index + 1 == route->curve.size();
+        curve.nodes.push_back({
+            "Point " + juce::String(static_cast<int>(index) + 1),
+            route->curve[index],
+            { end ? route->curve[index].x : route->curve[index - 1].x, 0.0 },
+            { end ? route->curve[index].x : route->curve[index + 1].x, 1.0 },
+            !end,
+            true,
+            false,
+            false,
+            index < route->bends.size() ? route->bends[index] : 0.0
+        });
+    }
+    transferGraph.setModel(std::move(curve));
+    transferGraph.getProperties().set(controlKey, "Editable graph");
+
+    transferReset.setEnabled(model.enabled && !structural);
+    transferCopy.setEnabled(model.enabled);
+    transferExport.setEnabled(false);
+    transferImport.setEnabled(false);
+    transferCollapse.setEnabled(true);
+    transferClose.setEnabled(true);
+    attachGraphHelp(
+        transferRegion, transferGraph,
+        workspaceHelp("workspace.matrix.curve"));
+    attachHelp(
+        transferReset, workspaceHelp(
+            "workspace.matrix.curve",
+            structural ? std::vector<HelpNotice> {
+                connectionNotice(
+                    "This preset keeps the stored transfer curve.")
+            } : std::vector<HelpNotice> {}));
+    attachHelp(transferCopy, workspaceHelp("workspace.matrix.curve"));
+    const auto unavailable = std::vector<HelpNotice> {
+        { HelpNoticeKind::Unsupported,
+          "Solstice does not support separate curve files.",
+          "Copy the curve points to the clipboard." }
+    };
+    attachHelp(
+        transferExport,
+        workspaceHelp("workspace.matrix.curve", unavailable));
+    attachHelp(
+        transferImport,
+        workspaceHelp("workspace.matrix.curve", unavailable));
+    attachHelp(
+        transferCollapse,
+        workspaceHelp("workspace.matrix.curve"));
+    attachHelp(transferClose, workspaceHelp("workspace.matrix.curve"));
 }
 
 void LowerWorkspace::Parts::updateKeytracking(const LowerWorkspaceModel& model, const WorkspaceView& view)
@@ -2776,6 +3116,11 @@ void LowerWorkspace::changeView(WorkspaceView view)
     view.keytrackingCurve = juce::jlimit(0, squareCount - 1, view.keytrackingCurve);
     for (auto& instance : view.expressionCurve)
         instance = juce::jlimit(0, squareCount - 1, instance);
+    if (view.matrixCurve
+        && (*view.matrixCurve < 0
+            || static_cast<std::size_t>(*view.matrixCurve)
+                >= model_.structure.modulation.connections.size()))
+        view.matrixCurve.reset();
     if (view == view_)
         return;
     view_ = view;

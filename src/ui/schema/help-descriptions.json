@@ -1464,6 +1464,12 @@
       "detail": "The input goes from left to right, and the output goes from bottom to top. Hold a note on the Keytracking piano and use the gesture to hear the curve."
     },
     {
+      "id": "workspace.matrix.search",
+      "title": "Search connections",
+      "summary": "Finds modulation connections by source or destination.",
+      "detail": "The search ignores letter case. A matching destination reveals the source group. Clear the search to restore the list."
+    },
+    {
       "id": "workspace.matrix.source",
       "title": "SOURCE",
       "summary": "Shows the modulation source of this connection.",

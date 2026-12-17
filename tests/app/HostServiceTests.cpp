@@ -2221,8 +2221,8 @@ TEST_CASE("ROLI candidate parameters stay separate until acceptance")
     auto currentState = playerState();
     int loadCount = 0;
     int parameterLists = 0;
-    std::vector<std::pair<std::int64_t, float>> activeWrites;
-    std::vector<std::pair<std::int64_t, float>> candidateWrites;
+    std::vector<std::pair<std::size_t, float>> activeWrites;
+    std::vector<std::pair<std::size_t, float>> candidateWrites;
 
     app::HostService::TestHooks hooks;
     hooks.hash = [] (const std::filesystem::path&)
@@ -2243,7 +2243,7 @@ TEST_CASE("ROLI candidate parameters stay separate until acceptance")
             {70, 1616155071, "MPE Enabled", 1.0F});
         if (++parameterLists > 1)
             for (auto& parameter : result.parameters)
-                ++parameter.id;
+                ++parameter.index;
         return result;
     };
     hooks.state = [&currentState] { return currentState; };
@@ -2261,7 +2261,7 @@ TEST_CASE("ROLI candidate parameters stay separate until acceptance")
             const solstice::host::PerformanceParameter& parameter,
             const float value)
         {
-            activeWrites.emplace_back(parameter.id, value);
+            activeWrites.emplace_back(parameter.index, value);
             return solstice::host::HostResult {};
         };
     hooks.setCandidateParameter =
@@ -2269,7 +2269,7 @@ TEST_CASE("ROLI candidate parameters stay separate until acceptance")
             const solstice::host::PerformanceParameter& parameter,
             const float value)
         {
-            candidateWrites.emplace_back(parameter.id, value);
+            candidateWrites.emplace_back(parameter.index, value);
             return solstice::host::HostResult {};
         };
     hooks.openAudio = [] { return solstice::host::HostResult {}; };
@@ -2302,8 +2302,8 @@ TEST_CASE("ROLI candidate parameters stay separate until acceptance")
     REQUIRE(service.setMpeLayout({true, true, 8}).ok());
     REQUIRE(activeWrites.size() == 6);
     REQUIRE(candidateWrites.size() == 6);
-    CHECK(activeWrites[0].first == 1335647034);
-    CHECK(candidateWrites[0].first == 1335647035);
+    CHECK(candidateWrites[0].first
+          == activeWrites[0].first + 1);
     for (std::size_t index = 1; index < activeWrites.size(); ++index)
         CHECK(candidateWrites[index].first
               == activeWrites[index].first + 1);
