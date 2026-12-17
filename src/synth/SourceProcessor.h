@@ -155,6 +155,7 @@ struct SourceProcessorConfig
     float coarseValue = 0.0F; // Stored Coarse value from -1 to 1.
     float fineValue = 0.0F; // Stored Fine value from -1 to 1.
     float wavetablePosition = 0.0F; // First to last cycle (0 to 1).
+    float wavetablePulseWidth = 0.25F; // Native Pulse waveform high-time fraction (0 to 1).
     float sampleStartOffset = 0.0F; // First to last frame of the region (0 to 1).
     bool grainUseIndex = false;
     float grainSamplerIndex = 0.5F; // First to last region of the instrument (0 to 1).
@@ -164,6 +165,7 @@ struct SourceProcessorConfig
     WeightedCurve ampEnvelopeScan;
     float grainRateHz = 20.0F; // Grains per second (0 to 200).
     float grainSizeSeconds = 0.08F; // Requested grain duration in seconds (0.001 to 16).
+    bool grainBpmSync = false; // Grain Rate and Size use musical launch intervals.
     float grainTilt = 0.5F; // Early to late envelope peak (0 to 1).
     float grainShape = 0.0F; // Triangle to squared triangle (0 to 1).
     float grainRandomDepth = 0.0F; // No pitch variation to one octave in either direction (0 to 1).
