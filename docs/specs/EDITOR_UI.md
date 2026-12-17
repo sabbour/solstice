@@ -315,18 +315,31 @@ The wave menu shows seven waveform buttons in [wave order](FIELD_VALUES.md#lfos-
 
 #### Footer
 
-The left footer tells you which voice and slide modes are active. The right footer puts the Keytracking curve on the same note span as the piano:
+The left footer tells you which voice and slide modes are active. On the right, `Piano view` selects `Keytracking Piano` or `Seaboard Block`. The selector stays in place so that you can return to the curve after you play a phrase. These are the controls in each view:
 
 | Section | Controls in order | Types and actions |
 | --- | --- | --- |
 | Info panel | `VOICE MODE`, `PRESET SLIDE MODE` | Read-only mode values. When you point to a control, the panel shows its help instead. |
-| `KEYTRACKING` | Source dot, four instance squares, mode selector, curve and piano | Select the source or the curve instance. Choose a mode, such as `Add`. Edit the curve over the `C-2` to `C8` note span. Play the keys with the pointer or press Space on a focused key. |
+| `Keytracking Piano` | `Piano view`, `KEYTRACKING` source dot, four instance squares, mode selector, curve and piano | Select the source or the curve instance. Choose a mode, such as `Add`. Edit the curve over the `C-2` to `C8` note span. Play the keys with the pointer or press Space on a focused key. |
+| `Seaboard Block` | `Piano view`, `Octave down`, note range, `Octave up`, playing surface | Shift the range by one octave or play the keywaves and ribbons. At each range limit, the corresponding button shows its disabled state. |
 
 The [MPE piano](MPE_PIANO.md) defines note input and feedback. Its notes and gesture marks stay available in a read-only preset. A curve edit is separate from a piano gesture.
 
 The curve and the piano share the note axis, but each has its own hit area. Thus a key press plays a note, and a gesture on the curve edits the curve. Double-click the curve to add a point. Drag a point to move it. Escape cancels a drag.
 
 When the graph has keyboard focus, `Insert` adds a point and the arrow keys move the selected point. `Delete` removes the selected interior point. The graph shows the focus, the pitch, and the amount of the selected point.
+
+#### Seaboard Block view
+
+The Seaboard Block takes the place of the Keytracking controls, curve and keys inside the same footer. The keywaves cover two octaves, so their centers no longer align with the full piano curve. When you return to the piano, the same curve and instance appear on the full note axis.
+
+The octave controls sit below the view selector, to the left of the playing surface. The surface has dark contoured keywaves with raised black-key ridges in groups of two and three. Continuous glide ribbons run along the top and bottom edges. The ribbons span the full pitch range without gaps at the ridges. The [five gesture marks](MPE_PIANO.md#see-gestures-on-the-keys) use different shapes as well as the dimension colors from [Tokens.h](../../src/ui/theme/Tokens.h).
+
+Tab moves from the selector through the octave buttons to the surface. The range is a readout. The controls show keyboard focus. On the surface, Left and Right select adjacent notes. Up and Down select notes one octave apart within the visible range.
+
+Space holds the selected note until release. An arrow ends that note before it moves the selection. Escape releases the local notes.
+
+The screen reader announces the view, range and selected note. On the selected note, it can read each input, channel and gesture value. With reduced motion, a fixed Strike mark and a temporary Lift mark replace the flash and fade. The pressure halo and pitch and Slide indicators still show the current values.
 
 ### GLOBAL PRESET SETTINGS
 
@@ -360,7 +373,7 @@ If `AUTO DETECT` is on, the notes you play select the `MPE` or `Standard` filter
 
 One click on a preset row loads it into the hosted plugin and shows its values in the editor. If the current preset has edits, the [unsaved dialog](#unsaved-dialog) opens before the load. The heart adds or removes a favorite without a load.
 
-The browser shows three Soundpack tiles per row. The details show dates in day, abbreviated month, and year order, for example `05 DEC 2026`. A `C-2` to `C8` piano spans the bottom. You can audition with the piano or an external MIDI controller.
+The browser shows three Soundpack tiles per row. The details show dates in day, abbreviated month, and year order, for example `05 DEC 2026`. The audition strip spans the bottom. It shares the [piano view](#seaboard-block-view) and octave with the workspace. `Keytracking Piano` shows the `C-2` to `C8` keys without the curve. `Seaboard Block` shows the same octave controls, keywaves and ribbons as the workspace.
 
 The [preset library](PRESET_LIBRARY.md) defines which files Solstice can list, play, or edit. An unavailable engine or library source does not become playable because the browser shows its filter. The preset list has one highlight, and it always marks the loaded preset. There is no separate audition highlight. A click on a row loads it. With focus in the list, Up and Down load the previous or next row in the filtered list, as in Equator2. At the first or last row, the key does nothing. Enter on the loaded row does nothing. Escape closes the browser and returns to the last editor page with the loaded preset. It does not restore an earlier preset. Before any load, if the open preset has edits, the [unsaved dialog](#unsaved-dialog) opens first. `Cancel` keeps the open preset, its edits, and the highlight on its row. `Discard`, or `Save` after a successful write, loads the requested row and moves the highlight to it. The `<` and `>` buttons in the top bar follow the same rule.
 
@@ -556,7 +569,7 @@ The table separates live observations from requirements. The last column states 
 | CP10 | Assign modulation by drag | Destination knob ring and matrix | With `LFO 1` as the active source, a 20 px drag up on the outer ring of Source 1 `Level` added an `LFO 1` connection with amount 18. The ring showed an orange arc, and the Mod Matrix showed the new row. Without an active source, the same drag changed the knob value. A drag from a tab or its dot onto a knob does not add a connection. | A selected source and destination ring set the amount in the shared connection model. Direct source-to-knob drag parity needs evidence. |
 | CP11 | Open a target context menu and edit a connection | Modulation pop-up, matrix, and ring | Right-click on Source 1 `Pan` opened `Source 1 - Pan`. Choosing `LFO` and then `LFO 1` and clicking `ADD NEW CONNECTION` added a row with amount 50. The ring showed an orange arc, and the Mod Matrix gained the row. `DELETE` in the pop-up removed a connection, and the matrix lost the row. | Show the target connections and update the matrix and ring from the same committed edits. |
 | CP12 | Move a macro fader or the X/Y pad | Macro controls and destination feedback | A drag on the X/Y pad changed `Macro X` and `Macro Y` together, and the two dials showed the same values. A fader drag moves the value 0.86% for each canvas px. Destination feedback and the undo record for macro moves are not recorded, because live macro modulation shows only while notes play. | Keep the paired X/Y values in step and send live modulation without editing preset bytes. |
-| CP13 | Edit Keytracking or play a note | Keytracking curve and piano | The capture showed one aligned note strip. A click on the strip did not change it. Playable piano and curve edits are not recorded. | Share the note axis. A curve edit changes the preset. A piano action sends a note. |
+| CP13 | Edit Keytracking or play a note | Keytracking curve and piano | The capture showed one aligned note strip. A click on the strip did not change it. Playable piano and curve edits are not recorded. | Align the curve with the full piano. A curve edit changes the preset. A gesture plays a note. A view or octave change keeps the curve intact. |
 | CP14 | Switch between SYNTH and ROUTING | Source controls, center and lower workspace | ROUTING replaced the top panel with sends. The lower workspace stayed in place. After the return to SYNTH, Source 2 stayed selected, and the analyzer stayed closed. Send edits are not recorded. | Keep the same source values and the remembered SYNTH selection. |
 | CP15 | Switch to EFFECTS and back | Top panel and lower workspace | The Effects lanes and inspector replaced the top panel. The normal lower workspace stayed visible. After the return to SYNTH, the source selection and the analyzer state stayed. | Keep shared tab, curve, modulator, and macro state. Restore the page selection and valid focus. |
 | CP16 | Select an effect slot | Effect inspector | A click on a card selected that slot. The toggle under the card lit, and the inspector showed the type, its preset selector, and its controls. The lanes and the lower workspace stayed in place. Equator2 also added `*` to the preset name and an undo step for the selection. A drag that moves an effect keeps it selected. | Show that slot in the inspector. Keep the other slots and the lower workspace in place. |
@@ -566,7 +579,7 @@ The table separates live observations from requirements. The last column states 
 
 `SYNTH` owns an optional selected source ID. With no selected source, the center shows the analyzer. `ROUTING` uses the same source IDs to show sends and retains the selected SYNTH source. `EFFECTS` has a selected slot ID. None of these selections writes a preset field. Equator2 marks the preset as edited when the user selects an effect slot. Solstice does not, because a selection changes no sound. A click that selects a powered-off source also turns it on, and that power change is a preset edit.
 
-The lower workspace owns the selected envelope, LFO or Multi-mod, expression bank and curve, Math or Random tab, active modulation source, and expanded panel. The three editor pages share these selections. The browser owns its own selection and piano. Opening the browser keeps the editor selections and releases notes from the editor piano.
+The lower workspace owns the selected envelope, LFO or Multi-mod, expression bank and curve, Math or Random tab, active modulation source, and expanded panel. The three editor pages share these selections. The browser owns its preset selection. The [audition rules](MPE_PIANO.md#audition-in-the-preset-browser) keep the same view and release local notes on the surface that closes.
 
 The shell tracks the active page, the focused control by stable ID, and an overlay opener. A page switch retains valid focus in shared panels. If a control leaves the view, focus goes to the selected page tab. An overlay keeps focus until close and gives it back to its opener.
 
@@ -1190,6 +1203,18 @@ The normal envelope and LFO groups show controls for the selected instance. In a
 | Lower workspace | All | Footer/Keytracking | Right | — | Keytracking curve | Editable graph |
 | Lower workspace | All | Footer/Keytracking | Right | — | Keytracking piano | Piano |
 
+#### Piano view controls
+
+The following table gives the footer variants for [#381](https://github.com/sabbour/solstice/issues/381). The selector precedes the `Footer/Keytracking` group or the browser `Audition piano`. In `Seaboard Block`, the four rows after the selector replace that group or piano. The Info panel stays in place.
+
+| View | Accessible name | Control type | Value or action |
+| --- | --- | --- | --- |
+| Both | Piano view | Selector | `Keytracking Piano` or `Seaboard Block` |
+| Seaboard Block | Octave down | Icon button | Move down one octave. |
+| Seaboard Block | Note range | Read-only value | First and last note names |
+| Seaboard Block | Octave up | Icon button | Move up one octave. |
+| Seaboard Block | Seaboard Block | Piano | Play or inspect a note. |
+
 ### Global settings and modulation pop-up
 
 The voice count occurs in `Poly`. The Time and `TIME SYNC` controls stay in the `Poly` layout in their dimmed state. The modulation pop-up fixture covers one connection and one empty add row.
@@ -1471,6 +1496,8 @@ Solstice uses native JUCE controls for hit testing, focus, and accessibility. SV
 8. Select an effect slot and change a setting of its effect. The inspector and the slot agree at both scales. With fixture state, choose an effect type and move the effect with the pointer and keyboard, and check that the selected effect and focus follow the move at both scales.
 9. With fixture state, switch a source type and choose a wavetable, and check that the source row and center panel agree. With fixture state, add, move, and remove a Keytracking point with the pointer and keyboard. Playing the piano leaves the curve unchanged.
 10. The acceptance for #66 uses fixtures for route add and delete, effect type changes and moves, source type and wavetable changes, and Keytracking point structure. [#108](../design/structural-editing.md) owns the acceptance for the live preset writes of these edits.
+11. Select `Seaboard Block` on `SYNTH` and change the octave. `ROUTING`, `EFFECTS` and the browser show the same view and range. Return to `Keytracking Piano`. The original curve, selection and preset edit marker stay unchanged.
+12. In both products, use Tab, the arrows and Space at full scale and 75%. Each focused control stays visible. The screen reader gives the selected pitch and gesture values without a touch screen. The [MPE piano acceptance](MPE_PIANO.md#acceptance) applies at both scales.
 
 ## Delivery
 
@@ -1484,6 +1511,7 @@ Phase 2 supplies native controls, fixture pages, and the gallery. Phase 4 connec
 | [#108](https://github.com/sabbour/solstice/issues/108) | [Structural editing](../design/structural-editing.md) | Effect settings and slot moves, route edits, source choices, and Keytracking points |
 | [#48](https://github.com/sabbour/solstice/issues/48) | [Lower workspace](#lower-workspace) | Equator2 shows the workspace on `ROUTING`. Solstice uses the same workspace there and on `SYNTH` and `EFFECTS`. |
 | [#57](https://github.com/sabbour/solstice/issues/57) | [Preset library](PRESET_LIBRARY.md) | Folder scan, audition, read-only presets, and saves into My presets |
+| [#381](https://github.com/sabbour/solstice/issues/381) | [Seaboard Block view](../design/seaboard-block-view.md) | A shared piano selector, octave controls and multi-touch surface |
 
 ## Related documents
 
