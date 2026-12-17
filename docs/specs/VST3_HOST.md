@@ -4,13 +4,13 @@ You can hear an Equator2 preset through the patched `ROLI Studio Player.vst3` wh
 
 ## Background
 
-[Onboarding](ONBOARDING.md) prepares the patched plugin that can play Equator2 presets. The plugin takes VST3 state, so Solstice converts the `.equatorpreset` document before it sends the preset. The [VST3 state contract](PRESET_FORMAT.md#vst3-state-contract) defines that conversion and explains how the plugin reports the loaded preset.
+[ROLI Setup](ONBOARDING.md#open-roli-setup) prepares Studio Player for optional VST3 playback. You can open it from `INSTALL` or the app menu. The plugin takes VST3 state, so Solstice converts the `.equatorpreset` document before it sends the preset. The [VST3 state contract](PRESET_FORMAT.md#vst3-state-contract) defines that conversion and explains how the plugin reports the loaded preset.
 
 ## Behavior
 
 ### Start the host
 
-When you enter the editor, the desktop application starts the [Solstice engine](SYNTH_ENGINE.md#select-an-engine). The top bar shows `Solstice Loading` while the engine compiles the `init MPE` preset, and then `Solstice Ready`. If the engine cannot compile a preset, the top bar shows `Solstice Error`, the reason, and a `Select VST3` button.
+At [standalone launch](ONBOARDING.md#start-solstice), `SYNTH` starts the [Solstice engine](SYNTH_ENGINE.md#select-an-engine) without Studio Player or Equator2. The top bar shows `Solstice Loading` while the engine compiles the `init MPE` preset, and then `Solstice Ready`. If the engine cannot compile a preset, the top bar shows `Solstice Error`, the reason, and a `Select VST3` button. A [missing asset](SYNTH_ENGINE.md#play-a-source) leaves the editor open and the last accepted processor active.
 
 The VST3 path starts only after you select a bundle with `Select VST3`. Solstice opens the patched plugin with JUCE `VST3PluginFormat`. The top bar shows `VST3 Loading` while the plugin loads the preset. Once the preset is ready, Solstice connects the audio output and the MIDI inputs. The top bar then shows `VST3 Ready`.
 
