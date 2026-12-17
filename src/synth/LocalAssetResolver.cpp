@@ -436,7 +436,7 @@ const DecodedWavetable* LocalAssetResolver::resolveWavetable(std::string_view id
 
 ResolvedSample LocalAssetResolver::resolveSample(std::string_view id) const
 {
-    const std::string key(id);
+    const auto key = validHexUuid(id) ? hyphenateUuid(id) : std::string(id);
     const auto cached = impl_->instruments.find(key);
     if (cached != impl_->instruments.end())
         return resolvedSample(*cached->second);
@@ -450,11 +450,11 @@ ResolvedSample LocalAssetResolver::resolveSample(std::string_view id) const
         return result;
     }
 
-    const auto file = usableIndexEntry(catalog.instrumentFiles, id);
+    const auto file = usableIndexEntry(catalog.instrumentFiles, key);
     if (!file)
         return {};
     auto decoded = decodeRoliInstrument(file->file);
-    if (!decoded.ok() || hyphenateUuid(decoded.value.uuid) != id)
+    if (!decoded.ok() || hyphenateUuid(decoded.value.uuid) != key)
         return {};
 
     auto owned = std::make_shared<LoadedInstrument>();

@@ -85,6 +85,7 @@ public:
 
     /**
      * Returns owned audio and a complete region map for id, or an empty value when resolution fails.
+     * The UUID can use 32 hexadecimal digits or the same digits with standard hyphens.
      * Call this off the audio thread. Allocation and decoder exceptions propagate.
      */
     [[nodiscard]] ResolvedSample resolveSample(std::string_view id) const override;
