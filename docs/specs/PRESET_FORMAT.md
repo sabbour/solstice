@@ -152,7 +152,9 @@ The editable copy keeps the winning record at its own position. Both records mus
 
 #### Repeated sampler offsets
 
-[The Dark Choir Standard](https://github.com/sabbour/solstice/issues/305) in `2.0.9` repeats `Source 3 Sampler Start Offset` and `Source 4 Sampler Start Offset`. Each pair has equal values. The MPE file has one record per ID. Solstice rejects these collisions with `duplicate-param` until a [host comparison](../design/preset-import-compatibility.md#6-sampler-offsets-305) establishes the supported form. The Math rule never applies to sampler offsets.
+[The Dark Choir Standard](https://github.com/sabbour/solstice/issues/305) in `2.0.9` repeats `Source 3 Sampler Start Offset` and `Source 4 Sampler Start Offset`. Each pair has equal numeric values. The MPE file has one record per ID. Solstice keeps the last record and removes the first record from the editable copy. Both records must contain only `id` and `value`, and each complete numeric value must be equal. A third record, another source, another format, or a conflicting value fails. The Math rule never applies to sampler offsets.
+
+The same Standard file has one populated `EFFECT_CHAIN` followed by an exact self-closing `EFFECT_CHAIN`. The conversion removes the exact redundant line and keeps every slot in the populated block. Another duplicate shape fails.
 
 #### Empty values in 2.0.9
 

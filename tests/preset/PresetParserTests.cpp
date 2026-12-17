@@ -1595,6 +1595,144 @@ TEST_CASE("parser preserves the complete FM Pluck template placeholder set")
             != std::string::npos);
 }
 
+std::string samplerOffsetPairs(const std::string& firstValue,
+    const std::string& secondValue)
+{
+    auto source = replaceOnce(readFixture(), "version=\"2.0.11\"",
+        "version=\"2.0.9\"");
+    source = replaceOnce(source,
+        "<PARAM id=\"Source 4 Sampler Start Offset\" value=\"0.0\"/>",
+        "<PARAM id=\"Source 4 Sampler Start Offset\" value=\""
+            + firstValue + "\"/>\r\n"
+        "  <PARAM id=\"Source 4 Sampler Start Offset\" value=\""
+            + secondValue + "\"/>");
+    return replaceOnce(source, "</EQUATOR_PRESET>",
+        "  <PARAM id=\"Source 3 Sampler Start Offset\" value=\""
+            + firstValue + "\"/>\r\n"
+        "  <PARAM id=\"Source 3 Sampler Start Offset\" value=\""
+            + secondValue + "\"/>\r\n"
+        "</EQUATOR_PRESET>");
+}
+
+TEST_CASE("upgradeTo2011 keeps the last equal sampler offset pair")
+{
+    const auto source = samplerOffsetPairs("0", "0.0");
+    const auto parsed = solstice::preset::parse(source);
+    REQUIRE(parsed.document);
+    CHECK(solstice::preset::canUpgradeTo2011(*parsed.document));
+    const auto instruments = parsed.document->samplerInstruments();
+    const auto upgraded = solstice::preset::upgradeTo2011(*parsed.document);
+    REQUIRE(upgraded.valid());
+    CHECK(*parsed.document->bytes() == source);
+    for (const std::size_t sourceNumber : {3, 4})
+    {
+        const auto id = "Source " + std::to_string(sourceNumber)
+            + " Sampler Start Offset";
+        const auto matches = std::count_if(
+            upgraded.document->parameters().begin(),
+            upgraded.document->parameters().end(),
+            [&id](const auto& record) { return record.id == id; });
+        CHECK(matches == 1);
+        const auto found = std::find_if(
+            upgraded.document->parameters().begin(),
+            upgraded.document->parameters().end(),
+            [&id](const auto& record) { return record.id == id; });
+        REQUIRE(found != upgraded.document->parameters().end());
+        CHECK(found->value.value == "0.0");
+    }
+    CHECK(upgraded.document->samplerInstruments().size() == instruments.size());
+    for (std::size_t index = 0; index < instruments.size(); ++index)
+    {
+        CHECK(upgraded.document->samplerInstruments()[index].uuid.value
+            == instruments[index].uuid.value);
+        CHECK(upgraded.document->samplerInstruments()[index].name.value
+            == instruments[index].name.value);
+    }
+}
+
+TEST_CASE("upgradeTo2011 removes the exact redundant Dark Choir effect chain")
+{
+    auto source = samplerOffsetPairs("0.0", "0.0");
+    const auto close = source.find("  </EFFECT_CHAIN>");
+    REQUIRE(close != std::string::npos);
+    const auto end = source.find("\r\n", close);
+    REQUIRE(end != std::string::npos);
+    source.insert(end + 2U, "  <EFFECT_CHAIN/>\r\n");
+    const auto parsed = solstice::preset::parse(source);
+    const auto upgraded = solstice::preset::upgradeTo2011(*parsed.document);
+    REQUIRE(upgraded.valid());
+    const auto count = std::count_if(
+        upgraded.document->blocks().begin(), upgraded.document->blocks().end(),
+        [](const auto& block) { return block.name == "EFFECT_CHAIN"; });
+    CHECK(count == 1);
+    CHECK(upgraded.document->effectSlots().size() == 12);
+    CHECK(upgraded.document->bytes()->find("<EFFECT_CHAIN/>") == std::string::npos);
+
+    const auto malformed = replaceOnce(source,
+        "<EFFECT_CHAIN/>", "<EFFECT_CHAIN modified=\"0\"/>");
+    const auto rejected = solstice::preset::parse(malformed);
+    CHECK_FALSE(solstice::preset::upgradeTo2011(*rejected.document).valid());
+}
+
+TEST_CASE("upgradeTo2011 rejects unsupported sampler offset collisions")
+{
+    SUBCASE("different values")
+    {
+        const auto parsed = solstice::preset::parse(
+            samplerOffsetPairs("0.0", "0.5"));
+        const auto rejected =
+            solstice::preset::upgradeTo2011(*parsed.document);
+        REQUIRE_FALSE(rejected.valid());
+        CHECK(rejected.diagnostics.front().code == "duplicate-param");
+    }
+    SUBCASE("third record")
+    {
+        const auto parsed = solstice::preset::parse(replaceOnce(
+            samplerOffsetPairs("0.0", "0.0"),
+            "</EQUATOR_PRESET>",
+            "  <PARAM id=\"Source 3 Sampler Start Offset\" value=\"0\"/>\r\n"
+            "</EQUATOR_PRESET>"));
+        CHECK_FALSE(solstice::preset::upgradeTo2011(*parsed.document).valid());
+    }
+    SUBCASE("other source")
+    {
+        const auto parsed = solstice::preset::parse(replaceOnce(
+            samplerOffsetPairs("0.0", "0.0"),
+            "</EQUATOR_PRESET>",
+            "  <PARAM id=\"Source 5 Sampler Start Offset\" value=\"0\"/>\r\n"
+            "  <PARAM id=\"Source 5 Sampler Start Offset\" value=\"0.0\"/>\r\n"
+            "</EQUATOR_PRESET>"));
+        CHECK_FALSE(solstice::preset::upgradeTo2011(*parsed.document).valid());
+    }
+    SUBCASE("wrong version")
+    {
+        const auto parsed = solstice::preset::parse(replaceOnce(
+            samplerOffsetPairs("0.0", "0.0"),
+            "version=\"2.0.9\"", "version=\"2.0.10\""));
+        CHECK_FALSE(solstice::preset::upgradeTo2011(*parsed.document).valid());
+    }
+    SUBCASE("malformed value")
+    {
+        const auto parsed = solstice::preset::parse(
+            samplerOffsetPairs("0.0", "1e-9999"));
+        const auto rejected =
+            solstice::preset::upgradeTo2011(*parsed.document);
+        REQUIRE_FALSE(rejected.valid());
+        CHECK(rejected.diagnostics.front().code == "invalid-number");
+    }
+    SUBCASE("extra attribute")
+    {
+        const auto parsed = solstice::preset::parse(replaceOnce(
+            samplerOffsetPairs("0.0", "0.0"),
+            "<PARAM id=\"Source 3 Sampler Start Offset\" value=\"0.0\"/>",
+            "<PARAM id=\"Source 3 Sampler Start Offset\" value=\"0.0\" note=\"x\"/>"));
+        const auto rejected =
+            solstice::preset::upgradeTo2011(*parsed.document);
+        REQUIRE_FALSE(rejected.valid());
+        CHECK(rejected.diagnostics.front().code == "invalid-param");
+    }
+}
+
 TEST_CASE("parser rejects malformed template placeholder sets")
 {
     const auto complete = templatePreset();
