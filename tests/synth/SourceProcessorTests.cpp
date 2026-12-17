@@ -2503,12 +2503,14 @@ TEST_CASE("the compiler configures six source slots that each reach the mix")
     CHECK(sources[0].config.pan == -0.25F);
     CHECK_FALSE(sources[0].config.pitchKeytracking);
     CHECK(sources[0].config.wavetablePosition == 0.75F);
+    CHECK(sources[0].config.wavetablePulseWidth == 0.625F);
     CHECK_FALSE(sources[0].config.wavetableMorph);
     CHECK(sources[0].config.wavetableSymmetry == -0.375F);
     CHECK(sources[0].config.wavetableUnison == 10);
     CHECK(sources[0].config.wavetableDetune == 0.75F);
     CHECK(sources[0].config.wavetableStereoSpread == 0.5F);
     CHECK(sources[2].instrumentId == granularId);
+    CHECK_FALSE(sources[2].config.grainBpmSync);
     CHECK(sources[2].config.grainReverseChance == 0.25F);
     CHECK(sources[2].config.grainStartRandomDepth == 0.5F);
     CHECK(sources[3].instrumentId == samplerId);
@@ -4494,6 +4496,57 @@ TEST_CASE("pulse width leaves a sample-based wavetable unchanged")
     REQUIRE(hasAudio (expected.left));
     CHECK(actual.left == expected.left);
     CHECK(actual.right == expected.right);
+}
+
+TEST_CASE("pulse width sets the duty cycle of the native pulse waveform")
+{
+    DecodedWavetable table;
+    table.id = "pulse";
+    table.cycleLength = 2048;
+    table.samples.assign (table.cycleLength, -1.0F);
+    std::fill_n (table.samples.begin(), table.cycleLength / 4, 1.0F);
+    SourceProcessorConfig config;
+    config.source = SourceType::WavetableAsset;
+    config.wavetable = &table;
+    config.level = 1.0F;
+    config.wavetablePulseWidth = 0.25F;
+    const std::vector<MidiEvent> on {{MidiEvent::Type::NoteOn, 0, 60, 127}};
+    const auto quarter = render (config, on, 8192);
+    config.wavetablePulseWidth = 0.5F;
+    const auto half = render (config, on, 8192);
+    REQUIRE(rms (quarter.left) > 0.0);
+    REQUIRE(rms (half.left) > 0.0);
+    CHECK(quarter.left != half.left);
+}
+
+TEST_CASE("Granular BPM Sync uses tempo for grain launches")
+{
+    const GeneratedAssets assets;
+    const auto document = graphEdit (
+        *graphDocument(), "Source 3 Granular BPM Sync Enabled", "1");
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE(compiled.preset);
+    auto runtime = *compiled.preset;
+    for (std::size_t source = 0; source < runtime.sources.size(); ++source)
+        runtime.sources[source].enabled = source == 2;
+    PerformanceSnapshot fast {0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, false, 120.0};
+    PerformanceSnapshot slow = fast;
+    slow.tempoBpm = 60.0;
+    const auto fastRender = renderGraph (runtime, fast);
+    const auto slowRender = renderGraph (runtime, slow);
+    REQUIRE(hasAudio (fastRender.left));
+    REQUIRE(hasAudio (slowRender.left));
+    CHECK(fastRender.left != slowRender.left);
+}
+
+TEST_CASE("the compiler enables Granular BPM Sync")
+{
+    const GeneratedAssets assets;
+    const auto document = graphEdit (
+        *graphDocument(), "Source 3 Granular BPM Sync Enabled", "1");
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE(compiled.preset);
+    CHECK(compiled.preset->sources[2].config.grainBpmSync);
 }
 
 TEST_CASE("the Amp Envelope moves Granular Scan Rate before each new grain")

@@ -376,6 +376,7 @@ bool compileSource (RuntimeSource& source, const Parameters& parameters, std::si
     {
         config.source = SourceType::WavetableAsset;
         config.wavetablePosition = unit ("Wavetable Position", raw ("Oscillator Wavetable Position"));
+        config.wavetablePulseWidth = unit ("Wavetable Pulse Width", 0.25);
         config.wavetableMorph = raw ("Wavetable Morph", 1.0) > 0.5;
         config.wavetableSymmetry = static_cast<float> (std::clamp (raw ("Wavetable Symmetry"), -1.0, 1.0));
         config.normalizedUnison = unit ("Wavetable Unison");
@@ -410,6 +411,7 @@ bool compileSource (RuntimeSource& source, const Parameters& parameters, std::si
         config.grainRateHz = 1.0F + 99.0F * config.performance.normalizedRate;
         const auto spanInIntervals = 0.1F + 15.9F * config.performance.normalizedSize;
         config.grainSizeSeconds = spanInIntervals / config.grainRateHz;
+        config.grainBpmSync = raw ("Granular BPM Sync Enabled") > 0.5;
         config.grainTilt = unit ("Granular Grain Tilt", 0.5);
         config.grainShape = unit ("Granular Grain Shape", 0.5);
         config.grainRandomDepth = unit ("Granular Pitch Random Depth");

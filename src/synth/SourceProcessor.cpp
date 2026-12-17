@@ -507,6 +507,8 @@ public:
         config.pitchSemitones = bounded (config.pitchSemitones, -97.0F, 97.0F);
         config.coarseValue = bounded (config.coarseValue, -1.0F, 1.0F);
         config.wavetablePosition = bounded (config.wavetablePosition, 0.0F, 1.0F);
+        config.wavetablePulseWidth = bounded (
+            config.wavetablePulseWidth, 0.0F, 1.0F, 0.25F);
         config.wavetableSymmetry = bounded (config.wavetableSymmetry, -1.0F, 1.0F);
         config.wavetableUnison = std::clamp (config.wavetableUnison, 1, maxUnison);
         config.wavetableDetune = bounded (config.wavetableDetune, 0.0F, 1.0F);
@@ -601,6 +603,14 @@ public:
                 ? std::clamp (performance[i], 0.0F, 1.0F) : 0.0F;
         currentTempoBpm = std::isfinite (tempoBpm) && tempoBpm > 0.0
             ? tempoBpm : 120.0;
+        if (config.grainBpmSync)
+        {
+            const auto rate =
+                granularRateHz (config.performance.normalizedRate, currentTempoBpm, true);
+            updateGrains (static_cast<float> (rate),
+                         static_cast<float> (grainSpanSeconds (
+                             config.performance.normalizedSize, rate)));
+        }
         const auto& routes = config.performance;
         normalizedLevel = routes.normalizedLevel;
         if (routes.level.weight != 0.0F)
@@ -611,9 +621,24 @@ public:
         }
         if (routes.grainRate.weight != 0.0F || routes.grainSize.weight != 0.0F)
         {
-            const auto rate = 1.0F + 99.0F * routes.grainRate.apply (routes.normalizedRate, performanceValues[1]);
-            const auto size = 0.1F + 15.9F * routes.grainSize.apply (routes.normalizedSize, performanceValues[1]);
-            updateGrains (rate, size / rate);
+            const auto normalizedRate =
+                routes.grainRate.apply (routes.normalizedRate, performanceValues[1]);
+            const auto normalizedSize =
+                routes.grainSize.apply (routes.normalizedSize, performanceValues[1]);
+            if (config.grainBpmSync)
+            {
+                const auto rate =
+                    granularRateHz (normalizedRate, currentTempoBpm, true);
+                updateGrains (static_cast<float> (rate),
+                             static_cast<float> (grainSpanSeconds (
+                                 normalizedSize, rate)));
+            }
+            else
+            {
+                const auto rate = 1.0F + 99.0F * normalizedRate;
+                const auto size = 0.1F + 15.9F * normalizedSize;
+                updateGrains (rate, size / rate);
+            }
         }
         const auto previousAttack = config.attackSeconds;
         const auto previousDecay = config.decaySeconds;
@@ -1002,6 +1027,7 @@ private:
     {
         cycles = {};
         wavetableBands.clear();
+        pulseCycle.clear();
         if (table == nullptr || table->waveformCount() == 0)
             return;
         cycleLength = table->cycleLength;
@@ -1027,7 +1053,19 @@ private:
                     return route.destination
                         == RuntimeModulationDestination::WavetablePosition;
                 });
-        cycles = selectCycles (table->samples.data(), cycleLength, config.wavetablePosition);
+        const bool pulse = table->id == "pulse";
+        if (pulse)
+        {
+            pulseCycle.resize (cycleLength);
+            for (std::size_t index = 0; index < cycleLength; ++index)
+                pulseCycle[index] =
+                    static_cast<double> (index) / static_cast<double> (cycleLength)
+                        < config.wavetablePulseWidth
+                    ? 1.0F : -1.0F;
+        }
+        cycles = selectCycles (
+            pulse ? pulseCycle.data() : table->samples.data(),
+            cycleLength, config.wavetablePosition);
         if (cycleLength != storedCycleSize)
             return;
 
@@ -1036,7 +1074,8 @@ private:
         wavetableBands.resize (count * bandStride);
         for (std::size_t i = 0; i < count; ++i)
         {
-            const auto* cycle = table->samples.data() + i * cycleLength;
+            const auto* cycle =
+                (pulse ? pulseCycle.data() : table->samples.data()) + i * cycleLength;
             prepareBands (wavetableBands.data() + i * bandStride,
                           movingPosition ? CyclePair {cycle, cycle, 0.0F} : cycles);
         }
@@ -1081,7 +1120,13 @@ private:
             phaseSteps[static_cast<std::size_t> (note)] =
                 noteFrequency (note) * pitch / sampleRate;
 
-        updateGrains (config.grainRateHz, config.grainSizeSeconds);
+        const auto rate = config.grainBpmSync
+            ? granularRateHz (config.performance.normalizedRate, currentTempoBpm, true)
+            : config.grainRateHz;
+        const auto seconds = config.grainBpmSync
+            ? grainSpanSeconds (config.performance.normalizedSize, rate)
+            : config.grainSizeSeconds;
+        updateGrains (static_cast<float> (rate), static_cast<float> (seconds));
         updateLevel (config.level);
 
         if (updateVoices)
@@ -1116,6 +1161,24 @@ private:
         grainRate = std::min (sampleRate, static_cast<double> (rate));
         grainSpan = std::max (2.0, std::round (seconds * sampleRate) - 1.0);
         grainGain = 1.0F / std::clamp (rate * seconds, 1.0F, static_cast<float> (grainsPerVoice));
+    }
+
+    static double granularRateHz (
+        const double normalizedRate, const double tempoBpm, const bool sync) noexcept
+    {
+        if (! sync)
+            return 1.0 + 99.0 * std::clamp (normalizedRate, 0.0, 1.0);
+        const auto beats = envelopeBeats (normalizedRate);
+        if (beats <= 0.0)
+            return 0.0;
+        return tempoBpm / (60.0 * beats);
+    }
+
+    static double grainSpanSeconds (
+        const double normalizedSize, const double rate) noexcept
+    {
+        const auto intervals = 0.1 + 15.9 * std::clamp (normalizedSize, 0.0, 1.0);
+        return rate > 0.0 ? intervals / rate : 0.0;
     }
 
     void updateLevel (float gain) noexcept
@@ -2350,11 +2413,15 @@ private:
         const auto& region = *granularRegion (voice);
         const auto last = static_cast<double> (region.end - region.start - 1);
         const auto step = voice.sampleStep * pitch;
-        const auto routedGrainRate = 1.0 + 99.0
-            * static_cast<double> (voice.granularRate);
+        const auto routedGrainRate = config.grainBpmSync
+            ? granularRateHz (voice.granularRate, currentTempoBpm, true)
+            : 1.0 + 99.0 * static_cast<double> (voice.granularRate);
         const auto routedGrainSpan = std::max (
-            2.0, std::round ((0.1 + 15.9 * static_cast<double> (
-                voice.granularSize)) / routedGrainRate * sampleRate) - 1.0);
+            2.0, std::round ((config.grainBpmSync
+                ? grainSpanSeconds (voice.granularSize, routedGrainRate)
+                : (0.1 + 15.9 * static_cast<double> (voice.granularSize))
+                    / routedGrainRate)
+                * sampleRate) - 1.0);
         const auto voiceSpan = voice.inPreset ? routedGrainSpan : grainSpan;
         const auto travel = std::min (last, step * voiceSpan);
         auto start = voice.inPreset ? voice.granularPosition : config.grainPosition;
@@ -2392,7 +2459,9 @@ private:
         const auto noteGrainRate = voice.inPreset
             ? std::min (
                 sampleRate,
-                1.0 + 99.0 * static_cast<double> (voice.granularRate))
+                config.grainBpmSync
+                    ? granularRateHz (voice.granularRate, currentTempoBpm, true)
+                    : 1.0 + 99.0 * static_cast<double> (voice.granularRate))
             : grainRate;
         const bool running = voice.active && noteGrainRate > 0.0;
         const bool launch = running && voice.grainClock <= 0.0;
@@ -2702,6 +2771,7 @@ private:
     bool movingPosition = false;
     std::size_t cycleLength = 0;
     std::vector<float> wavetableBands;
+    std::vector<float> pulseCycle;
     bool movingUnison = false;
     double grainRate = 0.0;
     double grainSpan = 0.0;
