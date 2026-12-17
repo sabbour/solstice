@@ -41,6 +41,7 @@ REPO = Path(__file__).resolve().parents[2]
 DEFAULT_EXE = REPO / "build/x64-release/tests/host/solstice_tests_host_differential.exe"
 DEFAULT_ROOT = Path.home() / "Documents" / "SolsticeParityWavs"
 CAMPAIGN_TEST = "--test-case=run the cross-family differential campaign"
+REFERENCE_RENDER_TIMEOUT_EXIT_CODE = 70
 MANIFEST_FILES = (
     REPO / "tests/host/DifferentialCampaign.cpp",
     REPO / "tests/host/DifferentialCampaign.h",
@@ -2138,6 +2139,19 @@ def bind_campaign(run_dir, executable, filtered=False):
     return campaign, index
 
 
+def reference_timeout_blocker(run_dir):
+    """Return the reference timeout blocker, or None when no timeout occurred."""
+    path = run_dir / "reference-timeout.json"
+    if not path.is_file():
+        return None
+    blocker = json.loads(path.read_text(encoding="utf-8"))
+    if (blocker.get("status") != "blocked"
+            or blocker.get("stage") != "reference-render"
+            or not blocker.get("caseId")):
+        raise ValueError(f"{path} does not contain a valid blocked reference timeout.")
+    return blocker
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--filter", help="case ID or family part (default: all cases)")
@@ -2202,6 +2216,24 @@ def main(argv=None):
     environment = campaign_environment(os.environ, root, identifier, arguments.filter)
     code = subprocess.run([str(executable), CAMPAIGN_TEST], env=environment,
                           check=False).returncode
+    blocker = None
+    if code == REFERENCE_RENDER_TIMEOUT_EXIT_CODE:
+        try:
+            blocker = reference_timeout_blocker(run_dir)
+        except (OSError, ValueError, json.JSONDecodeError) as error:
+            print(f"The reference timeout proof is incomplete: {error}", file=sys.stderr)
+            return 1
+        if blocker is None:
+            print(
+                "The reference worker exited for a timeout without a blocker marker.",
+                file=sys.stderr)
+            return 1
+        print(
+            f"Blocked at {blocker['stage']}: {blocker['caseId']} repeat "
+            f"{blocker['run']} exceeded {blocker['timeoutMilliseconds']} ms: "
+            f"{blocker['message']}",
+            file=sys.stderr)
+        return 1
     if not (run_dir / "index.json").is_file():
         print(f"The campaign stopped before it wrote {run_dir / 'index.json'}.", file=sys.stderr)
         return code or 1

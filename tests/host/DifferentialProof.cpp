@@ -19,9 +19,11 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cctype>
 #include <ctime>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -39,6 +41,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -66,9 +69,135 @@ constexpr double beatsPerMinute = 120.0;
 constexpr std::size_t deterministicRepeats = 2, stochasticRepeats = 3;
 constexpr std::size_t flangerRepeats = 3;
 constexpr std::size_t noiseGateRepeats = 3;
+constexpr int referenceRenderTimeoutExitCode = 70;
+constexpr auto referenceSampleReadinessTimeout = std::chrono::seconds (30);
 constexpr differential::FrameRange soft {8192, 20480}, loud {57344, 69632};
 static_assert (HostSession::sampleRate == renderRate && HostSession::blockSize == blockSize);
 static_assert (sizeof (float) == 4);
+
+void referenceStage (
+    std::string_view caseId, std::size_t run, std::string_view stage,
+    std::string_view state, std::string_view detail = {})
+{
+    std::cerr << "Reference stage: " << caseId << " repeat " << run
+              << " " << stage << " " << state;
+    if (! detail.empty())
+        std::cerr << " " << detail;
+    std::cerr << std::endl;
+}
+
+class ReferenceTeardown
+{
+public:
+    ReferenceTeardown (
+        std::unique_ptr<HostSession>& session, std::string_view caseId,
+        std::size_t run)
+        : session (session), caseId (caseId), run (run) {}
+
+    ~ReferenceTeardown()
+    {
+        referenceStage (caseId, run, "teardown", "start");
+        session.reset();
+        referenceStage (caseId, run, "teardown", "complete");
+    }
+
+private:
+    std::unique_ptr<HostSession>& session;
+    std::string caseId;
+    std::size_t run;
+};
+
+std::chrono::milliseconds referenceRenderTimeout()
+{
+    constexpr auto defaultTimeout = std::chrono::seconds (120);
+    const auto* text = std::getenv ("SOLSTICE_REFERENCE_RENDER_TIMEOUT_MS");
+    if (text == nullptr || *text == '\0')
+        return defaultTimeout;
+    try
+    {
+        const auto milliseconds = std::stoll (text);
+        return milliseconds > 0
+            ? std::chrono::milliseconds (milliseconds) : defaultTimeout;
+    }
+    catch (...)
+    {
+        return defaultTimeout;
+    }
+}
+
+template <class T>
+std::optional<T> awaitReferenceFuture (
+    std::future<T>& future, std::chrono::milliseconds timeout)
+{
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (future.wait_for (std::chrono::milliseconds (0))
+           != std::future_status::ready)
+    {
+        if (std::chrono::steady_clock::now() >= deadline)
+            return std::nullopt;
+        solstice::host::pumpMessages (5);
+    }
+    return future.get();
+}
+
+void writeReferenceTimeout (
+    std::string_view caseId, std::size_t run, std::chrono::milliseconds timeout)
+{
+    auto* root = std::getenv ("SOLSTICE_DIFFERENTIAL_EXPORT_ROOT");
+    auto* runId = std::getenv ("SOLSTICE_DIFFERENTIAL_RUN_ID");
+    if (root == nullptr || *root == '\0' || runId == nullptr || *runId == '\0')
+        return;
+    const auto path = std::filesystem::path (root) / runId
+        / "reference-timeout.json";
+    std::ofstream output (path);
+    if (! output)
+        return;
+    auto evidence = std::make_unique<juce::DynamicObject>();
+    evidence->setProperty ("status", "blocked");
+    evidence->setProperty ("stage", "reference-render");
+    evidence->setProperty (
+        "caseId", juce::String (caseId.data(), static_cast<int> (caseId.size())));
+    evidence->setProperty ("run", static_cast<int> (run));
+    evidence->setProperty (
+        "timeoutMilliseconds", static_cast<double> (timeout.count()));
+    evidence->setProperty (
+        "message", "The reference render exceeded its process-safe deadline.");
+    output << juce::JSON::toString (juce::var (evidence.release()), true) << '\n';
+    output.flush();
+    output.close();
+}
+
+RenderResult renderReferenceTimeline (
+    HostSession& session,
+    const std::vector<solstice::host::MidiRenderEvent>& events,
+    std::size_t frameCount, std::string_view caseId, std::size_t run,
+    std::string_view stage = "render")
+{
+    referenceStage (caseId, run, stage, "start");
+    auto future = std::async (std::launch::async, [&]
+    {
+        return session.renderTimeline (events, frameCount, beatsPerMinute);
+    });
+    const auto timeout = referenceRenderTimeout();
+    auto rendered = awaitReferenceFuture (future, timeout);
+    if (! rendered)
+    {
+        referenceStage (
+            caseId, run, stage, "blocked",
+            "timeout " + std::to_string (timeout.count()) + " ms");
+        writeReferenceTimeout (caseId, run, timeout);
+        std::_Exit (referenceRenderTimeoutExitCode);
+    }
+    referenceStage (caseId, run, stage, "complete");
+    return std::move (*rendered);
+}
+
+[[nodiscard]] bool sampleSourceNeedsPrime (
+    const differential::CaseSource source) noexcept
+{
+    return source == differential::CaseSource::Sampler
+        || source == differential::CaseSource::Granular;
+}
 
 template <class T>
 struct ValueResult
@@ -1649,25 +1778,34 @@ RenderBatch renderReferenceBatch (
     RenderBatch batch;
     for (std::size_t run = 0; run < repeats; ++run)
     {
+        const auto repeatNumber = run + 1;
+        referenceStage (definition.id, repeatNumber, "load", "start");
         auto loaded = plugin.studioPlayer
             ? HostSession::load (plugin.plugin)
             : HostSession::loadEquator2Reference (plugin.plugin);
         if (! loaded.ok())
         {
+            referenceStage (
+                definition.id, repeatNumber, "load", "blocked", loaded.error);
             error = loaded.error;
             return batch;
         }
+        referenceStage (definition.id, repeatNumber, "load", "complete");
+        ReferenceTeardown teardown (
+            loaded.session, definition.id, repeatNumber);
 
-        const bool sampleSource = definition.source == differential::CaseSource::Sampler
-            || definition.source == differential::CaseSource::Granular;
+        const bool sampleSource = sampleSourceNeedsPrime (definition.source);
         if (sampleSource)
             solstice::host::makeHostSessionEngine (*loaded.session)->reset();
         const auto slot = definition.sourceFixture ? definition.sourceFixture->slot : 1;
+        referenceStage (definition.id, repeatNumber, "state", "start");
         auto readback = plugin.studioPlayer
             ? applyStudioPlayerPreset (*loaded.session, document)
             : applyReferencePreset (*loaded.session, document, slot);
         if (! readback.ok())
         {
+            referenceStage (
+                definition.id, repeatNumber, "state", "blocked", readback.error);
             error = readback.error;
             return batch;
         }
@@ -1679,39 +1817,50 @@ RenderBatch renderReferenceBatch (
             plugin.studioPlayer);
         if (! appliedPerformance.ok())
         {
+            referenceStage (
+                definition.id, repeatNumber, "state", "blocked",
+                appliedPerformance.error);
             error = appliedPerformance.error;
             return batch;
         }
+        referenceStage (definition.id, repeatNumber, "state", "complete");
         if (sampleSource)
         {
             const auto preroll = loaded.session->renderMidi ({}, blockSize);
             if (! preroll.ok())
             {
+                referenceStage (
+                    definition.id, repeatNumber, "state", "blocked",
+                    preroll.error);
                 error = preroll.error;
                 return batch;
             }
-            // Equator2 activates a loaded sampler bank after its first audio block.
-            if (definition.source == differential::CaseSource::Sampler)
+            referenceStage (definition.id, repeatNumber, "state", "prime");
+            const auto primed = plugin.studioPlayer
+                ? applyStudioPlayerPreset (*loaded.session, document)
+                : applyReferencePreset (*loaded.session, document, slot);
+            if (! primed.ok())
             {
-                const auto primed = applyReferencePreset (*loaded.session, document, slot);
-                if (! primed.ok())
-                {
-                    error = primed.error;
-                    return batch;
-                }
-                const auto primedPerformance = applyPerformance (
-                    *loaded.session, definition.performance, pluginName,
-                    plugin.studioPlayer);
-                if (! primedPerformance.ok())
-                {
-                    error = primedPerformance.error;
-                    return batch;
-                }
-                readback = primed;
-                appliedPerformance = primedPerformance;
+                referenceStage (
+                    definition.id, repeatNumber, "state", "blocked", primed.error);
+                error = primed.error;
+                return batch;
             }
-            solstice::host::pumpMessages (500);
+            const auto primedPerformance = applyPerformance (
+                *loaded.session, definition.performance, pluginName,
+                plugin.studioPlayer);
+            if (! primedPerformance.ok())
+            {
+                referenceStage (
+                    definition.id, repeatNumber, "state", "blocked",
+                    primedPerformance.error);
+                error = primedPerformance.error;
+                return batch;
+            }
+            readback = primed;
+            appliedPerformance = primedPerformance;
         }
+        referenceStage (definition.id, repeatNumber, "readback", "start");
         const auto failure = readbackFailure (
             document, definition, *readback.value, *appliedPerformance.value);
         readbacksMatch = readbacksMatch && failure.empty();
@@ -1720,18 +1869,95 @@ RenderBatch renderReferenceBatch (
             *readbackError = std::string (pluginName) + " repeat "
                 + std::to_string (run + 1) + ": " + failure;
         }
+        referenceStage (
+            definition.id, repeatNumber, "readback",
+            failure.empty() ? "complete" : "blocked", failure);
+        if (sampleSource && failure.empty())
+        {
+            constexpr std::size_t readinessFrames = 32768;
+            std::vector<solstice::host::MidiRenderEvent> readinessEvents;
+            std::copy_if (
+                events.begin(), events.end(), std::back_inserter (readinessEvents),
+                [] (const auto& event) { return event.sampleOffset < readinessFrames; });
+            bool audible = false;
+            std::string readinessError;
+            const auto deadline =
+                std::chrono::steady_clock::now() + referenceSampleReadinessTimeout;
+            std::size_t attempt = 0;
+            do
+            {
+                solstice::host::pumpMessages (250);
+                auto readiness = renderReferenceTimeline (
+                    *loaded.session, readinessEvents, readinessFrames, definition.id,
+                    repeatNumber, "sample-readiness");
+                if (! readiness.ok())
+                {
+                    readinessError = readiness.error;
+                    break;
+                }
+                audible = std::any_of (
+                    readiness.interleavedSamples.begin(),
+                    readiness.interleavedSamples.end(),
+                    [] (const float sample)
+                    {
+                        return std::abs (sample) > differential::silenceFloor;
+                    });
+                if (audible)
+                    break;
+                referenceStage (
+                    definition.id, repeatNumber, "sample-readiness",
+                    "poll", "attempt " + std::to_string (++attempt));
+                solstice::host::makeHostSessionEngine (*loaded.session)->reset();
+                const auto firstBlock = loaded.session->renderMidi ({}, blockSize);
+                if (! firstBlock.ok())
+                {
+                    readinessError = firstBlock.error;
+                    break;
+                }
+                readback = plugin.studioPlayer
+                    ? applyStudioPlayerPreset (*loaded.session, document)
+                    : applyReferencePreset (*loaded.session, document, slot);
+                if (! readback.ok())
+                {
+                    readinessError = readback.error;
+                    break;
+                }
+                appliedPerformance = applyPerformance (
+                    *loaded.session, definition.performance, pluginName,
+                    plugin.studioPlayer);
+                if (! appliedPerformance.ok())
+                {
+                    readinessError = appliedPerformance.error;
+                    break;
+                }
+            } while (std::chrono::steady_clock::now() < deadline);
+            if (! audible)
+            {
+                const auto message = readinessError.empty()
+                    ? "The primed reference sample bank is silent after "
+                        + std::to_string (
+                            referenceSampleReadinessTimeout.count()) + " seconds."
+                    : readinessError;
+                referenceStage (
+                    definition.id, repeatNumber, "sample-readiness",
+                    "blocked", message);
+                error = message;
+                return batch;
+            }
+            solstice::host::makeHostSessionEngine (*loaded.session)->reset();
+        }
         if (run == 0)
         {
             firstReadback = std::move (*readback.value);
             performanceReadback = *appliedPerformance.value;
         }
         batch.performance.push_back (*appliedPerformance.value);
-        auto rendered = std::async (std::launch::async, [&]
-        {
-            return loaded.session->renderTimeline (events, renderFrames, beatsPerMinute);
-        }).get();
+        auto rendered = renderReferenceTimeline (
+            *loaded.session, events, renderFrames, definition.id, repeatNumber);
         if (! rendered.ok())
         {
+            referenceStage (
+                definition.id, repeatNumber, "render", "blocked", rendered.error);
             error = rendered.error;
             return batch;
         }
@@ -2134,6 +2360,14 @@ std::vector<differential::DifferentialCase> selectedManifest (
         auto cases = differential::sourceCases (juce::File (SOLSTICE_SOURCE_DIR));
         cases.erase (std::remove_if (cases.begin(), cases.end(),
             [&] (const auto& item) { return ! selectedCase (item, filter); }), cases.end());
+        const auto* count = std::getenv ("SOLSTICE_DIFFERENTIAL_MAX_CASES");
+        if (count != nullptr && *count != '\0')
+        {
+            char* end = nullptr;
+            const auto parsed = std::strtoull (count, &end, 10);
+            if (end != count && *end == '\0' && parsed > 0 && parsed < cases.size())
+                cases.resize (static_cast<std::size_t> (parsed));
+        }
         return cases;
     }
     if (filter.equalsIgnoreCase ("chorus"))
@@ -3079,10 +3313,8 @@ std::pair<RenderResult, int> renderEffectReference (
     REQUIRE_MESSAGE(loaded.ok(), loaded.error);
     const auto readback = applyReferencePreset (*loaded.session, document);
     REQUIRE_MESSAGE(readback.ok(), readback.error);
-    auto render = std::async (std::launch::async, [&]
-    {
-        return loaded.session->renderTimeline (events, renderFrames, beatsPerMinute);
-    }).get();
+    auto render = renderReferenceTimeline (
+        *loaded.session, events, renderFrames, "effect-reference", 1);
     REQUIRE_MESSAGE(render.ok(), render.error);
     return {std::move (render), loaded.session->latencyFrames()};
 }
@@ -3143,6 +3375,105 @@ TEST_CASE("source matrix fixtures")
         const auto built = buildCampaignPreset (item);
         CHECK_MESSAGE(built.ok(), built.error);
     }
+}
+
+TEST_CASE("reference future wait completes and times out")
+{
+    std::promise<int> complete;
+    auto completeFuture = complete.get_future();
+    auto producer = std::thread ([&] {
+        std::this_thread::sleep_for (std::chrono::milliseconds (10));
+        complete.set_value (42);
+    });
+    const auto value = awaitReferenceFuture (
+        completeFuture, std::chrono::milliseconds (500));
+    producer.join();
+    REQUIRE(value);
+    CHECK(*value == 42);
+
+    std::promise<int> blocked;
+    auto blockedFuture = blocked.get_future();
+    CHECK_FALSE(awaitReferenceFuture (
+        blockedFuture, std::chrono::milliseconds (5)));
+}
+
+TEST_CASE("reference Granular Textures cold and primed readiness")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    juce::DynamicLibrary referenceModule;
+    const auto reference = inspectReferencePlugin (
+        referenceModule, referencePath, false);
+    REQUIRE_MESSAGE(reference.error.empty(), reference.error);
+    const auto cases = selectedManifest ("source-matrix/granular/baseline");
+    const auto target = std::find_if (
+        cases.begin(), cases.end(), [] (const auto& item)
+        {
+            return item.id == "source-matrix/granular/baseline";
+        });
+    REQUIRE(target != cases.end());
+    const auto built = buildCampaignPreset (*target);
+    REQUIRE_MESSAGE(built.ok(), built.error);
+    const auto events = fixedMidi (differential::MidiFixture::SourceSweep);
+    std::vector<solstice::host::MidiRenderEvent> readinessEvents;
+    std::copy_if (
+        events.begin(), events.end(), std::back_inserter (readinessEvents),
+        [] (const auto& event) { return event.sampleOffset < 32768; });
+    const auto render = [&] (const bool primed)
+    {
+        auto loaded = HostSession::loadEquator2Reference (reference.plugin);
+        REQUIRE_MESSAGE(loaded.ok(), loaded.error);
+        solstice::host::makeHostSessionEngine (*loaded.session)->reset();
+        auto state = applyReferencePreset (
+            *loaded.session, *built.value->document, 1);
+        REQUIRE_MESSAGE(state.ok(), state.error);
+        const auto firstBlock = loaded.session->renderMidi ({}, blockSize);
+        REQUIRE_MESSAGE(firstBlock.ok(), firstBlock.error);
+        if (primed)
+        {
+            state = applyReferencePreset (
+                *loaded.session, *built.value->document, 1);
+            REQUIRE_MESSAGE(state.ok(), state.error);
+        }
+        const auto label =
+            "granular-textures-" + std::string (primed ? "primed" : "cold");
+        const auto probe = [&]
+        {
+            auto result = renderReferenceTimeline (
+                *loaded.session, readinessEvents, 32768, label, 1,
+                "sample-readiness");
+            REQUIRE_MESSAGE(result.ok(), result.error);
+            float peak = 0.0F;
+            for (const auto sample : result.interleavedSamples)
+                peak = std::max (peak, std::abs (sample));
+            return peak;
+        };
+        solstice::host::pumpMessages (250);
+        auto peak = probe();
+        const auto deadline =
+            std::chrono::steady_clock::now() + referenceSampleReadinessTimeout;
+        while (primed && peak <= differential::silenceFloor
+               && std::chrono::steady_clock::now() < deadline)
+        {
+            solstice::host::pumpMessages (250);
+            solstice::host::makeHostSessionEngine (*loaded.session)->reset();
+            const auto block = loaded.session->renderMidi ({}, blockSize);
+            REQUIRE_MESSAGE(block.ok(), block.error);
+            state = applyReferencePreset (
+                *loaded.session, *built.value->document, 1);
+            REQUIRE_MESSAGE(state.ok(), state.error);
+            peak = probe();
+        }
+        return peak;
+    };
+
+    CHECK(sampleSourceNeedsPrime (differential::CaseSource::Sampler));
+    CHECK(sampleSourceNeedsPrime (differential::CaseSource::Granular));
+    CHECK_FALSE(sampleSourceNeedsPrime (differential::CaseSource::Wavetable));
+    const auto coldPeak = render (false);
+    const auto primedPeak = render (true);
+    CAPTURE(coldPeak);
+    CAPTURE(primedPeak);
+    CHECK(primedPeak > differential::silenceFloor);
 }
 
 TEST_CASE("differential campaign selects the fixed foundation and attack control")
