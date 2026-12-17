@@ -1709,6 +1709,12 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         const auto envelopeLevel = slotDestination (
             connection.destination, ":4", "Envelope ");
         const auto ampInput = indexedAmpSource (connection.source);
+        const bool gestureInput = ampInput
+            && (connection.source.compare (0, 7, "Strike ") == 0
+                || connection.source.compare (0, 6, "Slide ") == 0
+                || connection.source.compare (0, 6, "Glide ") == 0
+                || connection.source.compare (0, 6, "Press ") == 0
+                || connection.source.compare (0, 5, "Lift ") == 0);
         const auto ampOutput = ampDestination (connection.destination);
         if (ampInput && ampOutput)
         {
@@ -1733,7 +1739,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             target = *envelopeDecay - 1;
         }
         else if (ampInput && envelopeLevel
-                 && *envelopeLevel >= 1 && *envelopeLevel < 5)
+                 && *envelopeLevel >= 2 && *envelopeLevel < 5)
         {
             source = ampInput->kind;
             sourceTarget = ampInput->target;
@@ -1779,10 +1785,13 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             baseSetting = runtime.sources[target].config.source != SourceType::Granular;
         }
         else if (connection.source == "Strike 1:0"
-                 && connection.destination == "Amp Envelope:4")
+                 && (connection.destination == "Amp Envelope:4"
+                     || connection.destination == "Envelope 2:4"))
         {
             source = RuntimeModulationSource::Strike;
-            destination = RuntimeModulationDestination::AmpEnvelopeLevel;
+            destination = connection.destination == "Amp Envelope:4"
+                ? RuntimeModulationDestination::AmpEnvelopeLevel
+                : RuntimeModulationDestination::Envelope2Level;
         }
         else if ((connection.source == "Envelope 2:0" || connection.source == "Strike 1:0")
                  && (connection.destination == "Filter 1:0" || wavetable || tilt))
@@ -1883,8 +1892,9 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             target = *targetSource;
         }
         else if ((native || ampInput)
-                 && (output || volume || targetSource || sourceFine || sourcePan
-                     || sourceFmAmount1 || sourceFmAmount2 || wavetable
+                 && (output || volume || (gestureInput && targetSource)
+                     || sourceFine || sourcePan
+                     || (gestureInput && (sourceFmAmount1 || sourceFmAmount2)) || wavetable
                      || connection.destination == "Amp Envelope:4"
                      || connection.destination == "Filter 1:0"
                      || sourceSend || (filter1Send && filter1Send->first == 0)))
