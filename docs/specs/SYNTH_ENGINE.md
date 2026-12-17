@@ -42,6 +42,8 @@ Both kinds of table use the same position, symmetry, unison, detune, stereo spre
 
 The Sampler source reads its local sample set and applies start offset and level. The Granular source also reads a local sample set. It applies rate, position, grain size, tilt, shape, random depth, width, pitch, sampler index, scan rate, and direction. It measures grain size as a multiple of the interval between launches.
 
+Sampler and Granular presets can store the instrument UUID with hyphens or as 32 hexadecimal digits. Both spellings select the same catalog entry. The resolver checks the instrument header and keeps the original spelling in the preset.
+
 Each Noise source slot uses a different seed. At zero Width, both channels receive the sum of the two draws times `1/√2`. Intermediate values blend the mono sum and the separate draws. Each White Noise output uses a gain of `0.992` before Source Level and Pan.
 
 White Noise discards draws with a magnitude of `1 − Density^4` or less. Pink Noise filters two partially correlated streams. It discards filtered samples with a magnitude of `0.2976 × (1 − Density)` or less before the Width mix. Zero Density keeps rare Pink Noise peaks. Crackle plays sparse clicks even at zero Density. A higher Density adds more clicks.

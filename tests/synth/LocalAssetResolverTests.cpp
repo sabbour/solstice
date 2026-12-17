@@ -288,7 +288,7 @@ TEST_CASE("local resolver owns exact wavetables and complete sample region maps"
     CHECK(digitalLegacy->id == digital->id);
     CHECK(digitalLegacy->samples == digital->samples);
 
-    const auto sample = resolver.resolveSample(instrumentId);
+    const auto sample = resolver.resolveSample(instrumentHeaderId);
     REQUIRE(sample.regions != nullptr);
     REQUIRE(sample.regionCount == 2);
     CHECK(sample.audio == nullptr);
@@ -309,7 +309,9 @@ TEST_CASE("local resolver owns exact wavetables and complete sample region maps"
     CHECK(sample.regions[0].transpose == 2);
     CHECK(sample.regions[0].volume == doctest::Approx(-6.0F));
     CHECK(sample.regions[0].pan == doctest::Approx(25.0F));
-    CHECK(resolver.resolveSample(instrumentHeaderId).regionCount == 0);
+    CHECK(resolver.resolveSample(instrumentId).regions == sample.regions);
+    CHECK(resolver.resolveSample("2222222222222222222222222222222x").regionCount == 0);
+    CHECK(resolver.resolveSample("22222222222222222222222222222222 ").regionCount == 0);
     CHECK(resolver.resolveWavetable(wavetableId) == table);
 }
 
