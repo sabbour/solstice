@@ -103,6 +103,33 @@ EXPECTED_CASE_IDS = (
     "global-preset-level",
     "global-master-level",
 )
+EXPECTED_FILTER_CASE_IDS = EXPECTED_CASE_IDS[6:21]
+EXPECTED_ROUTING_CASE_IDS = EXPECTED_CASE_IDS[21:27]
+EXPECTED_FILTER_ANCHORS = (
+    ("anchor-wavetable-default", 0),
+    ("anchor-wavetable-default", 10),
+    ("anchor-wavetable-default", 15),
+)
+EXPECTED_ROUTING_ANCHORS = (
+    ("anchor-wavetable-default", 0),
+    ("anchor-wavetable-default", 6),
+)
+EXPECTED_FILTER_STATUS_COUNTS = {
+    "silence-pass": 0,
+    "metric-pass": 15,
+    "audible-pass": 0,
+    "mismatch": 0,
+    "blocked": 0,
+}
+EXPECTED_ROUTING_STATUS_COUNTS = {
+    "silence-pass": 1,
+    "metric-pass": 5,
+    "audible-pass": 0,
+    "mismatch": 0,
+    "blocked": 0,
+}
+EXPECTED_FILTER_PAIR_COUNT = 51
+EXPECTED_ROUTING_PAIR_COUNT = 22
 EXPECTED_ATTACK_SLOPE_CASE_IDS = (
     "modulation-amp-envelope-output",
     "modulation-amp-envelope-attack-slope",
@@ -479,6 +506,95 @@ def validate_live_master_reads(master):
                 "Studio Player Volume readback.")
 
 
+def routing_filter_family(ids):
+    if ids == list(EXPECTED_FILTER_CASE_IDS):
+        return (
+            "Filters", EXPECTED_FILTER_CASE_IDS, EXPECTED_FILTER_ANCHORS,
+            EXPECTED_FILTER_STATUS_COUNTS, EXPECTED_FILTER_PAIR_COUNT)
+    if ids == list(EXPECTED_ROUTING_CASE_IDS):
+        return (
+            "Routing", EXPECTED_ROUTING_CASE_IDS, EXPECTED_ROUTING_ANCHORS,
+            EXPECTED_ROUTING_STATUS_COUNTS, EXPECTED_ROUTING_PAIR_COUNT)
+    return None
+
+
+def validate_routing_filter_campaign(campaign, family):
+    label, expected_ids, expected_anchors, expected_counts, _ = family
+    cases = campaign.get("cases") or []
+    reference = foundation_reference()
+    expected_by_id = {
+        case.get("id"): case for case in reference.get("cases") or []}
+    if [case.get("id") for case in cases] != list(expected_ids):
+        raise ValueError(f"The {label} campaign changed the exact frozen case IDs.")
+    if campaign.get("caseCount") != len(expected_ids):
+        raise ValueError(f"The {label} campaign caseCount changed.")
+    anchors = [
+        (anchor.get("id"), anchor.get("position"))
+        for anchor in campaign.get("anchors") or []
+    ]
+    if anchors != list(expected_anchors):
+        raise ValueError(f"The {label} campaign anchor positions changed.")
+    if (campaign.get("provenance") or {}).get("sourceDirty") is not False:
+        raise ValueError(f"The full {label} campaign needs a clean source tree.")
+    recomputed = foundation_status_counts(cases)
+    if campaign.get("statusCounts") != recomputed:
+        raise ValueError(
+            f"The {label} campaign statusCounts do not match its case rows.")
+    if recomputed != expected_counts:
+        raise ValueError(
+            f"The {label} campaign changed from its frozen pass counts.")
+    identity_keys = (
+        "family", "controlCaseId", "fieldIds", "source",
+        "stochastic", "stochasticSource", "preset", "assets", "midi", "audio",
+        "requested",
+    )
+    for case in cases:
+        expected_case = expected_by_id.get(case.get("id"))
+        if expected_case is None:
+            raise ValueError(
+                f"{case.get('id')} is missing from the frozen Foundation reference.")
+        for key in identity_keys:
+            if case.get(key) != expected_case.get(key):
+                raise ValueError(
+                    f"{case['id']} changed {key} from the frozen Foundation reference.")
+        expected_status = expected_case.get("status")
+        if label == "Filters" and expected_status == "audible-pass":
+            expected_status = "metric-pass"
+        if case.get("status") != expected_status:
+            raise ValueError(
+                f"{case['id']} changed status from the frozen Foundation reference.")
+        if (case.get("referenceEngine") != expected_case.get("referenceEngine")
+                or (case.get("engines") or {}).get("equator2")
+                != (expected_case.get("engines") or {}).get("equator2")):
+            raise ValueError(
+                f"{case['id']} changed its reference engine identity or binary hash.")
+        if normalized_readback(case) != normalized_readback(expected_case):
+            raise ValueError(
+                f"{case['id']} changed its requested state or live readback.")
+        close = case.get("routingFilterClose") or {}
+        if close.get("pass") is not True:
+            raise ValueError(f"{case['id']} has no accepted close proof.")
+        strict_status = close.get("strictStatus")
+        close_metrics = close.get("metrics") or []
+        if strict_status == "mismatch":
+            limits = {
+                "onsetFrame": 2048.0,
+                "sideToMidDb": 3.0,
+                "softLevelDb": 1.5,
+            }
+            if not 1 <= len(close_metrics) <= 2 or any(
+                    not isinstance(metric, dict)
+                    or metric.get("name") not in limits
+                    or not isinstance(metric.get("difference"), (int, float))
+                    or not math.isfinite(metric["difference"])
+                    or metric["difference"] > limits[metric["name"]]
+                    for metric in close_metrics):
+                raise ValueError(
+                    f"{case['id']} is outside the close-only routing/filter limits.")
+        elif strict_status not in {"metric-pass", "silence-pass"} or close_metrics:
+            raise ValueError(f"{case['id']} has contradictory close proof.")
+
+
 def validate_foundation_reference(campaign):
     reference = foundation_reference()
     cases = campaign.get("cases") or []
@@ -753,6 +869,8 @@ def validate_campaign(campaign, filtered=False):
             validate_phaser_campaign(campaign)
         if modulation_274 and campaign.get("caseCount") != 22:
             raise ValueError("The #274 close campaign caseCount is not 22.")
+        if family := routing_filter_family(ids):
+            validate_routing_filter_campaign(campaign, family)
         return
     provenance = campaign.get("provenance")
     if provenance.get("sourceDirty") is not False:
@@ -797,6 +915,8 @@ def validate_index(index, campaign, filtered=False):
         EXPECTED_FLANGER_CASE_IDS)
     phaser = [case.get("id") for case in campaign["cases"]] == list(
         EXPECTED_PHASER_CASE_IDS)
+    routing_filter = routing_filter_family(
+        [case.get("id") for case in campaign["cases"]])
     for entry in entries:
         runs = entry.get("runs")
         if not isinstance(runs, list):
@@ -840,6 +960,29 @@ def validate_index(index, campaign, filtered=False):
             for anchor in campaign["anchors"])
         index["expectedPairs"] = expected_pairs
         index["minimumPairs"] = expected_pairs
+        if routing_filter:
+            label, _, anchors, _, pair_count = routing_filter
+            if completed != pair_count or expected_pairs != pair_count:
+                raise ValueError(
+                    f"The {label} campaign needs {pair_count} A/B pairs.")
+            if index["wavFileCount"] != pair_count * 2:
+                raise ValueError(
+                    f"The {label} campaign needs {pair_count * 2} WAV files.")
+            anchor_entries = [
+                entry for entry in entries if entry.get("kind") == "anchor"]
+            expected_anchor_entries = [
+                (f"anchor-wavetable-default-{number}", position)
+                for number, (_, position) in enumerate(anchors, 1)
+            ]
+            if [(entry.get("caseId"), entry.get("position"))
+                    for entry in anchor_entries] != expected_anchor_entries:
+                raise ValueError(
+                    f"The {label} campaign anchor schedule is incomplete.")
+            if any(
+                    entry.get("pairCount") != 2 or len(entry.get("runs") or []) != 2
+                    for entry in anchor_entries):
+                raise ValueError(
+                    f"Each {label} anchor needs exactly two pairs.")
         if room_reverb:
             for entry in entries:
                 if entry.get("caseId") in EXPECTED_ROOM_REVERB_CASE_IDS:

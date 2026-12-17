@@ -32,11 +32,13 @@ enum class EffectType
     Unknown = 17
 };
 
-/** Effect lane configuration indexes. The two non-feedback modes use the documented lane order. */
+/** Effect lane configuration indexes from preset format 2.0.11. */
 enum class EffectRouting
 {
     Mixed,
-    Parallel
+    Parallel,
+    MixedFeedback,
+    ParallelFeedback
 };
 
 /** One compiled Bitcrusher setting group. Any thread can copy it without failure. */
@@ -277,6 +279,7 @@ struct EffectRackConfig
 {
     bool bypass = false;
     EffectRouting routing = EffectRouting::Mixed;
+    float feedback = 0.0F;
     std::array<EffectSlotConfig, 12> slots {};
 };
 
@@ -349,6 +352,7 @@ public:
 
     // Audio thread. Overwrites four distinct buffers of at least frames samples.
     // Mixed transfers FX 1 into FX 2 and clears FX 1. Parallel keeps them separate.
+    // Feedback modes return conditioned FX 1 output through a stereo 2.9 ms delay.
     // Empty and disabled slots pass audio unchanged. Bypass leaves both inputs unchanged.
     // Invalid tempo uses 120 BPM. Tempo changes do not allocate or clear a delay tail.
     void processBlock (float* fx1Left, float* fx1Right, float* fx2Left, float* fx2Right,

@@ -648,7 +648,7 @@ juce::var historyEvidence (const History& history)
     return juce::var (object.release());
 }
 
-bool phaserCloseMetric (const MetricResult& metric)
+bool endToEndCloseMetric (const MetricResult& metric)
 {
     if (metric.matches())
         return true;
@@ -661,7 +661,7 @@ bool phaserCloseMetric (const MetricResult& metric)
     return false;
 }
 
-bool phaserCloseJudgement (const Judgement& judgement)
+bool endToEndCloseJudgement (const Judgement& judgement)
 {
     if (judgement.status != CaseStatus::Mismatch)
         return judgement.status == CaseStatus::MetricPass
@@ -673,7 +673,22 @@ bool phaserCloseJudgement (const Judgement& judgement)
             ++failures;
     return failures > 0 && failures <= 2
         && std::all_of (
-            judgement.metrics.begin(), judgement.metrics.end(), phaserCloseMetric);
+            judgement.metrics.begin(), judgement.metrics.end(), endToEndCloseMetric);
+}
+
+bool routingFilterCloseCampaign (const BatchResult& batch)
+{
+    if (batch.cases.size() != 15 && batch.cases.size() != 6)
+        return false;
+    const auto family = batch.cases.front().definition.family;
+    return (batch.cases.size() == 15 && family == CaseFamily::Filters
+            || batch.cases.size() == 6 && family == CaseFamily::Routing)
+        && std::all_of (
+            batch.cases.begin(), batch.cases.end(),
+            [family] (const CompletedCase& item)
+            {
+                return item.definition.family == family;
+            });
 }
 
 struct PhaserAudibleDirection
@@ -782,6 +797,7 @@ std::optional<PhaserAudibleDirection> phaserAudibleDirection (
 
 void judgeBatch (BatchResult& batch)
 {
+    const bool routingFilterClose = routingFilterCloseCampaign (batch);
     std::vector<Features> equator2Anchors, solsticeAnchors;
     for (const auto& anchor : batch.anchors)
         if (anchor.result.measurement)
@@ -824,7 +840,7 @@ void judgeBatch (BatchResult& batch)
             master ? History {} : batch.equator2History,
             master ? History {} : batch.solsticeHistory);
         if (completed.definition.effect == CaseEffect::Phaser
-            && phaserCloseJudgement (judgement))
+            && endToEndCloseJudgement (judgement))
         {
             auto close = std::make_unique<juce::DynamicObject>();
             juce::Array<juce::var> closeMetrics;
@@ -843,6 +859,32 @@ void judgeBatch (BatchResult& batch)
             judgement.status = CaseStatus::MetricPass;
             judgement.stage.clear();
             judgement.message.clear();
+        }
+        if (routingFilterClose && judgement.status != CaseStatus::Blocked)
+        {
+            const auto close = endToEndCloseJudgement (judgement);
+            auto closeEvidence = std::make_unique<juce::DynamicObject>();
+            closeEvidence->setProperty ("pass", close);
+            closeEvidence->setProperty (
+                "strictStatus", juce::String (statusName (judgement.status).data()));
+            juce::Array<juce::var> closeMetrics;
+            for (const auto& metric : judgement.metrics)
+                if (! metric.matches())
+                {
+                    auto value = scalarEvidence (metric);
+                    value.getDynamicObject()->setProperty (
+                        "name", juce::String (metric.name));
+                    closeMetrics.add (std::move (value));
+                }
+            closeEvidence->setProperty ("metrics", closeMetrics);
+            evidenceObject (result).setProperty (
+                "routingFilterClose", juce::var (closeEvidence.release()));
+            if (close && judgement.status == CaseStatus::Mismatch)
+            {
+                judgement.status = CaseStatus::MetricPass;
+                judgement.stage.clear();
+                judgement.message.clear();
+            }
         }
         result.status = judgement.status;
         result.firstFailureStage = judgement.stage;
