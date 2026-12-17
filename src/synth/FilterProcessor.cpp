@@ -36,18 +36,7 @@ double angle (double cutoffHz, double rate) noexcept
     return detail::frequencyAngle (cutoffHz, rate);
 }
 
-double resonanceQ (FilterType type, double resonance) noexcept
-{
-    constexpr std::array<double, 13> nominalQ {
-        0.88, 0.595, 0.53, 0.28, 0.585, 0.68, 1.0,
-        0.50, 0.505, 0.524, 0.68, 0.68, 0.68
-    };
-    const auto nominal = nominalQ[static_cast<std::size_t> (type)];
-    return nominal * (butterworth + resonance * (4.0 - butterworth))
-        / (butterworth + 0.1 * (4.0 - butterworth));
-}
-
-struct LowpassLadder
+struct Ladder
 {
     using History = std::array<double, 4>;
 
@@ -59,21 +48,28 @@ struct LowpassLadder
         scale = 1.0 / (1.0 + feedback * square * square);
     }
 
-    double process (double input, History& history) const noexcept
+    double process (FilterType type, double input, History& history) const noexcept
     {
-        // Solve feedback from all four poles before updating them. LP12 takes the second output.
+        // All four poles feed back, even when the output uses only two poles.
         const double tail = history[3] + pole * (history[2] + pole * (history[1] + pole * history[0]));
-        double value = (input - feedback * (1.0 - pole) * tail) * scale;
-        double output = 0.0;
-        for (std::size_t i = 0; i < history.size(); ++i)
+        const double drive = (input - feedback * (1.0 - pole) * tail) * scale;
+        const auto stage = [this] (double value, double& state)
         {
-            const double delta = pole * (value - history[i]);
-            value = history[i] + delta;
-            history[i] = clean (value + delta);
-            if (i == 1)
-                output = value;
-        }
-        return output;
+            const double delta = pole * (value - state);
+            const double low = state + delta;
+            state = clean (low + delta);
+            return low;
+        };
+        const double first = stage (drive, history[0]);
+        const double second = stage (first, history[1]);
+        const double third = stage (second, history[2]);
+        const double fourth = stage (third, history[3]);
+        // Each high-pass pole is 1 minus its low-pass response.
+        if (type == FilterType::HP12)
+            return drive - 2.0 * first + second;
+        if (type == FilterType::HP24)
+            return drive - 4.0 * (first + third) + 6.0 * second + fourth;
+        return type == FilterType::LP12 ? second : fourth;
     }
 
     double pole = 0.0, feedback = 0.0, scale = 1.0;
@@ -84,9 +80,11 @@ struct StateVariable
     struct History { double band = 0.0, low = 0.0; };
 
     StateVariable() = default;
-    StateVariable (double w, double q) noexcept
+    StateVariable (double w, double q, bool cascade) noexcept
     {
         const double g = std::tan (0.5 * w);
+        midpoint = cascade;
+        feedthrough = cascade ? 0.0 : g * g / (1.0 + g * g);
         damping = 1.0 / q;
         a1 = 1.0 / (1.0 + g * (g + damping));
         a2 = g * a1;
@@ -101,14 +99,19 @@ struct StateVariable
         const double low = history.low + a2 * history.band + a3 * delta;
         history.band = clean (2.0 * band - history.band);
         history.low = clean (2.0 * low - history.low);
+        const double high = input - damping * band - low;
+        // A single stage reads the band integrator at the end of the sample.
+        // Cascaded stages use the midpoint and have no high-frequency feedthrough.
         if (response == Response::Lowpass)
-            return low;
+            return low - feedthrough * high;
         if (response == Response::Bandpass)
-            return damping * band;
-        return input - damping * band - low;
+            return damping * (midpoint ? band : history.band);
+        return high;
     }
 
     double damping = 0.0, a1 = 0.0, a2 = 0.0, a3 = 0.0;
+    double feedthrough = 0.0;
+    bool midpoint = false;
 };
 
 double fold (double input) noexcept
@@ -162,18 +165,15 @@ struct FilterProcessor::State
         {
             switch (type)
             {
-                case FilterType::HP12: case FilterType::HP24:
                 case FilterType::SvHP12: case FilterType::SvHP24: response = Response::Highpass; break;
                 case FilterType::BP:
                 case FilterType::SvBP12: case FilterType::SvBP24: response = Response::Bandpass; break;
                 case FilterType::Notch: response = Response::Notch; break;
                 default: break;
             }
-            cascade = type == FilterType::LP24 || type == FilterType::HP24
-                || (type >= FilterType::SvLP24 && type <= FilterType::SvHP24);
+            cascade = type >= FilterType::SvLP24 && type <= FilterType::SvHP24;
             stateVariable = type >= FilterType::SvLP12 && type <= FilterType::SvHP24;
             baseResonance = bounded (config.resonance, 0.0, 1.0, 0.1);
-            secondQ = stateVariable ? 0.775 : type == FilterType::HP24 ? 0.42 : 0.782;
             updateResonance (baseResonance);
             cutoff = bounded (config.cutoffHz, 20.0, 15000.0, 1000.0);
             keytracking = bounded (config.keytracking, -1.0, 1.0, 0.0);
@@ -365,20 +365,16 @@ struct FilterProcessor::State
         {
             if (driveGain != 1.0)
                 value = std::tanh (driveGain * value);
-            if (type == FilterType::LP12)
-                value = ladder.process (value, channel.ladder);
+            if (ladder.feedback != 0.0)
+                value = ladder.process (type, value, channel.ladder);
             else if (stateVariable)
             {
-                value = sv[0].process (response, value, channel.sv[0]);
+                value = sv.process (response, value, channel.sv[0]);
                 if (cascade)
-                    value = sv[1].process (response, value, channel.sv[1]);
+                    value = sv.process (response, value, channel.sv[1]);
             }
             else
-            {
-                value = biquad[0].process (value, channel.biquad[0]);
-                if (cascade)
-                    value = biquad[1].process (value, channel.biquad[1]);
-            }
+                value = biquad.process (value, channel.biquad);
             value *= responseGain;
         }
         if (toneEnabled && tonePost)
@@ -410,9 +406,9 @@ struct FilterProcessor::State
 private:
     struct Channel
     {
-        std::array<Biquad::History, 2> biquad;
+        Biquad::History biquad;
         std::array<StateVariable::History, 2> sv;
-        LowpassLadder::History ladder {};
+        Ladder::History ladder {};
         Biquad::History toneHighpass, toneLowpass, shaperHighpass, shaperLowpass;
     };
 
@@ -423,12 +419,12 @@ private:
         if (cutoffOffset != 0.0)
             frequency = std::clamp (cutoff * std::pow (750.0, cutoffOffset), 20.0, 15000.0);
         const double w = angle (frequency * std::exp2 (keytracking * (note - 60) / 12.0), sampleRate);
-        if (type == FilterType::LP12)
+        if (ladder.feedback != 0.0)
             ladder.tune (w);
         else if (stateVariable)
-            sv = {StateVariable (w, q), StateVariable (w, secondQ)};
+            sv = StateVariable (w, q, cascade);
         else
-            biquad = {Biquad (response, w, q), Biquad (response, w, secondQ)};
+            biquad = Biquad (response, w, q);
     }
 
     double shape (double input) const noexcept
@@ -448,20 +444,32 @@ private:
 
     void updateResonance (double resonance) noexcept
     {
-        q = resonanceQ (type, resonance);
         responseGain = 1.0;
-        if (type == FilterType::LP12)
+        ladder.feedback = 0.0;
+        if (type == FilterType::Notch)
+            q = 0.28 * (butterworth + resonance * (4.0 - butterworth))
+                / (butterworth + 0.1 * (4.0 - butterworth));
+        else if (stateVariable || type == FilterType::BP)
         {
+            // The band output grows with resonance. A unity-peak bandpass loses this gain.
+            const double scale = std::exp2 ((cascade ? 0.9 : 2.125) * (resonance - 0.1));
+            const double nominalQ = cascade ? 0.726 : type == FilterType::BP ? 0.53
+                : type == FilterType::SvHP12 ? 0.524 : type == FilterType::SvBP12 ? 0.515 : 0.5;
+            q = nominalQ * scale;
+            if (response == Response::Bandpass)
+                responseGain = cascade ? 0.759 * scale * scale : 1.055 * scale;
+            else if (type == FilterType::SvHP12)
+                responseGain = 1.0 + 0.2 * (resonance - 0.1);
+        }
+        else
+        {
+            // The feedback stays below the four-pole oscillation threshold of 4.
             const auto amount = 0.1 + 0.9 * resonance;
             ladder.feedback = 3.96 * amount;
-            responseGain = 1.1 * (1.0 + 2.0 * amount);
+            responseGain = type == FilterType::HP12 ? 1.0 + 0.2 * (resonance - 0.1)
+                : type == FilterType::HP24 ? 1.025 - 0.1 * resonance
+                : 1.1 * (1.0 + 2.0 * amount);
         }
-        else if (type == FilterType::SvBP24)
-            responseGain = 0.759;
-        else if (type == FilterType::HP24)
-            responseGain = 1.02;
-        else if (response == Response::Bandpass || type == FilterType::HP12)
-            responseGain = 1.055;
     }
 
     void updateDrive (double drive) noexcept
@@ -474,7 +482,7 @@ private:
 
     FilterType type;
     bool toneEnabled, tonePost;
-    double sampleRate, cutoff = 0.0, q = butterworth, secondQ = butterworth, keytracking = 0.0;
+    double sampleRate, cutoff = 0.0, q = butterworth, keytracking = 0.0;
     double baseResonance = 0.1, resonanceOffset = 0.0;
     double baseDrive = 0.0, driveOffset = 0.0;
     double baseToneHighpass = 0.0, baseToneLowpass = 1.0;
@@ -495,9 +503,9 @@ private:
     std::size_t startupFrames = 0;
     std::vector<std::array<double, 2>> delay;
     std::array<Channel, 2> channels {};
-    std::array<Biquad, 2> biquad;
-    std::array<StateVariable, 2> sv;
-    LowpassLadder ladder;
+    Biquad biquad;
+    StateVariable sv;
+    Ladder ladder;
     Biquad toneHighpass, toneLowpass, shaperHighpass, shaperLowpass;
 };
 

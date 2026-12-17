@@ -55,7 +55,7 @@ TEST_CASE("linear filter types have the expected pass bands and slopes")
     constexpr Case cases[] {
         {FilterType::LP12, Band::Low, false, 0.935}, {FilterType::LP24, Band::Low, true, 0.465},
         {FilterType::BP, Band::Middle, false, 1.056}, {FilterType::Notch, Band::Notch, false, 0.0},
-        {FilterType::HP12, Band::High, false, 0.616}, {FilterType::HP24, Band::High, true, 0.285},
+        {FilterType::HP12, Band::High, false, 0.616}, {FilterType::HP24, Band::High, true, 0.313},
         {FilterType::SvLP12, Band::Low, false, 0.500}, {FilterType::SvLP24, Band::Low, true, 0.527},
         {FilterType::SvBP12, Band::Middle, false, 1.055}, {FilterType::SvBP24, Band::Middle, true, 0.759},
         {FilterType::SvHP12, Band::High, false, 0.524}, {FilterType::SvHP24, Band::High, true, 0.527}
@@ -87,6 +87,33 @@ TEST_CASE("linear filter types have the expected pass bands and slopes")
             CHECK(high > 0.55);
         }
     }
+}
+
+TEST_CASE("resonant filter responses follow cutoff across octaves")
+{
+    struct Case { FilterType type; double gain; };
+    constexpr Case cases[] {
+        {FilterType::BP, 1.54}, {FilterType::SvBP12, 1.50}, {FilterType::SvBP24, 1.04},
+        {FilterType::HP12, 0.89}, {FilterType::HP24, 0.42},
+        {FilterType::SvLP12, 0.72}, {FilterType::SvHP12, 0.78}, {FilterType::SvHP24, 0.72}
+    };
+    for (const auto& item : cases)
+    {
+        CAPTURE(static_cast<int> (item.type));
+        auto config = enabled (item.type);
+        config.resonance = 0.35;
+        for (const double cutoff : {500.0, 1000.0})
+        {
+            config.cutoffHz = cutoff;
+            CHECK(std::abs (response (config, cutoff) - item.gain) < 0.04);
+        }
+    }
+
+    auto config = enabled (FilterType::SvLP12);
+    config.resonance = 0.35;
+    CHECK(response (config, 18000.0) == doctest::Approx (0.005).epsilon (0.1));
+    config.type = FilterType::SvBP12;
+    CHECK(response (config, 18000.0) == doctest::Approx (0.15).epsilon (0.1));
 }
 
 TEST_CASE("Creep Bell filters preserve the measured sine level through both stages")
