@@ -34,13 +34,15 @@ Unknown bytes remain part of the saved preset, but they do not enter the runtime
 
 Each preset has six source slots. A source type can be Wavetable, Sampler, Noise, or Granular. Every type accepts the common source controls and the routes that the route index evidence supports.
 
-Mute removes a source from the direct mix. If an enabled, unmuted source is soloed, the direct mix includes only soloed sources. If Pitch Keytracking is off, Wavetable uses middle C and sample sources use the region root. The played note still selects the region.
+Mute removes a source from the direct mix. If an enabled, unmuted source is soloed, the direct mix includes only soloed sources. If Pitch Keytracking is off, Wavetable uses middle C and sample sources use the region root.
 
 The Wavetable source reads the exact `id` of its `WAVETABlE` slot. The built-in IDs are `sine`, `sawtooth`, `square`, `triangle`, `pulse`, and `digital_12`. Each selects a distinct Solstice waveform without a catalog file. A 32-digit hexadecimal ID selects an installed wavetable by its exact identity. The exact legacy IDs `digital_1` and `digital_11` select the installed `Digital` wavetable. The optional `name` never selects a table. Solstice does not trim IDs, change case, or infer other `digital_` names.
 
 Both kinds of table use the same position, symmetry, unison, detune, stereo spread, and FM controls. A single oscillator scales the stored amplitude by `0.4960048` and rounds phase to single precision before it wraps. For 2,048-sample cycles, it blends between harmonic bands as pitch rises. Stored wavetable cycles keep their shape across Pulse Width settings.
 
 The Sampler source reads its local sample set and applies start offset and level. The Granular source also reads a local sample set. It applies rate, position, grain size, tilt, shape, random depth, width, pitch, sampler index, scan rate, and direction. It measures grain size as a multiple of the interval between launches.
+
+Sampler and Granular in Note mode select a region by note and velocity. In Index mode, Granular selects the nearest region in instrument order. `Granular Sampler Index` runs from 0 for the first region to 1 for the last.
 
 Each Noise source slot uses a different seed. At zero Width, both channels receive the sum of the two draws times `1/√2`. Intermediate values blend the mono sum and the separate draws. Each White Noise output uses a gain of `0.992` before Source Level and Pan.
 

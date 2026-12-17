@@ -155,6 +155,8 @@ struct SourceProcessorConfig
     float fineValue = 0.0F; // Stored Fine value from -1 to 1.
     float wavetablePosition = 0.0F; // First to last cycle (0 to 1).
     float sampleStartOffset = 0.0F; // First to last frame of the region (0 to 1).
+    bool grainUseIndex = false;
+    float grainSamplerIndex = 0.5F; // First to last region of the instrument (0 to 1).
     float grainPosition = 0.0F; // First to last grain position that fits (0 to 1).
     float grainScanRate = 0.5F; // Backward to forward (0 to 1). The center holds Position.
     WeightedCurve ampEnvelopeScan;

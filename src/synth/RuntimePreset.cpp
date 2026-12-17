@@ -395,6 +395,8 @@ bool compileSource (RuntimeSource& source, const Parameters& parameters, std::si
     else if (type == static_cast<int> (preset::SourceType::Granular))
     {
         config.source = SourceType::Granular;
+        config.grainUseIndex = raw ("Granular Note or Index") > 0.5;
+        config.grainSamplerIndex = unit ("Granular Sampler Index", 0.5);
         config.grainPosition = unit ("Granular Position");
         config.grainScanRate = unit ("Granular Scan Rate", 0.5);
         config.performance.normalizedRate = unit ("Granular Rate", 15.0 / 99.0);

@@ -2041,6 +2041,42 @@ TEST_CASE("a level route resolves a silent wavetable before the first macro chan
     CHECK_FALSE(hasAudio (block.left));
 }
 
+TEST_CASE("Granular Index selects the first, middle and last sample independently of the played note")
+{
+    GeneratedAssets assets;
+    auto middle = assets.audio;
+    auto last = assets.audio;
+    for (auto& channel : middle.channels)
+        std::fill (channel.begin(), channel.end(), -0.25F);
+    for (auto& channel : last.channels)
+        std::fill (channel.begin(), channel.end(), 0.75F);
+    std::array<SampleRegion, 3> regions {{
+        {&assets.audio, 60, 60, 60}, {&middle, 60, 61, 61}, {&last, 60, 62, 62}}};
+    const auto base = graphDocument (0x04U, "0", "0", "0", {
+        {"Source 3 Granular Grain Direction", "1"}, {"Source 3 Granular Scan Rate", "0.5"},
+        {"Source 3 Granular Pitch Random Depth", "0"}, {"Source 3 Granular Start Position Random Depth", "0"},
+        {"Source 3 Granular Stereo Width", "0"}, {"Source 3 Granular Note or Index", "1"}
+    });
+    const auto play = [&] (const char* index, bool useIndex)
+    {
+        const auto mode = graphEdit (*base, "Source 3 Granular Note or Index", useIndex ? "1" : "0");
+        const auto doc = graphEdit (*mode, "Source 3 Granular Sampler Index", index);
+        auto compiled = compileRuntimePreset (*doc, assets);
+        REQUIRE(compiled.preset);
+        auto& config = compiled.preset->sources[2].config;
+        config.sampleRegions = regions.data();
+        config.sampleRegionCount = regions.size();
+        return render (config, {{MidiEvent::Type::NoteOn, 0, 60, 127}}, 2048).left;
+    };
+    const auto first = play ("0", true);
+    const auto center = play ("0.5", true);
+    const auto end = play ("1", true);
+    CHECK(first == play ("1", false));
+    CHECK(first != center);
+    REQUIRE(rms (center) > 0.0);
+    CHECK(rms (end) == doctest::Approx (3.0 * rms (center)));
+}
+
 TEST_CASE("a pitch bend changes the next grain when Update Grain Pitch is off")
 {
     GeneratedAssets assets;
