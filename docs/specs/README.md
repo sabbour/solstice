@@ -16,6 +16,8 @@ The [MPE gesture connections](EDITOR_UI.md#connect-an-mpe-gesture) and [transfer
 
 [Solstice synth engine](SYNTH_ENGINE.md) describes the independent source, routing, modulation, MPE, and effect path. It also owns measured comparison with Equator2. [Testing and proof](../TESTING.md) explains how the tests and the audio comparisons prove that behavior.
 
+[Equator 1 translation](EQUATOR1_TRANSLATION.md) describes how the Solstice engine plays older sounds in memory and preserves the original files.
+
 [Performance layers](PERFORMANCE.md) describes Smart Chords, the Multi-Layer Arpeggiator, macros and Audio Effects in the shared desktop and VST3 editor.
 
 [Note and Multi-mod sources](MODULATION_SOURCES.md) defines Keytracking, Note On Randomise, Multi-mod and Note On Flip Flop playback.
@@ -60,6 +62,7 @@ The phase issues track delivery. Each feature specification contains its accepta
 | 5: Soundpack Creation and Installation | [#7](https://github.com/sabbour/solstice/issues/7) | [Multi-Soundpack workspace](../design/phase-5-soundpacks.md) | [Multi-pack workspace and safe installation](SOUNDPACKS.md#delivery) |
 | Preset library | [#57](https://github.com/sabbour/solstice/issues/57) | Not written | [Equator2 factory and My presets library, play-only older versions](PRESET_LIBRARY.md#delivery) |
 | Older preset editing | [#194](https://github.com/sabbour/solstice/issues/194) | [Older preset editing](../design/older-preset-editing.md) | [Save an editable copy of an older preset](PRESET_LIBRARY.md#edit-and-save) |
+| Equator 1 playback | [#380](https://github.com/sabbour/solstice/issues/380) | [Equator 1 translation](../design/equator1-translation.md) | [Play Equator 1 presets without conversion on disk](EQUATOR1_TRANSLATION.md) |
 | Context help | [#63](https://github.com/sabbour/solstice/issues/63) | [Help and tooltips](../design/help-and-tooltips.md) | [Tooltips and context help for controls and pages](HELP.md#delivery) |
 | PRISM (0.2.0) | [#68](https://github.com/sabbour/solstice/issues/68) | [PRISM](../design/prism.md) | [Create and save an Equator2 preset from a song reference](PRISM.md#delivery) |
 | Effects and structural editing (0.2.0) | [#108](https://github.com/sabbour/solstice/issues/108) | [Effects and structural preset editing](../design/structural-editing.md) | [Change the preset structure](PRESET_EDITING.md#change-the-preset-structure) |
