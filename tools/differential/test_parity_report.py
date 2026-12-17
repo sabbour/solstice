@@ -1312,6 +1312,38 @@ class ParityRunTests(unittest.TestCase):
                 write_report.assert_called_once_with(root / "run", None, None)
                 print_outputs.assert_called_once()
 
+    def test_reference_render_timeout_is_a_blocked_worker(self):
+        with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:
+            root = Path(root_name)
+            executable = root / "runner.exe"
+            executable.write_bytes(b"runner")
+
+            def run(*_arguments, **_keywords):
+                folder = root / "run"
+                folder.mkdir()
+                blocker = {
+                    "status": "blocked",
+                    "stage": "reference-render",
+                    "caseId": "source-matrix/wavetable/Wavetable Symmetry/1",
+                    "run": 1,
+                    "timeoutMilliseconds": 120000,
+                    "message": "The reference render exceeded its process-safe deadline.",
+                }
+                (folder / "reference-timeout.json").write_text(
+                    json.dumps(blocker), encoding="utf-8")
+                return mock.Mock(returncode=70)
+
+            with (
+                mock.patch.object(parity_run, "DEFAULT_EXE", executable),
+                mock.patch.object(parity_run, "run_id", return_value="run"),
+                mock.patch.object(parity_run, "build_runner"),
+                mock.patch.object(parity_run.subprocess, "run", side_effect=run),
+                mock.patch.object(
+                    parity_run.parity_report, "web_audio_encoder",
+                    return_value=fake_mp3),
+            ):
+                self.assertEqual(parity_run.main(["--root", str(root)]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
