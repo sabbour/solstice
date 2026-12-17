@@ -21,8 +21,10 @@
 #include "panels/UnsavedDialog.h"
 #include "shell/AppShell.h"
 
+#include <array>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -111,6 +113,8 @@ struct EditorParts
     std::function<void()> refreshLibrary;
     std::function<void(int)> stepPreset;
     std::function<bool()> canStepPreset;
+    // Shows the live curve markers of the feedback timer in Strike, Glide, Slide, Press, Lift order. Empty: no pop-up marker.
+    std::function<void(const std::array<std::optional<double>, 5>&)> showCurveMarkers;
     solstice::win::RuntimeLog* log = nullptr;
     // Asks the user to accept a change. It shows the text and calls the action only after OK. Empty: no question.
     std::function<void(std::string, std::function<void()>)> confirm;

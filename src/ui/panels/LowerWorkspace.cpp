@@ -2633,6 +2633,12 @@ void LowerWorkspace::releaseNotes()
     parts_->piano.releaseGestures();
 }
 
+void LowerWorkspace::setExpressionMarkers(const std::array<std::optional<double>, 5>& inputs)
+{
+    for (std::size_t index = 0; index < inputs.size() && index < parts_->curves.size(); ++index)
+        parts_->curves[index]->graph().setMarker(inputs[index]);
+}
+
 juce::String LowerWorkspace::voiceModeText() const
 {
     return parts_->voiceMode.value();

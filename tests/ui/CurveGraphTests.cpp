@@ -4,6 +4,7 @@
 #include "components/EnvelopeGraph.h"
 #include "components/LfoGraph.h"
 
+#include <cmath>
 #include <vector>
 
 namespace
@@ -319,6 +320,60 @@ TEST_CASE("Tab visits each bend handle, and keys change, reset, and divide the b
     graph.setModel(model);
     CHECK_FALSE(graph.bendSelected());
     CHECK_FALSE(graph.hasBendHandle(1));
+}
+
+TEST_CASE("The live marker sits on the shown bend, follows a bend drag, and a handle double click restores the line")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    CurveGraph graph;
+    Recorder recorder;
+    CurveModel model;
+    model.id = "expression.PRESS0";
+    model.bends = true;
+    model.editsNodes = true;
+    model.nodes = { { "Point 1", { 0.0, 0.0 }, {}, { 1.0, 1.0 }, false, true, false, false, 0.5 },
+                    { "Point 2", { 1.0, 1.0 }, {}, { 1.0, 1.0 }, false, true } };
+    graph.setModel(model);
+    graph.setEventCallback(recorder.callback());
+    graph.setSize(400, graph.preferredHeight());
+
+    CHECK_FALSE(graph.markerPoint());
+    graph.setMarker(0.5);
+    REQUIRE(graph.markerPoint());
+    CHECK(graph.markerPoint()->y == doctest::Approx(0.25));
+    graph.setMarker(1.5);
+    CHECK(graph.markerPoint()->x == 1.0);
+    graph.setMarker(0.5);
+
+    // During a bend drag the marker follows the shown bend. A cancel shows the stored bend again.
+    graph.beginBendDrag(0);
+    graph.bendTo(-0.5);
+    CHECK(graph.markerPoint()->y == doctest::Approx(std::pow(0.5, std::exp2(-1.0))));
+    graph.cancelDrag();
+    graph.endDrag();
+    CHECK(graph.markerPoint()->y == doctest::Approx(0.25));
+
+    // A double click on the handle sends a zero bend. The owner model then gives 0.5 at input 0.5.
+    recorder.events.clear();
+    const auto handle = graph.bendHandlePosition(0);
+    graph.mouseDoubleClick(mouseEvent(graph, handle, handle));
+    REQUIRE(recorder.events.size() == 1);
+    CHECK(recorder.events[0].change == NodeChange::Bend);
+    CHECK(recorder.events[0].gesture == ControlGesture::Commit);
+    CHECK(recorder.events[0].bend == 0.0);
+    model.nodes[0].bend = recorder.events[0].bend;
+    graph.setModel(model);
+    CHECK(graph.markerPoint()->y == doctest::Approx(0.5));
+
+    // At a vertical step the first point gives the output. The next segment starts at the last point.
+    model.nodes = { { "Point 1", { 0.0, 0.0 } }, { "Point 2", { 0.5, 0.2 } }, { "Point 3", { 0.5, 0.8 } },
+                    { "Point 4", { 1.0, 1.0 } } };
+    graph.setModel(model);
+    CHECK(graph.markerPoint()->y == doctest::Approx(0.2));
+    graph.setMarker(0.75);
+    CHECK(graph.markerPoint()->y == doctest::Approx(0.9));
+    graph.setMarker(std::nullopt);
+    CHECK_FALSE(graph.markerPoint());
 }
 
 TEST_CASE("A disabled or read-only graph sends no node event")

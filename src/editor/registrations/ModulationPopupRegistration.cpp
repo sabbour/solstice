@@ -1,5 +1,7 @@
 #include "registrations/EditorRegistration.h"
 
+#include "LiveCurveMarkers.h"
+
 #include "components/Knob.h"
 #include "panels/ControlFactory.h"
 #include "panels/ModulationPopup.h"
@@ -301,6 +303,16 @@ void connectAllKnobs(EditorParts& parts)
 void registerModulationPopup(EditorParts& parts)
 {
     auto state = std::make_shared<PopupState>();
+
+    // Only a route from an Expression source has a live input. A closed editor shows no marker.
+    parts.showCurveMarkers = [&parts, state](const std::array<std::optional<double>, 5>& markers)
+    {
+        auto& popup = state->popup;
+        const auto& source = popup.model().source;
+        popup.curveEditor().setMarker(popup.isShowing() && popup.editedCurve() && source
+                                          ? routeMarker(markers, parts.workspace.model().structure.modulation, *source)
+                                          : std::nullopt);
+    };
 
     // The state owns the pop-up, so the callback cannot outlive the state.
     state->popup.setActionCallback([&parts, state = state.get()](const ui::ModulationPopupAction& action)

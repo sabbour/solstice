@@ -6,6 +6,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <functional>
+#include <optional>
 #include <vector>
 
 namespace solstice::ui
@@ -179,6 +180,20 @@ public:
      * a live trace can call it at the display rate.
      */
     void setTrace(std::vector<GraphPoint> trace);
+    /**
+     * Shows the live marker at an input from 0 to 1 on the shown curve, or
+     * hides it. The marker follows the curve during a drag. Equal values do
+     * nothing, so a feedback timer can call it at the display rate. It sends
+     * no event. The next setModel keeps the marker.
+     */
+    void setMarker(std::optional<double> input);
+    /**
+     * Returns the graph point of the live marker: the input and the output of
+     * the shown curve at that input. A point at the input of a vertical step
+     * gives the first output. Empty without a marker or with fewer than two
+     * shown nodes.
+     */
+    std::optional<GraphPoint> markerPoint() const;
     /** Returns the last model. The reference is valid until the next setModel. */
     const CurveModel& model() const noexcept { return model_; }
     /** Sets the one callback for all node events. An empty callback drops each event. */
@@ -288,6 +303,7 @@ private:
     NodeEventCallback callback_;
     NodeMover mover_;
     Drag drag_;
+    std::optional<double> marker_;
     int selected_ { -1 };
     bool selectedBend_ { false };
 
