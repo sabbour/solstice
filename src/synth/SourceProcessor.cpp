@@ -1532,10 +1532,12 @@ private:
             if (! ampInput && ! macro && ! gesture
                 && route.source < RuntimeModulationSource::Keytracking)
                 continue;
-            // PresetProcessor applies these gesture routes through dedicated controls.
+            // PresetProcessor applies these gesture routes through dedicated controls. Strike and Slide
+            // lanes 2 to 4 move Filter 1 Cutoff here, so they do not replace the lane 1 route.
             if ((destination == RuntimeModulationDestination::Filter1Cutoff
                  && (route.source == RuntimeModulationSource::Slide
-                     || route.source == RuntimeModulationSource::Strike))
+                     || route.source == RuntimeModulationSource::Strike)
+                 && route.sourceTarget == 0)
                 || ((destination == RuntimeModulationDestination::WavetablePosition
                      || destination == RuntimeModulationDestination::GranularTilt)
                     && route.source == RuntimeModulationSource::Strike))

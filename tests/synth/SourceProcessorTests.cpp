@@ -3816,6 +3816,107 @@ TEST_CASE("overlapping notes keep separate Envelope 2 and Filter 1 state")
         CHECK(mix.left[i] == doctest::Approx (released.left[i] + held.left[i]).epsilon (0.00001));
 }
 
+TEST_CASE("Press lane routes change only the held note on their own channel")
+{
+    const GeneratedAssets assets;
+    const auto base = graphDocument (0x01U, "1", "1", "0", {
+        {"Filter 1 Enabled", "1"}, {"Filter 1 Cutoff", "0.5"}, {"Amp Envelope Level", "0.5"},
+        {"Source 1 Wavetable Morph", "1"}
+    });
+    const auto routed = [&] (std::string_view level, std::string_view cutoff)
+    {
+        auto bytes = *base->bytes();
+        bytes.insert (bytes.find ("</MODMATRIX>"),
+            connection ("Press 2:0", "Amp Envelope:4", level)
+            + connection ("Press 2:0", "Filter 1:0", cutoff));
+        const auto parsed = preset::parse (std::move (bytes));
+        REQUIRE(parsed.valid());
+        CHECK(solstice::synth::rejectedRuntimeRoutes (*parsed.document).empty());
+        auto compiled = compileRuntimePreset (*parsed.document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
+        REQUIRE(compiled.preset->modulationRouteCount == 2);
+        return compiled;
+    };
+    const auto compiled = routed ("0.25", "-0.25");
+    const auto& both = *compiled.preset;
+    constexpr MidiEvent held {MidiEvent::Type::NoteOn, 0, 60, 100, 2};
+    constexpr MidiEvent other {MidiEvent::Type::NoteOn, 0, 64, 100, 3};
+    constexpr MidiEvent press {MidiEvent::Type::ChannelPressure, 64, 60, 100, 2, 0, 127};
+    constexpr std::array heldPressed {held, press};
+    constexpr std::array bothPressed {held, other, press};
+    // Some routes update once per block, so the checks also use the next block.
+    const auto render = [] (const solstice::synth::RuntimePreset& preset, const MidiEvent* events, std::size_t count)
+    {
+        PresetProcessor processor (preset, 48000.0);
+        std::array<StereoBlock, 2> blocks;
+        processor.processBlock (blocks[0], events, count);
+        processor.processBlock (blocks[1], nullptr, 0);
+        return blocks;
+    };
+    const auto pressed = render (both, heldPressed.data(), heldPressed.size());
+    const auto plain = render (both, &held, 1);
+    const auto alone = render (both, &other, 1);
+    const auto mix = render (both, bothPressed.data(), bothPressed.size());
+    REQUIRE(hasAudio (plain[1].left));
+    REQUIRE(hasAudio (alone[1].left));
+    // Pressure on channel 2 changes the held note after the event and not before it.
+    for (std::size_t i = 0; i < press.sampleOffset; ++i)
+        CHECK(pressed[0].left[i] == plain[0].left[i]);
+    CHECK(pressed[1].left != plain[1].left);
+    // The channel 3 note is the same as when it plays alone.
+    for (const std::size_t block : {std::size_t {0}, std::size_t {1}})
+        for (std::size_t i = 0; i < StereoBlock::frames; ++i)
+            CHECK(mix[block].left[i] - pressed[block].left[i]
+                  == doctest::Approx (alone[block].left[i]).epsilon (0.00001));
+    // Each of the two routes changes the pressed note.
+    CHECK(render (*routed ("0", "-0.25").preset, heldPressed.data(), heldPressed.size())[1].left != pressed[1].left);
+    CHECK(render (*routed ("0.25", "0").preset, heldPressed.data(), heldPressed.size())[1].left != pressed[1].left);
+}
+
+TEST_CASE("a Strike 2 cutoff route keeps the Strike 1 cutoff route")
+{
+    const GeneratedAssets assets;
+    const auto base = graphDocument (0x01U, "1", "1", "0", {
+        {"Filter 1 Enabled", "1"}, {"Filter 1 Cutoff", "0.35"}, {"Source 1 Wavetable Morph", "1"}
+    });
+    const auto render = [&] (const std::string& routes)
+    {
+        auto bytes = *base->bytes();
+        bytes.insert (bytes.find ("</MODMATRIX>"), routes);
+        const auto parsed = preset::parse (std::move (bytes));
+        REQUIRE(parsed.valid());
+        const auto compiled = compileRuntimePreset (*parsed.document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
+        return renderGraph (*compiled.preset);
+    };
+    const auto strike1 = connection ("Strike 1:0", "Filter 1:0", "0.5");
+    const auto alone = render (strike1);
+    CHECK(alone.left != render ("").left);
+    CHECK(render (strike1 + connection ("Strike 2:0", "Filter 1:0", "0")).left == alone.left);
+}
+
+TEST_CASE("rejected runtime routes name each route that stops a preset from loading")
+{
+    const auto base = graphDocument (0x01U, "1", "1", "0", {{"Filter 1 Enabled", "1"}});
+    auto bytes = *base->bytes();
+    std::string routes;
+    for (int lane = 1; lane <= 4; ++lane)
+    {
+        const auto source = "Press " + std::to_string (lane) + ":0";
+        routes += connection (source, "Amp Envelope:4", "0.25") + connection (source, "Filter 1:0", "-0.25");
+    }
+    bytes.insert (bytes.find ("</MODMATRIX>"), routes);
+    const auto accepted = preset::parse (bytes);
+    REQUIRE(accepted.valid());
+    CHECK(solstice::synth::rejectedRuntimeRoutes (*accepted.document).empty());
+
+    bytes.insert (bytes.find ("</MODMATRIX>"), connection ("Press 1:0", "Filter 1:1"));
+    const auto rejected = preset::parse (std::move (bytes));
+    REQUIRE(rejected.valid());
+    const auto routeCount = rejected.document->connections().size();
+    CHECK(solstice::synth::rejectedRuntimeRoutes (*rejected.document) == std::vector<std::size_t> {routeCount});
+}
+
 TEST_CASE("the compiler reports unsupported Amp Envelope rules and slopes")
 {
     const GeneratedAssets assets;
