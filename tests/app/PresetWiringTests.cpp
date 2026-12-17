@@ -1739,6 +1739,44 @@ TEST_CASE("a route curve bend previews, commits as one undo step, and inner node
     CHECK(session.document()->connections()[index].nodes.size() == last + 1);
 }
 
+TEST_CASE("a route curve reset is one undo step and the copy text holds the curve nodes")
+{
+    app::PresetSession session;
+    app::PresetHistory history;
+    auto editor = app::makeEditorViewState();
+    std::vector<std::shared_ptr<const preset::PresetDocument>> sent;
+    app::PresetWiring wiring(session, editor, std::make_unique<NativeEditorEngine>(sent));
+    REQUIRE(wiring.addConnection("LFO 1:0", "Filter 1:0", wiring.documentGeneration()).changed);
+    history.observe(session);
+    const auto index = session.document()->connections().size() - 1;
+    const auto straight = *session.document()->bytes();
+
+    CHECK_FALSE(wiring.connectionCurveReset(index, session.revision()).changed);
+    REQUIRE(wiring.connectionNodeAdd(index, session.revision(), 0.5, 0.25).changed);
+    history.observe(session);
+    REQUIRE(wiring.connectionBend(index, session.revision(), 0, 0.5, ui::ControlGesture::Commit).changed);
+    history.observe(session);
+    const auto bent = *session.document()->bytes();
+
+    const auto text = wiring.connectionCurveText(index, session.revision());
+    REQUIRE(text);
+    CHECK(text->find("<NODE x=\"0.0\" y=\"0.0\" coef=\"0.5\"/>") != std::string::npos);
+    CHECK(text->find("<NODE x=\"0.5\" y=\"0.25\"") != std::string::npos);
+    CHECK(text->find("<CONNECTION") == std::string::npos);
+    CHECK_FALSE(wiring.connectionCurveText(index, session.revision() + 1));
+
+    const auto sentBefore = sent.size();
+    CHECK_FALSE(wiring.connectionCurveReset(index, session.revision() + 1).ok());
+    CHECK(*session.document()->bytes() == bent);
+    CHECK(sent.size() == sentBefore);
+
+    REQUIRE(wiring.connectionCurveReset(index, session.revision()).changed);
+    history.observe(session);
+    CHECK(*session.document()->bytes() == straight);
+    REQUIRE(history.undo(session).ok);
+    CHECK(*session.document()->bytes() == bent);
+}
+
 TEST_CASE("an Expression curve bend writes the point coef and the editor trace comes from the synth evaluator")
 {
     app::PresetSession session;

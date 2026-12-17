@@ -731,11 +731,51 @@ TEST_CASE("C-mod-popup: a read-only preset disables each edit in a source pop-up
     popup.setModel(model);
 
     CHECK_FALSE(popup.destinationSelector(0).model().enabled);
-    CHECK_FALSE(popup.editButton(0).isEnabled());
     CHECK(popup.amountSlider(0).model().readOnly);
     CHECK_FALSE(popup.deleteButton(0).isEnabled());
     CHECK_FALSE(popup.addDestinationSelector().model().enabled);
     CHECK_FALSE(popup.addButton().isEnabled());
+
+    // Edit opens the curve for inspection. Only Copy curve stays available.
+    REQUIRE(popup.editButton(0).isEnabled());
+    popup.editButton(0).onClick();
+    REQUIRE(popup.editedCurve() == 0);
+    CHECK(popup.curveEditor().model().readOnly);
+    CHECK_FALSE(popup.resetCurveButton().isEnabled());
+    CHECK(popup.copyCurveButton().isEnabled());
+}
+
+TEST_CASE("C-mod-popup: Reset curve and Copy curve send their requests for the edited row")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    Fixture fixture(1.0);
+    auto& popup = fixture.popup;
+    fixture.shell.setVisible(true);
+    std::vector<ui::ModulationPopupAction> actions;
+    popup.setActionCallback([&actions](const ui::ModulationPopupAction& action) { actions.push_back(action); });
+    popup.setModel(ampEnvelopeConnections());
+
+    CHECK_FALSE(shownIn(popup, popup.resetCurveButton()));
+    popup.editButton(0).onClick();
+    REQUIRE(shownIn(popup, popup.resetCurveButton()));
+    REQUIRE(shownIn(popup, popup.copyCurveButton()));
+    CHECK_FALSE(popup.curveEditor().model().readOnly);
+    CHECK(popup.resetCurveButton().isEnabled());
+    popup.resetCurveButton().onClick();
+    popup.copyCurveButton().onClick();
+    REQUIRE(actions.size() == 2);
+    CHECK(actions[0].request == ui::ModulationPopupRequest::ResetCurve);
+    CHECK(actions[0].row == 0);
+    CHECK(actions[1].request == ui::ModulationPopupRequest::CopyCurve);
+    CHECK(actions[1].row == 0);
+
+    // Unknown curve bytes lock the curve. The reason shows in the help of Reset curve.
+    auto locked = ampEnvelopeConnections();
+    locked.rows[0].curveLocked = "The route curve contains unknown bytes.";
+    popup.setModel(locked);
+    CHECK_FALSE(popup.resetCurveButton().isEnabled());
+    CHECK(popup.curveEditor().model().readOnly);
+    CHECK(popup.copyCurveButton().isEnabled());
 }
 
 namespace

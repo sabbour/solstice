@@ -1641,6 +1641,45 @@ PlanResult planModMatrixNodeRemove(const PresetDocument& document, std::size_t c
         "MODMATRIX.connection." + std::to_string(connectionIndex) + ".node.remove")});
 }
 
+PlanResult planModMatrixCurveReset(const PresetDocument& document, std::size_t connectionIndex)
+{
+    if (connectionIndex >= document.connections().size())
+        return {{}, {missing("The selected modulation connection is not present.")}};
+    const auto& connection = document.connections()[connectionIndex];
+    if (!knownConnection(document, connection, true))
+        return {{}, {blocked("The route curve contains unknown bytes.")}};
+    if (connection.nodes.size() < 2)
+        return {{}, {blocked("The route curve has no nodes to reset.")}};
+    const std::string prefix = "MODMATRIX.connection." + std::to_string(connectionIndex) + ".curve.reset";
+    std::vector<Edit> edits;
+    const auto set = [&](const AttributeValue& value, double target, const char* text)
+    {
+        const auto stored = number(value.value);
+        if (!stored || *stored != target)
+            edits.push_back(attributeReplacement(document, value, text, prefix));
+    };
+    const auto& first = connection.nodes.front();
+    const auto& last = connection.nodes.back();
+    set(first.x, 0.0, "0.0");
+    set(first.y, 0.0, "0.0");
+    if (first.coef)
+        set(*first.coef, 0.0, "0.0");
+    set(last.x, 1.0, "1.0");
+    set(last.y, 1.0, "1.0");
+    if (last.coef)
+        set(*last.coef, 0.0, "0.0");
+    for (std::size_t index = 1; index + 1 < connection.nodes.size(); ++index)
+    {
+        const auto& node = connection.nodes[index];
+        if (!ownedNodeLineIndent(document, node.span))
+            return {{}, {blocked("The route curve node shares its line with unknown bytes.")}};
+        edits.push_back(replacement(document, node.span, "", prefix));
+    }
+    if (edits.empty())
+        return {{document.revision(), {}}, {}, {}};
+    return plan(document, std::move(edits));
+}
+
 std::vector<const KeytrackingPoint*> keytrackingCurve(
     const PresetDocument& document, std::size_t curve)
 {

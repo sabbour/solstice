@@ -2495,3 +2495,39 @@ TEST_CASE("route curve plans bend add and remove owned node spans")
     CHECK(hasDiagnostic(solstice::preset::planModMatrixNodeRemove(*shared.document, 0, 1), "blocked-plan"));
 }
 
+TEST_CASE("route curve reset writes the straight line and keeps other bytes")
+{
+    const std::string fixture = readFixture();
+    const auto parsed = solstice::preset::parse(fixture);
+    REQUIRE(parsed.valid());
+    CHECK(solstice::preset::planModMatrixCurveReset(*parsed.document, 0).plan.edits.empty());
+
+    auto changed = applyPlan(parsed.document,
+        solstice::preset::planModMatrixNodeAdd(*parsed.document, 0, "0.5", "0.25"));
+    REQUIRE(changed.valid());
+    changed = applyPlan(changed.document,
+        solstice::preset::planModMatrixNodeAdd(*changed.document, 0, "0.75", "0.5"));
+    REQUIRE(changed.valid());
+    changed = applyPlan(changed.document,
+        solstice::preset::planModMatrixNodeCoef(*changed.document, 0, 0, "0.5"));
+    REQUIRE(changed.valid());
+    changed = applyPlan(changed.document,
+        solstice::preset::planModMatrixNodeY(*changed.document, 0, 3, "0.75"));
+    REQUIRE(changed.valid());
+    REQUIRE(changed.document->connections()[0].nodes.size() == 4);
+
+    const auto reset = applyPlan(changed.document,
+        solstice::preset::planModMatrixCurveReset(*changed.document, 0));
+    REQUIRE(reset.valid());
+    CHECK(*reset.document->bytes() == fixture);
+
+    const auto unknown = solstice::preset::parse(replaceOnce(fixture,
+        "        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\r\n        <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>",
+        "        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\r\n        <FOO/>\r\n"
+        "        <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>"));
+    REQUIRE(unknown.valid());
+    CHECK(hasDiagnostic(solstice::preset::planModMatrixCurveReset(*unknown.document, 0), "blocked-plan"));
+    CHECK(hasDiagnostic(solstice::preset::planModMatrixCurveReset(
+        *parsed.document, parsed.document->connections().size()), "missing-field"));
+}
+
