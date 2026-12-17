@@ -184,7 +184,7 @@ The non-production `solstice-component-gallery` target renders normal, hover, fo
 
 ## Testing and CI
 
-Windows x64 CI runs the build and the tests that use project fixtures. The `realhost` tests use local ROLI installations and record acceptance on that machine. The [Phase 6 design](design/phase-6-ci-release.md#record-host-acceptance-locally) describes the two test paths.
+Windows x64 CI runs the build and the tests that use project fixtures. The `realhost` tests use local ROLI installations and record acceptance on that machine. The [Phase 6 design](design/phase-6-ci-release.md#record-host-acceptance-locally) describes the two test paths. [Testing and proof](TESTING.md) explains each test layer, the audio comparison rules, and when an issue closes.
 
 - Preset: byte-identical no-op, one-span edits, deterministic generation, invalid input, UUID lifecycle, structural transitions.
 - UI: descriptor coverage, component gallery snapshots, keyboard and pointer tests, narrow layout checks.
@@ -209,6 +209,7 @@ Windows x64 CI runs the build and the tests that use project fixtures. The `real
   - `CONTROL_MATRIX.md`: complete observed control inventory.
 - `docs/design/`: how each phase is built. One design per phase issue, written before the work starts from [`TEMPLATE.md`](design/TEMPLATE.md).
 - `docs/ARCHITECTURE.md`: ownership, dependencies, contracts, threading, and long-lived decisions.
+- `docs/TESTING.md`: test layers, audio proof rules, evidence storage, and issue close rules.
 - `docs/VERSIONING.md`: version source and release naming.
 - `CONTRIBUTING.md`: build, test, and change process.
 - `AGENTS.md`: source-of-truth rules for coding agents.

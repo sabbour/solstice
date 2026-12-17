@@ -22,6 +22,7 @@ Read the [Solstice user guide](https://sabbour.me/solstice/) for setup, editing,
 - [User website and guide](https://sabbour.me/solstice/) — installation, workflows, and troubleshooting for musicians
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — module boundaries, contracts, threading, and tests
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — build, Changesets, and contribution workflow
+- [`docs/TESTING.md`](docs/TESTING.md) — test layers, audio proof rules, and when an issue closes
 - [`AGENTS.md`](AGENTS.md) — source-of-truth rules for coding agents
 - [`docs/specs/CONTROL_MATRIX.md`](docs/specs/CONTROL_MATRIX.md) — observed control inventory
 - [`PRODUCT.md`](PRODUCT.md) — product scope and constraints
