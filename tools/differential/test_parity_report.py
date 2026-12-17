@@ -433,6 +433,24 @@ class ParityReportTests(unittest.TestCase):
 
 
 class ParityRunTests(unittest.TestCase):
+    def test_source_matrix_rejects_partial_or_reordered_evidence(self):
+        with self.assertRaisesRegex(ValueError, "150 frozen cases"):
+            parity_run.validate_source_matrix({"cases": [{"id": "source-matrix/noise/baseline"}]})
+
+    def test_source_control_needs_an_audible_change_in_the_same_direction(self):
+        control = {"id": "source-matrix/noise/Noise Width/0", "status": "metric-pass",
+                   "metrics": {"sideToMidDb": {"solstice": -18, "equator2": -18}}}
+        target = {"id": "source-matrix/noise/Noise Width/1", "controlCaseId": control["id"],
+                  "status": "audible-pass", "audibleChange": {"metric": "sideToMidDb"},
+                  "metrics": {"sideToMidDb": {"solstice": -12, "equator2": -11}}}
+        parity_run.validate_source_controls([control, target])
+        target["metrics"]["sideToMidDb"]["solstice"] = -19
+        with self.assertRaisesRegex(ValueError, "direction"):
+            parity_run.validate_source_controls([control, target])
+        target["status"] = "metric-pass"
+        with self.assertRaisesRegex(ValueError, "no audible control"):
+            parity_run.validate_source_controls([control, target])
+
     def test_environment_replaces_an_old_filter(self):
         base = {"PATH": "bin", "SOLSTICE_DIFFERENTIAL_FILTER": "old"}
         every_case = parity_run.campaign_environment(base, Path("root"), "run", None)

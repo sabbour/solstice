@@ -39,6 +39,18 @@ Generate the same input from the scalar report:
 python tools/schema/parity_ledger.py --symmetric-input test-data/equator2-2.0.11/evidence/equator2-differential-symmetric-42.json
 ```
 
+## Six-slot source comparison
+
+Run `python tools\differential\parity_run.py --filter source-matrix --no-web-audio` on the installed host. The runner rebuilds the 124 source presets and checks their original SHA-256 hashes. The [slot hashes](equator2-source-slots.json) cover each source type in slots 2 through 6 and a disconnected Dry send in all six slots. The complete comparison needs 150 cases, 16 load-order anchors and 395 aligned stereo pairs.
+
+The Granular Sampler Index probe used the original three preset hashes and the same six MIDI events after the MPE setup. Each engine rendered three times per index at 48 kHz. Equator2 2.5.2 returned the requested controls and routes, but all nine reference renders were silent. The two anchors produced audio. Solstice repeated exactly at each index. These three mismatches leave the pitch and level comparison open.
+
+| Index | Equator2 RMS | Solstice RMS | Left RMS | Right RMS | Peak |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0 | 0 | 0.09113025 | 0.09744996 | 0.08433830 | 0.52012163 |
+| 0.5 | 0 | 0.05296719 | 0.05337653 | 0.05255467 | 0.36120388 |
+| 1 | 0 | 0.10749033 | 0.12214118 | 0.09049792 | 0.44175968 |
+
 ## Symmetric campaign results
 
 The [v2 run](equator2-differential-symmetric-42.json) compares Equator2 2.5.2 with the native Solstice processor. The `global-master-level` case uses ROLI Studio Player 1.4.1. Case IDs match the initial run at `5b2384c`. The Wavetable case now uses MIDI note 36, C2, instead of the initial middle C. The Granular case uses the controlled `t03-source1-noise-to-granular.equatorpreset` asset set: instrument `cb273f52-b8b0-4a0b-af1f-beb53bfba576` and 43 audio files. All six anchors give zero load-history spread in both engines.

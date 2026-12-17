@@ -13,6 +13,7 @@
 #include "PresetReload.h"
 #include "PresetStateAdapter.h"
 #include "SolsticeCommit.h"
+#include "SourceDifferentialCases.h"
 #include "Win.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -433,11 +434,17 @@ ValueResult<BuiltPreset> buildPreset (const differential::DifferentialCase& defi
         found->defaultToken = value;
         return true;
     };
+    const auto& fixture = definition.sourceFixture;
+    const int slot = fixture ? fixture->slot : 1;
     for (int source = 1; source <= 6; ++source)
-        set ("Source " + std::to_string (source) + " Enabled", source == 1 ? "1" : "0");
-    for (const auto* bus : {"Filter 1", "Filter 2", "FX 1", "FX 2", "Dry"})
-        set ("Source 1 to " + std::string (bus) + " Mixer Gain",
-             std::string_view (bus) == "Dry" ? "1" : "0");
+    {
+        const auto prefix = "Source " + std::to_string (source) + " ";
+        set (prefix + "Enabled", source == slot ? "1" : "0");
+        if (fixture || source == slot)
+            for (const auto* bus : {"Filter 1", "Filter 2", "FX 1", "FX 2", "Dry"})
+                set (prefix + "to " + bus + " Mixer Gain",
+                     source == slot && std::string_view (bus) == "Dry" ? "1" : "0");
+    }
     set ("Filter Routing Type", "1");
     set ("Output to FX 1 Mixer Gain", "0");
     set ("Output to FX 2 Mixer Gain", "0");
@@ -451,21 +458,29 @@ ValueResult<BuiltPreset> buildPreset (const differential::DifferentialCase& defi
         return {{}, error};
     auto document = *parsed.value;
     const auto kind = sourceType (definition.source);
-    if (kind != preset::SourceType::Wavetable)
+    if (fixture || kind != preset::SourceType::Wavetable)
     {
-        document = applyPlan (*document, preset::planSourceType (*document, 1, kind), error);
+        document = applyPlan (*document, preset::planSourceType (*document, slot, kind), error);
         if (! document)
             return {{}, error};
     }
-    if (definition.source == differential::CaseSource::WhiteNoise
-        || definition.source == differential::CaseSource::CrackleNoise)
+    if (fixture && ! fixture->assetId.empty())
+    {
+        document = applyPlan (*document, kind == preset::SourceType::Wavetable
+            ? preset::planWavetableChoice (*document, slot, fixture->assetId, fixture->assetName)
+            : preset::planSamplerInstrumentChoice (*document, slot, fixture->assetId, fixture->assetName), error);
+        if (! document)
+            return {{}, error};
+    }
+    if (! fixture && (definition.source == differential::CaseSource::WhiteNoise
+        || definition.source == differential::CaseSource::CrackleNoise))
     {
         const auto value = definition.source == differential::CaseSource::WhiteNoise ? "0" : "2";
         document = updateParameter (document, {"Source 1 Noise Type", value}, error);
         if (! document)
             return {{}, error};
     }
-    if (definition.source == differential::CaseSource::Granular)
+    if (! fixture && definition.source == differential::CaseSource::Granular)
     {
         document = applyPlan (*document, preset::planSamplerInstrumentChoice (
             *document, 1, "818b302d-dcb9-420d-a70f-1b5bc78559b5", "Granular - Textures"), error);
@@ -480,13 +495,23 @@ ValueResult<BuiltPreset> buildPreset (const differential::DifferentialCase& defi
     }
     for (const auto& edit : definition.parameters)
     {
-        document = updateParameter (document, edit, error);
+        // The frozen sweep predates the editor rule that keeps equivalent numeric tokens.
+        const auto* field = fixture ? parameterValue (*document, edit.id) : nullptr;
+        if (field && field->value.value != edit.value
+            && std::stod (field->value.value) == std::stod (edit.value))
+            document = applyPlan (*document, {{document->revision(),
+                {{field->value.valueSpan.start, field->value.valueSpan.end,
+                  edit.value, edit.id, field->value.value}}}, {}}, error);
+        else
+            document = updateParameter (document, edit, error);
         if (! document)
             return {{}, error};
     }
     for (const auto& route : definition.routes)
     {
-        document = addRoute (document, route, error);
+        document = fixture ? applyPlan (*document, preset::planModMatrixAdd (
+            *document, route.source, route.destination, route.weight), error)
+            : addRoute (document, route, error);
         if (! document)
             return {{}, error};
     }
@@ -500,12 +525,18 @@ ValueResult<BuiltPreset> buildPreset (const differential::DifferentialCase& defi
         if (! document)
             return {{}, error};
     }
-    if (definition.source == differential::CaseSource::Granular)
+    if (fixture)
     {
-        const juce::File fixture (
+        document = applyPlan (*document, preset::planRootUuid (*document, fixture->uuid), error);
+        if (! document)
+            return {{}, error};
+    }
+    else if (definition.source == differential::CaseSource::Granular)
+    {
+        const juce::File granularFixture (
             juce::File (SOLSTICE_SOURCE_DIR).getChildFile (
                 R"(test-data\equator2-2.0.11\evidence\mpe-init-sources\t03-source1-noise-to-granular.equatorpreset)"));
-        auto parsedFixture = preset::parse (fixture.loadFileAsString().toStdString());
+        auto parsedFixture = preset::parse (granularFixture.loadFileAsString().toStdString());
         if (! parsedFixture.valid())
             return {{}, "The controlled Granular preset is invalid."};
         document = parsedFixture.document;
@@ -560,6 +591,8 @@ ValueResult<BuiltPreset> buildPreset (const differential::DifferentialCase& defi
     const auto hash = solstice::win::sha256Bytes (*document->bytes());
     if (! hash.status.ok)
         return {{}, hash.status.message};
+    if (fixture && ! fixture->hash.empty() && hash.sha256 != fixture->hash)
+        return {{}, "The source fixture changed SHA-256: " + hash.sha256};
     if (definition.id == "pink-noise-dry-strike" && hash.sha256 != pinkPresetHash)
         return {{}, "The Pink Noise fixture changed SHA-256 from the frozen case: "
                  + hash.sha256};
@@ -646,7 +679,7 @@ std::map<juce::String, juce::String> referenceParameters (
 }
 
 ValueResult<ReferenceReadback> applyReferencePreset (
-    HostSession& session, const preset::PresetDocument& document)
+    HostSession& session, const preset::PresetDocument& document, int slot = 1)
 {
     auto state = readReferenceState (session);
     if (! state.ok())
@@ -678,6 +711,7 @@ ValueResult<ReferenceReadback> applyReferencePreset (
     if (! loaded.ok())
         return {{}, loaded.error};
 
+    const auto typeId = "Source " + juce::String (slot) + " Type";
     juce::ValueTree readback;
     for (int attempt = 0; attempt < 20; ++attempt)
     {
@@ -688,10 +722,10 @@ ValueResult<ReferenceReadback> applyReferencePreset (
         readback = current.value->core.getChildWithName ("EQUATOR_PRESET");
         juce::String requestedType, readbackType;
         for (const auto item : requested)
-            if (item.hasType ("PARAM") && item["id"] == "Source 1 Type")
+            if (item.hasType ("PARAM") && item["id"] == typeId)
                 requestedType = item["value"].toString();
         for (const auto item : readback)
-            if (item.hasType ("PARAM") && item["id"] == "Source 1 Type")
+            if (item.hasType ("PARAM") && item["id"] == typeId)
                 readbackType = item["value"].toString();
         if (readback.getProperty ("uuid").toString() == requested.getProperty ("uuid").toString()
             && (requestedType.isEmpty() || requestedType == readbackType))
@@ -699,10 +733,10 @@ ValueResult<ReferenceReadback> applyReferencePreset (
     }
     juce::String finalRequestedType, finalReadbackType;
     for (const auto item : requested)
-        if (item.hasType ("PARAM") && item["id"] == "Source 1 Type")
+        if (item.hasType ("PARAM") && item["id"] == typeId)
             finalRequestedType = item["value"].toString();
     for (const auto item : readback)
-        if (item.hasType ("PARAM") && item["id"] == "Source 1 Type")
+        if (item.hasType ("PARAM") && item["id"] == typeId)
             finalReadbackType = item["value"].toString();
     if (readback.getProperty ("uuid").toString() != requested.getProperty ("uuid").toString()
         || (! finalRequestedType.isEmpty() && finalRequestedType != finalReadbackType))
@@ -1241,7 +1275,8 @@ std::vector<std::filesystem::path> assetRoots (
 }
 
 juce::var assetEvidence (
-    const preset::PresetDocument& document, const differential::CaseSource source)
+    const preset::PresetDocument& document, const differential::CaseSource source,
+    const std::size_t index = 0)
 {
     juce::Array<juce::var> evidence;
     std::string kind;
@@ -1250,7 +1285,7 @@ juce::var assetEvidence (
     {
         kind = "wavetable";
         for (const auto& slot : document.wavetableSlots())
-            if (slot.source == 0)
+            if (slot.source == index)
                 id = slot.id.value;
     }
     else if (source == differential::CaseSource::Sampler
@@ -1258,7 +1293,7 @@ juce::var assetEvidence (
     {
         kind = "instrument";
         for (const auto& instrument : document.samplerInstruments())
-            if (instrument.source == 0)
+            if (instrument.source == index)
                 id = instrument.uuid.value;
     }
     if (id.empty())
@@ -1627,9 +1662,10 @@ RenderBatch renderReferenceBatch (
             || definition.source == differential::CaseSource::Granular;
         if (sampleSource)
             solstice::host::makeHostSessionEngine (*loaded.session)->reset();
+        const auto slot = definition.sourceFixture ? definition.sourceFixture->slot : 1;
         auto readback = plugin.studioPlayer
             ? applyStudioPlayerPreset (*loaded.session, document)
-            : applyReferencePreset (*loaded.session, document);
+            : applyReferencePreset (*loaded.session, document, slot);
         if (! readback.ok())
         {
             error = readback.error;
@@ -1657,7 +1693,7 @@ RenderBatch renderReferenceBatch (
             // Equator2 activates a loaded sampler bank after its first audio block.
             if (definition.source == differential::CaseSource::Sampler)
             {
-                const auto primed = applyReferencePreset (*loaded.session, document);
+                const auto primed = applyReferencePreset (*loaded.session, document, slot);
                 if (! primed.ok())
                 {
                     error = primed.error;
@@ -2093,6 +2129,13 @@ std::vector<differential::DifferentialCase> selectedPhaserManifest();
 std::vector<differential::DifferentialCase> selectedManifest (
     const juce::String& filter)
 {
+    if (filter.startsWithIgnoreCase ("source-matrix"))
+    {
+        auto cases = differential::sourceCases (juce::File (SOLSTICE_SOURCE_DIR));
+        cases.erase (std::remove_if (cases.begin(), cases.end(),
+            [&] (const auto& item) { return ! selectedCase (item, filter); }), cases.end());
+        return cases;
+    }
     if (filter.equalsIgnoreCase ("chorus"))
         return selectedChorusManifest();
     if (filter.equalsIgnoreCase ("room reverb"))
@@ -3088,6 +3131,18 @@ TEST_CASE("differential performance evidence uses the native default master")
         differential::PerformanceFixture {0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.5F});
     CHECK(halfMaster.master == 0.5F);
     CHECK(halfMaster.masterEnabled);
+}
+
+TEST_CASE("source matrix fixtures")
+{
+    const auto cases = selectedManifest ("source-matrix");
+    REQUIRE(cases.size() == 150);
+    for (const auto& item : cases)
+    {
+        CAPTURE(item.id);
+        const auto built = buildCampaignPreset (item);
+        CHECK_MESSAGE(built.ok(), built.error);
+    }
 }
 
 TEST_CASE("differential campaign selects the fixed foundation and attack control")
@@ -5420,8 +5475,17 @@ TEST_CASE("run the cross-family differential campaign")
         presetEvidence->setProperty (
             "uuid", juce::String (built.value->document->uuid().value));
         presetEvidence->setProperty ("sha256", juce::String (built.value->hash));
-        evidence.getDynamicObject()->setProperty (
-            "assets", assetEvidence (*built.value->document, definition.source));
+        auto resolved = assetEvidence (*built.value->document, definition.source,
+            definition.sourceFixture ? definition.sourceFixture->slot - 1 : 0);
+        if (definition.sourceFixture && definition.sourceFixture->slot == 1
+            && std::find (definition.fieldIds.begin(), definition.fieldIds.end(),
+                          "Source 2 Enabled") != definition.fieldIds.end())
+        {
+            const auto second = assetEvidence (*built.value->document, CaseSource::Wavetable, 1);
+            if (const auto* entries = second.getArray())
+                resolved.getArray()->addArray (*entries);
+        }
+        evidence.getDynamicObject()->setProperty ("assets", resolved);
         auto requested = evidence["requested"].getDynamicObject();
         requested->setProperty ("parameters",
             parameterEvidence (*built.value->document, definition.fieldIds));
