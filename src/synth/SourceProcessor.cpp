@@ -1,6 +1,7 @@
 #include "SourceProcessor.h"
 #include "AssetDecoder.h"
 #include "Biquad.h"
+#include "MpeSlide.h"
 
 #include <algorithm>
 #include <array>
@@ -344,6 +345,8 @@ public:
         std::array<float, 3> filter1SendValues {};
         std::size_t samplesSinceNote = 0;
         bool local = false;
+        int slideOrigin = detail::defaultMpeSlide;
+        bool slideOriginPending = false;
         MpeVoiceValues mpe;
         std::array<double, maxUnison> phases {};
         std::array<WavetableRead, maxUnison> wavetableReads {};
@@ -388,6 +391,7 @@ public:
 
     Impl()
     {
+        channelSlide.fill (detail::defaultMpeSlide);
         for (std::size_t index = 0; index < wavetableSize; ++index)
         {
             const auto phase =
@@ -500,6 +504,7 @@ public:
     void reset() noexcept
     {
         voices = {};
+        channelSlide.fill (detail::defaultMpeSlide);
         nextVoiceSerial = 0;
     }
 
@@ -525,6 +530,8 @@ public:
                 processEvent (events[eventIndex]);
                 ++eventIndex;
             }
+            for (auto& voice : voices)
+                voice.slideOriginPending = false;
 
             double leftOutput = 0.0;
             double rightOutput = 0.0;
@@ -609,6 +616,7 @@ public:
         for (std::size_t i = 0; i < voices.size(); ++i)
         {
             auto& voice = voices[i];
+            voice.slideOriginPending = false;
             if (! voice.active)
                 continue;
             updateNoteModulation (voice, noteValues[i], modulation);
@@ -696,6 +704,20 @@ public:
         for (const auto* peer : peers)
             if (peer != nullptr)
                 nextVoiceSerial = std::max (nextVoiceSerial, peer->nextVoiceSerial);
+        const Impl* slidePeer = same;
+        if (slidePeer == nullptr)
+        {
+            const auto peer = std::find_if (
+                peers.begin(), peers.end(),
+                [this] (const Impl* peer)
+                {
+                    return peer != nullptr && peer->sampleRate == sampleRate;
+                });
+            if (peer != peers.end())
+                slidePeer = *peer;
+        }
+        if (slidePeer != nullptr)
+            channelSlide = slidePeer->channelSlide;
         for (std::size_t slot = 0; slot < voices.size(); ++slot)
         {
             const Voice* held = same != nullptr && same->voices[slot].active ? &same->voices[slot] : nullptr;
@@ -735,6 +757,8 @@ public:
             voice.strikeInput = held->strikeInput;
             voice.envelope2 = held->envelope2;
             voice.mpe = held->mpe;
+            voice.slideOrigin = held->slideOrigin;
+            voice.slideOriginPending = held->slideOriginPending;
             voice.slideValue = transferCurveValue (config.mpe.curves.slide[0], voice.mpe.slide);
             updateVoicePitch (voice);
         }
@@ -1144,6 +1168,8 @@ private:
         for (auto& voice : voices)
             if (voice.active && voice.channel == channel)
                 voice = {};
+        channelSlide[static_cast<std::size_t> (channel - 1)] =
+            detail::defaultMpeSlide;
     }
 
     void noteOffChannel (const int channel, const int velocity) noexcept
@@ -1151,6 +1177,7 @@ private:
         for (auto& voice : voices)
             if (voice.active && voice.gate && voice.channel == channel)
                 releaseVoice (voice, std::clamp (velocity, 0, 127));
+        resetSlideChannelIfIdle (channel);
     }
 
     void noteOn (
@@ -1247,8 +1274,10 @@ private:
         selected->strikeInput = static_cast<float> (strike) / 16383.0F;
         selected->strikeValue = transferCurveValue (config.mpe.curves.strike[0], selected->strikeInput);
         selected->mpe.strike = selected->velocity;
-        selected->mpe.slide =
-            config.mpeSlideRelative ? 0.0F : 64.0F / 127.0F;
+        selected->slideOrigin = channelSlide[static_cast<std::size_t> (channel - 1)];
+        selected->slideOriginPending = true;
+        selected->mpe.slide = detail::mpeSlidePosition (
+            config.mpeSlideRelative, selected->slideOrigin, selected->slideOrigin);
         selected->slideValue = transferCurveValue (config.mpe.curves.slide[0], selected->mpe.slide);
         selected->sample = sample;
         selected->inPreset = inPreset;
@@ -1318,6 +1347,7 @@ private:
                 continue;
             releaseVoice (voice, velocity);
         }
+        resetSlideChannelIfIdle (channel);
     }
 
     void releaseVoice (Voice& voice, const int velocity) noexcept
@@ -1370,15 +1400,29 @@ private:
 
     void slide (const int channel, const int value) noexcept
     {
-        const auto position = config.mpeSlideRelative
-            ? static_cast<float> (value - 64) / 64.0F
-            : static_cast<float> (value) / 127.0F;
+        channelSlide[static_cast<std::size_t> (channel - 1)] = value;
         for (auto& voice : voices)
             if (voice.active && voice.gate && voice.channel == channel)
             {
-                voice.mpe.slide = std::clamp (position, -1.0F, 1.0F);
+                if (voice.slideOriginPending)
+                    voice.slideOrigin = value;
+                voice.mpe.slide = detail::mpeSlidePosition (
+                    config.mpeSlideRelative, voice.slideOrigin, value);
                 voice.slideValue = transferCurveValue (config.mpe.curves.slide[0], voice.mpe.slide);
             }
+    }
+
+    void resetSlideChannelIfIdle (const int channel) noexcept
+    {
+        const auto held = std::any_of (
+            voices.begin(), voices.end(),
+            [channel] (const Voice& voice)
+            {
+                return voice.active && voice.gate && voice.channel == channel;
+            });
+        if (! held)
+            channelSlide[static_cast<std::size_t> (channel - 1)] =
+                detail::defaultMpeSlide;
     }
 
     void pressure (const int channel, const int value) noexcept
@@ -2153,6 +2197,7 @@ private:
     std::array<float, wavetableSize> sineTable {};
     std::array<float, wavetableSize> sawTable {};
     std::array<Voice, voiceCount> voices {};
+    std::array<int, 16> channelSlide {};
     std::unique_ptr<VoiceFilters> filters;
     std::array<detail::Biquad, 2> wavetableShape;
     std::array<detail::Biquad, 3> granularLow;

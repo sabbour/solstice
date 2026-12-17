@@ -289,6 +289,8 @@ private:
         std::uint64_t serial = 0;
         float strike = 0.0F;
         float glide = 0.0F;
+        int slideOrigin = 64;
+        bool slideOriginPending = false;
         float slide = 0.0F;
         float press = 0.0F;
         float lift = 0.0F;
@@ -349,6 +351,7 @@ private:
     std::array<bool, 4> randomiseBipolar {};
     bool flipFlopBipolar = false;
     std::array<StreamModulationState, 32> streams;
+    std::array<int, 16> channelSlide {};
     std::array<NoteModulationState, mpeVoiceCount> noteModulation;
     std::array<MultiModPlayhead, 2> freeMultiMod;
     std::array<LfoPlayhead, 5> freeLfos;

@@ -1,4 +1,5 @@
 #include "RuntimePreset.h"
+#include "MpeSlide.h"
 #include "Preset.h"
 
 #include <algorithm>
@@ -2391,6 +2392,8 @@ void PresetProcessor::releaseModulationChannel (
                 playhead.position = config.loopEnd;
         }
     }
+    channelSlide[static_cast<std::size_t> (channel - 1)] =
+        detail::defaultMpeSlide;
 }
 
 MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noexcept
@@ -2399,6 +2402,7 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
     if (event.type == MidiEvent::Type::Reset)
     {
         noteModulation = {};
+        channelSlide.fill (detail::defaultMpeSlide);
         freeMultiMod = {};
         for (std::size_t lane = 0; lane < freeLfos.size(); ++lane)
             freeLfos[lane] = {
@@ -2430,12 +2434,15 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
     {
         if (event.controller != 74 || event.value < 0 || event.value > 127)
             return annotated;
-        const auto slide = mpeSlideRelative
-            ? static_cast<float> (event.value - 64) / 64.0F
-            : static_cast<float> (event.value) / 127.0F;
+        channelSlide[static_cast<std::size_t> (event.channel - 1)] = event.value;
         for (auto& voice : noteModulation)
             if (voice.active && ! voice.release && voice.channel == event.channel)
-                voice.slide = std::clamp (slide, -1.0F, 1.0F);
+            {
+                if (voice.slideOriginPending)
+                    voice.slideOrigin = event.value;
+                voice.slide = detail::mpeSlidePosition (
+                    mpeSlideRelative, voice.slideOrigin, event.value);
+            }
         return annotated;
     }
     if (event.type == MidiEvent::Type::ChannelPressure)
@@ -2482,6 +2489,16 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
                     playhead.position = config.loopEnd;
             }
         }
+        const auto held = std::any_of (
+            noteModulation.begin(), noteModulation.end(),
+            [event] (const NoteModulationState& voice)
+            {
+                return voice.active && ! voice.release
+                    && voice.channel == event.channel;
+            });
+        if (! held)
+            channelSlide[static_cast<std::size_t> (event.channel - 1)] =
+                detail::defaultMpeSlide;
         return annotated;
     }
 
@@ -2521,7 +2538,11 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
     selected->stream = event.stream;
     selected->serial = ++nextModulationSerial;
     selected->strike = static_cast<float> (event.velocity) / 127.0F;
-    selected->slide = mpeSlideRelative ? 0.0F : 64.0F / 127.0F;
+    selected->slideOrigin =
+        channelSlide[static_cast<std::size_t> (event.channel - 1)];
+    selected->slideOriginPending = true;
+    selected->slide = detail::mpeSlidePosition (
+        mpeSlideRelative, selected->slideOrigin, selected->slideOrigin);
     for (std::size_t lane = 0; lane < selected->lfos.size(); ++lane)
     {
         selected->lfos[lane].random =
@@ -2981,6 +3002,7 @@ void PresetProcessor::adoptVoicesFrom (PresetProcessor& previous) noexcept
     else if (presetIdentity == previous.presetIdentity)
         effects->adoptUtilityStateFrom (*previous.effects);
     streams = previous.streams;
+    channelSlide = previous.channelSlide;
     noteModulation = previous.noteModulation;
     freeMultiMod = previous.freeMultiMod;
     freeLfos = previous.freeLfos;
@@ -3213,6 +3235,7 @@ void PresetProcessor::reset() noexcept
     lastSlide = 0.0F;
     effects->reset();
     noteModulation = {};
+    channelSlide.fill (detail::defaultMpeSlide);
     freeMultiMod = {};
     for (std::size_t lane = 0; lane < freeLfos.size(); ++lane)
         freeLfos[lane] = {
@@ -3329,6 +3352,8 @@ void PresetProcessor::processBlock (
                     annotated, hasRoutes, routedAttack);
             ++eventIndex;
         }
+        for (auto& voice : noteModulation)
+            voice.slideOriginPending = false;
         const auto noteValues = modulationFrames (performance);
         std::array<VoiceMix, mpeVoiceCount> voices {};
         for (std::size_t i = 0; i < sourceCount; ++i)
