@@ -281,10 +281,11 @@ TEST_CASE("desktop engine names the rejected modulation route")
     REQUIRE(supported.valid());
     REQUIRE(solstice::host::compilePresetEngine (
         *supported.document, 48000.0, {}, {}).engine);
-    const auto lfo = solstice::preset::planModMatrixAdd (
-        *supported.document, "LFO 1:0", "Source 1:1");
-    REQUIRE(lfo.valid());
-    const auto rejected = solstice::preset::apply (*supported.document, lfo.plan);
+    const auto feedback = solstice::preset::planModMatrixAdd (
+        *supported.document, "Multi-mod 1:0", "Multi-mod 1:0");
+    REQUIRE(feedback.valid());
+    const auto rejected = solstice::preset::apply (
+        *supported.document, feedback.plan);
     REQUIRE(rejected.valid());
 
     const auto compiled = solstice::host::compilePresetEngine (
@@ -292,7 +293,7 @@ TEST_CASE("desktop engine names the rejected modulation route")
 
     CHECK_FALSE(compiled.engine);
     CHECK(compiled.error
-        == "Modulation route 2 (LFO 1:0 to Source 1:1) is unsupported.");
+        == "Modulation route 1 (Multi-mod 1:0 to Multi-mod 1:0) is unsupported.");
 }
 
 TEST_CASE("engine handoff adopts one candidate at block entry")

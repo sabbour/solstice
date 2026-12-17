@@ -18,7 +18,7 @@ The [worker](phase-290-keytracking.md#shared-route-compilation) reads `PresetDoc
 
 `preset/Upgrade.cpp` adds triangle blocks for missing `2.0.6` shapes. Compare those defaults with an older save-back before activating such a lane. A missing required shape in a current document is an error. The worker copies [the ten lane fields](../specs/FIELD_VALUES.md#lfos-and-multi-mod) and checks the active mode, switches, polarity, level, frequency and marker ranges. A loop requires `0 ≤ start < end ≤ 1`.
 
-Each lane has a separate bounded shape. A local scan of routed Factory Library shapes found up to 33 points. Start with capacity 33 and include the Soundpack scan in the capacity test. Reject excess points instead of truncating them.
+Each lane has a separate bounded shape. The installed Factory Library and Soundpack scan found shapes up to 68 points. The runtime keeps 128 points in fixed storage and rejects excess points instead of truncating them.
 
 The worker requires at least two finite points in `[0,1]` with nondecreasing X. A missing coefficient gives zero. A coefficient in `[-1,1]` bends the following segment. The [shared evaluator](https://github.com/sabbour/solstice/pull/307) takes the first Y at an exact X and leaves from the last Y. This avoids division by a zero-width interval.
 

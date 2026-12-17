@@ -222,6 +222,123 @@ std::vector<DifferentialCase> makeManifest()
         cases.push_back (std::move (item));
     }
 
+    const auto closePair = [&] (
+        std::string id, std::vector<std::string> fields,
+        std::vector<ParameterEdit> parameters,
+        std::vector<RouteEdit> routes, MidiFixture midi,
+        std::optional<PerformanceFixture> performance = std::nullopt)
+    {
+        auto control = base (
+            id + "-control", CaseFamily::Modulation, fields);
+        control.source = CaseSource::Wavetable;
+        control.midi = midi;
+        control.parameters = parameters;
+        control.routes = routes;
+        if (! control.routes.empty())
+            control.routes.front().weight = "0";
+        control.performance = performance;
+        cases.push_back (control);
+
+        auto active = base (
+            id + "-active", CaseFamily::Modulation, std::move (fields));
+        active.source = CaseSource::Wavetable;
+        active.midi = midi;
+        active.parameters = std::move (parameters);
+        active.routes = std::move (routes);
+        active.performance = performance;
+        active.controlCaseId = control.id;
+        cases.push_back (std::move (active));
+    };
+    closePair (
+        "modulation-274-macro-amp-attack",
+        {"Amp Envelope Attack"},
+        {{"Amp Envelope Attack", "0"}},
+        {{"Macro:0", "Amp Envelope:0"}},
+        MidiFixture::Velocity, PerformanceFixture {1, 0, 0, 0, 0});
+    closePair (
+        "modulation-274-press-math-level",
+        {"Math 1 Source 1 Amount", "Source 1 Level"},
+        {{"Source 1 Level", "0"}, {"Math 1 Mode", "0"},
+         {"Math 1 Source 1 Amount", "0"}, {"Math 1 Source 2 Amount", "0"},
+         {"Math 1 Scale Factor", "1"}},
+        {{"Press 1:0", "Math 1:0"},
+         {"Math 1:0", "Source 1:0"}},
+        MidiFixture::Press);
+    closePair (
+        "modulation-274-slide-lfo-level",
+        {"LFO 1 Level", "Source 1 Fine"},
+        {{"LFO 1 Level", "0"}, {"LFO 1 Frequency", "0.1"},
+         {"LFO 1 Wave Shape", "4"}, {"LFO 1 Polarity", "1"},
+         {"LFO 1 Trigger", "1"}, {"LFO 1 BPM Sync Enabled", "0"},
+         {"LFO 1 Fade", "0"}},
+        {{"Slide 1:0", "LFO 1:1"},
+         {"LFO 1:0", "Source 1:2"}},
+        MidiFixture::Slide);
+    closePair (
+        "modulation-274-lfo-fine",
+        {"Source 1 Fine"},
+        {{"LFO 1 Level", "1"}, {"LFO 1 Frequency", "0.1"},
+         {"LFO 1 Wave Shape", "4"}, {"LFO 1 Polarity", "1"},
+         {"LFO 1 Trigger", "1"}, {"LFO 1 BPM Sync Enabled", "0"},
+         {"LFO 1 Fade", "0"}},
+        {{"LFO 1:0", "Source 1:2"}},
+        MidiFixture::Velocity);
+    closePair (
+        "modulation-274-macro-lfo-level",
+        {"LFO 2 Level", "Source 1 Fine"},
+        {{"LFO 2 Level", "0"}, {"LFO 2 Frequency", "0.1"},
+         {"LFO 2 Wave Shape", "4"}, {"LFO 2 Polarity", "1"},
+         {"LFO 2 Trigger", "1"}, {"LFO 2 BPM Sync Enabled", "0"},
+         {"LFO 2 Fade", "0"}},
+        {{"Macro:4", "LFO 2:1"}, {"LFO 2:0", "Source 1:2"}},
+        MidiFixture::Velocity, PerformanceFixture {0, 0, 0, 0, 1});
+    closePair (
+        "modulation-274-macro-amp-release",
+        {"Amp Envelope Release"},
+        {{"Amp Envelope Release", "0"}},
+        {{"Macro:0", "Amp Envelope:3"}},
+        MidiFixture::Velocity, PerformanceFixture {1, 0, 0, 0, 0});
+    closePair (
+        "modulation-274-press-amp-attack",
+        {"Amp Envelope Attack"},
+        {{"Amp Envelope Attack", "0"}},
+        {{"Press 1:0", "Amp Envelope:0"}},
+        MidiFixture::PressSoft);
+    closePair (
+        "modulation-274-macro-envelope-sustain",
+        {"Envelope 4 Sustain", "Source 1 Level"},
+        {{"Source 1 Level", "0"}, {"Envelope 4 Sustain", "0"},
+         {"Envelope 4 Level", "1"}},
+        {{"Macro:0", "Envelope 4:2"},
+         {"Envelope 4:0", "Source 1:0"}},
+        MidiFixture::Velocity, PerformanceFixture {1, 0, 0, 0, 0});
+    closePair (
+        "modulation-274-macro-lfo-frequency",
+        {"LFO 3 Frequency", "Source 1 Fine"},
+        {{"LFO 3 Frequency", "0"}, {"LFO 3 Level", "1"},
+         {"LFO 3 Wave Shape", "4"}, {"LFO 3 Polarity", "1"},
+         {"LFO 3 Trigger", "1"}, {"LFO 3 BPM Sync Enabled", "0"},
+         {"LFO 3 Fade", "0"}},
+        {{"Macro:3", "LFO 3:0"},
+         {"LFO 3:0", "Source 1:2"}},
+        MidiFixture::Velocity, PerformanceFixture {0, 0, 0, 1, 0});
+    closePair (
+        "modulation-274-macro-source-level",
+        {"Source 1 Level"},
+        {{"Source 1 Level", "0"}},
+        {{"Macro:3", "Source 1:0"}},
+        MidiFixture::Velocity, PerformanceFixture {0, 0, 0, 1, 0});
+    closePair (
+        "modulation-274-macro-multi-level",
+        {"Multi-mod 1 Level", "Source 1 Level"},
+        {{"Source 1 Level", "0"}, {"Multi-mod 1 Level", "0"},
+         {"Multi-mod 1 Frequency", "0.25"},
+         {"Multi-mod 1 Mode", "2"},
+         {"Multi-mod 1 Trigger Enabled", "1"}},
+        {{"Macro:3", "Multi-mod 1:1"},
+         {"Multi-mod 1:0", "Source 1:0"}},
+        MidiFixture::Velocity, PerformanceFixture {0, 0, 0, 1, 0});
+
     {
         auto item = base ("global-preset-level", CaseFamily::Global,
                           {"Preset Level"});
@@ -359,13 +476,24 @@ std::vector<solstice::host::MidiRenderEvent> fixedMidi (MidiFixture fixture)
     {
         events.push_back ({preRollFrames + frame, std::move (message)});
     };
-    const auto note = fixture == MidiFixture::Bass ? 36 : fixture == MidiFixture::SourceSweep ? 62 : 60;
+    const auto note = fixture == MidiFixture::Bass ? 36
+        : fixture == MidiFixture::SourceSweep ? 62 : 60;
+    if (fixture == MidiFixture::Press)
+        add (512, juce::MidiMessage::channelPressureChange (2, 120));
+    if (fixture == MidiFixture::PressSoft)
+        add (512, juce::MidiMessage::channelPressureChange (2, 32));
     add (1024,
          juce::MidiMessage::noteOn (2, note, juce::uint8 (48)));
     if (fixture == MidiFixture::Glide)
         add (4096, juce::MidiMessage::pitchWheel (2, 12288));
     if (fixture == MidiFixture::SourceSweep)
         add (12288, juce::MidiMessage::pitchWheel (2, 9216));
+    if (fixture == MidiFixture::Slide)
+        add (4096, juce::MidiMessage::controllerEvent (2, 74, 127));
+    if (fixture == MidiFixture::Press)
+        add (4096, juce::MidiMessage::channelPressureChange (2, 120));
+    if (fixture == MidiFixture::PressSoft)
+        add (4096, juce::MidiMessage::channelPressureChange (2, 32));
     add (24576, juce::MidiMessage::noteOff (2, note, juce::uint8 (64)));
     if (fixture == MidiFixture::SourceSweep)
         add (32768, juce::MidiMessage::pitchWheel (2, 8192));

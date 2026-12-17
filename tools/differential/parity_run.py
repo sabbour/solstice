@@ -106,6 +106,23 @@ EXPECTED_ATTACK_SLOPE_CASE_IDS = (
     "modulation-amp-envelope-output",
     "modulation-amp-envelope-attack-slope",
 )
+EXPECTED_MODULATION_274_CASE_IDS = tuple(
+    f"modulation-274-{name}-{state}"
+    for name in (
+        "macro-amp-attack",
+        "press-math-level",
+        "slide-lfo-level",
+        "lfo-fine",
+        "macro-lfo-level",
+        "macro-amp-release",
+        "press-amp-attack",
+        "macro-envelope-sustain",
+        "macro-lfo-frequency",
+        "macro-source-level",
+        "macro-multi-level",
+    )
+    for state in ("control", "active")
+)
 EXPECTED_CHORUS_CASE_IDS = (
     "Chorus/slot-1/Effect 1 Type/4",
     "Chorus/slot-1/Effect 1 Chorus Depth/0",
@@ -632,6 +649,7 @@ def validate_campaign(campaign, filtered=False):
     model_distortion = ids == list(EXPECTED_MODEL_DISTORTION_CASE_IDS)
     phaser = ids == list(EXPECTED_PHASER_CASE_IDS)
     attack_slope = ids == list(EXPECTED_ATTACK_SLOPE_CASE_IDS)
+    modulation_274 = ids == list(EXPECTED_MODULATION_274_CASE_IDS)
     if "modulation-amp-envelope-attack-slope" in ids:
         if ("modulation-amp-envelope-output" not in ids
                 or ids.index("modulation-amp-envelope-output")
@@ -647,6 +665,7 @@ def validate_campaign(campaign, filtered=False):
                 utility_expected_ids = group
                 break
     allowed = (set(EXPECTED_CASE_IDS) | set(EXPECTED_ATTACK_SLOPE_CASE_IDS)
+    | set(EXPECTED_MODULATION_274_CASE_IDS)
                | set(EXPECTED_CHORUS_CASE_IDS)
                | set(EXPECTED_ROOM_REVERB_CASE_IDS)
                | set(EXPECTED_MODEL_DISTORTION_CASE_IDS)
@@ -731,6 +750,8 @@ def validate_campaign(campaign, filtered=False):
             validate_flanger_campaign(campaign)
         if phaser:
             validate_phaser_campaign(campaign)
+        if modulation_274 and campaign.get("caseCount") != 22:
+            raise ValueError("The #274 close campaign caseCount is not 22.")
         return
     provenance = campaign.get("provenance")
     if provenance.get("sourceDirty") is not False:

@@ -80,7 +80,7 @@ During an amount or curve drag, each view shows the same preview for that pair. 
 
 ### Apply the curve and amount
 
-Every stored connection counts toward the limit of 128. The engine rejects a duplicate ordered pair, including a second empty slot with the same IDs. The signed `weight` must fit a finite runtime float. The [import grammar](PRESET_FORMAT.md#stored-numbers) permits an exponent on a weight. Nodes and replacement values use decimal text. The coefficient range does not restrict the amount.
+Every stored connection counts toward the limit of 256. The engine rejects a duplicate ordered pair, including a second empty slot with the same IDs. The signed `weight` must fit a finite runtime float. The [import grammar](PRESET_FORMAT.md#stored-numbers) permits an exponent on a weight. Nodes and replacement values use decimal text. The coefficient range does not restrict the amount.
 
 | Stored data | Result |
 | --- | --- |
@@ -103,6 +103,8 @@ The matrix shows `100 × weight × scale` percent. The scale is 0.5 for source C
 The [gesture connections](EDITOR_UI.md#connect-an-mpe-gesture) use the same ordered routes as the matrix. Each `Press N:0` lane from 1 to 4 must drive `Amp Envelope:4` and `Filter 1:0`. The [shared editor tests](../design/route-curve-compatibility.md#shared-editor-tests) cover both destinations on two member channels.
 
 At each sample, events at the same offset keep input order. A new strike captures the note values once for all six slots. Each voice reads its own Expression, envelopes, triggered lanes and note values. Inputs to a lane take effect before its output feeds another route. The current position supplies one value to all consumers before the clock advances.
+
+The compiler orders envelopes, LFOs, Math lanes and Multi-mod lanes by their route dependencies. The processor evaluates each lane once for one voice sample. A current nonzero route cannot form a cycle. An inherited cycle keeps its stored setting and adds no runtime dependency. Glide and Press values received before Note-on start the new voice at those channel values, just as Slide captures its relative origin.
 
 For each destination, the engine starts from the stored base, not the last sample. It sums signed offsets in file order without a limit on each addition. [Keytracking Scale and limits](MODULATION_SOURCES.md#apply-a-connection) act on the sum and result, respectively. The engine limits the result to the destination range before conversion to sound units. A base of 0.8 plus 0.4 minus 0.3 gives 0.9, not 0.7. This includes mixed macro and note inputs.
 
@@ -175,7 +177,7 @@ Open and Save without an edit and undo to the opened state return the original b
 
 ### Reject a damaged candidate
 
-Missing attributes, an invalid number or a missing or duplicate curve wrapper produce a parse error at the input span. A bad Expression curve blocks playback even without a route. The desktop and Solstice VST3 identify the first failing route by its original one-based position and both IDs. They distinguish `UnsupportedRoute`, `DuplicateRoute`, `UnsupportedCurveShape`, `UnsupportedModulationRule` and `RouteLimitExceeded` at route 129.
+Missing attributes, an invalid number or a missing or duplicate curve wrapper produce a parse error at the input span. A bad Expression curve blocks playback even without a route. The desktop and Solstice VST3 identify the first failing route by its original one-based position and both IDs. They distinguish `UnsupportedRoute`, `DuplicateRoute`, `UnsupportedCurveShape`, `UnsupportedModulationRule` and `RouteLimitExceeded` at route 257.
 
 The engine prepares the entire candidate and resolves required assets before the swap. Failure leaves the accepted sound and held voices intact. A stale or unsafe edit leaves the document unchanged. The [audio callback](../ARCHITECTURE.md#audio-engines) reads fixed data without allocation, parsing, locks or file access.
 
@@ -185,7 +187,7 @@ The engine prepares the entire candidate and resolves required assets before the
 2. Each of the four Slide pairs moves a separate Multi-mod lane that drives cutoff or Pan. Two held member channels receive different CC 74 values at known sample offsets. Frequency changes the subsequent phase advance. Level changes the current output. A constant first Y exposes a missing read. Bent Strike and Press curves change all eight corresponding inputs. A free clock rejects per-note Frequency.
 3. An input of 0.5 through Strike ending at 0.5 gives 0.25. A unit route with left `coef="0.5"` and weight 0.5 adds 0.03125. A live Filter 1 render at velocity 64 differs from the straight control. The [curve vectors](../design/route-curve-compatibility.md#b-bends-and-vertical-steps) cover both signs, 2 and 16 points, adjacent floats at a step and both Slide modes.
 4. `Macro:0` and `Keytracking 1:0` to `Source 1:0` give 0.9 in either order for the mixed-sign example. Opposing inputs cancel before saturation. Held notes, release, voice reuse, reset, a live edit and different block splits preserve the stated ownership. A shared reverb tail keeps its last Slide value.
-5. All five older formats preserve both placeholder forms alongside a live Glide route. Removing the placeholders leaves both channels identical. Reopen as `2.0.11`, a bad opposite role, duplicate pairs, route 129 and malformed curves each produce the specified failure. Unrelated edits and undo preserve every unowned byte.
+5. All five older formats preserve both placeholder forms alongside a live Glide route. Removing the placeholders leaves both channels identical. Reopen as `2.0.11`, a bad opposite role, duplicate pairs, route 257 and malformed curves each produce the specified failure. Unrelated edits and undo preserve every unowned byte.
 6. The [installed tests](../../tests/host/LocalPresetTests.cpp) render both MPE and Standard variants at 48 kHz for 94 stereo blocks of 512 frames. Hunter Killer gives finite nonzero RMS and identical RMS and sample hash without placeholders. Trigger Happy and Amazon Gold Texture give finite RMS above `0.0001`. Trigger Happy route 38 targets Bitcrusher Tone on Simple Delay. The generated Filter 1 case measures the audible bend instead.
 7. Each new playback claim needs a fixed-MIDI [Equator2 comparison](../design/differential-parity.md#slice-e-modulation-and-mpe). The record gives the pair, slot type, curve, amount, input timeline, destination movement, control, repeat variation and audio metric. Missing assets, skipped renders and unchanged base settings earn no live credit. Presets and audio stay local.
 8. Filter two interleaved sources to a common destination. A negative amount on the second match changes only that pair. A curve preview reaches a held note without a second attack. Cancel restores the original value. Commit, undo and redo give the same value in both editors and preserve the evaluation order.

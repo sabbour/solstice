@@ -53,7 +53,10 @@ enum class MidiFixture
     Velocity,
     Glide,
     Bass,
-    SourceSweep
+    SourceSweep,
+    Slide,
+    Press,
+    PressSoft
 };
 
 struct ParameterEdit
