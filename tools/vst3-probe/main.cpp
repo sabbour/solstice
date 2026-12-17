@@ -353,17 +353,38 @@ juce::var resultJson (const solstice::host::FieldProofResult& result)
     object->setProperty ("clampRead", juce::String (result.clampRead));
     object->setProperty ("renderProof", juce::String (result.renderProof));
     object->setProperty ("renderSource", juce::String (result.renderSource));
+    object->setProperty ("renderExcluded", result.renderExcluded);
+    if (result.renderExcluded)
+        object->setProperty ("renderExclusion",
+                             juce::String (result.renderExclusion));
     if (result.renderProof == "direct")
     {
         object->setProperty ("renderVariant", result.renderVariant);
         object->setProperty ("renderDifferenceRms", result.renderDifferenceRms);
         object->setProperty ("renderNoiseRms", result.renderNoiseRms);
+        object->setProperty ("renderLowRms", result.renderLowRms);
+        object->setProperty ("renderHighRms", result.renderHighRms);
+        object->setProperty ("renderLowSideRms", result.renderLowSideRms);
+        object->setProperty ("renderHighSideRms", result.renderHighSideRms);
+        object->setProperty ("renderControlDelta", result.renderControlDelta);
+        object->setProperty ("renderControlMetric",
+                             juce::String (result.renderControlMetric));
+        object->setProperty ("renderControlExpectedDirection",
+                             juce::String (result.renderControlExpectedDirection));
+        object->setProperty ("renderControlDirection",
+                             juce::String (result.renderControlDirection));
+        auto* gates = new juce::DynamicObject();
+        gates->setProperty ("close", result.renderClosePass);
+        gates->setProperty ("audible", result.renderAudiblePass);
+        gates->setProperty ("controlDirection", result.renderControlDirectionPass);
+        object->setProperty ("renderGates", gates);
         object->setProperty ("context", stringArray (result.context));
     }
     auto* checks = new juce::DynamicObject();
     checks->setProperty ("readback", result.readbackPass);
     checks->setProperty ("clamp", result.clampPass);
     checks->setProperty ("render", result.renderPass);
+    checks->setProperty ("renderExcluded", result.renderExcluded);
     object->setProperty ("checks", checks);
     object->setProperty ("pass", result.pass);
     object->setProperty ("failures", stringArray (result.failures));
@@ -392,12 +413,26 @@ bool writeProof (const std::filesystem::path& path,
                 fields[field["field"].toString()] = field;
     }
     for (const auto& result : results)
-        fields[juce::String (result.field)] = resultJson (result);
+    {
+        const auto id = juce::String (result.field);
+        auto updated = resultJson (result);
+        if (const auto existing = fields.find (id); existing != fields.end())
+        {
+            for (const char* property :
+                 {"modulationReadback", "modernReadback"})
+                if (existing->second.hasProperty (property))
+                    updated.getDynamicObject()->setProperty (
+                        property, existing->second[property]);
+        }
+        fields[id] = updated;
+    }
 
     int passed = 0;
+    int accepted = 0;
     int readbackFailed = 0;
     int clampFailed = 0;
     int renderFailed = 0;
+    int renderExcluded = 0;
     int renderDirect = 0;
     int renderInherited = 0;
     std::map<juce::String, juce::var> templates;
@@ -408,7 +443,14 @@ bool writeProof (const std::filesystem::path& path,
         readbackFailed += static_cast<bool> (field["checks"]["readback"]) ? 0 : 1;
         clampFailed += static_cast<bool> (field["checks"]["clamp"]) ? 0 : 1;
         const auto rendered = static_cast<bool> (field["checks"]["render"]);
-        renderFailed += rendered ? 0 : 1;
+        const auto excluded =
+            static_cast<bool> (field["checks"]["renderExcluded"]);
+        if (static_cast<bool> (field["checks"]["readback"])
+            && static_cast<bool> (field["checks"]["clamp"])
+            && (rendered || excluded))
+            ++accepted;
+        renderFailed += rendered || excluded ? 0 : 1;
+        renderExcluded += excluded ? 1 : 0;
         renderDirect += rendered && field["renderProof"] == "direct" ? 1 : 0;
         renderInherited += rendered && field["renderProof"] == "inherited" ? 1 : 0;
         fieldArray.add (field);
@@ -420,12 +462,20 @@ bool writeProof (const std::filesystem::path& path,
             entry->setProperty ("template", templateId);
             entry->setProperty ("direct", field["renderProof"] == "direct" ? field["field"] : juce::var());
             entry->setProperty ("render", field["renderProof"] == "direct" && rendered);
+            entry->setProperty ("excluded", excluded);
             if (field["renderProof"] == "direct")
             {
                 entry->setProperty ("differenceRms", field["renderDifferenceRms"]);
                 entry->setProperty ("noiseRms", field["renderNoiseRms"]);
+                entry->setProperty ("lowRms", field["renderLowRms"]);
+                entry->setProperty ("highRms", field["renderHighRms"]);
+                entry->setProperty ("lowSideRms", field["renderLowSideRms"]);
+                entry->setProperty ("highSideRms", field["renderHighSideRms"]);
+                entry->setProperty ("renderGates", field["renderGates"]);
             }
-            if (! (field["renderProof"] == "direct" && rendered))
+            if (excluded)
+                entry->setProperty ("reason", field["renderExclusion"]);
+            else if (! (field["renderProof"] == "direct" && rendered))
                 entry->setProperty ("reason", firstRenderFailure (field));
             templates[templateId] = entry;
         }
@@ -434,10 +484,12 @@ bool writeProof (const std::filesystem::path& path,
     auto* summary = new juce::DynamicObject();
     summary->setProperty ("fields", static_cast<int> (fields.size()));
     summary->setProperty ("passed", passed);
-    summary->setProperty ("failed", static_cast<int> (fields.size()) - passed);
+    summary->setProperty ("failed", static_cast<int> (fields.size()) - accepted);
     summary->setProperty ("readbackFailed", readbackFailed);
     summary->setProperty ("clampFailed", clampFailed);
     summary->setProperty ("renderFailed", renderFailed);
+    summary->setProperty ("renderExcluded", renderExcluded);
+    summary->setProperty ("accepted", accepted);
     summary->setProperty ("renderDirect", renderDirect);
     summary->setProperty ("renderInherited", renderInherited);
 

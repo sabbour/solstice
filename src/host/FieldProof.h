@@ -71,7 +71,9 @@ struct FieldProofEvent
 
 /**
  * One way to make a field template audible. An empty event list uses one note
- * on channel 1 for one second.
+ * on channel 1 for one second. controlMetric and controlDirection enable a
+ * scalar close, audible, and direction proof for stochastic sample output.
+ * controlDirection accepts higher, lower, or either.
  */
 struct FieldProofVariant
 {
@@ -79,6 +81,8 @@ struct FieldProofVariant
     std::vector<FieldProofConnection> connections;
     std::vector<FieldProofWavetable> wavetables;
     std::vector<FieldProofEvent> events;
+    std::string controlMetric;
+    std::string controlDirection;
 };
 
 /**
@@ -122,11 +126,24 @@ struct FieldProofResult
     std::string clampRead;
     double renderDifferenceRms = 0.0;
     double renderNoiseRms = 0.0;
+    double renderLowRms = 0.0;
+    double renderHighRms = 0.0;
+    double renderLowSideRms = 0.0;
+    double renderHighSideRms = 0.0;
+    double renderControlDelta = 0.0;
+    bool renderClosePass = false;
+    bool renderAudiblePass = false;
+    bool renderControlDirectionPass = false;
+    std::string renderControlMetric;
+    std::string renderControlExpectedDirection;
+    std::string renderControlDirection;
     int renderVariant = -1;
     std::vector<std::string> context;
     bool readbackPass = false;
     bool clampPass = false;
     bool renderPass = false;
+    bool renderExcluded = false;
+    std::string renderExclusion;
     bool pass = false;
     std::vector<std::string> failures;
 };

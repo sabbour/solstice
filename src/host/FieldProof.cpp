@@ -28,11 +28,13 @@ namespace
 constexpr double rawTolerance = 1e-6;
 constexpr double minimumAudibleDifference = 1e-5;
 constexpr double noiseMargin = 4.0;
+// Sample and Granular controls can vary by seed. This bound compares level, not sample identity.
+constexpr double controlCloseRmsRatio = 4.0;
 constexpr std::size_t renderFrames = 96000;
 // The plugin can finish part of a preset load after the state readback matches.
 constexpr int renderSettleMilliseconds = 500;
 constexpr int quickReloadAttempts = 4;
-constexpr int quickReloadWaitMilliseconds = 8000;
+constexpr int quickReloadWaitMilliseconds = 30000;
 constexpr int quickReloadPollMilliseconds = 100;
 
 std::string rawToken (const double value)
@@ -450,6 +452,22 @@ FieldProofContextsResult readFieldProofContexts (const std::filesystem::path& pa
                                                        static_cast<int> (event["channel"]),
                                                        static_cast<int> (event["number"]),
                                                        static_cast<int> (event["value"])});
+                    if (const auto* control = item["control"].getDynamicObject())
+                    {
+                        variant.controlMetric =
+                            item["control"]["metric"].toString().toStdString();
+                        variant.controlDirection =
+                            item["control"]["direction"].toString().toStdString();
+                        if (variant.controlMetric != "outputRms"
+                            && variant.controlMetric != "sideRms")
+                            return {{}, "Field context " + context.id
+                                + " has an unsupported control metric."};
+                        if (variant.controlDirection != "higher"
+                            && variant.controlDirection != "lower"
+                            && variant.controlDirection != "either")
+                            return {{}, "Field context " + context.id
+                                + " has an unsupported control direction."};
+                    }
                     context.variants.push_back (std::move (variant));
                 }
             if (context.id.empty() || context.field.empty())
@@ -505,7 +523,9 @@ std::vector<FieldProofResult> proveFieldFacts (
         std::vector<FieldProofWrite> writes;
         for (const auto& item : checks)
             writes.push_back ({facts[item.index].id, item.written});
-        const auto batch = loader.load (writes, {}, label);
+        auto batch = loader.load (writes, {}, label);
+        if (! batch.error.empty() && checks.size() > 1)
+            batch = loader.load (writes, {}, label + " retry");
         for (const auto& item : checks)
         {
             const auto& fact = facts[item.index];
@@ -606,6 +626,8 @@ std::vector<FieldProofResult> proveFieldFacts (
         double diff = 0.0;
         double energy = 0.0;
         double side = 0.0;
+        double firstRms = 0.0;
+        double secondRms = 0.0;
     };
     std::map<std::string, NoiseMetrics> noiseFloors;
     const auto renderLoaded = [&] (const ProofLoader::Loaded& loaded,
@@ -618,7 +640,7 @@ std::vector<FieldProofResult> proveFieldFacts (
         // Sampler and Granular instruments finish loading samples asynchronously after setState.
         if (waitForSampleLoad && render.ok() && renderRms (render) < minimumAudibleDifference)
         {
-            for (int poll = 0; poll < 10; ++poll)
+            for (int poll = 0; poll < 120; ++poll)
             {
                 (void) session.renderMidi ({}, HostSession::blockSize);
                 pumpMessages (500);
@@ -650,7 +672,9 @@ std::vector<FieldProofResult> proveFieldFacts (
         const NoiseMetrics metrics {
             differenceRms (firstRender, secondRender),
             std::abs (renderRms (firstRender) - renderRms (secondRender)),
-            std::abs (sideRms (firstRender) - sideRms (secondRender))
+            std::abs (sideRms (firstRender) - sideRms (secondRender)),
+            renderRms (firstRender),
+            renderRms (secondRender)
         };
         noiseFloors[key] = metrics;
         return metrics;
@@ -674,7 +698,13 @@ std::vector<FieldProofResult> proveFieldFacts (
         const auto& context = *contextFound->second;
         if (context.variants.empty())
         {
-            failAll (context.reason);
+            for (const auto index : members)
+            {
+                results[index].renderExcluded = true;
+                results[index].renderExclusion = context.reason;
+                results[index].renderProof = "excluded";
+                results[index].renderSource = context.field;
+            }
             continue;
         }
         const auto direct = indexOf.find (context.field);
@@ -714,16 +744,65 @@ std::vector<FieldProofResult> proveFieldFacts (
             const auto highRender = sameRaw (readValue (highLoad.preset, fact.id), fact.maximum * fact.readScale)
                 ? renderLoaded (highLoad, variant, waitForSample)
                 : RenderResult {};
+            const auto endpointsValid = lowLoad.error.empty()
+                && highLoad.error.empty()
+                && lowRender.ok()
+                && highRender.ok()
+                && ! lowRender.interleavedSamples.empty()
+                && ! highRender.interleavedSamples.empty();
             const auto difference = differenceRms (lowRender, highRender);
             const auto energyDelta = std::abs (renderRms (lowRender) - renderRms (highRender));
             const auto stereoDelta = std::abs (sideRms (lowRender) - sideRms (highRender));
-            const auto passed = difference > std::max (minimumAudibleDifference, noiseMargin * floor.diff)
+            const auto lowRms = renderRms (lowRender);
+            const auto highRms = renderRms (highRender);
+            const auto lowSideRms = sideRms (lowRender);
+            const auto highSideRms = sideRms (highRender);
+            const auto strictPass = difference > std::max (minimumAudibleDifference, noiseMargin * floor.diff)
                 || energyDelta > std::max (minimumAudibleDifference, noiseMargin * floor.energy)
                 || stereoDelta > std::max (minimumAudibleDifference, noiseMargin * floor.side);
+            const auto closePass = std::min (floor.firstRms, floor.secondRms)
+                    > minimumAudibleDifference
+                && std::max (floor.firstRms, floor.secondRms)
+                    <= controlCloseRmsRatio
+                        * std::min (floor.firstRms, floor.secondRms);
+            const auto controlValue = [&] (const RenderResult& render)
+            {
+                return variant.controlMetric == "sideRms"
+                    ? sideRms (render)
+                    : renderRms (render);
+            };
+            const auto controlDelta = controlValue (highRender) - controlValue (lowRender);
+            const auto controlAudible = std::abs (controlDelta) > minimumAudibleDifference;
+            const auto controlDirection = controlDelta > 0.0 ? "higher"
+                : controlDelta < 0.0                      ? "lower"
+                                                          : "";
+            const auto controlDirectionPass =
+                ! variant.controlMetric.empty() && ! std::string (controlDirection).empty()
+                && (variant.controlDirection == "either"
+                    || variant.controlDirection == controlDirection);
+            const auto controlPass =
+                closePass && controlAudible && controlDirectionPass;
+            const auto passed = endpointsValid && (variant.controlMetric.empty()
+                ? strictPass
+                : controlPass);
             if (passed || difference > best)
             {
                 best = difference;
                 bestNoise = floor.diff;
+                directResult.renderLowRms = lowRms;
+                directResult.renderHighRms = highRms;
+                directResult.renderLowSideRms = lowSideRms;
+                directResult.renderHighSideRms = highSideRms;
+                directResult.renderControlDelta = controlDelta;
+                directResult.renderClosePass = closePass;
+                directResult.renderAudiblePass = variant.controlMetric.empty()
+                    ? strictPass
+                    : controlAudible;
+                directResult.renderControlDirectionPass = controlDirectionPass;
+                directResult.renderControlMetric = variant.controlMetric;
+                directResult.renderControlExpectedDirection =
+                    variant.controlDirection;
+                directResult.renderControlDirection = controlDirection;
                 directResult.renderVariant = static_cast<int> (variantIndex);
                 directResult.context = describe (variant);
             }

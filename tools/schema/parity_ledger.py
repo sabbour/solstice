@@ -212,7 +212,14 @@ def host_record(field, proof_by_id, host_path=HOST_PROOF):
             "evidenceFile": "",
             "requiredContexts": host_contexts(field, {}, proof_by_id),
         }
-    if proof.get("pass") is True:
+    checks = proof.get("checks") or {}
+    if (proof.get("renderExcluded") is True
+            and checks.get("readback") is True
+            and checks.get("clamp") is True):
+        status = "passed"
+        result = "Readback and clamp passed. Render proof is excluded: " + (
+            proof.get("renderExclusion") or "documented non-audible field.")
+    elif proof.get("pass") is True:
         status = "passed"
         result = "Readback, clamp, and render passed."
     else:

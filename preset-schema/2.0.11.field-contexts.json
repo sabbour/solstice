@@ -2801,58 +2801,16 @@
         {
           "writes": [
             {
-              "id": "Effect 1 Enabled",
+              "id": "Source 1 to Dry Mixer Gain",
               "raw": "1.0"
-            },
-            {
-              "id": "Effect 1 Type",
-              "raw": "1.0"
-            },
-            {
-              "id": "Effect 4 Enabled",
-              "raw": "1.0"
-            },
-            {
-              "id": "Effect 4 Type",
-              "raw": "5.0"
-            },
-            {
-              "id": "Effect 5 Enabled",
-              "raw": "1.0"
-            },
-            {
-              "id": "Effect 5 Type",
-              "raw": "11.0"
-            },
-            {
-              "id": "Effect 7 Enabled",
-              "raw": "1.0"
-            },
-            {
-              "id": "Effect 7 Type",
-              "raw": "5.0"
-            },
-            {
-              "id": "Output to FX 2 Mixer Gain",
-              "raw": "1.0"
-            },
-            {
-              "id": "Source 1 to Filter 2 Mixer Gain",
-              "raw": "0.0"
-            },
-            {
-              "id": "Input 2 to FX 1 Mixer Gain",
-              "raw": "0.0"
             }
           ],
-          "connections": [
-            {
-              "index": 9,
-              "source": "Amp Envelope:0",
-              "dest": "Source 2:0"
-            }
-          ],
-          "events": []
+          "connections": [],
+          "events": [],
+          "control": {
+            "metric": "outputRms",
+            "direction": "higher"
+          }
         }
       ],
       "reason": ""
@@ -3335,7 +3293,7 @@
       "id": "Modulation Legacy Mode",
       "field": "Modulation Legacy Mode",
       "variants": [],
-      "reason": "ROLI Studio Player stores and clamps Modulation Legacy Mode, but renders identical audio for Off and On."
+      "reason": "ROLI Studio Player stores and clamps Modulation Legacy Mode, but an active Filter 1 route renders Off and On alike."
     },
     {
       "id": "Preset Level",
@@ -3364,12 +3322,20 @@
               "raw": "0.0"
             },
             {
-              "id": "Source 4 to Filter 1 Mixer Gain",
+              "id": "Source 4 to Dry Mixer Gain",
+              "raw": "1.0"
+            },
+            {
+              "id": "Output to Dry Mixer Gain",
               "raw": "1.0"
             }
           ],
           "connections": [],
-          "events": []
+          "events": [],
+          "control": {
+            "metric": "outputRms",
+            "direction": "higher"
+          }
         }
       ],
       "reason": ""
@@ -3763,147 +3729,6 @@
             },
             {
               "id": "Effect 1 Type",
-              "raw": "13.0"
-            },
-            {
-              "id": "Source 1 to FX 1 Mixer Gain",
-              "raw": "1.0"
-            }
-          ],
-          "connections": [],
-          "events": [
-            {
-              "frame": 0,
-              "kind": "noteOn",
-              "channel": 2,
-              "number": 60,
-              "value": 100
-            },
-            {
-              "frame": 48000,
-              "kind": "noteOff",
-              "channel": 2,
-              "number": 60,
-              "value": 0
-            },
-            {
-              "frame": 12000,
-              "kind": "noteOn",
-              "channel": 3,
-              "number": 64,
-              "value": 100
-            },
-            {
-              "frame": 48000,
-              "kind": "noteOff",
-              "channel": 3,
-              "number": 64,
-              "value": 0
-            }
-          ]
-        },
-        {
-          "writes": [
-            {
-              "id": "Effect 1 Enabled",
-              "raw": "1.0"
-            },
-            {
-              "id": "Effect 1 Type",
-              "raw": "4.0"
-            },
-            {
-              "id": "Source 1 to FX 1 Mixer Gain",
-              "raw": "1.0"
-            }
-          ],
-          "connections": [],
-          "events": [
-            {
-              "frame": 0,
-              "kind": "noteOn",
-              "channel": 2,
-              "number": 60,
-              "value": 100
-            },
-            {
-              "frame": 48000,
-              "kind": "noteOff",
-              "channel": 2,
-              "number": 60,
-              "value": 0
-            },
-            {
-              "frame": 12000,
-              "kind": "noteOn",
-              "channel": 3,
-              "number": 64,
-              "value": 100
-            },
-            {
-              "frame": 48000,
-              "kind": "noteOff",
-              "channel": 3,
-              "number": 64,
-              "value": 0
-            }
-          ]
-        },
-        {
-          "writes": [
-            {
-              "id": "Effect 1 Enabled",
-              "raw": "1.0"
-            },
-            {
-              "id": "Effect 1 Type",
-              "raw": "5.0"
-            },
-            {
-              "id": "Source 1 to FX 1 Mixer Gain",
-              "raw": "1.0"
-            }
-          ],
-          "connections": [],
-          "events": [
-            {
-              "frame": 0,
-              "kind": "noteOn",
-              "channel": 2,
-              "number": 60,
-              "value": 100
-            },
-            {
-              "frame": 48000,
-              "kind": "noteOff",
-              "channel": 2,
-              "number": 60,
-              "value": 0
-            },
-            {
-              "frame": 12000,
-              "kind": "noteOn",
-              "channel": 3,
-              "number": 64,
-              "value": 100
-            },
-            {
-              "frame": 48000,
-              "kind": "noteOff",
-              "channel": 3,
-              "number": 64,
-              "value": 0
-            }
-          ]
-        },
-        {
-          "writes": [
-            {
-              "id": "Effect 1 Enabled",
-              "raw": "1.0"
-            },
-            {
-              "id": "Effect 1 Type",
               "raw": "16.0"
             },
             {
@@ -3911,7 +3736,13 @@
               "raw": "1.0"
             }
           ],
-          "connections": [],
+          "connections": [
+            {
+              "index": 0,
+              "source": "Press 1:0",
+              "dest": "Effect 1:118"
+            }
+          ],
           "events": [
             {
               "frame": 0,
@@ -3919,6 +3750,13 @@
               "channel": 2,
               "number": 60,
               "value": 100
+            },
+            {
+              "frame": 1,
+              "kind": "channelPressure",
+              "channel": 2,
+              "number": 0,
+              "value": 20
             },
             {
               "frame": 48000,
@@ -3931,17 +3769,28 @@
               "frame": 12000,
               "kind": "noteOn",
               "channel": 3,
-              "number": 64,
+              "number": 72,
               "value": 100
+            },
+            {
+              "frame": 12001,
+              "kind": "channelPressure",
+              "channel": 3,
+              "number": 0,
+              "value": 120
             },
             {
               "frame": 48000,
               "kind": "noteOff",
               "channel": 3,
-              "number": 64,
+              "number": 72,
               "value": 0
             }
-          ]
+          ],
+          "control": {
+            "metric": "outputRms",
+            "direction": "lower"
+          }
         }
       ],
       "reason": ""
@@ -4256,64 +4105,34 @@
             },
             {
               "id": "Effect 1 Type",
-              "raw": "13.0"
-            },
-            {
-              "id": "Source 1 to FX 1 Mixer Gain",
-              "raw": "1.0"
-            }
-          ],
-          "connections": [],
-          "events": []
-        },
-        {
-          "writes": [
-            {
-              "id": "Effect 1 Enabled",
-              "raw": "1.0"
-            },
-            {
-              "id": "Effect 1 Type",
-              "raw": "4.0"
-            },
-            {
-              "id": "Source 1 to FX 1 Mixer Gain",
-              "raw": "1.0"
-            }
-          ],
-          "connections": [],
-          "events": []
-        },
-        {
-          "writes": [
-            {
-              "id": "Effect 1 Enabled",
-              "raw": "1.0"
-            },
-            {
-              "id": "Effect 1 Type",
-              "raw": "5.0"
-            },
-            {
-              "id": "Source 1 to FX 1 Mixer Gain",
-              "raw": "1.0"
-            }
-          ],
-          "connections": [],
-          "events": []
-        },
-        {
-          "writes": [
-            {
-              "id": "Effect 1 Enabled",
-              "raw": "1.0"
-            },
-            {
-              "id": "Effect 1 Type",
               "raw": "16.0"
             },
             {
+              "id": "Effect 7 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 7 Type",
+              "raw": "16.0"
+            },
+            {
+              "id": "Effect Routing Type",
+              "raw": "2.0"
+            },
+            {
+              "id": "Source 1 to Filter 1 Mixer Gain",
+              "raw": "0.0"
+            },
+            {
               "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 to FX 2 Mixer Gain",
+              "raw": "0.5"
+            },
+            {
+              "id": "Output to FX 2 Mixer Gain",
               "raw": "1.0"
             }
           ],
@@ -5100,7 +4919,11 @@
             }
           ],
           "connections": [],
-          "events": []
+          "events": [],
+          "control": {
+            "metric": "outputRms",
+            "direction": "higher"
+          }
         },
         {
           "writes": [
@@ -5130,7 +4953,11 @@
             }
           ],
           "connections": [],
-          "events": []
+          "events": [],
+          "control": {
+            "metric": "outputRms",
+            "direction": "higher"
+          }
         }
       ],
       "reason": ""
@@ -5167,7 +4994,11 @@
             }
           ],
           "connections": [],
-          "events": []
+          "events": [],
+          "control": {
+            "metric": "sideRms",
+            "direction": "higher"
+          }
         },
         {
           "writes": [
@@ -5197,7 +5028,11 @@
             }
           ],
           "connections": [],
-          "events": []
+          "events": [],
+          "control": {
+            "metric": "sideRms",
+            "direction": "higher"
+          }
         }
       ],
       "reason": ""
@@ -5234,7 +5069,11 @@
             }
           ],
           "connections": [],
-          "events": []
+          "events": [],
+          "control": {
+            "metric": "outputRms",
+            "direction": "lower"
+          }
         },
         {
           "writes": [
@@ -5264,7 +5103,11 @@
             }
           ],
           "connections": [],
-          "events": []
+          "events": [],
+          "control": {
+            "metric": "outputRms",
+            "direction": "lower"
+          }
         }
       ],
       "reason": ""
@@ -5301,7 +5144,11 @@
             }
           ],
           "connections": [],
-          "events": []
+          "events": [],
+          "control": {
+            "metric": "outputRms",
+            "direction": "higher"
+          }
         }
       ],
       "reason": ""
@@ -5334,7 +5181,11 @@
             }
           ],
           "connections": [],
-          "events": []
+          "events": [],
+          "control": {
+            "metric": "outputRms",
+            "direction": "lower"
+          }
         },
         {
           "writes": [
@@ -5364,7 +5215,11 @@
             }
           ],
           "connections": [],
-          "events": []
+          "events": [],
+          "control": {
+            "metric": "outputRms",
+            "direction": "lower"
+          }
         }
       ],
       "reason": ""
@@ -5401,7 +5256,11 @@
             }
           ],
           "connections": [],
-          "events": []
+          "events": [],
+          "control": {
+            "metric": "outputRms",
+            "direction": "lower"
+          }
         },
         {
           "writes": [
@@ -5427,7 +5286,11 @@
             }
           ],
           "connections": [],
-          "events": []
+          "events": [],
+          "control": {
+            "metric": "outputRms",
+            "direction": "lower"
+          }
         }
       ],
       "reason": ""
@@ -5460,7 +5323,11 @@
             }
           ],
           "connections": [],
-          "events": []
+          "events": [],
+          "control": {
+            "metric": "outputRms",
+            "direction": "lower"
+          }
         },
         {
           "writes": [
@@ -5490,7 +5357,11 @@
             }
           ],
           "connections": [],
-          "events": []
+          "events": [],
+          "control": {
+            "metric": "outputRms",
+            "direction": "lower"
+          }
         }
       ],
       "reason": ""
@@ -5523,7 +5394,11 @@
             }
           ],
           "connections": [],
-          "events": []
+          "events": [],
+          "control": {
+            "metric": "sideRms",
+            "direction": "higher"
+          }
         }
       ],
       "reason": ""
@@ -5560,7 +5435,11 @@
             }
           ],
           "connections": [],
-          "events": []
+          "events": [],
+          "control": {
+            "metric": "sideRms",
+            "direction": "higher"
+          }
         }
       ],
       "reason": ""
@@ -5590,40 +5469,26 @@
             {
               "id": "Source 3 Granular Start Position Random Depth",
               "raw": "0.0"
-            }
-          ],
-          "connections": [],
-          "events": []
-        },
-        {
-          "writes": [
+            },
             {
-              "id": "Source 3 Enabled",
+              "id": "Source 3 Granular Grain Direction",
               "raw": "1.0"
             },
             {
-              "id": "Source 1 Enabled",
-              "raw": "0.0"
-            },
-            {
-              "id": "Source 3 to Filter 1 Mixer Gain",
-              "raw": "1.0"
-            },
-            {
-              "id": "Source 3 Granular Pitch Random Depth",
-              "raw": "0.0"
-            },
-            {
-              "id": "Source 3 Granular Start Position Random Depth",
+              "id": "Source 3 Granular Stereo Width",
               "raw": "0.0"
             },
             {
               "id": "Source 3 Granular Note or Index",
-              "raw": "0.0"
+              "raw": "1.0"
             }
           ],
           "connections": [],
-          "events": []
+          "events": [],
+          "control": {
+            "metric": "outputRms",
+            "direction": "higher"
+          }
         }
       ],
       "reason": ""
@@ -5660,7 +5525,11 @@
             }
           ],
           "connections": [],
-          "events": []
+          "events": [],
+          "control": {
+            "metric": "outputRms",
+            "direction": "lower"
+          }
         },
         {
           "writes": [
@@ -5690,7 +5559,11 @@
             }
           ],
           "connections": [],
-          "events": []
+          "events": [],
+          "control": {
+            "metric": "outputRms",
+            "direction": "lower"
+          }
         }
       ],
       "reason": ""
@@ -5720,6 +5593,14 @@
             {
               "id": "Source 3 Granular Start Position Random Depth",
               "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Grain Direction",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 3 Granular Stereo Width",
+              "raw": "0.0"
             }
           ],
           "connections": [],
@@ -5727,25 +5608,36 @@
             {
               "frame": 0,
               "kind": "noteOn",
-              "channel": 1,
+              "channel": 2,
               "number": 60,
               "value": 100
             },
             {
-              "frame": 12000,
+              "frame": 1000,
               "kind": "pitchWheel",
-              "channel": 1,
+              "channel": 2,
               "number": 0,
-              "value": 12000
+              "value": 10240
             },
             {
               "frame": 48000,
               "kind": "noteOff",
-              "channel": 1,
+              "channel": 2,
               "number": 60,
               "value": 0
+            },
+            {
+              "frame": 55000,
+              "kind": "pitchWheel",
+              "channel": 2,
+              "number": 0,
+              "value": 8192
             }
-          ]
+          ],
+          "control": {
+            "metric": "outputRms",
+            "direction": "either"
+          }
         }
       ],
       "reason": ""
@@ -5779,10 +5671,22 @@
             {
               "id": "Source 3 Granular Start Position Random Depth",
               "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Grain Direction",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 3 Granular Stereo Width",
+              "raw": "0.0"
             }
           ],
           "connections": [],
-          "events": []
+          "events": [],
+          "control": {
+            "metric": "outputRms",
+            "direction": "either"
+          }
         }
       ],
       "reason": ""
@@ -5815,7 +5719,11 @@
             }
           ],
           "connections": [],
-          "events": []
+          "events": [],
+          "control": {
+            "metric": "outputRms",
+            "direction": "lower"
+          }
         },
         {
           "writes": [
@@ -5845,7 +5753,11 @@
             }
           ],
           "connections": [],
-          "events": []
+          "events": [],
+          "control": {
+            "metric": "outputRms",
+            "direction": "lower"
+          }
         }
       ],
       "reason": ""
@@ -5865,12 +5777,20 @@
               "raw": "0.0"
             },
             {
-              "id": "Source 4 to Filter 1 Mixer Gain",
+              "id": "Source 4 to Dry Mixer Gain",
+              "raw": "1.0"
+            },
+            {
+              "id": "Output to Dry Mixer Gain",
               "raw": "1.0"
             }
           ],
           "connections": [],
-          "events": []
+          "events": [],
+          "control": {
+            "metric": "outputRms",
+            "direction": "lower"
+          }
         }
       ],
       "reason": ""
@@ -6195,31 +6115,93 @@
       "field": "Multi-mod 1 Trigger Enabled",
       "variants": [
         {
-          "writes": [],
-          "connections": [
-            {
-              "index": 2,
-              "source": "Multi-mod 1:0",
-              "dest": "Source 1:1"
-            }
-          ],
-          "events": []
-        },
-        {
           "writes": [
             {
               "id": "Multi-mod 1 Mode",
+              "raw": "2.0"
+            },
+            {
+              "id": "Multi-mod 1 BPM Sync Enabled",
               "raw": "0.0"
+            },
+            {
+              "id": "Multi-mod 1 Frequency",
+              "raw": "0.05"
+            },
+            {
+              "id": "Source 1 Level",
+              "raw": "0.1"
             }
           ],
           "connections": [
             {
               "index": 2,
               "source": "Multi-mod 1:0",
-              "dest": "Source 1:1"
+              "dest": "Source 1:0"
             }
           ],
-          "events": []
+          "events": [
+            {
+              "frame": 0,
+              "kind": "noteOn",
+              "channel": 1,
+              "number": 60,
+              "value": 100
+            },
+            {
+              "frame": 3000,
+              "kind": "noteOff",
+              "channel": 1,
+              "number": 60,
+              "value": 0
+            },
+            {
+              "frame": 12000,
+              "kind": "noteOn",
+              "channel": 1,
+              "number": 60,
+              "value": 100
+            },
+            {
+              "frame": 15000,
+              "kind": "noteOff",
+              "channel": 1,
+              "number": 60,
+              "value": 0
+            },
+            {
+              "frame": 24000,
+              "kind": "noteOn",
+              "channel": 1,
+              "number": 60,
+              "value": 100
+            },
+            {
+              "frame": 27000,
+              "kind": "noteOff",
+              "channel": 1,
+              "number": 60,
+              "value": 0
+            },
+            {
+              "frame": 36000,
+              "kind": "noteOn",
+              "channel": 1,
+              "number": 60,
+              "value": 100
+            },
+            {
+              "frame": 39000,
+              "kind": "noteOff",
+              "channel": 1,
+              "number": 60,
+              "value": 0
+            }
+          ],
+          "control": {
+            "metric": "outputRms",
+            "direction": "lower"
+          }
         }
       ],
       "reason": ""
@@ -6229,31 +6211,67 @@
       "field": "Multi-mod 1 Release Enabled",
       "variants": [
         {
-          "writes": [],
-          "connections": [
-            {
-              "index": 2,
-              "source": "Multi-mod 1:0",
-              "dest": "Source 1:1"
-            }
-          ],
-          "events": []
-        },
-        {
           "writes": [
             {
               "id": "Multi-mod 1 Mode",
+              "raw": "2.0"
+            },
+            {
+              "id": "Multi-mod 1 Trigger Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Multi-mod 1 BPM Sync Enabled",
               "raw": "0.0"
+            },
+            {
+              "id": "Multi-mod 1 Frequency",
+              "raw": "0.05"
+            },
+            {
+              "id": "Multi-mod 1 Loop Start Position",
+              "raw": "0.25"
+            },
+            {
+              "id": "Multi-mod 1 Loop End Position",
+              "raw": "0.5"
+            },
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Source 1 Level",
+              "raw": "0.1"
             }
           ],
           "connections": [
             {
               "index": 2,
               "source": "Multi-mod 1:0",
-              "dest": "Source 1:1"
+              "dest": "Source 1:0"
             }
           ],
-          "events": []
+          "events": [
+            {
+              "frame": 0,
+              "kind": "noteOn",
+              "channel": 1,
+              "number": 60,
+              "value": 100
+            },
+            {
+              "frame": 12000,
+              "kind": "noteOff",
+              "channel": 1,
+              "number": 60,
+              "value": 0
+            }
+          ],
+          "control": {
+            "metric": "outputRms",
+            "direction": "lower"
+          }
         }
       ],
       "reason": ""
@@ -6481,7 +6499,7 @@
           "writes": [
             {
               "id": "Multi-mod 1 Mode",
-              "raw": "0.0"
+              "raw": "1.0"
             }
           ],
           "connections": [

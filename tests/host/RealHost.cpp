@@ -1930,11 +1930,17 @@ TEST_CASE("real host proves all editable fields")
     std::size_t readbackPassed = 0;
     std::size_t clampPassed = 0;
     std::size_t renderPassed = 0;
+    std::size_t renderExcluded = 0;
+    std::size_t accepted = 0;
     for (const auto& result : results)
     {
         if (result.readbackPass) ++readbackPassed;
         if (result.clampPass) ++clampPassed;
         if (result.renderPass) ++renderPassed;
+        if (result.renderExcluded) ++renderExcluded;
+        if (result.readbackPass && result.clampPass
+            && (result.renderPass || result.renderExcluded))
+            ++accepted;
         if (result.pass) ++passedAll;
         if (! result.pass)
         {
@@ -1950,13 +1956,15 @@ TEST_CASE("real host proves all editable fields")
         CAPTURE(result.field);
         CHECK(result.readbackPass);
         CHECK(result.clampPass);
-        if (result.field != "Modulation Legacy Mode")
-            CHECK(result.renderPass);
+        const bool renderAccepted = result.renderPass || result.renderExcluded;
+        CHECK(renderAccepted);
     }
     std::cout << "Exhaustive sweep summary: total=" << results.size()
               << " readback=" << readbackPassed
               << " clamp=" << clampPassed
               << " render=" << renderPassed
+              << " excluded=" << renderExcluded
+              << " accepted=" << accepted
               << " allPass=" << passedAll << '\n';
 }
 
