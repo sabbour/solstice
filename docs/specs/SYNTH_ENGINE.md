@@ -22,6 +22,8 @@ Both engines accept the same `.equatorpreset` document and the same MPE layout. 
 
 The Solstice engine compiles the immutable preset document before audio starts. The worker-thread compiler uses `LocalAssetResolver` for the six source types, each source asset, the route graph, filters, modulation curves, MPE configuration, and effect chain.
 
+Sampler and Granular presets can store the instrument UUID with hyphens or as 32 hexadecimal digits. Both spellings select the same catalog entry. The resolver checks the instrument header and keeps the original spelling in the preset.
+
 The compiler reports a blocked preset when it cannot resolve a required asset or a required sound rule. The active audio engine keeps the last sound until a new compiled preset is ready. The application then swaps the completed runtime state at a safe audio boundary.
 
 After an upgrade, Solstice plays supported connections from Keytracking, Note On Randomise, Multi-mod and Note On Flip Flop. The [live connection matrix](MODULATION_SOURCES.md#live-connection-matrix) distinguishes source support from support for a particular destination. The [native coverage table](MODULATION_CONNECTIONS.md#native-coverage) separates pairs that compile from pairs that read the source during playback. The [Amp Envelope inputs](#live-amp-envelope-inputs) show which pairs control the rise, tail and level of each note.
@@ -41,8 +43,6 @@ The Wavetable source reads the exact `id` of its `WAVETABlE` slot. The built-in 
 Both kinds of table use the same position, symmetry, unison, detune, stereo spread, and FM controls. A single oscillator scales the stored amplitude by `0.4960048` and rounds phase to single precision before it wraps. For 2,048-sample cycles, it blends between harmonic bands as pitch rises. Stored wavetable cycles keep their shape across Pulse Width settings.
 
 The Sampler source reads its local sample set and applies start offset and level. The Granular source also reads a local sample set. It applies rate, position, grain size, tilt, shape, random depth, width, pitch, sampler index, scan rate, and direction. It measures grain size as a multiple of the interval between launches.
-
-Sampler and Granular presets can store the instrument UUID with hyphens or as 32 hexadecimal digits. Both spellings select the same catalog entry. The resolver checks the instrument header and keeps the original spelling in the preset.
 
 Each Noise source slot uses a different seed. At zero Width, both channels receive the sum of the two draws times `1/√2`. Intermediate values blend the mono sum and the separate draws. Each White Noise output uses a gain of `0.992` before Source Level and Pan.
 
