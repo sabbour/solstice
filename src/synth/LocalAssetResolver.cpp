@@ -486,7 +486,8 @@ ResolvedSample LocalAssetResolver::resolveSample(std::string_view id) const
         region.lowVelocity = sourceRegion.lowVelocity;
         region.highVelocity = sourceRegion.highVelocity;
         region.startFrame = static_cast<std::size_t>(sourceRegion.offset);
-        region.endFrame = static_cast<std::size_t>(sourceRegion.end);
+        // Attack - Pluck stores an end past the last frame of each sample.
+        region.endFrame = static_cast<std::size_t>(std::min(sourceRegion.end, region.audio->frameCount()));
         region.loop = sourceRegion.loopMode != 0;
         region.loopStart = static_cast<std::size_t>(sourceRegion.loopStart);
         region.loopEnd = static_cast<std::size_t>(sourceRegion.loopEnd);

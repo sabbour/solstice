@@ -192,7 +192,8 @@ void appendRegion(
     std::vector<std::uint8_t>& bytes,
     std::string_view sample,
     std::int32_t lowKey,
-    std::int32_t highKey)
+    std::int32_t highKey,
+    std::int32_t end = 4)
 {
     appendU32(bytes, 4);
     append(bytes, "Region");
@@ -209,7 +210,7 @@ void appendRegion(
     appendProperty(bytes, "loop_mode", 1);
     appendProperty(bytes, "loop_start", 1);
     appendProperty(bytes, "loop_end", 4);
-    appendProperty(bytes, "end", 4);
+    appendProperty(bytes, "end", end);
     appendProperty(bytes, "tune", 17);
     appendProperty(bytes, "transpose", 2);
     appendProperty(bytes, "volume", -6.0);
@@ -259,6 +260,24 @@ TEST_CASE("all named built-in tables have stable distinct cycles without a catal
     CHECK(resolver.resolveWavetable("Square") == nullptr);
     CHECK(resolver.resolveWavetable("pulse ") == nullptr);
     CHECK(resolver.resolveWavetable("digital_13") == nullptr);
+}
+
+TEST_CASE("a region that extends past its sample stops at the last decoded frame")
+{
+    TempRoot root;
+    std::vector<std::uint8_t> bytes;
+    append(bytes, "ROLI");
+    appendU32(bytes, 1);
+    append(bytes, instrumentHeaderId);
+    bytes.push_back(0);
+    appendRegion(bytes, "voice.roliaudio", 24, 96, 240000);
+    writeBytes(root.path() / "Voice.roliinstrument", bytes);
+    writeAudio(root.path() / "voice.roliaudio");
+    synth::LocalAssetResolver resolver({}, {root.path()});
+    const auto sample = resolver.resolveSample(instrumentId);
+    REQUIRE(sample.regionCount == 1);
+    CHECK(sample.regions[0].startFrame == 1);
+    CHECK(sample.regions[0].endFrame == 4);
 }
 
 TEST_CASE("local resolver owns exact wavetables and complete sample region maps")

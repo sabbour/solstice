@@ -50,6 +50,8 @@ White Noise discards draws with a magnitude of `1 − Density^4` or less. Pink N
 
 The engine resolves each asset on an active signal path before it prepares voices. An inactive source can keep an unresolved reference because it produces no signal. A missing active Wavetable or sample never falls back to a different asset. The UI shows `Asset unavailable`, and the previous compiled sound stays active.
 
+Some Glitch files contain two or three copies of one wavetable with different IDs. Solstice keeps the first ID and plays the cycles once. It rejects a second table with different audio. If an instrument specifies an end beyond its sample, playback stops at the end of the sample.
+
 ### Route and modulate sound
 
 The engine applies the same source sends, filter sends, FX sends, Dry sends, and feedback values as the preset routing graph. The amp envelope and the five LFO sources, Multi-mod, Math, Random, macros, MPE Expression, and Keytracking can drive the proven destinations in the route matrix. A stored route with an inactive destination stays in the preset and produces no runtime write.

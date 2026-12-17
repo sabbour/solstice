@@ -788,8 +788,22 @@ AssetDecodeResult<DecodedWavetable> decodeEquatorWavetable(
     result.category = std::move(category);
     result.cycleLength = firstBlockFrames;
     std::size_t blockIndex = 0;
+    std::size_t tableBytes = 0;
     while (!reader.finished())
     {
+        // Some Glitch files repeat the entire table with a new UUID after the audio.
+        if (blockIndex > 0 && reader.remaining() >= tableBytes)
+        {
+            const auto* next = bytes.data() + reader.position();
+            constexpr std::size_t uuidStart = 8, uuidEnd = uuidStart + 32;
+            if (std::memcmp(next, bytes.data(), uuidStart) == 0
+                && validUuid({reinterpret_cast<const char*>(next + uuidStart), 32})
+                && std::memcmp(next + uuidEnd, bytes.data() + uuidEnd, tableBytes - uuidEnd) == 0)
+            {
+                reader.skip(tableBytes);
+                continue;
+            }
+        }
         std::uint32_t audioVersion = 0;
         std::uint32_t channelCount = 0;
         std::uint32_t bitsPerSample = 0;
@@ -852,6 +866,7 @@ AssetDecodeResult<DecodedWavetable> decodeEquatorWavetable(
                 static_cast<float>(signed16(encoded ^ key)) / 32768.0F);
         }
         ++blockIndex;
+        tableBytes = reader.position();
     }
     if (blockIndex == 0 || result.samples.size() % result.cycleLength != 0U)
     {

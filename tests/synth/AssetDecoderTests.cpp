@@ -376,6 +376,24 @@ TEST_CASE("decodeEquatorWavetable reads table-major floats")
     CHECK(result.value.cycleLength == 8);
     CHECK(result.value.waveformCount() == 8);
     CHECK(harmonicEnergy(result.value.samples, 8) > 0.8);
+
+    SUBCASE("duplicate tables with new IDs do not add cycles")
+    {
+        auto duplicate = bytes;
+        duplicate[8] = 'a';
+        bytes.insert(bytes.end(), duplicate.begin(), duplicate.end());
+        duplicate[8] = 'b';
+        bytes.insert(bytes.end(), duplicate.begin(), duplicate.end());
+        writeBytes(file, bytes);
+        const auto repeated = synth::decodeEquatorWavetable(file);
+        REQUIRE(repeated.ok());
+        CHECK(repeated.value.id == result.value.id);
+        CHECK(repeated.value.samples == result.value.samples);
+
+        bytes.back() ^= 1;
+        writeBytes(file, bytes);
+        CHECK_FALSE(synth::decodeEquatorWavetable(file).ok());
+    }
 }
 
 TEST_CASE("decodeRoliInstrument reads Regions and confines sample paths")
