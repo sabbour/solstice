@@ -68,6 +68,8 @@ User event -> UiAction
 
 `ControlSpec` comes from the generated schema. Components are stateless over typed props where practical. Domain views own presentation state only. Application services own files, plugin state, and install jobs.
 
+The desktop and Solstice VST3 reuse the [MPE connections modal](specs/EDITOR_UI.md#connect-an-mpe-gesture) in the core editor. `ui` sends a typed route action. `editor/PresetWiring` checks the revision and applies the preset plan through the shared session. The `synth` worker compiles the result. The [shared transfer curve](design/route-curve-compatibility.md#use-the-same-curve-for-the-graph-and-the-sound) supplies both the editor trace and native playback.
+
 ### VST3 host
 
 ```text
@@ -105,9 +107,9 @@ The VST3 engine and the Solstice engine share no proprietary implementation. The
 
 ### Native performance
 
-The [performance layers](specs/PERFORMANCE.md) belong to `synth`. The desktop application and Solstice VST3 supply the same typed inputs through `PresetProcessorAdapter`. The shared `editor` sends settings and live values through `EditorEngine`. Each instrument instance owns its `PerformanceConfig` independently of its editor window and preset bytes.
+The desktop application and Solstice VST3 share the [performance view](specs/PERFORMANCE.md#high-fidelity-performance-view) in the main editor. The shared `editor` sends settings and live values through `EditorEngine`. Each instrument instance owns its `PerformanceConfig` independently of its editor window and preset bytes. Both products pass the same typed inputs to `synth` through `PresetProcessorAdapter`.
 
-The [performance design](design/performance-layers.md) puts one `MidiTransformer` in `PresetProcessor` before voice allocation and `SourceProcessor`. The audio thread advances the note clock from sample offsets and tempo. The worker compiles `MacroRoute` records in the existing modulation table and typed `RuntimeEffectChain` settings for `EffectRack`. The processor owns all mutable voice and rack state. A rejected candidate leaves the accepted processor active.
+The [performance design](design/performance-layers.md) puts one `MidiTransformer` in `PresetProcessor` before voice allocation and `SourceProcessor`. The audio thread advances three independent layer clocks from sample offsets and tempo. The worker compiles `MacroRoute` records in the existing modulation table and typed `RuntimeEffectChain` settings for `EffectRack`. The four performance pads keep their assignments separate from the twelve preset slots. The processor owns all mutable voice and rack state. A rejected candidate leaves the accepted processor active.
 
 The desktop `host` owns optional Studio Player comparison and fallback. The native players share no runtime dependency on that plug-in.
 

@@ -10,21 +10,49 @@ For example, a pressure change belongs to the finger that holds a chord. The mix
 
 ## Behavior
 
+### High-fidelity performance view
+
+The main editor shows the same controls in the desktop application and Solstice VST3. Use the supplied Studio Player screenshot with **A Minor**, **Basic Triplets**, **24 Hits** and four Audio Effects rows as the visual reference. The [design](../design/performance-layers.md#reference-evidence) separates the screenshot from the live control readings.
+
+Keep the three macro faders and their X/Y pad beside the performance controls. Put Smart Chords below the key and scale selectors. Put the Multi-Layer Arpeggiator beside it below the tempo. Audio Effects spans the width of both modules below them. The piano stays available. Each module has its own power control. An inactive module dims its controls and keeps their values.
+
+In Solstice, a separate disclosure button collapses the Arpeggiator to its header, preset name and activity indicator. Expand it to restore the selected layer and its controls. Collapsing the view never stops a pattern. The reference header arrow has a hardware assignment label.
+
+Tab and Shift+Tab move focus in reading order. Space toggles a switch. Arrow keys select a layer, step a fader or move a pad on its two axes. Enter opens a selector and accepts a highlighted choice. Escape cancels the choice. A collapsed group skips hidden controls and returns focus to its disclosure button. Announce the control name, layer or slot, value and state. For example, announce `Layer 2 Hits, 0, silent` and `Reverb Hold, off`. Show selected tabs with an underline and text. Show values without relying on color.
+
+Both editors read one `PerformanceConfig`. Its `SmartChordConfig` describes the scale and chord shapes. Three `ArpLayer` values describe the patterns. Swing and Hold apply to all three layers. Four effect assignments keep separate pad values and Hold switches. Switching tabs or views changes no performance value.
+
 ### Play a chord
 
-Smart Chords and the Arpeggiator start off. With both off, notes and gestures play unchanged. With Smart Chords on, each key plays a major or minor triad. A major triad adds four and seven semitones to the key. A minor triad adds three and seven. Solstice omits pitches above MIDI note 127.
+Smart Chords and the Arpeggiator start off. With both off, notes and gestures play unchanged. With Smart Chords on, select a root and scale. In A Minor, seven vertical faders show A, B, C, D, E, F and G. Each shows its own chord shape below the handle. Changing B leaves A and C through G unchanged.
 
-By default, all tones start together. With Spread on, the root starts at the key press. Each higher tone starts one subdivision after the preceding tone and stays on until release. An early release cancels tones that have not started.
+The live scale selector steps through `Major`, `Minor`, `Harmonic Minor`, `Pentatonic Neutral`, `Pentatonic Major`, `Pentatonic Minor`, `Blues`, `Dorian`, `Phrygian`, `Lydian`, `Mixolydian`, `Locrian`, `Whole Tone`, `Arabic (a)`, `Arabic (b)`, `Japanese`, `Ryukyu`, `8-Tone Spanish` and `Chromatic`. The first native fixtures use Major and Minor. A scale without a native interval table stays disabled with a reason.
+
+In Solstice, `5th` adds the fifth scale degree above the root. `Triad` adds the third and fifth. For example, a C Major triad on key 60 plays 60, 64 and 67. An A Minor triad on key 57 plays 57, 60 and 64. A key outside the scale plays its own note. Add Bass adds a note one octave below the chord root. Auto Invert selects a nearby voicing for the next chord on the same note stream. Solstice omits pitches outside MIDI 0–127.
+
+Strum is a horizontal slider. At the center, 0%, all tones start together. Move right for low to high or left for high to low. At either end, successive tones start one subdivision apart. Half travel gives half that gap. Double-click to switch Strum off at 0%. An early release cancels tones that have not started.
 
 Each tone takes the strike velocity and channel of its key. Glide, Slide and Press affect the tones on that channel together. A second finger on another MPE member channel keeps its own expression, even at the same pitch. The piano still shows the keys that you hold.
 
 When you release a key, its tones take the release velocity for Lift. Two chords on the same input and channel can share a tone. That tone sounds once and ends with the last key that holds it. A new strike on the same key replaces the previous strike.
 
-### Play a pattern
+### Play a multi-layer pattern
 
-The Arpeggiator plays one tone per step in ascending or descending pitch order. With Smart Chords on, it uses the whole chord immediately and replaces Spread. This keeps each tone on a single grid. For example, ascending C major plays C, E, G, then C again. Each step uses the strike velocity and current gestures of its key.
+Select an Arpeggiator preset above the `Layer 1`, `Layer 2` and `Layer 3` tabs. `Basic Triplets` gives these settings. A change to a layer adds `*` to the pattern name. This mark belongs to the pattern, not the sound preset.
 
-Each [note stream](MODULATION_SOURCES.md#start-and-release-a-note) starts on the first held key. The first step sounds at that sample. Other keys join the pattern at the next step. A release stops the current tone at the release sample unless another key still holds that tone. When you release the last key, the pattern stops. The next key starts a new pattern.
+| Layer | Hits | Offset | Rate | Octave | Feel | Order |
+| --- | ---: | ---: | ---: | ---: | --- | --- |
+| 1 | 24 | 0 | 8 | 1 | Triplet | As played |
+| 2 | 0 | 0 | 16 | 1 | Straight | Up |
+| 3 | 0 | 0 | 16 | 1 | Straight | Up |
+
+The selected layer shows Hits and Offset on the left, Rate and Octave on the right. A ring between them shows the pattern, current step and hit count. The reference triplet cycle has 24 positions and reads `24 Hits`. A hit starts a note. An empty position takes the same time without a strike. Offset rotates the pattern. Zero Hits silences that layer. Selecting a tab neither mutes nor solos a layer.
+
+Rate sets the note duration. Rate 8 means eighth notes and Rate 16 means sixteenth notes. The two selectors below the ring set feel and order. Choose `Straight`, `Dotted` or `Triplet`. The live order choices are `As played`, `Up`, `Down`, `Up Down`, `Down Up`, `Up Up Down`, `Down Down Up` and `Random`. Octave 1 uses the original pitches. Higher settings extend the pattern by octaves.
+
+Each layer independently plays the held notes of each [note stream](MODULATION_SOURCES.md#start-and-release-a-note). Smart Chords supplies the full chord immediately instead of a second Strum schedule. `As played` follows strike order. `Up` on a C Major triad plays C, E, G, then C again. Each hit uses the strike velocity and current gestures of its key. Two layers can strike the same pitch together. Ending one layer leaves the other sounding.
+
+The first key starts all three clocks at position zero at that sample. Other keys join at the next hit. Swing delays alternate positions across all layers without moving the next pair. Hold keeps released keys in the pattern. Switch Hold off to remove released keys while physically held notes continue. Without Hold, the last release stops the pattern. The next key starts a new pattern.
 
 The gate sets the part of each step that sounds, from 1% to 100%. At 100%, the old note ends before the next strike at the same sample. A gate that ends before key release uses zero Lift. The envelope and effects can still produce a tail.
 
@@ -32,35 +60,34 @@ All Notes Off releases the affected notes and removes their keys from the patter
 
 ### Set the subdivision
 
-Smart Chords and the Arpeggiator share one Subdivision control. Each choice gives an exact fraction or multiple of a beat, from 1/128 beat to 2 beats. The grid includes triplets. One beat is a quarter note, so 1/2 beat gives eighth notes and 1/3 beat gives eighth-note triplets. Double-click Subdivision to restore 1/2 beat.
+Strum and each layer use the same 17 exact [beat divisions](../design/performance-layers.md#use-one-rational-grid). They keep separate values. One beat is a quarter note. Rate 8 with Straight gives 1/2 beat. Triplet gives 1/3 beat and Dotted gives 3/4 beat. A fine subdivision sets the interval directly, from 1/128 beat to 2 beats. Double-click Subdivision to restore 1/2 beat.
 
 With Sync on, the desktop application uses 120 BPM. Solstice VST3 follows the DAW tempo and uses 120 BPM without a valid tempo. With Sync off, you set the beat duration from 50 to 2,000 milliseconds. A DAW tempo change then has no effect. Both modes place each event at the first sample at or after its deadline. Short steps retain fractional samples, so the pattern stays in time.
 
-A tempo change keeps the elapsed fraction of the step. A change to the grid, clock mode, free duration, gate or direction starts at the next interval. A change to either note tool, the active Spread switch or the active chord type releases the old notes. The held keys start again at the next audio block.
+A tempo change keeps the elapsed fraction of the step. A change to timing, gate or order starts at the next interval. Zero Hits releases that layer immediately at the next block. Changing an active chord shape or switching either note tool releases the old outputs. The held keys start again at the next audio block.
 
 ### Shape the sound with macros
 
 The [macro dials, faders and X/Y pad](EDITOR_UI.md#lower-workspace) control five values from 0 to 1. X and Y control Macro 4 and Macro 5. A drag or [DAW automation](SOLSTICE_VST3.md#automate-performance-controls) changes the same value at the next audio block. The editor follows the current value. Master controls the final level separately.
 
-One macro can reach several destinations. Each [connection](MODULATION_CONNECTIONS.md#apply-the-curve-and-amount) shapes the value with its curve and applies its signed amount. A positive amount raises the destination from its base. A negative amount lowers it. The destination combines the offsets before it limits the result to its range.
+One macro can reach several destinations. Each [connection](MODULATION_CONNECTIONS.md#apply-the-curve-and-amount) uses the [transfer curve](EDITOR_UI.md#edit-a-transfer-curve) and signed amount from the shared editor. A positive amount raises the destination from its base. A negative amount lowers it. The destination combines the offsets before it limits the result to its range.
 
 Each voice combines the macro with its own gestures and note values. A shared destination receives the macro once for the whole instrument. The destination knob keeps its base mark and shows the movement span and current native value. A held note responds without another strike.
 
-### Edit a transfer curve
+### Play Audio Effects
 
-The route and Expression graphs share the same normalized transfer curve as the sound engine. The horizontal axis shows input and the vertical axis shows output. A populated curve has 2 to 16 points in order from left to right. The graph uses 0 to 1 on each axis and shows bipolar values in their own units.
+In Multi, four X/Y pads form a square beside four selector rows. Each row shows its effect family, preset and Hold button. In Single, select a row with its arrow. One large pad shows that row's two axis names. Switching views keeps every assignment and held effect.
 
-Click a point to select it. Drag the point from where you pressed to move it without a jump. An inner point can move between its neighbors. Route endpoints move vertically. Expression endpoints stay fixed. The arrow keys move the selection and Shift gives finer steps.
+| Family | Preset | X | Y |
+| --- | --- | --- | --- |
+| Filter | Low-pass | Cutoff | Resonance |
+| Reverb | Variverb | Decay | Damping |
+| Delay | Fragments | Brightness | Speed |
+| Chorus | Emulsion | Intensity | Vintage |
 
-Each point controls the bend of the segment to its right. Drag the segment handle vertically to bend the line without moving either point. The curvature ranges from −1 to 1. Zero gives a straight segment. On a rising segment, positive curvature delays the rise and negative curvature advances it. Double-click the handle to reset just that segment to zero.
+Drag a pad to apply the effect. Release bypasses that effect unless its Hold is on. Switch Hold off to release a latched pad. The four Hold switches are independent of Arpeggiator Hold. Turning Audio Effects off bypasses all four pads. Their assignments never replace an effect in the sound preset. A reference name without a supported native mapping stays unavailable with a reason.
 
-Double-click an empty position inside the graph to add one point there. Insert divides the selected segment at its horizontal midpoint. Delete or Backspace removes the selected inner point. A double-click on a point selects it without adding another point. The graph refuses a seventeenth point and protects both endpoints from deletion.
-
-Points at the same input form a vertical step. At that input, the first point gives the output. The curve leaves the step from the last point at that input. Outside the point range, the nearest endpoint holds its value. Vertical segments and the last point have no bend handle.
-
-During a drag, the graph and native sound follow the preview. Release commits one undo step. Escape restores the original curve without an edit. A save and reopen preserves the point order and bends. Read-only graphs show the same shape without edit actions.
-
-### Change an effect
+### Change a preset effect
 
 The [EFFECTS inspector](EDITOR_UI.md#effects) controls the same slots that you hear. For example, you can change Chorus Speed or Dry / Wet during a held chord. A live change keeps the sweep position and the sound of earlier notes. Cancel restores the previous base. A committed edit changes the preset. A macro movement leaves the base intact.
 
@@ -74,9 +101,9 @@ The reference receives the same preset and performance inputs for a comparison. 
 
 ## Rules
 
-The note tools belong to the instrument instance. They survive a preset change, but the old keys and pattern end. A DAW project restores the settings with no held notes. Older projects start with both tools off, so their notes play as recorded.
+The performance settings belong to the instrument instance. They survive a preset change, but the old keys and pattern end. A DAW project restores the settings with no held notes or fingers on pads. Older projects start with all three modules off, so their notes play as recorded.
 
-Playing notes, changing the note tools and moving a macro leave the preset and its unsaved marker unchanged. Route and effect edits use the [preset edit rules](PRESET_EDITING.md). A save without edits preserves every byte, including unknown data.
+Playing notes, changing the performance settings and moving a macro leave the preset and its unsaved marker unchanged. Route and preset effect edits use the [preset edit rules](PRESET_EDITING.md). A save without edits preserves every byte, including unknown data.
 
 An invalid setting or unsupported edit identifies the affected control, route or slot. The accepted sound stays active. If the instrument cannot track another key, it refuses that key and reports the limit. Every key that it accepts must still stop.
 
@@ -89,9 +116,12 @@ An invalid setting or unsupported edit identifies the affected control, route or
 5. A live effect change preserves the tail in both lane modes. A rejected slot change preserves the sound. Cancel restores the base and an unedited save returns the original bytes.
 6. A restored project repeats the pattern from the first new key with the saved settings. Closing the editor leaves DAW notes and automation active.
 7. Native playback works without the reference. A comparison distinguishes the notes sent, the values read back and the sound measured. An unavailable reference gives a reason instead of a match.
-8. At 48 kHz and 120 BPM, 1/128 beat gives offsets 0, 188 and 375 for a spread triad. The Arpeggiator continues at 563 and 750. At a free duration of 500 ms, the same offsets survive a DAW tempo change.
-9. A rising line from `(0,0)` to `(1,1)` with curvature `0.5` gives `0.25` at input `0.5`. The graph, live marker and sound follow the bend. A handle reset restores `0.5` at that input.
-10. A point drag, insertion and deletion each give one undo step. Escape cancels a drag. After a save and reopen, a vertical step gives the first output at the tie and the last output immediately after it.
+8. At 48 kHz and 120 BPM, 1/128 beat gives offsets 0, 188 and 375 for a full Strum triad. The Arpeggiator continues at 563 and 750. At a free duration of 500 ms, the same offsets survive a DAW tempo change.
+9. A macro at 0.5 drives Source Level through the [shared curve](MODULATION_CONNECTIONS.md#apply-the-curve-and-amount). With zero base and unit weight, a rising identity line gives 0.5. A bend coefficient of 0.5 gives 0.25 in both native players.
+10. In A Minor, set A to Triad and leave B through G at `5th`. With Add Bass on and Auto Invert off, key 57 plays 45, 57, 60 and 64. Reverse Strum to reverse the attacks. Center it to start all four together.
+11. With Basic Triplets at 48 kHz and 120 BPM, Layer 1 strikes every 8,000 samples. Layers 2 and 3 stay silent. Add hits to Layer 2. Both layers continue when you change tabs, collapse the view or close the editor. Hold keeps the pattern after release. Switching Hold off stops it.
+12. Hold Reverb in Multi. Select Filter in Single, move its pad and release. Filter stops and Reverb continues. Return to Multi and release Reverb. The twelve preset slots and saved bytes stay unchanged.
+13. In both editors, compare the expanded controls, ring, selected tab, four rows and dimmed state with the reference. Reach the same settings by keyboard. Check the spoken names of both Hold controls and each selected layer.
 
 ## Delivery
 

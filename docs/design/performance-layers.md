@@ -14,24 +14,41 @@ At `4a82c5cb`, [LiveAudioEngine](../../src/host/LiveAudioEngine.cpp) and [Solsti
 
 The compiler already builds `RuntimeModulationRoute` records. Some macro paths still select a control by position, such as X for Chorus Speed and Y for Chorus Mix. [EffectRack](../../src/synth/EffectRack.h) already owns two stereo lanes and supports live Chorus and Big Reverb values. Replacing special cases inside these paths prevents a second matrix or rack from applying a change twice.
 
+### Reference evidence
+
+The supplied Studio Player performance screenshot shows A Minor, Basic Triplets, the 24 Hits ring and the four Audio Effects rows. The separate `ec9414` image shows fine time divisions. Both images stay outside Git. The [Studio Player manual](https://roli.com/us/manuals/studio-player) confirms that zero Hits disables a layer and that Hold keeps a released pad active.
+
+The live Windows view used `3 is the Analog Number` at 120 BPM. Its faders read `LPF Cutoff`, `LPF Res` and `Pluck`, all at 0%. Its pad read `Driven HPF` and `LPF Motion`. The following observations define the [view fixture](../specs/PERFORMANCE.md#high-fidelity-performance-view).
+
+| Module | Live controls and state |
+| --- | --- |
+| Smart Chords | On. Root A and scale Minor are selectors. A through G show `5th` at slider value 0. Add Bass is on and Auto Invert is off. Strum is a signed slider at 0%. |
+| Multi-Layer Arpeggiator | On. `Basic Triplets` has three radio tabs. Selecting each tab gave the [layer values](../specs/PERFORMANCE.md#play-a-multi-layer-pattern). Rate is a duration slider. Swing is 0 for all layers. Hold is off. Changing order marks the pattern with `*`. |
+| Audio Effects | Off with Multi selected. Enabling it exposes Single and Multi radio buttons, four preset selectors and four separate Hold switches, all off. In Single, four radio buttons select a slot. The active row connects to the large pad. Its [axes](../specs/PERFORMANCE.md#play-audio-effects) change with the row. The last preset reads `Emulsion`. |
+
+The accessibility tree gives help text for root, scale, shape, timing, order, layer selection, slot selection and Hold. Arrow navigation exposed the scale and order labels in the spec. The module header arrows identify BLOCKS assignment. Solstice gives collapse its own button. The live fixture covers one named pattern, Rate 8 and 16 and four named effect settings. Record the selector text and slider values for each additional fixture before adding it.
+
 ## Keep settings separate from notes
 
-The shared editor uses the existing controls in `ui/components`, `MacroPad`, `LowerWorkspace`, the modulation views and the effect inspector. `ui` reads typed models and emits typed actions. The note controls change only `PerformanceConfig`. The message thread in `editor` validates each action and sends the complete value through [EditorEngine](../../src/editor/EditorEngine.h). No component sends generated notes, reads a processor or owns a clock.
+The main editor reuses the controls in `ui/components`, `MacroPad`, `LowerWorkspace`, the modulation views and the effect inspector. `ui` reads typed models and emits typed actions. It owns the selected tab, disclosure, Single or Multi view, selected pad and focus. The message thread in `editor` validates each performance action and sends a complete `PerformanceConfig` through [EditorEngine](../../src/editor/EditorEngine.h). The audio thread publishes a bounded snapshot of each layer's position and hit mask. The ring displays that snapshot. No component sends notes, reads a processor or runs a clock. `synth` owns no panels.
 
 The following values cross the native boundary:
 
 | Value | Fields and lifetime |
 | --- | --- |
-| `PerformanceConfig` | Smart Chords switch, major or minor, Spread switch, Arpeggiator switch, up or down, gate percent 1–100, clock mode, `Subdivision` and free beat duration. Defaults: both tools and Spread off, major, up, 50%, Sync, 1/2 beat, 500 ms. |
+| `PerformanceConfig` | One `SmartChordConfig`, Arpeggiator power, pattern ID, three `ArpLayer` records, shared Swing 0–100%, Hold, Sync or Free, free beat 50–2,000 ms, Audio Effects power and four pad assignments. Defaults: all modules off, Basic Triplets, Swing 0, Hold off, Sync, 500 ms. |
+| `SmartChordConfig` | Power, root pitch class 0–11, scale ID, one shape per scale degree up to 12, Add Bass, Auto Invert, signed Strum percent and subdivision. Defaults: A Minor, seven fifths, bass on, inversion off, 0%, 1/2 beat. |
+| `ArpLayer` | Hits 0–24, Offset 0–23, Rate, feel, octave count 1–4, order and gate percent 1–100. The first pattern uses the three rows in the spec with 50% gates. |
+| Pad assignment | Typed setting ID and finite X and Y in `[0,1]`, Hold and a transient contact flag. Hold starts off. |
 | `PerformanceSnapshot` | Existing Macro 1–3, X, Y, Master, master enable and tempo, plus one copy of `PerformanceConfig` per host block. |
 | `MidiEvent` | Chunk offset, kind, key, velocity, channel, local flag, stream, controller and value. The caller lends the ordered input for one call. |
-| Scheduled note | A `MidiEvent` with a note edge, chunk offset, output pitch, velocity and original channel, local flag and stream. The transformer retains the owning key and strike serial until release. |
+| Scheduled note | A `MidiEvent` with a note edge, chunk offset, output pitch, velocity and original channel, local flag and stream. An internal layer tag and strike serial identify the output until release. |
 
-The desktop `HostService` and each plug-in processor own their settings beyond the lifetime of an editor or candidate. The switches and choices fit in one lock-free 32-bit word. The control side publishes one validated word. The audio thread reads it once at host block entry and reuses it for every chunk. An invalid action returns a reason and leaves the last value intact.
+The desktop `HostService` and each plug-in processor own their settings beyond the lifetime of an editor or candidate. The control side serializes writes through the [triple buffer pattern](../../src/synth/LiveOutput.h). The audio thread reads one complete value at host block entry and reuses it for every chunk. A pattern choice replaces all three layer records together. An invalid action returns a reason and leaves the last value intact.
 
 `DesktopEditorEngine` and `PluginEditorEngine` adapt the same actions. The native desktop path must pass its actual `MidiChannelLayout` and keep local piano events separate through `LiveAudio`. It uses the adapter's additional input for local events at block entry. The desktop router keeps device selection and feedback. The adapter applies the zone rule once, including master-channel expansion. Equal offsets keep input order, with external events before local events.
 
-The plug-in stores the settings in [PluginState](../../src/plugin/PluginState.h) version 3. Eight bytes follow the version 2 fields: Smart Chords switch, chord, Spread switch, Arpeggiator switch, direction, gate percent, clock mode and subdivision index. A little-endian unsigned 16-bit value follows for the free beat duration in milliseconds. Switches use 0 or 1. Major, Up and Sync use 0. Versions 1 and 2 supply defaults.
+The plug-in appends a length-prefixed performance record to the version 2 fields in [PluginState](../../src/plugin/PluginState.h) version 3. Write the settings in table order, including all 12 shape IDs, three layers and four pad records. Use stable byte IDs for choices, 0 or 1 for switches and a signed byte for Strum. Store the length and free beat as little-endian unsigned 16-bit values and each axis as a little-endian 32-bit float. Omit contacts and view state. Versions 1 and 2 supply defaults.
 
 A bad size or value rejects the restore before publication. Unknown versions retain the [opaque restore contract](../specs/SOLSTICE_VST3.md#save-and-restore-a-project). The processor restores settings with the project, never with a preset edit. The six existing automation IDs keep their meanings. The settings contain no held keys, clock phase or voice state. `preset` continues to read and edit bytes without JUCE or host types.
 
@@ -39,15 +56,19 @@ A bad size or value rejects the restore before publication. Unknown versions ret
 
 Each `PresetProcessor` owns one `MidiTransformer`. Its audio thread consumes the sorted input, the prepared sample rate, the block tempo, the settings and the current frame count. It emits events directly into the existing frame loop before `annotateModulationEvent`. Each scheduled strike thus gets one preset voice and serial for all sources. With both switches off, the loop passes the input through unchanged.
 
-The transformer retains a fixed table of 16 held keys across chunks, equal to `mpeVoiceCount`. Each entry stores `(local, stream, channel, key)`, strike serial, velocity and up to three pitches. A separate clock and cursor serve each of the existing 32 streams. A stream covers one origin and one MPE zone or one Standard channel. The adapter filters invalid channels before expansion into chord tones.
+The transformer retains a fixed table of 16 held or latched keys across chunks, equal to `mpeVoiceCount`. Each entry stores `(local, stream, channel, key)`, strike serial, physical key state, velocity and up to four pitches. Each of the existing 32 streams has three independent layer clocks and cursors. A stream covers one origin and one MPE zone or one Standard channel. The adapter filters invalid channels before expansion into chord tones.
 
-Major uses offsets `(0, 4, 7)` and minor uses `(0, 3, 7)`. The transformer omits pitches outside 0–127. It groups equal output pitches on the same channel and origin. A 16-bit mask identifies the keys that own each tone. A repeated strike replaces its old entry before expansion. The native voice limit and oldest-voice rule still apply.
+Major uses pitch classes `(0, 2, 4, 5, 7, 9, 11)` from the root and Minor uses `(0, 2, 3, 5, 7, 8, 10)`. A fifth takes degrees `i` and `i+4`. A triad adds `i+2`. Wrap degrees into the next octave. For Auto Invert, compare root position and each upward inversion against the preceding voicing on that stream. Minimize the sum of absolute pitch changes over matching sorted voices. Break ties in favor of fewer inversions. Add Bass uses the original root minus 12. Omit pitches outside 0–127.
 
-Without the Arpeggiator, the first owner starts a tone and the last release ends it. Spread gives each held key its own interval phase and next tone index. The root starts immediately. Each deadline adds the next tone to the owner mask. Release or replacement cancels the remaining tones by strike serial.
+Without the Arpeggiator, group equal pitches on the same channel and origin with a 16-bit owner mask. The first owner starts a tone and the last release ends it. A repeated strike replaces the old key. At zero Strum, emit all tones at once. Otherwise sort by pitch in the selected direction. The first tone starts immediately. Multiply the selected interval by `abs(strum) / 100` for each later deadline. Release or replacement cancels remaining tones by serial.
 
-With the Arpeggiator, the transformer uses the complete chord instead of the Spread deadlines. It orders distinct tones by pitch and then channel. Down reverses the order. Step `n` selects `n mod count` from the current list. The earliest remaining owner supplies the velocity of a shared tone. The cursor starts at zero with the first key and clears with the last release.
+With the Arpeggiator on, use the complete chord instead of the Strum deadlines. Each layer emits its own notes. For the native 24-position cycle, let `p = (step + 24 − offset) mod 24`. Strike when `(p × hits) mod 24 < hits`. This spaces hits evenly and gives silence for zero. Only a hit advances the note cursor. A change to zero releases that layer's current strike and cancels its gate.
 
-The transformer keeps the latest bend, CC 74 and pressure for each held channel. It forwards changes at their input offsets. After a generated strike, it reapplies the current gestures before that sample sounds. This lets a pressure change during a gate gap reach the next tone. The final release clears the channel values. Note-on with velocity zero follows the note-off path.
+Read tones in strike order or sort by pitch and channel for Up and Down. The earliest remaining owner supplies a shared tone's velocity. Repeat the list by octave within MIDI range. Up Down and Down Up alternate direction without repeating the end note. Up Up Down and Down Down Up repeat the first pass before the return. Random uses a per-layer generator with a fixed initial seed for replay.
+
+The first key starts all clocks. Hold retains released keys until Hold turns off or the instrument clears the stream. A new strike on a latched key replaces its old serial. Each layer owns one current gate per stream. Pass the layer and serial through voice annotation so overlapping equal pitches get distinct voices. Release the exact serial. Ignore a gate for a stolen voice. The native voice limit and oldest-voice rule still apply.
+
+The transformer keeps the latest bend, CC 74 and pressure for each held channel. It forwards changes at their input offsets. After a generated strike, it reapplies the current gestures before that sample sounds. This lets a pressure change during a gate gap reach the next tone. A latched key keeps its final gesture values when the member channel moves to another finger. The final release clears the channel values. Note-on with velocity zero follows the note-off path.
 
 At each frame, the transformer consumes input events in order before it tests the gate and step deadlines. The last owner to release a tone at a gate deadline supplies the real Lift. This cancels the pending release for that tone. A due gate sends note-off with velocity zero before the next step. A reset at a step boundary cancels the step. A deadline at the end of a chunk belongs to offset zero of the next chunk.
 
@@ -60,21 +81,21 @@ At each frame, the transformer consumes input events in order before it tests th
 1/6    1/4   1/3   1/2   2/3   1/1   3/2   2/1
 ```
 
-The editor formats the fraction for display. The note controls emit only `PerformanceConfig`, never a floating-point note label or a timer event. The selector sets the index in that value. A double-click reset selects index 12. The editor rejects invalid indexes and free beat durations outside 50–2,000 whole milliseconds before publication.
+Rate stores either a fine grid index or a note denominator with a feel. The note selector uses `4 / denominator` beats, times `1`, `3/2` or `2/3` for Straight, Dotted or Triplet. Reduce the result before use. A direct fine selection bypasses the feel multiplier. Double-click reset selects index 12. Reject invalid indexes, unsupported denominators and free beats outside 50–2,000 whole milliseconds.
 
 Both tools use the same clock calculation. Sync uses `beatSeconds = 60 / BPM`. A nonfinite or nonpositive tempo uses 120 BPM. Free mode uses `beatSeconds = freeBeatMs / 1000` and ignores host tempo. A step lasts `sampleRate × beatSeconds × numerator / denominator` frames.
 
 Each clock starts at phase zero and advances by the reciprocal of that duration per sample. The gate deadline is `gatePercent / 100` and the step deadline is one. The first sample at or past a deadline emits the event. The clock carries the division remainder across intervals and chunk boundaries. For a constant rate, event `n` falls at `start + ceil(n × stepFrames)`, never `start + n × ceil(stepFrames)`.
 
-Each interval takes the current grid, clock mode and free duration at its start. Each arpeggio step also takes the gate and direction. A synchronized tempo change alters the increment at block entry without a phase reset. The clock admits at most one step per sample. A note tool switch, active Spread switch or active chord change ends the old outputs at offset zero. The transformer consumes releases at that offset before it rebuilds the outputs from held keys.
+Each interval takes the current duration, gate and order at its start. Each pair of positions uses one Swing value. For `s = swing / 200`, multiply the two durations by `1 + s` and `1 − s`. This preserves the pair length. A synchronized tempo change alters the increment at block entry without a phase reset. Each layer admits at most one step per sample. Process simultaneous gates before strikes in layer order. A note tool switch or active chord change ends the old outputs at offset zero. Consume releases at that offset before rebuilding from held keys.
 
 `AllNotesOff` releases the affected voices and `AllSoundOff` clears them. Both remove the corresponding keys and deadlines. Editor close releases local input alone. Reset, preset replacement, layout change and project restore clear the schedule. A compatible same-rate edit transfers the table, gestures and phase with `adoptVoicesFrom`. A stale gate must never release a newer strike.
 
-The fixed table holds at most 48 tones. Direct emission avoids a second event queue and leaves space for every release. At capacity, an active tool refuses a new key and publishes a limit flag for the editor. It still accepts releases and replacements. With both tools off, the table mirrors the held native voices, including voice theft. This lets the player enable a tool without a new key press or a change to direct playback.
+The fixed table holds at most 64 chord tones. Expand octaves by index during selection. Direct emission avoids a second event queue and leaves space for every release. At capacity, an active tool refuses a new key and publishes a limit flag for the editor. It still accepts releases and replacements. With both tools off, the table mirrors the held native voices, including voice theft. This lets the player enable a tool without a new key press or a change to direct playback.
 
 If the adapter exceeds its raw or expanded input budget, it discards the incomplete batch and clears the affected notes and schedule. It reports the overflow through the same flag. This prevents a lost note-off from leaving a permanent chord.
 
-## Compile a macro connection once
+## Compile each macro connection once
 
 `compileRuntimePreset` resolves each `MODMATRIX` pair on the worker. A `MacroRoute` is the macro form of [RuntimeModulationRoute](../../src/synth/Modulation.h) in the same ordered table of 128 routes. It uses the existing compiled curve and stores the following facts:
 
@@ -86,6 +107,8 @@ If the adapter exceeds its raw or expanded input budget, it discards the incompl
 | Range | Minimum, maximum and conversion for the target in its preset units |
 | Scope | Voice for a note destination, global for a shared clock or rack setting |
 
+The [shared curve design](route-curve-compatibility.md#use-the-same-curve-for-the-graph-and-the-sound) defines the normalized points, bend coefficients and evaluator. The editor preview and macro playback use the same evaluator.
+
 The compiler derives scope and range from the resolved destination, not from the macro number. It keeps the [pair and curve validation](../specs/MODULATION_CONNECTIONS.md#decide-what-plays), including inactive slots and inherited pairs. An unsupported current pair reports its one-based row and both endpoint IDs. A failed compile leaves the accepted processor active.
 
 `EditorEngine::setPerformance` keeps the existing gesture edges. The plug-in writes its stable DAW parameters and the desktop writes its live values. The audio thread reads normalized values in `[0,1]` at block entry. A newer automation revision wins over a delayed preset load. The feedback timer reads bounded snapshots for the macro controls and destination markers. It never drives the sound.
@@ -94,31 +117,17 @@ For input `u`, `evaluateModulationRoute` returns `weight × curve(u)`. Each dest
 
 Each migrated destination stops reading its old positional macro path in the same change. For example, `Macro:4` to `Effect 7:16` reaches Chorus Dry / Wet through one global route. It must not also reach the old Y setter as a second offset.
 
-## Use the same curve for the graph and the sound
-
-The existing [curve evaluator](../../src/synth/Modulation.cpp) already plays bends and repeated X coordinates. A graph that joins the stored points with straight lines hides the response between those points. `TransferCurve` gives the editor and audio processor one normalized form of the existing `ModulationCurve`. The compiler owns the conversion and copies the result into each route or Expression lane. The audio thread reads that fixed value without a document reference.
-
-Each populated `TransferCurve` holds a count and 2–16 ordered points `{x, y, coefficient}`. X and Y are finite in `[0,1]`. X can repeat but cannot decrease. Each finite coefficient in `[-1,1]` belongs to the outgoing segment. An absent coefficient means zero. The compiler retains the [empty curve rules](../specs/SYNTH_ENGINE.md#empty-endpoints-and-curves) before it builds a populated curve.
-
-For Glide and relative Slide, the compiler maps both axes from `[-1,1]` to `[0,1]` with `(v + 1) / 2` after Slide mode conversion. Playback maps the input once and returns `2 × y − 1` before the next route. Preset edits map back to the stored domain. This keeps the graph normalized without a second polarity conversion or a change to the stored coordinates.
-
-For a positive width, the [transfer rule](../specs/SYNTH_ENGINE.md#transfer-rule) uses `t = (x − x0) / (x1 − x0)` and `y = y0 + (y1 − y0) × t^(2^(2 × coefficient))`. Outside the point range, the nearest endpoint holds. At an exact X, the first Y wins. The following interval starts at the last Y of that run. Vertical steps and the final point retain their coefficients without an evaluation or a handle.
-
-On the message thread, `editor` samples this evaluator into `CurveModel::trace` and includes every vertical point in order. Both [ModulationPopup](../../src/ui/panels/ModulationPopup.cpp) and [ModulationEditor](../../src/ui/panels/ModulationEditor.cpp) reuse [CurveGraph](../../src/ui/components/CurveGraph.h). The graph receives a handle at each positive-width segment midpoint on the trace. Typed bend actions identify the left point, coefficient and gesture. The component needs no `synth` dependency.
-
-The existing mouse-down selects a point and retains its grab offset. Drag sends Preview. Mouse-up sends one Commit for a change. Escape sends Cancel and suppresses the later Commit. A bend drag changes the coefficient within its limits and keeps both point positions. A handle double-click commits zero, a point double-click selects it and a background double-click adds a point at the pointer.
-
-Route ends keep X fixed and Expression ends keep both coordinates fixed. A route point can meet its neighbor without crossing it. Expression edits keep the [interior point rules](../specs/PRESET_EDITING.md#change-the-preset-structure). Insert uses the midpoint X and the evaluated Y of the selected outgoing segment of positive width. A new point starts with zero curvature and the preceding point keeps its coefficient. Delete or Backspace removes one interior point and leaves the preceding coefficient on the joined segment.
-
-The editor sends a validated preview to the native route or Expression lane through a bounded snapshot. Cancel restores the accepted curve. The [structural plans](../../src/preset/Structural.cpp) add route point insertion, removal and `coef` edits on routes and Expression curves. Each edit changes owned spans in one undo step. An invalid count, stale revision or loss of unknown bytes rejects the edit and restores the accepted graph and sound.
-
 ## Keep the prepared stereo rack
 
 `RuntimeEffectChain` replaces the name `EffectRackConfig` on `RuntimePreset::effects`. It contains rack bypass, `EffectRouting` and 12 ordered `EffectSlotConfig` values. A slot has an `EffectType`, power and its typed settings, such as `ChorusConfig`. The compiler reads the active type and validates its settings. It checks the delay storage budget before `EffectRack` allocates histories off the audio thread.
 
 The processor owns the rack and three `StereoBlock` buses. Source and filter sends join before the per-voice output gains. The rack borrows four distinct channel buffers for FX 1 and FX 2, a frame count and tempo. Dry stays outside the rack.
 
-The rack processes slots 1–6 first. In Mixed, it adds FX 1 to FX 2 and clears FX 1 before slots 7–12. Parallel keeps the lanes separate. Rack bypass returns both lane inputs unchanged. The processor sums the resulting lanes with Dry, then applies Preset Level and Master.
+The rack processes slots 1–6 first. In Mixed, it adds FX 1 to FX 2 and clears FX 1 before slots 7–12. Parallel keeps the lanes separate. Rack bypass returns both lane inputs unchanged. The processor sums the resulting lanes with Dry. Performance Audio Effects process this stereo sum before Preset Level and Master.
+
+The worker resolves the four pad assignments into a separate ordered set of typed settings in `RuntimeEffectChain`. `EffectRack` reuses its native processors in row order. The four assignments never occupy preset slots or change the lane routing. A pad acts while the module is on and the pad has contact or a latched value. Release without Hold, loss of capture or editor close ends temporary contact. A held pad keeps its last coordinates until Hold turns off. Changing the view never changes the signal path.
+
+Each supported assignment needs two named parameter mappings, finite ranges and a prepared storage budget. A missing mapping disables the choice. A rejected change leaves the accepted assignment active. The reference labels identify the controls, not an algorithm match.
 
 Live updates carry the accepted generation, slot index, expected type, parameter and finite value in preset units. The message thread publishes a fixed snapshot of active previews through the [triple buffer pattern](../../src/synth/LiveOutput.h). The audio thread reads it at block entry and combines each base with the live routes before the affected span. It uses the existing `setChorus` and `setBigReverbMix` paths and the Utility ramps. It finishes the previous span before a mid-block value change or reset. This keeps the new setting out of earlier samples.
 
@@ -138,7 +147,7 @@ Each A/B pair records the fixture ID, build and reference identities, preset and
 
 | Evidence | Comparison |
 | --- | --- |
-| MIDI | Exact input and scheduled absolute frame, kind, key, channel, origin, velocity, controller and value. Name the first missing, extra or different event. |
+| MIDI | Exact input and scheduled absolute frame, kind, key, channel, origin, velocity, controller and value. Keep the native layer and serial for diagnosis. Name the first missing, extra or different event. |
 | Parameters | Requested ID, normalized value, block frame, observed ID and readback. Check the UUID and changed preset fields separately. Map X and Y to [Synth Macro 4 and 5](../specs/PRESET_FORMAT.md#public-parameters). |
 | Audio | Finite stereo output, onset, peak, RMS, side RMS and release tail for control and changed runs. Apply the [differential limits](differential-parity.md#decide-the-case-outcome) and record the first failed metric. |
 
@@ -158,11 +167,13 @@ C  Stereo rack ─────────┘
 
 Branch `synth/performance-notes`. Add the transformer, shared settings, editor actions, adapter inputs and project restore.
 
-The fixture uses 48 kHz, 120 BPM, major chords, ascending eighth notes and a 50% gate. A strike on key 60 at frame 511 uses channel 2 and velocity 96. Notes 60, 64 and 67 start at frames 511, 12,511 and 24,511. The first release falls at 6,511. A tempo change to 60 BPM at 6,511 moves the second strike to 18,511.
+The fixture uses 48 kHz, 120 BPM, C Major, Triad, no bass or inversion, Layer 1 only, 24 Hits, Up, straight eighth notes and a 50% gate. A strike on key 60 at frame 511 uses channel 2 and velocity 96. Notes 60, 64 and 67 start at frames 511, 12,511 and 24,511. The first release falls at 6,511. A tempo change to 60 BPM at 6,511 moves the second strike to 18,511.
 
 The synth, host and plug-in tests repeat the timeline across splits at 511, 512 and 513. They cover simultaneous releases, channel expression during gaps, shared tones, overload, reset, bypass, a live swap and old project restore.
 
-The fine-grid A/B fixture uses 1/128 beat at 48 kHz and 120 BPM. Spread starts the triad at relative frames 0, 188 and 375. The Arpeggiator adds steps at 563 and 750. At frame 375, a change to 60 BPM moves the next synchronized strike to 750. The free control uses 500 ms per beat and keeps the strike at 563. An early key release at 187 cancels both later Spread tones.
+The fine-grid A/B fixture uses 1/128 beat at 48 kHz and 120 BPM. Full Strum starts the triad at relative frames 0, 188 and 375. The Arpeggiator adds steps at 563 and 750. At frame 375, a change to 60 BPM moves the next synchronized strike to 750. The free control uses 500 ms per beat and keeps the strike at 563. An early key release at 187 cancels both later Strum tones.
+
+Basic Triplets gives Layer 1 strikes at 0, 8,000 and 16,000. Set Layer 2 to 12 Hits with Offset 1. Its straight sixteenth positions give strikes at 6,000 and 18,000. Layer 3 stays silent. Repeat with equal pitches and coincident strikes. Check independent gate releases, zero Hits, Hold, Swing and restored settings. Compare the selected layer and ring in both editors before and after collapse. Verify that no view action changes an event.
 
 ### Slice B: Macro routes
 
@@ -170,11 +181,11 @@ Branch `synth/performance-macros`. Replace positional reads with the compiled re
 
 The curve A/B fixture holds Macro 1 at 0.5 on a Source Level route with unit weight and zero base. The straight identity control gives 0.5. A left coefficient of 0.5 gives 0.25. The trace, destination snapshot, saved coefficient and stereo level must agree with each shape. A step through `(0.5,0.25)` and `(0.5,0.75)` gives 0.25 at the tie and starts the next interval at 0.75.
 
-The editor tests cover drag, Escape, double-click insertion, handle reset, Delete, undo and reopen. A seventeenth point, an endpoint deletion and an unsafe byte replacement must leave the document unchanged. Both native players must render the same edited curve.
-
 ### Slice C: Stereo rack
 
 Branch `synth/performance-effects`. Reuse the typed chain and add continuous updates to the prepared rack. An asymmetric stereo impulse distinguishes channel exchange from a gain change. A mute in slot 7 cuts FX 1 in Mixed and preserves it in Parallel. Dry must match in both cases. A live mix change during a tail, cancel, reset, stale update and failed storage plan exercise the state transitions.
+
+Compare a bypassed performance pad with direct playback. Apply Filter while Reverb stays held. Switch between Single and Multi and verify the same stereo samples. Release Filter, clear Reverb Hold and compare the twelve original slot settings and exact preset bytes.
 
 ### Slice D: Combined performance and reference replay
 
@@ -182,4 +193,4 @@ Branch `test/performance-replay`. A held triad drives the two macro cases throug
 
 ## Not in this phase
 
-The note tools play the native instrument. MIDI export, a pattern editor, extra DAW automation IDs and new `.equatorpreset` fields are outside this phase. The existing effect and modulation specifications own new algorithms and destination coverage. The Solstice VST3 never hosts Studio Player. All native processing uses original Solstice code.
+The note tools play the native instrument. MIDI export, a pattern editor, extra DAW automation IDs and new `.equatorpreset` fields are outside this phase. The existing effect and modulation specifications own new algorithms and destination coverage beyond the named pairs. The Solstice VST3 never hosts Studio Player. All native processing uses original Solstice code.

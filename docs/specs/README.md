@@ -8,13 +8,15 @@ Solstice is a Windows desktop application with MIT code and JUCE 8 binaries unde
 
 [Editor interface](EDITOR_UI.md) describes the workspaces and the native controls that you use to shape a preset. It shows where to find each group of controls as you move between views.
 
+The [MPE gesture connections](EDITOR_UI.md#connect-an-mpe-gesture) and [transfer curves](EDITOR_UI.md#edit-a-transfer-curve) belong to the core editor. The desktop application and Solstice VST3 use the [same dialog and route edits](../design/route-curve-compatibility.md#shared-editor-follow-up).
+
 [Tooltips and context help](HELP.md) explain what each control changes, why some actions are unavailable, and what you can do on the current page.
 
 [VST3 auditioning](VST3_HOST.md) describes how Solstice loads the patched plugin, plays a preset, and updates the sound as you edit.
 
 [Solstice synth engine](SYNTH_ENGINE.md) describes the independent source, routing, modulation, MPE, and effect path. It also owns measured comparison with Equator2.
 
-[Performance layers](PERFORMANCE.md) describes how Smart Chords, the Arpeggiator, macros and stereo effects work together in the desktop application and Solstice VST3.
+[Performance layers](PERFORMANCE.md) describes Smart Chords, the Multi-Layer Arpeggiator, macros and Audio Effects in the shared desktop and VST3 editor.
 
 [Note and Multi-mod sources](MODULATION_SOURCES.md) defines Keytracking, Note On Randomise, Multi-mod and Note On Flip Flop playback.
 

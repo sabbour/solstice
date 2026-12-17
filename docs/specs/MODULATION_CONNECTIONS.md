@@ -92,6 +92,8 @@ The matrix shows `100 × weight × scale` percent. The scale is 0.5 for source C
 
 ### Combine routes and notes
 
+The [gesture connections](EDITOR_UI.md#connect-an-mpe-gesture) use the same ordered routes as the matrix. Each `Press N:0` lane from 1 to 4 must drive `Amp Envelope:4` and `Filter 1:0`. The [shared editor tests](../design/route-curve-compatibility.md#shared-editor-tests) cover both destinations on two member channels.
+
 At each sample, events at the same offset keep input order. A new strike captures the note values once for all six slots. Each voice reads its own Expression, envelopes, triggered lanes and note values. Inputs to a lane take effect before its output feeds another route. The current position supplies one value to all consumers before the clock advances.
 
 For each destination, the engine starts from the stored base, not the last sample. It sums signed offsets in file order without a limit on each addition. [Keytracking Scale and limits](MODULATION_SOURCES.md#apply-a-connection) act on the sum and result, respectively. The engine limits the result to the destination range before conversion to sound units. A base of 0.8 plus 0.4 minus 0.3 gives 0.9, not 0.7. This includes mixed macro and note inputs.
