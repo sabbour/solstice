@@ -15,6 +15,7 @@ CONTROL_TYPES = {
     "Crop handle",
     "Curve selector",
     "Diagram tile",
+    "Disclosure button",
     "Draggable value",
     "Drop target",
     "Drag handle",

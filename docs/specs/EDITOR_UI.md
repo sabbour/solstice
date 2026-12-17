@@ -1077,13 +1077,21 @@ These rows apply under `SYNTH`, `ROUTING`, and `EFFECTS`. A normal fixture uses 
 | Lower workspace | Expression | Modulation/Expression curves | Center | 1–5 | Expression curve | Editable graph |
 | Lower workspace | Matrix | Modulation/Matrix | Center | — | Search connections | Search field |
 | Lower workspace | Matrix | Modulation/Matrix | Center | Each group | `SOURCE` | Disclosure button |
-| Lower workspace | Matrix | Modulation/Matrix | Center | Each connection | `TRANSFER FUNCTION` | Curve preview and `Edit` button |
+| Lower workspace | Matrix | Modulation/Matrix | Center | Each connection | `TRANSFER FUNCTION` | Read-only graph |
+| Lower workspace | Matrix | Modulation/Matrix | Center | Each connection | `Edit` | Button |
 | Lower workspace | Matrix | Modulation/Matrix | Center | Each connection | `DESTINATION` | Selector |
 | Lower workspace | Matrix | Modulation/Matrix | Center | Each connection | `AMOUNT` | Bipolar slider |
 | Lower workspace | Matrix | Modulation/Matrix | Center | Each connection | `DELETE` | Button |
-| Lower workspace | Matrix | Modulation/Add connection | Center | — | `No Modulation`, `No Destination` | Selectors |
+| Lower workspace | Matrix | Modulation/Add connection | Center | — | `No Modulation` | Selector |
+| Lower workspace | Matrix | Modulation/Add connection | Center | — | `No Destination` | Selector |
 | Lower workspace | Matrix | Modulation/Add connection | Center | — | `ADD NEW CONNECTION` | Button |
-| Lower workspace | Matrix | Modulation/Transfer function | Center | Open route | Transfer function | Graph, Reset, Copy, Export, Import, Collapse and Close |
+| Lower workspace | Matrix | Modulation/Transfer function | Center | Open route | Transfer function | Editable graph |
+| Lower workspace | Matrix | Modulation/Transfer function | Center | Open route | `Reset curve` | Icon button |
+| Lower workspace | Matrix | Modulation/Transfer function | Center | Open route | `Copy curve` | Icon button |
+| Lower workspace | Matrix | Modulation/Transfer function | Center | Open route | `Export curve` | Icon button |
+| Lower workspace | Matrix | Modulation/Transfer function | Center | Open route | `Import curve` | Icon button |
+| Lower workspace | Matrix | Modulation/Transfer function | Center | Open route | Collapse | Icon button |
+| Lower workspace | Matrix | Modulation/Transfer function | Center | Open route | Close | Icon button |
 | Lower workspace | Normal | Math and Random/Tabs | Right | — | `MATH 1` | Source tab |
 | Lower workspace | Normal | Math and Random/Tabs | Right | — | `MATH 2` | Source tab |
 | Lower workspace | Normal | Math and Random/Tabs | Right | — | `MATH 3` | Source tab |
