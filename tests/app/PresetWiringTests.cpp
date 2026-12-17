@@ -1778,6 +1778,87 @@ TEST_CASE("a route curve reset is one undo step and the copy text holds the curv
     CHECK(*session.document()->bytes() == bent);
 }
 
+TEST_CASE("route point drags, insertions, and deletions are one undo step each, and a vertical step survives a save")
+{
+    TestDirectory directory;
+    app::PresetSession session;
+    app::PresetHistory history;
+    auto editor = app::makeEditorViewState();
+    std::vector<std::shared_ptr<const preset::PresetDocument>> sent;
+    app::PresetWiring wiring(session, editor, std::make_unique<NativeEditorEngine>(sent));
+    REQUIRE(wiring.addConnection("LFO 1:0", "Filter 1:0", wiring.documentGeneration()).changed);
+    history.observe(session);
+    const auto index = session.document()->connections().size() - 1;
+    const auto straight = *session.document()->bytes();
+
+    REQUIRE(wiring.connectionNodeAdd(index, session.revision(), 0.5, 0.25).changed);
+    history.observe(session);
+    const auto one = *session.document()->bytes();
+    REQUIRE(wiring.connectionNodeAdd(index, session.revision(), 0.75, 0.75).changed);
+    history.observe(session);
+    const auto two = *session.document()->bytes();
+    // Drag the second inner point onto the input of the first to make a vertical step.
+    REQUIRE(wiring.connectionNode(index, session.revision(), 2, 0.5, 0.75).changed);
+    history.observe(session);
+    const auto step = *session.document()->bytes();
+    REQUIRE(wiring.connectionNodeAdd(index, session.revision(), 0.25, 0.5).changed);
+    history.observe(session);
+    REQUIRE(wiring.connectionNodeRemove(index, session.revision(), 1).changed);
+    history.observe(session);
+
+    REQUIRE(history.undo(session).ok);
+    REQUIRE(history.undo(session).ok);
+    CHECK(*session.document()->bytes() == step);
+    REQUIRE(history.undo(session).ok);
+    CHECK(*session.document()->bytes() == two);
+    REQUIRE(history.undo(session).ok);
+    CHECK(*session.document()->bytes() == one);
+    REQUIRE(history.undo(session).ok);
+    CHECK(*session.document()->bytes() == straight);
+    for (int redo = 0; redo < 3; ++redo)
+        REQUIRE(history.redo(session).ok);
+    CHECK(*session.document()->bytes() == step);
+
+    const auto file = directory.path() / "step.equatorpreset";
+    REQUIRE(session.saveAs(file, false).ok);
+    const auto saved = *session.document()->bytes();
+    app::PresetSession reopened;
+    REQUIRE(reopened.open(file).ok);
+    CHECK(*reopened.document()->bytes() == saved);
+    std::vector<ui::GraphPoint> points;
+    std::vector<double> bends;
+    for (const auto& node : reopened.document()->connections()[index].nodes)
+    {
+        points.push_back({ std::stod(node.x.value), std::stod(node.y.value) });
+        bends.push_back(node.coef ? std::stod(node.coef->value) : 0.0);
+    }
+    REQUIRE(points.size() == 4);
+    CHECK(points[1].x == points[2].x);
+    // The first point at the tie gives the output. The next segment starts from the last point.
+    CHECK(editor::curveOutput(points, bends, 0.5).value_or(-1.0) == doctest::Approx(0.25));
+    CHECK(editor::curveOutput(points, bends, 0.5001).value_or(-1.0) == doctest::Approx(0.75).epsilon(0.001));
+}
+
+TEST_CASE("Escape on an Expression point drag writes nothing and plays nothing new")
+{
+    app::PresetSession session;
+    auto editor = app::makeEditorViewState();
+    std::vector<std::shared_ptr<const preset::PresetDocument>> sent;
+    app::PresetWiring wiring(session, editor, std::make_unique<NativeEditorEngine>(sent));
+    ui::NodeEvent node { "expression.PRESS0", -1, ui::ControlGesture::Commit, { 0.5, 0.25 }, ui::NodeChange::Add };
+    REQUIRE(wiring.synth(node).changed);
+    const auto before = *session.document()->bytes();
+    const auto revision = session.revision();
+    const auto sentBefore = sent.size();
+
+    node = { "expression.PRESS0", 1, ui::ControlGesture::Cancel, { 0.75, 0.5 }, ui::NodeChange::Move };
+    CHECK(wiring.synth(node).ok());
+    CHECK_FALSE(wiring.synth(node).changed);
+    CHECK(*session.document()->bytes() == before);
+    CHECK(session.revision() == revision);
+    CHECK(sent.size() == sentBefore);
+}
+
 TEST_CASE("an Expression curve bend writes the point coef and the editor trace comes from the synth evaluator")
 {
     app::PresetSession session;
