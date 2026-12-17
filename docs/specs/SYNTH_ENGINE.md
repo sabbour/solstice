@@ -257,7 +257,9 @@ The runtime effect rack processes Bitcrusher, Simple Distortion, five-band EQ, C
 
 Bitcrusher and Simple Distortion use the [Source Level curve](FIELD_VALUES.md#sources) for Level. Bitcrusher applies Drive, Crush, and Tone at the rate that Reduce sets. It holds each result until the next tick. Level scales the wet signal before the Dry / Wet mix. Simple Distortion sets level after the Dry / Wet mix.
 
-The EQ uses the documented frequency, Q, and gain mappings for its five bands. All three band types use a peak response, as in Equator2. Solstice keeps the stored band type. Filter applies the shared filter responses and its Dry / Wet value.
+The EQ uses the documented frequency, Q, and gain mappings for its five bands. All three band types use a peak response, as in Equator2. Solstice keeps the stored band type.
+
+The Filter effect runs continuously across notes. It applies Tone before or after the selected filter and then mixes the result with the dry input. The Comb filter adds a delayed signal to the input. Comb Mix controls its level and polarity. At zero, the comb passes the input unchanged. Comb Delay spans 0.2 to 20 ms, plus one sample for the return path.
 
 Compressor measures the absolute value of the stereo average before In Gain. Attack and Release control how fast the detector follows this level down to the Threshold floor. Ratio sets the gain reduction for both channels. The wet signal includes In Gain, gain reduction, Out Gain, and soft clipping. Dry / Wet blends this signal with the original input. Each slot keeps its detector level across blocks. Reset restores the initial level.
 

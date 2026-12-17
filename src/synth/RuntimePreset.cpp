@@ -1303,6 +1303,13 @@ void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
                 slot.filter.filter = compileFilter (
                     parameters, prefix + "Filter ", 7.0, 1.0, 0.0);
                 slot.filter.filter.enabled = true;
+                slot.filter.filter.combDelaySeconds = 0.0002 + 0.0198 * unit ("Filter Comb Delay", 0.5);
+                const auto toneFrequency = [] (double value)
+                {
+                    return 10.0 * std::pow (1185.93, std::pow (value, 1.620145));
+                };
+                slot.filter.filter.toneHighpassHz = toneFrequency (unit ("Filter Tone HPF", 0.0));
+                slot.filter.filter.toneLowpassHz = toneFrequency (unit ("Filter Tone LPF", 1.0));
                 slot.filter.dryWet = unit ("Filter Dry / Wet", 1.0);
                 break;
             }
