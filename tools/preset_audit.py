@@ -2,14 +2,13 @@
 
 import argparse
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 import json
 import math
 import os
 from pathlib import Path
 import re
 import subprocess
-
-from schema.survey_structures import elements, form
 
 
 EFFECTS = ("Empty", "Bitcrusher", "Simple Distortion", "Equalizer", "Chorus", "Simple Delay",
@@ -32,56 +31,44 @@ def family(field):
     return re.sub(r" \d+(?=:| |$)", "", field, count=1)
 
 
-def parser_detail(row):
-    # The native parser gives the rejection code. Locate the token without copying it.
-    code = row["error"].partition(":")[2]
-    if code not in ("invalid-number", "invalid-param", "duplicate-param"):
-        return
-    route = 0
-    parameters = set()
-    try:
-        for parents, name, attrs, _ in elements(Path(row["path"]).read_text(encoding="utf-8-sig")):
-            if name == "PARAM":
-                missing = "id" not in attrs or "value" not in attrs
-                if code == "invalid-param" and missing:
-                    return {"field": attrs.get("id", "PARAM"), "token": "missing value" if "id" in attrs else "missing id"}
-                if code == "duplicate-param" and not missing:
-                    if attrs["id"] in parameters:
-                        return {"field": attrs["id"], "token": "duplicate id"}
-                    parameters.add(attrs["id"])
-                fields = {"value": attrs.get("id", "PARAM")}
-            elif name == "CONNECTION" and "MODMATRIX" in parents:
-                route += 1
-                connection = {"route": route, "source": attrs.get("source"), "destination": attrs.get("dest")}
-                fields = {"weight": "weight"}
-            elif name == "NODE":
-                fields = {key: key for key in ("x", "y", "coef")}
-            else:
-                continue
-            if code != "invalid-number":
-                continue
-            for key, field in fields.items():
-                if key in attrs and not re.fullmatch(r"-?[0-9]+(?:\.[0-9]+)?", attrs[key]):
-                    result = {"field": field, "token": form(attrs[key])}
-                    if "MODMATRIX" in parents and route:
-                        result.update(connection)
-                    return result
-    except (ValueError, OSError):
-        return
+def evidence_error(row):
+    if row.get("uneditedSaveExact") is not True:
+        return "save:byte-change" if row.get("uneditedSaveExact") is False else "save:missing"
+    if row.get("compiled") is not True:
+        return "compile:missing"
+    if row.get("renderFrames") != 96000:
+        return "render:incomplete"
+    if row.get("renderFinite") is not True:
+        return "render:non-finite" if row.get("renderFinite") is False else "render:incomplete"
+    metrics = [row.get(key) for key in ("renderRms", "peakLeft", "peakRight")]
+    if not all(type(value) in (int, float) for value in metrics):
+        return "render:incomplete"
+    if not all(math.isfinite(value) for value in metrics):
+        return "render:non-finite"
+    rms, left, right = metrics
+    if rms <= 0 or min(left, right) < 0 or max(left, right) <= 0:
+        return "render:inaudible"
+    if row.get("name") == "Big Trance Stack":
+        if row.get("saveBytesIdentical") is not True:
+            return "save:reopen"
+        if min(left, right) <= 1 / 32768:
+            return "render:inaudible"
+    if row.get("name") == "Hybrid Bass" and max(left, right) <= 1 / 32768:
+        return "render:inaudible"
 
 
 def cause(d):
     error = d["error"]
     field = d.get("field", "")
-    if "token" in d:
-        return f"parser {error.split(':')[-1]}: {d['token']}"
-    if error == "route":
+    if error in ("route", "modulation-rule"):
         if field == "source":
             return "route source: " + family(d["source"])
         if field == "dest":
             return "route destination: " + family(d["destination"])
-        if field == "pair":
-            return f"live route: {family(d['source'])} -> {family(d['destinationField'])}"
+        if field in ("pair", "") and "route" in d:
+            destination = d.get("destinationField", d["destination"])
+            label = "live route" if error == "route" else "modulation setting"
+            return f"{label}: {family(d['source'])} -> {family(destination)}"
         return "route field: " + family(field)
     if error == "envelope" or (error == "curve" and field.startswith("Amp Envelope ")):
         return f"envelope: {field}"
@@ -112,26 +99,16 @@ def counts(rows):
     return {"total": len(rows), **{k: totals[k] for k in ("pass", "fail", "unsupported")}}
 
 
-def report(rows):
+def report(rows, expected_count=None, baseline=None):
+    if not rows or (expected_count is not None and len(rows) != expected_count):
+        raise ValueError(f"Expected {expected_count or 'at least one'} paths, got {len(rows)}")
+    if len({row["path"].casefold() for row in rows}) != len(rows):
+        raise ValueError("Duplicate preset path")
     groups = defaultdict(list)
     rows.sort(key=lambda row: row["path"])
     for row in rows:
-        if row.get("name") == "Big Trance Stack":
-            render = row.get("nativeRender")
-            valid_render = (
-                isinstance(render, dict)
-                and render.get("finite") is True
-                and isinstance(render.get("peakLeft"), (int, float))
-                and isinstance(render.get("peakRight"), (int, float))
-                and math.isfinite(render["peakLeft"])
-                and math.isfinite(render["peakRight"])
-                and render["peakLeft"] > 1 / 32768
-                and render["peakRight"] > 1 / 32768
-            )
-            if row.get("saveBytesIdentical") is not True or not valid_render:
-                row["error"] = "installed-check:incomplete"
-        if "error" in row and (detail := parser_detail(row)):
-            row["first"] = {"error": row["error"], **detail}
+        if "first" not in row and "error" not in row and (error := evidence_error(row)):
+            row["error"] = error
         for key in ("first", "anchor"):
             if key in row:
                 detail = row[key]
@@ -147,6 +124,17 @@ def report(rows):
         else:
             row["status"] = "pass"
     summary = {"counts": counts(rows), "withoutTemplates": counts([r for r in rows if r["library"] != "Templates"])}
+    if baseline is not None:
+        previous = {row["path"]: row for row in baseline["presets"]}
+        if len(previous) != len(baseline["presets"]) or previous.keys() != {row["path"] for row in rows}:
+            raise ValueError("The installed paths differ from the baseline")
+        for row in rows:
+            old = previous[row["path"]]
+            if old.get("sha256") and old["sha256"] != row.get("sha256"):
+                raise ValueError(f"Preset bytes differ from the baseline: {row['path']}")
+            row["previousStatus"] = old["status"]
+        summary["transitions"] = dict(Counter(
+            f"{row['previousStatus']} -> {row['status']}" for row in rows))
     for key in ("library", "format"):
         summary[key] = {name: counts([r for r in rows if r[key] == name])
                         for name in sorted({r[key] for r in rows})}
@@ -163,7 +151,11 @@ def example(row, key):
         text += f" route {detail['route']}: `{detail['source']}` to `{detail['destination']}`"
         if "destinationField" in detail:
             text += f" ({detail['destinationField']})"
-    if "field" in detail and ("route" not in detail or "token" in detail):
+    if "offset" in row:
+        text += f" at byte {row['offset']}"
+        if "field" in row:
+            text += " " + row["field"]
+    if "field" in detail and "route" not in detail:
         text += " " + detail["field"]
         if "value" in detail:
             text += " = " + detail["value"]
@@ -176,12 +168,15 @@ def example(row, key):
 
 def markdown(data):
     lines = ["# Native preset compatibility", "",
-             "Each file contributes one result. Pass means the compiler, unedited save, and asset resolution "
-             "passed. The Flanger row also records native render evidence.", "",
+             "Each path counts once. A pass requires exact unedited bytes, successful compilation, all active assets, "
+             "and 96,000 finite stereo frames with positive peak and RMS.", "",
              "| Library or format | Files | Pass | Fail | Unsupported |", "|---|---:|---:|---:|---:|"]
     for name, totals in [("All", data["counts"]), ("Factory and Soundpacks", data["withoutTemplates"]),
                          *data["library"].items(), *data["format"].items()]:
         lines.append(f"| {name} | {totals['total']} | {totals['pass']} | {totals['fail']} | {totals['unsupported']} |")
+    if "transitions" in data:
+        lines += ["", "## Changes from the baseline", "", "| Result | Paths |", "|---|---:|"]
+        lines.extend(f"| {result} | {count} |" for result, count in sorted(data["transitions"].items()))
     lines += ["", "## First failures", "", "| Cause | Files | Example |", "|---|---:|---|"]
     for group in data["causes"]:
         lines.append(f"| {group['cause']} | {group['count']} | {example(group['examples'][0], 'first')} |")
@@ -205,9 +200,9 @@ def markdown(data):
     return "\n".join(lines) + "\n"
 
 
-def write_reports(folder):
+def write_reports(folder, expected_count=None, baseline=None):
     with (folder / "presets.jsonl").open(encoding="utf-8") as records:
-        data = report([json.loads(line) for line in records])
+        data = report([json.loads(line) for line in records], expected_count, baseline)
     (folder / "report.json").write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (folder / "report.md").write_text(markdown(data), encoding="utf-8")
     print(folder, data["counts"])
@@ -217,6 +212,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--preset", choices=("x64-release", "x64-debug"), default="x64-release")
     parser.add_argument("--render-name", help="audit one installed preset by exact name")
+    parser.add_argument("--expect-count", type=int, help="require this many distinct installed paths")
+    parser.add_argument("--baseline", type=Path, help="compare the same paths with a previous report.json")
+    parser.add_argument("--jobs", type=int, default=1, help="split a full scan across native processes")
     arguments = parser.parse_args()
     build = Path(__file__).resolve().parents[1] / "build" / arguments.preset
     folder = build / "preset-audit"
@@ -225,7 +223,24 @@ if __name__ == "__main__":
     environment.pop("SOLSTICE_PRESET_AUDIT_RENDER_NAME", None)
     if arguments.render_name:
         environment["SOLSTICE_PRESET_AUDIT_RENDER_NAME"] = arguments.render_name
-    subprocess.run(
-        [build / "tests" / "editor" / "solstice_tests_preset_audit.exe"],
-        cwd=folder, env=environment, check=True)
-    write_reports(folder)
+    if arguments.jobs < 1:
+        parser.error("--jobs must be positive")
+    if arguments.jobs > 1 and (arguments.render_name or environment.get("SOLSTICE_PRESET_AUDIT_FILTER")):
+        parser.error("Use one job for a filtered audit")
+    baseline = json.loads(arguments.baseline.read_text(encoding="utf-8")) if arguments.baseline else None
+
+    def run(job):
+        output = folder if arguments.jobs == 1 else folder / f"job-{job}"
+        output.mkdir(exist_ok=True)
+        env = dict(environment, SOLSTICE_PRESET_AUDIT_JOBS=str(arguments.jobs), SOLSTICE_PRESET_AUDIT_JOB=str(job))
+        subprocess.run([build / "tests" / "editor" / "solstice_tests_preset_audit.exe"],
+                       cwd=output, env=env, check=True)
+        return output / "presets.jsonl"
+
+    with ThreadPoolExecutor(max_workers=arguments.jobs) as pool:
+        parts = list(pool.map(run, range(arguments.jobs)))
+    if arguments.jobs > 1:
+        with (folder / "presets.jsonl").open("wb") as records:
+            for part in parts:
+                records.write(part.read_bytes())
+    write_reports(folder, arguments.expect_count, baseline)

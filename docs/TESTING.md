@@ -130,9 +130,11 @@ The report status is `pass` only when every prerequisite, every test, and both d
 
 ## Audit the installed presets
 
-A frozen fixture proves one generated preset. The installed audit proves the native path on the real Factory Library and Soundpacks under Public Documents. `python tools\preset_audit.py` builds the `solstice_tests_preset_audit` runner and scans every file.
+A frozen fixture proves one generated preset. The installed audit proves the native path on the real Factory Library and Soundpacks under Public Documents. [Build the native runner](../CONTRIBUTING.md#local-preset-compatibility), then run `python tools\preset_audit.py`.
 
-For each file, the audit upgrades an older format in memory and compiles the preset. It resolves each active asset and compares an unedited save with the original bytes in memory. Then it renders through note release and requires finite, audible stereo output. A file passes only when every stage passes. A later failure in the same file stays a failure. The audit never writes to an installed file.
+The audit upgrades older formats in memory. It compares the clean session bytes and digest with the installed file before compilation and active asset resolution. The audit never writes to an installed file.
+
+The native processor plays MIDI note 60 at velocity 100 on channel 1 at 48 kHz. Note-off occurs at frame 48,000. The audit measures 96,000 stereo frames, including the last 256 frames of the release. Every sample must be finite. The peak and RMS must exceed zero. The report rejects incomplete results and keeps the first failure for each path.
 
 An effect issue names the installed presets that must pass, such as **Big Trance Stack** for Phaser and **Sychronized** for Flanger. `--render-name` audits one exact name. The audit counts files, not unique names. The [audit summary](../test-data/equator2-2.0.11/evidence/preset-audit.md) records the first failures by cause.
 

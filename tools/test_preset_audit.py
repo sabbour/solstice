@@ -1,10 +1,14 @@
 import unittest
-from unittest.mock import patch
 
 import preset_audit
 
 
 class PresetAuditTests(unittest.TestCase):
+    def rendered(self, path="Current"):
+        return {"path": path, "format": "2.0.11", "library": "Factory", "compiled": True,
+                "uneditedSaveExact": True, "renderFrames": 96000, "renderFinite": True,
+                "renderRms": 0.0000295, "peakLeft": 0.2, "peakRight": 0.1}
+
     def test_random_sources_group_across_slots_and_formats(self):
         def row(name, route, source, dest, version):
             return {"name": name, "path": name, "format": version, "library": "Factory",
@@ -27,28 +31,71 @@ class PresetAuditTests(unittest.TestCase):
                        "source": "Macro:0", "destination": "Source 1:1"},
              "anchor": {"source": "Macro:4", "destination": "Effect 7:3", "route": 38, "effectType": "5.0"}},
             {"library": "Soundpacks", "format": "1.9.0", "path": "Old", "error": "upgrade:unsupported-version"},
-            {"library": "Factory", "format": "2.0.11", "path": "Current"},
+            self.rendered(),
         ])
         self.assertEqual(data["counts"], {"total": 3, "pass": 1, "fail": 1, "unsupported": 1})
         self.assertEqual(data["causes"][0]["cause"], "route curve: unsupported-coefficient")
         self.assertIn("`Effect 7:3` / Simple Delay: no route diagnostic", preset_audit.markdown(data))
 
-    def test_parser_diagnostic_locates_the_route_without_copying_the_token(self):
-        text = ('<MODMATRIX><CONNECTION source="Macro:1" dest="Source 1:2" weight="1.0"/>'
-                '<CONNECTION source="Macro:2" dest="Source 3:2" weight="2.5e-6"/></MODMATRIX>')
-        with patch.object(preset_audit.Path, "read_text", return_value=text):
-            detail = preset_audit.parser_detail({"error": "upgrade:invalid-number", "path": "old"})
-        self.assertEqual(detail, {"field": "weight", "token": "exponent", "route": 2,
-                                  "source": "Macro:2", "destination": "Source 3:2"})
+    def test_report_uses_the_native_error_after_a_repaired_record(self):
+        row = {"library": "Factory", "format": "2.0.9", "path": "old",
+               "error": "upgrade:invalid-number", "offset": 321, "field": "Later field"}
+        text = preset_audit.markdown(preset_audit.report([row]))
+        self.assertIn("upgrade:invalid-number", text)
+        self.assertIn("at byte 321 Later field", text)
+
+    def test_counts_paths_and_rejects_partial_or_duplicate_runs(self):
+        rows = [dict(self.rendered(path), name="Bass") for path in ("MPE", "Standard")]
+        self.assertEqual(preset_audit.report(rows, 2)["counts"]["pass"], 2)
+        for records in ([], rows[:1], [rows[0], dict(rows[0], path="mpe")]):
+            with self.assertRaises(ValueError):
+                preset_audit.report(records, 2)
+
+    def test_comparison_detects_lost_passes_and_replaced_files(self):
+        baseline = {"presets": [{"path": "MPE", "status": "pass"}, {"path": "Standard", "status": "fail"}]}
+        rows = [self.rendered("Standard"), dict(self.rendered("MPE"), renderRms=0)]
+        data = preset_audit.report(rows, baseline=baseline)
+        self.assertEqual(data["transitions"], {"fail -> pass": 1, "pass -> fail": 1})
+        self.assertIn("| pass -> fail | 1 |", preset_audit.markdown(data))
+        with self.assertRaises(ValueError):
+            preset_audit.report([self.rendered("MPE"), self.rendered("Other")], baseline=baseline)
+        baseline["presets"][0]["sha256"] = "original"
+        with self.assertRaisesRegex(ValueError, "Preset bytes differ"):
+            preset_audit.report([dict(self.rendered("MPE"), sha256="changed"), self.rendered("Standard")],
+                                baseline=baseline)
+
+    def test_positive_audio_needs_a_full_finite_render_and_exact_bytes(self):
+        for change, error in [
+            ({"uneditedSaveExact": False}, "save:byte-change"),
+            ({"compiled": False}, "compile:missing"),
+            ({"renderFrames": 95999}, "render:incomplete"),
+            ({"renderFinite": False}, "render:non-finite"),
+            ({"peakRight": float("inf")}, "render:non-finite"),
+            ({"renderRms": float("nan")}, "render:non-finite"),
+            ({"renderRms": 0}, "render:inaudible"),
+            ({"peakLeft": 0, "peakRight": 0}, "render:inaudible"),
+        ]:
+            with self.subTest(change=change):
+                result = preset_audit.report([{**self.rendered(), **change}])
+                self.assertEqual(result["causes"][0]["cause"], error)
+        for key in ("renderFrames", "renderRms", "peakLeft", "peakRight", "renderFinite",
+                    "compiled", "uneditedSaveExact"):
+            row = self.rendered()
+            del row[key]
+            self.assertEqual(preset_audit.report([row])["counts"]["fail"], 1)
+
+    def test_first_asset_error_precedes_missing_render_proof(self):
+        row = {"library": "Factory", "format": "2.0.9", "path": "old", "name": "Big Trance Stack",
+               "first": {"error": "missing-asset", "assetId": "Wave", "value": "0.0"}}
+        data = preset_audit.report([row])
+        self.assertEqual(data["causes"][0]["cause"], "missing asset: named wavetable")
+        self.assertNotIn("error", data["presets"][0])
 
     def test_flanger_acceptance_reports_the_installed_path_and_render(self):
         data = preset_audit.report([{
+            **self.rendered(),
             "name": "Sychronized",
             "path": r"C:\Public\ROLI\Factory Library\Sychronized.equatorpreset",
-            "format": "2.0.11",
-            "library": "Factory",
-            "uneditedSaveExact": True,
-            "renderFinite": True,
             "renderRms": 0.125,
         }])
         self.assertEqual(data["counts"]["pass"], 1)
@@ -58,20 +105,12 @@ class PresetAuditTests(unittest.TestCase):
         self.assertIn("uneditedSaveExact=true", text)
 
     def test_big_trance_stack_requires_render_and_byte_proof(self):
-        row = {"name": "Big Trance Stack", "path": "Big Trance Stack",
-               "format": "2.0.9", "library": "Factory"}
+        row = dict(self.rendered(), name="Big Trance Stack")
         data = preset_audit.report([dict(row)])
         self.assertEqual(data["counts"]["fail"], 1)
-        self.assertEqual(data["presets"][0]["error"],
-                         "installed-check:incomplete")
-
-        row.update({
-            "saveBytesIdentical": True,
-            "nativeRender": {
-                "frames": 81920, "finite": True,
-                "peakLeft": 0.2, "peakRight": 0.1,
-            },
-        })
+        self.assertEqual(data["presets"][0]["error"], "save:reopen")
+        row["saveBytesIdentical"] = True
+        self.assertEqual(preset_audit.report([dict(row, peakLeft=0)])["counts"]["fail"], 1)
         self.assertEqual(preset_audit.report([row])["counts"]["pass"], 1)
 
 
