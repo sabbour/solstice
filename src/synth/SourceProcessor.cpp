@@ -1570,6 +1570,13 @@ private:
                 continue;
             releaseVoice (voice, velocity);
         }
+        if (! std::any_of (
+                voices.begin(), voices.end(),
+                [channel] (const Voice& voice)
+                {
+                    return voice.active && voice.gate && voice.channel == channel;
+                }))
+            channelPress[static_cast<std::size_t> (channel - 1)] = 0.0F;
         resetSlideChannelIfIdle (channel);
     }
 

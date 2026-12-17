@@ -3115,8 +3115,11 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
                     && voice.channel == event.channel;
             });
         if (! held)
+        {
+            channelPress[static_cast<std::size_t> (event.channel - 1)] = 0.0F;
             channelSlide[static_cast<std::size_t> (event.channel - 1)] =
                 detail::defaultMpeSlide;
+        }
         return annotated;
     }
 
