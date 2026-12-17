@@ -61,11 +61,13 @@ struct TopLevelBlock
 };
 
 /// One modulation curve node. The coef attribute is optional because a CURVE_STATE outside MODMATRIX omits it on the last node.
+/// span covers the full source line of the NODE tag, with its line ending.
 struct ModMatrixNode
 {
     AttributeValue x;
     AttributeValue y;
     std::optional<AttributeValue> coef;
+    ByteSpan span;
 };
 
 /// One modulation connection with its weight and ordered curve nodes.
@@ -373,11 +375,23 @@ PlanResult planModMatrixNodeX(const PresetDocument& document, std::size_t connec
 /// The planner returns missing-field or invalid-number diagnostics.
 PlanResult planModMatrixNodeY(const PresetDocument& document, std::size_t connectionIndex,
     std::size_t nodeIndex, std::string replacement);
-/// Plans one curve coef replacement when that node has coef.
-/// The field ID uses MODMATRIX.connection.<i>.node.<j>.coef.
-/// The planner returns missing-field or invalid-number diagnostics.
+/// Plans one curve coef (segment bend) change with field ID MODMATRIX.connection.<i>.node.<j>.coef.
+/// A stored coef gets a replacement. A node without coef, other than the last node, gets
+/// ` coef="<v>"` after its y value. A zero bend on a node without coef is an empty plan.
+/// The planner returns missing-field, or invalid-number for a token outside -1 to 1.
 PlanResult planModMatrixNodeCoef(const PresetDocument& document, std::size_t connectionIndex,
     std::size_t nodeIndex, std::string replacement);
+/// Adds one route curve node as its own line inside a segment with positive width.
+/// The new node writes coef="0.0". The x value must be strictly between the x values of its
+/// neighbors. The curve keeps at most 16 nodes. Unknown connection bytes return blocked-plan.
+/// Pure function. Any thread can call it. Allocation can throw an exception.
+PlanResult planModMatrixNodeAdd(const PresetDocument& document, std::size_t connectionIndex,
+    std::string x, std::string y);
+/// Removes one interior route curve node with its own line. The end nodes and a two-node
+/// curve stay in place. Unknown connection bytes return blocked-plan.
+/// Pure function. Any thread can call it. Allocation can throw an exception.
+PlanResult planModMatrixNodeRemove(const PresetDocument& document, std::size_t connectionIndex,
+    std::size_t nodeIndex);
 /// Plans one exact effect type change. Routes to removed settings stay in place.
 /// A missing-destination warning names those routes. Slot numbers are one-based.
 /// The plan owns all replacements and returns unsupported-format errors.
@@ -456,6 +470,13 @@ PlanResult planExpressionPointAdd(const PresetDocument& document, std::string cu
 /// The first and last points stay in place.
 PlanResult planExpressionPointRemove(const PresetDocument& document, std::string curve,
     std::size_t point);
+/// Sets the bend coef of the segment that starts at one MPE Expression point.
+/// The last point has no segment and returns blocked-plan. A point without coef gets
+/// ` coef="<v>"` after its y value. An empty native curve expands to its linear end points
+/// with the bend on the first point. Equal values give an empty plan. A token outside
+/// -1 to 1 returns invalid-number. Pure function. Any thread can call it.
+PlanResult planExpressionPointCoef(const PresetDocument& document, std::string curve,
+    std::size_t point, std::string coef);
 /// Plans a 32-character lowercase hexadecimal root UUID.
 /// The planner returns invalid-uuid for another form.
 PlanResult planRootUuid(const PresetDocument& document, std::string replacement);
