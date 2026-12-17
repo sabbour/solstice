@@ -253,7 +253,13 @@ void projectRoutes(const preset::PresetDocument& document, const ui::ControlValu
         row.destination = destinationIndex(connection.destination);
         row.weight = juce::jlimit(-1.0, 1.0, number(connection.weight.value) * scale);
         for (const auto& node : connection.nodes)
+        {
             row.curve.push_back({ number(node.x.value), number(node.y.value) });
+            row.bends.push_back(
+                node.coef
+                    ? juce::jlimit(-1.0, 1.0, number(node.coef->value))
+                    : 0.0);
+        }
         modulation.connections.push_back(std::move(row));
     }
 }

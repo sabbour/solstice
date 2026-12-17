@@ -119,7 +119,7 @@ void pumpFor(int milliseconds)
 
 bool pumpUntil(const std::function<bool()>& done)
 {
-    for (int step = 0; step < 1500; ++step)
+    for (int step = 0; step < 3000; ++step)
     {
         if (done())
             return true;

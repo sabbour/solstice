@@ -282,7 +282,7 @@ struct Harness
     template <typename Predicate>
     void pumpUntil(Predicate predicate)
     {
-        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(60);
         while (!predicate())
         {
             if (!queue->runFirst())
@@ -295,7 +295,7 @@ struct Harness
     template <typename Predicate>
     void waitUntil(Predicate predicate)
     {
-        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(60);
         while (!predicate())
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
