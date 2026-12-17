@@ -1680,6 +1680,24 @@ TEST_CASE("the compiler accepts every historical live connection endpoint")
     CHECK(checked == 190);
 }
 
+TEST_CASE("Slide opens a Source send that has no stored level")
+{
+    const GeneratedAssets assets;
+    const auto base = graphDocument (0x01U, "1", "0", "0", {
+        {"Source 1 to Filter 1 Mixer Gain", "0"}});
+    const auto routed = withRoute (*base, "Slide 1:0", "Source 1 Mixer Gain:0");
+    const auto compiled = compileRuntimePreset (*routed, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*routed));
+    const std::vector<MidiEvent> still {graphNote};
+    const std::vector<MidiEvent> slide {
+        graphNote,
+        {MidiEvent::Type::ControlChange, 16, 0, 0, 1, 74, 127}};
+    const auto quiet = renderGraph (*compiled.preset, still.data(), still.size());
+    const auto open = renderGraph (*compiled.preset, slide.data(), slide.size());
+    CHECK_FALSE((hasAudio (quiet.left) || hasAudio (quiet.right)));
+    CHECK((hasAudio (open.left) || hasAudio (open.right)));
+}
+
 TEST_CASE("historical module connections change downstream audio")
 {
     const GeneratedAssets assets;
