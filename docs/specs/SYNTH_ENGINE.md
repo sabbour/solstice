@@ -80,6 +80,16 @@ The five MPE curve families use the native `STRIKE`, `GLIDE`, `SLIDE`, `PRESS`, 
 
 The processor accepts channel-aware Note-on, Note-off, Pitch Bend, CC 74, Channel Pressure, and Reset events with sample offsets. Each voice keeps Strike, Glide, Slide, Press, and Lift values. Note-on and Note-off keep the note velocity. Glide, Slide, and Press messages update only voices on the message channel.
 
+Each MPE member channel keeps its latest CC 74 value, including values before Note-on. The default value is 64. The processor resets the value to 64 after the last held note ends on that channel. A CC 74 at the same sample frame as Note-on sets the origin in either event order. A later CC 74 moves Slide from that fixed origin.
+
+At Note-on, a voice copies the channel value as its origin and current Slide value. In absolute mode, the engine maps the copied value through `cc / 127`. In relative mode, the engine first expands 7-bit values to 14-bit with integer math:
+
+```text
+x = cc <= 64 ? cc × 128 : 8192 + (cc - 64) × 8191 / 63
+```
+
+For a strike origin `s` and current value `x`, relative Slide is `+1` when `x = 16383`, `0` when `x = s`, and `(x - s) / (x < s ? s : 16383 - s)` otherwise. Thus a note that starts at CC 74 value 127 starts at `+1`. The engine applies the selected Slide Expression curve after this calculation for each lane.
+
 Glide (`Glidetracking:0` to `Source N:1`) bends source pitch over a 48-semitone range. Strike 1 changes the level of the Amp Envelope (`Amp Envelope:4`) or Envelope 2 (`Envelope 2:4`). Each note starts its own Envelope 2. Envelope 2 uses unsynced ADS-R with a linear attack. At note-off, Envelope 2 starts its release from its current value. Its release does not stop the voice.
 
 Strike 1 and Envelope 2 can both move Filter 1 Cutoff (`Filter 1:0`), Wavetable Position (`Source N:4`), and Granular Grain Tilt (`Source N:18`). The engine applies the Strike expression curve before the route curve. It adds the weighted route values to the normalized base setting and limits the sum to 0 through 1. Cutoff then follows the logarithmic frequency scale. Each voice reads the current wavetable cycles or grain window without a change to other notes. If a preset omits Wavetable Position, the engine reads the older Oscillator Wavetable Position field.

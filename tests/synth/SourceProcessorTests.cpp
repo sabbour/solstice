@@ -124,6 +124,33 @@ Render render (
     return output;
 }
 
+float sourceSlide (
+    const std::vector<MidiEvent>& events, const int note = 60,
+    const bool relative = true)
+{
+    SourceProcessor processor;
+    processor.prepare (48000.0);
+    SourceProcessorConfig config;
+    config.source = SourceType::Saw;
+    config.releaseSeconds = 1.0F;
+    config.mpeSlideRelative = relative;
+    processor.configure (config);
+
+    std::array<float, 8> left {}, right {};
+    processor.processBlock (
+        left.data(), right.data(), left.size(), events.data(), events.size());
+
+    for (std::size_t voice = 0; voice < solstice::synth::mpeVoiceCount; ++voice)
+    {
+        MpeVoiceSnapshot snapshot;
+        REQUIRE(processor.voiceSnapshot (voice, snapshot));
+        if (snapshot.active && snapshot.note == note)
+            return snapshot.values.slide;
+    }
+    FAIL("The expected note did not start.");
+    return 0.0F;
+}
+
 DecodedAudio rampSample (double sampleRate = 24000.0)
 {
     DecodedAudio audio;
@@ -685,6 +712,60 @@ TEST_CASE("MPE events update independent note and channel voice values")
         REQUIRE(processor.voiceSnapshot (voice, first));
         CHECK_FALSE(first.active);
     }
+}
+
+TEST_CASE("relative Slide uses the note strike as its fixed origin")
+{
+    const auto control = [] (const std::int8_t value)
+    {
+        return MidiEvent {
+            MidiEvent::Type::ControlChange, 0, 0, 0, 1, 74, value};
+    };
+
+    CHECK(sourceSlide ({
+        control (32),
+        {MidiEvent::Type::NoteOn, 1, 60, 100, 1},
+        {MidiEvent::Type::ControlChange, 2, 0, 0, 1, 74, 48}
+    }) == doctest::Approx (2048.0F / 12287.0F));
+    CHECK(sourceSlide ({
+        control (96),
+        {MidiEvent::Type::NoteOn, 1, 60, 100, 1},
+        {MidiEvent::Type::ControlChange, 2, 0, 0, 1, 74, 64}
+    }) == doctest::Approx (-4160.0F / 12352.0F));
+    CHECK(sourceSlide ({
+        control (127),
+        {MidiEvent::Type::NoteOn, 1, 60, 100, 1}
+    }) == doctest::Approx (1.0F));
+    CHECK(sourceSlide ({
+        {MidiEvent::Type::NoteOn, 0, 60, 100, 1},
+        {MidiEvent::Type::ControlChange, 1, 0, 0, 1, 74, 32}
+    }) == doctest::Approx (-0.5F));
+}
+
+TEST_CASE("relative Slide resets and accepts same-frame origin changes")
+{
+    const MidiEvent noteOn {MidiEvent::Type::NoteOn, 0, 62, 100, 1};
+    const MidiEvent strikeSlide {MidiEvent::Type::ControlChange, 0, 0, 0, 1, 74, 32};
+    const MidiEvent move {MidiEvent::Type::ControlChange, 1, 0, 0, 1, 74, 48};
+    CHECK(sourceSlide ({noteOn, strikeSlide, move}, 62)
+          == doctest::Approx (2048.0F / 12287.0F));
+    CHECK(sourceSlide ({strikeSlide, noteOn, move}, 62)
+          == doctest::Approx (2048.0F / 12287.0F));
+    CHECK(sourceSlide ({
+        {MidiEvent::Type::ControlChange, 0, 0, 0, 1, 74, 32},
+        {MidiEvent::Type::NoteOn, 1, 60, 100, 1},
+        {MidiEvent::Type::NoteOff, 2, 60, 0, 1},
+        {MidiEvent::Type::NoteOn, 3, 62, 100, 1},
+        {MidiEvent::Type::ControlChange, 4, 0, 0, 1, 74, 80}
+    }, 62) == doctest::Approx (2080.0F / 8191.0F));
+}
+
+TEST_CASE("absolute Slide starts at the channel value before note-on")
+{
+    CHECK(sourceSlide ({
+        {MidiEvent::Type::ControlChange, 0, 0, 0, 1, 74, 32},
+        {MidiEvent::Type::NoteOn, 1, 60, 100, 1}
+    }, 60, false) == doctest::Approx (32.0F / 127.0F));
 }
 
 TEST_CASE("proven MPE routes change Glide pitch and Strike output")
@@ -1696,6 +1777,31 @@ TEST_CASE("Slide opens a Source send that has no stored level")
     const auto open = renderGraph (*compiled.preset, slide.data(), slide.size());
     CHECK_FALSE((hasAudio (quiet.left) || hasAudio (quiet.right)));
     CHECK((hasAudio (open.left) || hasAudio (open.right)));
+}
+
+TEST_CASE("runtime Slide uses a pre-note CC74 as the relative origin")
+{
+    const GeneratedAssets assets;
+    const auto base = withRoute (
+        *graphDocument (0x01U), "Slide 1:0", "Source 1:3");
+    const auto constant = withExpressionCurve (*base, "SLIDE0",
+        "<NODE x=\"-1.0\" y=\"1.0\" coef=\"0.0\"/>\r\n"
+        "<NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>\r\n");
+    const auto identityRuntime = compileRuntimePreset (*base, assets);
+    const auto constantRuntime = compileRuntimePreset (*constant, assets);
+    REQUIRE_MESSAGE(identityRuntime.preset, identityRuntime.errorMessage (*base));
+    REQUIRE_MESSAGE(constantRuntime.preset, constantRuntime.errorMessage (*constant));
+
+    const std::array<MidiEvent, 2> events {{
+        {MidiEvent::Type::ControlChange, 0, 0, 0, 1, 74, 127},
+        {MidiEvent::Type::NoteOn, 1, 60, 100, 1}
+    }};
+    const auto identity = renderGraph (
+        *identityRuntime.preset, events.data(), events.size());
+    const auto expected = renderGraph (
+        *constantRuntime.preset, events.data(), events.size());
+    CHECK(identity.left == expected.left);
+    CHECK(identity.right == expected.right);
 }
 
 TEST_CASE("historical module connections change downstream audio")
