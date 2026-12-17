@@ -208,6 +208,9 @@ public:
     /// Plans removing one MPE Expression point after checking session revision and editability.
     preset::PlanResult planExpressionPointRemove(
         std::uint64_t revision, std::string curve, std::size_t point) const;
+    /// Plans the bend of the segment after one MPE Expression point after checking session revision and editability.
+    preset::PlanResult planExpressionPointCoef(
+        std::uint64_t revision, std::string curve, std::size_t point, std::string coef) const;
     /// Plans adding one Keytracking point after checking session revision and editability.
     preset::PlanResult planKeytrackingPointAdd(
         std::uint64_t revision, std::size_t curve,

@@ -25,6 +25,8 @@ struct DimensionCurveModel
     MpeDimension dimension { MpeDimension::Strike };
     std::vector<GraphPoint> points;
     int instance { 0 };
+    std::vector<double> bends;      // the bend of the segment after each point, -1 to 1, or empty for none
+    std::vector<GraphPoint> trace;  // the line that the engine plays, or empty for straight segments
 };
 
 /**

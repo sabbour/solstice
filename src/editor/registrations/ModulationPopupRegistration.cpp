@@ -164,8 +164,12 @@ ui::ModulationPopupModel projectSource(const EditorParts& parts, PopupState& sta
                             + destinationChoice(connection.destination, row.destination).name;
         const auto span = shown.high - shown.low;
         for (const auto& node : connection.nodes)
+        {
             row.curve.push_back({ juce::jlimit(0.0, 1.0, (number(node.x) - shown.low) / span),
                                   juce::jlimit(0.0, 1.0, (number(node.y) - shown.low) / span) });
+            row.bends.push_back(node.coef ? juce::jlimit(-1.0, 1.0, number(*node.coef)) : 0.0);
+        }
+        row.trace = curveTrace(row.curve, row.bends);
         model.rows.push_back(std::move(row));
         state.connections.push_back(shown);
     }
@@ -381,14 +385,37 @@ void registerModulationPopup(EditorParts& parts)
         }
         if (action.request == ui::ModulationPopupRequest::Curve)
         {
+            if (action.change == ui::NodeChange::Bend)
+            {
+                // A bend drag plays each Preview. Only the release writes the bend.
+                if (action.node < 0)
+                    return;
+                const auto result = parts.wiring.connectionBend(connection.index, state->revision,
+                                                                static_cast<std::size_t>(action.node), action.bend,
+                                                                action.gesture);
+                if (!result.ok() && parts.showMessage)
+                    parts.showMessage(result.error);
+                if (result.changed && parts.refresh)
+                    parts.refresh();
+                return;
+            }
             // A node drag shows in the graph. Only the release writes the node.
-            if (action.gesture != ui::ControlGesture::Commit || action.node < 0)
+            if (action.gesture != ui::ControlGesture::Commit)
                 return;
             const auto span = connection.high - connection.low;
-            const auto result = parts.wiring.connectionNode(connection.index, state->revision,
-                                                            static_cast<std::size_t>(action.node),
-                                                            connection.low + action.position.x * span,
-                                                            connection.low + action.position.y * span);
+            const auto x = connection.low + action.position.x * span;
+            const auto y = connection.low + action.position.y * span;
+            PresetWiringResult result;
+            if (action.change == ui::NodeChange::Add)
+                result = parts.wiring.connectionNodeAdd(connection.index, state->revision, x, y);
+            else if (action.node < 0)
+                return;
+            else if (action.change == ui::NodeChange::Remove)
+                result = parts.wiring.connectionNodeRemove(connection.index, state->revision,
+                                                           static_cast<std::size_t>(action.node));
+            else
+                result = parts.wiring.connectionNode(connection.index, state->revision,
+                                                     static_cast<std::size_t>(action.node), x, y);
             if (!result.ok() && parts.showMessage)
                 parts.showMessage(result.error);
             if (parts.refresh)

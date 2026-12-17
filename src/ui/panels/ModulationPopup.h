@@ -84,6 +84,8 @@ struct ModulationPopupRow
     juce::String destination;               // source mode: the destination schema ID, or empty for an unknown destination
     juce::String destinationText;           // source mode: the shown destination, for example "Filter 1 - Cutoff"
     std::vector<GraphPoint> curve;          // source mode: the transfer function nodes
+    std::vector<double> bends;              // source mode: the bend of the segment after each node, -1 to 1, or empty for none
+    std::vector<GraphPoint> trace;          // source mode: the line that the engine plays, or empty for straight segments
 };
 
 /**
@@ -121,7 +123,7 @@ enum class ModulationPopupRequest
     Amount,      // set the amount of the connection in row
     Source,      // replace the source of the connection in row
     Destination, // source mode: replace the destination of the connection in row
-    Curve,       // source mode: move node of the transfer function of the connection in row to position
+    Curve,       // source mode: change the transfer function of the connection in row, as change tells
     Delete,      // remove the connection in row
     Close        // X, Escape, or a click outside the card
 };
@@ -130,9 +132,10 @@ enum class ModulationPopupRequest
  * One typed request from the pop-up. row is the index of the connection row,
  * or -1 for Add and Close. source is set for Add and Source in the
  * destination mode. destination is the schema ID for Add and Destination in
- * the source mode. amount is in percent for Add and Amount. node and
- * position give the moved transfer function node of a Curve request, in
- * graph space. gesture is the gesture of an Amount or a Curve request. The pop-up sends it on the JUCE message thread. The value is a
+ * the source mode. amount is in percent for Add and Amount. node, position,
+ * change, and bend give the transfer function change of a Curve request, the
+ * same as the NodeEvent of the curve graph. Position is in graph space.
+ * gesture is the gesture of an Amount or a Curve request. The pop-up sends it on the JUCE message thread. The value is a
  * copy. The receiver can keep it.
  */
 struct ModulationPopupAction
@@ -145,6 +148,8 @@ struct ModulationPopupAction
     juce::String destination;
     int node { -1 };
     GraphPoint position;
+    NodeChange change { NodeChange::Move };
+    double bend { 0.0 };
 };
 
 /** Receives each pop-up request. The callback can send a new model. It must not delete the pop-up. */
@@ -199,7 +204,9 @@ inline constexpr double newConnectionAmount { 50.0 };
  * a second Edit closes it. The pop-up scrolls the edited row into view. Each
  * node move in the editor sends a Curve
  * request. The first and the last node move only up and down. An inner node
- * stays between its neighbors. The add row has the "No Destination"
+ * stays between its neighbors. The editor also shows a bend handle on each
+ * segment. A bend, a new inner node, or the removal of an inner node sends
+ * a Curve request with that change. The add row has the "No Destination"
  * selector and ADD NEW CONNECTION.
  *
  * Its owner keeps it alive while the shell shows it. The pop-up owns its

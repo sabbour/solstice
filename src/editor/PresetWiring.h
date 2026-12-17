@@ -173,6 +173,33 @@ public:
     [[nodiscard]] PresetWiringResult connectionNode(
         std::size_t index, std::uint64_t revision, std::size_t node, double x, double y);
     /**
+     * Sets the bend of the transfer function segment that starts at node,
+     * from -1 to 1, through planModMatrixNodeCoef. A Preview plays the bend
+     * when live preview is on and keeps the document. A Cancel plays the
+     * stored bytes again. A Commit writes the bend as one undo step. A bend
+     * on the last node returns an error. The revision, read-only, and plan
+     * rules are the same as connectionWeight. Call it on the message thread.
+     * Allocation can throw an exception.
+     */
+    [[nodiscard]] PresetWiringResult connectionBend(
+        std::size_t index, std::uint64_t revision, std::size_t node, double bend, ui::ControlGesture gesture);
+    /**
+     * Adds one inner node with the stored values x and y to the transfer
+     * function of connection index through planModMatrixNodeAdd. The rules
+     * are the same as connectionWeight. Call it on the message thread.
+     * Allocation can throw an exception.
+     */
+    [[nodiscard]] PresetWiringResult connectionNodeAdd(
+        std::size_t index, std::uint64_t revision, double x, double y);
+    /**
+     * Removes one inner node of the transfer function of connection index
+     * through planModMatrixNodeRemove. An end node stays and returns an error.
+     * The rules are the same as connectionWeight. Call it on the message
+     * thread. Allocation can throw an exception.
+     */
+    [[nodiscard]] PresetWiringResult connectionNodeRemove(
+        std::size_t index, std::uint64_t revision, std::size_t node);
+    /**
      * Returns the current document generation of the session.
      * Structural edit calls pass this value so stale actions after undo,
      * redo, or document replacement do nothing. Call it on the message thread.
@@ -274,6 +301,8 @@ private:
         const preset::PlanResult& plan,
         bool keepLiveValues);
     PresetWiringResult preview(const preset::PlanResult& plan);
+    PresetWiringResult cancelPreview(const std::string& field);
+    PresetWiringResult connectionPlan(std::uint64_t revision, const preset::PlanResult& plan);
     bool previews(ui::ControlGesture gesture) const;
     PresetWiringResult applyStructuralPlan(
         std::uint64_t documentGeneration,

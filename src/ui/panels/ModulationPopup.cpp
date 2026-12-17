@@ -571,12 +571,18 @@ ModulationPopup::ModulationPopup()
     setRegion(curve_, "Transfer function", "Center", dash());
     curve_.setEventCallback([this](const NodeEvent& event)
     {
-        if (!editing_ || event.change != NodeChange::Move)
+        if (!editing_)
+            return;
+        const auto last = static_cast<int>(model_.rows[static_cast<std::size_t>(*editing_)].curve.size()) - 1;
+        // The end nodes keep the input range, so they cannot go.
+        if (event.change == NodeChange::Remove && (event.node <= 0 || event.node >= last))
             return;
         ModulationPopupAction action { ModulationPopupRequest::Curve, *editing_ };
         action.node = event.node;
         action.position = event.position;
         action.gesture = event.gesture;
+        action.change = event.change;
+        action.bend = event.bend;
         send(std::move(action));
     });
     addChildComponent(curve_);
@@ -880,7 +886,7 @@ void ModulationPopup::sync()
         const auto& data = model_.rows[index];
         const auto number = static_cast<int>(index);
         row.setTransfer(sourceMode());
-        row.setPreview(data.curve);
+        row.setPreview(data.trace.empty() ? data.curve : data.trace);
         const auto shownDestination = sourceMode() ? data.destinationText : destination;
         if (sourceMode())
         {
@@ -959,15 +965,20 @@ void ModulationPopup::sync()
         CurveModel curve;
         curve.id = "modulation.curve";
         curve.label = "Transfer function, " + data.destinationText;
-        curve.trace = data.curve;
+        // Without a trace from the owner, the graph draws the bent segments.
+        curve.trace = data.trace;
         curve.enabled = model_.enabled;
         curve.readOnly = model_.readOnly;
+        curve.bends = true;
+        curve.editsNodes = true;
         const auto last = static_cast<int>(data.curve.size()) - 1;
         for (int node = 0; node <= last; ++node)
         {
             CurveNode item;
             item.label = "Node " + juce::String(node + 1);
             item.position = data.curve[static_cast<std::size_t>(node)];
+            if (static_cast<std::size_t>(node) < data.bends.size())
+                item.bend = data.bends[static_cast<std::size_t>(node)];
             // The end nodes keep the input range. An inner node stays between its neighbors.
             item.movesX = node > 0 && node < last;
             if (item.movesX)

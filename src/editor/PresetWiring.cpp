@@ -545,6 +545,8 @@ PresetWiringResult PresetWiring::keytracking(
             return removeKeytrackingPoint(*curve, static_cast<std::size_t>(event.node), documentGeneration());
         case ui::NodeChange::Move:
             break;
+        case ui::NodeChange::Bend:
+            return { false, "A Keytracking curve has no bend." };
     }
     if (event.node < 0)
         return { false, "The point is not in the curve." };
@@ -560,6 +562,22 @@ PresetWiringResult PresetWiring::expression(
         [&curve](const ExpressionChoice& choice) { return choice.curve == curve; });
     if (found == choices_.expression.end())
         return { false, "The preset structure is read-only." };
+    if (event.change == ui::NodeChange::Bend)
+    {
+        if (event.gesture == ui::ControlGesture::Cancel)
+            return cancelPreview(event.id.toStdString());
+        if (! stores(event.gesture) && ! previews(event.gesture))
+            return {};
+        if (event.node < 0)
+            return { false, "The point is not in the curve." };
+        const auto plan = session_.planExpressionPointCoef(session_.revision(), curve,
+            static_cast<std::size_t>(event.node), decimalToken(juce::jlimit(-1.0, 1.0, event.bend)));
+        if (! stores(event.gesture))
+            return plan.valid() ? preview(plan) : PresetWiringResult { false, planError(plan) };
+        if (plan.valid() && noOp(plan) && previewPublished_)
+            return cancelPreview(event.id.toStdString());
+        return applyStructuralPlan(documentGeneration(), plan);
+    }
     if (event.gesture != ui::ControlGesture::Commit)
         return {};
 
@@ -663,9 +681,91 @@ PresetWiringResult PresetWiring::connectionNode(
                   [](const preset::Edit& a, const preset::Edit& b) { return a.start < b.start; });
         plan = std::move(moveX);
     }
+    return connectionPlan(revision, plan);
+}
+
+PresetWiringResult PresetWiring::connectionBend(
+    const std::size_t index,
+    const std::uint64_t revision,
+    const std::size_t node,
+    const double bend,
+    const ui::ControlGesture gesture)
+{
+    if (gesture == ui::ControlGesture::Cancel)
+        return cancelPreview("MODMATRIX.connection." + std::to_string(index));
+    if (! stores(gesture) && ! previews(gesture))
+        return {};
+    if (revision != session_.revision())
+        return { false, "The preset changed. Open the pop-up again." };
+    if (! session_.editable())
+        return { false, "This preset is read-only." };
+    const auto& connections = session_.document()->connections();
+    if (index >= connections.size() || node >= connections[index].nodes.size())
+        return { false, "The node is not in the curve." };
+    if (node + 1 == connections[index].nodes.size())
+        return { false, "The last node starts no segment, so it has no bend." };
+    const auto plan = preset::planModMatrixNodeCoef(
+        *session_.document(), index, node, decimalToken(juce::jlimit(-1.0, 1.0, bend)));
+    if (! plan.valid())
+        return { false, planError(plan) };
+    if (! stores(gesture))
+        return preview(plan);
+    return connectionPlan(revision, plan);
+}
+
+PresetWiringResult PresetWiring::connectionNodeAdd(
+    const std::size_t index,
+    const std::uint64_t revision,
+    const double x,
+    const double y)
+{
+    if (revision != session_.revision())
+        return { false, "The preset changed. Open the pop-up again." };
+    if (! session_.editable())
+        return { false, "This preset is read-only." };
+    const auto plan = preset::planModMatrixNodeAdd(*session_.document(), index,
+        decimalToken(juce::jlimit(-1.0, 1.0, x)), decimalToken(juce::jlimit(-1.0, 1.0, y)));
+    if (! plan.valid())
+        return { false, planError(plan) };
+    return connectionPlan(revision, plan);
+}
+
+PresetWiringResult PresetWiring::connectionNodeRemove(
+    const std::size_t index,
+    const std::uint64_t revision,
+    const std::size_t node)
+{
+    if (revision != session_.revision())
+        return { false, "The preset changed. Open the pop-up again." };
+    if (! session_.editable())
+        return { false, "This preset is read-only." };
+    const auto plan = preset::planModMatrixNodeRemove(*session_.document(), index, node);
+    if (! plan.valid())
+        return { false, planError(plan) };
+    return connectionPlan(revision, plan);
+}
+
+PresetWiringResult PresetWiring::cancelPreview(const std::string& field)
+{
+    // A canceled drag sent Preview bytes, so the engine gets the stored bytes again.
+    if (! previewPublished_)
+        return {};
+    previewPublished_ = false;
+    const auto result = engine_.applyPreset(currentCommit(), { field }, true);
+    return { false, result.ok() ? std::string {} : result.error };
+}
+
+PresetWiringResult PresetWiring::connectionPlan(
+    const std::uint64_t revision,
+    const preset::PlanResult& plan)
+{
     if (noOp(plan))
     {
         sync();
+        // A Preview sent other bytes, so the engine gets the stored bytes again.
+        if (previewPublished_)
+            if (const auto error = publish(plan, true); ! error.empty())
+                return { false, error };
         return {};
     }
 

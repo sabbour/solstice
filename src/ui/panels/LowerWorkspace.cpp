@@ -1221,9 +1221,11 @@ CurveModel expressionCurve(const DimensionCurveModel* curve, MpeDimension dimens
     model.enabled = enabled;
     model.readOnly = readOnly;
     model.editsNodes = !readOnly && curve != nullptr;
+    model.bends = curve != nullptr;
     if (curve == nullptr)
         return model;
 
+    model.trace = curve->trace;
     const auto& points = curve->points;
     for (std::size_t index = 0; index < points.size(); ++index)
     {
@@ -1234,7 +1236,9 @@ CurveModel expressionCurve(const DimensionCurveModel* curve, MpeDimension dimens
                                 { index + 1 < points.size() ? points[index + 1].x : 1.0, 1.0 },
                                 inner,
                                 true,
-                                lockEnds && !inner });
+                                lockEnds && !inner,
+                                false,
+                                index < curve->bends.size() ? curve->bends[index] : 0.0 });
     }
     return model;
 }
