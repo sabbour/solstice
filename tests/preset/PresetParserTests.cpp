@@ -1234,6 +1234,137 @@ TEST_CASE("upgradeTo2011 copies older Reverb2 settings to Big Reverb IDs and kee
     CHECK(upgraded.document->bytes()->find(older) != std::string::npos);
 }
 
+TEST_CASE("upgradeTo2011 keeps the last approved Math record")
+{
+    const auto upgrade = [](std::string source, const std::string& id,
+        const std::string& firstValue, const std::string& lastValue)
+    {
+        const auto start = source.find("<PARAM id=\"" + id + "\"");
+        REQUIRE(start != std::string::npos);
+        const auto valueStart = source.find("value=\"", start) + 7U;
+        const auto valueEnd = source.find('"', valueStart);
+        REQUIRE(valueStart >= 7U);
+        REQUIRE(valueEnd != std::string::npos);
+        source.replace(valueStart, valueEnd - valueStart, firstValue);
+        const auto lineEnd = source.find("\r\n", valueStart);
+        REQUIRE(lineEnd != std::string::npos);
+        source.insert(lineEnd + 2U,
+            "  <PARAM id=\"" + id + "\" value=\"" + lastValue + "\"/>\r\n");
+        const auto parsed = solstice::preset::parse(source);
+        REQUIRE(parsed.document);
+        const auto upgraded = solstice::preset::upgradeTo2011(*parsed.document);
+        std::string errors;
+        for (const auto& diagnostic : upgraded.diagnostics)
+            errors += diagnostic.code + ": " + diagnostic.message + "\n";
+        REQUIRE_MESSAGE(upgraded.valid(), errors);
+        CHECK(*parsed.document->bytes() == source);
+        const auto count = std::count_if(
+            upgraded.document->parameters().begin(), upgraded.document->parameters().end(),
+            [&id](const auto& record) { return record.id == id; });
+        CHECK(count == 1);
+        const auto winner = std::find_if(
+            upgraded.document->parameters().begin(), upgraded.document->parameters().end(),
+            [&id](const auto& record) { return record.id == id; });
+        REQUIRE(winner != upgraded.document->parameters().end());
+        CHECK(winner->value.value == lastValue);
+    };
+
+    for (const std::string& version : {"2.0.6", "2.0.9"})
+    {
+        for (std::size_t lane = 1; lane <= 4; ++lane)
+        {
+            INFO(version);
+            INFO(lane);
+            upgrade(replaceOnce(readFixture(), "version=\"2.0.11\"",
+                    "version=\"" + version + "\""),
+                "Math " + std::to_string(lane) + " Quantise Resolution",
+                "0.25", "0.0");
+        }
+    }
+    for (const std::string& id : {
+             "Math 1 Mode", "Math 1 Lag Amount", "Math 1 Source 1 Amount"})
+        upgrade(replaceOnce(readFixture(), "version=\"2.0.11\"",
+            "version=\"2.0.9\""), id, "0.25", "0.0");
+}
+
+TEST_CASE("upgradeTo2011 rejects unsupported Math collisions")
+{
+    const std::string id = "Math 1 Quantise Resolution";
+    auto source = replaceOnce(readFixture(), "version=\"2.0.11\"", "version=\"2.0.9\"");
+    const auto line = "<PARAM id=\"" + id + "\"";
+    const auto start = source.find(line);
+    REQUIRE(start != std::string::npos);
+    const auto end = source.find("\r\n", start);
+    REQUIRE(end != std::string::npos);
+    const std::string second =
+        "  <PARAM id=\"" + id + "\" value=\"0.0\"/>\r\n";
+    source.insert(end + 2U, second);
+
+    SUBCASE("third record")
+    {
+        source.insert(end + 2U, second);
+        const auto parsed = solstice::preset::parse(source);
+        const auto rejected = solstice::preset::upgradeTo2011(*parsed.document);
+        REQUIRE_FALSE(rejected.valid());
+        CHECK(rejected.diagnostics.front().code == "duplicate-param");
+    }
+    SUBCASE("invalid winner")
+    {
+        source = replaceOnce(source, second,
+            "  <PARAM id=\"" + id + "\" value=\"1e-9999\"/>\r\n");
+        const auto parsed = solstice::preset::parse(source);
+        const auto rejected = solstice::preset::upgradeTo2011(*parsed.document);
+        REQUIRE_FALSE(rejected.valid());
+        CHECK(rejected.diagnostics.front().code == "invalid-number");
+    }
+    SUBCASE("extra attribute")
+    {
+        source = replaceOnce(source,
+            "<PARAM id=\"" + id + "\" value=\"0.0\"/>",
+            "<PARAM id=\"" + id + "\" value=\"0.0\" note=\"unknown\"/>");
+        const auto parsed = solstice::preset::parse(source);
+        const auto rejected = solstice::preset::upgradeTo2011(*parsed.document);
+        REQUIRE_FALSE(rejected.valid());
+        CHECK(rejected.diagnostics.front().code == "invalid-param");
+    }
+    SUBCASE("unknown text on the removed line")
+    {
+        source = replaceOnce(source, "  " + line, "  <UNKNOWN/> " + line);
+        const auto parsed = solstice::preset::parse(source);
+        const auto rejected = solstice::preset::upgradeTo2011(*parsed.document);
+        REQUIRE_FALSE(rejected.valid());
+        CHECK(rejected.diagnostics.front().code == "unsupported-structure");
+    }
+    SUBCASE("nested lookalike stays opaque")
+    {
+        const auto nested = "  <UNKNOWN><PARAM id=\"" + id
+            + "\" value=\"1.0\"/></UNKNOWN>\r\n";
+        source = replaceOnce(source, second, nested);
+        const auto parsed = solstice::preset::parse(source);
+        REQUIRE_FALSE(parsed.valid());
+        CHECK(std::none_of(parsed.diagnostics().begin(), parsed.diagnostics().end(),
+            [](const auto& diagnostic) { return diagnostic.code == "duplicate-param"; }));
+        const auto upgraded = solstice::preset::upgradeTo2011(*parsed.document);
+        REQUIRE(upgraded.valid());
+        CHECK(upgraded.document->bytes()->find(nested) != std::string::npos);
+    }
+    SUBCASE("unlisted ID")
+    {
+        auto unlisted = replaceOnce(readFixture(), "version=\"2.0.11\"",
+            "version=\"2.0.9\"");
+        const auto level = unlisted.find("<PARAM id=\"Source 1 Level\"");
+        REQUIRE(level != std::string::npos);
+        const auto levelEnd = unlisted.find("\r\n", level);
+        REQUIRE(levelEnd != std::string::npos);
+        unlisted.insert(levelEnd + 2U,
+            "  <PARAM id=\"Source 1 Level\" value=\"0.5\"/>\r\n");
+        const auto parsed = solstice::preset::parse(std::move(unlisted));
+        const auto rejected = solstice::preset::upgradeTo2011(*parsed.document);
+        REQUIRE_FALSE(rejected.valid());
+        CHECK(rejected.diagnostics.front().code == "duplicate-param");
+    }
+}
+
 TEST_CASE("upgradeTo2011 converts 2.0.6 with missing multi-mod blocks and effect slot attributes")
 {
     std::string source = replaceOnce(readFixture(), "version=\"2.0.11\"", "version=\"2.0.6\"");

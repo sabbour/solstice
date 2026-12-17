@@ -178,7 +178,7 @@ std::unique_ptr<PreparedPreset> compilePreset (
     try
     {
         const auto parsed = preset::parse (std::move (bytes));
-        if (! parsed.valid())
+        if (! parsed.valid() && ! preset::playable (*parsed.document))
         {
             error = "The Solstice preset is not valid.";
             return nullptr;

@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
+#include <cmath>
 #include <iomanip>
 #include <random>
 #include <set>
@@ -558,7 +560,7 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
                 data->description = *description;
         }
 
-        if (tag.name == "PARAM")
+        if (tag.name == "PARAM" && isTopLevel)
         {
             const AttributeValue* id = findAttribute(tag, "id");
             const AttributeValue* value = findAttribute(tag, "value");
@@ -566,7 +568,14 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
                 addDiagnostic(*data, "invalid-param", "PARAM requires id and value attributes.", tag.start);
             else
             {
-                data->parameters.push_back({id->value, *value, lineSpan(*data->bytes, tag.start, tag.end)});
+                data->parameters.push_back({
+                    id->value,
+                    *value,
+                    lineSpan(*data->bytes, tag.start, tag.end),
+                    {tag.start, tag.end},
+                    id->valueSpan,
+                    tag.attributes.size(),
+                });
                 // The parser keeps a duplicate record for diagnostics and still rejects the document.
                 validateAttributeNumber(*data, *value, id->value);
                 if (!parameterIds.insert(id->value).second)
@@ -898,6 +907,52 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
 ParseResult parse(std::string bytes)
 {
     return {parseDocument(std::move(bytes), 0)};
+}
+
+std::optional<double> parseStoredNumber(std::string_view token) noexcept
+{
+    if (token.empty())
+        return std::nullopt;
+    std::size_t cursor = token.front() == '-' ? 1U : 0U;
+    const auto scanDigits = [&] {
+        const auto start = cursor;
+        while (cursor < token.size() && token[cursor] >= '0' && token[cursor] <= '9')
+            ++cursor;
+        return cursor != start;
+    };
+    if (!scanDigits())
+        return std::nullopt;
+    if (cursor < token.size() && token[cursor] == '.')
+    {
+        ++cursor;
+        if (!scanDigits())
+            return std::nullopt;
+    }
+    if (cursor < token.size() && (token[cursor] == 'e' || token[cursor] == 'E'))
+    {
+        ++cursor;
+        if (cursor < token.size() && (token[cursor] == '+' || token[cursor] == '-'))
+            ++cursor;
+        if (!scanDigits())
+            return std::nullopt;
+    }
+    if (cursor != token.size())
+        return std::nullopt;
+
+    const auto exponent = std::find_if(token.begin(), token.end(),
+        [](char character) { return character == 'e' || character == 'E'; });
+    const bool nonzeroMantissa = std::any_of(token.begin(), exponent,
+        [](char character) { return character >= '1' && character <= '9'; });
+    if (!nonzeroMantissa)
+        return token.front() == '-' ? -0.0 : 0.0;
+
+    double value = 0.0;
+    const auto converted = std::from_chars(
+        token.data(), token.data() + token.size(), value, std::chars_format::general);
+    if (converted.ec != std::errc{} || converted.ptr != token.data() + token.size()
+        || !std::isfinite(value) || value == 0.0)
+        return std::nullopt;
+    return value;
 }
 
 bool playable(const PresetDocument& document)

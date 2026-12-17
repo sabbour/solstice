@@ -243,6 +243,35 @@ TEST_CASE("plugin preserves an unsupported state frame")
         == 0);
 }
 
+TEST_CASE("plugin compiles a 2.0.6 preset with repeated Math records")
+{
+    Processor processor;
+    processor.prepareToPlay (48000.0, 512);
+    juce::MemoryBlock stateBytes;
+    processor.getStateInformation (stateBytes);
+    const auto state = solstice::plugin::decodePluginState (
+        stateBytes.getData(), stateBytes.getSize());
+    REQUIRE(state.valid());
+    std::string older = state.state.requestedPreset;
+    const auto version = older.find ("version=\"2.0.11\"");
+    REQUIRE(version != std::string::npos);
+    older.replace (
+        version, std::string_view {"version=\"2.0.11\""}.size(),
+        "version=\"2.0.6\"");
+    const std::string id = "Math 1 Quantise Resolution";
+    const auto start = older.find ("<PARAM id=\"" + id + "\"");
+    REQUIRE(start != std::string::npos);
+    const auto lineEnd = older.find ("\r\n", start);
+    REQUIRE(lineEnd != std::string::npos);
+    older.insert (lineEnd + 2U,
+        "  <PARAM id=\"" + id + "\" value=\"0.0\"/>\r\n");
+
+    REQUIRE(processor.loadPresetBytes (older));
+    waitForReadyCandidate (processor);
+    CHECK(processor.editorState().error.empty());
+    CHECK(processor.requestedPresetBytes() == older);
+}
+
 TEST_CASE("plugin renders the first event and equal variable blocks")
 {
     Processor single;

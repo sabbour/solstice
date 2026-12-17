@@ -1,6 +1,7 @@
 #include "../host/LocalPreset.h"
 #include "LocalAssetResolver.h"
 #include "PresetLibrary.h"
+#include "PresetSession.h"
 #include "RuntimePreset.h"
 #include "Win.h"
 
@@ -161,7 +162,8 @@ RenderAudit render(const synth::RuntimePreset& preset)
 }
 
 void audit(juce::var& row, const ui::PresetRowModel& entry,
-           const synth::LocalAssetResolver& assets)
+           const synth::LocalAssetResolver& assets,
+           const std::filesystem::path& factory)
 {
     auto& object = *row.getDynamicObject();
     auto fileBytes = test::readFile(std::filesystem::u8path(entry.id));
@@ -181,6 +183,22 @@ void audit(juce::var& row, const ui::PresetRowModel& entry,
     if (entry.version == "2.0.11")
     {
         const auto exact = *document->bytes() == original;
+        object.setProperty("uneditedSaveExact", exact);
+        if (!exact)
+        {
+            object.setProperty("error", "save:byte-change");
+            return;
+        }
+    }
+    else if (failure.empty())
+    {
+        editor::PresetSession session(factory);
+        const auto opened = session.open(std::filesystem::u8path(entry.id));
+        const bool exactSource = opened.ok && session.originalBytes()
+            && *session.originalBytes() == original;
+        const bool saved = exactSource && session.save().ok;
+        const auto after = test::readFile(std::filesystem::u8path(entry.id));
+        const bool exact = saved && after && *after == original;
         object.setProperty("uneditedSaveExact", exact);
         if (!exact)
         {
@@ -349,7 +367,7 @@ TEST_CASE("audit local factory and Soundpack presets")
         if (!entry.error.empty() && entry.version.empty() && entry.error != "The file is not an Equator2 preset.")
             object.setProperty("error", "library:" + juce::String(entry.error));
         else
-            audit(row, entry, synth::LocalAssetResolver(catalog));
+            audit(row, entry, synth::LocalAssetResolver(catalog), factory);
         out << juce::JSON::toString(row, true).toStdString() << '\n';
     }
     out.close();

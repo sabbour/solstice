@@ -118,6 +118,10 @@ public:
     /// digest given to restoreDocument. For an upgraded older file, it is the
     /// digest of the file bytes on disk. It is empty when no saved copy exists.
     const std::string& savedDigest() const;
+    /// Returns borrowed exact older source bytes while an upgrade has not been saved.
+    /// The result is empty for a current file or a converted file. The message
+    /// thread can call it while the session lives. The operation cannot fail.
+    const std::optional<std::string>& originalBytes() const;
     /// Returns the format version of the open older file that the session
     /// upgraded to 2.0.11. It is empty after Save, Save As, New, or when the
     /// file was already 2.0.11.
@@ -243,6 +247,7 @@ private:
     std::optional<std::string> savedBytes_;
     std::string savedDigest_;
     std::optional<std::string> fileDigest_;
+    std::optional<std::string> originalBytes_;
     std::string upgradedFrom_;
     mutable std::optional<std::pair<std::uint64_t, bool>> digestCheck_;
     std::filesystem::path factoryRoot_;

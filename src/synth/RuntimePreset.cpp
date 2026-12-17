@@ -1426,7 +1426,12 @@ std::string RuntimePresetResult::errorMessage (const preset::PresetDocument& doc
 
     const auto& first = diagnostics.front();
     if (first.error == RuntimePresetError::InvalidDocument)
+    {
+        if (! first.field.empty())
+            return "The Solstice engine cannot import preset format "
+                + document.version().value + ": " + first.field;
         return "The Solstice engine cannot play preset format " + document.version().value + ".";
+    }
     if (first.route != 0 && first.route <= document.connections().size())
     {
         const auto& connection = document.connections()[first.route - 1];
@@ -2195,7 +2200,15 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
             return {std::nullopt, {{RuntimePresetError::InvalidDocument, 0, {}}}};
         const auto upgraded = preset::upgradeTo2011 (document);
         if (! upgraded.valid())
-            return {std::nullopt, {{RuntimePresetError::InvalidDocument, 0, {}}}};
+        {
+            if (upgraded.diagnostics.front().code == "unsupported-version")
+                return {std::nullopt, {{
+                    RuntimePresetError::InvalidDocument, 0, {}}}};
+            return {std::nullopt, {{
+                RuntimePresetError::InvalidDocument, 0, {}, 0, 0,
+                upgraded.diagnostics.front().message,
+                ModulationCurveError::None}}};
+        }
         return compileRuntimePreset (*upgraded.document, assets);
     }
 
