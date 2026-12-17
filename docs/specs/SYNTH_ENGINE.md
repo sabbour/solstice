@@ -50,7 +50,7 @@ White Noise discards draws with a magnitude of `1 − Density^4` or less. Pink N
 
 The engine resolves each asset on an active signal path before it prepares voices. An inactive source can keep an unresolved reference because it produces no signal. A missing active Wavetable or sample never falls back to a different asset. The UI shows `Asset unavailable`, and the previous compiled sound stays active.
 
-Some Glitch files contain two or three copies of one wavetable with different IDs. Solstice keeps the first ID and plays the cycles once. It rejects a second table with different audio. If an instrument specifies an end beyond its sample, playback stops at the end of the sample.
+Some Glitch files contain two or three copies of one wavetable with different IDs. Solstice keeps the first ID and plays the cycles once. It rejects a second table with different audio. If an instrument specifies an end beyond its sample, playback stops at the end of the sample. Solstice keeps spaces at the end of instrument folder names to find the samples in `Double Bass - Dark Mono`.
 
 ### Route and modulate sound
 
