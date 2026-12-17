@@ -1430,6 +1430,122 @@ TEST_CASE("upgradeTo2011 rejects unsupported Math collisions")
     }
 }
 
+std::string emptyEffectValues()
+{
+    auto source = replaceOnce(readFixture(), "version=\"2.0.11\"",
+        "version=\"2.0.9\"");
+    source = replaceOnce(source,
+        "<PARAM id=\"Effect 1 Type\" value=\"0.0\"/>",
+        "<PARAM id=\"Effect 1 Chorus Speed\" value=\"\"/>\r\n"
+        "  <PARAM id=\"Effect 1 Type\" value=\"4.0\"/>\r\n"
+        "  <PARAM id=\"Effect 1 Chorus Stereo Width\" value=\"\"/>");
+    source = replaceOnce(source,
+        "<PARAM id=\"Effect 6 Enabled\" value=\"0.0\"/>",
+        "<PARAM id=\"Effect 6 Enabled\" value=\"\"/>");
+    source = replaceOnce(source,
+        "<PARAM id=\"Effect 10 Type\" value=\"0.0\"/>",
+        "<PARAM id=\"Effect 10 Type\" value=\"7.0\"/>");
+    return replaceOnce(source, "</EQUATOR_PRESET>",
+        "  <PARAM id=\"Effect 10 Grain Delay Feedback\" value=\"\"/>\r\n"
+        "</EQUATOR_PRESET>");
+}
+
+TEST_CASE("upgradeTo2011 fills approved empty effect values in 2.0.9")
+{
+    const auto source = emptyEffectValues();
+    const auto parsed = solstice::preset::parse(source);
+    REQUIRE(parsed.document);
+    CHECK(hasDiagnostic(parsed, "invalid-number"));
+    CHECK(solstice::preset::canUpgradeTo2011(*parsed.document));
+
+    const auto upgraded = solstice::preset::upgradeTo2011(*parsed.document);
+    REQUIRE(upgraded.valid());
+    CHECK(*parsed.document->bytes() == source);
+    const std::map<std::string, std::string> expected {
+        {"Effect 1 Chorus Speed", "0.300000011920929"},
+        {"Effect 1 Chorus Stereo Width", "0.5"},
+        {"Effect 6 Enabled", "0.0"},
+        {"Effect 10 Grain Delay Feedback", "0.1500000059604645"},
+    };
+    for (const auto& [id, value] : expected)
+    {
+        const auto found = std::find_if(
+            upgraded.document->parameters().begin(),
+            upgraded.document->parameters().end(),
+            [&id](const auto& record) { return record.id == id; });
+        REQUIRE(found != upgraded.document->parameters().end());
+        CHECK(found->value.value == value);
+    }
+    const auto zero = replaceOnce(source,
+        "<PARAM id=\"Effect 6 Enabled\" value=\"\"/>",
+        "<PARAM id=\"Effect 6 Enabled\" value=\"0.0\"/>");
+    const auto explicitZero = solstice::preset::parse(zero);
+    const auto zeroUpgrade =
+        solstice::preset::upgradeTo2011(*explicitZero.document);
+    REQUIRE(zeroUpgrade.valid());
+    CHECK(zeroUpgrade.document->bytes()->find(
+        "<PARAM id=\"Effect 6 Enabled\" value=\"0.0\"/>") != std::string::npos);
+}
+
+TEST_CASE("upgradeTo2011 rejects empty values outside the approved shape")
+{
+    SUBCASE("wrong format")
+    {
+        const auto parsed = solstice::preset::parse(replaceOnce(
+            emptyEffectValues(), "version=\"2.0.9\"", "version=\"2.0.10\""));
+        CHECK_FALSE(solstice::preset::upgradeTo2011(*parsed.document).valid());
+    }
+    SUBCASE("missing type")
+    {
+        const auto source = replaceOnce(emptyEffectValues(),
+            "  <PARAM id=\"Effect 1 Type\" value=\"4.0\"/>\r\n", "");
+        const auto parsed = solstice::preset::parse(source);
+        CHECK_FALSE(solstice::preset::upgradeTo2011(*parsed.document).valid());
+    }
+    SUBCASE("wrong type")
+    {
+        const auto parsed = solstice::preset::parse(replaceOnce(
+            emptyEffectValues(),
+            "<PARAM id=\"Effect 1 Type\" value=\"4.0\"/>",
+            "<PARAM id=\"Effect 1 Type\" value=\"3.0\"/>"));
+        CHECK_FALSE(solstice::preset::upgradeTo2011(*parsed.document).valid());
+    }
+    SUBCASE("space")
+    {
+        const auto parsed = solstice::preset::parse(replaceOnce(
+            emptyEffectValues(), "Chorus Speed\" value=\"\"",
+            "Chorus Speed\" value=\" \""));
+        CHECK_FALSE(solstice::preset::upgradeTo2011(*parsed.document).valid());
+    }
+    SUBCASE("missing value attribute")
+    {
+        const auto parsed = solstice::preset::parse(replaceOnce(
+            emptyEffectValues(),
+            "<PARAM id=\"Effect 1 Chorus Speed\" value=\"\"/>",
+            "<PARAM id=\"Effect 1 Chorus Speed\"/>"));
+        CHECK_FALSE(solstice::preset::upgradeTo2011(*parsed.document).valid());
+    }
+    SUBCASE("extra attribute")
+    {
+        const auto parsed = solstice::preset::parse(replaceOnce(
+            emptyEffectValues(),
+            "<PARAM id=\"Effect 1 Chorus Speed\" value=\"\"/>",
+            "<PARAM id=\"Effect 1 Chorus Speed\" value=\"\" note=\"unknown\"/>"));
+        const auto rejected =
+            solstice::preset::upgradeTo2011(*parsed.document);
+        REQUIRE_FALSE(rejected.valid());
+        CHECK(rejected.diagnostics.front().code == "invalid-param");
+    }
+    SUBCASE("unlisted ID")
+    {
+        const auto source = replaceOnce(emptyEffectValues(),
+            "</EQUATOR_PRESET>",
+            "  <PARAM id=\"Source 1 Level\" value=\"\"/>\r\n</EQUATOR_PRESET>");
+        const auto parsed = solstice::preset::parse(source);
+        CHECK_FALSE(solstice::preset::upgradeTo2011(*parsed.document).valid());
+    }
+}
+
 TEST_CASE("upgradeTo2011 converts 2.0.6 with missing multi-mod blocks and effect slot attributes")
 {
     std::string source = replaceOnce(readFixture(), "version=\"2.0.11\"", "version=\"2.0.6\"");
