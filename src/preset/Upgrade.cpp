@@ -194,6 +194,13 @@ bool allowedMathDuplicate(std::string_view version, std::string_view id)
     return suffix == "Mode" || suffix == "Lag Amount" || suffix == "Source 1 Amount";
 }
 
+bool allowedSamplerDuplicate(std::string_view version, std::string_view id)
+{
+    return version == "2.0.9"
+        && (id == "Source 3 Sampler Start Offset"
+            || id == "Source 4 Sampler Start Offset");
+}
+
 bool removableRecord(const std::string& bytes, const ParameterRecord& record)
 {
     if (record.tagSpan.start < record.span.start || record.tagSpan.end > record.span.end)
@@ -207,6 +214,30 @@ bool removableRecord(const std::string& bytes, const ParameterRecord& record)
             return false;
     }
     return true;
+}
+
+std::optional<ByteSpan> removableTagLine(
+    const std::string& bytes, const ByteSpan& tag, std::string_view expected)
+{
+    if (tag.end <= tag.start || bytes.substr(tag.start, tag.end - tag.start) != expected)
+        return std::nullopt;
+    std::size_t start = tag.start;
+    while (start > 0 && bytes[start - 1] != '\r' && bytes[start - 1] != '\n')
+        --start;
+    std::size_t end = tag.end;
+    if (end < bytes.size() && bytes[end] == '\r')
+        ++end;
+    if (end < bytes.size() && bytes[end] == '\n')
+        ++end;
+    for (std::size_t index = start; index < end; ++index)
+    {
+        if (index >= tag.start && index < tag.end)
+            continue;
+        const char value = bytes[index];
+        if (value != ' ' && value != '\t' && value != '\r' && value != '\n')
+            return std::nullopt;
+    }
+    return ByteSpan {start, end};
 }
 
 std::optional<double> parameterNumber(
@@ -299,7 +330,9 @@ UpgradeResult upgradeTo2011(const PresetDocument& document)
         const auto& matching = records.at(record.id);
         if (matching.size() < 2U)
             continue;
-        if (matching.size() != 2U || !allowedMathDuplicate(version, record.id))
+        const bool mathPair = allowedMathDuplicate(version, record.id);
+        const bool samplerPair = allowedSamplerDuplicate(version, record.id);
+        if (matching.size() != 2U || (!mathPair && !samplerPair))
             return failure("duplicate-param",
                 "A repeated PARAM id is not allowed in this format.",
                 matching[1]->idSpan.start);
@@ -307,17 +340,23 @@ UpgradeResult upgradeTo2011(const PresetDocument& document)
         {
             if (parameter->attributeCount != 2U)
                 return failure("invalid-param",
-                    "A repeated Math record must contain only id and value.",
+                    "A repeated compatibility record must contain only id and value.",
                     parameter->tagSpan.start);
             if (!parseStoredNumber(parameter->value.value).has_value())
                 return failure("invalid-number",
-                    "A repeated Math record has an invalid stored number.",
+                    "A repeated compatibility record has an invalid stored number.",
                     parameter->value.valueSpan.start);
             repairedNumbers.insert(parameter->value.valueSpan.start);
         }
+        if (samplerPair
+            && parseStoredNumber(matching.front()->value.value)
+                != parseStoredNumber(matching.back()->value.value))
+            return failure("duplicate-param",
+                "A repeated sampler offset pair has different values.",
+                matching.back()->idSpan.start);
         if (!removableRecord(bytes, *matching.front()))
             return failure("unsupported-structure",
-                "A repeated Math record cannot be removed without changing unknown bytes.",
+                "A repeated compatibility record cannot be removed without changing unknown bytes.",
                 matching.front()->tagSpan.start);
         edits.push_back({
             matching.front()->span.start,
@@ -393,17 +432,29 @@ UpgradeResult upgradeTo2011(const PresetDocument& document)
         return {nullptr, {item}};
     }
 
-    std::size_t effectChainCount = 0;
     const TopLevelBlock* effectChainBlock = nullptr;
+    const TopLevelBlock* redundantEffectChain = nullptr;
+    std::size_t effectChainCount = 0;
     for (const TopLevelBlock& block : document.blocks())
     {
         if (block.name == "EFFECT_CHAIN")
         {
             ++effectChainCount;
-            effectChainBlock = &block;
+            if (bytes.substr(block.span.start, block.span.end - block.span.start)
+                == "<EFFECT_CHAIN/>")
+                redundantEffectChain = &block;
+            else
+                effectChainBlock = &block;
         }
     }
-    if (effectChainCount != 1 || effectChainBlock == nullptr)
+    std::optional<ByteSpan> redundantEffectLine;
+    if (effectChainCount == 2 && effectChainBlock && redundantEffectChain
+        && version == "2.0.9"
+        && redundantEffectChain->span.start >= effectChainBlock->span.end)
+        redundantEffectLine = removableTagLine(
+            bytes, redundantEffectChain->span, "<EFFECT_CHAIN/>");
+    if (effectChainBlock == nullptr
+        || (effectChainCount != 1 && !redundantEffectLine))
     {
         return failure("unsupported-structure",
             "Preset must contain exactly one EFFECT_CHAIN block.");
@@ -464,6 +515,15 @@ UpgradeResult upgradeTo2011(const PresetDocument& document)
     const std::string lineEnd = detectNewline(bytes, tailOffset);
     const std::string indent = detectBlockIndent(document);
     std::string tailInsertions;
+    if (redundantEffectLine)
+        edits.push_back({
+            redundantEffectLine->start,
+            redundantEffectLine->end,
+            "",
+            "EFFECT_CHAIN.redundant",
+            bytes.substr(redundantEffectLine->start,
+                redundantEffectLine->end - redundantEffectLine->start),
+        });
     if (allowMissingMultiMod)
     {
         if (!hasBlock(document, "MM_INSTANCE1"))
