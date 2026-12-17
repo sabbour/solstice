@@ -61,6 +61,7 @@ struct Fixture
         shell.setDocumentCallback([this](ui::DocumentCommand command) { documents.push_back(command); });
         app::editor::registerPanelState(parts);
         parts.openDeviceSettings = [this] { audioSettings.show(); };
+        parts.openRoliSetup = [this] { ++roliSetupOpens; };
         app::editor::registerTopBar(parts);
         parts.refresh();
     }
@@ -100,6 +101,7 @@ struct Fixture
     int reloads { 0 };
     std::vector<std::string> messages;
     std::vector<ui::DocumentCommand> documents;
+    int roliSetupOpens { 0 };
     app::PresetWiring wiring {
         session, state,
         { [this](std::shared_ptr<const preset::PresetDocument>, std::vector<host::PresetReadbackField>, bool) { ++reloads; },
@@ -425,8 +427,30 @@ TEST_CASE("The plug-in app menu has no engine rows")
     menu.setModel(model);
     menu.setSize(ui::tokens::canvas::width, ui::tokens::canvas::height);
 
-    for (const auto command : { ui::AppMenuCommand::SolsticeEngine, ui::AppMenuCommand::Vst3Engine, ui::AppMenuCommand::SelectVst3 })
+    for (const auto command : {
+             ui::AppMenuCommand::RoliSetup,
+             ui::AppMenuCommand::SolsticeEngine,
+             ui::AppMenuCommand::Vst3Engine,
+             ui::AppMenuCommand::SelectVst3
+         })
         CHECK_FALSE(menu.row(command).isVisible());
     CHECK(menu.controls().size() == 6);
-    CHECK(menu.cardBounds().getHeight() == ui::tokens::canvas::appMenu.height - 3 * ui::tokens::canvas::appMenuRowHeight);
+    CHECK(menu.cardBounds().getHeight() == ui::tokens::canvas::appMenu.height - 4 * ui::tokens::canvas::appMenuRowHeight);
+}
+
+TEST_CASE("the app menu opens optional ROLI Setup without replacing the preset")
+{
+    Fixture fixture;
+    fixture.edit(0.3);
+    const auto before = fixture.bytes();
+
+    fixture.shell.menuButton().press();
+    auto* menu = dynamic_cast<ui::AppMenu*>(fixture.shell.modal());
+    REQUIRE(menu != nullptr);
+    menu->row(ui::AppMenuCommand::RoliSetup).onClick();
+
+    CHECK(fixture.roliSetupOpens == 1);
+    CHECK(fixture.shell.modal() == nullptr);
+    CHECK(fixture.bytes() == before);
+    CHECK(fixture.session.unsaved());
 }

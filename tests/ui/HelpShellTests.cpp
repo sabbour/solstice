@@ -1215,9 +1215,9 @@ TEST_CASE("C-top-bar: each dialog and menu control gives its catalog topic and t
     std::set<juce::String> menuIds;
     for (auto* control : menu.menu().controls())
         menuIds.insert(pointerTopic(menu.shell(), *control)->id);
-    CHECK(menuIds == std::set<juce::String> { "menu.open", "menu.audio-midi", "menu.animation", "menu.engine-solstice",
-                                              "menu.engine-vst3", "menu.select-vst3", "menu.manual", "menu.support",
-                                              "menu.about" });
+    CHECK(menuIds == std::set<juce::String> {
+        "menu.open", "menu.audio-midi", "menu.roli-setup", "menu.animation", "menu.engine-solstice",
+        "menu.engine-vst3", "menu.select-vst3", "menu.manual", "menu.support", "menu.about" });
 
     TopBarFixture pluginMenu(TopBarView::PluginAppMenu, 1.0);
     std::set<juce::String> pluginMenuIds;
@@ -1483,6 +1483,7 @@ std::optional<juce::String> installHelpId(const juce::String& id)
         { "install.details.selectImage", "install.details.select-image" },
         { "install.presets.selectAll", "install.presets.select-all" },
         { "install.presets.addFromFile", "install.presets.add-from-file" },
+        { "install.target.roli-setup", "install.target.setup" },
     };
     for (const auto& [component, help] : renamed)
         if (id == component)
@@ -1629,7 +1630,8 @@ std::optional<juce::String> expectedOnboardingHelp(juce::Component& control)
             { "Patch (administrator needed)", "onboarding.patch" },
             { "Recover Original Files", "onboarding.recover" },
             { "Create Folders", "onboarding.create-folders" },
-            { "Continue to Editor", "onboarding.continue" },
+            { "Check Again", "onboarding.retry" },
+            { "Return to Editor", "onboarding.continue" },
             { "Change", "onboarding.change-folder" },
         };
         for (const auto& [label, help] : buttons)
@@ -1886,14 +1888,14 @@ TEST_CASE("C-workflow: an unavailable onboarding control gives the reason and th
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     {
-        // Mock 00: the files are original, so Continue waits for the patch.
+        // Mock 00: the files are original, but native playback can use the editor.
         OnboardingShell fixture(onboardingState(false, false));
-        auto& next = fixture.button("Continue to Editor");
-        REQUIRE_FALSE(next.isEnabled());
+        auto& next = fixture.button("Return to Editor");
+        REQUIRE(next.isEnabled());
         const auto topic = pointerTopic(fixture.shell, next);
-        checkNotice(topic, "A ROLI Studio Player file is not patched.", "Patch both files.");
+        CHECK(topic->notices.empty());
         checkAccessibleHelp(next, *topic);
-        checkNotice(fixture.page.pageHelp(), "A ROLI Studio Player file is not patched.", "Patch both files.");
+        CHECK(fixture.page.pageHelp()->notices.empty());
         CHECK(pointerTopic(fixture.shell, fixture.button("Patch (administrator needed)"))->notices.empty());
     }
     {
@@ -1904,7 +1906,7 @@ TEST_CASE("C-workflow: an unavailable onboarding control gives the reason and th
         checkNotice(pointerTopic(fixture.shell, patch), "Setup stopped before it was complete.",
                     "Recover the original files first.");
         checkAccessibleHelp(patch, *pointerTopic(fixture.shell, patch));
-        checkNotice(pointerTopic(fixture.shell, fixture.button("Continue to Editor")),
+        checkNotice(pointerTopic(fixture.shell, fixture.button("Return to Editor")),
                     "Setup stopped before it was complete.", "Recover the original files.");
         CHECK(pointerTopic(fixture.shell, fixture.button("Recover Original Files"))->notices.empty());
     }

@@ -34,7 +34,7 @@ int CALLBACK wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int)
     if (!command.ok)
         return exitValue(solstice::setup::HelperExitCode::InvalidArguments);
 
-    const auto defaults = solstice::setup::defaultSetupPaths();
+    const auto defaults = solstice::setup::protectedSetupPaths();
     if (!defaults.ok)
         return exitValue(solstice::setup::HelperExitCode::Io);
 

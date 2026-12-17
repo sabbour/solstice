@@ -27,7 +27,7 @@ class OnboardingView final : public juce::Component
 {
 public:
     /** Page name for the AppShell top bar. */
-    static constexpr const char* pageName { "Setup" };
+    static constexpr const char* pageName { "ROLI Setup" };
 
     /** Construction calls no service. */
     OnboardingView();
@@ -39,8 +39,8 @@ public:
     /** Stores the callback. The page calls it on the message thread for each user action. */
     void setActionCallback(std::function<void(const OnboardingActionEvent&)> callback);
     /**
-     * Returns the page topic for the Help strip. When Continue to Editor is
-     * disabled, the topic has a notice that names what remains. It sends no
+     * Returns the page topic for the Help strip. When Return to Editor is
+     * disabled, the topic names the recovery check that remains. It sends no
      * action. An empty result means that the catalog has no topic.
      */
     std::optional<HelpModel> pageHelp() const;
@@ -71,6 +71,7 @@ private:
     ActionButton patchButton_;
     ActionButton recoverButton_;
     ActionButton createFoldersButton_;
+    ActionButton retryButton_;
     ActionButton continueButton_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(OnboardingView)

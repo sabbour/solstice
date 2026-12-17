@@ -44,12 +44,6 @@ bool blockedTarget(const OnboardingTargetViewModel& target)
         || target.state == TargetState::Busy || target.state == TargetState::Unreadable;
 }
 
-bool foldersReady(const OnboardingViewModel& viewModel)
-{
-    return std::all_of(viewModel.folders.begin(), viewModel.folders.end(),
-                       [](const auto& folder) { return folder.state == FolderState::Ready; });
-}
-
 // The reasons follow the rules of deriveControls in the same order, so each notice names the rule that blocks the action.
 std::vector<HelpNotice> patchNotices(const OnboardingViewModel& viewModel, const OnboardingControls& controls)
 {
@@ -71,13 +65,14 @@ std::vector<HelpNotice> continueNotices(const OnboardingViewModel& viewModel, co
 {
     if (controls.continueEnabled)
         return {};
+    if (viewModel.busy)
+        return { busyNotice() };
+    if (viewModel.journalCheckFailed)
+        return { blockedNotice("The setup recovery journal cannot be checked.",
+                               "Check the journal again.") };
     if (viewModel.pendingRecovery)
         return { blockedNotice("Setup stopped before it was complete.", "Recover the original files.") };
-    if (viewModel.exeTarget.state != TargetState::Patched || viewModel.vst3Target.state != TargetState::Patched)
-        return { blockedNotice("A ROLI Studio Player file is not patched.", "Patch both files.") };
-    if (!foldersReady(viewModel))
-        return { blockedNotice("A folder is not ready.", "Create or change the folder that is not ready.") };
-    return { busyNotice() };
+    return {};
 }
 
 std::vector<HelpNotice> createFoldersNotices(const OnboardingViewModel& viewModel, const OnboardingControls& controls)
@@ -255,7 +250,7 @@ private:
 };
 
 OnboardingView::OnboardingView()
-    : header_("Set up Solstice", "Solstice needs a patched ROLI Studio Player 1.4.1 to load your presets."),
+    : header_("ROLI Setup", "Prepare Studio Player 1.4.1 and the ROLI content folders for use with Solstice."),
       patchTile_(utf8("Step 1 \xC2\xB7 Patch ROLI Studio Player")),
       folderTile_(utf8("Step 2 \xC2\xB7 Folders")),
       exeRow_(std::make_unique<TargetRow>("onboarding.exe")),
@@ -266,7 +261,8 @@ OnboardingView::OnboardingView()
       patchButton_("Patch (administrator needed)"),
       recoverButton_("Recover Original Files"),
       createFoldersButton_("Create Folders"),
-      continueButton_("Continue to Editor")
+      retryButton_("Check Again"),
+      continueButton_("Return to Editor")
 {
     addAndMakeVisible(header_);
     addChildComponent(banner_);
@@ -301,9 +297,10 @@ OnboardingView::OnboardingView()
     patchButton_.onClick = [this] { emit({ OnboardingAction::PatchPair }); };
     recoverButton_.onClick = [this] { emit({ OnboardingAction::RecoverPair }); };
     createFoldersButton_.onClick = [this] { emit({ OnboardingAction::CreateFolders }); };
+    retryButton_.onClick = [this] { emit({ OnboardingAction::RetryInspection }); };
     continueButton_.onClick = [this] { emit({ OnboardingAction::Continue }); };
 
-    setTitle("Setup");
+    setTitle("ROLI Setup");
     setViewModel({});
 }
 
@@ -346,6 +343,8 @@ void OnboardingView::resized()
         banner_.setTrailing(&progressBar_, banner_.getWidth() / 3);
     else if (viewModel_.pendingRecovery)
         banner_.setTrailing(&recoverButton_, recoverButton_.preferredWidth(tokens::space::md));
+    else if (viewModel_.journalCheckFailed)
+        banner_.setTrailing(&retryButton_, retryButton_.preferredWidth(tokens::space::md));
     else
         banner_.setTrailing(nullptr, 0);
 
@@ -396,6 +395,7 @@ void OnboardingView::updateControls()
                                         : ActionButton::Variant::Secondary);
     continueButton_.setEnabled(controls_.continueEnabled);
     continueHint_.setText(utf8(controls_.continueHint));
+    retryButton_.setEnabled(controls_.retryEnabled);
 
     // A disabled button keeps its help, so the pointer shows the reason and the next action.
     attachHelp(patchButton_, catalogHelp("onboarding.patch", std::nullopt, patchNotices(viewModel_, controls_)));
@@ -403,6 +403,7 @@ void OnboardingView::updateControls()
     attachHelp(createFoldersButton_,
                catalogHelp("onboarding.create-folders", std::nullopt, createFoldersNotices(viewModel_, controls_)));
     attachHelp(continueButton_, catalogHelp("onboarding.continue", std::nullopt, continueNotices(viewModel_, controls_)));
+    attachHelp(retryButton_, catalogHelp("onboarding.retry", std::nullopt, idleNotices(controls_.retryEnabled)));
 
     // Folder choice stays available unless a setup job owns the model.
     for (auto& row : folderRows_)
@@ -414,7 +415,7 @@ void OnboardingView::updateControls()
 
     // Busy progress wins first. An error then takes priority over recovery guidance.
     const auto hasError = !viewModel_.errorText.empty();
-    banner_.setVisible(viewModel_.busy || viewModel_.pendingRecovery || hasError);
+    banner_.setVisible(viewModel_.busy || viewModel_.pendingRecovery || hasError || viewModel_.journalCheckFailed);
 
     if (viewModel_.busy)
         banner_.setMessage(utf8(viewModel_.progressText), StatusTone::Information);

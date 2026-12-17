@@ -992,6 +992,8 @@ void SoundpackController::handlePresets(const ui::PresetListEvent& event)
 
 void SoundpackController::handleTarget(const ui::InstallTargetEvent& event)
 {
+    if (event.action == ui::InstallAction::OpenRoliSetup)
+        return;
     if (event.action == ui::InstallAction::SetPolicy)
     {
         if (findDraft(active_) == nullptr)

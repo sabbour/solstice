@@ -102,6 +102,31 @@ setup::SetupPathsResult SetupService::resolvePaths() const
     return setup::defaultSetupPaths();
 }
 
+setup::SetupPathsResult SetupService::resolveProtectedPaths() const
+{
+    return setup::protectedSetupPaths();
+}
+
+setup::SetupPathResult SetupService::resolveUserPresetsPath() const
+{
+    return setup::defaultUserPresetsPath();
+}
+
+setup::SetupPathResult SetupService::resolveSoundpacksPath() const
+{
+    return setup::defaultSoundpacksPath();
+}
+
+setup::PairJournalReport SetupService::inspectPairJournal() const
+{
+    return setup::inspectPairJournal();
+}
+
+setup::FolderReport SetupService::ensureFolder(const std::filesystem::path& path) const
+{
+    return setup::ensureFolder(path);
+}
+
 setup::SetupReport SetupService::inspect(const setup::SetupPaths& paths) const
 {
     return setup::inspect(paths, setup::kCompatibilityTable);

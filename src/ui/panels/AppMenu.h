@@ -17,6 +17,7 @@ enum class AppMenuCommand
 {
     Open,
     AudioMidiSettings,
+    RoliSetup,
     Animation,
     SolsticeEngine,
     Vst3Engine,
@@ -56,11 +57,11 @@ struct AppMenuModel
  * The app menu under the menu icon. It covers the whole canvas without a
  * scrim and shows its rows in one card under the top bar at the right edge,
  * as tokens::canvas::appMenu gives. The rows are Open…, Audio and MIDI
- * Settings… (MIDI Settings… in the Plugin profile), the Animation toggle,
- * Solstice Engine, VST3 Engine, Select VST3…, Manual, Support, and About
- * Solstice. The Plugin profile omits the three engine rows, so the card is
- * shorter. The active engine row shows a check mark. Manual and Support
- * show an external link icon. AppShell::showModal shows the panel. The panel
+ * Settings… (MIDI Settings… in the Plugin profile), ROLI Setup, the Animation
+ * toggle, Solstice Engine, VST3 Engine, Select VST3…, Manual, Support, and
+ * About Solstice. The Plugin profile omits ROLI Setup and the engine rows, so
+ * the card is shorter. The active engine row shows a check mark. Manual and
+ * Support show an external link icon. AppShell::showModal shows the panel. The panel
  * is a keyboard focus container, so Tab and the Up and Down keys stay in the
  * card.
  *
@@ -116,7 +117,7 @@ private:
 
     void send(AppMenuCommand command);
 
-    std::array<std::unique_ptr<Row>, 8> rows_;
+    std::array<std::unique_ptr<Row>, 9> rows_;
     Toggle animation_;
     ShellProfile profile_ { ShellProfile::Desktop };
     std::function<void(AppMenuCommand)> callback_;

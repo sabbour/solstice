@@ -68,7 +68,7 @@ juce::Button& buttonWithId(juce::Component& parent, const juce::String& id)
 }
 } // namespace
 
-TEST_CASE("Onboarding controls enable Continue only for a complete setup")
+TEST_CASE("Onboarding return stays available without a complete ROLI setup")
 {
     auto viewModel = readyViewModel();
     auto controls = deriveControls(viewModel);
@@ -81,8 +81,8 @@ TEST_CASE("Onboarding controls enable Continue only for a complete setup")
 
     viewModel.folders[1].state = FolderState::Missing;
     controls = deriveControls(viewModel);
-    CHECK_FALSE(controls.continueEnabled);
-    CHECK(controls.continueHint == "Available after both folders are ready.");
+    CHECK(controls.continueEnabled);
+    CHECK(controls.continueHint.empty());
     CHECK(controls.createFoldersShown);
     CHECK(controls.createFoldersEnabled);
     REQUIRE(controls.primaryAction.has_value());
@@ -90,7 +90,7 @@ TEST_CASE("Onboarding controls enable Continue only for a complete setup")
 
     viewModel = readyViewModel();
     viewModel.folders[0].state = FolderState::Invalid;
-    CHECK_FALSE(deriveControls(viewModel).continueEnabled);
+    CHECK(deriveControls(viewModel).continueEnabled);
 }
 
 TEST_CASE("Onboarding controls enable patch for one original target")
@@ -100,8 +100,8 @@ TEST_CASE("Onboarding controls enable patch for one original target")
     const auto controls = deriveControls(viewModel);
 
     CHECK(controls.patchEnabled);
-    CHECK_FALSE(controls.continueEnabled);
-    CHECK(controls.continueHint == "Available after both files are patched.");
+    CHECK(controls.continueEnabled);
+    CHECK(controls.continueHint.empty());
     REQUIRE(controls.primaryAction.has_value());
     CHECK(*controls.primaryAction == OnboardingAction::PatchPair);
 }
@@ -157,6 +157,21 @@ TEST_CASE("Onboarding controls prioritize pending recovery")
     CHECK(controls.recoverShown);
     CHECK_FALSE(controls.recoverEnabled);
     CHECK_FALSE(controls.primaryAction.has_value());
+}
+
+TEST_CASE("A failed pair journal check blocks patch, recovery, and editor return")
+{
+    auto viewModel = originalViewModel();
+    viewModel.journalCheckFailed = true;
+    const auto controls = deriveControls(viewModel);
+
+    CHECK(controls.retryShown);
+    CHECK(controls.retryEnabled);
+    CHECK_FALSE(controls.patchEnabled);
+    CHECK_FALSE(controls.continueEnabled);
+    CHECK(controls.continueHint == "Check the setup recovery journal before returning.");
+    REQUIRE(controls.primaryAction.has_value());
+    CHECK(*controls.primaryAction == OnboardingAction::RetryInspection);
 }
 
 TEST_CASE("Onboarding controls disable actions while busy")
@@ -226,6 +241,12 @@ TEST_CASE("Onboarding page emits typed actions")
     REQUIRE(emitted.has_value());
     CHECK(emitted->action == OnboardingAction::ChangeFolder);
     CHECK(emitted->folderIndex == 1);
+
+    auto& returnButton = buttonWithId(view, "Return to Editor");
+    REQUIRE(returnButton.isEnabled());
+    returnButton.onClick();
+    REQUIRE(emitted.has_value());
+    CHECK(emitted->action == OnboardingAction::Continue);
 }
 
 TEST_CASE("Onboarding offers Change for presets and Create for a missing Soundpacks root")
@@ -349,7 +370,7 @@ TEST_CASE("Onboarding page renders inside the app shell into the build directory
         shell.setSize(render.width, render.height);
         CHECK(view.getBounds() == shell.pageBounds());
 
-        auto& continueButton = buttonWithId(view, "Continue to Editor");
+        auto& continueButton = buttonWithId(view, "Return to Editor");
         CHECK(continueButton.isEnabled() == deriveControls(render.viewModel).continueEnabled);
         CHECK(view.getLocalBounds().contains(continueButton.getBoundsInParent()));
 

@@ -149,7 +149,7 @@ def parse_controls(document):
         if line.startswith("## Layout contract"):
             inside = True
             continue
-        if inside and line.startswith("### "):
+        if inside and line.startswith("###"):
             expected_header = None
         if inside and line.startswith("## ") and not line.startswith("### "):
             break

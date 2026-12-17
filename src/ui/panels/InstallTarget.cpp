@@ -242,11 +242,13 @@ InstallTarget::InstallTarget()
             send({ InstallAction::SetPolicy, policy, {} });
     });
     install_.onClick = [this] { installSelected(); };
+    roliSetup_.onClick = [this] { openRoliSetup(); };
 
     addAndMakeVisible(destination_);
     addAndMakeVisible(policy_);
     addAndMakeVisible(*tree_);
     addAndMakeVisible(install_);
+    addAndMakeVisible(roliSetup_);
     setModel({});
 }
 
@@ -349,6 +351,8 @@ void InstallTarget::setModel(InstallTargetModel model)
     const auto count = model_.selectedPackIds.size();
     install_.setButtonText(count > 0 ? "Install Selected (" + juce::String(count) + ")" : juce::String("Install Selected"));
     install_.setComponentID(model_.id + ".install");
+    roliSetup_.setComponentID(model_.id + ".roli-setup");
+    attachHelp(roliSetup_, catalogHelp("install.target.setup"));
     // An enabled button shows what the install does with an existing pack. A disabled button shows the notice.
     attachHelp(install_, catalogHelp("install.target.install",
                                      readiness_.enabled ? std::optional { readiness_.text } : std::nullopt,
@@ -375,6 +379,12 @@ void InstallTarget::installSelected()
 {
     if (readiness_.enabled)
         send({ InstallAction::InstallSelected, model_.policy, model_.selectedPackIds });
+}
+
+void InstallTarget::openRoliSetup()
+{
+    if (callback_)
+        callback_({ InstallAction::OpenRoliSetup, model_.policy, {} });
 }
 
 int InstallTarget::validationHeight() const
@@ -415,7 +425,7 @@ int InstallTarget::preferredHeight() const
                             + tokens::space::lg + groupTitleHeight + treeHeight(model_.preview.size())
                             + tokens::space::lg + progressHeight()
                             + tokens::size::controlHeight + tokens::space::xs + tokens::type::detail.lineHeight
-                            + badgeHeight());
+                            + badgeHeight() + tokens::space::lg + tokens::size::controlHeight);
 }
 
 void InstallTarget::paint(juce::Graphics& graphics)
@@ -501,5 +511,7 @@ void InstallTarget::resized()
             badges_[index]->setBounds(content.removeFromTop(tokens::type::detail.lineHeight));
         }
     }
+    content.removeFromTop(tokens::space::lg);
+    roliSetup_.setBounds(content.removeFromTop(tokens::size::controlHeight));
 }
 } // namespace solstice::ui

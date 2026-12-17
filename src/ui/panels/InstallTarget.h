@@ -60,6 +60,8 @@ public:
 
     /** Sends InstallSelected with the selected pack IDs if Install Selected is enabled. */
     void installSelected();
+    /** Sends OpenRoliSetup without changing the install job. */
+    void openRoliSetup();
 
     /** JUCE calls this method on the message thread for painting. It cannot fail. */
     void paint(juce::Graphics&) override;
@@ -86,6 +88,7 @@ private:
     std::vector<std::unique_ptr<ProgressRow>> rows_;
     std::vector<std::unique_ptr<StatusBadge>> badges_;
     ActionButton install_ { "Install Selected", ActionButton::Variant::Primary };
+    ActionButton roliSetup_ { "ROLI Setup", ActionButton::Variant::Secondary };
     juce::Rectangle<int> validationTitle_;
     juce::Rectangle<int> treeTitle_;
     juce::Rectangle<int> progressTitle_;

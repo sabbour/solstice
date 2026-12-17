@@ -53,7 +53,7 @@ The top bar opens four related surfaces. Their control groups are in this order:
 | Surface | Controls in order | Types and actions |
 | --- | --- | --- |
 | `About Solstice` | Banner, `Close`, version, build, author, credits and `Licenses`, source code and the repository link, feedback and `GitHub Issues`, trademark note | The banner shows the wordmark. The text lines are read-only. The three links open in the browser. `Close` and Esc close the window and return focus to the control that opened it. |
-| App menu | `Open…`, `Audio and MIDI Settings…`, `Animation`, `Solstice Engine`, `VST3 Engine`, `Select VST3…`, `Manual`, `Support`, `About Solstice` | The first two items open a file chooser and the settings modal. `Animation` toggles interface motion. `Solstice Engine` and `VST3 Engine` change the [sound engine](VST3_HOST.md#change-the-engine), and a check mark shows the engine that plays. `Select VST3…` opens the VST3 file dialog. `Manual` and `Support` open in the browser. `About Solstice` replaces the menu with `About Solstice`. The plug-in menu has no engine items, because the plug-in plays only its own Solstice engine. |
+| App menu | `Open…`, `Audio and MIDI Settings…`, `ROLI Setup`, `Animation`, `Solstice Engine`, `VST3 Engine`, `Select VST3…`, `Manual`, `Support`, `About Solstice` | The first two items open a file chooser and the settings modal. `ROLI Setup` opens the optional ROLI setup page. `Animation` toggles interface motion. `Solstice Engine` and `VST3 Engine` change the [sound engine](VST3_HOST.md#change-the-engine), and a check mark shows the engine that plays. `Select VST3…` opens the VST3 file dialog. `Manual` and `Support` open in the browser. `About Solstice` replaces the menu with `About Solstice`. The plug-in menu has no ROLI Setup or engine items, because the plug-in owns neither ROLI setup nor the engine selection. |
 | Audio and MIDI settings | `AUDIO OUTPUT`: driver, device, sample rate, buffer size, `Play Test Tone`, meter. `MIDI INPUTS`: `MPE`, `Zone`, `Member channels`, and a checkbox for each input. Then `Reset to Defaults` and `Done`. | Select the output settings and play a tone to see its level. Set one MPE layout for all inputs. Use the checkboxes to enable inputs. A dot shows incoming notes. `Done` closes the modal. |
 | New preset | `Blank preset`, `TEMPLATES`, unsaved note, `Cancel`, `Create` | `Blank preset` is selected first and uses `init MPE`. A template row shows its type. The first template is `init Standard`, the blank preset with the Standard type, as the `STANDARD` item of the Equator2 `NEW` menu. The other templates are the presets in the `Preset Templates` folder of the Equator2 Factory Library, which the `FROM TEMPLATE` item of Equator2 uses. The folder name gives the type. A template opens as a new unsaved preset with the template name and a new UUID. A template in an older format opens play-only. `Create` asks before it replaces unsaved edits. `Cancel` keeps the current preset. |
 
@@ -535,6 +535,7 @@ The **PACK DETAILS** and **INSTALL** groups use these controls:
 | INSTALL | `Target` | Read-only text | Shows the resolved Public Documents Soundpacks root. |
 | INSTALL | `On Collision` | Selector | Changes the collision policy for the active pack. |
 | INSTALL | `Install Selected` | Button | Starts validation for the checked packs. |
+| INSTALL | `ROLI Setup` | Button | Opens the optional ROLI file and folder setup page. |
 
 The page shows a package preview for the active pack and validation across the checked packs. Under **ROLI STUDIO PLAYER**, it shows the patch state of the Studio Player EXE and VST3 as read-only badges. Onboarding owns the patch. [Soundpack installation](SOUNDPACKS.md) defines how Solstice installs and restores packs.
 
@@ -759,15 +760,15 @@ Each row gives the controls of one effect type in reading order. A position is t
 | Modulation pop-up | Card, title row, close icon | `(329, 443, 800, 86)`, `(329, 443, 800, 28)`, `(1105, 447, 20, 20)` | Bounds |
 | Modulation pop-up | Column header, connection row, source selector | `(329, 473, 800, 26)`, `(329, 499, 800, 30)`, `(333, 504, 229, 22)` | Bounds |
 | About | Visible card | `(489, 316, 480, 340)` | Bounds |
-| App menu | Menu body | `(1259, 24, 197, 210)` | Bounds |
-| App menu | Menu items | `197 × 32` at y 74, 106, 138, 170, and 202 | Bounds |
+| App menu | Menu body | `(1259, 24, 197, 328)` | Bounds |
+| App menu | Menu items | `197 × 32` at y 28, 60, 92, 124, 156, 188, 220, 252, 284, and 316 | Bounds |
 | Preferences | Menu body | `(1276, 24, 180, 372)` | Bounds |
 | Preferences | Zoom selector and its open list | `(1379, 316, 65, 22)`; a list of 11 rows, each `65 × 22` | Bounds |
 | Audio and MIDI Settings | Menu page, audio section, MIDI section | `(1035, 24, 420, 418)`, `(1035, 53, 420, 243)`, `(1035, 297, 420, 145)` | Bounds |
 | Audio and MIDI Settings | Device type, output with `TEST`, sample rate, buffer size | `(1043, 104, 404, 22)`, `(1043, 155, 359, 22)` with `(1410, 155, 37, 22)`, `(1043, 207, 404, 22)`, `(1043, 259, 404, 22)` | Bounds |
 | Audio and MIDI Settings | MIDI input list, ROLI auto connect toggle | `(1043, 326, 404, 81)`, `(1415, 415, 32, 19)` | Bounds |
 | `NEW` menu | Menu with three rows | `125 × 66`, rows `125 × 22`, at the `NEW` button | Bounds for the size |
-| Solstice app menu | Menu body with nine rows | `(1259, 30, 197, 296)`, rows `197 × 32` from y 34. The Solstice menu has no header row, so it starts under the top bar. The plug-in menu has no engine rows, so its body is `197 × 200`. | Bounds |
+| Solstice app menu | Menu body with ten rows | `(1259, 30, 197, 328)`, rows `197 × 32` from y 34. The Solstice menu has no header row, so it starts under the top bar. The plug-in menu has no ROLI Setup or engine rows, so its body is `197 × 200`. | Bounds |
 | Preset browser | Header row: library icon, search, reload | `(11, 38, 43, 21)`, `(87, 38, 162, 22)`, `(282, 39, 25, 20)` | Bounds |
 | Preset browser | Soundpack tiles and promotion panel | `(7, 69, 312, 712)`, `(39, 787, 240, 65)` | Bounds |
 | Preset browser | Filters column | `(321, 69, 423, 809)` | Bounds |
@@ -856,6 +857,7 @@ The shell reads in table order at every scale. `Dirty` shows `SAVE` for a preset
 | App menu + Plug-in app menu | All | Commands | Right | — | `Open…` | Menu item |
 | App menu | All | Commands | Right | — | `Audio and MIDI Settings…` | Menu item |
 | Plug-in app menu | All | Commands | Right | — | `MIDI Settings…` | Menu item |
+| App menu | All | Commands | Right | — | `ROLI Setup` | Menu item |
 | App menu + Plug-in app menu | All | Commands | Right | — | `Animation` | Toggle |
 | App menu | All | Commands | Right | — | `Solstice Engine` | Menu item |
 | App menu | All | Commands | Right | — | `VST3 Engine` | Menu item |
@@ -1473,6 +1475,7 @@ An open selector uses a menu anchored to its control. A text list gets one item 
 | INSTALL | All | Install target | Right | — | `Target` | Read-only text |
 | INSTALL | All | Install target | Right | — | `On Collision` | Selector |
 | INSTALL | All | Install target | Right | — | `Install Selected` | Button |
+| INSTALL | All | Install target | Right | — | `ROLI Setup` | Button |
 | INSTALL | All | ROLI STUDIO PLAYER | Right | — | Studio Player EXE state | Status badge |
 | INSTALL | All | ROLI STUDIO PLAYER | Right | — | Studio Player VST3 state | Status badge |
 | Crop Cover Art | All | Crop frame | Center | 1 | Top left corner | Crop handle |

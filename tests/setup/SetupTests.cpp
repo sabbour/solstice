@@ -342,6 +342,37 @@ TEST_CASE("setup detects missing, unsupported, and locked targets")
     CloseHandle(handle);
 }
 
+TEST_CASE("pair journal inspection distinguishes absence, presence, and an invalid parent")
+{
+    Fixture fixture("journal-check");
+    CHECK(setup::inspectPairJournal(fixture.paths.journal).state
+          == setup::PairJournalState::Missing);
+
+    writeFile(fixture.paths.journal, byteList("version=1\n"));
+    CHECK(setup::inspectPairJournal(fixture.paths.journal).state
+          == setup::PairJournalState::Present);
+
+    std::filesystem::remove(fixture.paths.journal);
+    std::filesystem::remove_all(fixture.paths.journalDirectory);
+    writeFile(fixture.paths.journalDirectory, byteList("not a folder"));
+    const auto invalid = setup::inspectPairJournal(fixture.paths.journal);
+    CHECK(invalid.state == setup::PairJournalState::Error);
+    CHECK_FALSE(invalid.message.empty());
+}
+
+TEST_CASE("a pending pair journal blocks a second patch before writes")
+{
+    Fixture fixture("pending-journal");
+    writeFile(fixture.paths.journal, byteList("unfinished\n"));
+    const auto before = targetHashes(fixture.paths);
+
+    const auto result = setup::applyPair(fixture.paths, fixture.table);
+    CHECK_FALSE(result.ok);
+    CHECK(targetHashes(fixture.paths) == before);
+    CHECK(std::filesystem::exists(fixture.paths.journal));
+    CHECK_FALSE(std::filesystem::exists(setup::backupPath(fixture.paths.targets[0])));
+}
+
 namespace {
 
 // A host loads the VST3 with LoadLibrary, and a running EXE maps its own image. The loader

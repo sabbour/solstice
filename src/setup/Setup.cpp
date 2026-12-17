@@ -82,12 +82,6 @@ std::string utf8Path(const path& value)
     return value.lexically_normal().u8string();
 }
 
-bool fileExists(const path& file)
-{
-    const DWORD attributes = GetFileAttributesW(file.c_str());
-    return attributes != INVALID_FILE_ATTRIBUTES;
-}
-
 bool isSharingError(DWORD error)
 {
     return error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION;
@@ -106,8 +100,10 @@ DWORD writeProbe(const path& file)
     return handle.value == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
 }
 
-FolderReport inspectFolder(const path& folder)
+FolderReport inspectFolderState(const path& folder)
 {
+    if (folder.empty())
+        return { folder, FolderState::Unreadable };
     const auto reparse = win::hasReparsePoint(folder);
     if (!reparse.status.ok)
         return { folder, FolderState::Unreadable };
@@ -126,8 +122,12 @@ FolderReport inspectFolder(const path& folder)
 
 BackupState inspectBackup(const path& backup, std::string_view originalHash)
 {
-    if (!fileExists(backup))
-        return BackupState::None;
+    const DWORD attributes = GetFileAttributesW(backup.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES) {
+        const DWORD error = GetLastError();
+        return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND
+                   ? BackupState::None : BackupState::Mismatch;
+    }
     // A reparse point can redirect recovery outside the target directory, so reject it before hashing.
     const auto reparse = win::hasReparsePoint(backup);
     if (!reparse.status.ok || reparse.present)
@@ -399,7 +399,7 @@ SetupResult restoreTarget(const path& target, const TargetSpec& spec)
     if (backupHash != BackupState::ValidOriginal)
         return makeResult(SetupError::BackupMismatch, "The original backup is missing or invalid.");
 
-    if (fileExists(target)) {
+    if (GetFileAttributesW(target.c_str()) != INVALID_FILE_ATTRIBUTES) {
         const auto current = win::sha256File(target);
         if (!current.status.ok)
             return makeResult(current.status.busy() ? SetupError::Busy : SetupError::Io,
@@ -520,14 +520,28 @@ std::filesystem::path backupPath(const std::filesystem::path& target)
 
 SetupPathsResult defaultSetupPaths()
 {
+    auto result = protectedSetupPaths();
+    if (!result.ok)
+        return result;
     const auto documents = win::knownFolder(win::KnownFolder::Documents);
     const auto publicDocuments = win::knownFolder(win::KnownFolder::PublicDocuments);
+    for (const auto* folder : { &documents, &publicDocuments }) {
+        if (!folder->status.ok)
+            return { false, "The system did not resolve a required content folder.", {} };
+    }
+    result.paths.userPresets = documents.path / L"ROLI" / L"Equator2" / L"Presets";
+    result.paths.soundpacks = publicDocuments.path / L"ROLI" / L"Soundpacks";
+    return result;
+}
+
+SetupPathsResult protectedSetupPaths()
+{
     const auto programData = win::knownFolder(win::KnownFolder::ProgramData);
     const auto programFiles = win::knownFolder(win::KnownFolder::ProgramFiles);
     const auto commonFiles = win::knownFolder(win::KnownFolder::ProgramFilesCommon);
-    for (const auto* result : { &documents, &publicDocuments, &programData, &programFiles, &commonFiles }) {
+    for (const auto* result : { &programData, &programFiles, &commonFiles }) {
         if (!result->status.ok)
-            return { false, "The system did not resolve a required known folder.", {} };
+            return { false, "The system did not resolve a required ROLI setup folder.", {} };
     }
 
     SetupPaths paths;
@@ -535,11 +549,86 @@ SetupPathsResult defaultSetupPaths()
                        L"ROLI Studio Player.exe";
     paths.targets[1] = commonFiles.path / L"VST3" / L"ROLI Studio Player.vst3" /
                        L"Contents" / L"x86_64-win" / L"ROLI Studio Player.vst3";
-    paths.userPresets = documents.path / L"ROLI" / L"Equator2" / L"Presets";
-    paths.soundpacks = publicDocuments.path / L"ROLI" / L"Soundpacks";
     paths.journalDirectory = programData.path / L"Solstice" / L"setup";
     paths.journal = paths.journalDirectory / L"pair-journal";
     return { true, {}, std::move(paths) };
+}
+
+SetupPathResult defaultUserPresetsPath()
+{
+    const auto documents = win::knownFolder(win::KnownFolder::Documents);
+    if (!documents.status.ok)
+        return { false, "Windows did not resolve Documents.", {} };
+    return { true, {}, documents.path / L"ROLI" / L"Equator2" / L"Presets" };
+}
+
+SetupPathResult defaultSoundpacksPath()
+{
+    const auto publicDocuments = win::knownFolder(win::KnownFolder::PublicDocuments);
+    if (!publicDocuments.status.ok)
+        return { false, "Windows did not resolve Public Documents.", {} };
+    return { true, {}, publicDocuments.path / L"ROLI" / L"Soundpacks" };
+}
+
+PairJournalReport inspectPairJournal(const path& journal)
+{
+    PairJournalReport report;
+    report.path = journal;
+    const DWORD attributes = GetFileAttributesW(journal.c_str());
+    if (attributes != INVALID_FILE_ATTRIBUTES) {
+        report.state = PairJournalState::Present;
+        return report;
+    }
+
+    const DWORD error = GetLastError();
+    if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) {
+        report.message = "Solstice cannot inspect the setup recovery journal.";
+        return report;
+    }
+
+    for (auto parent = journal.parent_path(); !parent.empty(); parent = parent.parent_path()) {
+        const DWORD parentAttributes = GetFileAttributesW(parent.c_str());
+        if (parentAttributes == INVALID_FILE_ATTRIBUTES) {
+            const DWORD parentError = GetLastError();
+            if (parentError == ERROR_FILE_NOT_FOUND || parentError == ERROR_PATH_NOT_FOUND)
+                continue;
+            report.message = "Solstice cannot inspect the setup recovery journal.";
+            return report;
+        }
+        if ((parentAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+            report.message = "The setup recovery journal path is not a folder.";
+            return report;
+        }
+        report.state = PairJournalState::Missing;
+        return report;
+    }
+    report.state = PairJournalState::Missing;
+    return report;
+}
+
+PairJournalReport inspectPairJournal()
+{
+    const auto programData = win::knownFolder(win::KnownFolder::ProgramData);
+    if (!programData.status.ok)
+        return { PairJournalState::Error,
+                 "Windows did not resolve the setup recovery journal folder.", {} };
+    const auto journal = programData.path / L"Solstice" / L"setup" / L"pair-journal";
+    return inspectPairJournal(journal);
+}
+
+FolderReport inspectFolder(const path& folder)
+{
+    return inspectFolderState(folder);
+}
+
+FolderReport ensureFolder(const path& folder)
+{
+    auto report = inspectFolderState(folder);
+    if (report.state != FolderState::Missing)
+        return report;
+    std::error_code error;
+    std::filesystem::create_directories(folder, error);
+    return inspectFolderState(folder);
 }
 
 static SetupReport inspectPair(const SetupPaths& paths, const CompatibilityTable& table)
@@ -548,8 +637,13 @@ static SetupReport inspectPair(const SetupPaths& paths, const CompatibilityTable
     try {
         for (std::size_t index = 0; index < 2; ++index)
             report.targets[index] = inspectTarget(paths.targets[index], table[index]);
-        report.pendingJournal = fileExists(paths.journal);
-        report.ok = true;
+        const auto journal = inspectPairJournal(paths.journal);
+        report.journalState = journal.state;
+        report.journalError = journal.message;
+        report.pendingJournal = journal.state == PairJournalState::Present;
+        report.ok = journal.state != PairJournalState::Error;
+        if (!report.ok)
+            report.message = journal.message;
     } catch (...) {
         report.ok = false;
         report.message = "Solstice did not inspect the files.";
@@ -564,8 +658,8 @@ SetupReport inspect(const SetupPaths& paths, const CompatibilityTable& table)
         return report;
 
     try {
-        report.folders[0] = inspectFolder(paths.userPresets);
-        report.folders[1] = inspectFolder(paths.soundpacks);
+        report.folders[0] = inspectFolderState(paths.userPresets);
+        report.folders[1] = inspectFolderState(paths.soundpacks);
     } catch (...) {
         report.ok = false;
         report.message = "Solstice did not inspect the files.";
@@ -577,7 +671,7 @@ SetupReport ensureFolders(const SetupPaths& paths, const CompatibilityTable& tab
 {
     try {
         for (const path* folder : { &paths.userPresets, &paths.soundpacks }) {
-            auto state = inspectFolder(*folder);
+            auto state = inspectFolderState(*folder);
             if (state.state == FolderState::Missing) {
                 // Existing invalid folders remain unchanged and report their actual state.
                 std::error_code error;
@@ -610,6 +704,12 @@ SetupResult applyPair(const SetupPaths& paths,
             return makeResult(SetupError::Locked, "Another setup operation holds the setup lock.");
         if (fault(faultHook, Step::LockAcquired))
             return makeResult(SetupError::FaultInjected, "The patch stopped.");
+
+        const auto journalState = inspectPairJournal(paths.journal);
+        if (journalState.state == PairJournalState::Present)
+            return makeResult(SetupError::Io, "Recover the pending setup operation before patching.");
+        if (journalState.state == PairJournalState::Error)
+            return makeResult(SetupError::Io, journalState.message);
 
         const auto report = inspectPair(paths, table);
         if (!report.ok)
@@ -705,8 +805,11 @@ SetupResult recoverPair(const SetupPaths& paths, const CompatibilityTable& table
 {
     try {
         // No journal means no interrupted pair transaction needs repair.
-        if (!fileExists(paths.journal))
+        const auto journalState = inspectPairJournal(paths.journal);
+        if (journalState.state == PairJournalState::Missing)
             return makeResult(SetupError::None, {});
+        if (journalState.state == PairJournalState::Error)
+            return makeResult(SetupError::Io, journalState.message);
         auto lock = acquireLock(paths.journalDirectory);
         if (lock.value == INVALID_HANDLE_VALUE)
             return makeResult(SetupError::Locked,

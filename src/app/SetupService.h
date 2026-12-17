@@ -36,6 +36,16 @@ public:
 
     /** Resolves fixed setup paths. Any thread can call. Failure changes no files. */
     setup::SetupPathsResult resolvePaths() const;
+    /** Resolves protected target and journal paths without ROLI content folders. */
+    setup::SetupPathsResult resolveProtectedPaths() const;
+    /** Resolves the default My presets path through Documents. */
+    setup::SetupPathResult resolveUserPresetsPath() const;
+    /** Resolves the Public Documents Soundpacks path. */
+    setup::SetupPathResult resolveSoundpacksPath() const;
+    /** Checks the protected pair journal without inspecting targets or folders. */
+    setup::PairJournalReport inspectPairJournal() const;
+    /** Creates one missing folder with normal access and returns its state. */
+    setup::FolderReport ensureFolder(const std::filesystem::path& path) const;
     /** Inspects files and folders without writes. Any thread can call. */
     setup::SetupReport inspect(const setup::SetupPaths& paths) const;
     /** Creates missing folders and inspects again. Any background thread can call. */

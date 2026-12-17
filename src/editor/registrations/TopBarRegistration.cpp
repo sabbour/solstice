@@ -220,6 +220,11 @@ private:
                 else
                     showMidi();
                 return;
+            case ui::AppMenuCommand::RoliSetup:
+                parts_.shell.closeModal();
+                if (parts_.openRoliSetup)
+                    parts_.openRoliSetup();
+                return;
             case ui::AppMenuCommand::Manual:
                 parts_.shell.closeModal();
                 juce::URL(manualUrl).launchInDefaultBrowser();
