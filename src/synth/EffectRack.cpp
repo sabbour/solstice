@@ -75,89 +75,103 @@ std::size_t flangerRingFrames (double sampleRate) noexcept
         1U + static_cast<std::size_t> (std::floor (maximum + maximum + 4.0F)));
 }
 
+float panGain (float angle) noexcept
+{
+    const float squared = angle * angle;
+    return 1.0F - squared * (0.510187924F - 0.0425156616F * squared);
+}
+
+float fastPow2 (float exponent) noexcept
+{
+    const auto fraction = exponent - std::trunc (exponent) + (exponent < 0.0F);
+    const auto value =
+        27.728023529052734F / (4.842525482177734F - fraction)
+        + (exponent + 121.27405548095703F)
+        - fraction * 1.4901291131973267F;
+    const auto bits = static_cast<std::uint32_t> (value * 8388608.0F);
+    float result;
+    std::memcpy (&result, &bits, sizeof result);
+    return result;
+}
+
+float reductionRate (float reduce) noexcept
+{
+    if (reduce <= 0.0F)
+        return 1.0F;
+
+    // The phase accumulates the error of this single-precision power approximation.
+    std::uint32_t bits;
+    std::memcpy (&bits, &reduce, sizeof bits);
+    const auto fraction = (bits & 0x7fffffU) | 0x3f000000U;
+    float mantissa;
+    std::memcpy (&mantissa, &fraction, sizeof mantissa);
+    const float logarithm = static_cast<float> (bits) / 8388608.0F - 124.22551727294922F
+        - 1.4980303049087524F * mantissa
+        - 1.7258800268173218F / (0.35208871960639954F + mantissa);
+    return 1.0F - 0.999F * fastPow2 (0.1F * logarithm);
+}
+
 struct BitcrusherState
 {
     explicit BitcrusherState (const BitcrusherConfig& config, double sampleRate)
-        : drive (unit (config.drive, 0.0)),
-          crush (unit (config.crush, 0.0)),
-          dryWet (unit (config.dryWet, 1.0)),
-          level (mixerGain (static_cast<float> (unit (config.level, 1.0)))),
-          toneEnabled (unit (config.tone, 1.0) < 1.0),
-          stride (1 + static_cast<std::size_t> (std::round (
-              63.0 * std::pow (unit (config.reduce, 0.0), 2.0)))),
-          boost (1.0 + 4.77 * drive),
-          balanceScale (std::pow (10.0, -6.0 * drive / 40.0)),
-          tone (detail::BiquadResponse::Lowpass,
-              detail::frequencyAngle (frequency (unit (config.tone, 1.0)), sampleRate),
-              butterworth),
-          balance (detail::BiquadResponse::HighShelf,
-              detail::frequencyAngle (1000.0, sampleRate), butterworth,
-              6.0 * drive / 0.35),
-          color (detail::BiquadResponse::Peaking,
-              detail::frequencyAngle (7000.0, sampleRate), 4.0,
-              -18.0 * drive / 0.35),
-          treble (detail::BiquadResponse::Peaking,
-              detail::frequencyAngle (12000.0, sampleRate), 4.0,
-              6.7 * drive / 0.35),
-          high (detail::BiquadResponse::Peaking,
-              detail::frequencyAngle (17000.0, sampleRate), 4.0,
-              -10.5 * drive / 0.35)
     {
-        const double bits = 32.0 - 31.0 * crush;
-        quantize = std::exp2 (std::floor (bits) - 1.0);
+        constexpr auto halfPi = static_cast<float> (detail::pi / 2.0);
+        const auto mix = static_cast<float> (unit (config.dryWet, 1.0));
+        dryGain = mix == 1.0F ? 0.0F : panGain (halfPi * mix);
+        wetGain = mix == 0.0F ? 0.0F : panGain (halfPi * (1.0F - mix))
+            * mixerGain (static_cast<float> (unit (config.level, 1.0)));
+        rate = reductionRate (static_cast<float> (unit (config.reduce, 0.0)));
+        resolution = std::exp2 (16.0 - 15.9 * unit (config.crush, 0.0));
+        driveTarget = std::pow (10.0, 2.65 * unit (config.drive, 0.0));
+        driveTicks = std::max (1, static_cast<int> (0.005 * sampleRate));
+        driveStep = (driveTarget - initialDrive) / driveTicks;
+        const double tone = unit (config.tone, 1.0);
+        // Interpolate the measured tone coefficient in log space at 48 kHz.
+        const double cutoff = 0.0247461 * std::exp (tone * (4.74223 - 0.81095 * tone));
+        coefficient = std::min (1.4, cutoff * 48000.0 / sampleRate);
+        reset();
     }
 
-    float process (float input, std::size_t channel) noexcept
+    void process (float& left, float& right) noexcept
     {
-        const double dry = finiteValue (input);
-        if (counter == 0)
+        // The drive ramp and tone filter run on the reduced clock, before the hold.
+        phase += rate;
+        if (phase >= 1.0F)
         {
-            const double driveGain = 1.0 + 24.0 * drive;
-            const double saturated = drive == 0.0 ? dry
-                : (1.0 - drive) * dry + drive * std::tanh (driveGain * dry);
-            held[channel] = std::round (saturated * quantize) / quantize;
+            phase -= 1.0F;
+            if (remaining > 0)
+                drive = --remaining == 0 ? driveTarget : drive + driveStep;
+            tick (finiteValue (left), 0);
+            tick (finiteValue (right), 1);
         }
-        double wet = held[channel];
-        if (toneEnabled)
-            wet = tone.process (wet, toneHistory[channel]);
-        wet = balanceScale * balance.process (wet, balanceHistory[channel]);
-        wet = color.process (wet, colorHistory[channel]);
-        wet = treble.process (wet, trebleHistory[channel]);
-        wet = high.process (wet, highHistory[channel]);
-        wet *= boost * level;
-        return finiteSample ((1.0 - dryWet) * dry + dryWet * wet);
+        left = finiteSample (dryGain * finiteValue (left) + wetGain * low[0]);
+        right = finiteSample (dryGain * finiteValue (right) + wetGain * low[1]);
     }
 
-    void advance() noexcept
+    void tick (double input, std::size_t channel) noexcept
     {
-        if (++counter >= stride)
-            counter = 0;
+        constexpr double limit = 35.0 / 16.0;
+        const double value = std::clamp (input * drive, -limit, limit);
+        const double square = value * value / (limit * limit);
+        const double clipped = value * (1.0 + square * (-1.0 + square * (0.6 - square / 7.0)));
+        const double crushed = std::floor (clipped * resolution + 0.1) / resolution;
+        low[channel] += coefficient * band[channel];
+        band[channel] += coefficient * (crushed - low[channel] - 0.67 * band[channel]);
     }
 
     void reset() noexcept
     {
-        held = {};
-        toneHistory = {};
-        balanceHistory = {};
-        colorHistory = {};
-        trebleHistory = {};
-        highHistory = {};
-        counter = 0;
+        low = band = {};
+        phase = 0.0F;
+        drive = initialDrive;
+        remaining = driveTicks;
     }
 
-    double drive, crush, dryWet, level;
-    bool toneEnabled;
-    std::size_t stride;
-    double boost, balanceScale;
-    double quantize = 1.0;
-    std::size_t counter = 0;
-    std::array<double, 2> held {};
-    detail::Biquad tone, balance, color, treble, high;
-    std::array<detail::Biquad::History, 2> toneHistory {};
-    std::array<detail::Biquad::History, 2> balanceHistory {};
-    std::array<detail::Biquad::History, 2> colorHistory {};
-    std::array<detail::Biquad::History, 2> trebleHistory {};
-    std::array<detail::Biquad::History, 2> highHistory {};
+    static constexpr double initialDrive = 21.1348904; // 26.5 dB at the centre of the drive range.
+    int driveTicks, remaining;
+    float phase, rate, wetGain, dryGain;
+    double drive, driveStep, driveTarget, resolution, coefficient;
+    std::array<double, 2> low {}, band {};
 };
 
 struct SimpleDistortionState
@@ -480,19 +494,6 @@ private:
         return 1.0F - std::exp (
             -static_cast<float> (twoPi) * static_cast<float> (pitchHz)
             * approximation / static_cast<float> (sampleRate));
-    }
-
-    [[nodiscard]] static float fastPow2 (float exponent) noexcept
-    {
-        const auto fraction = exponent - std::trunc (exponent) + (exponent < 0.0F);
-        const auto value =
-            27.728023529052734F / (4.842525482177734F - fraction)
-            + (exponent + 121.27405548095703F)
-            - fraction * 1.4901291131973267F;
-        const auto bits = static_cast<std::uint32_t> (value * 8388608.0F);
-        float result;
-        std::memcpy (&result, &bits, sizeof result);
-        return result;
     }
 
     struct AllpassHistory
@@ -2283,12 +2284,6 @@ struct FloatRamp
 
 struct UtilityGainState
 {
-    static float panGain (float angle) noexcept
-    {
-        const float squared = angle * angle;
-        return 1.0F - squared * (0.510187924F - 0.0425156616F * squared);
-    }
-
     void configure (const EffectSlotConfig& config, double sampleRate) noexcept
     {
         rampFrames = static_cast<std::size_t> (
@@ -2490,11 +2485,7 @@ struct SlotState
         {
             case EffectType::Bitcrusher:
                 for (std::size_t frame = 0; frame < frames; ++frame)
-                {
-                    left[frame] = bitcrusher->process (left[frame], 0);
-                    right[frame] = bitcrusher->process (right[frame], 1);
-                    bitcrusher->advance();
-                }
+                    bitcrusher->process (left[frame], right[frame]);
                 break;
             case EffectType::Compressor:
                 for (std::size_t frame = 0; frame < frames; ++frame)

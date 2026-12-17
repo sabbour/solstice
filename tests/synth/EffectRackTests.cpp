@@ -854,39 +854,37 @@ TEST_CASE("Noise Gate matches continuous blocks and stays in all 12 slots")
 
 TEST_CASE("Bitcrusher reduces sample rate and amplitude resolution")
 {
-    EffectRackConfig neutral;
-    neutral.routing = EffectRouting::Parallel;
-    neutral.slots[0].type = EffectType::Bitcrusher;
-    neutral.slots[0].enabled = true;
-    Lanes identity;
-    identity.fx1Left[0] = 0.12345678F;
-    process (neutral, identity);
-    CHECK(identity.fx1Left[0] == 0.12345678F);
-
     EffectRackConfig config;
     config.routing = EffectRouting::Parallel;
     config.slots[0].type = EffectType::Bitcrusher;
     config.slots[0].enabled = true;
     config.slots[0].bitcrusher.crush = 1.0F;
-    config.slots[0].bitcrusher.reduce = 1.0F;
-    config.slots[0].bitcrusher.level = 0.5F;
-    LaneBuffer<128> lanes;
-    for (std::size_t frame = 0; frame < lanes.fx1Left.size(); ++frame)
-    {
-        lanes.fx1Left[frame] = frame < 64 ? 0.75F : 0.25F;
-        lanes.fx1Right[frame] = frame < 64 ? -0.75F : -0.25F;
-    }
+    config.slots[0].bitcrusher.reduce = 0.5F;
+    LaneBuffer<64> lanes;
+    lanes.fx1Left[14] = 0.75F;
+    lanes.fx1Right[14] = -0.25F;
+    const auto input = lanes;
     process (config, lanes);
-    for (std::size_t frame = 0; frame < 64; ++frame)
-    {
-        CHECK(lanes.fx1Left[frame] == doctest::Approx (0.33387048));
-        CHECK(lanes.fx1Right[frame] == doctest::Approx (-0.33387048));
-    }
-    for (std::size_t frame = 64; frame < lanes.fx1Left.size(); ++frame)
-    {
+    for (std::size_t frame = 0; frame < 29; ++frame)
         CHECK(lanes.fx1Left[frame] == 0.0F);
-        CHECK(lanes.fx1Right[frame] == 0.0F);
+    for (std::size_t frame = 29; frame < 44; ++frame)
+    {
+        CHECK(lanes.fx1Left[frame] == doctest::Approx (1.4845).epsilon (0.001));
+        CHECK(lanes.fx1Right[frame] == -lanes.fx1Left[frame]);
     }
+    CHECK(lanes.fx1Left[44] != lanes.fx1Left[43]);
+
+    config.slots[0].bitcrusher.level = 0.0F;
+    auto silent = input;
+    process (config, silent);
+    CHECK_FALSE(hasAudio (silent.fx1Left));
+    CHECK_FALSE(hasAudio (silent.fx1Right));
+
+    config.slots[0].bitcrusher.dryWet = 0.0F;
+    auto dry = input;
+    process (config, dry);
+    CHECK(dry.fx1Left == input.fx1Left);
+    CHECK(dry.fx1Right == input.fx1Right);
 }
 
 TEST_CASE("Simple Distortion creates a nonlinear output and supports a dry mix")
