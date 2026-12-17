@@ -2372,12 +2372,9 @@ std::string utilityControlId (const differential::EffectCase& item)
     return {};
 }
 
-std::vector<differential::DifferentialCase> selectedUtilityGainManifest()
+std::vector<differential::DifferentialCase> selectedUtilityGainManifest (const juce::String& filter)
 {
     const auto root = juce::File (SOLSTICE_SOURCE_DIR);
-    const juce::String filter (
-        std::getenv ("SOLSTICE_DIFFERENTIAL_FILTER")
-            ? std::getenv ("SOLSTICE_DIFFERENTIAL_FILTER") : "");
     const auto selectedGroup = [&] (const differential::EffectCase& item)
     {
         if (filter.equalsIgnoreCase ("utility gain"))
@@ -2457,7 +2454,7 @@ std::vector<differential::DifferentialCase> selectedManifest (
         return selectedOrderedManifest (
             differential::differentialManifest(), foundationCaseIds);
     if (filter.startsWithIgnoreCase ("utility gain"))
-        return selectedUtilityGainManifest();
+        return selectedUtilityGainManifest (filter);
     auto phaser = selectedPhaserManifest();
     std::vector<differential::DifferentialCase> selectedPhaser;
     std::copy_if (
@@ -2544,14 +2541,6 @@ std::map<std::string, std::pair<std::string, std::string>> frozenPhaserIdentitie
                 row["presetSha256"].toString().toStdString()});
     }
     return result;
-}
-
-std::vector<differential::DifferentialCase> selectedManifest()
-{
-    const juce::String filter (
-        std::getenv ("SOLSTICE_DIFFERENTIAL_FILTER")
-            ? std::getenv ("SOLSTICE_DIFFERENTIAL_FILTER") : "");
-    return selectedManifest (filter);
 }
 
 bool studioPlayerReference (const differential::DifferentialCase& definition)
@@ -2784,8 +2773,6 @@ ValueResult<BuiltPreset> buildCampaignPreset (
         return buildRoomReverbPreset (definition);
     if (definition.effect == differential::CaseEffect::ModelDistortion)
         return buildModelDistortionPreset (definition);
-    if (definition.effect == differential::CaseEffect::UtilityGain)
-        return buildUtilityGainPreset (definition);
     if (definition.effect == differential::CaseEffect::Flanger)
         return buildFlangerPreset (definition);
     if (definition.effect == differential::CaseEffect::Phaser)
@@ -3552,6 +3539,14 @@ TEST_CASE("differential campaign selects the fixed foundation and attack control
     {
         return item.id == "modulation-amp-envelope-attack-slope";
     }));
+    const auto utility = std::find_if (foundation.begin(), foundation.end(), [] (const auto& item)
+    {
+        return item.id == "effect-utility-gain";
+    });
+    REQUIRE(utility != foundation.end());
+    const auto built = buildCampaignPreset (*utility);
+    REQUIRE_MESSAGE(built.ok(), built.error);
+    CHECK(built.value->hash == "80AE32874F0A4843A2F8D494D31EA2E0FD10F697F34CFB1C3AAE5127F1CAEBD1");
 
     const auto attack = selectedManifest (
         "modulation-amp-envelope-attack-slope");
@@ -5809,7 +5804,8 @@ TEST_CASE("run the cross-family differential campaign")
     const auto studioPlayer = inspectReferencePlugin (
         studioPlayerModule, studioPlayerPath, true);
     const synth::LocalAssetResolver assets;
-    const auto manifest = selectedManifest();
+    const auto filter = juce::SystemStats::getEnvironmentVariable ("SOLSTICE_DIFFERENTIAL_FILTER", {});
+    const auto manifest = selectedManifest (filter);
     if (manifest.empty())
         FAIL("SOLSTICE_DIFFERENTIAL_FILTER selected no cases.");
     const auto runId = exportRunId();
@@ -5826,8 +5822,7 @@ TEST_CASE("run the cross-family differential campaign")
         manifest.front().effect == differential::CaseEffect::RoomReverb;
     const bool modelDistortionCampaign =
         manifest.front().effect == differential::CaseEffect::ModelDistortion;
-    const bool utilityCampaign =
-        manifest.front().effect == differential::CaseEffect::UtilityGain;
+    const bool utilityCampaign = filter.startsWithIgnoreCase ("utility gain");
     const bool modulation274Campaign =
         manifest.front().id.rfind ("modulation-274-", 0) == 0;
     const bool flangerCampaign =
@@ -5846,8 +5841,7 @@ TEST_CASE("run the cross-family differential campaign")
         std::cerr << "Rendering " << definition.id << '\n';
         const bool roomCase =
             definition.effect == differential::CaseEffect::RoomReverb;
-        const bool utilityCase =
-            definition.effect == differential::CaseEffect::UtilityGain;
+        const bool utilityCase = utilityCampaign && definition.effect == differential::CaseEffect::UtilityGain;
         const auto exportId = definition.id == anchorCase().id
             ? definition.id + "-" + std::to_string (++anchorRuns) : definition.id;
         const auto& caseReference =
@@ -5864,7 +5858,7 @@ TEST_CASE("run the cross-family differential campaign")
             ? flangerRepeats
             : stochastic ? stochasticRepeats : deterministicRepeats;
         evidence.getDynamicObject()->setProperty ("audio", protocolEvidence (repeats));
-        const auto built = buildCampaignPreset (definition);
+        const auto built = utilityCase ? buildUtilityGainPreset (definition) : buildCampaignPreset (definition);
         if (! built.ok())
         {
             return CaseResult {
