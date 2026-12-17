@@ -68,7 +68,9 @@ User event -> UiAction
 
 `ControlSpec` comes from the generated schema. Components are stateless over typed props where practical. Domain views own presentation state only. Application services own files, plugin state, and install jobs.
 
-The desktop and Solstice VST3 reuse the [MPE connections modal](specs/EDITOR_UI.md#connect-an-mpe-gesture) in the core editor. `ui` sends a typed route action. `editor/PresetWiring` checks the revision and applies the preset plan through the shared session. The `synth` worker compiles the result. The [shared transfer curve](design/route-curve-compatibility.md#use-the-same-curve-for-the-graph-and-the-sound) supplies both the editor trace and native playback.
+The desktop and Solstice VST3 share the [matrix inspector](specs/EDITOR_UI.md#inspect-routes-in-mod-matrix), [MPE connections modal](specs/EDITOR_UI.md#connect-an-mpe-gesture) and transfer function card in the core editor. On the message thread, `editor` builds one ordered route model from the session document. `LowerWorkspace`, `ModulationPopup` and destination rings use projections of that model. `WorkspaceView` retains the matrix search, collapsed groups, draft and focus separately from the active source in `EditorPanelState`.
+
+`ui` sends typed actions for the [original connection](design/route-curve-compatibility.md#share-the-matrix-and-transfer-card). `editor/PresetWiring` checks the revision and both endpoints before it applies the preset plan through the shared session. The `synth` worker compiles the result. The [shared transfer curve](design/route-curve-compatibility.md#use-the-same-curve-for-the-graph-and-the-sound) supplies both the editor trace and native playback.
 
 ### VST3 host
 

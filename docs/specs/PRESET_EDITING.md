@@ -50,6 +50,12 @@ The [MPE gesture modal](EDITOR_UI.md#connect-an-mpe-gesture) edits these same ro
 
 A [curve edit](EDITOR_UI.md#edit-a-transfer-curve) changes the selected point or its outgoing bend. A point deletion keeps at least two points. Removing an entire route with more than two nodes stays blocked. An edit that can discard unknown data leaves the document unchanged.
 
+The [matrix](EDITOR_UI.md#inspect-routes-in-mod-matrix) writes a new route when you activate `ADD NEW CONNECTION` with both endpoints selected. Typing in search, switching views, choosing a draft endpoint, opening the card and copying a curve leave the preset and undo history unchanged.
+
+An amount drag writes one weight token on release. A curve gesture changes only the owned point or coefficient spans. Reset replaces the selected route's curve with two points at `(0,0)` and `(1,1)` and zero bends. It keeps the endpoints of the connection and its weight. If that replacement would remove unknown data, Reset stays disabled. An unchanged reset or canceled preview creates no revision or reload.
+
+After a filter or group change, the editor checks the original pair before each write. A stale request refreshes the view without changing the row now under the pointer. Undo restores the exact previous bytes, including signed zero, absent coefficients and line endings. Save and reopen keep the route order from the document, independent of the order on screen.
+
 On `SYNTH`, you can switch a source among Wavetable, Sampler, Noise, and Granular. The switch keeps the common controls and routing. It resets the type-specific controls to the native defaults and keeps the source's stored asset references. Solstice shows each setting that resets before the user applies the change.
 
 The wavetable browser lists the wavetables of the base library and of your installed Soundpacks. A preset can refer to a wavetable that is not on your computer. Solstice keeps that reference until you choose a replacement.
@@ -97,6 +103,7 @@ The acceptance cases cover file preservation, preset identity, and sound in the 
 7. Switch each of the six sources among Wavetable, Sampler, Noise, and Granular. Save and reopen. The source type, asset reference, default settings, and available routes agree with Equator2.
 8. Edit each MPE Expression curve. Save and reopen. The point order, point values, Slide mode, VST3 readback, and audible MPE response agree.
 9. Save and reopen after a gesture route edit. The signed amount, curve and order of unaffected rows survive. A canceled choice, duplicate add, unsupported destination or repeated delete starts no reload. Undo to the opened state and a no-edit save return the original bytes, including unknown records.
+10. Filter the matrix, reset a known curve and save. Only its curve spans change. Undo returns the original bytes. Repeat with an unknown child inside the curve and with a stale row after deletion. Neither action changes bytes, creates an undo step or reloads the sound.
 
 The [format tests](PRESET_FORMAT.md#validation-tests) use golden fixtures, single-field changes, and randomized valid edits. The [host tests](PRESET_FORMAT.md#host-proof-boundary) cover load, sound, and save-back.
 

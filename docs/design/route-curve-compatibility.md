@@ -111,6 +111,20 @@ The user supplied these references with the editor request. The image ID and the
 | `b7689c` | The marked points and bend handles distinguish a node move from a change to the outgoing curve. |
 | MPE connections, screenshot 1 of 4 | At least five live rows have different destinations and individual `Edit` and `DELETE` controls. |
 | MPE connections, screenshots 2, 3 and 4 of 4 | The gesture title, transfer preview, destination choices, signed amounts and bottom add row define the common source dialog. Press includes Amp Envelope Level and Filter 1 Cutoff. |
+| Modulation workspace, screenshot 1 of 2 | The searchable matrix groups the rows by source. The last row shows both empty selectors and the Add action. |
+| Modulation workspace, screenshot 2 of 2 | The transfer card occupies the route area. Its graph, endpoint handles, title and toolbar keep the route context visible. The icons alone leave the file format open. |
+
+### Share the matrix and transfer card
+
+Extend the existing `ModulationConnectionModel` in [ModulationEditor.h](../../src/ui/panels/ModulationEditor.h) with the revision, original index, stored pair, amount scale, trace and permissions. The shared editor builds each row once on the message thread. [WorkspaceRegistration](../../src/editor/registrations/WorkspaceRegistration.cpp) and [ModulationPopupRegistration](../../src/editor/registrations/ModulationPopupRegistration.cpp) use the same rows. The stored weight remains separate from the signed display amount.
+
+In [LowerWorkspace](../../src/ui/panels/LowerWorkspace.cpp), reuse `MatrixRow` and `matrixViewport`. `WorkspaceView` keeps the query, group choices, viewport anchor, draft endpoints, focused pair and control, and open card. Search produces a list of visible row references. Group order follows the first stored occurrence. A hidden row keeps its identity. Group selection never writes `EditorPanelState::activeSource`.
+
+After a model refresh, restore focus by the stored pair and control. A checked endpoint replacement supplies the new pair. A missing or ambiguous pair closes the card. Move focus to a remaining control after the callback returns so a row cannot delete its own sender. A new document drops all old row references. Every edit carries the original revision, index and pair through `PresetWiring`. A stale action refreshes the model without a write.
+
+Use one transfer card around `CurveGraph` in the matrix and both pop-up modes. Its model includes both labels, signed amount, selected point, trace and action permissions. The owner hides the covered controls from keyboard navigation and accessibility. The card emits typed point, bend, reset, copy and close actions. The editor copies the ordered normalized triples to the clipboard as text. A clipboard failure reports the error without touching the document. The file buttons have no file operation.
+
+Reset uses one checked curve replacement plan. It refuses a replacement that loses opaque bytes. The editor holds a preview by pair and revision until cancel or acceptance. Reject stale preview acknowledgments before updating the graph or ring. The [matrix contract](../specs/EDITOR_UI.md#open-the-transfer-function-card) defines focus, cancellation and view changes.
 
 ### Edit one ordered set of routes
 
@@ -149,6 +163,8 @@ Route ends keep X fixed and Expression ends keep both coordinates fixed. A route
 The editor sends a validated preview to the native route or Expression lane through a bounded snapshot. Cancel restores the accepted curve. The [structural plans](../../src/preset/Structural.cpp) add route point insertion, removal and `coef` edits on routes and Expression curves. Each edit changes owned spans in one undo step. An invalid count, stale revision or loss of unknown bytes rejects the edit and restores the accepted graph and sound.
 
 ### Shared editor tests
+
+Run the [matrix cases](../specs/EDITOR_UI.md#matrix-acceptance) in the desktop and plug-in editors with the same interleaved preset. Compare route identities, focus, traces and signed amounts after search, group collapse, a view switch and undo. Send a stale callback after deleting an earlier row. Check that the next row keeps its bytes. Compare a canceled preview, an accepted reset and a rejected reset with unknown children. A no-edit save must reproduce the input exactly.
 
 The editor tests cover drag, Escape, double-click insertion, handle reset, Delete, undo and reopen. A seventeenth point, an endpoint deletion and an unsafe byte replacement must leave the document unchanged. Both native players must render the same edited curve.
 
