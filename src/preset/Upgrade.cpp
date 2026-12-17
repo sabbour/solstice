@@ -209,6 +209,16 @@ bool removableRecord(const std::string& bytes, const ParameterRecord& record)
     return true;
 }
 
+std::optional<double> parameterNumber(
+    const PresetDocument& document, std::string_view id)
+{
+    const auto found = std::find_if(document.parameters().begin(), document.parameters().end(),
+        [id](const ParameterRecord& parameter) { return parameter.id == id; });
+    return found == document.parameters().end()
+        ? std::nullopt
+        : parseStoredNumber(found->value.value);
+}
+
 // Returns the 2.0.11 Big Reverb ID for an older "Effect N Reverb2 <setting>" ID, or an empty string.
 std::string bigReverbId(std::string_view id)
 {
@@ -318,6 +328,55 @@ UpgradeResult upgradeTo2011(const PresetDocument& document)
                 matching.front()->span.end - matching.front()->span.start),
         });
         repairedDuplicates.insert(matching.back()->idSpan.start);
+    }
+
+    const auto emptyReplacement = [](std::string_view id)
+        -> std::optional<std::pair<std::size_t, std::string_view>>
+    {
+        if (id == "Effect 1 Chorus Speed")
+            return std::pair {std::size_t {1}, std::string_view {"0.300000011920929"}};
+        if (id == "Effect 1 Chorus Stereo Width")
+            return std::pair {std::size_t {1}, std::string_view {"0.5"}};
+        if (id == "Effect 6 Enabled")
+            return std::pair {std::size_t {6}, std::string_view {"0.0"}};
+        if (id == "Effect 10 Grain Delay Feedback")
+            return std::pair {std::size_t {10}, std::string_view {"0.1500000059604645"}};
+        return std::nullopt;
+    };
+    if (version == "2.0.9")
+    {
+        for (const auto& parameter : document.parameters())
+        {
+            if (!parameter.value.value.empty())
+                continue;
+            const auto replacement = emptyReplacement(parameter.id);
+            if (!replacement)
+                return failure("invalid-number",
+                    "An empty PARAM value has no compatibility default.",
+                    parameter.value.valueSpan.start);
+            if (parameter.attributeCount != 2U)
+                return failure("invalid-param",
+                    "An empty compatibility field must contain only id and value.",
+                    parameter.tagSpan.start);
+            const auto& [slot, token] = *replacement;
+            const auto type = parameterNumber(
+                document, "Effect " + std::to_string(slot) + " Type");
+            const double requiredType = slot == 1 ? 4.0
+                : slot == 6 ? 0.0
+                : 7.0;
+            if (!type || *type != requiredType)
+                return failure("invalid-number",
+                    "The empty PARAM value does not match its required effect type.",
+                    parameter.value.valueSpan.start);
+            edits.push_back({
+                parameter.value.valueSpan.start,
+                parameter.value.valueSpan.end,
+                std::string(token),
+                "EQUATOR_PRESET.default." + parameter.id,
+                "",
+            });
+            repairedNumbers.insert(parameter.value.valueSpan.start);
+        }
     }
 
     for (const Diagnostic& item : document.diagnostics())
