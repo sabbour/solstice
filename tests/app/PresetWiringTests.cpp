@@ -1839,7 +1839,7 @@ TEST_CASE("route point drags, insertions, and deletions are one undo step each, 
     CHECK(editor::curveOutput(points, bends, 0.5001).value_or(-1.0) == doctest::Approx(0.75).epsilon(0.001));
 }
 
-TEST_CASE("Escape on an Expression point drag writes nothing and plays nothing new")
+TEST_CASE("a curve point drag plays each preview, and Escape writes nothing and plays the stored curve")
 {
     app::PresetSession session;
     auto editor = app::makeEditorViewState();
@@ -1851,12 +1851,36 @@ TEST_CASE("Escape on an Expression point drag writes nothing and plays nothing n
     const auto revision = session.revision();
     const auto sentBefore = sent.size();
 
-    node = { "expression.PRESS0", 1, ui::ControlGesture::Cancel, { 0.75, 0.5 }, ui::NodeChange::Move };
+    node = { "expression.PRESS0", 1, ui::ControlGesture::Preview, { 0.75, 0.5 }, ui::NodeChange::Move };
+    CHECK(wiring.synth(node).ok());
+    REQUIRE(sent.size() == sentBefore + 1);
+    const auto press = [](const preset::PresetDocument& document)
+    {
+        const auto& curves = document.expressionCurves();
+        return *std::find_if(curves.begin(), curves.end(), [](const auto& curve) { return curve.name == "PRESS0"; });
+    };
+    CHECK(press(*sent.back()).points[1].x.value == "0.75");
+    node.gesture = ui::ControlGesture::Cancel;
     CHECK(wiring.synth(node).ok());
     CHECK_FALSE(wiring.synth(node).changed);
+    REQUIRE(sent.size() == sentBefore + 2);
+    CHECK(*sent.back()->bytes() == before);
     CHECK(*session.document()->bytes() == before);
     CHECK(session.revision() == revision);
-    CHECK(sent.size() == sentBefore);
+
+    REQUIRE(wiring.addConnection("LFO 1:0", "Filter 1:0", wiring.documentGeneration()).changed);
+    const auto index = session.document()->connections().size() - 1;
+    REQUIRE(wiring.connectionNodeAdd(index, session.revision(), 0.5, 0.25).changed);
+    const auto routeBytes = *session.document()->bytes();
+    const auto routeSent = sent.size();
+    CHECK(wiring.connectionNode(index, session.revision(), 1, 0.6, 0.5, ui::ControlGesture::Preview).ok());
+    REQUIRE(sent.size() == routeSent + 1);
+    CHECK(sent.back()->connections()[index].nodes[1].x.value == "0.6");
+    CHECK(*session.document()->bytes() == routeBytes);
+    CHECK(wiring.connectionNode(index, session.revision(), 1, 0.6, 0.5, ui::ControlGesture::Cancel).ok());
+    REQUIRE(sent.size() == routeSent + 2);
+    CHECK(*sent.back()->bytes() == routeBytes);
+    CHECK(*session.document()->bytes() == routeBytes);
 }
 
 TEST_CASE("an Expression curve bend writes the point coef and the editor trace comes from the synth evaluator")

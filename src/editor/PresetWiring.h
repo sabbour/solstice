@@ -166,12 +166,15 @@ public:
     /**
      * Moves one node of the transfer function of connection index. x and y
      * are the stored node values. An end node keeps its stored x, so only y
-     * changes. The revision, read-only, and plan rules are the same as
-     * connectionWeight. Call it on the message thread. Allocation can throw
-     * an exception.
+     * changes. A Preview plays the move when live preview is on and keeps the
+     * document. A Cancel plays the stored bytes again. A Commit writes the
+     * move as one undo step. The revision, read-only, and plan rules are the
+     * same as connectionWeight. Call it on the message thread. Allocation can
+     * throw an exception.
      */
     [[nodiscard]] PresetWiringResult connectionNode(
-        std::size_t index, std::uint64_t revision, std::size_t node, double x, double y);
+        std::size_t index, std::uint64_t revision, std::size_t node, double x, double y,
+        ui::ControlGesture gesture = ui::ControlGesture::Commit);
     /**
      * Sets the bend of the transfer function segment that starts at node,
      * from -1 to 1, through planModMatrixNodeCoef. A Preview plays the bend

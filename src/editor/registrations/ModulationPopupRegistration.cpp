@@ -415,8 +415,8 @@ void registerModulationPopup(EditorParts& parts)
                     parts.refresh();
                 return;
             }
-            // A node drag shows in the graph. Only the release writes the node.
-            if (action.gesture != ui::ControlGesture::Commit)
+            // A node drag plays each Preview. Only the release writes the node.
+            if (action.gesture != ui::ControlGesture::Commit && action.change != ui::NodeChange::Move)
                 return;
             const auto span = connection.high - connection.low;
             const auto x = connection.low + action.position.x * span;
@@ -431,10 +431,10 @@ void registerModulationPopup(EditorParts& parts)
                                                            static_cast<std::size_t>(action.node));
             else
                 result = parts.wiring.connectionNode(connection.index, state->revision,
-                                                     static_cast<std::size_t>(action.node), x, y);
+                                                     static_cast<std::size_t>(action.node), x, y, action.gesture);
             if (!result.ok() && parts.showMessage)
                 parts.showMessage(result.error);
-            if (parts.refresh)
+            if (parts.refresh && action.gesture == ui::ControlGesture::Commit)
                 parts.refresh();
             return;
         }
