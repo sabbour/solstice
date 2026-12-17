@@ -2369,3 +2369,129 @@ TEST_CASE("Expression point plans move add and remove only interior points")
         *opaque.document, "GLIDE0", 1).valid());
 }
 
+TEST_CASE("Expression bend plans change only the outgoing coef of one point")
+{
+    const std::string fixture = readFixture();
+    const auto parsed = solstice::preset::parse(fixture);
+    REQUIRE(parsed.valid());
+
+    const auto replaced = solstice::preset::planExpressionPointCoef(*parsed.document, "GLIDE0", 0, "0.5");
+    REQUIRE(replaced.valid());
+    REQUIRE(replaced.plan.edits.size() == 1);
+    const auto replacedApplied = solstice::preset::apply(*parsed.document, replaced.plan);
+    REQUIRE(replacedApplied.valid());
+    checkSingleSpanDiff(fixture, *replacedApplied.document->bytes(), replaced.plan.edits[0]);
+    CHECK(replacedApplied.document->bytes()->find("<NODE x=\"-1.0\" y=\"-1.0\" coef=\"0.5\"/>")
+        != std::string::npos);
+
+    CHECK(solstice::preset::planExpressionPointCoef(*parsed.document, "GLIDE0", 1, "0.0").plan.edits.empty());
+    CHECK(hasDiagnostic(solstice::preset::planExpressionPointCoef(*parsed.document, "GLIDE0", 2, "0.5"),
+        "blocked-plan"));
+    CHECK(hasDiagnostic(solstice::preset::planExpressionPointCoef(*parsed.document, "GLIDE0", 0, "1.5"),
+        "invalid-number"));
+
+    const std::string withoutCoef = replaceOnce(fixture,
+        "<NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\r\n      <NODE x=\"1.0\" y=\"1.0\"/>",
+        "<NODE x=\"0.0\" y=\"0.0\"/>\r\n      <NODE x=\"1.0\" y=\"1.0\"/>");
+    const auto absent = solstice::preset::parse(withoutCoef);
+    REQUIRE(absent.valid());
+    CHECK(solstice::preset::planExpressionPointCoef(*absent.document, "GLIDE0", 1, "0.0").plan.edits.empty());
+    const auto inserted = applyPlan(absent.document,
+        solstice::preset::planExpressionPointCoef(*absent.document, "GLIDE0", 1, "-0.25"));
+    REQUIRE(inserted.valid());
+    CHECK(*inserted.document->bytes() == replaceOnce(withoutCoef,
+        "<NODE x=\"0.0\" y=\"0.0\"/>", "<NODE x=\"0.0\" y=\"0.0\" coef=\"-0.25\"/>"));
+
+    CHECK(solstice::preset::planExpressionPointCoef(*parsed.document, "STRIKE0", 0, "0.0").plan.edits.empty());
+    const auto expanded = applyPlan(parsed.document,
+        solstice::preset::planExpressionPointCoef(*parsed.document, "STRIKE0", 0, "0.5"));
+    REQUIRE(expanded.valid());
+    const auto strike = std::find_if(expanded.document->expressionCurves().begin(),
+        expanded.document->expressionCurves().end(),
+        [](const auto& curve) { return curve.name == "STRIKE0"; });
+    REQUIRE(strike != expanded.document->expressionCurves().end());
+    REQUIRE(strike->points.size() == 2);
+    REQUIRE(strike->points[0].coef.has_value());
+    CHECK(strike->points[0].coef->value == "0.5");
+    CHECK_FALSE(strike->points[1].coef.has_value());
+
+    auto full = parsed.document;
+    for (int index = 0; index < 13; ++index)
+    {
+        const auto next = applyPlan(full, solstice::preset::planExpressionPointAdd(
+            *full, "GLIDE0", "0." + std::to_string(10 + index * 5), "0.0"));
+        REQUIRE(next.valid());
+        full = next.document;
+    }
+    CHECK(hasDiagnostic(solstice::preset::planExpressionPointAdd(*full, "GLIDE0", "0.99", "0.0"),
+        "blocked-plan"));
+}
+
+TEST_CASE("route curve plans bend add and remove owned node spans")
+{
+    const std::string fixture = readFixture();
+    const auto parsed = solstice::preset::parse(fixture);
+    REQUIRE(parsed.valid());
+
+    CHECK(solstice::preset::planModMatrixNodeCoef(*parsed.document, 2, 0, "0.0").plan.edits.empty());
+    CHECK(hasDiagnostic(solstice::preset::planModMatrixNodeCoef(*parsed.document, 0, 0, "-1.5"),
+        "invalid-number"));
+    const std::string withoutCoef = replaceOnce(fixture,
+        "weight=\"0.7909091114997864\">\r\n      <CURVE_STATE>\r\n        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>",
+        "weight=\"0.7909091114997864\">\r\n      <CURVE_STATE>\r\n        <NODE x=\"0.0\" y=\"0.0\"/>");
+    const auto absent = solstice::preset::parse(withoutCoef);
+    REQUIRE(absent.valid());
+    CHECK(solstice::preset::planModMatrixNodeCoef(*absent.document, 0, 0, "0.0").plan.edits.empty());
+    const auto inserted = applyPlan(absent.document,
+        solstice::preset::planModMatrixNodeCoef(*absent.document, 0, 0, "0.5"));
+    REQUIRE(inserted.valid());
+    CHECK(*inserted.document->bytes() == replaceOnce(withoutCoef,
+        "<CURVE_STATE>\r\n        <NODE x=\"0.0\" y=\"0.0\"/>",
+        "<CURVE_STATE>\r\n        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.5\"/>"));
+
+    const auto added = applyPlan(parsed.document,
+        solstice::preset::planModMatrixNodeAdd(*parsed.document, 0, "0.5", "0.25"));
+    REQUIRE(added.valid());
+    CHECK(*added.document->bytes() == replaceOnce(fixture,
+        "        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\r\n        <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>",
+        "        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\r\n"
+        "        <NODE x=\"0.5\" y=\"0.25\" coef=\"0.0\"/>\r\n"
+        "        <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>"));
+    CHECK(hasDiagnostic(solstice::preset::planModMatrixNodeAdd(*parsed.document, 0, "0.0", "0.5"),
+        "blocked-plan"));
+    CHECK(hasDiagnostic(solstice::preset::planModMatrixNodeAdd(*parsed.document, 0, "1.5", "0.5"),
+        "blocked-plan"));
+    CHECK(hasDiagnostic(solstice::preset::planModMatrixRemove(*added.document, 0), "blocked-plan"));
+    CHECK(hasDiagnostic(solstice::preset::planModMatrixNodeRemove(*added.document, 0, 0), "blocked-plan"));
+    CHECK(hasDiagnostic(solstice::preset::planModMatrixNodeRemove(*added.document, 0, 2), "blocked-plan"));
+    CHECK(hasDiagnostic(solstice::preset::planModMatrixNodeRemove(*parsed.document, 0, 1), "blocked-plan"));
+
+    const auto bent = applyPlan(added.document,
+        solstice::preset::planModMatrixNodeCoef(*added.document, 0, 1, "-0.5"));
+    REQUIRE(bent.valid());
+    CHECK(bent.document->connections()[0].nodes[1].coef->value == "-0.5");
+
+    const auto removed = applyPlan(added.document,
+        solstice::preset::planModMatrixNodeRemove(*added.document, 0, 1));
+    REQUIRE(removed.valid());
+    CHECK(*removed.document->bytes() == fixture);
+
+    auto full = parsed.document;
+    for (int index = 0; index < 14; ++index)
+    {
+        const auto next = applyPlan(full, solstice::preset::planModMatrixNodeAdd(
+            *full, 0, "0." + std::to_string(10 + index * 5), "0.5"));
+        REQUIRE(next.valid());
+        full = next.document;
+    }
+    REQUIRE(full->connections()[0].nodes.size() == 16);
+    CHECK(hasDiagnostic(solstice::preset::planModMatrixNodeAdd(*full, 0, "0.99", "0.5"), "blocked-plan"));
+
+    const auto shared = solstice::preset::parse(replaceOnce(fixture,
+        "        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\r\n        <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>",
+        "        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/><NODE x=\"0.5\" y=\"0.5\" coef=\"0.0\"/>\r\n"
+        "        <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>"));
+    REQUIRE(shared.valid());
+    CHECK(hasDiagnostic(solstice::preset::planModMatrixNodeRemove(*shared.document, 0, 1), "blocked-plan"));
+}
+

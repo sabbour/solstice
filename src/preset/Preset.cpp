@@ -668,7 +668,8 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
                         addDiagnostic(*data, "invalid-node", "MODMATRIX NODE requires x and y attributes.", tag.start);
                     else
                     {
-                        ModMatrixNode node{*x, *y, coef ? std::optional<AttributeValue>(*coef) : std::nullopt};
+                        ModMatrixNode node{*x, *y, coef ? std::optional<AttributeValue>(*coef) : std::nullopt,
+                            lineSpan(*data->bytes, tag.start, tag.end)};
                         data->connections[*connection->connectionIndex].nodes.push_back(std::move(node));
                         validateAttributeNumber(*data, *x, "MODMATRIX node x");
                         validateAttributeNumber(*data, *y, "MODMATRIX node y");
@@ -1164,12 +1165,25 @@ PlanResult planModMatrixNodeCoef(const PresetDocument& document, std::size_t con
     if (connectionIndex >= document.connections().size()
         || nodeIndex >= document.connections()[connectionIndex].nodes.size())
         return fieldMissing("MODMATRIX.connection.node.coef");
-    const auto& coef = document.connections()[connectionIndex].nodes[nodeIndex].coef;
-    if (!coef)
+    const auto& node = document.connections()[connectionIndex].nodes[nodeIndex];
+    std::string field = "MODMATRIX.connection." + std::to_string(connectionIndex)
+        + ".node." + std::to_string(nodeIndex) + ".coef";
+    const auto bend = parseStoredNumber(replacement);
+    if (!validNumber(replacement) || !bend || *bend < -1.0 || *bend > 1.0)
+        return {{}, {diagnostic("invalid-number", "A curve bend must be a decimal token from -1 to 1.")}};
+    if (node.coef)
+        return planNumber(document, *node.coef, std::move(replacement), std::move(field));
+    if (nodeIndex + 1 == document.connections()[connectionIndex].nodes.size())
         return fieldMissing("MODMATRIX.connection.node.coef");
-    return planNumber(document, *coef, std::move(replacement),
-        "MODMATRIX.connection." + std::to_string(connectionIndex)
-            + ".node." + std::to_string(nodeIndex) + ".coef");
+    if (*bend == 0.0)
+        return {{document.revision(), {}}, {}, {}};
+    const std::size_t quote = node.y.valueSpan.end;
+    if (quote >= document.bytes()->size() || (*document.bytes())[quote] != '"')
+        return {{}, {diagnostic("span-mismatch", "The curve node y value has no closing quote.", quote)}};
+    return {{
+        document.revision(),
+        {{quote + 1, quote + 1, " coef=\"" + replacement + "\"", std::move(field), ""}},
+    }, {}};
 }
 
 PlanResult planRootUuid(const PresetDocument& document, std::string replacement)

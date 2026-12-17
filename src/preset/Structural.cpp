@@ -426,7 +426,8 @@ PlanResult::Warning missingDestinationWarning(
     };
 }
 
-bool knownConnection(const PresetDocument& document, const ModMatrixConnection& connection)
+bool knownConnection(const PresetDocument& document, const ModMatrixConnection& connection,
+    bool anyNodeCount = false)
 {
     const std::string text = raw(document, connection.span);
     const std::size_t openStart = text.find('<');
@@ -490,7 +491,7 @@ bool knownConnection(const PresetDocument& document, const ModMatrixConnection& 
         cursor = end + 1;
     }
     return text.substr(cursor).find_first_not_of(" \t\r\n") == std::string::npos
-        && ((curveOpen == 1 && curveClose == 1 && nodeCount == 2)
+        && ((curveOpen == 1 && curveClose == 1 && (nodeCount == 2 || (anyNodeCount && nodeCount > 2)))
             || (curveOpen == 1 && nodeCount == 0 && text.find("<CURVE_STATE/>") != std::string::npos));
 }
 
@@ -1460,6 +1461,8 @@ PlanResult planExpressionPointAdd(const PresetDocument& document, std::string cu
 
     if (!orderedExpression(*expression) || expression->points.size() < 2)
         return {{}, {blocked("The Expression points do not have a valid ordered boundary pair.")}};
+    if (expression->points.size() >= 16)
+        return {{}, {blocked("An Expression curve can have at most 16 points.")}};
     if (std::any_of(expression->points.begin(), expression->points.end(),
         [&xValue](const CurvePoint& point) { return number(point.x.value) == xValue; }))
         return {{}, {blocked("A new Expression point needs a distinct x value.")}};
@@ -1511,6 +1514,131 @@ PlanResult planExpressionPointRemove(const PresetDocument& document, std::string
         return {{}, {blocked("The Expression point shares its line with unknown bytes.")}};
     return plan(document, {replacement(document, point.span, "",
         expression->name + ".point.remove")});
+}
+
+PlanResult planExpressionPointCoef(const PresetDocument& document, std::string curve,
+    std::size_t pointIndex, std::string coef)
+{
+    const auto* expression = expressionCurve(document, curve);
+    if (!expression)
+        return {{}, {missing("The MPE Expression curve is missing.")}};
+    const auto bend = number(coef);
+    if (!bend || *bend < -1 || *bend > 1)
+        return {{}, {{"invalid-number", "An Expression bend must be a decimal token from -1 to 1."}}};
+    if (!knownExpressionBlock(document, *expression))
+        return {{}, {blocked("The Expression curve contains unknown bytes.")}};
+    const std::string field = expression->name + ".point." + std::to_string(pointIndex) + ".coef";
+    const PlanResult unchanged{{document.revision(), {}}, {}, {}};
+
+    if (expression->points.empty())
+    {
+        if (pointIndex != 0)
+            return {{}, {blocked("An empty Expression curve has one segment.")}};
+        if (*bend == 0)
+            return unchanged;
+        const auto bounds = expressionBounds(document, expression->name);
+        if (!bounds)
+            return {{}, {blocked("The empty Expression curve has no proven linear domain.")}};
+        if (raw(document, expression->curveStateSpan) != "<CURVE_STATE/>")
+            return {{}, {blocked("The empty Expression curve has unknown bytes.")}};
+        const std::string& bytes = *document.bytes();
+        const auto indent = standaloneLineIndent(
+            bytes, expression->curveStateSpan.start, "<CURVE_STATE/>");
+        if (!indent)
+            return {{}, {blocked("The Expression curve state shares its line with unknown bytes.")}};
+        const std::string lineEnd = newline(bytes, expression->curveStateSpan.start);
+        const std::string output = "<CURVE_STATE>" + lineEnd
+            + *indent + "  <NODE x=\"" + bounds->first + "\" y=\"" + bounds->first + "\" coef=\"" + coef + "\"/>" + lineEnd
+            + *indent + "  <NODE x=\"" + bounds->second + "\" y=\"" + bounds->second + "\"/>" + lineEnd
+            + *indent + "</CURVE_STATE>";
+        return plan(document, {replacement(document, expression->curveStateSpan, output, field)});
+    }
+
+    if (!orderedExpression(*expression))
+        return {{}, {blocked("The Expression points do not have a strictly increasing x order.")}};
+    if (pointIndex + 1 >= expression->points.size())
+        return {{}, {blocked("Only a point with a following segment can bend.")}};
+    const auto& point = expression->points[pointIndex];
+    if (point.coef)
+    {
+        if (number(point.coef->value) == bend)
+            return unchanged;
+        return plan(document, {attributeReplacement(document, *point.coef, std::move(coef), field)});
+    }
+    if (*bend == 0)
+        return unchanged;
+    const std::size_t quote = point.y.valueSpan.end;
+    if (quote >= document.bytes()->size() || (*document.bytes())[quote] != '"')
+        return {{}, {blocked("The Expression point y value has no closing quote.")}};
+    return plan(document, {replacement(document, {quote + 1, quote + 1},
+        " coef=\"" + coef + "\"", field)});
+}
+
+std::optional<std::string> ownedNodeLineIndent(const PresetDocument& document, ByteSpan line)
+{
+    const std::string text = raw(document, line);
+    const std::size_t tag = text.find('<');
+    if (tag == std::string::npos || text.compare(tag, 5, "<NODE") != 0
+        || text.find('<', tag + 1) != std::string::npos)
+        return std::nullopt;
+    const std::size_t close = text.find("/>", tag);
+    if (close == std::string::npos)
+        return std::nullopt;
+    return standaloneLineIndent(*document.bytes(), line.start + tag,
+        std::string_view(text).substr(tag, close + 2 - tag));
+}
+
+PlanResult planModMatrixNodeAdd(const PresetDocument& document, std::size_t connectionIndex,
+    std::string x, std::string y)
+{
+    if (connectionIndex >= document.connections().size())
+        return {{}, {missing("The selected modulation connection is not present.")}};
+    const auto& connection = document.connections()[connectionIndex];
+    const auto xValue = number(x);
+    if (!xValue || !number(y))
+        return {{}, {{"invalid-number", "Route curve node values must be decimal tokens."}}};
+    if (!knownConnection(document, connection, true) || connection.nodes.size() < 2)
+        return {{}, {blocked("The route curve contains unknown bytes.")}};
+    // Equator2 route curves hold at most 16 nodes.
+    if (connection.nodes.size() >= 16)
+        return {{}, {blocked("A route curve can have at most 16 nodes.")}};
+    std::optional<std::size_t> destination;
+    for (std::size_t index = 1; index < connection.nodes.size(); ++index)
+    {
+        const auto previous = number(connection.nodes[index - 1].x.value);
+        const auto next = number(connection.nodes[index].x.value);
+        if (!previous || !next || *next < *previous)
+            return {{}, {blocked("The route curve nodes do not have an increasing x order.")}};
+        if (!destination && *previous < *xValue && *xValue < *next)
+            destination = index;
+    }
+    if (!destination)
+        return {{}, {blocked("A new route node must be inside a curve segment.")}};
+    const auto& next = connection.nodes[*destination];
+    const auto indent = ownedNodeLineIndent(document, next.span);
+    if (!indent)
+        return {{}, {blocked("The route curve node shares its line with unknown bytes.")}};
+    const std::string record = *indent + "<NODE x=\"" + x + "\" y=\"" + y
+        + "\" coef=\"0.0\"/>" + newline(*document.bytes(), next.span.start);
+    return plan(document, {replacement(document, {next.span.start, next.span.start}, record,
+        "MODMATRIX.connection." + std::to_string(connectionIndex) + ".node.add")});
+}
+
+PlanResult planModMatrixNodeRemove(const PresetDocument& document, std::size_t connectionIndex,
+    std::size_t nodeIndex)
+{
+    if (connectionIndex >= document.connections().size())
+        return {{}, {missing("The selected modulation connection is not present.")}};
+    const auto& connection = document.connections()[connectionIndex];
+    if (!knownConnection(document, connection, true))
+        return {{}, {blocked("The route curve contains unknown bytes.")}};
+    if (connection.nodes.size() <= 2 || nodeIndex == 0 || nodeIndex + 1 >= connection.nodes.size())
+        return {{}, {blocked("Only an interior route curve node can be removed.")}};
+    const auto& node = connection.nodes[nodeIndex];
+    if (!ownedNodeLineIndent(document, node.span))
+        return {{}, {blocked("The route curve node shares its line with unknown bytes.")}};
+    return plan(document, {replacement(document, node.span, "",
+        "MODMATRIX.connection." + std::to_string(connectionIndex) + ".node.remove")});
 }
 
 std::vector<const KeytrackingPoint*> keytrackingCurve(
