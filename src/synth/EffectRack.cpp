@@ -256,16 +256,12 @@ struct EqualizerState
         for (std::size_t band = 0; band < bands.size(); ++band)
         {
             const auto& source = config.bands[band];
-            const auto response = source.type == EqualizerBandType::LowShelf
-                ? detail::BiquadResponse::LowShelf
-                : source.type == EqualizerBandType::HighShelf
-                    ? detail::BiquadResponse::HighShelf
-                    : detail::BiquadResponse::Peaking;
+            // Equator2 keeps the type token but uses a peak for all three settings.
             const double q = 0.1 + 9.9 * unit (source.q, 0.2);
             const double gainDb = 24.0 * std::clamp (
                 static_cast<double> (source.gain), -1.0, 1.0);
             bands[band] = detail::Biquad (
-                response,
+                detail::BiquadResponse::Peaking,
                 detail::frequencyAngle (
                     frequency (unit (source.frequency, (band + 1.0) / 6.0)), sampleRate),
                 q, gainDb);
