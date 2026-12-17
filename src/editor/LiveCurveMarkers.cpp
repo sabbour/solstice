@@ -27,9 +27,10 @@ std::optional<double> curveOutput(const std::vector<ui::GraphPoint>& points, con
     for (std::size_t index = 0; index < points.size(); ++index)
         input[index] = { static_cast<float>(points[index].x), static_cast<float>(points[index].y),
                          index + 1 < points.size() && index < bends.size() ? static_cast<float>(bends[index]) : 0.0F };
-    const auto compiled = synth::compileModulationCurve(input.data(), points.size());
+    auto compiled = synth::compileModulationCurve(input.data(), points.size());
     if (compiled.error != synth::ModulationCurveError::None)
         return std::nullopt;
+    compiled.curve.expression = true;
     return synth::evaluateModulationCurve(compiled.curve, static_cast<float>(x));
 }
 

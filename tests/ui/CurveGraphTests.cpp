@@ -329,6 +329,7 @@ TEST_CASE("The live marker sits on the shown bend, follows a bend drag, and a ha
     Recorder recorder;
     CurveModel model;
     model.id = "expression.PRESS0";
+    model.expression = true;
     model.bends = true;
     model.editsNodes = true;
     model.nodes = { { "Point 1", { 0.0, 0.0 }, {}, { 1.0, 1.0 }, false, true, false, false, 0.5 },
@@ -340,7 +341,7 @@ TEST_CASE("The live marker sits on the shown bend, follows a bend drag, and a ha
     CHECK_FALSE(graph.markerPoint());
     graph.setMarker(0.5);
     REQUIRE(graph.markerPoint());
-    CHECK(graph.markerPoint()->y == doctest::Approx(0.25));
+    CHECK(graph.markerPoint()->y == doctest::Approx(0.7317073));
     graph.setMarker(1.5);
     CHECK(graph.markerPoint()->x == 1.0);
     graph.setMarker(0.5);
@@ -348,10 +349,10 @@ TEST_CASE("The live marker sits on the shown bend, follows a bend drag, and a ha
     // During a bend drag the marker follows the shown bend. A cancel shows the stored bend again.
     graph.beginBendDrag(0);
     graph.bendTo(-0.5);
-    CHECK(graph.markerPoint()->y == doctest::Approx(std::pow(0.5, std::exp2(-1.0))));
+    CHECK(graph.markerPoint()->y == doctest::Approx(0.2682927));
     graph.cancelDrag();
     graph.endDrag();
-    CHECK(graph.markerPoint()->y == doctest::Approx(0.25));
+    CHECK(graph.markerPoint()->y == doctest::Approx(0.7317073));
 
     // A double click on the handle sends a zero bend. The owner model then gives 0.5 at input 0.5.
     recorder.events.clear();
@@ -364,6 +365,18 @@ TEST_CASE("The live marker sits on the shown bend, follows a bend drag, and a ha
     model.nodes[0].bend = recorder.events[0].bend;
     graph.setModel(model);
     CHECK(graph.markerPoint()->y == doctest::Approx(0.5));
+
+    // Dragging up to the same height gives the same bend on a falling Expression segment.
+    std::swap(model.nodes[0].position.y, model.nodes[1].position.y);
+    graph.setModel(model);
+    recorder.events.clear();
+    const auto start = graph.bendHandlePosition(0);
+    graph.mouseDown(mouseEvent(graph, start, start));
+    graph.mouseDrag(mouseEvent(graph, handle, start));
+    CHECK(graph.markerPoint()->y == doctest::Approx(0.7317073).epsilon(0.01));
+    graph.mouseUp(mouseEvent(graph, handle, start));
+    REQUIRE_FALSE(recorder.events.empty());
+    CHECK(recorder.events.back().bend == doctest::Approx(0.5).epsilon(0.01));
 
     // At a vertical step the first point gives the output. The next segment starts at the last point.
     model.nodes = { { "Point 1", { 0.0, 0.0 } }, { "Point 2", { 0.5, 0.2 } }, { "Point 3", { 0.5, 0.8 } },

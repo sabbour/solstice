@@ -1912,11 +1912,10 @@ TEST_CASE("an Expression curve bend writes the point coef and the editor trace c
     CHECK(model->bends[0] == doctest::Approx(0.5));
     CHECK(model->trace.size() > model->points.size());
 
-    // A bend of 0.5 gives t to the power 2, so the middle of a 0 to 1 segment is at 0.25.
-    const auto trace = editor::curveTrace({ { 0.0, 0.0 }, { 1.0, 1.0 } }, { 0.5, 0.0 });
+    const auto trace = editor::curveTrace({ { 0.0, 0.0 }, { 1.0, 1.0 } }, { 0.5, 0.0 }, true);
     const auto middle = std::find_if(trace.begin(), trace.end(), [](const auto& point) { return point.x == 0.5; });
     REQUIRE(middle != trace.end());
-    CHECK(middle->y == doctest::Approx(0.25).epsilon(0.001));
+    CHECK(middle->y == doctest::Approx(0.7317073).epsilon(0.001));
     CHECK(editor::curveTrace({ { 0.0, 0.0 }, { 1.0, 1.0 } }, { 0.0, 0.0 }).empty());
 }
 
@@ -1947,7 +1946,7 @@ TEST_CASE("the live markers read the latest note, and a route marker reads the e
     choices.expression[2] = { "SLIDE0", 0.0, 1.0 };
     CHECK(editor::expressionMarkers(feedback, choices)[2].value_or(-1.0) == doctest::Approx(64.0 / 127.0));
 
-    // A Press 2 route reads the bent PRESS1 curve: a bend of 0.5 gives 0.25 at input 0.5.
+    // The route reads the output of the Press 2 Expression curve.
     ui::ModulationModel modulation;
     ui::DimensionCurveModel press;
     press.id = "expression.PRESS1";
@@ -1959,8 +1958,8 @@ TEST_CASE("the live markers read the latest note, and a route marker reads the e
     std::array<std::optional<double>, 5> live {};
     live[3] = 0.5;
     const ui::ModulationSourceId pressTwo { ui::ModulatorKind::Expression, 3, 1 };
-    CHECK(editor::routeMarker(live, modulation, pressTwo).value_or(-1.0) == doctest::Approx(0.25));
-    CHECK(editor::curveOutput(press.points, press.bends, 0.5).value_or(-1.0) == doctest::Approx(0.25));
+    CHECK(editor::routeMarker(live, modulation, pressTwo).value_or(-1.0) == doctest::Approx(0.7317073));
+    CHECK(editor::curveOutput(press.points, press.bends, 0.5).value_or(-1.0) == doctest::Approx(0.7317073));
     CHECK_FALSE(editor::routeMarker(live, modulation, { ui::ModulatorKind::Expression, 3, 0 }));
     CHECK_FALSE(editor::routeMarker(live, modulation, { ui::ModulatorKind::Envelope, 0 }));
     live[3].reset();

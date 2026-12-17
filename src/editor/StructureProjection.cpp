@@ -478,7 +478,7 @@ void projectExpression(const preset::PresetDocument& document, ui::SynthStructur
             }
             if (model.points.empty())
                 model.points = { { 0.0, 0.0 }, { 1.0, 1.0 } };
-            model.trace = curveTrace(model.points, model.bends);
+            model.trace = curveTrace(model.points, model.bends, true);
             curves.push_back(std::move(model));
             choices.expression.push_back(choice);
         }
@@ -515,7 +515,8 @@ double expressionGraphValue(const ExpressionChoice& choice, const std::string& t
     return juce::jlimit(0.0, 1.0, (number(token) - choice.minimum) / (choice.maximum - choice.minimum));
 }
 
-std::vector<ui::GraphPoint> curveTrace(const std::vector<ui::GraphPoint>& points, const std::vector<double>& bends)
+std::vector<ui::GraphPoint> curveTrace(const std::vector<ui::GraphPoint>& points, const std::vector<double>& bends,
+                                      bool expression)
 {
     if (points.size() < 2 || points.size() > synth::maxCurvePoints
         || std::none_of(bends.begin(), bends.end(), [](double bend) { return bend != 0.0; }))
@@ -525,9 +526,10 @@ std::vector<ui::GraphPoint> curveTrace(const std::vector<ui::GraphPoint>& points
     for (std::size_t index = 0; index < points.size(); ++index)
         input[index] = { static_cast<float>(points[index].x), static_cast<float>(points[index].y),
                          index + 1 < points.size() && index < bends.size() ? static_cast<float>(bends[index]) : 0.0F };
-    const auto compiled = synth::compileModulationCurve(input.data(), points.size());
+    auto compiled = synth::compileModulationCurve(input.data(), points.size());
     if (compiled.error != synth::ModulationCurveError::None)
         return {};
+    compiled.curve.expression = expression;
 
     // The engine evaluator gives each sample, so the shown line is the line that the engine plays.
     constexpr int pieces = 32;

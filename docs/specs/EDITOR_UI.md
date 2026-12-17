@@ -483,7 +483,7 @@ The route and Expression graphs share the same normalized transfer curve as the 
 
 Click a point to select it. Drag the point from where you pressed to move it without a jump. An inner point can move between its neighbors. Route endpoints move vertically. Expression endpoints stay fixed. The arrow keys move the selection and Shift gives finer steps.
 
-Each point controls the bend of the segment to its right. Drag the segment handle vertically to bend the line without moving either point. The curvature ranges from −1 to 1. Zero gives a straight segment. On a rising segment, positive curvature delays the rise and negative curvature advances it. Double-click the handle to reset just that segment to zero.
+Each point controls the bend of the segment to its right. Drag the segment handle vertically to bend the line without moving either point. The curvature ranges from −1 to 1. Zero gives a straight segment. A positive Expression bend raises the line. A negative Expression bend lowers it. On a rising route segment, positive curvature delays the rise and negative curvature advances it. Double-click the handle to reset just that segment to zero.
 
 Double-click an empty position inside the graph to add one point there. Insert divides the selected segment at its horizontal midpoint. Delete or Backspace removes the selected inner point. A double-click on a point selects it without adding another point. The graph refuses a seventeenth point and protects both endpoints from deletion.
 

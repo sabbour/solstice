@@ -82,6 +82,7 @@ struct CurveModel
     // True makes the node bends part of the line. Without a trace, the graph draws the bent segments. A graph that
     // accepts input shows one bend handle at the middle of each segment with a positive width.
     bool bends { false };
+    bool expression { false }; // Expression bends change output height. Route bends change progress.
 };
 
 /**
