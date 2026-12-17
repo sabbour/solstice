@@ -1261,6 +1261,36 @@ std::optional<std::size_t> findConnection (
     }
     return std::nullopt;
 }
+
+// One MPE note on a member channel. The gesture value goes through the app MIDI router, so
+// Glide is a per-note pitch bend, Press is channel pressure, and Lift is the note-off velocity.
+std::vector<solstice::host::MidiRenderEvent> gestureEvents (
+    const solstice::host::HostMidiCommand::Kind gesture, const int value)
+{
+    using Kind = solstice::host::HostMidiCommand::Kind;
+    std::vector<solstice::host::MidiRenderEvent> events;
+    const auto append = [&events] (const juce::MidiBuffer& buffer, const std::size_t offset)
+    {
+        std::size_t index = 0;
+        for (const auto event : buffer)
+            events.push_back ({offset + index++, event.getMessage()});
+    };
+    solstice::host::HostMidiRouter router;
+    append (router.configurationMessages(), 512);
+    const auto start = router.send ({Kind::NoteStart, 1, 60, gesture == Kind::NoteStart ? value : 100});
+    REQUIRE(start.accepted);
+    append (start.messages, 1024);
+    if (gesture == Kind::PitchBend || gesture == Kind::Pressure)
+    {
+        const auto moved = router.send ({gesture, 1, 60, value});
+        REQUIRE(moved.accepted);
+        append (moved.messages, 2048);
+    }
+    const auto end = router.send ({Kind::NoteEnd, 1, 60, gesture == Kind::NoteEnd ? value : 64});
+    REQUIRE(end.accepted);
+    append (end.messages, 24000);
+    return events;
+}
 } // namespace
 
 TEST_CASE("real host proves structural edits")
@@ -1758,33 +1788,6 @@ TEST_CASE("real host plays MPE Expression curve edits")
     REQUIRE_MESSAGE(loaded.ok(), loaded.error);
 
     using Kind = solstice::host::HostMidiCommand::Kind;
-    // One MPE note on a member channel. The gesture value goes through the app MIDI router, so
-    // Glide is a per-note pitch bend, Press is channel pressure, and Lift is the note-off velocity.
-    const auto gestureEvents = [] (const Kind gesture, const int value)
-    {
-        std::vector<solstice::host::MidiRenderEvent> events;
-        const auto append = [&events] (const juce::MidiBuffer& buffer, const std::size_t offset)
-        {
-            std::size_t index = 0;
-            for (const auto event : buffer)
-                events.push_back ({offset + index++, event.getMessage()});
-        };
-        solstice::host::HostMidiRouter router;
-        append (router.configurationMessages(), 512);
-        const auto start = router.send ({Kind::NoteStart, 1, 60, gesture == Kind::NoteStart ? value : 100});
-        REQUIRE(start.accepted);
-        append (start.messages, 1024);
-        if (gesture == Kind::PitchBend || gesture == Kind::Pressure)
-        {
-            const auto moved = router.send ({gesture, 1, 60, value});
-            REQUIRE(moved.accepted);
-            append (moved.messages, 2048);
-        }
-        const auto end = router.send ({Kind::NoteEnd, 1, 60, gesture == Kind::NoteEnd ? value : 64});
-        REQUIRE(end.accepted);
-        append (end.messages, 24000);
-        return events;
-    };
 
     struct Case
     {
@@ -1864,6 +1867,69 @@ TEST_CASE("real host plays MPE Expression curve edits")
         const auto delta = differenceRms (renderRouted, renderEdited);
         std::cout << item.curve << " via " << item.source << " difference RMS=" << std::setprecision (9)
                   << delta << '\n';
+        CHECK(delta > 0.001);
+    }
+}
+
+TEST_CASE("real host plays Expression and route curve bends")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    const auto loaded = solstice::host::HostSession::load (pluginPath);
+    REQUIRE_MESSAGE(loaded.ok(), loaded.error);
+
+    // Press at half way reads the middle of each curve. A bend of 0.9 moves it far below the line.
+    const auto events = gestureEvents (solstice::host::HostMidiCommand::Kind::Pressure, 64);
+    auto base = setParam (initMpeDocument(), "Filter 1 Enabled", "1.0");
+    base = setParam (base, "Filter 1 Cutoff", "0.0");
+    auto routed = applyChecked (base, solstice::preset::planModMatrixAdd (*base, "Press 1:0", "Filter 1:0"));
+    const auto& connections = routed->connections();
+    const auto found = std::find_if (connections.begin(), connections.end(), [] (const auto& connection) {
+        return connection.source == "Press 1:0" && connection.destination == "Filter 1:0";
+    });
+    REQUIRE(found != connections.end());
+    const auto route = static_cast<std::size_t> (std::distance (connections.begin(), found));
+    routed = applyChecked (routed, solstice::preset::planModMatrixWeight (*routed, route, "1.0"));
+    routed = withUuid (routed, "88888888888888888888888888888801");
+
+    const auto loadedRouted = solstice::host::reloadBlocking (*loaded.session, *routed, 0);
+    REQUIRE_MESSAGE(loadedRouted.ok(), loadedRouted.error);
+    const auto readRouted = solstice::host::PresetStateAdapter::readLoadedPreset (loadedRouted.state);
+    REQUIRE(readRouted.error.empty());
+    const auto readIndex = findConnection (readRouted, "Press 1:0", "Filter 1:0");
+    REQUIRE(readIndex.has_value());
+    const auto renderRouted = loaded.session->renderMidi (events);
+    REQUIRE(renderRouted.ok());
+
+    struct Case
+    {
+        const char* name;
+        solstice::preset::PlanResult plan;
+        std::string coefKey;
+        const char* uuid;
+    };
+    const std::vector<Case> cases {
+        {"PRESS0 bend", solstice::preset::planExpressionPointCoef (*routed, "PRESS0", 0, "0.9"),
+         "PRESS0.node.0.coef", "88888888888888888888888888888802"},
+        {"route bend", solstice::preset::planModMatrixNodeCoef (*routed, route, 0, "0.9"),
+         "MODMATRIX.connection." + std::to_string (*readIndex) + ".node.0.coef",
+         "88888888888888888888888888888803"},
+    };
+    for (const auto& item : cases)
+    {
+        const std::string name = item.name;
+        CAPTURE(name);
+        const auto bent = withUuid (applyChecked (routed, item.plan), item.uuid);
+        const auto loadedBent = solstice::host::reloadBlocking (
+            *loaded.session, *bent, 0, solstice::app::presetReadbackFields (*bent, item.plan));
+        REQUIRE_MESSAGE(loadedBent.ok(), loadedBent.error);
+        const auto readBent = solstice::host::PresetStateAdapter::readLoadedPreset (loadedBent.state);
+        REQUIRE(readBent.error.empty());
+        REQUIRE(readBent.values.count (item.coefKey) == 1);
+        CHECK(std::stod (readBent.values.at (item.coefKey)) == doctest::Approx (0.9));
+        const auto renderBent = loaded.session->renderMidi (events);
+        REQUIRE(renderBent.ok());
+        const auto delta = differenceRms (renderRouted, renderBent);
+        std::cout << item.name << " difference RMS=" << std::setprecision (9) << delta << '\n';
         CHECK(delta > 0.001);
     }
 }
