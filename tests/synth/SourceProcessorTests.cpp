@@ -4523,7 +4523,8 @@ TEST_CASE("Granular BPM Sync uses tempo for grain launches")
 {
     const GeneratedAssets assets;
     const auto document = graphEdit (
-        *graphDocument(), "Source 3 Granular BPM Sync Enabled", "1");
+        *graphEdit (*graphDocument(), "Source 3 Granular BPM Sync Enabled", "1"),
+        "Source 3 Granular Rate", "0.8");
     const auto compiled = compileRuntimePreset (*document, assets);
     REQUIRE(compiled.preset);
     auto runtime = *compiled.preset;

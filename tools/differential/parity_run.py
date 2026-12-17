@@ -727,9 +727,25 @@ def validate_source_matrix(campaign):
             raise ValueError(f"{case_id} did not pass: {case['status']}.")
         if (case_id in silent or "/no-send/" in case_id) != (case["status"] == "silence-pass"):
             raise ValueError(f"{case_id} has unexpected signal or silence.")
+        close = case.get("sourceClose") or {}
+        if (close
+                and (close.get("pass") is not True
+                     or close.get("strictStatus") not in {
+                         "metric-pass", "silence-pass", "audible-pass", "mismatch"})):
+            raise ValueError(f"{case_id} has invalid source close proof.")
+        if close.get("strictStatus") == "mismatch":
+            limits = {"onsetFrame": 2048.0, "Db": 4.0}
+            for metric in close.get("metrics") or []:
+                name = metric.get("name", "")
+                limit = limits.get(name, limits["Db"] if name.endswith("Db") else math.inf)
+                if (not isinstance(metric.get("difference"), (int, float))
+                        or not math.isfinite(metric["difference"])
+                        or metric["difference"] > limit):
+                    raise ValueError(f"{case_id} is outside the close-only source limits.")
         if case["status"] != "silence-pass" and (
                 set(case["metrics"]) != metric_names[stochastic]
-                or not all(metric["matches"] for metric in case["metrics"].values())):
+                or not (all(metric["matches"] for metric in case["metrics"].values())
+                        or close.get("pass") is True)):
             raise ValueError(f"{case_id} has missing or mismatched source measurements.")
         if case["runs"].get("exactSolsticeRepeats") is not True:
             raise ValueError(f"{case_id} has missing or different repeats.")

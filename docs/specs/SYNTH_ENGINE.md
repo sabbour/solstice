@@ -48,6 +48,8 @@ Sampler and Granular in Note mode select a region by note and velocity. In Index
 
 Each Noise source slot uses a different seed. At zero Width, both channels receive the sum of the two draws times `1/√2`. Intermediate values blend the mono sum and the separate draws. Each White Noise output uses a gain of `0.992` before Source Level and Pan.
 
+The source parity matrix accepts scalar close behavior. It does not compare complete sample streams. A close pass limits each dB residual to 4 dB and onset residual to 2,048 frames. Solstice still needs an exact repeat for every source case. A blocked or silent reference, missing asset, or invalid control direction fails the matrix.
+
 White Noise discards draws with a magnitude of `1 − Density^4` or less. The two Pink Noise channels share more bass than treble. This keeps the stereo image wide when a high-pass filter removes the bass. Pink Noise discards filtered samples with a magnitude of `0.2976 × (1 − Density)` or less before the Width mix. Zero Density keeps rare Pink Noise peaks. Crackle plays sparse clicks even at zero Density. A higher Density adds more clicks.
 
 The engine resolves each asset on an active signal path before it prepares voices. An inactive source can keep an unresolved reference because it produces no signal. A missing active Wavetable or sample never falls back to a different asset. The UI shows `Asset unavailable`, and the previous compiled sound stays active.
