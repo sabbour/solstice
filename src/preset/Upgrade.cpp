@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cstddef>
+#include <initializer_list>
 #include <map>
 #include <set>
 #include <string>
@@ -734,8 +736,20 @@ UpgradeResult upgradeTo2011(const PresetDocument& document)
         if (id.empty() || hasParameter(document, id) || !copiedIds.insert(id).second)
             continue;
         const ByteSpan& value = param.value.valueSpan;
+        auto token = bytes.substr(value.start, value.end - value.start);
+        if (id.find(" Wavetable Unison") != std::string::npos)
+        {
+            // The old control spans one to five voices. The current one spans one to ten.
+            const auto unison = parseStoredNumber(param.value.value);
+            if (!unison)
+                return failure("invalid-number", "Oscillator Unison is not a number.", value.start);
+            char converted[32];
+            const auto result = std::to_chars(converted, converted + sizeof(converted),
+                std::clamp(*unison, 0.0, 1.0) * 4.0 / 9.0, std::chars_format::fixed, 12);
+            token.assign(converted, result.ptr);
+        }
         tailInsertions += indent + "<PARAM id=\"" + id + "\" value=\""
-            + bytes.substr(value.start, value.end - value.start) + "\"/>" + lineEnd;
+            + token + "\"/>" + lineEnd;
     }
     for (std::size_t slot = 1; slot <= 12; ++slot)
     {

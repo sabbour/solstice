@@ -1357,7 +1357,9 @@ TEST_CASE("upgradeTo2011 maps every reviewed source, effect and modulation alias
         REQUIRE(old != values.end());
         REQUIRE(currentValue != values.end());
         CHECK(old->value.value == "0.375");
-        CHECK(currentValue->value.value == "0.375");
+        const bool scaledUnison = currentId.ends_with(" Wavetable Unison");
+        CHECK(currentValue->value.value
+            == (scaledUnison ? "0.166666666667" : "0.375"));
     };
 
     for (const char* version : {"2.0.6", "2.0.7", "2.0.8"})
@@ -1532,6 +1534,31 @@ TEST_CASE("upgradeTo2011 materializes proven 2.0.6 and 2.0.7 absence defaults")
                 CHECK(found->value.value == item.oldValue);
             }
         }
+TEST_CASE("older oscillator and effect settings keep their slot and explicit dry mix")
+{
+    const std::string older =
+        "  <PARAM id=\"Source 6 Oscillator Unison\" value=\"0.45\"/>\r\n"
+        "  <PARAM id=\"Source 6 Oscillator Stereo Spread\" value=\"0.65\"/>\r\n"
+        "  <PARAM id=\"Source 6 Oscillator Unknown\" value=\"0.8\"/>\r\n"
+        "  <PARAM id=\"Effect 10 Delay2 Mix\" value=\"0.25\"/>\r\n"
+        "  <PARAM id=\"Effect 10 Delay2 XFeedback\" value=\"0.27\"/>\r\n"
+        "  <PARAM id=\"Effect 10 Model Delay Crossover\" value=\"0.5\"/>\r\n"
+        "  <PARAM id=\"Effect 1 Distortion 2 Mix\" value=\"0.0\"/>\r\n";
+    auto source = replaceOnce(readFixture(), "version=\"2.0.11\"", "version=\"2.0.6\"");
+    source = replaceOnce(source, "</EQUATOR_PRESET>", older + "</EQUATOR_PRESET>");
+    const auto parsed = solstice::preset::parse(source);
+    REQUIRE(parsed.document);
+    const auto upgraded = solstice::preset::upgradeTo2011(*parsed.document);
+    REQUIRE(upgraded.valid());
+    CHECK(*parsed.document->bytes() == source);
+    const auto& bytes = *upgraded.document->bytes();
+    CHECK(bytes.find(older) != std::string::npos);
+    CHECK(bytes.find("Source 6 Wavetable Unison\" value=\"0.200000000000\"") != std::string::npos);
+    CHECK(bytes.find("Source 6 Wavetable Stereo Spread\" value=\"0.65\"") != std::string::npos);
+    CHECK(bytes.find("Source 6 Wavetable Unknown") == std::string::npos);
+    CHECK(bytes.find("Effect 10 Model Delay Dry / Wet\" value=\"0.25\"") != std::string::npos);
+    CHECK(bytes.find("Effect 10 Model Delay Crossover\" value=\"0.27\"") == std::string::npos);
+    CHECK(bytes.find("Effect 1 Model Distortion Dry / Wet\" value=\"0.0\"") != std::string::npos);
 }
 
 TEST_CASE("upgradeTo2011 keeps the last approved Math record")
