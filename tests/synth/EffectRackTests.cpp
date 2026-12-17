@@ -902,6 +902,16 @@ TEST_CASE("Simple Distortion creates a nonlinear output and supports a dry mix")
     process (config, lanes);
     REQUIRE(hasAudio (lanes.fx1Left));
     CHECK(lanes.fx1Left != input);
+    CHECK_FALSE(hasAudio (lanes.fx1Right));
+    CHECK(lanes.fx1Left[10] == doctest::Approx (0.72245).epsilon (0.001));
+
+    config.slots[0].simpleDistortion.dryWet = 0.5F;
+    LaneBuffer<1024> mixed;
+    mixed.fx1Left = input;
+    process (config, mixed);
+    for (std::size_t i = 0; i < input.size(); ++i)
+        REQUIRE(mixed.fx1Left[i] == doctest::Approx (
+            0.70146783 * (input[i] + lanes.fx1Left[i])).epsilon (0.000001));
 
     config.slots[0].simpleDistortion.dryWet = 0.0F;
     LaneBuffer<1024> dry;
@@ -913,6 +923,32 @@ TEST_CASE("Simple Distortion creates a nonlinear output and supports a dry mix")
     dry.fx1Left = input;
     process (config, dry);
     CHECK(rms (dry.fx1Left) / rms (input) == doctest::Approx (0.24750067));
+}
+
+TEST_CASE("Simple Distortion Fuzz biases both polarities before clipping")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& slot = config.slots[0];
+    slot.type = EffectType::SimpleDistortion;
+    slot.enabled = true;
+    slot.simpleDistortion.level = 1.0F;
+    LaneBuffer<4096> signal;
+    sine (signal.fx1Left, 440.0, 48000.0);
+    for (std::size_t i = 0; i < signal.fx1Left.size(); ++i)
+        signal.fx1Right[i] = -signal.fx1Left[i];
+    auto biased = signal;
+    process (config, biased);
+    CHECK(rms (biased.fx1Left) == doctest::Approx (0.8304).epsilon (0.001));
+    double mean = 0.0;
+    for (std::size_t i = 0; i < biased.fx1Left.size(); ++i)
+        mean += 0.5 * (biased.fx1Left[i] + biased.fx1Right[i]);
+    CHECK(mean / biased.fx1Left.size() == doctest::Approx (0.42).epsilon (0.02));
+
+    slot.simpleDistortion.fuzz = 0.0F;
+    process (config, signal);
+    for (std::size_t i = 0; i < signal.fx1Left.size(); ++i)
+        REQUIRE(signal.fx1Left[i] == -signal.fx1Right[i]);
 }
 
 TEST_CASE("five-band EQ applies the stored peaking response")
