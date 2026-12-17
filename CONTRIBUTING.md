@@ -7,6 +7,7 @@ Read `docs/ARCHITECTURE.md` before changing source. User behavior lives in the f
 - `docs/specs/`: what the product must do. Behavior, file formats, and acceptance criteria.
 - `docs/design/`: how one phase issue is built. Modules, work slices, tests, and order of work.
 - `docs/ARCHITECTURE.md`: module boundaries, contracts, threading, and long-lived decisions.
+- [`docs/TESTING.md`](docs/TESTING.md): test layers, audio proof rules, evidence storage, and when an issue closes.
 
 ## New feature
 
@@ -168,7 +169,7 @@ Keep plans and reviews direct. Use the smallest process that proves real behavio
 
 ## Required checks
 
-Run the smallest check that covers the change. Add focused tests for logic, state transitions, path handling, parser boundaries, and recovery. A UI change updates the component gallery snapshot and the relevant surface mock when the composition changes.
+Run the smallest check that covers the change. [`docs/TESTING.md`](docs/TESTING.md) explains each test layer and the proof that each kind of change needs. Add focused tests for logic, state transitions, path handling, parser boundaries, and recovery. A UI change updates the component gallery snapshot and the relevant surface mock when the composition changes.
 
 `solstice_tests_ui_gallery` compares gallery views with the PNG files in `tests/ui/snapshots/`. It is not a CTest target.
 Run `build/<preset>/tests/ui/solstice_tests_ui_gallery.exe -tc="<case>"` while you develop a UI view.

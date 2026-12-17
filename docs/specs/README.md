@@ -14,7 +14,7 @@ The [MPE gesture connections](EDITOR_UI.md#connect-an-mpe-gesture) and [transfer
 
 [VST3 auditioning](VST3_HOST.md) describes how Solstice loads the patched plugin, plays a preset, and updates the sound as you edit.
 
-[Solstice synth engine](SYNTH_ENGINE.md) describes the independent source, routing, modulation, MPE, and effect path. It also owns measured comparison with Equator2.
+[Solstice synth engine](SYNTH_ENGINE.md) describes the independent source, routing, modulation, MPE, and effect path. It also owns measured comparison with Equator2. [Testing and proof](../TESTING.md) explains how the tests and the audio comparisons prove that behavior.
 
 [Performance layers](PERFORMANCE.md) describes Smart Chords, the Multi-Layer Arpeggiator, macros and Audio Effects in the shared desktop and VST3 editor.
 
@@ -89,5 +89,6 @@ The owner of a decision depends on what the decision controls:
 | Native JUCE controls and SVG for icons and static art | [Reusable UI component structure](../ARCHITECTURE.md#reusable-ui-component-structure) |
 | Persistent multi-Soundpack workspace with install status per pack | [Soundpack installation](SOUNDPACKS.md) |
 | Changesets as the application version source | [Versioning](../VERSIONING.md) |
+| Test layers, audio proof rules, and issue close rules | [Testing and proof](../TESTING.md) |
 
 If a decision changes, update the document that owns it. To keep the decision in one place, link to the document from the feature issue.
