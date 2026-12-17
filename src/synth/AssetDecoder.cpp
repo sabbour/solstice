@@ -483,11 +483,12 @@ bool confinedPath(
         return false;
 
     std::error_code error;
-    const auto instrumentParent = instrumentFile.parent_path();
-    if (instrumentParent.empty())
+    if (!instrumentFile.has_parent_path())
         return false;
+    // Windows trims the last component's trailing space. Keep the filename
+    // until after the path is absolute so that the folder name stays intact.
     const auto absoluteInstrumentParent = std::filesystem::absolute(
-        instrumentParent, error);
+        instrumentFile, error).parent_path();
     if (error || !absoluteInstrumentParent.is_absolute())
         return false;
     const auto root = std::filesystem::weakly_canonical(

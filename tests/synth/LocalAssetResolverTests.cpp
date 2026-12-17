@@ -280,6 +280,17 @@ TEST_CASE("a region that extends past its sample stops at the last decoded frame
     CHECK(sample.regions[0].endFrame == 4);
 }
 
+TEST_CASE("a space at the end of an instrument folder is part of the sample path")
+{
+    TempRoot root;
+    const auto folder = std::filesystem::path(LR"(\\?\)" + root.path().wstring()) / "Voice ";
+    writeInstrument(folder / "Voice.roliinstrument", instrumentHeaderId, "voice.roliaudio");
+    writeAudio(folder / "voice.roliaudio");
+    synth::LocalAssetResolver resolver({}, {root.path()});
+    CHECK(resolver.resolveSample(instrumentId).regionCount == 2);
+    std::filesystem::remove_all(folder);
+}
+
 TEST_CASE("local resolver owns exact wavetables and complete sample region maps")
 {
     TempRoot root;
