@@ -445,6 +445,29 @@ TEST_CASE("native live engine releases CC123 and clears CC120 by channel")
     CHECK(resetBuffer.getRMSLevel (1, 129, 382) > 0.001);
 }
 
+TEST_CASE("native live engine starts at unity and keeps the master boost")
+{
+    auto initial = compileNoise();
+    auto maximum = compileNoise();
+    REQUIRE(initial.ok());
+    REQUIRE(maximum.ok());
+    initial.engine->prepare (48000.0, 512);
+    maximum.engine->prepare (48000.0, 512);
+    maximum.engine->setPerformance ({}, 1.0F);
+
+    juce::AudioBuffer<float> first (2, 512);
+    juce::AudioBuffer<float> boosted (2, 512);
+    juce::MidiBuffer midi;
+    midi.addEvent (juce::MidiMessage::noteOn (1, 60, 1.0F), 0);
+    auto copy = midi;
+    initial.engine->processBlock (first, midi);
+    maximum.engine->processBlock (boosted, copy);
+
+    const auto rms = first.getRMSLevel (0, 0, 512);
+    REQUIRE(rms > 0.001F);
+    CHECK(boosted.getRMSLevel (0, 0, 512) == 2.0F * rms);
+}
+
 TEST_CASE("native live engine scales JUCE float velocity")
 {
     auto soft = compileNoise();

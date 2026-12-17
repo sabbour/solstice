@@ -19,6 +19,9 @@ namespace solstice::host
 {
 class HostSession;
 
+/** Normalized native master position where 2 * mixerGain (position) is 1. */
+inline constexpr float nativeUnityMaster = 0.66048354F;
+
 /**
  * One prepared live audio engine. The owner calls prepare, release, and reset
  * on the control thread. The audio callback calls processBlock only. The
