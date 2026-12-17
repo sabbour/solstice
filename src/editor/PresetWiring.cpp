@@ -578,7 +578,14 @@ PresetWiringResult PresetWiring::expression(
             return cancelPreview(event.id.toStdString());
         return applyStructuralPlan(documentGeneration(), plan);
     }
-    if (event.gesture != ui::ControlGesture::Commit)
+    if (event.change == ui::NodeChange::Move)
+    {
+        if (event.gesture == ui::ControlGesture::Cancel)
+            return cancelPreview(event.id.toStdString());
+        if (! stores(event.gesture) && ! previews(event.gesture))
+            return {};
+    }
+    else if (event.gesture != ui::ControlGesture::Commit)
         return {};
 
     // The graph shows the stored range as 0 to 1.
@@ -613,8 +620,12 @@ PresetWiringResult PresetWiring::expression(
         if (same(before.y.value, event.position.y))
             moveY = before.y.value;
     }
-    return applyStructuralPlan(
-        generation, session_.planExpressionPointMove(session_.revision(), curve, point, moveX, moveY));
+    const auto plan = session_.planExpressionPointMove(session_.revision(), curve, point, moveX, moveY);
+    if (! stores(event.gesture))
+        return plan.valid() ? preview(plan) : PresetWiringResult { false, planError(plan) };
+    if (plan.valid() && noOp(plan) && previewPublished_)
+        return cancelPreview(event.id.toStdString());
+    return applyStructuralPlan(generation, plan);
 }
 
 PresetWiringResult PresetWiring::connectionWeight(
@@ -654,8 +665,13 @@ PresetWiringResult PresetWiring::connectionNode(
     const std::uint64_t revision,
     const std::size_t node,
     const double x,
-    const double y)
+    const double y,
+    const ui::ControlGesture gesture)
 {
+    if (gesture == ui::ControlGesture::Cancel)
+        return cancelPreview("MODMATRIX.connection." + std::to_string(index));
+    if (! stores(gesture) && ! previews(gesture))
+        return {};
     if (revision != session_.revision())
         return { false, "The preset changed. Open the pop-up again." };
     if (! session_.editable())
@@ -681,6 +697,8 @@ PresetWiringResult PresetWiring::connectionNode(
                   [](const preset::Edit& a, const preset::Edit& b) { return a.start < b.start; });
         plan = std::move(moveX);
     }
+    if (! stores(gesture))
+        return preview(plan);
     return connectionPlan(revision, plan);
 }
 
