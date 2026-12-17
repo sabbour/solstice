@@ -1,0 +1,68 @@
+# Play Equator 1 presets in Solstice
+
+You can play a supported Equator 1 preset with the Solstice engine. Solstice translates the sound in memory and leaves the original file intact. You can still select ROLI Studio Player to hear its version of the sound.
+
+## Background
+
+The [installed preset survey](PRESET_FORMAT.md#survey-results) includes 675 Equator 1 files among 2,434 presets. The Equator2 Factory Library contains 360 of them. Soundpacks contain the other 315. Two files with the same name or UUID still count as separate paths.
+
+Equator 1 assigns three oscillators, two samplers and a noise generator to fixed positions. Equator2 lets you select the type of each of six sources. The two formats also store modulation and effects differently. A change to the version number cannot convert the sound.
+
+The [older preset upgrade](PRESET_FORMAT.md#native-import-compatibility) gives the editor a writable Equator2 document. Equator 1 translation gives the engine a sound to play. The original Equator 1 document stays open throughout playback.
+
+## Behavior
+
+### Open a sound
+
+With **Solstice** selected, you can choose a factory preset from the [preset library](PRESET_LIBRARY.md). You can also use **Open** to select a `.equatorpreset` file from an installed Soundpack or another folder. The usual prompt protects unsaved edits to the previous preset.
+
+Solstice reads the version from the file. The supported formats are `1.9.0`, `1.9.1`, `1.9.3`, `1.9.4`, `1.9.6`, `1.9.7`, `1.10.2`, `1.11.0` and `1.12.1`. The folder name does not determine the format.
+
+The editor shows the original preset name, version and play-only status. Preset controls and modulation edits stay disabled. **Save** and **Save As** are unavailable. The piano, MIDI input and live performance controls remain available. Playing a note or moving a live macro leaves the preset clean.
+
+### Play the translated sound
+
+The top bar shows `Solstice Loading` while the engine prepares the sound. Solstice keeps each source in its original position, even when another source is off. This keeps the filters, mixer sends and modulation connections on the intended sources.
+
+Solstice uses the installed samples and waveforms that the sound requires. A disabled sampler can retain a reference to a missing instrument. A sampler with zero initial level can still need its instrument because a gesture can raise the level.
+
+When the sound is ready, Solstice changes processors at an audio block boundary and shows `Solstice Ready`. Native playback uses the [Solstice engine](SYNTH_ENGINE.md) without a Studio Player session.
+
+### Recover from a load error
+
+If Solstice cannot read the file, the current document stays open. If a readable preset cannot play, the top bar shows `Solstice Error`. The message identifies the unsupported version, sound setting or connection. For a connection, the message includes its position and both original endpoints. For a missing asset, `Asset unavailable` identifies the source and the missing reference.
+
+The last accepted processor stays active. Solstice never substitutes another waveform, drops a required connection or plays a partial sound. After you restore a missing asset, open the file again. You can also choose another preset.
+
+For Studio Player playback, use **Select VST3** in the desktop application. Solstice sends the original preset through the [host](VST3_HOST.md). The engine changes after Studio Player accepts the preset. Solstice never switches engines on its own.
+
+## Rules
+
+The original bytes, path, UUID and saved digest belong to the open document. Translation preserves unknown blocks, number spellings, spacing, line endings and the order of records. A request for the unedited bytes returns the exact input. Playback, failure, engine selection and close write no preset or converted copy.
+
+The [edit and save rules](PRESET_LIBRARY.md#edit-and-save) still apply to Equator2 files. Native playback of an Equator 1 file gives no permission to edit it. This protects fields that have no equivalent in the editor.
+
+## Acceptance
+
+The following results apply to the [installed audit](../TESTING.md#audit-the-installed-presets) and the reference comparisons:
+
+1. The audit accounts for all 675 Equator 1 paths by version. Each path reaches translation or reports its first specific error. No previous Equator2 pass becomes a failure.
+2. With the required assets installed, all 675 presets compile and play. Each render produces 96,000 finite stereo frames with positive peak and RMS. A blocked or silent render counts against this target.
+3. For each version, a factory or Soundpack file opens as play-only. Notes, gestures and live macros work without an unsaved marker. Edit commands, **Save** and **Save As** cannot change the file.
+4. After playback, a failed load, a switch to Studio Player and close, the source bytes and SHA-256 still match. No new preset exists.
+5. A missing active instrument blocks the new sound. The same reference on an inactive path does not block it. For an unknown waveform or unsupported active connection, Solstice identifies the original setting and keeps the accepted processor.
+6. A new selection supersedes a pending load. A late result cannot change the sound or status of the new selection.
+7. The [reference cases](../design/equator1-translation.md#compare-the-sound) cover every version and each source family. The report separates playback from agreement with Studio Player. A positive render alone establishes playback.
+8. **Select VST3** loads the original document after a native error. A failed host load retains the previous sound. A supported Equator2 preset still opens for editing.
+
+## Delivery
+
+| Phase | Issue | Design | What it adds |
+| --- | --- | --- | --- |
+| Equator 1 playback | [#380](https://github.com/sabbour/solstice/issues/380) | [Equator 1 translation](../design/equator1-translation.md) | Read-only native playback and comparison with Studio Player |
+
+## Related documents
+
+- [Installed compatibility](https://github.com/sabbour/solstice/issues/286) tracks the full library audit.
+- [Preset format](PRESET_FORMAT.md) defines byte preservation and the Equator2 upgrade.
+- [Testing and proof](../TESTING.md) defines the render, comparison and evidence rules.
