@@ -303,6 +303,7 @@ public:
     {
         std::array<float, pinkPoles.size()> pinkState {};
         float previousWhite = 0.0F;
+        float bass = 0.0F;
     };
 
     struct WavetableOscillator
@@ -397,6 +398,7 @@ public:
         std::uint32_t grainStartSeed = 1;
         NoiseChannel leftNoise;
         NoiseChannel rightNoise;
+        float sharedBass = 0.0F;
         std::uint64_t serial = 0;
         bool inPreset = false, routedAttack = false, sampleEnded = false;
         const PreparedRegion* sample = nullptr;
@@ -1056,6 +1058,7 @@ private:
 
     void updatePreparedState (const bool updateVoices = false)
     {
+        pinkBassStep = static_cast<float> (1.0 - std::exp (-2.0 * pi * 150.0 / sampleRate));
         const auto densitySquared = config.noiseDensity * config.noiseDensity;
         whiteNoiseThreshold = 1.0F - densitySquared * densitySquared;
         const auto pitch = std::exp2 (static_cast<double> (config.pitchSemitones) / 12.0);
@@ -2451,10 +2454,17 @@ private:
     {
         const auto first = noiseSample (voice.noiseState);
         const auto second = noiseSample (voice.noiseState);
-        // Mix the filter inputs to keep the measured 0.25 channel correlation at full Width.
-        constexpr float direct = 0.992278F, cross = direct * 0.125F;
-        const auto left = pinkSample (direct * first + cross * second, voice.leftNoise);
-        const auto right = pinkSample (direct * second + cross * first, voice.rightNoise);
+        // Pink Noise shares bass between channels. A broadband mix narrows the high-pass output.
+        auto& lowLeft = voice.leftNoise.bass;
+        auto& lowRight = voice.rightNoise.bass;
+        lowLeft += pinkBassStep * (first - lowLeft);
+        lowRight += pinkBassStep * (second - lowRight);
+        // Roll off the common signal below the crossover to keep the mono bass level.
+        const auto bass = lowLeft + lowRight;
+        voice.sharedBass += pinkBassStep * (bass - voice.sharedBass);
+        const auto common = 0.55F * bass - 0.17F * voice.sharedBass;
+        const auto left = pinkSample (1.07F * first - 0.7F * lowLeft + common, voice.leftNoise);
+        const auto right = pinkSample (1.07F * second - 0.7F * lowRight + common, voice.rightNoise);
         const auto threshold = pinkGateMaximum * (1.0F - config.noiseDensity);
         return projectNoise (std::abs (left) > threshold ? left : 0.0F,
                              std::abs (right) > threshold ? right : 0.0F);
@@ -2663,6 +2673,7 @@ private:
     float grainGain = 1.0F;
     float whiteNoiseThreshold = 0.0F;
     double sampleRate = defaultSampleRate;
+    float pinkBassStep = 0.0F;
     double routedEnvelopeStep = routedReleaseStepSeconds * defaultSampleRate;
     std::array<double, 128> phaseSteps {};
     std::array<float, wavetableSize> sineTable {};

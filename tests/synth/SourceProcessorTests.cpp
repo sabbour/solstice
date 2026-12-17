@@ -369,6 +369,35 @@ TEST_CASE("Pink Noise keeps low octave energy without overwhelming White Noise")
     CHECK(pink.left == render (config, events, frames).left);
 }
 
+TEST_CASE("Pink Noise shares more bass than treble between the stereo channels")
+{
+    SourceProcessorConfig config;
+    config.source = SourceType::Noise;
+    config.noiseType = solstice::synth::NoiseType::Pink;
+    config.noiseWidth = 1.0F;
+    const auto output = render (config, {{MidiEvent::Type::NoteOn, 0, 60, 127}}, 65536);
+    double bassMid = 0.0, bassSide = 0.0, trebleMid = 0.0, trebleSide = 0.0;
+    for (std::size_t start = 0; start < output.left.size(); start += 512)
+    {
+        double mid = 0.0, side = 0.0;
+        for (auto i = start; i < start + 512; ++i)
+        {
+            mid += output.left[i] + output.right[i];
+            side += output.left[i] - output.right[i];
+            if (i == start)
+                continue;
+            const auto left = output.left[i] - output.left[i - 1];
+            const auto right = output.right[i] - output.right[i - 1];
+            trebleMid += (left + right) * (left + right);
+            trebleSide += (left - right) * (left - right);
+        }
+        bassMid += mid * mid;
+        bassSide += side * side;
+    }
+    CHECK(bassSide / bassMid < 0.3);
+    CHECK(trebleSide / trebleMid == doctest::Approx (1.0).epsilon (0.1));
+}
+
 TEST_CASE("Pink Noise density gates the filtered channels before mono summing")
 {
     constexpr std::size_t frames = 65536;

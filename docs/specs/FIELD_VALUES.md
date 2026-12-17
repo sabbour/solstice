@@ -67,6 +67,8 @@ The two shared filters and the six source filters use the same ranges and displa
 
 LP12 takes the output of the second stage in a four-stage feedback filter. At resonance `0.1`, a 523.25 Hz sine has gain `1.239` at 1046.5 Hz cutoff and `0.933` at 523.25 Hz cutoff. The peak moves with the cutoff.
 
+LP24 takes the fourth stage. HP12 and HP24 combine the same stages to remove low frequencies. Band-pass gain increases with resonance. The 24 dB state-variable filters use two stages with the same response.
+
 The 48 kHz Creep Bell test uses the Source 2 sine with one oscillator, no cutoff modulation, and a constant Amp Envelope. LP12 alone changes its level by −5.74 dB. With SV HP12 in series, the change is −5.73 dB. Both values use frames 4800 through 22999 of MIDI note 60.
 
 | Field ID or pattern | Stored type and range | Step | Default | Display | Confirmed by export |
