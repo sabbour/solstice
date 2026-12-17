@@ -391,6 +391,12 @@ void validateAttributeNumber(PresetDocument::Data& data, const AttributeValue& v
         addDiagnostic(data, "invalid-number", std::string(field) + " has an invalid decimal token.", value.valueSpan.start);
 }
 
+void validateStoredNumber(PresetDocument::Data& data, const AttributeValue& value, std::string_view field)
+{
+    if (!parseStoredNumber(value.value))
+        addDiagnostic(data, "invalid-number", std::string(field) + " has an invalid stored-number token.", value.valueSpan.start);
+}
+
 bool insideModMatrix(const std::vector<StackEntry>& stack)
 {
     return std::any_of(stack.begin(), stack.end(), [](const StackEntry& entry) {
@@ -577,7 +583,7 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
                     tag.attributes.size(),
                 });
                 // The parser keeps a duplicate record for diagnostics and still rejects the document.
-                validateAttributeNumber(*data, *value, id->value);
+                validateStoredNumber(*data, *value, id->value);
                 if (!parameterIds.insert(id->value).second)
                     addDiagnostic(*data, "duplicate-param", "A PARAM id occurs more than once.", id->valueSpan.start);
             }
@@ -599,7 +605,7 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
                     inheritedRoutes.count({source->value, destination->value}) != 0,
                 });
                 routeCurveStates.push_back(0);
-                validateAttributeNumber(*data, *weight, "MODMATRIX weight");
+                validateStoredNumber(*data, *weight, "MODMATRIX weight");
             }
         }
         else if (tag.name == "CURVE_STATE" && stack.size() > 1
@@ -1020,6 +1026,10 @@ PlanResult planAttribute(const PresetDocument& document, const AttributeValue& v
 PlanResult planNumber(const PresetDocument& document, const AttributeValue& value,
     std::string replacement, std::string fieldId)
 {
+    const auto stored = parseStoredNumber(value.value);
+    const auto replacementNumber = parseStoredNumber(replacement);
+    if (stored && replacementNumber && *stored == *replacementNumber)
+        return {{document.revision(), {}}, {}, {}};
     if (!validNumber(replacement))
         return {{}, {diagnostic("invalid-number", "Replacement must be an observed decimal token.")}};
     return planAttribute(document, value, std::move(replacement), std::move(fieldId));

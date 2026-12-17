@@ -259,8 +259,12 @@ void indexRoots(
                         return static_cast<char> (std::tolower (value));
                     });
                 if (stem == "digital")
+                {
+                    aliases->try_emplace(
+                        "digital_1", IndexedFile {canonical, *root});
                     aliases->try_emplace(
                         "digital_11", IndexedFile {canonical, *root});
+                }
             }
         }
     }

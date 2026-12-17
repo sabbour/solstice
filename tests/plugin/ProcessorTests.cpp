@@ -243,7 +243,7 @@ TEST_CASE("plugin preserves an unsupported state frame")
         == 0);
 }
 
-TEST_CASE("plugin compiles a 2.0.6 preset with repeated Math records")
+TEST_CASE("plugin compiles a 2.0.6 preset with Math and exponent records")
 {
     Processor processor;
     processor.prepareToPlay (48000.0, 512);
@@ -265,11 +265,20 @@ TEST_CASE("plugin compiles a 2.0.6 preset with repeated Math records")
     REQUIRE(lineEnd != std::string::npos);
     older.insert (lineEnd + 2U,
         "  <PARAM id=\"" + id + "\" value=\"0.0\"/>\r\n");
+    const std::string macro = "<PARAM id=\"Macro 1\" value=\"";
+    const auto macroStart = older.find (macro);
+    REQUIRE(macroStart != std::string::npos);
+    const auto macroValue = macroStart + macro.size();
+    const auto macroEnd = older.find ('"', macroValue);
+    REQUIRE(macroEnd != std::string::npos);
+    older.replace (macroValue, macroEnd - macroValue, "1e-1");
 
     REQUIRE(processor.loadPresetBytes (older));
     waitForReadyCandidate (processor);
     CHECK(processor.editorState().error.empty());
     CHECK(processor.requestedPresetBytes() == older);
+    CHECK(processor.getParameters()[0]->getValue()
+        == doctest::Approx (0.1F));
 }
 
 TEST_CASE("plugin renders the first event and equal variable blocks")

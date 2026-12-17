@@ -162,7 +162,7 @@ double number (const Parameters& parameters, const std::string& name, double fal
     if (entry == parameters.end())
         return fallback;
     const auto token = entry->second;
-    return parsedNumber (token).value_or (fallback);
+    return preset::parseStoredNumber (token).value_or (fallback);
 }
 
 bool hasSolo (const RuntimePreset& preset) noexcept
@@ -814,7 +814,7 @@ std::optional<float> requiredNumber (
         recordRead (id, entry == parameters.end() ? nullptr : &entry->second);
     if (entry == parameters.end())
         return std::nullopt;
-    const auto value = parsedNumber (entry->second);
+    const auto value = preset::parseStoredNumber (entry->second);
     return value ? std::optional<float> {static_cast<float> (*value)}
                  : std::nullopt;
 }
@@ -970,7 +970,7 @@ std::optional<EnvelopeSettings> compileEnvelope (
             recordRead (name, entry == parameters.end() ? nullptr : &entry->second);
         return entry == parameters.end()
             ? std::optional<double> {fallback}
-            : parsedNumber (entry->second);
+            : preset::parseStoredNumber (entry->second);
     };
     const auto repeatValue = value ("Repeat Type");
     const auto syncValue = value ("BPM Sync Enabled");
@@ -1458,7 +1458,7 @@ std::string RuntimePresetResult::errorMessage (const preset::PresetDocument& doc
     {
         for (const auto& item : document.parameters())
             if (item.id == id)
-                return parsedNumber (item.value.value);
+                return preset::parseStoredNumber (item.value.value);
         return std::nullopt;
     };
     const auto source = "Source " + std::to_string (first.source);
@@ -1935,7 +1935,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             baseSetting = true;
         }
 
-        const auto weight = parsedNumber (connection.weight.value);
+        const auto weight = preset::parseStoredNumber (connection.weight.value);
         // A route with zero weight and no curve points has no effect. It still counts as a pair.
         if (connection.nodes.empty() && weight && *weight == 0.0)
         {

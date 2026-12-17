@@ -3,6 +3,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -198,7 +199,7 @@ TEST_CASE("parser reports document validation errors")
     }
     SUBCASE("bad number")
     {
-        CHECK(hasDiagnostic(solstice::preset::parse(replaceOnce(fixture, "value=\"0\"/>", "value=\"1e2\"/>")), "invalid-number"));
+        CHECK(hasDiagnostic(solstice::preset::parse(replaceOnce(fixture, "value=\"0\"/>", "value=\"1e+\"/>")), "invalid-number"));
     }
     SUBCASE("missing required block")
     {
@@ -212,6 +213,70 @@ TEST_CASE("parser reports document validation errors")
         CHECK(hasDiagnostic(result, "unclosed-tag"));
         CHECK(hasDiagnostic(result, "unbalanced-root"));
     }
+}
+
+TEST_CASE("stored numbers accept finite exponents and keep their exact tokens")
+{
+    const auto validToken = [](std::string source, const std::string& version)
+    {
+        source = replaceOnce(source, "version=\"2.0.11\"",
+            "version=\"" + version + "\"");
+        source = replaceOnce(source, "<PARAM id=\"FMEnabled\" value=\"0\"/>",
+            "<PARAM id=\"FMEnabled\" value=\"1e+0\"/>");
+        const auto weight = source.find(" weight=\"");
+        REQUIRE(weight != std::string::npos);
+        const auto valueStart = source.find('"', weight) + 1U;
+        const auto valueEnd = source.find('"', valueStart);
+        REQUIRE(valueEnd != std::string::npos);
+        source.replace(valueStart, valueEnd - valueStart, "-5E-1");
+        const auto parsed = solstice::preset::parse(source);
+        REQUIRE(parsed.document);
+        CHECK_FALSE(hasDiagnostic(parsed, "invalid-number"));
+
+        const auto document = [&]() -> std::shared_ptr<const solstice::preset::PresetDocument> {
+            if (version == "2.0.11")
+            {
+                REQUIRE(parsed.valid());
+                return parsed.document;
+            }
+            const auto upgraded = solstice::preset::upgradeTo2011(*parsed.document);
+            REQUIRE(upgraded.valid());
+            return upgraded.document;
+        }();
+        CHECK(document->bytes()->find("value=\"1e+0\"") != std::string::npos);
+        CHECK(document->bytes()->find("weight=\"-5E-1\"") != std::string::npos);
+
+        const auto plan = solstice::preset::planParamValue(
+            *document, "FMEnabled", "1.0");
+        REQUIRE(plan.valid());
+        CHECK(plan.plan.edits.empty());
+        const auto reapplied = solstice::preset::apply(*document, plan.plan);
+        REQUIRE(reapplied.valid());
+        CHECK(*reapplied.document->bytes() == *document->bytes());
+    };
+
+    for (const std::string& version :
+         {"2.0.6", "2.0.7", "2.0.8", "2.0.9", "2.0.10", "2.0.11"})
+    {
+        INFO(version);
+        validToken(readFixture(), version);
+    }
+
+    for (const char* token : {
+             "", "+1", ".5", "1.", "1e", "1e+", "1,5", "0x10",
+             "NaN", "inf", "2e3x", "1e9999", "1e-9999"})
+    {
+        INFO(token);
+        CHECK_FALSE(solstice::preset::parseStoredNumber(token).has_value());
+        const auto bad = replaceOnce(readFixture(),
+            "<PARAM id=\"FMEnabled\" value=\"0\"/>",
+            "<PARAM id=\"FMEnabled\" value=\"" + std::string(token) + "\"/>");
+        CHECK(hasDiagnostic(solstice::preset::parse(bad), "invalid-number"));
+    }
+    const auto negativeZero = solstice::preset::parseStoredNumber("-0e+99");
+    REQUIRE(negativeZero.has_value());
+    CHECK(std::signbit(*negativeZero));
+    CHECK(solstice::preset::parseStoredNumber("0e+9999").has_value());
 }
 
 TEST_CASE("parser requires complete route and Expression curve records")
