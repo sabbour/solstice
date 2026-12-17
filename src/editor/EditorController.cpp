@@ -1,6 +1,7 @@
 #include "EditorController.h"
 
 #include "EditorView.h"
+#include "LiveCurveMarkers.h"
 #include "PresetDocumentModel.h"
 #include "WavetableCatalog.h"
 #include "Win.h"
@@ -327,9 +328,14 @@ void EditorController::timerCallback()
         return;
     // Each setter returns at once when the value did not change, so an idle tick does no UI work.
     // The workspace piano and the browser audition piano play one engine, so both show the same notes.
-    auto feedback = pianoFeedback_.map(engine_.feedback(), engine_.pitchBendRange());
+    const auto engineFeedback = engine_.feedback();
+    auto feedback = pianoFeedback_.map(engineFeedback, engine_.pitchBendRange());
     view.browser().setPianoFeedback(feedback);
     view.workspace().setPianoFeedback(std::move(feedback));
+    const auto markers = expressionMarkers(engineFeedback, wiring_.structureChoices());
+    view.workspace().setExpressionMarkers(markers);
+    if (attachment_->parts.showCurveMarkers)
+        attachment_->parts.showCurveMarkers(markers);
     if (view.shell().hostStatus().state == ui::HostState::Ready)
         view.workspace().setLiveMacros(engine_.liveMacros());
     // Only the SYNTH page draws the live output. Another page clears it, so SYNTH never shows an old trace.

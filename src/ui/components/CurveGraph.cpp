@@ -186,6 +186,40 @@ void CurveGraph::setTrace(std::vector<GraphPoint> trace)
     repaint();
 }
 
+void CurveGraph::setMarker(std::optional<double> input)
+{
+    if (input)
+        input = juce::jlimit(0.0, 1.0, *input);
+    if (input == marker_)
+        return;
+    marker_ = input;
+    repaint();
+}
+
+std::optional<GraphPoint> CurveGraph::markerPoint() const
+{
+    if (!marker_)
+        return std::nullopt;
+    const auto shown = shownModel();
+    const auto x = *marker_;
+    auto from = nextShown(shown, -1, 1);
+    if (from < 0 || nextShown(shown, from, 1) < 0)
+        return std::nullopt;
+    if (x <= shown.nodes[static_cast<std::size_t>(from)].position.x)
+        return GraphPoint { x, shown.nodes[static_cast<std::size_t>(from)].position.y };
+    // The first segment that reaches the input gives the output, so a vertical step gives its first point.
+    for (auto to = nextShown(shown, from, 1); to >= 0; from = to, to = nextShown(shown, to, 1))
+    {
+        const auto& start = shown.nodes[static_cast<std::size_t>(from)];
+        const auto& end = shown.nodes[static_cast<std::size_t>(to)].position;
+        if (end.x <= start.position.x || x > end.x)
+            continue;
+        const auto fraction = (x - start.position.x) / (end.x - start.position.x);
+        return GraphPoint { x, bendSegment(start.position.y, end.y, fraction, shown.bends ? start.bend : 0.0) };
+    }
+    return GraphPoint { x, shown.nodes[static_cast<std::size_t>(from)].position.y };
+}
+
 void CurveGraph::setEventCallback(NodeEventCallback callback)
 {
     callback_ = std::move(callback);
@@ -609,6 +643,18 @@ void CurveGraph::paint(juce::Graphics& graphics)
                                 juce::PathStrokeType(tokens::size::graphTraceWidth,
                                                      juce::PathStrokeType::curved,
                                                      juce::PathStrokeType::rounded));
+        }
+
+        if (const auto marker = markerPoint())
+        {
+            // The live marker: a guide from the input axis and a dot on the curve at the live input.
+            const auto at = toLocal(*marker);
+            graphics.setColour(colour(tokens::colour::caption));
+            graphics.drawVerticalLine(juce::roundToInt(at.x), at.y, plot.getBottom());
+            const auto dot = juce::Rectangle<float>(tokens::size::modulationMarkerDiameter,
+                                                    tokens::size::modulationMarkerDiameter).withCentre(at);
+            graphics.setColour(colour(tokens::colour::primaryInk));
+            graphics.fillEllipse(dot);
         }
     }
 

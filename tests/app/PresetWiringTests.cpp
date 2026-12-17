@@ -1,6 +1,7 @@
 #include "PresetWiring.h"
 
 #include "LiveAudio.h"
+#include "LiveCurveMarkers.h"
 #include "PresetHistory.h"
 #include "RuntimePreset.h"
 #include "StructureProjection.h"
@@ -1812,4 +1813,51 @@ TEST_CASE("an Expression curve bend writes the point coef and the editor trace c
     REQUIRE(middle != trace.end());
     CHECK(middle->y == doctest::Approx(0.25).epsilon(0.001));
     CHECK(editor::curveTrace({ { 0.0, 0.0 }, { 1.0, 1.0 } }, { 0.0, 0.0 }).empty());
+}
+
+TEST_CASE("the live markers read the latest note, and a route marker reads the expression curve output")
+{
+    editor::StructureChoices choices;
+    choices.expression = { { "STRIKE0", 0.0, 1.0 }, { "GLIDE0", -1.0, 1.0 }, { "SLIDE0", -1.0, 1.0 },
+                           { "PRESS0", 0.0, 1.0 }, { "LIFT0", 0.0, 1.0 } };
+    editor::EngineFeedback feedback;
+    CHECK_FALSE(editor::expressionMarkers(feedback, choices)[3]);
+
+    // The newest voice gives the values. A centered bend and slide sit in the middle of a bipolar curve.
+    feedback.noteCount = 3;
+    feedback.notes[0] = {};
+    feedback.notes[0].active = true;
+    feedback.notes[0].voiceId = 1;
+    feedback.notes[1].active = true;
+    feedback.notes[1].voiceId = 5;
+    feedback.notes[1].strikeVelocity = 127;
+    feedback.notes[1].pressure = 127;
+    feedback.notes[2].voiceId = 9;
+    const auto markers = editor::expressionMarkers(feedback, choices);
+    CHECK(markers[0].value_or(-1.0) == doctest::Approx(1.0));
+    CHECK(markers[1].value_or(-1.0) == doctest::Approx(0.5));
+    CHECK(markers[2].value_or(-1.0) == doctest::Approx(0.5));
+    CHECK(markers[3].value_or(-1.0) == doctest::Approx(1.0));
+    CHECK(markers[4].value_or(-1.0) == doctest::Approx(0.0));
+    choices.expression[2] = { "SLIDE0", 0.0, 1.0 };
+    CHECK(editor::expressionMarkers(feedback, choices)[2].value_or(-1.0) == doctest::Approx(64.0 / 127.0));
+
+    // A Press 2 route reads the bent PRESS1 curve: a bend of 0.5 gives 0.25 at input 0.5.
+    ui::ModulationModel modulation;
+    ui::DimensionCurveModel press;
+    press.id = "expression.PRESS1";
+    press.dimension = ui::MpeDimension::Press;
+    press.instance = 1;
+    press.points = { { 0.0, 0.0 }, { 1.0, 1.0 } };
+    press.bends = { 0.5, 0.0 };
+    modulation.curves.push_back(press);
+    std::array<std::optional<double>, 5> live {};
+    live[3] = 0.5;
+    const ui::ModulationSourceId pressTwo { ui::ModulatorKind::Expression, 3, 1 };
+    CHECK(editor::routeMarker(live, modulation, pressTwo).value_or(-1.0) == doctest::Approx(0.25));
+    CHECK(editor::curveOutput(press.points, press.bends, 0.5).value_or(-1.0) == doctest::Approx(0.25));
+    CHECK_FALSE(editor::routeMarker(live, modulation, { ui::ModulatorKind::Expression, 3, 0 }));
+    CHECK_FALSE(editor::routeMarker(live, modulation, { ui::ModulatorKind::Envelope, 0 }));
+    live[3].reset();
+    CHECK_FALSE(editor::routeMarker(live, modulation, pressTwo));
 }

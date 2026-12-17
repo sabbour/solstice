@@ -4,6 +4,7 @@ add_library(solstice_editor STATIC
     EditorScale.cpp
     EditorView.cpp
     InstrumentCatalog.cpp
+    LiveCurveMarkers.cpp
     LiveOutputView.cpp
     PresetCollections.cpp
     PresetDocumentModel.cpp

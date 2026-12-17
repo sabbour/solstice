@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace solstice::ui
@@ -188,6 +189,13 @@ public:
      * values.
      */
     void setLiveMacros(const LiveMacros& live);
+    /**
+     * Shows the live marker on each expression curve graph, in the order
+     * Strike, Glide, Slide, Press, Lift. A value is the input on the graph
+     * from 0 to 1. An empty value hides the marker. It does not rebuild the
+     * panels, so the app can call it on each feedback tick.
+     */
+    void setExpressionMarkers(const std::array<std::optional<double>, 5>& inputs);
     /** Ends each held piano gesture. The piano sends End for each one. */
     void releaseNotes();
 
