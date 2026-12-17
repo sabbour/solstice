@@ -20,6 +20,7 @@ using solstice::synth::EffectRack;
 using solstice::synth::EffectRackConfig;
 using solstice::synth::EffectRouting;
 using solstice::synth::EffectType;
+using solstice::synth::EqualizerBandType;
 using solstice::synth::FilterType;
 
 template<std::size_t Frames = 8>
@@ -933,6 +934,15 @@ TEST_CASE("five-band EQ applies the stored peaking response")
     process (config, lanes);
     const auto output = rms (lanes.fx1Left, 512);
     CHECK(output / input == doctest::Approx (2.0).epsilon (0.02));
+
+    for (const auto type : {EqualizerBandType::LowShelf, EqualizerBandType::HighShelf})
+    {
+        config.slots[0].equalizer.bands[target].type = type;
+        LaneBuffer<8192> other;
+        sine (other.fx1Left, 1000.0, 48000.0);
+        process (config, other);
+        CHECK(other.fx1Left == lanes.fx1Left);
+    }
 }
 
 TEST_CASE("Chorus blends the direct and delayed paths in the selected lane")
