@@ -1,12 +1,18 @@
 # MPE piano
 
-The Keytracking piano lets you play and see the five ROLI gestures as you audition a preset. You can play the piano with the pointer and see the same gesture feedback when you play an MPE MIDI instrument.
+You can audition a preset on the Keytracking Piano or play several notes by touch on the Seaboard Block. Both views show the five gestures from the screen and from an MPE instrument. Standalone Solstice and Solstice VST3 use the same views.
 
 ## Background
 
-An Equator2 preset can respond to all five gestures on an MPE instrument such as a ROLI Seaboard. The Keytracking piano sends the same kinds of MIDI messages to the [hosted plugin](VST3_HOST.md).
+The full piano aligns each key with the Keytracking curve. The Seaboard Block gives each finger more room to move across notes. For example, you can bend one note of a chord and increase pressure on another. Each finger needs an independent MIDI channel because a pitch bend affects every note on its channel.
 
 ## Behavior
+
+### Choose a view
+
+The [footer](EDITOR_UI.md#footer) opens with `Keytracking Piano`. Its keys cover `C-2` to `C8`. The `Seaboard Block` view starts with 25 keywaves from `C2` to `C4`, with `C3` (MIDI note 60) in the middle. `Octave down` and `Octave up` move the range by 12 notes. The lowest range starts at `C-2` and the highest ends at `C8`.
+
+The workspace and preset browser share the view and octave for the life of the editor window. Each window starts with its own defaults. A view change leaves the preset, its curves, the undo history and the MIDI settings intact. You can play a read-only preset. While the engine loads a preset, both views show the piano status and refuse new notes.
 
 ### Play a note
 
@@ -20,34 +26,62 @@ From the first touch to release, each gesture sends a different MIDI message:
 | Slide | Moves the touch up or down on the key | CC 74 on the note channel |
 | Lift | Releases the note with a speed | Note-off velocity |
 
-Each note uses its own MPE member channel. This gives you separate control of each note even when you play them together.
+Each touch starts one note on a free MPE member channel. Two fingers can play the same pitch. The lower zone uses master channel 1 and members from channel 2 up. The upper zone uses master channel 16 and members from channel 15 down. The selected count limits the zone to 1 through 15 members. With MPE off, the piano uses the [Standard layout](SOLSTICE_VST3.md#play-midi-and-mpe) across channels 1 through 16.
 
 The [gesture connections](EDITOR_UI.md#connect-an-mpe-gesture) in the shared editor set how each gesture changes the sound. For example, pressure on one key can change its level and cutoff together. The same connections apply to the piano and an external MPE instrument.
 
+### Play the Seaboard Block
+
+A touch on a keywave or either ribbon starts the nearest note. Strike uses the initial pressure as a velocity from 1 to 127. Without pressure, Strike is 100. A mouse or pen plays one contact in the same way as a finger.
+
+Glide starts at zero. The distance between two adjacent keywave centers gives one semitone. Motion to the right raises the pitch and motion to the left lowers it. The bend stops at the member bend range. A finger can cross a ridge, enter either ribbon and return without another Strike. Outside the surface, the gesture continues at the nearest edge until release.
+
+Slide sends the vertical position as CC 74, from 0 at the lower ribbon to 127 at the upper ribbon. In `Absolute` mode, two fingers at the same height give the same Slide value. In `Relative` mode, each note uses its own first position as the origin. A strike at the upper limit starts at full positive Slide, as the [synth rule](SYNTH_ENGINE.md#route-and-modulate-sound) specifies. The light on the surface shows the position before the preset applies its response curve.
+
+Press follows the pressure of each finger from 0 to 127. If the device supplies contact area instead of pressure, a larger contact gives more Press. Without either measurement, Press rises from 0 to 127 over the first 250 ms of the hold. A release ends the original note. Lift uses the speed over the last 80 ms, from 0 at rest to 127 at four keywave widths per second.
+
 ### See gestures on the keys
 
-For each sounding note, the piano shows Strike, Press, Glide, Slide, and Lift in the [dimension hues](../../DESIGN.md#tokens). You see the same display for a note that you play on the piano or on an MPE MIDI instrument such as a Seaboard.
+Both views show the notes that the engine accepts. A physical Seaboard, another MPE controller and on-screen input use the same [gesture colors](../../DESIGN.md#semantic-colors). Separate marks distinguish two voices on one pitch. The Keytracking Piano keeps its velocity bar, pressure fill, bend line, Slide diamond and Lift arrow.
+
+On the Seaboard Block, Strike flashes at the first position. A harder strike gives a brighter flash. The Press halo expands with pressure and contracts as pressure falls. A vertical light trail ends at the Slide position on the keywave. A horizontal Glide trail on the ribbons connects the original note to a tick at the current pitch.
+
+At release, a Lift mark fades at the last position over 200 ms. A faster release gives a longer mark.
+
+The display samples both inputs 30 times per second. It shows an attack and release even for a short tap between samples. A held note with steady values stays still after the flash. A note outside the visible range points to the nearer edge. The view keeps its octave so that the keys under your fingers stay in place.
 
 ### Audition in the preset browser
 
-The audition piano at the bottom of the preset browser is the same instrument as the Keytracking piano. It sends its gestures to the same engine and the loaded preset, and it shows the same per-note feedback. A gesture that you play in the browser sounds the same as that gesture on the SYNTH page. If you play a note on one piano and then change the page, the other piano shows the note until it ends.
+The [browser](EDITOR_UI.md#preset-browser) plays the same preset through the same engine as `SYNTH`. When the browser replaces the workspace or closes, the outgoing surface releases its local notes. The new surface shows the releases and the notes that a MIDI instrument still holds. The browser selection stays independent of the piano view.
+
+## Rules
+
+A canceled touch or lost pointer capture ends that contact once. If the surface loses focus, hides or becomes unavailable, it ends all its local notes. A view or octave change ends them before the note map changes. A later drag or release from an ended contact has no effect. The next note needs a new press. These releases leave hardware and DAW notes alone.
+
+If all eligible channels or local voice slots are busy, Solstice ignores the new contact until release. It never borrows a channel from a held note. When a channel becomes free, a new touch can use it. If the synth replaces a voice at its polyphony limit, the old contact cannot control the replacement. Each accepted note must stop even if the MIDI queue fills.
 
 ## Acceptance
 
-The piano must give the same per-note feedback for both ways of playing:
+These results apply in standalone Solstice and Solstice VST3:
 
 1. For two notes from the on-screen piano, each note has a separate MPE member channel. The five gestures send the messages in the table to the channel for that note.
 2. The display shows all five gestures in their dimension hues for notes from the on-screen piano and from MPE MIDI input.
-3. One gesture on the browser audition piano and on the SYNTH piano sends the same MIDI to the same preset, gives the same native audio, and shows the same feedback on both pianos.
+3. The same gesture in the browser and on `SYNTH` gives the same MIDI, native audio and feedback for the same preset.
+4. Two fingers start on `C3`. One moves two keywaves to the right across a ribbon. Its pitch rises two semitones without a second note-on. Pressure on the other note changes independently.
+5. Two notes start at CC 74 values 32 and 96, then move to 64. Absolute Slide agrees. Relative Slide moves up for the first note and down for the second.
+6. With one member, a second contact stays silent through the first release. A fresh touch reuses the free member. This works in both zones and with the member occupied by a MIDI instrument.
+7. Cancel one of two touches. The other note continues. Start a new pair for each interruption: focus loss, view change, octave change and VST3 window close. Each interruption ends both local notes once and leaves a held external note active.
+8. A short tap shows Strike and Lift. After 200 ms the release mark disappears. A new Strike on the same key remains visible. With steady input and no active flash or fade, the surface requests zero repaints.
 
 ## Delivery
 
-Phase 4 connects the Keytracking piano to the plugin as an MPE instrument. The design for that phase defines how each pointer movement maps to a gesture. Phase 4 also updates the [Synth mock](../../.impeccable/mocks/README.md#synth) to show the gestures on the piano.
+The two views share the Phase 4 gesture path:
 
 | Phase | Issue | Design | What it adds |
 | --- | --- | --- | --- |
 | 4: Preset Control Wiring | [#6](https://github.com/sabbour/solstice/issues/6) | [Phase 4](../design/phase-4-preset-wiring.md#play-and-show-mpe-on-the-piano) | Pointer gestures, MPE messages, and per-note feedback |
+| Seaboard Block | [#381](https://github.com/sabbour/solstice/issues/381) | [Seaboard Block view](../design/seaboard-block-view.md) | View selection, Windows multi-touch and live gesture effects |
 
 ## Related documents
 
-[Editor interface](EDITOR_UI.md#shared-bottom-workspace) places the piano in the bottom workspace. [DESIGN.md](../../DESIGN.md) owns the visual system.
+[Editor interface](EDITOR_UI.md#lower-workspace) places the piano in the bottom workspace. [DESIGN.md](../../DESIGN.md) owns the visual system.
