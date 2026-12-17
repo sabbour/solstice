@@ -1483,8 +1483,18 @@ private:
                 || destination == RuntimeModulationDestination::AmpEnvelopeLevel;
             const bool macro = route.source >= RuntimeModulationSource::Macro1
                 && route.source <= RuntimeModulationSource::Macro5;
-            if (! ampInput && ! macro
+            const bool gesture = route.source >= RuntimeModulationSource::Strike
+                && route.source <= RuntimeModulationSource::Lift;
+            if (! ampInput && ! macro && ! gesture
                 && route.source < RuntimeModulationSource::Keytracking)
+                continue;
+            // PresetProcessor applies these gesture routes through dedicated controls.
+            if ((destination == RuntimeModulationDestination::Filter1Cutoff
+                 && (route.source == RuntimeModulationSource::Slide
+                     || route.source == RuntimeModulationSource::Strike))
+                || ((destination == RuntimeModulationDestination::WavetablePosition
+                     || destination == RuntimeModulationDestination::GranularTilt)
+                    && route.source == RuntimeModulationSource::Strike))
                 continue;
             if (destination == RuntimeModulationDestination::AmpEnvelopeLevel
                 && route.source == RuntimeModulationSource::Strike
