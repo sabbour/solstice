@@ -14,7 +14,7 @@ A DAW owns audio devices, MIDI devices, transport, plug-in scanning, project sav
 
 ### Open the instrument
 
-The user installs the `Solstice.vst3` bundle and scans it in a VST3 host. The host identifies Solstice as an instrument with MIDI input and stereo output. It has no audio input and no MIDI output.
+The user installs the `Solstice.vst3` bundle and scans it in a VST3 host. The release installer offers this bundle in an elevated all-users install and writes it to `%CommonProgramFiles%\VST3\Solstice.vst3`. The portable ZIP keeps the complete bundle for a manual copy to that folder. The host identifies Solstice as an instrument with MIDI input and stereo output. It has no audio input and no MIDI output.
 
 The plug-in starts with an original Noise preset that needs no external asset. A newly opened instrument can play before the user opens an Equator2 preset. The plug-in window opens the editor directly on `SYNTH`, without onboarding. The plug-in does not need ROLI Studio Player, because its sound comes from the Solstice engine.
 
@@ -128,23 +128,24 @@ A corrupt state leaves the last accepted sound active and gives an editor error.
 10. A corrupt state leaves the last accepted state active.
 11. The packaged plug-in bundle contains no ROLI binary, preset, Wavetable, sample, or instrument payload.
 12. The complete bundle builds from source and records the same license and source-offer terms as the desktop release.
-13. A first-block render after a valid project restore uses the restored preset and keeps the first MIDI event at its recorded offset.
-14. A host rebuild with the same source reopens an existing project as the same Solstice instrument.
-15. A host stop and restart clears held voices and tails without requiring a note-off.
-16. A live restore tries the saved accepted fallback when the requested preset is blocked.
-17. The plug-in window shows `SYNTH`, `ROUTING`, `EFFECTS`, the lower workspace, `GLOBAL PRESET SETTINGS`, and the preset browser. It also shows both modulation pop-ups, **SAVE AS**, the unsaved dialog, and the help views. Each one passes the [layout contract](EDITOR_UI.md#layout-contract) with the plug-in shell changes from [What the DAW owns](#what-the-daw-owns).
-18. Gallery snapshots of each editor page and overlay in the plug-in shell match the application snapshots in every region outside the top bar. The plug-in top bar and `MIDI Settings…` have their own snapshots at canvas size and at 75%.
-19. Load a factory preset and a My presets preset from the plug-in browser. The editor shows the loaded values, the macro names, the disabled states, the modulation spans, and the live waveform of each preset.
-20. Change a control on each editor page, move an effect, add and remove a route, and edit one MPE Expression curve. Each change reaches the sound of the instance, and undo restores the exact previous bytes.
-21. Use **New**, **Open**, **Save**, and **Save As** in the plug-in. **Save** writes the open file. **Save As** writes a copy in My presets. An unchanged open and save is byte-identical. **Save** of an open file that is gone writes the file again with the same UUID.
-22. Edit a preset without a save. Save the DAW project, close the DAW, and open the project. The instance shows the same requested bytes, `*` marker, and **Save** target. It keeps the performance values, MPE layout, and window size, and it plays the accepted preset.
-23. Close and open the plug-in window during an edit and with a file chooser open. The preset, its edits, the undo history, and the page stay. No callback reaches a destroyed view. Remove the instance with a file chooser open, then choose a file. No file is written, and the DAW keeps running.
-24. Drag a macro dial in the editor while the DAW records automation. The DAW records one gesture. Automation playback moves the same dial.
-25. The keyboard, pointer, modal, focus, and F1 help behavior in the plug-in window agree with the application.
-26. The application and two instances in separate DAW processes add different favorites at the same time. All the favorites stay after a restart of the DAW and the application.
-27. The build of the plug-in links no `app`, `host`, `setup`, or `soundpacks` library.
-28. Save the DAW project many times while the editor loads, edits, and saves presets. Each saved state holds preset bytes and a **Save** target from the same document.
-29. Open a saved project and then open the plug-in window for the first time. The editor shows the restored preset, `*` marker, and **Save** target.
+13. The release ZIP and installer contain the same complete bundle. The installer puts it in the 64-bit Common Files VST3 folder during an all-users install.
+14. A first-block render after a valid project restore uses the restored preset and keeps the first MIDI event at its recorded offset.
+15. A host rebuild with the same source reopens an existing project as the same Solstice instrument.
+16. A host stop and restart clears held voices and tails without requiring a note-off.
+17. A live restore tries the saved accepted fallback when the requested preset is blocked.
+18. The plug-in window shows `SYNTH`, `ROUTING`, `EFFECTS`, the lower workspace, `GLOBAL PRESET SETTINGS`, and the preset browser. It also shows both modulation pop-ups, **SAVE AS**, the unsaved dialog, and the help views. Each one passes the [layout contract](EDITOR_UI.md#layout-contract) with the plug-in shell changes from [What the DAW owns](#what-the-daw-owns).
+19. Gallery snapshots of each editor page and overlay in the plug-in shell match the application snapshots in every region outside the top bar. The plug-in top bar and `MIDI Settings…` have their own snapshots at canvas size and at 75%.
+20. Load a factory preset and a My presets preset from the plug-in browser. The editor shows the loaded values, the macro names, the disabled states, the modulation spans, and the live waveform of each preset.
+21. Change a control on each editor page, move an effect, add and remove a route, and edit one MPE Expression curve. Each change reaches the sound of the instance, and undo restores the exact previous bytes.
+22. Use **New**, **Open**, **Save**, and **Save As** in the plug-in. **Save** writes the open file. **Save As** writes a copy in My presets. An unchanged open and save is byte-identical. **Save** of an open file that is gone writes the file again with the same UUID.
+23. Edit a preset without a save. Save the DAW project, close the DAW, and open the project. The instance shows the same requested bytes, `*` marker, and **Save** target. It keeps the performance values, MPE layout, and window size, and it plays the accepted preset.
+24. Close and open the plug-in window during an edit and with a file chooser open. The preset, its edits, the undo history, and the page stay. No callback reaches a destroyed view. Remove the instance with a file chooser open, then choose a file. No file is written, and the DAW keeps running.
+25. Drag a macro dial in the editor while the DAW records automation. The DAW records one gesture. Automation playback moves the same dial.
+26. The keyboard, pointer, modal, focus, and F1 help behavior in the plug-in window agree with the application.
+27. The application and two instances in separate DAW processes add different favorites at the same time. All the favorites stay after a restart of the DAW and the application.
+28. The build of the plug-in links no `app`, `host`, `setup`, or `soundpacks` library.
+29. Save the DAW project many times while the editor loads, edits, and saves presets. Each saved state holds preset bytes and a **Save** target from the same document.
+30. Open a saved project and then open the plug-in window for the first time. The editor shows the restored preset, `*` marker, and **Save** target.
 30. Play editor piano notes at a normal rate with different release speeds. Each note releases once with its own release velocity. Then play many notes in a fast burst and release each key. Every released note stops, and only a release that the burst overflowed uses a release velocity of 0.
 
 ## Delivery

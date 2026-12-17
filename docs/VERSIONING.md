@@ -58,14 +58,17 @@ Build and test the Windows x64 release:
 ./tools/dev.ps1 all -Preset x64-release
 ```
 
-Create the release ZIP, checksum, source archive, and release notes:
+Create the release ZIP, installer, checksums, source archive, and release notes:
 
 ```powershell
-./tools/release/package.ps1 `
+./tools/release/test-package.ps1 `
     -BuildDirectory build/x64-release `
     -ReleaseTag v<major>.<minor>.<patch> `
     -OutputDirectory release
 ```
+
+The ZIP and installer contain the full `Solstice.vst3` bundle. The installer offers the VST3 task during an all-users install.
+It installs the bundle into `%CommonProgramFiles%\VST3\Solstice.vst3`. A per-user install keeps its current low-privilege app folder.
 
 After the release checks pass, create and push the version tag:
 

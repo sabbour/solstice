@@ -137,7 +137,7 @@ jobs:
           if ($env:STOP_CASE -eq "extra-file") {
             $extraFile.InjectExtraFile = $true
           }
-          ./tools/release/package.ps1 `
+          ./tools/release/test-package.ps1 `
             -BuildDirectory build/x64-release `
             -ReleaseTag $env:RELEASE_TAG `
             -ChangelogPath $env:CHANGELOG_PATH `
@@ -178,4 +178,6 @@ jobs:
             --notes-file "release/Solstice-$env:RELEASE_VERSION-release-notes.md" `
             "release/Solstice-$env:RELEASE_VERSION-windows-x64.zip" `
             "release/Solstice-$env:RELEASE_VERSION-windows-x64.zip.sha256" `
+            "release/Solstice-$env:RELEASE_VERSION-windows-x64-setup.exe" `
+            "release/Solstice-$env:RELEASE_VERSION-windows-x64-setup.exe.sha256" `
             "release/Solstice-$env:RELEASE_VERSION-source.zip"
