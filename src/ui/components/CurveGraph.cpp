@@ -3,6 +3,7 @@
 #include "components/ValueControl.h"
 #include "theme/SolsticeTheme.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <optional>
@@ -14,6 +15,45 @@ namespace
 // Arrow keys move a node by 1/100 of the graph. Shift gives 1/1000. ValueControl uses the same ratio for a 0 to 1 range.
 constexpr double nodeStep { 0.01 };
 constexpr double fineNodeStep { 0.001 };
+constexpr double bendStep { 0.05 };
+constexpr double fineBendStep { 0.01 };
+// A bent segment without a trace is drawn with this many straight pieces.
+constexpr int bendPieces { 24 };
+
+double limitBend(double bend)
+{
+    // Three decimals keep the preset text short. The engine cannot hear a smaller change.
+    return juce::jlimit(-1.0, 1.0, std::round(bend * 1000.0) / 1000.0);
+}
+
+int nextShown(const CurveModel& model, int from, int direction)
+{
+    for (auto node = from + direction; node >= 0 && node < static_cast<int>(model.nodes.size()); node += direction)
+        if (!model.nodes[static_cast<std::size_t>(node)].hidden)
+            return node;
+
+    return -1;
+}
+
+// Returns the graph point of the bend handle of a segment, or nothing if the segment has no width.
+std::optional<GraphPoint> handlePoint(const CurveModel& model, int node)
+{
+    if (!model.bends || node < 0 || node >= static_cast<int>(model.nodes.size()))
+        return std::nullopt;
+
+    const auto& from = model.nodes[static_cast<std::size_t>(node)];
+    const auto next = nextShown(model, node, 1);
+
+    if (from.hidden || next < 0)
+        return std::nullopt;
+
+    const auto& to = model.nodes[static_cast<std::size_t>(next)].position;
+
+    if (to.x <= from.position.x)
+        return std::nullopt;
+
+    return GraphPoint { (from.position.x + to.x) * 0.5, bendSegment(from.position.y, to.y, 0.5, from.bend) };
+}
 
 std::vector<GraphPoint> lineOf(const CurveModel& model)
 {
@@ -21,9 +61,30 @@ std::vector<GraphPoint> lineOf(const CurveModel& model)
         return model.trace;
 
     std::vector<GraphPoint> points;
-    for (const auto& node : model.nodes)
-        if (!node.hidden)
-            points.push_back(node.position);
+    for (std::size_t index = 0; index < model.nodes.size(); ++index)
+    {
+        const auto& node = model.nodes[index];
+        if (node.hidden)
+            continue;
+
+        points.push_back(node.position);
+        const auto next = nextShown(model, static_cast<int>(index), 1);
+
+        if (!model.bends || node.bend == 0.0 || next < 0)
+            continue;
+
+        const auto& to = model.nodes[static_cast<std::size_t>(next)].position;
+
+        if (to.x <= node.position.x)
+            continue;
+
+        for (auto piece = 1; piece < bendPieces; ++piece)
+        {
+            const auto fraction = static_cast<double>(piece) / bendPieces;
+            points.push_back({ node.position.x + fraction * (to.x - node.position.x),
+                               bendSegment(node.position.y, to.y, fraction, node.bend) });
+        }
+    }
     return points;
 }
 
@@ -86,6 +147,13 @@ GraphPoint limitNode(const CurveNode& node, GraphPoint position)
              node.movesY ? limit(position.y, node.minimum.y, node.maximum.y) : node.position.y };
 }
 
+double bendSegment(double from, double to, double fraction, double bend) noexcept
+{
+    const auto at = std::clamp(fraction, 0.0, 1.0);
+    // The sound engine uses the same power: pow(fraction, 2 ^ (2 * bend)).
+    return from + std::pow(at, std::exp2(2.0 * std::clamp(bend, -1.0, 1.0))) * (to - from);
+}
+
 CurveGraph::CurveGraph()
 {
     setWantsKeyboardFocus(true);
@@ -102,6 +170,12 @@ void CurveGraph::setModel(CurveModel model)
 
     if (selected_ >= count || (selected_ >= 0 && model_.nodes[static_cast<std::size_t>(selected_)].hidden))
         selected_ = -1;
+
+    if (selectedBend_ && !hasBendHandle(selected_))
+        selectedBend_ = false;
+
+    if (drag_.bend && !hasBendHandle(drag_.node))
+        drag_ = {};
 
     sync();
 }
@@ -147,12 +221,87 @@ void CurveGraph::selectNode(int node)
     const auto exists = node >= 0 && node < static_cast<int>(model_.nodes.size());
     const auto next = exists && !model_.nodes[static_cast<std::size_t>(node)].hidden ? node : -1;
 
-    if (next == selected_)
+    if (next == selected_ && !selectedBend_)
         return;
 
     selected_ = next;
+    selectedBend_ = false;
     repaint();
     announce();
+}
+
+void CurveGraph::selectBend(int node)
+{
+    if (!hasBendHandle(node))
+    {
+        selectNode(-1);
+        return;
+    }
+
+    if (node == selected_ && selectedBend_)
+        return;
+
+    selected_ = node;
+    selectedBend_ = true;
+    repaint();
+    announce();
+}
+
+bool CurveGraph::hasBendHandle(int node) const noexcept
+{
+    return nodeAcceptsInput(node) && handlePoint(model_, node).has_value();
+}
+
+juce::Point<float> CurveGraph::bendHandlePosition(int node) const
+{
+    const auto point = handlePoint(shownModel(), node);
+    return point ? toLocal(*point) : juce::Point<float> {};
+}
+
+void CurveGraph::beginBendDrag(int node)
+{
+    if (!hasBendHandle(node))
+        return;
+
+    const auto start = *handlePoint(model_, node);
+    const auto bend = model_.nodes[static_cast<std::size_t>(node)].bend;
+    drag_ = { node, false, start, start, {} };
+    drag_.bend = true;
+    drag_.startBend = bend;
+    drag_.shownBend = bend;
+    selectBend(node);
+    repaint();
+}
+
+void CurveGraph::bendTo(double bend)
+{
+    if (drag_.node < 0 || drag_.closed || !drag_.bend)
+        return;
+
+    const auto next = limitBend(bend);
+
+    if (next == drag_.shownBend)
+        return;
+
+    drag_.shownBend = next;
+    repaint();
+    sendBend(drag_.node, ControlGesture::Preview, next);
+}
+
+bool CurveGraph::setSelectedBend(double bend)
+{
+    if (selected_ < 0 || !selectedBend_)
+        return false;
+
+    if (drag_.node >= 0 || !hasBendHandle(selected_))
+        return true;
+
+    const auto next = limitBend(bend);
+
+    if (next != model_.nodes[static_cast<std::size_t>(selected_)].bend)
+        sendBend(selected_, ControlGesture::Commit, next);
+
+    return true;
 }
 
 void CurveGraph::beginDrag(int node)
@@ -168,7 +317,7 @@ void CurveGraph::beginDrag(int node)
 
 void CurveGraph::dragTo(GraphPoint position)
 {
-    if (drag_.node < 0 || drag_.closed)
+    if (drag_.node < 0 || drag_.closed || drag_.bend)
         return;
 
     const auto next = limitNode(model_.nodes[static_cast<std::size_t>(drag_.node)], position);
@@ -191,7 +340,9 @@ void CurveGraph::endDrag()
     drag_ = {};
     repaint();
 
-    if (!ended.closed && ended.shown != ended.start)
+    if (!ended.closed && ended.bend && ended.shownBend != ended.startBend)
+        sendBend(ended.node, ControlGesture::Commit, ended.shownBend);
+    else if (!ended.closed && !ended.bend && ended.shown != ended.start)
         send(ended.node, ControlGesture::Commit, ended.shown);
 
     announce();
@@ -205,8 +356,13 @@ bool CurveGraph::cancelDrag()
     // The drag stays active but closed, so the release after Escape sends no Commit.
     drag_.closed = true;
     drag_.shown = drag_.start;
+    drag_.shownBend = drag_.startBend;
     repaint();
-    send(drag_.node, ControlGesture::Cancel, drag_.start);
+
+    if (drag_.bend)
+        sendBend(drag_.node, ControlGesture::Cancel, drag_.startBend);
+    else
+        send(drag_.node, ControlGesture::Cancel, drag_.start);
     return true;
 }
 
@@ -215,7 +371,7 @@ bool CurveGraph::moveSelected(double dx, double dy)
     if (selected_ < 0)
         return false;
 
-    if (drag_.node >= 0 || !nodeAcceptsInput(selected_))
+    if (drag_.node >= 0 || selectedBend_ || !nodeAcceptsInput(selected_))
         return true;
 
     const auto& node = model_.nodes[static_cast<std::size_t>(selected_)];
@@ -258,7 +414,14 @@ juce::String CurveGraph::selectedNodeText() const
         return {};
 
     const auto& node = model_.nodes[static_cast<std::size_t>(selected_)];
-    const auto position = drag_.node == selected_ ? drag_.shown : node.position;
+
+    if (selectedBend_)
+    {
+        const auto bend = drag_.bend && drag_.node == selected_ ? drag_.shownBend : node.bend;
+        return node.label + " bend: " + formatValue(bend, 2);
+    }
+
+    const auto position = drag_.node == selected_ && !drag_.bend ? drag_.shown : node.position;
     juce::StringArray values;
 
     // A node that moves on one axis announces only that axis.
@@ -275,12 +438,52 @@ CurveModel CurveGraph::shownModel() const
     if (drag_.node < 0)
         return model_;
 
-    if (mover_)
-        return mover_(drag_.node, drag_.shown);
+    if (drag_.bend)
+    {
+        // The trace shows the committed curve. During a bend drag the graph draws the bent segments.
+        auto shown = model_;
+        shown.trace.clear();
+        shown.nodes[static_cast<std::size_t>(drag_.node)].bend = drag_.shownBend;
+        return shown;
+    }
 
-    auto shown = model_;
-    shown.nodes[static_cast<std::size_t>(drag_.node)].position = drag_.shown;
+    auto shown = mover_ ? mover_(drag_.node, drag_.shown) : model_;
+
+    if (!mover_)
+        shown.nodes[static_cast<std::size_t>(drag_.node)].position = drag_.shown;
+    if (shown.bends)
+        shown.trace.clear();
     return shown;
+}
+
+int CurveGraph::bendHandleAt(juce::Point<float> position) const
+{
+    auto best = -1;
+    auto bestDistance = tokens::size::graphNodeHitRadius;
+
+    for (auto node = 0; node < static_cast<int>(model_.nodes.size()); ++node)
+    {
+        if (!hasBendHandle(node))
+            continue;
+
+        const auto distance = toLocal(*handlePoint(model_, node)).getDistanceFrom(position);
+
+        if (distance <= bestDistance)
+        {
+            best = node;
+            bestDistance = distance;
+        }
+    }
+
+    return best;
+}
+
+void CurveGraph::sendBend(int node, ControlGesture gesture, double bend)
+{
+    if (callback_ && hasBendHandle(node))
+        callback_({ model_.id, node, gesture, model_.nodes[static_cast<std::size_t>(node)].position, NodeChange::Bend, bend });
+
+    announce();
 }
 
 int CurveGraph::nodeAt(juce::Point<float> position) const
@@ -388,7 +591,7 @@ void CurveGraph::paint(juce::Graphics& graphics)
             graphics.fillPath(area);
         }
 
-        if (drag_.node >= 0 && !drag_.closed)
+        if (drag_.node >= 0 && !drag_.closed && !drag_.bend)
         {
             // Guides show the dragged position on both axes.
             const auto at = toLocal(drag_.shown);
@@ -435,6 +638,24 @@ void CurveGraph::paint(juce::Graphics& graphics)
         }
     }
 
+    for (auto node = 0; node < static_cast<int>(shown.nodes.size()); ++node)
+    {
+        const auto point = hasBendHandle(node) ? handlePoint(shown, node) : std::nullopt;
+
+        if (!point)
+            continue;
+
+        // A bend handle is a square, so it reads apart from the round nodes. A selected handle is larger.
+        const auto selected = selectedBend_ && node == selected_;
+        const auto size = selected ? tokens::size::thumbDiameter : tokens::size::graphNodeDiameter;
+        const auto box = juce::Rectangle<float>(size, size).withCentre(toLocal(*point));
+        graphics.setColour(colour(tokens::colour::display));
+        graphics.fillRoundedRectangle(box, tokens::size::hairline);
+        graphics.setColour(hue.value_or(palette.thumb));
+        graphics.drawRoundedRectangle(box.reduced(tokens::size::hairline * 0.5f), tokens::size::hairline,
+                                      selected ? tokens::size::hairline * 2.0f : tokens::size::hairline);
+    }
+
     graphics.setColour(palette.outline);
     graphics.drawRoundedRectangle(frame, tokens::size::insetRadius, tokens::size::hairline);
 
@@ -472,7 +693,17 @@ void CurveGraph::mouseDown(const juce::MouseEvent& event)
     const auto node = nodeAt(event.position);
 
     if (node < 0)
+    {
+        // A node wins over a bend handle at the same point, so a short segment keeps its nodes reachable.
+        const auto handle = bendHandleAt(event.position);
+
+        if (handle >= 0)
+        {
+            beginBendDrag(handle);
+            drag_.grabOffset = toLocal(drag_.start) - event.position;
+        }
         return;
+    }
 
     // A click on a read-only node selects it, so its value is announced. It does not start a drag.
     if (!nodeAcceptsInput(node))
@@ -488,8 +719,29 @@ void CurveGraph::mouseDown(const juce::MouseEvent& event)
 
 void CurveGraph::mouseDrag(const juce::MouseEvent& event)
 {
-    if (drag_.node >= 0)
+    if (drag_.node < 0)
+        return;
+
+    if (!drag_.bend)
+    {
         dragTo(toGraph(event.position + drag_.grabOffset));
+        return;
+    }
+
+    const auto& from = model_.nodes[static_cast<std::size_t>(drag_.node)].position.y;
+    const auto& to = model_.nodes[static_cast<std::size_t>(nextShownNode(drag_.node, 1))].position.y;
+    const auto y = toGraph(event.position + drag_.grabOffset).y;
+
+    // A flat segment has no middle value to match. Up gives a negative bend, the same as on a rising segment.
+    if (std::abs(to - from) < 1.0e-6)
+    {
+        bendTo(drag_.startBend - (y - drag_.start.y) * 2.0);
+        return;
+    }
+
+    // Find the bend that puts the middle of the segment at the pointer: 0.5 ^ (2 ^ (2 * bend)) = fraction.
+    const auto fraction = juce::jlimit(1.0e-4, 1.0 - 1.0e-4, (y - from) / (to - from));
+    bendTo(std::log2(std::log(fraction) / std::log(0.5)) * 0.5);
 }
 
 void CurveGraph::mouseUp(const juce::MouseEvent&)
@@ -499,7 +751,17 @@ void CurveGraph::mouseUp(const juce::MouseEvent&)
 
 void CurveGraph::mouseDoubleClick(const juce::MouseEvent& event)
 {
-    if (!acceptsInput() || !model_.editsNodes || !callback_ || nodeAt(event.position) >= 0)
+    if (!acceptsInput() || nodeAt(event.position) >= 0)
+        return;
+
+    if (const auto handle = bendHandleAt(event.position); handle >= 0)
+    {
+        selectBend(handle);
+        setSelectedBend(0.0);
+        return;
+    }
+
+    if (!model_.editsNodes || !callback_)
         return;
 
     const auto at = toGraph(event.position);
@@ -538,13 +800,18 @@ bool CurveGraph::keyPressed(const juce::KeyPress& key)
             if (next < 0)
                 return false;
             const auto& after = model_.nodes[static_cast<std::size_t>(next)].position;
+            const auto bend = model_.bends ? selected.bend : 0.0;
             callback_({ model_.id, -1, ControlGesture::Commit,
-                        { (selected.position.x + after.x) * 0.5, (selected.position.y + after.y) * 0.5 },
+                        { (selected.position.x + after.x) * 0.5,
+                          bendSegment(selected.position.y, after.y, 0.5, bend) },
                         NodeChange::Add });
             return true;
         }
         if (code == juce::KeyPress::deleteKey || code == juce::KeyPress::backspaceKey)
         {
+            // A bend handle cannot go. Home sets its bend to zero.
+            if (selectedBend_)
+                return true;
             if (!nodeAcceptsInput(selected_))
                 return false;
             callback_({ model_.id, selected_, ControlGesture::Commit, selected.position, NodeChange::Remove });
@@ -554,14 +821,55 @@ bool CurveGraph::keyPressed(const juce::KeyPress& key)
 
     if (code == juce::KeyPress::tabKey)
     {
-        // Tab moves through the nodes. After the last node, JUCE moves the focus to the next control.
-        const auto next = nextShownNode(selected_, modifiers.isShiftDown() ? -1 : 1);
+        // Tab moves through the nodes and the bend handles. After the last one, JUCE moves the focus to the next control.
+        if (!modifiers.isShiftDown())
+        {
+            if (selected_ >= 0 && !selectedBend_ && hasBendHandle(selected_))
+            {
+                selectBend(selected_);
+                return true;
+            }
 
-        if (next < 0)
+            const auto next = nextShownNode(selected_, 1);
+            if (next < 0)
+                return false;
+            selectNode(next);
+            return true;
+        }
+
+        if (selectedBend_)
+        {
+            selectNode(selected_);
+            return true;
+        }
+
+        const auto previous = nextShownNode(selected_, -1);
+        if (previous < 0)
             return false;
-
-        selectNode(next);
+        if (hasBendHandle(previous))
+            selectBend(previous);
+        else
+            selectNode(previous);
         return true;
+    }
+
+    if (selectedBend_)
+    {
+        const auto& node = model_.nodes[static_cast<std::size_t>(selected_)];
+        const auto next = nextShownNode(selected_, 1);
+        // Up moves the handle up. On a rising or flat segment that is a negative bend.
+        const auto falling = next >= 0 && model_.nodes[static_cast<std::size_t>(next)].position.y < node.position.y;
+        const auto step = (modifiers.isShiftDown() ? fineBendStep : bendStep) * (falling ? 1.0 : -1.0);
+
+        if (code == juce::KeyPress::upKey)
+            return setSelectedBend(node.bend + step);
+        if (code == juce::KeyPress::downKey)
+            return setSelectedBend(node.bend - step);
+        if (code == juce::KeyPress::homeKey)
+            return setSelectedBend(0.0);
+        if (code == juce::KeyPress::leftKey || code == juce::KeyPress::rightKey)
+            return true;
+        return false;
     }
 
     const auto step = modifiers.isShiftDown() ? fineNodeStep : nodeStep;
