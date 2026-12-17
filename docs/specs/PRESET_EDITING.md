@@ -46,7 +46,9 @@ You can drag an effect to another slot in either lane. A drop on an empty slot m
 
 A route makes a modulation source move a destination control, for example LFO 1 moving the filter cutoff. In the destination pop-up or `MOD MATRIX`, you can add a route between a supported source and destination. You can also remove a route. A new route starts with the native default amount and curve. The matrix, the pop-up, and the ring on the destination knob show the same change. No surveyed preset repeats a source and destination pair, so an add of an existing pair selects the existing route. A right-click on an envelope, LFO, Multi-mod, or Math tab opens all routes from that source. There you can choose a new destination for a route, change its amount, move a node of its transfer function, add a route to a chosen destination, and remove a route. An amount change or a node move is one undo step. A saved preset opens with the same routes, amounts, and nodes.
 
-Until the editor supports removal of routes with more than two nodes, Solstice blocks edits that remove those routes. Other edits keep the full node list.
+The [MPE gesture modal](EDITOR_UI.md#connect-an-mpe-gesture) edits these same routes. A new connection follows native destination order. A removal preserves the order and bytes of all other connections. A duplicate add or a delete for an absent row cannot change the preset or reload the sound.
+
+A [curve edit](EDITOR_UI.md#edit-a-transfer-curve) changes the selected point or its outgoing bend. A point deletion keeps at least two points. Removing an entire route with more than two nodes stays blocked. An edit that can discard unknown data leaves the document unchanged.
 
 On `SYNTH`, you can switch a source among Wavetable, Sampler, Noise, and Granular. The switch keeps the common controls and routing. It resets the type-specific controls to the native defaults and keeps the source's stored asset references. Solstice shows each setting that resets before the user applies the change.
 
@@ -94,6 +96,7 @@ The acceptance cases cover file preservation, preset identity, and sound in the 
 6. Add and remove a route, switch a source type and choose a wavetable, then add, move, and remove a Keytracking point. Save and reopen. The stored changes and the audition agree.
 7. Switch each of the six sources among Wavetable, Sampler, Noise, and Granular. Save and reopen. The source type, asset reference, default settings, and available routes agree with Equator2.
 8. Edit each MPE Expression curve. Save and reopen. The point order, point values, Slide mode, VST3 readback, and audible MPE response agree.
+9. Save and reopen after a gesture route edit. The signed amount, curve and order of unaffected rows survive. A canceled choice, duplicate add, unsupported destination or repeated delete starts no reload. Undo to the opened state and a no-edit save return the original bytes, including unknown records.
 
 The [format tests](PRESET_FORMAT.md#validation-tests) use golden fixtures, single-field changes, and randomized valid edits. The [host tests](PRESET_FORMAT.md#host-proof-boundary) cover load, sound, and save-back.
 

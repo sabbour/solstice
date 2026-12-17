@@ -96,4 +96,62 @@ Report the first remaining failure for each file. Missing assets, skipped tests,
 
 ## Not in this phase
 
-The source issues #290 through #293 own live source behavior. Issue #283 owns legacy field aliases. This phase does not convert `1.x` routes with `mapping`, change envelope slopes, or add curve editing gestures.
+The source issues #290 through #293 own live source behavior. Issue #283 owns legacy field aliases. The import phase leaves `1.x` routes with `mapping` and envelope slopes unchanged.
+
+## Shared editor follow-up
+
+The [core editor](../specs/EDITOR_UI.md#connect-an-mpe-gesture) lets musicians inspect and edit every connection from a gesture without a search through the matrix. The desktop application and Solstice VST3 share one dialog and one preset edit path. This follow-up uses the playback contract from the import phase.
+
+### Reference images
+
+The user supplied these references with the editor request. The image ID and the order of the four connection screenshots identify the evidence without copies in Git.
+
+| Reference | Behavior |
+| --- | --- |
+| `b7689c` | The marked points and bend handles distinguish a node move from a change to the outgoing curve. |
+| MPE connections, screenshot 1 of 4 | At least five live rows have different destinations and individual `Edit` and `DELETE` controls. |
+| MPE connections, screenshots 2, 3 and 4 of 4 | The gesture title, transfer preview, destination choices, signed amounts and bottom add row define the common source dialog. Press includes Amp Envelope Level and Filter 1 Cutoff. |
+
+### Edit one ordered set of routes
+
+The existing [source projection](../../src/editor/registrations/ModulationPopupRegistration.cpp) filters document connections in order. Right-click and Shift+F10 on a gesture capture the opener, gesture and selected lane. The shared editor opens [ModulationPopup](../../src/ui/panels/ModulationPopup.h) in source mode through `AppShell`. This keeps focus and dismissal inside the existing modal path.
+
+Each row carries the document revision, original connection index and both stored endpoint IDs. A filtered row number cannot identify a document connection. The model also supplies the preview trace, destination choices, amount scale, signed amount and edit permissions. A scrollable viewport reveals the focused control. The title, close `X` and bottom draft stay reachable as the row count grows.
+
+The view keeps focus, scroll position, the open graph and the pending choice. It sends one typed `ModulationPopupAction` for each route operation. A slider or curve drag sends preview values and one commit. The dialog never evaluates a transfer curve, edits preset bytes or writes audio.
+
+On Add, the registration builds a typed route draft from the captured source and selected destination. It contains the revision, a macro index or MPE dimension and lane, the destination instance and parameter, signed weight and identity curve. The displayed +50% gives `weight = 0.5 / amountScale`. The initial points are `(0,0,0)` and `(1,1,0)`. Selecting a destination alone creates no connection.
+
+The desktop [app/PresetWiring](../../src/app/PresetWiring.h) extends the shared [editor/PresetWiring](../../src/editor/PresetWiring.h). Both products use the shared message-thread implementation to validate the draft and dispatch one checked edit through `EditorEngine`. The desktop wrapper stays out of the plug-in. `compileRuntimePreset` on the worker turns the resulting document into the same macro and MPE records for both players.
+
+The wiring checks the revision and endpoint IDs before a write. `findConnection` catches a duplicate before a default amount can overwrite the existing one. A stale delete or missing pair refreshes the list without a write. An unchanged edit creates no undo entry, revision or reload. `planModMatrixAdd` uses native destination order. Removal keeps the order and bytes of all other connections.
+
+The destination list combines edit permissions with the native pair rules. The compiler must support `Press N:0` to `Amp Envelope:4` and `Filter 1:0` for lanes 1–4. The cutoff path needs the Press input as well as the existing Strike, Slide and Envelope inputs. A known index alone cannot enable an unsupported pair. A blocked choice carries a reason in the model.
+
+An MPE route uses `RuntimeModulationRoute` with a dimension and lane instead of a macro index. The compiler resolves each numbered gesture to its exact `N:0` endpoint. `Glidetracking:0` stays distinct from `Glide 1:0`. Each voice applies its selected Expression curve before the route curve, then the signed amount once. A pressure event changes the matching channel at its sample offset.
+
+### Use the same curve for the graph and the sound
+
+The existing [curve evaluator](../../src/synth/Modulation.cpp) plays bends and repeated X coordinates. A graph that joins the stored points with straight lines hides the response between those points. `TransferCurve` gives the editor and audio processor one normalized form of the existing `ModulationCurve`. The compiler copies the result into each route or Expression lane. The audio thread reads that fixed value without a document reference.
+
+Each populated `TransferCurve` holds a count and 2–16 ordered points `{x, y, coefficient}`. X and Y are finite in `[0,1]`. X can repeat but cannot decrease. Each finite coefficient in `[-1,1]` belongs to the outgoing segment. An absent coefficient means zero. The compiler retains the [empty curve rules](../specs/SYNTH_ENGINE.md#empty-endpoints-and-curves) before it builds a populated curve.
+
+For Glide and relative Slide, the compiler maps both axes from `[-1,1]` to `[0,1]` with `(v + 1) / 2` after Slide mode conversion. Playback maps the input once and returns `2 × y − 1` before the next route. Preset edits map back to the stored domain. This keeps the graph normalized without a second polarity conversion or a change to the stored coordinates.
+
+For a positive width, the [transfer rule](../specs/SYNTH_ENGINE.md#transfer-rule) uses `t = (x − x0) / (x1 − x0)` and `y = y0 + (y1 − y0) × t^(2^(2 × coefficient))`. Outside the point range, the nearest endpoint holds. At an exact X, the first Y wins. The following interval starts at the last Y of that run. Vertical steps and the final point retain their coefficients without an evaluation or a handle.
+
+On the message thread, `editor` samples this evaluator into `CurveModel::trace` and includes every vertical point in order. Both [ModulationPopup](../../src/ui/panels/ModulationPopup.cpp) and [ModulationEditor](../../src/ui/panels/ModulationEditor.cpp) reuse [CurveGraph](../../src/ui/components/CurveGraph.h). The graph receives a handle at each positive-width segment midpoint on the trace. Typed bend actions identify the left point, coefficient and gesture. The component needs no `synth` dependency.
+
+The existing mouse-down selects a point and retains its grab offset. Drag sends Preview. Mouse-up sends one Commit for a change. Escape sends Cancel and suppresses the later Commit. A bend drag changes the coefficient within its limits and keeps both point positions. A handle double-click commits zero, a point double-click selects it and a background double-click adds a point at the pointer.
+
+Route ends keep X fixed and Expression ends keep both coordinates fixed. A route point can meet its neighbor without crossing it. Expression edits keep the [interior point rules](../specs/PRESET_EDITING.md#change-the-preset-structure). Insert uses the midpoint X and the evaluated Y of the selected outgoing segment of positive width. A new point starts with zero curvature and the preceding point keeps its coefficient. Delete or Backspace removes one interior point and leaves the preceding coefficient on the joined segment.
+
+The editor sends a validated preview to the native route or Expression lane through a bounded snapshot. Cancel restores the accepted curve. The [structural plans](../../src/preset/Structural.cpp) add route point insertion, removal and `coef` edits on routes and Expression curves. Each edit changes owned spans in one undo step. An invalid count, stale revision or loss of unknown bytes rejects the edit and restores the accepted graph and sound.
+
+### Shared editor tests
+
+The editor tests cover drag, Escape, double-click insertion, handle reset, Delete, undo and reopen. A seventeenth point, an endpoint deletion and an unsafe byte replacement must leave the document unchanged. Both native players must render the same edited curve.
+
+The dialog fixture interleaves five Press rows with two unrelated sources. It uses Amp Envelope Attack, Sustain, Release and Level plus Filter 1 Cutoff. `ModulationPopupContractTests` exercises both openers, scrolling, focus wrap, disabled choices, row actions and focus return. `PresetWiringTests` checks the original bytes after undo, preserved route order and zero reloads for a duplicate add or stale delete. `PluginEditorTests` runs the same action sequence and compares the resulting bytes with the desktop fixture.
+
+The Press A/B fixture holds note 60 on channels 2 and 3 with straight identity curves. Channel 2 receives pressure 127 and channel 3 stays at zero. The control uses zero weights. The changed preset uses +0.25 for Level and −0.25 for Cutoff on bases of 0.5. After commit, channel 2 gives 0.75 and 0.25 without a new strike. Channel 3 keeps both bases.

@@ -22,6 +22,8 @@ From the first touch to release, each gesture sends a different MIDI message:
 
 Each note uses its own MPE member channel. This gives you separate control of each note even when you play them together.
 
+The [gesture connections](EDITOR_UI.md#connect-an-mpe-gesture) in the shared editor set how each gesture changes the sound. For example, pressure on one key can change its level and cutoff together. The same connections apply to the piano and an external MPE instrument.
+
 ### See gestures on the keys
 
 For each sounding note, the piano shows Strike, Press, Glide, Slide, and Lift in the [dimension hues](../../DESIGN.md#tokens). You see the same display for a note that you play on the piano or on an MPE MIDI instrument such as a Seaboard.

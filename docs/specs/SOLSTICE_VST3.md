@@ -92,7 +92,7 @@ The DAW state stores each performance value. A parameter change and preset load 
 
 ### Save and restore a project
 
-The [performance layers](PERFORMANCE.md#rules) add the Smart Chords and Arpeggiator settings to project state. Older projects open with both tools off. A restore starts with no held keys or pending steps.
+The [performance layers](PERFORMANCE.md#rules) add Smart Chords, all three Arpeggiator layers and four Audio Effects pad settings to project state. Older projects open with all three modules off. A restore starts with no held keys, pending steps or pad contacts.
 
 The versioned plug-in state stores the exact requested and accepted preset bytes, the six performance values, and the MPE layout. It also stores the open document, the editor scale, and the state format version. The open document is the file path of the preset, its source, and the SHA-256 of its last saved bytes. The requested bytes are the preset that the editor shows, with its unsaved edits. The state does not store decoded assets, voice state, undo history, or the accepted processor.
 

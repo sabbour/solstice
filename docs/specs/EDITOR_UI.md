@@ -413,7 +413,49 @@ The card uses the same frame, title row, and close icon as the knob pop-up. The 
 
 All edits use the same writers as the knob pop-up: a new destination replaces the route and keeps its weight, the new route starts with the default transfer function, `DELETE` removes it, and an amount change writes its weight. The pop-up reads the document after each edit, so a saved and opened preset shows the same rows. In a read-only preset, the selectors, `Edit` graph, amount sliders, and buttons are disabled.
 
-The [performance curve gestures](PERFORMANCE.md#edit-a-transfer-curve) extend this graph with point insertion, deletion and a bend handle for each segment of positive width. A double-click on a handle resets its bend. The graph edits the preset directly. Separate `.equatorcurve` files remain outside this workflow.
+### Connect an MPE gesture
+
+The desktop application and Solstice VST3 reuse the same source connections modal in the core editor. Right-click Strike, Glide, Slide, Press or Lift to open its connections. With keyboard focus on the gesture, press Shift+F10 for the same action. The modal takes the gesture name as its title. It shows the connections of the selected Expression lane in preset order. Opening it keeps the current lane and sound.
+
+For example, the Press modal lets you raise Amp Envelope Level and lower Filter 1 Cutoff with the same finger. The two rows have separate amounts and curves. The note on another member channel keeps its own level and cutoff.
+
+Each row has these controls from left to right:
+
+| Column | Action |
+| --- | --- |
+| `TRANSFER FUNCTION` | The preview shows the curve. `Edit` opens the [curve graph](#edit-a-transfer-curve) for that row. A second activation closes the graph. |
+| `DESTINATION` | The selector lists controls by group. A replacement keeps the weight and starts with the default curve. Unsupported destinations stay disabled and give the reason. |
+| `AMOUNT` | The slider and signed value show the same percentage. Drag or use the arrow keys to adjust it. Zero keeps the row without a contribution. |
+| `DELETE` | The button removes that connection. Focus moves to the next row or to the empty selector at the bottom. An unsafe removal stays disabled. |
+
+The bottom row starts at `No Destination`. A choice prepares a new connection without an edit. `ADD NEW CONNECTION` stays disabled until the choice is valid. Activation adds a straight transfer curve at +50%, selects the new amount and clears the choice. A duplicate selects the existing amount without a change.
+
+Click a button or selector to activate it. Enter or Space gives the same action. Arrow keys move through selector choices and Enter accepts a choice. Tab and Shift+Tab cycle within the modal. The row viewport scrolls with the wheel or scrollbar and brings the focused control into view. Five or more live rows remain accessible with the graph open.
+
+Escape cancels a drag or dismisses an open menu first. Otherwise Escape, the close `X` or a click outside the card closes the modal and restores focus to the gesture. Closing discards an uncommitted choice. Read-only presets keep the rows visible and disable edits.
+
+After a commit, the modal, `MOD MATRIX` and destination ring show the same connection. The held sound changes at the next audio block after the engine accepts the edit. A failed edit names the affected connection and leaves the accepted sound active. [Preset editing](PRESET_EDITING.md#change-the-preset-structure) defines the write and undo rules.
+
+### Edit a transfer curve
+
+The route and Expression graphs share the same normalized transfer curve as the sound engine. The horizontal axis shows input and the vertical axis shows output. A populated curve has 2 to 16 points in order from left to right. The graph uses 0 to 1 on each axis and shows bipolar values in their own units.
+
+Click a point to select it. Drag the point from where you pressed to move it without a jump. An inner point can move between its neighbors. Route endpoints move vertically. Expression endpoints stay fixed. The arrow keys move the selection and Shift gives finer steps.
+
+Each point controls the bend of the segment to its right. Drag the segment handle vertically to bend the line without moving either point. The curvature ranges from −1 to 1. Zero gives a straight segment. On a rising segment, positive curvature delays the rise and negative curvature advances it. Double-click the handle to reset just that segment to zero.
+
+Double-click an empty position inside the graph to add one point there. Insert divides the selected segment at its horizontal midpoint. Delete or Backspace removes the selected inner point. A double-click on a point selects it without adding another point. The graph refuses a seventeenth point and protects both endpoints from deletion.
+
+Points at the same input form a vertical step. At that input, the first point gives the output. The curve leaves the step from the last point at that input. Outside the point range, the nearest endpoint holds its value. Vertical segments and the last point have no bend handle.
+
+During a drag, the graph and native sound follow the preview. Release commits one undo step. Escape restores the original curve without an edit. A save and reopen preserves the point order and bends. Read-only graphs show the same shape without edit actions. Separate `.equatorcurve` files remain outside this workflow.
+
+#### Gesture and curve acceptance
+
+1. In both editors, right-click and Shift+F10 open the same five gesture dialogs. A five-row fixture scrolls to every `Edit` and `DELETE` control. Tab stays inside the modal. Close restores focus.
+2. Press changes Amp Envelope Level and Filter 1 Cutoff on a held note after commit. The other member channel stays unchanged. The [route tests](../design/route-curve-compatibility.md#shared-editor-tests) compare both editors.
+3. A rising line from `(0,0)` to `(1,1)` with curvature `0.5` gives `0.25` at input `0.5`. The graph, live marker and sound follow the bend. A handle reset restores `0.5` at that input.
+4. A point drag, insertion and deletion each give one undo step. Escape cancels a drag. After a save and reopen, a vertical step gives the first output at the tie and starts the next segment at the last output.
 
 ### INSTALL
 
