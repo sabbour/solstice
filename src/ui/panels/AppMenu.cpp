@@ -18,9 +18,10 @@ struct RowSpec
     bool engine { false };
 };
 
-constexpr std::array<RowSpec, 8> rowSpecs { {
+constexpr std::array<RowSpec, 9> rowSpecs { {
     { AppMenuCommand::Open, "Open\xe2\x80\xa6", Icon::Folder, false, "menu.open" },
     { AppMenuCommand::AudioMidiSettings, "Audio and MIDI Settings\xe2\x80\xa6", Icon::Settings, false, "menu.audio-midi" },
+    { AppMenuCommand::RoliSetup, "ROLI Setup", Icon::Settings, false, "menu.roli-setup" },
     { AppMenuCommand::SolsticeEngine, "Solstice Engine", Icon::Check, false, "menu.engine-solstice", true },
     { AppMenuCommand::Vst3Engine, "VST3 Engine", Icon::Check, false, "menu.engine-vst3", true },
     { AppMenuCommand::SelectVst3, "Select VST3\xe2\x80\xa6", Icon::Import, false, "menu.select-vst3" },
@@ -135,8 +136,8 @@ AppMenu::AppMenu()
     }
     animation_.setEventCallback([this](const ControlEvent&) { send(AppMenuCommand::Animation); });
 
-    std::vector<juce::Component*> all { rows_[0].get(), rows_[1].get(), &animation_ };
-    for (std::size_t index = 2; index < rows_.size(); ++index)
+    std::vector<juce::Component*> all { rows_[0].get(), rows_[1].get(), rows_[2].get(), &animation_ };
+    for (std::size_t index = 3; index < rows_.size(); ++index)
         all.push_back(rows_[index].get());
     auto order = 1;
     for (auto* control : all)
@@ -156,6 +157,7 @@ std::optional<HelpModel> AppMenu::helpModel() const
 
 void AppMenu::setModel(AppMenuModel model)
 {
+    profile_ = model.profile;
     ControlModel toggle;
     toggle.id = "menu.animation";
     toggle.label = animationText;
@@ -174,9 +176,9 @@ void AppMenu::setModel(AppMenuModel model)
         rows_[1]->setText(juce::String::fromUTF8("MIDI Settings\xe2\x80\xa6"), "menu.midi-settings");
     else
         rows_[1]->setText(juce::String::fromUTF8(rowSpecs[1].text), rowSpecs[1].help);
-    // The plug-in plays only its own Solstice engine, so it has no engine rows.
-    profile_ = model.profile;
+    // The plug-in owns neither ROLI setup nor the desktop engine selection.
     const auto engines = profile_ == ShellProfile::Desktop;
+    row(AppMenuCommand::RoliSetup).setVisible(engines);
     for (const auto command : { AppMenuCommand::SolsticeEngine, AppMenuCommand::Vst3Engine, AppMenuCommand::SelectVst3 })
         row(command).setVisible(engines);
     row(AppMenuCommand::SolsticeEngine).setToggleState(model.engine == AppMenuEngine::Solstice, juce::dontSendNotification);
@@ -198,10 +200,12 @@ void AppMenu::send(AppMenuCommand command)
 
 std::vector<juce::Component*> AppMenu::controls()
 {
-    std::vector<juce::Component*> result { rows_[0].get(), rows_[1].get(), &animation_ };
-    for (std::size_t index = 2; index < rows_.size(); ++index)
+    std::vector<juce::Component*> result { rows_[0].get(), rows_[1].get(), rows_[2].get(), &animation_ };
+    for (std::size_t index = 3; index < rows_.size(); ++index)
         if (rows_[index]->isVisible())
             result.push_back(rows_[index].get());
+    if (!rows_[2]->isVisible())
+        result.erase(result.begin() + 2);
     return result;
 }
 
@@ -213,8 +217,8 @@ juce::Button& AppMenu::row(AppMenuCommand command) noexcept
 juce::Rectangle<int> AppMenu::cardBounds() const
 {
     const auto& menu = tokens::canvas::appMenu;
-    // The desktop menu shows each row. The plug-in menu omits the engine rows, so its card is shorter.
-    const auto hidden = profile_ == ShellProfile::Desktop ? 0 : 3;
+    // The plug-in omits ROLI Setup and the three engine rows.
+    const auto hidden = profile_ == ShellProfile::Desktop ? 0 : 4;
     return { getWidth() - rightMargin - menu.width, menu.y, menu.width, menu.height - hidden * tokens::canvas::appMenuRowHeight };
 }
 

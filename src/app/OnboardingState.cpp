@@ -75,6 +75,17 @@ ui::OnboardingTargetViewModel target(const setup::TargetReport& report,
 }
 } // namespace
 
+StartupRoute startupRoute(setup::PairJournalState journalState)
+{
+    switch (journalState)
+    {
+        case setup::PairJournalState::Missing: return StartupRoute::Synth;
+        case setup::PairJournalState::Present: return StartupRoute::Recovery;
+        case setup::PairJournalState::Error: return StartupRoute::Error;
+    }
+    return StartupRoute::Error;
+}
+
 ui::OnboardingViewModel makeOnboardingViewModel(const setup::SetupReport& report)
 {
     ui::OnboardingViewModel result;
@@ -88,13 +99,20 @@ ui::OnboardingViewModel makeOnboardingViewModel(const setup::SetupReport& report
     }};
     result.pendingRecovery = report.pendingJournal;
     result.errorText = report.ok ? std::string() : report.message;
+    result.journalCheckFailed = report.journalState == setup::PairJournalState::Error && !report.ok;
     return result;
 }
 
 bool canEnterEditor(const ui::OnboardingViewModel& viewModel)
 {
-    // The Continue gate of the onboarding page is the one rule for the editor, so startup and Continue agree.
-    return ui::deriveControls(viewModel).continueEnabled;
+    const auto readyTargets =
+        viewModel.exeTarget.state == ui::TargetState::Patched
+        && viewModel.vst3Target.state == ui::TargetState::Patched;
+    const auto readyFolders =
+        std::all_of(viewModel.folders.begin(), viewModel.folders.end(),
+                    [](const auto& folder) { return folder.state == ui::FolderState::Ready; });
+    return readyTargets && readyFolders && !viewModel.pendingRecovery
+        && !viewModel.journalCheckFailed && !viewModel.busy;
 }
 
 setup::SetupPaths applyStoredFolders(setup::SetupPaths paths, const juce::PropertySet& settings)
@@ -133,7 +151,7 @@ std::string soundpackRootError(const ui::OnboardingViewModel& viewModel)
     switch (viewModel.folders[0].state)
     {
         case ui::FolderState::Ready: return {};
-        case ui::FolderState::Missing: return "The Soundpacks folder does not exist. Start Solstice again to create it.";
+        case ui::FolderState::Missing: return "The Soundpacks folder does not exist. Open ROLI Setup and select Create Folders.";
         case ui::FolderState::Invalid: return "Solstice cannot use the Soundpacks folder.";
     }
     return "Solstice cannot use the Soundpacks folder.";

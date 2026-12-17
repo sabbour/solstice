@@ -246,7 +246,8 @@ struct InstallTargetModel
 enum class InstallAction
 {
     SetPolicy,      // InstallTargetEvent::policy has the new policy for the active pack
-    InstallSelected // ask the owner to validate packIds and show the confirmation
+    InstallSelected,// ask the owner to validate packIds and show the confirmation
+    OpenRoliSetup   // open the optional ROLI file and folder setup page
 };
 
 /** One action from InstallTarget. The owner uses its resolved root as the target. */

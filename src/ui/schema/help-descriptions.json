@@ -1164,6 +1164,12 @@
       "detail": "Select the output device and the MIDI inputs, and set the MPE layout of all inputs."
     },
     {
+      "id": "menu.roli-setup",
+      "title": "ROLI Setup",
+      "summary": "Opens the optional ROLI Studio Player setup.",
+      "detail": "Inspect the ROLI files, prepare the content folders, or patch Studio Player. Solstice keeps the open preset."
+    },
+    {
       "id": "menu.midi-settings",
       "title": "MIDI Settings…",
       "summary": "Opens the MPE layout of this plug-in.",
@@ -1827,7 +1833,13 @@
       "id": "install.target.patch",
       "title": "ROLI Studio Player patch",
       "summary": "Shows the patch state of a ROLI Studio Player file.",
-      "detail": "Onboarding patches the files. This page shows the state and does not change the files."
+      "detail": "ROLI Setup patches the files. This page shows the state and does not change the files."
+    },
+    {
+      "id": "install.target.setup",
+      "title": "ROLI Setup",
+      "summary": "Opens the optional ROLI Studio Player setup.",
+      "detail": "Inspect the files, prepare folders, or patch Studio Player. Solstice keeps the open preset and returns to this page."
     },
     {
       "id": "dialog.cover-crop",
@@ -1915,9 +1927,15 @@
     },
     {
       "id": "onboarding.continue",
-      "title": "Continue to Editor",
-      "summary": "Opens the preset editor.",
-      "detail": "Both files must be patched and both folders must be ready."
+      "title": "Return to Editor",
+      "summary": "Returns to the previous editor page.",
+      "detail": "ROLI files and folders do not control native editor playback. An interrupted pair recovery must finish first."
+    },
+    {
+      "id": "onboarding.retry",
+      "title": "Check Again",
+      "summary": "Checks the pair recovery journal again.",
+      "detail": "Solstice opens the editor when no interrupted pair patch remains."
     },
     {
       "id": "browser.library",

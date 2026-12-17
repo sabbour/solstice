@@ -530,6 +530,24 @@ TEST_CASE("Install Selected sends the selected pack IDs and the target only whil
     CHECK(recorder.events.size() == 1);
 }
 
+TEST_CASE("INSTALL opens ROLI Setup while the install job is running")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    InstallTarget target;
+    Recorder<InstallTargetEvent> recorder;
+    target.setEventCallback(recorder.callback());
+    auto model = readyTarget();
+    model.installing = true;
+    target.setModel(std::move(model));
+    target.setSize(360, target.preferredHeight());
+
+    auto& button = require<juce::Button>(target, "target.roli-setup");
+    CHECK(button.isEnabled());
+    button.onClick();
+    REQUIRE(recorder.events.size() == 1);
+    CHECK(recorder.events[0].action == InstallAction::OpenRoliSetup);
+}
+
 TEST_CASE("Pack details send Select Image and Crop with the pack ID")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

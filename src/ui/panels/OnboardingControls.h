@@ -43,6 +43,7 @@ enum class OnboardingAction
     RecoverPair,
     ChangeFolder,
     CreateFolders,
+    RetryInspection,
     Continue
 };
 
@@ -101,6 +102,7 @@ struct OnboardingViewModel
     double progress { 0.0 };
     std::string progressText;
     std::string errorText;
+    bool journalCheckFailed { false };
 };
 
 /**
@@ -115,6 +117,8 @@ struct OnboardingControls
     bool changeFolderEnabled { false };
     bool createFoldersShown { false };
     bool createFoldersEnabled { false };
+    bool retryShown { false };
+    bool retryEnabled { false };
     bool continueEnabled { false };
     std::optional<OnboardingAction> primaryAction;
     std::string continueHint;

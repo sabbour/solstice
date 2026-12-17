@@ -92,6 +92,39 @@ TEST_CASE("setup report maps to onboarding rows")
     CHECK(result.pendingRecovery);
 }
 
+TEST_CASE("startup without ROLI enters SYNTH while ROLI patch eligibility stays false")
+{
+    auto missingRoli = report();
+    missingRoli.targets[0].state = setup::TargetState::Missing;
+    missingRoli.targets[1].state = setup::TargetState::Missing;
+    missingRoli.folders[0].state = setup::FolderState::Missing;
+    missingRoli.folders[1].state = setup::FolderState::Missing;
+    missingRoli.pendingJournal = false;
+    missingRoli.journalState = setup::PairJournalState::Missing;
+    const auto viewModel = app::makeOnboardingViewModel(missingRoli);
+
+    CHECK(app::startupRoute(setup::PairJournalState::Missing)
+          == app::StartupRoute::Synth);
+    CHECK_FALSE(app::canEnterEditor(viewModel));
+}
+
+TEST_CASE("an interrupted pair journal opens recovery before the editor")
+{
+    auto interrupted = report();
+    interrupted.pendingJournal = true;
+    interrupted.journalState = setup::PairJournalState::Present;
+
+    CHECK(app::startupRoute(setup::PairJournalState::Present)
+          == app::StartupRoute::Recovery);
+    CHECK_FALSE(app::canEnterEditor(app::makeOnboardingViewModel(interrupted)));
+}
+
+TEST_CASE("a journal check error blocks startup")
+{
+    CHECK(app::startupRoute(setup::PairJournalState::Error)
+          == app::StartupRoute::Error);
+}
+
 TEST_CASE("setup report maps failure and folder states")
 {
     auto source = report();

@@ -34,6 +34,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <thread>
@@ -160,8 +161,6 @@ public:
           editorController_(editorEngine_, makePlatform(), &log)
     {
         configureSettings();
-        presetWiring_.setWavetables(app::discoverWavetables());
-        presetWiring_.setInstruments(app::discoverInstruments());
         setUsingNativeTitleBar(true);
         setResizable(true, false);
         setContentNonOwned(&shell_, true);
@@ -243,48 +242,25 @@ public:
 
     void start()
     {
-        const auto safe = juce::Component::SafePointer<MainWindow>(this);
-        // The job reads a copy, because the settings object belongs to the message thread.
-        juce::PropertySet stored;
-        stored.addAllPropertiesFrom(*settings_.getUserSettings());
-        setBusy("Inspecting ROLI Studio Player.");
-        auto* logger = log_;
-
-        // Disk work stays in the job. State updates return to the JUCE message thread.
-        // A one-job pool serializes startup and follow-up setup operations.
-        threadPool_.addJob([this, safe, stored, logger]
+        const auto journal = service_.inspectPairJournal();
+        switch (app::startupRoute(journal.state))
         {
-            auto resolved = service_.resolvePaths();
-            if (resolved.ok)
-                resolved.paths = app::applyStoredFolders(resolved.paths, stored);
-            if (logger != nullptr)
-                logger->write("setup_inspect", {{ "outcome", "start" }});
-
-            const auto report = resolved.ok ? service_.inspect(resolved.paths) : setup::SetupReport {};
-            juce::MessageManager::callAsync(
-                [safe, resolved, report]
-                {
-                    if (safe == nullptr)
-                        return;
-
-                    // SafePointer prevents a completed job from updating a closed window.
-                    if (!resolved.ok)
-                    {
-                        safe->viewModel_ = {};
-                        safe->viewModel_.errorText = resolved.message;
-                        safe->onboarding_.setViewModel(safe->viewModel_);
-                        safe->showOnboarding();
-                        return;
-                    }
-
-                    safe->paths_ = resolved.paths;
-                    safe->configureLibrary();
-                    // Soundpack recovery runs with normal access and never waits for the setup helper.
-                    safe->soundpacks_.start(soundpacks::installPaths(resolved.paths.soundpacks),
-                                            resolved.paths.userPresets);
-                    safe->completeInspection(report, true, {});
-                });
-        });
+            case app::StartupRoute::Synth:
+                showStandaloneEditor();
+                return;
+            case app::StartupRoute::Recovery:
+                startupRecovery_ = true;
+                setBusy("Inspecting the interrupted ROLI setup.");
+                inspectRoliSetup(true);
+                return;
+            case app::StartupRoute::Error:
+                viewModel_ = {};
+                viewModel_.journalCheckFailed = true;
+                viewModel_.errorText = journal.message;
+                onboarding_.setViewModel(viewModel_);
+                showOnboarding();
+                return;
+        }
     }
 
     void closeButtonPressed() override
@@ -314,6 +290,7 @@ private:
         viewModel_.progress = 0.0;
         viewModel_.progressText = text.toStdString();
         viewModel_.errorText.clear();
+        viewModel_.journalCheckFailed = false;
         onboarding_.setViewModel(viewModel_);
         showOnboarding();
     }
@@ -330,6 +307,7 @@ private:
         editor::EditorPlatform platform;
         platform.openDeviceSettings = [this] { audioSettings_.show(); };
         platform.openInstall = [this] { showEditorPage(ui::EditorTab::Install); };
+        platform.openRoliSetup = [this] { showRoliSetup(); };
         platform.editorShown = [this] { startEditorHost(); };
         return platform;
     }
@@ -341,7 +319,15 @@ private:
             [this](const ui::HostStatusModel& status)
             { shell_.setHostStatus(status); });
         installPage_.setActionCallback([this](const ui::InstallPageAction& action)
-                                       { soundpacks_.handle(action); });
+        {
+            if (const auto* target = std::get_if<ui::InstallTargetEvent>(&action))
+                if (target->action == ui::InstallAction::OpenRoliSetup)
+                {
+                    showRoliSetup();
+                    return;
+                }
+            soundpacks_.handle(action);
+        });
         cropPanel_.setEventCallback([this](const ui::CoverCropEvent& event)
                                     { soundpacks_.handle(event); });
         confirmPanel_.setEventCallback([this](const ui::ConfirmationEvent& event)
@@ -368,7 +354,8 @@ private:
 
     void configureLibrary()
     {
-        editorController_.setPaths(editor::standardEditorPaths(paths_.userPresets));
+        editorController_.setPaths(editor::standardEditorPaths(
+            userPresetsReady_ ? paths_.userPresets : std::filesystem::path()));
     }
 
     void showSoundpackModal(app::SoundpackModal modal)
@@ -450,9 +437,11 @@ private:
         }
     }
 
-    // Call it only after canEnterEditor passes. It is the one way to show an editor page.
+    // The first journal decision controls entry. Later navigation uses this one route.
     void showEditorPage(ui::EditorTab tab)
     {
+        if (setupVisible())
+            returnToEditorTab_ = tab;
         if (tab != ui::EditorTab::Install)
         {
             editorController_.showPage(tab);
@@ -465,8 +454,34 @@ private:
         shell_.setPage(&installPage_, ui::editorTabName(tab), nullptr);
         // INSTALL lists the My presets files, so a preset that the editor saved shows there.
         soundpacks_.refreshPresets();
+        inspectRoliSetup(false);
         startEditorHost();
         view_.synth().setLiveOutput({});
+    }
+
+    bool setupVisible() const noexcept
+    {
+        return shell_.page() == &onboarding_;
+    }
+
+    void showStandaloneEditor()
+    {
+        startupRecovery_ = false;
+        showEditorPage(returnToEditorTab_);
+        juce::PropertySet stored;
+        stored.addAllPropertiesFrom(*settings_.getUserSettings());
+        startContentSetup(std::move(stored));
+        refreshCatalogsInBackground();
+    }
+
+    void showRoliSetup()
+    {
+        if (setupVisible())
+            return;
+        returnToEditorTab_ = shell_.selectedTab();
+        startupRecovery_ = false;
+        setBusy("Inspecting ROLI Setup.");
+        inspectRoliSetup(true);
     }
 
     // Each editor page sends the current preset to the VST3 host and starts it.
@@ -482,8 +497,108 @@ private:
         hostService_.start(paths_.targets[1]);
     }
 
+    void applyResolvedPaths(const setup::SetupPaths& paths,
+                            const setup::FolderReport& userFolder,
+                            const setup::FolderReport& soundpackFolder,
+                            const std::string& soundpackError)
+    {
+        paths_ = paths;
+        userPresetsReady_ = userFolder.state == setup::FolderState::Ready;
+        configureLibrary();
+        if (soundpackFolder.path.empty())
+            soundpacks_.setTargetError(soundpackError);
+        else
+        {
+            if (!soundpacksStarted_)
+            {
+                soundpacks_.start(
+                    soundpacks::installPaths(soundpackFolder.path),
+                    userPresetsReady_ ? paths_.userPresets : std::filesystem::path());
+                soundpacksStarted_ = true;
+            }
+            else
+                soundpacks_.setUserPresets(
+                    userPresetsReady_ ? paths_.userPresets : std::filesystem::path());
+
+            soundpacks_.setTargetError(
+                soundpackError.empty() && soundpackFolder.state == setup::FolderState::Ready
+                    ? std::string()
+                    : !soundpackError.empty()
+                          ? soundpackError
+                          : soundpackFolder.state == setup::FolderState::Missing
+                                ? std::string("The Soundpacks folder does not exist. Open ROLI Setup and select Create Folders.")
+                                : std::string("Solstice cannot use the Soundpacks folder. Open ROLI Setup."));
+        }
+        updateInstallPage();
+    }
+
+    void startContentSetup(juce::PropertySet stored)
+    {
+        const auto safe = juce::Component::SafePointer<MainWindow>(this);
+        threadPool_.addJob([this, safe, stored = std::move(stored)]
+        {
+            auto paths = setup::SetupPaths {};
+            if (const auto protectedPaths = service_.resolveProtectedPaths(); protectedPaths.ok)
+                paths = protectedPaths.paths;
+
+            const auto savedPresets = stored.getValue("setup.userPresets");
+            const auto userPath = savedPresets.isNotEmpty()
+                ? setup::SetupPathResult { true, {}, std::filesystem::path(savedPresets.toWideCharPointer()) }
+                : service_.resolveUserPresetsPath();
+            setup::FolderReport userFolder { userPath.path, setup::FolderState::Unreadable };
+            if (userPath.ok)
+            {
+                paths.userPresets = userPath.path;
+                userFolder = service_.ensureFolder(paths.userPresets);
+            }
+
+            const auto soundpackPath = service_.resolveSoundpacksPath();
+            setup::FolderReport soundpackFolder { soundpackPath.path, setup::FolderState::Unreadable };
+            if (soundpackPath.ok)
+            {
+                paths.soundpacks = soundpackPath.path;
+                soundpackFolder = setup::inspectFolder(paths.soundpacks);
+            }
+
+            juce::MessageManager::callAsync(
+                [safe, paths = std::move(paths), userFolder = std::move(userFolder),
+                 soundpackFolder = std::move(soundpackFolder),
+                 soundpackError = soundpackPath.message]
+                {
+                    if (safe != nullptr)
+                        safe->applyResolvedPaths(
+                            paths, userFolder, soundpackFolder, soundpackError);
+                });
+        });
+    }
+
+    void refreshCatalogsInBackground()
+    {
+        const auto safe = juce::Component::SafePointer<MainWindow>(this);
+        threadPool_.addJob([this, safe]
+        {
+            try
+            {
+                auto wavetables = app::discoverWavetables();
+                auto instruments = app::discoverInstruments();
+                juce::MessageManager::callAsync(
+                    [safe, wavetables = std::move(wavetables), instruments = std::move(instruments)]
+                    {
+                        if (safe == nullptr)
+                            return;
+                        safe->presetWiring_.setWavetables(std::move(wavetables));
+                        safe->presetWiring_.setInstruments(std::move(instruments));
+                        safe->editorController_.refresh();
+                    });
+            }
+            catch (...)
+            {
+                // Missing ROLI catalogs do not block the native editor.
+            }
+        });
+    }
+
     void completeInspection(const setup::SetupReport& report,
-                            bool startup,
                             const std::string& operationError)
     {
         viewModel_ = app::makeOnboardingViewModel(report);
@@ -498,43 +613,127 @@ private:
         soundpacks_.setTargetError(app::soundpackRootError(viewModel_));
         soundpacks_.setPatchBadges(app::makePatchBadges(viewModel_));
 
-        // Startup enters SYNTH only when both targets are patched and both folders are ready.
-        if (startup && app::canEnterEditor(viewModel_))
-            showEditorPage(ui::EditorTab::Synth);
-        else
-            onboarding_.setViewModel(viewModel_);
+        if (startupRecovery_
+            && report.journalState == setup::PairJournalState::Missing)
+        {
+            showStandaloneEditor();
+            return;
+        }
+        onboarding_.setViewModel(viewModel_);
         resized();
+    }
+
+    void inspectRoliSetup(const bool show)
+    {
+        if (show && !setupVisible())
+            showOnboarding();
+        const auto safe = juce::Component::SafePointer<MainWindow>(this);
+        const auto revision = ++setupInspectionRevision_;
+        juce::PropertySet stored;
+        stored.addAllPropertiesFrom(*settings_.getUserSettings());
+        auto* logger = log_;
+        if (logger != nullptr)
+            logger->write("setup_inspect", {{ "outcome", "start" }});
+
+        threadPool_.addJob([this, safe, revision, stored = std::move(stored)]
+        {
+            auto paths = setup::SetupPaths {};
+            std::string pathError;
+            if (const auto protectedPaths = service_.resolveProtectedPaths(); protectedPaths.ok)
+                paths = protectedPaths.paths;
+            else
+                pathError = protectedPaths.message;
+
+            const auto savedPresets = stored.getValue("setup.userPresets");
+            const auto userPath = savedPresets.isNotEmpty()
+                ? setup::SetupPathResult { true, {}, std::filesystem::path(savedPresets.toWideCharPointer()) }
+                : service_.resolveUserPresetsPath();
+            if (userPath.ok)
+                paths.userPresets = userPath.path;
+            else if (pathError.empty())
+                pathError = userPath.message;
+
+            const auto soundpackPath = service_.resolveSoundpacksPath();
+            if (soundpackPath.ok)
+                paths.soundpacks = soundpackPath.path;
+            else if (pathError.empty())
+                pathError = soundpackPath.message;
+
+            auto report = paths.journal.empty()
+                ? setup::SetupReport {}
+                : service_.inspect(paths);
+            if (paths.journal.empty())
+            {
+                const auto journal = service_.inspectPairJournal();
+                report.journalState = journal.state;
+                report.pendingJournal = journal.state == setup::PairJournalState::Present;
+                report.journalError = journal.message;
+            }
+            if (!pathError.empty())
+            {
+                report.ok = false;
+                report.message = pathError;
+            }
+
+            juce::MessageManager::callAsync(
+                [safe, revision, paths = std::move(paths), report,
+                 soundpackError = soundpackPath.message]
+                {
+                    if (safe == nullptr || revision != safe->setupInspectionRevision_)
+                        return;
+                    safe->paths_ = paths;
+                    safe->userPresetsReady_ =
+                        report.folders[0].state == setup::FolderState::Ready;
+                    safe->configureLibrary();
+                    if (!paths.soundpacks.empty())
+                    {
+                        if (!safe->soundpacksStarted_)
+                        {
+                            safe->soundpacks_.start(
+                                soundpacks::installPaths(paths.soundpacks),
+                                safe->userPresetsReady_
+                                    ? paths.userPresets : std::filesystem::path());
+                            safe->soundpacksStarted_ = true;
+                        }
+                        else
+                            safe->soundpacks_.setUserPresets(
+                                safe->userPresetsReady_
+                                    ? paths.userPresets : std::filesystem::path());
+                    }
+                    if (!soundpackError.empty())
+                        safe->soundpacks_.setTargetError(soundpackError);
+                    safe->completeInspection(report, {});
+                });
+        });
     }
 
     void inspectAgain(const juce::String& progress)
     {
-        const auto safe = juce::Component::SafePointer<MainWindow>(this);
-        const auto paths = paths_;
         setBusy(progress);
-        // Reinspect on the same background worker, then publish the report to the message thread.
-        threadPool_.addJob([this, safe, paths]
-        {
-            const auto report = service_.inspect(paths);
-            juce::MessageManager::callAsync(
-                [safe, report]
-                {
-                    if (safe != nullptr)
-                        safe->completeInspection(report, false, {});
-                });
-        });
+        inspectRoliSetup(true);
     }
 
     void runHelper(setup::HelperOperation operation, const juce::String& progress)
     {
         const auto safe = juce::Component::SafePointer<MainWindow>(this);
         const auto paths = paths_;
+        const auto revision = ++setupInspectionRevision_;
         auto* logger = log_;
         setBusy(progress);
-        threadPool_.addJob([this, safe, paths, operation, logger]
+        threadPool_.addJob([this, safe, paths, operation, logger, revision]
         {
             // Inspect after the helper exits so the page shows the new disk state, not the request.
             const auto helper = service_.runHelper(operation, paths);
-            const auto report = service_.inspect(paths);
+            auto report = service_.inspect(paths);
+            const auto journal = service_.inspectPairJournal();
+            report.journalState = journal.state;
+            report.pendingJournal = journal.state == setup::PairJournalState::Present;
+            report.journalError = journal.message;
+            if (journal.state == setup::PairJournalState::Error)
+            {
+                report.ok = false;
+                report.message = journal.message;
+            }
             if (logger != nullptr)
                 logger->write("setup_helper", {
                     { "operation", operation == setup::HelperOperation::ApplyPair
@@ -542,13 +741,17 @@ private:
                     { "outcome", helper.ok ? "success" : "error" }
                 });
             juce::MessageManager::callAsync(
-                [safe, helper, report]
+                [safe, helper, report, revision]
                 {
-                    if (safe == nullptr)
+                    if (safe == nullptr || revision != safe->setupInspectionRevision_)
                         return;
 
-                    const auto error = helper.ok ? std::string() : helper.message;
-                    safe->completeInspection(report, false, error);
+                    const auto error = !helper.ok
+                        ? helper.message
+                        : report.pendingJournal
+                              ? std::string("The setup operation stopped. Recover the pending pair patch.")
+                              : std::string();
+                    safe->completeInspection(report, error);
                 });
         });
     }
@@ -565,7 +768,15 @@ private:
                 [safe, report]
                 {
                     if (safe != nullptr)
-                        safe->completeInspection(report, false, {});
+                    {
+                        safe->userPresetsReady_ =
+                            report.folders[0].state == setup::FolderState::Ready;
+                        safe->configureLibrary();
+                        safe->soundpacks_.setUserPresets(
+                            safe->userPresetsReady_
+                                ? safe->paths_.userPresets : std::filesystem::path());
+                        safe->completeInspection(report, {});
+                    }
                 });
         });
     }
@@ -595,7 +806,8 @@ private:
                 safe->settings_.getUserSettings()->setValue("setup.userPresets",
                                                             result.getFullPathName());
                 safe->settings_.getUserSettings()->saveIfNeeded();
-                safe->soundpacks_.setUserPresets(safe->paths_.userPresets);
+                safe->userPresetsReady_ = false;
+                safe->soundpacks_.setUserPresets({});
                 safe->configureLibrary();
                 safe->inspectAgain("Inspecting setup folders.");
             });
@@ -617,10 +829,12 @@ private:
             case ui::OnboardingAction::CreateFolders:
                 createFolders();
                 break;
+            case ui::OnboardingAction::RetryInspection:
+                start();
+                break;
             case ui::OnboardingAction::Continue:
-                // The control gate prevents SYNTH while either binary or folder is incomplete.
-                if (app::canEnterEditor(viewModel_))
-                    showEditorPage(ui::EditorTab::Synth);
+                if (ui::deriveControls(viewModel_).continueEnabled)
+                    showEditorPage(returnToEditorTab_);
                 break;
         }
     }
@@ -647,6 +861,11 @@ private:
     ui::InstallConfirmation confirmPanel_;
     ui::OnboardingViewModel viewModel_;
     setup::SetupPaths paths_;
+    bool userPresetsReady_ { false };
+    bool soundpacksStarted_ { false };
+    bool startupRecovery_ { false };
+    std::uint64_t setupInspectionRevision_ { 0 };
+    ui::EditorTab returnToEditorTab_ { ui::EditorTab::Synth };
     std::unique_ptr<juce::FileChooser> folderChooser_;
     juce::ThreadPool threadPool_ { 1 };
     app::HostService hostService_;

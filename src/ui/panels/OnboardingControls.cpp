@@ -87,39 +87,40 @@ OnboardingControls deriveControls(const OnboardingViewModel& viewModel)
     const auto backupMismatch = exe.backupState == BackupState::Mismatch
         || vst3.backupState == BackupState::Mismatch;
     const auto originalTarget = exe.state == TargetState::Original || vst3.state == TargetState::Original;
-    const auto targetsPatched = exe.state == TargetState::Patched && vst3.state == TargetState::Patched;
-    const auto foldersReady = !folderIs(FolderState::Missing) && !folderIs(FolderState::Invalid);
     const auto idle = !viewModel.busy;
 
     // A pending recovery owns incomplete pair state and blocks a new patch.
     // Patch applies only while one recognized original target still exists.
-    result.patchEnabled = idle && !viewModel.pendingRecovery && !blockedTarget && !backupMismatch && originalTarget;
+    result.patchEnabled = idle && !viewModel.journalCheckFailed && !viewModel.pendingRecovery
+        && !blockedTarget && !backupMismatch && originalTarget;
     result.recoverShown = viewModel.pendingRecovery;
     result.recoverEnabled = viewModel.pendingRecovery && idle;
     result.changeFolderEnabled = idle;
     result.createFoldersShown = folderIs(FolderState::Missing);
     result.createFoldersEnabled = idle && result.createFoldersShown && !folderIs(FolderState::Invalid);
-    result.continueEnabled = targetsPatched && foldersReady && !viewModel.pendingRecovery && idle;
+    result.retryShown = viewModel.journalCheckFailed;
+    result.retryEnabled = viewModel.journalCheckFailed && idle;
+    result.continueEnabled = idle && !viewModel.pendingRecovery && !viewModel.journalCheckFailed;
 
-    // Primary action priority follows recovery, editor entry, patching, then folder creation.
+    // The editor return never depends on ROLI setup. Recovery and a failed journal check still own the startup route.
     if (result.recoverEnabled)
         result.primaryAction = OnboardingAction::RecoverPair;
-    else if (result.continueEnabled)
-        result.primaryAction = OnboardingAction::Continue;
     else if (result.patchEnabled)
         result.primaryAction = OnboardingAction::PatchPair;
     else if (result.createFoldersEnabled)
         result.primaryAction = OnboardingAction::CreateFolders;
+    else if (result.retryEnabled)
+        result.primaryAction = OnboardingAction::RetryInspection;
+    else if (result.continueEnabled)
+        result.primaryAction = OnboardingAction::Continue;
 
     // Continue has no hint when all navigation prerequisites hold.
     if (result.continueEnabled)
         result.continueHint.clear();
     else if (viewModel.pendingRecovery)
         result.continueHint = "Available after recovery is complete.";
-    else if (!targetsPatched)
-        result.continueHint = "Available after both files are patched.";
-    else if (!foldersReady)
-        result.continueHint = "Available after both folders are ready.";
+    else if (viewModel.journalCheckFailed)
+        result.continueHint = "Check the setup recovery journal before returning.";
     else
         result.continueHint = "Available after the current task is complete.";
 

@@ -107,7 +107,7 @@ ui::SaveAsModel saveAsModel(
         return model;
     if (myPresets.empty())
     {
-        model.error = "Choose the My presets folder in onboarding.";
+        model.error = "Choose the My presets folder in ROLI Setup.";
         return model;
     }
 
@@ -124,7 +124,7 @@ ui::SaveAsModel saveAsModel(
         !directoryError && std::filesystem::is_directory(root.path, directoryError);
     if (!root.status.ok || directoryError || !rootDirectory)
     {
-        model.error = "Choose the My presets folder in onboarding.";
+        model.error = "Choose the My presets folder in ROLI Setup.";
         return model;
     }
     const auto folder = request.type == ui::SaveAsPresetType::Mpe

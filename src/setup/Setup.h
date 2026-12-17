@@ -177,9 +177,47 @@ struct SetupPathsResult {
     SetupPaths paths;
 };
 
-// Resolves fixed target, folder, and journal paths through Known Folders. The
-// caller owns the result. Code on any thread can call. Failure changes no files.
+/** One independently resolved path. Failure changes no filesystem object. */
+struct SetupPathResult {
+    bool ok = false;
+    std::string message;
+    std::filesystem::path path;
+};
+
+/** Result of the read-only pair-journal check. */
+enum class PairJournalState {
+    Missing,
+    Present,
+    Error
+};
+
+/** Owns the journal path and read-only inspection result. It performs no writes. */
+struct PairJournalReport {
+    PairJournalState state = PairJournalState::Error;
+    std::string message;
+    std::filesystem::path path;
+};
+
+// Resolves protected target and journal paths. Content folders do not take part.
+// The caller owns the result. Code on any thread can call. Failure changes no files.
+SetupPathsResult protectedSetupPaths();
+// Resolves the default My presets folder independently of protected paths.
+SetupPathResult defaultUserPresetsPath();
+// Resolves the default Soundpacks folder independently of protected paths.
+SetupPathResult defaultSoundpacksPath();
+// Resolves all setup paths. The caller owns the result. Failure changes no files.
 SetupPathsResult defaultSetupPaths();
+/**
+ * Checks one journal path without resolving ROLI content folders.
+ * A missing file or missing parent directory is Missing. Other attribute errors
+ * are Error. Any thread can call. It changes no files.
+ */
+PairJournalReport inspectPairJournal(const std::filesystem::path& journal);
+/**
+ * Resolves ProgramData and checks the fixed pair journal. Any thread can call.
+ * A failure to resolve or inspect the path returns Error.
+ */
+PairJournalReport inspectPairJournal();
 // Returns the backup sibling name without I/O. The caller owns the path. Any
 // thread can call and the function cannot fail.
 std::filesystem::path backupPath(const std::filesystem::path& target);
@@ -192,7 +230,20 @@ struct SetupReport {
     std::array<TargetReport, 2> targets {};
     std::array<FolderReport, 2> folders {};
     bool pendingJournal = false;
+    PairJournalState journalState = PairJournalState::Error;
+    std::string journalError;
 };
+
+/**
+ * Inspects one folder. Missing and invalid paths get explicit states. Any
+ * thread can call. It changes no files.
+ */
+FolderReport inspectFolder(const std::filesystem::path& folder);
+/**
+ * Creates one missing folder and its parents, then inspects it. Existing
+ * invalid paths stay unchanged. Any thread can call. I/O errors become folder states.
+ */
+FolderReport ensureFolder(const std::filesystem::path& folder);
 
 // Inspects both targets, backups, folders, and journal without writes. Code on
 // any thread can call. Failure returns ok false and leaves disk unchanged.

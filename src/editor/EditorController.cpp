@@ -124,6 +124,7 @@ void EditorController::attach(EditorView& view)
     parts.refreshLibrary = [this] { scanLibrary(); };
     parts.profile = platform_.profile;
     parts.openDeviceSettings = platform_.openDeviceSettings;
+    parts.openRoliSetup = platform_.openRoliSetup;
     parts.history = &history_;
 
     // Each Equator2 replica slice connects its views in its own registration, in this fixed order.

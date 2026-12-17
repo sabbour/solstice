@@ -506,6 +506,8 @@ TEST_CASE("native compile reports a missing active asset")
     const auto result = solstice::host::compilePresetEngine (
         *edited.document, 48000.0, {}, {});
     CHECK_FALSE(result.ok());
+    CHECK(result.error.find ("Source 1") != std::string::npos);
+    CHECK(result.error.find ("asset ") != std::string::npos);
     CHECK(result.error.find ("unavailable") != std::string::npos);
 }
 

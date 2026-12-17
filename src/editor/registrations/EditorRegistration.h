@@ -122,6 +122,8 @@ struct EditorParts
     ShellProfile profile { ShellProfile::Desktop };
     // Opens the audio device settings of the product. Empty: the menu command opens the MIDI settings.
     std::function<void()> openDeviceSettings;
+    // Desktop opens optional ROLI setup. Plugin leaves this empty.
+    std::function<void()> openRoliSetup;
     // The undo history of the owner. Null: the top bar keeps its own history for the life of the registration.
     PresetHistory* history { nullptr };
 };

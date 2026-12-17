@@ -38,4 +38,4 @@ Solstice reads presets from `ROLI\Equator2\Presets` in your Documents folder. Se
 
 ## Open the editor
 
-When both files are configured to load presets and soundpacks from Solstice and both folders are ready, select **Continue to Editor**. On later launches, Solstice opens directly to `SYNTH`.
+Solstice opens `SYNTH` with the native engine without ROLI Studio Player. Open **ROLI Setup** from `INSTALL` or the app menu to inspect, prepare, and patch Studio Player 1.4.1. Select **Return to Editor** to keep the open preset and return to the previous page.

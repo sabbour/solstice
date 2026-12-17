@@ -9,6 +9,17 @@
 
 namespace solstice::app
 {
+/** First page selected by the protected pair-journal check. */
+enum class StartupRoute
+{
+    Synth,
+    Recovery,
+    Error
+};
+
+/** Maps the pair-journal result to the first action. Any thread can call it. */
+StartupRoute startupRoute(setup::PairJournalState journalState);
+
 /**
  * Builds display data from one setup snapshot. The caller keeps the report during the call.
  * The returned model owns all strings. Any thread can call this pure function.
@@ -17,8 +28,8 @@ namespace solstice::app
 ui::OnboardingViewModel makeOnboardingViewModel(const setup::SetupReport& report);
 
 /**
- * Returns true if the app can show the editor pages for an onboarding view model. Both
- * targets must be patched and both folders must be ready. A busy or failed state gives false.
+ * Returns true when both ROLI targets and both folders are ready. This checks
+ * patch eligibility. Native editor launch uses startupRoute instead. A busy or failed state gives false.
  * Any thread can call this pure function. It cannot fail.
  */
 bool canEnterEditor(const ui::OnboardingViewModel& viewModel);

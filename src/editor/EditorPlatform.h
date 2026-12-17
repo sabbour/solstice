@@ -48,6 +48,7 @@ struct EditorPlatform
     std::function<void(const std::string&)> openUrl;
     std::function<void()> openDeviceSettings;
     std::function<void()> openInstall;
+    std::function<void()> openRoliSetup;
     // Runs each time the editor shows SYNTH, ROUTING, or EFFECTS, before the page shows.
     std::function<void()> editorShown;
 };
