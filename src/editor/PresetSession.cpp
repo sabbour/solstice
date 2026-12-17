@@ -867,6 +867,16 @@ preset::PlanResult PresetSession::planExpressionPointRemove(
     return preset::planExpressionPointRemove(*document_, std::move(curve), point);
 }
 
+preset::PlanResult PresetSession::planExpressionPointCoef(
+    std::uint64_t revision, std::string curve, std::size_t point, std::string coef) const
+{
+    if (revision != revision_)
+        return blocked("stale-revision", "The edit belongs to another document.");
+    if (!editable())
+        return blocked("read-only", "The current preset is read-only.");
+    return preset::planExpressionPointCoef(*document_, std::move(curve), point, std::move(coef));
+}
+
 preset::PlanResult PresetSession::planKeytrackingPointAdd(
     std::uint64_t revision, std::size_t curve,
     std::string pitch, std::string amount) const

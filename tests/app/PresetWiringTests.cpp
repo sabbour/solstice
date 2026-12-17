@@ -1681,3 +1681,97 @@ TEST_CASE("a transfer function node move writes only the node values, and a stal
     CHECK(*session.document()->bytes() == after);
     CHECK(reloads == reloadsBefore + 1);
 }
+
+TEST_CASE("a route curve bend previews, commits as one undo step, and inner nodes add and remove")
+{
+    app::PresetSession session;
+    app::PresetHistory history;
+    auto editor = app::makeEditorViewState();
+    std::vector<std::shared_ptr<const preset::PresetDocument>> sent;
+    app::PresetWiring wiring(session, editor, std::make_unique<NativeEditorEngine>(sent));
+    REQUIRE(wiring.addConnection("LFO 1:0", "Filter 1:0", wiring.documentGeneration()).changed);
+    history.observe(session);
+    const auto index = session.document()->connections().size() - 1;
+    const auto last = session.document()->connections()[index].nodes.size() - 1;
+    const auto before = *session.document()->bytes();
+    const auto coef = [index](const preset::PresetDocument& document, std::size_t node)
+    {
+        const auto& value = document.connections()[index].nodes[node].coef;
+        return value ? value->value : std::string {};
+    };
+
+    // A Preview plays the bend and keeps the document. A Cancel plays the stored bytes again.
+    const auto sentBefore = sent.size();
+    CHECK(wiring.connectionBend(index, session.revision(), 0, 0.5, ui::ControlGesture::Preview).ok());
+    REQUIRE(sent.size() == sentBefore + 1);
+    CHECK(coef(*sent.back(), 0) == "0.5");
+    CHECK(*session.document()->bytes() == before);
+    CHECK(wiring.connectionBend(index, session.revision(), 0, 0.5, ui::ControlGesture::Cancel).ok());
+    REQUIRE(sent.size() == sentBefore + 2);
+    CHECK(*sent.back()->bytes() == before);
+
+    const auto bent = wiring.connectionBend(index, session.revision(), 0, 0.5, ui::ControlGesture::Commit);
+    REQUIRE(bent.ok());
+    REQUIRE(bent.changed);
+    history.observe(session);
+    CHECK(coef(*session.document(), 0) == "0.5");
+    REQUIRE(history.undo(session).ok);
+    CHECK(*session.document()->bytes() == before);
+    REQUIRE(history.redo(session).ok);
+    CHECK(coef(*session.document(), 0) == "0.5");
+
+    // The last node starts no segment, so it has no bend.
+    const auto bentBytes = *session.document()->bytes();
+    CHECK_FALSE(wiring.connectionBend(index, session.revision(), last, 0.5, ui::ControlGesture::Commit).ok());
+    CHECK(*session.document()->bytes() == bentBytes);
+
+    REQUIRE(wiring.connectionNodeAdd(index, session.revision(), 0.5, 0.25).changed);
+    auto nodes = session.document()->connections()[index].nodes;
+    REQUIRE(nodes.size() == last + 2);
+    CHECK(nodes[1].x.value == "0.5");
+    CHECK(nodes[1].y.value == "0.25");
+
+    // An end node stays. An inner node goes.
+    const auto added = *session.document()->bytes();
+    CHECK_FALSE(wiring.connectionNodeRemove(index, session.revision(), 0).ok());
+    CHECK(*session.document()->bytes() == added);
+    REQUIRE(wiring.connectionNodeRemove(index, session.revision(), 1).changed);
+    CHECK(session.document()->connections()[index].nodes.size() == last + 1);
+}
+
+TEST_CASE("an Expression curve bend writes the point coef and the editor trace comes from the synth evaluator")
+{
+    app::PresetSession session;
+    auto editor = app::makeEditorViewState();
+    std::vector<std::shared_ptr<const preset::PresetDocument>> sent;
+    app::PresetWiring wiring(session, editor, std::make_unique<NativeEditorEngine>(sent));
+    ui::NodeEvent node { "expression.STRIKE0", -1, ui::ControlGesture::Commit, { 0.5, 0.25 }, ui::NodeChange::Add };
+    REQUIRE(wiring.synth(node).changed);
+    const auto before = *session.document()->bytes();
+
+    node = { "expression.STRIKE0", 0, ui::ControlGesture::Preview, {}, ui::NodeChange::Bend, 0.5 };
+    CHECK(wiring.synth(node).ok());
+    CHECK(*session.document()->bytes() == before);
+    node.gesture = ui::ControlGesture::Commit;
+    REQUIRE(wiring.synth(node).changed);
+
+    const auto& curves = session.document()->expressionCurves();
+    const auto strike = std::find_if(curves.begin(), curves.end(), [](const auto& curve) { return curve.name == "STRIKE0"; });
+    REQUIRE(strike != curves.end());
+    REQUIRE(strike->points[0].coef);
+    CHECK(strike->points[0].coef->value == "0.5");
+
+    const auto& models = editor.synth.modulation.curves;
+    const auto model = std::find_if(models.begin(), models.end(), [](const auto& curve) { return curve.id == "expression.STRIKE0"; });
+    REQUIRE(model != models.end());
+    REQUIRE(model->bends.size() == 3);
+    CHECK(model->bends[0] == doctest::Approx(0.5));
+    CHECK(model->trace.size() > model->points.size());
+
+    // A bend of 0.5 gives t to the power 2, so the middle of a 0 to 1 segment is at 0.25.
+    const auto trace = editor::curveTrace({ { 0.0, 0.0 }, { 1.0, 1.0 } }, { 0.5, 0.0 });
+    const auto middle = std::find_if(trace.begin(), trace.end(), [](const auto& point) { return point.x == 0.5; });
+    REQUIRE(middle != trace.end());
+    CHECK(middle->y == doctest::Approx(0.25).epsilon(0.001));
+    CHECK(editor::curveTrace({ { 0.0, 0.0 }, { 1.0, 1.0 } }, { 0.0, 0.0 }).empty());
+}

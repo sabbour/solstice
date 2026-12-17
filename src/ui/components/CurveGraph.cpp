@@ -249,7 +249,8 @@ void CurveGraph::selectBend(int node)
 
 bool CurveGraph::hasBendHandle(int node) const noexcept
 {
-    return nodeAcceptsInput(node) && handlePoint(model_, node).has_value();
+    // The bend belongs to the segment, so a read-only end node keeps the bend handle of its segment.
+    return acceptsInput() && handlePoint(model_, node).has_value();
 }
 
 juce::Point<float> CurveGraph::bendHandlePosition(int node) const

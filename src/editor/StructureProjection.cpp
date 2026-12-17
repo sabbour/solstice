@@ -1,5 +1,7 @@
 #include "StructureProjection.h"
 
+#include "Modulation.h"
+
 #include <algorithm>
 #include <array>
 #include <map>
@@ -469,10 +471,14 @@ void projectExpression(const preset::PresetDocument& document, ui::SynthStructur
             model.dimension = dimension;
             model.instance = instance;
             for (const auto& point : found->points)
+            {
                 model.points.push_back({ expressionGraphValue(choice, point.x.value),
                                          expressionGraphValue(choice, point.y.value) });
+                model.bends.push_back(point.coef ? juce::jlimit(-1.0, 1.0, number(point.coef->value)) : 0.0);
+            }
             if (model.points.empty())
                 model.points = { { 0.0, 0.0 }, { 1.0, 1.0 } };
+            model.trace = curveTrace(model.points, model.bends);
             curves.push_back(std::move(model));
             choices.expression.push_back(choice);
         }
@@ -507,6 +513,38 @@ void projectEffectSettings(const preset::PresetDocument& document, ui::ControlVa
 double expressionGraphValue(const ExpressionChoice& choice, const std::string& token)
 {
     return juce::jlimit(0.0, 1.0, (number(token) - choice.minimum) / (choice.maximum - choice.minimum));
+}
+
+std::vector<ui::GraphPoint> curveTrace(const std::vector<ui::GraphPoint>& points, const std::vector<double>& bends)
+{
+    if (points.size() < 2 || points.size() > synth::maxCurvePoints
+        || std::none_of(bends.begin(), bends.end(), [](double bend) { return bend != 0.0; }))
+        return {};
+
+    std::array<synth::ModulationCurveInput, synth::maxCurvePoints> input {};
+    for (std::size_t index = 0; index < points.size(); ++index)
+        input[index] = { static_cast<float>(points[index].x), static_cast<float>(points[index].y),
+                         index + 1 < points.size() && index < bends.size() ? static_cast<float>(bends[index]) : 0.0F };
+    const auto compiled = synth::compileModulationCurve(input.data(), points.size());
+    if (compiled.error != synth::ModulationCurveError::None)
+        return {};
+
+    // The engine evaluator gives each sample, so the shown line is the line that the engine plays.
+    constexpr int pieces = 32;
+    std::vector<ui::GraphPoint> trace;
+    for (std::size_t index = 0; index + 1 < points.size(); ++index)
+    {
+        const auto& from = points[index];
+        const auto& to = points[index + 1];
+        trace.push_back(from);
+        for (auto piece = 1; to.x > from.x && piece < pieces; ++piece)
+        {
+            const auto x = from.x + (to.x - from.x) * piece / pieces;
+            trace.push_back({ x, static_cast<double>(synth::evaluateModulationCurve(compiled.curve, static_cast<float>(x))) });
+        }
+    }
+    trace.push_back(points.back());
+    return trace;
 }
 
 std::optional<std::string> routeSourceText(const ui::ModulationSourceId& source)
