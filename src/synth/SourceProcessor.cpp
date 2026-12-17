@@ -376,6 +376,9 @@ public:
         int slideOrigin = detail::defaultMpeSlide;
         bool slideOriginPending = false;
         MpeVoiceValues mpe;
+        int unison = 0;
+        float detune = 0.0F, spread = 0.0F, symmetry = 0.0F;
+        std::array<WavetableOscillator, maxUnison> oscillators {};
         std::array<double, maxUnison> phases {};
         std::array<WavetableRead, maxUnison> wavetableReads {};
         double phaseStep = 0.0;
@@ -501,7 +504,7 @@ public:
         config.normalizedAttack = bounded (config.normalizedAttack, 0.0F, 1.0F);
         config.normalizedDecay = bounded (config.normalizedDecay, 0.0F, 1.0F);
         config.normalizedRelease = bounded (config.normalizedRelease, 0.0F, 1.0F);
-        config.pitchSemitones = bounded (config.pitchSemitones, -49.0F, 49.0F);
+        config.pitchSemitones = bounded (config.pitchSemitones, -97.0F, 97.0F);
         config.coarseValue = bounded (config.coarseValue, -1.0F, 1.0F);
         config.wavetablePosition = bounded (config.wavetablePosition, 0.0F, 1.0F);
         config.wavetableSymmetry = bounded (config.wavetableSymmetry, -1.0F, 1.0F);
@@ -818,7 +821,8 @@ public:
             out.serial = voice.serial;
             out.note = voice.note;
             out.slide = voice.slideValue;
-            out.cutoffOffset = voice.cutoffOffset
+            out.cutoffOffsets[0] = routedValue (
+                RuntimeModulationDestination::Filter1Cutoff, 0, 0, noteValues[i], 0.0F)
                 + modulation.filter1Cutoff.offset (voice.strikeValue, envelope2)
                 + modulation.slideCutoff.offset (out.slide);
             out.resonanceOffset = voice.resonanceOffset;
@@ -833,6 +837,8 @@ public:
                 voice.filter2WaveshaperBiasOffset;
             out.filter2WaveshaperLevelOffset =
                 voice.filter2WaveshaperLevelOffset;
+            out.cutoffOffsets[1] = routedValue (
+                RuntimeModulationDestination::Filter2Cutoff, 0, 0, noteValues[i], 0.0F);
             out.left = frame.left;
             out.right = frame.right;
             for (std::size_t bus = 0; bus < out.outputGains.size(); ++bus)
@@ -999,6 +1005,15 @@ private:
         if (table == nullptr || table->waveformCount() == 0)
             return;
         cycleLength = table->cycleLength;
+        movingUnison = false;
+        for (std::size_t i = 0; i < config.noteModulationRouteCount; ++i)
+        {
+            const auto& route = config.noteModulationRoutes[i];
+            if (route.target == config.noteModulationTarget
+                && route.destination >= RuntimeModulationDestination::WavetableSymmetry
+                && route.destination <= RuntimeModulationDestination::WavetableStereoSpread)
+                movingUnison = true;
+        }
         movingPosition = config.sourceControl.strike.weight != 0.0F
             || config.sourceControl.envelope2.weight != 0.0F
             || std::any_of (
@@ -1066,21 +1081,6 @@ private:
             phaseSteps[static_cast<std::size_t> (note)] =
                 noteFrequency (note) * pitch / sampleRate;
 
-        const auto oscillatorCount = config.wavetableUnison;
-        const float oscillatorGain = oscillatorCount == 1 ? singleWavetableGain
-            : 1.0F / static_cast<float> (oscillatorCount);
-        for (int i = 0; i < oscillatorCount; ++i)
-        {
-            const auto offset = oscillatorCount == 1 ? 0.0F
-                : 2.0F * static_cast<float> (i) / static_cast<float> (oscillatorCount - 1) - 1.0F;
-            const auto stereoOffset = offset * config.wavetableStereoSpread;
-            wavetableOscillators[static_cast<std::size_t> (i)] = {
-                std::exp2 (offset * config.wavetableDetune * (30.0 / 1200.0)),
-                oscillatorGain * (1.0F - stereoOffset),
-                oscillatorGain * (1.0F + stereoOffset)
-            };
-        }
-
         updateGrains (config.grainRateHz, config.grainSizeSeconds);
         updateLevel (config.level);
 
@@ -1088,6 +1088,26 @@ private:
         {
             for (auto& voice : voices)
                 updateVoiceTiming (voice);
+        }
+    }
+
+    static void tuneOscillators (Voice& voice, int oscillatorCount, float detune, float spread) noexcept
+    {
+        if (voice.unison == oscillatorCount && voice.detune == detune && voice.spread == spread)
+            return;
+        voice.unison = oscillatorCount;
+        voice.detune = detune;
+        voice.spread = spread;
+        for (int i = 0; i < oscillatorCount; ++i)
+        {
+            const auto offset = oscillatorCount == 1 ? 0.0F
+                : 2.0F * static_cast<float> (i) / static_cast<float> (oscillatorCount - 1) - 1.0F;
+            const auto angle = (1.0 + offset * spread) * (pi / 4.0);
+            voice.oscillators[static_cast<std::size_t> (i)] = {
+                std::exp2 (offset * detune * (45.0 / 1200.0)),
+                singleWavetableGain * static_cast<float> (std::cos (angle)) / inverseSqrt2,
+                singleWavetableGain * static_cast<float> (std::sin (angle)) / inverseSqrt2
+            };
         }
     }
 
@@ -1147,17 +1167,11 @@ private:
             * pitch / sampleRate;
         if (! wavetableBands.empty())
         {
-            for (int i = 0; i < config.wavetableUnison; ++i)
+            for (int i = 0; i < voice.unison; ++i)
             {
                 const auto index = static_cast<std::size_t> (i);
-                const auto oscillatorOffset =
-                    config.wavetableUnison == 1 ? 0.0
-                    : 2.0 * static_cast<double> (i)
-                        / static_cast<double> (config.wavetableUnison - 1) - 1.0;
-                const auto pitchRatio = std::exp2 (
-                    oscillatorOffset * voice.wavetableDetune * (30.0 / 1200.0));
                 voice.wavetableReads[index] = selectWavetableBand (
-                    voice.phaseStep * pitchRatio);
+                    voice.phaseStep * voice.oscillators[index].pitchRatio);
             }
         }
         if (voice.sample != nullptr)
@@ -1248,6 +1262,11 @@ private:
 
         voice.strikeValue = transferCurveValue (config.mpe.curves.strike[0], voice.strikeInput);
         voice.slideValue = transferCurveValue (config.mpe.curves.slide[0], voice.mpe.slide);
+        if (config.source == SourceType::WavetableAsset)
+        {
+            voice.symmetry = config.wavetableSymmetry;
+            tuneOscillators (voice, config.wavetableUnison, config.wavetableDetune, config.wavetableStereoSpread);
+        }
         updateVoicePitch (voice);
         if (voice.envelopeStage == EnvelopeStage::Pluck)
         {
@@ -1508,10 +1527,12 @@ private:
         selected->sample = sample;
         selected->inPreset = inPreset;
         selected->routedAttack = routedAttack;
-        updateVoicePitch (*selected);
         if (config.source == SourceType::WavetableAsset)
-            for (int i = 1; i < config.wavetableUnison; ++i)
-                selected->phases[static_cast<std::size_t> (i)] = 0.25 * i / config.wavetableUnison;
+        {
+            voice.symmetry = config.wavetableSymmetry;
+            tuneOscillators (voice, config.wavetableUnison, config.wavetableDetune, config.wavetableStereoSpread);
+        }
+        updateVoicePitch (*selected);
         if (config.source == SourceType::Sampler && sample != nullptr)
         {
             selected->samplePosition = static_cast<double> (sample->start)
@@ -1820,7 +1841,9 @@ private:
                 || destination == RuntimeModulationDestination::GranularStereoWidth
                 || destination == RuntimeModulationDestination::GranularSamplerIndex
                 || destination == RuntimeModulationDestination::GranularDirection
-                || destination == RuntimeModulationDestination::SourceCoarse;
+                || destination == RuntimeModulationDestination::SourceCoarse
+                || (destination >= RuntimeModulationDestination::WavetablePosition
+                    && destination <= RuntimeModulationDestination::WavetableStereoSpread);
             if (route.destination != destination
                 || route.target != (sourceSpecific
                     ? config.noteModulationTarget : target)
@@ -1978,11 +2001,21 @@ private:
             routedValue (RuntimeModulationDestination::SourceCoarse, 0, 0,
                          values, config.coarseValue),
             -1.0F, 1.0F);
-        if (config.source == SourceType::WavetableAsset)
-            voice.wavetableDetune = std::clamp (
-                routedValue (RuntimeModulationDestination::WavetableDetune,
-                             0, 0, values, config.wavetableDetune),
-                0.0F, 1.0F);
+        if (config.source == SourceType::WavetableAsset && movingUnison)
+        {
+            const auto control = [&] (RuntimeModulationDestination dest, float base, float low = 0.0F)
+            {
+                return std::clamp (routedValue (dest, 0, 0, values, base), low, 1.0F);
+            };
+            using Dest = RuntimeModulationDestination;
+            voice.symmetry = control (Dest::WavetableSymmetry, config.wavetableSymmetry, -1.0F);
+            const auto unison = control (Dest::WavetableUnison, config.normalizedUnison);
+            voice.wavetableDetune =
+                control (Dest::WavetableDetune, config.wavetableDetune);
+            tuneOscillators (voice, 1 + static_cast<int> (std::round (9.0F * unison)),
+                voice.wavetableDetune,
+                control (Dest::WavetableStereoSpread, config.wavetableStereoSpread));
+        }
         updateVoicePitch (voice);
 
         const auto baseLevel = config.performance.normalizedLevel;
@@ -2503,19 +2536,14 @@ private:
                 ? selectCycles (config.wavetable->samples.data(), cycleLength, position)
                 : selectCycles (wavetableBands.data(), bandStride, position);
         }
-        for (int i = 0; i < config.wavetableUnison; ++i)
+        for (int i = 0; i < voice.unison; ++i)
         {
             const auto index = static_cast<std::size_t> (i);
-            const auto& oscillator = wavetableOscillators[index];
-            const auto offset = config.wavetableUnison == 1 ? 0.0
-                : 2.0 * static_cast<double> (i)
-                    / static_cast<double> (config.wavetableUnison - 1) - 1.0;
-            const auto pitchRatio = std::exp2 (
-                offset * voice.wavetableDetune * (30.0 / 1200.0));
+            const auto& oscillator = voice.oscillators[index];
             auto& phase = voice.phases[index];
             if (audible && pair.first != nullptr)
             {
-                const auto warped = phase + config.wavetableSymmetry * phase * (1.0 - phase);
+                const auto warped = phase + voice.symmetry * phase * (1.0 - phase);
                 const auto read = wavetableBands.empty() ? WavetableRead {} : voice.wavetableReads[index];
                 const auto sampleAt = [&] (const float* cycle)
                 {
@@ -2532,7 +2560,7 @@ private:
                 output.right += sample * oscillator.right;
             }
             // Round the accumulated phase before the wrap.
-            phase = static_cast<float> (phase + voice.phaseStep * pitchRatio);
+            phase = static_cast<float> (phase + voice.phaseStep * oscillator.pitchRatio);
             phase -= std::floor (phase);
         }
         return output;
@@ -2674,7 +2702,7 @@ private:
     bool movingPosition = false;
     std::size_t cycleLength = 0;
     std::vector<float> wavetableBands;
-    std::array<WavetableOscillator, maxUnison> wavetableOscillators {};
+    bool movingUnison = false;
     double grainRate = 0.0;
     double grainSpan = 0.0;
     float grainGain = 1.0F;

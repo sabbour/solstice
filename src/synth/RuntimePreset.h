@@ -332,7 +332,7 @@ private:
     std::array<std::array<float, 3>, 2> filterSendValues;
     FilterRouting filterRouting;
     SourceOutputModulation outputModulation;
-    WeightedCurve filter2Cutoff, envelope2Attack;
+    WeightedCurve envelope2Attack;
     struct EffectModulation
     {
         WeightedCurve speed, mix, decay, density, utilityGain;

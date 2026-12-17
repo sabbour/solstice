@@ -337,7 +337,8 @@ bool hasSend (const RuntimePreset& preset, std::size_t index, bool soloActive) n
     return false;
 }
 
-bool compileSource (RuntimeSource& source, const Parameters& parameters, std::size_t index)
+bool compileSource (RuntimeSource& source, const Parameters& parameters, std::size_t index,
+                    float presetSemitones)
 {
     const auto prefix = "Source " + std::to_string (index + 1) + " ";
     const auto raw = [&] (std::string_view field, double fallback = 0.0)
@@ -359,7 +360,7 @@ bool compileSource (RuntimeSource& source, const Parameters& parameters, std::si
     const auto fine = std::clamp (raw ("Fine"), -1.0, 1.0);
     source.fineCents = static_cast<float> (99.0 * fine * fine * fine);
     config.fineValue = static_cast<float> (fine);
-    config.pitchSemitones = source.coarseSemitones + 0.01F * source.fineCents;
+    config.pitchSemitones = presetSemitones + source.coarseSemitones + 0.01F * source.fineCents;
     config.pitchKeytracking = raw ("Pitch Keytracking Enabled", 1.0) > 0.5;
     config.pan = static_cast<float> (std::clamp (raw ("Pan"), -1.0, 1.0));
     config.performance.normalizedLevel = unit ("Level", index == 0 ? 0.659695 : 0.661516);
@@ -377,7 +378,8 @@ bool compileSource (RuntimeSource& source, const Parameters& parameters, std::si
         config.wavetablePosition = unit ("Wavetable Position", raw ("Oscillator Wavetable Position"));
         config.wavetableMorph = raw ("Wavetable Morph", 1.0) > 0.5;
         config.wavetableSymmetry = static_cast<float> (std::clamp (raw ("Wavetable Symmetry"), -1.0, 1.0));
-        config.wavetableUnison = static_cast<int> (std::round (9.0F * unit ("Wavetable Unison"))) + 1;
+        config.normalizedUnison = unit ("Wavetable Unison");
+        config.wavetableUnison = static_cast<int> (std::round (9.0F * config.normalizedUnison)) + 1;
         config.wavetableDetune = unit ("Wavetable Detune", 0.1);
         config.wavetableStereoSpread = unit ("Wavetable Stereo Spread");
     }
@@ -1741,10 +1743,16 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         }
     }
 
+    const auto tuning = [&] (const char* field, double limit)
+    {
+        return std::round (std::clamp (number (parameters, field, 0.0), -limit, limit));
+    };
+    const auto presetSemitones = static_cast<float> (12.0 * tuning ("Octave Shift", 3.0)
+        + tuning ("Transpose", 11.0) + 0.01 * tuning ("Fine Tune", 99.0));
     RuntimePresetResult result;
     for (std::size_t i = 0; i < runtime.sources.size(); ++i)
     {
-        if (! compileSource (runtime.sources[i], parameters, i))
+        if (! compileSource (runtime.sources[i], parameters, i, presetSemitones))
             result.diagnostics.push_back ({RuntimePresetError::UnsupportedSourceType, i + 1, {}});
         runtime.sources[i].config.filter = compileFilter (
             parameters, "Source " + std::to_string (i + 1) + " Filter ");
@@ -1864,6 +1872,10 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         const auto volume = slotDestination (connection.destination, ":0");
         const auto targetSource = slotDestination (connection.destination, ":1");
         const auto wavetable = slotDestination (connection.destination, ":4");
+        const auto symmetry = slotDestination (connection.destination, ":6");
+        const auto unison = slotDestination (connection.destination, ":7");
+        const auto detune = slotDestination (connection.destination, ":8");
+        const auto spread = slotDestination (connection.destination, ":9");
         const auto rate = slotDestination (connection.destination, ":15");
         const auto size = slotDestination (connection.destination, ":17");
         const auto tilt = slotDestination (connection.destination, ":18");
@@ -2161,11 +2173,6 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             destination = RuntimeModulationDestination::SourceLevel;
             target = *volume;
         }
-        else if (connection.source == "Macro:0" && connection.destination == "Filter 2:0")
-        {
-            source = RuntimeModulationSource::Macro1;
-            destination = RuntimeModulationDestination::Filter2Cutoff;
-        }
         else if (connection.source == "Macro:1" && (rate || size))
         {
             source = RuntimeModulationSource::Macro2;
@@ -2388,6 +2395,17 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             destination = RuntimeModulationDestination::SourceCoarse;
             target = *targetSource;
         }
+        else if (ampInput && (symmetry || unison || detune || spread))
+        {
+            source = ampInput->kind;
+            sourceTarget = ampInput->target;
+            target = symmetry.value_or (unison.value_or (detune.value_or (spread.value_or (0))));
+            destination = symmetry ? RuntimeModulationDestination::WavetableSymmetry
+                        : unison ? RuntimeModulationDestination::WavetableUnison
+                        : detune ? RuntimeModulationDestination::WavetableDetune
+                                 : RuntimeModulationDestination::WavetableStereoSpread;
+            baseSetting = runtime.sources[target].config.source != SourceType::WavetableAsset;
+        }
         else if (! (ampEnvelopeSource && (
                       ampOutput || connection.destination == "Amp Envelope:4"))
                  && (native || ampInput || ampEnvelopeSource)
@@ -2402,6 +2420,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                      || wavetable
                      || connection.destination == "Amp Envelope:4"
                      || connection.destination == "Filter 1:0"
+                     || connection.destination == "Filter 2:0"
                      || (filterResonance && *filterResonance == 0)
                      || (filterDrive && *filterDrive == 0)
                      || (filterDrive && *filterDrive == 1)
@@ -2482,6 +2501,8 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                     RuntimeModulationDestination::SourceFilterToneHpf;
                 target = *sourceFilterToneHpf;
             }
+            else if (connection.destination == "Filter 2:0")
+                destination = RuntimeModulationDestination::Filter2Cutoff;
             else if (volume)
             {
                 destination = RuntimeModulationDestination::SourceLevel;
@@ -3844,8 +3865,6 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
             outputModulation.strikeEnvelope2 = {modulation.curve, modulation.weight};
         else if (modulation.destination == RuntimeModulationDestination::Envelope2Attack)
             envelope2Attack = {modulation.curve, modulation.weight};
-        else if (modulation.destination == RuntimeModulationDestination::Filter2Cutoff)
-            filter2Cutoff = {modulation.curve, modulation.weight};
         else if (modulation.destination == RuntimeModulationDestination::Filter1Cutoff
                  && (modulation.source == RuntimeModulationSource::Envelope2
                      || ((modulation.source == RuntimeModulationSource::Slide
@@ -4227,7 +4246,6 @@ void PresetProcessor::processBlock (
     if (envelope2Attack.weight != 0.0F)
         outputModulation.envelope2.attackSeconds = envelope2Attack.attackSeconds (
             outputModulation.envelope2.normalizedAttack, performanceValues[2]);
-    const auto cutoff2 = filter2Cutoff.offset (performanceValues[0]);
     for (std::size_t i = 0; i < effectModulation.size(); ++i)
     {
         const auto& control = effectModulation[i];
@@ -4272,6 +4290,7 @@ void PresetProcessor::processBlock (
         float filter2CombFeedbackOffset = 0.0F;
         float filter2WaveshaperBiasOffset = 0.0F;
         float filter2WaveshaperLevelOffset = 0.0F;
+        std::array<float, 2> cutoffOffsets {};
         std::array<float, 5> left {}, right {};
         std::array<float, 3> gains {};
         std::array<float, 3> filter1SendOffsets {};
@@ -4591,6 +4610,7 @@ void PresetProcessor::processBlock (
                     input.filter2WaveshaperBiasOffset;
                 mix.filter2WaveshaperLevelOffset =
                     input.filter2WaveshaperLevelOffset;
+                mix.cutoffOffsets = input.cutoffOffsets;
                 mix.gains = input.outputGains;
                 mix.filter1SendOffsets = input.filter1SendOffsets;
                 for (std::size_t bus = 0; bus < mix.left.size(); ++bus)
@@ -4628,7 +4648,7 @@ void PresetProcessor::processBlock (
                 {
                     if (filterVoiceSerials[voice] != mix.serial)
                         lane->startNote (mix.note);
-                    lane->modulateCutoff (filter == 0 ? mix.cutoffOffset : cutoff2);
+                    lane->modulateCutoff (mix.cutoffOffsets[filter]);
                     if (filter == 0)
                     {
                         lane->modulateResonance (mix.resonanceOffset);

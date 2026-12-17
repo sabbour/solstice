@@ -36,11 +36,11 @@ Unknown bytes remain part of the saved preset, but they do not enter the runtime
 
 Each preset has six source slots. A source type can be Wavetable, Sampler, Noise, or Granular. Every type accepts the common source controls and the routes that the route index evidence supports.
 
-Mute removes a source from the direct mix. If an enabled, unmuted source is soloed, the direct mix includes only soloed sources. If Pitch Keytracking is off, Wavetable uses middle C and sample sources use the region root.
+Mute removes a source from the direct mix. If an enabled, unmuted source is soloed, the direct mix includes only soloed sources. If Pitch Keytracking is off, Wavetable uses middle C and sample sources use the region root. The played note still selects the region. The engine adds Octave Shift, Transpose and Fine Tune to each source's pitch before it applies Glide.
 
 The Wavetable source reads the exact `id` of its `WAVETABlE` slot. The built-in IDs are `sine`, `sawtooth`, `square`, `triangle`, `pulse`, `digital_4`, `digital_8`, `digital_9`, `digital_12`, `digital_19`, `digital_21`, and `digital_22`. Each selects a measured Solstice waveform without a catalog file. A 32-digit hexadecimal ID selects an installed wavetable by its exact identity. The exact legacy IDs `digital_1` and `digital_11` select the installed `Digital` wavetable. The older IDs `Analog - Pro-1 Hard Sync`, `Cyberentix`, and `Hard-to-Comb` select silent compatibility tables. The optional `name` never selects a table. Solstice does not trim IDs or change case.
 
-Both kinds of table use the same position, symmetry, unison, detune, stereo spread, and FM controls. A single oscillator scales the stored amplitude by `0.4960048` and rounds phase to single precision before it wraps. For 2,048-sample cycles, it blends between harmonic bands as pitch rises. Stored wavetable cycles keep their shape across Pulse Width settings.
+Both kinds of table use the same position, symmetry, unison, detune, stereo spread, and FM controls. Each oscillator scales the stored amplitude by `0.48768` and rounds phase to single precision before it wraps. For 2,048-sample cycles, it blends between harmonic bands as pitch rises. Stored wavetable cycles keep their shape across Pulse Width settings.
 
 The Sampler source reads its local sample set and applies start offset and level. The Granular source also reads a local sample set. It applies rate, position, grain size, tilt, shape, random depth, width, pitch, sampler index, scan rate, and direction. It measures grain size as a multiple of the interval between launches.
 
@@ -60,11 +60,13 @@ The engine applies the same source sends, filter sends, FX sends, Dry sends, and
 
 [Note and Multi-mod sources](MODULATION_SOURCES.md) defines Keytracking, Note On Randomise, Multi-mod and Note On Flip Flop playback. Each source shapes its value before the connection applies its own transfer curve.
 
-Source Level and Pan apply before the source filter. Each source send uses its stored value as a linear gain. The source filter affects direct sends and sends to the shared filters. A new voice starts with empty filter history.
+Source Level and Pan apply before the source filter. Wavefolder Drive adds 0 to 40 dB before the signal folds. With Drive at zero, the wavefolder has unity gain in its passband. Each source send uses its stored value as a linear gain. The source filter affects direct sends and sends to the shared filters. A new voice starts with empty filter history.
 
 Shared filters process the mix of source sends for each voice. When a filter is off, audio passes through it unchanged. In Serial, Filter 1 feeds Filter 2 and the result goes to Input 1. In Parallel, each filter feeds its own mixer input. In Summed, both filters feed Input 1. In Mixed, Filter 1 feeds Input 1 and adds its signal to Filter 2, which feeds Input 2.
 
 The shared filters accept all 15 types in the [filter table](FIELD_VALUES.md#filters-and-keytracking). Cutoff and Tone use the frequency ranges in that table. At full positive keytracking, each octave above MIDI note 60 doubles cutoff. Negative keytracking moves cutoff in the opposite direction. Tone applies its high-pass and low-pass filters before or after the main filter, as set by PRE or POST. Comb uses a delay of 0.5 to 50 ms.
+
+HP24 and LP24 use the measured gain curve for Drive. In a low-level wavetable test, HP24 at Drive `0.2012` increased RMS by a factor of `1.148`. LP24 at Drive `0.232` increased RMS by a factor of `1.244`. Each comparison uses the same filter at zero Drive.
 
 A modulation connection has an amount and an ordered transfer curve. The current source value moves through that curve. The amount moves the destination around its base value by the proven range for that destination. A destination knob shows its base value, the active movement span, and the current modulated value.
 
@@ -99,6 +101,8 @@ For a strike origin `s` and current value `x`, relative Slide is `+1` when `x = 
 Glide (`Glidetracking:0` to `Source N:1`) bends source pitch over a 48-semitone range. Strike 1 changes the level of the Amp Envelope (`Amp Envelope:4`) or Envelope 2 (`Envelope 2:4`). Each note starts its own Envelope 2. Envelope 2 uses unsynced ADS-R with a linear attack. At note-off, Envelope 2 starts its release from its current value. Its release does not stop the voice.
 
 Strike 1 and Envelope 2 can both move Filter 1 Cutoff (`Filter 1:0`), Wavetable Position (`Source N:4`), and Granular Grain Tilt (`Source N:18`). The engine applies the Strike expression curve before the route curve. It adds the weighted route values to the normalized base setting and limits the sum to 0 through 1. Cutoff then follows the logarithmic frequency scale. Each voice reads the current wavetable cycles or grain window without a change to other notes. If a preset omits Wavetable Position, the engine reads the older Oscillator Wavetable Position field.
+
+Filter 2 Cutoff combines the macro and note routes for each voice. Each note keeps its own Wavetable Symmetry, Unison, Detune and Stereo Spread. The engine adds the modulation to the stored Unison value before it rounds the result to an oscillator count. Oscillators start in phase. Each has the gain of one oscillator and uses equal-power pan. Detune moves the outer pair up to 45 cents from the center pitch. A change to the oscillator settings keeps the phase of each active oscillator.
 
 ### Route and Expression curves
 
@@ -257,7 +261,7 @@ The engine honors the preset voice mode, polyphony, portamento, and pitch rules.
 5. Effect routing and the 12 effect slots
 6. Preset Level and live master level
 
-The processor applies Preset Level after it mixes the effect lanes and Dry. The preset gain is the [Source Level curve](FIELD_VALUES.md#sources) times `10^0.3`. The live master level multiplies this gain. The native default master level is 1.0. Differential proof records the reference readback or an explicit unavailable state.
+The processor applies Preset Level after it mixes the effect lanes and Dry. The preset gain is the [Source Level curve](FIELD_VALUES.md#sources) times `10^0.3`. The live master level multiplies this gain. With no stored value, the native master starts at unity gain (normalized position `0.66048354`). Position `1.0` doubles the amplitude. Differential proof records the reference readback or an explicit unavailable state.
 
 The effect chain accepts the effect types that the preset schema defines. It uses the stored slot order, power state, settings, and routes. An unsupported effect returns a compile error instead of a silent omission.
 

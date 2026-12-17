@@ -151,7 +151,7 @@ struct SourceProcessorConfig
     const DecodedWavetable* wavetable = nullptr;
     const SampleRegion* sampleRegions = nullptr;
     std::size_t sampleRegionCount = 0;
-    float pitchSemitones = 0.0F; // -49 to 49.
+    float pitchSemitones = 0.0F; // Source and preset tuning combined, -97 to 97.
     float coarseValue = 0.0F; // Stored Coarse value from -1 to 1.
     float fineValue = 0.0F; // Stored Fine value from -1 to 1.
     float wavetablePosition = 0.0F; // First to last cycle (0 to 1).
@@ -181,7 +181,8 @@ struct SourceProcessorConfig
     bool pitchKeytracking = true; // False uses middle C or the sample region root note.
     float wavetableSymmetry = 0.0F; // Phase warp (-1 to 1).
     int wavetableUnison = 1; // Oscillators per note (1 to 10).
-    float wavetableDetune = 0.1F; // From no detune to 30 cents from center (0 to 1).
+    float normalizedUnison = 0.0F; // Apply modulation before rounding the stored value to voices.
+    float wavetableDetune = 0.1F; // From no detune to 45 cents from center (0 to 1).
     float wavetableStereoSpread = 0.0F; // From mono to full stereo spread (0 to 1).
     float grainStartRandomDepth = 0.0F; // Start position variation (0 to 1).
     float granularSamplerIndex = 0.0F; // Normalized region index (0 to 1).
@@ -276,6 +277,7 @@ struct SourceVoiceFrame
     float filter2CombFeedbackOffset = 0.0F;
     float filter2WaveshaperBiasOffset = 0.0F;
     float filter2WaveshaperLevelOffset = 0.0F;
+    std::array<float, 2> cutoffOffsets {};
     float slide = 0.0F;
     std::array<float, 3> outputGains {};
     std::array<float, 5> sourceSendOffsets {};
