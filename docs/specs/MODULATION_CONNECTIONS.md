@@ -70,6 +70,14 @@ An empty slot cannot substitute zero for its source. A constant curve can return
 
 An inactive destination keeps its identity. For example, `Effect 1:13` still names Chorus Depth after a switch to Bitcrusher. An old `PARAM` record does not activate that destination. The [type change exports](../../test-data/equator2-2.0.11/evidence/mpe-init-dangling-routes/README.md) also show this behavior for Empty and for Wavetable Position on Noise.
 
+### Show one route in every view
+
+The [matrix inspector](EDITOR_UI.md#inspect-routes-in-mod-matrix), `MOD PANELS` source pop-ups, destination pop-ups and knob rings read the same ordered connections. The matrix groups by the stored source ID in order of first appearance. Each group keeps the document order of its routes. Filtering, collapsing and scrolling never change the order of evaluation or the original route numbers in errors.
+
+`No Modulation` and `No Destination` in the add row mean that the user has not chosen both ends. The draft has no route number and takes no slot. An inherited empty slot still counts toward the limit. Never fill it from a draft or offer it as a live pair.
+
+During an amount or curve drag, each view shows the same preview for that pair. The native player applies the preview at the next audio block to held notes. Release commits one change. Keep the preview until the accepted revision replaces it. Cancel restores the previous value. A rejected preview names the pair and restores the accepted sound. A later response for an older revision cannot replace a newer edit.
+
 ### Apply the curve and amount
 
 Every stored connection counts toward the limit of 128. The engine rejects a duplicate ordered pair, including a second empty slot with the same IDs. The signed `weight` must fit a finite runtime float. The [import grammar](PRESET_FORMAT.md#stored-numbers) permits an exponent on a weight. Nodes and replacement values use decimal text. The coefficient range does not restrict the amount.
@@ -180,6 +188,7 @@ The engine prepares the entire candidate and resolves required assets before the
 5. All five older formats preserve both placeholder forms alongside a live Glide route. Removing the placeholders leaves both channels identical. Reopen as `2.0.11`, a bad opposite role, duplicate pairs, route 129 and malformed curves each produce the specified failure. Unrelated edits and undo preserve every unowned byte.
 6. The [installed tests](../../tests/host/LocalPresetTests.cpp) render both MPE and Standard variants at 48 kHz for 94 stereo blocks of 512 frames. Hunter Killer gives finite nonzero RMS and identical RMS and sample hash without placeholders. Trigger Happy and Amazon Gold Texture give finite RMS above `0.0001`. Trigger Happy route 38 targets Bitcrusher Tone on Simple Delay. The generated Filter 1 case measures the audible bend instead.
 7. Each new playback claim needs a fixed-MIDI [Equator2 comparison](../design/differential-parity.md#slice-e-modulation-and-mpe). The record gives the pair, slot type, curve, amount, input timeline, destination movement, control, repeat variation and audio metric. Missing assets, skipped renders and unchanged base settings earn no live credit. Presets and audio stay local.
+8. Filter two interleaved sources to a common destination. A negative amount on the second match changes only that pair. A curve preview reaches a held note without a second attack. Cancel restores the original value. Commit, undo and redo give the same value in both editors and preserve the evaluation order.
 
 ## Delivery
 

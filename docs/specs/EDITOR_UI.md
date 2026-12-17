@@ -273,10 +273,10 @@ One lower workspace stays under `SYNTH`, `ROUTING`, and `EFFECTS`. It keeps the 
 | Section | Controls in order | Types and actions |
 | --- | --- | --- |
 | `MACROS` | Reset icon, `Macro 1`, `Macro 2`, `Macro 3`, `Macro X`, X/Y pad, `Macro Y`, fader/dial icon | Reset the macros with the icon. Drag a knob or the pad handle to play the sound. The last icon switches between fader and dial layouts. |
-| Modulation tabs | `MOD PANELS`, `MOD MATRIX` | Click to switch the center area between expression curves and connections. |
+| Modulation tabs | `MOD PANELS`, `MOD MATRIX` | Switch the first row between the source panels and the [route inspector](#inspect-routes-in-mod-matrix). |
 | `MOD PANELS` header | `MPE`, `STANDARD`, gear icon, expand icon | Switch the source set for the five expression curves. Open note settings with the gear. Open a larger view with the expand icon. |
 | Expression curves | `STRIKE`, `GLIDE`, `SLIDE`, `PRESS`, `LIFT` | Each curve has a source dot, load icon, save icon, a selector with four squares, and a graph. Each gesture stores four curves. Click a square to show one of them. A square without a stored curve is disabled. In `Standard`, only Curve 1 is available, and it shows the empty state. Drag an inner point between its neighbours. The first and last points stay in place. Double-click the graph to add a point, and press Delete to remove the selected inner point. |
-| `MOD MATRIX` | Source, destination, amount, curve, and `DELETE` for each connection. `ADD NEW CONNECTION` after the rows. | Choose both ends of a new route. Remove an existing route with `DELETE`. The matrix and the destination pop-up show the same connections. |
+| `MOD MATRIX` | Search, `SOURCE`, `TRANSFER FUNCTION`, `DESTINATION`, `AMOUNT`, `DELETE` and the add row. | Expand a source to inspect its routes. Use `Edit` to open the [transfer card](#open-the-transfer-function-card). |
 | Math and Random tabs | `MATH 1`, `MATH 2`, `MATH 3`, `MATH 4`, `RANDOM` | Click a tab to show its controls. The dot identifies a modulation source. |
 | Math controls | Operation selector, `Source 1`, `Source 2`, `Scale Factor` | Choose the operation, such as `Add`. Turn the three knobs to set the two inputs and the output scale. |
 | Random controls | `RANDOM 1`, `RANDOM 2`, `RANDOM 3`, `RANDOM 4`, `FLIP FLOP` | Each source has a source dot and a polarity selector. The choices are `Bipolar` and `Unipolar`. |
@@ -395,13 +395,54 @@ Right-click a modulation target knob or use its keyboard context action to open 
 | Column or action | Type | Action |
 | --- | --- | --- |
 | Modulation source | Selector with category submenus | Choose the source for this connection. In the empty row, the choice only arms `ADD NEW CONNECTION`. |
+| `TRANSFER FUNCTION` | Preview and `Edit` | Open the shared transfer function card for this route. |
 | Destination | Read-only name | Show the target knob for all rows. |
 | Amount | Knob or slider | Drag to set the modulation depth. |
 | `DELETE` | Button | Remove the connection. |
 
-Click `X` or press Escape to close the pop-up and return focus to the knob. After removal, focus moves to the next row or to the source selector of the empty row if no row follows. The pop-up, `MOD MATRIX`, and destination ring update from the same committed route list.
+Click `X` or press Escape to close the pop-up and return focus to the knob. Escape closes an open transfer card before the pop-up. After removal, focus moves to the next row or to the source selector of the empty row if no row follows. The pop-up, `MOD MATRIX`, and destination ring update from the same committed route list.
 
-In the app, the pop-up reads the connections of the open preset. `preset::routeDestinationField` maps each proven route destination to the setting ID of its knob. It covers the sources, filters, effects, envelopes, LFOs, Math, Multi-mod, and the mixer and routing gains. A destination with no proven index shows no row. The pop-up shows the amount as the stored weight times 100, the same as the Equator2 MOD MATRIX AMOUNT. For Source Coarse, Fine, Pan, and Symmetry, Comb Mix, Comb Feedback, EQ Gain, and Utility Pan, it shows half of that value, because Equator2 does. An amount change writes the weight back with the same scale, so a half-scale destination stores a weight from -2 to 2. The pop-up, the MOD MATRIX, and the destination rings read the same document connections, so a change in one view shows in all three. In an editable preset, `ADD NEW CONNECTION` adds the route with amount 50 through the [structural route plan](../design/structural-editing.md). If the preset has that source and destination already, the app writes nothing and gives the focus to the amount of the route that exists. A new `SOURCE` choice replaces the route and keeps its amount. `DELETE` removes the route. A ring drag with an active source adds the route or changes its amount. `ADD NEW CONNECTION` in the MOD MATRIX adds the first free route of the source and destination lists, and the row selectors then change it. A target that has no proven route destination keeps the source selectors and `ADD NEW CONNECTION` disabled, and their tooltip gives the reason. In a read-only preset, all of these controls and the amount sliders are disabled.
+In the app, the pop-up reads the connections of the open preset. `preset::routeDestinationField` maps each proven route destination to the setting ID of its knob. It covers the sources, filters, effects, envelopes, LFOs, Math, Multi-mod, and the mixer and routing gains. A destination with no proven index shows no row. The pop-up shows the amount as the stored weight times 100, the same as the Equator2 MOD MATRIX AMOUNT. For Source Coarse, Fine, Pan, and Symmetry, Comb Mix, Comb Feedback, EQ Gain, and Utility Pan, it shows half of that value, because Equator2 does. An amount change writes the weight back with the same scale, so a half-scale destination stores a weight from -2 to 2. The pop-up, the MOD MATRIX, and the destination rings read the same document connections, so a change in one view shows in all three. In an editable preset, `ADD NEW CONNECTION` adds the route with amount 50 through the [structural route plan](../design/structural-editing.md). If the preset has that source and destination already, the app writes nothing and gives the focus to the amount of the route that exists. A new `SOURCE` choice replaces the route and keeps its amount. `DELETE` removes the route. A ring drag with an active source adds the route or changes its amount. A target that has no proven route destination keeps the source selectors and `ADD NEW CONNECTION` disabled, and their tooltip gives the reason. In a read-only preset, all of these controls and the amount sliders are disabled.
+
+### Inspect routes in MOD MATRIX
+
+`MOD MATRIX` shows a flat, searchable list across the first row of the lower workspace. It replaces Macros, the Expression panels and Math while you inspect connections. The upper page and piano stay available. The desktop application and Solstice VST3 use this same view.
+
+The `SOURCE` column shows a disclosure button and source name once per group, for example `Amp Envelope`, `LFO 1` or `LFO 2`. Expand a source to show one line per route. Collapse it to hide its lines without muting them. Blank space between controls has no action. A focused control identifies its route. There is no separate row selection or drag to reorder routes.
+
+Search matches any part of a source or destination name and ignores case. A source match reveals its routes. A destination match reveals the matching lines under their sources. Search temporarily expands matching groups. Clear the query to restore the previous groups and scroll position. An empty result shows `No matching connections` and keeps the add controls available.
+
+| Column | Action |
+| --- | --- |
+| `TRANSFER FUNCTION` | The preview shows the actual curve, including bends and steps. `Edit` opens the card for this connection. |
+| `DESTINATION` | Choose a group and a control, such as `Filter 1` and `Cutoff`. A replacement affects one route and keeps its stored weight. |
+| `AMOUNT` | Drag the bipolar slider or use the arrow keys. Its signed value, the destination ring and the pop-up use the same scale. Zero keeps the route. |
+| `DELETE` | Remove this connection. Focus moves to the next visible route or the add row. An unsafe removal stays disabled with a reason. |
+
+The last row starts at `No Modulation` and `No Destination`. Choose a source and a destination in either order. `ADD NEW CONNECTION` stays disabled until the pair is valid. Activate it to add a straight curve at +50%. Clear the draft, reveal the resulting route and focus its amount. If a filter hides the result, clear the search and expand the group. A duplicate reveals the existing amount without changing it.
+
+Switching to `MOD PANELS` restores the selected source tabs, active source, MPE or Standard mode and Expression lanes. Inspecting a group never arms a source for ring edits. Returning to `MOD MATRIX` restores the search, collapsed groups, draft, scroll position and focused route control. Changes from either view, pop-ups, rings, undo and redo update the [same connections](MODULATION_CONNECTIONS.md#show-one-route-in-every-view). A new preset clears the old route selection and draft.
+
+### Open the transfer function card
+
+`Edit` opens one card over the matrix rows. Its title reads `TRANSFER FUNCTION` followed by the destination name. Keep the source, destination and signed amount visible with the [two-dimensional graph](#edit-a-transfer-curve). Show the endpoint handles, interior points and segment handles. The source and destination pop-ups use the same card inside their own frame. Only the owning view changes.
+
+`Reset curve` restores the straight identity line for this route in one undo step. A handle reset changes just one bend. `Copy curve` copies the ordered points and bends without the endpoints of the connection or its amount. Read-only routes allow inspection and copying. Disable changes that would discard unknown data. The reference shows file-action icons. Label them `Export curve` and `Import curve` and keep them disabled with an explanation until Solstice supports separate curve files.
+
+Collapse, close `X` or a second `Edit` returns to the same route and restores focus to `Edit`. Escape first dismisses a menu or cancels a drag. Otherwise it closes the card. Closing the card or switching views cancels an unfinished gesture. If you switch views with the card open, restore it on return for the same visible route. If the route disappeared, close the card and focus the next visible route or the add row.
+
+Use Left and Right on the modulation tabs. Tab and Shift+Tab visit search, group buttons, visible route controls and the draft in reading order. Enter or Space activates a button. Left collapses a group and Right expands it. Keep focused controls in view. While the card is open, skip covered controls.
+
+Opening the card focuses the graph. Tab through points and bend handles in curve order, then through the toolbar. On a bend handle, Up and Down change the bend and Home resets it. Announce each point's input and output and each handle's bend value.
+
+Announce group names, counts and expanded state. Include both endpoint names in the accessible names of repeated controls, for example `LFO 1 to Filter 1 Cutoff, Edit`. Announce signed values, search result counts, disabled reasons and errors. While you type in search or edit a point, Delete cannot remove a connection.
+
+#### Matrix acceptance
+
+1. In both editors, interleave Amp Envelope, LFO 1 and LFO 2 routes. Search for `cutoff`, collapse a group after clearing search and switch views twice. The visible routes, focus and Expression lane return. No preset edit or sound change occurs.
+2. Choose only one draft endpoint. Add stays disabled. Complete the pair and add it twice. One route appears. Change its amount from a pop-up and verify the matrix, ring and held sound. Undo from `MOD PANELS` and return to the route.
+3. Open the second matching curve by keyboard. Check its title, source, destination and signed amount. Cancel a drag, reset the curve, undo and close. Focus returns to that route. Delete the route in another view and confirm that the card never opens on its neighbor.
+4. In a read-only preset, inspect and copy the curve. Check the spoken control names, disabled reasons and group state. No operation changes the preset bytes.
 
 ### Source connections pop-up
 
@@ -409,9 +450,9 @@ Right-click an envelope, LFO, Multi-mod, or Math tab in the lower workspace, or 
 
 The card uses the same frame, title row, and close icon as the knob pop-up. The title is the source name, such as `Amp Envelope` or `Multi-mod 1`. The header names the `TRANSFER FUNCTION`, `DESTINATION`, and `AMOUNT` columns. Each route from the source in the open preset gets one row: a small preview of its transfer function, `Edit`, a destination selector, an amount slider, and `DELETE`. The destination selector shows the group and the control, such as `Filter 1 - Cutoff`. It opens a menu of groups, such as `Filter 1`, `FX Routing`, or `Output Routing`, and each group opens a submenu of its controls. The groups and controls come from the same proven destination list as the knob pop-up, so the pop-up offers only destinations that Solstice can write.
 
-`Edit` opens a graph of the transfer function below the rows, with the caption `TRANSFER FUNCTION - ` and the destination name. A second click on `Edit` closes it. A drag moves one node. The end nodes move only up and down, and an inner node stays between its neighbors. The release writes the node through the route node plans, so one drag is one undo step. The empty row has a `No Destination` selector and `ADD NEW CONNECTION`. The button stays disabled until a destination is chosen. A click adds the route from the source at amount 50.
+`Edit` opens the [transfer function card](#open-the-transfer-function-card) for that route. The empty row has a `No Destination` selector and `ADD NEW CONNECTION`. The button stays disabled until a destination is chosen. A click adds the route from the source at amount 50.
 
-All edits use the same writers as the knob pop-up: a new destination replaces the route and keeps its weight, the new route starts with the default transfer function, `DELETE` removes it, and an amount change writes its weight. The pop-up reads the document after each edit, so a saved and opened preset shows the same rows. In a read-only preset, the selectors, `Edit` graph, amount sliders, and buttons are disabled.
+All edits use the same writers as the knob pop-up: a new destination replaces the route and keeps its weight, the new route starts with the default transfer function, `DELETE` removes it, and an amount change writes its weight. The pop-up reads the document after each edit, so a saved and opened preset shows the same rows. In a read-only preset, the selectors, amount sliders and edit actions stay disabled. `Edit` opens the graph for inspection.
 
 ### Connect an MPE gesture
 
@@ -432,7 +473,7 @@ The bottom row starts at `No Destination`. A choice prepares a new connection wi
 
 Click a button or selector to activate it. Enter or Space gives the same action. Arrow keys move through selector choices and Enter accepts a choice. Tab and Shift+Tab cycle within the modal. The row viewport scrolls with the wheel or scrollbar and brings the focused control into view. Five or more live rows remain accessible with the graph open.
 
-Escape cancels a drag or dismisses an open menu first. Otherwise Escape, the close `X` or a click outside the card closes the modal and restores focus to the gesture. Closing discards an uncommitted choice. Read-only presets keep the rows visible and disable edits.
+Escape cancels a drag or dismisses an open menu first. It then closes the transfer card before the modal. With the rows visible, Escape, the close `X` or a click outside the modal restores focus to the gesture. Closing discards an uncommitted choice. Read-only presets keep the rows visible and disable edits.
 
 After a commit, the modal, `MOD MATRIX` and destination ring show the same connection. The held sound changes at the next audio block after the engine accepts the edit. A failed edit names the affected connection and leaves the accepted sound active. [Preset editing](PRESET_EDITING.md#change-the-preset-structure) defines the write and undo rules.
 
@@ -1034,12 +1075,15 @@ These rows apply under `SYNTH`, `ROUTING`, and `EFFECTS`. A normal fixture uses 
 | Lower workspace | Expression | Modulation/Expression curves | Center | 1–5 | Curve 3 | Square selector button |
 | Lower workspace | Expression | Modulation/Expression curves | Center | 1–5 | Curve 4 | Square selector button |
 | Lower workspace | Expression | Modulation/Expression curves | Center | 1–5 | Expression curve | Editable graph |
-| Lower workspace | Matrix | Modulation/Matrix | Center | Each connection | `SOURCE` | Selector |
+| Lower workspace | Matrix | Modulation/Matrix | Center | — | Search connections | Search field |
+| Lower workspace | Matrix | Modulation/Matrix | Center | Each group | `SOURCE` | Disclosure button |
+| Lower workspace | Matrix | Modulation/Matrix | Center | Each connection | `TRANSFER FUNCTION` | Curve preview and `Edit` button |
 | Lower workspace | Matrix | Modulation/Matrix | Center | Each connection | `DESTINATION` | Selector |
 | Lower workspace | Matrix | Modulation/Matrix | Center | Each connection | `AMOUNT` | Bipolar slider |
-| Lower workspace | Matrix | Modulation/Matrix | Center | Each connection | `CURVE` | Curve selector |
 | Lower workspace | Matrix | Modulation/Matrix | Center | Each connection | `DELETE` | Button |
+| Lower workspace | Matrix | Modulation/Add connection | Center | — | `No Modulation`, `No Destination` | Selectors |
 | Lower workspace | Matrix | Modulation/Add connection | Center | — | `ADD NEW CONNECTION` | Button |
+| Lower workspace | Matrix | Modulation/Transfer function | Center | Open route | Transfer function | Graph, Reset, Copy, Export, Import, Collapse and Close |
 | Lower workspace | Normal | Math and Random/Tabs | Right | — | `MATH 1` | Source tab |
 | Lower workspace | Normal | Math and Random/Tabs | Right | — | `MATH 2` | Source tab |
 | Lower workspace | Normal | Math and Random/Tabs | Right | — | `MATH 3` | Source tab |
