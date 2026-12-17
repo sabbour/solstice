@@ -288,7 +288,7 @@ The global fields control tuning, voice mode, glide, and the preset output level
 | `Modulation Legacy Mode` | Enum `0..1` | 1 | 1 | Off, On |
 | `Slide Absolute To Relative Mode Enabled` | Enum `0..1` | 1 | 1 | Absolute, Relative |
 
-In `init MPE`, Modulation Legacy Mode is Off instead of On. The VST3 readback test set the state version to `2.0.01`, `2.0.02`, and `2.0.16`. The first state read back On; the other two read back Off. Their render RMS values were all `0.06989`. The comparison between the `2.0.16` and `2.0.01` states had a difference RMS of `0`.
+In `init MPE`, Modulation Legacy Mode is Off instead of On. The VST3 readback test set the state version to `2.0.01`, `2.0.02`, and `2.0.16`. The first state read back On; the other two read back Off. Their render RMS values were all `0.06989`. The comparison between the `2.0.16` and `2.0.01` states had a difference RMS of `0`. A direct Off and On proof with an active `Amp Envelope:0` to `Filter 1:0` route also stays inaudible. The field remains read-only and has a documented non-audible exclusion.
 
 ## Open facts
 

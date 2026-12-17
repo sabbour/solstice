@@ -2165,9 +2165,11 @@
         "rawMax": 1.0
       },
       "enum": null,
-      "owned": false,
-      "evidence": [],
-      "editability": "read-only",
+      "owned": true,
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json"
+      ],
+      "editability": "editable",
       "displayTransform": {
         "formula": "linear",
         "parameters": {
@@ -2175,11 +2177,11 @@
         }
       },
       "dependencies": [],
-      "writer": null,
+      "writer": "replace-param-value",
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "unit": "%",
       "rangeTokens": {
@@ -2187,7 +2189,7 @@
         "rawMax": "1.0"
       },
       "default": "0.25",
-      "editProof": null
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Enabled",
@@ -2375,9 +2377,11 @@
         "rawMax": 1.0
       },
       "enum": null,
-      "owned": false,
-      "evidence": [],
-      "editability": "read-only",
+      "owned": true,
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json"
+      ],
+      "editability": "editable",
       "displayTransform": {
         "formula": "linear",
         "parameters": {
@@ -2385,11 +2389,11 @@
         }
       },
       "dependencies": [],
-      "writer": null,
+      "writer": "replace-param-value",
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "unit": "%",
       "rangeTokens": {
@@ -2397,7 +2401,7 @@
         "rawMax": "1.0"
       },
       "default": "0.25",
-      "editProof": null
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Enabled",
@@ -6972,9 +6976,11 @@
         "rawMax": 1.0
       },
       "enum": null,
-      "owned": false,
-      "evidence": [],
-      "editability": "read-only",
+      "owned": true,
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json"
+      ],
+      "editability": "editable",
       "displayTransform": {
         "formula": "gainDb",
         "parameters": {
@@ -6983,11 +6989,11 @@
         }
       },
       "dependencies": [],
-      "writer": null,
+      "writer": "replace-param-value",
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "unit": "dB",
       "rangeTokens": {
@@ -6995,7 +7001,7 @@
         "rawMax": "1.0"
       },
       "default": "0",
-      "editProof": null
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 to Filter 1 Mixer Gain",
@@ -8583,7 +8589,9 @@
         }
       ],
       "owned": false,
-      "evidence": [],
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json"
+      ],
       "editability": "read-only",
       "displayTransform": {
         "formula": "choice",
@@ -8594,11 +8602,11 @@
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "step": 1.0,
       "default": "0",
-      "editProof": null
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 5 Sampler Normalisation Gain",
@@ -8616,7 +8624,9 @@
         }
       ],
       "owned": false,
-      "evidence": [],
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json"
+      ],
       "editability": "read-only",
       "displayTransform": {
         "formula": "choice",
@@ -8627,11 +8637,11 @@
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "step": 1.0,
       "default": "0",
-      "editProof": null
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Wavetable Detune",
@@ -9547,7 +9557,7 @@
       "hostEvidence": {
         "equator2": true,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "rangeTokens": {
         "rawMin": "0.0",
@@ -9628,7 +9638,7 @@
       "hostEvidence": {
         "equator2": true,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "rangeTokens": {
         "rawMin": "0.0",
@@ -9649,9 +9659,11 @@
         "rawMax": 1.0
       },
       "enum": null,
-      "owned": false,
-      "evidence": [],
-      "editability": "read-only",
+      "owned": true,
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json"
+      ],
+      "editability": "editable",
       "displayTransform": {
         "formula": "linear",
         "parameters": {
@@ -9660,11 +9672,11 @@
         }
       },
       "dependencies": [],
-      "writer": null,
+      "writer": "replace-param-value",
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "unit": "steps",
       "rangeTokens": {
@@ -9672,7 +9684,7 @@
         "rawMax": "1.0"
       },
       "default": "0.25",
-      "editProof": null
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Math 2 Quantise Resolution",
@@ -9683,9 +9695,11 @@
         "rawMax": 1.0
       },
       "enum": null,
-      "owned": false,
-      "evidence": [],
-      "editability": "read-only",
+      "owned": true,
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json"
+      ],
+      "editability": "editable",
       "displayTransform": {
         "formula": "linear",
         "parameters": {
@@ -9694,11 +9708,11 @@
         }
       },
       "dependencies": [],
-      "writer": null,
+      "writer": "replace-param-value",
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "unit": "steps",
       "rangeTokens": {
@@ -9706,7 +9720,7 @@
         "rawMax": "1.0"
       },
       "default": "0.25",
-      "editProof": null
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Math 3 Quantise Resolution",
@@ -9717,9 +9731,11 @@
         "rawMax": 1.0
       },
       "enum": null,
-      "owned": false,
-      "evidence": [],
-      "editability": "read-only",
+      "owned": true,
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json"
+      ],
+      "editability": "editable",
       "displayTransform": {
         "formula": "linear",
         "parameters": {
@@ -9728,11 +9744,11 @@
         }
       },
       "dependencies": [],
-      "writer": null,
+      "writer": "replace-param-value",
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "unit": "steps",
       "rangeTokens": {
@@ -9740,7 +9756,7 @@
         "rawMax": "1.0"
       },
       "default": "0.25",
-      "editProof": null
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Math 4 Quantise Resolution",
@@ -9751,9 +9767,11 @@
         "rawMax": 1.0
       },
       "enum": null,
-      "owned": false,
-      "evidence": [],
-      "editability": "read-only",
+      "owned": true,
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json"
+      ],
+      "editability": "editable",
       "displayTransform": {
         "formula": "linear",
         "parameters": {
@@ -9762,11 +9780,11 @@
         }
       },
       "dependencies": [],
-      "writer": null,
+      "writer": "replace-param-value",
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "unit": "steps",
       "rangeTokens": {
@@ -9774,7 +9792,7 @@
         "rawMax": "1.0"
       },
       "default": "0.25",
-      "editProof": null
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Filter 1 Keytracking",
@@ -10188,23 +10206,25 @@
           "label": "Average"
         }
       ],
-      "owned": false,
-      "evidence": [],
-      "editability": "read-only",
+      "owned": true,
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json"
+      ],
+      "editability": "editable",
       "displayTransform": {
         "formula": "choice",
         "parameters": {}
       },
       "dependencies": [],
-      "writer": null,
+      "writer": "replace-param-value",
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "step": 1.0,
       "default": "0",
-      "editProof": null
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Voice Mode",
@@ -14318,7 +14338,9 @@
         }
       ],
       "owned": false,
-      "evidence": [],
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json"
+      ],
       "editability": "read-only",
       "displayTransform": {
         "formula": "choice",
@@ -14329,11 +14351,11 @@
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "step": 1.0,
       "default": "0",
-      "editProof": null
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Granular Rate",
@@ -14345,7 +14367,9 @@
       },
       "enum": null,
       "owned": false,
-      "evidence": [],
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json"
+      ],
       "editability": "read-only",
       "displayTransform": {
         "formula": "raw",
@@ -14356,14 +14380,14 @@
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "rangeTokens": {
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
       "default": null,
-      "editProof": null
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Granular Position",
@@ -14375,7 +14399,9 @@
       },
       "enum": null,
       "owned": false,
-      "evidence": [],
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json"
+      ],
       "editability": "read-only",
       "displayTransform": {
         "formula": "linear",
@@ -14388,7 +14414,7 @@
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "unit": "%",
       "rangeTokens": {
@@ -14396,7 +14422,7 @@
         "rawMax": "1.0"
       },
       "default": "0",
-      "editProof": null
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Granular Grain Size",
@@ -14408,7 +14434,9 @@
       },
       "enum": null,
       "owned": false,
-      "evidence": [],
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json"
+      ],
       "editability": "read-only",
       "displayTransform": {
         "formula": "raw",
@@ -14419,14 +14447,14 @@
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "rangeTokens": {
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
       "default": null,
-      "editProof": null
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Granular Grain Tilt",
@@ -14438,7 +14466,9 @@
       },
       "enum": null,
       "owned": false,
-      "evidence": [],
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json"
+      ],
       "editability": "read-only",
       "displayTransform": {
         "formula": "linear",
@@ -14451,7 +14481,7 @@
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "unit": "%",
       "rangeTokens": {
@@ -14459,7 +14489,7 @@
         "rawMax": "1.0"
       },
       "default": "0",
-      "editProof": null
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Granular Grain Shape",
@@ -14471,7 +14501,9 @@
       },
       "enum": null,
       "owned": false,
-      "evidence": [],
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json"
+      ],
       "editability": "read-only",
       "displayTransform": {
         "formula": "linear",
@@ -14484,7 +14516,7 @@
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "unit": "%",
       "rangeTokens": {
@@ -14492,7 +14524,7 @@
         "rawMax": "1.0"
       },
       "default": "0.5",
-      "editProof": null
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Granular Pitch Random Depth",
@@ -14504,7 +14536,9 @@
       },
       "enum": null,
       "owned": false,
-      "evidence": [],
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json"
+      ],
       "editability": "read-only",
       "displayTransform": {
         "formula": "raw",
@@ -14515,14 +14549,14 @@
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "rangeTokens": {
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
       "default": "0.0041667",
-      "editProof": null
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Granular Start Position Random Depth",
@@ -14534,7 +14568,9 @@
       },
       "enum": null,
       "owned": false,
-      "evidence": [],
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json"
+      ],
       "editability": "read-only",
       "displayTransform": {
         "formula": "linear",
@@ -14547,7 +14583,7 @@
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "unit": "%",
       "rangeTokens": {
@@ -14555,7 +14591,7 @@
         "rawMax": "1.0"
       },
       "default": "0.1",
-      "editProof": null
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Granular Stereo Width",
@@ -14567,7 +14603,9 @@
       },
       "enum": null,
       "owned": false,
-      "evidence": [],
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json"
+      ],
       "editability": "read-only",
       "displayTransform": {
         "formula": "linear",
@@ -14580,7 +14618,7 @@
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "unit": "%",
       "rangeTokens": {
@@ -14588,7 +14626,7 @@
         "rawMax": "1.0"
       },
       "default": "1",
-      "editProof": null
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Granular Sampler Index",
@@ -14600,7 +14638,9 @@
       },
       "enum": null,
       "owned": false,
-      "evidence": [],
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json"
+      ],
       "editability": "read-only",
       "displayTransform": {
         "formula": "linear",
@@ -14613,7 +14653,7 @@
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "unit": "%",
       "rangeTokens": {
@@ -14621,7 +14661,7 @@
         "rawMax": "1.0"
       },
       "default": "0.5",
-      "editProof": null
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Granular Note or Index",
@@ -14630,7 +14670,9 @@
       "range": null,
       "enum": [],
       "owned": false,
-      "evidence": [],
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json"
+      ],
       "editability": "read-only",
       "displayTransform": {
         "formula": "choice",
@@ -14641,11 +14683,11 @@
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "step": 1.0,
       "default": "0",
-      "editProof": null
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Granular Update Grain Pitch",
@@ -14663,7 +14705,9 @@
         }
       ],
       "owned": false,
-      "evidence": [],
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json"
+      ],
       "editability": "read-only",
       "displayTransform": {
         "formula": "choice",
@@ -14674,10 +14718,10 @@
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "default": "0",
-      "editProof": null
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Granular Scan Rate",
@@ -14689,7 +14733,9 @@
       },
       "enum": null,
       "owned": false,
-      "evidence": [],
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json"
+      ],
       "editability": "read-only",
       "displayTransform": {
         "formula": "raw",
@@ -14700,14 +14746,14 @@
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "rangeTokens": {
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
       "default": "0.5",
-      "editProof": null
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Granular Grain Direction",
@@ -14719,7 +14765,9 @@
       },
       "enum": null,
       "owned": false,
-      "evidence": [],
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json"
+      ],
       "editability": "read-only",
       "displayTransform": {
         "formula": "raw",
@@ -14730,14 +14778,14 @@
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "rangeTokens": {
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
       "default": "0.5",
-      "editProof": null
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 4 Mute",
@@ -14853,7 +14901,9 @@
       },
       "enum": null,
       "owned": false,
-      "evidence": [],
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json"
+      ],
       "editability": "read-only",
       "displayTransform": {
         "formula": "linear",
@@ -14866,7 +14916,7 @@
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "unit": "%",
       "rangeTokens": {
@@ -14874,7 +14924,7 @@
         "rawMax": "1.0"
       },
       "default": "0",
-      "editProof": null
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 5 Mute",
@@ -14990,7 +15040,9 @@
       },
       "enum": null,
       "owned": false,
-      "evidence": [],
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json"
+      ],
       "editability": "read-only",
       "displayTransform": {
         "formula": "linear",
@@ -15003,7 +15055,7 @@
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "unit": "%",
       "rangeTokens": {
@@ -15011,7 +15063,7 @@
         "rawMax": "1.0"
       },
       "default": "0",
-      "editProof": null
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 Mute",
@@ -16907,26 +16959,28 @@
         "rawMax": 1.0
       },
       "enum": null,
-      "owned": false,
-      "evidence": [],
-      "editability": "read-only",
+      "owned": true,
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json"
+      ],
+      "editability": "editable",
       "displayTransform": {
         "formula": "raw",
         "parameters": {}
       },
       "dependencies": [],
-      "writer": null,
+      "writer": "replace-param-value",
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "rangeTokens": {
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
       "default": "0",
-      "editProof": null
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Multi-mod 1 Loop End Position",
@@ -17263,26 +17317,28 @@
         "rawMax": 1.0
       },
       "enum": null,
-      "owned": false,
-      "evidence": [],
-      "editability": "read-only",
+      "owned": true,
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json"
+      ],
+      "editability": "editable",
       "displayTransform": {
         "formula": "raw",
         "parameters": {}
       },
       "dependencies": [],
-      "writer": null,
+      "writer": "replace-param-value",
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "rangeTokens": {
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
       "default": "0",
-      "editProof": null
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Multi-mod 2 Loop End Position",
@@ -17538,23 +17594,25 @@
           "label": "Unipolar"
         }
       ],
-      "owned": false,
-      "evidence": [],
-      "editability": "read-only",
+      "owned": true,
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json"
+      ],
+      "editability": "editable",
       "displayTransform": {
         "formula": "choice",
         "parameters": {}
       },
       "dependencies": [],
-      "writer": null,
+      "writer": "replace-param-value",
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "step": 1.0,
       "default": "0",
-      "editProof": null
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Randomise 1",
@@ -17769,8 +17827,8 @@
     "MULTI_MOD"
   ],
   "implementationState": {
-    "editableFields": 402,
-    "readOnlyFields": 56,
+    "editableFields": 413,
+    "readOnlyFields": 45,
     "outOfScopeFields": 0,
     "hostAcceptance": {
       "equator2": null,

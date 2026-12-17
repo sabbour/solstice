@@ -17,6 +17,7 @@ from parity_ledger import (
     V2_HARNESS,
     campaign_record,
     generate_ledger,
+    host_record,
     index_matrix,
     rendered,
     symmetric_ledger_input,
@@ -77,6 +78,19 @@ class ParityLedgerTests(unittest.TestCase):
             "field-blocked")
         with self.assertRaisesRegex(ValueError, "unknown case statuses"):
             campaign_record({}, [case("passed")])
+
+    def test_non_audible_host_exclusion_still_needs_value_checks(self):
+        field = {"id": "Modulation Legacy Mode", "dependencies": []}
+        proof = {
+            "renderExcluded": True,
+            "renderExclusion": "Off and On render alike.",
+            "checks": {"readback": True, "clamp": True},
+        }
+        self.assertEqual(
+            host_record(field, {field["id"]: proof})["status"], "passed")
+        proof["checks"]["clamp"] = False
+        self.assertEqual(
+            host_record(field, {field["id"]: proof})["status"], "failed")
 
     def test_v1_evidence_is_marked_for_rerun(self):
         for row in self.rows:

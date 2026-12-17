@@ -441,8 +441,7 @@ def apply_field(field, field_value, proof, confirmed_fields, confirmed_facts, re
     )
     vst3 = vst3_proven(field_id, field_value, proof)
     equator2 = (
-        not vst3
-        and field_value["type"] not in ("enum", "bool")
+        field_value["type"] not in ("enum", "bool")
         and field_value["rawMin"] is not None
         and field_value["rawMax"] is not None
         and equator2_proven(
@@ -454,8 +453,8 @@ def apply_field(field, field_value, proof, confirmed_fields, confirmed_facts, re
         )
     )
     edit_proof = (
-        "studio-player-vst3" if vst3
-        else "equator2-save-back" if equator2
+        "equator2-save-back" if equator2
+        else "studio-player-vst3" if vst3
         else None
     )
     editable = (

@@ -27,14 +27,14 @@ Parameters: 20
 | `Slide Absolute To Relative Mode Enabled` | `1.0` | `editable` | `enum` | 0: Absolute, 1: Relative | 1.0 |  | choice |
 | `Transpose` | `0.0` | `editable` | `integer` | -11.0 to 11.0 | 1.0 |  | raw |
 | `Fine Tune` | `0.0` | `editable` | `integer` | -99.0 to 99.0 | 1.0 |  | raw |
-| `Effect Modulation Mode` | `0.0` | `read-only` | `enum` | 0: Most Recent Note, 1: Lowest Note, 2: Highest Note, 3: Average | 1.0 |  | choice |
+| `Effect Modulation Mode` | `0.0` | `editable` | `enum` | 0: Most Recent Note, 1: Lowest Note, 2: Highest Note, 3: Average | 1.0 |  | choice |
 | `Voice Mode` | `0.0` | `editable` | `enum` | 0: Poly, 1: Mono Retrigger, 2: Mono Legato | 1.0 |  | choice |
 | `Voice Count` | `16.0` | `read-only` | `integer` |  | 1.0 | Voices | raw |
 | `Portamento Duration` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | s | cubic |
 | `Portamento Sync` | `0.0` | `editable` | `boolean` | 0: Off, 1: On | 1.0 |  | choice |
 | `Effect Routing Type` | `0.0` | `read-only` | `enum` | 0: Mixed, 1: Parallel, 2: Mixed with Feedback, 3: Parallel with Feedback | 1.0 |  | choice |
 | `Effect Routing Feedback` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |
-| `Flip Flop 1` | `0.0` | `read-only` | `enum` | 0: Bipolar, 1: Unipolar | 1.0 |  | choice |
+| `Flip Flop 1` | `0.0` | `editable` | `enum` | 0: Bipolar, 1: Unipolar | 1.0 |  | choice |
 | `Effects Bypass` | `0.0` | `editable` | `boolean` | 0: Off, 1: On | 1.0 |  | choice |
 
 ## Macros
@@ -66,7 +66,7 @@ Parameters: 15
 | `Input 2 to FX 2 Mixer Gain` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | dB | gainDb |
 | `Output to FX 1 Mixer Gain` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | dB | gainDb |
 | `Output to FX 2 Mixer Gain` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | dB | gainDb |
-| `Output to Dry Mixer Gain` | `0.0` | `read-only` | `float` | 0.0 to 1.0 |  | dB | gainDb |
+| `Output to Dry Mixer Gain` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | dB | gainDb |
 | `Ring Mod to Filter 1 Mixer Gain` | `1.0` | `editable` | `float` | 0.0 to 1.0 |  | dB | gainDb |
 | `Ring Mod to Filter 2 Mixer Gain` | `1.0` | `editable` | `float` | 0.0 to 1.0 |  | dB | gainDb |
 | `Ring Mod to FX 1 Mixer Gain` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | dB | gainDb |
@@ -106,7 +106,7 @@ Parameters: 42
 | `Source 1 Pan` | `0.0` | `editable` | `float` | -1.0 to 1.0 |  | % | linear |
 | `Source 1 Coarse` | `0.0` | `editable` | `float` | -1.0 to 1.0 | 1/48 |  | clampedLinear |
 | `Source 1 Fine` | `0.0` | `editable` | `float` | -1.0 to 1.0 |  |  | cubic |
-| `Source 1 Wavetable Pulse Width` | `0.25` | `read-only` | `float` | 0.0 to 1.0 |  | % | linear |
+| `Source 1 Wavetable Pulse Width` | `0.25` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |
 | `Source 1 to Filter 1 Mixer Gain` | `1.0` | `editable` | `float` | 0.0 to 1.0 |  | dB | gainDb |
 | `Source 1 to Filter 2 Mixer Gain` | `1.0` | `editable` | `float` | 0.0 to 1.0 |  | dB | gainDb |
 | `Source 1 to FX 1 Mixer Gain` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | dB | gainDb |
@@ -155,7 +155,7 @@ Parameters: 42
 | `Source 2 Pan` | `0.0` | `editable` | `float` | -1.0 to 1.0 |  | % | linear |
 | `Source 2 Coarse` | `0.0` | `editable` | `float` | -1.0 to 1.0 | 1/48 |  | clampedLinear |
 | `Source 2 Fine` | `0.0` | `editable` | `float` | -1.0 to 1.0 |  |  | cubic |
-| `Source 2 Wavetable Pulse Width` | `0.25` | `read-only` | `float` | 0.0 to 1.0 |  | % | linear |
+| `Source 2 Wavetable Pulse Width` | `0.25` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |
 | `Source 2 to Filter 1 Mixer Gain` | `1.0` | `editable` | `float` | 0.0 to 1.0 |  | dB | gainDb |
 | `Source 2 to Filter 2 Mixer Gain` | `1.0` | `editable` | `float` | 0.0 to 1.0 |  | dB | gainDb |
 | `Source 2 to FX 1 Mixer Gain` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | dB | gainDb |
@@ -553,7 +553,7 @@ Parameters: 6
 
 | Native parameter ID | Initial raw value | Editability | Type | Range or choices | Step | Unit | Display |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `Math 1 Quantise Resolution` | `0.0` | `read-only` | `float` | 0.0 to 1.0 |  | steps | linear |
+| `Math 1 Quantise Resolution` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | steps | linear |
 | `Math 1 Mode` | `0.0` | `editable` | `enum` | 0: Add, 1: Multiply, 2: Quantise, 3: Max Threshold, 4: Min Threshold, 5: Lag, 6: Rate Of Change | 1.0 |  | choice |
 | `Math 1 Source 1 Amount` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |
 | `Math 1 Source 2 Amount` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |
@@ -566,7 +566,7 @@ Parameters: 6
 
 | Native parameter ID | Initial raw value | Editability | Type | Range or choices | Step | Unit | Display |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `Math 2 Quantise Resolution` | `0.0` | `read-only` | `float` | 0.0 to 1.0 |  | steps | linear |
+| `Math 2 Quantise Resolution` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | steps | linear |
 | `Math 2 Mode` | `0.0` | `editable` | `enum` | 0: Add, 1: Multiply, 2: Quantise, 3: Max Threshold, 4: Min Threshold, 5: Lag, 6: Rate Of Change | 1.0 |  | choice |
 | `Math 2 Source 1 Amount` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |
 | `Math 2 Source 2 Amount` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |
@@ -579,7 +579,7 @@ Parameters: 6
 
 | Native parameter ID | Initial raw value | Editability | Type | Range or choices | Step | Unit | Display |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `Math 3 Quantise Resolution` | `0.0` | `read-only` | `float` | 0.0 to 1.0 |  | steps | linear |
+| `Math 3 Quantise Resolution` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | steps | linear |
 | `Math 3 Mode` | `0.0` | `editable` | `enum` | 0: Add, 1: Multiply, 2: Quantise, 3: Max Threshold, 4: Min Threshold, 5: Lag, 6: Rate Of Change | 1.0 |  | choice |
 | `Math 3 Source 1 Amount` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |
 | `Math 3 Source 2 Amount` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |
@@ -592,7 +592,7 @@ Parameters: 6
 
 | Native parameter ID | Initial raw value | Editability | Type | Range or choices | Step | Unit | Display |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `Math 4 Quantise Resolution` | `0.0` | `read-only` | `float` | 0.0 to 1.0 |  | steps | linear |
+| `Math 4 Quantise Resolution` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | steps | linear |
 | `Math 4 Mode` | `0.0` | `editable` | `enum` | 0: Add, 1: Multiply, 2: Quantise, 3: Max Threshold, 4: Min Threshold, 5: Lag, 6: Rate Of Change | 1.0 |  | choice |
 | `Math 4 Source 1 Amount` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |
 | `Math 4 Source 2 Amount` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |
@@ -612,7 +612,7 @@ Parameters: 10
 | `Multi-mod 1 BPM Sync Enabled` | `0.0` | `editable` | `boolean` | 0: Off, 1: On | 1.0 |  | choice |
 | `Multi-mod 1 Polarity` | `0.0` | `editable` | `enum` | 0: Unipolar, 1: Bipolar | 1.0 |  | choice |
 | `Multi-mod 1 Frequency` | `0.4999999701976776` | `editable` | `float` | 0.0 to 1.0 |  | Hz | linear |
-| `Multi-mod 1 Loop Start Position` | `0.0` | `read-only` | `float` | 0.0 to 1.0 |  |  | raw |
+| `Multi-mod 1 Loop Start Position` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  |  | raw |
 | `Multi-mod 1 Loop End Position` | `1.0` | `editable` | `float` | 0.0 to 1.0 |  |  | raw |
 | `Multi-mod 1 Sustain Position` | `0.5` | `editable` | `float` | 0.0 to 1.0 |  |  | raw |
 
@@ -629,7 +629,7 @@ Parameters: 10
 | `Multi-mod 2 BPM Sync Enabled` | `0.0` | `editable` | `boolean` | 0: Off, 1: On | 1.0 |  | choice |
 | `Multi-mod 2 Polarity` | `0.0` | `editable` | `enum` | 0: Unipolar, 1: Bipolar | 1.0 |  | choice |
 | `Multi-mod 2 Frequency` | `0.4999999701976776` | `editable` | `float` | 0.0 to 1.0 |  | Hz | linear |
-| `Multi-mod 2 Loop Start Position` | `0.0` | `read-only` | `float` | 0.0 to 1.0 |  |  | raw |
+| `Multi-mod 2 Loop Start Position` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  |  | raw |
 | `Multi-mod 2 Loop End Position` | `1.0` | `editable` | `float` | 0.0 to 1.0 |  |  | raw |
 | `Multi-mod 2 Sustain Position` | `0.5` | `editable` | `float` | 0.0 to 1.0 |  |  | raw |
 
