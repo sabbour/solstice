@@ -1401,7 +1401,7 @@
       "id": "workspace.expression.dot",
       "title": "Expression source",
       "summary": "Makes this gesture the active modulation source.",
-      "detail": "A filled dot marks the active source. Then drag the outer ring of a knob to add a connection from this gesture or to change its amount."
+      "detail": "A filled dot marks the active source. Then drag the outer ring of a knob to add a connection from this gesture or to change its amount. Right-click the dot or the gesture name, or press Shift+F10, to show the connections of this gesture and change them."
     },
     {
       "id": "workspace.expression.square",

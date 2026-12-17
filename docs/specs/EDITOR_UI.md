@@ -456,7 +456,7 @@ All edits use the same writers as the knob pop-up: a new destination replaces th
 
 ### Connect an MPE gesture
 
-The desktop application and Solstice VST3 reuse the same source connections modal in the core editor. Right-click Strike, Glide, Slide, Press or Lift to open its connections. With keyboard focus on the gesture, press Shift+F10 for the same action. The modal takes the gesture name as its title. It shows the connections of the selected Expression lane in preset order. Opening it keeps the current lane and sound.
+The desktop application and Solstice VST3 reuse the same source connections modal in the core editor. Right-click Strike, Glide, Slide, Press or Lift to open its connections. With keyboard focus on the gesture, press Shift+F10 for the same action. The modal takes the gesture name and the selected Expression lane as its title, such as `Press 2` for the second square. It shows the connections of that lane source in preset order. Glide lanes use the `Glide 1` to `Glide 4` sources, so a Glide modal does not show `Glidetracking` routes. Opening it keeps the current lane and sound.
 
 For example, the Press modal lets you raise Amp Envelope Level and lower Filter 1 Cutoff with the same finger. The two rows have separate amounts and curves. The note on another member channel keeps its own level and cutoff.
 
@@ -465,7 +465,7 @@ Each row has these controls from left to right:
 | Column | Action |
 | --- | --- |
 | `TRANSFER FUNCTION` | The preview shows the curve. `Edit` opens the [curve graph](#edit-a-transfer-curve) for that row. A second activation closes the graph. |
-| `DESTINATION` | The selector lists controls by group. A replacement keeps the weight and starts with the default curve. Unsupported destinations stay disabled and give the reason. |
+| `DESTINATION` | The selector lists controls by group. A replacement keeps the weight and starts with the default curve. Unsupported destinations stay disabled and give the reason. A destination that the sound engine cannot play from this gesture is unsupported, because the new route would stop the preset from loading. |
 | `AMOUNT` | The slider and signed value show the same percentage. Drag or use the arrow keys to adjust it. Zero keeps the row without a contribution. |
 | `DELETE` | The button removes that connection. Focus moves to the next row or to the empty selector at the bottom. An unsafe removal stays disabled. |
 

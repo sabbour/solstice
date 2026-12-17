@@ -142,6 +142,13 @@ public:
                 paintMark(graphics, area);
                 auto textArea = getLocalBounds().withTrimmedLeft(tokens::space::sm).withTrimmedRight(tokens::space::xs);
                 textArea.removeFromRight(tokens::size::compactIcon + tokens::space::xs);
+                if (const auto& detail = owner_.details_[static_cast<std::size_t>(index_)]; detail.isNotEmpty())
+                {
+                    const auto width = static_cast<int>(std::ceil(textWidth(detail, tokens::type::caption)));
+                    drawText(graphics, detail, textArea.removeFromRight(width), tokens::type::caption,
+                             colour(tokens::colour::caption), juce::Justification::centredRight);
+                    textArea.removeFromRight(tokens::space::md);
+                }
                 drawText(graphics, getButtonText(), textArea, tokens::type::controlValue, ink);
                 return;
             }
@@ -249,6 +256,7 @@ ChoiceMenu::ChoiceMenu(SelectorMenuStyle style, const juce::StringArray& labels,
         choices_.push_back(std::make_unique<Choice>(*this, index, labels[index], index == selected_));
         content_.addAndMakeVisible(*choices_.back());
     }
+    details_.resize(choices_.size());
 }
 
 ChoiceMenu::~ChoiceMenu() = default;
@@ -275,14 +283,25 @@ void ChoiceMenu::setSelectedIndex(int index)
         choice(choiceIndex).setToggleState(choiceIndex == selected_, juce::dontSendNotification);
 }
 
+void ChoiceMenu::setDetail(int index, const juce::String& detail)
+{
+    details_.at(static_cast<std::size_t>(index)) = detail;
+    choice(index).repaint();
+}
+
 int ChoiceMenu::preferredWidth(int gridColumns) const
 {
     if (style_ == SelectorMenuStyle::FilterGrid)
         return padding * 2 + editor::filterTileStepX * (juce::jmax(1, gridColumns) - 1) + editor::filterTileWidth;
 
     auto widest = 0.0f;
-    for (const auto& choice : choices_)
-        widest = juce::jmax(widest, textWidth(choice->getButtonText(), tokens::type::controlValue));
+    for (std::size_t index = 0; index < choices_.size(); ++index)
+    {
+        auto width = textWidth(choices_[index]->getButtonText(), tokens::type::controlValue);
+        if (details_[index].isNotEmpty())
+            width += static_cast<float>(tokens::space::md) + std::ceil(textWidth(details_[index], tokens::type::caption));
+        widest = juce::jmax(widest, width);
+    }
     const auto textSpan = static_cast<int>(std::ceil(widest));
 
     if (style_ == SelectorMenuStyle::Waveforms)

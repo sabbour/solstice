@@ -180,12 +180,23 @@ public:
     void setPressAction(std::function<void()> action)
     {
         press_ = std::move(action);
-        setInterceptsMouseClicks(press_ != nullptr, true);
+        setInterceptsMouseClicks(press_ != nullptr || context_ != nullptr, true);
+    }
+
+    // A right-click on the box background runs the function instead of the press action.
+    void setContextAction(std::function<void()> action)
+    {
+        context_ = std::move(action);
+        setInterceptsMouseClicks(press_ != nullptr || context_ != nullptr, true);
     }
 
     void mouseDown(const juce::MouseEvent& event) override
     {
-        if (press_ && event.eventComponent == this)
+        if (event.eventComponent != this)
+            return;
+        if (event.mods.isPopupMenu() && context_)
+            context_();
+        else if (press_)
             press_();
     }
 
@@ -222,6 +233,7 @@ private:
     juce::Rectangle<int> canvas_;
     std::vector<Caption> captions_;
     std::function<void()> press_;
+    std::function<void()> context_;
     bool selected_ { false };
 };
 
@@ -1280,6 +1292,12 @@ public:
         graph_.getProperties().set(controlKey, "Editable graph");
         graph_.setEventCallback(std::move(sendNode));
         region_.setPressAction([panel, index] { panel(SelectCurve { index }); });
+        // The MPE gesture opens its connections. The lane is the shown curve instance.
+        openConnections_ = [this, panel, index]
+        {
+            panel(OpenModulation { { FocusArea::Workspace, dot_.getComponentID() },
+                                   ModulationSourceId { ModulatorKind::Expression, index, shown_ } });
+        };
     }
 
     Box& region() noexcept { return region_; }
@@ -1352,6 +1370,11 @@ public:
         attachGraphHelp(region_, graph_, workspaceHelp("workspace.expression.graph", std::move(notices)));
         dot_.setHue(bank == ExpressionBank::Mpe ? colour(dimensionColour(dimension)) : colour(tokens::colour::secondaryInk));
         dot_.setEnabled(enabled);
+        shown_ = shown;
+        // Only an MPE gesture has connections. A right-click on a Standard input keeps the normal click.
+        const auto connections = enabled && bank == ExpressionBank::Mpe;
+        dot_.onContext = connections ? openConnections_ : nullptr;
+        region_.setContextAction(connections ? openConnections_ : nullptr);
         region_.setSelected(state.curve == index_);
         // Each square shows one stored instance of the gesture curve. A square with no stored curve takes no input.
         // When no instance is stored, Curve 1 still selects the curve panel with the empty state.
@@ -1376,6 +1399,8 @@ public:
 
 private:
     int index_;
+    int shown_ { 0 };
+    std::function<void()> openConnections_;
     Box region_;
     TextLine mpeTitle_;
     TextLine standardTitle_;

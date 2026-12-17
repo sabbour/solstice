@@ -120,7 +120,7 @@ EditorPanelResult apply(EditorPanelState& state, const RingDrag& action)
 
 bool operator==(const ModulationSourceId& left, const ModulationSourceId& right) noexcept
 {
-    return left.kind == right.kind && left.index == right.index;
+    return left.kind == right.kind && left.index == right.index && left.lane == right.lane;
 }
 
 bool operator==(const ModulationLink& left, const ModulationLink& right) noexcept

@@ -1466,6 +1466,48 @@ TEST_CASE("structural edits surface settings-reset and missing-destination warni
     CHECK(hasSettingsReset);
 }
 
+TEST_CASE("a weighted MPE route add is one reload and one undo step, and inert adds and deletes write nothing")
+{
+    app::PresetSession session;
+    app::PresetHistory history;
+    history.observe(session);
+    auto editor = app::makeEditorViewState();
+    int reloads = 0;
+    int macroCalls = 0;
+    std::uint64_t generation = 1;
+    std::vector<host::PresetReadbackField> fields;
+    bool preserve = false;
+    app::PresetWiring wiring(
+        session, editor,
+        testHost(reloads, macroCalls, generation, fields, preserve));
+    const auto original = *session.document()->bytes();
+
+    const auto staleGeneration = wiring.documentGeneration();
+    const auto added = wiring.addConnection("Press 2:0", "Amp Envelope:4", wiring.documentGeneration(), 0.25);
+    REQUIRE(added.ok());
+    REQUIRE(added.changed);
+    CHECK(reloads == 1);
+    history.observe(session);
+    CHECK(session.document()->bytes()->find("source=\"Press 2:0\" dest=\"Amp Envelope:4\" weight=\"0.25\"")
+          != std::string::npos);
+    const auto afterAdd = *session.document()->bytes();
+
+    // A duplicate pair and a stale delete change no bytes and reload nothing.
+    CHECK_FALSE(wiring.addConnection("Press 2:0", "Amp Envelope:4", wiring.documentGeneration(), 0.5).changed);
+    const auto index = wiring.findConnection("Press 2:0", "Amp Envelope:4");
+    REQUIRE(index);
+    const auto stale = wiring.removeConnection(*index, staleGeneration);
+    CHECK_FALSE(stale.ok());
+    CHECK(*session.document()->bytes() == afterAdd);
+    CHECK(reloads == 1);
+
+    // One undo step returns the original bytes.
+    REQUIRE(history.undo(session).ok);
+    wiring.documentReplaced(true);
+    CHECK(*session.document()->bytes() == original);
+    CHECK_FALSE(history.canUndo());
+}
+
 TEST_CASE("stale structural actions after undo or document replacement are inert")
 {
     app::PresetSession session;

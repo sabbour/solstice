@@ -6,6 +6,7 @@
 #include "components/HelpModel.h"
 #include "components/HorizontalSlider.h"
 #include "components/IconButton.h"
+#include "components/ScrollPanel.h"
 #include "components/TextLine.h"
 #include "panels/EditorPanelState.h"
 
@@ -38,7 +39,8 @@ const std::vector<ModulationSourceCategory>& modulationSourceCategories();
 
 /**
  * Returns the submenu name of a source, for example "Amp Envelope", "LFO 1",
- * "Multi-mod 2", or "Strike". A source outside the catalog gives an empty
+ * "Multi-mod 2", or "Strike". An Expression source with a lane adds the lane
+ * number, for example "Press 2". A source outside the catalog gives an empty
  * string. Any thread can call it. Allocation can throw an exception.
  */
 juce::String modulationSourceName(const ModulationSourceId& source);
@@ -54,14 +56,17 @@ juce::String modulationPopupTitle(const juce::String& target);
  * One destination that a connection of a source can move, in the source
  * mode of the pop-up. group is the first menu level, for example "Filter 1"
  * or "Output Routing". name is the submenu entry, for example "Cutoff" or
- * "Dry". id is the destination schema ID. Plain data. Copy can throw an
- * allocation exception.
+ * "Dry". id is the destination schema ID. enabled false shows the entry
+ * without an action, and reason tells why the source cannot move it. Plain
+ * data. Copy can throw an allocation exception.
  */
 struct ModulationDestinationChoice
 {
     juce::String group;
     juce::String name;
     juce::String id;
+    bool enabled { true };
+    juce::String reason;
 };
 
 /**
@@ -154,7 +159,10 @@ inline constexpr double newConnectionAmount { 50.0 };
  * docs/specs/EDITOR_UI.md: a title row with the close icon, the SOURCE,
  * DESTINATION, and AMOUNT column header, one row for each connection, and the
  * add row. AppShell::showModal shows it. The pop-up is a keyboard focus
- * container, so Tab stays in the card.
+ * container, so Tab stays in the card, and Tab from the last control goes to
+ * the first. The card grows with the rows up to the maxCardHeight token or
+ * the pop-up height. Then the connection rows scroll in the card, and
+ * AppShell scrolls the focused control into view.
  *
  * The SOURCE selector opens a category menu. A category opens a submenu of
  * its instances. In the add row an instance only arms ADD NEW CONNECTION. In
@@ -185,8 +193,11 @@ inline constexpr double newConnectionAmount { 50.0 };
  * its transfer function, Edit, a DESTINATION selector, the amount, and
  * DELETE. The DESTINATION selector opens a group menu, and a group opens a
  * submenu of its destinations. A destination sends a Destination request.
+ * A destination choice with enabled false shows its reason right of its
+ * name, and it cannot be selected.
  * Edit opens the transfer function editor of that row under the add row, and
- * a second Edit closes it. Each node move in the editor sends a Curve
+ * a second Edit closes it. The pop-up scrolls the edited row into view. Each
+ * node move in the editor sends a Curve
  * request. The first and the last node move only up and down. An inner node
  * stays between its neighbors. The add row has the "No Destination"
  * selector and ADD NEW CONNECTION.
@@ -269,13 +280,17 @@ private:
     void send(ModulationPopupAction action);
     void openInstances(ComboBox& opener, int category, std::function<void(const ModulationSourceId&)> chosen);
     void openDestinations(ComboBox& opener, int group, std::function<void(const juce::String&)> chosen);
-    void openMenu(ComboBox& opener, const juce::StringArray& labels, std::function<void(int)> chosen);
+    // reasons has one entry for each label, or none. A non-empty reason disables its choice.
+    void openMenu(ComboBox& opener, const juce::StringArray& labels, std::function<void(int)> chosen,
+                  const juce::StringArray& reasons = {});
     juce::StringArray destinationGroups() const;
     bool sourceMode() const noexcept { return model_.source.has_value(); }
     void sync();
     // The notices of the model and, while structural edits are off, the structural notice.
     std::vector<HelpNotice> structuralNotices() const;
+    int rowsHeight() const;
     int cardHeight() const;
+    void revealRow(int row);
 
     ModulationPopupModel model_;
     std::optional<ModulationSourceId> pending_;
@@ -284,6 +299,8 @@ private:
     std::optional<int> focusAfterDelete_;
     ModulationPopupCallback callback_;
     IconButton close_;
+    juce::Component rowsContent_;
+    ScrollPanel rowsScroll_;
     std::vector<std::unique_ptr<Row>> rows_;
     std::unique_ptr<AddRow> addRow_;
     CurveGraph curve_;

@@ -182,8 +182,8 @@ public:
     preset::PlanResult planEffectMove(
         std::uint64_t revision, std::size_t fromSlot, std::size_t toSlot) const;
     /// Plans adding one modulation route after checking session revision and editability.
-    preset::PlanResult planModMatrixAdd(
-        std::uint64_t revision, std::string source, std::string destination) const;
+    preset::PlanResult planModMatrixAdd(std::uint64_t revision, std::string source,
+        std::string destination, std::string weight = "1.0") const;
     /// Plans removing one modulation route after checking session revision and editability.
     preset::PlanResult planModMatrixRemove(
         std::uint64_t revision, std::size_t connectionIndex) const;

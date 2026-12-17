@@ -469,13 +469,13 @@ TEST_CASE("A source pop-up edits the routes of its source, and the edits persist
 
     // A new destination replaces the route and keeps its weight.
     const auto weight = routes[0].weight.value;
-    chooseDestination(*popup, popup->destinationSelector(0), "Filter 1 Resonance");
+    chooseDestination(*popup, popup->destinationSelector(0), "Amp Envelope Level");
     REQUIRE(fixture.messages.empty());
     routes = fromSource(*fixture.session.document(), "LFO 1:0");
     REQUIRE(routes.size() == 1);
     CHECK(routes[0].weight.value == weight);
     REQUIRE(popup->model().rows.size() == 1);
-    CHECK(popup->model().rows[0].destination == "Filter 1 Resonance");
+    CHECK(popup->model().rows[0].destination == "Amp Envelope Level");
 
     // The amount and one transfer function node.
     REQUIRE(popup->amountSlider(0).keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
@@ -515,4 +515,82 @@ TEST_CASE("A source pop-up edits the routes of its source, and the edits persist
     CHECK(fixture.messages.empty());
     CHECK(fromSource(*fixture.session.document(), "LFO 1:0").empty());
     CHECK(popup->model().rows.empty());
+}
+
+TEST_CASE("A Press lane pop-up adds weighted routes in one reload each, blocks engine-rejected routes, and inert "
+          "actions write nothing")
+{
+    Fixture fixture(true);
+    fixture.shell.setVisible(true);
+    app::PresetHistory history;
+    history.observe(fixture.session);
+    const auto original = fixture.bytes();
+    const auto field = [](const char* destination) { return juce::String(preset::routeDestinationField(destination)->field); };
+    const ui::ModulationSourceId press { ui::ModulatorKind::Expression, 3, 1 };
+
+    fixture.parts.panelAction(ui::OpenModulation { { ui::FocusArea::Workspace, "workspace.expression.dot.3" }, press });
+    auto* popup = fixture.popup();
+    REQUIRE(popup != nullptr);
+    CHECK(popup->titleText() == "Press 2");
+    const auto choice = [&popup](const juce::String& id)
+    {
+        const auto& destinations = popup->model().destinations;
+        const auto found = std::find_if(destinations.begin(), destinations.end(),
+                                        [&id](const auto& item) { return item.id == id; });
+        REQUIRE(found != destinations.end());
+        return *found;
+    };
+    CHECK(choice(field("Amp Envelope:4")).enabled);
+    CHECK(choice(field("Filter 1:0")).enabled);
+    // The runtime compiler rejects Press to Filter 1 Resonance, so the add would stop the preset from loading.
+    const auto blocked = choice(field("Filter 1:1"));
+    CHECK_FALSE(blocked.enabled);
+    CHECK(blocked.reason.isNotEmpty());
+
+    // ADD NEW CONNECTION with no destination writes nothing.
+    popup->addButton().onClick();
+    CHECK(fixture.bytes() == original);
+    CHECK(fixture.reloads == 0);
+
+    // Each add writes the route and its amount in one edit and one reload.
+    for (const auto* destination : { "Amp Envelope:4", "Filter 1:0" })
+    {
+        const auto reloads = fixture.reloads;
+        chooseDestination(*popup, popup->addDestinationSelector(), field(destination));
+        popup->addButton().onClick();
+        REQUIRE(fixture.messages.empty());
+        CHECK(fixture.reloads == reloads + 1);
+        history.observe(fixture.session);
+    }
+    const auto routes = fromSource(*fixture.session.document(), "Press 2:0");
+    REQUIRE(routes.size() == 2);
+    REQUIRE(popup->model().rows.size() == 2);
+    for (const auto& row : popup->model().rows)
+        CHECK(row.amount == doctest::Approx(ui::newConnectionAmount));
+    const auto added = fixture.bytes();
+
+    // A duplicate add writes nothing.
+    chooseDestination(*popup, popup->addDestinationSelector(), field("Amp Envelope:4"));
+    popup->addButton().onClick();
+    CHECK(fixture.bytes() == added);
+    CHECK(fixture.reloads == 2);
+
+    // A DELETE from rows of an older document removes nothing. The pop-up shows the current rows.
+    REQUIRE(fixture.wiring.addConnection("LFO 1:0", "Filter 1:0", fixture.wiring.documentGeneration()).changed);
+    history.observe(fixture.session);
+    const auto changed = fixture.bytes();
+    const auto reloads = fixture.reloads;
+    popup->deleteButton(0).onClick();
+    CHECK(fixture.bytes() == changed);
+    CHECK(fixture.reloads == reloads);
+    REQUIRE(popup->model().rows.size() == 2);
+
+    // Undo returns the original bytes in one step for each add.
+    for (int step = 0; step < 3; ++step)
+    {
+        REQUIRE(history.undo(fixture.session).ok);
+        fixture.wiring.documentReplaced(true);
+    }
+    CHECK(fixture.bytes() == original);
+    CHECK_FALSE(history.canUndo());
 }

@@ -531,6 +531,15 @@ std::optional<std::string> routeSourceText(const ui::ModulationSourceId& source)
                 return "Math " + std::to_string(index + 1) + ":0";
             break;
         case ui::ModulatorKind::Expression:
+            // A curve lane names one of the four curve instances, for example "Press 2:0".
+            if (source.lane)
+            {
+                static constexpr std::array<const char*, 5> names { "Strike", "Glide", "Slide", "Press", "Lift" };
+                if (index >= 0 && index <= 4 && *source.lane >= 0 && *source.lane <= 3)
+                    return std::string(names[static_cast<std::size_t>(index)]) + " "
+                         + std::to_string(*source.lane + 1) + ":0";
+                break;
+            }
             if (index == 0)
                 return "Strike 1:0";
             if (index == 1)

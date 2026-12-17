@@ -79,6 +79,12 @@ public:
     int selectedIndex() const noexcept { return selected_; }
     /** Moves the accent mark and the check to a choice. -1 or an index out of range clears them. */
     void setSelectedIndex(int index);
+    /**
+     * List style: sets a second text of a choice, for example the reason why
+     * the choice is not available. It shows right of the label in the caption
+     * ink and adds to preferredWidth. The index must be less than choiceCount.
+     */
+    void setDetail(int index, const juce::String& detail);
 
     /**
      * Sets the top-left corner of the first filter tile, in menu coordinates.
@@ -120,6 +126,7 @@ private:
     int selected_;
     juce::Point<int> gridOrigin_;
     std::vector<std::unique_ptr<Choice>> choices_;
+    std::vector<juce::String> details_;
     juce::Component content_;
     ScrollPanel scroll_;
     std::function<void(int)> chooseCallback_;

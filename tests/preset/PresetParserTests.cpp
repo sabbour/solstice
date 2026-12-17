@@ -793,6 +793,29 @@ TEST_CASE("route plans preserve native insertion order and first and last remova
     CHECK(lastRemoved.document->connections().size() + 2 == current.document->connections().size());
 }
 
+TEST_CASE("route add writes its weight in one edit and rejects weights out of range")
+{
+    const auto before = solstice::preset::parse(
+        readEvidence("mpe-init-effect-moves/m06-slot7-phaser.equatorpreset"));
+    REQUIRE(before.valid());
+    const auto plan = solstice::preset::planModMatrixAdd(
+        *before.document, "Press 2:0", "Filter 1:0", "-0.25");
+    REQUIRE(plan.valid());
+    CHECK(plan.plan.edits.size() == 1);
+    const auto added = applyPlan(before.document, plan);
+    REQUIRE(added.valid());
+    const auto& routes = added.document->connections();
+    const auto route = std::find_if(routes.begin(), routes.end(), [](const auto& connection)
+        { return connection.source == "Press 2:0" && connection.destination == "Filter 1:0"; });
+    REQUIRE(route != routes.end());
+    CHECK(added.document->bytes()->find("source=\"Press 2:0\" dest=\"Filter 1:0\" weight=\"-0.25\"")
+        != std::string::npos);
+    CHECK(hasDiagnostic(solstice::preset::planModMatrixAdd(
+        *before.document, "Press 2:0", "Filter 1:0", "2.5"), "invalid-number"));
+    CHECK(hasDiagnostic(solstice::preset::planModMatrixAdd(
+        *before.document, "Press 2:0", "Filter 1:0", "half"), "invalid-number"));
+}
+
 TEST_CASE("route planner blocks unproven destinations and settings")
 {
     const auto parsed = solstice::preset::parse(
