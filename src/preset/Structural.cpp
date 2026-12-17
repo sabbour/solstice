@@ -539,7 +539,7 @@ std::size_t routeInsertionPoint(const PresetDocument& document,
 }
 
 std::string nativeRoute(const PresetDocument& document, const std::string& source,
-    const std::string& destination)
+    const std::string& destination, const std::string& weight)
 {
     const std::string lineEnd = newline(*document.bytes(), document.connections().empty()
         ? 0
@@ -563,7 +563,7 @@ std::string nativeRoute(const PresetDocument& document, const std::string& sourc
         }
     }
     return outer + "<CONNECTION source=\"" + source + "\" dest=\"" + destination
-        + "\" weight=\"1.0\">" + lineEnd
+        + "\" weight=\"" + weight + "\">" + lineEnd
         + inner + "<CURVE_STATE>" + lineEnd
         + nodeIndent + "<NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>" + lineEnd
         + nodeIndent + "<NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>" + lineEnd
@@ -830,10 +830,14 @@ PlanResult planEffectMove(const PresetDocument& document, std::size_t fromSlot, 
     return plan(document, std::move(edits));
 }
 
-PlanResult planModMatrixAdd(const PresetDocument& document, std::string source, std::string destination)
+PlanResult planModMatrixAdd(const PresetDocument& document, std::string source, std::string destination,
+    std::string weight)
 {
     if (!validText(source) || !validText(destination) || source.find(':') == std::string::npos)
         return {{}, {{"invalid-metadata", "Route source and destination use quoted route text."}}};
+    const auto weightValue = number(weight);
+    if (!weightValue || *weightValue < -2.0L || *weightValue > 2.0L)
+        return {{}, {{"invalid-number", "The route weight must be a number from -2 to 2."}}};
     const auto rank = destinationRank(destination);
     if (!rank)
         return {{}, {blocked("The destination \"" + destination + "\" is not proven in structural fixtures.")}};
@@ -858,7 +862,7 @@ PlanResult planModMatrixAdd(const PresetDocument& document, std::string source, 
     if (insertion == std::string::npos)
         return {{}, {blocked("The MODMATRIX insertion point is not available.")}};
     std::vector<Edit> edits{replacement(document, {insertion, insertion},
-        nativeRoute(document, source, destination), "MODMATRIX.connection.add")};
+        nativeRoute(document, source, destination, weight), "MODMATRIX.connection.add")};
     if (destination.compare(0, 7, "Effect ") == 0)
     {
         const std::size_t colon = destination.find(':');

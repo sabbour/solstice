@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "DesktopTest.h"
 #include "GeneratedLayoutContract.h"
 #include "components/ActionButton.h"
 #include "components/ComboBox.h"
@@ -11,14 +12,28 @@
 #include "panels/ModulationPopup.h"
 #include "schema/ControlCatalog.h"
 #include "shell/AppShell.h"
+#include "theme/Tokens.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOGDI
+#define NOGDI
+#endif
+#include <windows.h>
 
 namespace
 {
@@ -721,4 +736,244 @@ TEST_CASE("C-mod-popup: a read-only preset disables each edit in a source pop-up
     CHECK_FALSE(popup.deleteButton(0).isEnabled());
     CHECK_FALSE(popup.addDestinationSelector().model().enabled);
     CHECK_FALSE(popup.addButton().isEnabled());
+}
+
+namespace
+{
+const juce::String blockedReason { "Press cannot move the resonance of Filter 1." };
+
+// Press 1 moves four Amp Envelope controls and Filter 1 Cutoff. The pop-up shows the rows of the model only.
+ui::ModulationPopupModel pressConnections()
+{
+    ui::ModulationPopupModel model;
+    model.target = "workspace.expression.dot.3";
+    model.source = ui::ModulationSourceId { ui::ModulatorKind::Expression, 3, 0 };
+    const std::array<std::pair<juce::String, juce::String>, 5> targets { {
+        { "Amp Envelope", "Attack" },
+        { "Amp Envelope", "Sustain" },
+        { "Amp Envelope", "Release" },
+        { "Amp Envelope", "Level" },
+        { "Filter 1", "Cutoff" },
+    } };
+    for (std::size_t index = 0; index < targets.size(); ++index)
+    {
+        const auto& [group, name] = targets[index];
+        model.destinations.push_back({ group, name, group + " " + name });
+        ui::ModulationPopupRow row;
+        row.source = "Press 1";
+        row.id = model.source;
+        row.amount = 10.0 * static_cast<double>(index + 1);
+        row.destination = group + " " + name;
+        row.destinationText = group + " - " + name;
+        row.curve = { { 0.0, 0.0 }, { 1.0, 1.0 } };
+        model.rows.push_back(std::move(row));
+    }
+    model.destinations.push_back({ "Filter 1", "Resonance", "Filter 1 Resonance", false, blockedReason });
+    return model;
+}
+
+juce::Viewport& rowsViewport(ui::ModulationPopup& popup)
+{
+    auto* viewport = popup.deleteButton(0).findParentComponentOfClass<juce::Viewport>();
+    REQUIRE(viewport != nullptr);
+    REQUIRE(popup.isParentOf(viewport));
+    return *viewport;
+}
+
+// The connection row that holds a control, in the coordinates of the scrolled rows.
+juce::Rectangle<int> rowOf(ui::ModulationPopup& popup, int row)
+{
+    return popup.deleteButton(row).getParentComponent()->getParentComponent()->getBounds();
+}
+
+void dispatchPopupMessages()
+{
+    MSG message;
+    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE) != 0)
+    {
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+    }
+}
+
+bool focusIsIn(juce::Component& control)
+{
+    auto* focused = test::focusedComponent();
+    return focused != nullptr && (focused == &control || control.isParentOf(focused) || focused->isParentOf(&control));
+}
+} // namespace
+
+TEST_CASE("C-mod-popup: a source pop-up with more rows than the card holds scrolls its rows in a bounded card")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    Fixture fixture(1.0);
+    auto& popup = fixture.popup;
+    popup.setModel(pressConnections());
+    namespace modulation = ui::tokens::canvas::modulation;
+
+    CHECK(popup.titleText() == "Press 1");
+    auto& rows = rowsViewport(popup);
+    // With the transfer function editor closed, the five rows fit in the card.
+    CHECK(rows.getViewHeight() == 5 * modulation::rowHeight);
+    CHECK(popup.cardBounds().getHeight() <= modulation::maxCardHeight);
+
+    // The open editor keeps the card at its maximum height, so the rows scroll.
+    popup.editButton(0).onClick();
+    REQUIRE(popup.editedCurve() == 0);
+    CHECK(popup.cardBounds().getHeight() == modulation::maxCardHeight);
+    CHECK(popup.getLocalBounds().contains(popup.cardBounds()));
+    CHECK(rows.getViewHeight() == 4 * modulation::rowHeight);
+    CHECK(rows.getViewedComponent()->getHeight() == 5 * modulation::rowHeight);
+    CHECK(rows.isVerticalScrollBarShown());
+    CHECK(rows.getViewArea().contains(rowOf(popup, 0)));
+    CHECK_FALSE(rows.getViewArea().contains(rowOf(popup, 4)));
+    // DELETE stays inside the card next to the scroll bar.
+    CHECK(rowOf(popup, 4).getRight() <= rows.getViewWidth());
+    CHECK(popup.deleteButton(4).getParentComponent()->getRight() <= rows.getViewWidth());
+
+    // Edit on the last row opens its editor and scrolls the row into view.
+    popup.editButton(4).onClick();
+    REQUIRE(popup.editedCurve() == 4);
+    CHECK(rows.getViewArea().contains(rowOf(popup, 4)));
+}
+
+TEST_CASE("C-mod-popup: a destination that the source cannot move shows its reason and cannot be chosen")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    Fixture fixture(1.0);
+    auto& popup = fixture.popup;
+    fixture.shell.setVisible(true);
+    std::vector<ui::ModulationPopupAction> actions;
+    popup.setActionCallback([&actions](const ui::ModulationPopupAction& action) { actions.push_back(action); });
+    popup.setModel(pressConnections());
+
+    for (auto* selector : { &popup.destinationSelector(4), &popup.addDestinationSelector() })
+    {
+        selector->showMenu();
+        auto* menu = selector->openMenu();
+        REQUIRE(menu != nullptr);
+        // The groups are Amp Envelope and Filter 1.
+        REQUIRE(menu->choiceCount() == 2);
+        menu->choice(1).onClick();
+        auto* submenu = popup.instanceMenu();
+        REQUIRE(submenu != nullptr);
+        REQUIRE(submenu->choiceCount() == 2);
+        CHECK(submenu->choice(0).isEnabled());
+        auto& blocked = submenu->choice(1);
+        CHECK(blocked.getButtonText() == "Resonance");
+        CHECK_FALSE(blocked.isEnabled());
+        CHECK(blocked.getTooltip() == blockedReason);
+        CHECK(blocked.getDescription().startsWith(blockedReason));
+
+        // A click that reaches the disabled choice sends no request and arms no destination.
+        const auto before = actions.size();
+        blocked.onClick();
+        CHECK(actions.size() == before);
+        CHECK(popup.pendingDestination().isEmpty());
+        if (auto* open = popup.instanceMenu())
+            open->choice(0).onClick();
+        else
+            FAIL("The submenu closed on a disabled choice.");
+    }
+    // The enabled choice still works: the row moves to Filter 1 Cutoff, and the add row arms it.
+    REQUIRE(actions.size() == 1);
+    CHECK(actions[0].request == ui::ModulationPopupRequest::Destination);
+    CHECK(actions[0].destination == "Filter 1 Cutoff");
+    CHECK(popup.pendingDestination() == "Filter 1 Cutoff");
+}
+
+TEST_CASE("C-mod-popup: Tab reaches each row in the scrolled card, wraps at the ends, and Escape returns the focus")
+{
+    // Keyboard focus needs a desktop peer.
+    if (!test::desktopTestsEnabled())
+        return;
+    juce::ScopedJuceInitialiser_GUI initialiser;
+
+    // The pop-up outlives the shell, so a failed check cannot leave the shell with a deleted modal.
+    ui::ModulationPopup popup;
+    std::vector<ui::ModulationPopupAction> actions;
+    ui::AppShell shell;
+    juce::Component page;
+    juce::TextButton opener("Press");
+    opener.setWantsKeyboardFocus(true);
+    page.addAndMakeVisible(opener);
+    opener.setBounds(10, 10, 80, 24);
+    shell.setFixedCanvas(true);
+    shell.setNavigationVisible(true);
+    shell.setPage(&page, "SYNTH");
+    shell.setSize(1461, 972);
+    test::PointerHost host(shell, true);
+    dispatchPopupMessages();
+    test::focus(opener);
+    dispatchPopupMessages();
+    REQUIRE(opener.hasKeyboardFocus(false));
+
+    popup.setActionCallback([&](const ui::ModulationPopupAction& action)
+    {
+        actions.push_back(action);
+        if (action.request == ui::ModulationPopupRequest::Close)
+            shell.closeModal();
+    });
+    popup.setModel(pressConnections());
+    shell.showModal(&popup, &opener);
+    popup.editButton(0).onClick();
+    auto& rows = rowsViewport(popup);
+    REQUIRE(rows.getViewHeight() < rows.getViewedComponent()->getHeight());
+
+    const auto press = [&](const juce::KeyPress& key)
+    {
+        REQUIRE(host.pressKey(key));
+        dispatchPopupMessages();
+    };
+    test::focus(popup.closeButton());
+    dispatchPopupMessages();
+    REQUIRE(focusIsIn(popup.closeButton()));
+
+    // Tab goes down the rows. Each focused control of the last row scrolls into view.
+    const auto tab = juce::KeyPress(juce::KeyPress::tabKey);
+    auto reachedEdit = false;
+    auto reachedDelete = false;
+    for (int step = 0; step < 60 && !(reachedEdit && reachedDelete); ++step)
+    {
+        press(tab);
+        if (focusIsIn(popup.editButton(4)) && !reachedEdit)
+        {
+            reachedEdit = true;
+            CHECK(rows.getViewArea().contains(rowOf(popup, 4)));
+        }
+        if (focusIsIn(popup.deleteButton(4)))
+        {
+            reachedDelete = true;
+            CHECK(rows.getViewArea().contains(rowOf(popup, 4)));
+        }
+    }
+    CHECK(reachedEdit);
+    CHECK(reachedDelete);
+
+    // Tab from the last control of the card goes back to the close icon, and Shift+Tab goes back to the last control.
+    auto wrapped = false;
+    for (int step = 0; step < 20 && !wrapped; ++step)
+    {
+        press(tab);
+        wrapped = focusIsIn(popup.closeButton());
+    }
+    CHECK(wrapped);
+    REQUIRE(popup.isParentOf(test::focusedComponent()));
+    press(juce::KeyPress(juce::KeyPress::tabKey, juce::ModifierKeys::shiftModifier, 0));
+    auto* last = test::focusedComponent();
+    CHECK(popup.isParentOf(last));
+    CHECK_FALSE(focusIsIn(popup.closeButton()));
+
+    // Back at the first row, the rows scroll up again.
+    test::focus(popup.destinationSelector(0));
+    dispatchPopupMessages();
+    CHECK(rows.getViewArea().contains(rowOf(popup, 0)));
+
+    // Escape closes the pop-up and gives the focus back to the opener.
+    press(juce::KeyPress(juce::KeyPress::escapeKey));
+    REQUIRE_FALSE(actions.empty());
+    CHECK(actions.back().request == ui::ModulationPopupRequest::Close);
+    CHECK(shell.modal() == nullptr);
+    CHECK(opener.hasKeyboardFocus(false));
+    shell.setPage(nullptr, {});
 }

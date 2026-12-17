@@ -784,13 +784,14 @@ preset::PlanResult PresetSession::planEffectMove(
 }
 
 preset::PlanResult PresetSession::planModMatrixAdd(
-    std::uint64_t revision, std::string source, std::string destination) const
+    std::uint64_t revision, std::string source, std::string destination, std::string weight) const
 {
     if (revision != revision_)
         return blocked("stale-revision", "The edit belongs to another document.");
     if (!editable())
         return blocked("read-only", "The current preset is read-only.");
-    return preset::planModMatrixAdd(*document_, std::move(source), std::move(destination));
+    return preset::planModMatrixAdd(
+        *document_, std::move(source), std::move(destination), std::move(weight));
 }
 
 preset::PlanResult PresetSession::planModMatrixRemove(

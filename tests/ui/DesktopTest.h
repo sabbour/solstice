@@ -122,6 +122,16 @@ public:
         return true;
     }
 
+    /** Sends one key press through the peer to the focused component. Returns false if the host has no peer. */
+    bool pressKey(const juce::KeyPress& key)
+    {
+        auto* peer = getPeer();
+        if (peer == nullptr)
+            return false;
+        peer->handleKeyPress(key);
+        return true;
+    }
+
 private:
     juce::Component& content_;
     bool focused_;
@@ -129,6 +139,18 @@ private:
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PointerHost)
 };
+
+/** Gives the keyboard focus to a component on a focused PointerHost. Call it on the JUCE message thread. */
+inline void focus(juce::Component& component)
+{
+    component.grabKeyboardFocus();
+}
+
+/** Returns the component with the keyboard focus, or null. Call it on the JUCE message thread. */
+inline juce::Component* focusedComponent()
+{
+    return juce::Component::getCurrentlyFocusedComponent();
+}
 
 /** Creates distinct synthetic touch sources. Returns none unless desktop tests are enabled. */
 inline std::vector<juce::MouseInputSource> touchSources(int count)

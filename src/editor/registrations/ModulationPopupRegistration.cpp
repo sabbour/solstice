@@ -6,7 +6,10 @@
 #include "schema/ControlCatalog.h"
 
 #include "Preset.h"
+#include "RuntimePreset.h"
 
+#include <algorithm>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -69,8 +72,53 @@ struct PopupState
     ui::ModulationPopup popup;
     std::vector<Connection> connections;
     std::uint64_t revision { 0 };
+    // The document generation of the shown rows. An Add or DELETE from an older generation writes nothing.
+    std::uint64_t generation { 0 };
     std::optional<std::size_t> focusConnection; // the document connection whose amount gets the focus next
+    // The destinations that a new connection from the shown source cannot use, with the reason.
+    // The cache key is the document generation and the source text.
+    std::map<std::string, juce::String> blocked;
+    std::optional<std::pair<std::uint64_t, std::string>> blockedKey;
 };
+
+const juce::String plannerReason { "The app cannot add a connection to this setting." };
+const juce::String engineReason { "The sound engine cannot play this connection. The preset would not load." };
+
+// Tries each new connection on a copy of the document. A destination that the planner rejects, or that adds a
+// runtime compiler rejection, is blocked, so the add never writes a preset that cannot load.
+std::map<std::string, juce::String> blockedDestinations(const preset::PresetDocument& document, const std::string& source,
+                                                        const std::vector<std::string>& destinations)
+{
+    std::map<std::string, juce::String> blocked;
+    const auto baseRejected = synth::rejectedRuntimeRoutes(document);
+    for (const auto& destination : destinations)
+    {
+        auto plan = preset::planModMatrixAdd(document, source, destination);
+        if (!plan.valid())
+        {
+            blocked[destination] = plannerReason;
+            continue;
+        }
+        if (plan.plan.edits.empty())
+            continue;
+        const auto trial = preset::apply(document, std::move(plan.plan));
+        if (!trial.valid())
+        {
+            blocked[destination] = plannerReason;
+            continue;
+        }
+        const auto& routes = trial.document->connections();
+        const auto added = std::find_if(routes.begin(), routes.end(), [&](const preset::ModMatrixConnection& route)
+                                        { return route.source == source && route.destination == destination; });
+        const auto rejected = synth::rejectedRuntimeRoutes(*trial.document);
+        const auto route = static_cast<std::size_t>(std::distance(routes.begin(), added)) + 1;
+        // A new rejection anywhere, such as a shifted route past the limit, also stops the preset from loading.
+        if (added == routes.end() || rejected.size() > baseRejected.size()
+            || std::binary_search(rejected.begin(), rejected.end(), route))
+            blocked[destination] = engineReason;
+    }
+    return blocked;
+}
 
 // Projects the connections from the source of a source tab in document order.
 ui::ModulationPopupModel projectSource(const EditorParts& parts, PopupState& state, const ui::ModulationSourceId& id)
@@ -85,12 +133,37 @@ ui::ModulationPopupModel projectSource(const EditorParts& parts, PopupState& sta
     model.readOnly = !parts.session.editable();
     state.connections.clear();
     state.revision = parts.session.revision();
-
-    for (const auto& field : parts.state.synth.modulation.destinations)
-        if (const auto text = routeDestinationText(field.toStdString()))
-            model.destinations.push_back(destinationChoice(*text, field));
+    state.generation = parts.wiring.documentGeneration();
 
     const auto& document = *parts.session.document();
+    std::vector<std::pair<std::string, juce::String>> destinations;
+    for (const auto& field : parts.state.synth.modulation.destinations)
+        if (const auto text = routeDestinationText(field.toStdString()))
+            destinations.emplace_back(*text, field);
+    if (source && !model.readOnly)
+    {
+        const std::pair key { state.generation, *source };
+        if (state.blockedKey != key)
+        {
+            std::vector<std::string> texts;
+            for (const auto& destination : destinations)
+                texts.push_back(destination.first);
+            state.blocked = blockedDestinations(document, *source, texts);
+            state.blockedKey = key;
+        }
+    }
+    for (const auto& [text, field] : destinations)
+    {
+        auto choice = destinationChoice(text, field);
+        if (source && !model.readOnly)
+            if (const auto found = state.blocked.find(text); found != state.blocked.end())
+            {
+                choice.enabled = false;
+                choice.reason = found->second;
+            }
+        model.destinations.push_back(std::move(choice));
+    }
+
     for (std::size_t index = 0; source && index < document.connections().size(); ++index)
     {
         const auto& connection = document.connections()[index];
@@ -141,6 +214,7 @@ ui::ModulationPopupModel project(const EditorParts& parts, PopupState& state)
             model.notices = found->second.notices;
     state.connections.clear();
     state.revision = parts.session.revision();
+    state.generation = parts.wiring.documentGeneration();
 
     const auto& document = *parts.session.document();
     for (std::size_t index = 0; index < document.connections().size(); ++index)
@@ -264,6 +338,13 @@ void registerModulationPopup(EditorParts& parts)
             const auto destination = routeDestinationText((fromSource ? action.destination : target).toStdString());
             if (!source || !destination)
                 return;
+            // A choice from an older document writes nothing. The refresh shows the current rows.
+            if (state->generation != parts.wiring.documentGeneration())
+            {
+                if (parts.refresh)
+                    parts.refresh();
+                return;
+            }
             // A pair that the preset has already gets the focus. The add writes nothing.
             if (const auto existing = parts.wiring.findConnection(*source, *destination))
             {
@@ -272,8 +353,17 @@ void registerModulationPopup(EditorParts& parts)
                     parts.refresh();
                 return;
             }
+            // A blocked destination writes nothing. The pop-up disables it, so this is a second guard.
+            if (fromSource)
+                if (const auto found = state->blocked.find(*destination); found != state->blocked.end())
+                {
+                    if (parts.showMessage)
+                        parts.showMessage(found->second.toStdString());
+                    return;
+                }
             const auto scale = preset::routeDestinationField(*destination).value_or(preset::RouteDestinationField {}).amountScale;
-            const auto result = parts.wiring.setConnection(*source, *destination,
+            // The add writes the route and its weight in one edit: one undo step and one engine reload.
+            const auto result = parts.wiring.addConnection(*source, *destination, state->generation,
                                                            ui::newConnectionAmount / 100.0 / scale);
             state->focusConnection = parts.wiring.findConnection(*source, *destination);
             finishEdit(parts, result);
@@ -284,7 +374,14 @@ void registerModulationPopup(EditorParts& parts)
         const auto& connection = state->connections[static_cast<std::size_t>(action.row)];
         if (action.request == ui::ModulationPopupRequest::Delete)
         {
-            finishEdit(parts, parts.wiring.removeConnection(connection.index, parts.wiring.documentGeneration()));
+            // The row index belongs to the generation of the shown rows. A stale DELETE removes nothing.
+            if (state->generation != parts.wiring.documentGeneration())
+            {
+                if (parts.refresh)
+                    parts.refresh();
+                return;
+            }
+            finishEdit(parts, parts.wiring.removeConnection(connection.index, state->generation));
             return;
         }
         if (action.request == ui::ModulationPopupRequest::Destination)
@@ -293,6 +390,13 @@ void registerModulationPopup(EditorParts& parts)
             const auto& stored = parts.session.document()->connections()[connection.index];
             if (!destination || *destination == stored.destination)
                 return;
+            if (fromSource)
+                if (const auto found = state->blocked.find(*destination); found != state->blocked.end())
+                {
+                    if (parts.showMessage)
+                        parts.showMessage(found->second.toStdString());
+                    return;
+                }
             const auto source = stored.source;
             const auto result = parts.wiring.replaceConnection(connection.index, source, *destination);
             state->focusConnection = parts.wiring.findConnection(source, *destination);

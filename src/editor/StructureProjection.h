@@ -17,6 +17,8 @@ namespace solstice::editor
 {
 /**
  * Returns the MODMATRIX source text of a pop-up source, for example "LFO 1:0".
+ * An expression source with a curve lane gives that curve instance, for example
+ * "Press 2:0" for lane 1. Without a lane, Glide gives "Glidetracking:0".
  * A source that has no known document name gives no value. Pure function. Any
  * thread can call it. Allocation can throw an exception.
  */

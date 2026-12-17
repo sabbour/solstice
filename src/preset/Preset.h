@@ -387,7 +387,10 @@ PlanResult planEffectType(const PresetDocument& document, std::size_t slot, Effe
 PlanResult planEffectMove(const PresetDocument& document, std::size_t fromSlot, std::size_t toSlot);
 /// Adds a modulation route in native destination order. A duplicate pair returns an empty plan.
 /// The planner accepts proven destinations and returns blocked-plan for all other destinations.
-PlanResult planModMatrixAdd(const PresetDocument& document, std::string source, std::string destination);
+/// The new route writes weight as given. A weight that is not a number from -2 to 2
+/// returns invalid-number. One add with a weight is one edit and one undo step.
+PlanResult planModMatrixAdd(const PresetDocument& document, std::string source, std::string destination,
+    std::string weight = "1.0");
 /// Removes one connection by its position in the source revision.
 PlanResult planModMatrixRemove(const PresetDocument& document, std::size_t connectionIndex);
 /// The PARAM ID that one MODMATRIX destination modulates, and the scale of the

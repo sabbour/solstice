@@ -6,6 +6,7 @@
 #include "components/PianoKeyboard.h"
 #include "components/SegmentedSelector.h"
 #include "components/TextField.h"
+#include "components/TextLine.h"
 #include "panels/ControlFactory.h"
 #include "panels/EffectsPage.h"
 #include "panels/GlobalPanel.h"
@@ -585,6 +586,81 @@ TEST_CASE("A right-click or Shift+F10 on a modulation source tab opens the conne
     // RANDOM has no source pop-up.
     actions.clear();
     rightClick(*found["workspace.random"].front());
+    CHECK(std::none_of(actions.begin(), actions.end(), [](const EditorPanelAction& action)
+                       { return std::holds_alternative<OpenModulation>(action); }));
+}
+
+TEST_CASE("A right-click or Shift+F10 on an MPE gesture opens the connections of its shown curve")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    LowerWorkspace workspace;
+    workspace.setSize(1461, 400);
+    std::vector<EditorPanelAction> actions;
+    workspace.setPanelCallback([&actions](const EditorPanelAction& action) { actions.push_back(action); });
+
+    // PRESS stores only Curve 2, so its connections are the connections of the second Press lane.
+    LowerWorkspaceModel model;
+    model.structure.modulation.curves.push_back(
+        { "expression.PRESS1", MpeDimension::Press, { { 0.0, 0.0 }, { 1.0, 1.0 } }, 1 });
+    workspace.setModel(model);
+    auto view = workspace.view();
+    view.expressionCurve[3] = 1;
+    workspace.setView(view);
+
+    std::map<juce::String, std::vector<juce::Component*>> found;
+    collect(workspace, found);
+    const auto right = juce::ModifierKeys(juce::ModifierKeys::rightButtonModifier);
+    const auto now = juce::Time::getCurrentTime();
+    const auto rightClick = [&](juce::Component& target, juce::Point<float> point)
+    {
+        const juce::MouseEvent event { juce::Desktop::getInstance().getMainMouseSource(), point, right, 0.0f, 0.0f,
+                                       0.0f, 0.0f, 0.0f, &target, &target, now, point, now, 1, false };
+        target.mouseDown(event);
+        target.mouseUp(event);
+    };
+    const auto opens = [&actions](const juce::String& id, int gesture, int lane)
+    {
+        REQUIRE(actions.size() == 1);
+        const auto* open = std::get_if<OpenModulation>(&actions.back());
+        REQUIRE(open != nullptr);
+        CHECK(open->target == FocusTarget { FocusArea::Workspace, id });
+        REQUIRE(open->source.has_value());
+        CHECK(*open->source == ModulationSourceId { ModulatorKind::Expression, gesture, lane });
+    };
+
+    for (int gesture = 0; gesture < 5; ++gesture)
+    {
+        CAPTURE(gesture);
+        const auto id = "workspace.expression.dot." + juce::String(gesture);
+        REQUIRE(found.count(id) == 1);
+        auto& dot = *found[id].front();
+        const auto lane = gesture == 3 ? 1 : 0;
+
+        actions.clear();
+        rightClick(dot, dot.getLocalBounds().getCentre().toFloat());
+        opens(id, gesture, lane);
+
+        actions.clear();
+        CHECK(dot.keyPressed(juce::KeyPress(juce::KeyPress::F10Key, juce::ModifierKeys::shiftModifier, 0)));
+        opens(id, gesture, lane);
+
+        // The gesture name takes no click, so its curve panel gets the right-click.
+        auto& region = *dot.getParentComponent();
+        const auto title = std::find_if(region.getChildren().begin(), region.getChildren().end(), [](auto* child)
+                                        { return child->isVisible() && dynamic_cast<TextLine*>(child) != nullptr; });
+        REQUIRE(title != region.getChildren().end());
+        actions.clear();
+        rightClick(region, (*title)->getBounds().getCentre().toFloat());
+        opens(id, gesture, lane);
+    }
+
+    // The Standard MIDI inputs have no connections.
+    view.bank = ExpressionBank::Standard;
+    workspace.setView(view);
+    actions.clear();
+    auto& dot = *found["workspace.expression.dot.3"].front();
+    rightClick(dot, dot.getLocalBounds().getCentre().toFloat());
+    CHECK_FALSE(dot.keyPressed(juce::KeyPress(juce::KeyPress::F10Key, juce::ModifierKeys::shiftModifier, 0)));
     CHECK(std::none_of(actions.begin(), actions.end(), [](const EditorPanelAction& action)
                        { return std::holds_alternative<OpenModulation>(action); }));
 }

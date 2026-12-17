@@ -32,12 +32,19 @@ enum class ModulatorKind
     Keytracking
 };
 
-/** One modulation source. A value type. Any thread can make and copy it. */
+/**
+ * One modulation source. A value type. Any thread can make and copy it.
+ *
+ * lane is set only for a gesture of the Expression panel. It is the Expression
+ * curve 0 to 3, and the source is the numbered gesture, for example "Press 2".
+ * Without a lane, an Expression source is the catalog source: Strike 1,
+ * Glidetracking, Slide 1, Press 1, or Lift 1.
+ */
 struct ModulationSourceId
 {
     ModulatorKind kind { ModulatorKind::Envelope };
     int index { 0 };
-
+    std::optional<int> lane;
 };
 
 /**

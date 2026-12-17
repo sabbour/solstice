@@ -375,23 +375,36 @@ TEST_CASE("Editor pages match the committed snapshots on the full canvas and at 
         checkSnapshot(popupShell, juce::String("modulation-popup-") + suffix, update);
         popupShell.closeModal();
 
+        // The pop-up of the Press gesture with five connections. The open transfer function editor makes the rows scroll.
         ui::ModulationPopupModel sourcePopupModel;
-        sourcePopupModel.target = "LFO 1";
-        sourcePopupModel.source = ui::ModulationSourceId { ui::ModulatorKind::Lfo, 0 };
-        sourcePopupModel.destinations = {
-            { "Filter 1", "Cutoff", "Filter 1 Cutoff" },
-            { "Output Routing", "Dry", "Output to Dry Mixer Gain" }
-        };
-        ui::ModulationPopupRow sourceRow;
-        sourceRow.source = "LFO 1";
-        sourceRow.id = *sourcePopupModel.source;
-        sourceRow.amount = 55.0;
-        sourceRow.destination = "Filter 1 Cutoff";
-        sourceRow.destinationText = "Filter 1 - Cutoff";
-        sourceRow.curve = { { 0.0, 0.0 }, { 0.45, 0.25 }, { 1.0, 1.0 } };
-        sourcePopupModel.rows.push_back(std::move(sourceRow));
+        sourcePopupModel.target = "workspace.expression.dot.3";
+        sourcePopupModel.source = ui::ModulationSourceId { ui::ModulatorKind::Expression, 3, 0 };
+        const std::array<std::pair<juce::String, juce::String>, 5> pressTargets { {
+            { "Amp Envelope", "Attack" },
+            { "Amp Envelope", "Sustain" },
+            { "Amp Envelope", "Release" },
+            { "Amp Envelope", "Level" },
+            { "Filter 1", "Cutoff" },
+        } };
+        const std::array<double, 5> pressAmounts { -30.0, 25.0, 40.0, 60.0, 55.0 };
+        for (std::size_t index = 0; index < pressTargets.size(); ++index)
+        {
+            const auto& [group, name] = pressTargets[index];
+            sourcePopupModel.destinations.push_back({ group, name, group + " " + name });
+            ui::ModulationPopupRow sourceRow;
+            sourceRow.source = "Press 1";
+            sourceRow.id = *sourcePopupModel.source;
+            sourceRow.amount = pressAmounts[index];
+            sourceRow.destination = group + " " + name;
+            sourceRow.destinationText = group + " - " + name;
+            sourceRow.curve = { { 0.0, 0.0 }, { 0.45, 0.25 }, { 1.0, 1.0 } };
+            sourcePopupModel.rows.push_back(std::move(sourceRow));
+        }
+        sourcePopupModel.destinations.push_back(
+            { "Filter 1", "Resonance", "Filter 1 Resonance", false, "Press cannot move the resonance of Filter 1." });
         popup.setModel(std::move(sourcePopupModel));
         popupShell.showModal(&popup, nullptr);
+        popup.editButton(0).onClick();
         checkSnapshot(popupShell, juce::String("modulation-source-popup-") + suffix, update);
         popupShell.closeModal();
         popupShell.setPage(nullptr, {});

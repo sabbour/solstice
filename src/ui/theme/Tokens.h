@@ -798,8 +798,9 @@ inline constexpr Bounds noteClose { 1031, 512, 20, 20 };
 /**
  * The modulation pop-up in canvas px, from the modulation pop-up rows of the
  * geometry record in docs/specs/EDITOR_UI.md. The card has a fixed x and
- * width. Its height follows the rows, and it stays centred on the canvas, so
- * each new connection row makes the card grow up and down. A rectangle with
+ * width. Its height follows the rows up to maxCardHeight, and it stays centred
+ * on the canvas, so each new connection row makes the card grow up and down.
+ * Then the rows scroll. A rectangle with
  * an "offset" comment has its x and y from the top-left corner of the card or
  * of its row.
  */
@@ -829,6 +830,12 @@ inline constexpr Bounds addDestination { 241, 5, 238, 22 }; // offset from the a
 inline constexpr Bounds addInAmount { 487, 6, 175, 20 };    // ADD NEW CONNECTION, offset from the add row
 /** The transfer function editor under the add row. */
 inline constexpr int curveEditorHeight { 180 };
+/**
+ * The largest card height. The connection rows scroll in the height that the
+ * title, the column header, the add row, and an open transfer function editor
+ * leave. This height shows four rows with the editor open.
+ */
+inline constexpr int maxCardHeight { rowsTop + 4 * rowHeight + addRowHeight + curveEditorHeight };
 inline constexpr Bounds curveCaption { 12, 6, 700, 18 };  // offset from the editor
 inline constexpr Bounds curveGraph { 12, 28, 776, 144 };  // offset from the editor
 } // namespace canvas::modulation

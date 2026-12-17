@@ -44,7 +44,7 @@ juce::Rectangle<int> rect(tokens::canvas::Bounds bounds)
 
 bool same(const ModulationSourceId& a, const ModulationSourceId& b)
 {
-    return a.kind == b.kind && a.index == b.index;
+    return a.kind == b.kind && a.index == b.index && a.lane == b.lane;
 }
 
 bool sameRows(const std::vector<ModulationPopupRow>& a, const std::vector<ModulationPopupRow>& b)
@@ -362,7 +362,9 @@ juce::String modulationSourceName(const ModulationSourceId& source)
         case ModulatorKind::Expression:
         {
             static const juce::StringArray names { "Strike", "Glide", "Slide", "Press", "Lift" };
-            return names[source.index];
+            if (source.lane && (*source.lane < 0 || *source.lane > 3))
+                return {};
+            return source.lane ? names[source.index] + " " + juce::String(*source.lane + 1) : names[source.index];
         }
         case ModulatorKind::Math:
             return source.index >= 0 && source.index < 4 ? "Math " + number : juce::String();
@@ -496,12 +498,17 @@ public:
     bool transfer { false };
 };
 
-ModulationPopup::ModulationPopup() : addRow_(std::make_unique<AddRow>())
+ModulationPopup::ModulationPopup()
+    : rowsScroll_(rowsContent_, [this](int) { return static_cast<int>(model_.rows.size()) * layout::rowHeight; }),
+      addRow_(std::make_unique<AddRow>())
 {
     setTitle("Modulation");
     // The pop-up is a focus container, so Tab and Shift+Tab stay in the card.
     setFocusContainerType(FocusContainerType::keyboardFocusContainer);
     setWantsKeyboardFocus(false);
+    rowsContent_.setInterceptsMouseClicks(false, true);
+    rowsScroll_.setTitle("Connections");
+    rowsScroll_.setScrollBarThickness(static_cast<int>(tokens::size::trackWidth));
 
     IconButtonModel close;
     close.id = "modulation.close";
@@ -514,6 +521,7 @@ ModulationPopup::ModulationPopup() : addRow_(std::make_unique<AddRow>())
     close_.setEventCallback([this](const ItemEvent&) { requestClose(); });
     setRegion(close_, "Title", "Right", dash());
     addAndMakeVisible(close_);
+    addAndMakeVisible(rowsScroll_);
 
     addRow_->source.control.setEventCallback([this](const ControlEvent& event)
     {
@@ -630,10 +638,30 @@ juce::String ModulationPopup::titleText() const
     return sourceMode() ? modulationSourceName(*model_.source) : modulationPopupTitle(model_.target);
 }
 
+int ModulationPopup::rowsHeight() const
+{
+    const auto rows = static_cast<int>(model_.rows.size());
+    if (rows == 0)
+        return 0;
+    // The rows get the height that the card keeps after its fixed parts, in whole rows, and at least one row.
+    const auto fixed = layout::rowsTop + layout::addRowHeight + (editing_ ? layout::curveEditorHeight : 0);
+    const auto room = juce::jmin(layout::maxCardHeight, getHeight()) - fixed;
+    return juce::jmax(1, juce::jmin(rows, room / layout::rowHeight)) * layout::rowHeight;
+}
+
 int ModulationPopup::cardHeight() const
 {
-    return layout::rowsTop + static_cast<int>(model_.rows.size()) * layout::rowHeight + layout::addRowHeight
-         + (editing_ ? layout::curveEditorHeight : 0);
+    return layout::rowsTop + rowsHeight() + layout::addRowHeight + (editing_ ? layout::curveEditorHeight : 0);
+}
+
+void ModulationPopup::revealRow(int row)
+{
+    const auto top = row * layout::rowHeight;
+    const auto view = rowsScroll_.getViewArea();
+    if (top < view.getY())
+        rowsScroll_.setViewPosition(0, top);
+    else if (top + layout::rowHeight > view.getBottom())
+        rowsScroll_.setViewPosition(0, top + layout::rowHeight - view.getHeight());
 }
 
 juce::Rectangle<int> ModulationPopup::cardBounds() const
@@ -728,31 +756,52 @@ void ModulationPopup::openDestinations(ComboBox& opener, int group, std::functio
         return;
     juce::StringArray labels;
     juce::StringArray ids;
+    juce::StringArray reasons;
     for (const auto& choice : model_.destinations)
         if (choice.group == groups[group])
         {
             labels.add(choice.name);
             ids.add(choice.id);
+            // A disabled choice needs a non-empty reason, because the reason disables the menu entry.
+            reasons.add(choice.enabled ? juce::String() : choice.reason.isNotEmpty() ? choice.reason : "Not available");
         }
     openMenu(opener, labels, [ids, chosen = std::move(chosen)](int index)
     {
         if (index >= 0 && index < ids.size())
             chosen(ids[index]);
-    });
+    }, reasons);
 }
 
-void ModulationPopup::openMenu(ComboBox& opener, const juce::StringArray& labels, std::function<void(int)> chosen)
+void ModulationPopup::openMenu(ComboBox& opener, const juce::StringArray& labels, std::function<void(int)> chosen,
+                               const juce::StringArray& reasons)
 {
     instances_.reset();
     auto menu = std::make_unique<ChoiceMenu>(SelectorMenuStyle::List, labels, 0);
     // The submenu choices give the help of the selector that opened them.
     const auto help = opener.helpModel();
     menu->setHelpModel(help);
-    for (auto index = 0; help.has_value() && index < menu->choiceCount(); ++index)
-        menu->choice(index).setDescription(descriptionText(*help));
-    // The callback closes the submenu but keeps it, because a menu callback must not delete the menu.
-    menu->setChooseCallback([this, chosen = std::move(chosen)](int index)
+    const auto description = help.has_value() ? descriptionText(*help) : juce::String();
+    for (auto index = 0; index < menu->choiceCount(); ++index)
     {
+        const auto& reason = reasons[index];
+        auto& choice = menu->choice(index);
+        if (reason.isEmpty())
+        {
+            choice.setDescription(description);
+            continue;
+        }
+        // A disabled choice shows its reason, and a screen reader reads the reason first.
+        choice.setEnabled(false);
+        choice.setTooltip(reason);
+        choice.setDescription(description.isEmpty() ? reason : reason + ". " + description);
+        menu->setDetail(index, reason);
+    }
+    // The callback closes the submenu but keeps it, because a menu callback must not delete the menu.
+    // A disabled choice does nothing and keeps the submenu open.
+    menu->setChooseCallback([this, reasons, chosen = std::move(chosen)](int index)
+    {
+        if (reasons[index].isNotEmpty())
+            return;
         if (instances_ != nullptr)
             instances_->close();
         chosen(index);
@@ -807,6 +856,8 @@ void ModulationPopup::sync()
             sync();
             resized();
             repaint();
+            if (editing_)
+                revealRow(index);
         };
         row->remove.button.onClick = [this, index]
         {
@@ -814,8 +865,7 @@ void ModulationPopup::sync()
             send({ ModulationPopupRequest::Delete, index });
             focusAfterDelete_.reset();
         };
-        // The connection rows come before the add row in the child order, so the tree order is the reading order.
-        addChildComponent(*row, getIndexOfChildComponent(addRow_.get()));
+        rowsContent_.addChildComponent(*row);
         rows_.push_back(std::move(row));
     }
 
@@ -996,12 +1046,12 @@ void ModulationPopup::resized()
 {
     const auto card = cardBounds();
     close_.setBounds(rect(layout::close) + card.getPosition());
+    const auto rowsHigh = rowsHeight();
+    rowsScroll_.setBounds(card.getX(), card.getY() + layout::rowsTop, layout::cardWidth, rowsHigh);
+    rowsScroll_.relayout();
     for (std::size_t index = 0; index < rows_.size(); ++index)
-        rows_[index]->setBounds(card.getX(), card.getY() + layout::rowsTop + static_cast<int>(index) * layout::rowHeight,
-                                layout::cardWidth, layout::rowHeight);
-    addRow_->setBounds(card.getX(),
-                       card.getY() + layout::rowsTop + static_cast<int>(model_.rows.size()) * layout::rowHeight,
-                       layout::cardWidth, layout::addRowHeight);
+        rows_[index]->setBounds(0, static_cast<int>(index) * layout::rowHeight, rowsContent_.getWidth(), layout::rowHeight);
+    addRow_->setBounds(card.getX(), card.getY() + layout::rowsTop + rowsHigh, layout::cardWidth, layout::addRowHeight);
     curve_.setBounds(rect(layout::curveGraph) + juce::Point<int> { card.getX(), card.getBottom() - layout::curveEditorHeight });
 }
 

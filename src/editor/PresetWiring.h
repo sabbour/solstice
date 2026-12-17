@@ -195,11 +195,13 @@ public:
         std::size_t fromSlot, std::size_t toSlot, std::uint64_t documentGeneration);
     /**
      * Adds one modulation connection in native destination order and reloads the host.
+     * A weight writes the stored value, -2 to 2, in the same edit, so the add is one undo
+     * step and one reload. No weight writes the native weight 1.0.
      * A duplicate pair returns changed false without reload. A stale documentGeneration
      * returns an error. Call it on the message thread. Allocation can throw an exception.
      */
-    [[nodiscard]] PresetWiringResult addConnection(
-        std::string source, std::string destination, std::uint64_t documentGeneration);
+    [[nodiscard]] PresetWiringResult addConnection(std::string source, std::string destination,
+        std::uint64_t documentGeneration, std::optional<double> weight = std::nullopt);
     /**
      * Removes one modulation connection by index and reloads the host.
      * A stale documentGeneration returns an error. Call it on the message thread.

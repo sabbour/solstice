@@ -741,7 +741,8 @@ PresetWiringResult PresetWiring::effectMove(
 PresetWiringResult PresetWiring::addConnection(
     std::string source,
     std::string destination,
-    const std::uint64_t documentGeneration)
+    const std::uint64_t documentGeneration,
+    const std::optional<double> weight)
 {
     if (documentGeneration != session_.documentGeneration())
         return { false, "The preset changed. Try the edit again." };
@@ -749,8 +750,8 @@ PresetWiringResult PresetWiring::addConnection(
         return { false, "This preset is read-only." };
     return applyStructuralPlan(
         documentGeneration,
-        session_.planModMatrixAdd(
-            session_.revision(), std::move(source), std::move(destination)));
+        session_.planModMatrixAdd(session_.revision(), std::move(source), std::move(destination),
+            weight ? decimalToken(juce::jlimit(-2.0, 2.0, *weight)) : std::string("1.0")));
 }
 
 PresetWiringResult PresetWiring::removeConnection(

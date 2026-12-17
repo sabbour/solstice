@@ -121,6 +121,11 @@ enum class WorkspacePanel
  * the shown curve sends a NodeEvent with the curve ID. With structuralEdits,
  * the first and last points are read-only.
  *
+ * A right-click on an MPE gesture dot or on the gesture name, or Shift+F10 on
+ * the dot, sends OpenModulation for the Expression source. Its lane is the
+ * shown curve instance, from 0 to 3. The opener is the dot. The Standard
+ * inputs have no connections and send no OpenModulation.
+ *
  * Each structural control of the workspace has a help model from the
  * catalog. Examples are the tabs, source dots, curve squares, graphs, the
  * X/Y pad, and the piano. The help of a control that is unavailable has a
