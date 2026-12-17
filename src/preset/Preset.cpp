@@ -25,6 +25,7 @@ struct PresetDocument::Data
     AttributeValue tags;
     AttributeValue description;
     std::vector<ParameterRecord> parameters;
+    std::vector<std::string> placeholders;
     std::vector<TopLevelBlock> blocks;
     std::vector<ModMatrixConnection> connections;
     std::vector<EffectSlot> effectSlots;
@@ -77,6 +78,11 @@ const AttributeValue& PresetDocument::description() const
 const std::vector<ParameterRecord>& PresetDocument::parameters() const
 {
     return data_->parameters;
+}
+
+const std::vector<std::string>& PresetDocument::placeholders() const
+{
+    return data_->placeholders;
 }
 
 const std::vector<TopLevelBlock>& PresetDocument::blocks() const
@@ -417,6 +423,20 @@ bool expressionBlock(std::string_view name)
     return false;
 }
 
+constexpr std::array<std::string_view, 13> templatePlaceholderIds = {{
+    "Lift Mapping Coef",
+    "Pressure Mapping Coef 2", "Pressure Mapping Coef 3", "Pressure Mapping Coef 4",
+    "Strike Mapping Coef 2", "Strike Mapping Coef 3", "Strike Mapping Coef 4",
+    "Lift Mapping Coef 2", "Lift Mapping Coef 3", "Lift Mapping Coef 4",
+    "Pitch Bend Mapping Coef 2", "Pitch Bend Mapping Coef 3", "Pitch Bend Mapping Coef 4",
+}};
+
+bool templatePlaceholderId(std::string_view id)
+{
+    return std::find(templatePlaceholderIds.begin(), templatePlaceholderIds.end(), id)
+        != templatePlaceholderIds.end();
+}
+
 ByteSpan lineSpan(const std::string& bytes, std::size_t tagStart, std::size_t tagEnd)
 {
     std::size_t start = tagStart;
@@ -453,6 +473,12 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
     data->revision = revision;
     std::vector<StackEntry> stack;
     std::set<std::string> parameterIds;
+    struct Placeholder
+    {
+        std::string id;
+        std::size_t offset = 0;
+    };
+    std::vector<Placeholder> placeholders;
     std::set<std::string> presentBlocks;
     std::set<std::pair<std::string_view, std::string_view>> inheritedRoutes;
     std::vector<std::size_t> routeCurveStates;
@@ -570,7 +596,13 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
         {
             const AttributeValue* id = findAttribute(tag, "id");
             const AttributeValue* value = findAttribute(tag, "value");
-            if (!id || !value)
+            if (id && !value && tag.selfClosing && tag.attributes.size() == 1U)
+            {
+                placeholders.push_back({id->value, id->valueSpan.start});
+                if (!parameterIds.insert(id->value).second)
+                    addDiagnostic(*data, "duplicate-param", "A PARAM id occurs more than once.", id->valueSpan.start);
+            }
+            else if (!id || !value)
                 addDiagnostic(*data, "invalid-param", "PARAM requires id and value attributes.", tag.start);
             else
             {
@@ -903,6 +935,25 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
     {
         if (presentBlocks.find(required) == presentBlocks.end())
             addDiagnostic(*data, "missing-block", std::string("Required top-level block is missing: ") + required + ".", 0);
+    }
+
+    if (!placeholders.empty())
+    {
+        std::set<std::string> seen;
+        bool validTemplate = data->version.value == "2.0.11"
+            && placeholders.size() == templatePlaceholderIds.size();
+        for (const auto& placeholder : placeholders)
+        {
+            if (!templatePlaceholderId(placeholder.id)
+                || !seen.insert(placeholder.id).second)
+                validTemplate = false;
+        }
+        if (!validTemplate)
+            addDiagnostic(*data, "invalid-param",
+                "Valueless PARAM records must be the complete 2.0.11 template set.",
+                placeholders.front().offset);
+        for (const auto& placeholder : placeholders)
+            data->placeholders.push_back(placeholder.id);
     }
 
     return DocumentFactory::create(std::move(data));

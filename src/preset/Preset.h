@@ -199,6 +199,9 @@ public:
     const AttributeValue& description() const;
     /// Returns immutable parsed parameter records.
     const std::vector<ParameterRecord>& parameters() const;
+    /// Returns the occupied IDs of valueless template PARAM records.
+    /// The strings share the document lifetime. The operation cannot fail.
+    const std::vector<std::string>& placeholders() const;
     /// Returns immutable top-level block ranges.
     const std::vector<TopLevelBlock>& blocks() const;
     /// Returns immutable modulation connections and curve nodes.

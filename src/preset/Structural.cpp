@@ -1618,7 +1618,9 @@ PlanResult planParamAdd(const PresetDocument& document, const std::string& id, s
         return {{}, {blocked("The parameter ID is not valid.")}};
     if (!validNumber(value))
         return {{}, {{"invalid-number", "The value is not a decimal token.", 0}}};
-    if (parameter(document, id))
+    if (parameter(document, id)
+        || std::find(document.placeholders().begin(), document.placeholders().end(), id)
+            != document.placeholders().end())
         return {{}, {blocked("The preset already stores this parameter.")}};
     const std::size_t insertion = rootInsertion(*document.bytes());
     const std::size_t close = document.bytes()->rfind("</EQUATOR_PRESET>");

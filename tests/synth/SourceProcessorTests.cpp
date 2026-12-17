@@ -3124,6 +3124,58 @@ TEST_CASE("the compiler reads exponent parameters and route weights")
     CHECK(actual.right == expected.right);
 }
 
+TEST_CASE("Strike can modulate the decay of every native envelope")
+{
+    const GeneratedAssets assets;
+    auto document = graphDocument (0x01U);
+    document = withRoute (*document, "Strike 1:0", "Envelope 3:1", "0.5");
+    document = withRoute (*document, "Strike 1:0", "Envelope 3:4", "0.25");
+    document = withRoute (*document, "Envelope 3:0", "Source 1:0", "1.0");
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+    REQUIRE(compiled.preset->modulationRouteCount == 3);
+    CHECK(compiled.preset->noteSources);
+    CHECK(compiled.preset->noteSources->envelopeCompiled[1]);
+    CHECK(compiled.preset->modulationRoutes[0].destination
+        == RuntimeModulationDestination::EnvelopeDecay);
+    CHECK(compiled.preset->modulationRoutes[0].target == 1);
+    CHECK(compiled.preset->modulationRoutes[1].destination
+        == RuntimeModulationDestination::EnvelopeLevel);
+    const auto rendered = renderGraph (*compiled.preset);
+    CHECK(hasAudio (rendered.left));
+}
+
+TEST_CASE("the compiler reads descending Keytracking curves without changing bytes")
+{
+    auto bytes = *graphDocument()->bytes();
+    const auto start = bytes.find ("  <KEYTRACKING1");
+    const auto close = bytes.find ("  </KEYTRACKING1>", start);
+    REQUIRE(start != std::string::npos);
+    REQUIRE(close != std::string::npos);
+    const std::string curve =
+        "  <KEYTRACKING1 mode=\"2\">\r\n"
+        "    <NODE pitch=\"1.0\" amount=\"0.25\"/>\r\n"
+        "    <NODE pitch=\"0.5\" amount=\"0.75\"/>\r\n"
+        "    <NODE pitch=\"0.0\" amount=\"1.0\"/>\r\n"
+        "  </KEYTRACKING1>";
+    bytes.replace (
+        start, close + std::string_view {"  </KEYTRACKING1>"}.size() - start,
+        curve);
+    bytes.insert (
+        bytes.find ("</MODMATRIX>"),
+        connection ("Keytracking 1:0", "Source 1:0"));
+    const auto parsed = preset::parse (std::move (bytes));
+    REQUIRE(parsed.valid());
+    const auto original = *parsed.document->bytes();
+    const auto compiled = compileRuntimePreset (
+        *parsed.document, GeneratedAssets {});
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
+    CHECK(compiled.preset->modulationRouteCount == 1);
+    CHECK(*parsed.document->bytes() == original);
+    const auto rendered = renderGraph (*compiled.preset);
+    CHECK(hasAudio (rendered.left));
+}
+
 TEST_CASE("the compiler keeps five MPE curve families and proven route rules")
 {
     const GeneratedAssets assets;
