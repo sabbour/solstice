@@ -125,6 +125,31 @@ Render render (
     return output;
 }
 
+TEST_CASE("the pulse wavetable keeps its duty cycle live")
+{
+    DecodedWavetable pulse;
+    pulse.id = "pulse";
+    pulse.cycleLength = 128;
+    pulse.samples.resize (pulse.cycleLength);
+    for (std::size_t index = 0; index < pulse.cycleLength; ++index)
+        pulse.samples[index] = index < pulse.cycleLength / 4 ? 1.0F : -1.0F;
+    SourceProcessorConfig config;
+    config.source = SourceType::WavetableAsset;
+    config.wavetable = &pulse;
+    config.wavetablePulse = true;
+    config.pitchKeytracking = false;
+    config.level = 1.0F;
+    config.envelopeLevel = 1.0F;
+    const std::vector<MidiEvent> events {
+        {MidiEvent::Type::NoteOn, 0, 60, 100}};
+    config.wavetablePulseWidth = 0.25F;
+    const auto narrow = render (config, events, 512);
+    config.wavetablePulseWidth = 0.75F;
+    const auto wide = render (config, events, 512);
+    CHECK((rms (narrow.left) > 0.0 && rms (wide.left) > 0.0));
+    CHECK(narrow.left != wide.left);
+}
+
 float sourceSlide (
     const std::vector<MidiEvent>& events, const int note = 60,
     const bool relative = true)
@@ -1806,7 +1831,7 @@ TEST_CASE("the compiler keeps every downstream installed route endpoint live")
         REQUIRE(changed.valid());
         return changed.document;
     };
-    const std::array<std::tuple<const char*, const char*, std::size_t>, 25> pairs {{
+    const std::array<std::tuple<const char*, const char*, std::size_t>, 26> pairs {{
         {"Amp Envelope:0", "Filter 1:0", 0},
         {"Slide 1:0", "Source 1:15", 1},
         {"Slide 1:0", "Source 1:24", 1},
@@ -1832,6 +1857,7 @@ TEST_CASE("the compiler keeps every downstream installed route endpoint live")
         {"Slide 1:0", "Source 1:25", 1},
         {"Macro:0", "Source 2:21", 2},
         {"Macro:1", "Source 1:19", 1},
+        {"LFO 5:0", "Source 1:5", 0},
     }};
     for (const auto& [source, destination, granularSource] : pairs)
     {
@@ -1851,6 +1877,18 @@ TEST_CASE("the compiler keeps every downstream installed route endpoint live")
     const auto effect = compileRuntimePreset (*effectRoute, assets);
     REQUIRE_MESSAGE(effect.preset, effect.errorMessage (*effectRoute));
     CHECK(effect.preset->modulationRouteCount == 1);
+    const auto dampingRoute = withRoute (
+        *effectBase, "Macro:2", "Effect 3:51", "0.5");
+    const auto damping = compileRuntimePreset (*dampingRoute, assets);
+    REQUIRE_MESSAGE(damping.preset, damping.errorMessage (*dampingRoute));
+    CHECK(damping.preset->modulationRouteCount == 1);
+    const auto chorusBase = graphEffect (
+        *graphDocument(), 3, preset::EffectType::Chorus);
+    const auto chorusRoute = withRoute (
+        *chorusBase, "Macro:3", "Effect 3:16", "0.5");
+    const auto chorus = compileRuntimePreset (*chorusRoute, assets);
+    REQUIRE_MESSAGE(chorus.preset, chorus.errorMessage (*chorusRoute));
+    CHECK(chorus.preset->modulationRouteCount == 1);
 }
 
 TEST_CASE("Slide opens a Source send that has no stored level")
@@ -2146,6 +2184,67 @@ TEST_CASE("historical module connections change downstream audio")
     control = withRoute (*control, "LFO 3:0", "Source 1:2");
     proves ("Macro to LFO Frequency to Source Fine", active, control,
             {graphNote}, PerformanceSnapshot {0, 0, 0, 1, 0});
+}
+
+TEST_CASE("macro level routes target every source slot without extra output")
+{
+    const GeneratedAssets assets;
+    for (std::size_t slot = 1; slot <= 6; ++slot)
+    {
+        CAPTURE(slot);
+        const auto prefix = "Source " + std::to_string (slot) + " ";
+        const auto base = graphDocument (
+            1U << (slot - 1), "0", "0", "0");
+        auto prepared = graphEdit (
+            *base, prefix + "Level", "0");
+        prepared = graphEdit (
+            *prepared, prefix + "to Dry Mixer Gain", "1");
+        const auto active = withRoute (
+            *prepared, "Macro:0", "Source " + std::to_string (slot) + ":0");
+        const auto control = withRoute (
+            *prepared, "Macro:0", "Source " + std::to_string (slot) + ":0", "0");
+        const auto compile = [&] (const preset::PresetDocument& document)
+        {
+            const auto result = compileRuntimePreset (document, assets);
+            REQUIRE_MESSAGE(result.preset, result.errorMessage (document));
+            return *result.preset;
+        };
+        const auto performance = PerformanceSnapshot {1, 0, 0, 0, 0};
+        const auto audible = renderGraph (compile (*active), performance);
+        const auto muted = renderGraph (compile (*control), performance);
+        CHECK((hasAudio (audible.left) || hasAudio (audible.right)));
+        CHECK_FALSE((hasAudio (muted.left) || hasAudio (muted.right)));
+    }
+}
+
+TEST_CASE("inherited modulator cycles keep their stored settings")
+{
+    const GeneratedAssets assets;
+    const auto routes =
+        connection ("LFO 2:0", "Math 1:0")
+        + connection ("Math 1:0", "LFO 2:0")
+        + connection ("LFO 2:0", "Source 1:0");
+    auto currentBytes = *graphDocument()->bytes();
+    currentBytes.insert (currentBytes.find ("</MODMATRIX>"), routes);
+    const auto current = preset::parse (std::move (currentBytes));
+    REQUIRE(current.valid());
+    const auto rejected = compileRuntimePreset (*current.document, assets);
+    CHECK_FALSE(rejected.preset);
+
+    auto olderBytes = replaceOnce (
+        *graphDocument()->bytes(), "2.0.11", "2.0.9");
+    olderBytes.insert (olderBytes.find ("</MODMATRIX>"), routes);
+    const auto older = preset::parse (std::move (olderBytes));
+    REQUIRE(older.document);
+    const auto preserved = *older.document->bytes();
+    const auto compiled = compileRuntimePreset (*older.document, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*older.document));
+    CHECK(compiled.preset->modulationRouteCount == 1);
+    CHECK(compiled.preset->modulationRoutes[0].source
+          == RuntimeModulationSource::Lfo);
+    CHECK(compiled.preset->modulationRoutes[0].destination
+          == RuntimeModulationDestination::SourceLevel);
+    CHECK(*older.document->bytes() == preserved);
 }
 
 TEST_CASE("LFO sync uses every measured division")
@@ -3560,6 +3659,50 @@ TEST_CASE("Trombone Ensemble Brass 2.0.9 route 32 keeps Fine until the Random so
 TEST_CASE("the compiler distinguishes duplicate routes from the route limit")
 {
     const GeneratedAssets assets;
+    std::string manyRoutes;
+    std::size_t storedRoutes = 0;
+    const auto addRoute = [&] (const std::string& source, const std::string& destination)
+    {
+        manyRoutes += connection (source, destination);
+        ++storedRoutes;
+    };
+    for (std::size_t macro = 0; macro < 5; ++macro)
+    {
+        const auto source = "Macro:" + std::to_string (macro);
+        addRoute (source, "Amp Envelope:0");
+        addRoute (source, "Amp Envelope:3");
+        for (std::size_t envelope = 2; envelope <= 5; ++envelope)
+            addRoute (source, "Envelope " + std::to_string (envelope) + ":2");
+        for (std::size_t lfo = 1; lfo <= 5; ++lfo)
+        {
+            addRoute (source, "LFO " + std::to_string (lfo) + ":0");
+            addRoute (source, "LFO " + std::to_string (lfo) + ":1");
+        }
+        for (std::size_t sourceSlot = 1; sourceSlot <= 6; ++sourceSlot)
+            addRoute (source, "Source " + std::to_string (sourceSlot) + ":0");
+        for (std::size_t multi = 1; multi <= 2; ++multi)
+            addRoute (source, "Multi-mod " + std::to_string (multi) + ":1");
+    }
+    for (std::size_t press = 1; press <= 4; ++press)
+    {
+        const auto source = "Press " + std::to_string (press) + ":0";
+        addRoute (source, "Amp Envelope:0");
+        addRoute (source, "Math 1:0");
+        addRoute (source, "Math 2:0");
+    }
+    REQUIRE(storedRoutes == 132);
+    auto manyBytes = *graphDocument()->bytes();
+    manyBytes.insert (manyBytes.find ("</MODMATRIX>"), manyRoutes);
+    const auto preserved = manyBytes;
+    const auto many = preset::parse (std::move (manyBytes));
+    REQUIRE(many.valid());
+    const auto manyResult = compileRuntimePreset (*many.document, assets);
+    REQUIRE_MESSAGE(manyResult.preset, manyResult.errorMessage (*many.document));
+    CHECK(manyResult.preset->modulationRouteCount == storedRoutes);
+    CHECK(*many.document->bytes() == preserved);
+    const auto manyAudio = renderGraph (*manyResult.preset);
+    CHECK((hasAudio (manyAudio.left) || hasAudio (manyAudio.right)));
+
     auto bytes = *graphDocument()->bytes();
     const auto close = bytes.find ("</MODMATRIX>");
     REQUIRE(close != std::string::npos);

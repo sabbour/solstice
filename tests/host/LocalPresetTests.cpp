@@ -387,6 +387,90 @@ TEST_CASE("installed historical live connection groups move past the first failu
     }
 }
 
+TEST_CASE("installed high-route and live modulation presets preserve their audio paths")
+{
+    const auto publicDocuments = solstice::win::knownFolder(
+        solstice::win::KnownFolder::PublicDocuments);
+    if (! publicDocuments.status.ok)
+        std::exit(77);
+    const auto factory =
+        publicDocuments.path / "ROLI" / "Equator2" / "Factory Library" / "Presets";
+    const auto packs =
+        publicDocuments.path / "ROLI" / "Soundpacks" / "Granular Motion"
+            / "Equator2" / "Presets" / "MPE";
+    struct Case
+    {
+        std::filesystem::path path;
+        std::size_t connections = 0;
+        const char* source = nullptr;
+        const char* destination = nullptr;
+        bool expression = false;
+    };
+    const std::array cases {
+        Case {factory / "Electric Himalaya" / "MPE"
+                  / "Approching Event Horizon.equatorpreset",
+              132},
+        Case {factory / "Aiyn Zahev" / "Standard"
+                  / "Vintage Oscillator Stacks.equatorpreset",
+              31, "LFO 2:0", "Source 1:2"},
+        Case {packs / "Ice Cave Pad.equatorpreset",
+              37, "Macro:0", "Source 1:15", true},
+        Case {packs / "Grandiose Granulation Pad.equatorpreset",
+              51, "Slide 1:0", "Source 1:15", true},
+        Case {packs / "Fields of Shimmering Light.equatorpreset",
+              68, "LFO 5:0", "Source 5:5"},
+        Case {packs / "Wave Sequenced Mallets.equatorpreset",
+              50, "Macro:3", "Effect 8:16", true},
+        Case {packs / "Petrify Me.equatorpreset",
+              35, "Macro:2", "Effect 4:51", true},
+        Case {factory / "Rozz3r" / "MPE"
+                  / "Plan B From Outer Space.equatorpreset",
+              30, "Math 2:0", "Source 3:0", true},
+        Case {factory / "Rozz3r" / "MPE"
+                  / "Harmonics of Peace.equatorpreset",
+              30, "Macro:2", "Source 4 Mixer Gain:0", true},
+    };
+    for (const auto& item : cases)
+    {
+        INFO(item.path.filename().u8string());
+        auto bytes = readFile(item.path);
+        if (! bytes)
+            std::exit(77);
+        const auto document = sessionDocument(std::move(*bytes));
+        REQUIRE(document != nullptr);
+        const auto original = *document->bytes();
+        CHECK(document->connections().size() == item.connections);
+        auto compiled = host::compilePresetEngine(*document, 48000.0);
+        REQUIRE_MESSAGE(compiled.ok(), compiled.error);
+        const auto reference = render(*compiled.engine, item.expression);
+        REQUIRE(reference.finite);
+        REQUIRE(reference.rms > 1.0e-4);
+        CHECK(*document->bytes() == original);
+        if (item.source == nullptr)
+            continue;
+
+        const auto route = std::find_if (
+            document->connections().begin(), document->connections().end(),
+            [&item] (const preset::ModMatrixConnection& connection)
+            {
+                return connection.source == item.source
+                    && connection.destination == item.destination;
+            });
+        REQUIRE(route != document->connections().end());
+        auto plan = preset::planModMatrixWeight(
+            *document, static_cast<std::size_t>(
+                route - document->connections().begin()), "0.0");
+        REQUIRE(plan.valid());
+        const auto muted = preset::apply(*document, std::move(plan.plan));
+        REQUIRE(muted.valid());
+        auto control = host::compilePresetEngine(*muted.document, 48000.0);
+        REQUIRE_MESSAGE(control.ok(), control.error);
+        const auto controlRender = render(
+            *control.engine, item.expression);
+        CHECK(controlRender.hash != reference.hash);
+    }
+}
+
 TEST_CASE("older presets with curved and inactive routes compile and play")
 {
     const auto documents = solstice::win::knownFolder(solstice::win::KnownFolder::PublicDocuments);

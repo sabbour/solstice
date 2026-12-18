@@ -338,6 +338,7 @@ public:
         float coarseValue = 0.0F;
         float fineValue = 0.0F;
         float pan = 0.0F;
+        float wavetablePulseWidth = 0.25F;
         float wavetableDetune = 0.0F;
         float granularRate = 0.0F;
         float granularSize = 0.0F;
@@ -355,8 +356,15 @@ public:
         float normalizedLevelOffset = 0.0F;
         float cutoffOffset = 0.0F;
         float sourceFilterOffset = 0.0F;
+        float sourceFilterResonance = 0.0F;
         float sourceFilterDrive = 0.0F;
+        float sourceFilterCombDelay = 0.0F;
+        float sourceFilterCombMix = 0.0F;
+        float sourceFilterCombFeedback = 0.0F;
+        float sourceFilterWaveshaperBias = 0.0F;
+        float sourceFilterWaveshaperLevel = 0.0F;
         float sourceFilterToneHpf = 0.0F;
+        float sourceFilterToneLpf = 0.0F;
         float sampleStartOffset = 0.0F;
         bool sampleStartApplied = false;
         float resonanceOffset = 0.0F;
@@ -710,11 +718,32 @@ public:
             voice.sourceFilterOffset = routedValue (
                 RuntimeModulationDestination::SourceFilterCutoff, 0, 0,
                 values, 0.0F, 0.0F, level);
+            voice.sourceFilterResonance = routedValue (
+                RuntimeModulationDestination::SourceFilterResonance, 0, 0,
+                values, 0.0F, 0.0F, level);
             voice.sourceFilterDrive = routedValue (
                 RuntimeModulationDestination::SourceFilterDrive, 0, 0,
                 values, 0.0F, 0.0F, level);
+            voice.sourceFilterCombDelay = routedValue (
+                RuntimeModulationDestination::SourceFilterCombDelay, 0, 0,
+                values, 0.0F, 0.0F, level);
+            voice.sourceFilterCombMix = routedValue (
+                RuntimeModulationDestination::SourceFilterCombMix, 0, 0,
+                values, 0.0F, 0.0F, level);
+            voice.sourceFilterCombFeedback = routedValue (
+                RuntimeModulationDestination::SourceFilterCombFeedback, 0, 0,
+                values, 0.0F, 0.0F, level);
+            voice.sourceFilterWaveshaperBias = routedValue (
+                RuntimeModulationDestination::SourceFilterWaveshaperBias, 0, 0,
+                values, 0.0F, 0.0F, level);
+            voice.sourceFilterWaveshaperLevel = routedValue (
+                RuntimeModulationDestination::SourceFilterWaveshaperLevel, 0, 0,
+                values, 0.0F, 0.0F, level);
             voice.sourceFilterToneHpf = routedValue (
                 RuntimeModulationDestination::SourceFilterToneHpf, 0, 0,
+                values, 0.0F, 0.0F, level);
+            voice.sourceFilterToneLpf = routedValue (
+                RuntimeModulationDestination::SourceFilterToneLpf, 0, 0,
                 values, 0.0F, 0.0F, level);
             voice.resonanceOffset = routedValue (
                 RuntimeModulationDestination::Filter1Resonance, 0, 0,
@@ -1328,6 +1357,7 @@ private:
         if (config.source == SourceType::WavetableAsset)
         {
             voice.symmetry = config.wavetableSymmetry;
+            voice.wavetablePulseWidth = config.wavetablePulseWidth;
             tuneOscillators (voice, config.wavetableUnison, config.wavetableDetune, config.wavetableStereoSpread);
         }
         updateVoicePitch (voice);
@@ -1566,6 +1596,7 @@ private:
         selected->strikeInput = static_cast<float> (strike) / 16383.0F;
         selected->strikeValue = transferCurveValue (config.mpe.curves.strike[0], selected->strikeInput);
         selected->coarseValue = config.coarseValue;
+        selected->wavetablePulseWidth = config.wavetablePulseWidth;
         selected->wavetableDetune = config.wavetableDetune;
         selected->granularRate = config.performance.normalizedRate;
         selected->granularSize = config.performance.normalizedSize;
@@ -1888,10 +1919,18 @@ private:
                 || destination == RuntimeModulationDestination::SourcePan
                 || destination == RuntimeModulationDestination::SourceSend
                 || destination == RuntimeModulationDestination::SourceFilterCutoff
+                || destination == RuntimeModulationDestination::SourceFilterResonance
                 || destination == RuntimeModulationDestination::SourceFilterDrive
+                || destination == RuntimeModulationDestination::SourceFilterCombDelay
+                || destination == RuntimeModulationDestination::SourceFilterCombMix
+                || destination == RuntimeModulationDestination::SourceFilterCombFeedback
+                || destination == RuntimeModulationDestination::SourceFilterWaveshaperBias
+                || destination == RuntimeModulationDestination::SourceFilterWaveshaperLevel
                 || destination == RuntimeModulationDestination::SourceFilterToneHpf
+                || destination == RuntimeModulationDestination::SourceFilterToneLpf
                 || destination == RuntimeModulationDestination::SourceSampleStartOffset
                 || destination == RuntimeModulationDestination::WavetablePosition
+                || destination == RuntimeModulationDestination::WavetablePulseWidth
                 || destination == RuntimeModulationDestination::WavetableDetune
                 || destination == RuntimeModulationDestination::GranularTilt
                 || destination == RuntimeModulationDestination::GranularRate
@@ -2018,8 +2057,15 @@ private:
         voice.sourceOffset = 0.0F;
         voice.cutoffOffset = 0.0F;
         voice.sourceFilterOffset = 0.0F;
+        voice.sourceFilterResonance = 0.0F;
         voice.sourceFilterDrive = 0.0F;
+        voice.sourceFilterCombDelay = 0.0F;
+        voice.sourceFilterCombMix = 0.0F;
+        voice.sourceFilterCombFeedback = 0.0F;
+        voice.sourceFilterWaveshaperBias = 0.0F;
+        voice.sourceFilterWaveshaperLevel = 0.0F;
         voice.sourceFilterToneHpf = 0.0F;
+        voice.sourceFilterToneLpf = 0.0F;
         voice.resonanceOffset = 0.0F;
         voice.driveOffset = 0.0F;
         voice.filter2DriveOffset = 0.0F;
@@ -2035,6 +2081,7 @@ private:
         voice.coarseValue = config.coarseValue;
         voice.fineValue = config.fineValue;
         voice.pan = config.pan;
+        voice.wavetablePulseWidth = config.wavetablePulseWidth;
         voice.wavetableDetune = config.wavetableDetune;
         voice.granularRate = config.performance.normalizedRate;
         voice.granularSize = config.performance.normalizedSize;
@@ -2102,11 +2149,32 @@ private:
         voice.sourceFilterOffset =
             routedValue (RuntimeModulationDestination::SourceFilterCutoff,
                          0, 0, values, 0.0F);
+        voice.sourceFilterResonance =
+            routedValue (RuntimeModulationDestination::SourceFilterResonance,
+                         0, 0, values, 0.0F);
         voice.sourceFilterDrive =
             routedValue (RuntimeModulationDestination::SourceFilterDrive,
                          0, 0, values, 0.0F);
+        voice.sourceFilterCombDelay =
+            routedValue (RuntimeModulationDestination::SourceFilterCombDelay,
+                         0, 0, values, 0.0F);
+        voice.sourceFilterCombMix =
+            routedValue (RuntimeModulationDestination::SourceFilterCombMix,
+                         0, 0, values, 0.0F);
+        voice.sourceFilterCombFeedback =
+            routedValue (RuntimeModulationDestination::SourceFilterCombFeedback,
+                         0, 0, values, 0.0F);
+        voice.sourceFilterWaveshaperBias =
+            routedValue (RuntimeModulationDestination::SourceFilterWaveshaperBias,
+                         0, 0, values, 0.0F);
+        voice.sourceFilterWaveshaperLevel =
+            routedValue (RuntimeModulationDestination::SourceFilterWaveshaperLevel,
+                         0, 0, values, 0.0F);
         voice.sourceFilterToneHpf =
             routedValue (RuntimeModulationDestination::SourceFilterToneHpf,
+                         0, 0, values, 0.0F);
+        voice.sourceFilterToneLpf =
+            routedValue (RuntimeModulationDestination::SourceFilterToneLpf,
                          0, 0, values, 0.0F);
         if (config.source == SourceType::Sampler)
         {
@@ -2155,6 +2223,11 @@ private:
 
         if (config.source == SourceType::WavetableAsset)
         {
+            voice.wavetablePulseWidth = std::clamp (
+                routedValue (
+                    RuntimeModulationDestination::WavetablePulseWidth,
+                    0, 0, values, config.wavetablePulseWidth),
+                0.0F, 1.0F);
             voice.sourceOffset = routedValue (
                 RuntimeModulationDestination::WavetablePosition, 0, 0,
                 values, config.wavetablePosition) - config.wavetablePosition;
@@ -2612,7 +2685,19 @@ private:
             auto& phase = voice.phases[index];
             if (audible && pair.first != nullptr)
             {
-                const auto warped = phase + voice.symmetry * phase * (1.0 - phase);
+                auto warped = phase;
+                const auto width = voice.wavetablePulseWidth;
+                if (config.wavetablePulse)
+                {
+                    const auto baseWidth = config.wavetablePulseWidth;
+                    warped = width <= 0.0F ? baseWidth
+                        : width >= 1.0F ? 0.0F
+                        : warped < width
+                            ? baseWidth * warped / width
+                            : baseWidth + (1.0F - baseWidth)
+                                * (warped - width) / (1.0F - width);
+                }
+                warped += voice.symmetry * warped * (1.0F - warped);
                 const auto read = wavetableBands.empty() ? WavetableRead {} : voice.wavetableReads[index];
                 const auto sampleAt = [&] (const float* cycle)
                 {
@@ -2696,8 +2781,17 @@ private:
             auto& filter =
                 *(*filters)[static_cast<std::size_t> (&voice - voices.data())];
             filter.modulateCutoff (voice.sourceFilterOffset);
+            filter.modulateResonance (voice.sourceFilterResonance);
             filter.modulateDrive (voice.sourceFilterDrive);
+            filter.modulateCombDelay (voice.sourceFilterCombDelay);
+            filter.modulateCombMix (voice.sourceFilterCombMix);
+            filter.modulateCombFeedback (voice.sourceFilterCombFeedback);
+            filter.modulateWaveshaperBias (
+                voice.sourceFilterWaveshaperBias);
+            filter.modulateWaveshaperLevel (
+                voice.sourceFilterWaveshaperLevel);
             filter.modulateToneHighpass (voice.sourceFilterToneHpf);
+            filter.modulateToneLowpass (voice.sourceFilterToneLpf);
             filter.processBlock (&frame.left, &frame.right, 1);
         }
         return frame;

@@ -125,36 +125,65 @@ juce::var describe(const preset::PresetDocument& doc, const Diagnostic& diagnost
 
 void render(juce::DynamicObject& row, const synth::RuntimePreset& preset)
 {
-    synth::PresetProcessor processor(preset, 48000.0);
-    synth::StereoBlock block;
-    constexpr std::size_t release = 48000;
-    constexpr std::size_t frames = 2 * release;
-    const synth::MidiEvent on {synth::MidiEvent::Type::NoteOn, 0, 60, 100, 1};
-    const synth::MidiEvent off {synth::MidiEvent::Type::NoteOff, release % block.frames, 60, 0, 1};
-    double energy = 0.0, peakLeft = 0.0, peakRight = 0.0;
-    bool finite = true;
-    for (std::size_t start = 0; start < frames; start += block.frames)
+    struct Metrics
     {
-        const auto count = std::min(block.frames, frames - start);
-        const auto* event = start == 0 ? &on
-            : start <= release && release < start + count ? &off : nullptr;
-        processor.processBlock(block, event, event ? 1U : 0U, count);
-        for (std::size_t i = 0; i < count; ++i)
+        double rms = 0.0;
+        double peakLeft = 0.0;
+        double peakRight = 0.0;
+        bool finite = true;
+    };
+    const auto measure = [&] (const synth::PerformanceSnapshot* performance)
+    {
+        synth::PresetProcessor processor(preset, 48000.0);
+        synth::StereoBlock block;
+        constexpr std::size_t release = 48000;
+        constexpr std::size_t frames = 2 * release;
+        const synth::MidiEvent on {synth::MidiEvent::Type::NoteOn, 0, 60, 100, 1};
+        const synth::MidiEvent off {
+            synth::MidiEvent::Type::NoteOff, release % block.frames, 60, 0, 1};
+        Metrics result;
+        double energy = 0.0;
+        for (std::size_t start = 0; start < frames; start += block.frames)
         {
-            const double left = block.left[i], right = block.right[i];
-            finite = finite && std::isfinite(left) && std::isfinite(right);
-            peakLeft = std::max(peakLeft, std::abs(left));
-            peakRight = std::max(peakRight, std::abs(right));
-            energy += left * left + right * right;
+            const auto count = std::min(block.frames, frames - start);
+            const auto* event = start == 0 ? &on
+                : start <= release && release < start + count ? &off : nullptr;
+            if (performance)
+                processor.processBlock (
+                    block, event, event ? 1U : 0U, count, *performance);
+            else
+                processor.processBlock (
+                    block, event, event ? 1U : 0U, count);
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                const double left = block.left[i], right = block.right[i];
+                result.finite = result.finite
+                    && std::isfinite(left) && std::isfinite(right);
+                result.peakLeft = std::max(result.peakLeft, std::abs(left));
+                result.peakRight = std::max(result.peakRight, std::abs(right));
+                energy += left * left + right * right;
+            }
         }
+        result.rms = std::sqrt(energy / (2.0 * frames));
+        return result;
+    };
+    constexpr std::size_t frames = 2 * 48000;
+    auto result = measure (nullptr);
+    if (result.finite && result.rms == 0.0)
+    {
+        const synth::PerformanceSnapshot performance {
+            0.5F, 0.5F, 0.5F, 0.5F, 0.5F};
+        const auto controlled = measure (&performance);
+        if (controlled.finite && controlled.rms > 0.0)
+            result = controlled;
     }
     row.setProperty("renderFrames", static_cast<int>(frames));
-    row.setProperty("renderFinite", finite);
-    if (finite)
+    row.setProperty("renderFinite", result.finite);
+    if (result.finite)
     {
-        row.setProperty("renderRms", std::sqrt(energy / (2 * frames)));
-        row.setProperty("peakLeft", peakLeft);
-        row.setProperty("peakRight", peakRight);
+        row.setProperty("renderRms", result.rms);
+        row.setProperty("peakLeft", result.peakLeft);
+        row.setProperty("peakRight", result.peakRight);
     }
 }
 
