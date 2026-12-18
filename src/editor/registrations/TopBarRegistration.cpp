@@ -131,7 +131,7 @@ public:
         model.master.value = level.value_or(0.0);
         model.master.defaultValue = model.master.value;
         model.master.enabled = level.has_value();
-        // MASTER shows the text of the plugin Volume parameter, for example -6.0 dB. Without it, MASTER shows a percent.
+        // MASTER uses the engine text, for example -6.0 dB from VST3. Without it, MASTER shows a percent.
         model.master.format = [&engine = parts_.engine](double value)
         {
             const auto shown = juce::String(juce::CharPointer_UTF8(engine.masterText(value).c_str()));
@@ -422,9 +422,8 @@ void registerTopBar(EditorParts& parts)
     parts.shell.setDocumentCallback([controller](ui::DocumentCommand command) { controller->document(command); });
     parts.shell.setCommandCallback([controller](ui::TopBarCommand command) { controller->command(command); });
     parts.shell.setMasterCallback([controller](const ui::ControlEvent& event) { controller->master(event); });
-    // The status callback of the main window only shows the VST3 status. The controller also reads the output level
-    // that each plugin load sets. An open preset browser also updates its audition notices, because the VST3 engine
-    // can become ready or fail while the browser shows.
+    // The status callback shows the engine state. The controller also reads the output level that each engine sets.
+    // An open preset browser updates its audition notices when the engine becomes ready or fails.
     parts.engine.setStatusCallback([&parts, controller](const EngineStatus& value)
     {
         ui::HostStatusModel status;

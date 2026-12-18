@@ -18,6 +18,8 @@ The backend can select `Solstice` or `ROLI Studio Player VST3`. It starts a cand
 
 Both engines accept the same `.equatorpreset` document and the same MPE layout. The VST3 path keeps its plugin selection, hash check, and state readback. The Solstice path keeps no plugin state and needs no ROLI VST3 patch for its own DSP.
 
+`MASTER` sets the output level of the active engine without changing the preset. Native startup uses the stored level or unity when no level is stored. A switch to VST3 applies the same level to the candidate before it becomes active.
+
 ### Load a preset
 
 The Solstice engine compiles the immutable preset document before audio starts. The worker-thread compiler uses `LocalAssetResolver` for the six source types, each source asset, the route graph, filters, modulation curves, MPE configuration, and effect chain.

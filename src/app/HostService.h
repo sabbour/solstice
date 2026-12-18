@@ -169,6 +169,9 @@ public:
     using OpenEngineStep =
         std::function<host::HostResult(
             std::unique_ptr<host::LiveAudioEngine>)>;
+    /** Observes native performance writes. The message thread calls it. The hook must not throw. */
+    using NativePerformanceStep =
+        std::function<void(const std::array<float, ui::liveMacroCount>&, float)>;
     /** Replaces live audio refresh after a full-state update. */
     using RefreshAudioStep = std::function<host::HostResult()>;
     /** Replaces local MIDI delivery. The message thread calls it. */
@@ -227,6 +230,7 @@ public:
         AcceptEngineStep acceptEngine;
         OpenEngineStep openEngine;
         RejectEngineStep rejectEngine;
+        NativePerformanceStep nativePerformance;
     };
 
     /** Borrows settings. Construction performs no I/O and cannot report a failure. */
@@ -322,29 +326,30 @@ public:
     /** Returns the five current live values and host availability. */
     [[nodiscard]] ui::LiveMacros liveMacros() const;
     /**
-     * Sets the app output level, the normalized value of the VST3 Volume
-     * parameter. The level is not part of the preset. The service stores it
-     * in the settings and writes it to the plugin now or after the next load.
+     * Sets the app output level. The level is not part of the preset. The
+     * service stores it in settings and writes it to the active engine and
+     * any VST3 candidate.
      * The message thread calls it. A value outside 0 to 1 returns an error and
      * changes nothing. A failed parameter write returns its error and keeps the
      * stored level.
      */
     [[nodiscard]] host::HostResult setOutputLevel(double value);
     /**
-     * Returns the output level: the stored level, or the plugin value after
-     * the first load. It is empty before both. The message thread calls it.
+     * Returns the stored level, native unity at native startup, or the VST3
+     * value after its first load. It is empty before a level is available.
+     * The message thread calls it.
      */
     [[nodiscard]] std::optional<double> outputLevel() const;
     /**
-     * Returns a function that gives the plugin text of an output level, for
-     * example "-6.0 dB". The function returns empty text while no plugin is
-     * loaded, when the plugin gives no text, and after the service is gone.
+     * Returns a function that gives the VST3 text of an output level, for
+     * example "-6.0 dB". The function returns empty text while no VST3 is
+     * active or loading, when it gives no text, and after the service is gone.
      * The caller can keep the function. Call it and the function on the
      * message thread.
      */
     [[nodiscard]] std::function<juce::String(double)> outputLevelFormat() const;
     /**
-     * Sends a MIDI reset to the plugin: note-off for each local note, then
+     * Sends a MIDI reset to the active engine: note-off for each local note, then
      * All Notes Off and All Sound Off on each channel. It changes no preset
      * byte. The message thread calls it. Closed live audio only clears the
      * local notes. It cannot fail.
@@ -531,6 +536,7 @@ private:
     AcceptEngineStep acceptEngineStep_;
     OpenEngineStep openEngineStep_;
     RejectEngineStep rejectEngineStep_;
+    NativePerformanceStep nativePerformanceStep_;
     RevisionGuard revisions_;
     std::uint64_t timerRevision_ = 0;
     bool started_ = false;

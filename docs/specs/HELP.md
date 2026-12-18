@@ -44,7 +44,7 @@ Help identifies the reason a control is read-only or disabled and gives the next
 | Factory preset in preset format 2.0.11 | The preset is editable. **Save** replaces the factory file. Use **Save As** to keep the original and save a copy in My presets. |
 | Preset in a format before 2.0.6 or after 2.0.11 | The preset is play-only. Open a preset in format 2.0.6 to 2.0.11 to edit. |
 | Field that Solstice does not edit yet | Solstice keeps the stored setting. You can still edit the supported fields in an editable preset. |
-| Disabled control | The text names the condition that blocks it. For example, wait for `VST3 Ready` to use a live macro during loading. |
+| Disabled control | The text names the condition that blocks it. For example, wait for the audio engine to be ready to use a live macro during loading. |
 | Invalid entry | The text explains the error and what value the control accepts, when that range or choice is known. |
 
 If a preset has a format that Solstice cannot edit, help gives the play-only reason and does not offer **Save As**. If a field stays read-only in an editable copy, help gives the field reason too. The help text remains available even when the control cannot accept an edit.
@@ -67,7 +67,7 @@ The piano Help topic also explains the **Space** keyboard action and its fixed v
 
 ### Find your way through a workflow
 
-Onboarding help explains each step from the first checks to **Continue to Synth Editor**. If Continue is disabled, help names what remains, such as a missing preset folder. The VST3 badge explains whether the audition engine is loading, ready, or in error. In the error state, it gives the current error and points to **Select VST3**. These answers tell you whether you can hear the preset while you work.
+Onboarding help explains each step from the first checks to **Continue to Synth Editor**. If Continue is disabled, help names what remains, such as a missing preset folder. The engine badge explains whether the audition engine is loading, ready, or in error. In the error state, it gives the current error and points to **Select VST3**. These answers tell you whether you can hear the preset while you work.
 
 Preset library help explains **Equator2 Factory** and **My presets**, search, and keyboard audition. It tells you that Enter keeps your choice and Escape returns to the preset you had when you opened the library. **Save As** help explains where the copy goes and when Solstice asks before it replaces a file. The unsaved marker explains that the current preset has changes that **Save** has not written.
 

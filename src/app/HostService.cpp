@@ -243,6 +243,7 @@ HostService::HostService(
       acceptEngineStep_(std::move(hooks.acceptEngine)),
       openEngineStep_(std::move(hooks.openEngine)),
       rejectEngineStep_(std::move(hooks.rejectEngine)),
+      nativePerformanceStep_(std::move(hooks.nativePerformance)),
       reload_(std::make_unique<host::PresetReload>()),
       liveAudio_(std::make_unique<host::LiveAudio>())
 {
@@ -559,6 +560,7 @@ void HostService::publishCompiledEngine(
     const auto generation = stateGeneration_ + 1;
     if (! audioOpen_)
     {
+        static_cast<void>(applyOutputLevel());
         const auto opened = openEngineStep_
             ? openEngineStep_(std::move(result.engine))
             : liveAudio_->open(
@@ -576,7 +578,6 @@ void HostService::publishCompiledEngine(
         audioEngineError_.clear();
         finishPresetTransition();
         nativeErrorShown_ = false;
-        updateNativePerformance();
         showStatus(ui::HostState::Ready, "Solstice Ready");
         return;
     }
@@ -620,7 +621,8 @@ void HostService::completeEngineSwap()
     const auto adoptedEngine = engineSwapTarget_;
     const auto latestRequest = requestedAudioEngine_;
     activeAudioEngine_ = adoptedEngine;
-    updateNativePerformance();
+    if (adoptedEngine == AudioEngine::Solstice)
+        static_cast<void>(applyOutputLevel());
     engineSwapGeneration_ = 0;
     if (latestRequest == adoptedEngine)
     {
@@ -801,7 +803,9 @@ std::function<juce::String(double)> HostService::outputLevelFormat() const
 
 host::HostResult HostService::applyOutputLevel()
 {
-    if (activeAudioEngine_ == AudioEngine::Solstice)
+    if ((activeAudioEngine_ == AudioEngine::Solstice
+         || (requestedAudioEngine_ == AudioEngine::Solstice && ! audioOpen_))
+        && ! hasRoliCandidate())
     {
         outputLevel_ = outputLevel().value_or (host::nativeUnityMaster);
         updateNativePerformance();
@@ -1678,6 +1682,10 @@ void HostService::startReload(
         }
         candidateSession_ = std::move(loaded.session);
     }
+    if (activeAudioEngine_ == AudioEngine::Solstice
+        && performanceParameters_.has_value()
+        && ! candidatePerformanceParameters_.has_value())
+        candidatePerformanceParameters_ = performanceParameters_;
     const auto currentState = readState();
     if (! currentState.ok())
     {
@@ -1781,14 +1789,17 @@ host::HostResult HostService::readMacroValues()
 
 void HostService::updateNativePerformance() noexcept
 {
-    if (activeAudioEngine_ != AudioEngine::Solstice || ! audioOpen_)
+    if (activeAudioEngine_ != AudioEngine::Solstice
+        && (audioOpen_ || requestedAudioEngine_ != AudioEngine::Solstice))
         return;
     std::array<float, ui::liveMacroCount> macros {};
     for (std::size_t index = 0; index < macros.size(); ++index)
         macros[index] = static_cast<float> (liveMacroValues_[index]);
-    liveAudio_->setPerformance (
-        macros,
-        static_cast<float> (outputLevel_.value_or (host::nativeUnityMaster)));
+    const auto master = static_cast<float> (
+        outputLevel_.value_or (host::nativeUnityMaster));
+    if (nativePerformanceStep_)
+        nativePerformanceStep_(macros, master);
+    liveAudio_->setPerformance (macros, master);
 }
 
 host::ParameterResult HostService::listParameters()
