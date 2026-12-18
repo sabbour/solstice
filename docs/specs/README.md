@@ -26,7 +26,7 @@ The [MPE gesture connections](EDITOR_UI.md#connect-an-mpe-gesture) and [transfer
 
 [Solstice VST3](SOLSTICE_VST3.md) describes the DAW instrument that runs the original Solstice processor and shows the full standalone editor. It owns plug-in state, stable performance controls, MIDI, local asset resolution, the plug-in shell, and project restore.
 
-[MPE piano](MPE_PIANO.md) describes how you play the five ROLI gestures on the Keytracking piano. It also describes how the piano shows the gestures from your MIDI instrument.
+[MPE piano](MPE_PIANO.md) describes how you play the five ROLI gestures on the Keytracking piano and on the Seaboard Block page. It also describes how both surfaces show the gestures from your MIDI instrument.
 
 [Preset editing](PRESET_EDITING.md) describes how you create, open, edit, and save Equator2 presets. It owns the editing boundary that keeps the rest of each file intact.
 

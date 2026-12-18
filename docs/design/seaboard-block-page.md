@@ -1,0 +1,77 @@
+# Seaboard Block page
+
+Issue: [#393](https://github.com/sabbour/solstice/issues/393). Specs: [MPE piano](../specs/MPE_PIANO.md#open-the-seaboard-block) and [Editor interface](../specs/EDITOR_UI.md#seaboard-block-page). Architecture: [Reusable UI component structure](../ARCHITECTURE.md#reusable-ui-component-structure) and [runtime threading](../ARCHITECTURE.md#runtime-threading). Visual contract: [Seaboard Block mock](../../.impeccable/mocks/README.md#seaboard-block).
+
+## What this phase delivers
+
+A musician clicks `SEABOARD` in the top bar and sees one large dark Seaboard Block on a light stage. Only the top bar stays above it. The instrument has a rounded body, 25 contoured keywaves, 10 raised sharp ridges with light lines, smooth glide ribbons, and two subtle octave chevrons. Each touch from the screen or from a physical MPE controller glows on the keywaves in the five dimension hues. The footer and the preset browser show only the full Keytracking piano again, at their Equator2 bounds.
+
+The input path of [#381](https://github.com/sabbour/solstice/issues/381) stays the same. This phase keeps the gesture tracker, the MPE messages, the channel allocation, the hit cells, and the feedback mapper as they are. It changes where the surface lives and how it draws.
+
+## Starting point
+
+[#392](https://github.com/sabbour/solstice/pull/392) put [`SeaboardSurface`](../../src/ui/components/SeaboardSurface.h) in two places. [`LowerWorkspace`](../../src/ui/panels/LowerWorkspace.cpp) shows it in a 943 by 67 px strip when its `Piano view` selector reads `Seaboard Block`. [`PresetBrowserPage`](../../src/ui/panels/PresetBrowserPage.cpp) shows a second copy in its audition strip. A `PianoViewAction` in [`PianoGesture.h`](../../src/ui/components/PianoGesture.h) carries the view and the first note, and `EditorController::attach` copies each change to both panels.
+
+The strip has a 14:1 shape, and the hardware has a 2:1 shape. At 67 px the surface cannot show a body, a contour, or a shadow, so the keywaves became flat capsules and the marks became small rings. The `Piano view` column also took 136 px from the Keytracking curve and piano, which broke their measured Equator2 bounds. The committed mock was a capture of that build, so the build had no target to compare against.
+
+`AppShell` already shows pages without a workspace. The preset browser uses `setPage(page, name, nullptr)`. `INSTALL` is a page that the top bar opens with its own button, and `EditorTab` names it. `LowerWorkspace::parentHierarchyChanged` releases its local notes when the shell removes it.
+
+## Give the instrument its own page
+
+`SeaboardPage` in `src/ui/panels` is a new page. `EditorController::showPage` shows it for the new `EditorTab::Seaboard` with no workspace, in the same way that it shows `SYNTH` with the workspace. The page owns one `SeaboardSurface` and two `IconButton` chevrons. It keeps the first note of the range for the life of the editor window, because the range is view state of one page and no other panel reads it. The editor still supplies the keyboard model, the bend range, readiness, the status text, and reduced motion. It sends gestures to `EditorEngine::pianoGesture` as before.
+
+The top bar has three measured groups. The left group holds the wordmark, the three icon tabs, and `GLOBAL` with no free space. The right group has a free slot in the Ready state, but `Select VST3` and the error badge fill that slot in the Error state. Thus the `SEABOARD` tab starts the center group, before `<`, and the preset name gives up the width. The tab is a `TabButton` with a new `seaboard` keywave icon, so it looks like the three editor tabs. It is not part of the arrow-key tab group, as `INSTALL` is not. While the page shows, the shell selects the tab, hides the preset banner, and gives the page no help place. The banner and the help panel would put dark chrome between the top bar and the stage. Tooltips and accessible descriptions still carry the help.
+
+`SeaboardPage::parentHierarchyChanged` ends the local notes when the shell removes the page. This is the same rule that the workspace uses. A tab click with the mouse does not move the keyboard focus, so focus loss alone does not cover a page change.
+
+## Remove the inline views
+
+The footer and the browser go back to their state before #392. `LowerWorkspace` and `PresetBrowserPage` lose the selector, the octave column, the inline surface, and the `PianoViewAction` API. `PianoView`, `MpePianoModel::view`, `PianoViewAction`, and `PianoViewCallback` have no other user, so they go too. The Keytracking curve and piano return to `(376, 896, 1065, 22)` and `(376, 918, 1065, 45)`. The browser piano returns to the full `(3, 882, 1453, 86)` audition strip.
+
+## Draw the hardware with cached 2D art
+
+The [page geometry](../specs/EDITOR_UI.md#seaboard-block-page-geometry) puts a 1264 by 632 px body at the center of the page area. The body keeps the 2:1 shape of the hardware and leaves 98 px of stage at each side. A 32 px side bezel holds each chevron outside the playing surface, so a chevron never takes a touch from a note. The surface is 1200 px wide, so each of the 25 keywaves is 48 px wide. The upper and lower ribbons are 56 px high. The bottom bezel is wider than the top bezel, so the bottom band reads larger, as on the hardware.
+
+The page owns a stage layer that paints the stage, the shadow, and the body. The surface owns a keywave layer that paints the keywaves, the grooves, the ridges, and the light lines. Both layers are buffered to images and take no mouse input. The surface paints the marks over its layer in `paintOverChildren`. A feedback tick then copies the two cached images and paints only the marks. The shadow and the gradients render again only when the size, the scale, or the enabled state changes. A full redraw of the shadow and 35 gradient shapes at 30 Hz would load the message thread under x64 emulation for no visible gain. JUCE renders a buffered image again at each new physical scale, so the ridges stay sharp at 200%.
+
+Every value comes from new or changed tokens in [`Tokens.h`](../../src/ui/theme/Tokens.h): `stage`, `seaboardBodyTop`, `seaboardBodyBottom`, `keywaveHighlight`, `keywaveGroove`, `seaboardShadow`, the body radius, the bezels, the shadow blurs and offsets, the ridge and light-line fractions, the glow spread and opacity, and the page bounds. The body colors are lighter than `activeTrack`, so the charcoal body matches the hardware and the crests still read on it. The ribbon and mark sizes change value. The old values fit the 67 px strip, which no longer exists.
+
+## Make each touch glow
+
+Each mark keeps its shape and its hue, so color is not the only cue. Under each mark, a gradient in the same hue fades from half opacity at the mark edge to zero at twice the mark radius. Gradients need no blurred image and no animation, so a glow costs one fill. Each ring, line, and tick also draws over a `chrome` stroke 2 px wider. Without it, Strike and Lift fall under 3:1 on the crest highlight.
+
+The Slide trail fades from zero at the field bottom to full opacity at the light. This makes the trail read as the path of the touch. The selection dot shows only while the surface has keyboard focus, so the instrument shows no blue dot to a touch or mouse player.
+
+## Build order
+
+The work is one pull request with ordered commits. The specs and the mock come first, so the build has a target. The page and the removal can then build in one step, because the removal changes the same panels that the page replaces.
+
+```text
+A  Spec, design, and target mock ──> B  Page, tab, and removal ──> C  Tests, snapshots, and Changeset
+```
+
+### Slice A: Spec, design, and target mock
+
+Update the specs, this design, `DESIGN.md`, and the drawn `seaboard-block.png` target. Record the page in the mock manifest.
+
+### Slice B: Page, tab, and removal
+
+Add the tokens, the icon, `SeaboardPage`, the tab, and the controller wiring. Remove the inline views. Change only the drawing code of `SeaboardSurface`.
+
+Tests:
+
+- The shell contract finds `SEABOARD` in the center group in each host state and in the plug-in profile.
+- The page contract finds `Octave down`, `Seaboard Block`, and `Octave up` and no other control.
+- The page, the body, the surface, and the chevrons match the geometry rows at full scale and at 75%.
+- A chevron changes the range, ends the local notes, and stops at each limit.
+- Removal of the page ends the local notes once.
+- An unchanged feedback list requests no repaint, and a changed list does not repaint the keywave layer.
+- The workspace and the browser have no `Piano view` control and keep their measured piano bounds.
+
+### Slice C: Tests, snapshots, and Changeset
+
+Refresh the `seaboard-*` gallery frames as page frames, and refresh the shell, workspace, and browser snapshots. Add the Changeset.
+
+## Not in this phase
+
+- The Windows touch contact-area adapter stays separate. Without it, a touch without pressure uses the hold ramp.

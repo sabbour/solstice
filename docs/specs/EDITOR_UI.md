@@ -38,11 +38,11 @@ At the smallest window size that the display allows, all editor controls remain 
 | Diamond icon | Button | Send a MIDI reset to stop held notes. |
 | Menu icon | Button | Open app commands for audio and MIDI settings, the manual, support, and animation. Solstice also keeps an `Open` command for a file outside the library. |
 
-The preset name gains a trailing `*` after a preset edit. Playback, live macro moves, and a change to `MASTER` do not add the marker. Solstice keeps its `INSTALL` entry and the VST3 status and recovery action separate from the reference controls. They come after the menu icon at the right end of the bar. `INSTALL` is a button, and it shows the selected state while the `INSTALL` page shows. The [Solstice VST3](SOLSTICE_VST3.md#what-the-daw-owns) plug-in shows the same top bar with the plug-in profile. It hides `INSTALL` and keeps its slot empty. Its badge reads `Engine Loading`, `Engine Ready`, or `Engine Error`, `Retry` takes the place of `Select VST3`, and the menu item is `MIDI Settings…`.
+The preset name gains a trailing `*` after a preset edit. Playback, live macro moves, and a change to `MASTER` do not add the marker. Solstice keeps its `INSTALL` entry and the VST3 status and recovery action separate from the reference controls. They come after the menu icon at the right end of the bar. `INSTALL` is a button, and it shows the selected state while the `INSTALL` page shows. Solstice also adds the `SEABOARD` icon tab at the left end of the center group, before `<`. It opens the [Seaboard Block page](#seaboard-block-page) and shows the selected state while that page shows. The [Solstice VST3](SOLSTICE_VST3.md#what-the-daw-owns) plug-in shows the same top bar with the plug-in profile. It hides `INSTALL` and keeps its slot empty. Its badge reads `Engine Loading`, `Engine Ready`, or `Engine Error`, `Retry` takes the place of `Select VST3`, and the menu item is `MIDI Settings…`.
 
-The bar has three groups with the measured rectangles of the reference: the wordmark, the tabs, and `GLOBAL` at the left, the preset controls in the center, and the history, monitor, and app controls at the right. The Solstice mark stands before the `SOLSTICE` letters. `SAVE` keeps its place while it hides, so an edit moves no control. A long preset name shortens inside its own slot, and the `*` marker stays visible. Tab moves through the left group, the preset banner, the page, the lower workspace, the center group, and the right group.
+The bar has three groups with the measured rectangles of the reference: the wordmark, the tabs, and `GLOBAL` at the left, `SEABOARD` and the preset controls in the center, and the history, monitor, and app controls at the right. The left and right groups have no free space for a fourth page tab in every host state, so `SEABOARD` takes space from the preset name. The Solstice mark stands before the `SOLSTICE` letters. `SAVE` keeps its place while it hides, so an edit moves no control. A long preset name shortens inside its own slot, and the `*` marker stays visible. Tab moves through the left group, the preset banner, the page, the lower workspace, the center group, and the right group.
 
-A factory preset, a preset that opens from an older format, and a play-only preset show the preset banner directly under the top bar. The banner tells the user what Save does, or why the preset is read-only, before the user tries an edit. It shows a tone dot, the source, the collection, and the version, for example `Equator2 Factory · Equator2 Fundamental · version 2.0.11`, and then the reason. A factory preset in version 2.0.11 is editable. Its banner says that Save replaces the factory file and that Save As keeps the original and saves a copy in My presets. It uses the information tone and has a banner `Save As` at the right end. This button sends the same action as `SAVE AS` in the top bar. A preset in format 2.0.6 through 2.0.10 opens as format 2.0.11. Its banner shows the source format, for example `version 2.0.9`, and says that Save writes format 2.0.11 and that a setting the older format does not store has no value until the user sets it. It uses the information tone. A play-only preset uses the warning tone and has no banner `Save As`. Another editable preset has no banner. The `INSTALL` page and onboarding do not show the banner. While the banner shows, the canvas grows by the banner height and the page and lower workspace move down by the same height, so each panel keeps its measured size. The banner rectangles come from mocks 46 and 08, scaled by the mock width to the 1461 px canvas. The mocks draw a taller top bar than Equator2, so only the banner height and the right `Save As` rectangle come from the mocks. The banner starts at the Equator2 top bar edge.
+A factory preset, a preset that opens from an older format, and a play-only preset show the preset banner directly under the top bar. The banner tells the user what Save does, or why the preset is read-only, before the user tries an edit. It shows a tone dot, the source, the collection, and the version, for example `Equator2 Factory · Equator2 Fundamental · version 2.0.11`, and then the reason. A factory preset in version 2.0.11 is editable. Its banner says that Save replaces the factory file and that Save As keeps the original and saves a copy in My presets. It uses the information tone and has a banner `Save As` at the right end. This button sends the same action as `SAVE AS` in the top bar. A preset in format 2.0.6 through 2.0.10 opens as format 2.0.11. Its banner shows the source format, for example `version 2.0.9`, and says that Save writes format 2.0.11 and that a setting the older format does not store has no value until the user sets it. It uses the information tone. A play-only preset uses the warning tone and has no banner `Save As`. Another editable preset has no banner. The `INSTALL` page, the Seaboard Block page, and onboarding do not show the banner. While the banner shows, the canvas grows by the banner height and the page and lower workspace move down by the same height, so each panel keeps its measured size. The banner rectangles come from mocks 46 and 08, scaled by the mock width to the 1461 px canvas. The mocks draw a taller top bar than Equator2, so only the banner height and the right `Save As` rectangle come from the mocks. The banner starts at the Equator2 top bar edge.
 
 Undo and redo step through the edits of the open preset. Each step is one committed preset edit. `NEW`, `Open`, and `SAVE AS` start a new history, because they replace the open preset. Solstice keeps the last 100 steps. An undo back to the saved bytes removes the `*` marker. A read-only preset has no history.
 
@@ -317,13 +317,12 @@ The wave menu shows seven waveform buttons in [wave order](FIELD_VALUES.md#lfos-
 
 #### Footer
 
-The left footer tells you which voice and slide modes are active. On the right, `Piano view` selects `Keytracking Piano` or `Seaboard Block`. The selector stays in place so that you can return to the curve after you play a phrase. These are the controls in each view:
+The left footer tells you which voice and slide modes are active. The right footer puts the Keytracking curve on the same note span as the piano. The footer always shows this full piano. The [Seaboard Block page](#seaboard-block-page) under the `SEABOARD` tab is the larger playing surface.
 
 | Section | Controls in order | Types and actions |
 | --- | --- | --- |
 | Info panel | `VOICE MODE`, `PRESET SLIDE MODE` | Read-only mode values. When you point to a control, the panel shows its help instead. |
-| `Keytracking Piano` | `Piano view`, `KEYTRACKING` source dot, four instance squares, mode selector, curve and piano | Select the source or the curve instance. Choose a mode, such as `Add`. Edit the curve over the `C-2` to `C8` note span. Play the keys with the pointer or press Space on a focused key. |
-| `Seaboard Block` | `Piano view`, `Octave down`, note range, `Octave up`, playing surface | Shift the range by one octave or play the keywaves and ribbons. At each range limit, the corresponding button shows its disabled state. |
+| `KEYTRACKING` | Source dot, four instance squares, mode selector, curve and piano | Select the source or the curve instance. Choose a mode, such as `Add`. Edit the curve over the `C-2` to `C8` note span. Play the keys with the pointer or press Space on a focused key. |
 
 The [MPE piano](MPE_PIANO.md) defines note input and feedback. Its notes and gesture marks stay available in a read-only preset. A curve edit is separate from a piano gesture.
 
@@ -331,17 +330,29 @@ The curve and the piano share the note axis, but each has its own hit area. Thus
 
 When the graph has keyboard focus, `Insert` adds a point and the arrow keys move the selected point. `Delete` removes the selected interior point. The graph shows the focus, the pitch, and the amount of the selected point.
 
-#### Seaboard Block view
+### Seaboard Block page
 
-The Seaboard Block takes the place of the Keytracking controls, curve and keys inside the same footer. The keywaves cover two octaves, so their centers no longer align with the full piano curve. When you return to the piano, the same curve and instance appear on the full note axis.
+The `SEABOARD` tab shows the Seaboard Block as a full instrument page. Only the top bar stays above it. The page has no lower workspace, preset banner, Info panel, text, label, card, or synth control. It holds one playing surface and two octave chevrons, so the player looks only at the instrument and the touches on it. The [MPE piano](MPE_PIANO.md#play-the-seaboard-block) defines the gestures and the marks.
 
-The octave controls sit below the view selector, to the left of the playing surface. The surface has dark contoured keywaves with raised black-key ridges in groups of two and three. Continuous glide ribbons run along the top and bottom edges. The ribbons span the full pitch range without gaps at the ridges. The [five gesture marks](MPE_PIANO.md#see-gestures-on-the-keys) use different shapes as well as the dimension colors from [Tokens.h](../../src/ui/theme/Tokens.h).
+A light stage fills the whole page area under the top bar. One dark Seaboard Block sits at its center, as in the [Seaboard Block mock](../../.impeccable/mocks/seaboard-block.png). The body is twice as wide as it is high, has rounded corners, and casts one soft shadow on the stage. The playing surface fills the body inside a thin bezel. It has 25 contoured keywaves of equal width, 10 raised sharp ridges in groups of two and three, and smooth glide ribbons along the top and the bottom. A light line runs along each sharp ridge. [DESIGN.md](../../DESIGN.md#semantic-colors) gives the shading of the body and the glow of the gesture marks. The page draws this art from tokens with 2D JUCE paths and uses no 3D engine.
 
-Tab moves from the selector through the octave buttons to the surface. The range is a readout. The controls show keyboard focus. On the surface, Left and Right select adjacent notes. Up and Down select notes one octave apart within the visible range.
+The page has three controls in this order:
 
-Space holds the selected note until release. An arrow ends that note before it moves the selection. Escape releases the local notes.
+| Control | Type | Place | Action |
+| --- | --- | --- | --- |
+| `Octave down` | Icon button | Left chevron, in the side bezel beside the upper ribbon | Move the range down one octave. The button is disabled while the range starts at `C-2`. |
+| `Seaboard Block` | Piano | Body center | Play the keywaves and the ribbons. |
+| `Octave up` | Icon button | Right chevron, in the side bezel beside the upper ribbon | Move the range up one octave. The button is disabled while the range ends at `C8`. |
 
-The screen reader announces the view, range and selected note. On the selected note, it can read each input, channel and gesture value. With reduced motion, a fixed Strike mark and a temporary Lift mark replace the flash and fade. The pressure halo and pitch and Slide indicators still show the current values.
+The chevrons are quiet marks on the body until the pointer is on them. Their tooltip gives the current range, for example `C2 - C4`. The page shows no range text, because the hardware has none. The screen reader reads the range from the surface.
+
+When the page opens, the playing surface gets keyboard focus, so Space plays at once. Tab moves from `Octave down` to the surface and then to `Octave up`. On the surface, Left and Right select adjacent notes. Up and Down select notes one octave apart within the visible range. Space holds the selected note until release. An arrow ends that note before it moves the selection. Escape releases the local notes. The focus ring and a small dot under the selected keywave show the keyboard position. The dot shows only while the surface has keyboard focus.
+
+The editor tabs, the preset name, and `INSTALL` leave the page. `<` and `>` load the previous or next preset while the page stays, so the player can audition presets without leaving the instrument. A page change ends the local notes once. A note from a MIDI instrument continues.
+
+While the engine loads a preset or is unavailable, a veil covers the surface, and the piano status shows at its center. The surface refuses new notes in that state. The help of each control shows in its tooltip and its accessible description. The page has no help panel, so F1 does nothing on it.
+
+The screen reader announces the range and the selected note. On the selected note, it can read each input, channel and gesture value. With reduced motion, a fixed Strike mark and a temporary Lift mark replace the flash and fade. The pressure halo and the pitch and Slide indicators still show the current values. At each canvas scale, the keywaves, the ridges, the marks, and the note hit areas use the same cells.
 
 ### GLOBAL PRESET SETTINGS
 
@@ -375,7 +386,7 @@ If `AUTO DETECT` is on, the notes you play select the `MPE` or `Standard` filter
 
 One click on a preset row loads it into the hosted plugin and shows its values in the editor. If the current preset has edits, the [unsaved dialog](#unsaved-dialog) opens before the load. The heart adds or removes a favorite without a load.
 
-The browser shows three Soundpack tiles per row. The details show dates in day, abbreviated month, and year order, for example `05 DEC 2026`. The audition strip spans the bottom. It shares the [piano view](#seaboard-block-view) and octave with the workspace. `Keytracking Piano` shows the `C-2` to `C8` keys without the curve. `Seaboard Block` shows the same octave controls, keywaves and ribbons as the workspace.
+The browser shows three Soundpack tiles per row. The details show dates in day, abbreviated month, and year order, for example `05 DEC 2026`. A `C-2` to `C8` piano spans the bottom. You can audition with the piano or an external MIDI controller.
 
 The [preset library](PRESET_LIBRARY.md) defines which files Solstice can list, play, or edit. An unavailable engine or library source does not become playable because the browser shows its filter. The preset list has one highlight, and it always marks the loaded preset. There is no separate audition highlight. A click on a row loads it. With focus in the list, Up and Down load the previous or next row in the filtered list, as in Equator2. At the first or last row, the key does nothing. Enter on the loaded row does nothing. Escape closes the browser and returns to the last editor page with the loaded preset. It does not restore an earlier preset. Before any load, if the open preset has edits, the [unsaved dialog](#unsaved-dialog) opens first. `Cancel` keeps the open preset, its edits, and the highlight on its row. `Discard`, or `Save` after a successful write, loads the requested row and moves the highlight to it. The `<` and `>` buttons in the top bar follow the same rule.
 
@@ -572,7 +583,7 @@ The table separates live observations from requirements. The last column states 
 | CP10 | Assign modulation by drag | Destination knob ring and matrix | With `LFO 1` as the active source, a 20 px drag up on the outer ring of Source 1 `Level` added an `LFO 1` connection with amount 18. The ring showed an orange arc, and the Mod Matrix showed the new row. Without an active source, the same drag changed the knob value. A drag from a tab or its dot onto a knob does not add a connection. | A selected source and destination ring set the amount in the shared connection model. Direct source-to-knob drag parity needs evidence. |
 | CP11 | Open a target context menu and edit a connection | Modulation pop-up, matrix, and ring | Right-click on Source 1 `Pan` opened `Source 1 - Pan`. Choosing `LFO` and then `LFO 1` and clicking `ADD NEW CONNECTION` added a row with amount 50. The ring showed an orange arc, and the Mod Matrix gained the row. `DELETE` in the pop-up removed a connection, and the matrix lost the row. | Show the target connections and update the matrix and ring from the same committed edits. |
 | CP12 | Move a macro fader or the X/Y pad | Macro controls and destination feedback | A drag on the X/Y pad changed `Macro X` and `Macro Y` together, and the two dials showed the same values. A fader drag moves the value 0.86% for each canvas px. Destination feedback and the undo record for macro moves are not recorded, because live macro modulation shows only while notes play. | Keep the paired X/Y values in step and send live modulation without editing preset bytes. |
-| CP13 | Edit Keytracking or play a note | Keytracking curve and piano | The capture showed one aligned note strip. A click on the strip did not change it. Playable piano and curve edits are not recorded. | Align the curve with the full piano. A curve edit changes the preset. A gesture plays a note. A view or octave change keeps the curve intact. |
+| CP13 | Edit Keytracking or play a note | Keytracking curve and piano | The capture showed one aligned note strip. A click on the strip did not change it. Playable piano and curve edits are not recorded. | Share the note axis. A curve edit changes the preset. A piano action sends a note. |
 | CP14 | Switch between SYNTH and ROUTING | Source controls, center and lower workspace | ROUTING replaced the top panel with sends. The lower workspace stayed in place. After the return to SYNTH, Source 2 stayed selected, and the analyzer stayed closed. Send edits are not recorded. | Keep the same source values and the remembered SYNTH selection. |
 | CP15 | Switch to EFFECTS and back | Top panel and lower workspace | The Effects lanes and inspector replaced the top panel. The normal lower workspace stayed visible. After the return to SYNTH, the source selection and the analyzer state stayed. | Keep shared tab, curve, modulator, and macro state. Restore the page selection and valid focus. |
 | CP16 | Select an effect slot | Effect inspector | A click on a card selected that slot. The toggle under the card lit, and the inspector showed the type, its preset selector, and its controls. The lanes and the lower workspace stayed in place. Equator2 also added `*` to the preset name and an undo step for the selection. A drag that moves an effect keeps it selected. | Show that slot in the inspector. Keep the other slots and the lower workspace in place. |
@@ -582,7 +593,7 @@ The table separates live observations from requirements. The last column states 
 
 `SYNTH` owns an optional selected source ID. With no selected source, the center shows the analyzer. `ROUTING` uses the same source IDs to show sends and retains the selected SYNTH source. `EFFECTS` has a selected slot ID. None of these selections writes a preset field. Equator2 marks the preset as edited when the user selects an effect slot. Solstice does not, because a selection changes no sound. A click that selects a powered-off source also turns it on, and that power change is a preset edit.
 
-The lower workspace owns the selected envelope, LFO or Multi-mod, expression bank and curve, Math or Random tab, active modulation source, and expanded panel. The three editor pages share these selections. The browser owns its preset selection. The [audition rules](MPE_PIANO.md#audition-in-the-preset-browser) keep the same view and release local notes on the surface that closes.
+The lower workspace owns the selected envelope, LFO or Multi-mod, expression bank and curve, Math or Random tab, active modulation source, and expanded panel. The three editor pages share these selections. The browser owns its own selection and piano. Opening the browser keeps the editor selections and releases notes from the editor piano. The Seaboard Block page owns its octave range and releases its notes when another page replaces it.
 
 The shell tracks the active page, the focused control by stable ID, and an overlay opener. A page switch retains valid focus in shared panels. If a control leaves the view, focus goes to the selected page tab. An overlay keeps focus until close and gives it back to its opener.
 
@@ -800,6 +811,17 @@ Each row gives the controls of one effect type in reading order. A position is t
 | Plug-in MIDI settings | `MPE` toggle, `Zone` selector, `Member channels` selector | `(506, 476, 36, 20)`, `(659, 474, 141, 24)`, `(812, 474, 142, 24)` | Derived |
 | Plug-in MIDI settings | Hairline, `Reset to Defaults`, `Done` | Hairline at y 510; `(506, 522, 103, 24)`, `(858, 522, 96, 24)` | Derived |
 
+### Seaboard Block page geometry
+
+Equator2 has no Seaboard Block page, so these rows are Solstice targets. The body keeps the 2:1 shape of the hardware and fills most of the page area. The side bezels hold the chevrons outside the playing surface, so a chevron never takes a touch from a note. The ±2 px check applies to each row.
+
+| State | Panel | Canvas bounds | Evidence |
+| --- | --- | --- | --- |
+| Seaboard | Stage | `(0, 30, 1461, 942)` | Bounds of the Solstice target |
+| Seaboard | Instrument body | `(98, 177, 1264, 632)` | Bounds of the Solstice target |
+| Seaboard | Playing surface | `(130, 189, 1200, 588)` | Bounds of the Solstice target |
+| Seaboard | Octave chevrons | `(102, 205, 24, 24)`, `(1334, 205, 24, 24)` | Bounds of the Solstice target |
+
 ## Layout contract
 
 The tables specify the controls that the layout test compares. Each row gives one control in its panel. The order of rows within a panel is the order of its controls. A slash in a region name separates a panel from a group inside that panel.
@@ -821,6 +843,7 @@ The shell reads in table order at every scale. `Dirty` shows `SAVE` for a preset
 | Shell + Plug-in shell | All | Editor tabs | Left | — | `ROUTING` | Icon tab |
 | Shell + Plug-in shell | All | Editor tabs | Left | — | `EFFECTS` | Icon tab |
 | Shell + Plug-in shell | All | Global | Left | — | `GLOBAL` | Button |
+| Shell + Plug-in shell | All | Seaboard | Center | — | `SEABOARD` | Icon tab |
 | Shell + Plug-in shell | All | Preset navigation | Center | — | Previous preset | Icon button |
 | Shell + Plug-in shell | All | Preset navigation | Center | — | Next preset | Icon button |
 | Shell + Plug-in shell | All | Preset navigation | Center | — | Preset name | Button |
@@ -1213,23 +1236,16 @@ The normal envelope and LFO groups show controls for the selected instance. In a
 | Lower workspace | All | Footer/Keytracking | Right | — | Keytracking mode | Selector |
 | Lower workspace | All | Footer/Keytracking | Right | — | Keytracking curve | Editable graph |
 | Lower workspace | All | Footer/Keytracking | Right | — | Keytracking piano | Piano |
-| Lower workspace | All | Footer/Piano view | Right | — | Piano view | Selector |
-| Lower workspace | Seaboard Block | Footer/Piano view | Right | — | Octave down | Icon button |
-| Lower workspace | Seaboard Block | Footer/Piano view | Right | — | Note range | Read-only value |
-| Lower workspace | Seaboard Block | Footer/Piano view | Right | — | Octave up | Icon button |
-| Lower workspace | Seaboard Block | Footer/Piano view | Right | — | Seaboard Block | Piano |
 
-#### Piano view controls
+### Seaboard Block page
 
-The following table gives the footer variants for [#381](https://github.com/sabbour/solstice/issues/381). The selector precedes the `Footer/Keytracking` group or the browser `Audition piano`. In `Seaboard Block`, the four rows after the selector replace that group or piano. The Info panel stays in place. In the workspace, the rows use the `Footer/Piano view` region in a column at the left of the note strip. The strip keeps its measured bounds, and the curve and the piano share the remaining width. In the browser, the rows use the `Footer` region, and the column sits at the left of the measured audition strip. The `Lower workspace` and `Preset browser` rows above give the same controls for the generated contract.
+The page reads in table order. It has no other control.
 
-| View | Accessible name | Control type | Value or action |
-| --- | --- | --- | --- |
-| Both | Piano view | Selector | `Keytracking Piano` or `Seaboard Block` |
-| Seaboard Block | Octave down | Icon button | Move down one octave. |
-| Seaboard Block | Note range | Read-only value | First and last note names |
-| Seaboard Block | Octave up | Icon button | Move up one octave. |
-| Seaboard Block | Seaboard Block | Piano | Play or inspect a note. |
+| Page | State | Region | Side | Occurrence | Label | Type |
+| --- | --- | --- | --- | --- | --- | --- |
+| Seaboard Block | All | Instrument | Center | — | Octave down | Icon button |
+| Seaboard Block | All | Instrument | Center | — | Seaboard Block | Piano |
+| Seaboard Block | All | Instrument | Center | — | Octave up | Icon button |
 
 ### Global settings and modulation pop-up
 
@@ -1313,12 +1329,7 @@ The left library and the filter groups come before the results. The preset detai
 | Preset browser | Selected preset | Info/Macros | Right | — | `Macro Y` | Knob |
 | Preset browser | Selected preset | Info | Right | — | `VOICE MODE` | Read-only value |
 | Preset browser | Selected preset | Info | Right | — | `PRESET SLIDE MODE` | Read-only value |
-| Preset browser | All | Footer | Full | — | Piano view | Selector |
-| Preset browser | Keytracking Piano | Footer | Full | — | Audition piano | Piano |
-| Preset browser | Seaboard Block | Footer | Full | — | Octave down | Icon button |
-| Preset browser | Seaboard Block | Footer | Full | — | Note range | Read-only value |
-| Preset browser | Seaboard Block | Footer | Full | — | Octave up | Icon button |
-| Preset browser | Seaboard Block | Footer | Full | — | Seaboard Block | Piano |
+| Preset browser | All | Footer | Full | — | Audition piano | Piano |
 | Shell | Factory read-only + Play-only | Preset banner | Full | — | Preset source and version | Status banner |
 | Shell | Factory read-only | Preset banner | Full | — | `Save As` | Button |
 | SAVE AS | All | Form | Right | — | Name | Text field |
@@ -1518,7 +1529,7 @@ Solstice uses native JUCE controls for hit testing, focus, and accessibility. SV
 8. Select an effect slot and change a setting of its effect. The inspector and the slot agree at both scales. With fixture state, choose an effect type and move the effect with the pointer and keyboard, and check that the selected effect and focus follow the move at both scales.
 9. With fixture state, switch a source type and choose a wavetable, and check that the source row and center panel agree. With fixture state, add, move, and remove a Keytracking point with the pointer and keyboard. Playing the piano leaves the curve unchanged.
 10. The acceptance for #66 uses fixtures for route add and delete, effect type changes and moves, source type and wavetable changes, and Keytracking point structure. [#108](../design/structural-editing.md) owns the acceptance for the live preset writes of these edits.
-11. Select `Seaboard Block` on `SYNTH` and change the octave. `ROUTING`, `EFFECTS` and the browser show the same view and range. Return to `Keytracking Piano`. The original curve, selection and preset edit marker stay unchanged.
+11. Click `SEABOARD` on `SYNTH`, `ROUTING`, `EFFECTS`, and the browser. The page shows only the instrument under the top bar. Change the octave and return to `SYNTH`. The footer shows the full Keytracking piano, and the curve, its selection and the preset edit marker stay unchanged.
 12. In both products, use Tab, the arrows and Space at full scale and 75%. Each focused control stays visible. The screen reader gives the selected pitch and gesture values without a touch screen. The [MPE piano acceptance](MPE_PIANO.md#acceptance) applies at both scales.
 
 ## Delivery
@@ -1533,7 +1544,8 @@ Phase 2 supplies native controls, fixture pages, and the gallery. Phase 4 connec
 | [#108](https://github.com/sabbour/solstice/issues/108) | [Structural editing](../design/structural-editing.md) | Effect settings and slot moves, route edits, source choices, and Keytracking points |
 | [#48](https://github.com/sabbour/solstice/issues/48) | [Lower workspace](#lower-workspace) | Equator2 shows the workspace on `ROUTING`. Solstice uses the same workspace there and on `SYNTH` and `EFFECTS`. |
 | [#57](https://github.com/sabbour/solstice/issues/57) | [Preset library](PRESET_LIBRARY.md) | Folder scan, audition, read-only presets, and saves into My presets |
-| [#381](https://github.com/sabbour/solstice/issues/381) | [Seaboard Block view](../design/seaboard-block-view.md) | A shared piano selector, octave controls and multi-touch surface |
+| [#381](https://github.com/sabbour/solstice/issues/381) | [Seaboard Block view](../design/seaboard-block-view.md) | The multi-touch surface, channel ownership and live gesture marks |
+| [#393](https://github.com/sabbour/solstice/issues/393) | [Seaboard Block page](../design/seaboard-block-page.md) | The `SEABOARD` tab and the full instrument page |
 
 ## Related documents
 

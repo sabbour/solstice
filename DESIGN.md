@@ -6,6 +6,8 @@ Solstice uses a native Windows JUCE interface in the GRAB studio control-room gr
 
 The interface supports operation, not presentation. Dense synth controls must stay scanable, predictable, keyboard accessible, and stable during rapid editing.
 
+The `SEABOARD` page is the one exception. It shows the instrument as a physical object on a light stage, so the player sees each touch land on a dark body. No other page uses the stage tokens.
+
 ## Tokens
 
 | Role | Value |
@@ -27,6 +29,12 @@ The interface supports operation, not presentation. Dense synth controls must st
 | Slide | `#a8dc3c` |
 | Press | `#27cbdd` |
 | Lift | `#7b6dff` |
+| Stage | `#e8e8e4` |
+| Seaboard body top | `#37383b` |
+| Seaboard body bottom | `#2e2f32` |
+| Keywave highlight | `#46474b` |
+| Keywave groove | `#111113` at 50% opacity |
+| Seaboard shadow | Black at 25% opacity |
 
 ## Typography
 
@@ -79,7 +87,11 @@ A 5D curve draws its trace and nodes in the dimension hue. The dimension name is
 
 The keytracking piano draws the gestures of each sounding note on its key. Each dimension has its hue and its own shape, so color is not the only cue. Press is a fill from the bottom of the key. Strike is a bar at the top. Its width shows the velocity. Glide is a line from the key centre to the bent pitch, with a tick at its end. Slide is a diamond at its height on the key. After release, the key shows only Lift as an up arrow for 200 ms. Two notes on one key split the key into lanes.
 
-The Seaboard Block draws 25 keywaves of equal width. The troughs use `controlWell` and the crests use `raisedControl`. A sharp note has a narrower `activeTrack` ridge with a `secondaryInk` top edge, so the ridges read in groups of two and three. Two `controlWell` glide ribbons run along the top and the bottom edge on the same pitch axis. The gesture marks use the same hues with other shapes. Strike is a flash on the first frame, brighter for a harder strike. Press is a halo that grows with pressure. Slide is a light with a vertical trail from the bottom of the field. Glide is a line on both ribbons from the original note to a tick at the current pitch. Lift is a ring that fades over 200 ms. With reduced motion, a fixed Strike bar and a fixed Lift ring replace the flash and the fade.
+The `SEABOARD` page shows the Seaboard Block as one object on the stage. The `stage` color fills the whole page area under the top bar. The page has no text, panel, or card. The body is a dark charcoal rounded rectangle with a 20 px radius. Its fill runs from `seaboardBodyTop` at the top to `seaboardBodyBottom` at the bottom, and a 1 px `keywaveHighlight` lip runs inside its top edge. One soft `seaboardShadow` falls 24 px below the body with a 48 px blur.
+
+The playing surface sits inside the body. It has 25 keywaves of equal width between two smooth glide ribbons. An 8 px `keywaveGroove` marks each boundary between two keywaves and fades out at its edges. Each crest is a capsule with a `keywaveHighlight` center that fades to the body color at its edges. A sharp note rises as a narrower ridge over the upper 60% of the keywave field. The ridge has the body fill and the crest highlight. A `controlWell` shadow with an 8 px blur falls 4 px below it, so the ridge looks raised and drops at its lower end. A 2 px `primaryInk` light line runs along the middle of each ridge, so the ridges read in groups of two and three. Below the ridge, the sharp keywave continues as a crest of the ridge width, so its whole cell reads as one note and stays lower than its neighbours. The ribbons have no fill, outline, tick, or label. Two subtle `secondaryInk` chevrons in the side bezels change the octave.
+
+The gesture marks keep the dimension hues and use other shapes than the piano marks. Strike is a radial flash on the first frame, brighter for a harder strike. Press is a ring that grows with pressure. Slide is a light with a vertical trail from the bottom of the field. Glide is a line on both ribbons from the original note to a tick at the current pitch. Lift is a ring that fades over 200 ms. Each mark has a soft glow in its hue, from half opacity at its edge to zero at twice its radius. Each ring, line, and tick draws over a `chrome` underlay 2 px wider, so the hue keeps its contrast on a crest. With reduced motion, a fixed Strike bar and a fixed Lift ring replace the flash and the fade. The selected note shows as a `focus` dot in the lower ribbon only while the surface has keyboard focus.
 
 ## Shape and spacing
 
@@ -113,7 +125,7 @@ Sizes are 1x logical pixels. The mocks show the 1x window at a 1.5x scale. `src/
 - Routing cell: 24 px, 18 px compact
 - X/Y pad: 128 px square, 88 px compact
 - Piano white key: 64 px high, 40 px compact
-- Seaboard Block: 8 px glide ribbons. The crest of a natural keywave is 72% and a sharp ridge is 48% of the keywave width. 8 px Slide light, 20 px Strike flash, 14 px largest Lift ring
+- Seaboard Block: 1264 by 632 px body with a 20 px radius, 32 px side bezels, a 12 px top bezel, and a 32 px bottom bezel. 56 px glide ribbons and 48 px keywaves. The crest of a natural keywave is 72% and a sharp ridge is 48% of the keywave width. A ridge covers 60% of the keywave field, and its light line covers 60% of the ridge. 8 px keywave grooves. 8 px ridge shadow blur with a 4 px offset. 24 px chevron buttons. 12 px Slide light, 48 px Strike flash, 36 px largest Lift ring. 48 px shadow blur with a 24 px offset
 - Cover art well: 128 px square
 - Icon: 16 px, 12 px compact
 - Control column: 96 px minimum width of an effect slot. A generated stepper adds one control height.
@@ -140,7 +152,7 @@ The editor gets its own density tokens in `Tokens.h`. The form and workflow toke
 | Knob diameter | `knobDiameter` / `compactKnobDiameter`: 44 / 32 px | 46 / 32 px |
 | X/Y pad track | `xyPad`: 128 px | 77 px |
 
-The top bar keeps the 24 px compact controls on its 30 px row. Its tabs show the `synth`, `routing`, and `effects` icons before their labels. Its icon buttons use the 16 px icons from `assets/icons`. The dialogs that the top bar opens use the `dialogWidth` token of 480 px, and About Solstice uses the measured 480 × 340 px card.
+The top bar keeps the 24 px compact controls on its 30 px row. Its tabs show the `synth`, `routing`, and `effects` icons before their labels. The `SEABOARD` tab starts the center group and shows the `seaboard` keywave icon before its label. Its icon buttons use the 16 px icons from `assets/icons`. The dialogs that the top bar opens use the `dialogWidth` token of 480 px, and About Solstice uses the measured 480 × 340 px card.
 
 The values come from the Equator2 window at 100% zoom on the 1461 × 972 canvas. Source knobs are 46 px, compact knobs and dials 32 px, selectors 22 px, and header buttons 20 px. Lower workspace panels sit 3 to 4 px apart and keep a 4 px inset. Source rows sit 1 px apart. Control row padding is a Solstice target. Keep the type ladder, focus ring, contrast, and accessible names readable at the 68% scale floor that a small display can reach.
 
@@ -199,6 +211,7 @@ Compose primitives into these domain controls:
 - `GlobalSettings`
 - `PianoKeytracking`
 - `SeaboardSurface`
+- `SeaboardPage`
 - `PresetList`
 - `SoundpackLibrary`
 - `InstallTarget`
@@ -211,6 +224,7 @@ A composite owns layout and grouping. It does not open files, call a plugin, pat
 - `SYNTH`: six compact source rows around one center panel, as in the [SYNTH mock](.impeccable/mocks/01-synth.png). Sources 1 to 3 sit at the left, and Sources 4 to 6 mirror them at the right. Each row has a header with power, type, content, the content arrows, the number badge, `M`, and `S`, and one line of sound controls around the source waveform. The center shows the expanded source of the selected row: the Wavetable, `FM`, `RING MOD`, and local filter groups, the Noise group, or the read-only Sampler and Granular group. With no selected row, the center shows the `WAVEFORM` and `SPECTRUM` analyzer. A content selector in the row replaces the permanent wavetable slot list. `FILTER 1` and `FILTER 2` run under the three columns. The lower workspace holds the macros, math, modulation, envelopes, LFOs, and full-width piano keytracking.
 - `ROUTING`: the same six source rows and center column as `SYNTH`, as in the [ROUTING mock](.impeccable/mocks/02-routing.png). Each row keeps the source header on one line with a read-only number badge and replaces the sound controls with the `Filter 1`, `Filter 2`, `FX 1`, `FX 2`, and `Dry` send knobs. The center shows the four `FILTER CONFIGURATION` diagram tiles above the `RING MOD` sends. `FILTER 1`, `OUTPUTS (VCAS)`, and `FILTER 2` run under the three columns. The sends of a source or filter that is off use the disabled state. In `SERIAL`, the sends to `Filter 2` also use the disabled state. Filter sends have a bright arc, and FX and dry sends have a grey arc. A dashed ring marks a send with a modulation connection.
 - `EFFECTS`: FX 1, FX 2, dry input, 12 effect slots, and the selected effect inspector.
+- `SEABOARD`: the light stage under the top bar with one centered Seaboard Block, as in the [Seaboard Block mock](.impeccable/mocks/seaboard-block.png). The block has 25 keywaves, 10 sharp ridges, two glide ribbons, two octave chevrons, and the live gesture marks. The page has no other control, text, panel, or lower workspace.
 - `GLOBAL`: a modal panel over the current page. It holds tempo, tuning, level, voice mode, FX modulation, slide mode, portamento, and sync.
 - `INSTALL`: multi-pack library, pack metadata, cover art, preset selection, package preview, validation, target, collision policy, and Install Selected.
 
