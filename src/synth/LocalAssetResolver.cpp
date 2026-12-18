@@ -70,9 +70,10 @@ const DecodedWavetable* builtInWavetable(std::string_view id)
             {{-.0002178, .0000001}}, {{-.0002108, 0}}, {{-.0002040, 0}},
             {{-.0001975, 0}},
         }};
-        constexpr std::array<std::string_view, 15> ids {
-            "sine", "sawtooth", "square", "triangle", "pulse", "digital_4", "digital_8",
-            "digital_9", "digital_12", "digital_19", "digital_21", "digital_22",
+        constexpr std::array<std::string_view, 18> ids {
+            "sine", "sawtooth", "square", "triangle", "pulse", "digital_3", "digital_4",
+            "digital_8", "digital_9", "digital_12", "digital_19", "digital_21", "digital_22",
+            "digital_23", "digital_29",
             "Analog - Pro-1 Hard Sync", "Cyberentix", "Hard-to-Comb",
         };
         for (const auto tableId : ids)
@@ -95,10 +96,11 @@ const DecodedWavetable* builtInWavetable(std::string_view id)
                     sample = 1.0 - 4.0 * std::abs(phase - 0.5);
                 else if (tableId == "pulse")
                     sample = phase < 0.25 ? 1.0 : -1.0;
-                else if (tableId == "digital_4")
+                else if (tableId == "digital_3" || tableId == "digital_4")
                 {
                     // The old numbered tables keep the measured amplitudes, without normalization.
-                    for (std::size_t harmonic = 2; harmonic <= 32; ++harmonic)
+                    const auto firstHarmonic = tableId == "digital_3" ? 1U : 2U;
+                    for (std::size_t harmonic = firstHarmonic; harmonic <= 32; ++harmonic)
                         sample += 0.25059 * std::sin(
                             tau * static_cast<double>(harmonic) * phase)
                             / static_cast<double>(harmonic);
@@ -136,6 +138,20 @@ const DecodedWavetable* builtInWavetable(std::string_view id)
                         + 0.15396685 * std::sin(3.0 * tau * phase)
                         + 0.11547428 * std::sin(4.0 * tau * phase);
                 }
+                else if (tableId == "digital_23")
+                {
+                    constexpr std::array<std::size_t, 3> harmonics {{1, 4, 9}};
+                    for (const auto harmonic : harmonics)
+                        sample += 0.4305 * std::sin(tau * phase * harmonic)
+                            / static_cast<double>(harmonic);
+                }
+                else if (tableId == "digital_29")
+                {
+                    constexpr std::array<std::size_t, 3> harmonics {{4, 6, 16}};
+                    for (const auto harmonic : harmonics)
+                        sample += 1.344 * std::sin(tau * phase * harmonic)
+                            / static_cast<double>(harmonic);
+                }
                 else if (tableId == "Analog - Pro-1 Hard Sync"
                     || tableId == "Cyberentix" || tableId == "Hard-to-Comb")
                     sample = 0.0;
@@ -164,11 +180,11 @@ const DecodedWavetable* builtInWavetable(std::string_view id)
             }
             result.emplace(table.id, std::move(table));
         }
-        constexpr std::array<std::pair<std::string_view, std::string_view>, 11> legacy {
+        constexpr std::array<std::pair<std::string_view, std::string_view>, 13> legacy {
             {{"0", "sine"}, {"1", "sawtooth"}, {"2", "square"}, {"3", "triangle"},
              {"4", "pulse"}, {"8", "digital_8"}, {"9", "digital_9"},
              {"12", "digital_12"}, {"19", "digital_19"}, {"21", "digital_21"},
-             {"22", "digital_22"}}};
+             {"22", "digital_22"}, {"23", "digital_23"}, {"29", "digital_29"}}};
         for (const auto& [code, source] : legacy)
         {
             auto copy = result.at (std::string (source));
