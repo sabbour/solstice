@@ -238,8 +238,9 @@ TEST_CASE("all named built-in tables have stable distinct cycles without a catal
 {
     synth::LocalAssetResolver resolver({}, {});
     std::vector<const synth::DecodedWavetable*> tables;
-    for (const char* id : {"sine", "sawtooth", "square", "triangle", "pulse", "digital_4",
-        "digital_8", "digital_9", "digital_12", "digital_19", "digital_21", "digital_22"})
+    for (const char* id : {"sine", "sawtooth", "square", "triangle", "pulse", "digital_3",
+        "digital_4", "digital_8", "digital_9", "digital_12", "digital_19", "digital_21",
+        "digital_22", "digital_23", "digital_29"})
     {
         INFO(id);
         const auto* table = resolver.resolveWavetable(id);
@@ -251,7 +252,7 @@ TEST_CASE("all named built-in tables have stable distinct cycles without a catal
             [](float sample) { return std::abs(sample) > 0.01F; }));
         tables.push_back(table);
     }
-    REQUIRE(tables.size() == 12);
+    REQUIRE(tables.size() == 15);
     CHECK(tables[0]->samples.at(tables[0]->cycleLength / 4) == doctest::Approx(1.0));
     CHECK(tables[0]->samples.at(3 * tables[0]->cycleLength / 4) == doctest::Approx(-1.0));
     for (std::size_t left = 0; left < tables.size(); ++left)
@@ -280,6 +281,37 @@ TEST_CASE("all named built-in tables have stable distinct cycles without a catal
         CHECK(std::all_of(silent->samples.begin(), silent->samples.end(),
             [](float sample) { return sample == 0.0F; }));
     }
+}
+
+TEST_CASE("the last named digital tables keep their measured compatibility cycles")
+{
+    synth::LocalAssetResolver resolver({}, {});
+    constexpr auto tau = 6.2831853071795864769;
+    const auto checkCycle = [&](const char* id, const double amplitude,
+                                const std::initializer_list<std::size_t> harmonics)
+    {
+        const auto* table = resolver.resolveWavetable(id);
+        REQUIRE(table != nullptr);
+        for (const auto index : {19U, 257U, 1024U, 1701U})
+        {
+            const auto phase = static_cast<double>(index) / table->cycleLength;
+            double expected = 0.0;
+            for (const auto harmonic : harmonics)
+                expected += amplitude * std::sin(tau * phase * harmonic) / harmonic;
+            CHECK(table->samples.at(index) == doctest::Approx(expected).epsilon(0.000001));
+        }
+    };
+
+    checkCycle("digital_3", 0.25059, {
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+        17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32
+    });
+    checkCycle("digital_23", 0.4305, {1, 4, 9});
+    checkCycle("digital_29", 1.344, {4, 6, 16});
+    CHECK(resolver.resolveWavetable("23")->samples
+        == resolver.resolveWavetable("digital_23")->samples);
+    CHECK(resolver.resolveWavetable("29")->samples
+        == resolver.resolveWavetable("digital_29")->samples);
 }
 
 TEST_CASE("a region that extends past its sample stops at the last decoded frame")
