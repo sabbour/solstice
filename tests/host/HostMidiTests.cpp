@@ -85,6 +85,55 @@ TEST_CASE("local MIDI voices use isolated member channels")
     CHECK(feedback (snapshot, 2).pitchBend == 8192);
 }
 
+TEST_CASE("a local note start sends its Press, Glide, and Slide with the note-on at one sample")
+{
+    HostMidiRouter router;
+    HostMidiCommand low {HostMidiCommand::Kind::NoteStart, 1, 60, 100};
+    low.startPressure = 20;
+    low.startPitchBend = 9000;
+    low.startSlide = 32;
+    HostMidiCommand high {HostMidiCommand::Kind::NoteStart, 2, 60, 100};
+    high.startSlide = 96;
+    const auto first = router.send (low);
+    const auto second = router.send (high);
+    REQUIRE(first.accepted);
+    REQUIRE(second.accepted);
+
+    // The synth reads the first CC 74 as the Slide origin, so it must precede the note-on.
+    std::vector<juce::MidiMessage> messages;
+    std::vector<int> positions;
+    for (const auto event : first.messages)
+    {
+        messages.push_back (event.getMessage());
+        positions.push_back (event.samplePosition);
+    }
+    REQUIRE(messages.size() == 4);
+    CHECK(std::all_of (positions.begin(), positions.end(), [&positions] (int value) { return value == positions.front(); }));
+    CHECK(messages[0].getPitchWheelValue() == 9000);
+    CHECK(messages[1].getChannelPressureValue() == 20);
+    CHECK(messages[2].getControllerNumber() == 74);
+    CHECK(messages[2].getControllerValue() == 32);
+    CHECK(messages[3].isNoteOn());
+
+    // Two fingers on one pitch keep separate channels and Slide origins.
+    const auto snapshot = router.feedback();
+    CHECK(channel (snapshot, 1) != channel (snapshot, 2));
+    CHECK(feedback (snapshot, 1).slide == 32);
+    CHECK(feedback (snapshot, 2).slide == 96);
+    CHECK(feedback (snapshot, 1).pressure == 20);
+}
+
+TEST_CASE("a local note start with a start value outside MIDI is refused")
+{
+    HostMidiRouter router;
+    HostMidiCommand command {HostMidiCommand::Kind::NoteStart, 1, 60, 100};
+    command.startSlide = 128;
+    CHECK_FALSE(router.send (command).accepted);
+    command.startSlide = 64;
+    command.startPitchBend = 16384;
+    CHECK_FALSE(router.send (command).accepted);
+}
+
 TEST_CASE("local MIDI release reuses a member channel")
 {
     HostMidiRouter router;

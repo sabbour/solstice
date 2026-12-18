@@ -904,19 +904,15 @@ TEST_CASE("UI piano gestures map to one local MPE voice")
         solstice::ui::PianoGesturePhase::End,
         0, 60, 100, 20, 12.0, 100, 55
     }).accepted);
-    REQUIRE(commands.size() == 5);
+    // The start group carries Press, Glide, and Slide, so the synth reads the first Slide as the origin.
+    REQUIRE(commands.size() == 2);
     CHECK(commands[0].kind
           == solstice::host::HostMidiCommand::Kind::NoteStart);
+    CHECK(commands[0].startPressure == 20);
+    CHECK(commands[0].startPitchBend == 10240);
+    CHECK(commands[0].startSlide == 100);
     CHECK(commands[1].kind
-          == solstice::host::HostMidiCommand::Kind::Pressure);
-    CHECK(commands[2].kind
-          == solstice::host::HostMidiCommand::Kind::PitchBend);
-    CHECK(commands[3].kind
-          == solstice::host::HostMidiCommand::Kind::Slide);
-    CHECK(commands[4].kind
           == solstice::host::HostMidiCommand::Kind::NoteEnd);
-    CHECK(commands[2].value
-          == 10240);
     for (const auto& command : commands)
         CHECK(command.voiceId == commands.front().voiceId);
 
@@ -925,7 +921,7 @@ TEST_CASE("UI piano gestures map to one local MPE voice")
         solstice::ui::PianoGesturePhase::Update,
         0, 60, 100, 127, 24.0, 127, 64
     }).accepted);
-    CHECK(commands.size() == 5);
+    CHECK(commands.size() == 2);
 
     REQUIRE(service.pianoGesture({
         "Keytracking Piano",
@@ -938,7 +934,7 @@ TEST_CASE("UI piano gestures map to one local MPE voice")
     REQUIRE(service.reloadDocument(
         session.document(), {}, true).ok());
     CHECK_FALSE(service.pianoReady());
-    CHECK(commands.size() == 6);
+    CHECK(commands.size() == 3);
     CHECK_FALSE(service.pianoGesture({
         "Keytracking Piano",
         solstice::ui::PianoGesturePhase::Update,
@@ -949,7 +945,7 @@ TEST_CASE("UI piano gestures map to one local MPE voice")
         solstice::ui::PianoGesturePhase::End,
         2, 62, 100, 127, 24.0, 127, 64
     }).accepted);
-    CHECK(commands.size() == 6);
+    CHECK(commands.size() == 3);
     service.reloadActionForTesting(
         service.generation(),
         { solstice::host::PresetReloadAction::Kind::Done,
@@ -960,7 +956,7 @@ TEST_CASE("UI piano gestures map to one local MPE voice")
         solstice::ui::PianoGesturePhase::Start,
         3, 64, 100, 0, 0.0, 64, 64
     }).accepted);
-    CHECK(commands.size() == 7);
+    CHECK(commands.size() == 4);
 
     CHECK_FALSE(service.pianoGesture({
         "Keytracking Piano",
@@ -977,7 +973,7 @@ TEST_CASE("UI piano gestures map to one local MPE voice")
         solstice::ui::PianoGesturePhase::End,
         1, 61, 100, 127, 24.0, 127, 64
     }).accepted);
-    CHECK(commands.size() == 7);
+    CHECK(commands.size() == 4);
 
     REQUIRE(service.pianoGesture({
         "Keytracking Piano",
@@ -989,15 +985,15 @@ TEST_CASE("UI piano gestures map to one local MPE voice")
         solstice::ui::PianoGesturePhase::Update,
         3, 67, 100, 0, 0.0, 64, 64
     }).accepted);
-    REQUIRE(commands.size() == 11);
-    CHECK(commands[8].kind
+    REQUIRE(commands.size() == 8);
+    CHECK(commands[5].kind
           == solstice::host::HostMidiCommand::Kind::Pressure);
-    CHECK(commands[9].kind
+    CHECK(commands[6].kind
           == solstice::host::HostMidiCommand::Kind::PitchBend);
-    CHECK(commands[9].value == 8192);
-    CHECK(commands[10].kind
+    CHECK(commands[6].value == 8192);
+    CHECK(commands[7].kind
           == solstice::host::HostMidiCommand::Kind::Slide);
-    CHECK(commands[10].value == 64);
+    CHECK(commands[7].value == 64);
 }
 
 TEST_CASE("the output level text comes from the plugin Volume parameter")
