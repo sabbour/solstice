@@ -151,6 +151,17 @@ inline constexpr int xyPad { 128 };
 inline constexpr int compactXyPad { 88 };
 inline constexpr int pianoKeyHeight { 64 };
 inline constexpr int compactPianoKeyHeight { 40 };
+/**
+ * Seaboard Block. Each glide ribbon has this height at the top and bottom edge. The crest of a natural keywave and
+ * the ridge of a sharp keywave use these fractions of the keywave width. The Slide light, the Strike flash, and
+ * the Lift ring use the diameters.
+ */
+inline constexpr int seaboardRibbonHeight { 8 };
+inline constexpr float seaboardCrestWidth { 0.72f };
+inline constexpr float seaboardRidgeWidth { 0.48f };
+inline constexpr float seaboardLightDiameter { 8.0f };
+inline constexpr float seaboardFlashDiameter { 20.0f };
+inline constexpr float seaboardLiftDiameter { 14.0f };
 inline constexpr int coverArt { 128 };
 /** Studio Player 1.4.1 pack card. The centres of the last name line and of the author line are from the card top. */
 inline constexpr int studioPlayerCardWidth { 84 };
@@ -567,6 +578,12 @@ inline constexpr Bounds info { 1109, 69, 351, 243 };
 inline constexpr Bounds macros { 1109, 549, 351, 216 };
 inline constexpr Bounds modeBox { 1109, 766, 351, 112 };
 inline constexpr Bounds piano { 3, 882, 1453, 86 };
+/** The piano view column at the left of the audition strip, and the playing surface to its right. */
+inline constexpr Bounds pianoView { 7, 886, 132, 24 };
+inline constexpr Bounds octaveDown { 7, 916, 20, 20 };
+inline constexpr Bounds noteRange { 29, 916, 88, 20 };
+inline constexpr Bounds octaveUp { 119, 916, 20, 20 };
+inline constexpr Bounds playing { 143, 882, 1313, 86 };
 } // namespace canvas::browser
 
 /**
@@ -780,8 +797,14 @@ inline constexpr int keytrackingSquareStep { 10 };
 inline constexpr Bounds keytrackingMode { 261, 936, 104, 24 };
 /** The shared note axis: the curve row over the piano. */
 inline constexpr Bounds keytrackingStrip { 369, 896, 1079, 67 };
-inline constexpr Bounds keytrackingCurve { 376, 896, 1065, 22 };
-inline constexpr Bounds keytrackingPiano { 376, 918, 1065, 45 };
+/** The piano view column at the left of the strip. The curve and the piano or the Seaboard Block follow it. */
+inline constexpr Bounds pianoView { 369, 896, 132, 24 };
+inline constexpr Bounds octaveDown { 369, 926, 20, 20 };
+inline constexpr Bounds noteRange { 391, 926, 88, 20 };
+inline constexpr Bounds octaveUp { 481, 926, 20, 20 };
+inline constexpr Bounds keytrackingCurve { 512, 896, 929, 22 };
+inline constexpr Bounds keytrackingPiano { 512, 918, 929, 45 };
+inline constexpr Bounds seaboard { 505, 896, 943, 67 };
 
 inline constexpr Bounds noteCard { 739, 492, 340, 247 };
 inline constexpr Bounds noteTitle { 759, 512, 240, 20 };

@@ -3,6 +3,7 @@
 #include "DesktopTest.h"
 #include "components/PianoKeyboard.h"
 #include "components/RoutingGraph.h"
+#include "components/SeaboardSurface.h"
 #include "components/XyPad.h"
 
 #include <algorithm>
@@ -837,4 +838,335 @@ TEST_CASE("Press without pressure input rises on one clock to 127 and never goes
         CHECK(action.press >= last);
         last = action.press;
     }
+}
+
+namespace
+{
+// A 25-cell surface with 40 px cells. The field is between the two ribbons.
+struct Seaboard
+{
+    Seaboard()
+    {
+        surface.setGestureCallback([this](const PianoGestureAction& action) { actions.push_back(action); });
+        surface.setRampClock([this] { return clock; });
+        MpePianoModel model;
+        model.view = PianoView::SeaboardBlock;
+        model.keyboard.id = "seaboard";
+        model.keyboard.label = "Seaboard Block";
+        model.keyboard.bendRange = 48.0;
+        surface.setModel(model);
+        surface.setSize(seaboardNoteCount * 40, 80);
+        surface.setVisible(true);
+    }
+
+    juce::Point<float> at(int note, int slide) const
+    {
+        const auto field = surface.fieldBounds();
+        return { surface.cellBounds(note).getCentreX(),
+                 field.getBottom() - field.getHeight() * static_cast<float>(slide) / 127.0f };
+    }
+
+    SeaboardSurface surface;
+    std::vector<PianoGestureAction> actions;
+    double clock { 0.0 };
+};
+} // namespace
+
+TEST_CASE("The Seaboard Block has 25 equal cells from C2 and the higher note wins at a boundary")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    Seaboard board;
+    auto& surface = board.surface;
+    CHECK(surface.firstNote() == 48);
+    CHECK(surface.lastNote() == 72);
+    CHECK(surface.cellBounds(48).getWidth() == doctest::Approx(40.0f));
+    CHECK(surface.noteAt({ 39.9f, 40.0f }) == 48);
+    CHECK(surface.noteAt({ 40.0f, 40.0f }) == 49);
+    // The ribbons use the same pitch cells as the keywaves.
+    CHECK(surface.noteAt({ 60.0f, surface.upperRibbon().getCentreY() }) == 49);
+    CHECK(surface.noteAt({ 60.0f, surface.lowerRibbon().getCentreY() }) == 49);
+    CHECK(surface.noteAt({ -1.0f, 40.0f }) == -1);
+    CHECK(surface.cellBounds(47).isEmpty());
+    CHECK(surface.cellBounds(73).isEmpty());
+}
+
+TEST_CASE("A Seaboard drag bends across ridges and ribbons without a new note and ends once outside the surface")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    Seaboard board;
+    auto& surface = board.surface;
+    const auto time = juce::Time::currentTimeMillis();
+    const auto start = board.at(60, 32);
+    surface.mouseDown(timedEvent(surface, start, start, time, false));
+    REQUIRE(board.actions.size() == 1);
+    CHECK(board.actions[0].phase == PianoGesturePhase::Start);
+    CHECK(board.actions[0].note == 60);
+    CHECK(board.actions[0].strike == 100);
+    CHECK(board.actions[0].glide == 0.0);
+    CHECK(board.actions[0].slide == 32);
+
+    // Two cells to the right, through C#3 and into the upper ribbon.
+    const auto ribbon = juce::Point<float>(start.x + 80.0f, surface.upperRibbon().getCentreY());
+    surface.mouseDrag(timedEvent(surface, ribbon, start, time + 20, true));
+    CHECK(board.actions.back().phase == PianoGesturePhase::Update);
+    CHECK(board.actions.back().note == 60);
+    CHECK(board.actions.back().glide == doctest::Approx(2.0));
+    CHECK(board.actions.back().slide == 127);
+
+    // Back to the left, into the lower ribbon.
+    const auto lower = juce::Point<float>(start.x - 40.0f, surface.lowerRibbon().getCentreY());
+    surface.mouseDrag(timedEvent(surface, lower, start, time + 40, true));
+    CHECK(board.actions.back().glide == doctest::Approx(-1.0));
+    CHECK(board.actions.back().slide == 0);
+
+    // Outside the surface, the gesture stays at the nearest edge.
+    surface.mouseDrag(timedEvent(surface, { 5000.0f, -50.0f }, start, time + 60, true));
+    const auto edge = (static_cast<float>(surface.getWidth()) - start.x) / 40.0f;
+    CHECK(board.actions.back().glide == doctest::Approx(edge));
+    CHECK(board.actions.back().slide == 127);
+    surface.mouseUp(timedEvent(surface, { 5000.0f, -50.0f }, start, time + 80, true));
+    CHECK(countPhase(board.actions, PianoGesturePhase::Start) == 1);
+    CHECK(countPhase(board.actions, PianoGesturePhase::End) == 1);
+    CHECK(board.actions.back().note == 60);
+    CHECK(surface.gestureCount() == 0);
+
+    // A release without a matching start does nothing.
+    surface.mouseUp(timedEvent(surface, start, start, time + 100, false));
+    CHECK(countPhase(board.actions, PianoGesturePhase::End) == 1);
+}
+
+TEST_CASE("Seaboard Press uses pressure, then contact area, then the ramp, and a cancel ends with Lift 0")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    Seaboard board;
+    auto& surface = board.surface;
+    const auto mouse = juce::Desktop::getInstance().getMainMouseSource();
+    const auto time = juce::Time::currentTimeMillis();
+    const auto point = board.at(64, 64);
+
+    // Pressure sets Strike and Press.
+    surface.mouseDown(sourceEvent(surface, mouse, point, time, 0.5f, true));
+    CHECK(board.actions.back().strike == 64);
+    CHECK(board.actions.back().press == 64);
+    surface.mouseDrag(sourceEvent(surface, mouse, point, time + 10, 0.25f, true));
+    CHECK(board.actions.back().press == 32);
+    surface.mouseUp(sourceEvent(surface, mouse, point, time + 20, 0.25f, false));
+
+    // Without pressure, the contact area sets Press. A missing sample keeps the last value.
+    std::optional<float> area = 0.5f;
+    surface.setContactArea([&area](int) { return area; });
+    surface.mouseDown(sourceEvent(surface, mouse, point, time + 30, 0.0f, true));
+    CHECK(board.actions.back().strike == 100);
+    CHECK(board.actions.back().press == 64);
+    area = 1.5f;
+    surface.mouseDrag(sourceEvent(surface, mouse, point, time + 40, 0.0f, true));
+    CHECK(board.actions.back().press == 127);
+    area.reset();
+    const auto count = board.actions.size();
+    surface.mouseDrag(sourceEvent(surface, mouse, point, time + 50, 0.0f, true));
+    CHECK(board.actions.size() == count);
+    board.clock = 1000.0;
+    surface.advancePressRamp();
+    CHECK(board.actions.size() == count);
+
+    // A cancel ends the note with Lift 0. A later release does nothing.
+    surface.cancelPointer(pianoPointerId(mouse));
+    CHECK(board.actions.back().phase == PianoGesturePhase::End);
+    CHECK(board.actions.back().lift == 0);
+    surface.mouseUp(sourceEvent(surface, mouse, point, time + 60, 0.0f, false));
+    CHECK(countPhase(board.actions, PianoGesturePhase::End) == 2);
+
+    // Without either measurement, Press ramps over 250 ms of the clock.
+    surface.setContactArea({});
+    board.clock = 0.0;
+    surface.mouseDown(sourceEvent(surface, mouse, point, time + 70, 0.0f, true));
+    CHECK(board.actions.back().press == 0);
+    board.clock = 125.0;
+    surface.advancePressRamp();
+    CHECK(board.actions.back().press == 64);
+    board.clock = 250.0;
+    surface.advancePressRamp();
+    CHECK(board.actions.back().press == 127);
+    surface.mouseUp(sourceEvent(surface, mouse, point, time + 80, 0.0f, false));
+}
+
+TEST_CASE("A Seaboard octave change, Escape, focus loss, a hidden surface, and a disabled model end each local note once")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    Seaboard board;
+    auto& surface = board.surface;
+    const auto time = juce::Time::currentTimeMillis();
+    const auto start = [&]
+    {
+        const auto point = board.at(60, 64);
+        surface.mouseDown(timedEvent(surface, point, point, time, false));
+        surface.keyPressed(key(juce::KeyPress::spaceKey));
+        REQUIRE(surface.gestureCount() == 2);
+    };
+    const auto ends = [&] { return countPhase(board.actions, PianoGesturePhase::End); };
+
+    start();
+    auto model = surface.model();
+    model.firstNote = 60;
+    surface.setModel(model);
+    CHECK(surface.gestureCount() == 0);
+    CHECK(ends() == 2);
+    CHECK(surface.firstNote() == 60);
+    CHECK(surface.lastNote() == 84);
+
+    start();
+    CHECK(surface.keyPressed(key(juce::KeyPress::escapeKey)));
+    CHECK(ends() == 4);
+
+    start();
+    surface.focusLost(juce::Component::focusChangedDirectly);
+    CHECK(ends() == 6);
+
+    start();
+    surface.setVisible(false);
+    CHECK(ends() == 8);
+    surface.setVisible(true);
+
+    start();
+    model.keyboard.enabled = false;
+    surface.setModel(model);
+    CHECK(ends() == 10);
+    CHECK(surface.gestureCount() == 0);
+
+    // A disabled surface starts nothing.
+    const auto point = board.at(64, 64);
+    surface.mouseDown(timedEvent(surface, point, point, time, false));
+    surface.keyPressed(key(juce::KeyPress::spaceKey));
+    CHECK(surface.gestureCount() == 0);
+}
+
+TEST_CASE("Seaboard keys select notes in the visible range and Space plays once with the Space defaults")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    Seaboard board;
+    auto& surface = board.surface;
+    CHECK(surface.selectedNote() == 60);
+    surface.keyPressed(key(juce::KeyPress::rightKey));
+    CHECK(surface.selectedNote() == 61);
+    // An octave step outside the range keeps the selection, so the range never moves.
+    surface.keyPressed(key(juce::KeyPress::upKey));
+    CHECK(surface.selectedNote() == 61);
+    surface.keyPressed(key(juce::KeyPress::downKey));
+    CHECK(surface.selectedNote() == 49);
+    surface.keyPressed(key(juce::KeyPress::downKey));
+    CHECK(surface.selectedNote() == 49);
+    CHECK(surface.firstNote() == 48);
+
+    bool spaceDown = true;
+    surface.setSpaceKeyState([&spaceDown] { return spaceDown; });
+    surface.keyPressed(key(juce::KeyPress::spaceKey));
+    surface.keyPressed(key(juce::KeyPress::spaceKey));
+    REQUIRE(board.actions.size() == 1);
+    CHECK(board.actions[0].note == 49);
+    CHECK(board.actions[0].strike == 100);
+    CHECK(board.actions[0].slide == 64);
+    CHECK(board.actions[0].glide == 0.0);
+    spaceDown = false;
+    surface.keyStateChanged(false);
+    REQUIRE(board.actions.size() == 2);
+    CHECK(board.actions[1].phase == PianoGesturePhase::End);
+    CHECK(board.actions[1].lift == 64);
+    CHECK(surface.announcement().contains("C2 to C4"));
+}
+
+TEST_CASE("Seaboard feedback places each mark at its pitch and Slide, and equal feedback requests no repaint")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    Seaboard board;
+    auto& surface = board.surface;
+    PianoNoteFeedback bent;
+    bent.note = 60;
+    bent.voice = 2;
+    bent.strike = 100;
+    bent.press = 90;
+    bent.glide = 2.0;
+    bent.slide = 127;
+    bent.attack = true;
+    PianoNoteFeedback external = bent;
+    external.input = PianoInput::External;
+    external.glide = 0.0;
+    external.slide = 0;
+    PianoNoteFeedback outside = bent;
+    outside.note = 90;
+    outside.glide = 0.0;
+
+    surface.setFeedback({ bent, external, outside });
+    const auto repaints = surface.feedbackRepaints();
+    const auto field = surface.fieldBounds();
+    const auto local = surface.feedbackPosition(0);
+    const auto midi = surface.feedbackPosition(1);
+    REQUIRE(local.has_value());
+    REQUIRE(midi.has_value());
+    // Two notes on one pitch use two lanes on both sides of the cell centre.
+    const auto centre = surface.cellBounds(60).getCentreX();
+    CHECK(local->x == doctest::Approx(centre + 80.0f - tokens::size::seaboardLightDiameter * 0.5f));
+    CHECK(midi->x == doctest::Approx(centre + tokens::size::seaboardLightDiameter * 0.5f));
+    CHECK(local->y == doctest::Approx(field.getY()));
+    CHECK(midi->y == doctest::Approx(field.getBottom()));
+    // A note above the range points to the right edge.
+    REQUIRE(surface.feedbackPosition(2).has_value());
+    CHECK(surface.feedbackPosition(2)->x == doctest::Approx(static_cast<float>(surface.getWidth())));
+
+    for (int tick = 0; tick < 30; ++tick)
+        surface.setFeedback({ bent, external, outside });
+    CHECK(surface.feedbackRepaints() == repaints);
+
+    // A release stays at its last position until the Lift time ends.
+    bent.released = true;
+    bent.lift = 80;
+    bent.releaseAgeMs = pianoLiftDisplayMs - 1;
+    surface.setFeedback({ bent });
+    CHECK(surface.feedbackRepaints() == repaints + 1);
+    CHECK(surface.feedbackPosition(0).has_value());
+    bent.releaseAgeMs = pianoLiftDisplayMs;
+    surface.setFeedback({ bent });
+    CHECK_FALSE(surface.feedbackPosition(0).has_value());
+}
+
+TEST_CASE("Two touches and the mouse play independent Seaboard notes")
+{
+    if (!solstice::test::desktopTestsEnabled())
+        return;
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto time = juce::Time::currentTimeMillis();
+    const auto touches = solstice::test::touchSources(2);
+    REQUIRE(touches.size() == 2);
+    const auto mouse = juce::Desktop::getInstance().getMainMouseSource();
+    Seaboard board;
+    auto& surface = board.surface;
+
+    // The first finger and the mouse both have JUCE index 0. The source type keeps them apart.
+    surface.mouseDown(sourceEvent(surface, touches[0], board.at(60, 64), time, 0.5f, true));
+    surface.mouseDown(sourceEvent(surface, touches[1], board.at(60, 64), time + 5, 0.7f, true));
+    surface.mouseDown(sourceEvent(surface, mouse, board.at(67, 64), time + 10, 0.0f, true));
+    // A duplicate down for a live source starts nothing.
+    surface.mouseDown(sourceEvent(surface, touches[0], board.at(64, 64), time + 12, 0.5f, true));
+    REQUIRE(board.actions.size() == 3);
+    CHECK(surface.gestureCount() == 3);
+    CHECK(board.actions[0].pointer != board.actions[2].pointer);
+    CHECK(board.actions[0].pointer != board.actions[1].pointer);
+
+    // One finger bends two keywaves. The other keeps its pitch and changes its pressure.
+    const auto bentStart = board.actions.size();
+    surface.mouseDrag(sourceEvent(surface, touches[0], board.at(62, 64), time + 20, 0.5f, true));
+    surface.mouseDrag(sourceEvent(surface, touches[1], board.at(60, 64), time + 25, 0.9f, true));
+    REQUIRE(board.actions.size() == bentStart + 2);
+    CHECK(board.actions[bentStart].pointer == board.actions[0].pointer);
+    CHECK(board.actions[bentStart].glide == doctest::Approx(2.0));
+    CHECK(board.actions[bentStart + 1].pointer == board.actions[1].pointer);
+    CHECK(board.actions[bentStart + 1].glide == 0.0);
+    CHECK(board.actions[bentStart + 1].press == 114);
+
+    surface.cancelPointer(board.actions[0].pointer);
+    CHECK(surface.gestureCount() == 2);
+    CHECK(board.actions.back().lift == 0);
+    surface.mouseUp(sourceEvent(surface, touches[1], board.at(60, 64), time + 40, 0.9f, false));
+    surface.mouseUp(sourceEvent(surface, mouse, board.at(67, 64), time + 50, 0.0f, false));
+    CHECK(countPhase(board.actions, PianoGesturePhase::End) == 3);
+    CHECK(surface.gestureCount() == 0);
 }

@@ -79,6 +79,8 @@ A 5D curve draws its trace and nodes in the dimension hue. The dimension name is
 
 The keytracking piano draws the gestures of each sounding note on its key. Each dimension has its hue and its own shape, so color is not the only cue. Press is a fill from the bottom of the key. Strike is a bar at the top. Its width shows the velocity. Glide is a line from the key centre to the bent pitch, with a tick at its end. Slide is a diamond at its height on the key. After release, the key shows only Lift as an up arrow for 200 ms. Two notes on one key split the key into lanes.
 
+The Seaboard Block draws 25 keywaves of equal width. The troughs use `controlWell` and the crests use `raisedControl`. A sharp note has a narrower `activeTrack` ridge with a `secondaryInk` top edge, so the ridges read in groups of two and three. Two `controlWell` glide ribbons run along the top and the bottom edge on the same pitch axis. The gesture marks use the same hues with other shapes. Strike is a flash on the first frame, brighter for a harder strike. Press is a halo that grows with pressure. Slide is a light with a vertical trail from the bottom of the field. Glide is a line on both ribbons from the original note to a tick at the current pitch. Lift is a ring that fades over 200 ms. With reduced motion, a fixed Strike bar and a fixed Lift ring replace the flash and the fade.
+
 ## Shape and spacing
 
 Sizes are 1x logical pixels. The mocks show the 1x window at a 1.5x scale. `src/ui/theme/Tokens.h` holds every value in this document as constexpr data. UI code reads only those tokens.
@@ -111,6 +113,7 @@ Sizes are 1x logical pixels. The mocks show the 1x window at a 1.5x scale. `src/
 - Routing cell: 24 px, 18 px compact
 - X/Y pad: 128 px square, 88 px compact
 - Piano white key: 64 px high, 40 px compact
+- Seaboard Block: 8 px glide ribbons. The crest of a natural keywave is 72% and a sharp ridge is 48% of the keywave width. 8 px Slide light, 20 px Strike flash, 14 px largest Lift ring
 - Cover art well: 128 px square
 - Icon: 16 px, 12 px compact
 - Control column: 96 px minimum width of an effect slot. A generated stepper adds one control height.
@@ -195,6 +198,7 @@ Compose primitives into these domain controls:
 - `MacroPad`
 - `GlobalSettings`
 - `PianoKeytracking`
+- `SeaboardSurface`
 - `PresetList`
 - `SoundpackLibrary`
 - `InstallTarget`
