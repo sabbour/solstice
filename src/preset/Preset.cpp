@@ -37,6 +37,7 @@ struct PresetDocument::Data
     std::vector<MultiModReference> multiModReferences;
     std::vector<WavetableSlot> wavetableSlots;
     std::vector<SamplerInstrument> samplerInstruments;
+    std::vector<LegacyMacroValue> legacyMacroValues;
     std::vector<Diagnostic> diagnostics;
 };
 
@@ -138,6 +139,11 @@ const std::vector<WavetableSlot>& PresetDocument::wavetableSlots() const
 const std::vector<SamplerInstrument>& PresetDocument::samplerInstruments() const
 {
     return data_->samplerInstruments;
+}
+
+const std::vector<LegacyMacroValue>& PresetDocument::legacyMacroValues() const
+{
+    return data_->legacyMacroValues;
 }
 
 const std::vector<Diagnostic>& PresetDocument::diagnostics() const
@@ -423,6 +429,19 @@ bool expressionBlock(std::string_view name)
     return false;
 }
 
+std::optional<std::string> legacyExpressionName(std::string_view name)
+{
+    if (name.size() >= 2U && name.back() >= '0' && name.back() <= '3')
+    {
+        const auto family = name.substr(0, name.size() - 1U);
+        if (family == "BEND")
+            return "GLIDE" + std::string(1, name.back());
+        if (family == "RISEY")
+            return "SLIDE" + std::string(1, name.back());
+    }
+    return std::nullopt;
+}
+
 constexpr std::array<std::string_view, 13> templatePlaceholderIds = {{
     "Lift Mapping Coef",
     "Pressure Mapping Coef 2", "Pressure Mapping Coef 3", "Pressure Mapping Coef 4",
@@ -462,6 +481,13 @@ std::optional<std::size_t> namedIndex(std::string_view name, std::string_view pr
         value = value * 10 + static_cast<std::size_t>(character - '0');
     }
     return value;
+}
+
+std::optional<std::size_t> keytrackingCurveIndex(std::string_view name)
+{
+    if (name == "KEYTRACKING")
+        return 1;
+    return namedIndex(name, "KEYTRACKING");
 }
 
 std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint64_t revision,
@@ -530,7 +556,7 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
                     && data->expressionCurves[*entry.expressionCurve].curveStateSpan.start
                         == entry.start)
                     data->expressionCurves[*entry.expressionCurve].curveStateSpan.end = tag.end;
-                else if (entry.name == data->expressionCurves[*entry.expressionCurve].name)
+                else if (tag.name == entry.name && entry.topLevelIndex.has_value())
                     data->expressionCurves[*entry.expressionCurve].span.end = tag.end;
             }
             if (entry.multiModCurve)
@@ -580,7 +606,8 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
             const AttributeValue* uuid = findAttribute(tag, "uuid");
             const AttributeValue* tags = findAttribute(tag, "tags");
             const AttributeValue* description = findAttribute(tag, "description");
-            if (!version || !uuid || !tags || !description)
+            const bool legacy = version && isEquator1Version(version->value);
+            if (!version || !uuid || !tags || (!description && !legacy))
                 addDiagnostic(*data, "missing-root-attribute", "The root is missing a required attribute.", tag.start);
             if (version)
                 data->version = *version;
@@ -627,17 +654,25 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
             const AttributeValue* source = findAttribute(tag, "source");
             const AttributeValue* destination = findAttribute(tag, "dest");
             const AttributeValue* weight = findAttribute(tag, "weight");
+            const AttributeValue* mapping = findAttribute(tag, "mapping");
             if (!source || !destination || !weight)
                 addDiagnostic(*data, "invalid-connection", "CONNECTION requires source, dest, and weight attributes.", tag.start);
             else
             {
+                if (!mapping && isEquator1Version(data->version.value))
+                    addDiagnostic(*data, "invalid-connection",
+                        "Equator 1 CONNECTION requires mapping.", tag.start);
                 connectionIndex = data->connections.size();
                 data->connections.push_back({
-                    source->value, destination->value, *source, *destination, *weight, {}, {tag.start, tag.end},
+                    source->value, destination->value, *source, *destination, *weight,
+                    mapping ? std::optional<AttributeValue>(*mapping) : std::nullopt,
+                    {}, {tag.start, tag.end},
                     inheritedRoutes.count({source->value, destination->value}) != 0,
                 });
                 routeCurveStates.push_back(0);
                 validateStoredNumber(*data, *weight, "MODMATRIX weight");
+                if (mapping)
+                    validateStoredNumber(*data, *mapping, "MODMATRIX mapping");
             }
         }
         else if (tag.name == "CURVE_STATE" && stack.size() > 1
@@ -682,10 +717,13 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
 
         std::optional<std::size_t> expressionCurveIndex;
         std::optional<std::size_t> multiModCurveIndex;
-        if (expressionBlock(tag.name) && isTopLevel)
+        const auto legacyExpression = legacyExpressionName(tag.name);
+        if ((expressionBlock(tag.name) || legacyExpression) && isTopLevel)
         {
             expressionCurveIndex = data->expressionCurves.size();
-            data->expressionCurves.push_back({tag.name, {}, {tag.start, tag.end}, {}});
+            data->expressionCurves.push_back({
+                legacyExpression ? *legacyExpression : tag.name,
+                {}, {tag.start, tag.end}, {}});
         }
         else if (tag.name == "CURVE_STATE" && stack.size() == 2
             && stack.back().expressionCurve.has_value()
@@ -699,6 +737,11 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
             && stack.back().name == "CURVE_STATE")
         {
             expressionCurveIndex = stack[1].expressionCurve;
+        }
+        else if (tag.name == "Point" && stack.size() == 2
+            && stack.back().expressionCurve.has_value())
+        {
+            expressionCurveIndex = stack.back().expressionCurve;
         }
         if (const auto instance = namedIndex(tag.name, "MM_INSTANCE"))
         {
@@ -727,15 +770,16 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
             && stack.front().name == "EQUATOR_PRESET"
             && stack.back().name == "SAMPLER"
             && stack.back().topLevelIndex.has_value();
-        if (directSampler && namedIndex(tag.name, "MODULE"))
-            samplerModule = namedIndex(tag.name, "MODULE");
+        if (directSampler && (namedIndex(tag.name, "MODULE") || namedIndex(tag.name, "Module_")))
+            samplerModule = namedIndex(tag.name, "MODULE")
+                ? namedIndex(tag.name, "MODULE") : namedIndex(tag.name, "Module_");
         else if (stack.size() == 3
             && stack.front().name == "EQUATOR_PRESET"
             && stack[1].name == "SAMPLER"
             && stack[1].topLevelIndex.has_value()
             && stack.back().samplerModule.has_value()
-            && stack.back().name
-                == "MODULE" + std::to_string(*stack.back().samplerModule))
+            && (stack.back().name == "MODULE" + std::to_string(*stack.back().samplerModule)
+                || stack.back().name == "Module_" + std::to_string(*stack.back().samplerModule)))
         {
             samplerModule = stack.back().samplerModule;
         }
@@ -758,18 +802,22 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
             else
                 data->effectSlots.push_back({*slot, *categoryId, *modified, lineSpan(*data->bytes, tag.start, tag.end)});
         }
-        else if (const auto curve = namedIndex(tag.name, "KEYTRACKING"))
+        else if (const auto curve = keytrackingCurveIndex(tag.name))
         {
             const AttributeValue* mode = findAttribute(tag, "mode");
-            if (!mode)
+            if (!mode && !isEquator1Version(data->version.value))
                 addDiagnostic(*data, "invalid-keytracking-curve",
                     "KEYTRACKING requires a mode attribute.", tag.start);
             else
             {
+                const AttributeValue resolvedMode = mode
+                    ? *mode
+                    : AttributeValue {"0", {tag.end, tag.end}};
                 data->keytrackingCurves.push_back({
-                    *curve, *mode, {}, {tag.start, tag.end},
+                    *curve, resolvedMode, {}, {tag.start, tag.end},
                 });
-                validateAttributeNumber(*data, *mode, "Keytracking mode");
+                if (mode)
+                    validateAttributeNumber(*data, *mode, "Keytracking mode");
             }
             if (!tag.selfClosing)
                 stack.push_back({tag.name, tag.start, topLevelIndex, std::nullopt, curve,
@@ -851,6 +899,30 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
                 }
             }
         }
+        else if (tag.name == "Point" && tag.selfClosing && expressionCurveIndex
+            && stack.size() == 2 && stack.back().expressionCurve.has_value())
+        {
+            const AttributeValue* x = findAttribute(tag, "X");
+            const AttributeValue* y = findAttribute(tag, "Y");
+            const AttributeValue* coefficient = findAttribute(tag, "Coefficient");
+            if (!x || !y)
+                addDiagnostic(*data, "invalid-expression-node",
+                    "Legacy Point requires X and Y attributes.", tag.start);
+            else
+            {
+                data->expressionCurves[*expressionCurveIndex].points.push_back({
+                    *x, *y,
+                    coefficient ? std::optional<AttributeValue>(*coefficient)
+                                : std::nullopt,
+                    lineSpan(*data->bytes, tag.start, tag.end),
+                });
+                validateStoredNumber(*data, *x, "Expression point X");
+                validateStoredNumber(*data, *y, "Expression point Y");
+                if (coefficient)
+                    validateStoredNumber(
+                        *data, *coefficient, "Expression point Coefficient");
+            }
+        }
         else if (const auto instance = namedIndex(tag.name, "MM_INSTANCE"))
         {
             if (stack.size() == 2 && stack.front().name == "EQUATOR_PRESET"
@@ -870,18 +942,26 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
                 }
             }
         }
-        else if (tag.name == "INSTRUMENT" && samplerModule
-            && stack.size() == 3 && stack.back().name
-                == "MODULE" + std::to_string(*samplerModule))
+        else if ((tag.name == "INSTRUMENT" || tag.name == "Instrument")
+            && samplerModule && stack.size() == 3
+            && (stack.back().name
+                    == "MODULE" + std::to_string(*samplerModule)
+                || stack.back().name
+                    == "Module_" + std::to_string(*samplerModule)))
         {
             const AttributeValue* uuid = findAttribute(tag, "uuid");
+            const AttributeValue* legacyUuid = findAttribute(tag, "UUID");
             const AttributeValue* name = findAttribute(tag, "name");
+            const AttributeValue* legacyName = findAttribute(tag, "Name");
+            uuid = uuid ? uuid : legacyUuid;
+            name = name ? name : legacyName;
             if (!uuid || !name)
                 addDiagnostic(*data, "invalid-sampler-instrument",
                     "SAMPLER INSTRUMENT requires uuid and name attributes.", tag.start);
             else
                 data->samplerInstruments.push_back({
-                    *samplerModule, *uuid, *name, lineSpan(*data->bytes, tag.start, tag.end),
+                    *samplerModule + (isEquator1Version(data->version.value) ? 3 : 0),
+                    *uuid, *name, lineSpan(*data->bytes, tag.start, tag.end),
                 });
         }
         else if (const auto source = namedIndex(tag.name, "SLOT"))
@@ -899,6 +979,25 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
                         name ? std::optional<AttributeValue>(*name) : std::nullopt,
                         lineSpan(*data->bytes, tag.start, tag.end),
                     });
+            }
+        }
+
+        if ((tag.name == "Macro:0" || tag.name == "Macro:1" || tag.name == "Macro:2"
+            || tag.name == "Macro:3" || tag.name == "Macro:4")
+            && isEquator1Version(data->version.value)
+            && (isTopLevel || (stack.size() == 2
+                && stack.front().name == "EQUATOR_PRESET"
+                && stack.back().name == "MacroValues")))
+        {
+            const AttributeValue* value = findAttribute(tag, "Value");
+            if (!value)
+                addDiagnostic(*data, "invalid-macro", "Legacy Macro requires a Value attribute.", tag.start);
+            else
+            {
+                validateStoredNumber(*data, *value, "Macro value");
+                data->legacyMacroValues.push_back({
+                    static_cast<std::size_t>(tag.name.back() - '0'),
+                    *value, lineSpan(*data->bytes, tag.start, tag.end)});
             }
         }
 
@@ -924,7 +1023,7 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
     for (const StackEntry& entry : stack)
         addDiagnostic(*data, "unclosed-tag", std::string("Tag ") + entry.name + " is not closed.", entry.start);
     for (std::size_t route = 0; route < data->connections.size(); ++route)
-        if (routeCurveStates[route] != 1)
+        if (routeCurveStates[route] != 1 && !isEquator1Version(data->version.value))
             addDiagnostic(*data, "invalid-connection",
                 "CONNECTION requires exactly one direct CURVE_STATE.", data->connections[route].span.start);
     if (data->version.value != "2.0.11")
@@ -932,11 +1031,12 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
     if (!validUuid(data->uuid.value))
         addDiagnostic(*data, "invalid-uuid", "Preset UUID must be 32 lowercase hexadecimal characters.", data->uuid.valueSpan.start);
     // Presence is separate from nesting balance because required blocks can be empty or self-closing.
-    for (const char* required : requiredBlocks)
-    {
-        if (presentBlocks.find(required) == presentBlocks.end())
-            addDiagnostic(*data, "missing-block", std::string("Required top-level block is missing: ") + required + ".", 0);
-    }
+    if (!isEquator1Version(data->version.value))
+        for (const char* required : requiredBlocks)
+        {
+            if (presentBlocks.find(required) == presentBlocks.end())
+                addDiagnostic(*data, "missing-block", std::string("Required top-level block is missing: ") + required + ".", 0);
+        }
 
     if (!placeholders.empty())
     {
@@ -949,7 +1049,7 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
                 || !seen.insert(placeholder.id).second)
                 validTemplate = false;
         }
-        if (!validTemplate)
+        if (!validTemplate && !isEquator1Version(data->version.value))
             addDiagnostic(*data, "invalid-param",
                 "Valueless PARAM records must be the complete 2.0.11 template set.",
                 placeholders.front().offset);
@@ -965,6 +1065,14 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
 ParseResult parse(std::string bytes)
 {
     return {parseDocument(std::move(bytes), 0)};
+}
+
+bool isEquator1Version(std::string_view version) noexcept
+{
+    static constexpr std::array<std::string_view, 9> supported {
+        "1.9.0", "1.9.1", "1.9.3", "1.9.4", "1.9.6",
+        "1.9.7", "1.10.2", "1.11.0", "1.12.1"};
+    return std::find(supported.begin(), supported.end(), version) != supported.end();
 }
 
 std::optional<double> parseStoredNumber(std::string_view token) noexcept

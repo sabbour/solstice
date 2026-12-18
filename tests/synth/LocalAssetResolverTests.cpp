@@ -261,6 +261,18 @@ TEST_CASE("all named built-in tables have stable distinct cycles without a catal
     CHECK(resolver.resolveWavetable("Square") == nullptr);
     CHECK(resolver.resolveWavetable("pulse ") == nullptr);
     CHECK(resolver.resolveWavetable("digital_13") == nullptr);
+    CHECK(resolver.resolveWavetable("0")->samples
+        == resolver.resolveWavetable("sine")->samples);
+    CHECK(resolver.resolveWavetable("1")->samples
+        == resolver.resolveWavetable("sawtooth")->samples);
+    CHECK(resolver.resolveWavetable("2")->samples
+        == resolver.resolveWavetable("square")->samples);
+    CHECK(resolver.resolveWavetable("3")->samples
+        == resolver.resolveWavetable("triangle")->samples);
+    CHECK(resolver.resolveWavetable("4")->samples
+        == resolver.resolveWavetable("pulse")->samples);
+    CHECK(resolver.resolveWavetable("12") != nullptr);
+    CHECK(resolver.resolveWavetable("5") == nullptr);
     for (const char* id : {"Analog - Pro-1 Hard Sync", "Cyberentix", "Hard-to-Comb"})
     {
         const auto* silent = resolver.resolveWavetable(id);

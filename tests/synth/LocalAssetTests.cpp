@@ -1,13 +1,19 @@
 #include "AssetDecoder.h"
 #include "LocalAssetResolver.h"
+#include "Preset.h"
+#include "RuntimePreset.h"
 
 #include "Win.h"
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -62,6 +68,66 @@ std::string hyphenateUuid(std::string_view id)
         + std::string(id.substr(12, 4)) + "-" + std::string(id.substr(16, 4)) + "-"
         + std::string(id.substr(20));
 }
+
+std::optional<std::pair<std::filesystem::path, std::string>> firstLegacyPreset(
+    const std::filesystem::path& root, const synth::AssetResolver& resolver)
+{
+    std::error_code error;
+    std::filesystem::recursive_directory_iterator iterator(
+        root, std::filesystem::directory_options::skip_permission_denied, error);
+    const std::filesystem::recursive_directory_iterator end;
+    for (; !error && iterator != end; iterator.increment(error))
+    {
+        if (!iterator->is_regular_file(error) || error
+            || iterator->path().extension() != ".equatorpreset")
+            continue;
+        std::ifstream input(iterator->path(), std::ios::binary);
+        std::string bytes(
+            std::istreambuf_iterator<char>(input), {});
+        const auto parsed = solstice::preset::parse(bytes);
+        if (solstice::preset::isEquator1Version(
+                parsed.document->version().value)
+            && synth::compileRuntimePreset(
+                *parsed.document, resolver).preset)
+            return std::pair {iterator->path(), std::move(bytes)};
+    }
+    return std::nullopt;
+}
+
+std::pair<double, double> renderLegacy(
+    const synth::RuntimePreset& preset)
+{
+    synth::PresetProcessor processor(preset, 48000.0);
+    synth::StereoBlock block;
+    const synth::MidiEvent on {
+        synth::MidiEvent::Type::NoteOn, 0, 60, 100, 1};
+    const synth::MidiEvent off {
+        synth::MidiEvent::Type::NoteOff, 0, 60, 0, 1};
+    constexpr std::size_t frames = 96000;
+    double peak = 0.0;
+    double energy = 0.0;
+    for (std::size_t start = 0; start < frames; start += block.frames)
+    {
+        const auto count = std::min(block.frames, frames - start);
+        const synth::MidiEvent* event = nullptr;
+        if (start == 0)
+            event = &on;
+        else if (start == 48000)
+            event = &off;
+        processor.processBlock(block, event, event ? 1U : 0U, count);
+        for (std::size_t frame = 0; frame < count; ++frame)
+        {
+            REQUIRE(std::isfinite(block.left[frame]));
+            REQUIRE(std::isfinite(block.right[frame]));
+            peak = std::max(peak, std::max(
+                static_cast<double>(std::abs(block.left[frame])),
+                static_cast<double>(std::abs(block.right[frame]))));
+            energy += block.left[frame] * block.left[frame]
+                + block.right[frame] * block.right[frame];
+        }
+    }
+    return {peak, std::sqrt(energy / (2.0 * frames))};
+}
 } // namespace
 
 TEST_CASE("local ROLI assets decode")
@@ -109,4 +175,24 @@ TEST_CASE("local ROLI assets decode")
     REQUIRE(resolvedSample.regions != nullptr);
     REQUIRE(resolvedSample.regionCount > 0);
     CHECK(resolvedSample.regions[0].audio != nullptr);
+
+    const auto roli = documents.path / "ROLI";
+    const std::array<std::filesystem::path, 2> legacyRoots {
+        roli / "Equator2" / "Factory Library" / "Presets" / "equator1",
+        roli / "Soundpacks"};
+    for (const auto& legacyRoot : legacyRoots)
+    {
+        const auto installed = firstLegacyPreset(legacyRoot, *resolver);
+        INFO(legacyRoot);
+        REQUIRE(installed);
+        const auto parsed = solstice::preset::parse(installed->second);
+        REQUIRE(solstice::preset::playable(*parsed.document));
+        const auto compiled = synth::compileRuntimePreset(
+            *parsed.document, *resolver);
+        REQUIRE(compiled.preset);
+        const auto [peak, rms] = renderLegacy(*compiled.preset);
+        CHECK(peak > 0.0);
+        CHECK(rms > 0.0);
+        CHECK(*parsed.document->bytes() == installed->second);
+    }
 }

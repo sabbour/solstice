@@ -11,5 +11,5 @@ solstice_add_test(synth
     SOURCES LocalAssetTests.cpp
     LABELS localassets
 )
-target_link_libraries(solstice_tests_synth_local_assets PRIVATE solstice_win)
+target_link_libraries(solstice_tests_synth_local_assets PRIVATE solstice_preset solstice_win)
 set_tests_properties(solstice_tests_synth_local_assets PROPERTIES SKIP_RETURN_CODE 77)

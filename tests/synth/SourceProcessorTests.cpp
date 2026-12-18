@@ -1535,6 +1535,25 @@ struct GeneratedAssets final : AssetResolver
     mutable std::size_t requests = 0;
 };
 
+struct Equator1Assets final : AssetResolver
+{
+    const DecodedWavetable* resolveWavetable (std::string_view id) const override
+    {
+        lastWavetable = id;
+        return &table;
+    }
+
+    ResolvedSample resolveSample (std::string_view id) const override
+    {
+        lastInstrument = id;
+        return {};
+    }
+
+    DecodedWavetable table = twoCycleTable();
+    mutable std::string lastWavetable;
+    mutable std::string lastInstrument;
+};
+
 std::shared_ptr<const preset::PresetDocument> graphDocument (
     unsigned enabled = 0x3FU, std::string filter1Dry = "1", std::string filter2Fx = "1",
     std::string source2Dry = "0", std::initializer_list<std::pair<const char*, const char*>> edits = {})
@@ -6105,6 +6124,52 @@ TEST_CASE("the compiler models the measured delay length load state")
           == doctest::Approx (0.8));
     CHECK(compiled.preset->effects.slots[0].simpleDelay.wet[0]
           == doctest::Approx (0.9));
+}
+
+TEST_CASE("the compiler translates an Equator 1 oscillator and mapped route in memory")
+{
+    const std::string bytes =
+        "<EQUATOR_PRESET version=\"1.12.1\" uuid=\"00000000000000000000000000000043\" tags=\"fixture\">\n"
+        "  <MODMATRIX>\n"
+        "    <CONNECTION source=\"Amp Envelope:0\" dest=\"Oscillator Level:0\" weight=\"1\" mapping=\"0.25\"/>\n"
+        "  </MODMATRIX>\n"
+        "  <PARAM id=\"OSC 1Enabled\" value=\"1\"/>\n"
+        "  <PARAM id=\"OSC 1Level\" value=\"0.8\"/>\n"
+        "  <PARAM id=\"OSC 1Waveform\" value=\"7\"/>\n"
+        "  <PARAM id=\"OSC 1PulseWidth\" value=\"0.3\"/>\n"
+        "  <PARAM id=\"OSC 1Dry\" value=\"1\"/>\n"
+        "  <PARAM id=\"PresetLevel\" value=\"0.8\"/>\n"
+        "</EQUATOR_PRESET>\n";
+    const auto parsed = preset::parse (bytes);
+    REQUIRE(preset::playable (*parsed.document));
+    Equator1Assets assets;
+    const auto compiled = compileRuntimePreset (*parsed.document, assets);
+    REQUIRE(compiled.preset);
+    CHECK(assets.lastWavetable == "7");
+    CHECK(*parsed.document->bytes() == bytes);
+    CHECK(compiled.preset->sources[0].enabled);
+    CHECK(compiled.preset->sources[0].config.source == SourceType::WavetableAsset);
+    CHECK(compiled.preset->sources[3].config.source == SourceType::Sampler);
+    CHECK(compiled.preset->sources[5].config.source == SourceType::Noise);
+    REQUIRE(compiled.preset->modulationRouteCount == 1);
+    const auto& curve = compiled.preset->modulationRoutes[0].curve;
+    CHECK(evaluateModulationCurve (curve, 0.5F) != doctest::Approx (0.5F));
+    const auto render = renderGraph (*compiled.preset);
+    CHECK(hasAudio (render.left));
+    CHECK(hasAudio (render.right));
+    CHECK(*parsed.document->bytes() == bytes);
+
+    auto negativeBytes = bytes;
+    negativeBytes.replace (
+        negativeBytes.find ("mapping=\"0.25\""),
+        std::string_view {"mapping=\"0.25\""}.size(),
+        "mapping=\"-0.25\"");
+    const auto negative = preset::parse (std::move (negativeBytes));
+    const auto negativeCompiled = compileRuntimePreset (*negative.document, assets);
+    REQUIRE(negativeCompiled.preset);
+    CHECK(evaluateModulationCurve (
+              negativeCompiled.preset->modulationRoutes[0].curve, 0.5F)
+        != evaluateModulationCurve (curve, 0.5F));
 }
 
 TEST_CASE("the compiler models the measured Model Delay length load state")
