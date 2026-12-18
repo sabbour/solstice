@@ -1191,6 +1191,7 @@ PianoFeedbackMapper::map(
 {
     const auto time = now();
     std::vector<ui::PianoNoteFeedback> result;
+    std::set<std::string> active;
     for (std::size_t index = 0;
          index < snapshot.noteCount; ++index)
     {
@@ -1211,8 +1212,13 @@ PianoFeedbackMapper::map(
         note.lift = source.liftVelocity;
 
         const auto key = feedbackKey(source);
+        // A note that the last frame did not show as held starts with one Strike frame. A tap that ended between
+        // two frames shows its Strike and its Lift together.
+        const auto fresh = active_.count(key) == 0;
         if (source.active)
         {
+            note.attack = fresh;
+            active.insert(key);
             result.push_back(note);
             released_.erase(key);
         }
@@ -1222,6 +1228,7 @@ PianoFeedbackMapper::map(
                 released_.try_emplace(key);
             if (inserted)
                 found->second.releasedAt = time;
+            note.attack = inserted && fresh;
             found->second.note = note;
             found->second.note.releaseAgeMs =
                 static_cast<int>(time - found->second.releasedAt);
@@ -1252,24 +1259,31 @@ PianoFeedbackMapper::map(
         if (! seen)
         {
             item->second.note.releaseAgeMs = age;
+            item->second.note.attack = false;
             result.push_back(item->second.note);
         }
         ++item;
     }
+    active_ = std::move(active);
     return result;
 }
 
 void PianoFeedbackMapper::clear()
 {
     released_.clear();
+    active_.clear();
 }
 
 void PianoFeedbackMapper::resume(
     const std::function<EngineFeedback()>& read)
 {
     // The router keeps a released note until one feedback read, so this read drops each note released while hidden.
-    (void) read();
+    const auto snapshot = read();
     clear();
+    // A note that was held while the piano was hidden is not a new Strike.
+    for (std::size_t index = 0; index < snapshot.noteCount; ++index)
+        if (snapshot.notes[index].active)
+            active_.insert(feedbackKey(snapshot.notes[index]));
 }
 
 double PianoFeedbackMapper::now() const

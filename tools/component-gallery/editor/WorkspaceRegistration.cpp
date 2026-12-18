@@ -1,6 +1,7 @@
 #include "editor/GalleryRegistration.h"
 #include "editor/WorkspaceFixture.h"
 
+#include "components/SeaboardSurface.h"
 #include "theme/SolsticeTheme.h"
 
 #include <algorithm>
@@ -173,6 +174,48 @@ void WorkspaceFixture::resized()
     shell_.setBounds(getLocalBounds());
 }
 
+namespace
+{
+// A Seaboard Block note in the gallery: a held or released note with fixed gesture values.
+ui::PianoNoteFeedback seaboardNote(int note, ui::PianoInput input, int voice, int strike, int press, double glide,
+                                   int slide, bool attack = false)
+{
+    ui::PianoNoteFeedback feedback;
+    feedback.note = note;
+    feedback.input = input;
+    feedback.voice = voice;
+    feedback.strike = strike;
+    feedback.press = press;
+    feedback.glide = glide;
+    feedback.slide = slide;
+    feedback.attack = attack;
+    return feedback;
+}
+
+ui::PianoNoteFeedback seaboardRelease(int note, int voice, int lift, int age)
+{
+    auto feedback = seaboardNote(note, ui::PianoInput::Local, voice, 100, 0, 0.0, 80);
+    feedback.released = true;
+    feedback.lift = lift;
+    feedback.releaseAgeMs = age;
+    return feedback;
+}
+
+// A held chord: C3 bends up two keywaves, E3 holds with light pressure, an MPE instrument strikes G3 and holds C3.
+std::vector<ui::PianoNoteFeedback> seaboardChord()
+{
+    return { seaboardNote(60, ui::PianoInput::Local, 2, 110, 96, 2.0, 96),
+             seaboardNote(64, ui::PianoInput::Local, 3, 90, 40, 0.0, 32),
+             seaboardNote(67, ui::PianoInput::External, 2, 80, 70, 0.0, 64, true),
+             seaboardNote(60, ui::PianoInput::External, 4, 70, 30, 0.0, 20) };
+}
+
+void showSeaboard(WorkspaceFixture& fixture, bool reducedMotion = false)
+{
+    fixture.workspace().setPianoView({ ui::PianoView::SeaboardBlock, ui::seaboardDefaultFirstNote, reducedMotion });
+}
+} // namespace
+
 const std::vector<WorkspaceState>& workspaceStates()
 {
     static const std::vector<WorkspaceState> states {
@@ -214,6 +257,44 @@ const std::vector<WorkspaceState>& workspaceStates()
           [](WorkspaceFixture& fixture) { fixture.send(ui::ToggleExpansion { ui::WorkspaceExpansion::Lfos }); } },
         { "multi-mod",
           [](WorkspaceFixture& fixture) { fixture.send(ui::SelectModulator { { ui::ModulatorKind::Lfo, 5 } }); } },
+        { "seaboard-idle", [](WorkspaceFixture& fixture) { showSeaboard(fixture); } },
+        { "seaboard-focus",
+          [](WorkspaceFixture& fixture)
+          {
+              showSeaboard(fixture);
+              fixture.shell().setFocusedControl(&fixture.workspace().seaboard());
+          } },
+        { "seaboard-disabled",
+          [](WorkspaceFixture& fixture)
+          {
+              showSeaboard(fixture);
+              auto model = fixture.workspace().model();
+              model.pianoEnabled = false;
+              model.pianoStatus = "Waiting for VST3...";
+              fixture.workspace().setModel(model);
+          } },
+        { "seaboard-mixed",
+          [](WorkspaceFixture& fixture)
+          {
+              showSeaboard(fixture);
+              fixture.workspace().setPianoFeedback(seaboardChord());
+          } },
+        { "seaboard-release",
+          [](WorkspaceFixture& fixture)
+          {
+              showSeaboard(fixture);
+              auto notes = seaboardChord();
+              notes.push_back(seaboardRelease(62, 5, 110, 60));
+              fixture.workspace().setPianoFeedback(notes);
+          } },
+        { "seaboard-reduced-motion",
+          [](WorkspaceFixture& fixture)
+          {
+              showSeaboard(fixture, true);
+              auto notes = seaboardChord();
+              notes.push_back(seaboardRelease(62, 5, 110, 150));
+              fixture.workspace().setPianoFeedback(notes);
+          } },
     };
     return states;
 }

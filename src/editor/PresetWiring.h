@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <set>
 #include <memory>
 #include <string>
 #include <vector>
@@ -352,6 +353,8 @@ private:
  * Converts a host MIDI snapshot into one per-note piano view model.
  * The owner calls it on the message thread and keeps it after UI creation.
  * It owns no host resource. The mapping keeps Lift marks for 200 ms.
+ * A note that the last frame did not show as held has attack set for one
+ * frame.
  * Allocation can throw an exception.
  */
 class PianoFeedbackMapper
@@ -386,5 +389,6 @@ private:
 
     std::function<double()> clock_;
     std::map<std::string, ReleasedNote> released_;
+    std::set<std::string> active_; // the held notes of the last frame
 };
 } // namespace solstice::editor
