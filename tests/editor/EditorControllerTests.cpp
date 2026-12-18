@@ -1,5 +1,10 @@
 #include "EditorController.h"
 #include "EditorView.h"
+#include "components/ComboBox.h"
+#include "components/IconButton.h"
+#include "components/SeaboardSurface.h"
+#include "panels/LowerWorkspace.h"
+#include "panels/PresetBrowserPage.h"
 
 #include <doctest/doctest.h>
 
@@ -44,7 +49,12 @@ public:
         editor::PerformanceControl, double,
         editor::GestureEdge) override { return {}; }
     editor::CommitResult pianoGesture(
-        const ui::PianoGestureAction&) override { return {}; }
+        const ui::PianoGestureAction& action) override
+    {
+        gestures.push_back(action);
+        return {};
+    }
+    bool pianoReady() const override { return true; }
     void resetNotes() override {}
     editor::EngineFeedback feedback() const override { return feedbackValue; }
     solstice::synth::LiveOutputSnapshot output() const override { return {}; }
@@ -57,6 +67,7 @@ public:
     std::vector<std::vector<std::string>> fields;
     std::vector<bool> preserve;
     editor::EngineFeedback feedbackValue;
+    std::vector<ui::PianoGestureAction> gestures;
 };
 } // namespace
 
@@ -227,4 +238,56 @@ TEST_CASE("An Open result after the window closes applies, and after the control
     CHECK(engine.commits.empty());
     std::filesystem::remove(first);
     std::filesystem::remove(second);
+}
+TEST_CASE("the workspace and the browser share the piano view and range and end local notes before a change")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    RecordingEngine engine;
+    editor::EditorController controller(engine, {});
+    editor::EditorView view;
+    controller.attach(view);
+    controller.showPage(ui::EditorTab::Synth);
+    auto& workspace = view.workspace();
+    auto& browser = view.browser();
+    const auto ends = [&engine]
+    {
+        return std::count_if(engine.gestures.begin(), engine.gestures.end(), [](const ui::PianoGestureAction& action)
+                             { return action.phase == ui::PianoGesturePhase::End; });
+    };
+
+    // The selector in the workspace selects the Seaboard Block in both locations.
+    auto* selector = dynamic_cast<ui::ComboBox*>(workspace.findControl("workspace.piano.view"));
+    REQUIRE(selector != nullptr);
+    selector->keyPressed(juce::KeyPress(juce::KeyPress::downKey));
+    CHECK(workspace.pianoView().view == ui::PianoView::SeaboardBlock);
+    CHECK(browser.pianoView().view == ui::PianoView::SeaboardBlock);
+    CHECK(workspace.seaboard().isVisible());
+    CHECK_FALSE(workspace.piano().isVisible());
+
+    // A held note ends once before the octave changes in both locations.
+    workspace.seaboard().keyPressed(juce::KeyPress(juce::KeyPress::spaceKey));
+    REQUIRE(engine.gestures.size() == 1);
+    CHECK(engine.gestures[0].note == 60);
+    auto* up = dynamic_cast<ui::IconButton*>(workspace.findControl("workspace.piano.octave-up"));
+    REQUIRE(up != nullptr);
+    up->press();
+    CHECK(ends() == 1);
+    CHECK(workspace.pianoView().firstNote == 60);
+    CHECK(browser.pianoView().firstNote == 60);
+    CHECK(workspace.seaboard().firstNote() == 60);
+    CHECK(browser.seaboard().firstNote() == 60);
+
+    // The browser returns both locations to the piano. Its held note ends once.
+    browser.seaboard().keyPressed(juce::KeyPress(juce::KeyPress::spaceKey));
+    REQUIRE(engine.gestures.size() == 3);
+    browser.setPianoView({ ui::PianoView::SeaboardBlock, 60 });
+    browser.releaseNotes();
+    CHECK(ends() == 2);
+    workspace.setPianoView({ ui::PianoView::Keytracking, 60 });
+    browser.setPianoView({ ui::PianoView::Keytracking, 60 });
+    CHECK(workspace.piano().isVisible());
+    CHECK(ends() == 2);
+    // The curve selection stays while the Seaboard Block shows.
+    CHECK(workspace.view().keytrackingCurve == 0);
+    controller.detach();
 }

@@ -112,6 +112,22 @@ void EditorController::attach(EditorView& view)
         });
     view.workspace().setPianoCallback(
         [this](const ui::PianoGestureAction& action) { static_cast<void>(engine_.pianoGesture(action)); });
+    // The workspace and the browser share one view and range for the life of this window.
+    const auto changePianoView = [&view](const ui::PianoViewAction& action)
+    {
+        // Both locations end their local notes before either note map changes.
+        view.workspace().releaseNotes();
+        view.browser().releaseNotes();
+        view.workspace().setPianoView(action);
+        view.browser().setPianoView(action);
+    };
+    view.workspace().setPianoViewCallback(changePianoView);
+    view.browser().setPianoViewCallback(changePianoView);
+    // Each window starts with the default view. It reads the system animation setting once.
+    ui::PianoViewAction pianoView;
+    pianoView.reducedMotion = solstice::win::reducedMotion();
+    view.workspace().setPianoView(pianoView);
+    view.browser().setPianoView(pianoView);
 
     parts.log = log_;
     parts.confirm = [this](std::string message, std::function<void()> accept) { confirm(message, std::move(accept)); };

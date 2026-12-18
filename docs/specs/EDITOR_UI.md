@@ -1213,10 +1213,15 @@ The normal envelope and LFO groups show controls for the selected instance. In a
 | Lower workspace | All | Footer/Keytracking | Right | — | Keytracking mode | Selector |
 | Lower workspace | All | Footer/Keytracking | Right | — | Keytracking curve | Editable graph |
 | Lower workspace | All | Footer/Keytracking | Right | — | Keytracking piano | Piano |
+| Lower workspace | All | Footer/Piano view | Right | — | Piano view | Selector |
+| Lower workspace | Seaboard Block | Footer/Piano view | Right | — | Octave down | Icon button |
+| Lower workspace | Seaboard Block | Footer/Piano view | Right | — | Note range | Read-only value |
+| Lower workspace | Seaboard Block | Footer/Piano view | Right | — | Octave up | Icon button |
+| Lower workspace | Seaboard Block | Footer/Piano view | Right | — | Seaboard Block | Piano |
 
 #### Piano view controls
 
-The following table gives the footer variants for [#381](https://github.com/sabbour/solstice/issues/381). The selector precedes the `Footer/Keytracking` group or the browser `Audition piano`. In `Seaboard Block`, the four rows after the selector replace that group or piano. The Info panel stays in place.
+The following table gives the footer variants for [#381](https://github.com/sabbour/solstice/issues/381). The selector precedes the `Footer/Keytracking` group or the browser `Audition piano`. In `Seaboard Block`, the four rows after the selector replace that group or piano. The Info panel stays in place. In the workspace, the rows use the `Footer/Piano view` region in a column at the left of the note strip. The strip keeps its measured bounds, and the curve and the piano share the remaining width. In the browser, the rows use the `Footer` region, and the column sits at the left of the measured audition strip. The `Lower workspace` and `Preset browser` rows above give the same controls for the generated contract.
 
 | View | Accessible name | Control type | Value or action |
 | --- | --- | --- | --- |
@@ -1308,7 +1313,12 @@ The left library and the filter groups come before the results. The preset detai
 | Preset browser | Selected preset | Info/Macros | Right | — | `Macro Y` | Knob |
 | Preset browser | Selected preset | Info | Right | — | `VOICE MODE` | Read-only value |
 | Preset browser | Selected preset | Info | Right | — | `PRESET SLIDE MODE` | Read-only value |
-| Preset browser | All | Footer | Full | — | Audition piano | Piano |
+| Preset browser | All | Footer | Full | — | Piano view | Selector |
+| Preset browser | Keytracking Piano | Footer | Full | — | Audition piano | Piano |
+| Preset browser | Seaboard Block | Footer | Full | — | Octave down | Icon button |
+| Preset browser | Seaboard Block | Footer | Full | — | Note range | Read-only value |
+| Preset browser | Seaboard Block | Footer | Full | — | Octave up | Icon button |
+| Preset browser | Seaboard Block | Footer | Full | — | Seaboard Block | Piano |
 | Shell | Factory read-only + Play-only | Preset banner | Full | — | Preset source and version | Status banner |
 | Shell | Factory read-only | Preset banner | Full | — | `Save As` | Button |
 | SAVE AS | All | Form | Right | — | Name | Text field |

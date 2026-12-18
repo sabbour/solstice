@@ -109,5 +109,8 @@ WinResult revealInFileManager(const std::filesystem::path& path);
 // Removes only a temp returned by this module. The caller owns the path. Code on
 // any thread can call. A missing file means success. Other deletion errors return.
 WinResult removeCreatedTemp(const std::filesystem::path& temp);
+// Returns true when the Windows setting "Show animations in Windows" is off.
+// Code on any thread can call. A failed query returns false.
+bool reducedMotion() noexcept;
 
 } // namespace solstice::win
