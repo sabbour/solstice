@@ -16,6 +16,8 @@ A musician can hold a chord on a Windows touch screen and bend one note across t
 
 ## Share the view without moving the curve
 
+The [Seaboard Block page](seaboard-block-page.md) of #393 replaces the footer and browser layout in this section. The `SEABOARD` top bar tab now shows the surface on its own page, and the footer and the browser show only the full piano. The input, channel, and feedback decisions in the other sections still apply.
+
 The editor attachment owns the view and first note for its window. A new `ui::MpePianoModel` carries those values and the existing `PianoKeyboardModel` for each location. The editor supplies the active bend range, readiness and status from `EditorEngine`. It also keeps the browser audition restrictions. The model contains no engine pointer. A view or octave action changes the presentation of both locations on the message thread, without a document commit.
 
 `LowerWorkspace` and `PresetBrowserPage` own their selector, octave controls, keyboard and new `src/ui/components/SeaboardSurface.h` and `.cpp` component. Each panel shows one playing surface. It passes the model and feedback separately so a note never triggers layout. The workspace alone owns the curve and its controls. It keeps the curve selection while those controls are hidden. `PianoKeytracking` keeps its existing graph and keyboard fixture.

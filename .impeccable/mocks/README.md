@@ -32,21 +32,21 @@ The top bar follows the order in the editor spec, from the wordmark to the menu 
 
 The lower workspace is the same on `SYNTH`, `ROUTING`, and `EFFECTS`. The keytracking piano shows the [MPE gestures](../../docs/specs/MPE_PIANO.md) of each note that sounds. Two keys show Press as a cyan fill from the bottom, Strike as a red bar at the top, Glide as an orange line with a tick, and Slide as a green diamond. A third key shows Lift as a violet up arrow after its release.
 
-`Piano view` sits at the left of the note strip. It shows `Keytracking Piano`, so the curve and the piano share the rest of the strip.
+The Keytracking curve and the full piano fill the note strip. The `SEABOARD` tab at the start of the center group opens the [Seaboard Block page](#seaboard-block).
 
 ## Seaboard Block
 
 ![Seaboard Block](seaboard-block.png)
 
-- **Goal:** Play a chord by touch, bend one note across the keywaves, and see the five gestures from the screen and from an MPE instrument.
-- **Issue:** #381
-- **Spec:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#seaboard-block-view), [MPE_PIANO.md](../../docs/specs/MPE_PIANO.md#play-the-seaboard-block)
-- **Regions:** info panel, Piano view, Octave down, note range, Octave up, keywaves, upper glide ribbon, lower glide ribbon
-- **States:** idle, focus, disabled, mixed input, release, reduced motion
+- **Goal:** Play a chord by touch on a full instrument page, bend one note across the keywaves, and see the five gestures from the screen and from an MPE instrument.
+- **Issue:** #393
+- **Spec:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#seaboard-block-page), [MPE_PIANO.md](../../docs/specs/MPE_PIANO.md#play-the-seaboard-block)
+- **Regions:** top bar with the selected `SEABOARD` tab, stage, instrument body, Octave down, keywaves, sharp ridges, upper glide ribbon, lower glide ribbon, Octave up
+- **States:** idle, focus, disabled, mixed input, release, reduced motion, octave limit
 
-The footer shows `Seaboard Block` from `C2` to `C4`. The octave buttons and the range sit below the selector. Twenty-five dark keywaves fill the rest of the footer. The sharp notes have raised ridges with a light top edge in groups of two and three. A glide ribbon runs along the top and the bottom edge.
+The top bar is the only chrome. A light stage fills the page area under it, and one dark Seaboard Block sits at its center. The body is twice as wide as it is high, has rounded corners, and casts a soft shadow. Twenty-five contoured keywaves fill the body between two smooth glide ribbons. Ten sharp ridges rise in groups of two and three, each with a light line and a shadow under its lower end. A subtle chevron sits in each side bezel beside the upper ribbon. The page has no text, card, panel, or synth control.
 
-The chord has four notes. `C3` from the screen bends up two keywaves, so the orange Glide line on both ribbons runs from `C3` to a tick at `D3`. Its green Slide light sits high on the keywave with a vertical trail, and a cyan Press halo surrounds it. `E3` holds with light pressure. An MPE instrument holds a second `C3` in its own lane and strikes `G3`, which shows a red Strike flash. A violet Lift ring fades at the last position of a released `D3`.
+The chord has four notes. `C3` from the screen bends up two keywaves, so the orange Glide line on both ribbons runs from `C3` to a tick at `D3`. Its green Slide light sits high with a glowing trail from the bottom of the field, and a cyan Press halo glows around it. An MPE instrument holds a second `C3` in its own lane. `E3` holds with light pressure. The MPE instrument strikes `G3`, which shows a red Strike flash. A violet Lift ring fades at the last position of a released `A3`.
 
 <a id="routing"></a>
 ## Routing workspace

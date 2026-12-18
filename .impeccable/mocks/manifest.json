@@ -99,20 +99,20 @@
     },
     {
       "id": "seaboard-block",
-      "title": "Seaboard Block",
+      "title": "Seaboard Block page",
       "file": "seaboard-block.png",
-      "issue": 381,
+      "issue": 393,
       "mode": "operate",
-      "goal": "Play a chord by touch, bend one note across the keywaves, and see the five gestures from the screen and from an MPE instrument.",
+      "goal": "Play a chord by touch on a full instrument page, bend one note across the keywaves, and see the five gestures from the screen and from an MPE instrument.",
       "regions": [
-        "info panel",
-        "Piano view",
+        "stage",
+        "instrument body",
         "Octave down",
-        "note range",
-        "Octave up",
         "keywaves",
+        "sharp ridges",
         "upper glide ribbon",
-        "lower glide ribbon"
+        "lower glide ribbon",
+        "Octave up"
       ],
       "states": [
         "idle",
@@ -120,7 +120,8 @@
         "disabled",
         "mixed input",
         "release",
-        "reduced motion"
+        "reduced motion",
+        "octave limit"
       ],
       "sharedHeader": [
         "SOLSTICE",
@@ -128,6 +129,7 @@
         "ROUTING",
         "EFFECTS",
         "GLOBAL",
+        "SEABOARD",
         "<",
         ">",
         "preset type icon and name",
@@ -143,7 +145,7 @@
         "INSTALL",
         "VST3 Ready"
       ],
-      "spec": "../../docs/specs/EDITOR_UI.md#seaboard-block-view"
+      "spec": "../../docs/specs/EDITOR_UI.md#seaboard-block-page"
     },
     {
       "id": "routing",
