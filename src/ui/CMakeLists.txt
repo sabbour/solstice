@@ -116,7 +116,9 @@ add_library(solstice_ui STATIC
     components/NumberEditor.cpp
     components/PageLayout.cpp
     components/PathField.cpp
+    components/PianoGestureTracker.cpp
     components/PianoKeyboard.cpp
+    components/SeaboardSurface.cpp
     components/ProgressBar.cpp
     components/RoutingGraph.cpp
     components/ScrollPanel.cpp
