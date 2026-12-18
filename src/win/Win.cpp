@@ -478,4 +478,11 @@ WinResult removeCreatedTemp(const std::filesystem::path& temp)
     return deleteIfPresent(temp);
 }
 
+bool reducedMotion() noexcept {
+    BOOL animations = TRUE;
+    if (SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0) == 0)
+        return false;
+    return animations == FALSE;
+}
+
 } // namespace solstice::win

@@ -137,6 +137,8 @@ enum class PresetBrowserView
  * It starts no I/O and writes no disk state. Allocation can throw an
  * exception. Other operations cannot fail.
  */
+class SeaboardSurface;
+
 class PresetBrowserPage final : public juce::Component
 {
 public:
@@ -185,6 +187,25 @@ public:
     void setPianoFeedback(std::vector<PianoNoteFeedback> feedback);
     /** Returns the audition piano. The page owns it. */
     PianoKeyboard& piano() noexcept;
+    /** Returns the audition Seaboard Block. The page owns it. */
+    SeaboardSurface& seaboard() noexcept;
+    /**
+     * Shows a piano view and a Seaboard Block range. A change ends the local
+     * notes first. A first note outside the range moves to the nearest octave
+     * in the range.
+     */
+    void setPianoView(PianoViewAction view);
+    /** Returns the shown piano view and range. */
+    const PianoViewAction& pianoView() const noexcept { return pianoView_; }
+    /**
+     * Sets the callback for the view selector and the octave buttons. The page
+     * ends its local notes, then sends the action. The owner sends the new
+     * view back with setPianoView. An empty callback makes the page apply
+     * each action itself.
+     */
+    void setPianoViewCallback(PianoViewCallback callback);
+    /** Ends each local note of the piano and the Seaboard Block. */
+    void releaseNotes();
 
     /** Draws the column frames. JUCE calls it on the message thread. It cannot fail. */
     void paint(juce::Graphics&) override;
@@ -192,6 +213,8 @@ public:
     void resized() override;
     /** Escape sends ClosePresetBrowser. JUCE calls it on the message thread. */
     bool keyPressed(const juce::KeyPress& key) override;
+    /** Ends each local note when the page leaves its parent. JUCE calls it on the message thread. */
+    void parentHierarchyChanged() override;
 
 private:
     struct Parts;
@@ -205,11 +228,15 @@ private:
     void updateEditor();
     void updateInfo();
     void layoutRows();
+    void changePianoView(PianoViewAction view);
+    void updatePianoView();
 
     std::unique_ptr<Parts> parts_;
     PresetBrowserPageModel model_;
     PresetBrowserPageCallback callback_;
     PresetBrowserView view_ { PresetBrowserView::Presets };
+    PianoViewAction pianoView_;
+    PianoViewCallback pianoViewCallback_;
     std::string openPlaylist_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PresetBrowserPage)

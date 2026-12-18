@@ -2,8 +2,10 @@
 
 #include "components/ActionButton.h"
 #include "components/Chip.h"
+#include "components/ComboBox.h"
 #include "components/IconButton.h"
 #include "components/Knob.h"
+#include "components/SeaboardSurface.h"
 #include "components/ListRow.h"
 #include "components/SearchField.h"
 #include "components/TabButton.h"
@@ -432,6 +434,13 @@ struct PresetBrowserPage::Parts
     // Footer
     Area footer;
     PianoKeyboard piano;
+    // The piano view column and the Seaboard Block. The selector frame clips the label line of the selector.
+    juce::Component viewFrame;
+    ComboBox viewSelector;
+    IconButton octaveDown;
+    TextLine noteRange { tokens::type::controlValue, juce::Justification::centred };
+    IconButton octaveUp;
+    SeaboardSurface seaboard;
 
     std::size_t editCount { 0 };
 };
@@ -848,13 +857,47 @@ PresetBrowserPage::PresetBrowserPage() : parts_(std::make_unique<Parts>(*this))
 
     // Footer
     parts.footer.setRegion("Footer", "Full");
+    parts.footer.setComponentID("browser.footer");
     PianoKeyboardModel piano;
     piano.id = "browser.piano";
     piano.label = "Audition piano";
     parts.piano.setModel(piano);
     setControl(parts.piano, "Piano");
     parts.piano.setGestureCallback([this](const PianoGestureAction& action) { send(AuditionNote { action }); });
+    parts.seaboard.setGestureCallback([this](const PianoGestureAction& action) { send(AuditionNote { action }); });
+    setControl(parts.seaboard, "Piano");
+    parts.viewSelector.setOptions({ "Keytracking Piano", "Seaboard Block" });
+    parts.viewSelector.setEventCallback([this](const ControlEvent& event)
+    {
+        if (event.gesture != ControlGesture::Commit)
+            return;
+        auto next = pianoView_;
+        next.view = event.value >= 0.5 ? PianoView::SeaboardBlock : PianoView::Keytracking;
+        changePianoView(next);
+    });
+    parts.octaveDown.setEventCallback([this](const ItemEvent&)
+    {
+        auto next = pianoView_;
+        next.firstNote -= 12;
+        changePianoView(next);
+    });
+    parts.octaveUp.setEventCallback([this](const ItemEvent&)
+    {
+        auto next = pianoView_;
+        next.firstNote += 12;
+        changePianoView(next);
+    });
+    parts.noteRange.setComponentID("browser.piano.range");
+    setControl(parts.noteRange, "Read-only value", "Note range");
+    setControl(parts.viewSelector, "Selector", "Piano view");
+    parts.viewFrame.setInterceptsMouseClicks(false, true);
+    parts.viewFrame.addAndMakeVisible(parts.viewSelector);
+    parts.footer.addAndMakeVisible(parts.viewFrame);
+    parts.footer.addChildComponent(parts.octaveDown);
+    parts.footer.addChildComponent(parts.noteRange);
+    parts.footer.addChildComponent(parts.octaveUp);
     parts.footer.addAndMakeVisible(parts.piano);
+    parts.footer.addChildComponent(parts.seaboard);
 
     for (auto* area : std::initializer_list<juce::Component*> { &parts.library, &parts.filters, &parts.tabs, &parts.search,
                                                                 &parts.tools, &parts.list, &parts.scanFooter,
@@ -987,12 +1030,111 @@ juce::Component& PresetBrowserPage::modeBox() noexcept
 
 void PresetBrowserPage::setPianoFeedback(std::vector<PianoNoteFeedback> feedback)
 {
+    parts_->seaboard.setFeedback(feedback);
     parts_->piano.setFeedback(std::move(feedback));
 }
 
 PianoKeyboard& PresetBrowserPage::piano() noexcept
 {
     return parts_->piano;
+}
+
+SeaboardSurface& PresetBrowserPage::seaboard() noexcept
+{
+    return parts_->seaboard;
+}
+
+void PresetBrowserPage::setPianoView(PianoViewAction view)
+{
+    view.firstNote = clampSeaboardFirstNote(view.firstNote);
+    if (view.view == pianoView_.view && view.firstNote == pianoView_.firstNote
+        && view.reducedMotion == pianoView_.reducedMotion)
+        return;
+    // The local notes end before the note map changes.
+    if (view.view != pianoView_.view || view.firstNote != pianoView_.firstNote)
+        releaseNotes();
+    pianoView_ = view;
+    updatePianoView();
+}
+
+void PresetBrowserPage::setPianoViewCallback(PianoViewCallback callback)
+{
+    pianoViewCallback_ = std::move(callback);
+}
+
+void PresetBrowserPage::releaseNotes()
+{
+    parts_->piano.releaseGestures();
+    parts_->seaboard.releaseGestures();
+}
+
+void PresetBrowserPage::parentHierarchyChanged()
+{
+    juce::Component::parentHierarchyChanged();
+    // The shell removes the page when the browser closes. Notes that the user holds must not stay on.
+    if (getParentComponent() == nullptr)
+        releaseNotes();
+}
+
+void PresetBrowserPage::changePianoView(PianoViewAction view)
+{
+    view.firstNote = clampSeaboardFirstNote(view.firstNote);
+    if (view.view == pianoView_.view && view.firstNote == pianoView_.firstNote)
+        return;
+    if (pianoViewCallback_)
+    {
+        releaseNotes();
+        auto callback = pianoViewCallback_;
+        callback(view);
+        return;
+    }
+    setPianoView(view);
+}
+
+void PresetBrowserPage::updatePianoView()
+{
+    auto& parts = *parts_;
+    const auto block = pianoView_.view == PianoView::SeaboardBlock;
+    const auto first = pianoView_.firstNote;
+
+    ControlModel selector;
+    selector.id = "browser.piano.view";
+    selector.label = "Piano view";
+    selector.value = block ? 1.0 : 0.0;
+    selector.maximum = 1.0;
+    selector.step = 1.0;
+    selector.compact = true;
+    selector.help = catalogHelp("browser.piano.view");
+    parts.viewSelector.setModel(std::move(selector));
+
+    auto down = iconModel("browser.piano.octave-down", "Octave down", Icon::Remove);
+    down.enabled = first > seaboardLowestFirstNote;
+    parts.octaveDown.setModel(down);
+    attachHelp(parts.octaveDown, catalogHelp("browser.piano.octave-down"));
+    auto up = iconModel("browser.piano.octave-up", "Octave up", Icon::Add);
+    up.enabled = first < seaboardHighestFirstNote;
+    parts.octaveUp.setModel(up);
+    attachHelp(parts.octaveUp, catalogHelp("browser.piano.octave-up"));
+    parts.noteRange.setAccessibleName("Note range");
+    parts.noteRange.setText(PianoKeyboard::noteName(first) + " - " + PianoKeyboard::noteName(first + seaboardNoteCount - 1));
+
+    MpePianoModel surface;
+    surface.view = pianoView_.view;
+    surface.firstNote = first;
+    surface.keyboard.id = "browser.seaboard";
+    surface.keyboard.label = "Seaboard Block";
+    surface.keyboard.enabled = model_.auditionNotices.empty();
+    surface.keyboard.statusCaption = surface.keyboard.enabled ? juce::String() : juce::String("Audition unavailable");
+    surface.reducedMotion = pianoView_.reducedMotion;
+    const auto& shown = parts.seaboard.model();
+    if (shown.reducedMotion != surface.reducedMotion || shown.firstNote != surface.firstNote || shown.keyboard.enabled != surface.keyboard.enabled
+        || shown.keyboard.id != surface.keyboard.id)
+        parts.seaboard.setModel(surface);
+
+    parts.piano.setVisible(!block);
+    for (auto* control : std::initializer_list<juce::Component*> { &parts.octaveDown, &parts.noteRange, &parts.octaveUp,
+                                                                   &parts.seaboard })
+        control->setVisible(block);
 }
 
 void PresetBrowserPage::paint(juce::Graphics& graphics)
@@ -1120,7 +1262,17 @@ void PresetBrowserPage::resized()
     parts.modeBox.place(parts.slideMode, modes.withTrimmedLeft(modes.getWidth() / 2).withHeight(ValueLine::height(true)));
 
     put(parts.footer, rect(geometry::piano));
-    parts.footer.place(parts.piano, rect(geometry::piano));
+    parts.footer.place(parts.piano, rect(geometry::playing));
+    parts.footer.place(parts.seaboard, rect(geometry::playing));
+    parts.footer.place(parts.octaveDown, rect(geometry::octaveDown));
+    parts.footer.place(parts.noteRange, rect(geometry::noteRange));
+    parts.footer.place(parts.octaveUp, rect(geometry::octaveUp));
+    parts.footer.place(parts.viewFrame, rect(geometry::pianoView));
+    {
+        // The selector draws its label line above the field. The frame shows only the field.
+        const auto top = tokens::type::controlLabel.lineHeight + tokens::space::xs;
+        parts.viewSelector.setBounds(0, -top, parts.viewFrame.getWidth(), parts.viewFrame.getHeight() + top);
+    }
 
     layoutRows();
 }
@@ -1252,6 +1404,8 @@ void PresetBrowserPage::update()
         ? juce::String()
         : juce::String("Audition unavailable");
     parts.piano.setModel(piano);
+    parts.seaboard.setDescription(pianoHelp.has_value() ? descriptionText(*pianoHelp) : juce::String());
+    updatePianoView();
 
     const auto presets = view_ == PresetBrowserView::Presets;
     const auto playlists = view_ == PresetBrowserView::Playlists;

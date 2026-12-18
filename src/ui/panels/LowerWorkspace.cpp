@@ -10,6 +10,7 @@
 #include "components/Knob.h"
 #include "components/LfoGraph.h"
 #include "components/PianoKeyboard.h"
+#include "components/SeaboardSurface.h"
 #include "components/SearchField.h"
 #include "components/SegmentedSelector.h"
 #include "components/TextLine.h"
@@ -1732,6 +1733,7 @@ struct LowerWorkspace::Parts
     void updateMatrix(const LowerWorkspaceModel& model);
     const ModulationConnectionModel* workspaceTransferRoute() const;
     void updateKeytracking(const LowerWorkspaceModel& model, const WorkspaceView& view);
+    void updatePianoView(const LowerWorkspaceModel& model, const PianoViewAction& view);
 
     LowerWorkspace& owner;
     SchemaControls controls;
@@ -1823,6 +1825,15 @@ struct LowerWorkspace::Parts
     GraphFrame<CurveGraph> keytrackingFrame;
     CurveGraph& keytrackingCurve { keytrackingFrame.control };
     PianoKeyboard piano;
+    // The piano view column and the Seaboard Block. They share the view and the range with the browser.
+    Box pianoViewRegion;
+    Bare<ComboBox> pianoViewSelector;
+    IconButton octaveDown;
+    TextLine noteRange { tokens::type::controlValue, juce::Justification::centred };
+    IconButton octaveUp;
+    GraphFrame<SeaboardSurface> seaboardFrame;
+    SeaboardSurface& seaboard { seaboardFrame.control };
+    std::optional<PianoView> shownPianoView;
 
     Box noteCard { Box::Fill::Tile };
     Box noteModeRegion;
@@ -2240,7 +2251,34 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
         if (workspace.pianoCallback_)
             workspace.pianoCallback_(action);
     });
-    setChildren(strip, { &keytrackingFrame, &piano });
+    seaboard.setGestureCallback([&workspace](const PianoGestureAction& action)
+    {
+        if (workspace.pianoCallback_)
+            workspace.pianoCallback_(action);
+    });
+    pianoViewRegion.setRegion("Footer/Piano view", "Right");
+    pianoViewSelector.control.setOptions({ "Keytracking Piano", "Seaboard Block" });
+    pianoViewSelector.control.setEventCallback([&workspace](const ControlEvent& event)
+    {
+        if (event.gesture != ControlGesture::Commit)
+            return;
+        auto next = workspace.pianoView_;
+        next.view = event.value >= 0.5 ? PianoView::SeaboardBlock : PianoView::Keytracking;
+        workspace.changePianoView(next);
+    });
+    const auto octave = [&workspace](int step)
+    {
+        auto next = workspace.pianoView_;
+        next.firstNote = clampSeaboardFirstNote(next.firstNote + step * 12);
+        workspace.changePianoView(next);
+    };
+    octaveDown.setEventCallback([octave](const ItemEvent&) { octave(-1); });
+    octaveUp.setEventCallback([octave](const ItemEvent&) { octave(1); });
+    noteRange.getProperties().set(controlKey, "Read-only value");
+    noteRange.getProperties().set("solstice.label", "Note range");
+    seaboard.setWantsKeyboardFocus(true);
+    setChildren(pianoViewRegion, { &pianoViewSelector, &octaveDown, &noteRange, &octaveUp, &seaboardFrame });
+    setChildren(strip, { &keytrackingFrame, &piano, &pianoViewRegion });
     setChildren(keytrackingRegion, { &keytrackingDot, keytrackingSquares[0].get(), keytrackingSquares[1].get(),
                                      keytrackingSquares[2].get(), keytrackingSquares[3].get(), &keytrackingMode, &strip });
     keytrackingRegion.place(keytrackingDot, rect(geometry::keytrackingDot));
@@ -2250,6 +2288,12 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
     keytrackingRegion.place(keytrackingMode, rect(geometry::keytrackingMode));
     keytrackingRegion.place(strip, rect(geometry::keytrackingStrip));
     strip.place(piano, rect(geometry::keytrackingPiano));
+    strip.place(pianoViewRegion, rect(geometry::keytrackingStrip));
+    pianoViewRegion.place(pianoViewSelector, rect(geometry::pianoView));
+    pianoViewRegion.place(octaveDown, rect(geometry::octaveDown));
+    pianoViewRegion.place(noteRange, rect(geometry::noteRange));
+    pianoViewRegion.place(octaveUp, rect(geometry::octaveUp));
+    pianoViewRegion.place(seaboardFrame, rect(geometry::seaboard));
     {
         // The curve plot starts at the centre of C-2 and ends at the centre of C8. The graph insets its plot by half a
         // node and the outline.
@@ -2822,6 +2866,66 @@ void LowerWorkspace::Parts::updateKeytracking(const LowerWorkspaceModel& model, 
     attachGraphHelp(strip, piano, workspaceHelp("workspace.keytracking.piano", std::move(pianoNotices)));
 }
 
+void LowerWorkspace::Parts::updatePianoView(const LowerWorkspaceModel& model, const PianoViewAction& view)
+{
+    const auto block = view.view == PianoView::SeaboardBlock;
+    const auto playable = model.enabled && model.pianoEnabled;
+
+    ControlModel selector;
+    selector.id = "workspace.piano.view";
+    selector.label = "Piano view";
+    selector.value = block ? 1.0 : 0.0;
+    selector.maximum = 1.0;
+    selector.step = 1.0;
+    selector.compact = true;
+    selector.help = workspaceHelp("workspace.piano.view");
+    pianoViewSelector.control.setModel(std::move(selector));
+    // The range readout is not a help target, so the column gives it the help of the view selector.
+    pianoViewRegion.setHelpModel(workspaceHelp("workspace.piano.view"));
+
+    const auto first = clampSeaboardFirstNote(view.firstNote);
+    octaveDown.setModel(iconModel("workspace.piano.octave-down", "Octave down", Icon::Remove,
+                                  first > seaboardLowestFirstNote));
+    attachHelp(octaveDown, workspaceHelp("workspace.piano.octave-down"));
+    octaveUp.setModel(iconModel("workspace.piano.octave-up", "Octave up", Icon::Add, first < seaboardHighestFirstNote));
+    attachHelp(octaveUp, workspaceHelp("workspace.piano.octave-up"));
+    noteRange.setAccessibleName("Note range");
+    noteRange.setText(PianoKeyboard::noteName(first) + " - " + PianoKeyboard::noteName(first + seaboardNoteCount - 1));
+
+    MpePianoModel surface;
+    surface.view = view.view;
+    surface.firstNote = first;
+    surface.keyboard.id = "workspace.seaboard";
+    surface.keyboard.label = "Seaboard Block";
+    surface.keyboard.enabled = playable;
+    surface.keyboard.statusCaption = playable ? juce::String() : model.pianoStatus;
+    surface.keyboard.bendRange = piano.model().bendRange;
+    surface.reducedMotion = view.reducedMotion;
+    const auto& shown = seaboard.model();
+    if (shown.reducedMotion != surface.reducedMotion || shown.firstNote != surface.firstNote || shown.keyboard.enabled != surface.keyboard.enabled
+        || shown.keyboard.statusCaption != surface.keyboard.statusCaption || shown.keyboard.id != surface.keyboard.id)
+        seaboard.setModel(surface);
+    std::vector<HelpNotice> notices;
+    if (model.enabled && !model.pianoEnabled)
+        notices.push_back({ HelpNoticeKind::DisabledDependency,
+                            model.pianoStatus.isNotEmpty() ? model.pianoStatus : juce::String("The VST3 host is not ready."),
+                            "Wait for VST3 Ready, or use Select VST3." });
+    attachGraphHelp(seaboardFrame, seaboard, workspaceHelp("workspace.piano.seaboard", std::move(notices)));
+
+    if (shownPianoView == view.view)
+        return;
+    // A view change ends the local notes of the outgoing surface before it hides. Hidden controls leave the focus order.
+    shownPianoView = view.view;
+    for (auto* control : std::initializer_list<juce::Component*> { &keytrackingDot, &keytrackingMode, &keytrackingFrame, &piano })
+        control->setVisible(!block);
+    for (auto& square : keytrackingSquares)
+        square->setVisible(!block);
+    for (auto* control : std::initializer_list<juce::Component*> { &octaveDown, &noteRange, &octaveUp, &seaboardFrame })
+        control->setVisible(block);
+    keytracking.clearCaptions();
+    keytracking.caption(block ? "SEABOARD BLOCK" : "KEYTRACKING", rect(geometry::keytrackingTitle), tokens::type::status);
+}
+
 void LowerWorkspace::Parts::update(const LowerWorkspaceModel& model, const EditorPanelState& state,
                                    const WorkspaceView& view, const std::array<double, liveMacroCount>& values)
 {
@@ -2897,6 +3001,7 @@ void LowerWorkspace::Parts::update(const LowerWorkspaceModel& model, const Edito
     voiceMode.setValue(choiceText(model.values, "Voice Mode"));
     slideMode.setValue(choiceText(model.values, "Slide Absolute To Relative Mode Enabled"));
     updateKeytracking(model, view);
+    updatePianoView(model, owner.pianoView_);
 
     noteCard.setVisible(view.noteConfiguration);
     noteMpe.setState(view.noteMode == ExpressionBank::Mpe);
@@ -2956,7 +3061,43 @@ void LowerWorkspace::setMacroCallback(MacroActionCallback callback)
 
 void LowerWorkspace::setPianoFeedback(std::vector<PianoNoteFeedback> feedback)
 {
+    // A hidden surface keeps the latest values without painting, so the view switch shows the held notes at once.
+    parts_->seaboard.setFeedback(feedback);
     parts_->piano.setFeedback(std::move(feedback));
+}
+
+void LowerWorkspace::setPianoView(PianoViewAction view)
+{
+    view.firstNote = clampSeaboardFirstNote(view.firstNote);
+    if (view.view == pianoView_.view && view.firstNote == pianoView_.firstNote
+        && view.reducedMotion == pianoView_.reducedMotion)
+        return;
+    // The local notes end before the note map changes.
+    if (view.view != pianoView_.view || view.firstNote != pianoView_.firstNote)
+        releaseNotes();
+    pianoView_ = view;
+    parts_->updatePianoView(model_, pianoView_);
+}
+
+void LowerWorkspace::setPianoViewCallback(PianoViewCallback callback)
+{
+    pianoViewCallback_ = std::move(callback);
+}
+
+void LowerWorkspace::changePianoView(PianoViewAction view)
+{
+    view.firstNote = clampSeaboardFirstNote(view.firstNote);
+    if (view.view == pianoView_.view && view.firstNote == pianoView_.firstNote)
+        return;
+    if (pianoViewCallback_)
+    {
+        // The callback can replace the view of this workspace, so it gets a copy.
+        releaseNotes();
+        auto callback = pianoViewCallback_;
+        callback(view);
+        return;
+    }
+    setPianoView(view);
 }
 
 void LowerWorkspace::setLiveMacros(const LiveMacros& live)
@@ -2972,6 +3113,7 @@ void LowerWorkspace::setLiveMacros(const LiveMacros& live)
 void LowerWorkspace::releaseNotes()
 {
     parts_->piano.releaseGestures();
+    parts_->seaboard.releaseGestures();
 }
 
 void LowerWorkspace::setExpressionMarkers(const std::array<std::optional<double>, 5>& inputs)
@@ -3037,6 +3179,11 @@ juce::Component* LowerWorkspace::findControl(const juce::String& id) const
 PianoKeyboard& LowerWorkspace::piano() noexcept
 {
     return parts_->piano;
+}
+
+SeaboardSurface& LowerWorkspace::seaboard() noexcept
+{
+    return parts_->seaboard;
 }
 
 XyPad& LowerWorkspace::macroPad() noexcept

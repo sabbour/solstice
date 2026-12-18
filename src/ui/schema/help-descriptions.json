@@ -1632,6 +1632,30 @@
       "detail": "Strike: press a key to start a note. Touch pressure sets the strike on a touch device. A mouse uses a fixed strike of 100.\nPress: hold the key. The pressure increases while you hold it.\nGlide: move to the left or right while you hold the key. This bends the pitch of that note.\nSlide: move up or down along the key. This changes Slide for that note.\nLift: release the key to end the note. The pointer speed just before release sets the lift.\nThe arrow keys select a key. Space plays the selected key with a strike of 100 and Slide at the centre, 64. It ends the note with a lift of 64.\nThe preset sets which sounds the gestures change."
     },
     {
+      "id": "workspace.piano.view",
+      "title": "Piano view",
+      "summary": "Selects the Keytracking Piano or the Seaboard Block.",
+      "detail": "Keytracking Piano shows the full C-2 to C8 piano on the Keytracking curve. Seaboard Block shows 25 keywaves and two glide ribbons. The workspace and the preset browser show the same view. A change ends the notes that you hold on the screen."
+    },
+    {
+      "id": "workspace.piano.octave-down",
+      "title": "Octave down",
+      "summary": "Moves the Seaboard Block down one octave.",
+      "detail": "The lowest range starts at C-2. A move ends the notes that you hold on the screen."
+    },
+    {
+      "id": "workspace.piano.octave-up",
+      "title": "Octave up",
+      "summary": "Moves the Seaboard Block up one octave.",
+      "detail": "The highest range ends at C8. A move ends the notes that you hold on the screen."
+    },
+    {
+      "id": "workspace.piano.seaboard",
+      "title": "Seaboard Block",
+      "summary": "Plays the preset by touch with the five MPE gestures: Strike, Press, Glide, Slide, and Lift.",
+      "detail": "Strike: touch a keywave or a ribbon to start the note. Touch pressure sets the strike. Without pressure, the strike is 100.\nPress: push into the key. A device without pressure uses the contact area, or the pressure increases while you hold.\nGlide: move to the left or right. One keywave width bends the pitch by one semitone.\nSlide: move up or down. The lower ribbon gives 0 and the upper ribbon gives 127.\nLift: release to end the note. The speed just before release sets the lift.\nEach finger plays its own note on its own MPE channel. The arrow keys select a note. Space plays the selected note. Escape ends the notes."
+    },
+    {
       "id": "workspace.notes.mpe",
       "title": "MPE",
       "summary": "Shows the note settings for MPE input.",
@@ -2188,6 +2212,24 @@
       "title": "Audition piano",
       "summary": "Plays the loaded preset with the five MPE gestures: Strike, Press, Glide, Slide, and Lift.",
       "detail": "Strike: press a key to start a note. Touch pressure sets the strike on a touch device. A mouse uses a fixed strike of 100.\nPress: hold the key. The pressure increases while you hold it.\nGlide: move to the left or right while you hold the key. This bends the pitch of that note.\nSlide: move up or down along the key. This changes Slide for that note.\nLift: release the key to end the note. The pointer speed just before release sets the lift.\nThe arrow keys select a key. Space plays the selected key with a strike of 100 and Slide at the centre, 64. It ends the note with a lift of 64.\nThe preset sets which sounds the gestures change."
+    },
+    {
+      "id": "browser.piano.view",
+      "title": "Piano view",
+      "summary": "Selects the Keytracking Piano or the Seaboard Block.",
+      "detail": "Keytracking Piano shows the full C-2 to C8 piano on the Keytracking curve. Seaboard Block shows 25 keywaves and two glide ribbons. The workspace and the preset browser show the same view. A change ends the notes that you hold on the screen."
+    },
+    {
+      "id": "browser.piano.octave-down",
+      "title": "Octave down",
+      "summary": "Moves the Seaboard Block down one octave.",
+      "detail": "The lowest range starts at C-2. A move ends the notes that you hold on the screen."
+    },
+    {
+      "id": "browser.piano.octave-up",
+      "title": "Octave up",
+      "summary": "Moves the Seaboard Block up one octave.",
+      "detail": "The highest range ends at C8. A move ends the notes that you hold on the screen."
     },
     {
       "id": "saveas.type",

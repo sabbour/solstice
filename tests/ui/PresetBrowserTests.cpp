@@ -178,10 +178,13 @@ struct Fixture
     std::vector<ui::PresetBrowserPageAction> actions;
 };
 
-void checkContract(std::string_view stateName, std::initializer_list<std::string_view> states)
+void checkContract(std::string_view stateName, std::initializer_list<std::string_view> states, bool seaboard = false)
 {
     CAPTURE(std::string(stateName));
+    CAPTURE(seaboard);
     Fixture fixture(stateName);
+    if (seaboard)
+        fixture.page.setPianoView({ ui::PianoView::SeaboardBlock, ui::seaboardDefaultFirstNote });
     std::vector<Entry> live;
     collect(fixture.page, {}, live);
     const auto actual = byRegion(live);
@@ -215,10 +218,11 @@ void checkContract(std::string_view stateName, std::initializer_list<std::string
 TEST_CASE("The preset browser controls match the layout contract in each tab and state")
 {
     juce::ScopedJuceInitialiser_GUI initialiser;
-    checkContract("browser", { "All", "Presets", "Selected preset" });
-    checkContract("browser-read-error", { "All", "Presets", "Read error", "Selected preset" });
-    checkContract("playlists", { "All", "Playlists", "Selected preset" });
-    checkContract("edit-playlist", { "All", "Edit playlist", "Selected preset" });
+    checkContract("browser", { "All", "Presets", "Selected preset", "Keytracking Piano" });
+    checkContract("browser-read-error", { "All", "Presets", "Read error", "Selected preset", "Keytracking Piano" });
+    checkContract("playlists", { "All", "Playlists", "Selected preset", "Keytracking Piano" });
+    checkContract("edit-playlist", { "All", "Edit playlist", "Selected preset", "Keytracking Piano" });
+    checkContract("browser", { "All", "Presets", "Selected preset", "Seaboard Block" }, true);
 }
 
 TEST_CASE("The preset browser columns and controls are at the measured bounds at both scales")
@@ -256,7 +260,8 @@ TEST_CASE("The preset browser columns and controls are at the measured bounds at
         check("browser.macros", "Preset info", "2");
         check("browser.modeBox", "Preset info", "3");
         CHECK(&page.modeBox() == &find(page, "browser.modeBox"));
-        check("browser.piano", "Audition piano", "1");
+        // The audition strip keeps the measured bounds. The view column and the playing surface share it.
+        check("browser.footer", "Audition piano", "1");
 
         page.showView(ui::PresetBrowserView::Playlists);
         checkBounds(shell, find(page, "browser.playlists"), measured("Playlists", "Playlist list", "1"));
