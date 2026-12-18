@@ -148,7 +148,10 @@ TEST_CASE("#274 close pairs change one live route input")
     const auto release = find ("modulation-274-macro-amp-release-active");
     REQUIRE(release != manifest.end());
     CHECK(parameter (*release, "Amp Envelope Release")->value == "1");
-    CHECK(release->routes.front().weight == "-1");
+    CHECK(release->routes.front().weight == "-0.75");
+    const auto pressAttack = find ("modulation-274-press-amp-attack-active");
+    REQUIRE(pressAttack != manifest.end());
+    CHECK(pressAttack->routes.front().weight == "0.25");
 }
 
 TEST_CASE("differential batch records every execution status")
