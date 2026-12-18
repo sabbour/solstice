@@ -461,6 +461,83 @@ class ParityRunTests(unittest.TestCase):
         self.assertEqual(selected["SOLSTICE_DIFFERENTIAL_FILTER"], "chorus")
         self.assertEqual(base["SOLSTICE_DIFFERENTIAL_FILTER"], "old")
 
+    def test_source_blocks_are_repaired_in_fresh_processes(self):
+        with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:
+            run_dir = Path(root_name) / "run"
+            run_dir.mkdir()
+            blocked_id = "source-matrix/sampler/baseline"
+            original = {
+                "cases": [
+                    {"id": blocked_id, "status": "blocked"},
+                    {"id": "source-matrix/noise/baseline", "status": "metric-pass"},
+                ],
+                "statusCounts": {
+                    "silence-pass": 0, "metric-pass": 1, "audible-pass": 0,
+                    "mismatch": 0, "blocked": 1,
+                },
+            }
+            original_index = {
+                "cases": [
+                    {"caseId": blocked_id, "status": "blocked", "runs": []},
+                    {"caseId": "source-matrix/noise/baseline",
+                     "status": "metric-pass", "runs": []},
+                ],
+            }
+            (run_dir / "campaign.json").write_text(
+                json.dumps(original), encoding="utf-8")
+            (run_dir / "index.json").write_text(
+                json.dumps(original_index), encoding="utf-8")
+
+            def run(*_arguments, **keywords):
+                environment = keywords["env"]
+                self.assertEqual(
+                    environment["SOLSTICE_DIFFERENTIAL_EXACT_FILTER"], "1")
+                shard = Path(environment["SOLSTICE_DIFFERENTIAL_EXPORT_ROOT"]) / environment[
+                    "SOLSTICE_DIFFERENTIAL_RUN_ID"]
+                shard.mkdir(parents=True)
+                relative = [
+                    Path("repaired") / "run-1-equator2-a.wav",
+                    Path("repaired") / "run-1-solstice-b.wav",
+                ]
+                for path in relative:
+                    destination = shard / path
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    destination.write_bytes(b"audio")
+                case = {"id": blocked_id, "status": "metric-pass"}
+                entry = {
+                    "caseId": blocked_id,
+                    "status": "metric-pass",
+                    "pairCount": 1,
+                    "runs": [{
+                        "run": 1,
+                        "equator2A": relative[0].as_posix(),
+                        "solsticeB": relative[1].as_posix(),
+                    }],
+                }
+                (shard / "campaign.json").write_text(
+                    json.dumps({"cases": [case]}), encoding="utf-8")
+                (shard / "index.json").write_text(
+                    json.dumps({"cases": [entry]}), encoding="utf-8")
+                return mock.Mock(returncode=0)
+
+            with mock.patch.object(
+                    parity_run.subprocess, "run", side_effect=run) as process:
+                self.assertEqual(
+                    parity_run.repair_source_blocks(
+                        run_dir, Path("runner.exe")), 1)
+                process.assert_called_once()
+            repaired = json.loads(
+                (run_dir / "campaign.json").read_text(encoding="utf-8"))
+            repaired_index = json.loads(
+                (run_dir / "index.json").read_text(encoding="utf-8"))
+            self.assertEqual(
+                [case["id"] for case in repaired["cases"]],
+                [case["id"] for case in original["cases"]])
+            self.assertEqual(repaired["statusCounts"]["blocked"], 0)
+            self.assertEqual(repaired_index["cases"][0]["pairCount"], 1)
+            self.assertTrue(
+                (run_dir / "repaired" / "run-1-equator2-a.wav").is_file())
+
     def test_provenance_records_source_manifest_and_runner_hashes(self):
         with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:
             executable = Path(root_name) / "runner.exe"

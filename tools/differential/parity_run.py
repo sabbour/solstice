@@ -2332,6 +2332,79 @@ def reference_timeout_blocker(run_dir):
     return blocker
 
 
+def repair_source_blocks(run_dir, executable):
+    campaign_path = run_dir / "campaign.json"
+    index_path = run_dir / "index.json"
+    campaign = json.loads(campaign_path.read_text(encoding="utf-8"))
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    blocked = [
+        case for case in campaign.get("cases", [])
+        if case.get("status") == "blocked"
+    ]
+    if not blocked:
+        return 0
+    cases = {case["id"]: case for case in campaign["cases"]}
+    entries = {entry["caseId"]: entry for entry in index["cases"]}
+    shard_root = run_dir / "source-repairs"
+    for number, blocked_case in enumerate(blocked, 1):
+        case_id = blocked_case["id"]
+        repaired = None
+        for attempt in range(1, 4):
+            identifier = f"case-{number:03d}-attempt-{attempt}"
+            environment = campaign_environment(
+                os.environ, shard_root, identifier, case_id)
+            environment["SOLSTICE_DIFFERENTIAL_EXACT_FILTER"] = "1"
+            subprocess.run(
+                [str(executable), CAMPAIGN_TEST],
+                env=environment, check=False)
+            shard = shard_root / identifier
+            try:
+                shard_campaign = json.loads(
+                    (shard / "campaign.json").read_text(encoding="utf-8"))
+                shard_index = json.loads(
+                    (shard / "index.json").read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            shard_cases = [
+                case for case in shard_campaign.get("cases", [])
+                if case.get("id") == case_id
+            ]
+            shard_entries = [
+                entry for entry in shard_index.get("cases", [])
+                if entry.get("caseId") == case_id
+            ]
+            if (len(shard_cases) != 1 or len(shard_entries) != 1
+                    or shard_cases[0].get("status") == "blocked"):
+                continue
+            repaired = shard, shard_cases[0], shard_entries[0]
+            break
+        if repaired is None:
+            raise ValueError(f"{case_id} is still blocked after fresh-process repair.")
+        shard, case, entry = repaired
+        for run in entry.get("runs") or []:
+            for key in ("equator2A", "solsticeB"):
+                relative = Path(run[key])
+                destination = run_dir / relative
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(shard / relative, destination)
+        cases[case_id] = case
+        entries[case_id] = entry
+        print(f"Repaired {case_id} in a fresh reference process.", flush=True)
+    campaign["cases"] = [cases[case["id"]] for case in campaign["cases"]]
+    campaign["statusCounts"] = {
+        status: sum(case.get("status") == status for case in campaign["cases"])
+        for status in (
+            "silence-pass", "metric-pass", "audible-pass", "mismatch", "blocked")
+    }
+    index["cases"] = [entries[entry["caseId"]] for entry in index["cases"]]
+    campaign_path.write_text(
+        json.dumps(campaign, indent=2) + "\n", encoding="utf-8")
+    index_path.write_text(
+        json.dumps(index, indent=2) + "\n", encoding="utf-8")
+    shutil.rmtree(shard_root)
+    return len(blocked)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--filter", help="case ID or family part (default: all cases)")
@@ -2419,6 +2492,10 @@ def main(argv=None):
         return code or 1
     proof_error = None
     try:
+        if arguments.filter and arguments.filter.lower() == "source-matrix":
+            repaired = repair_source_blocks(run_dir, executable)
+            if repaired:
+                code = 0
         bind_campaign(run_dir, executable, filtered=bool(arguments.filter))
     except (OSError, ValueError, json.JSONDecodeError) as error:
         print(f"The campaign proof is incomplete: {error}", file=sys.stderr)
