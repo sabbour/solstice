@@ -4,6 +4,7 @@
 
 #include "editor/PanelStateFixture.h"
 #include "panels/LowerWorkspace.h"
+#include "panels/SeaboardPage.h"
 #include "shell/AppShell.h"
 
 #include <functional>
@@ -22,7 +23,9 @@ namespace solstice::gallery::editor
  * calls a plugin. The connection list has LFO 2 to "Source 1 Level".
  *
  * showBrowser puts a browser page in place of the editor page without the
- * workspace, as the preset browser does.
+ * workspace, as the preset browser does. The SEABOARD tab shows the
+ * production SeaboardPage without the workspace, as the editor does. Its
+ * gestures count as host calls.
  *
  * Construct and use it on the JUCE message thread. It cannot fail.
  */
@@ -41,6 +44,8 @@ public:
     ui::AppShell& shell() noexcept { return shell_; }
     /** Returns the production workspace. */
     ui::LowerWorkspace& workspace() noexcept { return workspace_; }
+    /** Returns the production SEABOARD page. */
+    ui::SeaboardPage& seaboard() noexcept { return seaboard_; }
     /** Returns the shared state. */
     const ui::EditorPanelState& state() const noexcept { return state_; }
     /** Returns the destination knob of a schema ID, or nullptr. */
@@ -75,6 +80,7 @@ private:
 
     ui::AppShell shell_;
     ui::LowerWorkspace workspace_;
+    ui::SeaboardPage seaboard_;
     std::unique_ptr<Page> synth_;
     std::unique_ptr<Page> routing_;
     std::unique_ptr<Page> effects_;
@@ -95,4 +101,12 @@ struct WorkspaceState
  * static lifetime. Call it on the JUCE message thread.
  */
 const std::vector<WorkspaceState>& workspaceStates();
+
+/**
+ * Returns the SEABOARD page states: idle, disabled, mixed input, release,
+ * reduced motion, and the octave limit with a note outside the range. Each
+ * state shows the page without the workspace. The list has static lifetime.
+ * Call it on the JUCE message thread.
+ */
+const std::vector<WorkspaceState>& seaboardStates();
 } // namespace solstice::gallery::editor

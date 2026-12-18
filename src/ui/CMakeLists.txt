@@ -80,6 +80,7 @@ juce_add_binary_data(solstice_ui_icons
         ${solstice_icon_dir}/reset.svg
         ${solstice_icon_dir}/save.svg
         ${solstice_icon_dir}/search.svg
+        ${solstice_icon_dir}/seaboard.svg
         ${solstice_icon_dir}/settings.svg
         ${solstice_icon_dir}/routing.svg
         ${solstice_icon_dir}/synth.svg
@@ -171,6 +172,7 @@ add_library(solstice_ui STATIC
     panels/RoutingPage.cpp
     panels/SaveAsPanel.cpp
     panels/SchemaControls.cpp
+    panels/SeaboardPage.cpp
     panels/SoundpackLibrary.cpp
     panels/SoundpackModel.cpp
     panels/SourceParts.cpp

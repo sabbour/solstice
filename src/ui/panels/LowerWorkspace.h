@@ -12,7 +12,6 @@
 namespace solstice::ui
 {
 class PianoKeyboard;
-class SeaboardSurface;
 class XyPad;
 
 /**
@@ -198,23 +197,8 @@ public:
      * panels, so the app can call it on each feedback tick.
      */
     void setExpressionMarkers(const std::array<std::optional<double>, 5>& inputs);
-    /** Ends each held piano gesture. The piano and the Seaboard Block send End for each one. */
+    /** Ends each held piano gesture. The piano sends End for each one. */
     void releaseNotes();
-    /**
-     * Shows a piano view and a Seaboard Block range. A change ends the local
-     * notes first. A first note outside the range moves to the nearest octave
-     * in the range. The curve selection stays while its controls are hidden.
-     */
-    void setPianoView(PianoViewAction view);
-    /** Returns the shown piano view and range. */
-    const PianoViewAction& pianoView() const noexcept { return pianoView_; }
-    /**
-     * Sets the callback for the view selector and the octave buttons. The
-     * workspace ends its local notes, then sends the action. The owner sends
-     * the new view back with setPianoView. An empty callback makes the
-     * workspace apply each action itself.
-     */
-    void setPianoViewCallback(PianoViewCallback callback);
 
     /** Returns the voice mode text of the Info panel, for example "Poly". Empty text if the field is absent. */
     juce::String voiceModeText() const;
@@ -231,8 +215,6 @@ public:
     juce::Component* findControl(const juce::String& id) const;
     /** Returns the piano. The workspace owns it. */
     PianoKeyboard& piano() noexcept;
-    /** Returns the Seaboard Block. The workspace owns it. */
-    SeaboardSurface& seaboard() noexcept;
     /** Returns the X/Y pad. The workspace owns it. */
     XyPad& macroPad() noexcept;
 
@@ -249,7 +231,6 @@ private:
     void sendLive(int macro, ControlGesture gesture, double value);
     void endLive(int macro);
     void changeView(WorkspaceView view);
-    void changePianoView(PianoViewAction view);
     void update();
 
     LowerWorkspaceModel model_;
@@ -258,8 +239,6 @@ private:
     SynthPageCallback callback_;
     EditorPanelCallback panelCallback_;
     PianoGestureCallback pianoCallback_;
-    PianoViewCallback pianoViewCallback_;
-    PianoViewAction pianoView_;
     MacroActionCallback macroCallback_;
     std::array<double, liveMacroCount> shownMacros_ {};
     std::array<std::uint64_t, liveMacroCount> macroGestures_ {};

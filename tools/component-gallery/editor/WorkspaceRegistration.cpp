@@ -1,7 +1,6 @@
 #include "editor/GalleryRegistration.h"
 #include "editor/WorkspaceFixture.h"
 
-#include "components/SeaboardSurface.h"
 #include "theme/SolsticeTheme.h"
 
 #include <algorithm>
@@ -63,6 +62,7 @@ WorkspaceFixture::WorkspaceFixture()
     workspace_.setActionCallback([this](const ui::SynthPageAction& action) { apply(action); });
     workspace_.setMacroCallback([this](const ui::MacroAction& action) { apply(action); });
     workspace_.setPianoCallback([this](const ui::PianoGestureAction& action) { apply(action); });
+    seaboard_.setPianoCallback([this](const ui::PianoGestureAction& action) { apply(action); });
 
     shell_.setFixedCanvas(true);
     shell_.setNavigationVisible(true);
@@ -142,10 +142,15 @@ void WorkspaceFixture::apply(const ui::EditorRequest& request)
 
 void WorkspaceFixture::showPage()
 {
+    shell_.setSelectedTab(state_.page);
+    if (state_.page == ui::EditorTab::Seaboard)
+    {
+        shell_.setPage(&seaboard_, ui::editorTabName(state_.page), nullptr);
+        return;
+    }
     auto* page = state_.page == ui::EditorTab::Routing   ? routing_.get()
                : state_.page == ui::EditorTab::Effects ? effects_.get()
                                                        : synth_.get();
-    shell_.setSelectedTab(state_.page);
     shell_.setPage(page, ui::editorTabName(state_.page), &workspace_);
 }
 
@@ -192,27 +197,31 @@ ui::PianoNoteFeedback seaboardNote(int note, ui::PianoInput input, int voice, in
     return feedback;
 }
 
-ui::PianoNoteFeedback seaboardRelease(int note, int voice, int lift, int age)
+ui::PianoNoteFeedback seaboardRelease(int note, int voice, int lift, int age, int slide)
 {
-    auto feedback = seaboardNote(note, ui::PianoInput::Local, voice, 100, 0, 0.0, 80);
+    auto feedback = seaboardNote(note, ui::PianoInput::Local, voice, 100, 0, 0.0, slide);
     feedback.released = true;
     feedback.lift = lift;
     feedback.releaseAgeMs = age;
     return feedback;
 }
 
-// A held chord: C3 bends up two keywaves, E3 holds with light pressure, an MPE instrument strikes G3 and holds C3.
+// The chord of the mock: C3 from the screen bends up two keywaves, a MIDI C3 holds in its own lane, E3 holds with
+// light pressure, and a MIDI G3 strikes on this frame.
 std::vector<ui::PianoNoteFeedback> seaboardChord()
 {
-    return { seaboardNote(60, ui::PianoInput::Local, 2, 110, 96, 2.0, 96),
-             seaboardNote(64, ui::PianoInput::Local, 3, 90, 40, 0.0, 32),
-             seaboardNote(67, ui::PianoInput::External, 2, 80, 70, 0.0, 64, true),
-             seaboardNote(60, ui::PianoInput::External, 4, 70, 30, 0.0, 20) };
+    return { seaboardNote(60, ui::PianoInput::Local, 2, 100, 90, 2.0, 100),
+             seaboardNote(60, ui::PianoInput::External, 4, 70, 50, 0.0, 40),
+             seaboardNote(64, ui::PianoInput::Local, 3, 90, 30, 0.0, 70),
+             seaboardNote(67, ui::PianoInput::External, 2, 115, 20, 0.0, 64, true) };
 }
 
 void showSeaboard(WorkspaceFixture& fixture, bool reducedMotion = false)
 {
-    fixture.workspace().setPianoView({ ui::PianoView::SeaboardBlock, ui::seaboardDefaultFirstNote, reducedMotion });
+    auto model = fixture.seaboard().model();
+    model.reducedMotion = reducedMotion;
+    fixture.seaboard().setModel(model);
+    fixture.send(ui::SelectPage { ui::EditorTab::Seaboard });
 }
 } // namespace
 
@@ -257,43 +266,52 @@ const std::vector<WorkspaceState>& workspaceStates()
           [](WorkspaceFixture& fixture) { fixture.send(ui::ToggleExpansion { ui::WorkspaceExpansion::Lfos }); } },
         { "multi-mod",
           [](WorkspaceFixture& fixture) { fixture.send(ui::SelectModulator { { ui::ModulatorKind::Lfo, 5 } }); } },
+    };
+    return states;
+}
+
+const std::vector<WorkspaceState>& seaboardStates()
+{
+    static const std::vector<WorkspaceState> states {
         { "seaboard-idle", [](WorkspaceFixture& fixture) { showSeaboard(fixture); } },
-        { "seaboard-focus",
-          [](WorkspaceFixture& fixture)
-          {
-              showSeaboard(fixture);
-              fixture.shell().setFocusedControl(&fixture.workspace().seaboard());
-          } },
         { "seaboard-disabled",
           [](WorkspaceFixture& fixture)
           {
               showSeaboard(fixture);
-              auto model = fixture.workspace().model();
+              auto model = fixture.seaboard().model();
               model.pianoEnabled = false;
               model.pianoStatus = "Waiting for VST3...";
-              fixture.workspace().setModel(model);
+              fixture.seaboard().setModel(model);
           } },
         { "seaboard-mixed",
           [](WorkspaceFixture& fixture)
           {
               showSeaboard(fixture);
-              fixture.workspace().setPianoFeedback(seaboardChord());
+              fixture.seaboard().setPianoFeedback(seaboardChord());
           } },
         { "seaboard-release",
           [](WorkspaceFixture& fixture)
           {
               showSeaboard(fixture);
               auto notes = seaboardChord();
-              notes.push_back(seaboardRelease(62, 5, 110, 60));
-              fixture.workspace().setPianoFeedback(notes);
+              notes.push_back(seaboardRelease(69, 5, 90, 80, 85));
+              fixture.seaboard().setPianoFeedback(notes);
           } },
         { "seaboard-reduced-motion",
           [](WorkspaceFixture& fixture)
           {
               showSeaboard(fixture, true);
               auto notes = seaboardChord();
-              notes.push_back(seaboardRelease(62, 5, 110, 150));
-              fixture.workspace().setPianoFeedback(notes);
+              notes.push_back(seaboardRelease(69, 5, 90, 150, 85));
+              fixture.seaboard().setPianoFeedback(notes);
+          } },
+        { "seaboard-limit",
+          [](WorkspaceFixture& fixture)
+          {
+              // The lowest range disables Octave down. A MIDI note above the range points to the right edge.
+              showSeaboard(fixture);
+              fixture.seaboard().stepOctave(-10);
+              fixture.seaboard().setPianoFeedback({ seaboardNote(60, ui::PianoInput::External, 2, 90, 60, 0.0, 64) });
           } },
     };
     return states;

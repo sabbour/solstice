@@ -350,7 +350,7 @@ When the page opens, the playing surface gets keyboard focus, so Space plays at 
 
 The editor tabs, the preset name, and `INSTALL` leave the page. `<` and `>` load the previous or next preset while the page stays, so the player can audition presets without leaving the instrument. A page change ends the local notes once. A note from a MIDI instrument continues.
 
-While the engine loads a preset or is unavailable, a veil covers the surface, and the piano status shows at its center. The surface refuses new notes in that state. The help of each control shows in its tooltip and its accessible description. The page has no help panel, so F1 does nothing on it.
+While the engine loads a preset or is unavailable, the light lines dim and the piano status shows at the center of the surface. A veil would draw a dark panel inside the body, so the page uses no veil. The surface refuses new notes in that state. The help of each control shows in its tooltip and its accessible description. The page has no help panel, so F1 does nothing on it.
 
 The screen reader announces the range and the selected note. On the selected note, it can read each input, channel and gesture value. With reduced motion, a fixed Strike mark and a temporary Lift mark replace the flash and fade. The pressure halo and the pitch and Slide indicators still show the current values. At each canvas scale, the keywaves, the ridges, the marks, and the note hit areas use the same cells.
 

@@ -5,6 +5,7 @@
 #include "components/RoutingGraph.h"
 #include "components/SeaboardSurface.h"
 #include "components/XyPad.h"
+#include "panels/SeaboardPage.h"
 
 #include <algorithm>
 #include <vector>
@@ -842,7 +843,7 @@ TEST_CASE("Press without pressure input rises on one clock to 127 and never goes
 
 namespace
 {
-// A 25-cell surface with 40 px cells. The field is between the two ribbons.
+// A 25-cell surface with 40 px cells and the page height. The field is between the two ribbons.
 struct Seaboard
 {
     Seaboard()
@@ -850,12 +851,11 @@ struct Seaboard
         surface.setGestureCallback([this](const PianoGestureAction& action) { actions.push_back(action); });
         surface.setRampClock([this] { return clock; });
         MpePianoModel model;
-        model.view = PianoView::SeaboardBlock;
         model.keyboard.id = "seaboard";
         model.keyboard.label = "Seaboard Block";
         model.keyboard.bendRange = 48.0;
         surface.setModel(model);
-        surface.setSize(seaboardNoteCount * 40, 80);
+        surface.setSize(seaboardNoteCount * 40, tokens::canvas::seaboard::surface.height);
         surface.setVisible(true);
     }
 
@@ -1169,4 +1169,159 @@ TEST_CASE("Two touches and the mouse play independent Seaboard notes")
     surface.mouseUp(sourceEvent(surface, mouse, board.at(67, 64), time + 50, 0.0f, false));
     CHECK(countPhase(board.actions, PianoGesturePhase::End) == 3);
     CHECK(surface.gestureCount() == 0);
+}
+
+TEST_CASE("The Seaboard surface shows the selection dot only while it has the keyboard focus")
+{
+    if (!solstice::test::desktopTestsEnabled())
+        return;
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    Seaboard board;
+    auto& surface = board.surface;
+    // A second focusable control takes the focus away from the surface.
+    juce::Component holder;
+    juce::Component other;
+    holder.setSize(surface.getWidth(), surface.getHeight());
+    holder.addAndMakeVisible(surface);
+    other.setWantsKeyboardFocus(true);
+    other.setBounds(0, 0, 1, 1);
+    holder.addAndMakeVisible(other);
+    solstice::test::PointerHost host(holder, true);
+    const auto dot = juce::Point<int>(juce::roundToInt(surface.cellBounds(surface.selectedNote()).getCentreX()),
+                                      juce::roundToInt(surface.lowerRibbon().getCentreY()));
+
+    // A touch or mouse player sees the instrument without the keyboard position.
+    auto image = surface.createComponentSnapshot(surface.getLocalBounds(), true, 1.0f);
+    CHECK(image.getPixelAt(dot.x, dot.y).getARGB() != tokens::colour::focus);
+
+    solstice::test::focus(surface);
+    REQUIRE(surface.hasKeyboardFocus(false));
+    image = surface.createComponentSnapshot(surface.getLocalBounds(), true, 1.0f);
+    CHECK(image.getPixelAt(dot.x, dot.y).getARGB() == tokens::colour::focus);
+
+    solstice::test::focus(other);
+    REQUIRE_FALSE(surface.hasKeyboardFocus(false));
+    image = surface.createComponentSnapshot(surface.getLocalBounds(), true, 1.0f);
+    CHECK(image.getPixelAt(dot.x, dot.y).getARGB() != tokens::colour::focus);
+}
+
+TEST_CASE("The Seaboard keywave layer draws once, and a feedback change draws only the glowing marks")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    Seaboard board;
+    auto& surface = board.surface;
+    const auto first = surface.createComponentSnapshot(surface.getLocalBounds(), true, 1.0f);
+    CHECK(surface.instrumentPaints() == 1);
+
+    // C#2 is a sharp ridge. Its light line runs along the middle of the upper field.
+    const auto field = surface.fieldBounds();
+    const auto ridge = surface.cellBounds(49);
+    CHECK(first.getPixelAt(juce::roundToInt(ridge.getCentreX()), juce::roundToInt(field.getY() + field.getHeight() * 0.3f))
+              .getARGB()
+          == tokens::colour::primaryInk);
+    // The surface has no fill, so the body under it shows between the keywaves.
+    CHECK(first.getPixelAt(1, 1).getAlpha() == 0);
+
+    PianoNoteFeedback note;
+    note.note = 60;
+    note.voice = 2;
+    note.strike = 100;
+    note.press = 127;
+    note.slide = 64;
+    surface.setFeedback({ note });
+    const auto second = surface.createComponentSnapshot(surface.getLocalBounds(), true, 1.0f);
+    CHECK(surface.instrumentPaints() == 1);
+
+    // The Slide light glows in its hue beyond the light edge, and the Press halo glows around it.
+    const auto light = *surface.feedbackPosition(0);
+    const auto radius = tokens::size::seaboardLightDiameter * 0.5f;
+    const auto glow = second.getPixelAt(juce::roundToInt(light.x + radius * 1.5f), juce::roundToInt(light.y));
+    const auto before = first.getPixelAt(juce::roundToInt(light.x + radius * 1.5f), juce::roundToInt(light.y));
+    CHECK(glow != before);
+    CHECK(glow.getGreen() > before.getGreen());
+}
+
+namespace
+{
+juce::Rectangle<int> pageBounds(const tokens::canvas::Bounds& bounds)
+{
+    const auto& stage = tokens::canvas::seaboard::stage;
+    return { bounds.x - stage.x, bounds.y - stage.y, bounds.width, bounds.height };
+}
+} // namespace
+
+TEST_CASE("The SEABOARD page puts the chevrons in the bezels and moves the range by octaves to each limit")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    SeaboardPage page;
+    std::vector<PianoGestureAction> actions;
+    page.setPianoCallback([&actions](const PianoGestureAction& action) { actions.push_back(action); });
+    page.setSize(tokens::canvas::seaboard::stage.width, tokens::canvas::seaboard::stage.height);
+
+    CHECK(page.surface().getParentComponent()->getBounds() == pageBounds(tokens::canvas::seaboard::surface));
+    CHECK(page.octaveDown().getBounds() == pageBounds(tokens::canvas::seaboard::octaveDown));
+    CHECK(page.octaveUp().getBounds() == pageBounds(tokens::canvas::seaboard::octaveUp));
+    const auto body = pageBounds(tokens::canvas::seaboard::body);
+    for (auto* chevron : { &page.octaveDown(), &page.octaveUp() })
+    {
+        // Each chevron sits on the body, outside the playing surface, so it never takes a touch from a note.
+        CHECK(body.contains(chevron->getBounds()));
+        CHECK_FALSE(chevron->getBounds().intersects(page.surface().getParentComponent()->getBounds()));
+    }
+
+    // The chevrons have the names of the layout contract, and their help gives the range.
+    CHECK(page.octaveDown().getTitle() == "Octave down");
+    CHECK(page.octaveUp().getTitle() == "Octave up");
+    REQUIRE(page.octaveDown().helpModel().has_value());
+    CHECK(page.octaveDown().helpModel()->value == juce::String("C2 - C4"));
+    CHECK(page.surface().getTitle() == "Seaboard Block");
+
+    // A held note ends once before the range moves.
+    CHECK(page.surface().keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    REQUIRE(actions.size() == 1);
+    page.octaveUp().press();
+    CHECK(page.firstNote() == 60);
+    REQUIRE(actions.size() == 2);
+    CHECK(actions.back().phase == PianoGesturePhase::End);
+    REQUIRE(page.octaveUp().helpModel().has_value());
+    CHECK(page.octaveUp().helpModel()->value == juce::String("C3 - C5"));
+
+    // The range stops at C-2 and at C8, and the chevron at each limit is disabled.
+    page.stepOctave(-10);
+    CHECK(page.firstNote() == seaboardLowestFirstNote);
+    CHECK_FALSE(page.octaveDown().model().enabled);
+    CHECK(page.octaveUp().model().enabled);
+    page.stepOctave(20);
+    CHECK(page.firstNote() == seaboardHighestFirstNote);
+    CHECK_FALSE(page.octaveUp().model().enabled);
+    CHECK(actions.size() == 2);
+}
+
+TEST_CASE("The SEABOARD page dims an unavailable surface and ends its notes once when it leaves its parent")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    juce::Component parent;
+    SeaboardPage page;
+    parent.addAndMakeVisible(page);
+    std::vector<PianoGestureAction> actions;
+    page.setPianoCallback([&actions](const PianoGestureAction& action) { actions.push_back(action); });
+    page.setSize(tokens::canvas::seaboard::stage.width, tokens::canvas::seaboard::stage.height);
+
+    CHECK(page.surface().keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    parent.removeChildComponent(&page);
+    REQUIRE(actions.size() == 2);
+    CHECK(actions.back().phase == PianoGesturePhase::End);
+    CHECK(page.surface().gestureCount() == 0);
+
+    // While the engine loads, the surface refuses notes and its help gives the reason.
+    SeaboardPageModel model;
+    model.pianoEnabled = false;
+    model.pianoStatus = "Waiting for VST3...";
+    model.pianoNotices.push_back({ HelpNoticeKind::DisabledDependency, "Waiting for VST3...", "Wait for VST3 Ready." });
+    page.setModel(model);
+    CHECK_FALSE(page.surface().isEnabled());
+    CHECK(page.surface().model().keyboard.statusCaption == "Waiting for VST3...");
+    CHECK(page.surface().keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    CHECK(actions.size() == 2);
+    CHECK(page.surface().getDescription().contains("Waiting for VST3..."));
 }

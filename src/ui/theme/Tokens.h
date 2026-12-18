@@ -36,6 +36,17 @@ inline constexpr std::uint32_t inactiveVeil { 0x99131315 };
 /** Black at 7% and at 70% opacity. Studio Player and Equator2 shade a pack card from top to bottom with these values. */
 inline constexpr std::uint32_t coverShadeTop { 0x12000000 };
 inline constexpr std::uint32_t coverShadeBottom { 0xb3000000 };
+/**
+ * The SEABOARD page. The light stage fills the page area. The charcoal body runs from the top color to the bottom
+ * color. The crests use the highlight, and a groove at half opacity marks each keywave boundary. The body casts a
+ * black shadow at 25% opacity. No other page uses these colors.
+ */
+inline constexpr std::uint32_t stage { 0xffe8e8e4 };
+inline constexpr std::uint32_t seaboardBodyTop { 0xff37383b };
+inline constexpr std::uint32_t seaboardBodyBottom { 0xff2e2f32 };
+inline constexpr std::uint32_t keywaveHighlight { 0xff46474b };
+inline constexpr std::uint32_t keywaveGroove { 0x80111113 };
+inline constexpr std::uint32_t seaboardShadow { 0x40000000 };
 
 inline constexpr std::uint32_t strike { 0xfff0302f };
 inline constexpr std::uint32_t glide { 0xffff9a1f };
@@ -152,16 +163,33 @@ inline constexpr int compactXyPad { 88 };
 inline constexpr int pianoKeyHeight { 64 };
 inline constexpr int compactPianoKeyHeight { 40 };
 /**
- * Seaboard Block. Each glide ribbon has this height at the top and bottom edge. The crest of a natural keywave and
- * the ridge of a sharp keywave use these fractions of the keywave width. The Slide light, the Strike flash, and
- * the Lift ring use the diameters.
+ * Seaboard Block. Each glide ribbon has this height at the top and bottom of the playing surface. The crest of a
+ * natural keywave and the ridge of a sharp keywave use these fractions of the keywave width. A ridge covers the
+ * ridge length fraction of the keywave field, and its light line covers the light line fraction of the ridge. Under
+ * a sharp ridge, the keywave continues as a crest of the ridge width. The Slide light, the Strike flash, and the
+ * largest Lift ring use the diameters.
  */
-inline constexpr int seaboardRibbonHeight { 8 };
+inline constexpr int seaboardRibbonHeight { 56 };
 inline constexpr float seaboardCrestWidth { 0.72f };
 inline constexpr float seaboardRidgeWidth { 0.48f };
-inline constexpr float seaboardLightDiameter { 8.0f };
-inline constexpr float seaboardFlashDiameter { 20.0f };
-inline constexpr float seaboardLiftDiameter { 14.0f };
+inline constexpr float seaboardRidgeLength { 0.6f };
+inline constexpr float seaboardLightLine { 0.6f };
+inline constexpr float seaboardLightDiameter { 12.0f };
+inline constexpr float seaboardFlashDiameter { 48.0f };
+inline constexpr float seaboardLiftDiameter { 36.0f };
+/** The body corner radius, the width of a groove between two keywaves, and the blur and offset of both shadows. */
+inline constexpr float seaboardBodyRadius { 20.0f };
+inline constexpr float keywaveGrooveWidth { 8.0f };
+inline constexpr int seaboardShadowRadius { 48 };
+inline constexpr int seaboardShadowOffset { 24 };
+inline constexpr int seaboardRidgeShadowRadius { 8 };
+inline constexpr int seaboardRidgeShadowOffset { 4 };
+/**
+ * Glow of a gesture mark. The glow has this opacity at the edge of the mark and fades to zero at the spread times
+ * the mark radius. A line glows to the half Slide light diameter on each side.
+ */
+inline constexpr float seaboardGlowAlpha { 0.5f };
+inline constexpr float seaboardGlowSpread { 2.0f };
 inline constexpr int coverArt { 128 };
 /** Studio Player 1.4.1 pack card. The centres of the last name line and of the author line are from the card top. */
 inline constexpr int studioPlayerCardWidth { 84 };
@@ -578,13 +606,21 @@ inline constexpr Bounds info { 1109, 69, 351, 243 };
 inline constexpr Bounds macros { 1109, 549, 351, 216 };
 inline constexpr Bounds modeBox { 1109, 766, 351, 112 };
 inline constexpr Bounds piano { 3, 882, 1453, 86 };
-/** The piano view column at the left of the audition strip, and the playing surface to its right. */
-inline constexpr Bounds pianoView { 7, 886, 132, 24 };
-inline constexpr Bounds octaveDown { 7, 916, 20, 20 };
-inline constexpr Bounds noteRange { 29, 916, 88, 20 };
-inline constexpr Bounds octaveUp { 119, 916, 20, 20 };
-inline constexpr Bounds playing { 143, 882, 1313, 86 };
 } // namespace canvas::browser
+
+/**
+ * The SEABOARD page. The stage fills the page area under the top bar. The body keeps the 2:1 shape of the hardware.
+ * The playing surface sits inside the body with a 12 px top bezel, a 32 px bottom bezel, and 32 px side bezels. Each
+ * octave chevron sits in a side bezel beside the upper ribbon, outside the playing surface.
+ */
+namespace canvas::seaboard
+{
+inline constexpr Bounds stage { 0, 30, width, 942 };
+inline constexpr Bounds body { 98, 177, 1264, 632 };
+inline constexpr Bounds surface { 130, 189, 1200, 588 };
+inline constexpr Bounds octaveDown { 102, 205, 24, 24 };
+inline constexpr Bounds octaveUp { 1334, 205, 24, 24 };
+} // namespace canvas::seaboard
 
 /**
  * The SAVE AS panel in canvas px. The tag column, its header, the groups, the
@@ -797,14 +833,8 @@ inline constexpr int keytrackingSquareStep { 10 };
 inline constexpr Bounds keytrackingMode { 261, 936, 104, 24 };
 /** The shared note axis: the curve row over the piano. */
 inline constexpr Bounds keytrackingStrip { 369, 896, 1079, 67 };
-/** The piano view column at the left of the strip. The curve and the piano or the Seaboard Block follow it. */
-inline constexpr Bounds pianoView { 369, 896, 132, 24 };
-inline constexpr Bounds octaveDown { 369, 926, 20, 20 };
-inline constexpr Bounds noteRange { 391, 926, 88, 20 };
-inline constexpr Bounds octaveUp { 481, 926, 20, 20 };
-inline constexpr Bounds keytrackingCurve { 512, 896, 929, 22 };
-inline constexpr Bounds keytrackingPiano { 512, 918, 929, 45 };
-inline constexpr Bounds seaboard { 505, 896, 943, 67 };
+inline constexpr Bounds keytrackingCurve { 376, 896, 1065, 22 };
+inline constexpr Bounds keytrackingPiano { 376, 918, 1065, 45 };
 
 inline constexpr Bounds noteCard { 739, 492, 340, 247 };
 inline constexpr Bounds noteTitle { 759, 512, 240, 20 };

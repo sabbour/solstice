@@ -129,13 +129,6 @@ inline bool operator!=(const PianoNoteFeedback& a, const PianoNoteFeedback& b) n
     return !(a == b);
 }
 
-/** The playing surface of the editor footer and of the browser audition strip. */
-enum class PianoView
-{
-    Keytracking,  // the C-2 to C8 piano on the Keytracking curve axis
-    SeaboardBlock // 25 keywaves and two glide ribbons
-};
-
 /**
  * The Seaboard Block shows 25 notes. The first note starts at C2 (48) and
  * moves by one octave. The lowest range starts at C-2 and the highest range
@@ -147,34 +140,17 @@ inline constexpr int seaboardLowestFirstNote { pianoLowestNote };
 inline constexpr int seaboardHighestFirstNote { pianoHighestNote - seaboardNoteCount + 1 };
 
 /**
- * The shared view state of the two playing surfaces of one editor window.
- * The editor owns the view and the first note. The keyboard model gives the
- * ID, the label, the bend range, readiness, and the status of one location.
- * No field is preset data. Plain data. Any thread can make or copy it. It
- * cannot fail.
+ * The view state of the Seaboard Block. The SEABOARD page owns the first
+ * note. The keyboard model gives the ID, the label, the bend range,
+ * readiness, and the status. No field is preset data. Plain data. Any thread
+ * can make or copy it. It cannot fail.
  */
 struct MpePianoModel
 {
-    PianoView view { PianoView::Keytracking };
     int firstNote { seaboardDefaultFirstNote }; // first Seaboard Block note, a multiple of 12 from 0 to 96
     PianoKeyboardModel keyboard;
     bool reducedMotion { false }; // fixed marks replace the Strike flash and the Lift fade
 };
-
-/**
- * The shared view state of one editor window, and the action of the view
- * selector and the octave buttons. Reduced motion comes from the system
- * setting of the window. Plain data. Any thread can make or copy it.
- */
-struct PianoViewAction
-{
-    PianoView view { PianoView::Keytracking };
-    int firstNote { seaboardDefaultFirstNote };
-    bool reducedMotion { false };
-};
-
-/** Receives each view or octave change. The receiver sends the new model to both surfaces. */
-using PianoViewCallback = std::function<void(const PianoViewAction&)>;
 
 /** Limits a first note to the Seaboard Block range on an octave step. Any thread can call it. It cannot fail. */
 constexpr int clampSeaboardFirstNote(int note) noexcept
