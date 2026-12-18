@@ -1223,6 +1223,51 @@ TEST_CASE("Piano feedback shows no Lift for notes released while the piano was h
     CHECK_FALSE(first[0].released);
 }
 
+TEST_CASE("Piano feedback flashes Strike for one frame, shows a tap between frames, and keeps a steady note still")
+{
+    host::LiveAudio live;
+    double clock = 1000.0;
+    app::PianoFeedbackMapper mapper([&clock] { return clock; });
+    const auto tick = [&]
+    {
+        clock += 33.0;
+        return mapper.map(live.feedback(), host::HostMidiRouter::pitchBendRange());
+    };
+
+    live.receiveExternalMidi("keyboard", juce::MidiMessage::noteOn(2, 60, 100.0F / 127.0F));
+    const auto first = tick();
+    REQUIRE(first.size() == 1);
+    CHECK(first[0].attack);
+    const auto second = tick();
+    REQUIRE(second.size() == 1);
+    CHECK_FALSE(second[0].attack);
+    // A held note with steady values gives equal frames, so the surface repaints nothing.
+    for (int frame = 0; frame < 30; ++frame)
+        CHECK(tick() == second);
+
+    // A tap that starts and ends between two frames shows its Strike and its Lift together.
+    live.receiveExternalMidi("keyboard", juce::MidiMessage::noteOn(3, 64, 90.0F / 127.0F));
+    live.receiveExternalMidi("keyboard", juce::MidiMessage::noteOff(3, 64, 40.0F / 127.0F));
+    const auto tap = tick();
+    const auto found = std::find_if(tap.begin(), tap.end(), [](const auto& note) { return note.note == 64; });
+    REQUIRE(found != tap.end());
+    CHECK(found->attack);
+    CHECK(found->released);
+    CHECK(found->lift == 40);
+    const auto fading = tick();
+    const auto faded = std::find_if(fading.begin(), fading.end(), [](const auto& note) { return note.note == 64; });
+    REQUIRE(faded != fading.end());
+    CHECK_FALSE(faded->attack);
+    CHECK(faded->released);
+
+    // A held note that the mapper read before a resume does not flash again.
+    mapper.resume([&live] { return live.feedback(); });
+    const auto resumed = tick();
+    const auto held = std::find_if(resumed.begin(), resumed.end(), [](const auto& note) { return note.note == 60; });
+    REQUIRE(held != resumed.end());
+    CHECK_FALSE(held->attack);
+}
+
 TEST_CASE("a locked preset gives its lock reason and keeps the real dependency state")
 {
     TestDirectory directory;
