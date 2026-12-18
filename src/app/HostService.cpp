@@ -1022,14 +1022,23 @@ host::HostMidiCommandResult HostService::pianoGesture(
 
     if (action.phase == ui::PianoGesturePhase::Start)
     {
-        if (! send({host::HostMidiCommand::Kind::NoteStart,
-                    voiceId, action.note, action.strike}))
+        host::HostMidiCommand command {
+            host::HostMidiCommand::Kind::NoteStart,
+            voiceId, action.note, action.strike};
+        command.startPressure = std::clamp(action.press, 0, 127);
+        command.startPitchBend = pitchBendValue(
+            action.glide, liveAudio_->pitchBendRange());
+        command.startSlide = std::clamp(action.slide, 0, 127);
+        if (! send(command))
         {
             ignoredPianoVoices_.insert(voiceId);
             return result;
         }
         ignoredPianoVoices_.erase(voiceId);
         activePianoVoices_.insert(voiceId);
+        // The start group already carries Press, Glide, and Slide.
+        result.accepted = true;
+        return result;
     }
     else if (action.phase == ui::PianoGesturePhase::End)
     {
@@ -1046,35 +1055,29 @@ host::HostMidiCommandResult HostService::pianoGesture(
         return result;
     }
 
-    const auto start =
-        action.phase == ui::PianoGesturePhase::Start;
-    if ((!start || action.press != 0)
-        && ! send({host::HostMidiCommand::Kind::Pressure,
-                   voiceId, action.note, action.press}))
+    // A failed update ends the original note before the binding goes, so the note cannot stay on.
+    const auto abandon = [&]
     {
+        const auto failure = result;
+        static_cast<void>(send({host::HostMidiCommand::Kind::NoteEnd,
+                                voiceId, action.note, 0}));
         activePianoVoices_.erase(voiceId);
         ignoredPianoVoices_.insert(voiceId);
+        result = failure;
         return result;
-    }
-    if ((!start || action.glide != 0.0)
-        && ! send({host::HostMidiCommand::Kind::PitchBend,
-                   voiceId, action.note,
-                   pitchBendValue(
-                       action.glide,
-                       liveAudio_->pitchBendRange())}))
-    {
-        activePianoVoices_.erase(voiceId);
-        ignoredPianoVoices_.insert(voiceId);
-        return result;
-    }
-    if ((!start || action.slide != 64)
-        && ! send({host::HostMidiCommand::Kind::Slide,
-                   voiceId, action.note, action.slide}))
-    {
-        activePianoVoices_.erase(voiceId);
-        ignoredPianoVoices_.insert(voiceId);
-        return result;
-    }
+    };
+    if (! send({host::HostMidiCommand::Kind::Pressure,
+                voiceId, action.note, action.press}))
+        return abandon();
+    if (! send({host::HostMidiCommand::Kind::PitchBend,
+                voiceId, action.note,
+                pitchBendValue(
+                    action.glide,
+                    liveAudio_->pitchBendRange())}))
+        return abandon();
+    if (! send({host::HostMidiCommand::Kind::Slide,
+                voiceId, action.note, action.slide}))
+        return abandon();
     result.accepted = true;
     return result;
 }

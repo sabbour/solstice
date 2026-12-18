@@ -185,14 +185,15 @@ editor::CommitResult PluginEditorEngine::setPerformance (
 int PluginEditorEngine::allocateChannel() const
 {
     const auto layout = processor_.mpeLayout();
-    if (layout.mode == PluginMpeMode::Standard)
-        return 1;
-    const auto members = std::clamp (layout.memberChannels, 1, 15);
+    const auto standard = layout.mode == PluginMpeMode::Standard;
+    const auto members = standard ? 16 : std::clamp (layout.memberChannels, 1, 15);
     const auto lower = layout.mode == PluginMpeMode::Lower;
     const auto channelAt = [&] (const int index)
     {
-        return lower ? 2 + index : 15 - index;
+        return standard ? 1 + index : lower ? 2 + index : 15 - index;
     };
+    // The played DAW MIDI tells which channels a DAW note holds. A pitch bend on such a channel bends that note too.
+    drainMidi();
     for (int index = 0; index < members; ++index)
     {
         const auto channel = channelAt (index);
@@ -200,10 +201,14 @@ int PluginEditorEngine::allocateChannel() const
             pianoVoices_.begin(), pianoVoices_.end(),
             [channel] (const auto& voice)
             { return voice.second.first == channel; });
-        if (! used)
+        const auto& daw = velocity_[0][static_cast<std::size_t> (channel - 1)];
+        const auto dawHeld = std::any_of (
+            daw.begin(), daw.end(), [] (const std::uint8_t velocity) { return velocity != 0; });
+        if (! used && ! dawHeld)
             return channel;
     }
-    return channelAt (static_cast<int> (pianoVoices_.size()) % members);
+    // A busy channel would let the new contact bend a held note, so the start has no channel.
+    return 0;
 }
 
 bool PluginEditorEngine::sendLocal (
@@ -236,6 +241,9 @@ editor::CommitResult PluginEditorEngine::pianoGesture (
     const auto channel = found != pianoVoices_.end()
         ? found->second.first
         : allocateChannel();
+    // Without a free channel, the contact stays silent until its release.
+    if (channel == 0)
+        return {};
     const auto status = [channel] (const std::uint8_t kind)
     {
         return static_cast<std::uint8_t> (kind | (channel - 1));
@@ -355,13 +363,6 @@ editor::EngineFeedback PluginEditorEngine::feedback() const
 {
     drainMidi();
     editor::EngineFeedback result;
-    for (const auto& note : released_)
-    {
-        if (result.noteCount == result.notes.size())
-            break;
-        result.notes[result.noteCount++] = note;
-    }
-    released_.clear();
     for (std::size_t owner = 0; owner < velocity_.size(); ++owner)
         for (std::size_t channel = 0;
              channel < velocity_[owner].size();
@@ -386,6 +387,14 @@ editor::EngineFeedback PluginEditorEngine::feedback() const
                 note.slide = channels_[channel].slide;
                 note.active = true;
             }
+    // Held notes come first, so a full array drops an old release and not a sounding note.
+    for (const auto& note : released_)
+    {
+        if (result.noteCount == result.notes.size())
+            break;
+        result.notes[result.noteCount++] = note;
+    }
+    released_.clear();
     return result;
 }
 

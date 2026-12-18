@@ -64,6 +64,10 @@ struct HostMidiCommand
     std::uint64_t voiceId = 0;
     int note = 60;
     int value = 0;
+    // NoteStart sends these values in one group before the note-on, so the synth reads the first Slide as the origin.
+    int startPressure = 0;      // 0 to 127
+    int startPitchBend = 8192;  // 0 to 16383
+    int startSlide = 64;        // 0 to 127
 };
 
 /**

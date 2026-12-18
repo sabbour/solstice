@@ -252,6 +252,76 @@ TEST_CASE ("The plug-in editor sets performance parameters and plays the piano t
     processor.releaseResources();
 }
 
+TEST_CASE ("Each piano contact gets a free member channel and a full zone or a DAW-held channel leaves the contact silent")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    juce::AudioBuffer<float> output (2, 256);
+    // Returns the channels of the local notes that sound after one block.
+    const auto localChannels = [&output] (Processor& processor, solstice::editor::EditorEngine& engine,
+                                          juce::MidiBuffer daw = {})
+    {
+        processor.processBlock (output, daw);
+        std::vector<int> channels;
+        const auto feedback = engine.feedback();
+        for (std::size_t index = 0; index < feedback.noteCount; ++index)
+            if (feedback.notes[index].active && feedback.notes[index].local)
+                channels.push_back (feedback.notes[index].channel);
+        std::sort (channels.begin(), channels.end());
+        return channels;
+    };
+    const auto gesture = [] (int pointer, int note, solstice::ui::PianoGesturePhase phase)
+    {
+        solstice::ui::PianoGestureAction action;
+        action.phase = phase;
+        action.pointer = pointer;
+        action.note = note;
+        action.strike = 90;
+        return action;
+    };
+    using Phase = solstice::ui::PianoGesturePhase;
+
+    for (const auto mode : { solstice::plugin::PluginMpeMode::Lower, solstice::plugin::PluginMpeMode::Upper })
+    {
+        CAPTURE (static_cast<int> (mode));
+        const auto member = mode == solstice::plugin::PluginMpeMode::Lower ? 2 : 15;
+        Processor processor;
+        processor.prepareToPlay (48000.0, 256);
+        processor.setMpeLayout ({mode, 1});
+        auto window = openWindow (processor);
+        auto* parts = processor.editorController().parts();
+        REQUIRE (parts != nullptr);
+        auto& engine = parts->engine;
+        REQUIRE (engine.pianoReady());
+
+        // One member: the second contact stays silent through the first release.
+        CHECK (engine.pianoGesture (gesture (1, 60, Phase::Start)).ok());
+        CHECK (localChannels (processor, engine) == std::vector<int> {member});
+        CHECK (engine.pianoGesture (gesture (2, 64, Phase::Start)).ok());
+        CHECK (engine.pianoGesture (gesture (2, 64, Phase::Update)).ok());
+        CHECK (localChannels (processor, engine) == std::vector<int> {member});
+        CHECK (engine.pianoGesture (gesture (1, 60, Phase::End)).ok());
+        CHECK (engine.pianoGesture (gesture (2, 64, Phase::End)).ok());
+        CHECK (localChannels (processor, engine).empty());
+
+        // A fresh touch reuses the free member.
+        CHECK (engine.pianoGesture (gesture (3, 67, Phase::Start)).ok());
+        CHECK (localChannels (processor, engine) == std::vector<int> {member});
+        CHECK (engine.pianoGesture (gesture (3, 67, Phase::End)).ok());
+        CHECK (localChannels (processor, engine).empty());
+
+        // A DAW note holds the only member, so a local contact must not bend it.
+        juce::MidiBuffer daw;
+        daw.addEvent (juce::MidiMessage::noteOn (member, 48, static_cast<juce::uint8> (100)), 0);
+        CHECK (localChannels (processor, engine, daw).empty());
+        CHECK (engine.pianoGesture (gesture (4, 60, Phase::Start)).ok());
+        CHECK (localChannels (processor, engine).empty());
+        CHECK (engine.pianoGesture (gesture (4, 60, Phase::End)).ok());
+
+        window.reset();
+        processor.releaseResources();
+    }
+}
+
 TEST_CASE ("Closing the plug-in window during a drag and a held key ends the gesture and releases the note once")
 {
     struct GestureCounter final : juce::AudioProcessorListener

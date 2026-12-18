@@ -235,7 +235,11 @@ HostMidiCommandResult HostMidiRouter::send (
     {
         if (! validMidi7Bit (command.note)
             || ! validMidi7Bit (command.value)
-            || command.value == 0)
+            || command.value == 0
+            || ! validMidi7Bit (command.startPressure)
+            || ! validMidi7Bit (command.startSlide)
+            || command.startPitchBend < 0
+            || command.startPitchBend > 16383)
         {
             result.error = "Local MIDI note or strike velocity is invalid.";
             return result;
@@ -276,6 +280,9 @@ HostMidiCommandResult HostMidiRouter::send (
         feedback.channel = channel;
         feedback.note = command.note;
         feedback.strikeVelocity = command.value;
+        feedback.pressure = command.startPressure;
+        feedback.pitchBend = command.startPitchBend;
+        feedback.slide = command.startSlide;
         feedback.active = true;
         feedback.local = true;
         impl->removeReleased();
@@ -292,11 +299,11 @@ HostMidiCommandResult HostMidiRouter::send (
         }
 
         stamp (result.messages,
-               juce::MidiMessage::pitchWheel (channel, 8192));
+               juce::MidiMessage::pitchWheel (channel, command.startPitchBend));
         stamp (result.messages,
-               juce::MidiMessage::channelPressureChange (channel, 0));
+               juce::MidiMessage::channelPressureChange (channel, command.startPressure));
         stamp (result.messages,
-               juce::MidiMessage::controllerEvent (channel, 74, 64));
+               juce::MidiMessage::controllerEvent (channel, 74, command.startSlide));
         stamp (result.messages,
                juce::MidiMessage::noteOn (channel, command.note,
                                          static_cast<juce::uint8> (
