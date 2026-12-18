@@ -77,7 +77,7 @@ public:
     LocalAssetResolver& operator=(LocalAssetResolver&&) = delete;
 
     /**
-     * Returns the built-in sine table or an owned immutable file table for id.
+     * Returns a named or legacy numeric built-in table, or an owned immutable file table for id.
      * A missing, changed, or invalid file returns null.
      * Call this off the audio thread. Allocation and decoder exceptions propagate.
      */

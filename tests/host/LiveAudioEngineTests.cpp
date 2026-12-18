@@ -256,6 +256,7 @@ public:
         REQUIRE(documents.status.ok);
         path = documents.path / "ROLI" / "Soundpacks"
             / "SolsticeHostRetryRegression"
+            / "Equator2" / "Samples"
             / "Synthetic.equatorwavetable";
         std::error_code error;
         std::filesystem::remove_all(path.parent_path(), error);

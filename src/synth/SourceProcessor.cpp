@@ -340,6 +340,7 @@ public:
         float pan = 0.0F;
         float wavetablePulseWidth = 0.25F;
         float wavetableDetune = 0.0F;
+        float noiseWidth = 0.0F;
         float granularRate = 0.0F;
         float granularSize = 0.0F;
         float granularPosition = 0.0F;
@@ -590,6 +591,7 @@ public:
                 if (! voice.active)
                     continue;
 
+                voice.noiseWidth = config.noiseWidth;
                 const double envelope = advanceEnvelope (voice);
                 const double voiceLevel = ampEnvelopeLevel (voice);
                 const auto frame = renderFilteredVoice (voice, envelope > 0.0, static_cast<float> (envelope * voiceLevel));
@@ -791,6 +793,11 @@ public:
                                  0, 0, values, config.wavetableDetune,
                                  0.0F, level),
                     0.0F, 1.0F);
+                voice.wavetablePulseWidth = std::clamp (
+                    routedValue (RuntimeModulationDestination::WavetablePulseWidth,
+                                 0, 0, values, config.wavetablePulseWidth,
+                                 0.0F, level),
+                    0.0F, 1.0F);
                 voice.sourceOffset =
                     routedValue (RuntimeModulationDestination::WavetablePosition,
                                  0, 0, values, config.wavetablePosition,
@@ -853,6 +860,14 @@ public:
                     routedValue (RuntimeModulationDestination::GranularTilt,
                                  0, 0, values, config.grainTilt, 0.0F, level)
                     - config.grainTilt + continuousSourceOffset;
+            }
+            else if (config.source == SourceType::Noise)
+            {
+                voice.noiseWidth = std::clamp (
+                    routedValue (RuntimeModulationDestination::SourceNoiseWidth,
+                                 0, 0, values, config.noiseWidth,
+                                 0.0F, level),
+                    0.0F, 1.0F);
             }
             updateVoicePitch (voice);
             for (std::size_t send = 0; send < voice.sourceSendValues.size(); ++send)
@@ -1917,6 +1932,7 @@ private:
                 destination == RuntimeModulationDestination::SourceLevel
                 || destination == RuntimeModulationDestination::SourceFine
                 || destination == RuntimeModulationDestination::SourcePan
+                || destination == RuntimeModulationDestination::SourceNoiseWidth
                 || destination == RuntimeModulationDestination::SourceSend
                 || destination == RuntimeModulationDestination::SourceFilterCutoff
                 || destination == RuntimeModulationDestination::SourceFilterResonance
@@ -2626,10 +2642,11 @@ private:
         return std::abs (uniform) > threshold ? uniform * crackleGain : 0.0F;
     }
 
-    StereoFrame projectNoise (float left, float right) const noexcept
+    StereoFrame projectNoise (
+        float left, float right, float width) const noexcept
     {
         const auto mono = (left + right) * inverseSqrt2;
-        return {interpolate (mono, left, config.noiseWidth), interpolate (mono, right, config.noiseWidth)};
+        return {interpolate (mono, left, width), interpolate (mono, right, width)};
     }
 
     StereoFrame renderPinkNoise (Voice& voice) const noexcept
@@ -2649,10 +2666,12 @@ private:
         const auto right = pinkSample (1.07F * second - 0.7F * lowRight + common, voice.rightNoise);
         const auto threshold = pinkGateMaximum * (1.0F - config.noiseDensity);
         return projectNoise (std::abs (left) > threshold ? left : 0.0F,
-                             std::abs (right) > threshold ? right : 0.0F);
+                             std::abs(right) > threshold ? right : 0.0F,
+                             voice.noiseWidth);
     }
 
-    StereoFrame renderWhiteNoise (std::uint32_t& seed) const noexcept
+    StereoFrame renderWhiteNoise (
+        std::uint32_t& seed, float width) const noexcept
     {
         auto left = noiseSample (seed);
         auto right = noiseSample (seed);
@@ -2663,7 +2682,7 @@ private:
             if (std::abs (right) <= whiteNoiseThreshold)
                 right = 0.0F;
         }
-        const auto output = projectNoise (left, right);
+        const auto output = projectNoise (left, right, width);
         return {output.left * whiteNoiseGain, output.right * whiteNoiseGain};
     }
 
@@ -2835,14 +2854,14 @@ private:
             if (! audible)
                 return {};
             if (config.noiseType == NoiseType::White)
-                return renderWhiteNoise (voice.noiseState);
+                return renderWhiteNoise (voice.noiseState, voice.noiseWidth);
             if (config.noiseType == NoiseType::Pink)
                 return renderPinkNoise (voice);
             if (voice.crackleFrames++ < crackleStartupFrames)
                 return {};
             const auto left = renderCrackle (voice.noiseState);
             const auto right = renderCrackle (voice.noiseState);
-            return projectNoise (left, right);
+            return projectNoise (left, right, voice.noiseWidth);
         }
         case SourceType::WavetableAsset:
             return renderWavetable (voice, audible);

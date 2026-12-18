@@ -32,6 +32,8 @@ inline std::shared_ptr<const preset::PresetDocument> sessionDocument(
         return parsed.document;
     if (preset::playable(*parsed.document))
     {
+        if (preset::isEquator1Version(parsed.document->version().value))
+            return parsed.document;
         auto upgraded = preset::upgradeTo2011(*parsed.document);
         if (upgraded.valid())
             return upgraded.document;

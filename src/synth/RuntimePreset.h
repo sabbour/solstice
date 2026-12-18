@@ -102,6 +102,7 @@ struct RuntimePreset
     std::array<FilterConfig, 2> filters;
     std::array<std::array<float, 3>, 2> filterSends {};
     std::array<std::array<float, 3>, 2> filterSendValues {};
+    std::array<float, 2> filterInputGains {};
     FilterRouting filterRouting = FilterRouting::Parallel;
     std::array<float, 3> outputGains {};
     std::array<float, 3> outputValues {};
@@ -191,8 +192,9 @@ struct RuntimePresetResult
 };
 
 /**
- * Compiles one preset on the control thread. It reads no files. An older format
- * that preset::upgradeTo2011 supports compiles from its 2.0.11 copy. Other formats give InvalidDocument.
+ * Compiles one preset on the control thread. It reads no files. Supported
+ * Equator 1 formats translate in memory. Equator2 formats supported by
+ * preset::upgradeTo2011 compile from their 2.0.11 copy. Other formats give InvalidDocument.
  * The compiler applies mute and solo before it resolves assets on audible paths.
  * If compilation reports an error, the result has no runtime preset.
  * Allocation and resolver exceptions propagate.
@@ -330,6 +332,7 @@ private:
     std::array<std::array<float, 5>, 6> sourceSendValues {};
     std::array<std::array<float, 3>, 2> filterSends;
     std::array<std::array<float, 3>, 2> filterSendValues;
+    std::array<float, 2> filterInputGains;
     FilterRouting filterRouting;
     SourceOutputModulation outputModulation;
     WeightedCurve envelope2Attack;

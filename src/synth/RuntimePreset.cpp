@@ -24,7 +24,7 @@ constexpr std::array<double, 17> multiModSyncBeats {
     1.0 / 24.0, 1.0 / 16.0, 1.0 / 12.0, 1.0 / 8.0, 1.0 / 6.0,
     1.0 / 4.0, 1.0 / 3.0, 1.0 / 2.0, 2.0 / 3.0, 1.0, 1.5, 2.0};
 
-using Parameters = std::unordered_map<std::string_view, std::string_view>;
+using Parameters = std::unordered_map<std::string, std::string>;
 
 // A compile on one thread records the parameter IDs that it reads in each open log.
 struct ParameterReadLog
@@ -158,12 +158,378 @@ ModulationCurveResult compileStoredCurve (
 double number (const Parameters& parameters, const std::string& name, double fallback = 0.0)
 {
     const auto entry = parameters.find (name);
+    const auto token = entry == parameters.end()
+        ? std::string_view {} : std::string_view (entry->second);
     if (parameterReads != nullptr)
-        recordRead (name, entry == parameters.end() ? nullptr : &entry->second);
+        recordRead (name, entry == parameters.end() ? nullptr : &token);
     if (entry == parameters.end())
         return fallback;
-    const auto token = entry->second;
     return preset::parseStoredNumber (token).value_or (fallback);
+}
+
+void copyLegacy (
+    const Parameters& legacy, Parameters& parameters,
+    const std::string& target, const std::string& source,
+    const std::string* fallback = nullptr)
+{
+    const auto found = legacy.find (source);
+    if (found != legacy.end())
+        parameters[target] = found->second;
+    else if (fallback != nullptr)
+        parameters[target] = *fallback;
+}
+
+Parameters legacyParameters (const preset::PresetDocument& document)
+{
+    Parameters legacy;
+    for (const auto& parameter : document.parameters())
+        legacy.emplace (parameter.id, parameter.value.value);
+
+    Parameters parameters;
+    const auto copy = [&] (
+        const std::string& target, const std::string& source,
+        const char* fallback = nullptr)
+    {
+        const std::string fallbackText = fallback == nullptr ? "" : fallback;
+        copyLegacy (legacy, parameters, target, source,
+                    fallback == nullptr ? nullptr : &fallbackText);
+    };
+    copy ("Preset Level", "PresetLevel", "0.6615158319473267");
+    copy ("Octave Shift", "Octave Shift", "0");
+    copy ("Transpose", "Transpose", "0");
+    copy ("Fine Tune", "Fine Tune", "0");
+    copy ("Filter Routing Type", "Filter Block Configuration", "0");
+    copy ("Slide Absolute To Relative Mode Enabled",
+          "Slide Absolute To Relative Mode Enabled", "1");
+    parameters["Effects Bypass"] = "0";
+    parameters["Effect Routing Type"] = "1";
+    parameters["Effect Routing Feedback"] = "0";
+
+    for (std::size_t macro = 0; macro < 5; ++macro)
+    {
+        const auto found = std::find_if (
+            document.legacyMacroValues().begin(),
+            document.legacyMacroValues().end(),
+            [macro] (const preset::LegacyMacroValue& value)
+            { return value.index == macro; });
+        parameters["Macro " + std::to_string (macro + 1)] =
+            found == document.legacyMacroValues().end()
+                ? "0" : found->value.value;
+    }
+
+    constexpr std::array<std::string_view, 3> buses {"FX 1", "FX 2", "Dry"};
+    static constexpr std::array<std::string_view, 6> legacyPrefixes {
+        "OSC 1", "OSC 2", "OSC 3", "Sampler 1", "Sampler 2", "Noise"};
+    for (std::size_t source = 0; source < legacyPrefixes.size(); ++source)
+    {
+        const auto target = "Source " + std::to_string (source + 1) + " ";
+        const auto prefix = std::string (legacyPrefixes[source]);
+        parameters[target + "Type"] = source < 3 ? "0" : source < 5 ? "1" : "2";
+        copy (target + "Enabled", prefix + "Enabled", "0");
+        copy (target + "Level", prefix + "Level",
+              source == 0 ? "0.659695" : "0.661516");
+        copy (target + "Pan", prefix + "Pan", "0");
+        if (source < 5)
+        {
+            copy (target + "Coarse", prefix + "Coarse", "0");
+            copy (target + "Fine", prefix + "Fine", "0");
+        }
+        copy (target + "to Filter 1 Mixer Gain", prefix + "Filter 1", "0");
+        copy (target + "to Filter 2 Mixer Gain", prefix + "Filter 2", "0");
+        copy (target + "to " + std::string (buses[0]) + " Mixer Gain",
+              prefix + "FX", "0");
+        copy (target + "to " + std::string (buses[1]) + " Mixer Gain",
+              prefix + "Reverb", "0");
+        copy (target + "to " + std::string (buses[2]) + " Mixer Gain",
+              prefix + "Dry", "0");
+        if (source < 3)
+        {
+            copy (target + "Wavetable Pulse Width",
+                  prefix + "PulseWidth", "0.5");
+            parameters[target + "Legacy Pulse Width"] = "1";
+        }
+        else if (source < 5)
+            copy (target + "Sampler Start Offset", prefix + "Offset", "0");
+        else
+        {
+            copy (target + "Noise Type", prefix + "Waveform", "1");
+            copy (target + "Noise Width", prefix + "Width", "0.5");
+        }
+        parameters[target + "Pitch Keytracking Enabled"] = "1";
+    }
+
+    for (std::size_t filter = 0; filter < 2; ++filter)
+    {
+        const auto numberText = std::to_string (filter + 1);
+        const auto old = "Filter " + numberText;
+        const auto current = "Filter " + numberText + " ";
+        copy (current + "Type", old + "Type", "0");
+        copy (current + "Enabled", old + "Enabled", "0");
+        copy (current + "Cutoff", old + "CutOff", "0.591397849462366");
+        copy (current + "Resonance", old + "Resonance", "0.1");
+        copy (current + "Comb Delay", old + "CombDelay", "0.5");
+        copy (current + "Comb Mix", old + "CombMix", "0");
+        copy (current + "Comb Feedback", old + "CombFeedback", "0");
+        copy ("Input " + numberText + " to FX 1 Mixer Gain",
+              "Input " + numberText + " to FX", "0");
+        copy ("Input " + numberText + " to FX 2 Mixer Gain",
+              "Input " + numberText + " to Reverb", "0");
+        copy ("Input " + numberText + " to Dry Mixer Gain",
+              "Input " + numberText + " to Dry", "0");
+        copy ("Input " + numberText + " to Output",
+              "Input " + numberText + " to Output", "0");
+    }
+    copy ("Output to FX 1 Mixer Gain", "Output gain to FX", "0");
+    copy ("Output to FX 2 Mixer Gain", "Output gain to Reverb", "0");
+    copy ("Output to Dry Mixer Gain", "Output gain to Dry", "1");
+
+    constexpr std::array<std::string_view, 3> sourceFilters {
+        "Sampler Filter 1", "Sampler Filter 2", "Noise Filter"};
+    for (std::size_t filter = 0; filter < sourceFilters.size(); ++filter)
+    {
+        const auto old = std::string (sourceFilters[filter]);
+        const auto current = "Source " + std::to_string (filter + 4) + " Filter ";
+        copy (current + "Type", old + "Type", "0");
+        copy (current + "Enabled", old + "Enabled", "0");
+        copy (current + "Cutoff", old + "CutOff", "0.591397849462366");
+        copy (current + "Resonance", old + "Resonance", "0.1");
+        copy (current + "Comb Delay", old + "CombDelay", "0.5");
+        copy (current + "Comb Mix", old + "CombMix", "0");
+        copy (current + "Comb Feedback", old + "CombFeedback", "0");
+    }
+
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 12> envelopeFields {{
+        {"Attack", "Attack"}, {"Decay", "Decay"}, {"Sustain", "Sustain"},
+        {"Release", "Release"}, {"Level", "Level"},
+        {"Attack Slope", "Attack Slope"}, {"Decay Slope", "Decay Slope"},
+        {"Release Slope", "Release Slope"}, {"Repeat Type", "RepeatType"},
+        {"Pluck Off Level", "PluckOffLevel"},
+        {"Pluck Off Width", "PluckOffWidth"},
+        {"BPM Sync Enabled", "BPM Sync Enabled"}}};
+    for (std::size_t envelope = 0; envelope < 5; ++envelope)
+    {
+        const auto old = envelope == 0
+            ? std::string {"Amp Envelope"}
+            : "Envelope " + std::to_string (envelope + 1);
+        const auto current = envelope == 0 ? old + " " : old + " ";
+        for (const auto& [target, source] : envelopeFields)
+            copy (current + std::string (target),
+                  old + std::string (source));
+        if (parameters.find (current + "Attack Slope") == parameters.end())
+            parameters[current + "Attack Slope"] = "0";
+        if (parameters.find (current + "Decay Slope") == parameters.end())
+            parameters[current + "Decay Slope"] = "0";
+        if (parameters.find (current + "Release Slope") == parameters.end())
+            parameters[current + "Release Slope"] = "0";
+        if (parameters.find (current + "Repeat Type") == parameters.end())
+            parameters[current + "Repeat Type"] = "0";
+        if (parameters.find (current + "BPM Sync Enabled") == parameters.end())
+            parameters[current + "BPM Sync Enabled"] = "0";
+    }
+
+    for (std::size_t lfo = 1; lfo <= 2; ++lfo)
+    {
+        const auto old = "LFO " + std::to_string (lfo);
+        const auto current = old + " ";
+        copy (current + "Wave Shape", old + "WaveShape", "0");
+        copy (current + "Trigger", old + "Trigger", "1");
+        copy (current + "BPM Sync Enabled", old + "BPM Sync Enabled", "0");
+        copy (current + "Polarity", old + "Polarity", "0");
+        copy (current + "Frequency", old + "Frequency", "0.1");
+        copy (current + "Fade", old + "Fade", "0");
+        copy (current + "Level", old + "Level", "1");
+    }
+
+    for (std::size_t slot = 0; slot < 12; ++slot)
+    {
+        parameters["Effect " + std::to_string (slot + 1) + " Type"] = "0";
+        parameters["Effect " + std::to_string (slot + 1) + " Enabled"] = "0";
+    }
+    const auto enable = [&] (
+        std::size_t slot, int type, std::string_view switchId)
+    {
+        parameters["Effect " + std::to_string (slot) + " Type"] =
+            std::to_string (type);
+        copy ("Effect " + std::to_string (slot) + " Enabled",
+              std::string (switchId), "0");
+    };
+    enable (1, 1, "BitcrusherEnabled");
+    copy ("Effect 1 Bitcrusher Drive", "Bitcrusher Drive");
+    copy ("Effect 1 Bitcrusher Crush", "Bitcrusher Crush");
+    copy ("Effect 1 Bitcrusher Reduce", "Bitcrusher Reduce");
+    copy ("Effect 1 Bitcrusher Tone", "Bitcrusher Tone");
+    copy ("Effect 1 Bitcrusher Dry / Wet", "Bitcrusher Blend");
+    copy ("Effect 1 Bitcrusher Level", "Bitcrusher Level");
+    enable (2, 2, "DistortionEnabled");
+    copy ("Effect 2 Simple Distortion Drive", "Distortion Drive");
+    copy ("Effect 2 Simple Distortion Bass", "Distortion Bass");
+    copy ("Effect 2 Simple Distortion Tone", "Distortion Tone");
+    copy ("Effect 2 Simple Distortion Fuzz", "Distortion Fuzz");
+    copy ("Effect 2 Simple Distortion Bite", "Distortion Bite");
+    copy ("Effect 2 Simple Distortion Dry / Wet", "Distortion Blend");
+    copy ("Effect 2 Simple Distortion Level", "Distortion Level");
+    enable (3, 3, "EQEnabled");
+    for (std::size_t band = 1; band <= 5; ++band)
+    {
+        const auto numberText = std::to_string (band);
+        if (band <= 3)
+        {
+            const auto correct = "EQ Frequency " + numberText;
+            const auto misspelled = "EQ Frequecny " + numberText;
+            copy ("Effect 3 EQ Frequency " + numberText,
+                  legacy.find (correct) != legacy.end() ? correct : misspelled);
+        }
+        else
+            copy ("Effect 3 EQ Frequency " + numberText, "EQ Frequency " + numberText);
+        copy ("Effect 3 EQ Gain " + numberText, "EQ Gain " + numberText);
+        copy ("Effect 3 EQ Q " + numberText, "EQ Q " + numberText);
+    }
+    enable (4, 4, "ChorusEnabled");
+    copy ("Effect 4 Chorus Speed", "Chorus Speed");
+    copy ("Effect 4 Chorus Dry / Wet", "Chorus Amount");
+    copy ("Effect 4 Chorus Stereo Width", "Chorus Width");
+    copy ("Effect 4 Chorus Depth", "Chorus Depth");
+    enable (5, 5, "DelayEnabled");
+    copy ("Effect 5 Delay BPM Sync Enabled", "DelayBPMSyncEnabled", "0");
+    copy ("Effect 5 LR Delay Link Enabled", "LRLinkEnabled", "1");
+    copy ("Effect 5 Delay Left Length", "DelayLeft");
+    copy ("Effect 5 Delay Right Length", "DelayRight");
+    copy ("Effect 5 Simple Delay Left Feedback", "FeedbackLeft");
+    copy ("Effect 5 Simple Delay Right Feedback", "FeedbackRight");
+    copy ("Effect 5 Simple Delay Left Wet", "LevelLeft");
+    copy ("Effect 5 Simple Delay Right Wet", "LevelRight");
+    parameters["Effect 5 Legacy Stereo Channels"] = "1";
+    enable (7, 8, "ReverbEnabled");
+    copy ("Effect 7 Room Reverb Dry / Wet", "Reverb Wet");
+    copy ("Effect 7 Room Reverb Delay", "Reverb Pre Delay");
+    copy ("Effect 7 Room Reverb Damping", "Reverb Damping");
+    copy ("Effect 7 Room Reverb Size", "Reverb Size");
+    return parameters;
+}
+
+std::string legacyRouteDestination (std::string_view destination)
+{
+    if (destination == "No Modulation:0")
+        return std::string (destination);
+
+    const auto split = destination.rfind (':');
+    if (split == std::string_view::npos)
+        return {};
+    const auto name = destination.substr (0, split);
+    const auto suffix = destination.substr (split);
+    const auto index = suffix.size() == 2 && suffix[1] >= '0' && suffix[1] <= '4'
+        ? std::optional<std::size_t> {static_cast<std::size_t> (suffix[1] - '0')}
+        : std::nullopt;
+    if (index)
+    {
+        static constexpr std::array<std::pair<std::string_view, std::size_t>, 5> oscillator {{
+            {"Oscillator Level", 0}, {"Oscillator Coarse", 1},
+            {"Oscillator Fine", 2}, {"Oscillator Pan", 3},
+            {"Oscillator Pulse Width", 5}}};
+        for (const auto& [oldName, parameter] : oscillator)
+            if (name == oldName && *index < 3)
+                return "Source " + std::to_string (*index + 1)
+                    + ":" + std::to_string (parameter);
+        static constexpr std::array<std::pair<std::string_view, std::size_t>, 4> sampler {{
+            {"Sampler Level", 0}, {"Sampler Coarse", 1},
+            {"Sampler Fine", 2}, {"Sampler Pan", 3}}};
+        for (const auto& [oldName, parameter] : sampler)
+            if (name == oldName && *index < 2)
+                return "Source " + std::to_string (*index + 4)
+                    + ":" + std::to_string (parameter);
+    }
+    if (name == "Noise Level")
+        return "Source 6:0";
+    if (name == "Noise Width")
+        return "Source 6:12";
+
+    const auto mixer = [&] (std::string_view oldPrefix, std::size_t count,
+                            std::size_t offset) -> std::optional<std::string>
+    {
+        for (std::size_t slot = 0; slot < count; ++slot)
+            if (name == std::string (oldPrefix) + " " + std::to_string (slot + 1)
+                    + " Mixer Gain")
+                return "Source " + std::to_string (offset + slot + 1)
+                    + " Mixer Gain" + std::string (suffix);
+        return std::nullopt;
+    };
+    if (const auto route = mixer ("Oscillator", 3, 0))
+        return *route;
+    if (const auto route = mixer ("Sampler", 2, 3))
+        return *route;
+    if (name == "Noise Mixer Gain")
+        return "Source 6 Mixer Gain" + std::string (suffix);
+    if (name == "Ring Modulator Mixer Gain")
+        return std::string (destination);
+
+    const auto filterRoute = [&] (std::size_t filter, std::string_view field)
+        -> std::optional<std::string>
+    {
+        const auto target = field == "Cutoff" ? 0 : field == "Resonance" ? 1
+            : field == "Comb Delay" ? 3 : field == "Comb Mix" ? 4
+            : field == "Comb Feedback" ? 5 : 20;
+        if (target == 20)
+            return std::nullopt;
+        return "Filter " + std::to_string (filter) + ":" + std::to_string (target);
+    };
+    for (std::size_t filter = 1; filter <= 2; ++filter)
+        for (const char* field : {"Cutoff", "Resonance", "Comb Delay", "Comb Mix", "Comb Feedback"})
+            if (name == "Filter " + std::to_string (filter) + " " + field)
+                return *filterRoute (filter, field);
+    for (std::size_t filter = 0; index && filter < 2; ++filter)
+        for (const char* field : {"Cutoff", "Resonance", "Comb Delay", "Comb Mix", "Comb Feedback"})
+            if (name == "Sampler Filter " + std::string (field) && *index == filter)
+                return "Source " + std::to_string (filter + 4) + " Filter:"
+                    + std::to_string (filterRoute (1, field)->back() - '0');
+    for (const char* field : {"Cutoff", "Resonance", "Comb Delay", "Comb Mix", "Comb Feedback"})
+        if (name == "Noise Filter " + std::string (field))
+            return "Source 6 Filter:"
+                + std::to_string (filterRoute (1, field)->back() - '0');
+
+    const auto unchanged = [&] (std::string_view prefix)
+    {
+        return name.substr (0, prefix.size()) == prefix;
+    };
+    if (unchanged ("Amp Envelope") || unchanged ("Envelope ")
+        || unchanged ("LFO "))
+        return std::string (destination);
+    if (name == "FM Depth A")
+        return "Source 1:10";
+    if (name == "FM Depth B")
+        return "Source 1:11";
+
+    static constexpr std::array<std::pair<std::string_view, std::size_t>, 6> bitcrusher {{
+        {"Bitcrusher Drive", 0}, {"Bitcrusher Crush", 1}, {"Bitcrusher Reduce", 2},
+        {"Bitcrusher Tone", 3}, {"Bitcrusher Blend", 4}, {"Bitcrusher Level", 5}}};
+    for (const auto& [oldName, parameter] : bitcrusher)
+        if (name == oldName)
+            return "Effect 1:" + std::to_string (parameter);
+    static constexpr std::array<std::pair<std::string_view, std::size_t>, 7> distortion {{
+        {"Distortion Drive", 6}, {"Distortion Bass", 7}, {"Distortion Tone", 8},
+        {"Distortion Fuzz", 9}, {"Distortion Bite", 10},
+        {"Distortion Blend", 11}, {"Distortion Level", 12}}};
+    for (const auto& [oldName, parameter] : distortion)
+        if (name == oldName)
+            return "Effect 2:" + std::to_string (parameter);
+    static constexpr std::array<std::pair<std::string_view, std::size_t>, 4> chorus {{
+        {"Chorus Speed", 14}, {"Chorus Width", 15}, {"Chorus Wet", 16},
+        {"Chorus Depth", 17}}};
+    for (const auto& [oldName, parameter] : chorus)
+        if (name == oldName)
+            return "Effect 4:" + std::to_string (parameter);
+    static constexpr std::array<std::pair<std::string_view, std::size_t>, 6> delay {{
+        {"Delay Time Left", 17}, {"Delay Feedback Left", 18}, {"Delay Level Left", 19},
+        {"Delay Time Right", 20}, {"Delay Feedback Right", 21}, {"Delay Level Right", 22}}};
+    for (const auto& [oldName, parameter] : delay)
+        if (name == oldName)
+            return "Effect 5:" + std::to_string (parameter);
+    static constexpr std::array<std::pair<std::string_view, std::size_t>, 4> reverb {{
+        {"Reverb Wet", 57}, {"Reverb Delay", 58}, {"Reverb Damp", 59},
+        {"Reverb Size", 60}}};
+    for (const auto& [oldName, parameter] : reverb)
+        if (name == oldName)
+            return "Effect 7:" + std::to_string (parameter);
+    return {};
 }
 
 bool hasSolo (const RuntimePreset& preset) noexcept
@@ -377,7 +743,9 @@ bool compileSource (RuntimeSource& source, const Parameters& parameters, std::si
         config.source = SourceType::WavetableAsset;
         config.wavetablePosition = unit ("Wavetable Position", raw ("Oscillator Wavetable Position"));
         config.wavetablePulseWidth = unit ("Wavetable Pulse Width", 0.25);
-        config.wavetablePulse = source.wavetableId == "pulse";
+        config.wavetablePulse = source.wavetableId == "pulse"
+            || (raw ("Legacy Pulse Width") > 0.5
+                && source.wavetableId == "4");
         config.wavetableMorph = raw ("Wavetable Morph", 1.0) > 0.5;
         config.wavetableSymmetry = static_cast<float> (std::clamp (raw ("Wavetable Symmetry"), -1.0, 1.0));
         config.normalizedUnison = unit ("Wavetable Unison");
@@ -855,11 +1223,13 @@ std::optional<float> requiredNumber (
     const Parameters& parameters, const std::string& id)
 {
     const auto entry = parameters.find (id);
+    const auto token = entry == parameters.end()
+        ? std::string_view {} : std::string_view (entry->second);
     if (parameterReads != nullptr)
-        recordRead (id, entry == parameters.end() ? nullptr : &entry->second);
+        recordRead (id, entry == parameters.end() ? nullptr : &token);
     if (entry == parameters.end())
         return std::nullopt;
-    const auto value = preset::parseStoredNumber (entry->second);
+    const auto value = preset::parseStoredNumber (token);
     return value ? std::optional<float> {static_cast<float> (*value)}
                  : std::nullopt;
 }
@@ -1010,11 +1380,13 @@ std::optional<EnvelopeSettings> compileEnvelope (
     {
         const auto name = prefix + field;
         const auto entry = parameters.find (name);
+        const auto token = entry == parameters.end()
+            ? std::string_view {} : std::string_view (entry->second);
         if (parameterReads != nullptr)
-            recordRead (name, entry == parameters.end() ? nullptr : &entry->second);
+            recordRead (name, entry == parameters.end() ? nullptr : &token);
         return entry == parameters.end()
             ? std::optional<double> {fallback}
-            : preset::parseStoredNumber (entry->second);
+            : preset::parseStoredNumber (token);
     };
     const auto repeatValue = value ("Repeat Type");
     const auto syncValue = value ("BPM Sync Enabled");
@@ -1200,7 +1572,9 @@ void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
         if (slot.type == EffectType::SimpleDelay)
         {
             const auto right = setting ("Delay Right Length", 0.25);
-            slot.delay.length = {right, right};
+            const auto left = raw ("Legacy Stereo Channels") > 0.5
+                ? setting ("Delay Left Length", right) : right;
+            slot.delay.length = {left, right};
             slot.delay.link = toggle ("LR Delay Link Enabled", true);
         }
         else if (slot.type == EffectType::ModelDelay)
@@ -1350,8 +1724,14 @@ void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
             {
                 const auto feedback = setting ("Simple Delay Right Feedback", 0.1);
                 const auto wet = setting ("Simple Delay Right Wet", 0.6);
+                const auto legacyStereo = raw ("Legacy Stereo Channels") > 0.5;
                 slot.simpleDelay = {
-                    {feedback, feedback}, {wet, wet}};
+                    {legacyStereo
+                         ? setting ("Simple Delay Left Feedback", feedback)
+                         : feedback, feedback},
+                    {legacyStereo
+                         ? setting ("Simple Delay Left Wet", wet)
+                         : wet, wet}};
                 break;
             }
             case EffectType::ModelDelay:
@@ -1764,6 +2144,7 @@ bool compileModulationOrder (
 static RuntimePresetResult compileParameters (const preset::PresetDocument& document,
                                        const Parameters& parameters, const AssetResolver* assets)
 {
+    const bool legacy = preset::isEquator1Version (document.version().value);
     RuntimePreset runtime;
     std::uint64_t presetIdentity = 14695981039346656037ULL;
     hashText (presetIdentity, document.uuid().value);
@@ -1781,6 +2162,17 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
     for (const auto& instrument : document.samplerInstruments())
         if (instrument.source < runtime.sources.size())
             runtime.sources[instrument.source].instrumentId = instrument.uuid.value;
+    if (legacy)
+        for (std::size_t oscillator = 0; oscillator < 3; ++oscillator)
+        {
+            const auto id = "OSC " + std::to_string (oscillator + 1) + "Waveform";
+            const auto found = std::find_if (
+                document.parameters().begin(), document.parameters().end(),
+                [&id] (const preset::ParameterRecord& parameter)
+                { return parameter.id == id; });
+            if (found != document.parameters().end())
+                runtime.sources[oscillator].wavetableId = found->value.value;
+        }
 
     for (std::size_t i = 0; i < runtime.filterSends.size(); ++i)
     {
@@ -1795,6 +2187,10 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             runtime.filterSends[i][output] = mixerGain (
                 runtime.filterSendValues[i][output]);
         }
+        runtime.filterInputGains[i] = mixerGain (static_cast<float> (
+            std::clamp (number (
+                parameters, "Input " + std::to_string (i + 1)
+                    + " to Output"), 0.0, 1.0)));
     }
 
     const auto tuning = [&] (const char* field, double limit)
@@ -1904,7 +2300,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                         == SourceType::Granular
                     && ! runtime.sources[*target].config.updateGrainPitch;
             });
-    std::set<std::pair<std::string_view, std::string_view>> routes;
+    std::set<std::pair<std::string, std::string>> routes;
     std::array<bool, 4> keytrackingCompiled {};
     std::array<bool, 2> multiModCompiled {};
     std::array<bool, 4> envelopeCompiled {};
@@ -1914,7 +2310,21 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
          route < document.connections().size() && route < runtime.modulationRoutes.size();
          ++route)
     {
-        const auto& connection = document.connections()[route];
+        const auto& original = document.connections()[route];
+        auto connection = original;
+        if (legacy)
+        {
+            if (connection.source == "No Modulation:0"
+                || connection.destination == "No Modulation:0")
+                continue;
+            connection.destination = legacyRouteDestination (connection.destination);
+            if (connection.destination.empty())
+            {
+                result.diagnostics.push_back ({
+                    RuntimePresetError::UnsupportedRoute, 0, {}, 0, route + 1, "dest"});
+                continue;
+            }
+        }
         RuntimeModulationSource source {};
         RuntimeModulationDestination destination {};
         std::size_t sourceTarget = 0;
@@ -2051,6 +2461,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         const auto wavetableDetune = slotDestination (connection.destination, ":8");
         const auto sourceFmAmount1 = slotDestination (connection.destination, ":10");
         const auto sourceFmAmount2 = slotDestination (connection.destination, ":11");
+        const auto sourceWidth = slotDestination (connection.destination, ":12");
         const auto granularPosition = slotDestination (connection.destination, ":16");
         const auto granularShape = slotDestination (connection.destination, ":19");
         const auto granularStartRandom = slotDestination (connection.destination, ":21");
@@ -2533,6 +2944,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                      || granularStartRandom || granularStereoWidth
                      || granularSamplerIndex || granularDirection
                      || sampleStart
+                     || sourceWidth
                      || wavetableDetune
                      || (gestureInput && (sourceFmAmount1 || sourceFmAmount2))
                      || wavetable
@@ -2678,6 +3090,11 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                                          : RuntimeModulationDestination::SourcePan;
                 target = sourceFine.value_or (sourcePan.value_or (0));
             }
+            else if (sourceWidth)
+            {
+                destination = RuntimeModulationDestination::SourceNoiseWidth;
+                target = *sourceWidth;
+            }
             else if (wavetableDetune)
             {
                 destination = RuntimeModulationDestination::WavetableDetune;
@@ -2792,7 +3209,25 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                     RuntimePresetError::DuplicateRoute, 0, {}, 0, route + 1});
             continue;
         }
-        const auto curve = compileStoredCurve (connection.nodes, 0.0F, 1.0F);
+        auto curve = compileStoredCurve (connection.nodes, 0.0F, 1.0F);
+        if (legacy && connection.nodes.empty())
+        {
+            const auto mapping = connection.mapping
+                ? preset::parseStoredNumber (connection.mapping->value)
+                : std::optional<double> {0.0};
+            if (! mapping || *mapping < -1.0 || *mapping > 1.0)
+            {
+                curve = {{}, ModulationCurveError::UnsupportedCoefficient};
+            }
+            else
+            {
+                const std::array<ModulationCurveInput, 2> points {{
+                    {0.0F, 0.0F, static_cast<float> (*mapping)},
+                    {1.0F, 1.0F, 0.0F}}};
+                curve = compileModulationCurve (
+                    points.data(), points.size(), 0.0F, 1.0F);
+            }
+        }
         if (! weight || ! curve.valid()
             || *weight < -std::numeric_limits<float>::max()
             || *weight > std::numeric_limits<float>::max()
@@ -3059,6 +3494,28 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
 
 RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document, const AssetResolver& assets)
 {
+    if (preset::isEquator1Version (document.version().value))
+    {
+        if (! preset::playable (document))
+            return {std::nullopt, {{RuntimePresetError::InvalidDocument, 0, {}}}};
+        for (const auto& diagnostic : document.diagnostics())
+            if (diagnostic.code != "invalid-version")
+                return {std::nullopt, {{
+                    RuntimePresetError::InvalidDocument, 0, {}, 0, 0,
+                    diagnostic.message}}};
+        const bool legacySound = std::any_of (
+            document.parameters().begin(), document.parameters().end(),
+            [] (const preset::ParameterRecord& parameter)
+            {
+                return parameter.id.compare (0, 4, "OSC ") == 0
+                    || parameter.id.compare (0, 8, "Sampler ") == 0
+                    || parameter.id.compare (0, 5, "Noise") == 0;
+            });
+        if (! legacySound)
+            return {std::nullopt, {{RuntimePresetError::InvalidDocument, 0, {}}}};
+        return compileParameters (
+            document, legacyParameters (document), &assets);
+    }
     if (! document.valid())
     {
         // Most factory presets use an older format. The compiler reads the same 2.0.11 copy that Save As writes.
@@ -3086,6 +3543,8 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
 
 std::vector<std::string> runtimePresetParameterIds (const preset::PresetDocument& document)
 {
+    if (preset::isEquator1Version (document.version().value))
+        return {};
     if (! document.valid())
         return {};
 
@@ -3099,7 +3558,7 @@ std::vector<std::string> runtimePresetParameterIds (const preset::PresetDocument
     Parameters parameters;
     for (const auto& parameter : document.parameters())
         parameters.emplace (parameter.id, parameter.value.value);
-    // The map keys borrow these strings. Set nodes do not move when the set grows.
+    // The map owns translated and current parameter text for compile-time probes.
     std::set<std::string> found;
     const auto compile = [&]
     {
@@ -3113,15 +3572,16 @@ std::vector<std::string> runtimePresetParameterIds (const preset::PresetDocument
     // Sets one value for a compile, then restores the document value.
     const auto withValue = [&] (std::string_view name, std::string_view value, const auto& action)
     {
-        const auto entry = parameters.find (name);
-        const auto previous = entry == parameters.end() ? std::optional<std::string_view> {}
-                                                         : std::optional<std::string_view> {entry->second};
-        parameters[name] = value;
+        const auto key = std::string (name);
+        const auto entry = parameters.find (key);
+        const auto previous = entry == parameters.end() ? std::optional<std::string> {}
+                                                         : std::optional<std::string> {entry->second};
+        parameters[key] = std::string (value);
         action();
         if (previous)
-            parameters[name] = *previous;
+            parameters[key] = *previous;
         else
-            parameters.erase (name);
+            parameters.erase (key);
     };
 
     // Each type and switch selects other settings, so try every type with all switches off, then on.
@@ -3141,13 +3601,14 @@ std::vector<std::string> runtimePresetParameterIds (const preset::PresetDocument
                 else if (endsWith (name, " Type"))
                     types.push_back (name);
             }
-            std::vector<std::optional<std::string_view>> saved;
+            std::vector<std::optional<std::string>> saved;
             for (const auto name : switches)
             {
-                const auto entry = parameters.find (name);
-                saved.push_back (entry == parameters.end() ? std::optional<std::string_view> {}
-                                                           : std::optional<std::string_view> {entry->second});
-                parameters[name] = state;
+                const auto key = std::string (name);
+                const auto entry = parameters.find (key);
+                saved.push_back (entry == parameters.end() ? std::optional<std::string> {}
+                                                           : std::optional<std::string> {entry->second});
+                parameters[key] = std::string (state);
             }
             withValue ("Effects Bypass", choices[0], [&]
             {
@@ -3158,10 +3619,11 @@ std::vector<std::string> runtimePresetParameterIds (const preset::PresetDocument
             });
             for (std::size_t i = 0; i < switches.size(); ++i)
             {
+                const auto key = std::string (switches[i]);
                 if (saved[i])
-                    parameters[switches[i]] = *saved[i];
+                    parameters[key] = *saved[i];
                 else
-                    parameters.erase (switches[i]);
+                    parameters.erase (key);
             }
         }
     }
@@ -3909,6 +4371,7 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
       effectsIdentity (preset.effectsIdentity),
       effects (std::make_unique<EffectRack> (preset.effects, sampleRate)), filterSends (preset.filterSends),
       filterSendValues (preset.filterSendValues),
+      filterInputGains (preset.filterInputGains),
       filterRouting (preset.filterRouting),
       presetGain (preset.presetGain),
       mpeCurves (preset.mpeCurves),
@@ -4812,6 +5275,10 @@ void PresetProcessor::processBlock (
             auto& mix = voices[voice];
             if (mix.serial == 0)
                 continue;
+            const std::array<float, 2> filterInputsLeft {
+                mix.left[0], mix.left[1]};
+            const std::array<float, 2> filterInputsRight {
+                mix.right[0], mix.right[1]};
             for (std::size_t filter = 0; filter < filters[voice].size(); ++filter)
             {
                 if (filter == 1)
@@ -4868,6 +5335,14 @@ void PresetProcessor::processBlock (
             filterVoiceSerials[voice] = mix.serial;
             const auto outputs = filterRouting == FilterRouting::Serial || filterRouting == FilterRouting::Summed
                 ? 1 : filterSends.size();
+            for (std::size_t filter = 0;
+                 filter < filterInputGains.size(); ++filter)
+            {
+                mix.left[outputStart + 2] +=
+                    filterInputsLeft[filter] * filterInputGains[filter];
+                mix.right[outputStart + 2] +=
+                    filterInputsRight[filter] * filterInputGains[filter];
+            }
             for (std::size_t bus = 0; bus < outputBuses.size(); ++bus)
             {
                 for (std::size_t filter = 0; filter < outputs; ++filter)

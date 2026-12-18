@@ -71,6 +71,7 @@ struct ModMatrixNode
 };
 
 /// One modulation connection with its weight and ordered curve nodes.
+/// Equator 1 stores a transfer coefficient in optional mapping and no curve nodes.
 struct ModMatrixConnection
 {
     std::string source;
@@ -78,6 +79,7 @@ struct ModMatrixConnection
     AttributeValue sourceAttribute;
     AttributeValue destinationAttribute;
     AttributeValue weight;
+    std::optional<AttributeValue> mapping;
     std::vector<ModMatrixNode> nodes;
     ByteSpan span;
     /// True for an endpoint pair from an older file. Edits keep this flag in memory.
@@ -178,6 +180,15 @@ struct SamplerInstrument
     ByteSpan span;
 };
 
+/// One legacy `Macro:n` value. The index is zero-based.
+/// The value owns its text. The span remains meaningful only with the source document.
+struct LegacyMacroValue
+{
+    std::size_t index = 0;
+    AttributeValue value;
+    ByteSpan span;
+};
+
 /// An immutable parsed document that shares its exact source bytes.
 /// Read access is safe from multiple threads. The document contains no parse or edit mutation API.
 class PresetDocument
@@ -201,7 +212,7 @@ public:
     const AttributeValue& description() const;
     /// Returns immutable parsed parameter records.
     const std::vector<ParameterRecord>& parameters() const;
-    /// Returns the occupied IDs of valueless template PARAM records.
+    /// Returns the occupied IDs of valueless template and Equator 1 PARAM records.
     /// The strings share the document lifetime. The operation cannot fail.
     const std::vector<std::string>& placeholders() const;
     /// Returns immutable top-level block ranges.
@@ -226,6 +237,9 @@ public:
     const std::vector<WavetableSlot>& wavetableSlots() const;
     /// Returns all parsed sampler instruments in document order.
     const std::vector<SamplerInstrument>& samplerInstruments() const;
+    /// Returns legacy Macro values in source order. The current format returns an empty list.
+    /// The values and spans own no bytes outside the document lifetime. The operation cannot fail.
+    const std::vector<LegacyMacroValue>& legacyMacroValues() const;
     /// Returns all parser diagnostics.
     const std::vector<Diagnostic>& diagnostics() const;
     /// Returns true when the parser found no diagnostic.
@@ -257,6 +271,10 @@ ParseResult parse(std::string bytes);
 /// The call is thread-safe and has no retained state. It returns no value for
 /// malformed, nonfinite, overflow, or nonzero underflow tokens.
 std::optional<double> parseStoredNumber(std::string_view token) noexcept;
+
+/// Returns true for an Equator 1 version that the native translator supports.
+/// Any thread can call it. The function owns no state and cannot fail.
+bool isEquator1Version(std::string_view version) noexcept;
 
 /// Returns true when the host can play the parsed document.
 /// Any thread can call it. It reads immutable state, owns no result state, and cannot fail.

@@ -182,6 +182,7 @@ enum class RuntimeModulationDestination
     FlangerMix,
     SourceFine,
     SourcePan,
+    SourceNoiseWidth,
     SourceSend,
     Filter1Send,
     MultiModFrequency,

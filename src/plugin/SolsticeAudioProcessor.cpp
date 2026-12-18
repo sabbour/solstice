@@ -95,6 +95,20 @@ std::array<float, 5> presetMacroValues (const std::string& bytes)
     auto document = parsed.document;
     if (document == nullptr)
         return values;
+    if (preset::isEquator1Version (document->version().value))
+    {
+        for (const auto& macro : document->legacyMacroValues())
+        {
+            if (macro.index >= values.size())
+                continue;
+            const auto parsedValue =
+                preset::parseStoredNumber (macro.value.value);
+            if (parsedValue)
+                values[macro.index] = std::clamp (
+                    static_cast<float> (*parsedValue), 0.0F, 1.0F);
+        }
+        return values;
+    }
     if (! parsed.valid())
     {
         if (! preset::playable (*document))

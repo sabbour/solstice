@@ -2136,6 +2136,63 @@ TEST_CASE("upgradeTo2011 and editors preserve multi-node routes byte for byte")
     CHECK(afterParamEdit.document->bytes()->find(multiNodeRoute) != std::string::npos);
 }
 
+TEST_CASE("the parser reads Equator 1 records without changing the source bytes")
+{
+    const std::string bytes =
+        "<?xml version=\"1.0\"?>\r\n"
+        "<EQUATOR_PRESET version=\"1.9.4\" uuid=\"00000000000000000000000000000042\" tags=\"fixture\">\r\n"
+        "  <MODMATRIX>\r\n"
+        "    <CONNECTION source=\"LFO 1:0\" dest=\"Oscillator Level:1\" weight=\"-0.5\" mapping=\"0.25\"/>\r\n"
+        "  </MODMATRIX>\r\n"
+        "  <PARAM id=\"OSC 1Level\" value=\"0.75\"/>\r\n"
+        "  <PARAM id=\"Lift Mapping Coef 2\"/>\r\n"
+        "  <KEYTRACKING mode=\"3\"><NODE pitch=\"0\" amount=\"1\"/></KEYTRACKING>\r\n"
+        "  <BEND0><Point X=\"-1\" Y=\"-1\" Coefficient=\"0.25\"/><Point X=\"1\" Y=\"1\"/></BEND0>\r\n"
+        "  <SAMPLER><Module_0><Instrument Name=\"Fixture\" UUID=\"11111111-2222-3333-4444-555555555555\"/></Module_0></SAMPLER>\r\n"
+        "  <MacroValues><Macro:0 Value=\"0.6\"/></MacroValues>\r\n"
+        "</EQUATOR_PRESET>\r\n";
+
+    const auto parsed = solstice::preset::parse(bytes);
+    REQUIRE(parsed.document);
+    CHECK_FALSE(parsed.valid());
+    CHECK(solstice::preset::playable(*parsed.document));
+    REQUIRE(parsed.diagnostics().size() == 1);
+    CHECK(parsed.diagnostics().front().code == "invalid-version");
+    CHECK(*parsed.document->bytes() == bytes);
+    REQUIRE(parsed.document->connections().size() == 1);
+    CHECK(parsed.document->connections()[0].nodes.empty());
+    REQUIRE(parsed.document->connections()[0].mapping);
+    CHECK(parsed.document->connections()[0].mapping->value == "0.25");
+    CHECK(parsed.document->placeholders().size() == 1);
+    REQUIRE(parsed.document->samplerInstruments().size() == 1);
+    CHECK(parsed.document->samplerInstruments()[0].source == 3);
+    REQUIRE(parsed.document->legacyMacroValues().size() == 1);
+    CHECK(parsed.document->legacyMacroValues()[0].index == 0);
+    CHECK(parsed.document->legacyMacroValues()[0].value.value == "0.6");
+    REQUIRE(parsed.document->expressionCurves().size() == 1);
+    CHECK(parsed.document->expressionCurves()[0].name == "GLIDE0");
+    CHECK(parsed.document->expressionCurves()[0].points.size() == 2);
+    REQUIRE(parsed.document->keytrackingCurves().size() == 1);
+    CHECK(parsed.document->keytrackingCurves()[0].curve == 1);
+    for (const char* version : {
+             "1.9.0", "1.9.1", "1.9.3", "1.9.4", "1.9.6",
+             "1.9.7", "1.10.2", "1.11.0", "1.12.1"})
+    {
+        INFO(version);
+        const auto versioned = solstice::preset::parse(replaceOnce(
+            bytes, "version=\"1.9.4\"", "version=\""
+                + std::string(version) + "\""));
+        CHECK(solstice::preset::playable(*versioned.document));
+    }
+    const auto missingMapping = solstice::preset::parse(
+        replaceOnce(bytes, " mapping=\"0.25\"", ""));
+    CHECK(std::any_of(
+        missingMapping.diagnostics().begin(),
+        missingMapping.diagnostics().end(),
+        [] (const solstice::preset::Diagnostic& diagnostic)
+        { return diagnostic.code == "invalid-connection"; }));
+}
+
 TEST_CASE("upgradeTo2011 rejects unsupported versions and malformed structures")
 {
     const std::string fixture = readFixture();

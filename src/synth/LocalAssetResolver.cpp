@@ -164,6 +164,17 @@ const DecodedWavetable* builtInWavetable(std::string_view id)
             }
             result.emplace(table.id, std::move(table));
         }
+        constexpr std::array<std::pair<std::string_view, std::string_view>, 11> legacy {
+            {{"0", "sine"}, {"1", "sawtooth"}, {"2", "square"}, {"3", "triangle"},
+             {"4", "pulse"}, {"8", "digital_8"}, {"9", "digital_9"},
+             {"12", "digital_12"}, {"19", "digital_19"}, {"21", "digital_21"},
+             {"22", "digital_22"}}};
+        for (const auto& [code, source] : legacy)
+        {
+            auto copy = result.at (std::string (source));
+            copy.id = code;
+            result.emplace (copy.id, std::move (copy));
+        }
         return result;
     }();
     const auto found = tables.find(std::string(id));
@@ -277,12 +288,13 @@ std::vector<std::filesystem::path> filesUnder(
         std::error_code typeError;
         const auto directory = iterator->is_directory(typeError);
         const auto regular = iterator->is_regular_file(typeError);
-        if (!typeError && !hasNoReparsePoint(path))
+        if (!typeError && directory)
         {
-            if (directory)
+            if (!hasNoReparsePoint(path))
                 iterator.disable_recursion_pending();
         }
-        else if (!typeError && regular && lowercaseExtension(path) == extension)
+        else if (!typeError && regular && lowercaseExtension(path) == extension
+                 && hasNoReparsePoint(path))
         {
             files.push_back(path);
         }
@@ -367,10 +379,34 @@ InstalledRoots installedRoots()
     const auto roli = documents.path / "ROLI";
     const auto factory = roli / "Equator2" / "Factory Library";
     const auto soundpacks = roli / "Soundpacks";
-    return {
-        {factory / "Wavetables", soundpacks},
-        {factory / "Samples", soundpacks}
-    };
+    InstalledRoots roots {
+        {factory / "Wavetables"},
+        {factory / "Samples"}};
+    std::error_code error;
+    const auto options = std::filesystem::directory_options::skip_permission_denied;
+    std::filesystem::directory_iterator iterator(soundpacks, options, error);
+    const std::filesystem::directory_iterator end;
+    for (; iterator != end && !error; iterator.increment(error))
+    {
+        std::error_code typeError;
+        if (!iterator->is_directory(typeError) || typeError)
+            continue;
+        const auto pack = iterator->path();
+        roots.wavetable.push_back(pack / "Equator2" / "Samples");
+        roots.instrument.push_back(pack / "Equator2" / "Samples");
+        roots.instrument.push_back(pack / "Equator" / "Samples");
+    }
+    std::sort(roots.wavetable.begin() + 1, roots.wavetable.end(),
+        [](const auto& left, const auto& right)
+        {
+            return left.generic_u8string() < right.generic_u8string();
+        });
+    std::sort(roots.instrument.begin() + 1, roots.instrument.end(),
+        [](const auto& left, const auto& right)
+        {
+            return left.generic_u8string() < right.generic_u8string();
+        });
+    return roots;
 }
 
 std::optional<std::filesystem::path> confinedSampleFile(
