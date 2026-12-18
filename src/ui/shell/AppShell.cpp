@@ -30,16 +30,16 @@ const juce::String emptyUndoText { "The history has no edit to undo." };
 const juce::String emptyRedoText { "The history has no edit to redo." };
 const juce::String emptyUndoAction { "Change a control to add an edit to the history." };
 const juce::String emptyRedoAction { "Undo an edit to add it to the redo history." };
-const juce::String masterReason { "The VST3 plugin is not ready, so the app has no output level." };
-const juce::String masterAction { "Wait for VST3 Ready." };
-const juce::String hostErrorReason { "The VST3 plugin did not load." };
+const juce::String masterReason { "The audio engine is not ready, so the app has no output level." };
+const juce::String masterAction { "Wait for the engine to be ready." };
+const juce::String hostErrorReason { "The audio engine did not load." };
 const juce::String hostErrorAction { "Click Select VST3." };
-const juce::String hostLoadingReason { "The VST3 plugin is loading. MASTER and the audio settings wait for VST3 Ready." };
-const juce::String engineMasterReason { "The Solstice engine is not ready, so the plug-in has no output level." };
-const juce::String engineMasterAction { "Wait for Engine Ready." };
+const juce::String hostLoadingReason { "The audio engine is loading. MASTER and the audio settings wait for it to be ready." };
+const juce::String engineMasterReason { "The audio engine is not ready, so the plug-in has no output level." };
+const juce::String engineMasterAction { "Wait for the engine to be ready." };
 const juce::String engineErrorReason { "The Solstice engine did not start." };
 const juce::String engineErrorAction { "Click Retry." };
-const juce::String engineLoadingReason { "The Solstice engine is loading. MASTER waits for Engine Ready." };
+const juce::String engineLoadingReason { "The audio engine is loading. MASTER waits for Engine Ready." };
 
 // The preset name keeps this width in one row. A narrower top bar moves the name and the file buttons to a second row.
 constexpr int presetNameMinWidth { tokens::size::controlColumn };

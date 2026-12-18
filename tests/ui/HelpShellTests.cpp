@@ -1294,8 +1294,10 @@ TEST_CASE("C-top-bar: an unavailable control gives the reason and the next actio
         CHECK(notice.nextAction == "Use SAVE AS.");
     }
     const auto& master = onlyNotice(pointerTopic(shell, shell.masterKnob()));
-    CHECK(master.reason.isNotEmpty());
-    CHECK(master.nextAction.isNotEmpty());
+    CHECK(master.reason == "The audio engine is not ready, so the app has no output level.");
+    CHECK(master.nextAction == "Wait for the engine to be ready.");
+    CHECK(pointerTopic(shell, shell.masterKnob())->detail.contains("active audio engine"));
+    CHECK(pointerTopic(shell, shell.midiResetButton())->detail.contains("active audio engine"));
 
     shell.setHostStatus({ ui::HostState::Error, "VST3 Error", "The VST3 bundle is not patched." });
     const auto host = pointerTopic(shell, shell.hostBadge());
@@ -1306,7 +1308,9 @@ TEST_CASE("C-top-bar: an unavailable control gives the reason and the next actio
     CHECK(shell.tooltip().text() == ui::tooltipText(*host));
 
     shell.setHostStatus({ ui::HostState::Loading, "VST3 Loading", {} });
-    CHECK(onlyNotice(pointerTopic(shell, shell.hostBadge())).nextAction.isNotEmpty());
+    const auto& loading = onlyNotice(pointerTopic(shell, shell.hostBadge()));
+    CHECK(loading.reason.contains("audio engine"));
+    CHECK(loading.nextAction == "Wait for the engine to be ready.");
 }
 
 TEST_CASE("C-top-bar: unavailable dialog controls give the reason and the next action in their help")

@@ -1071,13 +1071,13 @@
       "id": "master",
       "title": "MASTER",
       "summary": "Sets the output level of the app.",
-      "detail": "The level goes to the hosted VST3 plugin. The preset does not store it, so a change does not add the unsaved marker."
+      "detail": "The level goes to the active audio engine. The preset does not store it, so a change does not add the unsaved marker."
     },
     {
       "id": "midi.reset",
       "title": "MIDI reset",
       "summary": "Sends a MIDI reset to stop held notes.",
-      "detail": "Use it when a note keeps playing. The reset goes to the hosted VST3 plugin and does not change the preset."
+      "detail": "Use it when a note keeps playing. The reset goes to the active audio engine and keeps the preset as it is."
     },
     {
       "id": "menu",
@@ -1093,9 +1093,9 @@
     },
     {
       "id": "host.status",
-      "title": "VST3 status",
-      "summary": "Shows the state of the Equator2 plugin.",
-      "detail": "VST3 Loading: the plugin starts. VST3 Ready: you hear the preset as you edit it. VST3 Error: the plugin did not load, and Select VST3 shows."
+      "title": "Engine status",
+      "summary": "Shows the state of the active audio engine.",
+      "detail": "Loading: the engine starts. Ready: you hear the preset as you edit it. Error: the engine did not load, and Select VST3 shows."
     },
     {
       "id": "host.select",
