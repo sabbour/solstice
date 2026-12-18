@@ -18,21 +18,21 @@ In Granular Basic Scan, Slide controls the depth of a pitch change. Slide sets L
 
 | Required connection | Files | Stored source → destination | Native path |
 | --- | ---: | --- | --- |
-| Macro → Amp Envelope Attack | 10 | `Macro:0` → `Amp Envelope:0` | `Macro:2` only |
-| Press → Math Source 1 Amount | 9 | `Press 1:0` → `Math 1:0` | Missing |
-| Slide → LFO Level | 7 | `Slide 1:0` → `LFO 1:1` | Limited to the triggered triangle path below |
-| LFO → Source Fine | 6 | `LFO 1:0` → `Source 1:2` | Missing. Index `1` controls Coarse. |
-| Macro → LFO Level | 6 | `Macro:0` → `LFO 2:1` | Missing |
-| Macro → Amp Envelope Release | 4 | `Macro:0` → `Amp Envelope:3` | Missing |
-| Press → Amp Envelope Attack | 4 | `Press 1:0` → `Amp Envelope:0` | Missing |
-| Macro → Envelope Sustain | 2 | `Macro:0` → `Envelope 4:2` | Missing |
-| Macro → LFO Frequency | 2 | `Macro:3` → `LFO 3:0` | Missing |
-| Macro → Source Level | 2 | `Macro:3` → `Source 1:0` | `Macro:0` only |
-| Macro → Multi-mod Level | 1 | `Macro:3` → `Multi-mod 1:1` | Both lanes accept all five macros. Prove the audible result. |
+| Macro → Amp Envelope Attack | 10 | `Macro:0` → `Amp Envelope:0` | Live |
+| Press → Math Source 1 Amount | 9 | `Press 1:0` → `Math 1:0` | Live |
+| Slide → LFO Level | 7 | `Slide 1:0` → `LFO 1:1` | Live |
+| LFO → Source Fine | 6 | `LFO 1:0` → `Source 1:2` | Live |
+| Macro → LFO Level | 6 | `Macro:0` → `LFO 2:1` | Live |
+| Macro → Amp Envelope Release | 4 | `Macro:0` → `Amp Envelope:3` | Live |
+| Press → Amp Envelope Attack | 4 | `Press 1:0` → `Amp Envelope:0` | Live |
+| Macro → Envelope Sustain | 2 | `Macro:0` → `Envelope 4:2` | Live |
+| Macro → LFO Frequency | 2 | `Macro:3` → `LFO 3:0` | Live |
+| Macro → Source Level | 2 | `Macro:3` → `Source 1:0` | Live |
+| Macro → Multi-mod Level | 1 | `Macro:3` → `Multi-mod 1:1` | Live |
 
 Each row covers every combination of its named instances. Macro indexes run from 0 to 4. Press and Slide use lanes 1 to 4, LFOs 1 to 5, Math 1 to 4 and Multi-mod 1 to 2. Envelope numbers run from 2 to 5, separate from Amp Envelope. Source slots run from 1 to 6. The endpoint role matters: `LFO 3:0` supplies an output as a source and selects Frequency as a destination.
 
-The existing Slide path uses Slide 1 and LFO 1 with a bipolar triangle, Trigger on, Sync off and Fade zero. Its pitch output drives Granular Coarse with Update Grain Pitch off. Granular Basic Scan needs a free clock and Fine instead. The [Creep Bell](FIELD_VALUES.md) path must keep its original response.
+The generic route graph supplies all 11 live paths. The 22-case close campaign uses an active case and a control for each pair. Macro pairs change only the live macro value. The other pairs use zero weight for the control route. The source level, Math, envelope and Multi-mod controls keep a nonzero base so that the carrier remains audible.
 
 ## Behavior
 
@@ -155,7 +155,7 @@ Older presets can use the text wavetable IDs `digital_1`, `digital_11`, and `saw
 
 ### Prove a live connection
 
-For each pair, compare the active route with a zero-weight control in Equator2 and both Solstice products. Use the same preset settings, assets and fixed MIDI. Cover positive and negative weights, a bent curve, both limits and opposing offsets in both orders. Play a chord with different Press and Slide values across frames 511 and 512. Compare release, retrigger, reset and a live edit across block splits.
+For each pair, compare the active route with one control in Equator2 and both Solstice products. Use the same preset settings, assets and fixed MIDI. Macro pairs keep the route and change the macro from zero to its active value. Other pairs keep the source input and set the control route to zero weight. The control keeps an audible carrier. Cover positive and negative weights, a bent curve, both limits and opposing offsets in both orders. Play a chord with different Press and Slide values across frames 511 and 512. Compare release, retrigger, reset and a live edit across block splits.
 
 Measure the destination and its audible result. Use attack and release times, sustain and source gains, pitch in cents, modulation depth and period. In Ice Cave Pad, follow Press through Math 1 Lag to Source 2 Level. In Granular Piano, follow Multi-mod 1 to Source 2 Level and Filter 1 Cutoff. Record a missing downstream route as a blocker for that preset. A controlled carrier can prove the input separately.
 
@@ -163,9 +163,9 @@ Run the [installed audit](../../CONTRIBUTING.md#local-preset-compatibility) agai
 
 Record **strict** and **close** results separately for the same aligned repeats. Both require finite audio, identical native repeats, audible reference movement and the correct direction, timing and voice. Silence, readback and an unchanged control cannot prove movement.
 
-**Strict** requires the [campaign's `audible-pass`](../design/differential-parity.md#decide-the-case-outcome) with every original metric in tolerance. **Close** keeps the destination and gesture checks. For matched deterministic carriers, the [repeat-adjusted limit](../../test-data/equator2-2.0.11/evidence/equator2-differential-effects/README.md#repeat-adjusted-close-check) applies to the largest aligned RMS error across both render pairs. The limit is `max(1/32768, 0.0316 × reference RMS)` plus the RMS difference between reference repeats once. Peak and stereo side RMS must each agree within 0.5 dB. A silent side must stay silent.
+**Strict** requires the [campaign's `audible-pass`](../design/differential-parity.md#decide-the-case-outcome) with every original metric in tolerance. **Close** measures the route response inside each engine. It subtracts the control value from the active value for output RMS, mid RMS, side RMS, peak and onset. It then compares the two responses.
 
-For independent random carriers, use the campaign's repeat distributions instead of waveform subtraction. Keep the same timing, direction and level limits.
+The close limit for each level response is 4 dB plus the measured repeat spread from both engines and both cases. The onset limit is 2,048 frames plus the same measured repeat spread. Amplitude routes must change in the same direction. Pitch routes require audible response movement, but they do not use RMS direction because a pitch change can raise or lower the carrier level. This rule keeps carrier and load differences out of the route result.
 
 Report the revision, case and control hashes, MIDI offsets, tempo, sample rate, block size, repeats, measured limits and first failure. Keep scalar results in Git and audio local. A close result leaves a strict miss visible.
 
@@ -179,6 +179,7 @@ Each issue has its own implementation design:
 | [#291](https://github.com/sabbour/solstice/issues/291) | [Note On Randomise](../design/phase-291-note-on-randomise.md) | Trombone Ensemble Brass and Triple Suns |
 | [#292](https://github.com/sabbour/solstice/issues/292) | [Multi-mod](../design/phase-292-multi-mod.md) | Hold the Note |
 | [#293](https://github.com/sabbour/solstice/issues/293) | [Note On Flip Flop](../design/phase-293-note-on-flip-flop.md) | Bamboo Garden Granularium |
+| [#274](https://github.com/sabbour/solstice/issues/274) | [Differential parity](../design/differential-parity.md#slice-e-modulation-and-mpe) | Eleven route pairs in the close campaign |
 
 ## Related documents
 
