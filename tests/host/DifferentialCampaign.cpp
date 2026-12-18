@@ -297,13 +297,13 @@ std::vector<DifferentialCase> makeManifest()
         "modulation-274-macro-amp-release",
         {"Amp Envelope Release"},
         {{"Amp Envelope Release", "1"}},
-        {{"Macro:0", "Amp Envelope:3", "-1"}},
+        {{"Macro:0", "Amp Envelope:3", "-0.75"}},
         MidiFixture::Velocity, PerformanceFixture {1, 0, 0, 0, 0});
     closePair (
         "modulation-274-press-amp-attack",
         {"Amp Envelope Attack"},
         {{"Amp Envelope Attack", "0"}},
-        {{"Press 1:0", "Amp Envelope:0"}},
+        {{"Press 1:0", "Amp Envelope:0", "0.25"}},
         MidiFixture::PressSoft);
     closePair (
         "modulation-274-macro-envelope-sustain",
