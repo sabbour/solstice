@@ -377,6 +377,7 @@ bool compileSource (RuntimeSource& source, const Parameters& parameters, std::si
         config.source = SourceType::WavetableAsset;
         config.wavetablePosition = unit ("Wavetable Position", raw ("Oscillator Wavetable Position"));
         config.wavetablePulseWidth = unit ("Wavetable Pulse Width", 0.25);
+        config.wavetablePulse = source.wavetableId == "pulse";
         config.wavetableMorph = raw ("Wavetable Morph", 1.0) > 0.5;
         config.wavetableSymmetry = static_cast<float> (std::clamp (raw ("Wavetable Symmetry"), -1.0, 1.0));
         config.normalizedUnison = unit ("Wavetable Unison");
@@ -1634,6 +1635,7 @@ bool compileModulationOrder (
 {
     std::array<bool, 15> present {};
     std::array<std::array<bool, 15>, 15> edges {};
+    std::array<std::array<bool, 15>, 15> reachable {};
     const auto mark = [&] (
         const RuntimeModulationModuleKind kind, const std::size_t target)
     {
@@ -1669,7 +1671,57 @@ bool compileModulationOrder (
             {
                 present[first] = present[second] = true;
                 edges[first][second] = true;
+                reachable[first][second] = true;
             }
+        }
+    }
+    for (std::size_t through = 0; through < present.size(); ++through)
+        for (std::size_t from = 0; from < present.size(); ++from)
+            for (std::size_t to = 0; to < present.size(); ++to)
+                reachable[from][to] = reachable[from][to]
+                    || reachable[from][through] && reachable[through][to];
+    std::size_t liveRoutes = 0;
+    for (std::size_t route = 0; route < runtime.modulationRouteCount; ++route)
+    {
+        const auto& value = runtime.modulationRoutes[route];
+        if (value.weight != 0.0F)
+        {
+            const auto from = sourceModule (value.source, value.sourceTarget);
+            const auto to = destinationModule (value.destination, value.target);
+            if (from && to)
+            {
+                const auto first = modulationModuleIndex (
+                    from->first, from->second);
+                const auto second = modulationModuleIndex (
+                    to->first, to->second);
+                if (first != second && reachable[second][first])
+                {
+                    if (! value.inherited)
+                        return false;
+                    // Older cycles retain the base settings instead of adding a runtime dependency.
+                    continue;
+                }
+            }
+        }
+        if (liveRoutes != route)
+            runtime.modulationRoutes[liveRoutes] = value;
+        ++liveRoutes;
+    }
+    runtime.modulationRouteCount = liveRoutes;
+    edges = {};
+    for (std::size_t route = 0; route < runtime.modulationRouteCount; ++route)
+    {
+        const auto& value = runtime.modulationRoutes[route];
+        if (value.weight == 0.0F)
+            continue;
+        const auto from = sourceModule (value.source, value.sourceTarget);
+        const auto to = destinationModule (value.destination, value.target);
+        if (from && to)
+        {
+            const auto first = modulationModuleIndex (from->first, from->second);
+            const auto second = modulationModuleIndex (to->first, to->second);
+            if (first != second)
+                edges[first][second] = true;
         }
     }
     std::array<bool, 15> used {};
@@ -1874,6 +1926,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         const auto volume = slotDestination (connection.destination, ":0");
         const auto targetSource = slotDestination (connection.destination, ":1");
         const auto wavetable = slotDestination (connection.destination, ":4");
+        const auto pulseWidth = slotDestination (connection.destination, ":5");
         const auto symmetry = slotDestination (connection.destination, ":6");
         const auto unison = slotDestination (connection.destination, ":7");
         const auto detune = slotDestination (connection.destination, ":8");
@@ -1886,6 +1939,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         const auto chorusSpeed = slotDestination (connection.destination, ":14", "Effect ");
         const auto chorusMix = slotDestination (connection.destination, ":16", "Effect ");
         const auto reverbMix = slotDestination (connection.destination, ":57", "Effect ");
+        const auto reverbDamping = slotDestination (connection.destination, ":51", "Effect ");
         const auto reverbDecay = slotDestination (
             connection.destination, ":49", "Effect ");
         const auto reverbDensity = slotDestination (
@@ -1962,6 +2016,20 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             connection.destination, ":31", "Effect ");
         const auto equalizerGain2 = slotDestination (
             connection.destination, ":85", "Effect ");
+        const auto compressorAttack = slotDestination (
+            connection.destination, ":68", "Effect ");
+        const auto compressorRelease = slotDestination (
+            connection.destination, ":69", "Effect ");
+        const auto compressorThreshold = slotDestination (
+            connection.destination, ":70", "Effect ");
+        const auto compressorRatio = slotDestination (
+            connection.destination, ":71", "Effect ");
+        const auto compressorIn = slotDestination (
+            connection.destination, ":72", "Effect ");
+        const auto compressorOut = slotDestination (
+            connection.destination, ":73", "Effect ");
+        const auto compressorMix = slotDestination (
+            connection.destination, ":74", "Effect ");
         const auto simpleDelayTime = slotDestination (
             connection.destination, ":17", "Effect ");
         const auto simpleDelayWet = slotDestination (
@@ -2012,10 +2080,24 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             connection.destination, ":7", "Filter ");
         const auto sourceFilter = sourceFilterDestination (
             connection.destination, 0);
+        const auto sourceFilterResonance = sourceFilterDestination (
+            connection.destination, 1);
         const auto sourceFilterDrive = sourceFilterDestination (
             connection.destination, 2);
+        const auto sourceFilterCombDelay = sourceFilterDestination (
+            connection.destination, 3);
+        const auto sourceFilterCombMix = sourceFilterDestination (
+            connection.destination, 4);
+        const auto sourceFilterCombFeedback = sourceFilterDestination (
+            connection.destination, 5);
+        const auto sourceFilterWaveshaperBias = sourceFilterDestination (
+            connection.destination, 6);
+        const auto sourceFilterWaveshaperLevel = sourceFilterDestination (
+            connection.destination, 7);
         const auto sourceFilterToneHpf = sourceFilterDestination (
             connection.destination, 8);
+        const auto sourceFilterToneLpf = sourceFilterDestination (
+            connection.destination, 9);
         const auto multiFrequency = slotDestination (
             connection.destination, ":0", "Multi-mod ");
         const auto multiLevel = slotDestination (
@@ -2198,7 +2280,8 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             baseSetting = ! slot.enabled || slot.type != EffectType::Chorus;
         }
         else if (routeInput && (
-                     reverbMix || reverbDecay || reverbDensity || grainDelayTime
+                     chorusSpeed || chorusMix
+                     || reverbMix || reverbDamping || reverbDecay || reverbDensity || grainDelayTime
                      || grainDelayDry || grainDelayWet || utilityGainRoute
                      || grainDelayRate || grainDelayDensity
                      || grainDelayTilt || grainDelaySpread
@@ -2217,6 +2300,8 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                      || modelDelaySlew || modelDelayDrive
                      || modelDelayCrossover
                      || modelDelayTone || modelDelayWidth
+                     || compressorAttack || compressorRelease || compressorThreshold
+                     || compressorRatio || compressorIn || compressorOut || compressorMix
                      || equalizerGain2 || simpleDelayTime || simpleDelayWet
                      || simpleDelayFeedbackLeft || simpleDelayTimeRight
                      || simpleDelayFeedbackRight || simpleDelayWetRight
@@ -2224,9 +2309,15 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         {
             source = routeInput->kind;
             sourceTarget = routeInput->target;
-            destination = reverbMix
-                ? RuntimeModulationDestination::BigReverbMix
-                : reverbDecay
+            destination = chorusSpeed
+                ? RuntimeModulationDestination::ChorusSpeed
+                : chorusMix
+                    ? RuntimeModulationDestination::ChorusMix
+                : reverbMix
+                    ? RuntimeModulationDestination::BigReverbMix
+                    : reverbDamping
+                        ? RuntimeModulationDestination::BigReverbDampingGain
+                        : reverbDecay
                     ? RuntimeModulationDestination::BigReverbDecay
                     : reverbDensity
                         ? RuntimeModulationDestination::BigReverbDensity
@@ -2286,6 +2377,20 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                                                 ? RuntimeModulationDestination::ModelDelayFeedback
                                                 : modelDelayMix
                                                     ? RuntimeModulationDestination::ModelDelayMix
+                                                        : compressorAttack
+                                                            ? RuntimeModulationDestination::CompressorAttack
+                                                            : compressorRelease
+                                                                ? RuntimeModulationDestination::CompressorRelease
+                                                                : compressorThreshold
+                                                                    ? RuntimeModulationDestination::CompressorThreshold
+                                                                    : compressorRatio
+                                                                        ? RuntimeModulationDestination::CompressorRatio
+                                                                        : compressorIn
+                                                                            ? RuntimeModulationDestination::CompressorInGain
+                                                                            : compressorOut
+                                                                                ? RuntimeModulationDestination::CompressorOutGain
+                                                                                : compressorMix
+                                                                                    ? RuntimeModulationDestination::CompressorMix
                                                     : equalizerGain2
                                                         ? RuntimeModulationDestination::EqualizerGain2
                                                         : simpleDelayTime
@@ -2318,7 +2423,8 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                                                                                                         ? RuntimeModulationDestination::ModelDelayTone
                                                                                                         : RuntimeModulationDestination::ModelDelayWidth;
             const std::array effectTargets {
-                reverbMix, reverbDecay, reverbDensity,
+                chorusSpeed, chorusMix,
+                reverbMix, reverbDamping, reverbDecay, reverbDensity,
                 grainDelayTime, grainDelayDry, grainDelayWet,
                 grainDelayRate, grainDelayDensity, grainDelayTilt,
                 grainDelaySpread, grainDelayDetune, grainDelayPitch,
@@ -2330,6 +2436,8 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                 simpleDistortionTone, simpleDistortionFuzz,
                 simpleDistortionBite, simpleDistortionMix,
                 simpleDistortionLevel,
+                compressorAttack, compressorRelease, compressorThreshold,
+                compressorRatio, compressorIn, compressorOut, compressorMix,
                 modelDelayFeedback, modelDelayMix, equalizerGain2,
                 simpleDelayTime, simpleDelayWet, simpleDelayFeedbackLeft,
                 simpleDelayTimeRight, simpleDelayFeedbackRight,
@@ -2346,8 +2454,10 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             const auto& slot = runtime.effects.slots[target];
             baseSetting = ! slot.enabled
                 || slot.type != (
-                    reverbMix || reverbDecay || reverbDensity
+                    reverbMix || reverbDamping || reverbDecay || reverbDensity
                         ? EffectType::BigReverb
+                    : chorusSpeed || chorusMix
+                        ? EffectType::Chorus
                     : grainDelayTime || grainDelayDry || grainDelayWet
                         || grainDelayRate || grainDelayDensity
                         || grainDelayTilt || grainDelaySpread
@@ -2370,6 +2480,10 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                             || modelDelayCrossover
                             || modelDelayTone || modelDelayWidth
                             ? EffectType::ModelDelay
+                            : compressorAttack || compressorRelease || compressorThreshold
+                                || compressorRatio || compressorIn
+                                || compressorOut || compressorMix
+                                ? EffectType::Compressor
                             : equalizerGain2 ? EffectType::Equalizer
                             : phaserMix ? EffectType::Phaser
                             : flangerMix ? EffectType::Flanger
@@ -2397,12 +2511,14 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             destination = RuntimeModulationDestination::SourceCoarse;
             target = *targetSource;
         }
-        else if (ampInput && (symmetry || unison || detune || spread))
+        else if (ampInput && (pulseWidth || symmetry || unison || detune || spread))
         {
             source = ampInput->kind;
             sourceTarget = ampInput->target;
-            target = symmetry.value_or (unison.value_or (detune.value_or (spread.value_or (0))));
-            destination = symmetry ? RuntimeModulationDestination::WavetableSymmetry
+            target = pulseWidth.value_or (
+                symmetry.value_or (unison.value_or (detune.value_or (spread.value_or (0)))));
+            destination = pulseWidth ? RuntimeModulationDestination::WavetablePulseWidth
+                        : symmetry ? RuntimeModulationDestination::WavetableSymmetry
                         : unison ? RuntimeModulationDestination::WavetableUnison
                         : detune ? RuntimeModulationDestination::WavetableDetune
                                  : RuntimeModulationDestination::WavetableStereoSpread;
@@ -2432,8 +2548,11 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                      || (filterCombFeedback && *filterCombFeedback == 1)
                      || (filterWaveBias && *filterWaveBias == 1)
                      || (filterWaveLevel && *filterWaveLevel == 1)
-                     || sourceFilter || sourceFilterDrive
-                     || sourceFilterToneHpf
+                     || sourceFilter || sourceFilterResonance || sourceFilterDrive
+                     || sourceFilterCombDelay || sourceFilterCombMix
+                     || sourceFilterCombFeedback || sourceFilterWaveshaperBias
+                     || sourceFilterWaveshaperLevel
+                     || sourceFilterToneHpf || sourceFilterToneLpf
                      || sourceSend || (filter1Send && filter1Send->first == 0)))
         {
             const auto input = ampEnvelopeSource
@@ -2492,16 +2611,54 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                 destination = RuntimeModulationDestination::SourceFilterCutoff;
                 target = *sourceFilter;
             }
+            else if (sourceFilterResonance)
+            {
+                destination = RuntimeModulationDestination::SourceFilterResonance;
+                target = *sourceFilterResonance;
+            }
             else if (sourceFilterDrive)
             {
                 destination = RuntimeModulationDestination::SourceFilterDrive;
                 target = *sourceFilterDrive;
+            }
+            else if (sourceFilterCombDelay)
+            {
+                destination = RuntimeModulationDestination::SourceFilterCombDelay;
+                target = *sourceFilterCombDelay;
+            }
+            else if (sourceFilterCombMix)
+            {
+                destination = RuntimeModulationDestination::SourceFilterCombMix;
+                target = *sourceFilterCombMix;
+            }
+            else if (sourceFilterCombFeedback)
+            {
+                destination = RuntimeModulationDestination::SourceFilterCombFeedback;
+                target = *sourceFilterCombFeedback;
+            }
+            else if (sourceFilterWaveshaperBias)
+            {
+                destination =
+                    RuntimeModulationDestination::SourceFilterWaveshaperBias;
+                target = *sourceFilterWaveshaperBias;
+            }
+            else if (sourceFilterWaveshaperLevel)
+            {
+                destination =
+                    RuntimeModulationDestination::SourceFilterWaveshaperLevel;
+                target = *sourceFilterWaveshaperLevel;
             }
             else if (sourceFilterToneHpf)
             {
                 destination =
                     RuntimeModulationDestination::SourceFilterToneHpf;
                 target = *sourceFilterToneHpf;
+            }
+            else if (sourceFilterToneLpf)
+            {
+                destination =
+                    RuntimeModulationDestination::SourceFilterToneLpf;
+                target = *sourceFilterToneLpf;
             }
             else if (connection.destination == "Filter 2:0")
                 destination = RuntimeModulationDestination::Filter2Cutoff;
@@ -2862,7 +3019,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         }
         runtime.modulationRoutes[runtime.modulationRouteCount++] = {
             source, destination, target, static_cast<float> (*weight),
-            curve.curve, sourceTarget, parameter};
+            curve.curve, sourceTarget, parameter, connection.inherited};
     }
     if (! compileModulationOrder (
             runtime, envelopeCompiled, lfoCompiled, mathCompiled, multiModCompiled))
@@ -3803,6 +3960,12 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
             ? slot.chorus.dryWet : slot.bigReverb.dryWet;
         control.baseDecay = slot.bigReverb.decay;
         control.baseDensity = slot.bigReverb.density;
+        control.baseDampingGain = slot.bigReverb.dampingGain;
+        control.baseCompressor = {{
+            slot.compressor.attack, slot.compressor.release,
+            slot.compressor.threshold, slot.compressor.ratio,
+            slot.compressor.inGain, slot.compressor.outGain,
+            slot.compressor.dryWet}};
         control.baseGrainDelay = {{
             static_cast<float> (slot.grainDelay.time),
             static_cast<float> (slot.grainDelay.rate),
@@ -3878,26 +4041,6 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
                         : modulation.source == RuntimeModulationSource::Strike ? cutoff.strike : cutoff.envelope2;
             input = {modulation.curve, modulation.weight};
         }
-        else if (modulation.destination == RuntimeModulationDestination::ChorusSpeed
-                 || modulation.destination == RuntimeModulationDestination::ChorusMix
-                 || (modulation.destination == RuntimeModulationDestination::BigReverbMix
-                     && modulation.source == RuntimeModulationSource::Slide))
-        {
-            auto& control = effectModulation[modulation.target];
-            auto& input = modulation.destination == RuntimeModulationDestination::ChorusSpeed
-                ? control.speed : control.mix;
-            input = {modulation.curve, modulation.weight};
-        }
-        else if (modulation.destination
-                 == RuntimeModulationDestination::BigReverbDecay)
-        {
-            auto& control = effectModulation[modulation.target];
-            control.decay = {modulation.curve, modulation.weight};
-        }
-        else if (modulation.destination
-                 == RuntimeModulationDestination::BigReverbDensity)
-            effectModulation[modulation.target].density =
-                {modulation.curve, modulation.weight};
         else if (modulation.destination
                  == RuntimeModulationDestination::GrainDelayTime)
             effectModulation[modulation.target].grainDelay[0] =
@@ -4248,13 +4391,6 @@ void PresetProcessor::processBlock (
     if (envelope2Attack.weight != 0.0F)
         outputModulation.envelope2.attackSeconds = envelope2Attack.attackSeconds (
             outputModulation.envelope2.normalizedAttack, performanceValues[2]);
-    for (std::size_t i = 0; i < effectModulation.size(); ++i)
-    {
-        const auto& control = effectModulation[i];
-        if (control.type == EffectType::Chorus)
-            effects->setChorus (i, control.speed.apply (control.baseSpeed, performanceValues[3]),
-                                control.mix.apply (control.baseMix, performanceValues[4]));
-    }
     std::size_t effectStart = 0;
     const auto processEffectsTo = [&] (std::size_t end)
     {
@@ -4350,6 +4486,9 @@ void PresetProcessor::processBlock (
             : std::clamp (selected, 0.0F, 1.0F);
     };
     std::array<float, 12> lastBigMix {}, lastBigDecay {}, lastBigDensity {};
+    std::array<float, 12> lastBigDamping {};
+    std::array<float, 12> lastChorusSpeed {}, lastChorusMix {};
+    std::array<std::array<float, 7>, 12> lastCompressor {};
     std::array<std::array<float, 11>, 12> lastGrainDelay {};
     std::array<float, 12> lastUtility {};
     std::array<std::array<float, 6>, 12> lastBitcrusher {};
@@ -4391,7 +4530,23 @@ void PresetProcessor::processBlock (
         for (std::size_t slot = 0; slot < effectModulation.size(); ++slot)
         {
             const auto& control = effectModulation[slot];
-            if (control.type == EffectType::BigReverb)
+            if (control.type == EffectType::Chorus)
+            {
+                const auto speed = effectValue (
+                    RuntimeModulationDestination::ChorusSpeed,
+                    slot, control.baseSpeed, noteValues);
+                const auto mix = effectValue (
+                    RuntimeModulationDestination::ChorusMix,
+                    slot, control.baseMix, noteValues);
+                if (speed != lastChorusSpeed[slot] || mix != lastChorusMix[slot])
+                {
+                    processEffectsTo (frame);
+                    effects->setChorus (slot, speed, mix);
+                    lastChorusSpeed[slot] = speed;
+                    lastChorusMix[slot] = mix;
+                }
+            }
+            else if (control.type == EffectType::BigReverb)
             {
                 const auto mix = effectValue (
                     RuntimeModulationDestination::BigReverbMix,
@@ -4402,16 +4557,42 @@ void PresetProcessor::processBlock (
                 const auto density = effectValue (
                     RuntimeModulationDestination::BigReverbDensity,
                     slot, control.baseDensity, noteValues);
+                const auto damping = effectValue (
+                    RuntimeModulationDestination::BigReverbDampingGain,
+                    slot, control.baseDampingGain, noteValues);
                 if (mix != lastBigMix[slot] || decay != lastBigDecay[slot]
-                    || density != lastBigDensity[slot])
+                    || density != lastBigDensity[slot] || damping != lastBigDamping[slot])
                 {
                     processEffectsTo (frame);
                     effects->setBigReverbMix (slot, mix);
                     effects->setBigReverbDecay (slot, decay);
                     effects->setBigReverbDensity (slot, density);
+                    effects->setBigReverbDampingGain (slot, damping);
                     lastBigMix[slot] = mix;
                     lastBigDecay[slot] = decay;
                     lastBigDensity[slot] = density;
+                    lastBigDamping[slot] = damping;
+                }
+            }
+            else if (control.type == EffectType::Compressor)
+            {
+                static constexpr std::array destinations {
+                    RuntimeModulationDestination::CompressorAttack,
+                    RuntimeModulationDestination::CompressorRelease,
+                    RuntimeModulationDestination::CompressorThreshold,
+                    RuntimeModulationDestination::CompressorRatio,
+                    RuntimeModulationDestination::CompressorInGain,
+                    RuntimeModulationDestination::CompressorOutGain,
+                    RuntimeModulationDestination::CompressorMix};
+                auto values = control.baseCompressor;
+                for (std::size_t index = 0; index < values.size(); ++index)
+                    values[index] = effectValue (
+                        destinations[index], slot, values[index], noteValues);
+                if (values != lastCompressor[slot])
+                {
+                    processEffectsTo (frame);
+                    effects->setCompressor (slot, values);
+                    lastCompressor[slot] = values;
                 }
             }
             else if (control.type == EffectType::GrainDelay)

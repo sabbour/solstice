@@ -335,7 +335,7 @@ private:
     WeightedCurve envelope2Attack;
     struct EffectModulation
     {
-        WeightedCurve speed, mix, decay, density, utilityGain;
+        WeightedCurve utilityGain;
         std::array<WeightedCurve, 11> grainDelay;
         std::array<WeightedCurve, 6> bitcrusher;
         std::array<WeightedCurve, 10> modelDelay;
@@ -343,12 +343,13 @@ private:
         WeightedCurve equalizerGain2;
         std::array<WeightedCurve, 6> simpleDelay;
         float baseSpeed = 0.0F, baseMix = 0.0F, baseDecay = 0.0F;
-        float baseDensity = 0.0F;
+        float baseDensity = 0.0F, baseDampingGain = 0.0F;
         std::array<float, 11> baseGrainDelay {};
         float baseUtilityGain = 0.0F;
         std::array<float, 6> baseBitcrusher {};
         std::array<float, 10> baseModelDelay {};
         std::array<float, 7> baseSimpleDistortion {};
+        std::array<float, 7> baseCompressor {};
         float baseEqualizerGain2 = 0.0F;
         std::array<float, 6> baseSimpleDelay {};
         WeightedCurve phaserMix;

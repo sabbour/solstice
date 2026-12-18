@@ -156,6 +156,7 @@ struct SourceProcessorConfig
     float fineValue = 0.0F; // Stored Fine value from -1 to 1.
     float wavetablePosition = 0.0F; // First to last cycle (0 to 1).
     float wavetablePulseWidth = 0.25F; // Native Pulse waveform high-time fraction (0 to 1).
+    bool wavetablePulse = false; // The selected table is the built-in Pulse waveform.
     float sampleStartOffset = 0.0F; // First to last frame of the region (0 to 1).
     bool grainUseIndex = false;
     float grainSamplerIndex = 0.5F; // First to last region of the instrument (0 to 1).

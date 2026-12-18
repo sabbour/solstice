@@ -328,8 +328,11 @@ public:
     // Ignore absent effects and invalid slots. These calls cannot fail or allocate.
     void setChorus (std::size_t slot, float speed, float mix) noexcept;
     void setBigReverbMix (std::size_t slot, float mix) noexcept;
+    void setBigReverbDampingGain (std::size_t slot, float dampingGain) noexcept;
     void setBigReverbDecay (std::size_t slot, float decay) noexcept;
     void setBigReverbDensity (std::size_t slot, float density) noexcept;
+    void setCompressor (
+        std::size_t slot, const std::array<float, 7>& values) noexcept;
     void setGrainDelay (
         std::size_t slot, const std::array<float, 11>& values) noexcept;
     void setUtilityGain (std::size_t slot, float gain) noexcept;

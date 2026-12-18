@@ -23,6 +23,14 @@ void EffectRack::setBigReverbMix (std::size_t slot, float mix) noexcept
             reverb->dryWet = unit (mix, 0.4);
 }
 
+void EffectRack::setBigReverbDampingGain (
+    const std::size_t slot, const float dampingGain) noexcept
+{
+    if (slot < state->slots.size())
+        if (auto& reverb = state->slots[slot].bigReverb)
+            reverb->setDampingGain (dampingGain);
+}
+
 void EffectRack::setBigReverbDecay (std::size_t slot, float decay) noexcept
 {
     if (slot < state->slots.size())
@@ -36,6 +44,14 @@ void EffectRack::setBigReverbDensity (
     if (slot < state->slots.size())
         if (auto& reverb = state->slots[slot].bigReverb)
             reverb->setDensity (density);
+}
+
+void EffectRack::setCompressor (
+    const std::size_t slot, const std::array<float, 7>& values) noexcept
+{
+    if (slot < state->slots.size())
+        if (auto& compressor = state->slots[slot].compressor)
+            compressor->set (values);
 }
 
 void EffectRack::setGrainDelay (

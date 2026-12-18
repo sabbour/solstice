@@ -97,10 +97,18 @@ enum class RuntimeModulationDestination
     Filter2WaveshaperBias,
     Filter2WaveshaperLevel,
     SourceFilterCutoff,
+    SourceFilterResonance,
     SourceFilterDrive,
+    SourceFilterCombDelay,
+    SourceFilterCombMix,
+    SourceFilterCombFeedback,
+    SourceFilterWaveshaperBias,
+    SourceFilterWaveshaperLevel,
     SourceFilterToneHpf,
+    SourceFilterToneLpf,
     SourceSampleStartOffset,
     WavetablePosition,
+    WavetablePulseWidth,
     WavetableSymmetry,
     WavetableUnison,
     WavetableDetune,
@@ -118,8 +126,16 @@ enum class RuntimeModulationDestination
     ChorusSpeed,
     ChorusMix,
     BigReverbMix,
+    BigReverbDampingGain,
     BigReverbDecay,
     BigReverbDensity,
+    CompressorAttack,
+    CompressorRelease,
+    CompressorThreshold,
+    CompressorRatio,
+    CompressorInGain,
+    CompressorOutGain,
+    CompressorMix,
     GrainDelayTime,
     GrainDelayDry,
     GrainDelayWet,
@@ -289,6 +305,7 @@ struct RuntimeModulationRoute
     ModulationCurve curve;
     std::size_t sourceTarget = 0;
     std::size_t parameter = 0;
+    bool inherited = false;
 };
 
 /** Current note-owned source values used by every active source slot. */

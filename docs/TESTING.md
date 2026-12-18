@@ -134,7 +134,7 @@ A frozen fixture proves one generated preset. The installed audit proves the nat
 
 The audit upgrades older formats in memory. It compares the clean session bytes and digest with the installed file before compilation and active asset resolution. The audit never writes to an installed file.
 
-The native processor plays MIDI note 60 at velocity 100 on channel 1 at 48 kHz. Note-off occurs at frame 48,000. The audit measures 96,000 stereo frames, including the last 256 frames of the release. Every sample must be finite. The peak and RMS must exceed zero. The report rejects incomplete results and keeps the first failure for each path.
+The native processor plays MIDI note 60 at velocity 100 on channel 1 at 48 kHz. Note-off occurs at frame 48,000. The audit measures 96,000 stereo frames, including the last 256 frames of the release. Every sample must be finite. The peak and RMS must exceed zero. If the base render is silent, the audit repeats the render with all five performance controls at 0.5. The report rejects incomplete results and keeps the first failure for each path.
 
 An effect issue names the installed presets that must pass, such as **Big Trance Stack** for Phaser and **Sychronized** for Flanger. `--render-name` audits one exact name. The audit counts files, not unique names. The [audit summary](../test-data/equator2-2.0.11/evidence/preset-audit.md) records the first failures by cause.
 

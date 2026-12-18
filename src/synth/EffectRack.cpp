@@ -390,24 +390,36 @@ struct EqualizerState
 
 struct CompressorState
 {
-    CompressorState (const CompressorConfig& config, double sampleRate)
+    CompressorState (const CompressorConfig& config, const double rate)
+        : sampleRate (rate)
+    {
+        set ({
+            config.attack, config.release, config.threshold, config.ratio,
+            config.inGain, config.outGain, config.dryWet});
+        reset();
+    }
+
+    void set (const std::array<float, 7>& values) noexcept
     {
         const CompressorConfig defaults;
-        const auto pole = [sampleRate] (double value, double low, double high)
+        const auto rate = sampleRate;
+        const auto pole = [rate] (double value, double low, double high)
         {
             const auto seconds = low + (high - low) * value * value * value;
-            return static_cast<float> (std::exp2 (-1.0 / (sampleRate * seconds)));
+            return static_cast<float> (std::exp2 (-1.0 / (rate * seconds)));
         };
-        attack = pole (unit (config.attack, defaults.attack), 0.0001, 0.1);
-        release = pole (unit (config.release, defaults.release), 0.01, 2.0);
-        threshold = std::pow (10.0, 3.0 * (unit (config.threshold, defaults.threshold) - 1.0));
-        const auto ratio = 1.0 + std::pow (50.0, unit (config.ratio, defaults.ratio));
+        attack = pole (unit (values[0], defaults.attack), 0.0001, 0.1);
+        release = pole (unit (values[1], defaults.release), 0.01, 2.0);
+        threshold = std::pow (10.0, 3.0 * (
+            unit (values[2], defaults.threshold) - 1.0));
+        const auto ratio = 1.0 + std::pow (
+            50.0, unit (values[3], defaults.ratio));
         exponent = 1.0 - 1.0 / ratio;
         // The detector reads the original stereo average, so both gains act on the wet signal.
-        const auto gains = unit (config.inGain, defaults.inGain) + unit (config.outGain, defaults.outGain);
+        const auto gains = unit (values[4], defaults.inGain)
+            + unit (values[5], defaults.outGain);
         gain = std::pow (10.0, (70.0 * gains - 40.0) / 20.0);
-        mix = unit (config.dryWet, defaults.dryWet);
-        reset();
+        mix = unit (values[6], defaults.dryWet);
     }
 
     void reset() noexcept { envelope = std::max (0.25, threshold); }
@@ -430,6 +442,7 @@ struct CompressorState
         right = blend (r);
     }
 
+    double sampleRate = 48000.0;
     double attack, release, threshold, exponent, gain, mix, envelope;
 };
 
@@ -2346,9 +2359,11 @@ struct BigReverbState
         }
 
         const auto damping = unit (config.dampingFrequency, 0.78);
+        dampingAngle = detail::frequencyAngle (
+            500.0 + 19500.0 * damping * damping, rate);
         highShelf = detail::Biquad (
             detail::BiquadResponse::HighShelf,
-            detail::frequencyAngle (500.0 + 19500.0 * damping * damping, rate),
+            dampingAngle,
             butterworth, -24.0 + 22.0 * unit (config.dampingGain, 0.8));
         const auto scale = 0.5 * (1.0 + diffusion * diffusion);
         lateGain = baseLateGain * scale * scale;
@@ -2372,6 +2387,13 @@ struct BigReverbState
             0.3 + 0.4 * unit (density, 0.14));
         const auto scale = 0.5 * (1.0 + diffusion * diffusion);
         lateGain = baseLateGain * scale * scale;
+    }
+
+    void setDampingGain (float gain) noexcept
+    {
+        highShelf = detail::Biquad (
+            detail::BiquadResponse::HighShelf, dampingAngle,
+            butterworth, -24.0 + 22.0 * unit (gain, 0.8));
     }
 
     void process (float* left, float* right, std::size_t frames) noexcept
@@ -2420,7 +2442,7 @@ struct BigReverbState
             stage.reset();
     }
 
-    double dryWet, width, earlyGain, decay, baseLateGain, lateGain;
+    double dryWet, width, earlyGain, decay, baseLateGain, lateGain, dampingAngle = 0.0;
     float diffusion, returnLeft = 0.0F, returnRight = 0.0F, lateReturn = 0.0F;
     ReverbDelayLine earlyLeft, earlyRight;
     std::array<Reflection, 16> reflections {};
