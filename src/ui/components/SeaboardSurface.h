@@ -6,6 +6,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <functional>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -36,12 +37,20 @@ namespace solstice::ui
  *   Strike 100, Glide 0, and Slide 64 and ends with Lift 64. Escape ends
  *   each local gesture.
  *
- * Display. Each feedback note shows a Strike flash on its first frame, a
- * Press halo, a Slide light with a vertical trail, and a Glide line with a
- * tick on both ribbons. A released note shows a Lift ring that fades over
- * pianoLiftDisplayMs. With reduced motion, a fixed Strike bar and a fixed
- * Lift ring replace the flash and the fade. A note outside the range shows a
- * Glide arrow at the nearer edge.
+ * Display. One child layer draws the keywaves, the grooves, the sharp
+ * ridges, and their light lines. It is buffered to an image, so it draws
+ * again only when the size, the scale, or the enabled state changes. The
+ * surface itself has no fill, so the body under it shows through the
+ * grooves. The surface draws the marks over the layer. Each feedback note
+ * shows a Strike flash on its first frame, a Press halo, a Slide light with a
+ * vertical trail, and a Glide line with a tick on both ribbons. A released
+ * note shows a Lift ring that fades over pianoLiftDisplayMs. Each mark has a
+ * glow in its hue and a chrome underlay. With reduced motion, a fixed Strike
+ * bar and a fixed Lift ring replace the flash and the fade. A note outside
+ * the range shows a Glide arrow at the nearer edge. The selected note shows a
+ * focus dot in the lower ribbon only while the surface has keyboard focus. A
+ * surface that refuses input dims its light lines and shows the status at its
+ * centre.
  *
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. A model that refuses input, a new first note, focus loss, a hidden
@@ -90,6 +99,8 @@ public:
     const std::vector<PianoNoteFeedback>& feedback() const noexcept { return feedback_; }
     /** Returns the count of feedback lists that changed the display. A test can read it to count repaints. */
     int feedbackRepaints() const noexcept { return feedbackRepaints_; }
+    /** Returns the count of times the keywave layer drew its art. A test can read it to check the cache. */
+    int instrumentPaints() const noexcept { return instrumentPaints_; }
     /** Returns the centre of the Slide light of a feedback note, or no value for a hidden note. */
     std::optional<juce::Point<float>> feedbackPosition(std::size_t index) const;
 
@@ -119,8 +130,10 @@ public:
     /** Returns the lower glide ribbon. */
     juce::Rectangle<float> lowerRibbon() const;
 
-    /** JUCE calls this method on the message thread for painting. It cannot fail. */
-    void paint(juce::Graphics&) override;
+    /** Draws the marks, the selection dot, and the status over the keywave layer. JUCE calls it on the message thread. */
+    void paintOverChildren(juce::Graphics&) override;
+    /** Places the keywave layer. JUCE calls it on the message thread. */
+    void resized() override;
     /** Starts a gesture on the cell under the pointer. JUCE calls it on the message thread. */
     void mouseDown(const juce::MouseEvent&) override;
     /** Updates the gesture of the pointer. JUCE calls it on the message thread. */
@@ -131,7 +144,9 @@ public:
     bool keyPressed(const juce::KeyPress& key) override;
     /** Ends the Space gesture when Space goes up. JUCE calls it on the message thread. */
     bool keyStateChanged(bool isKeyDown) override;
-    /** Ends each gesture. JUCE calls it on the message thread. */
+    /** Shows the selection dot. JUCE calls it on the message thread. */
+    void focusGained(FocusChangeType) override;
+    /** Ends each gesture and hides the selection dot. JUCE calls it on the message thread. */
     void focusLost(FocusChangeType) override;
     /** Ends each gesture when the surface becomes hidden. JUCE calls it on the message thread. */
     void visibilityChanged() override;
@@ -143,6 +158,8 @@ public:
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
 
 private:
+    class Keywaves;
+
     struct Lane
     {
         int index { 0 };
@@ -159,7 +176,6 @@ private:
     PianoGestureTracker::Sample sampleOf(const juce::MouseEvent& event) const;
     void endSpaceGesture();
     void drawKeywaves(juce::Graphics& graphics) const;
-    void drawRibbon(juce::Graphics& graphics, juce::Rectangle<float> ribbon) const;
     void drawFeedback(juce::Graphics& graphics, std::size_t index) const;
 
     MpePianoModel model_;
@@ -170,6 +186,8 @@ private:
     std::vector<PianoNoteFeedback> feedback_;
     int selected_ { 60 };
     int feedbackRepaints_ { 0 };
+    int instrumentPaints_ { 0 };
+    std::unique_ptr<Keywaves> keywaves_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SeaboardSurface)
 };

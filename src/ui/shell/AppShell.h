@@ -23,14 +23,16 @@ namespace solstice::ui
 {
 /**
  * One page that the top bar selects. SYNTH, ROUTING, and EFFECTS are icon
- * tabs. INSTALL is a button at the right end of the top bar. Any thread can
- * read it. It cannot fail.
+ * tabs. SEABOARD is an icon tab at the left end of the center group. INSTALL
+ * is a button at the right end of the top bar. Any thread can read it. It
+ * cannot fail.
  */
 enum class EditorTab
 {
     Synth,
     Routing,
     Effects,
+    Seaboard,
     Install
 };
 
@@ -188,7 +190,8 @@ struct TopBarModel
  * measured rectangles tokens::canvas::topBarLeft, topBarCenter, and
  * topBarRight. The left group has the wordmark with the Solstice mark, the
  * SYNTH, ROUTING, and EFFECTS icon tabs, and GLOBAL. The center group has the
- * previous and next buttons, the preset name, SAVE, SAVE AS, and NEW. The
+ * SEABOARD icon tab, the previous and next buttons, the preset name, SAVE,
+ * SAVE AS, and NEW. SEABOARD is not in the arrow-key group of the three tabs. The
  * right group has Undo, Redo, the waveform toggle, MASTER, MIDI reset, the
  * menu button, INSTALL, the VST3 status badge, and Select VST3 in the Error
  * state. Each group holds one container for each region of the layout
@@ -197,7 +200,8 @@ struct TopBarModel
  * its own slot, so the row never moves.
  *
  * The preset banner shows under the top bar while the navigation shows, the
- * document model has a bannerText, and INSTALL is not selected. It has the
+ * document model has a bannerText, INSTALL is not selected, and the page is
+ * not the SEABOARD page. It has the
  * rectangle tokens::canvas::presetBanner. It shows a tone dot, bannerText, and
  * bannerReason, and `Save As` at the right end while canSaveAs is true. The
  * banner `Save As` sends DocumentCommand::SaveAs, as SAVE AS in the top bar
@@ -206,8 +210,8 @@ struct TopBarModel
  * same height, so the scale fit uses the taller canvas. A modal still covers
  * the whole canvas.
  *
- * The flow mode shows only the wordmark text, the tabs, GLOBAL, the preset
- * name, the file buttons, the menu button, INSTALL, and the VST3 status. Below
+ * The flow mode shows only the wordmark text, the three editor tabs, GLOBAL,
+ * the preset name, the file buttons, the menu button, INSTALL, and the VST3 status. Below
  * the narrow breakpoint the buttons use the compact height. If these items
  * and the wordmark do not fit in one row, the preset name and the file buttons
  * move to a second row. The row count reserves space for SAVE, so an edit does
@@ -224,7 +228,7 @@ struct TopBarModel
  * through the left group, then to the banner `Save As`, then into the page and
  * the workspace, then through
  * the center group and the right group. Only the selected tab is in the Tab
- * order. While INSTALL shows, the SYNTH tab takes its place. A disabled
+ * order. While INSTALL or SEABOARD shows, the SYNTH tab takes its place. A disabled
  * control is not in the Tab order. When a control in a viewport gets the
  * focus, the shell scrolls the viewport to show the control. The canvas
  * scroll is one of these viewports.
@@ -425,7 +429,7 @@ public:
 
     /** Returns the wordmark button. It sends About. The shell owns it. */
     juce::Button& wordmarkButton() noexcept;
-    /** Returns the button of an icon tab. The tab must not be INSTALL. The shell owns it. */
+    /** Returns the button of an icon tab, SEABOARD included. The tab must not be INSTALL. The shell owns it. */
     TabButton& tabButton(EditorTab tab) noexcept;
     /** Returns the GLOBAL button. The shell owns it. */
     juce::Button& globalButton() noexcept { return global_; }
@@ -483,7 +487,8 @@ public:
      * Returns the help place now. A page with the navigation hidden, or the
      * INSTALL page, is a workflow page: Strip with a page help provider, else
      * None. The flow mode otherwise gives None. The fixed mode gives
-     * InfoPanel with a workspace or a modal, and ModeBox without them.
+     * InfoPanel with a workspace or a modal. Without them, it gives None on
+     * the SEABOARD page and ModeBox on another page.
      */
     HelpPlace helpPlace() const;
     /** Returns the help view. The shell owns it. */
@@ -564,6 +569,10 @@ private:
     void sendCommand(TopBarCommand command);
     void selectPage(EditorTab tab);
     bool isUnselectedTab(const juce::Component* component) const;
+    // The editor tab that is the Tab stop of the tab group. INSTALL and SEABOARD give SYNTH.
+    EditorTab rovingTab() const noexcept;
+    // True while the page has the SEABOARD name. The preset browser can open over it with another name.
+    bool showsSeaboard() const;
     bool fitsOneRow(int width) const;
     int barRowHeight() const noexcept;
     int bannerHeight() const noexcept;
@@ -580,9 +589,11 @@ private:
     juce::String pageName_;
     std::array<juce::Component, 3> groups_;
     std::vector<std::unique_ptr<Region>> regions_;
+    std::unique_ptr<Region> seaboardRegion_;
     std::unique_ptr<Wordmark> wordmark_;
     juce::Component tabs_;
     std::array<TabButton, 3> tabButtons_;
+    TabButton seaboard_;
     ActionButton global_ { "GLOBAL", ActionButton::Variant::Secondary };
     IconButton previous_;
     IconButton next_;

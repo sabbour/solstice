@@ -276,6 +276,7 @@ juce::String iconName(ui::Icon icon)
         case ui::Icon::EffectPhaser: return "Effect phaser";
         case ui::Icon::EffectNoiseGate: return "Effect noise gate";
         case ui::Icon::EffectUtility: return "Effect utility";
+        case ui::Icon::Seaboard: return "Seaboard";
     }
 
     return {};

@@ -59,7 +59,8 @@ enum class Icon
     EffectFlanger,
     EffectPhaser,
     EffectNoiseGate,
-    EffectUtility
+    EffectUtility,
+    Seaboard // a rounded body with three ridges: the SEABOARD page
 };
 
 /** All icons in enum order. Static data. Any thread can read it. */

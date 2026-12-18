@@ -114,6 +114,51 @@ TEST_CASE("A tab click and the arrow keys send the selected tab")
         CHECK_FALSE(shell.tabButton(tab).model().selected);
 }
 
+TEST_CASE("The SEABOARD tab starts the center group, opens its page, and hides the banner and the help panel")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    Fixture fixture;
+    auto& shell = fixture.shell;
+    shell.setFixedCanvas(true);
+    shell.setSize(1461, 972);
+    shell.setDocument({ "Factory preset", false, false, true, "Equator2 Factory", "Save makes a copy." });
+    REQUIRE(shell.isPresetBannerVisible());
+
+    // The tab is the first control of the center group and sits before the previous preset button.
+    auto& seaboard = shell.tabButton(EditorTab::Seaboard);
+    REQUIRE(seaboard.isVisible());
+    CHECK(seaboard.getParentComponent()->getParentComponent() == &shell.topBarGroup(TopBarSide::Center));
+    CHECK(seaboard.getTitle() == "SEABOARD");
+    CHECK(seaboard.model().icon == Icon::Seaboard);
+    CHECK(area(shell, seaboard).getRight() < area(shell, shell.previousButton()).getX());
+
+    click(seaboard);
+    CHECK(fixture.selected.back() == EditorTab::Seaboard);
+    CHECK(seaboard.model().selected);
+    for (const auto tab : editorTabs)
+        CHECK_FALSE(shell.tabButton(tab).model().selected);
+    // SEABOARD is not in the arrow group of the editor tabs.
+    CHECK(seaboard.keyPressed(juce::KeyPress(juce::KeyPress::rightKey)));
+    CHECK(fixture.selected.back() == EditorTab::Seaboard);
+
+    // The page alone fills the area under the top bar. The banner and the help panel would put chrome on the stage.
+    TestPage page;
+    shell.setPage(&page, editorTabName(EditorTab::Seaboard));
+    CHECK_FALSE(shell.isPresetBannerVisible());
+    CHECK(shell.helpPlace() == HelpPlace::None);
+    CHECK(shell.pageBounds() == juce::Rectangle<int>(0, 30, 1461, 942));
+
+    // The preset browser can open over the page with its own name. It shows the banner and its help again.
+    shell.setPage(&fixture.page, "PRESETS");
+    CHECK(shell.isPresetBannerVisible());
+    CHECK(shell.helpPlace() == HelpPlace::ModeBox);
+
+    // While SEABOARD is selected, the SYNTH tab is the Tab stop of the editor tabs.
+    const auto traverser = shell.createKeyboardFocusTraverser();
+    CHECK(traverser->getNextComponent(&shell.wordmarkButton()) == &shell.tabButton(EditorTab::Synth));
+    shell.setPage(nullptr, {});
+}
+
 TEST_CASE("Tab moves through the left group into the page, then through the preset and app groups")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
@@ -568,7 +613,8 @@ TEST_CASE("The fixed top bar keeps one row at both scales with edits, a long nam
 
         CHECK(std::count(controls.begin(), controls.end(), &shell.selectPluginButton()) == 1);
         CHECK(std::count(controls.begin(), controls.end(), &shell.saveButton()) == 1);
-        CHECK(controls.size() == 20);
+        CHECK(std::count(controls.begin(), controls.end(), &shell.tabButton(EditorTab::Seaboard)) == 1);
+        CHECK(controls.size() == 21);
         for (std::size_t i = 0; i < controls.size(); ++i)
             for (auto j = i + 1; j < controls.size(); ++j)
             {

@@ -150,6 +150,8 @@ juce::String editorTabName(EditorTab tab)
             return "ROUTING";
         case EditorTab::Effects:
             return "EFFECTS";
+        case EditorTab::Seaboard:
+            return "SEABOARD";
         case EditorTab::Install:
             return "INSTALL";
     }
@@ -445,7 +447,7 @@ private:
 
         // A click does not focus a tab. A focused tab that is not selected then moves from the place of the selected tab.
         if (shell_.isUnselectedTab(current))
-            current = &shell_.tabButton(shell_.selectedTab_ == EditorTab::Install ? EditorTab::Synth : shell_.selectedTab_);
+            current = &shell_.tabButton(shell_.rovingTab());
 
         const auto found = std::find(all.begin(), all.end(), current);
         if (found == all.end())
@@ -652,6 +654,12 @@ AppShell::AppShell()
     };
     addRegion(TopBarSide::Left, ownedRegion("Global"), { &global_ });
 
+    // The SEABOARD region starts the center group. It is created after the other owned regions, so it has its own member.
+    seaboard_.setEventCallback([this](const ItemEvent&) { selectPage(EditorTab::Seaboard); });
+    attachHelp(seaboard_, catalogHelp(editorTabId(EditorTab::Seaboard).toStdString()));
+    seaboardRegion_ = std::make_unique<Region>("Seaboard");
+    addRegion(TopBarSide::Center, *seaboardRegion_, { &seaboard_ });
+
     previous_.setModel(iconModel("preset.previous", "Previous preset", Icon::ChevronLeft));
     previous_.setEventCallback([this](const ItemEvent&) { sendCommand(TopBarCommand::PreviousPreset); });
     next_.setModel(iconModel("preset.next", "Next preset", Icon::Chevron));
@@ -748,6 +756,8 @@ void AppShell::setPage(juce::Component* page, juce::String pageName, juce::Compo
         return current != nullptr && current != next && current->hasKeyboardFocus(true);
     };
     const auto focusLeaves = leaves(page_.getComponent(), page) || leaves(workspace_.getComponent(), workspace);
+    // The SEABOARD page hides the preset banner, so a change to or from it changes the canvas height.
+    const auto banner = bannerHeight();
     // A new page, workspace, or name removes the topic and the tooltip of the last surface.
     if (page_.getComponent() != page || workspace_.getComponent() != workspace || pageName_ != pageName)
         clearHelp();
@@ -781,7 +791,10 @@ void AppShell::setPage(juce::Component* page, juce::String pageName, juce::Compo
         modal_->toFront(false);
     raiseHelp();
 
-    layoutCanvas();
+    if (bannerHeight() != banner)
+        resized();
+    else
+        layoutCanvas();
     repaint();
 
     // A focused control that leaves the canvas gives the focus to the tab of the page that replaces it.
@@ -824,7 +837,7 @@ int AppShell::canvasHeight() const noexcept
 
 bool AppShell::isPresetBannerVisible() const noexcept
 {
-    return navigationVisible_ && selectedTab_ != EditorTab::Install && document_.bannerText.isNotEmpty();
+    return navigationVisible_ && selectedTab_ != EditorTab::Install && !showsSeaboard() && document_.bannerText.isNotEmpty();
 }
 
 juce::Component& AppShell::presetBanner() noexcept
@@ -1094,6 +1107,8 @@ void AppShell::setSelectPluginCallback(std::function<void()> callback)
 TabButton& AppShell::tabButton(EditorTab tab) noexcept
 {
     jassert(tab != EditorTab::Install);
+    if (tab == EditorTab::Seaboard)
+        return seaboard_;
     return tabButtons_[static_cast<std::size_t>(tab == EditorTab::Install ? EditorTab::Synth : tab)];
 }
 
@@ -1160,8 +1175,13 @@ HelpPlace AppShell::helpPlace() const
         return pageHelp_ && page_ != nullptr ? HelpPlace::Strip : HelpPlace::None;
     if (!fixedCanvas_)
         return HelpPlace::None;
+    if (workspace_ != nullptr || modal_ != nullptr)
+        return HelpPlace::InfoPanel;
+    // The SEABOARD page shows only the instrument on its stage, so its help stays in the tooltip.
+    if (showsSeaboard())
+        return HelpPlace::None;
     // The preset browser has no workspace. Its audition piano covers the Info panel, so the help uses the mode box.
-    return workspace_ != nullptr || modal_ != nullptr ? HelpPlace::InfoPanel : HelpPlace::ModeBox;
+    return HelpPlace::ModeBox;
 }
 
 std::optional<HelpModel> AppShell::helpTopic() const
@@ -1656,9 +1676,12 @@ void AppShell::layoutFixedBar()
         tabs.emplace_back(&tabButton(tab), row(left, tabButton(tab).preferredWidth(fixedPadding)));
     place(tabs_, tabs);
 
-    // Center: the step buttons, the preset name, and the file buttons. SAVE keeps its slot while it hides, so an edit
-    // does not move the other controls. The preset name takes the rest of the group.
+    // Center: the SEABOARD tab, the step buttons, the preset name, and the file buttons. The left and right groups
+    // have no free slot for SEABOARD in every host state, so the preset name gives up the width. SAVE keeps its slot
+    // while it hides, so an edit does not move the other controls. The preset name takes the rest of the group.
     auto center = rectangle(tokens::canvas::topBarCenter).reduced(tokens::space::sm, 0);
+    place(*seaboardRegion_, { { &seaboard_, row(center, seaboard_.preferredWidth(fixedPadding)) } });
+    center.removeFromLeft(tokens::space::md);
     const auto previous = row(center, icon);
     center.removeFromLeft(tokens::space::xs);
     const auto next = row(center, icon);
@@ -1822,6 +1845,16 @@ void AppShell::updateTabs()
         tabButton(tab).setModel(model);
     }
 
+    // The flow bar of the gallery keeps the three editor tabs only, so its row stays short.
+    TabModel seaboard;
+    seaboard.id = editorTabId(EditorTab::Seaboard);
+    seaboard.label = editorTabName(EditorTab::Seaboard);
+    seaboard.icon = Icon::Seaboard;
+    seaboard.selected = selectedTab_ == EditorTab::Seaboard;
+    seaboard.compact = compactBar_;
+    seaboard_.setModel(seaboard);
+    seaboard_.setVisible(fixedCanvas_);
+
     install_.setComponentID(editorTabId(EditorTab::Install));
     install_.setVariant(selectedTab_ == EditorTab::Install ? ActionButton::Variant::Primary : ActionButton::Variant::Secondary);
 }
@@ -1861,12 +1894,22 @@ void AppShell::updateHostStatus()
 
 bool AppShell::isUnselectedTab(const juce::Component* component) const
 {
-    // While INSTALL shows, the SYNTH tab is the Tab stop of the tab group.
-    const auto roving = selectedTab_ == EditorTab::Install ? EditorTab::Synth : selectedTab_;
+    const auto roving = rovingTab();
     for (const auto tab : editorTabs)
         if (component == &tabButtons_[static_cast<std::size_t>(tab)])
             return tab != roving;
 
     return false;
+}
+
+bool AppShell::showsSeaboard() const
+{
+    return page_ != nullptr && pageName_ == editorTabName(EditorTab::Seaboard);
+}
+
+EditorTab AppShell::rovingTab() const noexcept
+{
+    // While INSTALL or SEABOARD shows, the SYNTH tab is the Tab stop of the tab group.
+    return selectedTab_ == EditorTab::Install || selectedTab_ == EditorTab::Seaboard ? EditorTab::Synth : selectedTab_;
 }
 } // namespace solstice::ui

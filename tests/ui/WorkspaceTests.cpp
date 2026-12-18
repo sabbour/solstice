@@ -13,7 +13,6 @@
 #include "components/IconButton.h"
 #include "components/Knob.h"
 #include "components/PianoKeyboard.h"
-#include "components/SeaboardSurface.h"
 #include "components/SegmentedSelector.h"
 #include "components/Stepper.h"
 #include "components/TextLine.h"
@@ -727,9 +726,6 @@ std::string text(const juce::String& value)
 
 std::string labelOf(const juce::Component& component)
 {
-    // A read-only value shows its value. Its contract label is its accessible name.
-    if (const auto label = component.getProperties()["solstice.label"].toString(); label.isNotEmpty())
-        return text(label);
     if (auto* knob = dynamic_cast<const ui::Knob*>(&component))
         return text(knob->model().label);
     if (auto* fader = dynamic_cast<const ui::VerticalSlider*>(&component))
@@ -779,8 +775,7 @@ std::string typeOf(const juce::Component& component)
         return "Bipolar slider";
     if (dynamic_cast<const ui::TextLine*>(&component) != nullptr)
         return "Read-only text";
-    if (dynamic_cast<const ui::PianoKeyboard*>(&component) != nullptr
-        || dynamic_cast<const ui::SeaboardSurface*>(&component) != nullptr)
+    if (dynamic_cast<const ui::PianoKeyboard*>(&component) != nullptr)
         return "Piano";
     return {};
 }
@@ -856,7 +851,6 @@ struct ContractCase
     bool lfosExpanded { false };
     bool notes { false };
     bool openRoute { false };
-    bool seaboard { false };
 };
 
 int occurrenceNumber(const std::string& occurrence)
@@ -957,9 +951,6 @@ const std::vector<ContractCase>& contractCases()
         { "envelope-expanded", replace(firstRow, {}, "Expanded envelopes"), secondRowTabs, true },
         { "lfo-expanded", replace(firstRow, {}, "Expanded LFO"), secondRowTabs, false, true },
         { "multi-mod", replace(normal, "Normal LFO", "Normal Multi-mod") },
-        // The Seaboard Block replaces the Keytracking group with the octave controls and the surface.
-        { "workspace", replace(normal, {}, "Seaboard Block"), { { "All", "Footer/Keytracking" } }, false, false, false,
-          false, true },
     };
     return cases;
 }
@@ -990,8 +981,6 @@ TEST_CASE("The live lower workspace matches the layout contract in each workspac
         }
         if (index + 1 == cases.size())
             fixture->send(ui::ToggleExpansion { ui::WorkspaceExpansion::Lfos });
-        if (contractCase.seaboard)
-            fixture->workspace().setPianoView({ ui::PianoView::SeaboardBlock, ui::seaboardDefaultFirstNote });
 
         std::vector<Entry> actual;
         collect(fixture->workspace(), {}, actual);
@@ -1126,8 +1115,6 @@ juce::String expectedHelp(juce::Component& component)
         return "workspace.macros.pad";
     if (dynamic_cast<ui::PianoKeyboard*>(&component) != nullptr)
         return "workspace.keytracking.piano";
-    if (dynamic_cast<ui::SeaboardSurface*>(&component) != nullptr)
-        return "workspace.piano.seaboard";
     const auto id = component.getComponentID();
     static const std::array<const char*, ui::liveMacroCount> macros { "1", "2", "3", "x", "y" };
     for (int macro = 0; macro < ui::liveMacroCount; ++macro)

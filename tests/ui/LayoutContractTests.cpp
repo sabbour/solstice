@@ -11,6 +11,7 @@
 #include "panels/EffectsPage.h"
 #include "panels/LowerWorkspace.h"
 #include "panels/RoutingPage.h"
+#include "panels/SeaboardPage.h"
 #include "panels/SynthPage.h"
 #include "shell/AppShell.h"
 
@@ -647,6 +648,8 @@ std::string controlType(juce::Component& control)
         return icon->isToggleable() ? "Icon toggle" : "Icon button";
     if (dynamic_cast<ui::LinkButton*>(&control) != nullptr)
         return "Link";
+    if (dynamic_cast<ui::SeaboardSurface*>(&control) != nullptr)
+        return "Piano";
     if (dynamic_cast<ui::ComboBox*>(&control) != nullptr)
         return "Selector";
     if (dynamic_cast<ui::Checkbox*>(&control) != nullptr)
@@ -781,7 +784,7 @@ Rectangle liveArea(ui::AppShell& shell, juce::Component& component, juce::Rectan
 TEST_CASE("The live shell regions match the layout contract at both canvas scales")
 {
     juce::ScopedJuceInitialiser_GUI initialiser;
-    constexpr std::array<std::string_view, 10> regions { "Wordmark", "Editor tabs", "Global", "Preset navigation",
+    constexpr std::array<std::string_view, 11> regions { "Wordmark", "Editor tabs", "Global", "Seaboard", "Preset navigation",
                                                          "File actions", "History", "Monitor", "App menu",
                                                          "Install and host", "Host recovery" };
 
@@ -842,7 +845,7 @@ TEST_CASE("The plug-in shell matches the layout contract and keeps the INSTALL s
 {
     juce::ScopedJuceInitialiser_GUI initialiser;
     using gallery::editor::TopBarView;
-    constexpr std::array<std::string_view, 12> regions { "Wordmark", "Editor tabs", "Global", "Preset navigation",
+    constexpr std::array<std::string_view, 13> regions { "Wordmark", "Editor tabs", "Global", "Seaboard", "Preset navigation",
                                                          "File actions", "History", "Monitor", "App menu",
                                                          "Engine", "Engine recovery", "Install and host",
                                                          "Host recovery" };
@@ -1004,5 +1007,48 @@ TEST_CASE("About, the app menu, Audio and MIDI Settings, and New preset match th
                 templates.push_back(item.name.toStdString());
             checkOverlay("New preset", { "Dirty" }, fixture.newPreset().controls(), templates);
         }
+    }
+}
+
+TEST_CASE("The SEABOARD page has only its three controls at the target bounds on both canvas scales")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    for (const auto scale : { 1.0, 0.75 })
+    {
+        CAPTURE(scale);
+        ui::AppShell shell;
+        shell.setFixedCanvas(true);
+        shell.setNavigationVisible(true);
+        shell.setDocument({ "Factory preset", false, false, true, "Equator2 Factory", "Save makes a copy." });
+        shell.setSize(juce::roundToInt(1461 * scale), juce::roundToInt(972 * scale));
+        ui::SeaboardPage page;
+        shell.setSelectedTab(ui::EditorTab::Seaboard);
+        shell.setPage(&page, ui::editorTabName(ui::EditorTab::Seaboard));
+
+        // The page has no workspace, no preset banner, and no help panel. The top bar is the only chrome.
+        CHECK(shell.workspace() == nullptr);
+        CHECK_FALSE(shell.isPresetBannerVisible());
+        CHECK(shell.helpPlace() == ui::HelpPlace::None);
+        CHECK(shell.tabButton(ui::EditorTab::Seaboard).model().selected);
+
+        // The contract rows are the focusable controls of the page, in Tab order.
+        const auto traverser = page.createKeyboardFocusTraverser();
+        REQUIRE(traverser != nullptr);
+        const auto focusable = traverser->getAllComponents(&page);
+        checkOverlay("Seaboard Block", { "All" }, focusable);
+        CHECK(focusable == std::vector<juce::Component*> { &page.octaveDown(), &page.surface(), &page.octaveUp() });
+
+        // The stage layer draws the body, so the body rectangle comes from the stage layer.
+        const auto& stage = ui::tokens::canvas::seaboard::stage;
+        const auto& body = ui::tokens::canvas::seaboard::body;
+        checkArea(shell, page.stage(), { body.x - stage.x, body.y - stage.y, body.width, body.height },
+                  measured("Seaboard", "Instrument body", "1"));
+        checkRegions(shell, {
+            { "Seaboard", "Stage", "1", &page.stage() },
+            { "Seaboard", "Playing surface", "1", &page.surface() },
+            { "Seaboard", "Octave chevrons", "1", &page.octaveDown() },
+            { "Seaboard", "Octave chevrons", "2", &page.octaveUp() },
+        });
+        shell.setPage(nullptr, {});
     }
 }

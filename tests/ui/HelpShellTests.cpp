@@ -1142,6 +1142,7 @@ TEST_CASE("C-top-bar: each top bar control gives its catalog topic at both scale
             { &shell.midiResetButton(), "midi.reset" }, { &shell.menuButton(), "menu" },
             { &shell.installButton(), "tab.install" },  { &shell.hostBadge(), "host.status" },
             { &shell.selectPluginButton(), "host.select" },
+            { &shell.tabButton(ui::EditorTab::Seaboard), "tab.seaboard" },
         };
         for (const auto tab : ui::editorTabs)
             expected.push_back({ &shell.tabButton(tab), ui::editorTabId(tab) });
@@ -2109,18 +2110,10 @@ TEST_CASE("D: each preset browser control, row, heart, chip, macro, and the pian
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     std::set<juce::String> seen;
-    std::vector<std::pair<std::string_view, bool>> states;
     for (const auto name : browserStates)
-        states.emplace_back(name, false);
-    // The octave buttons show only in the Seaboard Block view.
-    states.emplace_back("browser", true);
-    for (const auto& [name, seaboard] : states)
     {
         CAPTURE(std::string(name));
-        CAPTURE(seaboard);
         BrowserShell fixture(name);
-        if (seaboard)
-            fixture.page.setPianoView({ ui::PianoView::SeaboardBlock, ui::seaboardDefaultFirstNote });
         CHECK(fixture.shell.helpPlace() == ui::HelpPlace::ModeBox);
         const auto controls = helpControls(fixture.page);
         REQUIRE_FALSE(controls.empty());

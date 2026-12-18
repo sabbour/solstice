@@ -6,6 +6,7 @@
 #include "panels/PresetBrowserPage.h"
 #include "panels/RoutingPage.h"
 #include "panels/SaveAsPanel.h"
+#include "panels/SeaboardPage.h"
 #include "panels/SynthPage.h"
 #include "panels/UnsavedDialog.h"
 #include "shell/AppShell.h"
@@ -13,9 +14,9 @@
 namespace solstice::editor
 {
 /**
- * The shared editor window content: the app shell, the SYNTH, ROUTING, and
- * EFFECTS pages, the lower workspace, GLOBAL, the unsaved dialog, the preset
- * browser, and SAVE AS.
+ * The shared editor window content: the app shell, the SYNTH, ROUTING,
+ * EFFECTS, and SEABOARD pages, the lower workspace, GLOBAL, the unsaved
+ * dialog, the preset browser, and SAVE AS.
  *
  * The product window owns one view and shows shell() as its content. The view
  * owns every component. An EditorController connects the components in
@@ -41,6 +42,7 @@ public:
     [[nodiscard]] ui::UnsavedDialog& unsaved() noexcept { return unsaved_; }
     [[nodiscard]] ui::PresetBrowserPage& browser() noexcept { return browser_; }
     [[nodiscard]] ui::SaveAsPanel& saveAs() noexcept { return saveAs_; }
+    [[nodiscard]] ui::SeaboardPage& seaboard() noexcept { return seaboard_; }
 
 private:
     ui::AppShell shell_;
@@ -52,5 +54,6 @@ private:
     ui::UnsavedDialog unsaved_;
     ui::PresetBrowserPage browser_;
     ui::SaveAsPanel saveAs_;
+    ui::SeaboardPage seaboard_;
 };
 } // namespace solstice::editor

@@ -112,22 +112,12 @@ void EditorController::attach(EditorView& view)
         });
     view.workspace().setPianoCallback(
         [this](const ui::PianoGestureAction& action) { static_cast<void>(engine_.pianoGesture(action)); });
-    // The workspace and the browser share one view and range for the life of this window.
-    const auto changePianoView = [&view](const ui::PianoViewAction& action)
-    {
-        // Both locations end their local notes before either note map changes.
-        view.workspace().releaseNotes();
-        view.browser().releaseNotes();
-        view.workspace().setPianoView(action);
-        view.browser().setPianoView(action);
-    };
-    view.workspace().setPianoViewCallback(changePianoView);
-    view.browser().setPianoViewCallback(changePianoView);
-    // Each window starts with the default view. It reads the system animation setting once.
-    ui::PianoViewAction pianoView;
-    pianoView.reducedMotion = solstice::win::reducedMotion();
-    view.workspace().setPianoView(pianoView);
-    view.browser().setPianoView(pianoView);
+    view.seaboard().setPianoCallback(
+        [this](const ui::PianoGestureAction& action) { static_cast<void>(engine_.pianoGesture(action)); });
+    // Each window reads the system animation setting once. The page keeps it across model updates.
+    auto seaboard = view.seaboard().model();
+    seaboard.reducedMotion = solstice::win::reducedMotion();
+    view.seaboard().setModel(std::move(seaboard));
 
     parts.log = log_;
     parts.confirm = [this](std::string message, std::function<void()> accept) { confirm(message, std::move(accept)); };
@@ -193,8 +183,17 @@ void EditorController::showPage(const ui::EditorTab tab)
         page = &view.routing();
     else if (tab == ui::EditorTab::Effects)
         page = &view.effects();
-    // SYNTH, ROUTING, and EFFECTS share one lower workspace.
-    shell.setPage(page, ui::editorTabName(tab), &view.workspace());
+    if (tab == ui::EditorTab::Seaboard)
+    {
+        // The SEABOARD page shows only the instrument, so it has no lower workspace. Space plays at once.
+        shell.setPage(&view.seaboard(), ui::editorTabName(tab), nullptr);
+        view.seaboard().surface().grabKeyboardFocus();
+    }
+    else
+    {
+        // SYNTH, ROUTING, and EFFECTS share one lower workspace.
+        shell.setPage(page, ui::editorTabName(tab), &view.workspace());
+    }
     if (platform_.editorShown)
         platform_.editorShown();
 
@@ -244,6 +243,15 @@ void EditorController::refresh()
             : juce::String(plugin ? "Waiting for engine..." : "Waiting for VST3...");
     view.synth().setModel({ state_.values, state_.synth, true });
     view.workspace().setModel({ state_.values, state_.synth, true, live, pianoReady, pianoStatus });
+    auto seaboard = view.seaboard().model();
+    seaboard.pianoEnabled = pianoReady;
+    seaboard.pianoStatus = pianoStatus;
+    seaboard.pianoNotices.clear();
+    if (!pianoReady)
+        seaboard.pianoNotices.push_back({ ui::HelpNoticeKind::DisabledDependency,
+                                          pianoStatus.isNotEmpty() ? pianoStatus : juce::String("The VST3 host is not ready."),
+                                          "Wait for VST3 Ready, or use Select VST3." });
+    view.seaboard().setModel(std::move(seaboard));
     view.routing().setModel({ state_.values, true });
     view.effects().setModel({ state_.values, true, session_.editable() });
     view.global().setModel({ state_.values, true });
@@ -344,10 +352,11 @@ void EditorController::timerCallback()
     if (!view.shell().isNavigationVisible() || view.shell().selectedTab() == ui::EditorTab::Install)
         return;
     // Each setter returns at once when the value did not change, so an idle tick does no UI work.
-    // The workspace piano and the browser audition piano play one engine, so both show the same notes.
+    // The workspace piano, the browser audition piano, and the Seaboard Block play one engine, so all show the same notes.
     const auto engineFeedback = engine_.feedback();
     auto feedback = pianoFeedback_.map(engineFeedback, engine_.pitchBendRange());
     view.browser().setPianoFeedback(feedback);
+    view.seaboard().setPianoFeedback(feedback);
     view.workspace().setPianoFeedback(std::move(feedback));
     const auto markers = expressionMarkers(engineFeedback, wiring_.structureChoices());
     view.workspace().setExpressionMarkers(markers);

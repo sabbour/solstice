@@ -1,6 +1,6 @@
 # Seaboard Block view
 
-Issue: [#381](https://github.com/sabbour/solstice/issues/381). Specs: [MPE piano](../specs/MPE_PIANO.md) and [Editor interface](../specs/EDITOR_UI.md#seaboard-block-view). Architecture: [UI state](../ARCHITECTURE.md#ui-state) and [runtime threading](../ARCHITECTURE.md#runtime-threading). Visual reference: [Synth workspace](../../.impeccable/mocks/README.md#synth-workspace).
+Issue: [#381](https://github.com/sabbour/solstice/issues/381). Specs: [MPE piano](../specs/MPE_PIANO.md) and [Editor interface](../specs/EDITOR_UI.md#seaboard-block-page). Architecture: [UI state](../ARCHITECTURE.md#ui-state) and [runtime threading](../ARCHITECTURE.md#runtime-threading). Visual reference: [Synth workspace](../../.impeccable/mocks/README.md#synth-workspace).
 
 ## What this phase delivers
 
@@ -76,7 +76,7 @@ Compare the visible values before requesting a repaint. Equal frames need no rep
 
 ## Play without touch
 
-The selector and octave buttons use the normal keyboard actions and the shell focus ring. The surface reuses the piano note names and announcement handler. Its arrow keys, Space and Escape follow the [footer contract](../specs/EDITOR_UI.md#seaboard-block-view). Space starts at Strike 100, Glide 0 and Slide 64. It uses the Press ramp and ends with Lift 64. Key repeat creates no second note.
+The selector and octave buttons use the normal keyboard actions and the shell focus ring. The surface reuses the piano note names and announcement handler. Its arrow keys, Space and Escape follow the [footer contract](../specs/EDITOR_UI.md#seaboard-block-page). Space starts at Strike 100, Glide 0 and Slide 64. It uses the Press ramp and ends with Lift 64. Key repeat creates no second note.
 
 The accessible value exposes the note, input, channel and named dimensions on request. A feedback tick never moves focus or speaks a continuous stream of values.
 
@@ -100,7 +100,7 @@ Branch `ui/seaboard-surface`. Add the service-free surface, typed model, shared 
 
 ### Slice C: Shared editor
 
-Branch `editor/seaboard-view`. Connect the selector, octave actions and two panels to one editor attachment. Add the [view rows](../specs/EDITOR_UI.md#piano-view-controls) to the generated layout contract for both footer states with the live controls. Cover focus, range limits, read-only playback and disabled input in `WorkspaceTests` and `PresetBrowserTests`. Extend `AuditionPianoTests` to compare browser and workspace MIDI and native audio. Switch views and octaves during a chord. A late release must leave the next note intact.
+Branch `editor/seaboard-view`. Connect the selector, octave actions and two panels to one editor attachment. Add the view rows to the generated layout contract for both footer states with the live controls. Cover focus, range limits, read-only playback and disabled input in `WorkspaceTests` and `PresetBrowserTests`. Extend `AuditionPianoTests` to compare browser and workspace MIDI and native audio. Switch views and octaves during a chord. A late release must leave the next note intact.
 
 ### Slice D: Live marks and proof
 
