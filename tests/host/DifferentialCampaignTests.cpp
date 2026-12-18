@@ -80,6 +80,77 @@ TEST_CASE("differential manifest covers every implemented sound family")
     CHECK(master->controlCaseId.empty());
 }
 
+TEST_CASE("#274 close pairs change one live route input")
+{
+    using namespace differential;
+    const auto& manifest = differentialManifest();
+    std::size_t activeCount = 0;
+    const auto find = [&] (const std::string& id)
+    {
+        return std::find_if (manifest.begin(), manifest.end(),
+            [&] (const auto& item) { return item.id == id; });
+    };
+    const auto parameter = [] (const DifferentialCase& item, const std::string& id)
+    {
+        return std::find_if (item.parameters.begin(), item.parameters.end(),
+            [&] (const auto& edit) { return edit.id == id; });
+    };
+    for (const auto& active : manifest)
+    {
+        if (active.id.rfind ("modulation-274-", 0) != 0
+            || active.id.rfind ("-active") != active.id.size() - 7)
+            continue;
+        ++activeCount;
+        const auto control = find (active.controlCaseId);
+        REQUIRE(control != manifest.end());
+        REQUIRE_FALSE(active.routes.empty());
+        REQUIRE_FALSE(control->routes.empty());
+        CHECK(control->parameters == active.parameters);
+        CHECK(control->routes.size() == active.routes.size());
+        for (std::size_t index = 0; index < active.routes.size(); ++index)
+        {
+            CHECK(control->routes[index].source == active.routes[index].source);
+            CHECK(control->routes[index].destination
+                  == active.routes[index].destination);
+            if (index != 0 || active.performance)
+                CHECK(control->routes[index].weight == active.routes[index].weight);
+        }
+        if (active.performance)
+        {
+            REQUIRE(control->performance);
+            CHECK(control->performance->macro1 == 0.0F);
+            CHECK(control->performance->macro2 == 0.0F);
+            CHECK(control->performance->macro3 == 0.0F);
+            CHECK(control->performance->macro4 == 0.0F);
+            CHECK(control->performance->macro5 == 0.0F);
+            CHECK(control->routes.front().weight == active.routes.front().weight);
+        }
+        else
+        {
+            CHECK(control->routes.front().weight == "0");
+        }
+    }
+    CHECK(activeCount == 11);
+
+    const auto sourceLevel = find ("modulation-274-macro-source-level-active");
+    REQUIRE(sourceLevel != manifest.end());
+    CHECK(parameter (*sourceLevel, "Source 1 Level")->value == "0.25");
+    const auto mathLevel = find ("modulation-274-press-math-level-active");
+    REQUIRE(mathLevel != manifest.end());
+    CHECK(parameter (*mathLevel, "Source 1 Level")->value == "0.25");
+    const auto envelopeSustain =
+        find ("modulation-274-macro-envelope-sustain-active");
+    REQUIRE(envelopeSustain != manifest.end());
+    CHECK(parameter (*envelopeSustain, "Envelope 4 Sustain")->value == "0.25");
+    const auto multiLevel = find ("modulation-274-macro-multi-level-active");
+    REQUIRE(multiLevel != manifest.end());
+    CHECK(parameter (*multiLevel, "Multi-mod 1 Level")->value == "0.25");
+    const auto release = find ("modulation-274-macro-amp-release-active");
+    REQUIRE(release != manifest.end());
+    CHECK(parameter (*release, "Amp Envelope Release")->value == "1");
+    CHECK(release->routes.front().weight == "-1");
+}
+
 TEST_CASE("differential batch records every execution status")
 {
     using namespace differential;

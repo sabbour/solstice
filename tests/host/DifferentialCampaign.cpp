@@ -234,9 +234,10 @@ std::vector<DifferentialCase> makeManifest()
         control.midi = midi;
         control.parameters = parameters;
         control.routes = routes;
-        if (! control.routes.empty())
+        if (performance)
+            control.performance = PerformanceFixture {};
+        else if (! control.routes.empty())
             control.routes.front().weight = "0";
-        control.performance = performance;
         cases.push_back (control);
 
         auto active = base (
@@ -258,7 +259,7 @@ std::vector<DifferentialCase> makeManifest()
     closePair (
         "modulation-274-press-math-level",
         {"Math 1 Source 1 Amount", "Source 1 Level"},
-        {{"Source 1 Level", "0"}, {"Math 1 Mode", "0"},
+        {{"Source 1 Level", "0.25"}, {"Math 1 Mode", "0"},
          {"Math 1 Source 1 Amount", "0"}, {"Math 1 Source 2 Amount", "0"},
          {"Math 1 Scale Factor", "1"}},
         {{"Press 1:0", "Math 1:0"},
@@ -295,8 +296,8 @@ std::vector<DifferentialCase> makeManifest()
     closePair (
         "modulation-274-macro-amp-release",
         {"Amp Envelope Release"},
-        {{"Amp Envelope Release", "0"}},
-        {{"Macro:0", "Amp Envelope:3"}},
+        {{"Amp Envelope Release", "1"}},
+        {{"Macro:0", "Amp Envelope:3", "-1"}},
         MidiFixture::Velocity, PerformanceFixture {1, 0, 0, 0, 0});
     closePair (
         "modulation-274-press-amp-attack",
@@ -307,7 +308,7 @@ std::vector<DifferentialCase> makeManifest()
     closePair (
         "modulation-274-macro-envelope-sustain",
         {"Envelope 4 Sustain", "Source 1 Level"},
-        {{"Source 1 Level", "0"}, {"Envelope 4 Sustain", "0"},
+        {{"Source 1 Level", "0"}, {"Envelope 4 Sustain", "0.25"},
          {"Envelope 4 Level", "1"}},
         {{"Macro:0", "Envelope 4:2"},
          {"Envelope 4:0", "Source 1:0"}},
@@ -325,13 +326,13 @@ std::vector<DifferentialCase> makeManifest()
     closePair (
         "modulation-274-macro-source-level",
         {"Source 1 Level"},
-        {{"Source 1 Level", "0"}},
+        {{"Source 1 Level", "0.25"}},
         {{"Macro:3", "Source 1:0"}},
         MidiFixture::Velocity, PerformanceFixture {0, 0, 0, 1, 0});
     closePair (
         "modulation-274-macro-multi-level",
         {"Multi-mod 1 Level", "Source 1 Level"},
-        {{"Source 1 Level", "0"}, {"Multi-mod 1 Level", "0"},
+        {{"Source 1 Level", "0"}, {"Multi-mod 1 Level", "0.25"},
          {"Multi-mod 1 Frequency", "0.25"},
          {"Multi-mod 1 Mode", "2"},
          {"Multi-mod 1 Trigger Enabled", "1"}},

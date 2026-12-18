@@ -1,3 +1,5 @@
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+
 solstice_add_test(host SOURCES Smoke.cpp PresetReloadTests.cpp HostMidiTests.cpp
     LiveOutputTests.cpp LiveAudioEngineTests.cpp DifferentialMetricTests.cpp
     DifferentialCampaign.cpp DifferentialCampaignTests.cpp DifferentialArtifactTests.cpp)
@@ -32,3 +34,6 @@ add_test(NAME host_effect_matrix COMMAND solstice_tests_host_differential
     "--test-case=effect matrix fixtures")
 add_test(NAME host_source_matrix COMMAND solstice_tests_host_differential
     "--test-case=source matrix fixtures")
+add_test(NAME differential_modulation_close
+    COMMAND "${Python3_EXECUTABLE}"
+    "${PROJECT_SOURCE_DIR}/tools/differential/test_modulation_close.py")

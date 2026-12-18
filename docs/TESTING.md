@@ -215,6 +215,13 @@ python tools\differential\parity_run.py
 python tools\differential\parity_run.py --filter "Room Reverb" --no-web-audio
 ```
 
+Run all 11 modulation route pairs and check their close responses:
+
+```powershell
+python tools\differential\parity_run.py --filter modulation-274 --no-web-audio
+python tools\differential\modulation_close.py <run folder>
+```
+
 Run the isolated Flanger transfer proof and its end-to-end proof:
 
 ```powershell
