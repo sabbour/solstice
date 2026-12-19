@@ -80,6 +80,20 @@ git push origin v<major>.<minor>.<patch>
 The release workflow stops when the tag, package version, changelog, or ZIP contents do not match.
 The workflow publishes the artifacts after all release checks pass.
 
+## Rolling dev prerelease
+
+The GitHub `dev` prerelease tracks the latest commit on `main`. The dev workflow builds `x64-release` and runs its tests before publication. It runs on code and workflow changes on `main` and supports manual runs from `main`. It skips Markdown and `docs/` changes.
+
+The release contains `Solstice-dev-windows-x64-setup.exe`, `Solstice-dev-windows-x64.zip`, their `.sha256` files, and `Solstice-dev-source.zip`. The installer stays outside the ZIP. The release notes name the packaged commit. The package and app keep their version from `package.json`. Dev builds use commit-based notes instead of a changelog section.
+
+To build and publish the same artifacts locally, install Inno Setup 6 and authenticate with `gh auth login`. Run from the latest `main` checkout:
+
+```powershell
+./tools/release/publish-dev.ps1
+```
+
+Use `-SkipBuild` to reuse an existing `x64-release` build. The script moves the `dev` tag and replaces the release assets. Run it from a clean tracked checkout at the latest `origin/main` commit.
+
 ## Prerelease versions
 
 Keep all initial work under the GitHub `0.1.0` milestone. The app and ZIP name can show sequential prerelease versions:

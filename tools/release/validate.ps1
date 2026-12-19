@@ -5,11 +5,21 @@ param(
 
     [string] $RepositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
 
-    [string] $ChangelogPath = (Join-Path $RepositoryRoot 'CHANGELOG.md')
+    [string] $ChangelogPath = (Join-Path $RepositoryRoot 'CHANGELOG.md'),
+
+    [switch] $DevBuild
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+
+if ($DevBuild) {
+    if ($ReleaseTag -cne 'dev') {
+        throw "Dev builds must use the 'dev' release tag, not '$ReleaseTag'."
+    }
+    Write-Output 'dev'
+    return
+}
 
 $packagePath = Join-Path $RepositoryRoot 'package.json'
 $package = Get-Content -Raw -Path $packagePath | ConvertFrom-Json

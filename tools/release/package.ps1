@@ -17,7 +17,9 @@ param(
 
     [switch] $Sign,
 
-    [switch] $SkipInstaller
+    [switch] $SkipInstaller,
+
+    [switch] $DevBuild
 )
 
 $ErrorActionPreference = 'Stop'
@@ -29,7 +31,8 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $version = & (Join-Path $PSScriptRoot 'validate.ps1') `
     -ReleaseTag $ReleaseTag `
     -RepositoryRoot $RepositoryRoot `
-    -ChangelogPath $ChangelogPath
+    -ChangelogPath $ChangelogPath `
+    -DevBuild:$DevBuild
 
 $BuildDirectory = (Resolve-Path -LiteralPath $BuildDirectory).Path
 $OutputDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
@@ -389,23 +392,31 @@ $sourceArchivePath = Join-Path $OutputDirectory $sourceArchiveName
     $false)
 Remove-Item -LiteralPath $sourceStagePath -Recurse -Force
 
-$changelogLines = (Get-Content -LiteralPath $ChangelogPath) -as [string[]]
-$sectionStart = [Array]::FindIndex(
-    $changelogLines,
-    [Predicate[string]] { param($Line) $Line -match "^##\s+$([regex]::Escape($version))\s*$" })
-if ($sectionStart -lt 0) {
-    throw "CHANGELOG.md does not contain a '$version' section."
-}
-$sectionEnd = $changelogLines.Length
-for ($index = $sectionStart + 1; $index -lt $changelogLines.Length; $index++) {
-    if ($changelogLines[$index] -match '^##\s+') {
-        $sectionEnd = $index
-        break
+if ($DevBuild) {
+    $releaseNotes = @"
+Rolling development build from main.
+
+Commit: $solsticeCommit
+"@
+} else {
+    $changelogLines = (Get-Content -LiteralPath $ChangelogPath) -as [string[]]
+    $sectionStart = [Array]::FindIndex(
+        $changelogLines,
+        [Predicate[string]] { param($Line) $Line -match "^##\s+$([regex]::Escape($version))\s*$" })
+    if ($sectionStart -lt 0) {
+        throw "CHANGELOG.md does not contain a '$version' section."
     }
+    $sectionEnd = $changelogLines.Length
+    for ($index = $sectionStart + 1; $index -lt $changelogLines.Length; $index++) {
+        if ($changelogLines[$index] -match '^##\s+') {
+            $sectionEnd = $index
+            break
+        }
+    }
+    $releaseNotes = $changelogLines[$sectionStart..($sectionEnd - 1)] -join "`n"
 }
 $releaseNotesPath = Join-Path $OutputDirectory `
     "Solstice-$version-release-notes.md"
-$releaseNotes = $changelogLines[$sectionStart..($sectionEnd - 1)] -join "`n"
 Set-Content -LiteralPath $releaseNotesPath -Value $releaseNotes -Encoding utf8
 
 Write-Output $binaryArchiveName

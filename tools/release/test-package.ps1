@@ -13,7 +13,9 @@ param(
 
     [string] $ChangelogPath = (Join-Path $RepositoryRoot 'CHANGELOG.md'),
 
-    [switch] $InjectExtraFile
+    [switch] $InjectExtraFile,
+
+    [switch] $DevBuild
 )
 
 $ErrorActionPreference = 'Stop'
@@ -30,6 +32,7 @@ $packageArguments = @{
     OutputDirectory = $OutputDirectory
     RepositoryRoot = $RepositoryRoot
     ChangelogPath = $ChangelogPath
+    DevBuild = $DevBuild
 }
 if ($InjectExtraFile) {
     $packageArguments.InjectExtraFile = $true
@@ -39,7 +42,8 @@ $artifacts = @(& (Join-Path $PSScriptRoot 'package.ps1') @packageArguments)
 $version = & (Join-Path $PSScriptRoot 'validate.ps1') `
     -ReleaseTag $ReleaseTag `
     -RepositoryRoot $RepositoryRoot `
-    -ChangelogPath $ChangelogPath
+    -ChangelogPath $ChangelogPath `
+    -DevBuild:$DevBuild
 
 $expectedArtifacts = @(
     "Solstice-$version-windows-x64.zip"
@@ -52,6 +56,28 @@ $expectedArtifacts = @(
 foreach ($artifact in $expectedArtifacts) {
     if (-not (Test-Path -LiteralPath (Join-Path $OutputDirectory $artifact) -PathType Leaf)) {
         throw "Expected release artifact was not produced: $artifact"
+    }
+}
+
+if ($DevBuild) {
+    $commit = & git -C $RepositoryRoot rev-parse HEAD
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Cannot read the Solstice commit.'
+    }
+    $notes = Get-Content -Raw -LiteralPath (Join-Path $OutputDirectory 'Solstice-dev-release-notes.md')
+    if ($notes -notmatch "Commit: $commit") {
+        throw 'The dev release notes do not identify the packaged commit.'
+    }
+}
+
+foreach ($file in @(
+    "Solstice-$version-windows-x64.zip"
+    "Solstice-$version-windows-x64-setup.exe"
+)) {
+    $path = Join-Path $OutputDirectory $file
+    $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ((Get-Content -Raw -LiteralPath "$path.sha256").Trim() -cne "$hash  $file") {
+        throw "The release checksum does not match: $file"
     }
 }
 
