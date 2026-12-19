@@ -187,3 +187,29 @@ TEST_CASE("PERFORM macro faders send one gesture ID for each drag")
     panel.setLiveMacros(live);
     CHECK(panel.model().live.values[0] == doctest::Approx(0.25));
 }
+
+TEST_CASE("PERFORM ends a pad contact when a press releases without a move")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    PerformancePanel panel;
+    panel.setBounds(0, 0, tokens::canvas::width, tokens::canvas::height - tokens::size::topBarHeight);
+    auto model = basicModel();
+    model.settings.effects = true;
+    panel.setModel(model);
+    std::vector<PerformanceSettings> sent;
+    panel.setActionCallback([&sent](const PerformancePanelAction& action)
+    {
+        if (const auto* change = std::get_if<PerformanceSettingsChange>(&action))
+            sent.push_back(change->settings);
+    });
+
+    // The press lands on the stored point, so the point does not move.
+    auto& pad = panel.effectPad(0);
+    const auto point = pad.pointForValue(0.0, 0.0);
+    pad.mouseDown(mouseEvent(pad, point, point, false));
+    REQUIRE_FALSE(sent.empty());
+    CHECK(sent.back().pads[0].contact);
+    pad.mouseUp(mouseEvent(pad, point, point, false));
+    CHECK_FALSE(sent.back().pads[0].contact);
+    CHECK_FALSE(panel.model().settings.pads[0].contact);
+}

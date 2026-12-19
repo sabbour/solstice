@@ -53,7 +53,7 @@ using XyEventCallback = std::function<void(const XyEvent&)>;
  *
  * Input:
  * - A press in the well moves the point there and sends Preview. A drag sends
- *   Preview values. The release sends one Commit if the point moved.
+ *   Preview values. The release sends one Commit if the point moved, or Cancel with the start values if it did not.
  * - Escape during a drag sends Cancel with the start values.
  * - The arrow keys move the point by 0.05 and send Commit. Shift gives 0.01.
  * - Delete or Backspace sends Reset with the default values.

@@ -230,13 +230,17 @@ void XyPad::mouseUp(const juce::MouseEvent&)
     if (!dragging_)
         return;
 
-    // The release commits only a moved point. Cancel or an unmoved press leaves the owner value as it was.
+    // The release commits only a moved point. An unmoved press ends its gesture with Cancel at the old value, so the
+    // owner always sees the end of each Preview. A press that Escape cancelled sent its Cancel already.
+    const auto wasCancelled = cancelled_;
     const auto commit = !cancelled_ && preview_ != start_;
     dragging_ = false;
     cancelled_ = false;
 
     if (commit)
         send(ControlGesture::Commit, preview_);
+    else if (!wasCancelled)
+        send(ControlGesture::Cancel, start_);
 
     repaint();
 }
