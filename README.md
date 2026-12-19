@@ -125,8 +125,6 @@ The default Soundpack covers in [`assets/soundpack-covers/`](assets/soundpack-co
 
 AI agents helped build Solstice over 125.54 agent compute hours.
 
-Snapshot: 2026-12-19. The percentages use AIU, the relative compute unit in the local session ledger. Agent hours sum model-request runtime and include overlapping agent work.
-
 | Family | Group | AIU share | Calls | Agent hours | Input | Output | Cache read | Cache write |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | <img src="assets/model-icons/claude.svg" width="16" height="16" alt=""> Claude | Claude Opus 5.5 | 48.36% | 16,862 | 33.59 h | 2.244 B | 11.025 M | 2.194 B | 49.639 M |
