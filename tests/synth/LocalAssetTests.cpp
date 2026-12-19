@@ -196,3 +196,44 @@ TEST_CASE("local ROLI assets decode")
         CHECK(*parsed.document->bytes() == installed->second);
     }
 }
+
+TEST_CASE("installed Alien Harmonia presets use the exact Synth Pad 1 asset")
+{
+    const auto documents = solstice::win::knownFolder(
+        solstice::win::KnownFolder::PublicDocuments);
+    if (!documents.status.ok)
+        return;
+    const auto root = documents.path / "ROLI" / "Equator2" / "Factory Library" / "Presets"
+        / "Geoffrey Gee";
+    if (!std::filesystem::exists(root / "MPE" / "Alien Harmonia.equatorpreset"))
+        return;
+    const synth::LocalAssetResolver resolver;
+    constexpr auto id = "772f4792-2df7-4d59-a963-95543a199608";
+    const auto sample = resolver.resolveSample(id);
+    REQUIRE(sample.regionCount == 7);
+    for (std::size_t region = 0; region < sample.regionCount; ++region)
+    {
+        REQUIRE(sample.regions[region].audio != nullptr);
+        CHECK(sample.regions[region].audio->frameCount() > 0);
+    }
+    for (const auto& mode : {"MPE", "Standard"})
+    {
+        const auto file = root / mode / "Alien Harmonia.equatorpreset";
+        std::ifstream input(file, std::ios::binary);
+        REQUIRE(input.good());
+        const std::string bytes(std::istreambuf_iterator<char>(input), {});
+        const auto parsed = solstice::preset::parse(bytes);
+        REQUIRE(solstice::preset::playable(*parsed.document));
+        REQUIRE(parsed.document->samplerInstruments().size() == 6);
+        const auto& instruments = parsed.document->samplerInstruments();
+        const auto found = std::find_if(instruments.begin(), instruments.end(),
+            [](const auto& instrument) { return instrument.source == 3; });
+        REQUIRE(found != instruments.end());
+        CHECK(found->uuid.value == id);
+        const auto compiled = synth::compileRuntimePreset(*parsed.document, resolver);
+        REQUIRE(compiled.preset);
+        CHECK(compiled.preset->sources[3].config.sampleRegions == sample.regions);
+        CHECK(renderLegacy(*compiled.preset).first > 0.0);
+        CHECK(*parsed.document->bytes() == bytes);
+    }
+}

@@ -27,9 +27,10 @@ public:
     LocalAssetCatalog();
 
     /**
-     * Scans wavetableRoots, then instrumentRoots, and keeps the first file for each exact ID.
+     * Scans wavetableRoots, then instrumentRoots. It keeps the first wavetable and all instrument copies for each exact ID.
      * Call this constructor only off the audio thread because it scans the catalogs synchronously.
-     * Root order sets duplicate-ID priority. File errors produce no index entry. Allocation errors propagate.
+     * Root order sets duplicate-ID priority. Instruments use the first complete copy for an ID.
+     * File errors produce no index entry. Allocation errors propagate.
      */
     LocalAssetCatalog(std::vector<std::filesystem::path> wavetableRoots,
                       std::vector<std::filesystem::path> instrumentRoots);
@@ -50,7 +51,7 @@ private:
  * The resolver keeps each decoded table, sample, and region map that it returns until it is destroyed.
  * Resolvers of one catalog share decoded assets, so a second resolver does not decode an asset again.
  * Call scanning and resolution off the audio thread. One resolver serves one thread at a time.
- * File and identity errors return no asset. Allocation errors propagate.
+ * No usable copy returns no asset. Allocation errors propagate.
  * Do not destroy the resolver while a processor borrows its assets.
  */
 class LocalAssetResolver final : public AssetResolver
@@ -86,6 +87,7 @@ public:
     /**
      * Returns owned audio and a complete region map for id, or an empty value when resolution fails.
      * The UUID can use 32 hexadecimal digits or the same digits with standard hyphens.
+     * It tries copies of that exact UUID in scan order and never selects another UUID.
      * Call this off the audio thread. Allocation and decoder exceptions propagate.
      */
     [[nodiscard]] ResolvedSample resolveSample(std::string_view id) const override;
