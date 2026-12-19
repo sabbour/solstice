@@ -369,6 +369,19 @@ The `PRISM` entry opens and closes the panel beside the editor. The editor narro
 - **States:** source open, importing, import error
 
 This image is the gallery render of the first playable slice. The canvas grows by the panel width, so the SYNTH page keeps its measured layout. The panel takes the full canvas height beside the top bar. YouTube search, clips, and the bottom sheet come in later slices.
+<a id="prism-youtube-source"></a>
+## PRISM panel: YouTube source
+
+![PRISM panel: YouTube source](40-prism-youtube-source.png)
+
+- **Goal:** Install the YouTube tools from a folder that the user chose, search YouTube, confirm permission for one result, and import it as a cached source.
+- **Issue:** #68
+- **Spec:** [PRISM.md](../../docs/specs/PRISM.md#open-the-panel-and-choose-audio)
+- **Regions:** YOUTUBE section with tool file links, versions, and licenses, Choose tool folder, search field and Search, result rows with title, channel, and duration, permission checkbox, Import, SOURCE WAVEFORM of the imported recording, RECENT SOURCES
+- **States:** tools needed, results with permission, recording imported
+
+The image puts the PRISM panel of three gallery renders side by side. The search, tool install, and import use the same activity row and **Cancel** as a local import.
+
 <a id="prism-clips"></a>
 ## PRISM panel: mark clips
 

@@ -62,6 +62,13 @@ std::filesystem::path prismCacheRoot()
     return local.status.ok ? local.path / "Solstice" / "prism" : std::filesystem::path();
 }
 
+// The build and the installer put the tracked YouTube tool list in the prism folder next to Solstice.exe.
+std::filesystem::path prismToolManifest()
+{
+    const auto app = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory();
+    return std::filesystem::path(app.getChildFile("prism").getChildFile("youtube-tools.json").getFullPathName().toWideCharPointer());
+}
+
 class MainWindowBoundsConstrainer final : public juce::ComponentBoundsConstrainer
 {
 public:
@@ -937,7 +944,7 @@ private:
     editor::PresetWiring& presetWiring_ { editorController_.wiring() };
     bool editorEntered_ { false };
     // The PRISM workers stop before the shell and the editor go away.
-    app::PrismController prism_ { shell_, prismCacheRoot() };
+    app::PrismController prism_ { shell_, prismCacheRoot(), prismToolManifest() };
     std::unique_ptr<juce::FileChooser> soundpackChooser_;
     bool updateCheckScheduled_ { false };
     // The worker cancels and joins a running check before the controller and the editor go away.

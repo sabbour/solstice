@@ -47,6 +47,7 @@ Source: "{#StageDir}\solstice-crash-helper.exe"; DestDir: "{app}"; Flags: ignore
 Source: "{#StageDir}\Solstice.vst3\*"; DestDir: "{commoncf64}\VST3\Solstice.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs; Tasks: installvst3; Check: IsAdminInstallMode
 Source: "{#StageDir}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StageDir}\prism\youtube-tools.json"; DestDir: "{app}\prism"; Flags: ignoreversion
 Source: "{#StageDir}\START-HERE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs createallsubdirs
 

@@ -1,9 +1,13 @@
 #pragma once
 
 #include "components/ActionButton.h"
+#include "components/Checkbox.h"
 #include "components/IconButton.h"
+#include "components/LinkButton.h"
 #include "components/ListRow.h"
 #include "components/MessageBanner.h"
+#include "components/SearchField.h"
+#include "components/SearchField.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -37,15 +41,62 @@ struct PrismSourceRow
 };
 
 /**
+ * The state of the YouTube section. Unavailable hides the section. NeedsTools
+ * shows the tool files and Choose tool folder. Ready shows the search. Any
+ * thread can read it. It cannot fail.
+ */
+enum class PrismYouTubeState
+{
+    Unavailable,
+    NeedsTools,
+    Ready
+};
+
+/** One tool file that the user downloads. A value type. Any thread can copy it. Copy can throw an allocation exception. */
+struct PrismToolFileRow
+{
+    juce::String name;   // the exact release asset file name
+    juce::String detail; // for example "yt-dlp 2026.12.12, Unlicense"
+    juce::String url;    // the official release asset link
+};
+
+/** One YouTube search result row. A value type. Any thread can copy it. Copy can throw an allocation exception. */
+struct PrismSearchRow
+{
+    juce::String id; // the video ID
+    juce::String title;
+    juce::String detail; // for example "Neon Coast, 3:58"
+};
+
+/**
+ * The YouTube part of the PRISM panel model. permission is true only after
+ * the user confirms permission for selectedId. message is a caption, for
+ * example "No results." A value type. Any thread can copy it. Copy can throw
+ * an allocation exception.
+ */
+struct PrismYouTubeModel
+{
+    PrismYouTubeState state { PrismYouTubeState::Unavailable };
+    std::vector<PrismToolFileRow> toolFiles;
+    juce::String query;
+    std::vector<PrismSearchRow> results;
+    juce::String selectedId;
+    bool permission { false };
+    juce::String message;
+};
+
+/**
  * The view model of the PRISM panel. activity names the job while state is
- * Importing. error has the reason while state is Failed. An empty sourceId
- * shows no waveform. A value type. Any thread can make and copy it. Copy can
- * throw an allocation exception.
+ * Importing. activityDetail replaces the default detail of the job row.
+ * error has the reason while state is Failed. An empty sourceId shows no
+ * waveform. A value type. Any thread can make and copy it. Copy can throw an
+ * allocation exception.
  */
 struct PrismPanelModel
 {
     PrismImportState state { PrismImportState::Idle };
     juce::String activity;
+    juce::String activityDetail;
     juce::String error;
     juce::String sourceId;
     juce::String sourceName;
@@ -53,16 +104,23 @@ struct PrismPanelModel
     double durationSeconds { 0.0 };
     std::vector<PrismWaveformPeak> waveform;
     std::vector<PrismSourceRow> recent;
+    PrismYouTubeModel youtube;
 };
 
 /** One user action of the PRISM panel. Any thread can read it. It cannot fail. */
 enum class PrismActionKind
 {
-    OpenFile,     // Open file
-    DropFile,     // a file drop. value has the full path.
-    Cancel,       // Cancel of the running import
-    SelectSource, // a recent source row. value has the source ID.
-    Close         // the close button or Escape
+    OpenFile,         // Open file
+    DropFile,         // a file drop. value has the full path.
+    Cancel,           // Cancel of the running job
+    SelectSource,     // a recent source row. value has the source ID.
+    Close,            // the close button or Escape
+    OpenLink,         // a tool file link. value has the URL.
+    ChooseToolFolder, // Choose tool folder
+    Search,           // Search or Return in the search field. value has the text.
+    SelectResult,     // a search result row. value has the video ID.
+    SetPermission,    // the permission checkbox. value is "1" or "0".
+    ImportResult      // Import of the selected result
 };
 
 /** One action and its value. A value type. Copy can throw an allocation exception. */
@@ -75,8 +133,11 @@ struct PrismAction
 /**
  * The PRISM panel at the right edge of the editor canvas. AppShell::setSidePanel
  * shows it. It has the title and close button, a drop target with Open
- * file, the import activity with Cancel, an error banner, the waveform of
- * the open source, and the recent sources.
+ * file, the job activity with Cancel, an error banner, the YouTube section,
+ * the waveform of the open source, and the recent sources. The YouTube
+ * section shows the tool files to download and Choose tool folder, or the
+ * search, its results, the permission checkbox, and Import. Recent rows that
+ * do not fit above the footer stay hidden.
  *
  * The panel shows the model that the app sends and does not change it. It
  * does no file work and calls no service. A file drop over the panel sends
@@ -92,6 +153,8 @@ public:
     static constexpr const char* titleText { "PRISM" };
     static constexpr const char* dropText { "Drop a WAV file here" };
     static constexpr int maximumRecentRows { 5 };
+    static constexpr int maximumToolFiles { 3 };
+    static constexpr int maximumSearchRows { 4 };
 
     /** Makes the panel with an empty model. */
     PrismPanel();
@@ -117,6 +180,20 @@ public:
     ListRow& recentRow(std::size_t index) noexcept { return *recent_[index]; }
     /** Returns the waveform view. It shows only with a source. The panel owns it. */
     juce::Component& waveformView() noexcept;
+    /** Returns the link of a tool file at an index below maximumToolFiles. The panel owns it. */
+    LinkButton& toolLink(std::size_t index) noexcept { return *toolLinks_[index]; }
+    /** Returns the Choose tool folder button. It shows only while YouTube needs tools. The panel owns it. */
+    ActionButton& chooseToolsButton() noexcept { return chooseTools_; }
+    /** Returns the YouTube search field. It shows only while YouTube is ready. The panel owns it. */
+    SearchField& searchField() noexcept { return search_; }
+    /** Returns the Search button. The panel owns it. */
+    ActionButton& searchButton() noexcept { return searchButton_; }
+    /** Returns the search result row at an index below maximumSearchRows. The panel owns it. */
+    ListRow& resultRow(std::size_t index) noexcept { return *results_[index]; }
+    /** Returns the permission checkbox. It shows only with search results. The panel owns it. */
+    Checkbox& permissionBox() noexcept { return permission_; }
+    /** Returns the Import button. It shows only with search results. The panel owns it. */
+    ActionButton& importButton() noexcept { return import_; }
 
     /** JUCE calls these methods on the message thread. */
     void paint(juce::Graphics&) override;
@@ -132,7 +209,10 @@ private:
 
     void send(PrismAction action);
     void update();
+    void updateYouTube(bool busy);
     juce::Rectangle<int> dropArea() const;
+    juce::Rectangle<int> footerArea() const;
+    void layoutYouTube(juce::Rectangle<int>& area);
 
     PrismPanelModel model_;
     std::function<void(const PrismAction&)> callback_;
@@ -143,6 +223,18 @@ private:
     MessageBanner error_;
     std::unique_ptr<Waveform> waveform_;
     std::vector<std::unique_ptr<ListRow>> recent_;
+    std::vector<std::unique_ptr<LinkButton>> toolLinks_;
+    ActionButton chooseTools_ { "Choose tool folder", ActionButton::Variant::Secondary };
+    SearchField search_;
+    ActionButton searchButton_ { "Search", ActionButton::Variant::Secondary };
+    std::vector<std::unique_ptr<ListRow>> results_;
+    Checkbox permission_;
+    ActionButton import_ { "Import", ActionButton::Variant::Primary };
+    // Positions of the YouTube section text. resized() sets them for paint().
+    juce::Rectangle<int> youtubeArea_;
+    juce::Rectangle<int> youtubeCaption_;
+    std::vector<juce::Rectangle<int>> toolDetails_;
+    juce::Rectangle<int> youtubeMessage_;
     bool dragging_ { false };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PrismPanel)

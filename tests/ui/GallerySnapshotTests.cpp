@@ -514,6 +514,68 @@ TEST_CASE("The PRISM local source panel matches the committed snapshots on the f
         }
     }
 }
+// The YouTube flow of PRISM: the tool setup, the search results with permission, and the imported recording.
+TEST_CASE("The PRISM YouTube states match the committed snapshots on the full canvas")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto update = updateSnapshots();
+    const ui::HostStatusModel readyStatus { ui::HostState::Ready, "VST3 Ready", {} };
+    const std::vector<ui::PrismToolFileRow> toolFiles {
+        { "yt-dlp.exe", "yt-dlp 2026.12.12, Unlicense", "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp.exe" },
+        { "deno-x86_64-pc-windows-msvc.zip", "Deno 2.9.9, MIT", "https://github.com/denoland/deno/releases/download/v2.9.9/deno-x86_64-pc-windows-msvc.zip" },
+        { "ffmpeg-n8.1.4-43-gfc652537fd-win64-lgpl-8.1.zip", "FFmpeg n8.1.4-43-gfc652537fd, LGPL-3.0-or-later", "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases" },
+    };
+
+    auto setup = prismFixture(ui::PrismImportState::Idle);
+    setup.sourceId.clear();
+    setup.youtube.state = ui::PrismYouTubeState::NeedsTools;
+    setup.youtube.toolFiles = toolFiles;
+
+    auto results = prismFixture(ui::PrismImportState::Idle);
+    results.youtube.state = ui::PrismYouTubeState::Ready;
+    results.youtube.query = "night drive neon coast";
+    results.youtube.results = { { "AbCdEf123_-", "Neon Coast - Night Drive (Official Audio)", "Neon Coast, 3:58" },
+                                { "ZyXwVu987_-", "Night Drive (Live Session)", "Neon Coast, 4:41" },
+                                { "QwErTy456_-", "Night Drive Synth Cover", "Patch Notes, 3:12" } };
+    results.youtube.selectedId = "AbCdEf123_-";
+    results.youtube.permission = true;
+
+    auto imported = prismFixture(ui::PrismImportState::Idle);
+    imported.youtube.state = ui::PrismYouTubeState::Ready;
+    imported.youtube.query = "night drive neon coast";
+    imported.sourceId = "y1";
+    imported.sourceName = "Neon Coast - Night Drive (Official Audio)";
+    imported.sourceDetail = "3:58, 48.0 kHz, stereo";
+    imported.durationSeconds = 238.0;
+    imported.recent.insert(imported.recent.begin(), { "y1", imported.sourceName, "3:58, 48.0 kHz, stereo, cached" });
+
+    const std::array<std::pair<const char*, const ui::PrismPanelModel*>, 3> states { {
+        { "prism-youtube-setup", &setup },
+        { "prism-youtube-results", &results },
+        { "prism-youtube-imported", &imported },
+    } };
+    for (const auto& [name, model] : states)
+    {
+        ui::SynthPage synth;
+        gallery::editor::applySynthFixture(synth, gallery::editor::SynthState::ExpandedWavetable);
+        ui::LowerWorkspace lower;
+        ui::PrismPanel prism;
+        prism.setModel(*model);
+        ui::AppShell shell;
+        shell.setFixedCanvas(true);
+        shell.setNavigationVisible(true);
+        shell.setHostStatus(readyStatus);
+        shell.setPrismCallback([] {});
+        shell.setSelectedTab(ui::EditorTab::Synth);
+        shell.setPage(&synth, "SYNTH", &lower);
+        shell.setSidePanel(&prism);
+        shell.setSize(ui::tokens::canvas::width + ui::tokens::canvas::sidePanelWidth, ui::tokens::canvas::height);
+        checkSnapshot(shell, juce::String(name) + "-canvas", update);
+        shell.setSidePanel(nullptr);
+        shell.setPage(nullptr, {});
+    }
+}
+
 TEST_CASE("Lower workspace states match the committed snapshots on the full canvas and at 75%")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

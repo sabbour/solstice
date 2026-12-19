@@ -111,6 +111,16 @@ struct PrismYouTubeImportResult {
     const std::filesystem::path& installedToolsRoot);
 
 /**
+ * Reads the release metadata of the three tools for the setup instructions.
+ *
+ * Worker code can call this function. The caller owns the manifest. Ready
+ * means that the manifest is complete. Each pin then has an empty executable
+ * path, because the function checks no installed file and writes no file.
+ */
+[[nodiscard]] PrismYouTubeToolManifestResult describePrismYouTubeToolBundle(
+    const std::filesystem::path& manifestPath);
+
+/**
  * Loads the active provisioned generation below one private tools root.
  *
  * Worker code can call this function. The caller owns the manifest and tools

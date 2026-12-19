@@ -577,6 +577,17 @@ PrismYouTubeToolManifestResult loadPrismYouTubeToolManifest(
              parsed.tools };
 }
 
+PrismYouTubeToolManifestResult describePrismYouTubeToolBundle(
+    const std::filesystem::path& manifestPath)
+{
+    auto parsed = parseManifest(manifestPath, manifestPath.parent_path());
+    if (parsed.status != PrismYouTubeToolManifestStatus::Ready)
+        return { parsed.status, parsed.error, {} };
+    for (auto* pin : { &parsed.tools.ytDlp, &parsed.tools.deno, &parsed.tools.ffmpeg })
+        pin->executable.clear();
+    return { PrismYouTubeToolManifestStatus::Ready, {}, parsed.tools };
+}
+
 PrismYouTubeToolManifestResult loadActivePrismYouTubeToolManifest(
     const std::filesystem::path& manifestPath,
     const std::filesystem::path& privateToolsRoot)
