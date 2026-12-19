@@ -103,9 +103,10 @@
       "file": "seaboard-block.png",
       "issue": 393,
       "mode": "operate",
-      "goal": "Play a chord by touch on a full instrument page, bend one note across the keywaves, and see the five gestures from the screen and from an MPE instrument.",
+      "goal": "Play a chord by touch on a full instrument page, bend one note across the keywaves, see the five gestures from the screen and from an MPE instrument, and choose a preset without leaving the page.",
       "regions": [
         "dark page",
+        "preset selector",
         "instrument body",
         "Octave down",
         "keywaves",
@@ -121,7 +122,8 @@
         "mixed input",
         "release",
         "reduced motion",
-        "octave limit"
+        "octave limit",
+        "preset list"
       ],
       "sharedHeader": [
         "SOLSTICE",

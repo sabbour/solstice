@@ -301,3 +301,58 @@ TEST_CASE("An Open result after the window closes applies, and after the control
     std::filesystem::remove(first);
     std::filesystem::remove(second);
 }
+
+TEST_CASE("A SEABOARD preset choice loads the row of the preset arrows and keeps the page open")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    RecordingEngine engine;
+    engine.ready = true;
+    const auto folder = std::filesystem::temp_directory_path()
+        / ("solstice-seaboard-presets-" + std::to_string(juce::Time::currentTimeMillis()));
+    editor::EditorPlatform platform;
+    // An empty factory folder keeps the installed Factory Library out of the list.
+    platform.paths.factoryPresets = folder / "Factory";
+    platform.paths.myPresets = folder / "User";
+    REQUIRE(std::filesystem::create_directories(platform.paths.factoryPresets / "Presets"));
+    REQUIRE(std::filesystem::create_directories(platform.paths.myPresets));
+    auto controller = std::make_unique<editor::EditorController>(engine, platform);
+    const auto bytes = *controller->session().document()->bytes();
+    for (const auto* name : { "Glass Keys", "Warm Pad" })
+    {
+        std::ofstream stream(platform.paths.myPresets / (std::string(name) + ".equatorpreset"), std::ios::binary);
+        stream.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        REQUIRE(stream.good());
+    }
+    const auto first = platform.paths.myPresets / "Glass Keys.equatorpreset";
+    const auto second = platform.paths.myPresets / "Warm Pad.equatorpreset";
+    REQUIRE(controller->session().open(first).ok);
+
+    editor::EditorView view;
+    controller->attach(view);
+    controller->showPage(ui::EditorTab::Seaboard);
+    auto& page = view.seaboard();
+    // The page opens the library scan. Its result arrives on the message thread.
+    for (auto wait = 0; wait < 50 && page.presets().rows.size() < 2; ++wait)
+        pumpMessages();
+    REQUIRE(page.presets().rows.size() == 2);
+    CHECK(page.presetSelector().selectedIndex() == 0);
+    CHECK(page.presetSelector().shownText() == "Glass Keys");
+
+    CHECK(page.surface().keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    CHECK(page.presetSelector().keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+    CHECK(controller->session().path() == second);
+    CHECK(view.shell().page() == &page);
+    CHECK(view.shell().selectedTab() == ui::EditorTab::Seaboard);
+    CHECK(view.shell().document().name == "Warm Pad");
+    CHECK(page.presetSelector().selectedIndex() == 1);
+    // The held note ends before the load, and the engine gets the new preset.
+    REQUIRE(engine.gestures.size() == 2);
+    CHECK(engine.gestures[1].phase == ui::PianoGesturePhase::End);
+    REQUIRE_FALSE(engine.commits.empty());
+    CHECK(engine.commits.back().path == second);
+
+    controller->detach();
+    controller.reset();
+    std::error_code error;
+    std::filesystem::remove_all(folder, error);
+}

@@ -332,21 +332,26 @@ When the graph has keyboard focus, `Insert` adds a point and the arrow keys move
 
 ### Seaboard Block page
 
-The `SEABOARD` tab shows the Seaboard Block as a full instrument page. Only the top bar stays above it. The page has no lower workspace, preset banner, Info panel, text, label, card, or synth control. It holds one playing surface and two octave chevrons, so the player looks only at the instrument and the touches on it. The [MPE piano](MPE_PIANO.md#play-the-seaboard-block) defines the gestures and the marks.
+The `SEABOARD` tab shows the Seaboard Block as a full instrument page. Only the top bar stays above it. The page has no lower workspace, preset banner, Info panel, text, label, card, or synth control. It holds one preset selector, one playing surface, and two octave chevrons, so the player looks only at the instrument and the touches on it. The [MPE piano](MPE_PIANO.md#play-the-seaboard-block) defines the gestures and the marks.
 
 The window color fills the whole page area under the top bar, as on the other pages, so the page has no light background. One dark Seaboard Block sits at its center, as in the [Seaboard Block mock](../../.impeccable/mocks/seaboard-block.png). The body is twice as wide as it is high, has rounded corners, and casts one soft shadow on the page. The playing surface fills the body inside a thin bezel. It has 25 contoured keywaves with the centres of 25 equal hit cells, 10 raised sharp ridges in groups of two and three, and smooth glide ribbons along the top and the bottom. A light line runs down the centre of each sharp ridge. Each ridge drops on a curved shoulder, and its soft shadow bends into the groove of its lower keywave. [DESIGN.md](../../DESIGN.md#semantic-colors) gives the shading of the body and the glow of the gesture marks. The page draws this art from one SVG file with JUCE `Drawable` and uses no 3D engine.
 
-The page has three controls in this order:
+The page has four controls in this order:
 
 | Control | Type | Place | Action |
 | --- | --- | --- | --- |
+| `Preset` | Selector | Above the body, over the seven centre keywaves | Load the chosen preset. The page stays open. |
 | `Octave down` | Icon button | Left chevron, in the side bezel beside the upper ribbon | Move the range down one octave. The button is disabled while the range starts at `C-2`. |
 | `Seaboard Block` | Piano | Body center | Play the keywaves and the ribbons. |
 | `Octave up` | Icon button | Right chevron, in the side bezel beside the upper ribbon | Move the range up one octave. The button is disabled while the range ends at `C8`. |
 
+The preset selector lets the player change the sound without leaving the instrument. A player who tries presets on the Seaboard Block wants to play each one at once, and a trip to the preset browser would take the hands and the eyes away from the keywaves. The selector is a compact box with no label line, because the box shows the name of the open preset and the top bar already names the preset. It sits 32 px above the body and has the width of the seven keywaves under it, so it reads as part of the instrument and leaves the dark stage clear.
+
+The list has the presets of `<` and `>` in the top bar, in the same order: the open playlist, or the presets that the browser search and filters show. A preset that Solstice cannot read is not in the list. The box selects the open preset. A new preset or a preset outside the list shows its name in the box and selects no row. Up and Down on the focused box load the previous or the next preset, as the arrows do. A choice ends the notes that the player holds on the screen and then loads the preset in the same way as a browser load. If the current preset has edits, the unsaved dialog opens first. While the library has no list, the box is disabled.
+
 The chevrons are quiet marks on the body until the pointer is on them. Their tooltip gives the current range, for example `C2 - C4`. The page shows no range text, because the hardware has none. The screen reader reads the range from the surface.
 
-When the page opens, the playing surface gets keyboard focus, so Space plays at once. Tab moves from `Octave down` to the surface and then to `Octave up`. On the surface, Left and Right select adjacent notes. Up and Down select notes one octave apart within the visible range. Space holds the selected note until release. An arrow ends that note before it moves the selection. Escape releases the local notes. The focus ring and a small dot under the selected keywave show the keyboard position. The dot shows only while the surface has keyboard focus.
+When the page opens, the playing surface gets keyboard focus, so Space plays at once. Tab moves from the preset selector to `Octave down`, then to the surface and to `Octave up`. On the surface, Left and Right select adjacent notes. Up and Down select notes one octave apart within the visible range. Space holds the selected note until release. An arrow ends that note before it moves the selection. Escape releases the local notes. The focus ring and a small dot under the selected keywave show the keyboard position. The dot shows only while the surface has keyboard focus.
 
 The editor tabs, the preset name, and `INSTALL` leave the page. `<` and `>` load the previous or next preset while the page stays, so the player can audition presets without leaving the instrument. A page change ends the local notes once. A note from a MIDI instrument continues.
 
@@ -813,11 +818,12 @@ Each row gives the controls of one effect type in reading order. A position is t
 
 ### Seaboard Block page geometry
 
-Equator2 has no Seaboard Block page, so these rows are Solstice targets. The body keeps the 2:1 shape of the hardware and fills most of the page area. The side bezels hold the chevrons outside the playing surface, so a chevron never takes a touch from a note. The ±2 px check applies to each row.
+Equator2 has no Seaboard Block page, so these rows are Solstice targets. The body keeps the 2:1 shape of the hardware and fills most of the page area. The side bezels hold the chevrons outside the playing surface, so a chevron never takes a touch from a note. The preset selector box sits 32 px above the body and has the width of the seven centre keywaves, so its centre is the centre of the body. The ±2 px check applies to each row.
 
 | State | Panel | Canvas bounds | Evidence |
 | --- | --- | --- | --- |
 | Seaboard | Stage | `(0, 30, 1461, 942)` | Bounds of the Solstice target |
+| Seaboard | Preset selector | `(562, 121, 336, 24)` | Bounds of the Solstice target |
 | Seaboard | Instrument body | `(98, 177, 1264, 632)` | Bounds of the Solstice target |
 | Seaboard | Playing surface | `(130, 189, 1200, 588)` | Bounds of the Solstice target |
 | Seaboard | Octave chevrons | `(102, 205, 24, 24)`, `(1334, 205, 24, 24)` | Bounds of the Solstice target |
@@ -1243,6 +1249,7 @@ The page reads in table order. It has no other control.
 
 | Page | State | Region | Side | Occurrence | Label | Type |
 | --- | --- | --- | --- | --- | --- | --- |
+| Seaboard Block | All | Preset | Center | — | Preset | Selector |
 | Seaboard Block | All | Instrument | Center | — | Octave down | Icon button |
 | Seaboard Block | All | Instrument | Center | — | Seaboard Block | Piano |
 | Seaboard Block | All | Instrument | Center | — | Octave up | Icon button |
@@ -1529,8 +1536,9 @@ Solstice uses native JUCE controls for hit testing, focus, and accessibility. SV
 8. Select an effect slot and change a setting of its effect. The inspector and the slot agree at both scales. With fixture state, choose an effect type and move the effect with the pointer and keyboard, and check that the selected effect and focus follow the move at both scales.
 9. With fixture state, switch a source type and choose a wavetable, and check that the source row and center panel agree. With fixture state, add, move, and remove a Keytracking point with the pointer and keyboard. Playing the piano leaves the curve unchanged.
 10. The acceptance for #66 uses fixtures for route add and delete, effect type changes and moves, source type and wavetable changes, and Keytracking point structure. [#108](../design/structural-editing.md) owns the acceptance for the live preset writes of these edits.
-11. Click `SEABOARD` on `SYNTH`, `ROUTING`, `EFFECTS`, and the browser. The page shows only the instrument under the top bar. Change the octave and return to `SYNTH`. The footer shows the full Keytracking piano, and the curve, its selection and the preset edit marker stay unchanged.
-12. In both products, use Tab, the arrows and Space at full scale and 75%. Each focused control stays visible. The screen reader gives the selected pitch and gesture values without a touch screen. The [MPE piano acceptance](MPE_PIANO.md#acceptance) applies at both scales.
+11. Click `SEABOARD` on `SYNTH`, `ROUTING`, `EFFECTS`, and the browser. The page shows only the instrument and its preset selector under the top bar. Change the octave and return to `SYNTH`. The footer shows the full Keytracking piano, and the curve, its selection and the preset edit marker stay unchanged.
+12. On the `SEABOARD` page, hold a note and choose a preset in the preset selector. The held note ends, the preset loads, and the page stays open. The selector and the top bar show the new preset. The selector lists the presets of `<` and `>` in the same order.
+13. In both products, use Tab, the arrows and Space at full scale and 75%. Each focused control stays visible. The screen reader gives the selected pitch and gesture values without a touch screen. The [MPE piano acceptance](MPE_PIANO.md#acceptance) applies at both scales.
 
 ## Delivery
 

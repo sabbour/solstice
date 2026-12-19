@@ -223,6 +223,12 @@ void showSeaboard(WorkspaceFixture& fixture, bool reducedMotion = false)
     auto model = fixture.seaboard().model();
     model.reducedMotion = reducedMotion;
     fixture.seaboard().setModel(model);
+    // The top bar shows init MPE, a new preset that is not in the list, so the selector shows its name.
+    fixture.seaboard().setPresets({ { { "Factory/Glass Keys", "Glass Keys" },
+                                      { "Factory/Warm Pad", "Warm Pad" },
+                                      { "Factory/Bright Lead", "Bright Lead" } },
+                                    {},
+                                    "init MPE" });
     fixture.send(ui::SelectPage { ui::EditorTab::Seaboard });
 }
 } // namespace
@@ -314,6 +320,18 @@ const std::vector<WorkspaceState>& seaboardStates()
               showSeaboard(fixture);
               fixture.seaboard().stepOctave(-10);
               fixture.seaboard().setPianoFeedback({ seaboardNote(60, ui::PianoInput::External, 2, 90, 60, 0.0, 64) });
+          } },
+        { "seaboard-presets",
+          [](WorkspaceFixture& fixture)
+          {
+              // Warm Pad is the open preset, so the open list marks its row under the box.
+              showSeaboard(fixture);
+              auto presets = fixture.seaboard().presets();
+              presets.loadedId = "Factory/Warm Pad";
+              presets.name = "Warm Pad";
+              fixture.seaboard().setPresets(presets);
+              fixture.shell().setDocument({ "Warm Pad" });
+              fixture.seaboard().presetSelector().showMenu();
           } },
     };
     return states;

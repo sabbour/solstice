@@ -4,7 +4,7 @@ Issue: [#393](https://github.com/sabbour/solstice/issues/393). Specs: [MPE piano
 
 ## What this phase delivers
 
-A musician clicks `SEABOARD` in the top bar and sees one large dark Seaboard Block on the dark page. Only the top bar stays above it. The instrument has a rounded body, 25 contoured keywaves, 10 raised sharp ridges with light lines, smooth glide ribbons, and two subtle octave chevrons. Each touch from the screen or from a physical MPE controller glows on the keywaves in the five dimension hues, and each change fades out softly. The footer and the preset browser show only the full Keytracking piano again, at their Equator2 bounds.
+A musician clicks `SEABOARD` in the top bar and sees one large dark Seaboard Block on the dark page. Only the top bar stays above it. The instrument has a rounded body, 25 contoured keywaves, 10 raised sharp ridges with light lines, smooth glide ribbons, and two subtle octave chevrons. A compact preset selector above the body loads another preset while the page stays open. Each touch from the screen or from a physical MPE controller glows on the keywaves in the five dimension hues, and each change fades out softly. The footer and the preset browser show only the full Keytracking piano again, at their Equator2 bounds.
 
 The input path of [#381](https://github.com/sabbour/solstice/issues/381) stays the same. This phase keeps the gesture tracker, the MPE messages, the channel allocation, the hit cells, and the feedback mapper as they are. It changes where the surface lives and how it draws.
 
@@ -45,6 +45,25 @@ Each mark keeps its shape and its hue, so color is not the only cue. Under each 
 Each change fades out instead of stopping. The feedback model sets `attack` for one frame and keeps a released note for only 200 ms, and the keytracking piano needs that model as it is. The surface therefore keeps its own short list of fading marks. A new `attack` starts a Strike bloom that opens out and fades over 700 ms. A new release starts a Lift ripple that grows from the Press circle and fades over 900 ms, while the circle and the light dissolve. The ripple starts at the release time that the feedback gives, so a late frame does not restart it. A 60 Hz timer repaints the surface only while a mark fades, and it stops when the list is empty or the surface is off the screen. Each fade grows fast and then slows, and its light falls on a smooth curve. With reduced motion, the list stays empty and the fixed Strike bar and Lift ring show instead. The gallery fixes the clock, so each snapshot is the same.
 
 The Slide trail fades from zero at the field bottom to full opacity at the light. This makes the trail read as the path of the touch. The selection dot shows only while the surface has keyboard focus, so the instrument shows no blue dot to a touch or mouse player.
+
+## Choose a preset on the page
+
+The first build had no way to change the preset on the page except `<` and `>` in the top bar, which step one preset at a time. A player who wants a sound that is ten rows away had to leave the instrument for the preset browser and come back, and each trip put the hands and the eyes somewhere else. The page therefore gets one preset selector. It is the shared `ComboBox` primitive, because that control already has the list menu, the keyboard steps, the focus ring, the help, and the canvas scale.
+
+The selector must list the same presets as the arrows, or the two controls would disagree about what comes next. `registerPresetBrowser` already decides the rows of the arrows: the open playlist, or the rows of the browser search and filters, without the rows that Solstice cannot read. That decision becomes one function. The arrows step through its rows, and the same rows go to the page as `SeaboardPresetsModel`, with the row of the open preset. `PresetLibrary::adjacent` had no other caller after this change, so it goes. The browser update sends the model, so a library scan, a filter change, and each load keep the selector current. The page has no service. A choice sends the typed `LoadPreset` action, and the registration loads it with the same function as a browser click. Thus a choice opens the unsaved dialog when the preset has edits, the page stays open, and the top bar and the selector show the new preset after the load.
+
+A choice changes the sound under the fingers, so the page ends its local notes before it sends the action, as an octave change does. The surface already ends them when the selector takes the keyboard focus, but a second finger can hold a note while the first one opens the menu. Notes from a MIDI instrument stay with the engine.
+
+The box has no label line, because it shows the preset name and the top bar names the preset too. It is a 24 px compact box, the height of the top bar controls, 32 px above the body and as wide as the seven centre keywaves. Thus it lines up with the instrument and leaves the stage clear. The Factory Library has about 2,400 presets. The menu normally measures each name to find its width, and that took about 300 ms under x64 emulation. The page gives the menu a fixed area under the box with the width of the box, so the menu opens in about 6 ms. The selector also builds its items again only when the list changes, because the browser update runs after each edit.
+
+Tests:
+
+- The page contract finds `Preset`, `Octave down`, `Seaboard Block`, and `Octave up` in this Tab order, and the box matches its geometry row at full scale and at 75%.
+- The box shows the open preset, or the name of a preset outside the list. An empty list disables it.
+- A choice ends a held note once and then sends `LoadPreset`. The menu opens under the box with the width of the box.
+- The selector lists the rows of the arrows without an unreadable row, follows each arrow step, and asks about unsaved edits before a load.
+- In the editor, a choice loads the preset, the engine gets it, and the `SEABOARD` page stays open.
+- The `seaboard-presets` gallery frames show the open list.
 
 ## Build order
 

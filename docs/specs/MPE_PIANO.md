@@ -14,7 +14,7 @@ A narrow strip cannot show the Seaboard Block as an instrument. The hardware is 
 
 The [footer](EDITOR_UI.md#footer) always shows the `Keytracking Piano`. Its keys cover `C-2` to `C8`. The `SEABOARD` tab in the top bar opens the [Seaboard Block page](EDITOR_UI.md#seaboard-block-page). The page starts with 25 keywaves from `C2` to `C4`, with `C3` (MIDI note 60) in the middle. The two chevrons on the body, `Octave down` and `Octave up`, move the range by 12 notes. The lowest range starts at `C-2` and the highest ends at `C8`.
 
-The page keeps its range for the life of the editor window. Each window starts with `C2` to `C4`. A page change leaves the preset, its curves, the undo history and the MIDI settings intact. You can play a read-only preset. While the engine loads a preset, both surfaces show the piano status and refuse new notes.
+The page keeps its range for the life of the editor window. Each window starts with `C2` to `C4`. A page change leaves the preset, its curves, the undo history and the MIDI settings intact. The preset selector above the body loads another preset and keeps the page open, so you can try presets without leaving the instrument. You can play a read-only preset. While the engine loads a preset, both surfaces show the piano status and refuse new notes.
 
 ### Play a note
 
@@ -58,7 +58,7 @@ The [browser](EDITOR_UI.md#preset-browser) plays the same preset through the sam
 
 ## Rules
 
-A canceled touch or lost pointer capture ends that contact once. If the surface loses focus, hides or becomes unavailable, it ends all its local notes. A page change or an octave change ends them before the note map changes. A later drag or release from an ended contact has no effect. The next note needs a new press. These releases leave hardware and DAW notes alone.
+A canceled touch or lost pointer capture ends that contact once. If the surface loses focus, hides or becomes unavailable, it ends all its local notes. A page change, an octave change or a preset choice on the Seaboard Block page ends them before the note map or the sound changes. A later drag or release from an ended contact has no effect. The next note needs a new press. These releases leave hardware and DAW notes alone.
 
 If all eligible channels or local voice slots are busy, Solstice ignores the new contact until release. It never borrows a channel from a held note. When a channel becomes free, a new touch can use it. If the synth replaces a voice at its polyphony limit, the old contact cannot control the replacement. Each accepted note must stop even if the MIDI queue fills.
 

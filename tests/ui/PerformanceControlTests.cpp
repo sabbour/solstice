@@ -1440,3 +1440,67 @@ TEST_CASE("The SEABOARD page dims an unavailable surface and ends its notes once
     CHECK(actions.size() == 2);
     CHECK(page.surface().getDescription().contains("Waiting for VST3..."));
 }
+
+TEST_CASE("The SEABOARD preset selector shows the open preset and ends the local notes before a load")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    SeaboardPage page;
+    std::vector<PianoGestureAction> actions;
+    std::vector<std::string> loads;
+    page.setPianoCallback([&actions](const PianoGestureAction& action) { actions.push_back(action); });
+    page.setPresetCallback([&loads](const LoadPreset& action) { loads.push_back(action.id); });
+    page.setSize(tokens::canvas::seaboard::stage.width, tokens::canvas::seaboard::stage.height);
+
+    // Only the box shows. It is centred over the body and does not touch it.
+    auto& selector = page.presetSelector();
+    const auto box = selector.getParentComponent()->getBounds();
+    const auto body = pageBounds(tokens::canvas::seaboard::body);
+    CHECK(box == pageBounds(tokens::canvas::seaboard::presets));
+    CHECK(box.getCentreX() == body.getCentreX());
+    CHECK(box.getBottom() < body.getY());
+    CHECK(selector.getTitle() == "Preset");
+    REQUIRE(selector.helpModel().has_value());
+    CHECK(selector.helpModel()->title == "Preset");
+
+    // Without a list, the box shows the open preset and takes no choice.
+    CHECK(selector.shownText() == "init MPE");
+    CHECK_FALSE(selector.model().enabled);
+
+    SeaboardPresetsModel presets;
+    presets.rows = { { "a", "Glass Keys" }, { "b", "Warm Pad" }, { "c", "Bright Lead" } };
+    presets.loadedId = "b";
+    page.setPresets(presets);
+    CHECK(selector.model().enabled);
+    CHECK(selector.choices().size() == 3);
+    CHECK(selector.selectedIndex() == 1);
+    CHECK(selector.shownText() == "Warm Pad");
+
+    // A preset that is not in the list shows its name and selects no row.
+    presets.loadedId.clear();
+    presets.name = "New Sound";
+    page.setPresets(presets);
+    CHECK(selector.selectedIndex() == -1);
+    CHECK(selector.shownText() == "New Sound");
+
+    // A choice ends the held note once and then asks for the load. The box shows the open preset until the editor
+    // sends the new one.
+    presets.loadedId = "b";
+    page.setPresets(presets);
+    CHECK(page.surface().keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    CHECK(selector.keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+    REQUIRE(actions.size() == 2);
+    CHECK(actions.back().phase == PianoGesturePhase::End);
+    CHECK(loads == std::vector<std::string> { "c" });
+    CHECK(selector.selectedIndex() == 1);
+
+    // The menu opens under the box with the width of the box. A choice in the menu asks for its load.
+    selector.showMenu();
+    auto* menu = selector.openMenu();
+    REQUIRE(menu != nullptr);
+    CHECK(menu->getBounds()
+          == box.withY(box.getBottom()).withHeight(3 * tokens::editor::menuRowHeight + 2 * tokens::space::xs));
+    CHECK(menu->selectedIndex() == 1);
+    CHECK(static_cast<juce::Component&>(menu->choice(0)).keyPressed(juce::KeyPress(juce::KeyPress::returnKey)));
+    CHECK(selector.openMenu() == nullptr);
+    CHECK(loads == std::vector<std::string> { "c", "a" });
+}

@@ -4,6 +4,7 @@
 #include "components/PianoKeyboard.h"
 #include "theme/SolsticeTheme.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace solstice::ui
@@ -123,23 +124,59 @@ public:
     SeaboardSurface surface;
 };
 
+// The holder of the preset selector. The label line of the selector sits above the holder, so only the box shows.
+class SeaboardPage::PresetFrame final : public juce::Component
+{
+public:
+    PresetFrame()
+    {
+        setInterceptsMouseClicks(false, true);
+        addAndMakeVisible(selector);
+    }
+
+    void resized() override
+    {
+        const auto label = tokens::type::controlLabel.lineHeight + tokens::space::xs;
+        selector.setBounds(0, -label, getWidth(), label + getHeight());
+    }
+
+    ComboBox selector;
+};
+
 SeaboardPage::SeaboardPage()
     : stage_(std::make_unique<Stage>()),
       frame_(std::make_unique<SurfaceFrame>()),
-      surface_(frame_->surface)
+      presetFrame_(std::make_unique<PresetFrame>()),
+      surface_(frame_->surface),
+      presetSelector_(presetFrame_->selector)
 {
     addAndMakeVisible(*stage_);
-    // The chevrons sit outside the surface, so the reading and Tab order is Octave down, the surface, Octave up.
+    // The chevrons sit outside the surface and the selector sits above the body. Thus the reading and Tab order is
+    // the preset selector, Octave down, the surface, and Octave up.
+    addAndMakeVisible(*presetFrame_);
     addAndMakeVisible(octaveDown_);
     addAndMakeVisible(*frame_);
     addAndMakeVisible(octaveUp_);
-    octaveDown_.setExplicitFocusOrder(1);
-    frame_->setExplicitFocusOrder(2);
+    presetFrame_->setExplicitFocusOrder(1);
+    octaveDown_.setExplicitFocusOrder(2);
+    frame_->setExplicitFocusOrder(3);
     surface_.setExplicitFocusOrder(1);
-    octaveUp_.setExplicitFocusOrder(3);
+    octaveUp_.setExplicitFocusOrder(4);
     octaveDown_.setEventCallback([this](const ItemEvent&) { stepOctave(-1); });
     octaveUp_.setEventCallback([this](const ItemEvent&) { stepOctave(1); });
+    presetSelector_.setEventCallback([this](const ControlEvent& event) { choosePreset(event); });
+    presetSelector_.setChoices({});
+    // The menu opens in a fixed area under the box. Thus it does not measure each of thousands of names first.
+    presetSelector_.setMenuArea([this]
+    {
+        const auto rows = static_cast<int>(presets_.rows.size());
+        const auto height = juce::jmin(tokens::editor::menuMaxHeight,
+                                       rows * tokens::editor::menuRowHeight + 2 * tokens::space::xs);
+        const auto box = presetSelector_.getLocalArea(presetFrame_.get(), presetFrame_->getLocalBounds());
+        return box.withY(box.getBottom()).withHeight(height);
+    });
     update();
+    setPresets(presets_);
 }
 
 SeaboardPage::~SeaboardPage() = default;
@@ -175,6 +212,56 @@ void SeaboardPage::stepOctave(int octaves)
     surface.firstNote = next;
     surface_.setModel(surface);
     update();
+}
+
+void SeaboardPage::setPresets(SeaboardPresetsModel model)
+{
+    // A list can have thousands of rows, so the selector builds its items again only when the list changes.
+    const auto rowsChanged = model.rows != presets_.rows;
+    presets_ = std::move(model);
+    const auto& rows = presets_.rows;
+    if (rowsChanged)
+    {
+        std::vector<SelectorChoice> choices;
+        choices.reserve(rows.size());
+        for (std::size_t index = 0; index < rows.size(); ++index)
+            choices.push_back({ rows[index].name, static_cast<double>(index) });
+        presetSelector_.setChoices(std::move(choices));
+    }
+
+    const auto loaded = std::find_if(rows.begin(), rows.end(),
+                                     [this](const auto& row) { return row.id == presets_.loadedId; });
+    ControlModel selector;
+    selector.id = "seaboard.preset";
+    selector.label = "Preset";
+    selector.maximum = juce::jmax(0.0, static_cast<double>(rows.size()) - 1.0);
+    selector.step = 1.0;
+    // A preset that is not in the list, for example a new preset, shows its name and selects no row.
+    selector.value = loaded != rows.end() ? static_cast<double>(std::distance(rows.begin(), loaded)) : -1.0;
+    selector.valueText = loaded != rows.end() ? juce::String() : presets_.name;
+    selector.compact = true;
+    selector.enabled = !rows.empty();
+    selector.help = catalogHelp("seaboard.preset");
+    presetSelector_.setModel(std::move(selector));
+}
+
+void SeaboardPage::setPresetCallback(std::function<void(const LoadPreset&)> callback)
+{
+    presetCallback_ = std::move(callback);
+}
+
+void SeaboardPage::choosePreset(const ControlEvent& event)
+{
+    const auto index = juce::roundToInt(event.value);
+    if (event.gesture != ControlGesture::Commit || index < 0 || index >= static_cast<int>(presets_.rows.size()))
+        return;
+    LoadPreset action { presets_.rows[static_cast<std::size_t>(index)].id };
+    if (action.id == presets_.loadedId)
+        return;
+    // The new preset replaces the sound under the fingers, so the local notes end first, as on a page change.
+    releaseNotes();
+    if (presetCallback_)
+        presetCallback_(action);
 }
 
 juce::Component& SeaboardPage::stage() noexcept
@@ -219,6 +306,7 @@ void SeaboardPage::update()
 void SeaboardPage::resized()
 {
     stage_->setBounds(getLocalBounds());
+    presetFrame_->setBounds(pageArea(tokens::canvas::seaboard::presets));
     frame_->setBounds(pageArea(tokens::canvas::seaboard::surface));
     octaveDown_.setBounds(pageArea(tokens::canvas::seaboard::octaveDown));
     octaveUp_.setBounds(pageArea(tokens::canvas::seaboard::octaveUp));

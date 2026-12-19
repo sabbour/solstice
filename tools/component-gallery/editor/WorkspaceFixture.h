@@ -104,9 +104,10 @@ const std::vector<WorkspaceState>& workspaceStates();
 
 /**
  * Returns the SEABOARD page states: idle, disabled, mixed input, release,
- * reduced motion, and the octave limit with a note outside the range. Each
- * state shows the page without the workspace. The list has static lifetime.
- * Call it on the JUCE message thread.
+ * reduced motion, the octave limit with a note outside the range, and the
+ * open preset list. Each state shows the page without the workspace and
+ * with three fixture presets in the preset selector. The list has static
+ * lifetime. Call it on the JUCE message thread.
  */
 const std::vector<WorkspaceState>& seaboardStates();
 } // namespace solstice::gallery::editor

@@ -1656,6 +1656,12 @@
       "detail": "The value is the range of the keywaves. The highest range ends at C8. A move ends the notes that you hold on the screen."
     },
     {
+      "id": "seaboard.preset",
+      "title": "Preset",
+      "summary": "Loads the selected preset. The Seaboard Block page stays open.",
+      "detail": "The list has the presets of the < and > buttons, in the same order. Up and Down load the previous or next preset. A load ends the notes that you hold on the screen."
+    },
+    {
       "id": "workspace.notes.mpe",
       "title": "MPE",
       "summary": "Shows the note settings for MPE input.",
@@ -1701,7 +1707,7 @@
       "id": "dialog.unsaved",
       "title": "Unsaved preset",
       "summary": "Asks what to do with the edits before Solstice replaces the current preset.",
-      "detail": "The dialog opens before a browser load, a < or > step, NEW, or Open when the current preset has edits. Save keeps the edits in the file, Discard drops them, and Cancel stops the action."
+      "detail": "The dialog opens before a browser load, a < or > step, a SEABOARD preset choice, NEW, or Open when the current preset has edits. Save keeps the edits in the file, Discard drops them, and Cancel stops the action."
     },
     {
       "id": "unsaved.close",
