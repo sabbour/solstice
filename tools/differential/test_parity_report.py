@@ -743,6 +743,30 @@ class ParityRunTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "control first"):
             parity_run.validate_campaign(reversed_rows, filtered=True)
 
+    def test_chorus_width_route_requires_its_frozen_pair(self):
+        source = json.loads(CAMPAIGN_42.read_text(encoding="utf-8"))
+        campaign = copy.deepcopy(source)
+        case = copy.deepcopy(source["cases"][0])
+        campaign["cases"] = [copy.deepcopy(case), copy.deepcopy(case)]
+        for item, case_id in zip(
+                campaign["cases"], parity_run.EXPECTED_MODULATION_398_WIDTH_CASE_IDS):
+            item["id"] = case_id
+            item["preset"]["sha256"] = (
+                "C6EB9B3BE90F91C1AE6B245FD44C75695FC19282424EBADC502CE2562A9A6ADE")
+        campaign["cases"][0]["controlCaseId"] = ""
+        campaign["cases"][1]["controlCaseId"] = campaign["cases"][0]["id"]
+        campaign["caseCount"] = 2
+        parity_run.validate_campaign(campaign, filtered=True)
+
+        missing = copy.deepcopy(campaign)
+        missing["cases"].pop()
+        with self.assertRaisesRegex(ValueError, "control and active"):
+            parity_run.validate_campaign(missing, filtered=True)
+        changed = copy.deepcopy(campaign)
+        changed["cases"][0]["preset"]["sha256"] = "F" * 64
+        with self.assertRaisesRegex(ValueError, "preset hash changed"):
+            parity_run.validate_campaign(changed, filtered=True)
+
     def test_master_campaign_requires_each_live_volume_repeat(self):
         source = json.loads(CAMPAIGN_42.read_text(encoding="utf-8"))
         master = copy.deepcopy(next(

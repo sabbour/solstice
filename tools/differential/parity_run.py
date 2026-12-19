@@ -151,6 +151,10 @@ EXPECTED_MODULATION_274_CASE_IDS = tuple(
     )
     for state in ("control", "active")
 )
+EXPECTED_MODULATION_398_WIDTH_CASE_IDS = (
+    "modulation-398-slot-chorus-width-control",
+    "modulation-398-slot-chorus-width-active",
+)
 EXPECTED_CHORUS_CASE_IDS = (
     "Chorus/slot-1/Effect 1 Type/4",
     "Chorus/slot-1/Effect 1 Chorus Depth/0",
@@ -799,6 +803,7 @@ def validate_campaign(campaign, filtered=False):
                 break
     allowed = (set(EXPECTED_CASE_IDS) | set(EXPECTED_ATTACK_SLOPE_CASE_IDS)
     | set(EXPECTED_MODULATION_274_CASE_IDS)
+    | set(EXPECTED_MODULATION_398_WIDTH_CASE_IDS)
                | set(EXPECTED_CHORUS_CASE_IDS)
                | set(EXPECTED_ROOM_REVERB_CASE_IDS)
                | set(EXPECTED_MODEL_DISTORTION_CASE_IDS)
@@ -813,6 +818,17 @@ def validate_campaign(campaign, filtered=False):
         allowed.update(ids)
     if any(case_id not in allowed for case_id in ids):
         raise ValueError("The campaign has an unknown case ID.")
+    if (any(case_id in EXPECTED_MODULATION_398_WIDTH_CASE_IDS for case_id in ids)
+            and ids != list(EXPECTED_MODULATION_398_WIDTH_CASE_IDS)):
+        raise ValueError("The #398 Chorus Width campaign needs its control and active cases.")
+    if ids == list(EXPECTED_MODULATION_398_WIDTH_CASE_IDS):
+        if not filtered or campaign.get("caseCount") != 2:
+            raise ValueError("The #398 Chorus Width campaign needs two filtered cases.")
+        expected_hash = "C6EB9B3BE90F91C1AE6B245FD44C75695FC19282424EBADC502CE2562A9A6ADE"
+        if any(case.get("preset", {}).get("sha256") != expected_hash for case in cases):
+            raise ValueError("The #398 Chorus Width preset hash changed.")
+        if cases[0].get("controlCaseId") or cases[1].get("controlCaseId") != ids[0]:
+            raise ValueError("The #398 Chorus Width control changed.")
     if chorus and not filtered:
         raise ValueError("The Chorus matrix is a filtered family run.")
     if any(case_id in EXPECTED_CHORUS_CASE_IDS for case_id in ids) and not chorus:

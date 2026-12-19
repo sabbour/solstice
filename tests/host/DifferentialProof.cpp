@@ -579,7 +579,7 @@ std::shared_ptr<const preset::PresetDocument> addRoute (
         *document, edit.source, edit.destination, edit.weight), error);
 }
 
-std::shared_ptr<const preset::PresetDocument> add274Route (
+std::shared_ptr<const preset::PresetDocument> addFixtureRoute (
     const preset::PresetDocument& document,
     const differential::RouteEdit& edit, std::string& error)
 {
@@ -626,7 +626,7 @@ std::shared_ptr<const preset::PresetDocument> add274Route (
     const auto parsed = preset::parse (std::move (bytes));
     if (! parsed.valid())
     {
-        error = "The #274 close route is invalid.";
+        error = "The fixture route is invalid.";
         return {};
     }
     return parsed.document;
@@ -723,10 +723,11 @@ ValueResult<BuiltPreset> buildPreset (const differential::DifferentialCase& defi
         document = fixture ? applyPlan (*document, preset::planModMatrixAdd (
             *document, route.source, route.destination, route.weight), error)
             : addRoute (previous, route, error);
-        if (! document && definition.id.rfind ("modulation-274-", 0) == 0)
+        if (! document && (definition.id.rfind ("modulation-274-", 0) == 0
+                           || definition.id.rfind ("modulation-398-slot-chorus-width-", 0) == 0))
         {
             error.clear();
-            document = add274Route (*previous, route, error);
+            document = addFixtureRoute (*previous, route, error);
         }
         if (! document)
             return {{}, error};
@@ -740,10 +741,11 @@ ValueResult<BuiltPreset> buildPreset (const differential::DifferentialCase& defi
         const differential::RouteEdit output {
             "Amp Envelope:0", "Output Mixer Gain:2", "1"};
         document = addRoute (previous, output, error);
-        if (! document && definition.id.rfind ("modulation-274-", 0) == 0)
+        if (! document && (definition.id.rfind ("modulation-274-", 0) == 0
+                           || definition.id.rfind ("modulation-398-slot-chorus-width-", 0) == 0))
         {
             error.clear();
-            document = add274Route (*previous, output, error);
+            document = addFixtureRoute (*previous, output, error);
         }
         if (! document)
             return {{}, error};
@@ -2849,6 +2851,14 @@ ValueResult<BuiltPreset> buildPhaserPreset (
 ValueResult<BuiltPreset> buildCampaignPreset (
     const differential::DifferentialCase& definition)
 {
+    if (definition.id.rfind ("modulation-398-slot-chorus-width-", 0) == 0)
+    {
+        const auto built = buildPreset (definition);
+        if (built.ok() && built.value->hash
+            != "C6EB9B3BE90F91C1AE6B245FD44C75695FC19282424EBADC502CE2562A9A6ADE")
+            return {{}, "The #398 Chorus Width fixture hash changed."};
+        return built;
+    }
     if (definition.effect == differential::CaseEffect::Chorus)
         return buildChorusPreset (definition);
     if (definition.effect == differential::CaseEffect::RoomReverb)
@@ -3610,6 +3620,69 @@ TEST_CASE("reference Granular Textures cold and primed readiness")
     CAPTURE(coldPeak);
     CAPTURE(primedPeak);
     CHECK(primedPeak > differential::silenceFloor);
+}
+
+TEST_CASE("#398 Chorus Width fixtures preserve the retained inputs")
+{
+    const auto cases = selectedManifest ("modulation-398-slot-chorus-width");
+    REQUIRE(cases.size() == 2);
+    CHECK(cases[1].controlCaseId == cases[0].id);
+    CHECK(cases[0].midi == cases[1].midi);
+    REQUIRE(cases[0].performance);
+    REQUIRE(cases[1].performance);
+    CHECK(cases[0].performance->macro1 == 0.0F);
+    CHECK(cases[1].performance->macro1 == 1.0F);
+    for (const auto& item : cases)
+    {
+        CAPTURE(item.id);
+        const auto built = buildCampaignPreset (item);
+        CHECK_MESSAGE(built.ok(), built.error);
+    }
+}
+
+TEST_CASE("#398 Chorus Width native response")
+{
+    const auto cases = selectedManifest ("modulation-398-slot-chorus-width");
+    REQUIRE(cases.size() == 2);
+    const auto built = buildCampaignPreset (cases[0]);
+    REQUIRE_MESSAGE(built.ok(), built.error);
+    const synth::LocalAssetResolver assets;
+    const auto compiled = synth::compileRuntimePreset (*built.value->document, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*built.value->document));
+    std::string error;
+    const auto highDocument = updateParameter (
+        built.value->document, {"Effect 1 Chorus Stereo Width", "0.75"}, error);
+    REQUIRE_MESSAGE(highDocument != nullptr, error);
+    const auto highCompiled = synth::compileRuntimePreset (*highDocument, assets);
+    REQUIRE_MESSAGE(highCompiled.preset, highCompiled.errorMessage (*highDocument));
+    const auto midi = fixedMidi (cases[0].midi);
+    const auto low = renderNative (*compiled.preset, midi, performanceSnapshot (cases[0].performance));
+    const auto high = renderNative (*compiled.preset, midi, performanceSnapshot (cases[1].performance));
+    const auto fixed = renderNative (*highCompiled.preset, midi, performanceSnapshot (cases[0].performance));
+    REQUIRE(low.ok());
+    REQUIRE(high.ok());
+    REQUIRE(fixed.ok());
+    CHECK(high.interleavedSamples == fixed.interleavedSamples);
+    const auto sideRms = [] (const RenderResult& render)
+    {
+        double sum = 0.0;
+        constexpr std::size_t begin = differential::preRollFrames + 8192;
+        constexpr std::size_t end = differential::preRollFrames + 20480;
+        for (auto frame = begin; frame < end; ++frame)
+        {
+            const auto left = render.interleavedSamples[frame * 2];
+            const auto right = render.interleavedSamples[frame * 2 + 1];
+            const auto side = (static_cast<double> (left) - right) * 0.5;
+            sum += side * side;
+        }
+        return std::sqrt (sum / static_cast<double> (end - begin));
+    };
+    const auto lowSide = sideRms (low);
+    const auto highSide = sideRms (high);
+    REQUIRE(lowSide > 0.0);
+    REQUIRE(highSide > 0.0);
+    std::cout << "First-note native side response: "
+              << 20.0 * std::log10 (highSide / lowSide) << " dB\n";
 }
 
 TEST_CASE("differential campaign selects the fixed foundation and attack control")
@@ -5900,7 +5973,8 @@ TEST_CASE("run the cross-family differential campaign")
     ExportedCases exported;
     std::size_t anchorRuns = 0;
     const bool chorusCampaign =
-        manifest.front().effect == differential::CaseEffect::Chorus;
+        manifest.front().family == CaseFamily::Effects
+        && manifest.front().effect == differential::CaseEffect::Chorus;
     const bool roomCampaign =
         manifest.front().effect == differential::CaseEffect::RoomReverb;
     const bool modelDistortionCampaign =
