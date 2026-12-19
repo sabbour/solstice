@@ -12,9 +12,11 @@ PRISM plays the detected notes through the [hosted plugin](VST3_HOST.md) and com
 
 ### Open the panel and choose audio
 
-The **PRISM** entry in the top bar opens and closes the panel. The entry shows a badge with the number of running PRISM jobs. The panel is 390 logical pixels wide on the right, so the current editor page narrows. Below the narrow breakpoint, the panel becomes a bottom sheet. The editor stays on the current page and uses its existing controls.
+The **PRISM** entry in the top bar opens and closes the panel. The entry shows a badge with the number of running PRISM jobs. The panel is 390 logical pixels wide on the right. On the fixed editor canvas, the canvas grows by the panel width, so the editor page keeps its layout at a smaller window scale. Below the narrow breakpoint, the panel becomes a bottom sheet. The editor stays on the current page and uses its existing controls.
 
 The top of the panel accepts an audio file drop or a YouTube search. Only the search text goes to YouTube when you search. Search results show the title, channel, and duration. If YouTube requires sign-in, **Sign in to YouTube** opens the cookie file import. The source library shows a short list of recent sources.
+
+Drop a WAV file on the panel or select **Open file** to import a local source. The import runs in the background, and the panel shows the file name with **Cancel**. When the import finishes, the panel shows the source waveform, its duration, sample rate, and channels. If the file is not a valid WAV file or the copy fails, the panel shows the reason, and you can drop or open another file. The source then shows in **RECENT SOURCES**. After a restart, the list shows the cached sources again. Select a row to open the cached copy without a new import, also after the original file moves or goes away.
 
 Select a recent source to match another instrument. PRISM uses its local copy of the audio. For clips with cached stems, PRISM uses those stems without a new download or separation. The panel shows **Cached stems**.
 

@@ -611,7 +611,7 @@ AppShell::AppShell()
 
     // Each region holds its controls in reading order. The explicit order keeps Tab in that order. The layout reads
     // regions_ by index in this creation order: Wordmark, Global, Preset navigation, File actions, History, Monitor,
-    // App menu, Install and host, Host recovery. The tab group is the region tabs_.
+    // App menu, Install and host, Host recovery, PRISM. The tab group is the region tabs_.
     const auto addRegion = [this](TopBarSide side, juce::Component& region, std::initializer_list<juce::Component*> controls)
     {
         auto& group = topBarGroup(side);
@@ -708,6 +708,14 @@ AppShell::AppShell()
     };
     addRegion(TopBarSide::Right, ownedRegion("Host recovery"), { &selectPlugin_ });
 
+    attachHelp(prism_, catalogHelp("prism"));
+    prism_.onClick = [this]
+    {
+        if (prismCallback_)
+            prismCallback_();
+    };
+    addRegion(TopBarSide::Right, ownedRegion("PRISM"), { &prism_ });
+
     // The preset banner is one region under the top bar: the status, then the banner Save As.
     banner_->setExplicitFocusOrder(bannerFocusOrder);
     banner_->addAndMakeVisible(*bannerStatus_);
@@ -741,7 +749,7 @@ AppShell::~AppShell()
     canvas_->removeMouseListener(helpPointer_.get());
     juce::Desktop::getInstance().removeFocusChangeListener(this);
 
-    for (auto* owned : { modal_.getComponent(), page_.getComponent(), workspace_.getComponent() })
+    for (auto* owned : { modal_.getComponent(), page_.getComponent(), workspace_.getComponent(), sidePanel_.getComponent() })
         if (owned != nullptr)
             canvas_->removeChildComponent(owned);
 
@@ -809,10 +817,57 @@ void AppShell::setPage(juce::Component* page, juce::String pageName, juce::Compo
 
 juce::Rectangle<int> AppShell::pageBounds(bool withWorkspace) const
 {
-    auto area = canvas_->getLocalBounds().withTrimmedTop(topBarHeight(canvas_->getWidth()) + bannerHeight());
+    auto area = editorArea().withTrimmedTop(topBarHeight(editorArea().getWidth()) + bannerHeight());
     if (helpPlace() == HelpPlace::Strip)
         area.removeFromBottom(stripHeight());
     return withWorkspace ? area.withHeight(juce::jmin(area.getHeight(), tokens::canvas::topPanel.height)) : area;
+}
+
+juce::Rectangle<int> AppShell::editorArea() const
+{
+    return canvas_->getLocalBounds().withTrimmedRight(sidePanelWidth());
+}
+
+int AppShell::sidePanelWidth() const noexcept
+{
+    return sidePanel_ != nullptr ? tokens::canvas::sidePanelWidth : 0;
+}
+
+void AppShell::setPrismCallback(std::function<void()> callback)
+{
+    prismCallback_ = std::move(callback);
+    updatePrism();
+    resized();
+}
+
+void AppShell::setSidePanel(juce::Component* panel)
+{
+    if (sidePanel_.getComponent() == panel)
+        return;
+
+    const auto focusLeaves = sidePanel_ != nullptr && sidePanel_->hasKeyboardFocus(true);
+    if (sidePanel_ != nullptr)
+        canvas_->removeChildComponent(sidePanel_.getComponent());
+    sidePanel_ = panel;
+    if (panel != nullptr)
+    {
+        panel->setExplicitFocusOrder(rightGroupFocusOrder + 1);
+        canvas_->addAndMakeVisible(panel);
+    }
+    if (modal_ != nullptr)
+        modal_->toFront(false);
+    raiseHelp();
+    updatePrism();
+    resized();
+    repaint();
+    if (focusLeaves && prism_.isVisible())
+        moveFocus(prism_);
+}
+
+void AppShell::updatePrism()
+{
+    prism_.setVisible(prismCallback_ != nullptr && navigationVisible_ && profile_ == ShellProfile::Desktop);
+    prism_.setVariant(sidePanel_ != nullptr ? ActionButton::Variant::Primary : ActionButton::Variant::Secondary);
 }
 
 int AppShell::topBarHeight(int width) const
@@ -903,6 +958,7 @@ void AppShell::setNavigationVisible(bool visible)
         topBarGroup(side).setVisible(visible);
     menu_.setVisible(visible);
     install_.setVisible(visible && profile_ == ShellProfile::Desktop);
+    updatePrism();
     updateHostStatus();
     updateDocument();
     updateTopBar();
@@ -930,6 +986,7 @@ void AppShell::setProfile(ShellProfile profile)
     selectPlugin_.setTitle(recovery);
     attachHelp(selectPlugin_, catalogHelp(plugin ? "engine.retry" : "host.select"));
     install_.setVisible(navigationVisible_ && !plugin);
+    updatePrism();
     updateHostStatus();
     updateTopBar();
     resized();
@@ -1452,7 +1509,7 @@ juce::Rectangle<int> AppShell::helpBounds(HelpPlace place) const
         case HelpPlace::InfoPanel: return rectangle(tokens::canvas::info).translated(0, bannerHeight());
         case HelpPlace::ModeBox: return rectangle(tokens::canvas::browser::modeBox).translated(0, bannerHeight());
         case HelpPlace::Strip:
-            return canvas_->getLocalBounds().withTrimmedTop(topBarHeight(canvas_->getWidth()) + bannerHeight()).removeFromBottom(stripHeight());
+            return editorArea().withTrimmedTop(topBarHeight(editorArea().getWidth()) + bannerHeight()).removeFromBottom(stripHeight());
         case HelpPlace::None: break;
     }
     return {};
@@ -1474,8 +1531,8 @@ void AppShell::paintCanvas(juce::Graphics& graphics)
 {
     graphics.fillAll(colour(tokens::colour::window));
 
-    const auto width = canvas_->getWidth();
-    const auto topBar = canvas_->getLocalBounds().removeFromTop(topBarHeight(width));
+    const auto width = editorArea().getWidth();
+    const auto topBar = editorArea().removeFromTop(topBarHeight(width));
     graphics.setColour(colour(tokens::colour::chrome));
     graphics.fillRect(topBar);
     graphics.setColour(colour(tokens::colour::hairline));
@@ -1557,7 +1614,7 @@ void AppShell::layoutViewport()
     }
 
     // One uniform scale: the smaller of the two client-to-canvas ratios.
-    const auto width = static_cast<double>(tokens::canvas::width);
+    const auto width = static_cast<double>(tokens::canvas::width + sidePanelWidth());
     const auto height = static_cast<double>(canvasHeight());
     auto scale = juce::jmin(client.getWidth() / width, client.getHeight() / height);
 
@@ -1569,7 +1626,7 @@ void AppShell::layoutViewport()
         scale = minimumScale_;
 
     scale_ = scale;
-    canvas_->setBounds(rectangle(tokens::canvas::client).withHeight(canvasHeight()));
+    canvas_->setBounds(rectangle(tokens::canvas::client).withWidth(tokens::canvas::width + sidePanelWidth()).withHeight(canvasHeight()));
     canvas_->setTransform(juce::AffineTransform::scale(static_cast<float>(scale)));
     const auto scaledWidth = static_cast<int>(std::ceil(width * scale - 1.0e-6));
     const auto scaledHeight = static_cast<int>(std::ceil(height * scale - 1.0e-6));
@@ -1587,7 +1644,10 @@ void AppShell::layoutViewport()
 
 void AppShell::layoutCanvas()
 {
-    const auto area = canvas_->getLocalBounds();
+    const auto area = editorArea();
+
+    if (sidePanel_ != nullptr)
+        sidePanel_->setBounds(canvas_->getLocalBounds().removeFromRight(sidePanelWidth()));
 
     // Pages receive space below the top bar and never draw window chrome. A workspace takes the area under the
     // top panel of an editor page.
@@ -1598,14 +1658,14 @@ void AppShell::layoutCanvas()
         workspace_->setBounds(pageBounds().withTrimmedTop(pageBounds(true).getHeight()));
 
     if (modal_ != nullptr)
-        modal_->setBounds(area);
+        modal_->setBounds(canvas_->getLocalBounds());
 
     // The fixed canvas and a flow shell below the narrow breakpoint use compact top bar buttons.
     const auto compact = isCompactBar(area.getWidth());
     if (compact != compactBar_)
     {
         compactBar_ = compact;
-        for (auto* button : { &global_, &save_, &saveAs_, &new_, &install_, &selectPlugin_, &bannerSaveAs_ })
+        for (auto* button : { &global_, &save_, &saveAs_, &new_, &install_, &selectPlugin_, &bannerSaveAs_, &prism_ })
             button->setCompact(compact);
         auto menuModel = menu_.model();
         menuModel.compact = compact;
@@ -1631,7 +1691,7 @@ void AppShell::layoutBanner()
     // The banner has the measured rectangle under the top bar. In the flow mode it spans the canvas width, and
     // Save As keeps the measured margin from the right edge.
     const auto& measured = tokens::canvas::presetBanner;
-    const auto area = juce::Rectangle<int>(0, topBarHeight(canvas_->getWidth()), canvas_->getWidth(), measured.height);
+    const auto area = juce::Rectangle<int>(0, topBarHeight(editorArea().getWidth()), editorArea().getWidth(), measured.height);
     banner_->setBounds(area);
     const auto saveAs = rectangle(tokens::canvas::presetBannerSaveAs)
                             .withX(area.getWidth() - (tokens::canvas::width - tokens::canvas::presetBannerSaveAs.x))
@@ -1720,11 +1780,16 @@ void AppShell::layoutFixedBar()
     const auto badge = right.removeFromRight(badgeWidth).withSizeKeepingCentre(badgeWidth, tokens::type::detail.lineHeight);
     right.removeFromRight(tokens::space::sm);
     place(*regions_[7], { { &install_, row(right, install_.preferredWidth(fixedPadding), true) }, { &hostBadge_, badge } });
+    if (prism_.isVisible())
+    {
+        right.removeFromRight(tokens::space::xs);
+        place(*regions_[9], { { &prism_, row(right, prism_.preferredWidth(fixedPadding), true) } });
+    }
 }
 
 void AppShell::layoutFlowBar()
 {
-    const auto area = canvas_->getLocalBounds();
+    const auto area = editorArea();
     const auto canvasWidth = area.getWidth();
     const auto compact = isCompactBar(canvasWidth);
     const auto oneRow = fitsOneRow(canvasWidth);
@@ -1753,6 +1818,12 @@ void AppShell::layoutFlowBar()
     const juce::Rectangle<int> install { bar.removeFromRight(installWidth).getX(), controlTop, installWidth, height };
     place(*regions_[7], { { &install_, install }, { &hostBadge_, badge } });
     bar.removeFromRight(tokens::space::sm);
+    if (prism_.isVisible())
+    {
+        const auto prismWidth = prism_.preferredWidth(padding);
+        place(*regions_[9], { { &prism_, { bar.removeFromRight(prismWidth).getX(), controlTop, prismWidth, height } } });
+        bar.removeFromRight(tokens::space::sm);
+    }
     const auto menuSize = menu_.preferredSize();
     place(*regions_[6], { { &menu_, { bar.removeFromRight(menuSize).getX(), (rowHeight - menuSize) / 2, menuSize, menuSize } } });
     bar.removeFromRight(groupGap);
