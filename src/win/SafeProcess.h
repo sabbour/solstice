@@ -53,4 +53,15 @@ struct ProcessResult {
     const ProcessRequest& request,
     const std::function<bool()>& cancellation = {});
 
+/**
+ * Completes a process status after the last pipe drain.
+ *
+ * Code on any worker thread can call this function. It cannot fail. Output
+ * overflow changes Completed to OutputLimit. Other terminal states stay intact.
+ */
+[[nodiscard]] ProcessStatus completeProcessStatus(
+    ProcessStatus status,
+    bool outputLimit,
+    bool errorLimit) noexcept;
+
 } // namespace solstice::win

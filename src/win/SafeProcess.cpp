@@ -120,6 +120,16 @@ bool cancellationRequested(const std::function<bool()>& cancellation)
 
 } // namespace
 
+ProcessStatus completeProcessStatus(
+    const ProcessStatus status,
+    const bool outputLimit,
+    const bool errorLimit) noexcept
+{
+    if (status == ProcessStatus::Completed && (outputLimit || errorLimit))
+        return ProcessStatus::OutputLimit;
+    return status;
+}
+
 ProcessResult runProcess(
     const ProcessRequest& request,
     const std::function<bool()>& cancellation)
@@ -241,8 +251,11 @@ ProcessResult runProcess(
     }
     TerminateJobObject(job, 0);
     closeHandle(process.hProcess);
-    readAvailablePipe(outputRead, request.maximumOutputBytes, result.output);
-    readAvailablePipe(errorRead, request.maximumOutputBytes, result.errorOutput);
+    const bool outputLimit = readAvailablePipe(
+        outputRead, request.maximumOutputBytes, result.output);
+    const bool errorLimit = readAvailablePipe(
+        errorRead, request.maximumOutputBytes, result.errorOutput);
+    status = completeProcessStatus(status, outputLimit, errorLimit);
     closeHandle(outputRead);
     closeHandle(errorRead);
     closeHandle(job);
