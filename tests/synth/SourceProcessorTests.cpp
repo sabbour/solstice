@@ -2187,6 +2187,41 @@ TEST_CASE("per-note Big Reverb mix holds the last active voice through the effec
     CHECK(both.left == order.left);
 }
 
+TEST_CASE("Room Reverb mix follows the newest Slide and holds it through release")
+{
+    const GeneratedAssets assets;
+    auto base = graphDocument (0x01U, "1", "0", "0", {
+        {"Source 1 to Filter 1 Mixer Gain", "0"}, {"Source 1 to FX 1 Mixer Gain", "1"},
+        {"Slide Absolute To Relative Mode Enabled", "1"}, {"Amp Envelope Release", "0"}});
+    base = graphEffect (*base, 1, preset::EffectType::RoomReverb);
+    base = graphEdit (*base, "Effect 1 Room Reverb Dry / Wet", "0.25");
+    const auto route = withRoute (*base, "Slide 1:0", "Effect 1:47", "0.5");
+    const auto active = compileRuntimePreset (*route, assets);
+    const auto neutral = compileRuntimePreset (*base, assets);
+    const auto dry = compileRuntimePreset (
+        *graphEdit (*base, "Effect 1 Room Reverb Dry / Wet", "0"), assets);
+    REQUIRE_MESSAGE(active.preset, active.errorMessage (*route));
+    REQUIRE(neutral.preset);
+    REQUIRE(dry.preset);
+    const std::vector<MidiEvent> events {
+        {MidiEvent::Type::NoteOn, 0, 60, 100, 2},
+        {MidiEvent::Type::ControlChange, 4096, 0, 0, 2, 74, 112},
+        {MidiEvent::Type::NoteOn, 8192, 67, 100, 3},
+        {MidiEvent::Type::ControlChange, 12288, 0, 0, 3, 74, 32},
+        {MidiEvent::Type::NoteOff, 16384, 60, 64, 2},
+        {MidiEvent::Type::NoteOff, 20480, 67, 64, 3}};
+    const auto actual = routeTimeline (*active.preset, 32000, events);
+    const auto quarter = routeTimeline (*neutral.preset, 32000, events);
+    const auto zero = routeTimeline (*dry.preset, 32000, events);
+    CHECK_FALSE(std::equal (actual.left.begin() + 4096, actual.left.begin() + 8192,
+                            quarter.left.begin() + 4096));
+    CHECK(std::equal (actual.left.begin() + 8192, actual.left.begin() + 12288,
+                      quarter.left.begin() + 8192));
+    CHECK(std::equal (actual.left.begin() + 12288, actual.left.end(), zero.left.begin() + 12288));
+    CHECK(std::equal (actual.right.begin() + 12288, actual.right.end(), zero.right.begin() + 12288));
+    CHECK_FALSE(std::equal (quarter.left.begin() + 24576, quarter.left.end(), zero.left.begin() + 24576));
+}
+
 TEST_CASE("live remaining effect controls and Ring sends allocate nothing on the audio thread")
 {
     using Type = preset::EffectType;

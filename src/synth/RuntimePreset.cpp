@@ -5517,11 +5517,12 @@ void PresetProcessor::processBlock (
                         route.curve, route.weight, input);
             }
             const auto serial = noteModulation[voice].serial;
-            if (! found || (slideRoute && voiceSlide
-                    ? (values[voice].slide[0] > selectedSlide
-                       || (values[voice].slide[0] == selectedSlide && serial >= selectedSerial))
-                    : std::abs (candidate) > std::abs (selected)
-                       || (std::abs (candidate) == std::abs (selected) && serial >= selectedSerial)))
+            const auto newer = serial >= selectedSerial;
+            const auto priority = slideRoute && voiceSlide ? values[voice].slide[0] : std::abs (candidate);
+            const auto previous = slideRoute && voiceSlide ? selectedSlide : std::abs (selected);
+            const auto prefer = destination == RuntimeModulationDestination::RoomReverbMix
+                ? newer : priority > previous || (priority == previous && newer);
+            if (! found || prefer)
             {
                 selected = candidate;
                 selectedSerial = serial;
