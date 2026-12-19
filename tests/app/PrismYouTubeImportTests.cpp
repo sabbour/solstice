@@ -184,14 +184,16 @@ TEST_CASE("PRISM converts authorized YouTube media with fixed bounds")
         L"--ffmpeg-location",
         tools.ffmpeg.executable.wstring(),
         L"--postprocessor-args",
-        L"FFmpegExtractAudio:-fs 1073741824 -t 600 -xerror",
+        L"ExtractAudio+ffmpeg_i:-xerror",
+        L"--postprocessor-args",
+        L"ExtractAudio+ffmpeg_o:-fs 1073741824 -t 600",
         L"--js-runtimes",
         L"deno:" + tools.deno.executable.wstring(),
         L"--output",
-        captured.arguments.at(36),
+        captured.arguments.at(38),
         L"https://www.youtube.com/watch?v=AbCdEf123_-"
     });
-    const auto templatePath = captured.arguments.at(36);
+    const auto templatePath = captured.arguments.at(38);
     CHECK(templatePath.rfind(staging.wstring(), 0) == 0);
     const std::wstring suffix(L"source.%(ext)s");
     CHECK(templatePath.size() >= suffix.size());
