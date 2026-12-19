@@ -460,6 +460,129 @@ TEST_CASE("real host proves the bounded Equator 1 Reverb Wet pair")
     }
 }
 
+TEST_CASE("real host proves bounded Equator 1 FM Depth config zero routes")
+{
+    struct Case
+    {
+        const char* name;
+        std::size_t route;
+        const char* source;
+        const char* destination;
+        std::size_t macro;
+    };
+    const std::array<Case, 2> cases {{
+        {"8-Bit Octaves", 78, "Macro:2", "FM Depth A:0", 2},
+        {"Rich Solo Clavineer", 95, "Macro:1", "FM Depth B:0", 1}}};
+    const auto presetsRoot = factoryLibraryPath()
+        / "Presets" / "equator1";
+    if (! std::filesystem::is_directory (presetsRoot)
+        || ! std::filesystem::exists (pluginPath))
+    {
+        MESSAGE("The bounded Studio Player FM reference inputs are missing. This test case is skipped.");
+        return;
+    }
+
+    juce::ScopedJuceInitialiser_GUI initializer;
+    const auto loaded = solstice::host::HostSession::load (pluginPath);
+    REQUIRE_MESSAGE(loaded.ok(), loaded.error);
+    const auto parameters = loaded.session->listParameters();
+    REQUIRE_MESSAGE(parameters.ok(), parameters.error);
+    const auto performance =
+        solstice::host::findPerformanceParameters (parameters);
+    REQUIRE_MESSAGE(performance.ok(), performance.error);
+    const std::array<const solstice::host::PerformanceParameter*, 5> macros {
+        &performance.macro1, &performance.macro2, &performance.macro3,
+        &performance.x, &performance.y};
+
+    for (const auto& entry : cases)
+    {
+        CAPTURE(entry.name);
+        const std::array<std::filesystem::path, 2> candidates {
+            presetsRoot / "BLOCKS"
+                / (std::string (entry.name) + ".equatorpreset"),
+            presetsRoot / "RISE"
+                / (std::string (entry.name) + ".equatorpreset")};
+        const auto path = std::find_if (
+            candidates.begin(), candidates.end(),
+            [] (const auto& item) { return std::filesystem::is_regular_file (item); });
+        REQUIRE(path != candidates.end());
+        const auto sourceBytes = readFile (*path);
+        const auto parsed = solstice::preset::parse (sourceBytes);
+        REQUIRE(parsed.document);
+        REQUIRE(solstice::preset::playable (*parsed.document));
+        const auto version = parsed.document->version().value;
+        REQUIRE((version == "1.9.3" || version == "1.9.0"));
+        REQUIRE(parameterValue (*parsed.document, "FMEnabled") == "1");
+        REQUIRE(parameterValue (*parsed.document, "FM Configuration") == "0");
+        REQUIRE(entry.route < parsed.document->connections().size());
+        CHECK(parsed.document->connections()[entry.route].source == entry.source);
+        CHECK(parsed.document->connections()[entry.route].destination == entry.destination);
+        const auto plan = solstice::preset::planModMatrixWeight (
+            *parsed.document, entry.route, "0");
+        REQUIRE(plan.valid());
+        const auto zero = solstice::preset::apply (*parsed.document, plan.plan);
+        REQUIRE(zero.document);
+        REQUIRE(solstice::preset::playable (*zero.document));
+        CHECK(*zero.document->bytes() != sourceBytes);
+
+        const auto render = [&] (
+            const solstice::preset::PresetDocument& document,
+            const std::string& expectedWeight)
+        {
+            const auto reload = solstice::host::reloadBlocking (
+                *loaded.session, document,
+                solstice::host::presetReloadFirstLoadSettlePolls,
+                {{"MODMATRIX.connection." + std::to_string (entry.route)
+                      + ".source", entry.source, 1.0},
+                 {"MODMATRIX.connection." + std::to_string (entry.route)
+                      + ".dest", entry.destination, 1.0},
+                 {"MODMATRIX.connection." + std::to_string (entry.route)
+                      + ".weight", expectedWeight, 1.0}});
+            REQUIRE_MESSAGE(reload.ok(), reload.error);
+            const auto read =
+                solstice::host::PresetStateAdapter::readLoadedPreset (
+                    reload.state);
+            REQUIRE_MESSAGE(read.error.empty(), read.error);
+            CHECK(read.engineNode == "Equator");
+            CHECK(read.uuid == parsed.document->uuid().value);
+            CHECK(read.version == parsed.document->version().value);
+            CHECK(read.values.at (
+                "MODMATRIX.connection." + std::to_string (entry.route)
+                    + ".weight") == expectedWeight);
+            for (const auto& macro : macros)
+                REQUIRE(loaded.session->setParameterValue (*macro, 0.0F).ok());
+            REQUIRE(loaded.session->setParameterValue (
+                        *macros[entry.macro], 1.0F)
+                    .ok());
+            const auto audio = loaded.session->renderFixedMidi();
+            REQUIRE_MESSAGE(audio.ok(), audio.error);
+            return audio;
+        };
+
+        const auto zeroAudio = render (
+            *zero.document, "0");
+        const auto controlAudio = render (
+            *zero.document, "0");
+        const auto responseAudio = render (
+            *parsed.document,
+            parsed.document->connections()[entry.route].weight.value);
+        const auto controlRms = differenceRms (zeroAudio, controlAudio);
+        const auto responseRms = differenceRms (zeroAudio, responseAudio);
+        CHECK(rms (zeroAudio) > 0.000001);
+        CHECK(responseRms > 0.000001);
+        CHECK(responseRms > 4.0 * controlRms);
+        CHECK(readFile (*path) == sourceBytes);
+        std::cout << "equator1-fm-reference\t" << entry.name
+                  << "\tconfig=0"
+                  << "\troute=" << entry.route + 1
+                  << "\tsource=" << entry.source
+                  << "\tdest=" << entry.destination
+                  << "\tzero-rms=" << std::setprecision (9) << rms (zeroAudio)
+                  << "\tcontrol-rms=" << controlRms
+                  << "\tresponse-rms=" << responseRms << '\n';
+    }
+}
+
 TEST_CASE("real host round trips 2.x through Equator 1")
 {
     const auto factoryRoot = factoryLibraryPath();

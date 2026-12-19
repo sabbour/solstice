@@ -90,6 +90,8 @@ Disabled sources keep their index. The compiler starts with all six sources off 
 
 `FMEnabled`, `FM Configuration`, `FM Depth A` and `FM Depth B` describe an oscillator network. The four observed configurations need carrier and modulator measurements. `RingModEnabled` controls a separate product with `RingModFilter 1`, `RingModFilter 2`, `RingModFX`, `RingModReverb` and `RingModDry` sends. This signal must not displace Noise. The compiler needs a measured mix rule for each active network.
 
+The measured configuration zero is serial. Source 1 modulates Source 2 at `FM Depth A`. Source 2 then modulates Source 3 at `FM Depth B`. Each stored depth and route offset uses the native normalized FM amount. The compiler rejects another enabled configuration with an active FM depth or route. The four configurations do not inherit this map.
+
 Pulse width also needs a dedicated control where it changes the wave. Wavetable position and symmetry have different meanings.
 
 ## Route the sources and shape each note
