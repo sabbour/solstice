@@ -16,6 +16,8 @@ The starting sound comes from a user-created `init MPE` export with 458 `<PARAM>
 
 **New** starts from the canonical `init MPE` baseline and assigns one unique UUID of 32 lowercase hexadecimal characters. The new file uses the same native preset format 2.0.11 as an imported file.
 
+The export selects the factory `Digital` wavetable for Source 1 and the factory `Harmonic Back and Forth` wavetable for Source 2. These files come with the Equator2 Factory Library, so a computer without ROLI content cannot play the export. Solstice therefore sets both slots to the built-in `sine` wavetable, the same wavetable that the other four slots of the export use. The wavetable menu shows it as `Sine`. This is the only difference from the export. The first launch and **New** then play on any computer, and Equator2 and Studio Player play the saved file too. Solstice does not include ROLI wavetables or samples.
+
 ### Edit the sound
 
 You can use Wavetable, Sampler, Noise, and Granular for Source 1 through Source 6. You can shape those sources with Filter 1 and Filter 2, Routing, and FX 1 and FX 2. You can also edit Macros, Envelopes, LFOs, MPE Expression, Keytracking, and Global settings. External sample and Wavetable assets stay on the local computer.

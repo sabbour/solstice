@@ -210,6 +210,8 @@ The canonical fixture is a user-created blank export. It contains no sample or w
 
 The baseline defines the required blocks, their exact spelling and order, and the opaque sections that the host requires. The field schema defines the supported values in those blocks. The canonical emitter builds the document from this typed data instead of embedding the fixture as a file. The runtime uses the generated data without access to the fixture, an Equator2 installation, or the user Documents folder.
 
+The canonical emitter reproduces the fixture byte for byte. The built-in `init MPE` that Solstice opens and that **New** creates applies one wavetable edit to that output. The edit sets the Source 1 and Source 2 `WAVETABlE` slots to `id="sine" name="Sine"`. The other four slots of the fixture already use the built-in `sine` ID, and the name gives the wavetable menu a label. The fixture refers to the factory `Digital` and `Harmonic Back and Forth` wavetables in those slots, and the engine cannot resolve them without the Factory Library. The edit uses the same planner as a wavetable choice in the editor, so the other bytes stay as the baseline defines them.
+
 Each new field or topology requires a structural fixture and a matching host acceptance record. All supported hosts must accept canonical output and preserve the expected state through load and save-back.
 
 ## UUID Rules

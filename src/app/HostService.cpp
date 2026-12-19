@@ -266,9 +266,7 @@ void HostService::start(const std::filesystem::path& setupVst3Target)
     if (document_ == nullptr)
     {
         const auto parsed = solstice::preset::parse(
-            solstice::preset::emitCanonical(
-                solstice::preset::baseline(),
-                solstice::preset::newPresetUuid()));
+            solstice::preset::emitInitMpe(solstice::preset::newPresetUuid()));
         if (! parsed.valid())
         {
             showError(firstDiagnostic(parsed.diagnostics()).toStdString());
@@ -1324,8 +1322,7 @@ void HostService::finishPluginLoad(
     {
         const auto uuid = solstice::preset::newPresetUuid();
         const auto parsed = solstice::preset::parse(
-            solstice::preset::emitCanonical(
-                solstice::preset::baseline(), uuid));
+            solstice::preset::emitInitMpe(uuid));
         if (! parsed.valid())
         {
             showError(firstDiagnostic(parsed.diagnostics()).toStdString());

@@ -367,7 +367,7 @@ PresetSession::PresetSession(
 
 void PresetSession::loadInitialDocument()
 {
-    const auto bytes = preset::emitCanonical(preset::baseline(), preset::newPresetUuid());
+    const auto bytes = preset::emitInitMpe(preset::newPresetUuid());
     const auto parsed = preset::parse(bytes);
     if (!parsed.valid())
         throw std::runtime_error("The canonical preset did not parse.");
@@ -506,7 +506,7 @@ bool PresetSession::canSaveAs() const
 
 PresetSessionResult PresetSession::newDocument()
 {
-    const auto bytes = preset::emitCanonical(preset::baseline(), preset::newPresetUuid());
+    const auto bytes = preset::emitInitMpe(preset::newPresetUuid());
     const auto parsed = preset::parse(bytes);
     if (!parsed.valid())
         return diagnosticsFailure(parsed.document->diagnostics());

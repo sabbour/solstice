@@ -226,9 +226,7 @@ TEST_CASE("The browser audition piano plays and shows a gesture the same as the 
     app::HostService service(settings.get(), std::move(hooks));
     app::DesktopEditorEngine engine { service };
     solstice::editor::EditorController controller(engine, {});
-    // The piano test needs a built-in sound, not the installed Digital asset of init MPE.
-    const auto plan = preset::planWavetableChoice(*controller.session().document(), 1, "sine", "Sine");
-    REQUIRE(controller.session().applyEdit(controller.session().revision(), plan).ok);
+    // The init MPE preset of a new session must play without ROLI assets.
     REQUIRE(service.setDocument(controller.session().document()).ok());
     service.start("C:\\Missing.vst3");
     const auto ready = pumpUntil([&service] { return service.pianoReady(); });
