@@ -7,6 +7,8 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <algorithm>
+#include <cmath>
 #include <exception>
 #include <mutex>
 #include <stdexcept>
@@ -265,24 +267,40 @@ private:
 
 namespace
 {
+double nativeSampleRate (const double sampleRate) noexcept
+{
+    return std::isfinite (sampleRate) && sampleRate >= 1.0 && sampleRate <= 384000.0
+        ? sampleRate : 48000.0;
+}
+
 class PresetProcessorEngine final : public LiveAudioEngine
 {
 public:
     PresetProcessorEngine (
         std::unique_ptr<synth::LocalAssetResolver> resolverIn,
-        std::unique_ptr<synth::PresetProcessor> processorIn,
-        const std::array<float, 5>& macroDefaults)
+        synth::RuntimePreset presetIn,
+        const double sampleRateIn)
         : resolver (std::move (resolverIn)),
-          processor (std::move (processorIn)),
-          adapter (*processor)
+          preset (std::move (presetIn)),
+          sampleRate (nativeSampleRate (sampleRateIn)),
+          processor (std::make_unique<synth::PresetProcessor> (preset, sampleRate)),
+          adapter (std::make_unique<synth::PresetProcessorAdapter> (*processor))
     {
         for (std::size_t index = 0; index < macros.size(); ++index)
             macros[index].store (
-                macroDefaults[index], std::memory_order_release);
+                preset.macroDefaults[index], std::memory_order_release);
     }
 
-    void prepare (const double, const int) override
+    void prepare (const double requestedRate, const int) override
     {
+        const auto nextRate = nativeSampleRate (requestedRate);
+        if (nextRate == sampleRate)
+            return;
+        auto next = std::make_unique<synth::PresetProcessor> (preset, nextRate);
+        auto nextAdapter = std::make_unique<synth::PresetProcessorAdapter> (*next);
+        adapter = std::move (nextAdapter);
+        processor = std::move (next);
+        sampleRate = nextRate;
     }
 
     void processBlock (
@@ -296,12 +314,12 @@ public:
             macros[3].load (std::memory_order_acquire),
             macros[4].load (std::memory_order_acquire),
             master.load (std::memory_order_acquire), true};
-        adapter.processBlock (buffer, midi, performance);
+        adapter->processBlock (buffer, midi, performance);
     }
 
     void reset() noexcept override
     {
-        adapter.reset();
+        adapter->reset();
     }
 
     void release() override
@@ -332,8 +350,10 @@ public:
 
 private:
     std::unique_ptr<synth::LocalAssetResolver> resolver;
+    synth::RuntimePreset preset;
+    double sampleRate;
     std::unique_ptr<synth::PresetProcessor> processor;
-    synth::PresetProcessorAdapter adapter;
+    std::unique_ptr<synth::PresetProcessorAdapter> adapter;
     std::array<std::atomic<float>, 5> macros {
         0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
     std::atomic<float> master {nativeUnityMaster};
@@ -347,7 +367,7 @@ LiveAudioEngineResult compileWithResolver (
 {
     try
     {
-        const auto compiled = synth::compileRuntimePreset (document, *resolver);
+        auto compiled = synth::compileRuntimePreset (document, *resolver);
         if (! compiled.preset)
         {
             if (missingAssets != nullptr)
@@ -357,12 +377,9 @@ LiveAudioEngineResult compileWithResolver (
                         missingAssets->push_back (diagnostic.assetId);
             return {nullptr, compiled.errorMessage (document)};
         }
-        auto processor = std::make_unique<synth::PresetProcessor> (
-            *compiled.preset, sampleRate);
         return {
             std::make_unique<PresetProcessorEngine> (
-                std::move (resolver), std::move (processor),
-                compiled.preset->macroDefaults),
+                std::move (resolver), std::move (*compiled.preset), sampleRate),
             {}};
     }
     catch (const std::exception& exception)
