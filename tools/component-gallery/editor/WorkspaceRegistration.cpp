@@ -199,7 +199,7 @@ ui::PianoNoteFeedback seaboardNote(int note, ui::PianoInput input, int voice, in
 
 ui::PianoNoteFeedback seaboardRelease(int note, int voice, int lift, int age, int slide)
 {
-    auto feedback = seaboardNote(note, ui::PianoInput::Local, voice, 100, 0, 0.0, slide);
+    auto feedback = seaboardNote(note, ui::PianoInput::Local, voice, 100, 70, 0.0, slide);
     feedback.released = true;
     feedback.lift = lift;
     feedback.releaseAgeMs = age;
@@ -218,6 +218,8 @@ std::vector<ui::PianoNoteFeedback> seaboardChord()
 
 void showSeaboard(WorkspaceFixture& fixture, bool reducedMotion = false)
 {
+    // A fixed clock holds each Strike bloom and Lift ripple at its first frame, so each snapshot is the same.
+    fixture.seaboard().surface().setDisplayClock([] { return 0.0; });
     auto model = fixture.seaboard().model();
     model.reducedMotion = reducedMotion;
     fixture.seaboard().setModel(model);

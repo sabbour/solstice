@@ -220,4 +220,10 @@ const juce::Drawable* aboutBanner()
     static const auto banner = parse(SolsticeIcons::solsticeaboutbanner_svg, SolsticeIcons::solsticeaboutbanner_svgSize);
     return banner.get();
 }
+
+const juce::Drawable* seaboardArt()
+{
+    static const auto art = parse(SolsticeIcons::seaboardblock_svg, SolsticeIcons::seaboardblock_svgSize);
+    return art.get();
+}
 } // namespace solstice::ui

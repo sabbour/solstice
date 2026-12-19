@@ -1,5 +1,6 @@
 #include "panels/SeaboardPage.h"
 
+#include "components/Icons.h"
 #include "components/PianoKeyboard.h"
 #include "theme/SolsticeTheme.h"
 
@@ -34,7 +35,7 @@ IconButtonModel chevronModel(const juce::String& id, const juce::String& label, 
 }
 } // namespace
 
-// The stage, the body shadow, and the body. JUCE keeps the drawing in an image, so a mark repaint only copies it.
+// The page fill, the body shadow, and the body art. JUCE keeps the drawing in an image, so a mark repaint only copies it.
 class SeaboardPage::Stage final : public juce::Component
 {
 public:
@@ -45,26 +46,39 @@ public:
         setBufferedToImage(true);
     }
 
+    void setDimmed(bool dimmed)
+    {
+        if (dimmed == dimmed_)
+            return;
+        dimmed_ = dimmed;
+        repaint();
+    }
+
+    int paints() const noexcept { return paints_; }
+
     void paint(juce::Graphics& graphics) override
     {
-        namespace size = tokens::size;
-        namespace palette = tokens::colour;
-        graphics.fillAll(colour(palette::stage));
-
+        ++paints_;
+        graphics.fillAll(colour(tokens::colour::window));
         const auto body = pageArea(tokens::canvas::seaboard::body).toFloat();
-        juce::Path outline;
-        outline.addRoundedRectangle(body, size::seaboardBodyRadius);
         paintShadow(graphics, body);
 
-        graphics.setGradientFill(juce::ColourGradient::vertical(colour(palette::seaboardBodyTop), body.getY(),
-                                                                colour(palette::seaboardBodyBottom), body.getBottom()));
-        graphics.fillPath(outline);
-
-        // The rubber edge catches the light along the top of the body.
-        graphics.setColour(colour(palette::keywaveHighlight));
-        graphics.fillRect(body.reduced(size::seaboardBodyRadius, 0.0f)
-                              .withY(body.getY() + size::hairline)
-                              .withHeight(size::hairline));
+        const auto* art = seaboardArt();
+        const auto* composite = dynamic_cast<const juce::DrawableComposite*>(art);
+        if (composite == nullptr)
+            return;
+        // The view box is the body, so the keywaves of the art have the centres of the surface cells.
+        const auto transform = juce::RectanglePlacement(juce::RectanglePlacement::stretchToFit)
+                                   .getTransformToFit(composite->getContentArea(), body);
+        if (!dimmed_)
+        {
+            art->draw(graphics, 1.0f, transform);
+            return;
+        }
+        // A surface that refuses input dims its light lines. A copy takes the caption ink for this one draw.
+        auto copy = art->createCopy();
+        copy->replaceColour(colour(tokens::colour::secondaryInk), colour(tokens::colour::caption));
+        copy->draw(graphics, 1.0f, transform);
     }
 
 private:
@@ -89,6 +103,9 @@ private:
         graphics.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
         graphics.drawImage(small, target);
     }
+
+    bool dimmed_ { false };
+    int paints_ { 0 };
 };
 
 // The help target of the playing surface. The shell reads the help of the nearest target above the surface.
@@ -165,6 +182,11 @@ juce::Component& SeaboardPage::stage() noexcept
     return *stage_;
 }
 
+int SeaboardPage::instrumentPaints() const noexcept
+{
+    return stage_->paints();
+}
+
 void SeaboardPage::update()
 {
     MpePianoModel surface;
@@ -174,6 +196,7 @@ void SeaboardPage::update()
     surface.keyboard.enabled = model_.pianoEnabled;
     surface.keyboard.statusCaption = model_.pianoEnabled ? juce::String() : model_.pianoStatus;
     surface.reducedMotion = model_.reducedMotion;
+    stage_->setDimmed(!model_.pianoEnabled);
     const auto& shown = surface_.model();
     if (shown.keyboard.id != surface.keyboard.id || shown.keyboard.enabled != surface.keyboard.enabled
         || shown.keyboard.statusCaption != surface.keyboard.statusCaption || shown.reducedMotion != surface.reducedMotion)

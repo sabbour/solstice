@@ -13,10 +13,9 @@
 namespace solstice::ui
 {
 /**
- * The Seaboard Block playing surface: 25 dark keywaves between two glide
- * ribbons. The sharp notes have raised ridges in groups of two and three. The
- * surface plays no audio and opens no MIDI device. It consumes an
- * MpePianoModel and the feedback notes, and it sends PianoGestureAction
+ * The Seaboard Block playing surface: 25 keywave cells between two glide
+ * ribbons. The surface plays no audio and opens no MIDI device. It consumes
+ * an MpePianoModel and the feedback notes, and it sends PianoGestureAction
  * values to its callback.
  *
  * Input. Each finger, pen, mouse, and the Space key makes a separate
@@ -37,20 +36,22 @@ namespace solstice::ui
  *   Strike 100, Glide 0, and Slide 64 and ends with Lift 64. Escape ends
  *   each local gesture.
  *
- * Display. One child layer draws the keywaves, the grooves, the sharp
- * ridges, and their light lines. It is buffered to an image, so it draws
- * again only when the size, the scale, or the enabled state changes. The
- * surface itself has no fill, so the body under it shows through the
- * grooves. The surface draws the marks over the layer. Each feedback note
- * shows a Strike flash on its first frame, a Press halo, a Slide light with a
- * vertical trail, and a Glide line with a tick on both ribbons. A released
- * note shows a Lift ring that fades over pianoLiftDisplayMs. Each mark has a
- * glow in its hue and a chrome underlay. With reduced motion, a fixed Strike
- * bar and a fixed Lift ring replace the flash and the fade. A note outside
- * the range shows a Glide arrow at the nearer edge. The selected note shows a
- * focus dot in the lower ribbon only while the surface has keyboard focus. A
- * surface that refuses input dims its light lines and shows the status at its
- * centre.
+ * Display. The surface has no fill. The SEABOARD page draws the body art
+ * with the keywaves, the ridges, and the light lines under it, with the
+ * centres of the surface cells. The surface draws only the marks. Each held
+ * feedback note shows a Press circle that grows with pressure, a Slide light
+ * with a vertical trail, and a Glide line with a tick on both ribbons. Each
+ * mark has a soft glow in its hue. A Strike shows a soft bloom that grows and
+ * fades out over seaboardStrikeFadeMs, brighter for a harder strike. A
+ * release shows a Lift ripple that grows and fades out over
+ * seaboardLiftFadeMs, larger for a faster release, while the Press circle
+ * and the light of the note dissolve. The blooms and the ripples outlive the
+ * feedback list, so a timer repaints the surface while one fades. With
+ * reduced motion, a fixed Strike bar and a fixed Lift ring replace the bloom
+ * and the ripple, and nothing animates. A note outside the range shows a
+ * Glide arrow at the nearer edge. The selected note shows a focus dot in the
+ * lower ribbon only while the surface has keyboard focus. A surface that
+ * refuses input shows the status at its centre.
  *
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. A model that refuses input, a new first note, focus loss, a hidden
@@ -58,7 +59,7 @@ namespace solstice::ui
  * change. A cancel ends one gesture with Lift 0. Destruction sends no action.
  * It cannot fail and writes no disk state.
  */
-class SeaboardSurface final : public juce::Component, public juce::TooltipClient
+class SeaboardSurface final : public juce::Component, public juce::TooltipClient, private juce::Timer
 {
 public:
     /** Construction cannot fail. */
@@ -84,6 +85,12 @@ public:
     void setContactArea(std::function<std::optional<float>(int pointer)> area);
     /** Sets the millisecond clock of the Press ramp. Tests use it to control time. */
     void setRampClock(std::function<double()> clock);
+    /** Sets the millisecond clock of the fading marks. The gallery and the tests use it to fix the time. */
+    void setDisplayClock(std::function<double()> clock);
+    /** Removes the faded marks and repaints the marks that still fade. The timer calls it. A test can call it. */
+    void advanceFades();
+    /** Returns the count of Strike blooms and Lift ripples that still fade. */
+    int fadingMarks() const noexcept { return static_cast<int>(fades_.size()); }
     /** Sets the function that tells if Space is down. An empty function reads the desktop keyboard. */
     void setSpaceKeyState(std::function<bool()> isSpaceDown);
     /** Sends an Update for each gesture whose ramp Press increased. A test can call it to step the timer. */
@@ -99,8 +106,6 @@ public:
     const std::vector<PianoNoteFeedback>& feedback() const noexcept { return feedback_; }
     /** Returns the count of feedback lists that changed the display. A test can read it to count repaints. */
     int feedbackRepaints() const noexcept { return feedbackRepaints_; }
-    /** Returns the count of times the keywave layer drew its art. A test can read it to check the cache. */
-    int instrumentPaints() const noexcept { return instrumentPaints_; }
     /** Returns the centre of the Slide light of a feedback note, or no value for a hidden note. */
     std::optional<juce::Point<float>> feedbackPosition(std::size_t index) const;
 
@@ -130,10 +135,8 @@ public:
     /** Returns the lower glide ribbon. */
     juce::Rectangle<float> lowerRibbon() const;
 
-    /** Draws the marks, the selection dot, and the status over the keywave layer. JUCE calls it on the message thread. */
-    void paintOverChildren(juce::Graphics&) override;
-    /** Places the keywave layer. JUCE calls it on the message thread. */
-    void resized() override;
+    /** Draws the marks, the selection dot, and the status. JUCE calls it on the message thread. */
+    void paint(juce::Graphics&) override;
     /** Starts a gesture on the cell under the pointer. JUCE calls it on the message thread. */
     void mouseDown(const juce::MouseEvent&) override;
     /** Updates the gesture of the pointer. JUCE calls it on the message thread. */
@@ -148,7 +151,7 @@ public:
     void focusGained(FocusChangeType) override;
     /** Ends each gesture and hides the selection dot. JUCE calls it on the message thread. */
     void focusLost(FocusChangeType) override;
-    /** Ends each gesture when the surface becomes hidden. JUCE calls it on the message thread. */
+    /** Ends each gesture and each fade when the surface becomes hidden. JUCE calls it on the message thread. */
     void visibilityChanged() override;
     /** Ends each gesture when the surface becomes disabled. JUCE calls it on the message thread. */
     void enablementChanged() override;
@@ -158,7 +161,15 @@ public:
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
 
 private:
-    class Keywaves;
+    // A Strike bloom or a Lift ripple. The position is a fraction of the surface size, so a new scale keeps it.
+    struct Fade
+    {
+        bool lift { false };
+        juce::Point<float> position;
+        float strength { 0.0f }; // Strike: the bloom opacity. Lift: the fraction of the largest ripple.
+        float press { 0.0f };    // Lift: the Press circle diameter at the release
+        double startMs { 0.0 };
+    };
 
     struct Lane
     {
@@ -175,19 +186,23 @@ private:
     int slideAt(float y) const;
     PianoGestureTracker::Sample sampleOf(const juce::MouseEvent& event) const;
     void endSpaceGesture();
-    void drawKeywaves(juce::Graphics& graphics) const;
+    void timerCallback() override;
+    double displayNow() const;
+    void startFades(const std::vector<PianoNoteFeedback>& previous);
+    float pressDiameter(int press) const;
     void drawFeedback(juce::Graphics& graphics, std::size_t index) const;
+    void drawFade(juce::Graphics& graphics, const Fade& fade, double now) const;
 
     MpePianoModel model_;
     PianoGestureCallback callback_;
     std::function<std::optional<float>(int)> contactArea_;
     std::function<bool()> isSpaceDown_;
+    std::function<double()> displayClock_;
     PianoGestureTracker tracker_;
     std::vector<PianoNoteFeedback> feedback_;
+    std::vector<Fade> fades_;
     int selected_ { 60 };
     int feedbackRepaints_ { 0 };
-    int instrumentPaints_ { 0 };
-    std::unique_ptr<Keywaves> keywaves_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SeaboardSurface)
 };

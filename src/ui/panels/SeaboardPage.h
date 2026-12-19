@@ -20,21 +20,25 @@ struct SeaboardPageModel
     bool pianoEnabled { true }; // false dims the surface, shows pianoStatus, and refuses new notes
     juce::String pianoStatus;
     std::vector<HelpNotice> pianoNotices; // the reasons why the surface plays no note, for its help
-    bool reducedMotion { false };         // fixed marks replace the Strike flash and the Lift fade
+    bool reducedMotion { false };         // fixed marks replace the fading Strike bloom and Lift ripple
 };
 
 /**
- * The SEABOARD page: one Seaboard Block on a light stage, under the top bar.
+ * The SEABOARD page: one Seaboard Block on the dark page, under the top bar.
  * The page holds the playing surface and the Octave down and Octave up
  * chevrons in the side bezels. It shows no other control, text, or panel.
  * The page keeps the first note of the range for its life. A chevron moves
  * the range by one octave and stops at each limit. The chevron help gives
  * the range, because the page shows no range text.
  *
- * Display. A child stage layer draws the stage, the body shadow, and the
- * body. It is buffered to an image, so it draws again only when the size or
- * the scale changes. The surface draws the keywaves and the marks over it.
- * All bounds come from tokens::canvas::seaboard, relative to the stage.
+ * Display. A child stage layer fills the page with the window color and
+ * draws the body shadow and the body art of assets/seaboard/seaboard-block.svg.
+ * The art has the keywaves, the ridges, and the light lines, with the
+ * centres of the surface cells. The layer is buffered to an image, so it
+ * draws again only when the size, the scale, or the enabled state changes.
+ * While the surface refuses input, the light lines use the caption ink. The
+ * surface draws only the marks over the layer. All bounds come from
+ * tokens::canvas::seaboard, relative to the page area.
  *
  * The page sends each gesture to its callback, as the surface does. A page
  * that leaves its parent ends each local gesture, because a page change does
@@ -75,6 +79,8 @@ public:
     IconButton& octaveUp() noexcept { return octaveUp_; }
     /** Returns the stage layer under the controls. The page owns it. */
     juce::Component& stage() noexcept;
+    /** Returns the count of times the stage layer drew the body art. A test can read it to check the cache. */
+    int instrumentPaints() const noexcept;
 
     /** Places the layers and the controls. JUCE calls it on the message thread. */
     void resized() override;

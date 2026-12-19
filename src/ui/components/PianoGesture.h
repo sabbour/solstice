@@ -149,7 +149,7 @@ struct MpePianoModel
 {
     int firstNote { seaboardDefaultFirstNote }; // first Seaboard Block note, a multiple of 12 from 0 to 96
     PianoKeyboardModel keyboard;
-    bool reducedMotion { false }; // fixed marks replace the Strike flash and the Lift fade
+    bool reducedMotion { false }; // fixed marks replace the fading Strike bloom and Lift ripple
 };
 
 /** Limits a first note to the Seaboard Block range on an octave step. Any thread can call it. It cannot fail. */

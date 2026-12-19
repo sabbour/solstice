@@ -105,7 +105,7 @@
       "mode": "operate",
       "goal": "Play a chord by touch on a full instrument page, bend one note across the keywaves, and see the five gestures from the screen and from an MPE instrument.",
       "regions": [
-        "stage",
+        "dark page",
         "instrument body",
         "Octave down",
         "keywaves",
