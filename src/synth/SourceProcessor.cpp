@@ -110,7 +110,7 @@ bool sourceSpecific (RuntimeModulationDestination destination) noexcept
 
 std::size_t routeCacheIndex (RuntimeModulationDestination destination, std::size_t parameter) noexcept
 {
-    constexpr auto destinations = static_cast<std::size_t> (RuntimeModulationDestination::SourceRingModAmount) + 1;
+    constexpr auto destinations = runtimeDestinationCount;
     if (destination == RuntimeModulationDestination::SourceSend && parameter > 0)
         return destinations + parameter - 1;
     if (destination == RuntimeModulationDestination::Filter1Send && parameter > 0)
@@ -751,6 +751,14 @@ public:
         const MidiEvent& event, const bool hasRoutes, const bool routedAttack) noexcept
     {
         processEvent (event, true, hasRoutes, routedAttack);
+    }
+
+    [[nodiscard]] float presetAmpEnvelope (const std::size_t index) const noexcept
+    {
+        if (index >= voices.size())
+            return 0.0F;
+        const auto& voice = voices[index];
+        return voice.active ? static_cast<float> (voice.envelope * ampEnvelopeLevel (voice)) : 0.0F;
     }
 
     std::array<SourceVoiceFrame, mpeVoiceCount> renderPresetFrame (
@@ -3136,7 +3144,7 @@ private:
     std::array<bool, 256> dynamicRoutes {};
     RuntimeRouteGroups routeGroups;
     using RouteCache = std::array<std::array<RuntimeRouteCache::Entry,
-        static_cast<std::size_t> (RuntimeModulationDestination::SourceRingModAmount) + 7>, voiceCount>;
+        runtimeDestinationCount + 6>, voiceCount>;
     std::unique_ptr<RouteCache> routeCache;
     using WarpTables = std::array<std::array<double, 2048>, voiceCount>;
     std::unique_ptr<WarpTables> warpTables;
@@ -3246,6 +3254,11 @@ bool SourceProcessor::voiceSnapshot (
     const std::size_t voice, MpeVoiceSnapshot& output) const noexcept
 {
     return impl->voiceSnapshot (voice, output);
+}
+
+float SourceProcessor::presetAmpEnvelope (const std::size_t voice) const noexcept
+{
+    return impl->presetAmpEnvelope (voice);
 }
 
 void SourceProcessor::adoptPresetVoices (

@@ -330,6 +330,9 @@ public:
     // Audio thread. Sets normalized controls in a zero-based slot without clearing its history.
     // Ignore absent effects and invalid slots. These calls cannot fail or allocate.
     void setChorus (std::size_t slot, float speed, float mix) noexcept;
+    void setChorus (std::size_t slot, float speed, float mix, float depth, float stereoWidth) noexcept;
+    // Audio thread. Sets feedback gain without allocation. It applies only in feedback routing modes.
+    void setRoutingFeedback (float feedback) noexcept;
     void setBigReverbMix (std::size_t slot, float mix) noexcept;
     void setBigReverbDampingGain (std::size_t slot, float dampingGain) noexcept;
     void setBigReverbDecay (std::size_t slot, float decay) noexcept;

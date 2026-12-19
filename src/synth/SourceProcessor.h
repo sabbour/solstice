@@ -264,7 +264,7 @@ struct RuntimeRouteCache
     std::uint64_t change = 1;
     std::array<float, 5> performance {};
     std::array<std::array<Entry,
-        static_cast<std::size_t> (RuntimeModulationDestination::SourceRingModAmount) + 7>, mpeVoiceCount> voices {};
+        runtimeDestinationCount + 6>, mpeVoiceCount> voices {};
 };
 
 /**
@@ -433,6 +433,9 @@ private:
 
     // Audio thread. Applies one event annotated by PresetProcessor. It cannot fail or allocate.
     void processPresetEvent (const MidiEvent& event, bool hasRoutes, bool routedAttack) noexcept;
+
+    // Audio thread. Returns the last Amp Envelope output of a preset voice, or zero for an inactive voice.
+    [[nodiscard]] float presetAmpEnvelope (std::size_t voice) const noexcept;
 
     // Audio thread. Fills the fixed voice slots from the current note-owned modulation values.
     // Preset sources keep the same note slots even when a sample ends or has no region.

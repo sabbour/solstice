@@ -1142,6 +1142,21 @@ std::string rejectedRouteField (
         && std::none_of (defaults.begin(), defaults.end(),
             [&] (const auto& item) { return item.id == field; }))
         return field;
+    if (known && module.compare (0, 7, "Effect ") == 0)
+    {
+        const auto type = number (parameters, field);
+        if (type >= static_cast<int> (preset::EffectType::Empty)
+            && type <= static_cast<int> (preset::EffectType::UtilityGain)
+            && type == std::floor (type))
+        {
+            const auto settings = preset::effectSettings (
+                static_cast<preset::EffectType> (static_cast<int> (type)));
+            const auto name = destination->field.substr (module.size() + 1);
+            if (std::none_of (settings.begin(), settings.end(),
+                              [&] (const auto& setting) { return setting.name == name; }))
+                return {};
+        }
+    }
     if (known && connection.inherited)
         return {};
     return known ? "pair" : "source";
@@ -1409,6 +1424,21 @@ bool compileLfoLane (
     return true;
 }
 
+float lfoWave (const RuntimeLfo::Shape shape, const double phase) noexcept
+{
+    switch (shape)
+    {
+    case RuntimeLfo::Shape::Square: return phase < 0.5 ? 0.0F : 1.0F;
+    case RuntimeLfo::Shape::SawRise: return static_cast<float> (phase);
+    case RuntimeLfo::Shape::SawFall: return static_cast<float> (1.0 - phase);
+    case RuntimeLfo::Shape::Sine:
+        return static_cast<float> (0.5 + 0.5 * std::sin (2.0 * 3.141592653589793 * phase));
+    case RuntimeLfo::Shape::Triangle:
+        return static_cast<float> (1.0 - std::abs (2.0 * phase - 1.0));
+    default: return 0.0F;
+    }
+}
+
 bool compileMathLane (
     const Parameters& parameters, const std::size_t instance, RuntimeMath& runtime)
 {
@@ -1582,6 +1612,8 @@ void compileEffects (RuntimeEffectChain& effects, const Parameters& parameters,
                      RuntimePresetResult& result)
 {
     effects.bypass = number (parameters, "Effects Bypass") > 0.5;
+    effects.feedback = static_cast<float> (std::clamp (
+        number (parameters, "Effect Routing Feedback"), 0.0, 1.0));
     if (effects.bypass)
         return;
     const auto routing = number (parameters, "Effect Routing Type");
@@ -1595,9 +1627,6 @@ void compileEffects (RuntimeEffectChain& effects, const Parameters& parameters,
         effects.routing = EffectRouting::ParallelFeedback;
     else
         result.diagnostics.push_back ({RuntimePresetError::UnsupportedEffectRouting, 0, {}});
-    effects.feedback = static_cast<float> (std::clamp (
-        number (parameters, "Effect Routing Feedback"), 0.0, 1.0));
-
     for (std::size_t i = 0; i < effects.slots.size(); ++i)
     {
         auto& slot = effects.slots[i];
@@ -2417,7 +2446,9 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         const auto tilt = slotDestination (connection.destination, ":18");
         const auto random = slotDestination (connection.destination, ":20");
         const auto scan = slotDestination (connection.destination, ":24");
+        const auto chorusDepth = slotDestination (connection.destination, ":13", "Effect ");
         const auto chorusSpeed = slotDestination (connection.destination, ":14", "Effect ");
+        const auto chorusWidth = slotDestination (connection.destination, ":15", "Effect ");
         const auto chorusMix = slotDestination (connection.destination, ":16", "Effect ");
         const auto reverbMix = slotDestination (connection.destination, ":57", "Effect ");
         const auto reverbDamping = slotDestination (connection.destination, ":51", "Effect ");
@@ -2610,7 +2641,13 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                 || connection.source.compare (0, 6, "Press ") == 0
                 || connection.source.compare (0, 5, "Lift ") == 0);
         const auto ampOutput = ampDestination (connection.destination);
-        if (routeInput && ampOutput && ! ampEnvelopeSource)
+        if (routeInput && connection.destination == "FX Routing Gain:0")
+        {
+            source = routeInput->kind;
+            sourceTarget = routeInput->target;
+            destination = RuntimeModulationDestination::EffectRoutingFeedback;
+        }
+        else if (routeInput && ampOutput && ! ampEnvelopeSource)
         {
             source = routeInput->kind;
             sourceTarget = routeInput->target;
@@ -2738,7 +2775,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             baseSetting = runtime.sources[target].config.source != SourceType::Granular;
         }
         else if (routeInput && (
-                     chorusSpeed || chorusMix
+                     chorusDepth || chorusSpeed || chorusWidth || chorusMix
                      || reverbMix || reverbDamping || reverbDecay || reverbDensity || grainDelayTime
                      || grainDelayDry || grainDelayWet || utilityGainRoute
                      || grainDelayRate || grainDelayDensity
@@ -2767,8 +2804,12 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         {
             source = routeInput->kind;
             sourceTarget = routeInput->target;
-            destination = chorusSpeed
+            destination = chorusDepth
+                ? RuntimeModulationDestination::ChorusDepth
+                : chorusSpeed
                 ? RuntimeModulationDestination::ChorusSpeed
+                : chorusWidth
+                    ? RuntimeModulationDestination::ChorusStereoWidth
                 : chorusMix
                     ? RuntimeModulationDestination::ChorusMix
                 : reverbMix
@@ -2881,7 +2922,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                                                                                                         ? RuntimeModulationDestination::ModelDelayTone
                                                                                                         : RuntimeModulationDestination::ModelDelayWidth;
             const std::array effectTargets {
-                chorusSpeed, chorusMix,
+                chorusDepth, chorusSpeed, chorusWidth, chorusMix,
                 reverbMix, reverbDamping, reverbDecay, reverbDensity,
                 grainDelayTime, grainDelayDry, grainDelayWet,
                 grainDelayRate, grainDelayDensity, grainDelayTilt,
@@ -2914,7 +2955,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                 || slot.type != (
                     reverbMix || reverbDamping || reverbDecay || reverbDensity
                         ? EffectType::BigReverb
-                    : chorusSpeed || chorusMix
+                    : chorusDepth || chorusSpeed || chorusWidth || chorusMix
                         ? EffectType::Chorus
                     : grainDelayTime || grainDelayDry || grainDelayWet
                         || grainDelayRate || grainDelayDensity
@@ -3686,7 +3727,9 @@ bool effectDestination (RuntimeModulationDestination destination) noexcept
 {
     switch (destination)
     {
+    case RuntimeModulationDestination::ChorusDepth:
     case RuntimeModulationDestination::ChorusSpeed:
+    case RuntimeModulationDestination::ChorusStereoWidth:
     case RuntimeModulationDestination::ChorusMix:
     case RuntimeModulationDestination::BigReverbMix:
     case RuntimeModulationDestination::BigReverbDampingGain:
@@ -3991,6 +4034,14 @@ float PresetProcessor::modulationSourceValue (
     bipolar = false;
     switch (route.source)
     {
+    case RuntimeModulationSource::AmpEnvelope:
+        if (voice == nullptr || route.destination != RuntimeModulationDestination::EffectRoutingFeedback)
+            return 0.0F;
+        for (std::size_t source = 0; source < sources.size(); ++source)
+            if (sourceActive (source))
+                return sources[source].presetAmpEnvelope (
+                    static_cast<std::size_t> (voice - noteModulation.data()));
+        return 0.0F;
     case RuntimeModulationSource::Macro1:
     case RuntimeModulationSource::Macro2:
     case RuntimeModulationSource::Macro3:
@@ -4053,6 +4104,17 @@ float PresetProcessor::modulationSourceValue (
         const auto target = route.source == RuntimeModulationSource::Lfo1
             ? std::size_t {0} : route.sourceTarget;
         bipolar = target < lfos.size() && lfos[target].bipolar;
+        if (voice == nullptr && route.destination == RuntimeModulationDestination::EffectRoutingFeedback
+            && target < lfos.size() && ! lfos[target].trigger)
+        {
+            const auto& config = lfos[target];
+            const auto& playhead = freeLfos[target];
+            const auto raw = config.shape == RuntimeLfo::Shape::Random
+                    || config.shape == RuntimeLfo::Shape::SampleHold
+                ? playhead.sample : lfoWave (config.shape, playhead.phase);
+            const auto fade = std::clamp (static_cast<float> (playhead.age / config.fadeSeconds), 0.0F, 1.0F);
+            return config.level * fade * (bipolar ? 2.0F * raw - 1.0F : raw);
+        }
         return target < values.lfos.size() ? values.lfos[target] : 0.0F;
     }
     case RuntimeModulationSource::Math:
@@ -4062,6 +4124,14 @@ float PresetProcessor::modulationSourceValue (
         if (route.sourceTarget >= values.multiMod.size())
             return 0.0F;
         bipolar = multiModBipolar[route.sourceTarget];
+        if (voice == nullptr && route.destination == RuntimeModulationDestination::EffectRoutingFeedback
+            && ! multiMods[route.sourceTarget].trigger)
+        {
+            const auto& config = multiMods[route.sourceTarget];
+            const auto raw = evaluateMultiModCurve (
+                config.curve, static_cast<float> (freeMultiMod[route.sourceTarget].position));
+            return config.level * (bipolar ? 2.0F * raw - 1.0F : raw);
+        }
         return values.multiMod[route.sourceTarget];
     default:
         return 0.0F;
@@ -4142,27 +4212,6 @@ PresetProcessor::modulationFrames (
             return offset;
         };
 
-        const auto wave = [] (const RuntimeLfo::Shape shape, const double phase)
-        {
-            switch (shape)
-            {
-            case RuntimeLfo::Shape::Square:
-                return phase < 0.5 ? 0.0F : 1.0F;
-            case RuntimeLfo::Shape::SawRise:
-                return static_cast<float> (phase);
-            case RuntimeLfo::Shape::SawFall:
-                return static_cast<float> (1.0 - phase);
-            case RuntimeLfo::Shape::Sine:
-                return static_cast<float> (
-                    0.5 + 0.5 * std::sin (2.0 * 3.141592653589793 * phase));
-            case RuntimeLfo::Shape::Triangle:
-                return static_cast<float> (1.0 - std::abs (2.0 * phase - 1.0));
-            case RuntimeLfo::Shape::Random:
-            case RuntimeLfo::Shape::SampleHold:
-                return 0.0F;
-            }
-            return 0.0F;
-        };
         for (std::size_t module = 0; module < modulationOrderCount; ++module)
         {
             const auto& stage = modulationOrder[module];
@@ -4214,7 +4263,7 @@ PresetProcessor::modulationFrames (
                     ? voice.lfos[lane] : freeLfos[lane];
                 const auto raw = config.shape == RuntimeLfo::Shape::Random
                         || config.shape == RuntimeLfo::Shape::SampleHold
-                        ? playhead.sample : wave (config.shape, playhead.phase);
+                        ? playhead.sample : lfoWave (config.shape, playhead.phase);
                 const auto fade = std::clamp (
                     static_cast<float> (playhead.age / config.fadeSeconds),
                     0.0F, 1.0F);
@@ -4511,6 +4560,7 @@ void PresetProcessor::adoptVoicesFrom (PresetProcessor& previous) noexcept
         && effectsIdentity == previous.effectsIdentity)
     {
         std::swap (effects, previous.effects);
+        effects->setRoutingFeedback (routingFeedbackBase);
         lastSlide = previous.lastSlide;
     }
     else if (presetIdentity == previous.presetIdentity)
@@ -4543,6 +4593,10 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
       filterInputGains (preset.filterInputGains),
       ringModSends (preset.ringModSends),
       filterRouting (preset.filterRouting),
+      routingFeedbackBase (preset.effects.feedback),
+      routingFeedbackEnabled (! preset.effects.bypass
+          && (preset.effects.routing == EffectRouting::MixedFeedback
+              || preset.effects.routing == EffectRouting::ParallelFeedback)),
       presetGain (preset.presetGain),
       mpeCurves (preset.mpeCurves),
       mpeSlideRelative (preset.mpeSlideRelative),
@@ -4594,6 +4648,8 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
         auto& control = effectModulation[i];
         control.type = slot.type;
         control.baseSpeed = slot.chorus.speed;
+        control.baseDepth = slot.chorus.depth;
+        control.baseStereoWidth = slot.chorus.stereoWidth;
         control.baseMix = slot.type == EffectType::Chorus
             ? slot.chorus.dryWet : slot.bigReverb.dryWet;
         control.baseDecay = slot.bigReverb.decay;
@@ -4657,6 +4713,8 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
         if (effectDestination (modulation.destination)
             && modulation.target < effectSlotCount)
             effectModulation[modulation.target].routed = true;
+        if (modulation.destination == RuntimeModulationDestination::EffectRoutingFeedback)
+            routingFeedbackRouted = true;
         if (modulation.source == RuntimeModulationSource::Envelope2)
             outputModulation.usesEnvelope2 = true;
         if (modulation.source == RuntimeModulationSource::AmpEnvelope
@@ -5157,15 +5215,35 @@ void PresetProcessor::processBlock (
             RuntimeModulationSource::Macro1, destination);
         if (first == last)
             return limits.limit (base);
+        const auto globalSource = [this, destination] (const RuntimeModulationRoute& route)
+        {
+            if (route.macro.active)
+                return route.macro.scope == MacroRouteScope::Global;
+            if (destination != RuntimeModulationDestination::EffectRoutingFeedback)
+                return false;
+            return (route.source == RuntimeModulationSource::Lfo
+                       && route.sourceTarget < lfos.size() && ! lfos[route.sourceTarget].trigger)
+                || (route.source == RuntimeModulationSource::MultiMod
+                    && route.sourceTarget < multiMods.size() && ! multiMods[route.sourceTarget].trigger);
+        };
         double global = 0.0;
         for (auto position = first; position < last; ++position)
         {
             const auto index = routeGroups.route (position);
             const auto& route = (*modulationRoutes)[index];
             if (route.destination != destination || route.target != target
-                || ! route.macro.active || route.macro.scope != MacroRouteScope::Global)
+                || ! globalSource (route))
                 continue;
-            global += globalMacroOffsets[index];
+            if (route.macro.active)
+            {
+                global += globalMacroOffsets[index];
+                continue;
+            }
+            bool bipolar = false;
+            const auto source = modulationSourceValue (
+                route, nullptr, values[0], performance, bipolar);
+            global += bipolar ? evaluateBipolarModulationRoute (route.curve, route.weight, source)
+                              : evaluateModulationRoute (route.curve, route.weight, source);
         }
         float selected = 0.0F;
         for (std::size_t voice = 0; voice < values.size(); ++voice)
@@ -5177,7 +5255,7 @@ void PresetProcessor::processBlock (
             {
                 const auto& route = (*modulationRoutes)[routeGroups.route (position)];
                 if (route.destination != destination || route.target != target
-                    || route.macro.active)
+                    || globalSource (route))
                     continue;
                 bool bipolar = false;
                 const auto source = modulationSourceValue (
@@ -5201,7 +5279,8 @@ void PresetProcessor::processBlock (
     };
     std::array<float, 12> lastBigMix {}, lastBigDecay {}, lastBigDensity {};
     std::array<float, 12> lastBigDamping {};
-    std::array<float, 12> lastChorusSpeed {}, lastChorusMix {};
+    std::array<float, 12> lastChorusSpeed {}, lastChorusMix {}, lastChorusDepth {}, lastChorusWidth {};
+    float lastRoutingFeedback = -1.0F;
     std::array<std::array<float, 7>, 12> lastCompressor {};
     std::array<std::array<float, 11>, 12> lastGrainDelay {};
     std::array<float, 12> lastUtility {};
@@ -5229,6 +5308,17 @@ void PresetProcessor::processBlock (
         const auto noteValues = modulationFrames (performance);
         const auto effectControl = controlEvent || (frame == 0 && performanceChanged)
             || (globalRouteCache->generation - 1) % 16 == 0;
+        if (effectControl && routingFeedbackEnabled && routingFeedbackRouted)
+        {
+            const auto feedback = effectValue (
+                RuntimeModulationDestination::EffectRoutingFeedback, 0, routingFeedbackBase, noteValues);
+            if (feedback != lastRoutingFeedback)
+            {
+                processEffectsTo (frame);
+                effects->setRoutingFeedback (feedback);
+                lastRoutingFeedback = feedback;
+            }
+        }
         for (std::size_t slot = 0; effectControl && slot < effectSlotCount; ++slot)
         {
             const auto& control = effectModulation[slot];
@@ -5242,12 +5332,21 @@ void PresetProcessor::processBlock (
                 const auto mix = effectValue (
                     RuntimeModulationDestination::ChorusMix,
                     slot, control.baseMix, noteValues);
-                if (speed != lastChorusSpeed[slot] || mix != lastChorusMix[slot])
+                const auto depth = effectValue (
+                    RuntimeModulationDestination::ChorusDepth,
+                    slot, control.baseDepth, noteValues);
+                const auto width = effectValue (
+                    RuntimeModulationDestination::ChorusStereoWidth,
+                    slot, control.baseStereoWidth, noteValues);
+                if (speed != lastChorusSpeed[slot] || mix != lastChorusMix[slot]
+                    || depth != lastChorusDepth[slot] || width != lastChorusWidth[slot])
                 {
                     processEffectsTo (frame);
-                    effects->setChorus (slot, speed, mix);
+                    effects->setChorus (slot, speed, mix, depth, width);
                     lastChorusSpeed[slot] = speed;
                     lastChorusMix[slot] = mix;
+                    lastChorusDepth[slot] = depth;
+                    lastChorusWidth[slot] = width;
                 }
             }
             else if (control.type == EffectType::BigReverb)

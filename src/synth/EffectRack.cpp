@@ -1217,7 +1217,7 @@ struct ChorusState
           lowPass1 (detail::BiquadResponse::Lowpass, detail::frequencyAngle (3000.0, sampleRate), 0.5411961),
           lowPass2 (detail::BiquadResponse::Lowpass, detail::frequencyAngle (3000.0, sampleRate), 1.306563),
           midBand (detail::BiquadResponse::Peaking, detail::frequencyAngle (2250.0, sampleRate), 2.0, 0.32),
-          delay (static_cast<std::size_t> (std::ceil (centerFrames + excursion)) + 2)
+          delay (static_cast<std::size_t> (std::ceil (centerFrames + 0.005 * sampleRate)) + 2)
     {
     }
 

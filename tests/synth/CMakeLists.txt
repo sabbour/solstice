@@ -1,4 +1,5 @@
 solstice_add_test(synth SOURCES AssetDecoderTests.cpp EffectRackTests.cpp FilterProcessorTests.cpp LocalAssetResolverTests.cpp SourceProcessorTests.cpp)
+target_compile_definitions(solstice_tests_synth PRIVATE SOLSTICE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 target_link_libraries(solstice_tests_synth
     PRIVATE
         solstice_preset

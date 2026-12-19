@@ -13,7 +13,9 @@
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <initializer_list>
+#include <iterator>
 #include <limits>
 #include <malloc.h>
 #include <new>
@@ -1555,6 +1557,21 @@ struct Equator1Assets final : AssetResolver
     mutable std::string lastInstrument;
 };
 
+struct FixtureAssets final : AssetResolver
+{
+    const DecodedWavetable* resolveWavetable (std::string_view) const override
+    {
+        return &generated.table;
+    }
+
+    ResolvedSample resolveSample (std::string_view) const override
+    {
+        return {nullptr, &generated.region, 1};
+    }
+
+    GeneratedAssets generated;
+};
+
 std::shared_ptr<const preset::PresetDocument> graphDocument (
     unsigned enabled = 0x3FU, std::string filter1Dry = "1", std::string filter2Fx = "1",
     std::string source2Dry = "0", std::initializer_list<std::pair<const char*, const char*>> edits = {})
@@ -1974,6 +1991,282 @@ TEST_CASE("the compiler keeps every downstream installed route endpoint live")
     const auto chorus = compileRuntimePreset (*chorusRoute, assets);
     REQUIRE_MESSAGE(chorus.preset, chorus.errorMessage (*chorusRoute));
     CHECK(chorus.preset->modulationRouteCount == 1);
+}
+
+TEST_CASE("Equator2 dangling effect routes compile without changing their endpoints")
+{
+    const FixtureAssets assets;
+    const auto root = std::filesystem::path (SOLSTICE_SOURCE_DIR)
+        / "test-data/equator2-2.0.11/evidence/mpe-init-dangling-routes";
+    const std::array<std::pair<const char*, std::size_t>, 5> fixtures {{
+        {"r01-slot1-slot2-chorus-routes.equatorpreset", 12},
+        {"r02-slot1-chorus-to-bitcrusher.equatorpreset", 11},
+        {"r03-slot2-chorus-to-empty.equatorpreset", 10},
+        {"r04-route-add-lfo1-source1-wavetable-position.equatorpreset", 11},
+        {"r05-source1-wavetable-to-noise.equatorpreset", 10}}};
+    for (const auto& [name, count] : fixtures)
+    {
+        CAPTURE(name);
+        std::ifstream file (root / name, std::ios::binary);
+        REQUIRE(file.is_open());
+        const std::string bytes (std::istreambuf_iterator<char> (file), {});
+        const auto parsed = preset::parse (bytes);
+        REQUIRE(parsed.valid());
+        const auto compiled = compileRuntimePreset (*parsed.document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
+        CHECK(compiled.preset->modulationRouteCount == count);
+        if (std::string_view (name).compare (0, 3, "r01") == 0)
+        {
+            CHECK(compiled.preset->modulationRoutes[7].destination == RuntimeModulationDestination::ChorusDepth);
+            CHECK(compiled.preset->modulationRoutes[7].target == 0);
+            CHECK(compiled.preset->modulationRoutes[8].destination == RuntimeModulationDestination::ChorusDepth);
+            CHECK(compiled.preset->modulationRoutes[8].target == 1);
+        }
+        CHECK(*parsed.document->bytes() == bytes);
+    }
+    auto base = graphEffect (*graphDocument(), 1, preset::EffectType::Bitcrusher);
+    const auto dangling = withRoute (*base, "LFO 1:0", "Effect 1:44");
+    const auto accepted = compileRuntimePreset (*dangling, assets);
+    REQUIRE_MESSAGE(accepted.preset, accepted.errorMessage (*dangling));
+    CHECK(accepted.preset->modulationRouteCount == 0);
+    base = graphEffect (*base, 1, preset::EffectType::RoomReverb);
+    const auto active = withRoute (*base, "LFO 1:0", "Effect 1:44");
+    const auto rejected = compileRuntimePreset (*active, assets);
+    CHECK_FALSE(rejected.preset);
+    REQUIRE(rejected.diagnostics.size() == 1);
+    CHECK(rejected.diagnostics[0].error == RuntimePresetError::UnsupportedRoute);
+    const auto unknown = withRoute (*base, "LFO 1:0", "Effect 1:102");
+    CHECK_FALSE(compileRuntimePreset (*unknown, assets).preset);
+}
+
+TEST_CASE("Equator2 saved 2.0.11 fixtures compile without fixture route failures")
+{
+    const FixtureAssets assets;
+    const auto root = std::filesystem::path (SOLSTICE_SOURCE_DIR) / "test-data/equator2-2.0.11";
+    std::vector<std::filesystem::path> files {root / "init-mpe.equatorpreset"};
+    for (const auto& directory : std::filesystem::directory_iterator (root / "evidence"))
+    {
+        const auto name = directory.path().filename().string();
+        if (! directory.is_directory() || name.compare (0, 4, "mpe-") != 0
+            || name == "mpe-init-route-indexes")
+            continue;
+        for (const auto& file : std::filesystem::directory_iterator (directory))
+            if (file.path().extension() == ".equatorpreset")
+                files.push_back (file.path());
+    }
+    std::sort (files.begin(), files.end());
+    // The four route-index inputs were generated, not saved by Equator2.
+    REQUIRE(files.size() == 121);
+    for (const auto& path : files)
+    {
+        CAPTURE(path.filename().string());
+        std::ifstream file (path, std::ios::binary);
+        REQUIRE(file.is_open());
+        const std::string bytes (std::istreambuf_iterator<char> (file), {});
+        const auto parsed = preset::parse (bytes);
+        REQUIRE(parsed.valid());
+        const auto compiled = compileRuntimePreset (*parsed.document, assets);
+        CHECK_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
+    }
+}
+
+TEST_CASE("Chorus Depth and Stereo Width modulate live in the native rack")
+{
+    const GeneratedAssets assets;
+    auto base = graphEffect (*graphDocument (0x01U, "0", "0", "0", {
+        {"Source 1 to Filter 1 Mixer Gain", "0"}, {"Source 1 to FX 1 Mixer Gain", "1"},
+        {"Output to FX 1 Mixer Gain", "1"}, {"Output to FX 2 Mixer Gain", "0"},
+        {"Output to Dry Mixer Gain", "0"}, {"Effect Routing Type", "1"}}), 1, preset::EffectType::Chorus);
+    base = graphEdit (*base, "Effect 1 Chorus Dry / Wet", "1");
+    base = graphEdit (*base, "Effect 1 Chorus Depth", "0");
+    base = graphEdit (*base, "Effect 1 Chorus Stereo Width", "0");
+    auto routed = withRoute (*base, "Macro:0", "Effect 1:13");
+    routed = withRoute (*routed, "Macro:1", "Effect 1:15");
+    const auto compiled = compileRuntimePreset (*routed, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*routed));
+    REQUIRE(compiled.preset->modulationRouteCount == 2);
+    CHECK(compiled.preset->modulationRoutes[0].destination == RuntimeModulationDestination::ChorusDepth);
+    CHECK(compiled.preset->modulationRoutes[1].destination == RuntimeModulationDestination::ChorusStereoWidth);
+    CHECK(compiled.preset->modulationRoutes[0].macro.scope == solstice::synth::MacroRouteScope::Global);
+    CHECK(compiled.preset->modulationRoutes[1].macro.scope == solstice::synth::MacroRouteScope::Global);
+    CHECK(compiled.preset->modulationRoutes[0].macro.index == 0);
+    CHECK(compiled.preset->modulationRoutes[1].macro.index == 1);
+    auto stored = graphEdit (*base, "Effect 1 Chorus Depth", "1");
+    stored = graphEdit (*stored, "Effect 1 Chorus Stereo Width", "1");
+    const auto fixed = compileRuntimePreset (*stored, assets);
+    REQUIRE(fixed.preset);
+    const auto run = [] (const RuntimePreset& preset, const PerformanceSnapshot& performance)
+    {
+        PresetProcessor processor (preset, 48000.0);
+        StereoBlock output;
+        std::array<StereoBlock, 8> blocks;
+        processor.processBlock (output, &graphNote, 1, StereoBlock::frames, performance);
+        for (auto& block : blocks)
+            processor.processBlock (block, nullptr, 0, StereoBlock::frames, performance);
+        return blocks;
+    };
+    PerformanceSnapshot performance;
+    const auto neutral = run (*compiled.preset, performance);
+    performance.macro1 = 1.0F;
+    const auto depth = run (*compiled.preset, performance);
+    performance.macro2 = 1.0F;
+    const auto both = run (*compiled.preset, performance);
+    const auto expected = run (*fixed.preset, {});
+    CHECK(neutral[0].left != depth[0].left);
+    CHECK(depth[0].right != both[0].right);
+    for (std::size_t block = 0; block < both.size(); ++block)
+    {
+        CHECK(both[block].left == expected[block].left);
+        CHECK(both[block].right == expected[block].right);
+    }
+}
+
+TEST_CASE("FX routing feedback maps supported sources and only moves in feedback modes")
+{
+    const GeneratedAssets assets;
+    const auto base = [] (const char* routing, const char* feedback, bool bypass = false)
+    {
+        return graphDocument (0x01U, "0", "0", "0", {
+            {"Source 1 to Filter 1 Mixer Gain", "0"}, {"Source 1 to FX 1 Mixer Gain", "1"},
+            {"Output to FX 1 Mixer Gain", "1"}, {"Output to FX 2 Mixer Gain", "1"},
+            {"Output to Dry Mixer Gain", "0"}, {"Effect Routing Type", routing},
+            {"Effect Routing Feedback", feedback}, {"Effects Bypass", bypass ? "1" : "0"}});
+    };
+    const auto render = [] (const RuntimePreset& preset, const PerformanceSnapshot& performance,
+                             int bend = 8192)
+    {
+        PresetProcessor processor (preset, 48000.0);
+        std::array<StereoBlock, 4> blocks;
+        MidiEvent note = graphNote;
+        note.sampleOffset = 0;
+        note.channel = 1;
+        MidiEvent glide {MidiEvent::Type::PitchBend, 0, 0, 0, 1, 0, bend};
+        const std::array events {glide, note};
+        processor.processBlock (blocks[0], events.data(), events.size(), StereoBlock::frames, performance);
+        for (std::size_t block = 1; block < blocks.size(); ++block)
+            processor.processBlock (blocks[block], nullptr, 0, StereoBlock::frames, performance);
+        return blocks;
+    };
+    for (const auto routing : {"0", "1", "2", "3"})
+        for (const auto bypass : {false, true})
+            for (const auto source : {"Glide 1:0", "Macro:0"})
+            {
+                CAPTURE(routing);
+                CAPTURE(bypass);
+                CAPTURE(source);
+                const auto document = withRoute (*base (routing, "0.5", bypass), source, "FX Routing Gain:0");
+                const auto compiled = compileRuntimePreset (*document, assets);
+                REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+                REQUIRE(compiled.preset->modulationRouteCount == 1);
+                CHECK(compiled.preset->modulationRoutes[0].destination == RuntimeModulationDestination::EffectRoutingFeedback);
+                CHECK(compiled.preset->modulationRoutes[0].source
+                      == (std::string_view (source) == "Glide 1:0"
+                          ? RuntimeModulationSource::Glide : RuntimeModulationSource::Macro1));
+                if (std::string_view (source) == "Macro:0")
+                {
+                    CHECK(compiled.preset->modulationRoutes[0].macro.active);
+                    CHECK(compiled.preset->modulationRoutes[0].macro.scope == solstice::synth::MacroRouteScope::Global);
+                }
+                CHECK(compiled.preset->effects.feedback == 0.5F);
+                const auto stored = compileRuntimePreset (*base (routing, "0.5", bypass), assets);
+                REQUIRE(stored.preset);
+                PerformanceSnapshot performance;
+                const auto neutral = render (*compiled.preset, performance);
+                const auto fixed = render (*stored.preset, performance);
+                CHECK(neutral[0].left == fixed[0].left);
+                CHECK(neutral[3].left == fixed[3].left);
+                if (std::string_view (source) == "Macro:0")
+                    performance.macro1 = 0.5F;
+                const auto changed = render (*compiled.preset, performance, 16383);
+                const bool live = ! bypass && (std::string_view (routing) == "2" || std::string_view (routing) == "3");
+                if (live)
+                {
+                    CHECK(changed[0].left != neutral[0].left);
+                    CHECK(changed[3].left != neutral[3].left);
+                }
+                else
+                    for (std::size_t block = 0; block < changed.size(); ++block)
+                    {
+                        CHECK(changed[block].left == neutral[block].left);
+                        CHECK(changed[block].right == neutral[block].right);
+                    }
+                if (std::string_view (source) == "Macro:0" && live)
+                {
+                    const auto full = compileRuntimePreset (*base (routing, "1"), assets);
+                    REQUIRE(full.preset);
+                    CHECK(changed[0].left == render (*full.preset, performance)[0].left);
+                }
+            }
+    for (const auto source : {"Amp Envelope:0", "LFO 1:0", "Math 1:0", "Keytracking 1:0", "Slide 1:0"})
+    {
+        const auto document = withRoute (*base ("2", "0.5"), source, "FX Routing Gain:0");
+        const auto compiled = compileRuntimePreset (*document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+        CHECK(compiled.preset->modulationRouteCount == 1);
+    }
+}
+
+TEST_CASE("live FX routing feedback and Chorus controls allocate no audio memory")
+{
+    const GeneratedAssets assets;
+    auto document = graphEffect (*graphDocument (0x01U, "0", "0", "0", {
+        {"Source 1 to Filter 1 Mixer Gain", "0"}, {"Source 1 to FX 1 Mixer Gain", "1"},
+        {"Effect Routing Type", "2"}, {"Effect Routing Feedback", "0.5"}}), 1, preset::EffectType::Chorus);
+    document = graphEdit (*document, "Effect 1 Chorus Depth", "0");
+    document = withRoute (*document, "Macro:0", "FX Routing Gain:0");
+    document = withRoute (*document, "Macro:0", "Effect 1:13");
+    document = withRoute (*document, "Macro:1", "Effect 1:15");
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+    PresetProcessor processor (*compiled.preset, 48000.0);
+    StereoBlock block;
+    PerformanceSnapshot performance;
+    allocationCount = 0;
+    countAllocations = true;
+    processor.processBlock (block, &graphNote, 1, StereoBlock::frames, performance);
+    performance.macro1 = 1.0F;
+    performance.macro2 = 1.0F;
+    processor.processBlock (block, nullptr, 0, StereoBlock::frames, performance);
+    processor.reset();
+    countAllocations = false;
+    CHECK(allocationCount == 0);
+}
+
+TEST_CASE("Amp Envelope and a free LFO supply FX routing feedback")
+{
+    const GeneratedAssets assets;
+    const auto base = graphDocument (0x01U, "0", "0", "0", {
+        {"Source 1 to Filter 1 Mixer Gain", "0"}, {"Source 1 to FX 1 Mixer Gain", "1"},
+        {"Output to FX 1 Mixer Gain", "1"}, {"Output to FX 2 Mixer Gain", "0"},
+        {"Output to Dry Mixer Gain", "0"}, {"Effect Routing Type", "3"},
+        {"Effect Routing Feedback", "0"}, {"Amp Envelope Attack", "0.1"},
+        {"LFO 1 Trigger", "0"}, {"LFO 1 Wave Shape", "1"}, {"LFO 1 Frequency", "0.1"}});
+    const auto render = [] (const RuntimePreset& preset, bool prime)
+    {
+        PresetProcessor processor (preset, 48000.0);
+        StereoBlock block;
+        if (prime)
+            for (int i = 0; i < 3; ++i)
+                processor.processBlock (block);
+        std::array<StereoBlock, 4> output;
+        processor.processBlock (output[0], &graphNote, 1);
+        for (std::size_t i = 1; i < output.size(); ++i)
+            processor.processBlock (output[i]);
+        return output;
+    };
+    const auto fixed = compileRuntimePreset (*base, assets);
+    REQUIRE(fixed.preset);
+    for (const auto source : {"Amp Envelope:0", "LFO 1:0"})
+    {
+        CAPTURE(source);
+        const auto document = withRoute (*base, source, "FX Routing Gain:0");
+        const auto compiled = compileRuntimePreset (*document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+        const bool free = std::string_view (source) == "LFO 1:0";
+        const auto quiet = render (*fixed.preset, free);
+        const auto routed = render (*compiled.preset, free);
+        CHECK(routed[1].left != quiet[1].left);
+    }
 }
 
 TEST_CASE("Slide opens a Source send that has no stored level")
@@ -6992,6 +7285,16 @@ TEST_CASE("route groups read each destination in document order")
     CHECK(positions (groups, RuntimeModulationDestination::SourceFine).empty());
     groups.build (nullptr, 0);
     CHECK(positions (groups, RuntimeModulationDestination::OutputFx1).empty());
+
+    routes[0].destination = RuntimeModulationDestination::ChorusDepth;
+    routes[1].destination = RuntimeModulationDestination::ChorusStereoWidth;
+    routes[2].destination = RuntimeModulationDestination::EffectRoutingFeedback;
+    routes[3].destination = RuntimeModulationDestination::ChorusDepth;
+    routes[4].destination = RuntimeModulationDestination::EffectRoutingFeedback;
+    groups.build (routes.data(), routes.size());
+    CHECK(positions (groups, RuntimeModulationDestination::ChorusDepth) == std::vector<std::size_t> {0, 3});
+    CHECK(positions (groups, RuntimeModulationDestination::ChorusStereoWidth) == std::vector<std::size_t> {1});
+    CHECK(positions (groups, RuntimeModulationDestination::EffectRoutingFeedback) == std::vector<std::size_t> {2, 4});
 }
 
 TEST_CASE("audio thread finite test matches std::isfinite")
