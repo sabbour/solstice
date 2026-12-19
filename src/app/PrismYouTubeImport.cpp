@@ -181,6 +181,8 @@ PrismYouTubeImportResult importPrismYouTubeWav(
         L"--no-overwrites",
         L"--max-filesize",
         L"1G",
+        L"--match-filter",
+        L"duration <= 600",
         L"--max-downloads",
         L"1",
         L"--retries",
@@ -200,6 +202,8 @@ PrismYouTubeImportResult importPrismYouTubeWav(
         L"0",
         L"--ffmpeg-location",
         tools.ffmpeg.executable.wstring(),
+        L"--postprocessor-args",
+        L"FFmpegExtractAudio:-fs 1073741824 -t 600 -xerror",
         L"--js-runtimes",
         L"deno:" + tools.deno.executable.wstring(),
         L"--output",
@@ -227,7 +231,7 @@ PrismYouTubeImportResult importPrismYouTubeWav(
         return { PrismYouTubeImportStatus::InvalidOutput,
                  "The YouTube conversion did not produce one WAV file.", {} };
     const auto size = std::filesystem::file_size(outputPath, error);
-    if (error || size == 0 || size > kMaximumWavBytes)
+    if (error || size == 0 || size >= kMaximumWavBytes)
         return { PrismYouTubeImportStatus::InvalidOutput,
                  "The converted WAV file exceeds the PRISM size limits.", {} };
     if (cancelled(cancellation))

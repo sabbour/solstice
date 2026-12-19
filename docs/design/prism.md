@@ -38,7 +38,9 @@ The converter has no production pin. The missing pin must name one Windows x64
 FFmpeg version, binary download URL, SHA-256 digest, license, and matching source
 URL. A reviewed manifest must prove the exact build and redistribution terms
 before PRISM enables conversion. The typed worker boundary rejects every
-incomplete or mismatched pin, and it never downloads a tool.
+incomplete or mismatched pin, and it never downloads a tool. The fixed process
+arguments reject media longer than 600 seconds, cap the converted WAV at 1 GiB,
+and fail a capped or truncated conversion.
 
 If YouTube requires sign-in, the **Sign in to YouTube** action imports a Netscape cookie file. The app follows [Mizan's cookie checks](https://github.com/sabbour/mizan/blob/main/host/mizan/youtube_auth.py) and stores the accepted file with Windows user-bound protection. A job gives yt-dlp a separate cookie file in a private working directory. It removes that file after use and on restart after interruption. Job messages, logs, and cache records contain no cookie data. Sign-out deletes the stored copy.
 
