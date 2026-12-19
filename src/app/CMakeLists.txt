@@ -12,6 +12,7 @@ add_library(solstice_app STATIC
     PrismController.cpp
     PrismJobRunner.cpp
     PrismLocalImport.cpp
+    PrismYouTubeSearch.cpp
     SetupService.cpp
     SoundpackController.cpp)
 target_include_directories(solstice_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
