@@ -115,6 +115,8 @@ The [performance design](design/performance-layers.md) puts one `MidiTransformer
 
 The desktop `host` owns optional Studio Player comparison and fallback. The native players share no runtime dependency on that plug-in.
 
+The desktop passes its MPE layout to the native engine and queues editor MIDI separately from device MIDI. The adapter marks local notes and merges them at block entry, as it does in the plug-in. The desktop keeps the MIDI collector for the optional Studio Player engine.
+
 ### Onboarding
 
 ```text

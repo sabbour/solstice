@@ -130,8 +130,34 @@ TEST_CASE("plugin accepts native performance settings without a preset reload")
     config.audioEffects = true;
     config.pads[0].contact = true;
     CHECK(processor.setPerformanceConfig (config));
+    CHECK(solstice::synth::samePerformanceConfig (processor.performanceConfig(), config));
     config.pads[1].effect = solstice::synth::PerformanceEffect::LowPass;
     CHECK_FALSE(processor.setPerformanceConfig (config));
+    CHECK(processor.performanceConfig().pads[0].contact);
+}
+
+TEST_CASE("plugin project restore preserves performance and clears contacts without an editor")
+{
+    Processor processor;
+    auto config = processor.performanceConfig();
+    config.chords.enabled = true;
+    config.chords.root = 0;
+    config.arpeggiator = true;
+    config.layers[1].hits = 12;
+    config.pads[2].hold = true;
+    config.pads[2].contact = true;
+    REQUIRE(processor.setPerformanceConfig (config));
+    juce::MemoryBlock state;
+    processor.getStateInformation (state);
+    const auto original = solstice::plugin::decodePluginState (state.getData(), state.getSize());
+    REQUIRE(original.valid());
+    CHECK_FALSE(original.state.performanceConfig.pads[2].contact);
+    Processor restored;
+    restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+    config.pads[2].contact = false;
+    CHECK(solstice::synth::samePerformanceConfig (restored.performanceConfig(), config));
+    CHECK(restored.getActiveEditor() == nullptr);
+    CHECK(restored.setPerformanceConfig ({}));
 }
 
 TEST_CASE("plugin starts as a stereo MIDI instrument with stable controls")
@@ -237,7 +263,7 @@ TEST_CASE("plugin preserves an unsupported state frame")
     processor.getStateInformation (state);
     REQUIRE(state.getSize() > 8);
     auto* bytes = static_cast<std::uint8_t*> (state.getData());
-    bytes[4] = 3;
+    bytes[4] = 4;
     bytes[5] = 0;
     bytes[6] = 0;
     bytes[7] = 0;

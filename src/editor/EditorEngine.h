@@ -136,6 +136,8 @@ public:
     {
         return {false, "Native performance settings are unavailable."};
     }
+    /** Copies the current native settings. The default returns the native defaults. */
+    virtual synth::PerformanceConfig performanceConfig() const { return {}; }
     /** Sends one piano gesture. An invalid gesture returns a reason. */
     virtual CommitResult pianoGesture(
         const ui::PianoGestureAction& action) = 0;

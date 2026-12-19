@@ -131,6 +131,7 @@ An invalid setting or unsupported edit identifies the affected control, route or
 | Native note scheduling | [#379](https://github.com/sabbour/solstice/issues/379) | [Slice A](../design/performance-layers.md#slice-a-note-schedule) | Smart Chords and three independent arpeggiator clocks in the shared synth processor. |
 | Live macro routes | [#379](https://github.com/sabbour/solstice/issues/379) | [Slice B](../design/performance-layers.md#slice-b-macro-routes) | Compiled macro scope and ranges, held-note response, and shared effect routes without a host reload. |
 | Stereo effect rack | [#379](https://github.com/sabbour/solstice/issues/379) | [Slice C](../design/performance-layers.md#slice-c-stereo-rack) | Independent stereo pad processing and live preset effect previews that keep matching rack histories. |
+| Combined replay | [#379](https://github.com/sabbour/solstice/issues/379) | [Slice D](../design/performance-layers.md#slice-d-combined-performance-and-reference-replay) | Held-chord and fixed-note comparison in both native players, and optional Studio Player reference replay. |
 
 ## Related documents
 

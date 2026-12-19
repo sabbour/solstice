@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../synth/PerformanceConfig.h"
+#include "../synth/PresetProcessorAdapter.h"
 #include <juce_audio_basics/juce_audio_basics.h>
 
 #include <atomic>
@@ -53,6 +54,17 @@ public:
 
     /** Control thread. Stores native note and pad settings. A foreign engine ignores them. */
     virtual void setPerformanceConfig (const synth::PerformanceConfig& config) noexcept;
+
+    /** Control thread. Stores the native MIDI layout. Foreign engines ignore it. */
+    virtual void setMidiLayout (const synth::MidiChannelLayout& layout) noexcept;
+    /** Any thread. Returns true when the engine owns local MIDI separately. */
+    virtual bool nativeMidi() const noexcept { return false; }
+    /**
+     * Audio thread. A native engine consumes local MIDI at offset zero. The default
+     * processes only the host buffer, because foreign engines use the MIDI collector.
+     */
+    virtual void processBlockWithLocal (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi,
+        const synth::AdditionalMidiEvent* local, std::size_t count) noexcept;
 
     /** Control thread. Releases prepared audio resources after callbacks stop. */
     virtual void release() = 0;

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "PerformanceConfig.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -8,7 +10,7 @@
 
 namespace solstice::plugin
 {
-inline constexpr std::uint32_t stateFormatVersion = 2;
+inline constexpr std::uint32_t stateFormatVersion = 3;
 
 inline constexpr std::array<const char*, 6> performanceParameterIds {
     "solstice.performance.macro1",
@@ -74,6 +76,7 @@ struct PluginState
     std::array<float, 6> performance {0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F};
     PluginMpeLayout mpe;
     PluginDocument document;
+    synth::PerformanceConfig performanceConfig;
 };
 
 /** The result of one state decode. The decoded state owns copied bytes. */
@@ -87,7 +90,7 @@ struct PluginStateDecode
     };
 
     Status status = Status::Corrupt;
-    /** The frame version. A version 1 frame has a default document. */
+    /** The frame version. Versions 1 and 2 use default performance settings. */
     std::uint32_t version = 0;
     PluginState state;
     std::vector<std::uint8_t> opaque;
@@ -110,7 +113,7 @@ struct PluginStateDecode
 /**
  * Decodes an untrusted state. A corrupt value reports Corrupt. A document path
  * that is not valid UTF-8 or that contains a NUL byte is corrupt.
- * Version 1 and version 2 frames decode. A framed state with another version
+ * Versions 1 to 3 decode. A framed state with another version
  * reports UnsupportedVersion and keeps the exact input in opaque for a
  * byte-identical next save.
  */

@@ -25,6 +25,16 @@ void LiveAudioEngine::setPerformanceConfig (const synth::PerformanceConfig&) noe
 {
 }
 
+void LiveAudioEngine::setMidiLayout (const synth::MidiChannelLayout&) noexcept
+{
+}
+
+void LiveAudioEngine::processBlockWithLocal (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi,
+    const synth::AdditionalMidiEvent*, std::size_t) noexcept
+{
+    processBlock (buffer, midi);
+}
+
 void LiveAudioEngine::inheritFrom (LiveAudioEngine&) noexcept
 {
 }
@@ -311,6 +321,14 @@ public:
         juce::AudioBuffer<float>& buffer,
         juce::MidiBuffer& midi) noexcept override
     {
+        processBlockWithLocal (buffer, midi, nullptr, 0);
+    }
+
+    bool nativeMidi() const noexcept override { return true; }
+
+    void processBlockWithLocal (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi,
+        const synth::AdditionalMidiEvent* local, const std::size_t count) noexcept override
+    {
         synth::PerformanceSnapshot performance {
             macros[0].load (std::memory_order_acquire),
             macros[1].load (std::memory_order_acquire),
@@ -319,7 +337,14 @@ public:
             macros[4].load (std::memory_order_acquire),
             master.load (std::memory_order_acquire), true};
         (void) performanceConfig.read (performance.config);
-        adapter->processBlock (buffer, midi, performance);
+        const auto packed = layout.load (std::memory_order_acquire);
+        adapter->processBlock (buffer, midi, performance,
+            {static_cast<synth::MidiChannelMode> (packed / 16), packed % 16}, local, count);
+    }
+
+    void setMidiLayout (const synth::MidiChannelLayout& value) noexcept override
+    {
+        layout.store (static_cast<int> (value.mode) * 16 + value.members(), std::memory_order_release);
     }
 
     void reset() noexcept override
@@ -373,6 +398,7 @@ private:
         0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
     std::atomic<float> master {nativeUnityMaster};
     synth::PerformanceConfigBuffer performanceConfig;
+    std::atomic<int> layout {static_cast<int> (synth::MidiChannelMode::Standard) * 16 + 15};
 };
 
 LiveAudioEngineResult compileWithResolver (

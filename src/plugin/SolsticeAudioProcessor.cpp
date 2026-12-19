@@ -940,9 +940,11 @@ public:
             state.performance = restored.performance;
             state.mpe = restored.mpe;
             state.document = restored.document;
+            state.performanceConfig = restored.performanceConfig;
             opaqueState.clear();
             ++documentRevision_;
         }
+        (void) performanceConfig.publish (restored.performanceConfig);
         updateMpeLayout (restored.mpe);
         restoreParameters (restored.performance, parameters);
         restoreCount.fetch_add (1, std::memory_order_acq_rel);
@@ -1031,6 +1033,21 @@ public:
     {
         std::lock_guard<std::mutex> lock (stateMutex_);
         return state.mpe;
+    }
+
+    bool setPerformance (const synth::PerformanceConfig& config) noexcept
+    {
+        if (! performanceConfig.publish (config))
+            return false;
+        std::lock_guard<std::mutex> lock (stateMutex_);
+        state.performanceConfig = config;
+        return true;
+    }
+
+    synth::PerformanceConfig getPerformance() const
+    {
+        std::lock_guard<std::mutex> lock (stateMutex_);
+        return state.performanceConfig;
     }
 
     void setMpe (const PluginMpeLayout& layout)
@@ -1193,7 +1210,12 @@ PluginMpeLayout SolsticeAudioProcessor::mpeLayout() const noexcept
 
 bool SolsticeAudioProcessor::setPerformanceConfig (const synth::PerformanceConfig& config) noexcept
 {
-    return impl_->performanceConfig.publish (config);
+    return impl_->setPerformance (config);
+}
+
+synth::PerformanceConfig SolsticeAudioProcessor::performanceConfig() const
+{
+    return impl_->getPerformance();
 }
 
 std::uint64_t SolsticeAudioProcessor::stateRestoreCount() const noexcept

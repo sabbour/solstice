@@ -186,8 +186,12 @@ editor::CommitResult PluginEditorEngine::setPerformanceConfig (const synth::Perf
 {
     if (! processor_.setPerformanceConfig (config))
         return {false, "The native performance settings are invalid."};
-    performanceConfig_ = config;
     return {};
+}
+
+synth::PerformanceConfig PluginEditorEngine::performanceConfig() const
+{
+    return processor_.performanceConfig();
 }
 
 int PluginEditorEngine::allocateChannel() const
@@ -298,9 +302,10 @@ void PluginEditorEngine::resetNotes()
 void PluginEditorEngine::releaseInput() noexcept
 {
     endGestures();
-    for (auto& pad : performanceConfig_.pads)
+    auto config = processor_.performanceConfig();
+    for (auto& pad : config.pads)
         pad.contact = false;
-    (void) processor_.setPerformanceConfig (performanceConfig_);
+    (void) processor_.setPerformanceConfig (config);
     for (const auto& [pointer, voice] : pianoVoices_)
         if (! sendLocal (
                 static_cast<std::uint8_t> (noteOff | (voice.first - 1)),

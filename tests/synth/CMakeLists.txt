@@ -7,8 +7,9 @@ target_link_libraries(solstice_tests_synth
         solstice_juce_headers
 )
 
-solstice_add_test(synth NAME performance SOURCES PerformanceTests.cpp)
-target_link_libraries(solstice_tests_performance PRIVATE solstice_preset solstice_juce solstice_juce_headers)
+solstice_add_test(synth NAME performance SOURCES PerformanceTests.cpp ../performance/PerformanceCombinedTests.cpp)
+target_include_directories(solstice_tests_performance PRIVATE "${PROJECT_SOURCE_DIR}/tests/performance")
+target_link_libraries(solstice_tests_performance PRIVATE solstice_preset solstice_juce solstice_juce_headers solstice_host solstice_plugin)
 
 solstice_add_test(synth
     NAME synth_local_assets

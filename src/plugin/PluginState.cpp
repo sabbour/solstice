@@ -15,6 +15,7 @@ constexpr std::array<std::uint8_t, 4> magic {'S', 'L', 'V', '3'};
 constexpr std::size_t fixedHeaderSize = 52;
 constexpr std::size_t documentHeaderSize = 12;
 constexpr std::size_t digestSize = 64;
+constexpr std::size_t performanceSize = 91;
 constexpr std::uint64_t maximumPresetBytes = 64ULL * 1024ULL * 1024ULL;
 constexpr std::uint32_t maximumPathBytes = 32U * 1024U;
 
@@ -69,6 +70,96 @@ void appendFloat (std::vector<std::uint8_t>& bytes, float value)
     static_assert (sizeof (bits) == sizeof (value));
     std::memcpy (&bits, &value, sizeof (bits));
     appendUint32 (bytes, bits);
+}
+
+void appendUint16 (std::vector<std::uint8_t>& bytes, const int value)
+{
+    bytes.push_back (static_cast<std::uint8_t> (value));
+    bytes.push_back (static_cast<std::uint8_t> (value >> 8));
+}
+
+int readUint16 (const std::uint8_t* bytes)
+{
+    return bytes[0] | (static_cast<int> (bytes[1]) << 8);
+}
+
+float readFloat (const std::uint8_t* bytes);
+
+void appendPerformance (std::vector<std::uint8_t>& bytes, const synth::PerformanceConfig& config)
+{
+    const auto& chords = config.chords;
+    bytes.push_back (chords.enabled);
+    bytes.push_back (static_cast<std::uint8_t> (chords.root));
+    bytes.push_back (static_cast<std::uint8_t> (chords.scale));
+    for (const auto shape : chords.shapes)
+        bytes.push_back (static_cast<std::uint8_t> (shape));
+    bytes.push_back (chords.bass);
+    bytes.push_back (chords.invert);
+    bytes.push_back (static_cast<std::uint8_t> (chords.strum));
+    bytes.push_back (static_cast<std::uint8_t> (chords.subdivision));
+    bytes.push_back (config.arpeggiator);
+    bytes.push_back (static_cast<std::uint8_t> (config.patternId));
+    for (const auto& layer : config.layers)
+    {
+        bytes.push_back (static_cast<std::uint8_t> (layer.hits));
+        bytes.push_back (static_cast<std::uint8_t> (layer.offset));
+        bytes.push_back (static_cast<std::uint8_t> (layer.rate));
+        bytes.push_back (static_cast<std::uint8_t> (layer.feel));
+        bytes.push_back (static_cast<std::uint8_t> (layer.fineSubdivision));
+        bytes.push_back (static_cast<std::uint8_t> (layer.octaves));
+        bytes.push_back (static_cast<std::uint8_t> (layer.order));
+        bytes.push_back (static_cast<std::uint8_t> (layer.gate));
+    }
+    bytes.push_back (static_cast<std::uint8_t> (config.swing));
+    bytes.push_back (config.hold);
+    bytes.push_back (config.sync);
+    appendUint16 (bytes, config.freeBeatMs);
+    bytes.push_back (config.audioEffects);
+    for (const auto& pad : config.pads)
+    {
+        bytes.push_back (static_cast<std::uint8_t> (pad.effect));
+        appendFloat (bytes, pad.x);
+        appendFloat (bytes, pad.y);
+        bytes.push_back (pad.hold);
+    }
+}
+
+bool readPerformance (const std::uint8_t* bytes, synth::PerformanceConfig& config)
+{
+    const auto flag = [&] (const auto value) { return value == 0 || value == 1; };
+    auto& chords = config.chords;
+    chords.enabled = bytes[0]; chords.root = bytes[1];
+    chords.scale = static_cast<synth::PerformanceScale> (bytes[2]);
+    for (std::size_t i = 0; i < chords.shapes.size(); ++i)
+        chords.shapes[i] = static_cast<synth::ChordShape> (bytes[3 + i]);
+    chords.bass = bytes[15]; chords.invert = bytes[16];
+    chords.strum = bytes[17] < 128 ? bytes[17] : static_cast<int> (bytes[17]) - 256;
+    chords.subdivision = bytes[18];
+    config.arpeggiator = bytes[19]; config.patternId = bytes[20];
+    for (std::size_t i = 0; i < config.layers.size(); ++i)
+    {
+        const auto* p = bytes + 21 + 8 * i;
+        auto& layer = config.layers[i];
+        layer.hits = p[0]; layer.offset = p[1]; layer.rate = p[2];
+        layer.feel = static_cast<synth::ArpFeel> (p[3]);
+        layer.fineSubdivision = p[4] < 128 ? p[4] : static_cast<int> (p[4]) - 256;
+        layer.octaves = p[5]; layer.order = static_cast<synth::ArpOrder> (p[6]); layer.gate = p[7];
+    }
+    config.swing = bytes[45]; config.hold = bytes[46]; config.sync = bytes[47];
+    config.freeBeatMs = readUint16 (bytes + 48);
+    config.audioEffects = bytes[50];
+    for (std::size_t i = 0; i < config.pads.size(); ++i)
+    {
+        const auto* p = bytes + 51 + 10 * i;
+        auto& pad = config.pads[i];
+        pad.effect = static_cast<synth::PerformanceEffect> (p[0]);
+        pad.x = readFloat (p + 1); pad.y = readFloat (p + 5); pad.hold = p[9];
+        if (! flag (p[9]))
+            return false;
+    }
+    return flag (bytes[0]) && flag (bytes[15]) && flag (bytes[16]) && flag (bytes[19])
+        && flag (bytes[46]) && flag (bytes[47]) && flag (bytes[50])
+        && synth::validPerformanceConfig (config);
 }
 
 float readFloat (const std::uint8_t* bytes)
@@ -127,6 +218,8 @@ std::vector<std::uint8_t> encodePluginState (const PluginState& state)
         || state.mpe.memberChannels > 15)
         throw std::invalid_argument (
             "The Solstice MPE layout is not valid.");
+    if (! synth::validPerformanceConfig (state.performanceConfig))
+        throw std::invalid_argument ("The Solstice performance settings are not valid.");
     const auto& document = state.document;
     if (document.source > PluginDocumentSource::Factory
         || ! validDigest (document.savedDigest)
@@ -143,7 +236,7 @@ std::vector<std::uint8_t> encodePluginState (const PluginState& state)
     std::vector<std::uint8_t> bytes;
     bytes.reserve (
         fixedHeaderSize + requestedSize + acceptedSize + documentHeaderSize
-        + document.path.size() + document.savedDigest.size());
+        + document.path.size() + document.savedDigest.size() + 2 + performanceSize);
     bytes.insert (bytes.end(), magic.begin(), magic.end());
     appendUint32 (bytes, stateFormatVersion);
     appendUint64 (bytes, requestedSize);
@@ -173,6 +266,8 @@ std::vector<std::uint8_t> encodePluginState (const PluginState& state)
     bytes.insert (
         bytes.end(),
         document.savedDigest.begin(), document.savedDigest.end());
+    appendUint16 (bytes, performanceSize);
+    appendPerformance (bytes, state.performanceConfig);
     return bytes;
 }
 
@@ -192,7 +287,7 @@ PluginStateDecode decodePluginState (
         || acceptedSize > maximumPresetBytes
         || fixedHeaderSize + requestedSize + acceptedSize > size)
         return corrupt ("The Solstice state length is not valid.");
-    if (version != 1 && version != stateFormatVersion)
+    if (version != 1 && version != 2 && version != stateFormatVersion)
         return unsupported (bytes, size, version);
     const auto presetsEnd = static_cast<std::size_t> (
         fixedHeaderSize + requestedSize + acceptedSize);
@@ -242,9 +337,15 @@ PluginStateDecode decodePluginState (
         || source > static_cast<std::uint8_t> (PluginDocumentSource::Factory)
         || (savedDigestSize != 0 && savedDigestSize != digestSize)
         || tail[6] != 0 || tail[7] != 0 || ! validScale (scale)
-        || size - presetsEnd
-               != documentHeaderSize + pathSize + savedDigestSize)
+        || size - presetsEnd < documentHeaderSize + pathSize + savedDigestSize)
         return corrupt ("The Solstice editor document is not valid.");
+    const auto documentEnd = presetsEnd + documentHeaderSize + pathSize + savedDigestSize;
+    if (version == 2 && documentEnd != size)
+        return corrupt ("The Solstice editor document is not valid.");
+    if (version == stateFormatVersion
+        && (size - documentEnd != 2 + performanceSize || readUint16 (bytes + documentEnd) != performanceSize
+            || ! readPerformance (bytes + documentEnd + 2, state.performanceConfig)))
+        return corrupt ("The Solstice performance settings are not valid.");
     const auto* const path = tail + documentHeaderSize;
     if (! validPathText (path, pathSize))
         return corrupt ("The Solstice editor document path is not valid UTF-8.");
