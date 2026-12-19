@@ -22,6 +22,7 @@ enum class TopBarView
     About,     // About Solstice over SYNTH, as in mock 20
     AppMenu,   // the app menu over SYNTH, as in mock 21
     TouchAppMenu, // the app menu with Touch Settings on a computer with a touch screen
+    UpdateAppMenu, // the desktop app menu of a release build with an update offer
     AudioMidi, // Audio and MIDI Settings over SYNTH, as in mock 22
     NewPreset, // the New preset chooser over an edited preset, as in mock 23
     PluginShell,        // the plug-in profile with Engine Ready, as in mock 60

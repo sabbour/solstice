@@ -10,15 +10,15 @@ Standalone Solstice finds updates while you work. You choose when to get and ins
 
 ### Find an update
 
-The installed build selects Stable or Dev. In either channel, Solstice checks in the background after the editor opens. The app menu also offers **Check for Updates**.
+The installed build selects Stable or Dev. In either channel, Solstice checks one time in the background, a short time after the editor opens. The app menu also offers **Check for Updates**.
 
-Stable offers a higher release version and ignores prereleases. Dev offers a newer build on the same line of development and ignores the installed commit. Neither channel offers a downgrade or changes channels. Local builds without a release channel do not check GitHub.
+Stable offers a higher release version and ignores prereleases. Dev offers a newer build on the same line of development and ignores the installed commit. Neither channel offers a downgrade or changes channels. Local builds without a release channel do not check GitHub and have no update rows in the app menu.
 
 ### Get an update
 
-The app menu shows an available update after a background check. It shows the channel and version, plus the full build commit for Dev. A manual check also reports no update or a check error. A background error does not open a dialog.
+After a check finds an update, the app menu shows **View Release** under **Check for Updates**. The row shows the offered version, with `Dev` before the version of a Dev build. The help of the row gives the channel, the version, the full build commit for Dev, the installer name, and its SHA-256 digest. Both rows are disabled while a check runs. A manual check shows a message with the update, no update, or the check error. A background check shows no message.
 
-**View Release** opens the official GitHub page after a fresh check. Solstice identifies the exact Windows x64 installer and its SHA-256 digest. The installer downloads through the browser at your request. Before you run it, compare its SHA-256 hash with the digest for the offered build.
+**View Release** checks GitHub again. If the release still offers the same installer, Solstice opens the official GitHub release page in the browser and shows a message with the exact Windows x64 installer name and its SHA-256 digest. If the release changed or the check failed, Solstice does not open the page. It shows the new release in the menu, or removes the offer, and tells you why. The installer downloads through the browser at your request. Before you run it, compare its SHA-256 hash with the digest for the offered build.
 
 ## Rules
 
