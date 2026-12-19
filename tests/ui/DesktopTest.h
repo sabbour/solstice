@@ -29,6 +29,9 @@ public:
 
     ~DesktopTestWindow() { content_.removeFromDesktop(); }
 
+    /** Brings the native window to the front. Call it on the JUCE message thread. */
+    void activate() { content_.toFront(true); }
+
 private:
     juce::Component& content_;
 
@@ -70,6 +73,8 @@ public:
     void toBehind(juce::ComponentPeer*) override {}
     bool isFocused() const override { return focused_; }
     void grabFocus() override {}
+    /** Changes whether the peer accepts keyboard focus. Call it on the JUCE message thread. */
+    void setFocused(bool focused) { focused_ = focused; }
     void repaint(const juce::Rectangle<int>&) override {}
     void performAnyPendingRepaintsNow() override {}
     void setAlpha(float) override {}
@@ -106,6 +111,22 @@ public:
     }
 
     juce::ComponentPeer* createNewPeer(int styleFlags, void*) override { return new TestPeer(*this, styleFlags, focused_); }
+
+    /**
+     * Changes whether the peer accepts focus and sends a loss when it becomes inactive.
+     * Returns false without a peer. Call it on the JUCE message thread.
+     */
+    bool setFocused(bool focused)
+    {
+        auto* peer = dynamic_cast<TestPeer*>(getPeer());
+        if (peer == nullptr)
+            return false;
+        if (focused_ && !focused)
+            peer->handleFocusLoss();
+        focused_ = focused;
+        peer->setFocused(focused);
+        return true;
+    }
 
     /** Sends one event at a point of the target. Returns false if the host has no peer. */
     bool send(juce::Component& target, juce::Point<float> point, bool down)
