@@ -176,7 +176,8 @@ void PresetProcessorAdapter::processBlock (
     };
     for (const auto event : midi)
     {
-        if (rawDawEventCount++ == maximumRawMidiEvents)
+        ++rawDawEventCount;
+        if (rawDawEventCount > maximumRawMidiEvents)
             break;
         if (event.numBytes <= 0 || event.numBytes > 3)
             continue;
@@ -198,8 +199,7 @@ void PresetProcessorAdapter::processBlock (
              ++index)
         {
             const auto& event = additional[index];
-            if (++rawLocalEventCount > maximumRawMidiEvents)
-                break;
+            ++rawLocalEventCount;
             if (event.size == 0 || event.size > event.bytes.size())
                 continue;
             appendBytes (
@@ -207,6 +207,12 @@ void PresetProcessorAdapter::processBlock (
                 0, true, localEvents_.data(), localEventCount);
         }
     }
+    const bool dawOverflow = rawDawEventCount > maximumRawMidiEvents;
+    const bool localOverflow = additional != nullptr && additionalCount > maximumRawMidiEvents;
+    if (dawOverflow)
+        dawEventCount = 0;
+    if (localOverflow)
+        localEventCount = 0;
 
     std::size_t position = 0;
     while (position < frameCount)
@@ -231,6 +237,22 @@ void PresetProcessorAdapter::processBlock (
                && localEvents_[localEnd].sampleOffset < chunkEnd)
             ++localEnd;
         std::size_t count = 0;
+        if (position == 0)
+        {
+            if (dawOverflow)
+            {
+                MidiEvent overflow;
+                overflow.type = MidiEvent::Type::MidiOverflow;
+                chunkEvents_[count++] = overflow;
+            }
+            if (localOverflow)
+            {
+                MidiEvent overflow;
+                overflow.type = MidiEvent::Type::MidiOverflow;
+                overflow.local = true;
+                chunkEvents_[count++] = overflow;
+            }
+        }
         std::size_t dawIndex = dawStart;
         std::size_t localIndex = localStart;
         while (dawIndex < dawEnd || localIndex < localEnd)

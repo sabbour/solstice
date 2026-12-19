@@ -3736,6 +3736,13 @@ void PresetProcessor::releaseModulationChannel (
 MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noexcept
 {
     auto annotated = event;
+    if (event.type == MidiEvent::Type::MidiOverflow)
+    {
+        for (auto& voice : noteModulation)
+            if (voice.active && voice.local == event.local)
+                voice = {};
+        return annotated;
+    }
     if (event.type == MidiEvent::Type::Reset)
     {
         noteModulation = {};
@@ -3764,9 +3771,11 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
         if (event.value < 0 || event.value > 16383)
             return annotated;
         const auto glide = static_cast<float> (event.value - 8192) / 8192.0F;
-        channelGlide[static_cast<std::size_t> (event.channel - 1)] = glide;
+        if (event.performanceSerial == 0)
+            channelGlide[static_cast<std::size_t> (event.channel - 1)] = glide;
         for (auto& voice : noteModulation)
-            if (voice.active && ! voice.release && voice.channel == event.channel)
+            if (voice.active && ! voice.release && voice.channel == event.channel
+                && (event.performanceSerial == 0 ? true : voice.serial == event.performanceSerial))
                 voice.glide = glide;
         return annotated;
     }
@@ -3774,9 +3783,11 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
     {
         if (event.controller != 74 || event.value < 0 || event.value > 127)
             return annotated;
-        channelSlide[static_cast<std::size_t> (event.channel - 1)] = event.value;
+        if (event.performanceSerial == 0)
+            channelSlide[static_cast<std::size_t> (event.channel - 1)] = event.value;
         for (auto& voice : noteModulation)
-            if (voice.active && ! voice.release && voice.channel == event.channel)
+            if (voice.active && ! voice.release && voice.channel == event.channel
+                && (event.performanceSerial == 0 ? true : voice.serial == event.performanceSerial))
             {
                 if (voice.slideOriginPending)
                     voice.slideOrigin = event.value;
@@ -3790,19 +3801,35 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
         if (event.value < 0 || event.value > 127)
             return annotated;
         const auto press = static_cast<float> (event.value) / 127.0F;
-        channelPress[static_cast<std::size_t> (event.channel - 1)] = press;
+        if (event.performanceSerial == 0)
+            channelPress[static_cast<std::size_t> (event.channel - 1)] = press;
         for (auto& voice : noteModulation)
-            if (voice.active && ! voice.release && voice.channel == event.channel)
+            if (voice.active && ! voice.release && voice.channel == event.channel
+                && (event.performanceSerial == 0 ? true : voice.serial == event.performanceSerial))
                 voice.press = press;
         return annotated;
     }
     if (event.type == MidiEvent::Type::AllNotesOff)
     {
+        if (event.performanceSerial != 0)
+        {
+            for (auto& voice : noteModulation)
+                if (voice.active && voice.serial == event.performanceSerial)
+                    voice.release = true;
+            return annotated;
+        }
         releaseModulationChannel (event.channel, false);
         return annotated;
     }
     if (event.type == MidiEvent::Type::AllSoundOff)
     {
+        if (event.performanceSerial != 0)
+        {
+            for (auto& voice : noteModulation)
+                if (voice.active && voice.serial == event.performanceSerial)
+                    voice = {};
+            return annotated;
+        }
         releaseModulationChannel (event.channel, true);
         return annotated;
     }
@@ -3817,7 +3844,8 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
         for (auto& voice : noteModulation)
         {
             if (! voice.active || voice.release || voice.channel != event.channel
-                || voice.note != event.note || voice.local != event.local)
+                || voice.note != event.note || voice.local != event.local
+                || (event.performanceSerial != 0 && voice.serial != event.performanceSerial))
                 continue;
             voice.release = true;
             voice.lift = static_cast<float> (event.velocity) / 127.0F;
@@ -3849,7 +3877,7 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
     auto selected = noteModulation.end();
     for (auto voice = noteModulation.begin(); voice != noteModulation.end(); ++voice)
     {
-        if (voice->active && ! voice->release && voice->channel == event.channel
+        if (event.performanceSerial == 0 && voice->active && ! voice->release && voice->channel == event.channel
             && voice->note == event.note && voice->local == event.local)
         {
             selected = voice;
@@ -3880,7 +3908,8 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
     selected->note = event.note;
     selected->local = event.local;
     selected->stream = event.stream;
-    selected->serial = ++nextModulationSerial;
+    selected->serial = event.performanceSerial != 0 ? event.performanceSerial : ++nextModulationSerial;
+    nextModulationSerial = std::max (nextModulationSerial, selected->serial);
     selected->strike = static_cast<float> (event.velocity) / 127.0F;
     selected->glide =
         channelGlide[static_cast<std::size_t> (event.channel - 1)];
@@ -4381,6 +4410,8 @@ void PresetProcessor::adoptVoicesFrom (PresetProcessor& previous) noexcept
 {
     if (&previous == this || previous.rate != rate)
         return;
+    midiTransformer.adoptFrom (previous.midiTransformer);
+    performanceFrame = previous.performanceFrame;
     std::array<const SourceProcessor*, 6> peers {};
     for (std::size_t i = 0; i < sources.size(); ++i)
         if (previous.sourceActive (i))
@@ -4458,6 +4489,7 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
     if (! std::isfinite (sampleRate) || sampleRate < 1.0 || sampleRate > 384000.0)
         sampleRate = 48000.0;
     rate = sampleRate;
+    midiTransformer.beginBlock (rate, 120.0, {}, 0);
     if (preset.noteSources)
     {
         keytracking = preset.noteSources->keytracking;
@@ -4904,6 +4936,8 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
 
 void PresetProcessor::reset() noexcept
 {
+    midiTransformer.reset();
+    performanceFrame = 0;
     for (auto& source : sources)
         source.reset();
     filterVoiceSerials = {};
@@ -4928,6 +4962,11 @@ void PresetProcessor::reset() noexcept
     lastTempoBpm = 120.0;
 }
 
+bool PresetProcessor::performanceLimitReached() const noexcept
+{
+    return midiTransformer.limitReached();
+}
+
 void PresetProcessor::processBlock (StereoBlock& output, const MidiEvent* events,
                                     std::size_t eventCount,
                                     std::size_t frameCount) noexcept
@@ -4941,6 +4980,32 @@ void PresetProcessor::processBlock (
     const PerformanceSnapshot& performance) noexcept
 {
     frameCount = std::min (frameCount, StereoBlock::frames);
+    const auto processMidi = [&] (const MidiEvent& event)
+    {
+        const auto annotated = annotateModulationEvent (event);
+        if (annotated.type == MidiEvent::Type::Reset)
+        {
+            filterVoiceSerials = {};
+            lastSlide = 0.0F;
+            for (auto& lanes : filters)
+                for (auto& lane : lanes)
+                    if (lane)
+                        lane->reset();
+            effects->reset();
+        }
+        const bool routedAttack = annotated.type == MidiEvent::Type::NoteOn
+            && annotated.velocity > 0
+            && std::all_of (outputModulation.bases.begin(), outputModulation.bases.end(),
+                            [] (float gain) { return gain == 0.0F; })
+            && std::any_of (outputModulation.routed.begin(), outputModulation.routed.end(),
+                            [] (bool routed) { return routed; });
+        const bool hasRoutes = std::any_of (outputModulation.routed.begin(), outputModulation.routed.end(),
+                                            [] (bool routed) { return routed; });
+        for (std::size_t i = 0; i < sources.size(); ++i)
+            if (sourceActive (i))
+                sources[i].processPresetEvent (annotated, hasRoutes, routedAttack);
+    };
+    midiTransformer.beginBlock (rate, performance.tempoBpm, performance.config, performanceFrame, processMidi);
     const std::array<float, 5> performanceValues {
         std::isfinite (performance.macro1)
             ? std::clamp (performance.macro1, 0.0F, 1.0F) : 0.0F,
@@ -5075,27 +5140,10 @@ void PresetProcessor::processBlock (
     {
         while (events != nullptr && eventIndex < eventCount && events[eventIndex].sampleOffset <= frame)
         {
-            const auto annotated = annotateModulationEvent (events[eventIndex]);
-            if (annotated.type == MidiEvent::Type::Reset)
-            {
-                filterVoiceSerials = {};
-                lastSlide = 0.0F;
-                for (auto& lanes : filters)
-                    for (auto& lane : lanes)
-                        if (lane)
-                            lane->reset();
-                effects->reset();
-            }
-            const bool routedAttack = annotated.type == MidiEvent::Type::NoteOn
-                && annotated.velocity > 0 && hasRoutes
-                && std::all_of (outputModulation.bases.begin(),
-                                outputModulation.bases.end(),
-                                [] (float gain) { return gain == 0.0F; });
-            for (std::size_t i = 0; i < sourceCount; ++i)
-                sources[activeSources[i]].processPresetEvent (
-                    annotated, hasRoutes, routedAttack);
+            midiTransformer.input (events[eventIndex], processMidi);
             ++eventIndex;
         }
+        midiTransformer.frame (performanceFrame + frame, processMidi);
         for (auto& voice : noteModulation)
             voice.slideOriginPending = false;
         const auto noteValues = modulationFrames (performance);
@@ -5531,5 +5579,6 @@ void PresetProcessor::processBlock (
         output.left[frame] *= outputGain;
         output.right[frame] *= outputGain;
     }
+    performanceFrame += frameCount;
 }
 } // namespace solstice::synth

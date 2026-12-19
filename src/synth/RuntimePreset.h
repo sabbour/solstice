@@ -2,6 +2,7 @@
 
 #include "EffectRack.h"
 #include "FilterProcessor.h"
+#include "MidiTransformer.h"
 #include "Modulation.h"
 #include "SourceProcessor.h"
 
@@ -127,8 +128,8 @@ struct RuntimePreset
 };
 
 /**
- * Six normalized values for live performance controls.
- * The audio thread reads one copied snapshot at block entry. The value owns no state.
+ * Live performance controls and one copied note configuration.
+ * The audio thread reads the snapshot at block entry. The value owns no state.
  */
 struct PerformanceSnapshot
 {
@@ -141,6 +142,7 @@ struct PerformanceSnapshot
     float master = 1.0F;
     bool masterEnabled = false;
     double tempoBpm = 120.0;
+    PerformanceConfig config;
 };
 
 /** Identifies a compile error. Any thread can copy this value without failure. */
@@ -258,6 +260,9 @@ public:
     // takes the effect state and tails. Previous must stop and is left in a valid state.
     // A different sample rate takes nothing. It cannot fail or allocate.
     void adoptVoicesFrom (PresetProcessor& previous) noexcept;
+
+    // Audio thread. Reports a refused key or MIDI batch since reset. It cannot fail.
+    [[nodiscard]] bool performanceLimitReached() const noexcept;
 
 private:
     bool sourceActive (std::size_t source) const noexcept;
@@ -398,5 +403,7 @@ private:
     double lastTempoBpm = 120.0;
     MpeTransferCurves mpeCurves;
     bool mpeSlideRelative = true;
+    MidiTransformer midiTransformer;
+    std::uint64_t performanceFrame = 0;
 };
 } // namespace solstice::synth

@@ -128,6 +128,7 @@ An invalid setting or unsupported edit identifies the affected control, route or
 | Phase | Issue | Design | What it adds |
 | --- | --- | --- | --- |
 | Native performance | [#237](https://github.com/sabbour/solstice/issues/237) | [Performance layers](../design/performance-layers.md) | Shared note timing, live macro routes, stereo effects and comparison fixtures. |
+| Native note scheduling | [#379](https://github.com/sabbour/solstice/issues/379) | [Slice A](../design/performance-layers.md#slice-a-note-schedule) | Smart Chords and three independent arpeggiator clocks in the shared synth processor. |
 
 ## Related documents
 

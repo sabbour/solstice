@@ -1,6 +1,7 @@
 #include "Modulation.h"
 #include "Biquad.h"
 #include "ExpressionBend.h"
+#include "PerformanceConfig.h"
 
 #include <algorithm>
 #include <cmath>
@@ -48,13 +49,10 @@ double syncedEnvelopeSeconds (const double raw, const double requestedTempo) noe
 
 double modulationSyncBeats (const double raw) noexcept
 {
-    static constexpr std::array<double, 17> beats {
-        1.0 / 128.0, 1.0 / 96.0, 1.0 / 64.0, 1.0 / 48.0, 1.0 / 32.0,
-        1.0 / 24.0, 1.0 / 16.0, 1.0 / 12.0, 1.0 / 8.0, 1.0 / 6.0,
-        1.0 / 4.0, 1.0 / 3.0, 1.0 / 2.0, 2.0 / 3.0, 1.0, 1.5, 2.0};
     const auto value = detail::isFinite (raw) ? std::clamp (raw, 0.0, 1.0) : 0.0;
-    return beats[static_cast<std::size_t> (
-        std::round (value * static_cast<double> (beats.size() - 1)))];
+    const auto& division = performanceDivisions[static_cast<std::size_t> (
+        std::round (value * static_cast<double> (performanceDivisions.size() - 1)))];
+    return static_cast<double> (division.numerator) / division.denominator;
 }
 
 float VoiceEnvelope::next (const EnvelopeSettings& settings, double rate, bool released) noexcept
