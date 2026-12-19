@@ -31,7 +31,10 @@ namespace solstice::app {
 class PrismController final : private juce::Timer
 {
 public:
-    /** Construction performs no I/O. An empty cache root makes each import fail with an error in the panel. */
+    /**
+     * Construction performs no I/O. With an empty cache root, the panel shows an
+     * error for each import or reopen, and the controller does no file work.
+     */
     PrismController(ui::AppShell& shell, std::filesystem::path cacheRoot);
     ~PrismController() override;
 
@@ -51,6 +54,7 @@ private:
     void timerCallback() override;
     void startImport(const std::filesystem::path& path);
     void startReopen(const juce::String& sourceId, const juce::String& name);
+    bool refuseWithoutCache();
     void listCachedSources();
     void apply(PrismLocalImportResult result);
     void remember(const PrismLocalSource& source, bool front);

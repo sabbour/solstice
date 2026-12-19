@@ -10,6 +10,7 @@ namespace {
 
 constexpr int kDrainIntervalMs = 33;
 constexpr std::size_t kDrainLimit = 8;
+const juce::String kNoCacheError { "PRISM cannot find the LocalAppData folder, so it cannot store sources." };
 
 juce::String fromUtf8(const std::string& text)
 {
@@ -109,7 +110,7 @@ void PrismController::act(const ui::PrismAction& action)
 
 void PrismController::startImport(const std::filesystem::path& path)
 {
-    if (activeJob_ != 0)
+    if (activeJob_ != 0 || refuseWithoutCache())
         return;
     activeJob_ = importer_.import(path);
     model_.state = ui::PrismImportState::Importing;
@@ -121,7 +122,7 @@ void PrismController::startImport(const std::filesystem::path& path)
 
 void PrismController::startReopen(const juce::String& sourceId, const juce::String& name)
 {
-    if (activeJob_ != 0)
+    if (activeJob_ != 0 || refuseWithoutCache())
         return;
     activeJob_ = importer_.reopen(sourceId.toStdString());
     model_.state = ui::PrismImportState::Importing;
@@ -129,6 +130,18 @@ void PrismController::startReopen(const juce::String& sourceId, const juce::Stri
     model_.error.clear();
     publish();
     startTimer(kDrainIntervalMs);
+}
+
+// An empty root would make the cache paths relative to the working folder.
+bool PrismController::refuseWithoutCache()
+{
+    if (!cache_.root().empty())
+        return false;
+    model_.state = ui::PrismImportState::Failed;
+    model_.activity.clear();
+    model_.error = kNoCacheError;
+    publish();
+    return true;
 }
 
 void PrismController::listCachedSources()
