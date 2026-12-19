@@ -54,6 +54,7 @@ public:
         return {};
     }
     solstice::synth::PerformanceConfig performanceConfig() const override { return performance; }
+    solstice::synth::PerformanceActivity performanceActivity() const override { return activity; }
     editor::CommitResult pianoGesture(
         const ui::PianoGestureAction& action) override
     {
@@ -75,6 +76,7 @@ public:
     std::vector<ui::PianoGestureAction> gestures;
     editor::EngineFeedback feedbackValue;
     solstice::synth::PerformanceConfig performance;
+    solstice::synth::PerformanceActivity activity;
     int performanceWrites { 0 };
     bool ready { false };
 };
@@ -555,4 +557,41 @@ TEST_CASE("Performance settings convert to the view and back without loss")
     CHECK(model.playableScales[1]);
     CHECK_FALSE(model.playableScales[2]);
     CHECK(model.patternLayers[0].hits == 24);
+}
+
+TEST_CASE("PERFORM draws the engine steps, the generated notes, and the held keys from engine feedback")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    RecordingEngine engine;
+    engine.ready = true;
+    engine.activity.steps = { 7, -1, -1 };
+    engine.activity.notes[1] = 1U; // pitch 64
+    auto& held = engine.feedbackValue.notes[0];
+    held.sourceId[0] = 'p';
+    held.note = 57;
+    held.strikeVelocity = 96;
+    held.active = true;
+    engine.feedbackValue.noteCount = 1;
+
+    editor::EditorController controller(engine, {});
+    editor::EditorView view;
+    view.shell().setBounds(0, 0, ui::tokens::canvas::width, ui::tokens::canvas::height);
+    controller.attach(view);
+    controller.showPerform();
+    pumpMessages();
+
+    // The view keeps no clock. It shows the last engine report until the next report.
+    const auto& playback = view.perform().playback();
+    CHECK(playback.steps[0] == 7);
+    CHECK(playback.steps[1] == -1);
+    CHECK(playback.generated.test(64));
+    CHECK(playback.generated.count() == 1);
+    REQUIRE(playback.held.size() == 1);
+    CHECK(playback.held[0] == 57);
+
+    engine.activity = {};
+    pumpMessages();
+    CHECK(view.perform().playback().steps[0] == -1);
+    CHECK(view.perform().playback().generated.none());
+    controller.detach();
 }

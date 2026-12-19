@@ -407,6 +407,8 @@ public:
      * message thread calls it. It cannot fail.
      */
     [[nodiscard]] std::optional<host::LiveOutputSnapshot> outputSnapshot();
+    /** Message thread. Returns the native note tool activity, or the idle value without live audio. */
+    [[nodiscard]] synth::PerformanceActivity performanceActivity() const;
     /**
      * Records synthetic external MIDI through the LiveAudio input path.
      * The call runs on the message thread. Allocation can throw an exception.

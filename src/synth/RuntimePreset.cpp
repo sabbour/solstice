@@ -5289,6 +5289,11 @@ void PresetProcessor::reset() noexcept
     lastTempoBpm = 120.0;
 }
 
+void PresetProcessor::performanceActivity (PerformanceActivity& out) const noexcept
+{
+    midiTransformer.activity (out);
+}
+
 bool PresetProcessor::performanceLimitReached() const noexcept
 {
     return midiTransformer.limitReached();

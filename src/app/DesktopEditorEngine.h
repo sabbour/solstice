@@ -39,6 +39,7 @@ public:
         solstice::editor::GestureEdge edge) override;
     solstice::editor::CommitResult setPerformanceConfig(const synth::PerformanceConfig& config) override;
     synth::PerformanceConfig performanceConfig() const override { return performanceConfig_; }
+    synth::PerformanceActivity performanceActivity() const override { return host_.performanceActivity(); }
     solstice::editor::CommitResult pianoGesture(
         const ui::PianoGestureAction& action) override;
     void resetNotes() override;

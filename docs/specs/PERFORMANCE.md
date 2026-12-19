@@ -20,6 +20,8 @@ Keep the three macro faders and their X/Y pad beside the performance controls. P
 
 In Solstice, a separate disclosure button collapses the Arpeggiator to its header, preset name and activity indicator. Expand it to restore the selected layer and its controls. Collapsing the view never stops a pattern. The reference header arrow has a hardware assignment label.
 
+The view shows what the instrument plays, from the engine and not from a clock of its own. The ring outlines the current step of each running layer. The piano marks each note that Smart Chords or the Arpeggiator sounds, when it sounds, so a strummed tone lights at its own time. A short bar marks the scale degree of each held key. The collapsed Arpeggiator shows `Playing` while a layer runs. These marks jump to each new report and do not fade.
+
 Tab and Shift+Tab move focus in reading order. Space toggles a switch. Arrow keys select a layer, step a fader or move a pad on its two axes. Enter opens a selector and accepts a highlighted choice. Escape cancels the choice. A collapsed group skips hidden controls and returns focus to its disclosure button. Announce the control name, layer or slot, value and state. For example, announce `Layer 2 Hits, 0, silent` and `Reverb Hold, off`. Show selected tabs with an underline and text. Show values without relying on color.
 
 Both editors read one `PerformanceConfig`. Its `SmartChordConfig` describes the scale and chord shapes. Three `ArpLayer` values describe the patterns. Swing and Hold apply to all three layers. Four effect assignments keep separate pad values and Hold switches. Switching tabs or views changes no performance value.

@@ -17,6 +17,8 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <array>
+#include <bitset>
+#include <vector>
 #include <functional>
 #include <variant>
 
@@ -123,6 +125,20 @@ struct ShowSeaboard
 {
 };
 
+/**
+ * What the engine plays now. The owner copies it from engine feedback on the message thread. A step is -1 while a
+ * layer plays nothing. Generated notes are the pitches that the note tools sound now. Held notes are the keys that
+ * the player holds. Any thread can copy it.
+ */
+struct PerformancePlayback
+{
+    std::array<int, performanceLayerCount> steps { -1, -1, -1 };
+    std::bitset<128> generated;
+    std::vector<int> held;
+};
+
+bool operator==(const PerformancePlayback& a, const PerformancePlayback& b) noexcept;
+
 using PerformancePanelAction = std::variant<PerformanceSettingsChange, MacroAction, ShowSeaboard>;
 using PerformancePanelCallback = std::function<void(const PerformancePanelAction&)>;
 
@@ -155,6 +171,9 @@ public:
     void setLiveMacros(const LiveMacros& live);
     /** Shows the notes that sound. */
     void setPianoFeedback(std::vector<PianoNoteFeedback> feedback);
+    /** Shows the engine playback: the step of each layer, the generated notes, and the held degrees. */
+    void setPlayback(const PerformancePlayback& playback);
+    const PerformancePlayback& playback() const noexcept { return playback_; }
 
     /** The view state. Each setter changes no performance value. */
     void selectLayer(int layer);
@@ -182,6 +201,8 @@ public:
     Toggle& power(int module) noexcept; // 0 Smart Chords, 1 Arpeggiator, 2 Audio Effects
     VerticalSlider& shape(int degree) noexcept;
     juce::Component& ring() noexcept;
+    /** Returns the notes that the piano marks now. */
+    std::vector<int> pianoHighlights() const;
 
     void paint(juce::Graphics&) override;
     void paintOverChildren(juce::Graphics&) override;
@@ -200,6 +221,7 @@ private:
     bool collapsed_ { false };
     bool single_ { false };
     int selectedEffect_ { 0 };
+    PerformancePlayback playback_;
     std::unique_ptr<Parts> parts_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PerformancePanel)

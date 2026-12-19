@@ -1093,6 +1093,11 @@ host::HostMidiFeedbackSnapshot HostService::feedback() const
         : liveAudio_->feedback();
 }
 
+synth::PerformanceActivity HostService::performanceActivity() const
+{
+    return liveAudio_ != nullptr ? liveAudio_->performanceActivity() : synth::PerformanceActivity {};
+}
+
 std::optional<host::LiveOutputSnapshot> HostService::outputSnapshot()
 {
     if (outputStep_)

@@ -52,6 +52,8 @@ public:
     void adoptFrom (const MidiTransformer& previous) noexcept;
     // Audio thread. Returns whether a key or batch was refused since reset.
     [[nodiscard]] bool limitReached() const noexcept { return limit; }
+    // Audio thread. Copies the newest step of each layer and the pitches that sound now, without allocation.
+    void activity (PerformanceActivity& out) const noexcept;
 
 private:
     struct Gesture

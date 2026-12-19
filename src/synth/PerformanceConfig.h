@@ -3,6 +3,7 @@
 #include <array>
 #include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <cmath>
 
 namespace solstice::synth
@@ -101,6 +102,52 @@ struct PerformanceConfig
 [[nodiscard]] BeatDivision performanceDivision (const ArpLayer& layer) noexcept;
 /** Any thread. Returns true when the copied setting is identical. */
 [[nodiscard]] bool samePerformanceConfig (const PerformanceConfig& a, const PerformanceConfig& b) noexcept;
+
+/**
+ * What the note tools play now, for the editor display. The caller owns it. Any thread can copy it without failure.
+ * A step is the position 0 to 23 of the newest running clock of a layer, or -1 while the layer plays nothing.
+ * The note mask has one bit for each MIDI pitch that a scheduled tone sounds now.
+ */
+struct PerformanceActivity
+{
+    std::array<int, 3> steps {{-1, -1, -1}};
+    std::array<std::uint64_t, 2> notes {};
+};
+
+/**
+ * One audio writer and any number of readers. The owner keeps it alive through callbacks. Each call copies three
+ * words without allocation or locks. A read between two writes can mix the steps of one block with the notes of the
+ * next, which a display can accept.
+ */
+class PerformanceActivityBuffer
+{
+public:
+    /** Audio thread. Stores the latest activity. */
+    void publish (const PerformanceActivity& activity) noexcept
+    {
+        std::uint64_t packed = 0;
+        for (std::size_t layer = 0; layer < activity.steps.size(); ++layer)
+            packed |= static_cast<std::uint64_t> ((activity.steps[layer] + 1) & 0xff) << (layer * 8);
+        words_[0].store (packed, std::memory_order_relaxed);
+        words_[1].store (activity.notes[0], std::memory_order_relaxed);
+        words_[2].store (activity.notes[1], std::memory_order_release);
+    }
+
+    /** Any thread. Copies the latest activity, or the idle value before the first publish. */
+    [[nodiscard]] PerformanceActivity read() const noexcept
+    {
+        PerformanceActivity result;
+        result.notes[1] = words_[2].load (std::memory_order_acquire);
+        result.notes[0] = words_[1].load (std::memory_order_relaxed);
+        const auto packed = words_[0].load (std::memory_order_relaxed);
+        for (std::size_t layer = 0; layer < result.steps.size(); ++layer)
+            result.steps[layer] = static_cast<int> ((packed >> (layer * 8)) & 0xff) - 1;
+        return result;
+    }
+
+private:
+    std::array<std::atomic<std::uint64_t>, 3> words_ {};
+};
 
 /**
  * Fixed snapshots for one control writer and one audio reader. The owner keeps it alive through callbacks.

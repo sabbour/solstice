@@ -326,6 +326,11 @@ public:
 
     bool nativeMidi() const noexcept override { return true; }
 
+    void performanceActivity (synth::PerformanceActivity& out) const noexcept override
+    {
+        processor->performanceActivity (out);
+    }
+
     void processBlockWithLocal (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi,
         const synth::AdditionalMidiEvent* local, const std::size_t count) noexcept override
     {
