@@ -183,10 +183,14 @@ struct SourceProcessorConfig
     std::uint32_t noiseSeedSalt = 0; // Separates Noise streams from different source slots.
     bool pitchKeytracking = true; // False uses middle C or the sample region root note.
     float wavetableSymmetry = 0.0F; // Phase warp (-1 to 1).
-    int wavetableUnison = 1; // Oscillators per note (1 to 10).
+    int wavetableUnison = 1; // Playback oscillators per note (1 to 5).
     float normalizedUnison = 0.0F; // Apply modulation before rounding the stored value to voices.
-    float wavetableDetune = 0.1F; // From no detune to 45 cents from center (0 to 1).
+    float wavetableDetune = 0.1F; // Up to 85 cents between adjacent playback oscillators.
     float wavetableStereoSpread = 0.0F; // From mono to full stereo spread (0 to 1).
+    std::array<int, 2> fmModulators {}; // Zero is None. Other values select source slots 1 to 6.
+    std::array<float, 2> fmAmounts {}; // Per-source phase modulation depth (0 to 1).
+    std::size_t ringModSource = 0; // Zero-based source slot that supplies the ring carrier.
+    float ringModAmount = 0.0F; // Ring modulation depth (0 to 1).
     float grainStartRandomDepth = 0.0F; // Start position variation (0 to 1).
     float granularSamplerIndex = 0.0F; // Normalized region index (0 to 1).
     bool mpeSlideRelative = true;
@@ -270,6 +274,7 @@ struct SourceVoiceFrame
     std::uint64_t serial = 0;
     int note = 60;
     float left = 0.0F, right = 0.0F;
+    float fmLeft = 0.0F, fmRight = 0.0F;
     float cutoffOffset = 0.0F;
     float resonanceOffset = 0.0F;
     float driveOffset = 0.0F;
@@ -283,6 +288,7 @@ struct SourceVoiceFrame
     std::array<float, 2> cutoffOffsets {};
     float slide = 0.0F;
     std::array<float, 3> outputGains {};
+    float ringModAmount = 0.0F;
     std::array<float, 5> sourceSendOffsets {};
     std::array<float, 3> filter1SendOffsets {};
 };
@@ -411,7 +417,9 @@ private:
     // The result owns its values. This call cannot allocate or fail.
     [[nodiscard]] std::array<SourceVoiceFrame, mpeVoiceCount> renderPresetFrame (
         const SourceOutputModulation& modulation, bool hasRoutes,
-        const std::array<VoiceModulationFrame, mpeVoiceCount>& noteValues) noexcept;
+        const std::array<VoiceModulationFrame, mpeVoiceCount>& noteValues,
+        const std::array<
+            const std::array<SourceVoiceFrame, mpeVoiceCount>*, 2>& fmSources) noexcept;
 
     // Audio thread. Takes the held notes of a previous processor after a settings change.
     // same is the previous processor of this source, or null if it was silent. peers are the

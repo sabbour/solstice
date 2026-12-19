@@ -203,7 +203,8 @@ enum class RuntimeModulationDestination
     GranularStartRandom,
     GranularStereoWidth,
     GranularSamplerIndex,
-    GranularDirection
+    GranularDirection,
+    SourceRingModAmount
 };
 
 /** Identifies one fixed modulation lane for runtime dependency ordering. */

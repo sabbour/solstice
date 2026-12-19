@@ -103,6 +103,7 @@ struct RuntimePreset
     std::array<std::array<float, 3>, 2> filterSends {};
     std::array<std::array<float, 3>, 2> filterSendValues {};
     std::array<float, 2> filterInputGains {};
+    std::array<float, 5> ringModSends {};
     FilterRouting filterRouting = FilterRouting::Parallel;
     std::array<float, 3> outputGains {};
     std::array<float, 3> outputValues {};
@@ -330,6 +331,11 @@ private:
     std::array<StereoBlock, 3> outputBuses;
     std::array<std::array<float, 5>, 6> sourceSends {};
     std::array<std::array<float, 5>, 6> sourceSendValues {};
+    std::array<std::array<int, 2>, 6> sourceFmModulators {};
+    std::array<std::size_t, 6> ringModSources {};
+    std::array<float, 5> ringModSends {};
+    std::array<std::size_t, 6> sourceRenderOrder {};
+    std::size_t sourceRenderCount = 0;
     std::array<std::array<float, 3>, 2> filterSends;
     std::array<std::array<float, 3>, 2> filterSendValues;
     std::array<float, 2> filterInputGains;
