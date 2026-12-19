@@ -8,6 +8,8 @@ add_library(solstice_app STATIC
     HostService.cpp
     MainWindowSetup.cpp
     OnboardingState.cpp
+    PrismCache.cpp
+    PrismJobRunner.cpp
     SetupService.cpp
     SoundpackController.cpp)
 target_include_directories(solstice_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
