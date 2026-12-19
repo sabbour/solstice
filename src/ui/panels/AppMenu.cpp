@@ -18,13 +18,14 @@ struct RowSpec
     bool engine { false };
 };
 
-constexpr std::array<RowSpec, 9> rowSpecs { {
+constexpr std::array<RowSpec, 10> rowSpecs { {
     { AppMenuCommand::Open, "Open\xe2\x80\xa6", Icon::Folder, false, "menu.open" },
     { AppMenuCommand::AudioMidiSettings, "Audio and MIDI Settings\xe2\x80\xa6", Icon::Settings, false, "menu.audio-midi" },
     { AppMenuCommand::RoliSetup, "ROLI Setup", Icon::Settings, false, "menu.roli-setup" },
     { AppMenuCommand::SolsticeEngine, "Solstice Engine", Icon::Check, false, "menu.engine-solstice", true },
     { AppMenuCommand::Vst3Engine, "VST3 Engine", Icon::Check, false, "menu.engine-vst3", true },
     { AppMenuCommand::SelectVst3, "Select VST3\xe2\x80\xa6", Icon::Import, false, "menu.select-vst3" },
+    { AppMenuCommand::TouchSettings, "Touch Settings", Icon::Settings, true, "menu.touch-settings" },
     { AppMenuCommand::Manual, "Manual", Icon::Book, true, "menu.manual" },
     { AppMenuCommand::Support, "Support", Icon::Information, true, "menu.support" },
     { AppMenuCommand::About, "About Solstice", Icon::Information, false, "menu.about" },
@@ -183,6 +184,8 @@ void AppMenu::setModel(AppMenuModel model)
         row(command).setVisible(engines);
     row(AppMenuCommand::SolsticeEngine).setToggleState(model.engine == AppMenuEngine::Solstice, juce::dontSendNotification);
     row(AppMenuCommand::Vst3Engine).setToggleState(model.engine == AppMenuEngine::Vst3, juce::dontSendNotification);
+    touchSettings_ = model.touchSettings;
+    row(AppMenuCommand::TouchSettings).setVisible(touchSettings_);
     resized();
     repaint();
 }
@@ -217,9 +220,9 @@ juce::Button& AppMenu::row(AppMenuCommand command) noexcept
 juce::Rectangle<int> AppMenu::cardBounds() const
 {
     const auto& menu = tokens::canvas::appMenu;
-    // The plug-in omits ROLI Setup and the three engine rows.
-    const auto hidden = profile_ == ShellProfile::Desktop ? 0 : 4;
-    return { getWidth() - rightMargin - menu.width, menu.y, menu.width, menu.height - hidden * tokens::canvas::appMenuRowHeight };
+    // The plug-in omits ROLI Setup and the three engine rows. The token height has no Touch Settings row.
+    const auto rows = (touchSettings_ ? 1 : 0) - (profile_ == ShellProfile::Desktop ? 0 : 4);
+    return { getWidth() - rightMargin - menu.width, menu.y, menu.width, menu.height + rows * tokens::canvas::appMenuRowHeight };
 }
 
 void AppMenu::paint(juce::Graphics& graphics)

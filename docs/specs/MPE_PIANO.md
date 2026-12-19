@@ -42,6 +42,8 @@ Slide sends the vertical position as CC 74, from 0 at the lower ribbon to 127 at
 
 Press follows the pressure of each finger from 0 to 127. If the device supplies contact area instead of pressure, a larger contact gives more Press. Without either measurement, Press rises from 0 to 127 over the first 250 ms of the hold. A release ends the original note. Lift uses the speed over the last 80 ms, from 0 at rest to 127 at four keywave widths per second.
 
+Windows 11 uses three- and four-finger touches for its own gestures, such as a swipe to switch apps or desktops. While the Windows setting `Three and four-finger touch gestures` is on, Windows keeps these touches, and [an app cannot receive them](https://learn.microsoft.com/en-us/troubleshoot/windows/win32/finger3or4-touch-interaction-no-longer-works). Thus a three- or four-note chord on the Seaboard Block can switch the window and end the chord. Windows gives an app no way to keep these touches for one window, so Solstice cannot suppress the gestures on the playing surface. The Windows-wide setting stays under the control of the player. The help of the Seaboard Block and of the `SEABOARD` tab tells the player to go to **Settings > Bluetooth & devices > Touch** and turn off `Three and four-finger touch gestures`. The touch screen stays on. When Windows reports a touch screen, the app menu has `Touch Settings`. A click on it opens that Settings page through `ms-settings:devices-touch`. Solstice opens the page only after this click, in the standalone app and in Solstice VST3.
+
 ### See gestures on the keys
 
 Both surfaces show the notes that the engine accepts. A physical Seaboard, another MPE controller and on-screen input use the same [gesture colors](../../DESIGN.md#semantic-colors). Separate marks distinguish two voices on one pitch. The Keytracking Piano keeps its velocity bar, pressure fill, bend line, Slide diamond and Lift arrow.
@@ -74,6 +76,7 @@ These results apply in standalone Solstice and Solstice VST3:
 6. With one member, a second contact stays silent through the first release. A fresh touch reuses the free member. This works in both zones and with the member occupied by a MIDI instrument.
 7. Cancel one of two touches. The other note continues. Start a new pair for each interruption: focus loss, page change, octave change and VST3 window close. Each interruption ends both local notes once and leaves a held external note active.
 8. A short tap shows Strike and Lift. After 200 ms the piano release mark disappears, and after 900 ms the Seaboard ripple has faded out. A new Strike on the same key remains visible. With steady input and no active bloom or ripple, the surface requests zero repaints.
+9. On a computer with a touch screen, open the app menu. `Touch Settings` shows, and its help gives the Windows Settings path. Click it. Windows Settings opens the Touch page, and no Windows setting changes. On a computer without a touch screen, the menu has no `Touch Settings`.
 
 ## Delivery
 

@@ -63,7 +63,7 @@ The Keytracking piano explains each MPE gesture and how to produce it on screen.
 | Slide | Move up or down along the key to change Slide for that note. |
 | Lift | Release the key to end the note. The pointer speed just before release sets the lift strength. |
 
-The piano Help topic also explains the **Space** keyboard action and its fixed values in plain language. It tells you that the preset determines which sound changes the gestures produce. The [MPE piano spec](MPE_PIANO.md) owns the gestures and their messages.
+The piano Help topic also explains the **Space** keyboard action and its fixed values in plain language. It tells you that the preset determines which sound changes the gestures produce. The [MPE piano spec](MPE_PIANO.md) owns the gestures and their messages. The Seaboard Block help also tells you how to turn off the Windows three- and four-finger touch gestures, so that Windows does not take a chord. The `Touch Settings` menu item opens that Windows Settings page. The [MPE piano spec](MPE_PIANO.md#play-the-seaboard-block) owns this behavior.
 
 ### Find your way through a workflow
 

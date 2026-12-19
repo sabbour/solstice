@@ -109,6 +109,16 @@ Tests:
 
 Refresh the `seaboard-*` gallery frames as page frames, and refresh the shell, workspace, and browser snapshots. Add the Changeset.
 
+## Windows touch gestures
+
+[#439](https://github.com/sabbour/solstice/issues/439) found that a three- or four-note chord on the page can switch apps or desktops on Windows 11. Windows keeps three- and four-finger touches for its own gestures while `Three and four-finger touch gestures` is on, and [an app cannot receive them](https://learn.microsoft.com/en-us/troubleshoot/windows/win32/finger3or4-touch-interaction-no-longer-works). Windows has no option that lets one window keep these touches. Solstice therefore cannot fix the problem on the playing surface, and it must not turn off a Windows-wide setting for the player.
+
+The fix tells the player what to change and gives a direct path to it. The `seaboard.surface` and `tab.seaboard` help topics give the Settings path and name `Touch Settings`. The `Touch Settings` help also says that the touch screen stays on. The page stays clean, because a notice on the instrument would cover the playing surface for players who do not use chords of three or more notes. The app menu already holds the commands that leave Solstice, so it gets a `Touch Settings` row with the external link icon, before `Manual`. The menu shows its help in the Info panel, also over the `SEABOARD` page.
+
+The row shows only when `win::touchScreen` reports a touch screen, because a computer without one never gets these gestures. `EditorController` sets `EditorParts::openTouchSettings` in that case, so the standalone app and Solstice VST3 get the same row and keep their other menu rows and host settings. A click calls `win::openTouchSettings`, which opens `ms-settings:devices-touch` with `ShellExecuteExW`. Solstice opens nothing before the click and writes no Windows setting. If the shell call fails, the editor shows the Windows error. The tokens keep the card height without the row, and `AppMenu` adds one row height when the row shows.
+
+`TopBarRegistrationTests` checks that the row is absent without a touch screen, and that with one it shows, gives the Settings path in its help, and calls the opener once on a click without a change to the preset. The layout contract checks the row order in the `Touch screen` state, and the `menu-app-touch` gallery frames show the card.
+
 ## Not in this phase
 
 - The Windows touch contact-area adapter stays separate. Without it, a touch without pressure uses the hold ramp.

@@ -316,6 +316,7 @@ inline constexpr Bounds aboutCard { 489, 316, 480, 340 };
 /**
  * The desktop app menu under the top bar at the right edge, with its ten rows. Each row has the appMenuRowHeight.
  * The plug-in menu omits desktop-only rows, so its card is shorter.
+ * On a touch screen, the Touch Settings row adds one appMenuRowHeight to the card.
  */
 inline constexpr Bounds appMenu { 1259, editor::topBarHeight, 197, 328 };
 inline constexpr int appMenuRowHeight { 32 };

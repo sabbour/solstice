@@ -1011,7 +1011,7 @@
       "id": "tab.seaboard",
       "title": "SEABOARD",
       "summary": "Shows the Seaboard Block page.",
-      "detail": "The Seaboard Block fills the page. Play it by touch, with a pen or the mouse, or with the arrow keys and Space. A note from an MPE instrument shows on the same keywaves."
+      "detail": "The Seaboard Block fills the page. Play it by touch, with a pen or the mouse, or with the arrow keys and Space. A note from an MPE instrument shows on the same keywaves. On Windows 11, a three- or four-finger touch can switch apps or desktops. To play these chords, turn off Three and four-finger touch gestures in Settings > Bluetooth & devices > Touch. Touch Settings in the menu opens that page."
     },
     {
       "id": "global",
@@ -1210,6 +1210,12 @@
       "title": "Select VST3…",
       "summary": "Selects the Equator2 VST3 bundle that Solstice hosts.",
       "detail": "Choose the patched ROLI Studio Player .vst3 bundle. Solstice loads it and then plays the preset with the VST3 engine."
+    },
+    {
+      "id": "menu.touch-settings",
+      "title": "Touch Settings",
+      "summary": "Opens the Touch page of Windows Settings.",
+      "detail": "While Three and four-finger touch gestures is on, Windows uses three- and four-finger touches for its own gestures. Solstice does not get these touches, so a chord on the Seaboard Block can switch apps or desktops. To play these chords, go to Settings > Bluetooth & devices > Touch and turn off Three and four-finger touch gestures. The touch screen stays on."
     },
     {
       "id": "menu.manual",
@@ -1647,7 +1653,7 @@
       "id": "seaboard.surface",
       "title": "Seaboard Block",
       "summary": "Plays the preset by touch with the five MPE gestures: Strike, Press, Glide, Slide, and Lift.",
-      "detail": "Strike: touch a keywave or a ribbon to start the note. Touch pressure sets the strike. Without pressure, the strike is 100.\nPress: push into the key. A device without pressure uses the contact area, or the pressure increases while you hold.\nGlide: move to the left or right. One keywave width bends the pitch by one semitone.\nSlide: move up or down. The lower ribbon gives 0 and the upper ribbon gives 127.\nLift: release to end the note. The speed just before release sets the lift.\nEach finger plays its own note on its own MPE channel. The arrow keys select a note. Space plays the selected note. Escape ends the notes."
+      "detail": "Strike: touch a keywave or a ribbon to start the note. Touch pressure sets the strike. Without pressure, the strike is 100.\nPress: push into the key. A device without pressure uses the contact area, or the pressure increases while you hold.\nGlide: move to the left or right. One keywave width bends the pitch by one semitone.\nSlide: move up or down. The lower ribbon gives 0 and the upper ribbon gives 127.\nLift: release to end the note. The speed just before release sets the lift.\nEach finger plays its own note on its own MPE channel. The arrow keys select a note. Space plays the selected note. Escape ends the notes.\nOn Windows 11, a three- or four-finger touch can switch apps or desktops. To play these chords, turn off Three and four-finger touch gestures in Settings > Bluetooth & devices > Touch. Touch Settings in the menu opens that page."
     },
     {
       "id": "seaboard.octave-down",
