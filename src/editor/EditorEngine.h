@@ -2,6 +2,7 @@
 
 #include "EditorState.h"
 #include "LiveOutput.h"
+#include "PerformanceConfig.h"
 #include "panels/MacroPad.h"
 #include "components/PianoKeyboard.h"
 
@@ -130,6 +131,11 @@ public:
     /** Sets one live control and its automation edge. */
     virtual CommitResult setPerformance(
         PerformanceControl control, double value, GestureEdge edge) = 0;
+    /** Stores native note and pad settings without a preset reload. Invalid input returns a reason. */
+    virtual CommitResult setPerformanceConfig(const synth::PerformanceConfig&)
+    {
+        return {false, "Native performance settings are unavailable."};
+    }
     /** Sends one piano gesture. An invalid gesture returns a reason. */
     virtual CommitResult pianoGesture(
         const ui::PianoGestureAction& action) = 0;

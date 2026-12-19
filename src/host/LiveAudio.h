@@ -93,6 +93,12 @@ public:
         const std::array<float, 5>& macros, float master) noexcept;
 
     /**
+     * Message thread. Stores native note and pad settings for the active and next engine.
+     * Invalid values return false and leave the accepted settings intact.
+     */
+    [[nodiscard]] bool setPerformanceConfig (const synth::PerformanceConfig& config) noexcept;
+
+    /**
      * Message thread. Completes ownership retirement after the audio callback
      * adopts stateGeneration. The function returns false while the swap waits.
      * It never allocates and it does not process audio.

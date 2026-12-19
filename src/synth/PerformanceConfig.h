@@ -1,7 +1,9 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstddef>
+#include <cmath>
 
 namespace solstice::synth
 {
@@ -10,6 +12,22 @@ enum class PerformanceScale { Major, Minor };
 enum class ChordShape { Off, Fifth, Triad };
 enum class ArpFeel { Straight, Dotted, Triplet };
 enum class ArpOrder { AsPlayed, Up, Down, UpDown, DownUp, UpUpDown, DownDownUp, Random };
+
+/** Stable native pad assignments in row order. Any thread can copy them without failure. */
+enum class PerformanceEffect { None, LowPass, Variverb, Fragments, Emulsion };
+
+/** One pad. The caller owns it. Any thread can copy it without failure. */
+struct PerformancePad
+{
+    PerformanceEffect effect = PerformanceEffect::None;
+    float x = 0.0F, y = 0.0F;
+    bool hold = false, contact = false;
+};
+
+/** The supported reference assignments, in row order. Any thread can read them without failure. */
+inline constexpr std::array<PerformanceEffect, 4> performancePadEffects {{
+    PerformanceEffect::LowPass, PerformanceEffect::Variverb,
+    PerformanceEffect::Fragments, PerformanceEffect::Emulsion}};
 
 /** One reduced beat division. The caller owns this value. Any thread can read it without failure. */
 struct BeatDivision
@@ -63,12 +81,66 @@ struct PerformanceConfig
     bool hold = false;
     bool sync = true;
     int freeBeatMs = 500;
+    bool audioEffects = false;
+    std::array<PerformancePad, 4> pads {{
+        {PerformanceEffect::LowPass}, {PerformanceEffect::Variverb},
+        {PerformanceEffect::Fragments}, {PerformanceEffect::Emulsion}}};
 };
 
 /** Audio thread. Invalid settings return false. The value is not changed. */
 [[nodiscard]] bool validPerformanceConfig (const PerformanceConfig& config) noexcept;
+/** Audio thread. Checks the finite coordinates and fixed family of one row without allocation. */
+[[nodiscard]] inline bool validPerformancePad (const PerformancePad& pad, std::size_t row) noexcept
+{
+    return row < performancePadEffects.size()
+        && (pad.effect == PerformanceEffect::None || pad.effect == performancePadEffects[row])
+        && std::isfinite (pad.x) && pad.x >= 0.0F && pad.x <= 1.0F
+        && std::isfinite (pad.y) && pad.y >= 0.0F && pad.y <= 1.0F;
+}
 /** Audio thread. Invalid timing uses the default half beat. The result owns no state. */
 [[nodiscard]] BeatDivision performanceDivision (const ArpLayer& layer) noexcept;
 /** Any thread. Returns true when the copied setting is identical. */
 [[nodiscard]] bool samePerformanceConfig (const PerformanceConfig& a, const PerformanceConfig& b) noexcept;
+
+/**
+ * Fixed snapshots for one control writer and one audio reader. The owner keeps it alive through callbacks.
+ * Both calls copy without allocation or locks. Invalid writes leave the accepted value unchanged.
+ */
+class PerformanceConfigBuffer
+{
+public:
+    /** Control thread. Returns false for invalid settings and keeps the last value. */
+    [[nodiscard]] bool publish (const PerformanceConfig& config) noexcept
+    {
+        if (! validPerformanceConfig (config))
+            return false;
+        values_[write_] = config;
+        const auto index = middle_.exchange (write_ | freshBit, std::memory_order_acq_rel);
+        write_ = index & indexMask;
+        return true;
+    }
+
+    /** Audio thread. Copies the latest value, or returns false before the first publish. */
+    [[nodiscard]] bool read (PerformanceConfig& out) noexcept
+    {
+        const auto current = middle_.load (std::memory_order_acquire);
+        if ((current & freshBit) != 0)
+        {
+            const auto index = middle_.exchange (read_, std::memory_order_acq_rel);
+            read_ = index & indexMask;
+            have_ = true;
+        }
+        if (! have_)
+            return false;
+        out = values_[read_];
+        return true;
+    }
+
+private:
+    static constexpr unsigned freshBit = 4, indexMask = 3;
+    std::array<PerformanceConfig, 3> values_ {};
+    unsigned write_ = 0, read_ = 2;
+    std::atomic<unsigned> middle_ {1};
+    bool have_ = false;
+};
 } // namespace solstice::synth

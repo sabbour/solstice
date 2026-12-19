@@ -1,9 +1,11 @@
 #pragma once
 
 #include "FilterProcessor.h"
+#include "PerformanceConfig.h"
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <memory>
 
@@ -39,6 +41,20 @@ enum class EffectRouting
     Parallel,
     MixedFeedback,
     ParallelFeedback
+};
+
+/** Preset-slot controls that accept a live preview. Any thread can copy them without failure. */
+enum class EffectSlotParameter { ChorusSpeed, ChorusMix, BigReverbMix, UtilityGain };
+
+/** One active preview or cancel, with a zero-based slot and its expected type. Any thread can copy it. */
+struct EffectSlotPreview
+{
+    std::uint64_t generation = 0;
+    std::size_t slot = 0;
+    EffectType type = EffectType::Empty;
+    EffectSlotParameter parameter = EffectSlotParameter::ChorusSpeed;
+    float value = 0.0F;
+    bool active = false;
 };
 
 /** One compiled Bitcrusher setting group. Any thread can copy it without failure. */
@@ -281,7 +297,13 @@ struct RuntimeEffectChain
     EffectRouting routing = EffectRouting::Mixed;
     float feedback = 0.0F;
     std::array<EffectSlotConfig, 12> slots {};
+    // The four fixed native pad families, separate from preset slots. Empty entries use their native defaults.
+    std::array<EffectSlotConfig, 4> performance {};
+    std::uint64_t generation = 0;
 };
+
+/** Returns the typed native settings for one fixed pad family. Any thread can call it without failure. */
+[[nodiscard]] EffectSlotConfig performancePadSlot (PerformanceEffect effect) noexcept;
 
 /** Compatibility name for callers that still use the rack configuration. */
 using EffectRackConfig = RuntimeEffectChain;
@@ -297,6 +319,7 @@ struct SimpleDelayStoragePlan
 /**
  * Plans all Simple, Model, Grain Delay, and Flanger storage at one sample rate. It allocates no memory.
  * The sample rate clamps to the processor limits. A false plan names the first slot over the rack budget.
+ * Slots 13 to 16 name performance pads in row order.
  */
 [[nodiscard]] SimpleDelayStoragePlan planSimpleDelayStorage (
     const RuntimeEffectChain& config, double sampleRate) noexcept;
@@ -354,9 +377,28 @@ public:
     void setSimpleDelay (
         std::size_t slot, const std::array<float, 6>& values) noexcept;
 
+    // Audio thread. A live preview changes the accepted base without replacing the rack.
+    // A stale generation, wrong type or nonfinite value returns false and leaves the sound intact.
+    [[nodiscard]] bool setSlotPreview (const EffectSlotPreview& preview) noexcept;
+    // Audio thread. Returns an accepted preview or base. It cannot fail or allocate.
+    [[nodiscard]] float slotPreviewBase (std::size_t slot, EffectSlotParameter parameter, float base) const noexcept;
+
+    // Audio thread. Applies a complete, valid pad snapshot at block entry without allocation.
+    // An invalid setting leaves every accepted pad unchanged. It does not alter preset slots.
+    void setPerformance (const PerformanceConfig& config) noexcept;
+
+    // Audio thread. Processes the four active pads in row order after lane summing.
+    // Borrows two distinct arrays of at least frames samples. It cannot fail or allocate.
+    void processPerformance (float* left, float* right, std::size_t frames,
+                             double tempoBpm = 120.0) noexcept;
+
     // Audio thread, before the first block of a same-preset settings change.
-    // Matching active Utility slots start from the previous values and ramp changed targets.
-    // Replaced or moved slots keep their prepared targets. This call cannot fail or allocate.
+    // Matching slots take their history and apply continuous targets. Changed storage or type
+    // starts from the prepared targets. Pad history and hold survive even when presetSlots is false.
+    // It cannot fail or allocate.
+    void adoptStateFrom (EffectRack& previous, bool presetSlots = true) noexcept;
+
+    // Audio thread. Adopts matching Utility ramps. It cannot fail or allocate.
     void adoptUtilityStateFrom (EffectRack& previous) noexcept;
 
     // Audio thread. Overwrites four distinct buffers of at least frames samples.

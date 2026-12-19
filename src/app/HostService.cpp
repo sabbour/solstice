@@ -1802,6 +1802,12 @@ void HostService::updateNativePerformance() noexcept
     liveAudio_->setPerformance (macros, master);
 }
 
+host::HostResult HostService::setPerformanceConfig (const synth::PerformanceConfig& config)
+{
+    return liveAudio_->setPerformanceConfig (config)
+        ? host::HostResult {} : host::HostResult {"The native performance settings are invalid."};
+}
+
 host::ParameterResult HostService::listParameters()
 {
     if (loadStep_ && parameterListStep_)

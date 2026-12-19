@@ -54,6 +54,7 @@ public:
         editor::PerformanceControl control,
         double value,
         editor::GestureEdge edge) override;
+    editor::CommitResult setPerformanceConfig (const synth::PerformanceConfig& config) override;
     editor::CommitResult pianoGesture (
         const ui::PianoGestureAction& action) override;
     void resetNotes() override;
@@ -107,6 +108,7 @@ private:
     // Zero is never a processor revision, so the first showProcessorPreset always restores.
     std::uint64_t shownRevision_ = 0;
     std::array<bool, 6> gestureActive_ {};
+    synth::PerformanceConfig performanceConfig_;
     // Key: gesture pointer. Value: the 1-based MIDI channel and the note.
     std::map<int, std::pair<int, int>> pianoVoices_;
     // Message-thread copy of the MIDI that the audio thread played.

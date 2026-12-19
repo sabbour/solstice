@@ -63,6 +63,9 @@ bool validPerformanceConfig (const PerformanceConfig& config) noexcept
             && layer.rate != 8 && layer.rate != 16 && layer.rate != 32 && layer.rate != 64 && layer.rate != 128))
             return false;
     }
+    for (std::size_t row = 0; row < config.pads.size(); ++row)
+        if (! validPerformancePad (config.pads[row], row))
+            return false;
     return true;
 }
 
@@ -87,8 +90,16 @@ bool samePerformanceConfig (const PerformanceConfig& a, const PerformanceConfig&
     if (x.enabled != y.enabled || x.root != y.root || x.scale != y.scale || x.shapes != y.shapes
         || x.bass != y.bass || x.invert != y.invert || x.strum != y.strum
         || x.subdivision != y.subdivision || a.arpeggiator != b.arpeggiator || a.patternId != b.patternId || a.swing != b.swing
-        || a.hold != b.hold || a.sync != b.sync || a.freeBeatMs != b.freeBeatMs)
+        || a.hold != b.hold || a.sync != b.sync || a.freeBeatMs != b.freeBeatMs
+        || a.audioEffects != b.audioEffects)
         return false;
+    for (std::size_t i = 0; i < a.pads.size(); ++i)
+    {
+        const auto& l = a.pads[i];
+        const auto& r = b.pads[i];
+        if (l.effect != r.effect || l.x != r.x || l.y != r.y || l.hold != r.hold || l.contact != r.contact)
+            return false;
+    }
     for (std::size_t i = 0; i < a.layers.size(); ++i)
     {
         const auto& l = a.layers[i];

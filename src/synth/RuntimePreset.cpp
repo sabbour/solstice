@@ -1619,6 +1619,8 @@ float utilityGain (double raw)
 void compileEffects (RuntimeEffectChain& effects, const Parameters& parameters,
                      RuntimePresetResult& result)
 {
+    for (std::size_t row = 0; row < effects.performance.size(); ++row)
+        effects.performance[row] = performancePadSlot (performancePadEffects[row]);
     effects.bypass = number (parameters, "Effects Bypass") > 0.5;
     effects.feedback = static_cast<float> (std::clamp (
         number (parameters, "Effect Routing Feedback"), 0.0, 1.0));
@@ -1939,19 +1941,6 @@ float addSample (float current, float input, float gain) noexcept
     return std::abs (sum) < std::numeric_limits<float>::min() ? 0.0F : sum;
 }
 
-void mix (StereoBlock& target, const StereoBlock& input, float gain,
-          std::size_t frameCount = StereoBlock::frames) noexcept
-{
-    if (gain == 0.0F)
-        return;
-    for (std::size_t frame = 0;
-         frame < std::min (frameCount, StereoBlock::frames);
-         ++frame)
-    {
-        target.left[frame] = addSample (target.left[frame], input.left[frame], gain);
-        target.right[frame] = addSample (target.right[frame], input.right[frame], gain);
-    }
-}
 } // namespace
 
 std::string RuntimePresetResult::errorMessage (const preset::PresetDocument& document) const
@@ -4602,8 +4591,8 @@ void PresetProcessor::adoptVoicesFrom (PresetProcessor& previous) noexcept
         effects->setRoutingFeedback (routingFeedbackBase);
         lastSlide = previous.lastSlide;
     }
-    else if (presetIdentity == previous.presetIdentity)
-        effects->adoptUtilityStateFrom (*previous.effects);
+    else
+        effects->adoptStateFrom (*previous.effects, presetIdentity == previous.presetIdentity);
     streams = previous.streams;
     channelSlide = previous.channelSlide;
     channelGlide = previous.channelGlide;
@@ -5126,6 +5115,32 @@ void PresetProcessor::processBlock (
     const PerformanceSnapshot& performance) noexcept
 {
     frameCount = std::min (frameCount, StereoBlock::frames);
+    effects->setPerformance (performance.config);
+    for (const auto& preview : performance.previews)
+        if (preview.type != EffectType::Empty)
+            (void) effects->setSlotPreview (preview);
+    for (auto& bus : outputBuses)
+        bus = {};
+    output = {};
+    std::size_t effectStart = 0;
+    const auto processEffectsTo = [&] (std::size_t end)
+    {
+        if (effectStart == end)
+            return;
+        effects->processBlock (outputBuses[0].left.data() + effectStart, outputBuses[0].right.data() + effectStart,
+                               outputBuses[1].left.data() + effectStart, outputBuses[1].right.data() + effectStart,
+                               end - effectStart, performance.tempoBpm);
+        for (std::size_t frame = effectStart; frame < end; ++frame)
+        {
+            output.left[frame] = addSample (addSample (outputBuses[0].left[frame],
+                outputBuses[1].left[frame], 1.0F), outputBuses[2].left[frame], 1.0F);
+            output.right[frame] = addSample (addSample (outputBuses[0].right[frame],
+                outputBuses[1].right[frame], 1.0F), outputBuses[2].right[frame], 1.0F);
+        }
+        effects->processPerformance (output.left.data() + effectStart, output.right.data() + effectStart,
+                                     end - effectStart, performance.tempoBpm);
+        effectStart = end;
+    };
     bool controlEvent = false;
     const auto processMidi = [&] (const MidiEvent& event)
     {
@@ -5135,6 +5150,7 @@ void PresetProcessor::processBlock (
         const auto annotated = annotateModulationEvent (event);
         if (annotated.type == MidiEvent::Type::Reset)
         {
+            processEffectsTo (std::min (event.sampleOffset, frameCount));
             filterVoiceSerials = {};
             lastSlide = 0.0F;
             for (auto& lanes : filters)
@@ -5182,18 +5198,6 @@ void PresetProcessor::processBlock (
         if (++globalRouteCache->change == 0)
             ++globalRouteCache->change;
     }
-    std::size_t effectStart = 0;
-    const auto processEffectsTo = [&] (std::size_t end)
-    {
-        if (effectStart == end)
-            return;
-        effects->processBlock (outputBuses[0].left.data() + effectStart, outputBuses[0].right.data() + effectStart,
-                               outputBuses[1].left.data() + effectStart, outputBuses[1].right.data() + effectStart,
-                               end - effectStart, performance.tempoBpm);
-        effectStart = end;
-    };
-    for (auto& bus : outputBuses)
-        bus = {};
     std::array<std::size_t, 6> activeSources {};
     std::size_t sourceCount = 0;
     for (std::size_t source = 0; source < sources.size(); ++source)
@@ -5227,9 +5231,26 @@ void PresetProcessor::processBlock (
     const auto effectValue = [this, &performance, &globalMacroOffsets] (
         const RuntimeModulationDestination destination,
         const std::size_t target,
-        const float base,
+        float base,
         const std::array<VoiceModulationFrame, mpeVoiceCount>& values)
     {
+        const auto previewBase = [&] (const float value) noexcept
+        {
+            switch (destination)
+            {
+                case RuntimeModulationDestination::ChorusSpeed:
+                    return effects->slotPreviewBase (target, EffectSlotParameter::ChorusSpeed, value);
+                case RuntimeModulationDestination::ChorusMix:
+                    return effects->slotPreviewBase (target, EffectSlotParameter::ChorusMix, value);
+                case RuntimeModulationDestination::BigReverbMix:
+                    return effects->slotPreviewBase (target, EffectSlotParameter::BigReverbMix, value);
+                case RuntimeModulationDestination::UtilityGain:
+                    return effects->slotPreviewBase (target, EffectSlotParameter::UtilityGain, value);
+                default:
+                    return value;
+            }
+        };
+        base = previewBase (base);
         const auto first = routeGroups.begin (destination);
         const auto last = routeGroups.end (destination);
         const auto limits = compileMacroRoute (
@@ -5327,7 +5348,7 @@ void PresetProcessor::processBlock (
         for (auto& voice : noteModulation)
             voice.slideOriginPending = false;
         const auto noteValues = modulationFrames (performance);
-        const auto effectControl = controlEvent || (frame == 0 && performanceChanged)
+        const auto effectControl = controlEvent || frame == 0
             || (globalRouteCache->generation - 1) % 16 == 0;
         if (effectControl && routingFeedbackEnabled && routingFeedbackRouted)
         {
@@ -5769,9 +5790,6 @@ void PresetProcessor::processBlock (
 
     processEffectsTo (frameCount);
 
-    output = outputBuses[0];
-    mix (output, outputBuses[1], 1.0F, frameCount);
-    mix (output, outputBuses[2], 1.0F, frameCount);
     const auto masterNormalized = std::isfinite (performance.master)
         ? std::clamp (performance.master, 0.0F, 1.0F)
         : 1.0F;

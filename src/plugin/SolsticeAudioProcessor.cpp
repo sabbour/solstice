@@ -805,7 +805,7 @@ public:
             else
                 rejectCandidate (ready);
         }
-        const synth::PerformanceSnapshot performance {
+        synth::PerformanceSnapshot performance {
             parameters[0]->get(),
             parameters[1]->get(),
             parameters[2]->get(),
@@ -814,6 +814,7 @@ public:
             parameters[5]->get(),
             true,
             tempoBpm};
+        (void) performanceConfig.read (performance.config);
         if (auto* engine =
                 activePointer.load (std::memory_order_acquire))
         {
@@ -1073,6 +1074,7 @@ public:
     std::atomic<std::size_t> processedLocalMidiEventCount_ {0};
     std::atomic<bool> mergedDawBeforeLocalAtEqualOffset_ {false};
     synth::LiveOutputCapture capture;
+    synth::PerformanceConfigBuffer performanceConfig;
     double captureRate_ = 0.0;
     std::atomic<std::uint64_t> restoreCount {0};
     std::unique_ptr<PreparedPreset> active;
@@ -1187,6 +1189,11 @@ void SolsticeAudioProcessor::setEditorScale (const float scale)
 PluginMpeLayout SolsticeAudioProcessor::mpeLayout() const noexcept
 {
     return impl_->mpeLayout();
+}
+
+bool SolsticeAudioProcessor::setPerformanceConfig (const synth::PerformanceConfig& config) noexcept
+{
+    return impl_->performanceConfig.publish (config);
 }
 
 std::uint64_t SolsticeAudioProcessor::stateRestoreCount() const noexcept

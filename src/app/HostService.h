@@ -323,6 +323,8 @@ public:
      * The message thread calls it. Unavailable host state returns an error.
      */
     [[nodiscard]] host::HostResult setMacroValue(int macro, double value);
+    /** Message thread. Stores native note and pad settings. Invalid values return an error. */
+    [[nodiscard]] host::HostResult setPerformanceConfig (const synth::PerformanceConfig& config);
     /** Returns the five current live values and host availability. */
     [[nodiscard]] ui::LiveMacros liveMacros() const;
     /**

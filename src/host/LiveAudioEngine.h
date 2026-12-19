@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../synth/PerformanceConfig.h"
 #include <juce_audio_basics/juce_audio_basics.h>
 
 #include <atomic>
@@ -49,6 +50,9 @@ public:
      */
     virtual void setPerformance (
         const std::array<float, 5>& macros, float master) noexcept;
+
+    /** Control thread. Stores native note and pad settings. A foreign engine ignores them. */
+    virtual void setPerformanceConfig (const synth::PerformanceConfig& config) noexcept;
 
     /** Control thread. Releases prepared audio resources after callbacks stop. */
     virtual void release() = 0;

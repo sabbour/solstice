@@ -146,6 +146,7 @@ public:
     LiveAudioEngineHandoff handoff;
     std::array<float, 5> performanceMacros {};
     float performanceMaster = nativeUnityMaster;
+    synth::PerformanceConfig performanceConfig;
     std::atomic<std::uint64_t> resetRequested {0};
     std::atomic<double> currentSampleRate {HostSession::sampleRate};
     std::atomic<int> currentMaximumBlockSize {HostSession::blockSize};
@@ -392,6 +393,7 @@ HostResult LiveAudio::openEngine (
 
         engine->setPerformance (
             impl->performanceMacros, impl->performanceMaster);
+        engine->setPerformanceConfig (impl->performanceConfig);
         if (session != nullptr)
             session->setLive (true);
         impl->handoff.start (std::move (engine), 1);
@@ -458,6 +460,7 @@ HostResult LiveAudio::publish (
         {
             engine->setPerformance (
                 impl->performanceMacros, impl->performanceMaster);
+            engine->setPerformanceConfig (impl->performanceConfig);
             engine->prepare (
                 impl->currentSampleRate.load (std::memory_order_acquire),
                 impl->currentMaximumBlockSize.load (std::memory_order_acquire));
@@ -505,6 +508,16 @@ void LiveAudio::setPerformance (
     if (auto* active = impl->handoff.active())
         active->setPerformance (
             impl->performanceMacros, impl->performanceMaster);
+}
+
+bool LiveAudio::setPerformanceConfig (const synth::PerformanceConfig& config) noexcept
+{
+    if (! synth::validPerformanceConfig (config))
+        return false;
+    impl->performanceConfig = config;
+    if (auto* active = impl->handoff.active())
+        active->setPerformanceConfig (config);
+    return true;
 }
 
 HostResult LiveAudio::refresh()

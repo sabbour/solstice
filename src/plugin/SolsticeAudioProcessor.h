@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PluginState.h"
+#include "PerformanceConfig.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -126,6 +127,8 @@ public:
     /** Message thread. Returns one performance parameter. Index 0 to 5. */
     [[nodiscard]] juce::AudioParameterFloat& performanceParameter (
         std::size_t index);
+    /** Message thread. Stores native note and pad settings without a preset reload. Invalid values return false. */
+    [[nodiscard]] bool setPerformanceConfig (const synth::PerformanceConfig& config) noexcept;
     /**
      * Message thread, one writer. Queues one local editor MIDI message. The
      * audio thread adds it at the start of the next block. Returns false
