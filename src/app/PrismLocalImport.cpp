@@ -5,6 +5,8 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_data_structures/juce_data_structures.h>
 
+#include <windows.h>
+
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -24,6 +26,27 @@ constexpr std::size_t kDecodeBlockFrames = 4096;
 constexpr std::uint64_t kMaxSourceBytes = 1024ULL * 1024ULL * 1024ULL;
 constexpr unsigned int kMaxChannels = 8;
 constexpr int kCacheVersion = 1;
+
+class StagedCacheFile final
+{
+public:
+    explicit StagedCacheFile(std::filesystem::path path)
+        : path_(std::move(path))
+    {
+    }
+
+    ~StagedCacheFile()
+    {
+        if (! path_.empty())
+            win::removeCreatedTemp(path_);
+    }
+
+    [[nodiscard]] const std::filesystem::path& path() const noexcept { return path_; }
+    void release() noexcept { path_.clear(); }
+
+private:
+    std::filesystem::path path_;
+};
 
 std::string bytesAsText(const std::vector<std::byte>& bytes)
 {
@@ -301,28 +324,50 @@ PrismLocalImportResult importSource(
         return cached;
 
     const auto relativeAudio = audioKey(sourceId);
-    const auto copied = cache.publishFile(
-        relativeAudio,
-        path,
-        sourceId,
-        [&] { return cancellation.requested(); });
-    if (copied.state == PrismCacheWrite::Cancelled)
-        return { 0, PrismLocalImportStatus::Cancelled, {}, {} };
-    if (copied.state != PrismCacheWrite::Published
-        && copied.state != PrismCacheWrite::Existing) {
+    const auto targetAudio = cache.root() / relativeAudio;
+    std::filesystem::create_directories(targetAudio.parent_path(), error);
+    if (error)
         return { 0, PrismLocalImportStatus::IoError,
-                 "The local source cannot be copied into the cache: "
-                 + copied.error, {} };
-    }
+                 "The PRISM source cache directory cannot be created: "
+                 + error.message(), {} };
 
     if (cancellation.requested())
         return { 0, PrismLocalImportStatus::Cancelled, {}, {} };
+    const auto stagedResult = win::copyFileToTemp(path, targetAudio);
+    if (! stagedResult.status.ok)
+        return { 0, PrismLocalImportStatus::IoError,
+                 "The local source cannot be staged in the cache: "
+                 + stagedResult.status.message, {} };
+    StagedCacheFile staged(stagedResult.path);
+
+    const auto stagedHash = win::sha256File(staged.path());
+    if (! stagedHash.status.ok || stagedHash.sha256 != sourceId)
+        return { 0, PrismLocalImportStatus::InvalidInput,
+                 "The local source changed during import.", {} };
+    if (cancellation.requested())
+        return { 0, PrismLocalImportStatus::Cancelled, {}, {} };
     auto decoded = decodeWav(
-        copied.path, sourceId, path.filename().u8string(), cancellation);
+        staged.path(), sourceId, path.filename().u8string(), cancellation);
     if (decoded.status != PrismLocalImportStatus::Ready)
         return decoded;
     if (cancellation.requested())
         return { 0, PrismLocalImportStatus::Cancelled, {}, {} };
+
+    const auto publishedAudio = win::publishNewFile(staged.path(), targetAudio);
+    if (publishedAudio.ok) {
+        staged.release();
+    } else if (publishedAudio.error == ERROR_FILE_EXISTS
+               || publishedAudio.error == ERROR_ALREADY_EXISTS) {
+        const auto winnerHash = win::sha256File(targetAudio);
+        if (! winnerHash.status.ok || winnerHash.sha256 != sourceId)
+            return { 0, PrismLocalImportStatus::IoError,
+                     "The cached PRISM audio does not match its content hash.", {} };
+    } else {
+        return { 0, PrismLocalImportStatus::IoError,
+                 "The staged PRISM audio cannot be published: "
+                 + publishedAudio.message, {} };
+    }
+    decoded.source->audioPath = targetAudio;
 
     const auto record = sourceRecordJson(*decoded.source);
     const auto published = cache.publish(sourceKey(sourceId), record);
