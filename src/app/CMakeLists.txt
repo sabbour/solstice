@@ -12,6 +12,7 @@ add_library(solstice_app STATIC
     PrismController.cpp
     PrismJobRunner.cpp
     PrismLocalImport.cpp
+    PrismYouTubeImport.cpp
     PrismYouTubeSearch.cpp
     SetupService.cpp
     SoundpackController.cpp
