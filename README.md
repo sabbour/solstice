@@ -123,17 +123,21 @@ The default Soundpack covers in [`assets/soundpack-covers/`](assets/soundpack-co
 
 ## Development model usage
 
-AI agents helped build Solstice over 90.18 agent compute hours.
+AI agents helped build Solstice over 125.54 agent compute hours.
 
-Snapshot: 2026-12-16. The percentages use AIU, the relative compute unit in the local session ledger. Agent hours sum model-request runtime and include overlapping agent work.
+Snapshot: 2026-12-19. The percentages use AIU, the relative compute unit in the local session ledger. Agent hours sum model-request runtime and include overlapping agent work.
 
 | Family | Group | AIU share | Calls | Agent hours | Input | Output | Cache read | Cache write |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| <img src="assets/model-icons/claude.svg" width="16" height="16" alt=""> Claude | Claude Opus 5.5 | 54.73% | 13,675 | 27.59 h | 1.608 B | 8.797 M | 1.567 B | 41.133 M |
-| <img src="assets/model-icons/microsoft.svg" width="16" height="16" alt=""> Microsoft | MAI Code 2 | 14.91% | 15,493 | 42.87 h | 4.445 B | 6.383 M | 4.314 B | 0 |
-| <img src="assets/model-icons/openai.svg" width="16" height="16" alt=""> GPT | GPT-6.3-Astra | 13.92% | 1,674 | 3.71 h | 0.216 B | 0.879 M | 0.210 B | 5.775 M |
-| <img src="assets/model-icons/openai.svg" width="16" height="16" alt=""> GPT | GPT-6.2-Sol | 7.96% | 4,231 | 7.60 h | 0.522 B | 1.870 M | 0.510 B | 12.515 M |
-| <img src="assets/model-icons/gemini.svg" width="16" height="16" alt=""> Gemini | Gemini 4 Hydrogen | 5.73% | 1,997 | 3.78 h | 0.451 B | 1.225 M | 0.430 B | 0 |
-| <img src="assets/model-icons/other.svg" width="16" height="16" alt=""> Other | Other models | 2.75% | 2,123 | 4.63 h | 0.193 B | 1.292 M | 0.181 B | 7.891 M |
+| <img src="assets/model-icons/claude.svg" width="16" height="16" alt=""> Claude | Claude Opus 5.5 | 48.36% | 16,862 | 33.59 h | 2.244 B | 11.025 M | 2.194 B | 49.639 M |
+| <img src="assets/model-icons/openai.svg" width="16" height="16" alt=""> GPT | GPT-6.3-Astra | 19.81% | 3,552 | 7.50 h | 0.463 B | 1.674 M | 0.450 B | 12.452 M |
+| <img src="assets/model-icons/microsoft.svg" width="16" height="16" alt=""> Microsoft | MAI Code 2 | 15.37% | 23,770 | 60.90 h | 7.099 B | 8.946 M | 6.912 B | 0 |
+| <img src="assets/model-icons/openai.svg" width="16" height="16" alt=""> GPT | GPT-6.2-Sol | 5.72% | 4,345 | 7.97 h | 0.540 B | 1.965 M | 0.527 B | 13.272 M |
+| <img src="assets/model-icons/gemini.svg" width="16" height="16" alt=""> Gemini | Gemini 4 Hydrogen | 3.93% | 2,026 | 3.84 h | 0.454 B | 1.256 M | 0.433 B | 0 |
+| <img src="assets/model-icons/gemini.svg" width="16" height="16" alt=""> Gemini | Gemini 4 Neon | 3.29% | 280 | 1.02 h | 0.160 B | 0.152 M | 0.148 B | 0 |
+| <img src="assets/model-icons/openai.svg" width="16" height="16" alt=""> GPT | GPT-6.2-Astra | 2.11% | 328 | 1.21 h | 0.037 B | 0.259 M | 0.035 B | 1.524 M |
+| <img src="assets/model-icons/openai.svg" width="16" height="16" alt=""> GPT | GPT-6.1-Terra | 0.60% | 1,142 | 2.13 h | 0.119 B | 0.336 M | 0.115 B | 3.796 M |
+| <img src="assets/model-icons/microsoft.svg" width="16" height="16" alt=""> Microsoft | MAI Code 2.1 | 0.42% | 1,243 | 4.79 h | 0.241 B | 0.819 M | 0.237 B | 4.301 M |
+| <img src="assets/model-icons/other.svg" width="16" height="16" alt=""> Other | Other models | 0.38% | 1,229 | 2.59 h | 0.116 B | 0.936 M | 0.108 B | 3.967 M |
 
-The snapshot covers 39,193 model calls and 90.18 agent hours across five local Solstice sessions.
+The snapshot covers 54,777 model calls and 125.54 agent hours across five local Solstice sessions.
