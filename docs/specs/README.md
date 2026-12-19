@@ -6,6 +6,8 @@ Solstice is a Windows desktop application with MIT code and JUCE 8 binaries unde
 
 [Standalone launch and ROLI Setup](ONBOARDING.md) describes how Solstice opens `SYNTH` without ROLI software. It covers the preset folder, optional Studio Player patching, and recovery before editor entry.
 
+[Solstice updates](UPDATES.md) describes how the standalone app finds Stable and Dev releases and lets you choose when to install an update.
+
 [Editor interface](EDITOR_UI.md) describes the workspaces and the native controls that you use to shape a preset. It shows where to find each group of controls as you move between views.
 
 The [MPE gesture connections](EDITOR_UI.md#connect-an-mpe-gesture) and [transfer curves](EDITOR_UI.md#edit-a-transfer-curve) belong to the core editor. The desktop application and Solstice VST3 use the [same dialog and route edits](../design/route-curve-compatibility.md#shared-editor-follow-up).
@@ -71,6 +73,7 @@ The phase issues track delivery. Each feature specification contains its accepta
 | Effects and structural editing (0.2.0) | [#108](https://github.com/sabbour/solstice/issues/108) | [Effects and structural preset editing](../design/structural-editing.md) | [Change the preset structure](PRESET_EDITING.md#change-the-preset-structure) |
 | Runtime diagnostics | [#193](https://github.com/sabbour/solstice/issues/193) | [Runtime logging and crash dump capture](../design/logging.md) | Local logs for preset and VST3 activity, plus Windows minidumps |
 | CI and acceptance | [#8](https://github.com/sabbour/solstice/issues/8) | [CI, architecture docs, and host acceptance](../design/phase-6-ci-release.md) | Build and test automation, host acceptance, contributor documentation, application versioning, and release checks |
+| Standalone updates | [#448](https://github.com/sabbour/solstice/issues/448) | [GitHub update design](../design/phase-448-updates.md) | [Stable and Dev checks with browser handoff](UPDATES.md#delivery) |
 | Complete synthesis | [#237](https://github.com/sabbour/solstice/issues/237) | [Full synthesis and feedback](../design/full-synthesis.md) | Complete source editing, MPE Expression curves, sound feedback, and an independent engine. |
 | Native performance | [#237](https://github.com/sabbour/solstice/issues/237) | [Performance layers](../design/performance-layers.md) | [Smart Chords, the Arpeggiator, live macro routes and stereo effects](PERFORMANCE.md) in both native players. |
 | Native effect compatibility | [#287](https://github.com/sabbour/solstice/issues/287), [#288](https://github.com/sabbour/solstice/issues/288), [#289](https://github.com/sabbour/solstice/issues/289) | [Three native effects](../design/phase-286-effects.md) | [Phaser, Model Distortion, and Flanger](SYNTH_ENGINE.md#native-phaser-model-distortion-and-flanger) in both effect lanes. |
