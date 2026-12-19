@@ -97,7 +97,7 @@ Render renderPlayed(const std::string& bytes, const Played& played)
 {
     const auto parsed = preset::parse(bytes);
     REQUIRE(parsed.document != nullptr);
-    auto compiled = host::compilePresetEngine(*parsed.document, 48000.0);
+    auto compiled = host::compilePresetEngine(*parsed.document, 48000.0, {}, {});
     REQUIRE_MESSAGE(compiled.ok(), compiled.error);
     return render(*compiled.engine, played.midi);
 }
@@ -203,7 +203,7 @@ TEST_CASE("The browser audition piano plays and shows a gesture the same as the 
     hooks.compileEngine = [&compiled](const preset::PresetDocument& document, double sampleRate)
     {
         compiled.push_back(*document.bytes());
-        return host::compilePresetEngine(document, sampleRate);
+        return host::compilePresetEngine(document, sampleRate, {}, {});
     };
     hooks.openEngine = [&opened](std::unique_ptr<host::LiveAudioEngine> engine)
     {
@@ -226,6 +226,9 @@ TEST_CASE("The browser audition piano plays and shows a gesture the same as the 
     app::HostService service(settings.get(), std::move(hooks));
     app::DesktopEditorEngine engine { service };
     solstice::editor::EditorController controller(engine, {});
+    // The piano test needs a built-in sound, not the installed Digital asset of init MPE.
+    const auto plan = preset::planWavetableChoice(*controller.session().document(), 1, "sine", "Sine");
+    REQUIRE(controller.session().applyEdit(controller.session().revision(), plan).ok);
     REQUIRE(service.setDocument(controller.session().document()).ok());
     service.start("C:\\Missing.vst3");
     const auto ready = pumpUntil([&service] { return service.pianoReady(); });

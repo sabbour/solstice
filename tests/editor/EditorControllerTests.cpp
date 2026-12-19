@@ -1,5 +1,6 @@
 #include "EditorController.h"
 #include "EditorView.h"
+#include "Win.h"
 
 #include <doctest/doctest.h>
 
@@ -273,9 +274,17 @@ TEST_CASE("shared wiring commits changed schema fields once per edit")
 
 namespace
 {
+std::filesystem::path tempRoot()
+{
+    const auto root = solstice::win::resolveFinalPath(
+        std::filesystem::temp_directory_path());
+    REQUIRE(root.status.ok);
+    return root.path;
+}
+
 std::filesystem::path writePreset(const char* name, const std::string& bytes)
 {
-    const auto path = std::filesystem::temp_directory_path()
+    const auto path = tempRoot()
         / ("solstice-controller-" + std::to_string(juce::Time::currentTimeMillis()) + "-" + name);
     std::ofstream stream(path, std::ios::binary);
     stream.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
@@ -342,7 +351,7 @@ TEST_CASE("A SEABOARD preset choice loads the row of the preset arrows and keeps
     const juce::ScopedJuceInitialiser_GUI juce;
     RecordingEngine engine;
     engine.ready = true;
-    const auto folder = std::filesystem::temp_directory_path()
+    const auto folder = tempRoot()
         / ("solstice-seaboard-presets-" + std::to_string(juce::Time::currentTimeMillis()));
     editor::EditorPlatform platform;
     // An empty factory folder keeps the installed Factory Library out of the list.
