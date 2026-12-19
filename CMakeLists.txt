@@ -94,6 +94,10 @@ if (POLICY CMP0141)
     endforeach()
 endif()
 
+# A new Windows installation has no Visual C++ runtime. Static linking lets the app, the helpers, and the VST3 start
+# without it.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
 set(SOLSTICE_GENERATED_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
 configure_file(
     "${CMAKE_CURRENT_SOURCE_DIR}/cmake/SolsticeVersion.h.in"
