@@ -14,11 +14,15 @@ PRISM turns a synth sound from a song into a playable Equator2 preset. Mark shor
 
 ## Bring in audio and models without a second app runtime
 
-Solstice implements PRISM in C++. It uses JUCE audio formats to decode files, JUCE DSP for analysis, and ONNX Runtime for HTDemucs 6s and Basic Pitch. Mizan already runs HTDemucs in ONNX. The [Mizan separator](https://github.com/sabbour/mizan/blob/main/host/mizan/engine/separation.py#L64-L115) supplies the chunking and model contract. The [Mizan Python package](https://github.com/sabbour/mizan/blob/main/host/pyproject.toml#L11-L35) brings other features that PRISM does not use.
+Solstice implements PRISM in C++. It uses JUCE audio formats to decode files, JUCE DSP for analysis, and ONNX Runtime for separation and Basic Pitch. Mizan already runs HTDemucs in ONNX. The [Mizan separator](https://github.com/sabbour/mizan/blob/main/host/mizan/engine/separation.py#L64-L115) supplies an ONNX separator reference and chunking contract. The [Mizan Python package](https://github.com/sabbour/mizan/blob/main/host/pyproject.toml#L11-L35) brings other features that PRISM does not use.
 
 The [root CMake file](../../CMakeLists.txt) pins JUCE and doctest with `FetchContent`. The PRISM target follows that pattern for source dependencies. CMake fetches versioned Windows x64 ONNX Runtime archives with SHA-256 checks and packages their runtime files. CMake does not fetch model weights. Model and runtime versions are separate so a runtime update does not force a new model download.
 
-PRISM ships the [Basic Pitch ONNX model](https://github.com/spotify/basic-pitch/tree/v0.4.0/basic_pitch/saved_models/icassp_2022), which is about 230 kB. It downloads the [136 MB HTDemucs model](https://huggingface.co/StemSplitio/htdemucs-6s-onnx/blob/49df9b6989cf2150840ea65b0bef77a2e471b678/README.md) on first separation. That keeps the larger download off the installer and out of the editor startup. The model manifest pins the URL, revision, hash, tensor contract, and license from the [Mizan model pins](https://github.com/sabbour/mizan/blob/main/host/mizan/engine/models.py#L10-L28). The job validates the hash before it publishes the model file. Later jobs can use both models without a network connection.
+PRISM ships the [Basic Pitch ONNX model](https://github.com/spotify/basic-pitch/tree/v0.4.0/basic_pitch/saved_models/icassp_2022), which is about 230 kB. The separation model stays a separate first-use download. That keeps the larger download off the installer and out of the editor startup. The model manifest pins the URL, revision, hash, tensor contract, and license. The job validates the hash before it publishes the model file. Later jobs can use both models without a network connection.
+
+HTDemucs remains the development baseline. [DeFormer](https://huggingface.co/facebook/DeFormer) is an optional evaluation candidate for Solstice because Solstice is a noncommercial project. Its small and medium PyTorch checkpoints contain 46 million and 152.5 million parameters. The model separates 12 stems, including piano and other keys. Its model card gives the weights the CC BY-NC 4.0 license. A separate local weight download would need the model-card attribution and terms. A benchmark-superiority claim requires measured results from the separator evaluation.
+
+The separator evaluation compares keys isolation, runtime, peak memory, and audio alignment on Windows x64 and Windows ARM64 emulation. It also compares the model's native PyTorch path with an ONNX export that fits a C++ runtime. Solstice chooses the default only after those tests pass with one fixed, licensed clip set. The final model must expose a stable stem order and tensor contract. The evidence records the model revision, weight hash, provider, precision, and machine. The Jobs and cache slice stays model-neutral and adds no model, download, or inference dependency.
 
 CPU output is the inference baseline. On Windows, PRISM uses DirectML for a model if the provider is present and the model passes parity and end-to-end speed tests. If provider creation or inference fails, PRISM creates a CPU session and retries the affected clip. The result records its provider. The [DirectML contract](https://onnxruntime.ai/docs/execution-providers/DirectML-ExecutionProvider.html) requires sequential execution and disabled memory patterns. A session gets one `Run` call at a time.
 
@@ -253,6 +257,8 @@ B Source import + F Match + G Panel + H Editor markers ──> I App integration
 Branch `app/prism-jobs`. Add the bounded runner, progress messages, resource limits, restart state, and source cache. Route the preset library scan and Soundpack install through the runner as those workflows land. Keep recovery local to each workflow.
 
 Tests: Cancel and restart, tombstone recovery, stale revision, worker limits, atomic cache writes, and the message-thread frame budget.
+
+The first local foundation adds a bounded `PrismJobRunner` and atomic `PrismCache` writes. It limits heavy jobs to one concurrent worker and leaves completed entries unchanged. The next change adds persisted job records, interrupted-job restoration, and cancellation progress for the app tray. That change will define the tombstone and stale-revision records from a concrete integration test.
 
 ### Slice B: Source import
 
