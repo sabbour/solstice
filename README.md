@@ -139,5 +139,4 @@ Snapshot: 2026-12-19. The percentages use AIU, the relative compute unit in the 
 | <img src="assets/model-icons/openai.svg" width="16" height="16" alt=""> GPT | GPT-6.1-Terra | 0.60% | 1,142 | 2.13 h | 0.119 B | 0.336 M | 0.115 B | 3.796 M |
 | <img src="assets/model-icons/microsoft.svg" width="16" height="16" alt=""> Microsoft | MAI Code 2.1 | 0.42% | 1,243 | 4.79 h | 0.241 B | 0.819 M | 0.237 B | 4.301 M |
 | <img src="assets/model-icons/other.svg" width="16" height="16" alt=""> Other | Other models | 0.38% | 1,229 | 2.59 h | 0.116 B | 0.936 M | 0.108 B | 3.967 M |
-
-The snapshot covers 54,777 model calls and 125.54 agent hours across five local Solstice sessions.
+| **Total** | | **100%** | **54,777** | **125.54 h** | **11.472 B** | **27.367 M** | **11.160 B** | **88.952 M** |
