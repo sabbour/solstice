@@ -1,6 +1,6 @@
 # Phase 0.3.0 design: Quarter-tone mode
 
-Issue: pending. Spec: [Quarter-tone mode](../specs/QUARTER_TONE.md). Architecture: [Native performance](../ARCHITECTURE.md#native-performance). Visual contract: [desktop MIDI settings](../../.impeccable/mocks/README.md#audio-and-midi-settings) and [plug-in MIDI settings](../../.impeccable/mocks/README.md#plugin-midi-settings).
+Issue: [#428](https://github.com/sabbour/solstice/issues/428). Spec: [Quarter-tone mode](../specs/QUARTER_TONE.md). Architecture: [Native performance](../ARCHITECTURE.md#native-performance). Visual contract: [desktop MIDI settings](../../.impeccable/mocks/README.md#audio-and-midi-settings) and [plug-in MIDI settings](../../.impeccable/mocks/README.md#plugin-midi-settings).
 
 ## What this phase delivers
 

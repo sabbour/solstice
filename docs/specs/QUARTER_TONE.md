@@ -63,7 +63,7 @@ The switch and CC 119 do not edit the open preset, add its `*` marker, or add an
 
 | Phase | Issue | Design | What it adds |
 | --- | --- | --- | --- |
-| 0.3.0 | Pending | [Quarter-tone mode](../design/quarter-tone.md) | Fixed 24-EDO offsets in standalone Solstice and Solstice VST3. |
+| 0.3.0 | [#428](https://github.com/sabbour/solstice/issues/428) | [Quarter-tone mode](../design/quarter-tone.md) | Fixed 24-EDO offsets in standalone Solstice and Solstice VST3. |
 
 ## Related documents
 
