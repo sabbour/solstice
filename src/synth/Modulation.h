@@ -207,6 +207,34 @@ enum class RuntimeModulationDestination
     SourceRingModAmount
 };
 
+/** The scope of one macro route. Any thread can copy it without failure. */
+enum class MacroRouteScope { Voice, Global };
+
+/**
+ * The compiled range and scope of one live macro route. The control thread prepares it.
+ * The audio thread can evaluate or limit it without state, allocation or failure.
+ */
+struct MacroRoute
+{
+    bool active = false;
+    std::size_t index = 0;
+    MacroRouteScope scope = MacroRouteScope::Voice;
+    float minimum = 0.0F, maximum = 1.0F;
+    // The source applies the MPE pitch range to Coarse scale and uses the other scales directly.
+    float scale = 1.0F;
+
+    [[nodiscard]] float offset (const ModulationCurve& curve, float weight, float input) const noexcept;
+    [[nodiscard]] float limit (float value) const noexcept;
+};
+
+/**
+ * Resolves macro scope and range from the destination. A nonmacro source gives an inactive route.
+ * The control thread supplies whether a clock is shared. It allocates nothing and cannot fail.
+ */
+[[nodiscard]] MacroRoute compileMacroRoute (
+    RuntimeModulationSource source, RuntimeModulationDestination destination,
+    bool sharedClock = false) noexcept;
+
 /** Identifies one fixed modulation lane for runtime dependency ordering. */
 enum class RuntimeModulationModuleKind { Envelope, Lfo, Math, MultiMod };
 
@@ -308,6 +336,7 @@ struct RuntimeModulationRoute
     std::size_t sourceTarget = 0;
     std::size_t parameter = 0;
     bool inherited = false;
+    MacroRoute macro;
 };
 
 /**

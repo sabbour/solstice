@@ -1,14 +1,18 @@
 #include <doctest/doctest.h>
 
 #include "MidiTransformer.h"
+#include "Preset.h"
 #include "PresetProcessorAdapter.h"
+#include "RuntimePreset.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdlib>
 #include <malloc.h>
+#include <memory>
 #include <new>
+#include <string>
 #include <vector>
 
 namespace
@@ -139,6 +143,102 @@ PerformanceConfig chords (bool arp = false)
     return config;
 }
 
+std::string connection (const std::string& source, const std::string& destination,
+                        const std::string& weight = "1", const std::string& coefficient = "0")
+{
+    return "    <CONNECTION source=\"" + source + "\" dest=\"" + destination
+        + "\" weight=\"" + weight + "\">\r\n      <CURVE_STATE>\r\n"
+        + "        <NODE x=\"0\" y=\"0\" coef=\"" + coefficient + "\"/>\r\n"
+        + "        <NODE x=\"1\" y=\"1\" coef=\"0\"/>\r\n"
+        + "      </CURVE_STATE>\r\n    </CONNECTION>\r\n";
+}
+
+std::string performancePreset (const std::string& routes)
+{
+    auto baseline = solstice::preset::baseline();
+    const auto set = [&] (const std::string& id, const char* value)
+    {
+        const auto entry = std::find_if (baseline.parameters.begin(), baseline.parameters.end(),
+            [&] (const auto& parameter) { return parameter.id == id; });
+        REQUIRE(entry != baseline.parameters.end());
+        entry->defaultToken = value;
+    };
+    set ("Source 1 Type", "2");
+    set ("Source 1 Level", "0");
+    set ("Source 1 to Dry Mixer Gain", "1");
+    set ("Output to Dry Mixer Gain", "1");
+    set ("Effect 7 Type", "4");
+    set ("Effect 7 Enabled", "1");
+    auto bytes = solstice::preset::emitCanonical (baseline, "00000000000000000000000000000001");
+    const auto first = bytes.find ("<MODMATRIX>");
+    const auto last = bytes.find ("</MODMATRIX>", first);
+    REQUIRE(first != std::string::npos);
+    REQUIRE(last != std::string::npos);
+    bytes.replace (first + std::string_view {"<MODMATRIX>"}.size(),
+        last - first - std::string_view {"<MODMATRIX>"}.size(), "\r\n" + routes);
+    return bytes;
+}
+
+struct EmptyAssets final : AssetResolver
+{
+    const DecodedWavetable* resolveWavetable (std::string_view) const override { return nullptr; }
+    ResolvedSample resolveSample (std::string_view) const override { return {}; }
+};
+
+std::unique_ptr<RuntimePreset> runtimeFixture (const float base = 0.0F, const bool chorus = false)
+{
+    auto runtime = std::make_unique<RuntimePreset>();
+    auto& source = runtime->sources[0];
+    source.enabled = true;
+    source.sends[chorus ? 3 : 4] = 1.0F;
+    source.sendValues = source.sends;
+    source.config.level = 1.0F;
+    source.config.performance.normalizedLevel = 1.0F;
+    runtime->outputGains[chorus ? 1 : 2] = 1.0F;
+    runtime->outputValues[chorus ? 1 : 2] = 1.0F;
+    if (chorus)
+    {
+        auto& effect = runtime->effects.slots[6];
+        effect.type = EffectType::Chorus;
+        effect.enabled = true;
+        effect.chorus.dryWet = base;
+    }
+    return runtime;
+}
+
+void addMacro (RuntimePreset& runtime, const RuntimeModulationSource source,
+               const RuntimeModulationDestination destination, const float weight,
+               const std::size_t target = 0, const float coefficient = 0.0F)
+{
+    const std::array<ModulationCurveInput, 2> points {{{0.0F, 0.0F, coefficient}, {1.0F, 1.0F, 0.0F}}};
+    const auto curve = compileModulationCurve (points.data(), points.size());
+    REQUIRE(curve.valid());
+    runtime.modulationRoutes[runtime.modulationRouteCount++] = {
+        source, destination, target, weight, curve.curve, 0, 0, false,
+        compileMacroRoute (source, destination)};
+}
+
+std::vector<StereoBlock> play (const RuntimePreset& runtime,
+    const PerformanceSnapshot& performance, const int voices)
+{
+    auto processor = std::make_unique<PresetProcessor> (runtime, 48000.0);
+    std::vector<StereoBlock> output (8);
+    std::array<MidiEvent, 3> events {note (0, 60, 96, 2), note (0, 64, 96, 3), note (0, 67, 96, 4)};
+    for (std::size_t block = 0; block < output.size(); ++block)
+        processor->processBlock (output[block], block == 0 ? events.data() : nullptr,
+            block == 0 ? static_cast<std::size_t> (voices) : 0, StereoBlock::frames, performance);
+    return output;
+}
+
+void sameAudio (const std::vector<StereoBlock>& a, const std::vector<StereoBlock>& b)
+{
+    for (std::size_t block = 0; block < a.size(); ++block)
+    {
+        CHECK(a[block].left == b[block].left);
+        CHECK(a[block].right == b[block].right);
+    }
+}
+
 TEST_CASE("the performance grid shares the modulation divisions and rejects invalid timing")
 {
     for (std::size_t index = 0; index < performanceDivisions.size(); ++index)
@@ -154,6 +254,115 @@ TEST_CASE("the performance grid shares the modulation divisions and rejects inva
     config.layers[0].fineSubdivision = -1;
     config.layers[0].rate = 3;
     CHECK_FALSE(validPerformanceConfig (config));
+}
+
+TEST_CASE("the compiler resolves macro routes and their global or voice ranges")
+{
+    auto bytes = performancePreset (
+        connection ("Macro:0", "Source 1:0", "1", "0.5")
+        + connection ("Macro:4", "Effect 7:16", "-0.3"));
+    const auto document = solstice::preset::parse (std::move (bytes));
+    REQUIRE(document.valid());
+    const EmptyAssets assets;
+    const auto compiled = compileRuntimePreset (*document.document, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document.document));
+    REQUIRE(compiled.preset->modulationRouteCount == 2);
+    const auto& level = compiled.preset->modulationRoutes[0];
+    CHECK(level.macro.active);
+    CHECK(level.macro.index == 0);
+    CHECK(level.macro.scope == MacroRouteScope::Voice);
+    CHECK(level.macro.offset (level.curve, level.weight, 0.5F) == doctest::Approx (0.25F));
+    const auto& mix = compiled.preset->modulationRoutes[1];
+    CHECK(mix.macro.active);
+    CHECK(mix.macro.index == 4);
+    CHECK(mix.macro.scope == MacroRouteScope::Global);
+    CHECK(mix.macro.offset (mix.curve, mix.weight, 0.5F) == doctest::Approx (-0.15F));
+    const auto signedRoute = compileMacroRoute (
+        RuntimeModulationSource::Macro1, RuntimeModulationDestination::SourcePan);
+    CHECK(signedRoute.minimum == -1.0F);
+    CHECK(signedRoute.limit (-2.0F) == -1.0F);
+    CHECK(signedRoute.scale == 1.5F);
+    CHECK_FALSE(compileMacroRoute (
+        RuntimeModulationSource::Strike, RuntimeModulationDestination::ChorusMix).active);
+}
+
+TEST_CASE("live macros change held source level and the shared Chorus once per instrument")
+{
+    auto level = runtimeFixture();
+    level->sources[0].config.level = 0.0F;
+    level->sources[0].config.performance.normalizedLevel = 0.0F;
+    addMacro (*level, RuntimeModulationSource::Macro1, RuntimeModulationDestination::SourceLevel, 1.0F);
+    PerformanceSnapshot performance;
+    performance.macro1 = 0.5F;
+    auto control = runtimeFixture();
+    const auto silent = play (*level, {}, 1);
+    const auto half = play (*level, performance, 1);
+    const auto full = play (*control, {}, 1);
+    CHECK(std::all_of (silent[0].left.begin(), silent[0].left.end(),
+        [] (float sample) { return sample == 0.0F; }));
+    REQUIRE(std::any_of (half[0].left.begin(), half[0].left.end(),
+        [] (float sample) { return sample != 0.0F; }));
+    CHECK(std::abs (half[0].left[50]) < std::abs (full[0].left[50]));
+    auto reference = runtimeFixture();
+    reference->sources[0].config.level = mixerGain (0.5F);
+    reference->sources[0].config.performance.normalizedLevel = 0.5F;
+    sameAudio (half, play (*reference, {}, 1));
+    level->modulationRoutes[0].curve.points[0].coefficient = 0.5F;
+    const auto bent = compileModulationCurve (
+        level->modulationRoutes[0].curve.points.data(), 2);
+    REQUIRE(bent.valid());
+    level->modulationRoutes[0].curve = bent.curve;
+    reference->sources[0].config.level = mixerGain (0.25F);
+    reference->sources[0].config.performance.normalizedLevel = 0.25F;
+    sameAudio (play (*level, performance, 1), play (*reference, {}, 1));
+
+    for (const int voices : {1, 3})
+    {
+        auto mixed = runtimeFixture (0.8F, true);
+        addMacro (*mixed, RuntimeModulationSource::Macro1,
+            RuntimeModulationDestination::ChorusMix, 0.4F, 6);
+        addMacro (*mixed, RuntimeModulationSource::Macro2,
+            RuntimeModulationDestination::ChorusMix, -0.3F, 6);
+        performance.macro1 = 1.0F;
+        performance.macro2 = 1.0F;
+        const auto expected = play (*runtimeFixture (0.9F, true), {}, voices);
+        const auto actual = play (*mixed, performance, voices);
+        sameAudio (actual, expected);
+
+        auto y = runtimeFixture (0.0F, true);
+        addMacro (*y, RuntimeModulationSource::Macro5,
+            RuntimeModulationDestination::ChorusMix, 1.0F, 6, 0.5F);
+        performance = {};
+        performance.y = 0.5F;
+        const auto yExpected = play (*runtimeFixture (0.25F, true), {}, voices);
+        sameAudio (play (*y, performance, voices), yExpected);
+    }
+}
+
+TEST_CASE("a live macro update keeps a held note and the rack tail without allocations")
+{
+    auto runtime = runtimeFixture (0.0F, true);
+    addMacro (*runtime, RuntimeModulationSource::Macro5,
+        RuntimeModulationDestination::ChorusMix, 1.0F, 6);
+    auto processor = std::make_unique<PresetProcessor> (*runtime, 48000.0);
+    StereoBlock output;
+    const auto event = note (0, 60);
+    PerformanceSnapshot performance;
+    processor->processBlock (output, &event, 1, StereoBlock::frames, performance);
+    allocationCount = 0;
+    countAllocations = true;
+    for (float y : {0.0F, 0.5F, 1.0F})
+    {
+        performance.y = y;
+        processor->processBlock (output, nullptr, 0, StereoBlock::frames, performance);
+    }
+    const auto release = off (0, 60);
+    processor->processBlock (output, &release, 1, StereoBlock::frames, performance);
+    for (int block = 0; block < 6; ++block)
+        processor->processBlock (output, nullptr, 0, StereoBlock::frames, performance);
+    countAllocations = false;
+    CHECK(allocationCount == 0);
+    CHECK(std::any_of (output.left.begin(), output.left.end(), [] (float sample) { return sample != 0.0F; }));
 }
 
 TEST_CASE("Smart Chords share tones and preserve independent MPE channels")

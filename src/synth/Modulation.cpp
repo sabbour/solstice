@@ -389,6 +389,60 @@ float evaluateModulationRoute (
     return detail::isFinite (result) ? result : 0.0F;
 }
 
+MacroRoute compileMacroRoute (
+    const RuntimeModulationSource source, const RuntimeModulationDestination destination,
+    const bool sharedClock) noexcept
+{
+    if (source < RuntimeModulationSource::Macro1 || source > RuntimeModulationSource::Macro5)
+        return {};
+    MacroRoute result;
+    result.active = true;
+    result.index = static_cast<std::size_t> (source)
+        - static_cast<std::size_t> (RuntimeModulationSource::Macro1);
+    if ((destination >= RuntimeModulationDestination::ChorusSpeed
+         && destination <= RuntimeModulationDestination::SimpleDelayWetRight)
+        || destination == RuntimeModulationDestination::PhaserMix
+        || destination == RuntimeModulationDestination::FlangerMix
+        || (sharedClock && (destination == RuntimeModulationDestination::LfoFrequency
+                            || destination == RuntimeModulationDestination::MultiModFrequency)))
+        result.scope = MacroRouteScope::Global;
+    switch (destination)
+    {
+    case RuntimeModulationDestination::SourceCoarse:
+        result.minimum = -1.0F;
+        result.scale = 1.0F / 48.0F;
+        break;
+    case RuntimeModulationDestination::SourceFine:
+    case RuntimeModulationDestination::SourcePan:
+        result.minimum = -1.0F;
+        result.scale = 1.5F;
+        break;
+    case RuntimeModulationDestination::WavetableSymmetry:
+    case RuntimeModulationDestination::Filter2CombMix:
+    case RuntimeModulationDestination::Filter2CombFeedback:
+    case RuntimeModulationDestination::SourceFilterCombMix:
+    case RuntimeModulationDestination::SourceFilterCombFeedback:
+    case RuntimeModulationDestination::EqualizerGain2:
+        result.minimum = -1.0F;
+        break;
+    default:
+        break;
+    }
+    return result;
+}
+
+float MacroRoute::offset (
+    const ModulationCurve& curve, const float weight, const float input) const noexcept
+{
+    return active ? evaluateModulationRoute (
+        curve, weight, detail::isFinite (input) ? std::clamp (input, 0.0F, 1.0F) : 0.0F) : 0.0F;
+}
+
+float MacroRoute::limit (const float value) const noexcept
+{
+    return detail::isFinite (value) ? std::clamp (value, minimum, maximum) : 0.0F;
+}
+
 float evaluateMultiModCurve (
     const MultiModCurve& curve, const float requested) noexcept
 {

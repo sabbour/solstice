@@ -1376,7 +1376,7 @@ std::size_t delayStorageFrames (const EffectSlotConfig& config, double rate) noe
 } // namespace
 
 SimpleDelayStoragePlan planSimpleDelayStorage (
-    const EffectRackConfig& config, double sampleRate) noexcept
+    const RuntimeEffectChain& config, double sampleRate) noexcept
 {
     const auto rate = sampleRateOrDefault (sampleRate);
     SimpleDelayStoragePlan plan;
@@ -2962,7 +2962,7 @@ struct SlotState
 
 struct EffectRack::State
 {
-    State (const EffectRackConfig& config, double sampleRate)
+    State (const RuntimeEffectChain& config, double sampleRate)
         : rate (sampleRateOrDefault (sampleRate)),
           bypass (config.bypass), routing (config.routing),
           feedback (unit (config.feedback, 0.0)),
@@ -3030,7 +3030,7 @@ struct EffectRack::State
     std::size_t feedbackWrite = 0;
 };
 
-EffectRack::EffectRack (const EffectRackConfig& config, double sampleRate)
+EffectRack::EffectRack (const RuntimeEffectChain& config, double sampleRate)
     : state (nullptr)
 {
     if (! planSimpleDelayStorage (config, sampleRate).valid)

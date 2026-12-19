@@ -112,10 +112,6 @@ struct MpeSourceModulation
  */
 struct PerformanceSourceModulation
 {
-    std::array<ModulationCurve, 5> sourcePitchCurves {};
-    std::array<float, 5> sourcePitchWeights {};
-    std::array<bool, 5> sourcePitchRouted {};
-    WeightedCurve level, grainRate, grainSize;
     float normalizedLevel = 0.0F;
     float normalizedRate = 0.0F, normalizedSize = 0.0F;
 };

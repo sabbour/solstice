@@ -629,14 +629,10 @@ public:
         config.noiseWidth = bounded (config.noiseWidth, 0.0F, 1.0F);
         config.noiseDensity = bounded (config.noiseDensity, 0.0F, 1.0F, 1.0F);
         config.mpePitchBendRange = bounded (config.mpePitchBendRange, 0.0F, 48.0F);
-        updateMacroPitch();
         if (! std::isfinite (config.mpe.glidePitchWeight))
             config.mpe.glidePitchWeight = 0.0F;
         if (! std::isfinite (config.mpe.strikeAmpEnvelopeWeight))
             config.mpe.strikeAmpEnvelopeWeight = 0.0F;
-        for (auto& weight : config.performance.sourcePitchWeights)
-            if (! std::isfinite (weight))
-                weight = 0.0F;
         if (config.source == SourceType::WavetableAsset)
             for (std::size_t voice = 0; voice < voices.size(); ++voice)
                 prepareWarp (voice, config.wavetableSymmetry);
@@ -714,7 +710,6 @@ public:
                 invalidateRoutes();
             }
         }
-        updateMacroPitch();
         currentTempoBpm = std::isfinite (tempoBpm) && tempoBpm > 0.0
             ? tempoBpm : 120.0;
         if (config.grainBpmSync)
@@ -724,35 +719,6 @@ public:
             updateGrains (static_cast<float> (rate),
                          static_cast<float> (grainSpanSeconds (
                              config.performance.normalizedSize, rate)));
-        }
-        const auto& routes = config.performance;
-        normalizedLevel = routes.normalizedLevel;
-        if (routes.level.weight != 0.0F)
-        {
-            normalizedLevel = routes.level.apply (
-                routes.normalizedLevel, performanceValues[0]);
-            updateLevel (mixerGain (normalizedLevel));
-        }
-        if (routes.grainRate.weight != 0.0F || routes.grainSize.weight != 0.0F)
-        {
-            const auto normalizedRate =
-                routes.grainRate.apply (routes.normalizedRate, performanceValues[1]);
-            const auto normalizedSize =
-                routes.grainSize.apply (routes.normalizedSize, performanceValues[1]);
-            if (config.grainBpmSync)
-            {
-                const auto rate =
-                    granularRateHz (normalizedRate, currentTempoBpm, true);
-                updateGrains (static_cast<float> (rate),
-                             static_cast<float> (grainSpanSeconds (
-                                 normalizedSize, rate)));
-            }
-            else
-            {
-                const auto rate = 1.0F + 99.0F * normalizedRate;
-                const auto size = 0.1F + 15.9F * normalizedSize;
-                updateGrains (rate, size / rate);
-            }
         }
         const auto previousAttack = config.attackSeconds;
         const auto previousDecay = config.decaySeconds;
@@ -1305,6 +1271,7 @@ private:
 
     void updatePreparedState (const bool updateVoices = false)
     {
+        normalizedLevel = config.performance.normalizedLevel;
         pinkBassStep = static_cast<float> (1.0 - std::exp (-2.0 * pi * 150.0 / sampleRate));
         const auto densitySquared = config.noiseDensity * config.noiseDensity;
         whiteNoiseThreshold = 1.0F - densitySquared * densitySquared;
@@ -1390,7 +1357,7 @@ private:
 
     void updateVoicePitch (Voice& voice) const noexcept
     {
-        double pitchBend = macroPitchBend;
+        double pitchBend = 0.0;
         if (config.mpe.glidePitchRouted)
         {
             const auto expression = std::clamp (
@@ -1440,18 +1407,6 @@ private:
                 + voice.sample->pitchSemitones + pitchBend;
             voice.sampleStep = (voice.sample->sampleRate / sampleRate) * std::exp2 (semitones / 12.0);
         }
-    }
-
-    void updateMacroPitch() noexcept
-    {
-        macroPitchBend = 0.0;
-        for (std::size_t macro = 0; macro < performanceValues.size(); ++macro)
-            if (config.performance.sourcePitchRouted[macro])
-                macroPitchBend += static_cast<double> (config.mpePitchBendRange)
-                    * static_cast<double> (evaluateModulationRoute (
-                        config.performance.sourcePitchCurves[macro],
-                        config.performance.sourcePitchWeights[macro],
-                        performanceValues[macro]));
     }
 
     bool usesRoutedMinimumAttack (const Voice& voice) const noexcept
@@ -2136,7 +2091,7 @@ private:
                     return cached->result;
             }
         }
-        float additive = existingOffset;
+        double additive = existingOffset;
         float scale = 1.0F;
         float minimum = -std::numeric_limits<float>::infinity();
         float maximum = std::numeric_limits<float>::infinity();
@@ -2175,15 +2130,8 @@ private:
                 && config.mpe.strikeAmpEnvelopeRouted)
                 continue;
             if (destination == RuntimeModulationDestination::SourceCoarse
-                && ((route.source == RuntimeModulationSource::Glide
-                     && route.sourceTarget == 4
-                     && config.mpe.glidePitchRouted)
-                    || (route.source >= RuntimeModulationSource::Macro1
-                        && route.source <= RuntimeModulationSource::Macro5
-                        && config.performance.sourcePitchRouted[
-                            static_cast<std::size_t> (route.source)
-                            - static_cast<std::size_t> (
-                                RuntimeModulationSource::Macro1)])))
+                && route.source == RuntimeModulationSource::Glide
+                && route.sourceTarget == 4 && config.mpe.glidePitchRouted)
                 continue;
             if (route.target != (sourceSpecific (destination)
                     ? config.noteModulationTarget : target)
@@ -2191,12 +2139,16 @@ private:
                 continue;
             bool bipolar = false;
             const auto source = noteSourceValue (route, values, ampEnvelope, bipolar);
-            auto value = bipolar
+            auto value = route.macro.active
+                ? route.macro.offset (route.curve, route.weight, source)
+                : bipolar
                 ? evaluateBipolarModulationRoute (route.curve, route.weight, source)
                 : evaluateModulationRoute (route.curve, route.weight, source);
             if (destination == RuntimeModulationDestination::SourceFine
                 || destination == RuntimeModulationDestination::SourcePan)
-                value *= 1.5F;
+                value *= route.macro.active ? route.macro.scale : 1.5F;
+            if (destination == RuntimeModulationDestination::SourceCoarse && route.macro.active)
+                value *= route.macro.scale * config.mpePitchBendRange;
             if (route.source == RuntimeModulationSource::Keytracking
                 && config.keytracking != nullptr && route.sourceTarget < 4)
             {
@@ -2219,8 +2171,8 @@ private:
             else
                 additive += value;
         }
-        const auto result = base + additive * scale;
-        const auto limited = std::clamp (result, minimum, maximum);
+        const auto result = static_cast<double> (base) + additive * scale;
+        const auto limited = std::clamp (static_cast<float> (result), minimum, maximum);
         if (cached != nullptr)
         {
             if (dynamic)
@@ -2786,6 +2738,11 @@ private:
                     ? granularRateHz (voice.granularRate, currentTempoBpm, true)
                     : 1.0 + 99.0 * static_cast<double> (voice.granularRate))
             : grainRate;
+        const auto gain = voice.inPreset
+            ? 1.0F / std::clamp (static_cast<float> (
+                    0.1 + 15.9 * static_cast<double> (voice.granularSize)),
+                    1.0F, static_cast<float> (grainsPerVoice))
+            : grainGain;
         const bool running = voice.active && noteGrainRate > 0.0;
         const bool launch = running && voice.grainClock <= 0.0;
         // The first grain starts after the silent onset. Later grains sound on the clock tick.
@@ -2815,7 +2772,7 @@ private:
                 ? voice.granularShape : config.grainShape;
             const auto grainWidth = voice.inPreset
                 ? voice.granularStereoWidth : config.grainWidth;
-            const auto window = interpolate (ramp, ramp * ramp, grainShape) * grainGain;
+            const auto window = interpolate (ramp, ramp * ramp, grainShape) * gain;
             const auto frame = readFrames (region, position, false);
             const auto mid = (frame.left + frame.right) * 0.5F;
             const auto side = (frame.left - frame.right)
@@ -3219,7 +3176,6 @@ private:
     std::array<detail::Biquad, 2> wavetableShape;
     std::array<detail::Biquad, 3> granularLow;
     std::array<float, 5> performanceValues {};
-    double macroPitchBend = 0.0;
     double currentTempoBpm = 120.0;
     float leftBaseGain = 0.0F;
     float rightBaseGain = 0.0F;

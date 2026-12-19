@@ -1578,7 +1578,7 @@ float utilityGain (double raw)
     return static_cast<float> (std::pow (10.0, decibels / 20.0));
 }
 
-void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
+void compileEffects (RuntimeEffectChain& effects, const Parameters& parameters,
                      RuntimePresetResult& result)
 {
     effects.bypass = number (parameters, "Effects Bypass") > 0.5;
@@ -2616,6 +2616,12 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             sourceTarget = routeInput->target;
             destination = *ampOutput;
         }
+        else if (routeInput && macroSourceIndex (connection.source)
+                 && connection.destination == "Envelope 2:0")
+        {
+            source = routeInput->kind;
+            destination = RuntimeModulationDestination::Envelope2Attack;
+        }
         else if (routeInput && envelopeSustain
                  && *envelopeSustain >= 1 && *envelopeSustain < 5)
         {
@@ -2730,36 +2736,6 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             destination = RuntimeModulationDestination::GranularPitchRandom;
             target = *random;
             baseSetting = runtime.sources[target].config.source != SourceType::Granular;
-        }
-        else if (const auto macro = macroSourceIndex (connection.source);
-                 macro && volume)
-        {
-            source = static_cast<RuntimeModulationSource> (
-                static_cast<int> (RuntimeModulationSource::Macro1) + *macro);
-            destination = RuntimeModulationDestination::SourceLevel;
-            target = *volume;
-        }
-        else if (connection.source == "Macro:1" && (rate || size))
-        {
-            source = RuntimeModulationSource::Macro2;
-            destination = rate ? RuntimeModulationDestination::GranularRate : RuntimeModulationDestination::GranularSize;
-            target = rate.value_or (size.value_or (0));
-            baseSetting = runtime.sources[target].config.source != SourceType::Granular;
-        }
-        else if (connection.source == "Macro:2" && (connection.destination == "Amp Envelope:0"
-                 || connection.destination == "Envelope 2:0"))
-        {
-            source = RuntimeModulationSource::Macro3;
-            destination = connection.destination == "Amp Envelope:0"
-                ? RuntimeModulationDestination::AmpAttack : RuntimeModulationDestination::Envelope2Attack;
-        }
-        else if ((connection.source == "Macro:3" && chorusSpeed) || (connection.source == "Macro:4" && chorusMix))
-        {
-            source = chorusSpeed ? RuntimeModulationSource::Macro4 : RuntimeModulationSource::Macro5;
-            destination = chorusSpeed ? RuntimeModulationDestination::ChorusSpeed : RuntimeModulationDestination::ChorusMix;
-            target = chorusSpeed.value_or (chorusMix.value_or (0));
-            const auto& slot = runtime.effects.slots[target];
-            baseSetting = ! slot.enabled || slot.type != EffectType::Chorus;
         }
         else if (routeInput && (
                      chorusSpeed || chorusMix
@@ -2982,14 +2958,6 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         else if (connection.source == "Glidetracking:0" && targetSource)
         {
             source = RuntimeModulationSource::Glide;
-            destination = RuntimeModulationDestination::SourceCoarse;
-            target = *targetSource;
-        }
-        else if (const auto pitchMacro = macroSourceIndex (connection.source);
-                 pitchMacro && targetSource)
-        {
-            source = static_cast<RuntimeModulationSource> (
-                static_cast<int> (RuntimeModulationSource::Macro1) + *pitchMacro);
             destination = RuntimeModulationDestination::SourceCoarse;
             target = *targetSource;
         }
@@ -3523,9 +3491,16 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                     RuntimePresetError::UnsupportedRoute, 0, {}, 0, route + 1});
             continue;
         }
+        const bool sharedClock =
+            destination == RuntimeModulationDestination::LfoFrequency
+                && target < lfoCompiled.size() && ! runtime.noteSources->lfos[target].trigger
+            || destination == RuntimeModulationDestination::MultiModFrequency
+                && target < runtime.noteSources->multiMods.size()
+                && ! runtime.noteSources->multiMods[target].trigger;
         runtime.modulationRoutes[runtime.modulationRouteCount++] = {
             source, destination, target, static_cast<float> (*weight),
-            curve.curve, sourceTarget, parameter, connection.inherited};
+            curve.curve, sourceTarget, parameter, connection.inherited,
+            compileMacroRoute (source, destination, sharedClock)};
     }
     if (! compileModulationOrder (
             runtime, envelopeCompiled, lfoCompiled, mathCompiled, multiModCompiled))
@@ -4337,7 +4312,8 @@ PresetProcessor::modulationFrames (
 
 void PresetProcessor::advanceModulation (
     const PerformanceSnapshot& performance,
-    const std::array<VoiceModulationFrame, mpeVoiceCount>& frames) noexcept
+    const std::array<VoiceModulationFrame, mpeVoiceCount>& frames,
+    const std::array<float, maxRuntimeRoutes>& globalMacroOffsets) noexcept
 {
     if (detail::isFinite (performance.tempoBpm) && performance.tempoBpm > 0.0)
         lastTempoBpm = performance.tempoBpm;
@@ -4377,11 +4353,17 @@ void PresetProcessor::advanceModulation (
             for (auto position = routeGroups.begin (destination);
                  position < routeGroups.end (destination); ++position)
             {
-                const auto& route = (*modulationRoutes)[routeGroups.route (position)];
+                const auto index = routeGroups.route (position);
+                const auto& route = (*modulationRoutes)[index];
                 if (route.destination
                         != destination
                     || route.target != lane)
                     continue;
+                if (route.macro.active && route.macro.scope == MacroRouteScope::Global)
+                {
+                    frequency += globalMacroOffsets[index];
+                    continue;
+                }
                 bool bipolar = false;
                 const auto source = modulationSourceValue (
                     route, nullptr, values, performance, bipolar);
@@ -4458,11 +4440,17 @@ void PresetProcessor::advanceModulation (
             for (auto position = routeGroups.begin (destination);
                  position < routeGroups.end (destination); ++position)
             {
-                const auto& route = (*modulationRoutes)[routeGroups.route (position)];
+                const auto index = routeGroups.route (position);
+                const auto& route = (*modulationRoutes)[index];
                 if (route.destination
                         != destination
                     || route.target != lane)
                     continue;
+                if (route.macro.active && route.macro.scope == MacroRouteScope::Global)
+                {
+                    frequency += globalMacroOffsets[index];
+                    continue;
+                }
                 bool bipolar = false;
                 const auto source = modulationSourceValue (
                     route, nullptr, values, performance, bipolar);
@@ -4681,8 +4669,6 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
         }
         else if (modulation.destination == RuntimeModulationDestination::Envelope2Level)
             outputModulation.strikeEnvelope2 = {modulation.curve, modulation.weight};
-        else if (modulation.destination == RuntimeModulationDestination::Envelope2Attack)
-            envelope2Attack = {modulation.curve, modulation.weight};
         else if (modulation.destination == RuntimeModulationDestination::Filter1Cutoff
                  && (modulation.source == RuntimeModulationSource::Envelope2
                      || ((modulation.source == RuntimeModulationSource::Slide
@@ -4949,14 +4935,6 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
                          && modulation.source == RuntimeModulationSource::Press
                          && modulation.destination == RuntimeModulationDestination::GranularPitchRandom)
                     config.mpe.pressPitchRandom = {modulation.curve, modulation.weight};
-                else if (modulation.target == i
-                         && modulation.source == RuntimeModulationSource::Macro2
-                         && modulation.destination == RuntimeModulationDestination::GranularRate)
-                    config.performance.grainRate = {modulation.curve, modulation.weight};
-                else if (modulation.target == i
-                         && modulation.source == RuntimeModulationSource::Macro2
-                         && modulation.destination == RuntimeModulationDestination::GranularSize)
-                    config.performance.grainSize = {modulation.curve, modulation.weight};
                 else if (modulation.source == RuntimeModulationSource::Glide
                          && modulation.destination
                              == RuntimeModulationDestination::SourceCoarse
@@ -4965,22 +4943,6 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
                     config.mpe.glidePitch = modulation.curve;
                     config.mpe.glidePitchWeight = modulation.weight;
                     config.mpe.glidePitchRouted = true;
-                }
-                else if (modulation.source >= RuntimeModulationSource::Macro1
-                         && modulation.source <= RuntimeModulationSource::Macro5
-                         && modulation.destination
-                             == RuntimeModulationDestination::SourceCoarse
-                         && modulation.target == i)
-                {
-                    const auto macro = static_cast<std::size_t> (
-                        modulation.source)
-                        - static_cast<std::size_t> (
-                            RuntimeModulationSource::Macro1);
-                    config.performance.sourcePitchCurves[macro] =
-                        modulation.curve;
-                    config.performance.sourcePitchWeights[macro] =
-                        modulation.weight;
-                    config.performance.sourcePitchRouted[macro] = true;
                 }
             }
             sources[i].configure (config);
@@ -5106,6 +5068,34 @@ void PresetProcessor::processBlock (
             ? std::clamp (performance.x, 0.0F, 1.0F) : 0.0F,
         std::isfinite (performance.y)
             ? std::clamp (performance.y, 0.0F, 1.0F) : 0.0F};
+    std::array<float, maxRuntimeRoutes> globalMacroOffsets {};
+    for (std::size_t index = 0; index < modulationRouteCount; ++index)
+    {
+        const auto& route = (*modulationRoutes)[index];
+        if (route.macro.active && route.macro.scope == MacroRouteScope::Global)
+            globalMacroOffsets[index] = route.macro.offset (
+                route.curve, route.weight, performanceValues[route.macro.index]);
+    }
+    constexpr auto attackDestination = RuntimeModulationDestination::Envelope2Attack;
+    double attackOffset = 0.0;
+    bool attackRouted = false;
+    for (auto position = routeGroups.begin (attackDestination);
+         position < routeGroups.end (attackDestination); ++position)
+    {
+        const auto& route = (*modulationRoutes)[routeGroups.route (position)];
+        if (route.destination != attackDestination || ! route.macro.active)
+            continue;
+        attackRouted = true;
+        attackOffset += route.macro.offset (
+            route.curve, route.weight, performanceValues[route.macro.index]);
+    }
+    if (attackRouted)
+    {
+        const auto attack = std::clamp (
+            static_cast<double> (outputModulation.envelope2.normalizedAttack) + attackOffset, 0.0, 1.0);
+        outputModulation.envelope2.attackSeconds = static_cast<float> (
+            0.0001 + 31.9999 * attack * attack);
+    }
     const bool performanceChanged = globalRouteCache->performance != performanceValues;
     if (performanceChanged)
     {
@@ -5113,9 +5103,6 @@ void PresetProcessor::processBlock (
         if (++globalRouteCache->change == 0)
             ++globalRouteCache->change;
     }
-    if (envelope2Attack.weight != 0.0F)
-        outputModulation.envelope2.attackSeconds = envelope2Attack.attackSeconds (
-            outputModulation.envelope2.normalizedAttack, performanceValues[2]);
     std::size_t effectStart = 0;
     const auto processEffectsTo = [&] (std::size_t end)
     {
@@ -5158,65 +5145,59 @@ void PresetProcessor::processBlock (
         std::array<float, 3> gains {};
         std::array<float, 3> filter1SendOffsets {};
     };
-    const auto effectValue = [this, &performance] (
+    const auto effectValue = [this, &performance, &globalMacroOffsets] (
         const RuntimeModulationDestination destination,
         const std::size_t target,
         const float base,
         const std::array<VoiceModulationFrame, mpeVoiceCount>& values)
     {
-        const auto limit = [destination] (const float value)
-        {
-            return destination
-                    == RuntimeModulationDestination::EqualizerGain2
-                ? std::clamp (value, -1.0F, 1.0F)
-                : std::clamp (value, 0.0F, 1.0F);
-        };
         const auto first = routeGroups.begin (destination);
         const auto last = routeGroups.end (destination);
+        const auto limits = compileMacroRoute (
+            RuntimeModulationSource::Macro1, destination);
         if (first == last)
-            return limit (base + 0.0F);
-        float global = 0.0F;
+            return limits.limit (base);
+        double global = 0.0;
         for (auto position = first; position < last; ++position)
         {
-            const auto& route = (*modulationRoutes)[routeGroups.route (position)];
+            const auto index = routeGroups.route (position);
+            const auto& route = (*modulationRoutes)[index];
             if (route.destination != destination || route.target != target
-                || route.source < RuntimeModulationSource::Macro1
-                || route.source > RuntimeModulationSource::Macro5)
+                || ! route.macro.active || route.macro.scope != MacroRouteScope::Global)
                 continue;
-            bool bipolar = false;
-            global += evaluateModulationRoute (
-                route.curve, route.weight,
-                modulationSourceValue (
-                    route, nullptr, values[0], performance, bipolar));
+            global += globalMacroOffsets[index];
         }
-        auto selected = base + global;
+        float selected = 0.0F;
         for (std::size_t voice = 0; voice < values.size(); ++voice)
         {
             if (! values[voice].active)
                 continue;
-            float candidate = selected;
+            float candidate = 0.0F;
             for (auto position = first; position < last; ++position)
             {
                 const auto& route = (*modulationRoutes)[routeGroups.route (position)];
                 if (route.destination != destination || route.target != target
-                    || (route.source >= RuntimeModulationSource::Macro1
-                        && route.source <= RuntimeModulationSource::Macro5))
+                    || route.macro.active)
                     continue;
                 bool bipolar = false;
                 const auto source = modulationSourceValue (
                     route, &noteModulation[voice],
                     values[voice], performance, bipolar);
+                const auto input = route.source == RuntimeModulationSource::Slide
+                    && route.sourceTarget == 0
+                    && destination == RuntimeModulationDestination::BigReverbMix
+                    ? std::max (source, 0.0F) : source;
                 candidate += bipolar
                     ? evaluateBipolarModulationRoute (
-                        route.curve, route.weight, source)
+                        route.curve, route.weight, input)
                     : evaluateModulationRoute (
-                        route.curve, route.weight, source);
+                        route.curve, route.weight, input);
             }
-            if (std::abs (candidate - base)
-                > std::abs (selected - base))
+            if (std::abs (candidate) > std::abs (selected))
                 selected = candidate;
         }
-        return limit (selected);
+        return limits.limit (static_cast<float> (
+            static_cast<double> (base) + global + selected));
     };
     std::array<float, 12> lastBigMix {}, lastBigDecay {}, lastBigDensity {};
     std::array<float, 12> lastBigDamping {};
@@ -5656,7 +5637,7 @@ void PresetProcessor::processBlock (
                 outputBuses[bus].right[frame] += mix.right[outputStart + bus] * mix.gains[bus];
             }
         }
-        advanceModulation (performance, noteValues);
+        advanceModulation (performance, noteValues, globalMacroOffsets);
         std::array<bool, mpeVoiceCount> rendered {};
         for (std::size_t voice = 0; voice < voices.size(); ++voice)
             if (voices[voice].serial != 0)
