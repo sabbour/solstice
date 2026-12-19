@@ -100,6 +100,40 @@ function Assert-X64Pe([string] $Path) {
     if ($machine -ne 0x8664) {
         throw "File is not x64 (PE machine 0x$($machine.ToString('X4'))): $Path"
     }
+
+    # A new Windows installation has no Visual C++ runtime, so the binaries must not import it.
+    $sectionCount = [BitConverter]::ToUInt16($bytes, $peOffset + 6)
+    $optionalHeader = $peOffset + 24
+    $sectionTable = $optionalHeader + [BitConverter]::ToUInt16($bytes, $peOffset + 20)
+    $toOffset = {
+        param([uint32] $Rva)
+        for ($index = 0; $index -lt $sectionCount; ++$index) {
+            $section = $sectionTable + 40 * $index
+            $start = [BitConverter]::ToUInt32($bytes, $section + 12)
+            $size = [Math]::Max([BitConverter]::ToUInt32($bytes, $section + 8),
+                [BitConverter]::ToUInt32($bytes, $section + 16))
+            if ($Rva -ge $start -and $Rva -lt $start + $size) {
+                return $Rva - $start + [BitConverter]::ToUInt32($bytes, $section + 20)
+            }
+        }
+        throw "An import RVA is outside the sections: $Path"
+    }
+    $importRva = [BitConverter]::ToUInt32($bytes, $optionalHeader + 120)
+    if ($importRva -eq 0) {
+        return
+    }
+    for ($descriptor = & $toOffset $importRva; ; $descriptor += 20) {
+        $nameRva = [BitConverter]::ToUInt32($bytes, $descriptor + 12)
+        if ($nameRva -eq 0) {
+            break
+        }
+        $nameOffset = & $toOffset $nameRva
+        $nameEnd = [Array]::IndexOf($bytes, [byte] 0, [int] $nameOffset)
+        $name = [Text.Encoding]::ASCII.GetString($bytes, $nameOffset, $nameEnd - $nameOffset)
+        if ($name -match '^(msvcp|vcruntime|concrt|vcomp)\d') {
+            throw "File needs the Visual C++ runtime ($name): $Path"
+        }
+    }
 }
 
 Assert-X64Pe $appPath
