@@ -73,7 +73,7 @@ struct Biquad
         const double boundedQ = std::max (0.1, q);
         const double cosine = std::cos (w);
         const double sine = std::sin (w);
-        const double gain = std::pow (10.0, gainDb / 40.0);
+        const double gain = gainDb == 0.0 ? 1.0 : std::pow (10.0, gainDb / 40.0);
         const double alpha = sine / (2.0 * boundedQ);
         double a0 = 1.0;
         switch (response)

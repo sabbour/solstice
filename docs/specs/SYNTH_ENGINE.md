@@ -80,6 +80,8 @@ HP24 and LP24 use the measured gain curve for Drive. In a low-level wavetable te
 
 A modulation connection has an amount and an ordered transfer curve. The current source value moves through that curve. The amount moves the destination around its base value by the proven range for that destination. A destination knob shows its base value, the active movement span, and the current modulated value.
 
+The native engine evaluates slow source and effect modulation every 16 samples and smooths the result between updates. MIDI changes apply at their sample offset. Amp Envelope routes and note envelopes keep their sample timing. Unchanged filter coefficients stay active until the control moves enough to change the sound.
+
 If a modulation route blocks compilation, the desktop engine and Solstice VST3 name its position in `MODMATRIX` and both stored endpoint IDs. The message distinguishes an unsupported route, a duplicate route, an unsupported curve or amount, and the route limit. Solstice retains the preset bytes and the accepted processor.
 
 The preset parser exposes each Keytracking mode and point list. It also exposes both Multi-mod point lists and both `MULTI_MOD` references. Open and save preserve these blocks byte for byte. The runtime compiler copies [route and Expression curves](#route-and-expression-curves) into fixed storage.

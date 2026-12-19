@@ -289,6 +289,12 @@ private:
         float previous = 0.0F;
         bool valid = false;
     };
+    struct MpeCache
+    {
+        bool valid = false;
+        std::array<float, 5> inputs {};
+        std::array<std::array<float, 4>, 5> values {};
+    };
     struct NoteModulationState
     {
         bool active = false;
@@ -349,6 +355,7 @@ private:
     WeightedCurve envelope2Attack;
     struct EffectModulation
     {
+        bool routed = false;
         WeightedCurve utilityGain;
         std::array<WeightedCurve, 11> grainDelay;
         std::array<WeightedCurve, 6> bitcrusher;
@@ -372,7 +379,8 @@ private:
         float baseFlangerMix = 0.0F;
         EffectType type = EffectType::Empty;
     };
-    std::array<EffectModulation, 12> effectModulation {};
+    static constexpr std::size_t effectSlotCount = 12;
+    std::unique_ptr<EffectModulation[]> effectModulation;
     float lastSlide = 0.0F;
     float presetGain = 1.0F;
     std::array<RuntimeKeytracking, 4> keytracking;
@@ -388,6 +396,7 @@ private:
     std::size_t modulationOrderCount = 0;
     std::unique_ptr<std::array<RuntimeModulationRoute, maxRuntimeRoutes>> modulationRoutes;
     std::size_t modulationRouteCount = 0;
+    std::unique_ptr<RuntimeRouteCache> globalRouteCache;
     // Groups the routes by destination, so the audio loop reads only the routes of each destination.
     RuntimeRouteGroups routeGroups;
     std::array<bool, 4> randomiseBipolar {};
@@ -397,6 +406,7 @@ private:
     std::array<float, 16> channelGlide {};
     std::array<float, 16> channelPress {};
     std::array<NoteModulationState, mpeVoiceCount> noteModulation;
+    std::unique_ptr<std::array<MpeCache, mpeVoiceCount>> mpeCache;
     std::array<MultiModPlayhead, 2> freeMultiMod;
     std::array<LfoPlayhead, 5> freeLfos;
     std::uint64_t nextModulationSerial = 0;

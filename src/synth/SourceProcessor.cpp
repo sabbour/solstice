@@ -68,14 +68,59 @@ bool usesSampleRegions (SourceType source) noexcept
     return source == SourceType::Sampler || source == SourceType::Granular;
 }
 
+bool sourceSpecific (RuntimeModulationDestination destination) noexcept
+{
+    return destination == RuntimeModulationDestination::SourceLevel
+        || destination == RuntimeModulationDestination::SourceFine
+        || destination == RuntimeModulationDestination::SourcePan
+        || destination == RuntimeModulationDestination::SourceRingModAmount
+        || destination == RuntimeModulationDestination::SourceFmAmount1
+        || destination == RuntimeModulationDestination::SourceFmAmount2
+        || destination == RuntimeModulationDestination::SourceNoiseWidth
+        || destination == RuntimeModulationDestination::SourceSend
+        || destination == RuntimeModulationDestination::SourceFilterCutoff
+        || destination == RuntimeModulationDestination::SourceFilterResonance
+        || destination == RuntimeModulationDestination::SourceFilterDrive
+        || destination == RuntimeModulationDestination::SourceFilterCombDelay
+        || destination == RuntimeModulationDestination::SourceFilterCombMix
+        || destination == RuntimeModulationDestination::SourceFilterCombFeedback
+        || destination == RuntimeModulationDestination::SourceFilterWaveshaperBias
+        || destination == RuntimeModulationDestination::SourceFilterWaveshaperLevel
+        || destination == RuntimeModulationDestination::SourceFilterToneHpf
+        || destination == RuntimeModulationDestination::SourceFilterToneLpf
+        || destination == RuntimeModulationDestination::SourceSampleStartOffset
+        || destination == RuntimeModulationDestination::WavetablePosition
+        || destination == RuntimeModulationDestination::WavetablePulseWidth
+        || destination == RuntimeModulationDestination::WavetableDetune
+        || destination == RuntimeModulationDestination::GranularTilt
+        || destination == RuntimeModulationDestination::GranularRate
+        || destination == RuntimeModulationDestination::GranularSize
+        || destination == RuntimeModulationDestination::GranularPitchRandom
+        || destination == RuntimeModulationDestination::GranularScanRate
+        || destination == RuntimeModulationDestination::GranularPosition
+        || destination == RuntimeModulationDestination::GranularShape
+        || destination == RuntimeModulationDestination::GranularStartRandom
+        || destination == RuntimeModulationDestination::GranularStereoWidth
+        || destination == RuntimeModulationDestination::GranularSamplerIndex
+        || destination == RuntimeModulationDestination::GranularDirection
+        || destination == RuntimeModulationDestination::SourceCoarse
+        || (destination >= RuntimeModulationDestination::WavetablePosition
+            && destination <= RuntimeModulationDestination::WavetableStereoSpread);
+}
+
+std::size_t routeCacheIndex (RuntimeModulationDestination destination, std::size_t parameter) noexcept
+{
+    constexpr auto destinations = static_cast<std::size_t> (RuntimeModulationDestination::SourceRingModAmount) + 1;
+    if (destination == RuntimeModulationDestination::SourceSend && parameter > 0)
+        return destinations + parameter - 1;
+    if (destination == RuntimeModulationDestination::Filter1Send && parameter > 0)
+        return destinations + 4 + parameter - 1;
+    return static_cast<std::size_t> (destination);
+}
+
 float transferCurveValue (const ModulationCurve& curve, float value) noexcept
 {
     return curve.pointCount == 0 ? value : evaluateModulationCurve (curve, value);
-}
-
-double noteFrequency (int note) noexcept
-{
-    return 440.0 * std::pow (2.0, static_cast<double> (note - 69) / 12.0);
 }
 
 float interpolate (float first, float second, float fraction) noexcept
@@ -395,6 +440,10 @@ public:
         std::array<WavetableRead, maxUnison> wavetableReads {};
         std::array<float, maxUnison> wavetableDc {};
         double phaseStep = 0.0;
+        double pitchKey = 0.0;
+        double pitchBend = 0.0;
+        int pitchNote = 0;
+        bool pitchValid = false;
         double envelope = 0.0;
         bool routedEnvelope = false;
         double envelopeStepPosition = 0.0;
@@ -434,7 +483,8 @@ public:
 
     using VoiceFilters = std::array<std::optional<FilterProcessor>, voiceCount>;
 
-    Impl()
+    Impl() : routeCache (std::make_unique<RouteCache>()),
+             warpTables (std::make_unique<WarpTables>())
     {
         channelSlide.fill (detail::defaultMpeSlide);
         channelGlide = {};
@@ -449,6 +499,9 @@ public:
             sawTable[index] =
                 static_cast<float> (2.0 * phase - 1.0);
         }
+        for (std::size_t note = 0; note < noteFrequencies.size(); ++note)
+            noteFrequencies[note] = 440.0 * std::pow (
+                2.0, (static_cast<double> (note) - 69.0) / 12.0);
         prepareGranularLowFilters();
         prepareWavetableShapeFilters();
         updatePreparedState();
@@ -459,6 +512,9 @@ public:
         const double nextRate = std::isfinite (requestedSampleRate) && requestedSampleRate >= 1.0
             ? requestedSampleRate : defaultSampleRate;
         const bool rateChanged = nextRate != sampleRate;
+        if (rateChanged)
+            for (auto& voice : voices)
+                voice.pitchValid = false;
         if (rateChanged)
             filters = prepareFilters (config.filter, nextRate);
         if (config.source == SourceType::Granular && nextRate != sampleRate)
@@ -497,11 +553,40 @@ public:
     {
         auto newRegions = prepareRegions (requested);
         auto newFilters = prepareFilters (requested.filter, sampleRate);
+        std::vector<RuntimeModulationRoute> newRoutes;
+        std::array<bool, 256> newAmpRoutes {};
+        std::array<bool, 256> newDynamicRoutes {};
+        for (std::size_t i = 0; i < requested.noteModulationRouteCount
+             && requested.noteModulationRoutes != nullptr; ++i)
+        {
+            const auto& route = requested.noteModulationRoutes[i];
+            if (sourceSpecific (route.destination) && route.target != requested.noteModulationTarget)
+                continue;
+            newRoutes.push_back (route);
+            if (route.source == RuntimeModulationSource::AmpEnvelope)
+                newAmpRoutes[static_cast<std::size_t> (route.destination)] = true;
+            if (route.source == RuntimeModulationSource::AmpEnvelope
+                || route.source == RuntimeModulationSource::Lfo1
+                || route.source == RuntimeModulationSource::Lfo
+                || route.source == RuntimeModulationSource::Envelope
+                || route.source == RuntimeModulationSource::Math
+                || route.source == RuntimeModulationSource::MultiMod)
+                newDynamicRoutes[static_cast<std::size_t> (route.destination)] = true;
+        }
         if (usesSampleRegions (config.source) || usesSampleRegions (requested.source))
             reset();
         regions = std::move (newRegions);
         filters = std::move (newFilters);
         config = requested;
+        for (auto& voice : voices)
+            voice.pitchValid = false;
+        noteRoutes = std::move (newRoutes);
+        ampRoutes = newAmpRoutes;
+        dynamicRoutes = newDynamicRoutes;
+        invalidateRoutes();
+        clearRouteCache();
+        config.noteModulationRoutes = noteRoutes.data();
+        config.noteModulationRouteCount = noteRoutes.size();
         routeGroups.build (config.noteModulationRoutes, config.noteModulationRouteCount);
         config.sampleRegions = nullptr;
         config.sampleRegionCount = 0;
@@ -544,6 +629,7 @@ public:
         config.noiseWidth = bounded (config.noiseWidth, 0.0F, 1.0F);
         config.noiseDensity = bounded (config.noiseDensity, 0.0F, 1.0F, 1.0F);
         config.mpePitchBendRange = bounded (config.mpePitchBendRange, 0.0F, 48.0F);
+        updateMacroPitch();
         if (! std::isfinite (config.mpe.glidePitchWeight))
             config.mpe.glidePitchWeight = 0.0F;
         if (! std::isfinite (config.mpe.strikeAmpEnvelopeWeight))
@@ -551,6 +637,9 @@ public:
         for (auto& weight : config.performance.sourcePitchWeights)
             if (! std::isfinite (weight))
                 weight = 0.0F;
+        if (config.source == SourceType::WavetableAsset)
+            for (std::size_t voice = 0; voice < voices.size(); ++voice)
+                prepareWarp (voice, config.wavetableSymmetry);
         prepareWavetable (config.source == SourceType::WavetableAsset ? config.wavetable : nullptr);
         updatePreparedState (true);
     }
@@ -558,6 +647,8 @@ public:
     void reset() noexcept
     {
         voices = {};
+        invalidateRoutes();
+        clearRouteCache();
         channelSlide.fill (detail::defaultMpeSlide);
         channelGlide = {};
         channelPress = {};
@@ -614,8 +705,16 @@ public:
     void beginPresetBlock (const std::array<float, 5>& performance, const double tempoBpm) noexcept
     {
         for (std::size_t i = 0; i < performanceValues.size(); ++i)
-            performanceValues[i] = std::isfinite (performance[i])
+        {
+            const auto value = std::isfinite (performance[i])
                 ? std::clamp (performance[i], 0.0F, 1.0F) : 0.0F;
+            if (performanceValues[i] != value)
+            {
+                performanceValues[i] = value;
+                invalidateRoutes();
+            }
+        }
+        updateMacroPitch();
         currentTempoBpm = std::isfinite (tempoBpm) && tempoBpm > 0.0
             ? tempoBpm : 120.0;
         if (config.grainBpmSync)
@@ -701,6 +800,7 @@ public:
             voice.slideOriginPending = false;
             if (! voice.active)
                 continue;
+            routeVoice = &voice;
             updateNoteModulation (voice, noteValues[i], modulation);
             float envelope2 = 0.0F;
             if (modulation.usesEnvelope2)
@@ -716,82 +816,90 @@ public:
             const auto envelope = advanceEnvelope (voice);
             const auto level = static_cast<float> (envelope * ampEnvelopeLevel (voice));
             const auto values = noteValues[i];
-            voice.normalizedLevelOffset = std::clamp (
-                routedValue (RuntimeModulationDestination::SourceLevel,
-                             0, 0, values, config.performance.normalizedLevel,
-                             0.0F, level),
-                0.0F, 1.0F) - config.performance.normalizedLevel;
-            voice.cutoffOffset = routedValue (
+            const auto ampRouted = [&] (
+                RuntimeModulationDestination destination, std::size_t target,
+                std::size_t parameter, float base, float current)
+            {
+                return ampRoutes[static_cast<std::size_t> (destination)]
+                    ? routedValue (destination, target, parameter, values, base, 0.0F, level)
+                    : current;
+            };
+            if (ampRoutes[static_cast<std::size_t> (RuntimeModulationDestination::SourceLevel)])
+                voice.normalizedLevelOffset = std::clamp (
+                    routedValue (RuntimeModulationDestination::SourceLevel, 0, 0, values,
+                                 config.performance.normalizedLevel, 0.0F, level),
+                    0.0F, 1.0F) - config.performance.normalizedLevel;
+            voice.cutoffOffset = ampRouted (
                 RuntimeModulationDestination::Filter1Cutoff, 0, 0,
-                values, 0.0F, 0.0F, level);
-            voice.sourceFilterOffset = routedValue (
+                0.0F, voice.cutoffOffset);
+            voice.sourceFilterOffset = ampRouted (
                 RuntimeModulationDestination::SourceFilterCutoff, 0, 0,
-                values, 0.0F, 0.0F, level);
-            voice.sourceFilterResonance = routedValue (
+                0.0F, voice.sourceFilterOffset);
+            voice.sourceFilterResonance = ampRouted (
                 RuntimeModulationDestination::SourceFilterResonance, 0, 0,
-                values, 0.0F, 0.0F, level);
-            voice.sourceFilterDrive = routedValue (
+                0.0F, voice.sourceFilterResonance);
+            voice.sourceFilterDrive = ampRouted (
                 RuntimeModulationDestination::SourceFilterDrive, 0, 0,
-                values, 0.0F, 0.0F, level);
-            voice.sourceFilterCombDelay = routedValue (
+                0.0F, voice.sourceFilterDrive);
+            voice.sourceFilterCombDelay = ampRouted (
                 RuntimeModulationDestination::SourceFilterCombDelay, 0, 0,
-                values, 0.0F, 0.0F, level);
-            voice.sourceFilterCombMix = routedValue (
+                0.0F, voice.sourceFilterCombDelay);
+            voice.sourceFilterCombMix = ampRouted (
                 RuntimeModulationDestination::SourceFilterCombMix, 0, 0,
-                values, 0.0F, 0.0F, level);
-            voice.sourceFilterCombFeedback = routedValue (
+                0.0F, voice.sourceFilterCombMix);
+            voice.sourceFilterCombFeedback = ampRouted (
                 RuntimeModulationDestination::SourceFilterCombFeedback, 0, 0,
-                values, 0.0F, 0.0F, level);
-            voice.sourceFilterWaveshaperBias = routedValue (
+                0.0F, voice.sourceFilterCombFeedback);
+            voice.sourceFilterWaveshaperBias = ampRouted (
                 RuntimeModulationDestination::SourceFilterWaveshaperBias, 0, 0,
-                values, 0.0F, 0.0F, level);
-            voice.sourceFilterWaveshaperLevel = routedValue (
+                0.0F, voice.sourceFilterWaveshaperBias);
+            voice.sourceFilterWaveshaperLevel = ampRouted (
                 RuntimeModulationDestination::SourceFilterWaveshaperLevel, 0, 0,
-                values, 0.0F, 0.0F, level);
-            voice.sourceFilterToneHpf = routedValue (
+                0.0F, voice.sourceFilterWaveshaperLevel);
+            voice.sourceFilterToneHpf = ampRouted (
                 RuntimeModulationDestination::SourceFilterToneHpf, 0, 0,
-                values, 0.0F, 0.0F, level);
-            voice.sourceFilterToneLpf = routedValue (
+                0.0F, voice.sourceFilterToneHpf);
+            voice.sourceFilterToneLpf = ampRouted (
                 RuntimeModulationDestination::SourceFilterToneLpf, 0, 0,
-                values, 0.0F, 0.0F, level);
-            voice.resonanceOffset = routedValue (
+                0.0F, voice.sourceFilterToneLpf);
+            voice.resonanceOffset = ampRouted (
                 RuntimeModulationDestination::Filter1Resonance, 0, 0,
-                values, 0.0F, 0.0F, level);
-            voice.driveOffset = routedValue (
+                0.0F, voice.resonanceOffset);
+            voice.driveOffset = ampRouted (
                 RuntimeModulationDestination::Filter1Drive, 0, 0,
-                values, 0.0F, 0.0F, level);
-            voice.filter2DriveOffset = routedValue (
+                0.0F, voice.driveOffset);
+            voice.filter2DriveOffset = ampRouted (
                 RuntimeModulationDestination::Filter2Drive, 1, 0,
-                values, 0.0F, 0.0F, level);
-            voice.toneLowpassOffset = routedValue (
+                0.0F, voice.filter2DriveOffset);
+            voice.toneLowpassOffset = ampRouted (
                 RuntimeModulationDestination::Filter1ToneLpf, 0, 0,
-                values, 0.0F, 0.0F, level);
-            voice.filter2CombDelayOffset = routedValue (
+                0.0F, voice.toneLowpassOffset);
+            voice.filter2CombDelayOffset = ampRouted (
                 RuntimeModulationDestination::Filter2CombDelay, 1, 0,
-                values, 0.0F, 0.0F, level);
-            voice.filter2CombMixOffset = routedValue (
+                0.0F, voice.filter2CombDelayOffset);
+            voice.filter2CombMixOffset = ampRouted (
                 RuntimeModulationDestination::Filter2CombMix, 1, 0,
-                values, 0.0F, 0.0F, level);
-            voice.filter2CombFeedbackOffset = routedValue (
+                0.0F, voice.filter2CombMixOffset);
+            voice.filter2CombFeedbackOffset = ampRouted (
                 RuntimeModulationDestination::Filter2CombFeedback, 1, 0,
-                values, 0.0F, 0.0F, level);
-            voice.filter2WaveshaperBiasOffset = routedValue (
+                0.0F, voice.filter2CombFeedbackOffset);
+            voice.filter2WaveshaperBiasOffset = ampRouted (
                 RuntimeModulationDestination::Filter2WaveshaperBias, 1, 0,
-                values, 0.0F, 0.0F, level);
-            voice.filter2WaveshaperLevelOffset = routedValue (
+                0.0F, voice.filter2WaveshaperBiasOffset);
+            voice.filter2WaveshaperLevelOffset = ampRouted (
                 RuntimeModulationDestination::Filter2WaveshaperLevel, 1, 0,
-                values, 0.0F, 0.0F, level);
+                0.0F, voice.filter2WaveshaperLevelOffset);
             voice.coarseValue = std::clamp (
-                routedValue (RuntimeModulationDestination::SourceCoarse,
-                             0, 0, values, config.coarseValue, 0.0F, level),
+                ampRouted (RuntimeModulationDestination::SourceCoarse,
+                             0, 0, config.coarseValue, voice.coarseValue),
                 -1.0F, 1.0F);
             voice.fineValue = std::clamp (
-                routedValue (RuntimeModulationDestination::SourceFine,
-                             0, 0, values, config.fineValue, 0.0F, level),
+                ampRouted (RuntimeModulationDestination::SourceFine,
+                             0, 0, config.fineValue, voice.fineValue),
                 -1.0F, 1.0F);
             voice.pan = std::clamp (
-                routedValue (RuntimeModulationDestination::SourcePan,
-                             0, 0, values, config.pan, 0.0F, level),
+                ampRouted (RuntimeModulationDestination::SourcePan,
+                             0, 0, config.pan, voice.pan),
                 -1.0F, 1.0F);
             if (config.source == SourceType::WavetableAsset)
             {
@@ -807,77 +915,68 @@ public:
                                      0.0F, level),
                         0.0F, 1.0F)}};
                 voice.wavetableDetune = std::clamp (
-                    routedValue (RuntimeModulationDestination::WavetableDetune,
-                                 0, 0, values, config.wavetableDetune,
-                                 0.0F, level),
+                    ampRouted (RuntimeModulationDestination::WavetableDetune,
+                                 0, 0, config.wavetableDetune, voice.wavetableDetune),
                     0.0F, 1.0F);
                 voice.wavetablePulseWidth = std::clamp (
-                    routedValue (RuntimeModulationDestination::WavetablePulseWidth,
-                                 0, 0, values, config.wavetablePulseWidth,
-                                 0.0F, level),
+                    ampRouted (RuntimeModulationDestination::WavetablePulseWidth,
+                                 0, 0, config.wavetablePulseWidth, voice.wavetablePulseWidth),
                     0.0F, 1.0F);
-                voice.sourceOffset =
-                    routedValue (RuntimeModulationDestination::WavetablePosition,
-                                 0, 0, values, config.wavetablePosition,
-                                 0.0F, level)
-                    - config.wavetablePosition + continuousSourceOffset;
+                if (ampRoutes[static_cast<std::size_t> (RuntimeModulationDestination::WavetablePosition)])
+                    voice.sourceOffset =
+                        routedValue (RuntimeModulationDestination::WavetablePosition,
+                                     0, 0, values, config.wavetablePosition, 0.0F, level)
+                        - config.wavetablePosition + continuousSourceOffset;
             }
             else if (config.source == SourceType::Granular)
             {
                 voice.granularRate = std::clamp (
-                    routedValue (RuntimeModulationDestination::GranularRate,
-                                 0, 0, values,
-                                 config.performance.normalizedRate,
-                                 0.0F, level),
+                    ampRouted (RuntimeModulationDestination::GranularRate,
+                                 0, 0, config.performance.normalizedRate, voice.granularRate),
                     0.0F, 1.0F);
                 voice.granularSize = std::clamp (
-                    routedValue (RuntimeModulationDestination::GranularSize,
-                                 0, 0, values,
-                                 config.performance.normalizedSize,
-                                 0.0F, level),
+                    ampRouted (RuntimeModulationDestination::GranularSize,
+                                 0, 0, config.performance.normalizedSize, voice.granularSize),
                     0.0F, 1.0F);
                 voice.granularPosition = std::clamp (
-                    routedValue (RuntimeModulationDestination::GranularPosition,
-                                 0, 0, values, config.grainPosition,
-                                 0.0F, level),
+                    ampRouted (RuntimeModulationDestination::GranularPosition,
+                                 0, 0, config.grainPosition, voice.granularPosition),
                     0.0F, 1.0F);
                 voice.granularPitchRandom = std::clamp (
-                    routedValue (
+                    ampRouted (
                         RuntimeModulationDestination::GranularPitchRandom,
-                        0, 0, values, config.grainRandomDepth, 0.0F, level),
+                        0, 0, config.grainRandomDepth, voice.granularPitchRandom),
                     0.0F, 1.0F);
                 voice.granularShape = std::clamp (
-                    routedValue (
+                    ampRouted (
                         RuntimeModulationDestination::GranularShape,
-                        0, 0, values, config.grainShape, 0.0F, level),
+                        0, 0, config.grainShape, voice.granularShape),
                     0.0F, 1.0F);
                 voice.granularStartRandom = std::clamp (
-                    routedValue (
+                    ampRouted (
                         RuntimeModulationDestination::GranularStartRandom,
-                        0, 0, values, config.grainStartRandomDepth,
-                        0.0F, level),
+                        0, 0, config.grainStartRandomDepth, voice.granularStartRandom),
                     0.0F, 1.0F);
                 voice.granularStereoWidth = std::clamp (
-                    routedValue (
+                    ampRouted (
                         RuntimeModulationDestination::GranularStereoWidth,
-                        0, 0, values, config.grainWidth, 0.0F, level),
+                        0, 0, config.grainWidth, voice.granularStereoWidth),
                     0.0F, 1.0F);
                 voice.granularSamplerIndex = std::clamp (
-                    routedValue (
+                    ampRouted (
                         RuntimeModulationDestination::GranularSamplerIndex,
-                        0, 0, values, config.granularSamplerIndex,
-                        0.0F, level),
+                        0, 0, config.granularSamplerIndex, voice.granularSamplerIndex),
                     0.0F, 1.0F);
                 voice.granularDirection = std::clamp (
-                    routedValue (
+                    ampRouted (
                         RuntimeModulationDestination::GranularDirection,
-                        0, 0, values, 1.0F - config.grainReverseChance,
-                        0.0F, level),
+                        0, 0, 1.0F - config.grainReverseChance, voice.granularDirection),
                     0.0F, 1.0F);
-                voice.sourceOffset =
-                    routedValue (RuntimeModulationDestination::GranularTilt,
-                                 0, 0, values, config.grainTilt, 0.0F, level)
-                    - config.grainTilt + continuousSourceOffset;
+                if (ampRoutes[static_cast<std::size_t> (RuntimeModulationDestination::GranularTilt)])
+                    voice.sourceOffset =
+                        routedValue (RuntimeModulationDestination::GranularTilt,
+                                     0, 0, values, config.grainTilt, 0.0F, level)
+                        - config.grainTilt + continuousSourceOffset;
             }
             else if (config.source == SourceType::Noise)
             {
@@ -889,16 +988,18 @@ public:
             }
             updateVoicePitch (voice);
             for (std::size_t send = 0; send < voice.sourceSendValues.size(); ++send)
-                voice.sourceSendValues[send] = routedValue (
-                    RuntimeModulationDestination::SourceSend, 0, send,
-                    values, config.sourceSendValues[send], 0.0F, level)
-                    - config.sourceSendValues[send];
+                if (ampRoutes[static_cast<std::size_t> (RuntimeModulationDestination::SourceSend)])
+                    voice.sourceSendValues[send] = routedValue (
+                        RuntimeModulationDestination::SourceSend, 0, send,
+                        values, config.sourceSendValues[send], 0.0F, level)
+                        - config.sourceSendValues[send];
             for (std::size_t send = 0;
                  send < voice.filter1SendValues.size(); ++send)
-                voice.filter1SendValues[send] = routedValue (
-                    RuntimeModulationDestination::Filter1Send, 0, send,
-                    values, config.filter1SendValues[send], 0.0F, level)
-                    - config.filter1SendValues[send];
+                if (ampRoutes[static_cast<std::size_t> (RuntimeModulationDestination::Filter1Send)])
+                    voice.filter1SendValues[send] = routedValue (
+                        RuntimeModulationDestination::Filter1Send, 0, send,
+                        values, config.filter1SendValues[send], 0.0F, level)
+                        - config.filter1SendValues[send];
             const auto audible = envelope > 0.0
                 || (voice.attackPosition <= 0.0 && routedAttackHold (
                     static_cast<float> (voice.ampAttackSeconds), voice.routedAttack) > 0.0);
@@ -1044,6 +1145,7 @@ public:
             if (continues)
             {
                 voice = *held;
+                voice.pitchValid = false;
                 if (voice.sample != nullptr)
                     voice.sample = &regions[static_cast<std::size_t> (voice.sample - same->regions.data())];
                 if (filters)
@@ -1119,9 +1221,13 @@ private:
             return;
         cycleLength = table->cycleLength;
         movingUnison = false;
+        movingSymmetry = false;
         for (std::size_t i = 0; i < config.noteModulationRouteCount; ++i)
         {
             const auto& route = config.noteModulationRoutes[i];
+            if (route.target == config.noteModulationTarget
+                && route.destination == RuntimeModulationDestination::WavetableSymmetry)
+                movingSymmetry = true;
             if (route.target == config.noteModulationTarget
                 && route.destination >= RuntimeModulationDestination::WavetableSymmetry
                 && route.destination <= RuntimeModulationDestination::WavetableStereoSpread)
@@ -1205,7 +1311,7 @@ private:
         const auto pitch = std::exp2 (static_cast<double> (config.pitchSemitones) / 12.0);
         for (int note = 0; note < 128; ++note)
             phaseSteps[static_cast<std::size_t> (note)] =
-                noteFrequency (note) * pitch / sampleRate;
+                noteFrequencies[static_cast<std::size_t> (note)] * pitch / sampleRate;
 
         const auto rate = config.grainBpmSync
             ? granularRateHz (config.performance.normalizedRate, currentTempoBpm, true)
@@ -1284,7 +1390,7 @@ private:
 
     void updateVoicePitch (Voice& voice) const noexcept
     {
-        double pitchBend = 0.0;
+        double pitchBend = macroPitchBend;
         if (config.mpe.glidePitchRouted)
         {
             const auto expression = std::clamp (
@@ -1296,16 +1402,6 @@ private:
                 * static_cast<double> (config.mpe.glidePitchWeight)
                 * static_cast<double> (2.0F * routeValue - 1.0F);
         }
-        for (std::size_t macro = 0; macro < performanceValues.size(); ++macro)
-        {
-            if (! config.performance.sourcePitchRouted[macro])
-                continue;
-            pitchBend += static_cast<double> (config.mpePitchBendRange)
-                * static_cast<double> (evaluateModulationRoute (
-                    config.performance.sourcePitchCurves[macro],
-                    config.performance.sourcePitchWeights[macro],
-                    performanceValues[macro]));
-        }
         const auto fineCents = 99.0 * static_cast<double> (voice.fineValue)
             * static_cast<double> (voice.fineValue) * static_cast<double> (voice.fineValue);
         const auto baseFineCents = 99.0 * static_cast<double> (config.fineValue)
@@ -1313,12 +1409,20 @@ private:
         const auto coarse = 48.0 * static_cast<double> (voice.coarseValue)
             - static_cast<double> (std::round (
                 48.0 * static_cast<double> (config.coarseValue)));
+        const auto key = coarse + 0.01 * (fineCents - baseFineCents);
+        const auto note = config.pitchKeytracking ? voice.note : middleC;
+        if (voice.pitchValid && voice.pitchKey == key
+            && voice.pitchBend == pitchBend && voice.pitchNote == note)
+            return;
+        voice.pitchKey = key;
+        voice.pitchBend = pitchBend;
+        voice.pitchNote = note;
+        voice.pitchValid = true;
         const auto pitch = std::exp2 (
             (static_cast<double> (config.pitchSemitones)
-                + coarse + 0.01 * (fineCents - baseFineCents) + pitchBend) / 12.0);
+                + key + pitchBend) / 12.0);
         voice.phaseStep =
-            noteFrequency (config.pitchKeytracking ? voice.note : middleC)
-            * pitch / sampleRate;
+            noteFrequencies[static_cast<std::size_t> (note)] * pitch / sampleRate;
         if (! wavetableBands.empty())
         {
             for (int i = 0; i < voice.unison; ++i)
@@ -1332,10 +1436,22 @@ private:
         {
             const auto keyOffset = config.pitchKeytracking ? voice.note - voice.sample->rootNote : 0;
             const auto semitones = keyOffset + static_cast<double> (config.pitchSemitones)
-                + coarse + 0.01 * (fineCents - baseFineCents)
+                + key
                 + voice.sample->pitchSemitones + pitchBend;
             voice.sampleStep = (voice.sample->sampleRate / sampleRate) * std::exp2 (semitones / 12.0);
         }
+    }
+
+    void updateMacroPitch() noexcept
+    {
+        macroPitchBend = 0.0;
+        for (std::size_t macro = 0; macro < performanceValues.size(); ++macro)
+            if (config.performance.sourcePitchRouted[macro])
+                macroPitchBend += static_cast<double> (config.mpePitchBendRange)
+                    * static_cast<double> (evaluateModulationRoute (
+                        config.performance.sourcePitchCurves[macro],
+                        config.performance.sourcePitchWeights[macro],
+                        performanceValues[macro]));
     }
 
     bool usesRoutedMinimumAttack (const Voice& voice) const noexcept
@@ -1488,6 +1604,7 @@ private:
     void processEvent (const MidiEvent& event, bool inPreset = false,
                        bool routedEnvelope = false, bool routedAttack = false) noexcept
     {
+        invalidateRoutes();
         if (event.type == MidiEvent::Type::MidiOverflow)
         {
             for (auto& voice : voices)
@@ -1960,10 +2077,65 @@ private:
         const float existingOffset = 0.0F,
         const float ampEnvelope = 0.0F) const noexcept
     {
+        if (routeGroups.begin (destination) == routeGroups.end (destination))
+            return base + existingOffset;
+        return evaluateRoutedValue (
+            destination, target, parameter, values, base, existingOffset, ampEnvelope);
+    }
+
+    [[nodiscard]] float evaluateRoutedValue (
+        const RuntimeModulationDestination destination,
+        const std::size_t target,
+        const std::size_t parameter,
+        const VoiceModulationFrame& values,
+        const float base,
+        const float existingOffset,
+        const float ampEnvelope) const noexcept
+    {
         const auto first = routeGroups.begin (destination);
         const auto last = routeGroups.end (destination);
-        if (first == last)
-            return base + existingOffset;
+        const auto slot = static_cast<std::size_t> (destination);
+        const auto index = routeCacheIndex (destination, parameter);
+        RuntimeRouteCache::Entry* cached = nullptr;
+        std::uint64_t generation = 0;
+        std::uint64_t frame = 0, boundary = 0, change = 0;
+        std::size_t phase = 0;
+        const bool dynamic = dynamicRoutes[slot] && ! ampRoutes[slot];
+        if (values.active && routeVoice != nullptr && index < (*routeCache)[0].size())
+        {
+            const auto voice = static_cast<std::size_t> (routeVoice - voices.data());
+            if (config.globalRouteCache != nullptr && ! sourceSpecific (destination)
+                && ! ampRoutes[slot])
+            {
+                cached = &config.globalRouteCache->voices[voice][index];
+                generation = config.globalRouteCache->change;
+            }
+            else if (! dynamicRoutes[slot])
+            {
+                cached = &(*routeCache)[voice][index];
+                generation = routeGeneration;
+            }
+            else if (dynamic && config.globalRouteCache != nullptr)
+                cached = &(*routeCache)[voice][index];
+            if (cached != nullptr)
+            {
+                if (dynamic)
+                {
+                    frame = config.globalRouteCache->generation;
+                    change = config.globalRouteCache->change;
+                    constexpr std::size_t interval = 16;
+                    phase = static_cast<std::size_t> ((frame - 1) % interval);
+                    boundary = frame - phase;
+                    if (cached->frame == boundary && cached->change == change
+                        && cached->base == base && cached->existing == existingOffset)
+                        return cached->previous + (cached->result - cached->previous)
+                            * (static_cast<float> (phase) / static_cast<float> (interval));
+                }
+                else if (cached->generation == generation && cached->base == base
+                         && cached->existing == existingOffset)
+                    return cached->result;
+            }
+        }
         float additive = existingOffset;
         float scale = 1.0F;
         float minimum = -std::numeric_limits<float>::infinity();
@@ -2013,42 +2185,7 @@ private:
                             - static_cast<std::size_t> (
                                 RuntimeModulationSource::Macro1)])))
                 continue;
-            const bool sourceSpecific =
-                destination == RuntimeModulationDestination::SourceLevel
-                || destination == RuntimeModulationDestination::SourceFine
-                || destination == RuntimeModulationDestination::SourcePan
-                || destination == RuntimeModulationDestination::SourceRingModAmount
-                || destination == RuntimeModulationDestination::SourceNoiseWidth
-                || destination == RuntimeModulationDestination::SourceSend
-                || destination == RuntimeModulationDestination::SourceFilterCutoff
-                || destination == RuntimeModulationDestination::SourceFilterResonance
-                || destination == RuntimeModulationDestination::SourceFilterDrive
-                || destination == RuntimeModulationDestination::SourceFilterCombDelay
-                || destination == RuntimeModulationDestination::SourceFilterCombMix
-                || destination == RuntimeModulationDestination::SourceFilterCombFeedback
-                || destination == RuntimeModulationDestination::SourceFilterWaveshaperBias
-                || destination == RuntimeModulationDestination::SourceFilterWaveshaperLevel
-                || destination == RuntimeModulationDestination::SourceFilterToneHpf
-                || destination == RuntimeModulationDestination::SourceFilterToneLpf
-                || destination == RuntimeModulationDestination::SourceSampleStartOffset
-                || destination == RuntimeModulationDestination::WavetablePosition
-                || destination == RuntimeModulationDestination::WavetablePulseWidth
-                || destination == RuntimeModulationDestination::WavetableDetune
-                || destination == RuntimeModulationDestination::GranularTilt
-                || destination == RuntimeModulationDestination::GranularRate
-                || destination == RuntimeModulationDestination::GranularSize
-                || destination == RuntimeModulationDestination::GranularPitchRandom
-                || destination == RuntimeModulationDestination::GranularScanRate
-                || destination == RuntimeModulationDestination::GranularPosition
-                || destination == RuntimeModulationDestination::GranularShape
-                || destination == RuntimeModulationDestination::GranularStartRandom
-                || destination == RuntimeModulationDestination::GranularStereoWidth
-                || destination == RuntimeModulationDestination::GranularSamplerIndex
-                || destination == RuntimeModulationDestination::GranularDirection
-                || destination == RuntimeModulationDestination::SourceCoarse
-                || (destination >= RuntimeModulationDestination::WavetablePosition
-                    && destination <= RuntimeModulationDestination::WavetableStereoSpread);
-            if (route.target != (sourceSpecific
+            if (route.target != (sourceSpecific (destination)
                     ? config.noteModulationTarget : target)
                 || route.parameter != parameter)
                 continue;
@@ -2083,7 +2220,20 @@ private:
                 additive += value;
         }
         const auto result = base + additive * scale;
-        return std::clamp (result, minimum, maximum);
+        const auto limited = std::clamp (result, minimum, maximum);
+        if (cached != nullptr)
+        {
+            if (dynamic)
+            {
+                const auto previous = cached->frame != 0 && cached->change == change
+                    && phase == 0 && cached->base == base && cached->existing == existingOffset
+                    ? cached->result : limited;
+                *cached = {0, boundary, change, base, existingOffset, limited, previous};
+                return previous;
+            }
+            *cached = {generation, 0, 0, base, existingOffset, limited, 0.0F};
+        }
+        return limited;
     }
 
     void updateAmpEnvelopeTargets (
@@ -2789,10 +2939,13 @@ private:
             auto& phase = voice.phases[index];
             if (audible && pair.first != nullptr)
             {
-                auto warped = std::fmod (
-                    phase + 16.5 * static_cast<double> (phaseModulation), 1.0);
-                if (warped < 0.0)
-                    warped += 1.0;
+                auto warped = phase;
+                if (phaseModulation != 0.0F)
+                {
+                    warped = std::fmod (phase + 16.5 * static_cast<double> (phaseModulation), 1.0);
+                    if (warped < 0.0)
+                        warped += 1.0;
+                }
                 const auto width = voice.wavetablePulseWidth;
                 if (config.wavetablePulse)
                 {
@@ -2804,12 +2957,7 @@ private:
                             : baseWidth + (1.0F - baseWidth)
                                 * (warped - width) / (1.0F - width);
                 }
-                const auto power = 1.0
-                    + (voice.symmetry < 0.0F ? 4.0F : 6.0F)
-                        * std::abs (voice.symmetry);
-                warped = voice.symmetry < 0.0F
-                    ? std::pow (warped, power)
-                    : 1.0 - std::pow (1.0 - warped, power);
+                warped = warp (static_cast<std::size_t> (&voice - voices.data()), voice.symmetry, warped);
                 const auto read = wavetableBands.empty() ? WavetableRead {} : voice.wavetableReads[index];
                 const auto sampleAt = [&] (const float* cycle)
                 {
@@ -2831,9 +2979,49 @@ private:
             }
             // Round the accumulated phase before the wrap.
             phase = static_cast<float> (phase + voice.phaseStep * oscillator.pitchRatio);
-            phase -= std::floor (phase);
+            if (phase >= 1.0)
+                phase -= std::floor (phase);
         }
         return output;
+    }
+
+    void prepareWarp (std::size_t voice, float symmetry) noexcept
+    {
+        if (warpValid[voice] && warpSymmetries[voice] == symmetry)
+            return;
+        warpValid[voice] = true;
+        warpSymmetries[voice] = symmetry;
+        if (symmetry == 0.0F)
+            return;
+        const auto power = 1.0 + (symmetry < 0.0F ? 4.0F : 6.0F) * std::abs (symmetry);
+        auto& table = (*warpTables)[voice];
+        for (std::size_t index = 0; index < table.size(); ++index)
+        {
+            const auto phase = static_cast<double> (index) / static_cast<double> (table.size() - 1);
+            table[index] = symmetry < 0.0F ? std::pow (phase, power)
+                : 1.0 - std::pow (1.0 - phase, power);
+        }
+    }
+
+    double warp (std::size_t voice, float symmetry, double phase) noexcept
+    {
+        if (symmetry == 0.0F)
+            return phase;
+        // A live symmetry route changes each sample, so it must not rebuild a table each time.
+        if (movingSymmetry)
+        {
+            const auto power = 1.0 + (symmetry < 0.0F ? 4.0F : 6.0F) * std::abs (symmetry);
+            return symmetry < 0.0F ? std::pow (phase, power)
+                : 1.0 - std::pow (1.0 - phase, power);
+        }
+        prepareWarp (voice, symmetry);
+        const auto& table = (*warpTables)[voice];
+        const auto position = std::clamp (phase, 0.0, 1.0) * static_cast<double> (table.size() - 1);
+        const auto index = static_cast<std::size_t> (position);
+        if (index + 1 == table.size())
+            return table[index];
+        const auto fraction = position - static_cast<double> (index);
+        return table[index] + fraction * (table[index + 1] - table[index]);
     }
 
     static std::unique_ptr<VoiceFilters> prepareFilters (const FilterConfig& config, double rate)
@@ -2986,9 +3174,32 @@ private:
     std::size_t cycleLength = 0;
     std::vector<float> wavetableBands;
     std::vector<float> pulseCycle;
-    // Each voice reads about 80 destinations per sample. Most have no route, and the others have few.
+    std::vector<RuntimeModulationRoute> noteRoutes;
+    std::array<bool, 256> ampRoutes {};
+    std::array<bool, 256> dynamicRoutes {};
     RuntimeRouteGroups routeGroups;
+    using RouteCache = std::array<std::array<RuntimeRouteCache::Entry,
+        static_cast<std::size_t> (RuntimeModulationDestination::SourceRingModAmount) + 7>, voiceCount>;
+    std::unique_ptr<RouteCache> routeCache;
+    using WarpTables = std::array<std::array<double, 2048>, voiceCount>;
+    std::unique_ptr<WarpTables> warpTables;
+    std::array<float, voiceCount> warpSymmetries {};
+    std::array<bool, voiceCount> warpValid {};
+    std::uint64_t routeGeneration = 1;
+    Voice* routeVoice = nullptr;
+    void clearRouteCache() noexcept
+    {
+        for (auto& voice : *routeCache)
+            for (auto& entry : voice)
+                entry = {};
+    }
+    void invalidateRoutes() noexcept
+    {
+        if (++routeGeneration == 0)
+            ++routeGeneration;
+    }
     bool movingUnison = false;
+    bool movingSymmetry = false;
     double grainRate = 0.0;
     double grainSpan = 0.0;
     float grainGain = 1.0F;
@@ -2997,6 +3208,7 @@ private:
     float pinkBassStep = 0.0F;
     double routedEnvelopeStep = routedReleaseStepSeconds * defaultSampleRate;
     std::array<double, 128> phaseSteps {};
+    std::array<double, 128> noteFrequencies {};
     std::array<float, wavetableSize> sineTable {};
     std::array<float, wavetableSize> sawTable {};
     std::array<Voice, voiceCount> voices {};
@@ -3007,6 +3219,7 @@ private:
     std::array<detail::Biquad, 2> wavetableShape;
     std::array<detail::Biquad, 3> granularLow;
     std::array<float, 5> performanceValues {};
+    double macroPitchBend = 0.0;
     double currentTempoBpm = 120.0;
     float leftBaseGain = 0.0F;
     float rightBaseGain = 0.0F;

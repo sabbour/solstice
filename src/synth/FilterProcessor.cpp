@@ -17,13 +17,15 @@ constexpr double combOutputGain = 1.41421356237309505;
 // The output then fades in over startupFadeFrames.
 constexpr std::size_t startupSilenceFrames = 128;
 constexpr std::size_t startupFadeFrames = 128;
+// Below this offset, the cutoff changes by less than 0.33 percent.
+constexpr double controlEpsilon = 1.0 / 2048.0;
 
 using detail::Biquad;
 using Response = detail::BiquadResponse;
 
 double bounded (double value, double low, double high, double fallback) noexcept
 {
-    return std::isfinite (value) ? std::clamp (value, low, high) : fallback;
+    return detail::isFinite (value) ? std::clamp (value, low, high) : fallback;
 }
 
 double clean (double value) noexcept
@@ -226,6 +228,7 @@ struct FilterProcessor::State
         {
             cutoffOffset = 0.0;
             resonanceOffset = 0.0;
+            tunedResonanceOffset = 0.0;
             if (tunedResonance)
                 updateResonance (baseResonance);
             tune (note);
@@ -237,7 +240,9 @@ struct FilterProcessor::State
         if (cutoff == 0.0 || offset == cutoffOffset)
             return;
         cutoffOffset = bounded (offset, -1.0, 1.0, 0.0);
-        tune (tunedNote);
+        if (std::abs (cutoffOffset - tunedCutoffOffset) >= controlEpsilon
+            || cutoffOffset == 0.0)
+            tune (tunedNote);
     }
 
     void modulateResonance (float offset) noexcept
@@ -245,6 +250,10 @@ struct FilterProcessor::State
         if (cutoff == 0.0 || offset == resonanceOffset)
             return;
         resonanceOffset = bounded (offset, -1.0, 1.0, 0.0);
+        if (std::abs (resonanceOffset - tunedResonanceOffset) < controlEpsilon
+            && resonanceOffset != 0.0)
+            return;
+        tunedResonanceOffset = resonanceOffset;
         updateResonance (std::clamp (
             baseResonance + resonanceOffset, 0.0, 1.0));
         tune (tunedNote);
@@ -264,6 +273,10 @@ struct FilterProcessor::State
         if (! toneEnabled || offset == toneHighpassOffset)
             return;
         toneHighpassOffset = bounded (offset, -1.0, 1.0, 0.0);
+        if (std::abs (toneHighpassOffset - tunedToneHighpassOffset) < controlEpsilon
+            && toneHighpassOffset != 0.0)
+            return;
+        tunedToneHighpassOffset = toneHighpassOffset;
         toneHighpass = Biquad (
             Response::Highpass,
             angle (toneFrequency (std::clamp (
@@ -277,6 +290,10 @@ struct FilterProcessor::State
         if (! toneEnabled || offset == toneLowpassOffset)
             return;
         toneLowpassOffset = bounded (offset, -1.0, 1.0, 0.0);
+        if (std::abs (toneLowpassOffset - tunedToneLowpassOffset) < controlEpsilon
+            && toneLowpassOffset != 0.0)
+            return;
+        tunedToneLowpassOffset = toneLowpassOffset;
         toneLowpass = Biquad (
             Response::Lowpass,
             angle (toneFrequency (std::clamp (
@@ -429,6 +446,7 @@ private:
     void tune (int note) noexcept
     {
         tunedNote = note;
+        tunedCutoffOffset = cutoffOffset;
         auto frequency = cutoff;
         if (cutoffOffset != 0.0)
             frequency = std::clamp (cutoff * std::pow (750.0, cutoffOffset), 20.0, 15000.0);
@@ -511,6 +529,8 @@ private:
     double baseWaveBias = 0.0, waveBiasOffset = 0.0;
     double baseWaveLevel = 1.0, waveLevelOffset = 0.0;
     double cutoffOffset = 0.0;
+    double tunedCutoffOffset = 0.0, tunedResonanceOffset = 0.0;
+    double tunedToneHighpassOffset = 0.0, tunedToneLowpassOffset = 0.0;
     double responseGain = 1.0;
     int tunedNote = 60;
     Response response = Response::Lowpass;
