@@ -525,7 +525,7 @@ std::string legacyRouteDestination (std::string_view destination)
         if (name == oldName)
             return "Effect 5:" + std::to_string (parameter);
     static constexpr std::array<std::pair<std::string_view, std::size_t>, 4> reverb {{
-        {"Reverb Wet", 57}, {"Reverb Delay", 58}, {"Reverb Damp", 59},
+        {"Reverb Wet", 47}, {"Reverb Delay", 58}, {"Reverb Damp", 59},
         {"Reverb Size", 60}}};
     for (const auto& [oldName, parameter] : reverb)
         if (name == oldName)

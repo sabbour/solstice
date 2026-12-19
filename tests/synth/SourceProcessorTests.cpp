@@ -5510,6 +5510,61 @@ TEST_CASE("Equator 1 Noise Width imports as Source 6 index 13")
     CHECK(*document.document->bytes() == bytes);
 }
 
+TEST_CASE("Equator 1 Reverb Wet modulates the legacy Room Reverb slot")
+{
+    const std::string bytes =
+        "<EQUATOR_PRESET version=\"1.12.1\" uuid=\"00000000000000000000000000000044\" tags=\"fixture\">\n"
+        "  <MODMATRIX>\n"
+        "    <CONNECTION source=\"No Modulation:0\" dest=\"No Modulation:0\" weight=\"0\" mapping=\"0\"/>\n"
+        "    <CONNECTION source=\"Macro:0\" dest=\"Reverb Wet:0\" weight=\"1\" mapping=\"0\"/>\n"
+        "  </MODMATRIX>\n"
+        "  <UNKNOWN data=\"kept\"/>\n"
+        "  <PARAM id=\"OSC 1Enabled\" value=\"1\"/>\n"
+        "  <PARAM id=\"OSC 1Level\" value=\"0.8\"/>\n"
+        "  <PARAM id=\"OSC 1Waveform\" value=\"7\"/>\n"
+        "  <PARAM id=\"OSC 1Reverb\" value=\"1\"/>\n"
+        "  <PARAM id=\"Output gain to Reverb\" value=\"1\"/>\n"
+        "  <PARAM id=\"ReverbEnabled\" value=\"1\"/>\n"
+        "  <PARAM id=\"Reverb Wet\" value=\"0\"/>\n"
+        "  <PARAM id=\"PresetLevel\" value=\"0.8\"/>\n"
+        "</EQUATOR_PRESET>\n";
+    const auto parsed = preset::parse (bytes);
+    REQUIRE(preset::playable (*parsed.document));
+    Equator1Assets assets;
+    const auto compiled = compileRuntimePreset (*parsed.document, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
+    CHECK(*parsed.document->bytes() == bytes);
+    REQUIRE(compiled.preset->modulationRouteCount == 1);
+    const auto& route = compiled.preset->modulationRoutes[0];
+    CHECK(route.destination == RuntimeModulationDestination::RoomReverbMix);
+    CHECK(route.target == 6);
+    CHECK(compiled.preset->effects.slots[6].type == solstice::synth::EffectType::RoomReverb);
+    CHECK(compiled.preset->effects.slots[6].roomReverb.dryWet == 0.0F);
+
+    const std::vector<MidiEvent> events {graphNote};
+    const auto changed = routeTimeline (*compiled.preset, 4096, events, PerformanceSnapshot {1.0F});
+    auto zeroWeight = replaceOnce (bytes, "weight=\"1\" mapping=\"0\"", "weight=\"0\" mapping=\"0\"");
+    const auto controlDocument = preset::parse (std::move (zeroWeight));
+    const auto control = compileRuntimePreset (*controlDocument.document, assets);
+    REQUIRE_MESSAGE(control.preset, control.errorMessage (*controlDocument.document));
+    CHECK(control.preset->modulationRouteCount == 0);
+    const auto controlRender = routeTimeline (*control.preset, 4096, events, PerformanceSnapshot {1.0F});
+    REQUIRE((rms (changed.left) > 0.0F || rms (changed.right) > 0.0F));
+    CHECK(changed.left != controlRender.left);
+    CHECK(changed.right != controlRender.right);
+    CHECK(routeTimeline (*compiled.preset, 4096, events).left == controlRender.left);
+    CHECK(routeTimeline (*compiled.preset, 4096, events).right == controlRender.right);
+
+    const auto disabledDocument = preset::parse (
+        replaceOnce (bytes, "id=\"ReverbEnabled\" value=\"1\"",
+                            "id=\"ReverbEnabled\" value=\"0\""));
+    const auto disabled = compileRuntimePreset (*disabledDocument.document, assets);
+    REQUIRE_MESSAGE(disabled.preset, disabled.errorMessage (*disabledDocument.document));
+    CHECK(disabled.preset->modulationRouteCount == 0);
+    CHECK(routeTimeline (*disabled.preset, 4096, events).left
+          == routeTimeline (*disabled.preset, 4096, events, PerformanceSnapshot {1.0F}).left);
+}
+
 TEST_CASE("the Amp Envelope uses measured musical divisions at the block tempo")
 {
     CHECK(solstice::synth::envelopeBeats (0.0) == 0.0);
