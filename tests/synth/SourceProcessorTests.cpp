@@ -2222,6 +2222,35 @@ TEST_CASE("Room Reverb mix follows the newest Slide and holds it through release
     CHECK_FALSE(std::equal (quarter.left.begin() + 24576, quarter.left.end(), zero.left.begin() + 24576));
 }
 
+TEST_CASE("Room Reverb keeps the stronger Press with or without a Slide route")
+{
+    const GeneratedAssets assets;
+    auto base = graphDocument (0x01U, "1", "0", "0", {
+        {"Source 1 to Filter 1 Mixer Gain", "0"}, {"Source 1 to FX 1 Mixer Gain", "1"},
+        {"Slide Absolute To Relative Mode Enabled", "1"}});
+    base = graphEffect (*base, 1, preset::EffectType::RoomReverb);
+    base = graphEdit (*base, "Effect 1 Room Reverb Dry / Wet", "0.25");
+    const auto press = withRoute (*base, "Press 1:0", "Effect 1:47", "0.5");
+    const auto mixed = withRoute (*press, "Slide 1:0", "Effect 1:47", "0.125");
+    const auto fixed = compileRuntimePreset (
+        *graphEdit (*base, "Effect 1 Room Reverb Dry / Wet", "0.75"), assets);
+    REQUIRE(fixed.preset);
+    const std::vector<MidiEvent> events {
+        {MidiEvent::Type::NoteOn, 0, 60, 100, 2},
+        {MidiEvent::Type::ChannelPressure, 1, 0, 0, 2, 0, 127},
+        {MidiEvent::Type::NoteOn, 4096, 67, 100, 3},
+        {MidiEvent::Type::ControlChange, 4608, 0, 0, 3, 74, 127}};
+    const auto expected = routeTimeline (*fixed.preset, 8192, events);
+    for (const auto& document : {press, mixed})
+    {
+        const auto compiled = compileRuntimePreset (*document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+        const auto actual = routeTimeline (*compiled.preset, 8192, events);
+        CHECK(actual.left == expected.left);
+        CHECK(actual.right == expected.right);
+    }
+}
+
 TEST_CASE("live remaining effect controls and Ring sends allocate nothing on the audio thread")
 {
     using Type = preset::EffectType;
