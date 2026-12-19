@@ -45,23 +45,23 @@ struct LfoModel
 double lfoShapeValue(LfoShape shape, double position);
 
 /**
- * Makes the curve model of an LFO cycle. A base shape gets one Phase node that
- * moves on X. A custom cycle gets one node for each point. Any thread can call
+ * Makes the curve model of an LFO preview. A base shape shows two cycles, as in
+ * Equator2, and gets one Phase node that moves on X in the first cycle. A custom cycle gets one node for each point. Any thread can call
  * it. It cannot fail.
  */
 CurveModel lfoCurve(const LfoModel& model);
 
 /**
  * Returns the LFO after one node moves to a position in graph space. For a
- * base shape, node 0 sets the phase. For a custom cycle, the node sets its
+ * base shape, node 0 sets the phase from its X in the first cycle. For a custom cycle, the node sets its
  * point. An unknown node index returns the model unchanged. Any thread can
  * call it. It cannot fail.
  */
 LfoModel lfoWithNode(LfoModel model, int node, GraphPoint position);
 
 /**
- * LFO graph. It shows one cycle in a curve graph with -1 to 1 and 0 to 1 axis
- * labels. The user can drag the nodes or move them with the keyboard.
+ * LFO graph. It shows two cycles of a base shape, or one custom cycle, in a
+ * curve graph with -1 to 1 and 0 to 2 cycle axis labels. The user can drag the nodes or move them with the keyboard.
  *
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. The inner graph sends the events and follows the CurveGraph rules.

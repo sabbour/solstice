@@ -9,6 +9,8 @@ namespace
 {
 // 128 samples keep each straight part under 2 px at the widest graph.
 constexpr int cycleSamples { 128 };
+// Equator2 draws two cycles of each base shape in the LFO preview.
+constexpr int previewCycles { 2 };
 
 // Graph Y 0 is an output of -1 and graph Y 1 is +1.
 double toGraphY(double output)
@@ -85,7 +87,7 @@ CurveModel lfoCurve(const LfoModel& model)
     curve.label = model.label;
     curve.enabled = model.enabled;
     curve.readOnly = model.readOnly;
-    curve.xLabels = { { 0.0, "0.0" }, { 0.5, "0.5" }, { 1.0, "1.0" } };
+    curve.xLabels = { { 0.0, "0" }, { 0.5, "1" }, { 1.0, "2" } };
     curve.yLabels = { { 0.0, "-1.0" }, { 0.5, "0.0" }, { 1.0, "1.0" } };
 
     if (!model.points.empty())
@@ -102,6 +104,7 @@ CurveModel lfoCurve(const LfoModel& model)
                                     true,
                                     true });
         }
+        curve.xLabels = { { 0.0, "0" }, { 1.0, "1" } };
         return curve;
     }
 
@@ -109,8 +112,17 @@ CurveModel lfoCurve(const LfoModel& model)
         return curve;
 
     const auto phase = juce::jlimit(0.0, 1.0, model.phase);
-    curve.trace = baseTrace(model.shape, phase);
-    curve.nodes.push_back({ "Phase", { phase, toGraphY(lfoShapeValue(model.shape, 0.0)) }, {}, { 1.0, 1.0 }, true, false });
+    const auto cycle = baseTrace(model.shape, phase);
+    for (int repeat = 0; repeat < previewCycles; ++repeat)
+        for (const auto& point : cycle)
+            curve.trace.push_back({ (point.x + repeat) / previewCycles, point.y });
+    // The node marks the phase in the first cycle.
+    curve.nodes.push_back({ "Phase",
+                            { phase / previewCycles, toGraphY(lfoShapeValue(model.shape, 0.0)) },
+                            {},
+                            { 1.0 / previewCycles, 1.0 },
+                            true,
+                            false });
     return curve;
 }
 
@@ -125,7 +137,7 @@ LfoModel lfoWithNode(LfoModel model, int node, GraphPoint position)
     }
 
     if (node == 0 && model.shape != LfoShape::None)
-        model.phase = juce::jlimit(0.0, 1.0, position.x);
+        model.phase = juce::jlimit(0.0, 1.0, position.x * previewCycles);
 
     return model;
 }
