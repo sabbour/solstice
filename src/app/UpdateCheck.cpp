@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <condition_variable>
+#include <mutex>
 #include <utility>
 #include <vector>
 
@@ -364,122 +366,246 @@ std::wstring wide(const std::string& value)
     return juce::String::fromUTF8(value.c_str()).toWideCharPointer();
 }
 
-// The WinHTTP client of one check. cancel closes the open handles, which stops a call in progress on the worker.
+// One asynchronous WinHTTP request. WinHTTP keeps a shared_ptr to it as the context value of the request handle, and
+// the callback deletes that reference at HANDLE_CLOSING. So the state lives until WinHTTP sends the last callback,
+// also after the worker stops waiting. The recursive mutex allows a callback on the thread that made the WinHTTP call.
+struct AsyncRequest
+{
+    std::recursive_mutex mutex;
+    std::condition_variable_any changed;
+    HINTERNET handle { nullptr };
+    bool closed { false };
+    bool finished { false };
+    UpdateApiResponse response;
+    std::array<char, 65536> buffer {};
+
+    // Closes the handle one time. Async WinHTTP allows the close on any thread, also while an operation is pending.
+    void close()
+    {
+        const std::lock_guard lock(mutex);
+        if (!closed && handle != nullptr)
+            WinHttpCloseHandle(handle);
+        closed = true;
+        changed.notify_all();
+    }
+
+    void finish(std::string error = {})
+    {
+        if (!error.empty())
+            response = { 0, {}, std::move(error) };
+        finished = true;
+        changed.notify_all();
+    }
+};
+
+using RequestReference = std::shared_ptr<AsyncRequest>;
+
+const std::string connectError { "Solstice could not connect to GitHub." };
+const std::string timeoutError { "The update check took too long." };
+const std::string stoppedError { "The update check stopped." };
+
+void CALLBACK requestCallback(HINTERNET, DWORD_PTR context, DWORD status, LPVOID information, DWORD length)
+{
+    // The session and connection handles have no context.
+    if (context == 0)
+        return;
+    auto* reference = reinterpret_cast<RequestReference*>(context);
+    if (status == WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING)
+    {
+        delete reference;
+        return;
+    }
+
+    auto& request = **reference;
+    const std::lock_guard lock(request.mutex);
+    if (request.closed || request.finished)
+        return;
+    const auto queryData = [&request]
+    {
+        if (!WinHttpQueryDataAvailable(request.handle, nullptr))
+            request.finish("The GitHub response stopped.");
+    };
+    switch (status)
+    {
+        case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
+            if (!WinHttpReceiveResponse(request.handle, nullptr))
+                request.finish(connectError);
+            return;
+        case WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE:
+        {
+            DWORD code = 0;
+            DWORD size = sizeof(code);
+            if (!WinHttpQueryHeaders(request.handle, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                                     WINHTTP_HEADER_NAME_BY_INDEX, &code, &size, WINHTTP_NO_HEADER_INDEX))
+            {
+                request.finish("GitHub sent no status.");
+                return;
+            }
+            request.response.status = static_cast<int>(code);
+            queryData();
+            return;
+        }
+        case WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE:
+        {
+            const auto available = information != nullptr ? *static_cast<DWORD*>(information) : 0;
+            if (available == 0)
+                request.finish();
+            else if (request.response.body.size() + available > maximumBody)
+                request.finish("The GitHub response is too large.");
+            else if (!WinHttpReadData(request.handle, request.buffer.data(),
+                                      std::min<DWORD>(available, static_cast<DWORD>(request.buffer.size())), nullptr))
+                request.finish("The GitHub response stopped.");
+            return;
+        }
+        case WINHTTP_CALLBACK_STATUS_READ_COMPLETE:
+            if (length == 0)
+            {
+                request.finish();
+                return;
+            }
+            if (request.response.body.size() + length > maximumBody)
+            {
+                request.finish("The GitHub response is too large.");
+                return;
+            }
+            request.response.body.append(request.buffer.data(), length);
+            queryData();
+            return;
+        case WINHTTP_CALLBACK_STATUS_REQUEST_ERROR:
+        {
+            const auto* result = static_cast<WINHTTP_ASYNC_RESULT*>(information);
+            request.finish(result != nullptr && result->dwError == ERROR_WINHTTP_TIMEOUT ? timeoutError : connectError);
+            return;
+        }
+        default:
+            return;
+    }
+}
+
+bool setOption(HINTERNET handle, DWORD option, DWORD value)
+{
+    return WinHttpSetOption(handle, option, &value, sizeof(value)) != FALSE;
+}
+
+// The asynchronous WinHTTP client of one check. get waits on the worker until the request ends, the deadline passes,
+// or cancel runs. It does not wait for WinHTTP to release the request, so cancel and the deadline return at once.
 class GitHubApi final : public UpdateApi
 {
 public:
-    explicit GitHubApi(const std::string& userAgent)
-        : agent_(wide(userAgent)), deadline_(std::chrono::steady_clock::now() + checkDeadline)
+    GitHubApi(const std::string& userAgent, std::wstring host, INTERNET_PORT port, std::chrono::milliseconds deadline)
+        : host_(std::move(host)), port_(port), deadline_(std::chrono::steady_clock::now() + deadline)
     {
+        session_ = WinHttpOpen(wide(userAgent).c_str(), WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
+                               WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
+        if (session_ == nullptr)
+            return;
+        // The status callback must be set before WinHTTP makes the child handles, so they inherit it.
+        const auto callback = WinHttpSetStatusCallback(
+            session_, requestCallback, WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS | WINHTTP_CALLBACK_FLAG_HANDLES, 0);
+        if (callback == WINHTTP_INVALID_STATUS_CALLBACK
+            || !setOption(session_, WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_NEVER))
+            return;
+        connect_ = WinHttpConnect(session_, host_.c_str(), port_, 0);
     }
 
     ~GitHubApi() override
     {
         cancel();
+        // Async handles close without a wait. The request state stays alive until its HANDLE_CLOSING callback.
+        if (connect_ != nullptr)
+            WinHttpCloseHandle(connect_);
+        if (session_ != nullptr)
+            WinHttpCloseHandle(session_);
     }
 
     UpdateApiResponse get(const std::string& path) override
     {
-        HINTERNET request = nullptr;
+        auto request = std::make_shared<AsyncRequest>();
         {
             const std::lock_guard lock(mutex_);
             if (cancelled_)
-                return { 0, {}, "The update check stopped." };
-            if (session_ == nullptr)
-            {
-                session_ = WinHttpOpen(agent_.c_str(), WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
-                                       WINHTTP_NO_PROXY_BYPASS, 0);
-                if (session_ == nullptr)
-                    return { 0, {}, "Solstice could not start an HTTPS session." };
-                DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
-                WinHttpSetOption(session_, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
-                connect_ = WinHttpConnect(session_, L"api.github.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
-                if (connect_ == nullptr)
-                    return { 0, {}, "Solstice could not connect to GitHub." };
-            }
-            request_ = WinHttpOpenRequest(connect_, L"GET", wide(path).c_str(), nullptr, WINHTTP_NO_REFERER,
-                                          WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
-            request = request_;
+                return { 0, {}, stoppedError };
+            if (connect_ == nullptr)
+                return { 0, {}, connectError };
+            if (std::chrono::steady_clock::now() >= deadline_)
+                return { 0, {}, timeoutError };
+            if (!open(request, path))
+                return { 0, {}, connectError };
+            current_ = request;
         }
-        auto response = send(request);
-        const std::lock_guard lock(mutex_);
-        if (request_ != nullptr)
+
         {
-            WinHttpCloseHandle(request_);
-            request_ = nullptr;
+            std::unique_lock lock(request->mutex);
+            if (!request->closed
+                && !WinHttpSendRequest(request->handle,
+                                       L"Accept: application/vnd.github+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n",
+                                       static_cast<DWORD>(-1), WINHTTP_NO_REQUEST_DATA, 0, 0, 0))
+                request->finish(connectError);
+            request->changed.wait_until(lock, deadline_, [&request] { return request->finished || request->closed; });
         }
+        request->close();
+
+        const std::lock_guard lock(mutex_);
+        current_.reset();
+        const std::lock_guard requestLock(request->mutex);
         if (cancelled_)
-            return { 0, {}, "The update check stopped." };
-        return response;
+            return { 0, {}, stoppedError };
+        if (!request->finished)
+            return { 0, {}, timeoutError };
+        return request->response;
     }
 
     void cancel() noexcept override
     {
-        const std::lock_guard lock(mutex_);
-        cancelled_ = true;
-        for (auto* handle : { &request_, &connect_, &session_ })
+        std::shared_ptr<AsyncRequest> request;
         {
-            if (*handle != nullptr)
-                WinHttpCloseHandle(*handle);
-            *handle = nullptr;
+            const std::lock_guard lock(mutex_);
+            cancelled_ = true;
+            request = current_;
         }
+        if (request != nullptr)
+            request->close();
     }
 
 private:
-    int remainingMilliseconds() const
+    // Opens the request handle and binds its state. Each security option must apply, or the request does not start.
+    bool open(const std::shared_ptr<AsyncRequest>& request, const std::string& path)
     {
-        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline_ - std::chrono::steady_clock::now());
-        return static_cast<int>(std::max<std::int64_t>(0, left.count()));
-    }
-
-    UpdateApiResponse send(HINTERNET request) const
-    {
-        const auto timeout = "The update check took too long.";
-        if (request == nullptr)
-            return { 0, {}, "Solstice could not connect to GitHub." };
-        const auto left = remainingMilliseconds();
-        if (left <= 0)
-            return { 0, {}, timeout };
-        DWORD features = WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_AUTHENTICATION;
-        WinHttpSetOption(request, WINHTTP_OPTION_DISABLE_FEATURE, &features, sizeof(features));
-        DWORD logon = WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH;
-        WinHttpSetOption(request, WINHTTP_OPTION_AUTOLOGON_POLICY, &logon, sizeof(logon));
-        WinHttpSetTimeouts(request, left, left, left, left);
-        const wchar_t* headers = L"Accept: application/vnd.github+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n";
-        if (!WinHttpSendRequest(request, headers, static_cast<DWORD>(-1), WINHTTP_NO_REQUEST_DATA, 0, 0, 0)
-            || !WinHttpReceiveResponse(request, nullptr))
-            return { 0, {}, GetLastError() == ERROR_WINHTTP_TIMEOUT ? timeout : "Solstice could not connect to GitHub." };
-
-        DWORD status = 0;
-        DWORD length = sizeof(status);
-        if (!WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX,
-                                 &status, &length, WINHTTP_NO_HEADER_INDEX))
-            return { 0, {}, "GitHub sent no status." };
-
-        UpdateApiResponse response { static_cast<int>(status), {}, {} };
-        std::array<char, 65536> buffer {};
-        while (true)
+        auto handle = WinHttpOpenRequest(connect_, L"GET", wide(path).c_str(), nullptr, WINHTTP_NO_REFERER,
+                                         WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+        if (handle == nullptr)
+            return false;
+        auto* reference = new RequestReference(request);
+        auto context = reinterpret_cast<DWORD_PTR>(reference);
+        if (!WinHttpSetOption(handle, WINHTTP_OPTION_CONTEXT_VALUE, &context, sizeof(context)))
         {
-            if (remainingMilliseconds() <= 0)
-                return { 0, {}, timeout };
-            DWORD read = 0;
-            if (!WinHttpReadData(request, buffer.data(), static_cast<DWORD>(buffer.size()), &read))
-                return { 0, {}, GetLastError() == ERROR_WINHTTP_TIMEOUT ? timeout : "The GitHub response stopped." };
-            if (read == 0)
-                return response;
-            if (response.body.size() + read > maximumBody)
-                return { 0, {}, "The GitHub response is too large." };
-            response.body.append(buffer.data(), read);
+            delete reference;
+            WinHttpCloseHandle(handle);
+            return false;
         }
+        // From here, HANDLE_CLOSING deletes the reference.
+        request->handle = handle;
+        const auto left = std::max(1, static_cast<int>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(deadline_ - std::chrono::steady_clock::now()).count()));
+        if (!setOption(handle, WINHTTP_OPTION_DISABLE_FEATURE,
+                       WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_AUTHENTICATION)
+            || !setOption(handle, WINHTTP_OPTION_AUTOLOGON_POLICY, WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH)
+            || !WinHttpSetTimeouts(handle, left, left, left, left))
+        {
+            request->close();
+            return false;
+        }
+        return true;
     }
 
-    std::wstring agent_;
+    std::wstring host_;
+    INTERNET_PORT port_;
     std::chrono::steady_clock::time_point deadline_;
-    std::mutex mutex_;
-    bool cancelled_ { false };
     HINTERNET session_ { nullptr };
     HINTERNET connect_ { nullptr };
-    HINTERNET request_ { nullptr };
+    std::mutex mutex_;
+    bool cancelled_ { false };
+    std::shared_ptr<AsyncRequest> current_;
 };
 
 std::string offerLabel(const UpdateOffer& offer)
@@ -524,7 +650,13 @@ bool UpdateOffer::operator==(const UpdateOffer& other) const noexcept
 
 std::unique_ptr<UpdateApi> makeGitHubApi(const std::string& userAgent)
 {
-    return std::make_unique<GitHubApi>(userAgent);
+    return std::make_unique<GitHubApi>(userAgent, L"api.github.com", static_cast<INTERNET_PORT>(INTERNET_DEFAULT_HTTPS_PORT),
+                                       std::chrono::duration_cast<std::chrono::milliseconds>(checkDeadline));
+}
+
+std::unique_ptr<UpdateApi> makeHttpsApiForTest(const std::string& host, int port, std::chrono::milliseconds deadline)
+{
+    return std::make_unique<GitHubApi>("Solstice-test", wide(host), static_cast<INTERNET_PORT>(port), deadline);
 }
 
 UpdateResult checkForUpdate(const InstalledBuild& installed, UpdateApi& api)
@@ -571,36 +703,60 @@ bool UpdateWorker::start(Done done)
     if (thread_.joinable())
         thread_.join();
     running_ = true;
-    thread_ = std::thread([this, done = std::move(done), shared = shared_, alive = alive_]() mutable
+    try
     {
-        UpdateResult result;
-        try
+        thread_ = std::thread([this, done = std::move(done), shared = shared_, alive = alive_]() mutable
         {
-            auto api = makeApi_();
+            UpdateResult result = failed("The update check did not complete.");
+            std::unique_ptr<UpdateApi> api;
+            try
             {
-                const std::lock_guard lock(shared->mutex);
-                if (shared->stopped)
-                    return;
-                shared->api = api.get();
+                api = makeApi_();
             }
-            result = checkForUpdate(installed_, *api);
-            const std::lock_guard lock(shared->mutex);
-            shared->api = nullptr;
-        }
-        catch (const std::exception&)
-        {
-            const std::lock_guard lock(shared->mutex);
-            shared->api = nullptr;
-            result = failed("The update check did not complete.");
-        }
-        post_([this, alive, done = std::move(done), result = std::move(result)]
-        {
-            if (!*alive)
-                return;
-            running_ = false;
-            done(result);
+            catch (...)
+            {
+            }
+            if (api != nullptr)
+            {
+                {
+                    const std::lock_guard lock(shared->mutex);
+                    if (shared->stopped)
+                        return;
+                    shared->api = api.get();
+                }
+                try
+                {
+                    result = checkForUpdate(installed_, *api);
+                }
+                catch (...)
+                {
+                    result = failed("The update check did not complete.");
+                }
+                // The destructor can call cancel until this point, so the API stays alive until the pointer clears.
+                const std::lock_guard lock(shared->mutex);
+                shared->api = nullptr;
+            }
+            api.reset();
+            try
+            {
+                post_([this, alive, done = std::move(done), result = std::move(result)]
+                {
+                    if (!*alive)
+                        return;
+                    running_ = false;
+                    done(result);
+                });
+            }
+            catch (...)
+            {
+            }
         });
-    });
+    }
+    catch (...)
+    {
+        running_ = false;
+        return false;
+    }
     return true;
 }
 
@@ -652,6 +808,8 @@ void UpdateController::start(Request request)
         }))
     {
         request_ = Request::None;
+        if (request != Request::Background && actions_.inform)
+            actions_.inform("Solstice could not start the update check. Try again later.");
         return;
     }
     if (actions_.changed)

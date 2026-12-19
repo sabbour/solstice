@@ -3,7 +3,11 @@
 #include <doctest/doctest.h>
 #include <juce_core/juce_core.h>
 
+#include <chrono>
 #include <condition_variable>
+#include <optional>
+#include <stdexcept>
+#include <thread>
 #include <deque>
 #include <map>
 #include <mutex>
@@ -385,4 +389,135 @@ TEST_CASE("Closing the window during a check cancels it and drops the result")
     for (auto& result : posted)
         result();
     CHECK_FALSE(done);
+}
+
+namespace
+{
+// A local TCP listener that accepts the connection and sends nothing, so an HTTPS request waits in the TLS handshake.
+struct SilentServer
+{
+    SilentServer()
+    {
+        REQUIRE(listener.createListener(0, "127.0.0.1"));
+        port = listener.getBoundPort();
+        REQUIRE(port > 0);
+    }
+
+    // Waits until the client connects. The request is then in progress.
+    void acceptOne()
+    {
+        REQUIRE(listener.waitUntilReady(true, 10000) == 1);
+        clients.emplace_back(listener.waitForNextConnection());
+        REQUIRE(clients.back() != nullptr);
+    }
+
+    juce::StreamingSocket listener;
+    int port { 0 };
+    std::vector<std::unique_ptr<juce::StreamingSocket>> clients;
+};
+
+using Clock = std::chrono::steady_clock;
+} // namespace
+
+TEST_CASE("Cancel stops a WinHTTP request in progress at once")
+{
+    SilentServer server;
+    auto api = makeHttpsApiForTest("127.0.0.1", server.port, std::chrono::seconds(60));
+    UpdateApiResponse response { -1, {}, {} };
+    std::thread worker([&] { response = api->get("/repos/sabbour/solstice/releases/latest"); });
+    server.acceptOne();
+
+    const auto start = Clock::now();
+    api->cancel();
+    worker.join();
+    CHECK(Clock::now() - start < std::chrono::seconds(5));
+    CHECK(response.status == 0);
+    CHECK(response.error == "The update check stopped.");
+    // A later read after cancel starts no request.
+    CHECK(api->get("/repos/sabbour/solstice/releases/latest").status == 0);
+    api.reset();
+}
+
+TEST_CASE("The deadline ends a WinHTTP request that gets no response")
+{
+    SilentServer server;
+    auto api = makeHttpsApiForTest("127.0.0.1", server.port, std::chrono::milliseconds(500));
+    const auto start = Clock::now();
+    std::thread accept([&] { server.acceptOne(); });
+    const auto response = api->get("/repos/sabbour/solstice/releases/latest");
+    const auto elapsed = Clock::now() - start;
+    accept.join();
+    CHECK(response.status == 0);
+    CHECK(response.error == "The update check took too long.");
+    CHECK(elapsed >= std::chrono::milliseconds(400));
+    CHECK(elapsed < std::chrono::seconds(5));
+}
+
+TEST_CASE("Closing the window during a WinHTTP request cancels it and drops the result")
+{
+    SilentServer server;
+    std::vector<std::function<void()>> posted;
+    std::mutex postedMutex;
+    bool done = false;
+    Clock::time_point start;
+    {
+        UpdateWorker worker(
+            stable("0.3.9"),
+            [&server] { return makeHttpsApiForTest("127.0.0.1", server.port, std::chrono::seconds(60)); },
+            [&](std::function<void()> result)
+            {
+                const std::lock_guard lock(postedMutex);
+                posted.push_back(std::move(result));
+            });
+        REQUIRE(worker.start([&](const UpdateResult&) { done = true; }));
+        server.acceptOne();
+        start = Clock::now();
+    }
+    CHECK(Clock::now() - start < std::chrono::seconds(5));
+    for (auto& result : posted)
+        result();
+    CHECK_FALSE(done);
+}
+
+TEST_CASE("An exception from the API gives a check error")
+{
+    class ThrowingApi final : public UpdateApi
+    {
+    public:
+        UpdateApiResponse get(const std::string&) override { throw std::runtime_error("broken"); }
+        void cancel() noexcept override {}
+    };
+
+    for (const auto makeThrows : { false, true })
+    {
+        CAPTURE(makeThrows);
+        std::mutex mutex;
+        std::condition_variable wake;
+        std::vector<std::function<void()>> posted;
+        std::optional<UpdateResult> result;
+        UpdateWorker worker(
+            stable("0.3.9"),
+            [makeThrows]() -> std::unique_ptr<UpdateApi>
+            {
+                if (makeThrows)
+                    throw std::runtime_error("no client");
+                return std::make_unique<ThrowingApi>();
+            },
+            [&](std::function<void()> callback)
+            {
+                const std::lock_guard lock(mutex);
+                posted.push_back(std::move(callback));
+                wake.notify_all();
+            });
+        REQUIRE(worker.start([&](const UpdateResult& value) { result = value; }));
+        {
+            std::unique_lock lock(mutex);
+            REQUIRE(wake.wait_for(lock, std::chrono::seconds(10), [&] { return !posted.empty(); }));
+        }
+        posted.front()();
+        REQUIRE(result.has_value());
+        CHECK(result->status == UpdateStatus::Error);
+        CHECK_FALSE(result->offer.has_value());
+        CHECK_FALSE(worker.running());
+    }
 }
