@@ -24,6 +24,7 @@ const std::vector<TopBarViewEntry>& topBarViews()
     static const std::vector<TopBarViewEntry> views {
         { "shell-editor", TopBarView::Editor },     { "shell", TopBarView::HostError },
         { "dialog-about", TopBarView::About },      { "menu-app", TopBarView::AppMenu },
+        { "menu-app-touch", TopBarView::TouchAppMenu },
         { "dialog-audio-midi", TopBarView::AudioMidi }, { "dialog-new-preset", TopBarView::NewPreset },
         { "shell-vst3-tooltip", TopBarView::HostErrorTooltip }, { "shell-plugin", TopBarView::PluginShell },
         { "dialog-midi-settings", TopBarView::MidiSettings },
@@ -87,6 +88,7 @@ TopBarFixture::TopBarFixture(TopBarView view, double scale, ui::ShellProfile pro
     menu.profile = profile;
     // The badge shows VST3 Ready, so the menu marks the VST3 engine.
     menu.engine = ui::AppMenuEngine::Vst3;
+    menu.touchSettings = view == TopBarView::TouchAppMenu;
     menu_.setModel(menu);
     audio_.setModel(audioMidiFixture());
     newPreset_.setModel(newPresetFixture());
@@ -108,6 +110,7 @@ TopBarFixture::TopBarFixture(TopBarView view, double scale, ui::ShellProfile pro
             shell_.showModal(&about_, &shell_.wordmarkButton());
             break;
         case TopBarView::AppMenu:
+        case TopBarView::TouchAppMenu:
         case TopBarView::PluginAppMenu:
             shell_.showModal(&menu_, &shell_.menuButton());
             break;

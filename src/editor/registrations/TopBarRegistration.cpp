@@ -147,6 +147,7 @@ private:
     {
         ui::AppMenuModel model { false, false, animationReason, parts_.profile };
         model.engine = parts_.engine.engineChoice() == EngineChoice::Vst3 ? ui::AppMenuEngine::Vst3 : ui::AppMenuEngine::Solstice;
+        model.touchSettings = static_cast<bool>(parts_.openTouchSettings);
         return model;
     }
 
@@ -224,6 +225,11 @@ private:
                 parts_.shell.closeModal();
                 if (parts_.openRoliSetup)
                     parts_.openRoliSetup();
+                return;
+            case ui::AppMenuCommand::TouchSettings:
+                parts_.shell.closeModal();
+                if (parts_.openTouchSettings)
+                    parts_.openTouchSettings();
                 return;
             case ui::AppMenuCommand::Manual:
                 parts_.shell.closeModal();

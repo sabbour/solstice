@@ -52,7 +52,7 @@ ui::ControlEvent levelEdit(double value)
 // The editor parts of the main window. The document callback stands in for the file commands of the main window.
 struct Fixture
 {
-    explicit Fixture(std::filesystem::path root = {}) : factoryRoot(std::move(root))
+    explicit Fixture(std::filesystem::path root = {}, bool touchScreen = false) : factoryRoot(std::move(root))
     {
         shell.setFixedCanvas(true);
         shell.setNavigationVisible(true);
@@ -62,6 +62,8 @@ struct Fixture
         app::editor::registerPanelState(parts);
         parts.openDeviceSettings = [this] { audioSettings.show(); };
         parts.openRoliSetup = [this] { ++roliSetupOpens; };
+        if (touchScreen)
+            parts.openTouchSettings = [this] { ++touchSettingsOpens; };
         app::editor::registerTopBar(parts);
         parts.refresh();
     }
@@ -102,6 +104,7 @@ struct Fixture
     std::vector<std::string> messages;
     std::vector<ui::DocumentCommand> documents;
     int roliSetupOpens { 0 };
+    int touchSettingsOpens { 0 };
     app::PresetWiring wiring {
         session, state,
         { [this](std::shared_ptr<const preset::PresetDocument>, std::vector<host::PresetReadbackField>, bool) { ++reloads; },
@@ -450,6 +453,45 @@ TEST_CASE("the app menu opens optional ROLI Setup without replacing the preset")
     menu->row(ui::AppMenuCommand::RoliSetup).onClick();
 
     CHECK(fixture.roliSetupOpens == 1);
+    CHECK(fixture.shell.modal() == nullptr);
+    CHECK(fixture.bytes() == before);
+    CHECK(fixture.session.unsaved());
+}
+
+TEST_CASE("A touch screen adds Touch Settings, which opens Windows Settings only on a click")
+{
+    {
+        Fixture fixture;
+        fixture.shell.menuButton().press();
+        auto* menu = dynamic_cast<ui::AppMenu*>(fixture.shell.modal());
+        REQUIRE(menu != nullptr);
+        CHECK_FALSE(menu->row(ui::AppMenuCommand::TouchSettings).isVisible());
+        CHECK(menu->cardBounds().getHeight() == ui::tokens::canvas::appMenu.height);
+    }
+
+    Fixture fixture({}, true);
+    fixture.edit(0.3);
+    const auto before = fixture.bytes();
+    fixture.shell.menuButton().press();
+    auto* menu = dynamic_cast<ui::AppMenu*>(fixture.shell.modal());
+    REQUIRE(menu != nullptr);
+    CHECK(fixture.touchSettingsOpens == 0);
+
+    auto& row = menu->row(ui::AppMenuCommand::TouchSettings);
+    CHECK(row.isVisible());
+    CHECK(menu->cardBounds().getHeight() == ui::tokens::canvas::appMenu.height + ui::tokens::canvas::appMenuRowHeight);
+    const auto* target = dynamic_cast<ui::HelpTarget*>(&row);
+    REQUIRE(target != nullptr);
+    const auto help = target->helpModel();
+    REQUIRE(help.has_value());
+    CHECK(help->detail.contains("Settings > Bluetooth & devices > Touch"));
+    CHECK(help->detail.contains("Three and four-finger touch gestures"));
+    const auto seaboard = ui::catalogHelp(std::string_view { "seaboard.surface" });
+    REQUIRE(seaboard.has_value());
+    CHECK(seaboard->detail.contains("Touch Settings in the menu"));
+
+    row.onClick();
+    CHECK(fixture.touchSettingsOpens == 1);
     CHECK(fixture.shell.modal() == nullptr);
     CHECK(fixture.bytes() == before);
     CHECK(fixture.session.unsaved());

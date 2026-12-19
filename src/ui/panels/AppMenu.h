@@ -22,6 +22,7 @@ enum class AppMenuCommand
     SolsticeEngine,
     Vst3Engine,
     SelectVst3,
+    TouchSettings,
     Manual,
     Support,
     About,
@@ -40,7 +41,9 @@ enum class AppMenuEngine
  * animationEnabled is false, the toggle is disabled and animationReason is
  * its tooltip. In the Plugin profile the settings row reads "MIDI Settings…"
  * and still sends AudioMidiSettings, and the engine rows do not show. engine
- * is the engine row that shows a check mark in the Desktop profile. A value
+ * is the engine row that shows a check mark in the Desktop profile.
+ * touchSettings shows the Touch Settings row in both profiles. The owner sets
+ * it only when Windows reports a touch screen. A value
  * type. Any thread can make and copy it. Copy can throw an allocation
  * exception.
  */
@@ -51,6 +54,7 @@ struct AppMenuModel
     juce::String animationReason;
     ShellProfile profile { ShellProfile::Desktop };
     AppMenuEngine engine { AppMenuEngine::Solstice };
+    bool touchSettings { false };
 };
 
 /**
@@ -58,12 +62,13 @@ struct AppMenuModel
  * scrim and shows its rows in one card under the top bar at the right edge,
  * as tokens::canvas::appMenu gives. The rows are Open…, Audio and MIDI
  * Settings… (MIDI Settings… in the Plugin profile), ROLI Setup, the Animation
- * toggle, Solstice Engine, VST3 Engine, Select VST3…, Manual, Support, and
- * About Solstice. The Plugin profile omits ROLI Setup and the engine rows, so
- * the card is shorter. The active engine row shows a check mark. Manual and
- * Support show an external link icon. AppShell::showModal shows the panel. The panel
- * is a keyboard focus container, so Tab and the Up and Down keys stay in the
- * card.
+ * toggle, Solstice Engine, VST3 Engine, Select VST3…, Touch Settings, Manual,
+ * Support, and About Solstice. The Plugin profile omits ROLI Setup and the
+ * engine rows, so the card is shorter. Touch Settings shows only while the model
+ * asks for it, and then the card is one row taller. The active engine row shows
+ * a check mark. Touch Settings, Manual, and Support show an external link
+ * icon. AppShell::showModal shows the panel. The panel is a keyboard focus
+ * container, so Tab and the Up and Down keys stay in the card.
  *
  * A row sends its command. The Animation toggle sends Animation. Escape and a
  * click outside the card send Close, so a click on the menu icon also closes
@@ -117,9 +122,10 @@ private:
 
     void send(AppMenuCommand command);
 
-    std::array<std::unique_ptr<Row>, 9> rows_;
+    std::array<std::unique_ptr<Row>, 10> rows_;
     Toggle animation_;
     ShellProfile profile_ { ShellProfile::Desktop };
+    bool touchSettings_ { false };
     std::function<void(AppMenuCommand)> callback_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AppMenu)

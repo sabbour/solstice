@@ -145,6 +145,13 @@ void EditorController::attach(EditorView& view)
     parts.profile = platform_.profile;
     parts.openDeviceSettings = platform_.openDeviceSettings;
     parts.openRoliSetup = platform_.openRoliSetup;
+    // A computer without a touch screen does not need the Windows touch gesture setting.
+    if (solstice::win::touchScreen())
+        parts.openTouchSettings = [this]
+        {
+            if (const auto result = solstice::win::openTouchSettings(); !result.ok)
+                showMessage("Windows Settings did not open the Touch page. " + result.message);
+        };
     parts.history = &history_;
 
     // Each Equator2 replica slice connects its views in its own registration, in this fixed order.

@@ -112,5 +112,13 @@ WinResult removeCreatedTemp(const std::filesystem::path& temp);
 // Returns true when the Windows setting "Show animations in Windows" is off.
 // Code on any thread can call. A failed query returns false.
 bool reducedMotion() noexcept;
+// Returns true when Windows reports a touch screen with one or more contacts.
+// Code on any thread can call. A failed query returns false.
+bool touchScreen() noexcept;
+// The Windows 11 Settings page with "Three and four-finger touch gestures".
+inline constexpr const wchar_t* touchSettingsUri = L"ms-settings:devices-touch";
+// Opens touchSettingsUri in Windows Settings. It changes no Windows setting.
+// Call it on the message thread after a user action. Failure returns the shell error.
+WinResult openTouchSettings();
 
 } // namespace solstice::win

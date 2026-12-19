@@ -994,6 +994,11 @@ TEST_CASE("About, the app menu, Audio and MIDI Settings, and New preset match th
             CHECK_MESSAGE(comparison.pass, comparison.error);
         }
         {
+            // A touch screen adds Touch Settings before Manual.
+            gallery::editor::TopBarFixture fixture(gallery::editor::TopBarView::TouchAppMenu, scale);
+            checkOverlay("App menu", { "Touch screen" }, fixture.menu().controls());
+        }
+        {
             gallery::editor::TopBarFixture fixture(gallery::editor::TopBarView::AudioMidi, scale);
             std::vector<std::string> inputs;
             for (const auto& input : gallery::editor::audioMidiFixture().inputs)

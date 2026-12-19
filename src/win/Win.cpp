@@ -6,6 +6,7 @@
 #include <ShlObj.h>
 #include <Objbase.h>
 #include <RestartManager.h>
+#include <shellapi.h>
 
 #include <array>
 #include <algorithm>
@@ -483,6 +484,23 @@ bool reducedMotion() noexcept {
     if (SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0) == 0)
         return false;
     return animations == FALSE;
+}
+
+bool touchScreen() noexcept {
+    return GetSystemMetrics(SM_MAXIMUMTOUCHES) > 0;
+}
+
+WinResult openTouchSettings()
+{
+    SHELLEXECUTEINFOW information {};
+    information.cbSize = sizeof(information);
+    information.fMask = SEE_MASK_FLAG_NO_UI;
+    information.lpVerb = L"open";
+    information.lpFile = touchSettingsUri;
+    information.nShow = SW_SHOWNORMAL;
+    if (ShellExecuteExW(&information))
+        return { true, 0, {} };
+    return resultFromError(GetLastError());
 }
 
 } // namespace solstice::win
