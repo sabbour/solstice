@@ -64,6 +64,7 @@ static_assert (noexcept (std::declval<EffectRack&>().adoptUtilityStateFrom (
     std::declval<EffectRack&>())));
 static_assert (noexcept (std::declval<EffectRack&>().setChorus (0, 0.0F, 0.0F, 0.0F, 0.0F)));
 static_assert (noexcept (std::declval<EffectRack&>().setRoutingFeedback (0.0F)));
+static_assert (noexcept (std::declval<EffectRack&>().setSlotControl (0, 75, 0.0F)));
 static_assert (noexcept (std::declval<EffectRack&>().processBlock (
     static_cast<float*> (nullptr), static_cast<float*> (nullptr),
     static_cast<float*> (nullptr), static_cast<float*> (nullptr), 0)));
@@ -2824,6 +2825,55 @@ TEST_CASE("Big Reverb keeps the modulation clock across blocks and restarts it o
     const auto split = render (137);
     CHECK(original->fx1Left == split->fx1Left);
     CHECK(original->fx1Right == split->fx1Right);
+}
+
+TEST_CASE("live effect-slot controls change each remaining effect family without resetting history")
+{
+    const std::array<std::pair<EffectType, std::size_t>, 10> cases {{
+        {EffectType::RoomReverb, 44}, {EffectType::BigReverb, 53},
+        {EffectType::ModelDistortion, 75}, {EffectType::Equalizer, 81},
+        {EffectType::Filter, 58}, {EffectType::Flanger, 96},
+        {EffectType::Phaser, 104}, {EffectType::NoiseGate, 115},
+        {EffectType::UtilityGain, 119}, {EffectType::UtilityGain, 120}}};
+    for (const auto& [type, index] : cases)
+    {
+        CAPTURE(index);
+        EffectRackConfig config;
+        config.routing = EffectRouting::Parallel;
+        auto& slot = config.slots[0];
+        slot.type = type;
+        slot.enabled = true;
+        slot.roomReverb.dryWet = slot.bigReverb.dryWet = 1.0F;
+        slot.roomReverb.delay = slot.bigReverb.preDelay = 0.0F;
+        slot.modelDistortion.drive = 0.0F;
+        slot.equalizer.bands[0].gain = 0.7F;
+        slot.filter.filter.type = FilterType::LP12;
+        slot.filter.filter.cutoffHz = 1000.0;
+        slot.flanger.rate = slot.phaser.rate = 0.0F;
+        slot.flanger.dryWet = slot.phaser.dryWet = 1.0F;
+        slot.noiseGate.dryWet = 0.0F;
+        auto baseline = std::make_unique<LaneBuffer<12000>>();
+        auto changed = std::make_unique<LaneBuffer<12000>>();
+        sine (baseline->fx1Left, 440.0, 48000.0);
+        sine (baseline->fx1Right, 660.0, 48000.0);
+        *changed = *baseline;
+        EffectRack original (config), live (config);
+        original.processBlock (baseline->fx1Left.data(), baseline->fx1Right.data(),
+            baseline->fx2Left.data(), baseline->fx2Right.data(), 512);
+        live.processBlock (changed->fx1Left.data(), changed->fx1Right.data(),
+            changed->fx2Left.data(), changed->fx2Right.data(), 512);
+        live.setSlotControl (12, index, 1.0F);
+        live.setSlotControl (1, index, 1.0F);
+        live.setSlotControl (0, 102, 1.0F);
+        live.setSlotControl (0, index, std::numeric_limits<float>::quiet_NaN());
+        live.setSlotControl (0, index, index == 120 ? 0.0F : 1.0F);
+        original.processBlock (baseline->fx1Left.data() + 512, baseline->fx1Right.data() + 512,
+            baseline->fx2Left.data() + 512, baseline->fx2Right.data() + 512, 12000 - 512);
+        live.processBlock (changed->fx1Left.data() + 512, changed->fx1Right.data() + 512,
+            changed->fx2Left.data() + 512, changed->fx2Right.data() + 512, 12000 - 512);
+        CHECK(std::equal (baseline->fx1Left.begin(), baseline->fx1Left.begin() + 512, changed->fx1Left.begin()));
+        CHECK(! std::equal (baseline->fx1Left.begin() + 512, baseline->fx1Left.end(), changed->fx1Left.begin() + 512));
+    }
 }
 
 TEST_CASE("Room and Big Reverb Dry Wet follows the sample mix law")

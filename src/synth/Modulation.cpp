@@ -428,9 +428,15 @@ MacroRoute compileMacroRoute (
         || destination == RuntimeModulationDestination::ChorusDepth
         || destination == RuntimeModulationDestination::ChorusStereoWidth
         || destination == RuntimeModulationDestination::EffectRoutingFeedback
+        || (destination >= RuntimeModulationDestination::RoomReverbDelay
+            && destination <= RuntimeModulationDestination::UtilityWidth)
         || (sharedClock && (destination == RuntimeModulationDestination::LfoFrequency
                             || destination == RuntimeModulationDestination::MultiModFrequency)))
         result.scope = MacroRouteScope::Global;
+    const auto effectIndex = effectSlotIndex (destination);
+    if (effectIndex == 62 || effectIndex == 63 || effectIndex == 119
+        || (effectIndex >= 81 && effectIndex <= 95 && (effectIndex - 81) % 3 == 1))
+        result.minimum = -1.0F;
     switch (destination)
     {
     case RuntimeModulationDestination::SourceCoarse:
@@ -456,6 +462,74 @@ MacroRoute compileMacroRoute (
         break;
     }
     return result;
+}
+
+RuntimeModulationDestination effectSlotDestination (const std::size_t index) noexcept
+{
+    using D = RuntimeModulationDestination;
+    const auto offset = [] (D first, std::size_t index) noexcept
+    { return static_cast<D> (static_cast<std::size_t> (first) + index); };
+    if (index >= 44 && index <= 47) return offset (D::RoomReverbDelay, index - 44);
+    if (index == 48) return D::BigReverbRoomSize;
+    if (index == 49) return D::BigReverbDecay;
+    if (index == 50) return D::BigReverbDensity;
+    if (index == 51) return D::BigReverbDampingGain;
+    if (index >= 52 && index <= 56) return offset (D::BigReverbDampingFrequency, index - 52);
+    if (index == 57) return D::BigReverbMix;
+    if (index >= 58 && index <= 67) return offset (D::EffectFilterCutoff, index - 58);
+    if (index >= 75 && index <= 80) return offset (D::ModelDistortionDrive, index - 75);
+    if (index >= 81 && index <= 95)
+    {
+        if (index == 85) return D::EqualizerGain2;
+        return offset (D::EqualizerFrequency1, index - 81 - (index > 85 ? 1 : 0));
+    }
+    if (index >= 96 && index <= 101) return offset (D::FlangerRate, index - 96);
+    if (index == 103) return D::FlangerMix;
+    if (index >= 104 && index <= 108) return offset (D::PhaserPitch, index - 104);
+    if (index == 109) return D::PhaserMix;
+    if (index >= 110 && index <= 117) return offset (D::NoiseGateAttack, index - 110);
+    if (index == 118) return D::UtilityGain;
+    if (index >= 119 && index <= 120) return offset (D::UtilityPan, index - 119);
+    if (index == 121) return D::EffectFilterMix;
+    return static_cast<D> (runtimeDestinationCount);
+}
+
+std::size_t effectSlotIndex (const RuntimeModulationDestination destination) noexcept
+{
+    using D = RuntimeModulationDestination;
+    const auto distance = [destination] (D first) noexcept
+    { return static_cast<std::size_t> (destination) - static_cast<std::size_t> (first); };
+    if (destination == D::BigReverbDecay) return 49;
+    if (destination == D::BigReverbDensity) return 50;
+    if (destination == D::BigReverbDampingGain) return 51;
+    if (destination == D::BigReverbMix) return 57;
+    if (destination == D::EqualizerGain2) return 85;
+    if (destination == D::FlangerMix) return 103;
+    if (destination == D::PhaserMix) return 109;
+    if (destination == D::UtilityGain) return 118;
+    if (destination >= D::RoomReverbDelay && destination <= D::RoomReverbMix)
+        return 44 + distance (D::RoomReverbDelay);
+    if (destination == D::BigReverbRoomSize) return 48;
+    if (destination >= D::BigReverbDampingFrequency && destination <= D::BigReverbStereoWidth)
+        return 52 + distance (D::BigReverbDampingFrequency);
+    if (destination >= D::EffectFilterCutoff && destination <= D::EffectFilterMix)
+        return destination == D::EffectFilterMix ? 121 : 58 + distance (D::EffectFilterCutoff);
+    if (destination >= D::ModelDistortionDrive && destination <= D::ModelDistortionMix)
+        return 75 + distance (D::ModelDistortionDrive);
+    if (destination >= D::EqualizerFrequency1 && destination <= D::EqualizerQ5)
+    {
+        const auto position = distance (D::EqualizerFrequency1);
+        return 81 + position + (position >= 4 ? 1 : 0);
+    }
+    if (destination >= D::FlangerRate && destination <= D::FlangerPhase)
+        return 96 + distance (D::FlangerRate);
+    if (destination >= D::PhaserPitch && destination <= D::PhaserPhase)
+        return 104 + distance (D::PhaserPitch);
+    if (destination >= D::NoiseGateAttack && destination <= D::NoiseGateHighPass)
+        return 110 + distance (D::NoiseGateAttack);
+    if (destination >= D::UtilityPan && destination <= D::UtilityWidth)
+        return 119 + distance (D::UtilityPan);
+    return 122;
 }
 
 float MacroRoute::offset (

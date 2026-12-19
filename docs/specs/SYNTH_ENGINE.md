@@ -306,7 +306,9 @@ Room Reverb maps Delay from 0 to 100 ms. Size controls the feedback time, and Da
 
 Big Reverb has 16 pairs of early reflections and a separate late tail. Room Size sets the travel times for both paths. Pre Delay adds `0.1 + 119.9 × Pre Delay²` ms to the early reflections. Decay sets the early reflection levels and the feedback in both paths.
 
-Each macro can change Big Reverb Dry / Wet at `Effect N:57`. The rack adds the macro offsets and the Slide offset to the stored mix. It limits the sum to 0 through 1.
+Each macro can change Big Reverb Dry / Wet at `Effect N:57`. The rack adds the macro offsets and the Slide offset to the stored mix. It limits the sum to 0 through 1. The largest nonnegative Slide value wins among sounding voices. The rack holds that value through the effect tail.
+
+Per-note routes to shared effects keep the last active voice value through the tail. A new note can replace it. Live setters keep each effect history across control updates. Ring Modulator mixer routes apply per voice before the ring output joins the filters and buses.
 
 The late path mixes the direct signal with four delay stages. Each stage has two modulated allpass filters and a fixed delay. Density sets the allpass gain. Damping Gain and Damping Frequency shape the high frequencies in the feedback between pairs of stages. Early Gain, Late Gain, and Stereo Width change the output mix without a change to the feedback.
 
