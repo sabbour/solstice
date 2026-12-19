@@ -99,6 +99,14 @@ TEST_CASE("differential metrics measure level, octave bands, and onset")
     CHECK(shifted->paired.at ("onsetFrame").value == 1984.0);
 }
 
+TEST_CASE("differential shape metrics keep the original minus 80 dB floor")
+{
+    CHECK(level (1.0e-5, 1.0).value
+          == doctest::Approx (-80.0).epsilon (1e-12));
+    CHECK(relativeLevel (1.0e-5, 1.0).value
+          == doctest::Approx (-80.0).epsilon (1e-12));
+}
+
 TEST_CASE("differential timeline exposes unequal pre-roll and aligns reported latency")
 {
     const auto events = fixedMidi (MidiFixture::Velocity);
