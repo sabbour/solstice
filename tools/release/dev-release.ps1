@@ -18,13 +18,44 @@ function Get-Sha256File {
     }
 }
 
+function Invoke-DevBuild {
+    param(
+        [Parameter(Mandatory)]
+        [string] $BuildScript,
+
+        [Parameter(Mandatory)]
+        [string] $RepositoryRoot
+    )
+
+    $hadChannel = Test-Path Env:SOLSTICE_BUILD_CHANNEL
+    $oldChannel = $env:SOLSTICE_BUILD_CHANNEL
+    $env:SOLSTICE_BUILD_CHANNEL = 'Dev'
+    Push-Location $RepositoryRoot
+    try {
+        & $BuildScript all -Preset x64-release
+        if ($LASTEXITCODE -ne 0) {
+            throw "The x64 release build failed with exit code $LASTEXITCODE."
+        }
+    } finally {
+        Pop-Location
+        if ($hadChannel) {
+            $env:SOLSTICE_BUILD_CHANNEL = $oldChannel
+        } else {
+            Remove-Item Env:SOLSTICE_BUILD_CHANNEL -ErrorAction SilentlyContinue
+        }
+    }
+}
+
 function Get-DevInstallerRecord {
     param(
         [Parameter(Mandatory)]
         [string] $Commit,
 
         [Parameter(Mandatory)]
-        [string] $InstallerPath
+        [string] $InstallerPath,
+
+        [Parameter(Mandatory)]
+        [bool] $Draft
     )
 
     $releaseJson = & gh api 'repos/sabbour/solstice/releases/tags/dev'
@@ -35,8 +66,8 @@ function Get-DevInstallerRecord {
     if ($release.tag_name -cne 'dev' `
             -or $release.target_commitish -cne $Commit `
             -or $release.prerelease -cne $true `
-            -or $release.draft -cne $true) {
-        throw 'The uploaded dev release does not match the packaged commit and draft state.'
+            -or $release.draft -cne $Draft) {
+        throw 'The uploaded dev release does not match the packaged commit and publication state.'
     }
 
     $installerName = Split-Path -Leaf $InstallerPath
@@ -111,4 +142,95 @@ function Add-FinalDevRecord {
         '-->'
         ''
     ) -join "`n"
+}
+
+function Publish-DevRelease {
+    param(
+        [Parameter(Mandatory)]
+        [string] $RepositoryRoot,
+
+        [Parameter(Mandatory)]
+        [string] $OutputDirectory,
+
+        [Parameter(Mandatory)]
+        [string] $Commit
+    )
+
+    $remoteRefs = @(& git -C $RepositoryRoot ls-remote origin `
+        refs/heads/main refs/tags/dev)
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Cannot read the remote main branch and dev tag.'
+    }
+    $mainRef = @($remoteRefs | Where-Object { $_ -match '\srefs/heads/main$' })
+    if ($mainRef.Count -ne 1 -or ($mainRef[0] -split '\s+')[0] -cne $Commit) {
+        throw 'The dev release must use the latest commit on origin/main.'
+    }
+    $release = @(& gh release view dev --json tagName 2>&1)
+    $releaseExists = $LASTEXITCODE -eq 0
+    if (-not $releaseExists `
+            -and ($release -join "`n") -notmatch 'release not found|HTTP 404') {
+        throw "Cannot read the dev release: $($release -join "`n")"
+    }
+
+    $devRef = @($remoteRefs | Where-Object { $_ -match '\srefs/tags/dev$' })
+    if ($devRef.Count -eq 0 -or ($devRef[0] -split '\s+')[0] -cne $Commit) {
+        & git -C $RepositoryRoot push --force origin `
+            "${Commit}:refs/tags/dev"
+        if ($LASTEXITCODE -ne 0) {
+            throw "Cannot update the dev tag (exit code $LASTEXITCODE)."
+        }
+    }
+
+    $notes = Join-Path $OutputDirectory 'Solstice-dev-release-notes.md'
+    $artifacts = @(
+        'Solstice-dev-windows-x64.zip'
+        'Solstice-dev-windows-x64.zip.sha256'
+        'Solstice-dev-windows-x64-setup.exe'
+        'Solstice-dev-windows-x64-setup.exe.sha256'
+        'Solstice-dev-source.zip'
+    ) | ForEach-Object { Join-Path $OutputDirectory $_ }
+
+    if (-not $releaseExists) {
+        & gh release create dev --target $Commit --prerelease `
+            --title 'Solstice dev' --notes-file $notes --draft
+    } else {
+        & gh release edit dev --target $Commit --prerelease `
+            --title 'Solstice dev'
+    }
+    if ($LASTEXITCODE -ne 0) {
+        throw "Cannot prepare the dev release (exit code $LASTEXITCODE)."
+    }
+
+    & gh release upload dev @artifacts --clobber
+    if ($LASTEXITCODE -ne 0) {
+        throw "Cannot upload the dev release assets (exit code $LASTEXITCODE)."
+    }
+
+    $installerPath = Join-Path $OutputDirectory `
+        'Solstice-dev-windows-x64-setup.exe'
+    $installer = Get-DevInstallerRecord `
+        -Commit $Commit `
+        -InstallerPath $installerPath `
+        -Draft (-not $releaseExists)
+    $package = Get-Content -Raw -LiteralPath (
+        Join-Path $RepositoryRoot 'package.json') | ConvertFrom-Json
+    $finalNotes = Add-FinalDevRecord `
+        -Notes (Get-Content -Raw -LiteralPath $notes) `
+        -Version ([string] $package.version) `
+        -Commit $Commit `
+        -Installer $installer
+    $finalNotesPath = Join-Path $OutputDirectory `
+        'Solstice-dev-release-notes-final.md'
+    Set-Content -LiteralPath $finalNotesPath -Value $finalNotes -Encoding utf8
+
+    if ($releaseExists) {
+        & gh release edit dev --target $Commit --prerelease `
+            --title 'Solstice dev' --notes-file $finalNotesPath
+    } else {
+        & gh release edit dev --target $Commit --prerelease `
+            --title 'Solstice dev' --notes-file $finalNotesPath --draft=false
+    }
+    if ($LASTEXITCODE -ne 0) {
+        throw "Cannot publish the final dev release record (exit code $LASTEXITCODE)."
+    }
 }
