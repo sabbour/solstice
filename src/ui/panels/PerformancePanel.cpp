@@ -405,6 +405,10 @@ public:
     std::array<IconButton, performancePadCount> arrows;
     std::array<XyPad, performancePadCount> pads;
     std::array<juce::Rectangle<int>, performancePadCount> rowBounds {};
+    std::array<juce::Rectangle<int>, performancePadCount> padCaptions {};
+    std::array<juce::Rectangle<int>, performancePadCount> leadBounds {};
+    std::array<juce::Rectangle<int>, performancePadCount> axesBounds {};
+    juce::Rectangle<int> singleCaption;
 
     PianoKeyboard piano;
 };
@@ -993,6 +997,33 @@ void PerformancePanel::paintOverChildren(juce::Graphics& graphics)
         }
     }
 
+    // Each row and its pad share a number and the family name. The axes of the row read in the free row space.
+    {
+        const auto offset = p.effects.getPosition();
+        const auto& names = performancePadNames();
+        const auto active = model_.settings.effects;
+        for (std::size_t row = 0; row < names.size(); ++row)
+        {
+            const auto assigned = model_.settings.pads[row].assigned;
+            const auto ink = colour(active && assigned ? tokens::colour::secondaryInk : tokens::colour::caption);
+            const auto number = juce::String(static_cast<int>(row) + 1);
+            if (!single_)
+            {
+                drawText(graphics, number + "  " + names[row].family, p.padCaptions[row] + offset, tokens::type::controlLabel, ink);
+                drawText(graphics, number, p.leadBounds[row] + offset, tokens::type::itemTitle, ink, juce::Justification::centred);
+            }
+            drawText(graphics, juce::String("X ") + names[row].x + ", Y " + names[row].y, p.axesBounds[row] + offset,
+                     tokens::type::detail, ink);
+        }
+        if (single_)
+        {
+            const auto& name = names[static_cast<std::size_t>(selectedEffect_)];
+            drawText(graphics, juce::String(selectedEffect_ + 1) + "  " + name.family + ", " + name.preset,
+                     p.singleCaption + offset, tokens::type::controlLabel,
+                     colour(active ? tokens::colour::primaryInk : tokens::colour::caption));
+        }
+    }
+
     // In Single, a line joins the selected row to the large pad.
     if (single_)
     {
@@ -1116,36 +1147,56 @@ void PerformancePanel::resized()
         p.order.setBounds(selectors);
     }
 
-    // AUDIO EFFECTS.
+    // AUDIO EFFECTS. The pads and the rows share one grid: each row sits level with the pads, and each pad carries
+    // the number and the family of its row, so the link does not rely on color.
     {
         auto body = p.effects.body();
-        const auto padArea = body.removeFromLeft(body.getHeight());
-        body.removeFromLeft(tokens::space::xxl + tokens::space::xl);
-        p.singlePad.setBounds(padArea);
+        const auto captionLine = tokens::type::controlLabel.lineHeight + tokens::space::xs;
+        // Each pad cell is wider than its square, so the X and Y readout under the pad keeps its full text.
+        auto padArea = body.removeFromLeft(body.getHeight() * 5 / 4);
+        body.removeFromLeft(tokens::space::xl);
+        p.singleCaption = padArea.withHeight(tokens::type::controlLabel.lineHeight);
+        p.singlePad.setBounds(padArea.withTrimmedTop(captionLine));
+        const auto cellWidth = (padArea.getWidth() - gap) / 2;
         const auto cellSide = (padArea.getHeight() - gap) / 2;
         for (int index = 0; index < performancePadCount; ++index)
-            p.pads[static_cast<std::size_t>(index)].setBounds(padArea.getX() + (index % 2) * (cellSide + gap),
-                                                              padArea.getY() + (index / 2) * (cellSide + gap), cellSide, cellSide);
+        {
+            const auto cell = juce::Rectangle<int>(padArea.getX() + (index % 2) * (cellWidth + gap),
+                                                   padArea.getY() + (index / 2) * (cellSide + gap), cellWidth, cellSide);
+            auto& pad = p.pads[static_cast<std::size_t>(index)];
+            pad.setBounds(cell);
+            // The number and the family sit inside the top of the pad well, so the small pads keep their full height.
+            p.padCaptions[static_cast<std::size_t>(index)] = pad.padBounds().toNearestInt().translated(pad.getX(), pad.getY())
+                                                                  .reduced(tokens::space::xs)
+                                                                  .withHeight(tokens::type::controlLabel.lineHeight);
+        }
 
+        // The view switch closes the row grid on the right, level with the first row.
         auto rows = body;
         p.effectsView.setBounds(rows.removeFromRight(tokens::size::controlColumn * 2).withHeight(p.effectsView.preferredHeight()));
         rows.removeFromRight(tokens::space::xl);
         const auto rowHeight = p.assignments[0].preferredHeight();
+        const auto rowGap = juce::jmax(tokens::space::xs, (rows.getHeight() - rowHeight * performancePadCount) / (performancePadCount - 1));
         const auto lead = tokens::editor::headerButton + tokens::space::md;
+        const auto holdWidth = tokens::size::controlColumn * 3 / 2;
         for (std::size_t index = 0; index < p.assignments.size(); ++index)
         {
             auto row = rows.removeFromTop(rowHeight);
-            rows.removeFromTop(tokens::space::xs);
+            rows.removeFromTop(rowGap);
             const auto boxCentre = row.getBottom() - tokens::size::compactControlHeight / 2;
-            p.rowBounds[index] = row.withTrimmedLeft(-lead)
-                                     .withY(boxCentre - tokens::size::compactControlHeight / 2)
-                                     .withHeight(tokens::size::compactControlHeight);
-            p.arrows[index].setBounds(juce::Rectangle<int>(tokens::editor::headerButton, tokens::editor::headerButton)
-                                          .withCentre({ row.getX() - lead + tokens::editor::headerButton / 2, boxCentre }));
+            const auto boxLine = [boxCentre](juce::Rectangle<int> area, int height)
+            { return area.withY(boxCentre - height / 2).withHeight(height); };
+
+            const auto leadArea = row.removeFromLeft(lead);
+            p.leadBounds[index] = boxLine(leadArea.withWidth(tokens::editor::headerButton), tokens::editor::headerButton);
+            p.arrows[index].setBounds(p.leadBounds[index]);
+            p.rowBounds[index] = boxLine(row.withX(leadArea.getX()).withRight(row.getRight()), tokens::size::compactControlHeight);
             p.assignments[index].setBounds(row.removeFromLeft(tokens::size::controlColumn * 2));
             row.removeFromLeft(tokens::space::xl);
-            p.holds[index].setBounds(row.removeFromLeft(tokens::size::controlColumn * 2)
-                                         .withTrimmedTop(row.getHeight() - p.holds[index].preferredHeight() - tokens::space::xs / 2));
+            // The switch row is one control height. Its switch and name centre on the selector box.
+            p.holds[index].setBounds(boxLine(row.removeFromRight(holdWidth), tokens::size::controlHeight));
+            row.removeFromRight(tokens::space::xl);
+            p.axesBounds[index] = boxLine(row, tokens::type::detail.lineHeight);
         }
     }
 }
