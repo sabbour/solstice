@@ -361,7 +361,7 @@ TEST_CASE("plugin keeps accepted audio after a blocked preset")
     const auto parsed = solstice::preset::parse (state.state.requestedPreset);
     REQUIRE(parsed.valid());
     const auto plan = solstice::preset::planModMatrixAdd (
-        *parsed.document, "LFO 1:0", "Source 1:1");
+        *parsed.document, "Multi-mod 1:0", "Multi-mod 1:0");
     REQUIRE(plan.valid());
     const auto blocked = solstice::preset::apply (*parsed.document, plan.plan);
     REQUIRE(blocked.valid());
@@ -370,7 +370,7 @@ TEST_CASE("plugin keeps accepted audio after a blocked preset")
     waitForCandidate (processor);
     const auto editor = processor.editorState();
     CHECK(editor.error
-        == "Modulation route 1 (LFO 1:0 to Source 1:1) is unsupported.");
+        == "Modulation route 1 (Multi-mod 1:0 to Multi-mod 1:0) is unsupported.");
     processor.getStateInformation (stateBytes);
     const auto saved = solstice::plugin::decodePluginState (
         stateBytes.getData(), stateBytes.getSize());

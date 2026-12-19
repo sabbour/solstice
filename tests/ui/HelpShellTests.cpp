@@ -593,7 +593,6 @@ TEST_CASE("GLOBAL: F1 puts HelpView above the scrim with focus and F1 returns to
     HelpFixture fixture(HelpFixtureView::Control, 1.0);
     auto& shell = fixture.shell();
     auto& view = shell.helpView();
-    shell.setPointerTarget(nullptr);
     shell.setPageHelp([](const juce::String&, const juce::Component* modal) -> std::optional<ui::HelpModel>
     {
         if (modal != nullptr)
@@ -604,10 +603,16 @@ TEST_CASE("GLOBAL: F1 puts HelpView above the scrim with focus and F1 returns to
     shell.setGlobalCallback([&shell, &global] { shell.showModal(&global, &shell.globalButton()); });
     // The accessibility actions need a native window.
     test::DesktopTestWindow window(shell);
+    window.activate();
     dispatchPostedMessages();
+    shell.setPointerTarget(nullptr);
 
-    // A press opens GLOBAL. No control has the keyboard focus, so the Info panel shows the mode readout.
     auto& button = shell.globalButton();
+    test::focus(button);
+    dispatchPostedMessages();
+    REQUIRE(hasFocus(button));
+
+    // A press opens GLOBAL. The shell moves the focus to Close without selecting its help.
     REQUIRE(button.getAccessibilityHandler() != nullptr);
     REQUIRE(button.getAccessibilityHandler()->getActions().invoke(juce::AccessibilityActionType::press));
     dispatchPostedMessages();
@@ -644,6 +649,43 @@ TEST_CASE("GLOBAL: F1 puts HelpView above the scrim with focus and F1 returns to
     dispatchPostedMessages();
     CHECK(shell.modal() == nullptr);
     CHECK_FALSE(view.isVisible());
+}
+
+TEST_CASE("GLOBAL keeps the mode readout when its default focus arrives after the peer gains focus")
+{
+    if (!test::desktopTestsEnabled())
+        return;
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    HelpFixture fixture(HelpFixtureView::Control, 1.0);
+    auto& shell = fixture.shell();
+    auto& view = shell.helpView();
+    ui::GlobalPanel global;
+    test::PointerHost host(shell, true);
+    shell.setPointerTarget(nullptr);
+    test::focus(shell.globalButton());
+    dispatchPostedMessages();
+    REQUIRE(hasFocus(shell.globalButton()));
+
+    REQUIRE(host.setFocused(false));
+    shell.showModal(&global, &shell.globalButton());
+    dispatchPostedMessages();
+    REQUIRE(test::focusedComponent() == nullptr);
+    CHECK_FALSE(view.isVisible());
+
+    REQUIRE(host.setFocused(true));
+    test::focus(global.closeButton());
+    dispatchPostedMessages();
+    REQUIRE(hasFocus(global.closeButton()));
+    CHECK_FALSE(view.isVisible());
+
+    // A later keyboard focus on Close still gives its topic.
+    test::focus(shell.globalButton());
+    dispatchPostedMessages();
+    test::focus(global.closeButton());
+    dispatchPostedMessages();
+    REQUIRE(shell.helpTopic().has_value());
+    CHECK(shell.helpTopic()->id == "global.close");
+    shell.closeModal();
 }
 
 TEST_CASE("C-controls: each generated control resolves to its catalog entry with a summary and a detail")

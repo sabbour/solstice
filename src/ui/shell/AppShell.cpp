@@ -1411,11 +1411,10 @@ void AppShell::leaveHelp()
 
 void AppShell::moveFocus(juce::Component& target)
 {
+    // A native peer can accept focus later. Keep the request for the posted focus callback.
+    if (target.isShowing())
+        ignoredFocus_ = &target;
     target.grabKeyboardFocus();
-    // The focus listener runs later. It ignores this move, so a focus move of the shell selects no topic.
-    auto* focused = juce::Component::getCurrentlyFocusedComponent();
-    if (focused != nullptr && (focused == &target || target.isParentOf(focused)))
-        ignoredFocus_ = focused;
 }
 
 juce::Component* AppShell::tooltipOwner(juce::Component* source) const
@@ -1820,7 +1819,8 @@ void AppShell::globalFocusChanged(juce::Component* focused)
         ignoredFocus_ = nullptr;
         return;
     }
-    ignoredFocus_ = nullptr;
+    if (focused != nullptr)
+        ignoredFocus_ = nullptr;
 
     if (focused == &helpView_)
         return;
