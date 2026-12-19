@@ -21,6 +21,10 @@ void LiveAudioEngine::setPerformance (
 {
 }
 
+void LiveAudioEngine::setPerformanceConfig (const synth::PerformanceConfig&) noexcept
+{
+}
+
 void LiveAudioEngine::inheritFrom (LiveAudioEngine&) noexcept
 {
 }
@@ -307,13 +311,14 @@ public:
         juce::AudioBuffer<float>& buffer,
         juce::MidiBuffer& midi) noexcept override
     {
-        const synth::PerformanceSnapshot performance {
+        synth::PerformanceSnapshot performance {
             macros[0].load (std::memory_order_acquire),
             macros[1].load (std::memory_order_acquire),
             macros[2].load (std::memory_order_acquire),
             macros[3].load (std::memory_order_acquire),
             macros[4].load (std::memory_order_acquire),
             master.load (std::memory_order_acquire), true};
+        (void) performanceConfig.read (performance.config);
         adapter->processBlock (buffer, midi, performance);
     }
 
@@ -329,7 +334,12 @@ public:
     void inheritFrom (LiveAudioEngine& previous) noexcept override
     {
         if (auto* native = dynamic_cast<PresetProcessorEngine*> (&previous))
+        {
+            synth::PerformanceConfig config;
+            if (native->performanceConfig.read (config))
+                (void) performanceConfig.publish (config);
             processor->adoptVoicesFrom (*native->processor);
+        }
     }
 
     void setPerformance (
@@ -348,6 +358,11 @@ public:
             std::memory_order_release);
     }
 
+    void setPerformanceConfig (const synth::PerformanceConfig& config) noexcept override
+    {
+        (void) performanceConfig.publish (config);
+    }
+
 private:
     std::unique_ptr<synth::LocalAssetResolver> resolver;
     synth::RuntimePreset preset;
@@ -357,6 +372,7 @@ private:
     std::array<std::atomic<float>, 5> macros {
         0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
     std::atomic<float> master {nativeUnityMaster};
+    synth::PerformanceConfigBuffer performanceConfig;
 };
 
 LiveAudioEngineResult compileWithResolver (

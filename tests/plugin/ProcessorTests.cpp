@@ -123,6 +123,17 @@ std::shared_ptr<const solstice::preset::PresetDocument> changedUuid (
 }
 } // namespace
 
+TEST_CASE("plugin accepts native performance settings without a preset reload")
+{
+    Processor processor;
+    solstice::synth::PerformanceConfig config;
+    config.audioEffects = true;
+    config.pads[0].contact = true;
+    CHECK(processor.setPerformanceConfig (config));
+    config.pads[1].effect = solstice::synth::PerformanceEffect::LowPass;
+    CHECK_FALSE(processor.setPerformanceConfig (config));
+}
+
 TEST_CASE("plugin starts as a stereo MIDI instrument with stable controls")
 {
     Processor processor;

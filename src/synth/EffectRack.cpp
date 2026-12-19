@@ -782,6 +782,8 @@ struct ModelDistortionState
         tube = initialTube;
     }
 
+    void setMix (float value) noexcept { dryWet = unit (value, 1.0); }
+
 private:
     void processChunk (float* left, float* right, std::size_t frames) noexcept
     {
@@ -1394,6 +1396,21 @@ SimpleDelayStoragePlan planSimpleDelayStorage (
             || frames > maximumSimpleDelayRackFrames - plan.totalFrames)
         {
             plan.exceededSlot = slot + 1;
+            return plan;
+        }
+        plan.totalFrames += frames;
+    }
+    for (std::size_t row = 0; row < config.performance.size(); ++row)
+    {
+        const auto& effect = config.performance[row];
+        if (! effect.enabled || (effect.type != EffectType::SimpleDelay && effect.type != EffectType::ModelDelay
+            && effect.type != EffectType::GrainDelay && effect.type != EffectType::Flanger))
+            continue;
+        const auto frames = delayStorageFrames (effect, rate);
+        if (frames > maximumSimpleDelayRingFrames
+            || frames > maximumSimpleDelayRackFrames - plan.totalFrames)
+        {
+            plan.exceededSlot = config.slots.size() + row + 1;
             return plan;
         }
         plan.totalFrames += frames;
@@ -2332,6 +2349,7 @@ struct BigReverbState
           width (unit (config.stereoWidth, 0.6)),
           earlyGain (1.5 * unit (config.earlyGain, 0.75)),
           decay (unit (config.decay, 0.7)),
+          reflectionDecay (decay),
           baseLateGain (unit (config.lateGain, 0.75)),
           diffusion (static_cast<float> (0.3 + 0.4 * unit (config.density, 0.14))),
           earlyLeft (static_cast<std::size_t> ((0.12 + 486.4 / 882.0) * rate) + 1),
@@ -2389,6 +2407,16 @@ struct BigReverbState
         lateGain = baseLateGain * scale * scale;
     }
 
+    void setDecay (float value) noexcept
+    {
+        const auto next = unit (value, 0.7);
+        if (next == reflectionDecay)
+            return;
+        for (auto& reflection : reflections)
+            reflection.gain += (next - reflectionDecay) / 48.0;
+        reflectionDecay = decay = next;
+    }
+
     void setDampingGain (float gain) noexcept
     {
         highShelf = detail::Biquad (
@@ -2442,7 +2470,7 @@ struct BigReverbState
             stage.reset();
     }
 
-    double dryWet, width, earlyGain, decay, baseLateGain, lateGain, dampingAngle = 0.0;
+    double dryWet, width, earlyGain, decay, reflectionDecay, baseLateGain, lateGain, dampingAngle = 0.0;
     float diffusion, returnLeft = 0.0F, returnRight = 0.0F, lateReturn = 0.0F;
     ReverbDelayLine earlyLeft, earlyRight;
     std::array<Reflection, 16> reflections {};
@@ -2588,7 +2616,7 @@ struct RackFilter
     };
 
     RackFilter (const EffectFilterConfig& settings, double sampleRate)
-        : config (settings.filter), mix (unit (settings.dryWet, 1.0))
+        : config (settings.filter), mix (unit (settings.dryWet, 1.0)), rate (sampleRate)
     {
         const auto type = config.type;
         const auto hz = std::clamp (finiteValue (config.cutoffHz), 20.0, 15000.0);
@@ -2735,6 +2763,8 @@ struct RackFilter
     {
         for (std::size_t frame = 0; frame < frames; ++frame)
         {
+            if (ladder)
+                ladder->updateSmoothers();
             left[frame] = process (left[frame], 0);
             right[frame] = process (right[frame], 1);
             if (! delay.empty() && ++write == delay.size())
@@ -2751,8 +2781,40 @@ struct RackFilter
         std::fill (delay.begin(), delay.end(), std::array<double, 2> {});
     }
 
+    void setCutoff (double hz, double resonance) noexcept
+    {
+        config.cutoffHz = hz;
+        config.resonance = resonance;
+        hz = std::clamp (finiteValue (hz), 20.0, 15000.0);
+        resonance = unit (resonance, 0.0);
+        if (ladder)
+        {
+            ladder->setCutoffFrequencyHz (static_cast<float> (
+                1.5244 * hz));
+            ladder->setResonance (static_cast<float> (resonance));
+        }
+        else if (config.type >= FilterType::SvLP12 && config.type <= FilterType::SvHP12)
+        {
+            const auto normalized = std::log (hz / 20.0) / std::log (750.0);
+            step = std::min (1.26136756, 0.00247096 * std::exp (6.629075 * normalized) * 48000.0 / rate);
+            damping = std::min (2.0 - step, 2.0 - 1.9 * resonance);
+        }
+        else if (config.type == FilterType::BP || config.type == FilterType::Notch
+                 || (config.type >= FilterType::SvLP24 && config.type <= FilterType::SvHP24))
+        {
+            const auto type = config.type;
+            const auto response = type == FilterType::Notch ? Response::Notch
+                : type == FilterType::SvLP24 ? Response::Lowpass
+                : type == FilterType::SvHP24 ? Response::Highpass : Response::Bandpass;
+            const auto angle = detail::frequencyAngle (hz, rate);
+            const auto q = (type == FilterType::Notch ? 0.25 : 0.5) + 9.5 * resonance;
+            first = detail::Biquad (response, angle, q);
+            second = detail::Biquad (response, angle, 0.95);
+        }
+    }
+
     FilterConfig config;
-    double mix, step = 0.0, damping = 0.0, drive = 1.0, feedback = 0.0;
+    double mix, rate, step = 0.0, damping = 0.0, drive = 1.0, feedback = 0.0;
     double allpass = 0.0, envelopeStep = 0.0, dcPole = 0.0;
     std::unique_ptr<Ladder> ladder;
     detail::Biquad first, second, toneHP, toneLP;
@@ -2761,10 +2823,119 @@ struct RackFilter
     std::size_t write = 0;
 };
 
+bool sameSlotSettings (const EffectSlotConfig& a, const EffectSlotConfig& b) noexcept
+{
+    if (a.type != b.type || a.enabled != b.enabled)
+        return false;
+    switch (a.type)
+    {
+        case EffectType::Bitcrusher:
+            return std::array {a.bitcrusher.drive, a.bitcrusher.crush, a.bitcrusher.reduce,
+                a.bitcrusher.tone, a.bitcrusher.dryWet, a.bitcrusher.level}
+                == std::array {b.bitcrusher.drive, b.bitcrusher.crush, b.bitcrusher.reduce,
+                    b.bitcrusher.tone, b.bitcrusher.dryWet, b.bitcrusher.level};
+        case EffectType::SimpleDistortion:
+            return std::array {a.simpleDistortion.drive, a.simpleDistortion.bass, a.simpleDistortion.tone,
+                a.simpleDistortion.fuzz, a.simpleDistortion.bite, a.simpleDistortion.dryWet, a.simpleDistortion.level}
+                == std::array {b.simpleDistortion.drive, b.simpleDistortion.bass, b.simpleDistortion.tone,
+                    b.simpleDistortion.fuzz, b.simpleDistortion.bite, b.simpleDistortion.dryWet, b.simpleDistortion.level};
+        case EffectType::Equalizer:
+            for (std::size_t i = 0; i < a.equalizer.bands.size(); ++i)
+            {
+                const auto& x = a.equalizer.bands[i];
+                const auto& y = b.equalizer.bands[i];
+                if (x.frequency != y.frequency || x.gain != y.gain || x.q != y.q || x.type != y.type)
+                    return false;
+            }
+            return true;
+        case EffectType::Chorus:
+            return std::array {a.chorus.depth, a.chorus.speed, a.chorus.stereoWidth, a.chorus.dryWet}
+                == std::array {b.chorus.depth, b.chorus.speed, b.chorus.stereoWidth, b.chorus.dryWet};
+        case EffectType::Compressor:
+            return std::array {a.compressor.inGain, a.compressor.threshold, a.compressor.ratio,
+                a.compressor.attack, a.compressor.release, a.compressor.outGain, a.compressor.dryWet}
+                == std::array {b.compressor.inGain, b.compressor.threshold, b.compressor.ratio,
+                    b.compressor.attack, b.compressor.release, b.compressor.outGain, b.compressor.dryWet};
+        case EffectType::NoiseGate:
+            return std::array {a.noiseGate.attack, a.noiseGate.hold, a.noiseGate.release,
+                a.noiseGate.threshold, a.noiseGate.hysteresis, a.noiseGate.dryWet, a.noiseGate.lowPass, a.noiseGate.highPass}
+                == std::array {b.noiseGate.attack, b.noiseGate.hold, b.noiseGate.release,
+                    b.noiseGate.threshold, b.noiseGate.hysteresis, b.noiseGate.dryWet, b.noiseGate.lowPass, b.noiseGate.highPass};
+        case EffectType::ModelDistortion:
+            return std::array {a.modelDistortion.drive, a.modelDistortion.lowCut, a.modelDistortion.highCut,
+                a.modelDistortion.inputGain, a.modelDistortion.outputGain, a.modelDistortion.dryWet}
+                == std::array {b.modelDistortion.drive, b.modelDistortion.lowCut, b.modelDistortion.highCut,
+                    b.modelDistortion.inputGain, b.modelDistortion.outputGain, b.modelDistortion.dryWet}
+                && a.modelDistortion.kind == b.modelDistortion.kind;
+        case EffectType::Flanger:
+            return std::array {a.flanger.rate, a.flanger.depth, a.flanger.position, a.flanger.feedback,
+                a.flanger.stereoWidth, a.flanger.phase, a.flanger.dryWet}
+                == std::array {b.flanger.rate, b.flanger.depth, b.flanger.position, b.flanger.feedback,
+                    b.flanger.stereoWidth, b.flanger.phase, b.flanger.dryWet} && a.flanger.mode == b.flanger.mode;
+        case EffectType::Phaser:
+            return std::array {a.phaser.pitch, a.phaser.resonance, a.phaser.depth, a.phaser.rate,
+                a.phaser.phaseOffset, a.phaser.dryWet}
+                == std::array {b.phaser.pitch, b.phaser.resonance, b.phaser.depth, b.phaser.rate,
+                    b.phaser.phaseOffset, b.phaser.dryWet} && a.phaser.sync == b.phaser.sync
+                && a.phaser.feedback == b.phaser.feedback && a.phaser.stages == b.phaser.stages;
+        case EffectType::RoomReverb:
+            return std::array {a.roomReverb.delay, a.roomReverb.size, a.roomReverb.damping, a.roomReverb.dryWet}
+                == std::array {b.roomReverb.delay, b.roomReverb.size, b.roomReverb.damping, b.roomReverb.dryWet};
+        case EffectType::BigReverb:
+            return std::array {a.bigReverb.roomSize, a.bigReverb.decay, a.bigReverb.density, a.bigReverb.dampingGain,
+                a.bigReverb.dampingFrequency, a.bigReverb.preDelay, a.bigReverb.earlyGain, a.bigReverb.lateGain,
+                a.bigReverb.stereoWidth, a.bigReverb.dryWet}
+                == std::array {b.bigReverb.roomSize, b.bigReverb.decay, b.bigReverb.density, b.bigReverb.dampingGain,
+                    b.bigReverb.dampingFrequency, b.bigReverb.preDelay, b.bigReverb.earlyGain, b.bigReverb.lateGain,
+                    b.bigReverb.stereoWidth, b.bigReverb.dryWet};
+        case EffectType::Filter:
+        {
+            const auto& x = a.filter.filter;
+            const auto& y = b.filter.filter;
+            return x.type == y.type && x.enabled == y.enabled && x.cutoffHz == y.cutoffHz
+                && x.resonance == y.resonance && x.keytracking == y.keytracking && x.drive == y.drive
+                && x.combDelaySeconds == y.combDelaySeconds && x.combMix == y.combMix
+                && x.combFeedback == y.combFeedback && x.waveshaperBias == y.waveshaperBias
+                && x.waveshaperLevel == y.waveshaperLevel && x.toneEnabled == y.toneEnabled
+                && x.tonePost == y.tonePost && x.toneHighpassHz == y.toneHighpassHz
+                && x.toneLowpassHz == y.toneLowpassHz && a.filter.dryWet == b.filter.dryWet;
+        }
+        case EffectType::SimpleDelay: case EffectType::ModelDelay: case EffectType::GrainDelay:
+        {
+            if (a.delay.length != b.delay.length || a.delay.sync != b.delay.sync || a.delay.link != b.delay.link)
+                return false;
+            if (a.type == EffectType::SimpleDelay)
+                return a.simpleDelay.feedback == b.simpleDelay.feedback && a.simpleDelay.wet == b.simpleDelay.wet;
+            if (a.type == EffectType::ModelDelay)
+                return std::array {a.modelDelay.lowPass, a.modelDelay.highPass, a.modelDelay.inputGain,
+                    a.modelDelay.drive, a.modelDelay.slew, a.modelDelay.feedback, a.modelDelay.crossover,
+                    a.modelDelay.tone, a.modelDelay.width, a.modelDelay.wet}
+                    == std::array {b.modelDelay.lowPass, b.modelDelay.highPass, b.modelDelay.inputGain,
+                        b.modelDelay.drive, b.modelDelay.slew, b.modelDelay.feedback, b.modelDelay.crossover,
+                        b.modelDelay.tone, b.modelDelay.width, b.modelDelay.wet}
+                    && a.modelDelay.model == b.modelDelay.model && a.modelDelay.pingPong == b.modelDelay.pingPong;
+            return std::array {a.grainDelay.time, a.grainDelay.rate, a.grainDelay.density, a.grainDelay.tilt,
+                a.grainDelay.spread, a.grainDelay.detune, a.grainDelay.pitch, a.grainDelay.width,
+                a.grainDelay.dry, a.grainDelay.wet, a.grainDelay.feedback}
+                == std::array {b.grainDelay.time, b.grainDelay.rate, b.grainDelay.density, b.grainDelay.tilt,
+                    b.grainDelay.spread, b.grainDelay.detune, b.grainDelay.pitch, b.grainDelay.width,
+                    b.grainDelay.dry, b.grainDelay.wet, b.grainDelay.feedback};
+        }
+        case EffectType::UtilityGain:
+            return a.utilityGain == b.utilityGain && a.utilityGainNormalized == b.utilityGainNormalized
+                && a.utilityPanAngle == b.utilityPanAngle && a.utilitySide == b.utilitySide
+                && a.utilityOutput == b.utilityOutput && a.utilityPhaseLeft == b.utilityPhaseLeft
+                && a.utilityPhaseRight == b.utilityPhaseRight;
+        default:
+            return true;
+    }
+}
+
 struct SlotState
 {
     EffectType type = EffectType::Empty;
     bool enabled = false;
+    EffectSlotConfig settings;
     UtilityGainState utility;
     std::unique_ptr<BitcrusherState> bitcrusher;
     std::unique_ptr<SimpleDistortionState> simpleDistortion;
@@ -2783,6 +2954,8 @@ struct SlotState
 
     void configure (const EffectSlotConfig& config, double sampleRate)
     {
+        settings = config;
+        rate = sampleRate;
         type = config.type;
         enabled = config.enabled;
         if (! enabled || type == EffectType::Empty)
@@ -2957,19 +3130,234 @@ struct SlotState
         if (type == EffectType::UtilityGain && enabled && previous.type == type && previous.enabled)
             utility.adoptFrom (previous.utility);
     }
+
+    void adoptFrom (SlotState& previous) noexcept
+    {
+        if (type != previous.type || enabled != previous.enabled)
+            return;
+        if (type == EffectType::UtilityGain)
+        {
+            if (enabled)
+                utility.adoptFrom (previous.utility);
+            return;
+        }
+        if (! enabled || type == EffectType::Empty || type == EffectType::Unknown)
+            return;
+        const auto same = sameSlotSettings (settings, previous.settings);
+        if (! same)
+        {
+            if (type == EffectType::ModelDelay
+                && (settings.modelDelay.model != previous.settings.modelDelay.model
+                    || settings.modelDelay.pingPong != previous.settings.modelDelay.pingPong))
+                return;
+            if (type == EffectType::Equalizer)
+                for (std::size_t band = 0; band < settings.equalizer.bands.size(); ++band)
+                {
+                    const auto& a = settings.equalizer.bands[band];
+                    const auto& b = previous.settings.equalizer.bands[band];
+                    if (a.frequency != b.frequency || a.q != b.q || a.type != b.type)
+                        return;
+                }
+            if (type == EffectType::Filter)
+            {
+                auto a = settings, b = previous.settings;
+                a.filter.filter.cutoffHz = b.filter.filter.cutoffHz;
+                a.filter.filter.resonance = b.filter.filter.resonance;
+                a.filter.dryWet = b.filter.dryWet;
+                if (! sameSlotSettings (a, b))
+                    return;
+            }
+            else if (type == EffectType::Phaser || type == EffectType::Flanger
+                     || type == EffectType::RoomReverb || type == EffectType::NoiseGate
+                     || type == EffectType::ModelDistortion)
+            {
+                auto a = settings, b = previous.settings;
+                if (type == EffectType::Phaser) a.phaser.dryWet = b.phaser.dryWet;
+                if (type == EffectType::Flanger) a.flanger.dryWet = b.flanger.dryWet;
+                if (type == EffectType::RoomReverb) a.roomReverb.dryWet = b.roomReverb.dryWet;
+                if (type == EffectType::NoiseGate) a.noiseGate.dryWet = b.noiseGate.dryWet;
+                if (type == EffectType::ModelDistortion) a.modelDistortion.dryWet = b.modelDistortion.dryWet;
+                if (! sameSlotSettings (a, b))
+                    return;
+            }
+            else if (type == EffectType::GrainDelay)
+                return;
+        }
+        if (type == EffectType::Chorus && settings.chorus.depth != previous.settings.chorus.depth)
+            return;
+        if (type == EffectType::BigReverb
+            && (settings.bigReverb.roomSize != previous.settings.bigReverb.roomSize
+                || settings.bigReverb.preDelay != previous.settings.bigReverb.preDelay))
+            return;
+        if ((type == EffectType::SimpleDelay || type == EffectType::ModelDelay
+             || type == EffectType::GrainDelay || type == EffectType::Flanger)
+            && delayStorageFrames (settings, rate) != delayStorageFrames (previous.settings, rate))
+            return;
+        if (type == EffectType::Filter && settings.filter.filter.type != previous.settings.filter.filter.type)
+            return;
+        if (type != EffectType::Chorus && type != EffectType::BigReverb
+            && type != EffectType::Filter && type != EffectType::SimpleDelay
+            && type != EffectType::ModelDelay && type != EffectType::GrainDelay
+            && type != EffectType::Flanger && type != EffectType::Phaser
+            && type != EffectType::Bitcrusher && type != EffectType::SimpleDistortion
+            && type != EffectType::Compressor && type != EffectType::Equalizer
+            && type != EffectType::RoomReverb && type != EffectType::NoiseGate
+            && type != EffectType::ModelDistortion)
+            return;
+        // Transfer each state without copying delay histories or resetting a continuous edit.
+        std::swap (bitcrusher, previous.bitcrusher);
+        std::swap (simpleDistortion, previous.simpleDistortion);
+        std::swap (equalizer, previous.equalizer);
+        std::swap (compressor, previous.compressor);
+        std::swap (phaser, previous.phaser);
+        std::swap (noiseGate, previous.noiseGate);
+        std::swap (modelDistortion, previous.modelDistortion);
+        std::swap (chorus, previous.chorus);
+        std::swap (roomReverb, previous.roomReverb);
+        std::swap (bigReverb, previous.bigReverb);
+        std::swap (filter, previous.filter);
+        std::swap (delay, previous.delay);
+        std::swap (grainDelay, previous.grainDelay);
+        std::swap (flanger, previous.flanger);
+        if (same)
+            return;
+        if (type == EffectType::Chorus)
+        {
+            const auto& target = settings.chorus;
+            chorus->phaseOffset = 0.25 * ChorusState::twoPi * unit (target.stereoWidth, 0.5);
+            chorus->advance = std::fmod (ChorusState::twoPi
+                * (0.1 + 9.9 * std::pow (unit (target.speed, 0.3), 2))
+                / (chorus->centerFrames / 0.015), ChorusState::twoPi);
+            chorus->gains = ChorusState::mixGains (unit (target.dryWet, 0.25));
+        }
+        else if (type == EffectType::BigReverb)
+        {
+            const auto& target = settings.bigReverb;
+            bigReverb->dryWet = unit (target.dryWet, 0.4);
+            bigReverb->width = unit (target.stereoWidth, 0.6);
+            bigReverb->earlyGain = 1.5 * unit (target.earlyGain, 0.75);
+            bigReverb->baseLateGain = unit (target.lateGain, 0.75);
+            bigReverb->setDensity (target.density);
+            bigReverb->dampingAngle = detail::frequencyAngle (
+                500.0 + 19500.0 * std::pow (unit (target.dampingFrequency, 0.78), 2), rate);
+            bigReverb->setDampingGain (target.dampingGain);
+            bigReverb->setDecay (target.decay);
+        }
+        else if (type == EffectType::Filter)
+        {
+            const auto& target = settings.filter;
+            if (filter->config.cutoffHz != target.filter.cutoffHz
+                || filter->config.resonance != target.filter.resonance)
+                filter->setCutoff (target.filter.cutoffHz, target.filter.resonance);
+            filter->mix = unit (target.dryWet, 1.0);
+        }
+        else if (type == EffectType::Bitcrusher)
+        {
+            const auto& x = settings.bitcrusher;
+            bitcrusher->set ({x.drive, x.crush, x.reduce, x.tone, x.dryWet, x.level});
+        }
+        else if (type == EffectType::SimpleDistortion)
+        {
+            const auto& x = settings.simpleDistortion;
+            simpleDistortion->set ({x.drive, x.bass, x.tone, x.fuzz, x.bite, x.dryWet, x.level});
+        }
+        else if (type == EffectType::Compressor)
+        {
+            const auto& x = settings.compressor;
+            compressor->set ({x.attack, x.release, x.threshold, x.ratio, x.inGain, x.outGain, x.dryWet});
+        }
+        else if (type == EffectType::Phaser)
+            phaser->setMix (settings.phaser.dryWet);
+        else if (type == EffectType::Flanger)
+            flanger->setMix (settings.flanger.dryWet);
+        else if (type == EffectType::SimpleDelay)
+        {
+            const auto& x = settings.simpleDelay;
+            delay->timing = settings.delay;
+            delay->tempo = 0.0;
+            for (std::size_t channel = 0; channel < 2; ++channel)
+            {
+                delay->feedback[channel] = unit (x.feedback[channel], 0.1);
+                delay->wet[channel] = unit (x.wet[channel], 0.6);
+            }
+        }
+        else if (type == EffectType::ModelDelay)
+        {
+            const auto& x = settings.modelDelay;
+            delay->timing = settings.delay;
+            delay->tempo = 0.0;
+            delay->setModel ({static_cast<float> (x.lowPass), static_cast<float> (x.highPass),
+                static_cast<float> (x.inputGain), static_cast<float> (x.slew),
+                static_cast<float> (x.feedback), static_cast<float> (x.crossover),
+                static_cast<float> (x.tone), static_cast<float> (x.width),
+                static_cast<float> (x.wet), static_cast<float> (x.drive)});
+        }
+        else if (type == EffectType::Equalizer)
+        {
+            for (std::size_t band = 0; band < settings.equalizer.bands.size(); ++band)
+                equalizer->setGain (band, settings.equalizer.bands[band].gain);
+        }
+        else if (type == EffectType::RoomReverb)
+            roomReverb->dryWet = unit (settings.roomReverb.dryWet, 0.25);
+        else if (type == EffectType::NoiseGate)
+            noiseGate->dryWet = unit (settings.noiseGate.dryWet, 0.5);
+        else if (type == EffectType::ModelDistortion)
+            modelDistortion->setMix (settings.modelDistortion.dryWet);
+    }
+
+    double rate = 48000.0;
 };
 } // namespace
+
+EffectSlotConfig performancePadSlot (const PerformanceEffect effect) noexcept
+{
+    EffectSlotConfig slot;
+    slot.enabled = true;
+    switch (effect)
+    {
+        case PerformanceEffect::LowPass:
+            slot.type = EffectType::Filter;
+            slot.filter.filter = {FilterType::LP12, true, 15000.0, 0.0};
+            slot.filter.dryWet = 1.0F;
+            break;
+        case PerformanceEffect::Variverb:
+            slot.type = EffectType::BigReverb;
+            slot.bigReverb = {0.5F, 0.7F, 0.14F, 0.8F, 0.78F, 0.0F, 0.75F, 0.75F, 0.6F, 0.4F};
+            break;
+        case PerformanceEffect::Fragments:
+            slot.type = EffectType::ModelDelay;
+            slot.delay.length = {0.5, 0.5};
+            slot.modelDelay.feedback = 0.25;
+            slot.modelDelay.wet = 0.5;
+            break;
+        case PerformanceEffect::Emulsion:
+            slot.type = EffectType::Chorus;
+            slot.chorus = {0.3F, 0.3F, 0.5F, 0.25F};
+            break;
+        default:
+            break;
+    }
+    return slot;
+}
 
 struct EffectRack::State
 {
     State (const RuntimeEffectChain& config, double sampleRate)
         : rate (sampleRateOrDefault (sampleRate)),
           bypass (config.bypass), routing (config.routing),
+          generation (config.generation),
           feedback (unit (config.feedback, 0.0)),
           feedbackCoefficient (-std::expm1 (-1.0 / (0.010 * rate)))
     {
         for (std::size_t slot = 0; slot < slots.size(); ++slot)
             slots[slot].configure (config.slots[slot], rate);
+        for (std::size_t row = 0; row < pads.size(); ++row)
+        {
+            auto slot = config.performance[row];
+            if (slot.type == EffectType::Empty)
+                slot = performancePadSlot (performancePadEffects[row]);
+            pads[row].configure (slot, rate);
+        }
         if (usesFeedback())
             feedbackDelay.resize (
                 static_cast<std::size_t> (
@@ -3020,10 +3408,65 @@ struct EffectRack::State
             feedbackWrite = 0;
     }
 
+    void setPad (std::size_t row, const PerformancePad& pad) noexcept
+    {
+        auto& slot = pads[row];
+        if (slot.type == EffectType::Filter && slot.filter)
+            slot.filter->setCutoff (frequency (pad.x), pad.y);
+        else if (slot.type == EffectType::BigReverb && slot.bigReverb)
+        {
+            slot.bigReverb->setDecay (pad.x);
+            slot.bigReverb->setDampingGain (pad.y);
+        }
+        else if (slot.type == EffectType::ModelDelay && slot.delay)
+        {
+            auto& delay = *slot.delay;
+            const auto x = unit (pad.x, 1.0);
+            const auto y = unit (pad.y, 0.0);
+            lowPassPad (delay, x);
+            delay.timing.length = {0.475 * (1.0 - y) + 0.025, 0.475 * (1.0 - y) + 0.025};
+            delay.tempo = 0.0;
+        }
+        else if (slot.type == EffectType::Chorus && slot.chorus)
+        {
+            slot.chorus->gains = ChorusState::mixGains (pad.x);
+            const auto hz = 0.1 + 9.9 * std::pow (pad.y, 2);
+            slot.chorus->advance = std::fmod (ChorusState::twoPi * hz
+                / (slot.chorus->centerFrames / 0.015), ChorusState::twoPi);
+        }
+    }
+
+    static void lowPassPad (DelayState& delay, double x) noexcept
+    {
+        delay.lowPass = detail::Biquad (detail::BiquadResponse::Lowpass,
+            detail::frequencyAngle (frequency (x), delay.rate), modelPassQ);
+    }
+
+    static bool supports (EffectType type, EffectSlotParameter parameter) noexcept
+    {
+        return (type == EffectType::Chorus && (parameter == EffectSlotParameter::ChorusSpeed
+                    || parameter == EffectSlotParameter::ChorusMix))
+            || (type == EffectType::BigReverb && parameter == EffectSlotParameter::BigReverbMix)
+            || (type == EffectType::UtilityGain && parameter == EffectSlotParameter::UtilityGain);
+    }
+
+    float previewBase (std::size_t slot, EffectSlotParameter parameter, float base) const noexcept
+    {
+        const auto& value = previews[slot][static_cast<std::size_t> (parameter)];
+        return value.active ? value.value : base;
+    }
+
     std::array<SlotState, 12> slots;
+    std::array<SlotState, 4> pads;
+    std::array<PerformancePad, 4> padValues {};
+    std::array<bool, 4> padSeen {};
+    std::array<std::array<EffectSlotPreview, 4>, 12> previews {};
+    std::array<std::uint64_t, 12> previewGenerations {};
+    bool performanceEnabled = false;
     double rate = 48000.0;
     bool bypass = false;
     EffectRouting routing = EffectRouting::Mixed;
+    std::uint64_t generation = 0;
     double feedback = 0.0, feedbackCoefficient = 0.0;
     std::array<double, 2> feedbackEnvelope {};
     std::vector<std::array<float, 2>> feedbackDelay;
@@ -3044,7 +3487,82 @@ void EffectRack::reset() noexcept
 {
     for (auto& slot : state->slots)
         slot.reset();
+    for (auto& pad : state->pads)
+        pad.reset();
     state->resetFeedback();
+}
+
+void EffectRack::adoptStateFrom (EffectRack& previous, bool presetSlots) noexcept
+{
+    if (state->rate != previous.state->rate)
+        return;
+    for (std::size_t row = 0; row < state->pads.size(); ++row)
+        if (state->pads[row].type == previous.state->pads[row].type
+            && state->pads[row].enabled == previous.state->pads[row].enabled)
+            state->pads[row].adoptFrom (previous.state->pads[row]);
+    state->padValues = previous.state->padValues;
+    state->padSeen = previous.state->padSeen;
+    state->performanceEnabled = previous.state->performanceEnabled;
+    if (! presetSlots || state->bypass != previous.state->bypass
+        || state->routing != previous.state->routing
+        || ! std::equal (state->slots.begin(), state->slots.end(), previous.state->slots.begin(),
+            [] (const SlotState& current, const SlotState& before)
+            { return current.type == before.type && current.enabled == before.enabled; }))
+        return;
+    for (std::size_t slot = 0; slot < state->slots.size(); ++slot)
+        state->slots[slot].adoptFrom (previous.state->slots[slot]);
+    for (std::size_t slot = 0; slot < state->slots.size(); ++slot)
+    {
+        for (const auto& preview : previous.state->previews[slot])
+            if (preview.active && preview.generation > state->generation)
+                state->previews[slot][static_cast<std::size_t> (preview.parameter)] = preview;
+        if (previous.state->previewGenerations[slot] > state->generation)
+            state->previewGenerations[slot] = previous.state->previewGenerations[slot];
+    }
+    for (std::size_t slot = 0; slot < state->slots.size(); ++slot)
+        for (const auto& preview : state->previews[slot])
+            if (preview.active)
+                (void) setSlotPreview (preview);
+    if (state->feedback == previous.state->feedback && state->usesFeedback())
+    {
+        state->feedbackDelay = std::move (previous.state->feedbackDelay);
+        state->feedbackEnvelope = previous.state->feedbackEnvelope;
+        state->feedbackWrite = previous.state->feedbackWrite;
+    }
+}
+
+bool EffectRack::setSlotPreview (const EffectSlotPreview& preview) noexcept
+{
+    if (preview.slot >= state->slots.size() || preview.generation < state->generation
+        || preview.generation < state->previewGenerations[preview.slot]
+        || (preview.active && (! std::isfinite (preview.value) || preview.value < 0.0F || preview.value > 1.0F)))
+        return false;
+    const auto& slot = state->slots[preview.slot];
+    const auto parameter = static_cast<std::size_t> (preview.parameter);
+    if (slot.type != preview.type || ! slot.enabled || parameter >= 4
+        || ! State::supports (slot.type, preview.parameter))
+        return false;
+    state->previewGenerations[preview.slot] = preview.generation;
+    state->previews[preview.slot][parameter] = preview;
+    if (slot.type == EffectType::Chorus)
+    {
+        const auto speed = state->previewBase (preview.slot, EffectSlotParameter::ChorusSpeed, slot.settings.chorus.speed);
+        const auto mix = state->previewBase (preview.slot, EffectSlotParameter::ChorusMix, slot.settings.chorus.dryWet);
+        setChorus (preview.slot, speed, mix);
+    }
+    else if (slot.type == EffectType::BigReverb)
+        setBigReverbMix (preview.slot, state->previewBase (
+            preview.slot, EffectSlotParameter::BigReverbMix, slot.settings.bigReverb.dryWet));
+    else if (slot.type == EffectType::UtilityGain)
+        setUtilityGain (preview.slot, state->previewBase (
+            preview.slot, EffectSlotParameter::UtilityGain, slot.settings.utilityGainNormalized));
+    return true;
+}
+
+float EffectRack::slotPreviewBase (std::size_t slot, EffectSlotParameter parameter, float base) const noexcept
+{
+    const auto index = static_cast<std::size_t> (parameter);
+    return slot < state->slots.size() && index < 4 ? state->previewBase (slot, parameter, base) : base;
 }
 
 void EffectRack::adoptUtilityStateFrom (EffectRack& previous) noexcept
@@ -3061,6 +3579,51 @@ void EffectRack::adoptUtilityStateFrom (EffectRack& previous) noexcept
         return;
     for (std::size_t slot = 0; slot < state->slots.size(); ++slot)
         state->slots[slot].adoptUtilityStateFrom (previous.state->slots[slot]);
+}
+
+void EffectRack::setPerformance (const PerformanceConfig& config) noexcept
+{
+    if (! validPerformanceConfig (config))
+        return;
+    state->performanceEnabled = config.audioEffects;
+    for (std::size_t row = 0; row < state->pads.size(); ++row)
+    {
+        const auto& next = config.pads[row];
+        auto& old = state->padValues[row];
+        const bool assignmentChanged = old.effect != next.effect;
+        if (assignmentChanged && state->padSeen[row])
+            state->pads[row].reset();
+        if (next.effect == PerformanceEffect::None)
+        {
+            old = next;
+            state->padSeen[row] = true;
+            continue;
+        }
+        const bool update = next.contact || ! old.hold || assignmentChanged || ! state->padSeen[row];
+        const auto x = old.x, y = old.y;
+        if (update && (old.x != next.x || old.y != next.y || ! state->padSeen[row] || assignmentChanged))
+            state->setPad (row, next);
+        old = next;
+        if (! update)
+        {
+            old.x = x;
+            old.y = y;
+        }
+        state->padSeen[row] = true;
+    }
+}
+
+void EffectRack::processPerformance (float* left, float* right, std::size_t frames,
+                                     double tempoBpm) noexcept
+{
+    if (! state->performanceEnabled)
+        return;
+    for (std::size_t row = 0; row < state->pads.size(); ++row)
+    {
+        const auto& pad = state->padValues[row];
+        if (pad.effect != PerformanceEffect::None && (pad.contact || pad.hold))
+            state->pads[row].processBlock (left, right, frames, tempoBpm);
+    }
 }
 
 void EffectRack::processBlock (float* fx1Left, float* fx1Right, float* fx2Left, float* fx2Right,

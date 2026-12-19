@@ -143,6 +143,8 @@ struct PerformanceSnapshot
     bool masterEnabled = false;
     double tempoBpm = 120.0;
     PerformanceConfig config;
+    // Active previews replace their bases at block entry. The audio thread ignores stale or invalid updates.
+    std::array<EffectSlotPreview, 12> previews {};
 };
 
 /** Identifies a compile error. Any thread can copy this value without failure. */
@@ -256,8 +258,8 @@ public:
 
     // Audio thread, before the first block of this processor. Takes the held notes of previous
     // after a settings change, so the notes continue with the new settings. Voices and filters keep
-    // their state when their type stays the same. If the effect settings are equal, this processor
-    // takes the effect state and tails. Previous must stop and is left in a valid state.
+    // their state when their type stays the same. Matching effects take their state and tails.
+    // Pad settings and histories stay separate from the preset. Previous must stop and is left valid.
     // A different sample rate takes nothing. It cannot fail or allocate.
     void adoptVoicesFrom (PresetProcessor& previous) noexcept;
 

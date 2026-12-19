@@ -35,7 +35,7 @@ void EffectRack::setBigReverbDecay (std::size_t slot, float decay) noexcept
 {
     if (slot < state->slots.size())
         if (auto& reverb = state->slots[slot].bigReverb)
-            reverb->decay = unit (decay, 0.7);
+            reverb->setDecay (decay);
 }
 
 void EffectRack::setBigReverbDensity (

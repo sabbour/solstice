@@ -9,6 +9,8 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
+#include <limits>
 #include <malloc.h>
 #include <memory>
 #include <new>
@@ -236,6 +238,299 @@ void sameAudio (const std::vector<StereoBlock>& a, const std::vector<StereoBlock
     {
         CHECK(a[block].left == b[block].left);
         CHECK(a[block].right == b[block].right);
+    }
+}
+
+void impulse (StereoBlock& input, std::size_t frame = 0)
+{
+    input = {};
+    input.left[frame] = 0.75F;
+    input.right[frame] = -0.25F;
+}
+
+void rackBlock (EffectRack& rack, StereoBlock& input, double tempo = 120.0)
+{
+    StereoBlock fx2;
+    rack.processBlock (input.left.data(), input.right.data(), fx2.left.data(), fx2.right.data(),
+        StereoBlock::frames, tempo);
+    rack.processPerformance (input.left.data(), input.right.data(), StereoBlock::frames, tempo);
+}
+
+double peak (const StereoBlock& output)
+{
+    double value = 0.0;
+    for (std::size_t frame = 0; frame < StereoBlock::frames; ++frame)
+        value = std::max (value, std::max (static_cast<double> (std::abs (output.left[frame])),
+            static_cast<double> (std::abs (output.right[frame]))));
+    return value;
+}
+
+TEST_CASE("performance pads bypass exactly and process the stereo sum in row order")
+{
+    RuntimeEffectChain chain;
+    chain.routing = EffectRouting::Parallel;
+    chain.slots[6].type = EffectType::UtilityGain;
+    chain.slots[6].enabled = true;
+    chain.slots[6].utilityGain = 0.0F;
+    const auto saved = chain.slots;
+    EffectRack rack (chain);
+    auto config = chords();
+    CHECK_FALSE(config.audioEffects);
+    config.pads[0].contact = true;
+    config.pads[0].x = 0.3F;
+    rack.setPerformance (config);
+    StereoBlock input;
+    impulse (input);
+    const auto direct = input;
+    rackBlock (rack, input);
+    CHECK(input.left == direct.left);
+    CHECK(input.right == direct.right);
+
+    config.audioEffects = true;
+    rack.setPerformance (config);
+    impulse (input);
+    rackBlock (rack, input);
+    CHECK(input.left != direct.left);
+    CHECK(input.right != direct.right);
+    CHECK(std::memcmp (chain.slots.data(), saved.data(), sizeof saved) == 0);
+
+    EffectRack held (chain);
+    config.pads[0].contact = false;
+    config.pads[1].hold = true;
+    config.pads[1].x = 0.8F;
+    config.pads[1].y = 0.5F;
+    held.setPerformance (config);
+    impulse (input);
+    rackBlock (held, input);
+    const auto withReverb = input;
+    CHECK(withReverb.left != direct.left);
+    CHECK(withReverb.right != direct.right);
+    config.pads[1].hold = false;
+    held.setPerformance (config);
+    impulse (input);
+    rackBlock (held, input);
+    CHECK(input.left == direct.left);
+    CHECK(input.right == direct.right);
+    config.pads[1].hold = true;
+    held.setPerformance (config);
+    impulse (input);
+    rackBlock (held, input);
+    CHECK(peak (input) > 0.0);
+}
+
+TEST_CASE("performance pads retain held coordinates and reject invalid assignments without changing sound")
+{
+    RuntimeEffectChain chain;
+    chain.routing = EffectRouting::Parallel;
+    EffectRack a (chain), b (chain);
+    PerformanceConfig config;
+    config.audioEffects = true;
+    config.pads[0].contact = true;
+    config.pads[0].x = 0.25F;
+    config.pads[0].y = 0.35F;
+    a.setPerformance (config);
+    b.setPerformance (config);
+    config.pads[0].contact = false;
+    config.pads[0].hold = true;
+    a.setPerformance (config);
+    b.setPerformance (config);
+    auto invalid = config;
+    invalid.pads[0].x = 0.9F;
+    invalid.pads[1].effect = PerformanceEffect::LowPass;
+    CHECK_FALSE(validPerformanceConfig (invalid));
+    a.setPerformance (invalid);
+    invalid = config;
+    invalid.pads[2].y = std::numeric_limits<float>::infinity();
+    CHECK_FALSE(validPerformanceConfig (invalid));
+    a.setPerformance (invalid);
+    config.pads[0].x = 0.9F;
+    config.pads[0].y = 0.1F;
+    a.setPerformance (config);
+    for (std::size_t block = 0; block < 3; ++block)
+    {
+        StereoBlock x, y;
+        impulse (x, 13);
+        y = x;
+        rackBlock (a, x);
+        rackBlock (b, y);
+        CHECK(x.left == y.left);
+        CHECK(x.right == y.right);
+    }
+    config.pads[0].contact = true;
+    a.setPerformance (config);
+    StereoBlock x, y;
+    impulse (x, 13);
+    y = x;
+    rackBlock (a, x);
+    rackBlock (b, y);
+    CHECK(x.left != y.left);
+}
+
+TEST_CASE("performance snapshots retain the latest valid value across repeated audio reads")
+{
+    PerformanceConfigBuffer buffer;
+    PerformanceConfig config, read;
+    CHECK_FALSE(buffer.read (read));
+    CHECK(buffer.publish (config));
+    CHECK(buffer.read (read));
+    CHECK(samePerformanceConfig (config, read));
+    CHECK(buffer.read (read));
+    CHECK(samePerformanceConfig (config, read));
+    config.audioEffects = true;
+    config.pads[0].contact = true;
+    CHECK(buffer.publish (config));
+    CHECK(buffer.read (read));
+    CHECK(read.audioEffects);
+    CHECK(read.pads[0].contact);
+    auto invalid = config;
+    invalid.pads[1].y = -1.0F;
+    CHECK_FALSE(buffer.publish (invalid));
+    CHECK(buffer.read (read));
+    CHECK(samePerformanceConfig (config, read));
+}
+
+TEST_CASE("continuous rack edits retain state and reject stale previews and failed storage")
+{
+    RuntimeEffectChain chain;
+    chain.routing = EffectRouting::Parallel;
+    chain.slots[0].type = EffectType::Chorus;
+    chain.slots[0].enabled = true;
+    chain.slots[0].chorus.dryWet = 0.5F;
+    chain.slots[6].type = EffectType::BigReverb;
+    chain.slots[6].enabled = true;
+    chain.slots[6].bigReverb.dryWet = 0.4F;
+    EffectRack previous (chain), reference (chain);
+    for (std::size_t block = 0; block < 4; ++block)
+    {
+        StereoBlock a, b;
+        impulse (a);
+        b = a;
+        rackBlock (previous, a);
+        rackBlock (reference, b);
+    }
+    auto changed = chain;
+    changed.slots[0].chorus.dryWet = 0.8F;
+    changed.slots[6].bigReverb.dryWet = 0.7F;
+    EffectRack next (changed);
+    next.adoptStateFrom (previous);
+    reference.setChorus (0, chain.slots[0].chorus.speed, 0.8F);
+    reference.setBigReverbMix (6, 0.7F);
+    for (std::size_t block = 0; block < 4; ++block)
+    {
+        StereoBlock a, b;
+        impulse (a);
+        b = a;
+        rackBlock (next, a);
+        rackBlock (reference, b);
+        CHECK(a.left == b.left);
+        CHECK(a.right == b.right);
+    }
+    EffectSlotPreview preview {3, 0, EffectType::Chorus, EffectSlotParameter::ChorusMix, 0.2F, true};
+    CHECK(next.setSlotPreview (preview));
+    CHECK(next.slotPreviewBase (0, EffectSlotParameter::ChorusMix, 0.8F) == 0.2F);
+    preview.generation = 2;
+    CHECK_FALSE(next.setSlotPreview (preview));
+    preview.generation = 4;
+    preview.type = EffectType::BigReverb;
+    CHECK_FALSE(next.setSlotPreview (preview));
+    preview.type = EffectType::Chorus;
+    preview.value = std::numeric_limits<float>::quiet_NaN();
+    CHECK_FALSE(next.setSlotPreview (preview));
+    CHECK(next.slotPreviewBase (0, EffectSlotParameter::ChorusMix, 0.8F) == 0.2F);
+    preview.active = false;
+    CHECK(next.setSlotPreview (preview));
+    CHECK(next.slotPreviewBase (0, EffectSlotParameter::ChorusMix, 0.8F) == 0.8F);
+    auto bad = chain;
+    for (auto& slot : bad.slots)
+    {
+        slot.type = EffectType::SimpleDelay;
+        slot.enabled = true;
+        slot.delay.sync = true;
+        slot.delay.length = {1.0, 1.0};
+    }
+    CHECK_THROWS_AS (EffectRack (bad, 384000.0), EffectRackStorageError);
+}
+
+TEST_CASE("all performance pads and live preset previews process without audio allocations")
+{
+    RuntimeEffectChain chain;
+    chain.routing = EffectRouting::Parallel;
+    chain.slots[6].type = EffectType::Chorus;
+    chain.slots[6].enabled = true;
+    EffectRack rack (chain);
+    PerformanceConfig config;
+    config.audioEffects = true;
+    for (auto& pad : config.pads)
+    {
+        pad.contact = true;
+        pad.x = 0.6F;
+        pad.y = 0.4F;
+    }
+    StereoBlock input;
+    impulse (input);
+    allocationCount = 0;
+    countAllocations = true;
+    rack.setPerformance (config);
+    rackBlock (rack, input);
+    config.pads[2].x = 0.9F;
+    config.pads[2].y = 0.8F;
+    rack.setPerformance (config);
+    rackBlock (rack, input);
+    (void) rack.setSlotPreview ({1, 6, EffectType::Chorus, EffectSlotParameter::ChorusMix, 0.7F, true});
+    rackBlock (rack, input);
+    rack.reset();
+    countAllocations = false;
+    CHECK(allocationCount == 0);
+    CHECK(std::isfinite (input.left[0]));
+    CHECK(std::isfinite (input.right[0]));
+}
+
+TEST_CASE("the processor applies pads and previews live and finishes the span before a MIDI reset")
+{
+    const auto runtime = runtimeFixture (0.25F, true);
+    PresetProcessor direct (*runtime, 48000.0), changed (*runtime, 48000.0);
+    PerformanceSnapshot performance;
+    const auto strike = note (0, 60);
+    StereoBlock a, b;
+    direct.processBlock (a, &strike, 1, StereoBlock::frames, performance);
+    performance.previews[0] = {1, 6, EffectType::Chorus, EffectSlotParameter::ChorusMix, 0.8F, true};
+    changed.processBlock (b, &strike, 1, StereoBlock::frames, performance);
+    CHECK(a.left != b.left);
+    performance.previews[0].active = false;
+    direct.processBlock (a, nullptr, 0, StereoBlock::frames, performance);
+    changed.processBlock (b, nullptr, 0, StereoBlock::frames, performance);
+    CHECK(a.left == b.left);
+    CHECK(a.right == b.right);
+
+    auto dry = runtimeFixture();
+    PresetProcessor without (*dry, 48000.0), with (*dry, 48000.0);
+    performance = {};
+    without.processBlock (a, &strike, 1, StereoBlock::frames, performance);
+    performance.config.audioEffects = true;
+    performance.config.pads[0].contact = true;
+    performance.config.pads[0].x = 0.3F;
+    with.processBlock (b, &strike, 1, StereoBlock::frames, performance);
+    CHECK(a.left != b.left);
+
+    PresetProcessor full (*dry, 48000.0), split (*dry, 48000.0);
+    performance.config.pads[0].contact = false;
+    performance.config.pads[1].hold = true;
+    performance.config.pads[1].x = 0.8F;
+    full.processBlock (a, &strike, 1, StereoBlock::frames, performance);
+    MidiEvent reset;
+    reset.type = MidiEvent::Type::Reset;
+    reset.sampleOffset = 128;
+    split.processBlock (b, &strike, 1, 128, performance);
+    for (std::size_t frame = 0; frame < 128; ++frame)
+    {
+        CHECK(a.left[frame] == b.left[frame]);
+        CHECK(a.right[frame] == b.right[frame]);
+    }
+    split.processBlock (b, &reset, 1, StereoBlock::frames, performance);
+    for (std::size_t frame = 128; frame < StereoBlock::frames; ++frame)
+    {
+        CHECK(b.left[frame] == 0.0F);
+        CHECK(b.right[frame] == 0.0F);
     }
 }
 
