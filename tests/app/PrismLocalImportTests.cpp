@@ -1,0 +1,170 @@
+#include "PrismCache.h"
+#include "PrismJobRunner.h"
+#include "PrismLocalImport.h"
+#include "Win.h"
+
+#include <doctest/doctest.h>
+#include <juce_audio_formats/juce_audio_formats.h>
+
+#include <atomic>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <thread>
+#include <vector>
+
+namespace
+{
+namespace app = solstice::app;
+
+class TestDirectory final
+{
+public:
+    TestDirectory()
+        : path_(std::filesystem::current_path() / "prism-local-import-tests")
+    {
+        std::filesystem::remove_all(path_);
+        std::filesystem::create_directories(path_);
+    }
+
+    ~TestDirectory()
+    {
+        std::error_code error;
+        std::filesystem::remove_all(path_, error);
+    }
+
+    [[nodiscard]] const std::filesystem::path& path() const noexcept { return path_; }
+
+private:
+    std::filesystem::path path_;
+};
+
+void writeWav(const std::filesystem::path& path)
+{
+    const std::vector<float> left { -1.0F, -0.5F, 0.0F, 0.25F, 0.5F, 1.0F };
+    const std::vector<float> right { -0.25F, -0.75F, -0.5F, 0.5F, 0.75F, 0.25F };
+    auto* output = new juce::FileOutputStream(
+        juce::File(juce::String::fromUTF8(path.u8string().c_str())));
+    REQUIRE(output->openedOk());
+    std::unique_ptr<juce::OutputStream> stream(output);
+    juce::AudioFormatWriterOptions options;
+    options = options.withSampleRate(48000.0)
+        .withNumChannels(2)
+        .withBitsPerSample(32);
+    std::unique_ptr<juce::AudioFormatWriter> writer(
+        juce::WavAudioFormat().createWriterFor(stream, options));
+    REQUIRE(writer != nullptr);
+    const float* channels[] { left.data(), right.data() };
+    REQUIRE(writer->writeFromFloatArrays(channels, 2, static_cast<int>(left.size())));
+}
+
+app::PrismLocalImportResult waitForResult(
+    app::PrismLocalImporter& importer, std::uint64_t jobId)
+{
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (std::chrono::steady_clock::now() < deadline) {
+        auto results = importer.drainResults(8);
+        for (auto& result : results)
+            if (result.jobId == jobId)
+                return std::move(result);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    REQUIRE(false);
+    return {};
+}
+
+} // namespace
+
+TEST_CASE("PRISM imports local WAV and reopens its cache")
+{
+    TestDirectory directory;
+    const auto sourcePath = directory.path() / "tone.wav";
+    writeWav(sourcePath);
+    app::PrismCache cache(directory.path() / "cache");
+    app::PrismJobRunner runner(2);
+    app::PrismLocalImporter importer(cache, runner);
+
+    auto imported = waitForResult(importer, importer.import(sourcePath));
+    REQUIRE(imported.status == app::PrismLocalImportStatus::Ready);
+    REQUIRE(imported.source != nullptr);
+    CHECK(imported.source->sourceId.size() == 64);
+    CHECK(imported.source->displayName == "tone.wav");
+    CHECK(imported.source->sampleRate == doctest::Approx(48000.0));
+    CHECK(imported.source->channels == 2);
+    CHECK(imported.source->frameCount == 6);
+    CHECK(imported.source->waveform.size() == 1024);
+    CHECK(imported.source->waveform.front().minimum == doctest::Approx(-1.0));
+    CHECK(imported.source->waveform.front().maximum == doctest::Approx(-0.25));
+    CHECK(std::filesystem::is_regular_file(imported.source->audioPath));
+
+    const auto id = imported.source->sourceId;
+    std::filesystem::remove(sourcePath);
+    auto reopened = waitForResult(importer, importer.reopen(id));
+    INFO(reopened.error);
+    REQUIRE(reopened.status == app::PrismLocalImportStatus::Ready);
+    REQUIRE(reopened.source != nullptr);
+    CHECK(reopened.source->sourceId == id);
+    REQUIRE(reopened.source->waveform.size() == imported.source->waveform.size());
+    CHECK(reopened.source->waveform.front().minimum
+          == imported.source->waveform.front().minimum);
+    CHECK(reopened.source->waveform.back().maximum
+          == imported.source->waveform.back().maximum);
+    CHECK(reopened.source->audioPath == imported.source->audioPath);
+}
+
+TEST_CASE("PRISM rejects invalid local WAV input")
+{
+    TestDirectory directory;
+    const auto sourcePath = directory.path() / "broken.wav";
+    {
+        std::ofstream stream(sourcePath, std::ios::binary);
+        stream << "not a wav";
+    }
+    app::PrismCache cache(directory.path() / "cache");
+    app::PrismJobRunner runner(2);
+    app::PrismLocalImporter importer(cache, runner);
+
+    const auto result = waitForResult(importer, importer.import(sourcePath));
+    CHECK(result.status == app::PrismLocalImportStatus::InvalidInput);
+    CHECK(result.source == nullptr);
+    CHECK_FALSE(result.error.empty());
+}
+
+TEST_CASE("PRISM cancels a queued local import")
+{
+    TestDirectory directory;
+    const auto sourcePath = directory.path() / "tone.wav";
+    writeWav(sourcePath);
+    app::PrismCache cache(directory.path() / "cache");
+    app::PrismJobRunner runner(2);
+
+    std::atomic<bool> started { false };
+    std::atomic<bool> release { false };
+    const auto blocker = runner.submit(
+        app::PrismJobClass::Normal,
+        [&](const app::PrismJobCancellation&) {
+            started.store(true);
+            while (! release.load())
+                std::this_thread::yield();
+        });
+    while (! started.load())
+        std::this_thread::yield();
+
+    {
+        app::PrismLocalImporter importer(cache, runner);
+        const auto importId = importer.import(sourcePath);
+        REQUIRE(importId != 0);
+        importer.cancel(importId);
+        const auto result = waitForResult(importer, importId);
+        CHECK(result.status == app::PrismLocalImportStatus::Cancelled);
+    }
+    release.store(true);
+    runner.cancel(blocker);
+
+    const auto hash = solstice::win::sha256File(sourcePath);
+    REQUIRE(hash.status.ok);
+    const auto manifest = cache.read(
+        std::filesystem::path("sources") / hash.sha256 / "source.json");
+    CHECK_FALSE(manifest.found);
+}

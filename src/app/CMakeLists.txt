@@ -10,6 +10,7 @@ add_library(solstice_app STATIC
     OnboardingState.cpp
     PrismCache.cpp
     PrismJobRunner.cpp
+    PrismLocalImport.cpp
     SetupService.cpp
     SoundpackController.cpp)
 target_include_directories(solstice_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -23,6 +24,7 @@ target_link_libraries(solstice_app
         solstice_ui
         solstice_version
         solstice_win)
+target_link_libraries(solstice_app PRIVATE solstice_juce_headers)
 
 # The default Soundpack covers stay private to app. DefaultCovers.h is their only interface.
 set(solstice_cover_dir ${PROJECT_SOURCE_DIR}/assets/soundpack-covers)
