@@ -204,7 +204,10 @@ enum class RuntimeModulationDestination
     GranularStereoWidth,
     GranularSamplerIndex,
     GranularDirection,
-    SourceRingModAmount
+    SourceRingModAmount,
+    ChorusDepth,
+    ChorusStereoWidth,
+    EffectRoutingFeedback
 };
 
 /** The scope of one macro route. Any thread can copy it without failure. */
@@ -234,6 +237,10 @@ struct MacroRoute
 [[nodiscard]] MacroRoute compileMacroRoute (
     RuntimeModulationSource source, RuntimeModulationDestination destination,
     bool sharedClock = false) noexcept;
+
+/** Number of supported destination IDs, including the last effect routing destination. */
+inline constexpr std::size_t runtimeDestinationCount =
+    static_cast<std::size_t> (RuntimeModulationDestination::EffectRoutingFeedback) + 1;
 
 /** Identifies one fixed modulation lane for runtime dependency ordering. */
 enum class RuntimeModulationModuleKind { Envelope, Lfo, Math, MultiMod };
@@ -371,7 +378,7 @@ public:
     }
 
 private:
-    static constexpr std::size_t slots = 256;
+    static constexpr std::size_t slots = runtimeDestinationCount;
     std::array<std::uint16_t, slots + 1> starts {};
     std::array<std::uint16_t, maxRuntimeRoutes> order {};
     std::size_t count = 0;

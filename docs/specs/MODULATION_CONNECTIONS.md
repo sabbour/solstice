@@ -68,7 +68,7 @@ An upgrade from `2.0.6` through `2.0.10` remembers each original pair in memory.
 
 An empty slot cannot substitute zero for its source. A constant curve can return one at zero. Thus `Lift 1:0` to `No Modulation:0` and `No Modulation:0` to `Source 1:15` both stay silent, even with nonzero weights. Neither `No Modulation:1` nor `no modulation:0` identifies an empty slot.
 
-An inactive destination keeps its identity. For example, `Effect 1:13` still names Chorus Depth after a switch to Bitcrusher. An old `PARAM` record does not activate that destination. The [type change exports](../../test-data/equator2-2.0.11/evidence/mpe-init-dangling-routes/README.md) also show this behavior for Empty and for Wavetable Position on Noise.
+An inactive destination keeps its identity. For example, `Effect 1:13` still names Chorus Depth after a switch to Bitcrusher. An old `PARAM` record does not activate that destination. The [type change exports](../../test-data/equator2-2.0.11/evidence/mpe-init-dangling-routes/README.md) also show this behavior for Empty and for Wavetable Position on Noise. A route to a different effect type stays silent and does not block a current preset.
 
 ### Show one route in every view
 
@@ -138,7 +138,9 @@ At [c4a391ea](https://github.com/sabbour/solstice/tree/c4a391ea2115989c6c61a770d
 | `Slide 1:0` | `M` | 4 | 0 |
 | **Total** | | **894** | **890** |
 
-The source type must match each type-specific setting. Chorus uses indexes 14 and 16. Big Reverb uses 57. Envelope 2 playback needs repeat and sync off and a linear attack. Both LFO paths need LFO 1 Wave Shape 4, Polarity 1, Trigger on, Sync off and Fade 0. The coarse path samples the triangle at grain launch with Update Grain Pitch off. The Slide input to LFO Level needs that downstream path to affect audio.
+The source type must match each type-specific setting. Chorus uses indexes 13 to 16. Big Reverb uses 57. Envelope 2 playback needs repeat and sync off and a linear attack. Both LFO paths need LFO 1 Wave Shape 4, Polarity 1, Trigger on, Sync off and Fade 0. The coarse path samples the triangle at grain launch with Update Grain Pitch off. The Slide input to LFO Level needs that downstream path to affect audio.
+
+`FX Routing Gain:0` accepts the supported modulation sources. It changes feedback live in routing modes 2 and 3. Modes 0 and 1 keep the stored value. Rack bypass also keeps the stored value.
 
 The [note source limits](MODULATION_SOURCES.md#native-implementation-gates) also apply. Multi-mod to either Multi-mod lane fails at nonzero weight, including a self-route. A valid populated zero-weight self-route can occupy a runtime entry without a dependency. A nonzero per-note input to free Frequency fails. An inherited flag cannot repair an invalid active source rule.
 

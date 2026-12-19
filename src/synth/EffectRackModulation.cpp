@@ -16,6 +16,26 @@ void EffectRack::setChorus (std::size_t slot, float speed, float mix) noexcept
     }
 }
 
+void EffectRack::setChorus (
+    const std::size_t slot, const float speed, const float mix,
+    const float depth, const float stereoWidth) noexcept
+{
+    setChorus (slot, speed, mix);
+    if (slot < state->slots.size())
+        if (auto& chorus = state->slots[slot].chorus)
+        {
+            const auto rate = chorus->centerFrames / 0.015;
+            chorus->excursion = rate * (0.001 + 0.004 * unit (depth, 0.3));
+            chorus->phaseOffset = 0.25 * ChorusState::twoPi * unit (stereoWidth, 0.5);
+        }
+}
+
+void EffectRack::setRoutingFeedback (const float feedback) noexcept
+{
+    if (! state->bypass && state->usesFeedback())
+        state->feedback = unit (feedback, 0.0);
+}
+
 void EffectRack::setBigReverbMix (std::size_t slot, float mix) noexcept
 {
     if (slot < state->slots.size())

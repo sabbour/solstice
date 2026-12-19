@@ -403,6 +403,9 @@ MacroRoute compileMacroRoute (
          && destination <= RuntimeModulationDestination::SimpleDelayWetRight)
         || destination == RuntimeModulationDestination::PhaserMix
         || destination == RuntimeModulationDestination::FlangerMix
+        || destination == RuntimeModulationDestination::ChorusDepth
+        || destination == RuntimeModulationDestination::ChorusStereoWidth
+        || destination == RuntimeModulationDestination::EffectRoutingFeedback
         || (sharedClock && (destination == RuntimeModulationDestination::LfoFrequency
                             || destination == RuntimeModulationDestination::MultiModFrequency)))
         result.scope = MacroRouteScope::Global;

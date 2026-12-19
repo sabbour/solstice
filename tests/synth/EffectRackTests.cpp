@@ -62,6 +62,8 @@ static_assert (! noexcept (EffectRack (std::declval<const EffectRackConfig&>()))
 static_assert (noexcept (std::declval<EffectRack&>().reset()));
 static_assert (noexcept (std::declval<EffectRack&>().adoptUtilityStateFrom (
     std::declval<EffectRack&>())));
+static_assert (noexcept (std::declval<EffectRack&>().setChorus (0, 0.0F, 0.0F, 0.0F, 0.0F)));
+static_assert (noexcept (std::declval<EffectRack&>().setRoutingFeedback (0.0F)));
 static_assert (noexcept (std::declval<EffectRack&>().processBlock (
     static_cast<float*> (nullptr), static_cast<float*> (nullptr),
     static_cast<float*> (nullptr), static_cast<float*> (nullptr), 0)));
@@ -1311,6 +1313,83 @@ TEST_CASE("Chorus pulse transfer follows delay depth and stereo modulation phase
     CHECK(std::get<1> (phasedRepeat) == std::get<1> (phased));
     CHECK(std::get<2> (phasedRepeat) == std::get<2> (phased));
     CHECK(std::get<3> (phasedRepeat) == std::get<3> (phased));
+}
+
+TEST_CASE("Chorus live Depth and Stereo Width preserve state and the maximum delay")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& slot = config.slots[0];
+    slot.type = EffectType::Chorus;
+    slot.enabled = true;
+    slot.chorus = {0.0F, 0.3F, 0.0F, 1.0F};
+    EffectRack live (config);
+    auto fixed = config;
+    fixed.slots[0].chorus.depth = 1.0F;
+    fixed.slots[0].chorus.stereoWidth = 1.0F;
+    EffectRack stored (fixed);
+    LaneBuffer<512> silence, liveOutput, storedOutput;
+    for (int block = 0; block < 12; ++block)
+    {
+        silence = {};
+        live.processBlock (silence.fx1Left.data(), silence.fx1Right.data(),
+                           silence.fx2Left.data(), silence.fx2Right.data(), silence.fx1Left.size());
+        silence = {};
+        stored.processBlock (silence.fx1Left.data(), silence.fx1Right.data(),
+                             silence.fx2Left.data(), silence.fx2Right.data(), silence.fx1Left.size());
+    }
+    live.setChorus (0, 0.3F, 1.0F, 1.0F, 1.0F);
+    live.setChorus (12, 1.0F, 1.0F, 1.0F, 1.0F);
+    live.setChorus (1, 1.0F, 1.0F, 1.0F, 1.0F);
+    liveOutput.fx1Left[0] = liveOutput.fx1Right[0] = 1.0F;
+    storedOutput = liveOutput;
+    live.processBlock (liveOutput.fx1Left.data(), liveOutput.fx1Right.data(),
+                       liveOutput.fx2Left.data(), liveOutput.fx2Right.data(), liveOutput.fx1Left.size());
+    stored.processBlock (storedOutput.fx1Left.data(), storedOutput.fx1Right.data(),
+                         storedOutput.fx2Left.data(), storedOutput.fx2Right.data(), storedOutput.fx1Left.size());
+    CHECK(liveOutput.fx1Left == storedOutput.fx1Left);
+    CHECK(liveOutput.fx1Right == storedOutput.fx1Right);
+    CHECK(liveOutput.fx1Right != liveOutput.fx1Left);
+}
+
+TEST_CASE("live routing feedback changes only feedback modes")
+{
+    for (const auto routing : {EffectRouting::Mixed, EffectRouting::Parallel,
+                               EffectRouting::MixedFeedback, EffectRouting::ParallelFeedback})
+        for (const bool bypass : {false, true})
+        {
+            CAPTURE(static_cast<int> (routing));
+            CAPTURE(bypass);
+            EffectRackConfig config;
+            config.routing = routing;
+            config.bypass = bypass;
+            config.feedback = 0.0F;
+            EffectRack live (config), fixed (config);
+            config.feedback = 1.0F;
+            EffectRack stored (config);
+            live.setRoutingFeedback (1.0F);
+            fixed.setRoutingFeedback (0.0F);
+            LaneBuffer<512> liveOutput, fixedOutput, storedOutput;
+            liveOutput.fx1Left[0] = liveOutput.fx1Right[0] = 0.5F;
+            fixedOutput = liveOutput;
+            storedOutput = liveOutput;
+            const auto process = [] (EffectRack& rack, LaneBuffer<512>& lanes)
+            {
+                rack.processBlock (lanes.fx1Left.data(), lanes.fx1Right.data(),
+                                   lanes.fx2Left.data(), lanes.fx2Right.data(), lanes.fx1Left.size());
+            };
+            process (live, liveOutput);
+            process (fixed, fixedOutput);
+            process (stored, storedOutput);
+            CHECK(liveOutput.fx1Left == storedOutput.fx1Left);
+            CHECK(liveOutput.fx2Left == storedOutput.fx2Left);
+            if (bypass || routing == EffectRouting::Mixed || routing == EffectRouting::Parallel)
+                CHECK(liveOutput.fx1Left == fixedOutput.fx1Left);
+            else if (routing == EffectRouting::MixedFeedback)
+                CHECK(liveOutput.fx2Left[140] != fixedOutput.fx2Left[140]);
+            else
+                CHECK(liveOutput.fx1Left[140] != fixedOutput.fx1Left[140]);
+        }
 }
 
 TEST_CASE("Phaser keeps sample state across blocks and restores it on reset")

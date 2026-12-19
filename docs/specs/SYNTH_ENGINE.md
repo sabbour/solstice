@@ -283,6 +283,8 @@ Slots 1 to 6 process FX 1, and slots 7 to 12 process FX 2. Empty slots and power
 
 The Mixed modes add processed FX 1 to FX 2 and clear the direct FX 1 return. The Parallel modes keep both lane returns separate. The feedback modes return the processed FX 1 signal through an independent stereo 2.9 ms delay. Each returned channel has its own level envelope. The signal passes through slots 1 to 6 again before the lane output.
 
+`FX Routing Gain:0` changes feedback live in Mixed Feedback and Parallel Feedback. In Mixed and Parallel, the route keeps the stored gain and adds no offset. Rack bypass also keeps the stored gain.
+
 The runtime effect rack processes Bitcrusher, Simple Distortion, five-band EQ, Chorus, Room Reverb, Big Reverb, Filter, Compressor, Utility Gain, Simple Delay, Model Delay, and Grain Delay. Each active slot uses stored settings and the native defaults for records that the preset omits.
 
 Bitcrusher and Simple Distortion use the [Source Level curve](FIELD_VALUES.md#sources) for Level. Bitcrusher applies Drive, Crush, and Tone at the rate that Reduce sets. It holds each result until the next tick. Level scales the wet signal before the Dry / Wet mix.
@@ -303,7 +305,7 @@ Each macro can change Big Reverb Dry / Wet at `Effect N:57`. The rack adds the m
 
 The late path mixes the direct signal with four delay stages. Each stage has two modulated allpass filters and a fixed delay. Density sets the allpass gain. Damping Gain and Damping Frequency shape the high frequencies in the feedback between pairs of stages. Early Gain, Late Gain, and Stereo Width change the output mix without a change to the feedback.
 
-Depth sets the Chorus delay range. Speed sets the modulation rate. Stereo Width changes the phase of the right delay relative to the left delay. At zero Dry / Wet, Chorus passes both channels unchanged. The wet path uses a band limit and a small gain correction near 2.25 kHz. Chorus keeps separate state in each slot. A processor reset clears the delay and restarts the modulation.
+Depth sets the Chorus delay range. Speed sets the modulation rate. Stereo Width changes the phase of the right delay relative to the left delay. Depth (`:13`) and Stereo Width (`:15`) also accept live routes. At zero Dry / Wet, Chorus passes both channels unchanged. The wet path uses a band limit and a small gain correction near 2.25 kHz. Chorus keeps separate state in each slot. A processor reset clears the delay and restarts the modulation.
 
 Room Reverb compiles Delay, Size, Damping, and Dry / Wet from the active slot. The control-thread constructor prepares the stereo delay, comb, and allpass state. The audio callback processes the prepared state without allocation. Reset clears the reverb tail.
 
@@ -331,7 +333,7 @@ Density sets the duration from 0.1 to 4 intervals between pairs. Below one pair 
 
 Pitch shifts playback by up to one octave in either direction. Spread varies the start position, Detune varies the speed, and Width varies the pan of each grain. Reset restarts the same sequence of random values. Feedback returns the grain mix to the input before a 50 Hz high-pass filter and soft clip. Dry and Wet set separate output gains.
 
-Mixed adds the processed FX 1 signal to the FX 2 input before slots 7 to 12. Its output contains the second lane and Dry. A Utility Gain mute in the second lane also cuts the FX 1 path in Mixed. Parallel keeps the lane inputs separate and mixes both outputs with Dry. The two feedback configurations return a compile error.
+Mixed adds the processed FX 1 signal to the FX 2 input before slots 7 to 12. Its output contains the second lane and Dry. A Utility Gain mute in the second lane also cuts the FX 1 path in Mixed. Parallel keeps the lane inputs separate and mixes both outputs with Dry. The two feedback configurations return processed FX 1 through a stereo delay.
 
 ### Native Phaser, Model Distortion, and Flanger
 

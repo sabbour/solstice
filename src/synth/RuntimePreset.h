@@ -352,6 +352,9 @@ private:
     std::array<std::array<float, 3>, 2> filterSendValues;
     std::array<float, 2> filterInputGains;
     FilterRouting filterRouting;
+    float routingFeedbackBase = 0.0F;
+    bool routingFeedbackEnabled = false;
+    bool routingFeedbackRouted = false;
     SourceOutputModulation outputModulation;
     struct EffectModulation
     {
@@ -364,6 +367,7 @@ private:
         WeightedCurve equalizerGain2;
         std::array<WeightedCurve, 6> simpleDelay;
         float baseSpeed = 0.0F, baseMix = 0.0F, baseDecay = 0.0F;
+        float baseDepth = 0.0F, baseStereoWidth = 0.0F;
         float baseDensity = 0.0F, baseDampingGain = 0.0F;
         std::array<float, 11> baseGrainDelay {};
         float baseUtilityGain = 0.0F;
