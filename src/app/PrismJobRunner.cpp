@@ -140,9 +140,14 @@ struct PrismJobRunner::State {
 PrismJobRunner::PrismJobRunner(std::uint32_t logicalCpuCount)
     : state_(std::make_shared<State>(logicalCpuCount))
 {
-    state_->workers.reserve(state_->workersLimit);
-    for (std::size_t index = 0; index < state_->workersLimit; ++index)
-        state_->workers.emplace_back([state = state_] { state->workerLoop(); });
+    try {
+        state_->workers.reserve(state_->workersLimit);
+        for (std::size_t index = 0; index < state_->workersLimit; ++index)
+            state_->workers.emplace_back([state = state_] { state->workerLoop(); });
+    } catch (...) {
+        state_->stop();
+        throw;
+    }
 }
 
 PrismJobRunner::~PrismJobRunner()
