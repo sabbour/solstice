@@ -52,6 +52,15 @@ bool fieldMatches (const PresetReadbackField& expected,
     return readback == expected.rawValue;
 }
 
+bool versionMatches (
+    const std::string& expected, const std::string& readback)
+{
+    if (expected == readback)
+        return true;
+    // Studio Player rewrites the 2.0.11 document version during load.
+    return expected == "2.0.11" && readback == "2.0.16";
+}
+
 } // namespace
 
 void pumpMessages (const int milliseconds)
@@ -133,7 +142,7 @@ PresetReloadAction PresetReload::onReadback (
 
         if (loaded.engineNode == expectedEngineNode_
             && loaded.uuid == expectedUuid_
-            && loaded.version == expectedVersion_
+            && versionMatches (expectedVersion_, loaded.version)
             && mismatches.empty())
         {
             ++sequentialMatches_;
@@ -168,7 +177,7 @@ PresetReloadAction PresetReload::onReadback (
             && ! expectedFields_.empty()
             && loaded.engineNode == expectedEngineNode_
             && loaded.uuid == expectedUuid_
-            && loaded.version == expectedVersion_)
+            && versionMatches (expectedVersion_, loaded.version))
         {
             return {PresetReloadAction::Kind::Done,
                     revision_,

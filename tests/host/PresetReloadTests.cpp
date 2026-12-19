@@ -81,12 +81,26 @@ PluginStateBlob playerState (const int synthGraphNodeId = 5)
     return {{data, data + blob.getDataSize()}, {}};
 }
 
-PluginStateBlob playerStateWithBadEquator2Header (
-    const int synthGraphNodeId = 5)
+PluginStateBlob playerStateWithBadEquator2State (
+    const int synthGraphNodeId = 5,
+    const bool wrongCoreType = false)
 {
     juce::MemoryBlock badData;
-    const std::uint8_t badBytes[] = {0x01, 0x02, 0x03, 0x04, 0x05};
-    badData.append (badBytes, sizeof (badBytes));
+    if (wrongCoreType)
+    {
+        juce::MemoryOutputStream stream;
+        const std::uint8_t header[] = {0x20, 0x00, 0x47, 0xFF};
+        stream.write (header, sizeof (header));
+        stream.writeString ("malformed-modern-core");
+        juce::ValueTree wrongCore ("WrongCoreState");
+        wrongCore.writeToStream (stream);
+        badData = stream.getMemoryBlock();
+    }
+    else
+    {
+        const std::uint8_t badBytes[] = {0x01, 0x02, 0x03, 0x04, 0x05};
+        badData.append (badBytes, sizeof (badBytes));
+    }
 
     juce::ValueTree player ("RoliStudioPlayer");
     juce::ValueTree graph ("PluginGraph");
@@ -479,6 +493,28 @@ TEST_CASE("preset reload rejects a stale engine node with the same UUID")
           == PresetReloadAction::Kind::Done);
 }
 
+TEST_CASE("preset reload accepts the documented Equator2 version readback")
+{
+    const auto document = preset (
+        "848d262d8ecb4782b64c0cf785589366");
+    auto bytes = *document->bytes();
+    const auto versionStart = bytes.find ("version=\"2.0.11\"");
+    REQUIRE(versionStart != std::string::npos);
+    bytes.replace (
+        versionStart, std::string_view ("version=\"2.0.11\"").size(),
+        "version=\"2.0.16\"");
+    const auto hostDocument = solstice::preset::parse (std::move (bytes));
+    REQUIRE(hostDocument.document);
+    const auto hostState =
+        stateWith (*hostDocument.document, playerState());
+
+    PresetReload reload;
+    REQUIRE(reload.start (6, *document, playerState(), 0).kind
+            == PresetReloadAction::Kind::SetState);
+    CHECK(reload.onReadback (hostState).kind
+          == PresetReloadAction::Kind::Done);
+}
+
 TEST_CASE("preset reload resets the settle sequence after a restore")
 {
     const auto document = preset (
@@ -582,7 +618,7 @@ TEST_CASE("preset reload polls through transient stateData bad-header readback")
 {
     const auto document = preset (
         "848d262d8ecb4782b64c0cf785589366");
-    const auto transientBad = playerStateWithBadEquator2Header();
+    const auto transientBad = playerStateWithBadEquator2State();
     const auto readTransient =
         solstice::host::PresetStateAdapter::readLoadedPreset (transientBad);
     CHECK(readTransient.error == "Equator2 plugin state has an unknown layout.");
@@ -612,11 +648,23 @@ TEST_CASE("preset reload polls through transient stateData bad-header readback")
     CHECK(failed.error == "Current plugin state is too short.");
 }
 
+TEST_CASE("preset state read rejects a malformed modern core type")
+{
+    const auto malformed =
+        playerStateWithBadEquator2State (5, true);
+    const auto read =
+        solstice::host::PresetStateAdapter::readLoadedPreset (malformed);
+    CHECK(read.uuid.empty());
+    CHECK(read.error
+          == "Equator2 plugin state has an unreadable core state.");
+    CHECK(read.transient);
+}
+
 TEST_CASE("preset reload includes last transient error after three attempts")
 {
     const auto document = preset (
         "848d262d8ecb4782b64c0cf785589366");
-    const auto transientBad = playerStateWithBadEquator2Header();
+    const auto transientBad = playerStateWithBadEquator2State();
 
     PresetReload reload;
     REQUIRE(reload.start (12, *document, playerState(), 0).kind

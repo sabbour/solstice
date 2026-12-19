@@ -460,6 +460,81 @@ TEST_CASE("real host proves the bounded Equator 1 Reverb Wet pair")
     }
 }
 
+TEST_CASE("real host round trips 2.x through Equator 1")
+{
+    const auto factoryRoot = factoryLibraryPath();
+    const auto legacyPath = factoryRoot
+        / "Presets" / "equator1" / "BLOCKS" / "Drama Brass.equatorpreset";
+    if (factoryRoot.empty()
+        || ! std::filesystem::is_regular_file (legacyPath)
+        || ! std::filesystem::exists (pluginPath))
+    {
+        MESSAGE("The Studio Player round-trip inputs are missing. This test case is skipped.");
+        return;
+    }
+
+    const auto root = std::filesystem::path (SOLSTICE_SOURCE_DIR);
+    const auto modern = solstice::preset::parse (readFile (
+        root / "test-data/equator2-2.0.11/init-mpe.equatorpreset"));
+    const auto legacy =
+        solstice::preset::parse (readFile (legacyPath));
+    REQUIRE(modern.valid());
+    REQUIRE(legacy.document);
+    REQUIRE(solstice::preset::playable (*legacy.document));
+
+    juce::ScopedJuceInitialiser_GUI initializer;
+    const auto loaded = solstice::host::HostSession::load (pluginPath);
+    REQUIRE_MESSAGE(loaded.ok(), loaded.error);
+
+    const auto check = [&] (
+        const solstice::preset::PresetDocument& expected,
+        const char* node,
+        const char* loadedVersion,
+        const int settlePolls)
+    {
+        const auto reload =
+            solstice::host::reloadBlocking (
+                *loaded.session, expected, settlePolls);
+        if (! reload.ok())
+        {
+            const auto state = loaded.session->getState();
+            if (state.ok())
+            {
+                const auto actual =
+                    solstice::host::PresetStateAdapter::readLoadedPreset (
+                        state);
+                std::cout << "equator1-roundtrip-failure\trequested-node="
+                          << node << "\tactual-node=" << actual.engineNode
+                          << "\trequested-uuid=" << expected.uuid().value
+                          << "\tactual-uuid=" << actual.uuid
+                          << "\trequested-version="
+                          << expected.version().value
+                          << "\tactual-version=" << actual.version
+                          << "\terror=" << actual.error << '\n';
+            }
+        }
+        REQUIRE_MESSAGE(reload.ok(), reload.error);
+        const auto read =
+            solstice::host::PresetStateAdapter::readLoadedPreset (
+                reload.state);
+        REQUIRE(read.error.empty());
+        CHECK(read.engineNode == node);
+        CHECK(read.uuid == expected.uuid().value);
+        CHECK(read.version == loadedVersion);
+        std::cout << "equator1-roundtrip\tnode=" << read.engineNode
+                  << "\tuuid=" << read.uuid
+                  << "\tversion=" << read.version << '\n';
+    };
+
+    check (
+        *modern.document,
+        "Equator2",
+        "2.0.16",
+        solstice::host::presetReloadFirstLoadSettlePolls);
+    check (*legacy.document, "Equator", "1.9.6", 0);
+    check (*modern.document, "Equator2", "2.0.16", 0);
+}
+
 TEST_CASE("real host proves a scalar field sample")
 {
     juce::ScopedJuceInitialiser_GUI initializer;
