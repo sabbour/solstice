@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -44,6 +45,19 @@ struct PrismLocalImportResult {
     std::string error;
     std::unique_ptr<PrismLocalSource> source;
 };
+
+/**
+ * Imports one WAV file into the PRISM cache.
+ *
+ * A worker can call this function with owned paths and a cooperative
+ * cancellation function. The cache must outlive the call. Decode and I/O errors
+ * return a result. The function never publishes a job update.
+ */
+[[nodiscard]] PrismLocalImportResult importPrismWavFile(
+    PrismCache& cache,
+    const std::filesystem::path& source,
+    std::string displayName,
+    const std::function<bool()>& cancellation = {});
 
 /**
  * Imports local WAV files and reopens completed cache records.

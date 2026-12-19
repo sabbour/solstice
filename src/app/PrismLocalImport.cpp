@@ -210,7 +210,7 @@ PrismLocalImportResult decodeWav(
     const std::filesystem::path& path,
     std::string sourceId,
     std::string displayName,
-    const PrismJobCancellation& cancellation)
+    const std::function<bool()>& cancellation)
 {
     const auto pathText = path.u8string();
     juce::File file(juce::String::fromUTF8(pathText.c_str()));
@@ -249,7 +249,7 @@ PrismLocalImportResult decodeWav(
 
     std::uint64_t position = 0;
     while (position < source->frameCount) {
-        if (cancellation.requested())
+        if (cancellation && cancellation())
             return { 0, PrismLocalImportStatus::Cancelled, {}, {} };
         const auto count = static_cast<int>(
             std::min<std::uint64_t>(kDecodeBlockFrames, source->frameCount - position));
@@ -289,7 +289,8 @@ PrismLocalImportResult decodeWav(
 PrismLocalImportResult importSource(
     PrismCache& cache,
     const std::filesystem::path& path,
-    const PrismJobCancellation& cancellation)
+    std::string displayName,
+    const std::function<bool()>& cancellation)
 {
     if (! wavExtension(path))
         return { 0, PrismLocalImportStatus::InvalidInput,
@@ -305,7 +306,7 @@ PrismLocalImportResult importSource(
     if (size == 0 || size > kMaxSourceBytes)
         return { 0, PrismLocalImportStatus::InvalidInput,
                  "The local source exceeds the PRISM size limits.", {} };
-    if (cancellation.requested())
+    if (cancellation && cancellation())
         return { 0, PrismLocalImportStatus::Cancelled, {}, {} };
 
     const auto hash = win::sha256File(path);
@@ -318,7 +319,7 @@ PrismLocalImportResult importSource(
                  "The local source hash is invalid.", {} };
 
     auto cached = readSourceRecord(cache, sourceId);
-    if (cancellation.requested())
+    if (cancellation && cancellation())
         return { 0, PrismLocalImportStatus::Cancelled, {}, {} };
     if (cached.status == PrismLocalImportStatus::Ready)
         return cached;
@@ -331,7 +332,7 @@ PrismLocalImportResult importSource(
                  "The PRISM source cache directory cannot be created: "
                  + error.message(), {} };
 
-    if (cancellation.requested())
+    if (cancellation && cancellation())
         return { 0, PrismLocalImportStatus::Cancelled, {}, {} };
     const auto stagedResult = win::copyFileToTemp(path, targetAudio);
     if (! stagedResult.status.ok)
@@ -344,13 +345,13 @@ PrismLocalImportResult importSource(
     if (! stagedHash.status.ok || stagedHash.sha256 != sourceId)
         return { 0, PrismLocalImportStatus::InvalidInput,
                  "The local source changed during import.", {} };
-    if (cancellation.requested())
+    if (cancellation && cancellation())
         return { 0, PrismLocalImportStatus::Cancelled, {}, {} };
     auto decoded = decodeWav(
-        staged.path(), sourceId, path.filename().u8string(), cancellation);
+        staged.path(), sourceId, std::move(displayName), cancellation);
     if (decoded.status != PrismLocalImportStatus::Ready)
         return decoded;
-    if (cancellation.requested())
+    if (cancellation && cancellation())
         return { 0, PrismLocalImportStatus::Cancelled, {}, {} };
 
     const auto publishedAudio = win::publishNewFile(staged.path(), targetAudio);
@@ -387,6 +388,15 @@ PrismLocalImportResult importSource(
 }
 
 } // namespace
+
+PrismLocalImportResult importPrismWavFile(
+    PrismCache& cache,
+    const std::filesystem::path& source,
+    std::string displayName,
+    const std::function<bool()>& cancellation)
+{
+    return importSource(cache, source, std::move(displayName), cancellation);
+}
 
 struct PrismLocalImporter::State {
     State(PrismCache& cacheRef, PrismJobRunner& runnerRef)
@@ -466,7 +476,11 @@ std::uint64_t PrismLocalImporter::import(const std::filesystem::path& source)
                     return;
                 PrismLocalImportResult result;
                 try {
-                    result = importSource(state->cache, workPath, cancellation);
+                    result = importPrismWavFile(
+                        state->cache,
+                        workPath,
+                        workPath.filename().u8string(),
+                        [&] { return cancellation.requested(); });
                 } catch (const std::exception& exception) {
                     result.status = PrismLocalImportStatus::IoError;
                     result.error = exception.what();
