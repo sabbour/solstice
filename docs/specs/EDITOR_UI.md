@@ -1296,7 +1296,7 @@ The left library and the filter groups come before the results. The preset detai
 
 | Page | State | Region | Side | Occurrence | Label | Type |
 | --- | --- | --- | --- | --- | --- | --- |
-| Preset browser | All | Library | Left | — | Library | Icon button |
+| Preset browser | All | Library | Left | — | Open My presets folder | Icon button |
 | Preset browser | All | Library | Left | — | `Search` | Search field |
 | Preset browser | All | Library | Left | — | Clear library search | Icon button |
 | Preset browser | All | Library | Left | — | Reload library | Icon button |
