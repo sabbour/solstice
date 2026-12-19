@@ -5,12 +5,14 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -255,6 +257,7 @@ struct FakeYouTube
     std::mutex mutex;
     std::vector<win::ProcessRequest> requests;
     std::thread::id caller;
+    std::atomic<bool> throwOnSearch { false };
 
     app::PrismProcessRunner runner()
     {
@@ -272,6 +275,8 @@ struct FakeYouTube
                 writeWav(std::filesystem::path(path));
                 return win::ProcessResult { win::ProcessStatus::Completed, 0, {}, {}, {} };
             }
+            if (throwOnSearch)
+                throw std::runtime_error("The fake process failed.");
             if (request.arguments.back() == L"ytsearch8:slow pad")
             {
                 while (!cancelled())
@@ -286,6 +291,12 @@ struct FakeYouTube
         };
     }
 
+    std::size_t calls()
+    {
+        const std::lock_guard lock(mutex);
+        return requests.size();
+    }
+
     std::size_t downloads()
     {
         const std::lock_guard lock(mutex);
@@ -294,6 +305,24 @@ struct FakeYouTube
         }));
     }
 };
+// Opens the panel and installs the synthetic tool bundle, so the YouTube search is ready.
+void installReady(app::PrismController& prism, const std::filesystem::path& bundle)
+{
+    prism.toggle();
+    const auto& model = prism.panel().model();
+    waitFor(prism, [&model] { return model.youtube.state == ui::PrismYouTubeState::NeedsTools; });
+    prism.installTools(bundle);
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    REQUIRE(model.youtube.state == ui::PrismYouTubeState::Ready);
+}
+
+void searchUntilDone(app::PrismController& prism, const juce::String& query)
+{
+    prism.act({ ui::PrismActionKind::Search, query });
+    const auto& model = prism.panel().model();
+    REQUIRE(model.state == ui::PrismImportState::Importing);
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+}
 } // namespace
 
 TEST_CASE("PRISM installs a chosen tool folder, searches YouTube on a worker, and imports a permitted result")
@@ -373,4 +402,69 @@ TEST_CASE("PRISM installs a chosen tool folder, searches YouTube on a worker, an
     CHECK(model.youtube.results.empty());
     CHECK(model.error.isEmpty());
     CHECK(model.sourceName == "Neon Coast");
+}
+
+TEST_CASE("PRISM ends a search that is cancelled in the runner queue and stays usable")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto manifest = writeToolBundle(directory.path() / "release", directory.path() / "bundle");
+    FakeYouTube youtube;
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", manifest, youtube.runner());
+    installReady(prism, directory.path() / "bundle");
+    const auto& model = prism.panel().model();
+
+    // Every worker runs a blocker, so the search stays in the queue until after Cancel.
+    std::atomic<bool> release { false };
+    for (std::size_t index = 0; index < prism.runner().workerCount(); ++index)
+        REQUIRE(prism.runner().submit(app::PrismJobClass::Normal, [&release](const app::PrismJobCancellation&) {
+            while (!release)
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }) != 0);
+    prism.act({ ui::PrismActionKind::Search, "warm pad" });
+    REQUIRE(model.state == ui::PrismImportState::Importing);
+    prism.act({ ui::PrismActionKind::Cancel, {} });
+    CHECK(model.activity == "Cancelling");
+    prism.drain();
+    CHECK(model.state == ui::PrismImportState::Importing);
+    release = true;
+
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    CHECK(model.state == ui::PrismImportState::Idle);
+    CHECK(model.error.isEmpty());
+    CHECK(model.youtube.results.empty());
+    CHECK(youtube.calls() == 0);
+
+    searchUntilDone(prism, "warm pad");
+    CHECK(model.state == ui::PrismImportState::Idle);
+    CHECK(model.youtube.results.size() == 2);
+}
+
+TEST_CASE("PRISM shows a failure when the search process throws and stays usable")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto manifest = writeToolBundle(directory.path() / "release", directory.path() / "bundle");
+    FakeYouTube youtube;
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", manifest, youtube.runner());
+    installReady(prism, directory.path() / "bundle");
+    const auto& model = prism.panel().model();
+
+    youtube.throwOnSearch = true;
+    searchUntilDone(prism, "warm pad");
+    CHECK(model.state == ui::PrismImportState::Failed);
+    CHECK(model.error == "The PRISM job stopped because of an error. Try again.");
+    CHECK(prism.panel().errorBanner().isVisible());
+    CHECK(model.youtube.results.empty());
+    CHECK(prism.panel().searchButton().isEnabled());
+
+    youtube.throwOnSearch = false;
+    searchUntilDone(prism, "warm pad");
+    CHECK(model.state == ui::PrismImportState::Idle);
+    CHECK(model.error.isEmpty());
+    CHECK(model.youtube.results.size() == 2);
 }

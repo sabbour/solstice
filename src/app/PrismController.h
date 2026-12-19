@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <set>
 #include <vector>
@@ -61,6 +62,8 @@ public:
      * chooser calls it. Tests can call it. The call starts a job and returns.
      */
     void installTools(const std::filesystem::path& folder);
+    /** Returns the job runner. The controller owns it. Tests can fill its workers to hold a job in the queue. */
+    PrismJobRunner& runner() noexcept { return runner_; }
     /** Returns the panel. The controller owns it. */
     ui::PrismPanel& panel() noexcept { return panel_; }
 
@@ -109,6 +112,8 @@ private:
     std::uint64_t checkToken_ = 0;
     std::uint64_t nextToken_ = 0;
     std::vector<PrismYouTubeSearchItem> results_;
+    // Runner job ID to outcome token, for each submitted job without a terminal runner update.
+    std::map<std::uint64_t, std::uint64_t> jobTokens_;
     std::set<std::uint64_t> catalogJobs_;
     std::vector<PrismLocalSource> recent_;
     ui::PrismPanelModel model_;
