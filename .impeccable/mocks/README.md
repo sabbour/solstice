@@ -353,6 +353,18 @@ The panel opens beside the unchanged SYNTH page. You can drop an audio file, ope
 
 The `PRISM` entry opens and closes the panel beside the editor. The editor narrows to make room. At narrow widths the panel becomes a bottom sheet.
 
+<a id="prism-local-source"></a>
+## PRISM panel: local WAV source
+
+![PRISM panel: local WAV source](39-prism-local-source.png)
+
+- **Goal:** Import a local WAV file from the PRISM panel, see its waveform, and reopen a cached source without a new import.
+- **Issue:** #68
+- **Spec:** [PRISM.md](../../docs/specs/PRISM.md#open-the-panel-and-choose-audio)
+- **Regions:** top bar PRISM entry (selected), SYNTH page at its canvas layout, PRISM header and close, drop target with Open file, import row with Cancel, error banner, SOURCE WAVEFORM with name, format, and time axis, RECENT SOURCES, audio stays local note
+- **States:** source open, importing, import error
+
+This image is the gallery render of the first playable slice. The canvas grows by the panel width, so the SYNTH page keeps its measured layout. The panel takes the full canvas height beside the top bar. YouTube search, clips, and the bottom sheet come in later slices.
 <a id="prism-clips"></a>
 ## PRISM panel: mark clips
 

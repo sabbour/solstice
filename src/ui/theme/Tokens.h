@@ -294,6 +294,18 @@ inline constexpr double minimumScale { 0.68 };
 inline constexpr double largeDisplayMinimumScale { 0.75 };
 
 inline constexpr Bounds client { 0, 0, width, height };
+/** The PRISM panel at the right edge. The canvas grows by this width while the panel shows. */
+inline constexpr int sidePanelWidth { 390 };
+/** The PRISM panel parts. The drop offsets are from the top of the drop target. */
+namespace prism
+{
+inline constexpr int dropHeight { 152 };
+inline constexpr int dropIcon { 24 };
+inline constexpr int dropIconCentre { 36 };
+inline constexpr int dropTitleTop { 56 };
+inline constexpr int dropButtonCentre { 96 };
+inline constexpr int waveformHeight { 120 };
+} // namespace prism
 inline constexpr Bounds topBar { 0, 0, width, editor::topBarHeight };
 /** The three top bar groups: the wordmark and the tabs, the preset, and the monitor and app commands. */
 inline constexpr Bounds topBarLeft { 0, 0, 493, editor::topBarHeight };

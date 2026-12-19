@@ -1092,6 +1092,12 @@
       "detail": "The menu has Open, Audio and MIDI Settings, Animation, the engine choice, Manual, Support, and About Solstice."
     },
     {
+      "id": "prism",
+      "title": "PRISM",
+      "summary": "Opens the PRISM panel beside the editor.",
+      "detail": "Open or drop a local WAV file, see its waveform, and reopen a recent source from the local cache."
+    },
+    {
       "id": "tab.install",
       "title": "INSTALL",
       "summary": "Shows the INSTALL page.",

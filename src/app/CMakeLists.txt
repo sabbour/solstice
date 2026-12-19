@@ -9,6 +9,7 @@ add_library(solstice_app STATIC
     MainWindowSetup.cpp
     OnboardingState.cpp
     PrismCache.cpp
+    PrismController.cpp
     PrismJobRunner.cpp
     PrismLocalImport.cpp
     SetupService.cpp

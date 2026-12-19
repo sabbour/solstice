@@ -12,6 +12,7 @@
 #include "PackInstaller.h"
 #include "PresetDocumentModel.h"
 #include "PresetSession.h"
+#include "PrismController.h"
 #include "SetupService.h"
 #include "SoundpackController.h"
 #include "WavetableCatalog.h"
@@ -50,6 +51,13 @@ namespace preset = solstice::preset;
 namespace setup = solstice::setup;
 namespace soundpacks = solstice::soundpacks;
 namespace ui = solstice::ui;
+
+// PRISM keeps its local source cache in LocalAppData\Solstice\prism. An unknown folder gives an empty root.
+std::filesystem::path prismCacheRoot()
+{
+    const auto local = win::knownFolder(win::KnownFolder::LocalAppData);
+    return local.status.ok ? local.path / "Solstice" / "prism" : std::filesystem::path();
+}
 
 class MainWindowBoundsConstrainer final : public juce::ComponentBoundsConstrainer
 {
@@ -880,6 +888,8 @@ private:
     editor::PresetSession& session_ { editorController_.session() };
     editor::PresetWiring& presetWiring_ { editorController_.wiring() };
     bool editorEntered_ { false };
+    // The PRISM workers stop before the shell and the editor go away.
+    app::PrismController prism_ { shell_, prismCacheRoot() };
     std::unique_ptr<juce::FileChooser> soundpackChooser_;
     // The last member, so its workers stop before the pages and panels that its results update go away.
     app::SoundpackController soundpacks_ {

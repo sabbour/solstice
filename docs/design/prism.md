@@ -296,6 +296,8 @@ Branch `ui/prism-panel`. A Claude Opus 5.5 agent builds the top bar entry, right
 
 Tests: Toggle the panel without changing the editor page. Commit clips, switch the stem with one action, compare audio, and show inline progress. Capture normal and narrow gallery states.
 
+The first playable slice connects the panel to the local WAV importer from Slice B. `PrismPanel` in `ui` shows a typed `PrismPanelModel` and sends `PrismAction` values. It has the drop target, **Open file**, the import row with **Cancel**, the error banner, the source waveform, and **RECENT SOURCES**. `PrismController` in `app` owns the cache, the job runner, and the importer. It drains results with a 33 ms timer, so the message thread never waits for a file read. On the first open it lists the newest cached source folders and reopens their records on workers. A recent row reopens the cached copy, so it needs no new import. `AppShell::setSidePanel` adds the panel at the right edge. The fixed canvas grows by the panel width, because each editor page uses measured canvas rectangles and a narrower page would break them. The panel takes the full canvas height, beside the top bar. The bottom sheet, YouTube search, clips, and the job tray come in later slices.
+
 ### Slice H: Editor markers and help
 
 Branch `ui/prism-editor-markers`. A Claude Opus 5.5 agent adds changed and pinned markers to the real controls. It connects the tooltip and Help strip to the new reason source and adds the typed focus target.

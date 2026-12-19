@@ -16,6 +16,7 @@
 #include "panels/LowerWorkspace.h"
 #include "panels/ModulationPopup.h"
 #include "panels/OnboardingView.h"
+#include "panels/PrismPanel.h"
 #include "panels/RoutingPage.h"
 #include "panels/SaveAsPanel.h"
 #include "panels/SynthPage.h"
@@ -448,6 +449,70 @@ TEST_CASE("Editor pages match the committed snapshots on the full canvas and at 
     }
 }
 
+// The local source of mock 30 after a WAV import: a decaying lead phrase and two cached sources.
+ui::PrismPanelModel prismFixture(ui::PrismImportState state)
+{
+    ui::PrismPanelModel model;
+    model.state = state;
+    model.sourceId = "a1";
+    model.sourceName = "Midnight Arpeggio.wav";
+    model.sourceDetail = "0:48, 44.1 kHz, stereo";
+    model.durationSeconds = 48.0;
+    for (int index = 0; index < 1024; ++index)
+    {
+        const auto phase = static_cast<double>(index % 128) / 128.0;
+        const auto level = static_cast<float>((0.2 + 0.7 * std::exp(-4.0 * phase)) * (0.75 + 0.25 * std::sin(index * 0.37)));
+        model.waveform.push_back({ -level * 0.9f, level });
+    }
+    model.recent = { { "a1", "Midnight Arpeggio.wav", "0:48, 44.1 kHz, stereo, cached" },
+                     { "b2", "Glass Choir demo.wav", "0:12, 48.0 kHz, mono, cached" },
+                     { "c3", "Retrowave Lead Study.wav", "2:31, 44.1 kHz, stereo, cached" } };
+    if (state == ui::PrismImportState::Importing)
+        model.activity = "Importing Night Drive stem.wav";
+    if (state == ui::PrismImportState::Failed)
+        model.error = "The local source must be a WAV file.";
+    return model;
+}
+
+TEST_CASE("The PRISM local source panel matches the committed snapshots on the full canvas and at 75%")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto update = updateSnapshots();
+    const ui::HostStatusModel readyStatus { ui::HostState::Ready, "VST3 Ready", {} };
+    const std::array<std::pair<const char*, ui::PrismImportState>, 3> states { {
+        { "prism-local-ready", ui::PrismImportState::Idle },
+        { "prism-local-importing", ui::PrismImportState::Importing },
+        { "prism-local-error", ui::PrismImportState::Failed },
+    } };
+
+    for (const auto& [suffix, scale] : canvasScales)
+    {
+        for (const auto& [name, state] : states)
+        {
+            // The import states are smaller changes, so they render only on the full canvas.
+            if (state != ui::PrismImportState::Idle && scale != 1.0)
+                continue;
+            ui::SynthPage synth;
+            gallery::editor::applySynthFixture(synth, gallery::editor::SynthState::ExpandedWavetable);
+            ui::LowerWorkspace lower;
+            ui::PrismPanel prism;
+            prism.setModel(prismFixture(state));
+            ui::AppShell shell;
+            shell.setFixedCanvas(true);
+            shell.setNavigationVisible(true);
+            shell.setHostStatus(readyStatus);
+            shell.setPrismCallback([] {});
+            shell.setSelectedTab(ui::EditorTab::Synth);
+            shell.setPage(&synth, "SYNTH", &lower);
+            shell.setSidePanel(&prism);
+            shell.setSize(juce::roundToInt((ui::tokens::canvas::width + ui::tokens::canvas::sidePanelWidth) * scale),
+                          juce::roundToInt(ui::tokens::canvas::height * scale));
+            checkSnapshot(shell, juce::String(name) + "-" + suffix, update);
+            shell.setSidePanel(nullptr);
+            shell.setPage(nullptr, {});
+        }
+    }
+}
 TEST_CASE("Lower workspace states match the committed snapshots on the full canvas and at 75%")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

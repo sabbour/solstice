@@ -582,6 +582,7 @@ TEST_CASE("The fixed top bar keeps one row at both scales with edits, a long nam
     shell.setFixedCanvas(true);
     shell.setHostStatus({ HostState::Error, "VST3 Error", "No VST3 bundle." });
     shell.setDocument({ "A preset name that is longer than the preset slot of the top bar can show", true, true });
+    shell.setPrismCallback([] {});
 
     const std::array<tokens::canvas::Bounds, 3> groups { tokens::canvas::topBarLeft, tokens::canvas::topBarCenter,
                                                         tokens::canvas::topBarRight };
@@ -614,7 +615,8 @@ TEST_CASE("The fixed top bar keeps one row at both scales with edits, a long nam
         CHECK(std::count(controls.begin(), controls.end(), &shell.selectPluginButton()) == 1);
         CHECK(std::count(controls.begin(), controls.end(), &shell.saveButton()) == 1);
         CHECK(std::count(controls.begin(), controls.end(), &shell.tabButton(EditorTab::Seaboard)) == 1);
-        CHECK(controls.size() == 21);
+        CHECK(std::count(controls.begin(), controls.end(), &shell.prismButton()) == 1);
+        CHECK(controls.size() == 22);
         for (std::size_t i = 0; i < controls.size(); ++i)
             for (auto j = i + 1; j < controls.size(); ++j)
             {
@@ -631,6 +633,34 @@ TEST_CASE("The fixed top bar keeps one row at both scales with edits, a long nam
     }
 }
 
+TEST_CASE("The PRISM panel widens the fixed canvas and keeps the editor page layout")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    Fixture fixture;
+    auto& shell = fixture.shell;
+    shell.setFixedCanvas(true);
+    CHECK_FALSE(shell.prismButton().isVisible());
+    auto presses = 0;
+    shell.setPrismCallback([&presses] { ++presses; });
+    CHECK(shell.prismButton().isVisible());
+    shell.prismButton().onClick();
+    CHECK(presses == 1);
+
+    shell.setSize(tokens::canvas::width, tokens::canvas::height);
+    const auto page = shell.pageBounds();
+    juce::Component panel;
+    shell.setSidePanel(&panel);
+    CHECK(shell.canvas().getWidth() == tokens::canvas::width + tokens::canvas::sidePanelWidth);
+    CHECK(shell.pageBounds() == page);
+    CHECK(panel.getBounds() == juce::Rectangle<int>(tokens::canvas::width, 0, tokens::canvas::sidePanelWidth, shell.canvas().getHeight()));
+    CHECK(shell.canvasScale() < 1.0);
+
+    shell.setSidePanel(nullptr);
+    CHECK(panel.getParentComponent() == nullptr);
+    CHECK(shell.canvas().getWidth() == tokens::canvas::width);
+    shell.setNavigationVisible(false);
+    CHECK_FALSE(shell.prismButton().isVisible());
+}
 TEST_CASE("The SAVE slot stays in a clean preset, so an edit moves no top bar control")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

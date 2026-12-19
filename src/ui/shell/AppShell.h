@@ -426,6 +426,24 @@ public:
      * drops each press.
      */
     void setSelectPluginCallback(std::function<void()> callback);
+    /**
+     * Sets the callback for the PRISM top bar button. With a callback, the
+     * button shows while the navigation shows in the Desktop profile. It runs
+     * one time for each press. An empty callback hides the button.
+     */
+    void setPrismCallback(std::function<void()> callback);
+    /**
+     * Shows a panel at the right edge of the canvas, or removes it with
+     * nullptr. The shell does not own the panel. The panel gets the full
+     * canvas height and tokens::canvas::sidePanelWidth. On the fixed canvas,
+     * the canvas grows by that width, so the editor pages keep their measured
+     * layout and the window scale gets smaller. The PRISM button shows the
+     * selected style while a panel shows. A focused control in a removed
+     * panel gives the focus to the PRISM button.
+     */
+    void setSidePanel(juce::Component* panel);
+    /** Returns the side panel that shows now, or nullptr. The app owns it. */
+    juce::Component* sidePanel() const noexcept { return sidePanel_.getComponent(); }
 
     /** Returns the wordmark button. It sends About. The shell owns it. */
     juce::Button& wordmarkButton() noexcept;
@@ -463,6 +481,8 @@ public:
     StatusBadge& hostBadge() noexcept { return hostBadge_; }
     /** Returns the Select VST3 button. It reads Retry in the Plugin profile. The shell owns it. */
     juce::Button& selectPluginButton() noexcept { return selectPlugin_; }
+    /** Returns the PRISM button. It shows only with a PRISM callback. The shell owns it. */
+    juce::Button& prismButton() noexcept { return prism_; }
 
     /**
      * Shows a modal panel over the whole canvas and gives it the keyboard
@@ -579,6 +599,10 @@ private:
     int canvasHeight() const noexcept;
     void layoutBanner();
     bool isCompactBar(int width) const noexcept;
+    void updatePrism();
+    int sidePanelWidth() const noexcept;
+    // The canvas area without the side panel. The top bar, the banner, the page, and the workspace use it.
+    juce::Rectangle<int> editorArea() const;
 
     SolsticeLookAndFeel lookAndFeel_;
     juce::Viewport viewport_;
@@ -610,6 +634,9 @@ private:
     ActionButton install_ { "INSTALL", ActionButton::Variant::Secondary };
     StatusBadge hostBadge_;
     ActionButton selectPlugin_ { "Select VST3", ActionButton::Variant::Secondary };
+    ActionButton prism_ { "PRISM", ActionButton::Variant::Secondary };
+    juce::Component::SafePointer<juce::Component> sidePanel_;
+    std::function<void()> prismCallback_;
     std::unique_ptr<PresetBanner> banner_;
     std::unique_ptr<BannerStatus> bannerStatus_;
     ActionButton bannerSaveAs_ { "Save As", ActionButton::Variant::Secondary };
