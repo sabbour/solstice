@@ -31,15 +31,17 @@ EditorPanelResult apply(EditorPanelState& state, const SelectSource& action)
     if (!inRange(action.source, editorSourceCount))
         return {};
 
+    const auto changed = state.source != action.source || state.lastSource != action.source;
+    state.lastSource = action.source;
     if (state.source == action.source && !action.poweredOff)
     {
         // A second click on the badge of the selected source shows the analyzer, as in Equator2.
         if (action.click == SourceClick::Badge)
             return setField(state.source, std::optional<int> {});
-        return {};
+        return { changed, {} };
     }
 
-    EditorPanelResult result { state.source != action.source, {} };
+    EditorPanelResult result { changed, {} };
     state.source = action.source;
     if (action.poweredOff)
     {
@@ -140,8 +142,9 @@ bool operator==(const FocusTarget& left, const FocusTarget& right) noexcept
 
 bool operator==(const EditorPanelState& left, const EditorPanelState& right) noexcept
 {
-    return left.page == right.page && left.source == right.source && left.envelope == right.envelope
-        && left.lfo == right.lfo && left.curve == right.curve && left.math == right.math
+    return left.page == right.page && left.source == right.source && left.lastSource == right.lastSource
+        && left.envelope == right.envelope && left.lfo == right.lfo && left.curve == right.curve
+        && left.math == right.math
         && left.activeSource == right.activeSource && left.expansion == right.expansion
         && left.effectSlot == right.effectSlot && left.overlay == right.overlay
         && left.modulationTarget == right.modulationTarget && left.modulationSource == right.modulationSource
@@ -162,7 +165,12 @@ EditorPanelResult applyPanelAction(EditorPanelState& state, const EditorPanelAct
             }
             else if constexpr (std::is_same_v<Action, ShowAnalyzer>)
             {
-                return setField(state.source, std::optional<int> {});
+                if (state.source)
+                {
+                    state.lastSource = *state.source;
+                    return setField(state.source, std::optional<int> {});
+                }
+                return setField(state.source, std::optional<int> { state.lastSource });
             }
             else if constexpr (std::is_same_v<Action, SelectCurve>)
             {

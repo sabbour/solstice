@@ -138,6 +138,7 @@ struct EditorPanelState
 {
     EditorTab page { EditorTab::Synth };
     std::optional<int> source { 0 }; // no value shows the analyzer in the SYNTH center
+    int lastSource { 0 };             // source to restore when the analyzer closes
     int envelope { 0 };
     int lfo { 0 };
     int curve { 0 };
@@ -171,7 +172,7 @@ struct SelectSource
     bool poweredOff { false };
 };
 
-/** A click on the analyzer button. */
+/** A click on the analyzer toggle. */
 struct ShowAnalyzer
 {
 };
@@ -310,12 +311,13 @@ struct EditorPanelResult
  * the selected source clears the selection and shows the analyzer. A click
  * anywhere in a powered-off row selects that source and requests
  * "Source N Enabled" on, also if the source is selected already. The
- * analyzer button clears the source selection. An envelope or LFO tab click
- * selects the tab and makes it the active source. A second click on the
- * active tab clears the active source and keeps the tab. A macro dot or an
- * expression source keeps the active source as it is. A committed ring drag
- * with an active source requests a connection. Without an active source, the
- * knob handles the drag as a value change, so the state ignores it.
+ * analyzer button toggles between the analyzer and the last selected source.
+ * It restores Source 1 if no source was selected. An envelope or LFO tab
+ * click selects the tab and makes it the active source. A second click on
+ * the active tab clears the active source and keeps the tab. A macro dot or
+ * an expression source keeps the active source as it is. A committed ring
+ * drag with an active source requests a connection. Without an active source,
+ * the knob handles the drag as a value change, so the state ignores it.
  *
  * A page change keeps every selection. If the focus is in the page, it goes
  * to the tab of the new page. An overlay keeps its opener and gives it the

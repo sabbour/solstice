@@ -1070,8 +1070,8 @@
     {
       "id": "monitor.analyzer",
       "title": "Waveform analyzer",
-      "summary": "Shows the waveform analyzer in the lower workspace.",
-      "detail": "The button is on while the analyzer shows. Select a modulation source to show its view in place of the analyzer."
+      "summary": "Shows the waveform analyzer in the center panel of SYNTH.",
+      "detail": "Click again to return to the last selected source, or Source 1 if no source was selected. Select a source to close the analyzer."
     },
     {
       "id": "master",

@@ -375,6 +375,8 @@ void SynthPage::setSelectedSource(std::optional<int> source)
 {
     if (source && (*source < 0 || *source >= static_cast<int>(sources_.size())))
         source.reset();
+    if (source)
+        lastSource_ = *source;
     if (source == selected_)
         return;
 
@@ -464,9 +466,13 @@ void SynthPage::sendPanel(const EditorPanelAction& action)
     // Without an owner of the shared state, the page applies the same rules to its own selection.
     EditorPanelState state;
     state.source = selected_;
+    state.lastSource = lastSource_;
     const auto result = applyPanelAction(state, action);
     if (result.stateChanged)
+    {
+        lastSource_ = state.lastSource;
         setSelectedSource(state.source);
+    }
     if (const auto* edit = std::get_if<SynthPageAction>(&result.request))
         send(*edit);
 }
