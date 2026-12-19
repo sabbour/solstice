@@ -94,6 +94,10 @@ To build and publish the same artifacts locally, install Inno Setup 6 and authen
 
 Use `-SkipBuild` to reuse an existing `x64-release` build. The script moves the `dev` tag and replaces the release assets. Run it from a clean tracked checkout at the latest `origin/main` commit.
 
+Release builds stamp the standalone executable with `Stable`, `Dev`, or `Local`, its full version, and its full commit. Packaging checks the executable in the staged package, including when publication uses `-SkipBuild`.
+
+The publisher keeps the Dev release as a draft while it replaces the assets. After upload, it reads the exact installer asset and verifies its commit, numeric asset ID, byte size, and SHA-256 digest. The final release record stores those values. The publisher then publishes the release.
+
 ## Prerelease versions
 
 Keep all initial work under the GitHub `0.1.0` milestone. The app and ZIP name can show sequential prerelease versions:

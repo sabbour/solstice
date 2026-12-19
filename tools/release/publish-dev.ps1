@@ -12,6 +12,8 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
+. (Join-Path $PSScriptRoot 'dev-release.ps1')
+
 Push-Location $RepositoryRoot
 try {
     $commit = & git rev-parse HEAD
@@ -36,6 +38,9 @@ try {
         -OutputDirectory $OutputDirectory `
         -RepositoryRoot $RepositoryRoot `
         -DevBuild
+    if ($LASTEXITCODE -ne 0) {
+        throw "The dev package failed with exit code $LASTEXITCODE."
+    }
 
     $remoteRefs = @(& git ls-remote origin refs/heads/main refs/tags/dev)
     if ($LASTEXITCODE -ne 0) {
@@ -70,17 +75,40 @@ try {
 
     if (-not $releaseExists) {
         & gh release create dev --target $commit --prerelease --title 'Solstice dev' `
-            --notes-file $notes @artifacts
+            --notes-file $notes --draft
     } else {
         & gh release edit dev --target $commit --prerelease --title 'Solstice dev' `
-            --notes-file $notes
-        if ($LASTEXITCODE -ne 0) {
-            throw "Cannot edit the dev release (exit code $LASTEXITCODE)."
-        }
-        & gh release upload dev @artifacts --clobber
+            --notes-file $notes --draft
     }
     if ($LASTEXITCODE -ne 0) {
-        throw "Cannot publish the dev release (exit code $LASTEXITCODE)."
+        throw "Cannot create or update the dev draft (exit code $LASTEXITCODE)."
+    }
+
+    & gh release upload dev @artifacts --clobber
+    if ($LASTEXITCODE -ne 0) {
+        throw "Cannot upload the dev release assets (exit code $LASTEXITCODE)."
+    }
+
+    $installerPath = Join-Path $OutputDirectory `
+        'Solstice-dev-windows-x64-setup.exe'
+    $installer = Get-DevInstallerRecord `
+        -Commit $commit `
+        -InstallerPath $installerPath
+    $package = Get-Content -Raw -LiteralPath (Join-Path $RepositoryRoot 'package.json') |
+        ConvertFrom-Json
+    $finalNotes = Add-FinalDevRecord `
+        -Notes (Get-Content -Raw -LiteralPath $notes) `
+        -Version ([string] $package.version) `
+        -Commit $commit `
+        -Installer $installer
+    $finalNotesPath = Join-Path $OutputDirectory `
+        'Solstice-dev-release-notes-final.md'
+    Set-Content -LiteralPath $finalNotesPath -Value $finalNotes -Encoding utf8
+
+    & gh release edit dev --target $commit --prerelease --title 'Solstice dev' `
+        --notes-file $finalNotesPath --draft=false
+    if ($LASTEXITCODE -ne 0) {
+        throw "Cannot publish the final dev release record (exit code $LASTEXITCODE)."
     }
 }
 finally {
