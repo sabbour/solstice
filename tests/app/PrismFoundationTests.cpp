@@ -4,10 +4,11 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
-#include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -47,45 +48,103 @@ void waitUntil(Predicate predicate)
     }
 }
 
+class WorkerJobState final
+{
+public:
+    struct Snapshot {
+        int active = 0;
+        int activeHeavy = 0;
+        int started = 0;
+        int startedHeavy = 0;
+    };
+
+    void run(app::PrismJobClass kind,
+             const app::PrismJobCancellation& cancellation)
+    {
+        {
+            std::lock_guard lock(changedMutex_);
+            ++snapshot_.active;
+            ++snapshot_.started;
+            if (kind == app::PrismJobClass::Heavy) {
+                ++snapshot_.activeHeavy;
+                ++snapshot_.startedHeavy;
+            }
+        }
+        changed_.notify_all();
+
+        while (! cancellation.requested())
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+
+        std::lock_guard lock(changedMutex_);
+        --snapshot_.active;
+        if (kind == app::PrismJobClass::Heavy)
+            --snapshot_.activeHeavy;
+    }
+
+    Snapshot waitForActive(int count)
+    {
+        std::unique_lock lock(changedMutex_);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        REQUIRE(changed_.wait_until(
+            lock, deadline, [&] { return snapshot_.active == count; }));
+        return snapshot_;
+    }
+
+private:
+    std::mutex changedMutex_;
+    std::condition_variable changed_;
+    Snapshot snapshot_;
+};
+
 } // namespace
 
 TEST_CASE("PRISM job runner bounds workers and heavy jobs")
 {
+    WorkerJobState jobs;
     app::PrismJobRunner runner(16);
     CHECK(runner.workerCount() == 4);
 
-    std::atomic<int> active { 0 };
-    std::atomic<int> peak { 0 };
-    std::atomic<int> heavy { 0 };
-    std::atomic<int> peakHeavy { 0 };
     std::vector<std::uint64_t> ids;
-    for (int index = 0; index < 8; ++index) {
-        const auto kind = index < 4
-            ? app::PrismJobClass::Heavy
-            : app::PrismJobClass::Normal;
-        const auto id = runner.submit(kind, [&](const app::PrismJobCancellation& cancellation) {
-            const auto now = active.fetch_add(1) + 1;
-            peak.store(std::max(peak.load(), now));
-            if (kind == app::PrismJobClass::Heavy) {
-                const auto current = heavy.fetch_add(1) + 1;
-                peakHeavy.store(std::max(peakHeavy.load(), current));
-            }
-            while (! cancellation.requested())
-                std::this_thread::sleep_for(std::chrono::milliseconds(5));
-            active.fetch_sub(1);
-            if (kind == app::PrismJobClass::Heavy)
-                heavy.fetch_sub(1);
-        });
+    const auto submit = [&](const app::PrismJobClass kind) {
+        const auto id = runner.submit(
+            kind,
+            [&, kind](const app::PrismJobCancellation& cancellation) {
+                jobs.run(kind, cancellation);
+            });
         REQUIRE(id != 0);
         ids.push_back(id);
-    }
-    waitUntil([&] { return active.load() >= 1; });
+    };
+    submit(app::PrismJobClass::Heavy);
+    submit(app::PrismJobClass::Heavy);
+    submit(app::PrismJobClass::Normal);
+    submit(app::PrismJobClass::Normal);
+    submit(app::PrismJobClass::Normal);
+
+    const auto running = jobs.waitForActive(4);
+    CHECK(running.started == 4);
+    CHECK(running.active == 4);
+    CHECK(running.activeHeavy == 1);
+    CHECK(running.startedHeavy == 1);
+
     for (const auto id : ids)
         runner.cancel(id);
-    waitUntil([&] { return active.load() == 0; });
 
-    CHECK(peak.load() <= 4);
-    CHECK(peakHeavy.load() == 1);
+    std::vector<app::PrismJobUpdate> updates;
+    waitUntil([&] {
+        const auto batch = runner.drainUpdates(32);
+        updates.insert(updates.end(), batch.begin(), batch.end());
+        const auto cancelled = std::count_if(
+            updates.begin(),
+            updates.end(),
+            [](const app::PrismJobUpdate& update) {
+                return update.status == app::PrismJobStatus::Cancelled;
+            });
+        return static_cast<std::size_t>(cancelled) == ids.size();
+    });
+
+    const auto stopped = jobs.waitForActive(0);
+    CHECK(stopped.activeHeavy == 0);
+    CHECK(stopped.startedHeavy == 1);
 }
 
 TEST_CASE("PRISM cache publishes completed entries and removes staging files")
