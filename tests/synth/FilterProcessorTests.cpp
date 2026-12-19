@@ -48,6 +48,25 @@ double response (const FilterConfig& config, double hz)
 }
 } // namespace
 
+TEST_CASE("filter cutoff coefficients ignore tiny movement and keep large changes exact")
+{
+    auto config = enabled (FilterType::LP12);
+    config.cutoffHz = 1000.0;
+    const auto render = [&] (float offset)
+    {
+        FilterProcessor filter (config, sampleRate);
+        std::array<float, 256> left {}, right {};
+        left[0] = 1.0F;
+        filter.modulateCutoff (offset);
+        filter.processBlock (left.data(), right.data(), left.size());
+        return left;
+    };
+    const auto base = render (0.0F);
+    CHECK(base == render (0.0001F));
+    CHECK(base != render (0.002F));
+    CHECK(base == render (0.0F));
+}
+
 TEST_CASE("linear filter types have the expected pass bands and slopes")
 {
     enum class Band { Low, Middle, High, Notch };

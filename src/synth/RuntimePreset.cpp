@@ -3707,6 +3707,73 @@ bool PresetProcessor::sourceActive (const std::size_t source) const noexcept
     return source < configuredSources.size() && configuredSources[source];
 }
 
+bool effectDestination (RuntimeModulationDestination destination) noexcept
+{
+    switch (destination)
+    {
+    case RuntimeModulationDestination::ChorusSpeed:
+    case RuntimeModulationDestination::ChorusMix:
+    case RuntimeModulationDestination::BigReverbMix:
+    case RuntimeModulationDestination::BigReverbDampingGain:
+    case RuntimeModulationDestination::BigReverbDecay:
+    case RuntimeModulationDestination::BigReverbDensity:
+    case RuntimeModulationDestination::CompressorAttack:
+    case RuntimeModulationDestination::CompressorRelease:
+    case RuntimeModulationDestination::CompressorThreshold:
+    case RuntimeModulationDestination::CompressorRatio:
+    case RuntimeModulationDestination::CompressorInGain:
+    case RuntimeModulationDestination::CompressorOutGain:
+    case RuntimeModulationDestination::CompressorMix:
+    case RuntimeModulationDestination::GrainDelayTime:
+    case RuntimeModulationDestination::GrainDelayDry:
+    case RuntimeModulationDestination::GrainDelayWet:
+    case RuntimeModulationDestination::GrainDelayRate:
+    case RuntimeModulationDestination::GrainDelayDensity:
+    case RuntimeModulationDestination::GrainDelayTilt:
+    case RuntimeModulationDestination::GrainDelaySpread:
+    case RuntimeModulationDestination::GrainDelayDetune:
+    case RuntimeModulationDestination::GrainDelayPitch:
+    case RuntimeModulationDestination::GrainDelayWidth:
+    case RuntimeModulationDestination::GrainDelayFeedback:
+    case RuntimeModulationDestination::UtilityGain:
+    case RuntimeModulationDestination::BitcrusherReduce:
+    case RuntimeModulationDestination::BitcrusherDrive:
+    case RuntimeModulationDestination::BitcrusherCrush:
+    case RuntimeModulationDestination::BitcrusherTone:
+    case RuntimeModulationDestination::BitcrusherMix:
+    case RuntimeModulationDestination::BitcrusherLevel:
+    case RuntimeModulationDestination::SimpleDistortionDrive:
+    case RuntimeModulationDestination::SimpleDistortionBass:
+    case RuntimeModulationDestination::SimpleDistortionTone:
+    case RuntimeModulationDestination::SimpleDistortionFuzz:
+    case RuntimeModulationDestination::SimpleDistortionBite:
+    case RuntimeModulationDestination::SimpleDistortionMix:
+    case RuntimeModulationDestination::SimpleDistortionLevel:
+    case RuntimeModulationDestination::ModelDelayInputGain:
+    case RuntimeModulationDestination::ModelDelayLowPass:
+    case RuntimeModulationDestination::ModelDelayHighPass:
+    case RuntimeModulationDestination::ModelDelaySlew:
+    case RuntimeModulationDestination::ModelDelayDrive:
+    case RuntimeModulationDestination::ModelDelayFeedback:
+    case RuntimeModulationDestination::ModelDelayCrossover:
+    case RuntimeModulationDestination::ModelDelayTone:
+    case RuntimeModulationDestination::ModelDelayWidth:
+    case RuntimeModulationDestination::ModelDelayMix:
+    case RuntimeModulationDestination::EqualizerGain2:
+    case RuntimeModulationDestination::SimpleDelayTimeLeft:
+    case RuntimeModulationDestination::SimpleDelayWetLeft:
+    case RuntimeModulationDestination::SimpleDelayFeedbackLeft:
+    case RuntimeModulationDestination::SimpleDelayTimeRight:
+    case RuntimeModulationDestination::SimpleDelayFeedbackRight:
+    case RuntimeModulationDestination::SimpleDelayWetRight:
+    case RuntimeModulationDestination::PhaserMix:
+    case RuntimeModulationDestination::FlangerMix:
+        return true;
+    default:
+        return false;
+    }
+}
+
 void PresetProcessor::releaseModulationChannel (
     const int channel, const bool allSoundOff) noexcept
 {
@@ -3965,28 +4032,24 @@ float PresetProcessor::modulationSourceValue (
     }
     case RuntimeModulationSource::Strike:
         return voice == nullptr || route.sourceTarget >= mpeCurves.strike.size()
-            ? 0.0F : evaluateModulationCurve (
-                mpeCurves.strike[route.sourceTarget], voice->strike);
+            ? 0.0F : values.strike[route.sourceTarget];
     case RuntimeModulationSource::Glide:
         if (voice == nullptr)
             return 0.0F;
         bipolar = true;
         return route.sourceTarget < mpeCurves.glide.size()
-            ? evaluateModulationCurve (mpeCurves.glide[route.sourceTarget], voice->glide)
+            ? values.glide[route.sourceTarget]
             : voice->glide;
     case RuntimeModulationSource::Slide:
         bipolar = mpeSlideRelative;
         return voice == nullptr || route.sourceTarget >= mpeCurves.slide.size()
-            ? 0.0F : evaluateModulationCurve (
-                mpeCurves.slide[route.sourceTarget], voice->slide);
+            ? 0.0F : values.slide[route.sourceTarget];
     case RuntimeModulationSource::Press:
         return voice == nullptr || route.sourceTarget >= mpeCurves.press.size()
-            ? 0.0F : evaluateModulationCurve (
-                mpeCurves.press[route.sourceTarget], voice->press);
+            ? 0.0F : values.press[route.sourceTarget];
     case RuntimeModulationSource::Lift:
         return voice == nullptr || route.sourceTarget >= mpeCurves.lift.size()
-            ? 0.0F : evaluateModulationCurve (
-                mpeCurves.lift[route.sourceTarget], voice->lift);
+            ? 0.0F : values.lift[route.sourceTarget];
     case RuntimeModulationSource::Keytracking:
         return voice == nullptr ? 0.0F
             : evaluateModulationCurve (
@@ -4053,19 +4116,32 @@ PresetProcessor::modulationFrames (
         frame.flipFlop = voice.flipFlop;
         if (! voice.active)
             continue;
-        for (std::size_t lane = 0; lane < frame.strike.size(); ++lane)
+        auto& mpe = (*mpeCache)[voiceIndex];
+        const std::array<float, 5> mpeInputs {
+            voice.strike, voice.glide, voice.slide, voice.press, voice.lift};
+        if (! mpe.valid || mpe.inputs != mpeInputs)
         {
-            frame.strike[lane] = evaluateModulationCurve (
-                mpeCurves.strike[lane], voice.strike);
-            frame.glide[lane] = evaluateModulationCurve (
-                mpeCurves.glide[lane], voice.glide);
-            frame.slide[lane] = evaluateModulationCurve (
-                mpeCurves.slide[lane], voice.slide);
-            frame.press[lane] = evaluateModulationCurve (
-                mpeCurves.press[lane], voice.press);
-            frame.lift[lane] = evaluateModulationCurve (
-                mpeCurves.lift[lane], voice.lift);
+            for (std::size_t lane = 0; lane < frame.strike.size(); ++lane)
+            {
+                mpe.values[0][lane] = evaluateModulationCurve (
+                    mpeCurves.strike[lane], voice.strike);
+                mpe.values[1][lane] = evaluateModulationCurve (
+                    mpeCurves.glide[lane], voice.glide);
+                mpe.values[2][lane] = evaluateModulationCurve (
+                    mpeCurves.slide[lane], voice.slide);
+                mpe.values[3][lane] = evaluateModulationCurve (
+                    mpeCurves.press[lane], voice.press);
+                mpe.values[4][lane] = evaluateModulationCurve (
+                    mpeCurves.lift[lane], voice.lift);
+            }
+            mpe.inputs = mpeInputs;
+            mpe.valid = true;
         }
+        frame.strike = mpe.values[0];
+        frame.glide = mpe.values[1];
+        frame.slide = mpe.values[2];
+        frame.press = mpe.values[3];
+        frame.lift = mpe.values[4];
         frame.glideTracking = voice.glide;
 
         const auto routeSum = [&] (
@@ -4482,9 +4558,12 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
       presetGain (preset.presetGain),
       mpeCurves (preset.mpeCurves),
       mpeSlideRelative (preset.mpeSlideRelative),
+      effectModulation (std::make_unique<EffectModulation[]> (effectSlotCount)),
       modulationRouteCount (preset.modulationRouteCount),
       modulationOrder (preset.modulationOrder),
-      modulationOrderCount (preset.modulationOrderCount)
+      modulationOrderCount (preset.modulationOrderCount),
+      globalRouteCache (std::make_unique<RuntimeRouteCache>()),
+      mpeCache (std::make_unique<std::array<MpeCache, mpeVoiceCount>>())
 {
     if (! std::isfinite (sampleRate) || sampleRate < 1.0 || sampleRate > 384000.0)
         sampleRate = 48000.0;
@@ -4519,7 +4598,7 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
                     outputModulation.bases.begin(), mixerGain);
     outputModulation.normalizedBases = preset.outputValues;
     outputModulation.envelope2 = preset.envelope2;
-    for (std::size_t i = 0; i < effectModulation.size(); ++i)
+    for (std::size_t i = 0; i < effectSlotCount; ++i)
     {
         const auto& slot = preset.effects.slots[i];
         if (! slot.enabled)
@@ -4587,6 +4666,9 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
     for (std::size_t route = 0; route < preset.modulationRouteCount; ++route)
     {
         const auto& modulation = preset.modulationRoutes[route];
+        if (effectDestination (modulation.destination)
+            && modulation.target < effectSlotCount)
+            effectModulation[modulation.target].routed = true;
         if (modulation.source == RuntimeModulationSource::Envelope2)
             outputModulation.usesEnvelope2 = true;
         if (modulation.source == RuntimeModulationSource::AmpEnvelope
@@ -4812,6 +4894,7 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
             config.noteModulationRoutes = modulationRoutes->data();
             config.noteModulationRouteCount = modulationRouteCount;
             config.noteModulationTarget = i;
+            config.globalRouteCache = globalRouteCache.get();
             config.normalizedRelease = preset.ampEnvelope.normalizedRelease;
             for (std::size_t lane = 0; lane < lfos.size(); ++lane)
                 config.lfoBipolar[lane] = lfos[lane].bipolar;
@@ -4938,6 +5021,8 @@ void PresetProcessor::reset() noexcept
 {
     midiTransformer.reset();
     performanceFrame = 0;
+    *globalRouteCache = {};
+    *mpeCache = {};
     for (auto& source : sources)
         source.reset();
     filterVoiceSerials = {};
@@ -4980,8 +5065,12 @@ void PresetProcessor::processBlock (
     const PerformanceSnapshot& performance) noexcept
 {
     frameCount = std::min (frameCount, StereoBlock::frames);
+    bool controlEvent = false;
     const auto processMidi = [&] (const MidiEvent& event)
     {
+        controlEvent = true;
+        if (++globalRouteCache->change == 0)
+            ++globalRouteCache->change;
         const auto annotated = annotateModulationEvent (event);
         if (annotated.type == MidiEvent::Type::Reset)
         {
@@ -5017,6 +5106,13 @@ void PresetProcessor::processBlock (
             ? std::clamp (performance.x, 0.0F, 1.0F) : 0.0F,
         std::isfinite (performance.y)
             ? std::clamp (performance.y, 0.0F, 1.0F) : 0.0F};
+    const bool performanceChanged = globalRouteCache->performance != performanceValues;
+    if (performanceChanged)
+    {
+        globalRouteCache->performance = performanceValues;
+        if (++globalRouteCache->change == 0)
+            ++globalRouteCache->change;
+    }
     if (envelope2Attack.weight != 0.0F)
         outputModulation.envelope2.attackSeconds = envelope2Attack.attackSeconds (
             outputModulation.envelope2.normalizedAttack, performanceValues[2]);
@@ -5138,6 +5234,9 @@ void PresetProcessor::processBlock (
     std::size_t eventIndex = 0;
     for (std::size_t frame = 0; frame < frameCount; ++frame)
     {
+        if (++globalRouteCache->generation == 0)
+            ++globalRouteCache->generation;
+        controlEvent = false;
         while (events != nullptr && eventIndex < eventCount && events[eventIndex].sampleOffset <= frame)
         {
             midiTransformer.input (events[eventIndex], processMidi);
@@ -5147,9 +5246,13 @@ void PresetProcessor::processBlock (
         for (auto& voice : noteModulation)
             voice.slideOriginPending = false;
         const auto noteValues = modulationFrames (performance);
-        for (std::size_t slot = 0; slot < effectModulation.size(); ++slot)
+        const auto effectControl = controlEvent || (frame == 0 && performanceChanged)
+            || (globalRouteCache->generation - 1) % 16 == 0;
+        for (std::size_t slot = 0; effectControl && slot < effectSlotCount; ++slot)
         {
             const auto& control = effectModulation[slot];
+            if (! control.routed)
+                continue;
             if (control.type == EffectType::Chorus)
             {
                 const auto speed = effectValue (

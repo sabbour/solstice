@@ -120,6 +120,8 @@ struct PerformanceSourceModulation
     float normalizedRate = 0.0F, normalizedSize = 0.0F;
 };
 
+struct RuntimeRouteCache;
+
 /**
  * One source configuration. Any thread can copy it without failure.
  * The region array must be valid for the duration of configure. The processor copies the region data.
@@ -202,6 +204,7 @@ struct SourceProcessorConfig
     const RuntimeModulationRoute* noteModulationRoutes = nullptr;
     std::size_t noteModulationRouteCount = 0;
     std::size_t noteModulationTarget = 0;
+    RuntimeRouteCache* globalRouteCache = nullptr; // Borrowed from the preset processor for audio callbacks.
     const RuntimeKeytracking* keytracking = nullptr;
     const bool* multiModBipolar = nullptr;
     std::array<bool, 4> randomiseBipolar {};
@@ -247,6 +250,25 @@ struct MpeVoiceSnapshot
     int channel = 0;
     int note = 0;
     MpeVoiceValues values;
+};
+
+/**
+ * Shared global route results. The preset processor owns it and advances it on the audio thread.
+ * Any thread can copy it. Audio access never allocates or fails.
+ */
+struct RuntimeRouteCache
+{
+    struct Entry
+    {
+        std::uint64_t generation = 0;
+        std::uint64_t frame = 0, change = 0;
+        float base = 0.0F, existing = 0.0F, result = 0.0F, previous = 0.0F;
+    };
+    std::uint64_t generation = 1;
+    std::uint64_t change = 1;
+    std::array<float, 5> performance {};
+    std::array<std::array<Entry,
+        static_cast<std::size_t> (RuntimeModulationDestination::SourceRingModAmount) + 7>, mpeVoiceCount> voices {};
 };
 
 /**

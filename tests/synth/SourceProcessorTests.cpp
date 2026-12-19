@@ -1786,6 +1786,71 @@ bool hasAudio (const std::array<float, StereoBlock::frames>& channel)
 }
 } // namespace
 
+TEST_CASE("chord control routes stay exact across block boundaries and immediate MIDI changes")
+{
+    const GeneratedAssets assets;
+    auto document = graphDocument (0x01U, "1", "0", "0", {
+        {"Filter 1 Enabled", "1"}, {"Filter 1 Type", "0"}, {"Filter 1 Cutoff", "0.4"},
+        {"LFO 1 Level", "1"}, {"LFO 1 Frequency", "0.03"}, {"LFO 1 Wave Shape", "4"},
+        {"LFO 1 Fade", "0"}, {"LFO 1 Trigger", "1"}, {"LFO 1 BPM Sync Enabled", "0"},
+        {"LFO 2 Level", "1"}, {"LFO 2 Frequency", "0.05"}, {"LFO 2 Wave Shape", "4"},
+        {"LFO 2 Fade", "0"}, {"LFO 2 Trigger", "1"}, {"LFO 2 BPM Sync Enabled", "0"}});
+    document = withRoute (*document, "LFO 1:0", "Filter 1:0", "0.2");
+    document = withRoute (*document, "Macro:0", "Filter 1:0", "0.1");
+    document = withRoute (*document, "LFO 2:0", "Source 1:3", "0.3");
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE(compiled.preset);
+
+    const std::array<MidiEvent, 6> events {{
+        {MidiEvent::Type::NoteOn, 0, 60, 100, 2},
+        {MidiEvent::Type::NoteOn, 1, 64, 100, 3},
+        {MidiEvent::Type::NoteOn, 15, 67, 100, 4},
+        {MidiEvent::Type::NoteOn, 16, 71, 100, 5},
+        {MidiEvent::Type::ControlChange, 17, 0, 0, 2, 74, 110},
+        {MidiEvent::Type::ChannelPressure, 31, 0, 0, 3, 0, 80}}};
+    const auto render = [&] (const std::size_t size)
+    {
+        PresetProcessor processor (*compiled.preset, 48000.0);
+        std::vector<float> samples;
+        std::size_t frame = 0;
+        while (frame < 2048)
+        {
+            const auto count = std::min (size, 2048 - frame);
+            std::vector<MidiEvent> blockEvents;
+            for (auto event : events)
+                if (event.sampleOffset >= frame && event.sampleOffset < frame + count)
+                {
+                    event.sampleOffset -= frame;
+                    blockEvents.push_back (event);
+                }
+            StereoBlock block;
+            processor.processBlock (block, blockEvents.data(), blockEvents.size(), count);
+            samples.insert (samples.end(), block.left.begin(), block.left.begin() + count);
+            frame += count;
+        }
+        return samples;
+    };
+    const auto reference = render (512);
+    REQUIRE(rms (reference) > 0.001);
+    CHECK(reference == render (1));
+    CHECK(reference == render (15));
+    CHECK(reference == render (16));
+    CHECK(reference == render (17));
+    CHECK(reference == render (511));
+
+    PresetProcessor processor (*compiled.preset, 48000.0);
+    StereoBlock first, repeated;
+    allocationCount = 0;
+    countAllocations = true;
+    processor.processBlock (first, events.data(), events.size());
+    countAllocations = false;
+    CHECK(allocationCount == 0);
+    processor.reset();
+    processor.processBlock (repeated, events.data(), events.size());
+    CHECK(first.left == repeated.left);
+    CHECK(first.right == repeated.right);
+}
+
 TEST_CASE("the compiler accepts every historical live connection endpoint")
 {
     GeneratedAssets assets;
@@ -4918,6 +4983,34 @@ TEST_CASE("wavetable symmetry reshapes a cycle")
     config.wavetableSymmetry = -1.0F;
     const auto shifted = render (config, note, 8, 3520.0);
     CHECK(shifted.left[4] == doctest::Approx (0.488393F));
+}
+
+TEST_CASE("cached wavetable symmetry matches the live power curve")
+{
+    const auto table = twoCycleTable();
+    SourceProcessorConfig config;
+    config.source = SourceType::WavetableAsset;
+    config.wavetable = &table;
+    config.level = 1.0F;
+    const std::vector<MidiEvent> note {{MidiEvent::Type::NoteOn, 0, 69, 127}};
+    solstice::synth::RuntimeModulationRoute route;
+    route.source = RuntimeModulationSource::Macro1;
+    route.destination = RuntimeModulationDestination::WavetableSymmetry;
+    for (const auto symmetry : {-0.755F, 0.303F})
+    {
+        config.wavetableSymmetry = symmetry;
+        config.noteModulationRoutes = nullptr;
+        config.noteModulationRouteCount = 0;
+        const auto cached = render (config, note, 4096);
+        config.noteModulationRoutes = &route;
+        config.noteModulationRouteCount = 1;
+        const auto direct = render (config, note, 4096);
+        double maximum = 0.0;
+        for (std::size_t frame = 0; frame < cached.left.size(); ++frame)
+            maximum = std::max (maximum, static_cast<double> (
+                std::abs (cached.left[frame] - direct.left[frame])));
+        CHECK(maximum < 0.00001);
+    }
 }
 
 TEST_CASE("wavetable unison detunes and spreads its oscillators deterministically")
