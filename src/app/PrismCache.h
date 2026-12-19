@@ -2,7 +2,6 @@
 
 #include <cstddef>
 #include <filesystem>
-#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -13,8 +12,7 @@ enum class PrismCacheWrite {
     Published,
     Existing,
     InvalidPath,
-    IoError,
-    Cancelled
+    IoError
 };
 
 /** The caller owns the result. Code on any worker thread can call. */
@@ -50,17 +48,6 @@ public:
      */
     [[nodiscard]] PrismCacheWriteResult publish(
         const std::filesystem::path& relativePath, std::string_view bytes);
-    /**
-     * A worker can copy one file without changing an existing entry.
-     * An expected hash rejects a staged or existing file with different bytes.
-     * The cancel callback runs before copy and publish. A cancelled copy removes
-     * its staging file.
-     */
-    [[nodiscard]] PrismCacheWriteResult publishFile(
-        const std::filesystem::path& relativePath,
-        const std::filesystem::path& source,
-        std::string_view expectedSha256 = {},
-        const std::function<bool()>& cancelled = {});
     /**
      * A worker can read a completed entry. Missing data returns found false.
      * Other read failures return error true.

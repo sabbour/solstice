@@ -129,6 +129,12 @@ TEST_CASE("PRISM rejects invalid local WAV input")
     CHECK(result.status == app::PrismLocalImportStatus::InvalidInput);
     CHECK(result.source == nullptr);
     CHECK_FALSE(result.error.empty());
+    const auto hash = solstice::win::sha256File(sourcePath);
+    REQUIRE(hash.status.ok);
+    const auto audio = cache.read(std::filesystem::path("sources")
+                                  / hash.sha256 / "audio" / "source.wav");
+    CHECK_FALSE(audio.found);
+    CHECK(cache.removeStagingFiles() == 0);
 }
 
 TEST_CASE("PRISM cancels a queued local import")
@@ -167,4 +173,8 @@ TEST_CASE("PRISM cancels a queued local import")
     const auto manifest = cache.read(
         std::filesystem::path("sources") / hash.sha256 / "source.json");
     CHECK_FALSE(manifest.found);
+    const auto audio = cache.read(std::filesystem::path("sources")
+                                  / hash.sha256 / "audio" / "source.wav");
+    CHECK_FALSE(audio.found);
+    CHECK(cache.removeStagingFiles() == 0);
 }

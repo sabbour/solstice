@@ -64,60 +64,6 @@ PrismCacheWriteResult PrismCache::publish(
     return { PrismCacheWrite::IoError, target, published.message };
 }
 
-PrismCacheWriteResult PrismCache::publishFile(
-    const std::filesystem::path& relativePath,
-    const std::filesystem::path& source,
-    std::string_view expectedSha256,
-    const std::function<bool()>& cancelled)
-{
-    if (! safeRelativePath(relativePath))
-        return { PrismCacheWrite::InvalidPath, {}, "The PRISM cache path is not relative." };
-
-    const auto target = root_ / relativePath;
-    std::error_code error;
-    std::filesystem::create_directories(target.parent_path(), error);
-    if (error)
-        return { PrismCacheWrite::IoError, target, error.message() };
-    if (cancelled && cancelled())
-        return { PrismCacheWrite::Cancelled, target, {} };
-
-    auto staged = win::copyFileToTemp(source, target);
-    if (! staged.status.ok)
-        return { PrismCacheWrite::IoError, target, staged.status.message };
-    if (! expectedSha256.empty()) {
-        const auto hash = win::sha256File(staged.path);
-        if (! hash.status.ok || hash.sha256 != expectedSha256) {
-            const auto removed = win::removeCreatedTemp(staged.path);
-            return { PrismCacheWrite::IoError, target,
-                     removed.ok
-                         ? "The copied PRISM file does not match its content hash."
-                         : removed.message };
-        }
-    }
-    if (cancelled && cancelled()) {
-        const auto removed = win::removeCreatedTemp(staged.path);
-        return { PrismCacheWrite::Cancelled, target,
-                 removed.ok ? std::string {} : removed.message };
-    }
-
-    const auto published = win::publishNewFile(staged.path, target);
-    if (published.ok)
-        return { PrismCacheWrite::Published, target, {} };
-
-    const auto removed = win::removeCreatedTemp(staged.path);
-    if (published.error == ERROR_FILE_EXISTS || published.error == ERROR_ALREADY_EXISTS) {
-        if (! expectedSha256.empty()) {
-            const auto hash = win::sha256File(target);
-            if (! hash.status.ok || hash.sha256 != expectedSha256) {
-                return { PrismCacheWrite::IoError, target,
-                         "The cached PRISM file does not match its content hash." };
-            }
-        }
-        return { PrismCacheWrite::Existing, target, removed.ok ? std::string {} : removed.message };
-    }
-    return { PrismCacheWrite::IoError, target, published.message };
-}
-
 PrismCacheReadResult PrismCache::read(
     const std::filesystem::path& relativePath) const
 {
