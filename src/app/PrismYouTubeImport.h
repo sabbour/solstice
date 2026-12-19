@@ -18,8 +18,13 @@ struct PrismYouTubeToolPin {
     std::string architecture;
     std::string sha256;
     std::string downloadUrl;
+    std::string assetName;
+    std::string assetSha256;
+    std::string checksumUrl;
     std::string license;
+    std::string licenseUrl;
     std::string sourceUrl;
+    std::string buildSourceUrl;
 };
 
 /** The caller owns all three pins. The importer never downloads or replaces them. */
@@ -27,6 +32,21 @@ struct PrismYouTubeToolPins {
     PrismYouTubeToolPin ytDlp;
     PrismYouTubeToolPin deno;
     PrismYouTubeToolPin ffmpeg;
+};
+
+/** The caller owns the terminal manifest result and its copied pins. */
+enum class PrismYouTubeToolManifestStatus {
+    Ready,
+    InvalidManifest,
+    ToolsUnverified
+};
+
+/** The caller owns the result. Worker code can inspect it on any thread. */
+struct PrismYouTubeToolManifestResult {
+    PrismYouTubeToolManifestStatus status =
+        PrismYouTubeToolManifestStatus::InvalidManifest;
+    std::string error;
+    PrismYouTubeToolPins tools;
 };
 
 /** The caller owns the selected media and gives explicit user authorization. */
@@ -53,6 +73,17 @@ struct PrismYouTubeImportResult {
     std::string error;
     std::unique_ptr<PrismLocalSource> source;
 };
+
+/**
+ * Loads and verifies three explicitly installed PRISM tools.
+ *
+ * Worker code can call this function. The caller owns the manifest and tool
+ * folder. The function performs no download or extraction and writes no file.
+ * It rejects incomplete metadata, missing files, and SHA-256 mismatches.
+ */
+[[nodiscard]] PrismYouTubeToolManifestResult loadPrismYouTubeToolManifest(
+    const std::filesystem::path& manifestPath,
+    const std::filesystem::path& installedToolsRoot);
 
 /**
  * Downloads one authorized video as WAV and imports it into the PRISM cache.

@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "tools": {
+    "ytDlp": {
+      "version": "2026.12.12",
+      "architecture": "windows-x64",
+      "fileName": "yt-dlp.exe",
+      "sha256": "4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6",
+      "downloadUrl": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp.exe",
+      "assetName": "yt-dlp.exe",
+      "assetSha256": "4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6",
+      "checksumUrl": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/SHA2-256SUMS",
+      "license": "Unlicense",
+      "licenseUrl": "https://github.com/yt-dlp/yt-dlp/blob/2026.12.12/LICENSE",
+      "sourceUrl": "https://github.com/yt-dlp/yt-dlp/tree/2026.12.12",
+      "buildSourceUrl": "https://github.com/yt-dlp/yt-dlp/tree/2026.12.12"
+    },
+    "deno": {
+      "version": "2.9.9",
+      "architecture": "windows-x64",
+      "fileName": "deno.exe",
+      "sha256": "0c4af03c7512cd49fb3133539a75d4df13359ea4dc60fbf0029c8303ec061b88",
+      "downloadUrl": "https://github.com/denoland/deno/releases/download/v2.9.9/deno-x86_64-pc-windows-msvc.zip",
+      "assetName": "deno-x86_64-pc-windows-msvc.zip",
+      "assetSha256": "efdeb5d780faba02b4af2dddaaae6b360c188f97f0e43774df56e0240b7aeade",
+      "checksumUrl": "https://github.com/denoland/deno/releases/download/v2.9.9/deno-x86_64-pc-windows-msvc.zip.sha256sum",
+      "license": "MIT",
+      "licenseUrl": "https://github.com/denoland/deno/blob/v2.9.9/LICENSE.md",
+      "sourceUrl": "https://github.com/denoland/deno/tree/v2.9.9",
+      "buildSourceUrl": "https://github.com/denoland/deno/tree/v2.9.9"
+    },
+    "ffmpeg": {
+      "version": "n8.1.4-43-gfc652537fd",
+      "architecture": "windows-x64",
+      "fileName": "ffmpeg.exe",
+      "sha256": "40c4fdddce3ed03fea2c07932ac35d0a2bfaec5d7ed6f7d4e73aa65d775938f8",
+      "downloadUrl": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-19-13-21/ffmpeg-n8.1.4-43-gfc652537fd-win64-lgpl-8.1.zip",
+      "assetName": "ffmpeg-n8.1.4-43-gfc652537fd-win64-lgpl-8.1.zip",
+      "assetSha256": "62d72bfe06a18aea6a8a2b1f9b9f00ad20ed68d8f64e66ae67fc6976d9639806",
+      "checksumUrl": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-19-13-21/checksums.sha256",
+      "license": "LGPL-3.0-or-later",
+      "licenseUrl": "https://github.com/FFmpeg/FFmpeg/blob/fc652537fd46691a7f29c9dcd2de4aaca45cec6f/COPYING.LGPLv3",
+      "sourceUrl": "https://github.com/FFmpeg/FFmpeg/tree/fc652537fd46691a7f29c9dcd2de4aaca45cec6f",
+      "buildSourceUrl": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/tree/0b392d468c422feddf541738819e53fcc5a857c4"
+    }
+  }
+}

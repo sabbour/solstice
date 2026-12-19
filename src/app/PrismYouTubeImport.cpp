@@ -3,11 +3,15 @@
 #include "SafeProcess.h"
 #include "Win.h"
 
+#include <juce_data_structures/juce_data_structures.h>
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cctype>
 #include <cstdint>
+#include <fstream>
+#include <optional>
 #include <system_error>
 #include <utility>
 
@@ -16,6 +20,7 @@ namespace {
 
 constexpr std::size_t kMaximumDisplayName = 256;
 constexpr std::size_t kMaximumProcessOutputBytes = 256 * 1024;
+constexpr std::uintmax_t kMaximumManifestBytes = 64 * 1024;
 constexpr std::uintmax_t kMaximumWavBytes = 1024ULL * 1024ULL * 1024ULL;
 constexpr auto kProcessTimeout = std::chrono::minutes(10);
 std::atomic<std::uint64_t> nextStageNumber { 0 };
@@ -69,7 +74,9 @@ bool completePin(const PrismYouTubeToolPin& pin)
         || pin.architecture != "windows-x64"
         || ! validDigest(pin.sha256)
         || pin.downloadUrl.empty() || pin.license.empty()
-        || pin.sourceUrl.empty())
+        || pin.assetName.empty() || ! validDigest(pin.assetSha256)
+        || pin.checksumUrl.empty() || pin.licenseUrl.empty()
+        || pin.sourceUrl.empty() || pin.buildSourceUrl.empty())
         return false;
 
     std::error_code error;
@@ -84,6 +91,75 @@ bool verifiedTools(const PrismYouTubeToolPins& tools)
     return completePin(tools.ytDlp)
         && completePin(tools.deno)
         && completePin(tools.ffmpeg);
+}
+
+std::optional<std::string> readManifest(
+    const std::filesystem::path& path)
+{
+    std::error_code error;
+    const auto size = std::filesystem::file_size(path, error);
+    if (error || size == 0 || size > kMaximumManifestBytes)
+        return std::nullopt;
+
+    std::ifstream stream(path, std::ios::binary);
+    if (! stream)
+        return std::nullopt;
+    std::string bytes(static_cast<std::size_t>(size), '\0');
+    stream.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    if (! stream)
+        return std::nullopt;
+    return bytes;
+}
+
+bool httpsUrl(std::string_view value)
+{
+    return value.rfind("https://", 0) == 0 && value.size() > 8;
+}
+
+std::string textProperty(const juce::var& value, const char* name)
+{
+    const auto property = value[name];
+    if (! property.isString())
+        return {};
+    return property.toString().toStdString();
+}
+
+std::optional<PrismYouTubeToolPin> parseToolPin(
+    const juce::var& tools,
+    const char* property,
+    std::string_view fileName,
+    const std::filesystem::path& installedToolsRoot)
+{
+    const auto value = tools[property];
+    if (value.getDynamicObject() == nullptr)
+        return std::nullopt;
+
+    const auto actualFileName = textProperty(value, "fileName");
+    PrismYouTubeToolPin pin {
+        installedToolsRoot / actualFileName,
+        textProperty(value, "version"),
+        textProperty(value, "architecture"),
+        textProperty(value, "sha256"),
+        textProperty(value, "downloadUrl"),
+        textProperty(value, "assetName"),
+        textProperty(value, "assetSha256"),
+        textProperty(value, "checksumUrl"),
+        textProperty(value, "license"),
+        textProperty(value, "licenseUrl"),
+        textProperty(value, "sourceUrl"),
+        textProperty(value, "buildSourceUrl")
+    };
+    if (actualFileName != fileName || pin.version.empty()
+        || pin.architecture != "windows-x64"
+        || ! validDigest(pin.sha256)
+        || ! httpsUrl(pin.downloadUrl)
+        || pin.assetName.empty() || ! validDigest(pin.assetSha256)
+        || ! httpsUrl(pin.checksumUrl)
+        || pin.license.empty() || ! httpsUrl(pin.licenseUrl)
+        || ! httpsUrl(pin.sourceUrl)
+        || ! httpsUrl(pin.buildSourceUrl))
+        return std::nullopt;
+    return pin;
 }
 
 bool validDisplayName(const std::string& value)
@@ -133,6 +209,46 @@ PrismYouTubeImportResult processFailure(win::ProcessStatus status)
 }
 
 } // namespace
+
+PrismYouTubeToolManifestResult loadPrismYouTubeToolManifest(
+    const std::filesystem::path& manifestPath,
+    const std::filesystem::path& installedToolsRoot)
+{
+    if (manifestPath.empty() || installedToolsRoot.empty())
+        return { PrismYouTubeToolManifestStatus::InvalidManifest,
+                 "The PRISM YouTube tool manifest path is invalid.", {} };
+    const auto text = readManifest(manifestPath);
+    if (! text)
+        return { PrismYouTubeToolManifestStatus::InvalidManifest,
+                 "The PRISM YouTube tool manifest cannot be read.", {} };
+
+    const auto parsed = juce::JSON::parse(
+        juce::String::fromUTF8(text->data(), static_cast<int>(text->size())));
+    if (parsed.getDynamicObject() == nullptr
+        || ! parsed["schemaVersion"].isInt()
+        || static_cast<int>(parsed["schemaVersion"]) != 1
+        || parsed["tools"].getDynamicObject() == nullptr)
+        return { PrismYouTubeToolManifestStatus::InvalidManifest,
+                 "The PRISM YouTube tool manifest format is invalid.", {} };
+
+    const auto& toolsObject = parsed["tools"];
+    const auto ytDlp = parseToolPin(
+        toolsObject, "ytDlp", "yt-dlp.exe", installedToolsRoot);
+    const auto deno = parseToolPin(
+        toolsObject, "deno", "deno.exe", installedToolsRoot);
+    const auto ffmpeg = parseToolPin(
+        toolsObject, "ffmpeg", "ffmpeg.exe", installedToolsRoot);
+    if (! ytDlp || ! deno || ! ffmpeg)
+        return { PrismYouTubeToolManifestStatus::InvalidManifest,
+                 "The PRISM YouTube tool manifest is incomplete.", {} };
+
+    PrismYouTubeToolPins tools { *ytDlp, *deno, *ffmpeg };
+    if (! verifiedTools(tools))
+        return { PrismYouTubeToolManifestStatus::ToolsUnverified,
+                 "The installed PRISM YouTube tools do not match the manifest.",
+                 {} };
+    return { PrismYouTubeToolManifestStatus::Ready, {}, std::move(tools) };
+}
 
 PrismYouTubeImportResult importPrismYouTubeWav(
     PrismCache& cache,
