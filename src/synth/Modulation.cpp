@@ -68,18 +68,27 @@ float VoiceEnvelope::next (const EnvelopeSettings& settings, double rate, bool r
                 if (elapsed < previousAttack)
                     elapsed *= static_cast<double> (settings.attackSeconds)
                         / previousAttack;
-                else
+                else if (elapsed > 0.0)
                     elapsed = elapsed - previousAttack + settings.attackSeconds;
             }
             previousAttack = settings.attackSeconds;
-            const double decayTime = elapsed - settings.attackSeconds;
+            double decayTime = elapsed - settings.attackSeconds;
+            if (decayTime > 0.0 && previousDecay > 0.0
+                && previousDecay != settings.decaySeconds)
+            {
+                decayTime *= static_cast<double> (settings.decaySeconds) / previousDecay;
+                elapsed = settings.attackSeconds + decayTime;
+            }
             double value = settings.sustainLevel;
             if (decayTime < 0.0)
                 value = elapsed / settings.attackSeconds;
             else if (decayTime < settings.decaySeconds)
+            {
                 value = 1.0 + (settings.sustainLevel - 1.0)
-                    * settings.decayCurve.progress (
-                        decayTime / settings.decaySeconds);
+                    * settings.decayCurve.progress (decayTime / settings.decaySeconds);
+            }
+            previousDecay = settings.decaySeconds;
+            previousRelease = settings.releaseSeconds;
             if (! released)
             {
                 elapsed += 1.0 / rate;
@@ -88,6 +97,9 @@ float VoiceEnvelope::next (const EnvelopeSettings& settings, double rate, bool r
             releaseStart = value;
             elapsed = 0.0;
         }
+        else if (previousRelease > 0.0 && previousRelease != settings.releaseSeconds)
+            elapsed *= static_cast<double> (settings.releaseSeconds) / previousRelease;
+        previousRelease = settings.releaseSeconds;
         if (elapsed >= settings.releaseSeconds)
             return 0.0F;
         const auto value = releaseStart
@@ -102,9 +114,19 @@ float VoiceEnvelope::next (const EnvelopeSettings& settings, double rate, bool r
         elapsed *= previousAttack > 0.0
             ? static_cast<double> (settings.attackSeconds) / previousAttack : 1.0;
     }
+    if (previousDecay > 0.0 && previousDecay != settings.decaySeconds
+        && stage == Stage::Decay)
+        elapsed *= static_cast<double> (settings.decaySeconds) / previousDecay;
+    if (previousRelease > 0.0 && previousRelease != settings.releaseSeconds
+        && stage == Stage::Release)
+        elapsed *= static_cast<double> (settings.releaseSeconds) / previousRelease;
+    if (previousPluckWidth > 0.0 && previousPluckWidth != settings.pluckWidthSeconds
+        && stage == Stage::Pluck)
+        elapsed *= static_cast<double> (settings.pluckWidthSeconds) / previousPluckWidth;
     previousAttack = settings.attackSeconds;
     previousDecay = settings.decaySeconds;
     previousRelease = settings.releaseSeconds;
+    previousPluckWidth = settings.pluckWidthSeconds;
     if (stage != Stage::Complete
         && stage != Stage::Release
         && stage != Stage::Pluck

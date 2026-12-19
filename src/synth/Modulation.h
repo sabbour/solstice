@@ -207,7 +207,15 @@ enum class RuntimeModulationDestination
     SourceRingModAmount,
     ChorusDepth,
     ChorusStereoWidth,
-    EffectRoutingFeedback
+    EffectRoutingFeedback,
+    EnvelopeAttack,
+    EnvelopeRelease,
+    EnvelopePluckLevel,
+    EnvelopePluckWidth,
+    AmpEnvelopeDecay,
+    AmpEnvelopePluckLevel,
+    AmpEnvelopePluckWidth,
+    SourceNoiseDensity
 };
 
 /** The scope of one macro route. Any thread can copy it without failure. */
@@ -238,9 +246,9 @@ struct MacroRoute
     RuntimeModulationSource source, RuntimeModulationDestination destination,
     bool sharedClock = false) noexcept;
 
-/** Number of supported destination IDs, including the last effect routing destination. */
+/** Number of supported destination IDs, including the last source destination. */
 inline constexpr std::size_t runtimeDestinationCount =
-    static_cast<std::size_t> (RuntimeModulationDestination::EffectRoutingFeedback) + 1;
+    static_cast<std::size_t> (RuntimeModulationDestination::SourceNoiseDensity) + 1;
 
 /** Identifies one fixed modulation lane for runtime dependency ordering. */
 enum class RuntimeModulationModuleKind { Envelope, Lfo, Math, MultiMod };
@@ -453,6 +461,7 @@ struct EnvelopeSettings
     bool sync = false;
     float normalizedDecay = 0.0F;
     float normalizedRelease = 0.0F;
+    float normalizedPluckWidth = 0.1F;
 };
 
 /**
@@ -492,6 +501,7 @@ private:
     double releaseStart = -1.0;
     double previousDecay = -1.0;
     double previousRelease = -1.0;
+    double previousPluckWidth = -1.0;
 };
 
 /** A copied route. The audio thread evaluates it without allocation. An empty curve adds zero. */

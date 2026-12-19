@@ -146,6 +146,7 @@ struct SourceProcessorConfig
     float normalizedAttack = 0.0F;
     float normalizedDecay = 0.0F;
     float normalizedRelease = 0.0F;
+    float normalizedPluckWidth = 0.1F;
     const DecodedWavetable* wavetable = nullptr;
     const SampleRegion* sampleRegions = nullptr;
     std::size_t sampleRegionCount = 0;
@@ -211,6 +212,8 @@ struct SourceProcessorConfig
     bool ampAttackRouted = false;
     bool ampReleaseRouted = false;
     bool ampSustainRouted = false;
+    bool ampDecayRouted = false;
+    bool ampPluckWidthRouted = false;
 
     // Control thread. Returns false if this source requires an asset and has no usable asset.
     // Reads borrowed data without allocation. It cannot fail.

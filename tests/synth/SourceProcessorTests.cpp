@@ -1801,6 +1801,30 @@ bool hasAudio (const std::array<float, StereoBlock::frames>& channel)
 {
     return std::any_of (channel.begin(), channel.end(), [] (float value) { return std::abs (value) > 0.001F; });
 }
+
+Render routeTimeline (const solstice::synth::RuntimePreset& preset,
+    std::size_t frames, const std::vector<MidiEvent>& events,
+    const PerformanceSnapshot& performance = {})
+{
+    PresetProcessor processor (preset, 48000.0);
+    Render result {std::vector<float> (frames), std::vector<float> (frames)};
+    for (std::size_t frame = 0; frame < frames; frame += StereoBlock::frames)
+    {
+        const auto count = std::min (StereoBlock::frames, frames - frame);
+        std::vector<MidiEvent> blockEvents;
+        for (auto event : events)
+            if (event.sampleOffset >= frame && event.sampleOffset < frame + count)
+            {
+                event.sampleOffset -= frame;
+                blockEvents.push_back (event);
+            }
+        StereoBlock output;
+        processor.processBlock (output, blockEvents.data(), blockEvents.size(), count, performance);
+        std::copy_n (output.left.begin(), count, result.left.begin() + frame);
+        std::copy_n (output.right.begin(), count, result.right.begin() + frame);
+    }
+    return result;
+}
 } // namespace
 
 TEST_CASE("chord control routes stay exact across block boundaries and immediate MIDI changes")
@@ -3997,7 +4021,7 @@ TEST_CASE("the compiler reports unsupported route curves and route rules")
     bytes = *graphDocument()->bytes();
     const auto close = bytes.find ("</MODMATRIX>");
     REQUIRE(close != std::string::npos);
-    bytes.insert (close, connection ("Strike 1:0", "Amp Envelope:5"));
+    bytes.insert (close, connection ("Amp Envelope:0", "Amp Envelope:0"));
     const auto invalidRoute = preset::parse (std::move (bytes));
     REQUIRE(invalidRoute.valid());
     const auto routeResult = compileRuntimePreset (*invalidRoute.document, assets);
@@ -4859,6 +4883,224 @@ TEST_CASE("the compiler plays every native Envelope 2 through 5 rule")
             CHECK(settings.sync);
             CHECK_FALSE(settings.attackCurve.linear());
         }
+}
+
+TEST_CASE("Envelope 2 through 5 apply live Attack Release Level and Pluck routes from independent sources")
+{
+    const GeneratedAssets assets;
+    const std::array<RuntimeModulationDestination, 5> destinations {
+        RuntimeModulationDestination::EnvelopeAttack, RuntimeModulationDestination::EnvelopeRelease,
+        RuntimeModulationDestination::EnvelopeLevel, RuntimeModulationDestination::EnvelopePluckLevel,
+        RuntimeModulationDestination::EnvelopePluckWidth};
+    const std::vector<MidiEvent> events {
+        {MidiEvent::Type::NoteOn, 0, 60, 127},
+        {MidiEvent::Type::NoteOff, 4096, 60, 0}};
+    for (std::size_t lane = 0; lane < 4; ++lane)
+    {
+        CAPTURE(lane);
+        const auto prefix = "Envelope " + std::to_string (lane + 2);
+        const auto base = graphDocument (0x01U, "1", "0", "0", {
+            {"Source 1 Level", "0.5"}, {"Source 1 Pan", "0"}, {"Source 1 Wavetable Symmetry", "0"},
+            {"Amp Envelope Attack", "0"}, {"Amp Envelope Release", "0.2"},
+            {(prefix + " Attack").c_str(), "0"}, {(prefix + " Decay").c_str(), "0"},
+            {(prefix + " Sustain").c_str(), "0.25"}, {(prefix + " Level").c_str(), "0.5"},
+            {(prefix + " Release").c_str(), "0.1"}, {(prefix + " Repeat Type").c_str(), "3"},
+            {(prefix + " Pluck Off Level").c_str(), "0"}, {(prefix + " Pluck Off Width").c_str(), "0.15"}});
+        const auto source = prefix + ":0";
+        for (std::size_t control = 0; control < destinations.size(); ++control)
+        {
+            CAPTURE(control);
+            const auto index = std::array<std::size_t, 5> {0, 3, 4, 5, 6}[control];
+            const auto input = lane == 0 && control == 0 ? "Macro:0"
+                : lane == 0 && control == 2 ? "Strike 2:0" : "Macro:1";
+            auto document = withRoute (*base, input, prefix + ":" + std::to_string (index), "0.5");
+            document = withRoute (*document, source, "Source 1:0");
+            const auto compiled = compileRuntimePreset (*document, assets);
+            REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+            REQUIRE(compiled.preset->modulationRouteCount == 2);
+            CHECK(compiled.preset->modulationRoutes[0].destination == destinations[control]);
+            CHECK(compiled.preset->modulationRoutes[0].target == lane);
+            CHECK(compiled.preset->noteSources->envelopeCompiled[lane]);
+            auto disabled = withRoute (*base, input, prefix + ":" + std::to_string (index), "0");
+            disabled = withRoute (*disabled, source, "Source 1:0");
+            const auto controlPreset = compileRuntimePreset (*disabled, assets);
+            REQUIRE(controlPreset.preset);
+            PerformanceSnapshot performance;
+            performance.macro1 = 1.0F;
+            performance.macro2 = 1.0F;
+            const auto changed = routeTimeline (*compiled.preset, 8192, events, performance);
+            const auto reference = routeTimeline (*controlPreset.preset, 8192, events, performance);
+            CHECK(changed.left != reference.left);
+            CHECK(changed.right != reference.right);
+            CHECK(routeTimeline (*compiled.preset, 8192, events, performance).left == changed.left);
+            PresetProcessor processor (*compiled.preset, 48000.0);
+            StereoBlock block;
+            allocationCount = 0;
+            countAllocations = true;
+            processor.processBlock (block, &graphNote, 1, StereoBlock::frames, performance);
+            countAllocations = false;
+            CHECK(allocationCount == 0);
+        }
+    }
+    for (const auto* input : {"Macro:2", "Strike 1:0", "Press 2:0", "Envelope 3:0"})
+    {
+        auto document = withRoute (*graphDocument (0x01U), input, "Envelope 2:0");
+        document = withRoute (*document, "Macro:0", "Envelope 2:4");
+        const auto compiled = compileRuntimePreset (*document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+        CHECK(compiled.preset->modulationRoutes[0].destination == RuntimeModulationDestination::EnvelopeAttack);
+        CHECK(compiled.preset->modulationRoutes[1].destination == RuntimeModulationDestination::EnvelopeLevel);
+    }
+}
+
+TEST_CASE("Amp Envelope Decay and Pluck routes change live output")
+{
+    const GeneratedAssets assets;
+    const std::vector<MidiEvent> events {
+        {MidiEvent::Type::NoteOn, 0, 60, 127},
+        {MidiEvent::Type::NoteOff, 4096, 60, 0}};
+    const auto base = graphDocument (0x01U, "1", "0", "0", {
+        {"Source 1 Pan", "0"}, {"Source 1 Wavetable Symmetry", "0"},
+        {"Amp Envelope Attack", "0"}, {"Amp Envelope Decay", "0"},
+        {"Amp Envelope Sustain", "0.25"}, {"Amp Envelope Release", "0.15"},
+        {"Amp Envelope Repeat Type", "3"}, {"Amp Envelope Pluck Off Level", "0"},
+        {"Amp Envelope Pluck Off Width", "0.1"}});
+    const std::array<RuntimeModulationDestination, 3> destinations {
+        RuntimeModulationDestination::AmpEnvelopeDecay, RuntimeModulationDestination::AmpEnvelopePluckLevel,
+        RuntimeModulationDestination::AmpEnvelopePluckWidth};
+    for (std::size_t index = 0; index < destinations.size(); ++index)
+    {
+        CAPTURE(index);
+        const auto field = std::array<std::size_t, 3> {1, 5, 6}[index];
+        const auto input = index == 0 ? "Macro:0" : "Macro:1";
+        const auto document = withRoute (
+            *base, input, "Amp Envelope:" + std::to_string (field), "0.5");
+        const auto compiled = compileRuntimePreset (*document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+        REQUIRE(compiled.preset->modulationRouteCount == 1);
+        CHECK(compiled.preset->modulationRoutes[0].destination == destinations[index]);
+        const auto disabled = withRoute (
+            *base, input, "Amp Envelope:" + std::to_string (field), "0");
+        const auto control = compileRuntimePreset (*disabled, assets);
+        REQUIRE(control.preset);
+        PerformanceSnapshot performance;
+        performance.macro1 = 1.0F;
+        performance.macro2 = 1.0F;
+        const auto changed = routeTimeline (*compiled.preset, 8192, events, performance);
+        const auto reference = routeTimeline (*control.preset, 8192, events, performance);
+        CHECK(changed.left != reference.left);
+        CHECK(changed.right != reference.right);
+        if (index == 0)
+        {
+            for (std::size_t frame = 0; frame < 2048; ++frame)
+                CHECK(std::abs (changed.left[frame]) >= std::abs (reference.left[frame]) * 0.99F);
+        }
+        else
+        {
+            for (std::size_t frame = 0; frame < 4096; ++frame)
+                CHECK(changed.left[frame] == reference.left[frame]);
+        }
+        CHECK(routeTimeline (*compiled.preset, 8192, events, performance).left == changed.left);
+        PresetProcessor processor (*compiled.preset, 48000.0);
+        StereoBlock block;
+        allocationCount = 0;
+        countAllocations = true;
+        processor.processBlock (block, &graphNote, 1, StereoBlock::frames, performance);
+        countAllocations = false;
+        CHECK(allocationCount == 0);
+    }
+    const auto all = withRoute (*graphDocument(), "Macro:0", "Amp Envelope:1");
+    const auto allCompiled = compileRuntimePreset (*all, assets);
+    REQUIRE(allCompiled.preset);
+    for (const auto& source : allCompiled.preset->sources)
+        CHECK(source.config.normalizedDecay == allCompiled.preset->ampEnvelope.normalizedDecay);
+    for (const auto* destination : {"Amp Envelope:1", "Amp Envelope:5", "Amp Envelope:6"})
+    {
+        const auto self = withRoute (*base, "Amp Envelope:0", destination);
+        CHECK_FALSE(compileRuntimePreset (*self, assets).preset);
+    }
+}
+
+TEST_CASE("Source indexes 13 and 14 modulate Noise only and 12 stays Ring Mod Amount")
+{
+    using Dest = RuntimeModulationDestination;
+    const GeneratedAssets assets;
+    const auto base = graphDocument (0x20U, "0", "0", "0", {
+        {"Source 6 Noise Type", "0"}, {"Source 6 Noise Width", "0"},
+        {"Source 6 Noise Density", "0.25"}, {"Output to FX 1 Mixer Gain", "0"},
+        {"Output to FX 2 Mixer Gain", "0"}, {"Output to Dry Mixer Gain", "1"}});
+    const std::vector<MidiEvent> events {{MidiEvent::Type::NoteOn, 0, 60, 127}};
+    for (std::size_t index = 13; index <= 14; ++index)
+    {
+        CAPTURE(index);
+        const auto destination = "Source 6:" + std::to_string (index);
+        const auto document = withRoute (*base, "Macro:0", destination);
+        const auto compiled = compileRuntimePreset (*document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+        REQUIRE(compiled.preset->modulationRouteCount == 1);
+        CHECK(compiled.preset->modulationRoutes[0].destination
+              == (index == 13 ? Dest::SourceNoiseWidth : Dest::SourceNoiseDensity));
+        const auto disabled = withRoute (*base, "Macro:0", destination, "0");
+        const auto control = compileRuntimePreset (*disabled, assets);
+        REQUIRE(control.preset);
+        PerformanceSnapshot performance;
+        performance.macro1 = 1.0F;
+        const auto changed = routeTimeline (*compiled.preset, 4096, events, performance);
+        const auto reference = routeTimeline (*control.preset, 4096, events, performance);
+        REQUIRE(rms (changed.left) > 0.0);
+        CHECK(changed.left != reference.left);
+        if (index == 13)
+        {
+            CHECK(reference.left == reference.right);
+            CHECK(changed.left != changed.right);
+        }
+        else
+        {
+            CHECK(rms (changed.left) > rms (reference.left) * 2.0);
+            CHECK(changed.left == changed.right);
+        }
+        for (const auto* nonNoise : {"Source 1", "Source 3", "Source 4"})
+        {
+            const auto wrong = withRoute (*base, "Macro:0",
+                std::string (nonNoise) + ":" + std::to_string (index));
+            const auto result = compileRuntimePreset (*wrong, assets);
+            REQUIRE_MESSAGE(result.preset, result.errorMessage (*wrong));
+            CHECK(result.preset->modulationRouteCount == 0);
+        }
+    }
+    for (const auto* destination : {"Source 1:12", "Source 6:12"})
+    {
+        const auto document = withRoute (*base, "Macro:0", destination);
+        const auto compiled = compileRuntimePreset (*document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+        REQUIRE(compiled.preset->modulationRouteCount == 1);
+        CHECK(compiled.preset->modulationRoutes[0].destination == Dest::SourceRingModAmount);
+    }
+    const auto wrong = withRoute (*base, "Macro:0", "Source 6:12");
+    const auto compiled = compileRuntimePreset (*wrong, assets);
+    REQUIRE(compiled.preset);
+    CHECK(renderGraph (*compiled.preset).left == renderGraph (*compiled.preset).right);
+}
+
+TEST_CASE("Equator 1 Noise Width imports as Source 6 index 13")
+{
+    const std::string bytes =
+        "<EQUATOR_PRESET version=\"1.12.1\" uuid=\"00000000000000000000000000000043\" tags=\"fixture\">\n"
+        "  <MODMATRIX>\n"
+        "    <CONNECTION source=\"Macro:0\" dest=\"Noise Width:0\" weight=\"1\" mapping=\"0\"/>\n"
+        "  </MODMATRIX>\n"
+        "  <PARAM id=\"NoiseEnabled\" value=\"1\"/>\n"
+        "  <PARAM id=\"NoiseDry\" value=\"1\"/>\n"
+        "</EQUATOR_PRESET>\n";
+    const auto document = preset::parse (bytes);
+    REQUIRE(preset::playable (*document.document));
+    const auto compiled = compileRuntimePreset (*document.document, Equator1Assets {});
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document.document));
+    REQUIRE(compiled.preset->modulationRouteCount == 1);
+    const auto& route = compiled.preset->modulationRoutes[0];
+    CHECK(route.destination == RuntimeModulationDestination::SourceNoiseWidth);
+    CHECK(route.target == 5);
+    CHECK(*document.document->bytes() == bytes);
 }
 
 TEST_CASE("the Amp Envelope uses measured musical divisions at the block tempo")
