@@ -10,6 +10,7 @@
 #include <optional>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -1806,6 +1807,25 @@ PlanResult planParamAdd(const PresetDocument& document, const std::string& id, s
         *indent + "<PARAM id=\"" + id + "\" value=\"" + value + "\"/>"
             + newline(*document.bytes(), insertion),
         "PARAM." + id + ".add")});
+}
+
+std::string emitInitMpe(const std::string& uuid)
+{
+    const auto parsed = parse(emitCanonical(baseline(), uuid));
+    auto document = parsed.document;
+    for (std::size_t source = 1; parsed.valid() && source <= 2; ++source)
+    {
+        auto planned = planWavetableChoice(*document, source, "sine", std::string("Sine"));
+        if (!planned.diagnostics.empty())
+            break;
+        auto applied = apply(*document, std::move(planned.plan));
+        if (!applied.valid())
+            break;
+        document = applied.document;
+        if (source == 2)
+            return *document->bytes();
+    }
+    throw std::runtime_error("The built-in init MPE preset could not be made.");
 }
 
 } // namespace solstice::preset

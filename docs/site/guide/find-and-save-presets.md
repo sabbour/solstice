@@ -48,3 +48,16 @@ Select `SAVE` to write the open preset. Select `SAVE AS` to set the name, the ty
 | Factory preset | 2.0.11 | Editable | The banner tells you that `SAVE` replaces the factory file. The banner `Save As` keeps the original and writes a copy in My presets. |
 | Older preset | 2.0.6 to 2.0.10 | Editable | Opens as format 2.0.11. A setting that the older format does not store has no value until you set it. `SAVE` writes the file in format 2.0.11. `SAVE AS` writes a 2.0.11 copy and keeps the original. |
 | Other formats | Before 2.0.6 | Play-only | Plays with read-only controls. |
+
+## Use presets from your own archive
+
+Solstice reads loose `.equatorpreset` files from your My presets folder. The default folder is `ROLI\Equator2\Presets` in your Documents folder. If Windows moves Documents, for example to OneDrive, Solstice uses the moved folder. If you selected a different folder in **ROLI Setup**, Solstice uses that folder.
+
+1. Copy the `.equatorpreset` files from your archive into the My presets folder. Put them at the top level or in the `MPE` and `Standard` subfolders.
+2. Open the preset browser and select **Refresh**. The presets show with the `User` location.
+
+To play one file without a copy, select **Open** in the app menu and select the file. Solstice keeps the file in its location. **Save** writes back to that file.
+
+A full Soundpack keeps its manifest and its folder structure. Copy the complete pack folder, unchanged, into `ROLI\Soundpacks` in your Public Documents folder.
+
+A preset does not contain its samples or wavetables. It refers to them by name or ID. If a preset uses a factory or Soundpack sample or wavetable, install the matching licensed ROLI content separately. Otherwise, Solstice shows `Asset unavailable` for that source. Solstice does not copy or import files for you.

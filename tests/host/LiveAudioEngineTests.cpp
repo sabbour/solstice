@@ -298,6 +298,40 @@ TEST_CASE("desktop engine names the rejected modulation route")
         == "Modulation route 1 (Multi-mod 1:0 to Multi-mod 1:0) is unsupported.");
 }
 
+TEST_CASE("built-in init MPE plays with empty asset roots")
+{
+    const auto canonical = solstice::preset::parse (solstice::preset::emitCanonical (
+        solstice::preset::baseline(), "00000000000000000000000000000003"));
+    REQUIRE(canonical.valid());
+    // The export uses the factory Digital wavetable, so a computer without ROLI files cannot play it.
+    CHECK_FALSE(solstice::host::compilePresetEngine (
+        *canonical.document, 48000.0, {}, {}).ok());
+
+    const auto parsed = solstice::preset::parse (
+        solstice::preset::emitInitMpe ("00000000000000000000000000000003"));
+    REQUIRE(parsed.valid());
+    REQUIRE(parsed.document->wavetableSlots().size() == 6);
+    for (const auto& slot : parsed.document->wavetableSlots())
+        CHECK(slot.id.value == "sine");
+    auto compiled = solstice::host::compilePresetEngine (
+        *parsed.document, 48000.0, {}, {});
+    INFO(compiled.error);
+    REQUIRE(compiled.ok());
+    compiled.engine->prepare (48000.0, 512);
+    float peak = 0.0F;
+    for (int block = 0; block < 20; ++block)
+    {
+        juce::AudioBuffer<float> buffer (2, 512);
+        juce::MidiBuffer midi;
+        if (block == 0)
+            midi.addEvent (juce::MidiMessage::noteOn (1, 60, 100.0F), 0);
+        compiled.engine->processBlock (buffer, midi);
+        peak = std::max (peak, buffer.getMagnitude (0, 512));
+    }
+    CHECK(std::isfinite (peak));
+    CHECK(peak > 0.01F);
+}
+
 TEST_CASE("engine handoff adopts one candidate at block entry")
 {
     int destructions = 0;

@@ -140,6 +140,8 @@ TEST_CASE("New gives the draft a new 32-hex UUID and starts unsaved")
     CHECK(session.unsaved());
     CHECK_FALSE(session.path());
     CHECK(session.source() == app::PresetSource::Draft);
+    for (const auto& slot : session.document()->wavetableSlots())
+        CHECK(slot.id.value == "sine");
 }
 
 TEST_CASE("The first Save gives a New draft its path and keeps its UUID")

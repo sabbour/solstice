@@ -1,6 +1,6 @@
 # Get started
 
-Solstice needs ROLI Studio Player 1.4.1 on Windows 10 or 11 x64. On the first launch, Solstice opens the setup page. The setup page prepares ROLI Studio Player and the preset and Soundpack folders.
+Solstice runs on Windows 10 or 11 x64. It plays and edits presets with its own engine, so you do not need ROLI software. On the first launch, Solstice opens `SYNTH` with the built-in `init MPE` preset. Play a note to hear it. ROLI Studio Player 1.4.1 is optional. If you use it, prepare it later from **ROLI Setup**.
 
 ## Install Solstice
 

@@ -608,5 +608,12 @@ const Baseline& baseline();
 /// Emits canonical preset format 2.0.11 bytes. Invalid UUID or baseline parameter index throws std::invalid_argument.
 /// The function does not retain source, and the returned string owns its bytes. Allocation exceptions propagate.
 std::string emitCanonical(const Baseline& source, const std::string& uuid);
+/// Emits the init MPE preset that Solstice opens and that New creates. It is the canonical baseline with
+/// the built-in `sine` wavetable in the Source 1 and Source 2 slots. The export uses factory wavetables
+/// there, and a computer without the Factory Library cannot play them.
+/// Pure function. Any thread can call it. An invalid UUID throws std::invalid_argument. A baseline that
+/// the slot edit cannot change throws std::runtime_error. Allocation exceptions propagate.
+/// The returned string owns its bytes.
+std::string emitInitMpe(const std::string& uuid);
 
 } // namespace solstice::preset
