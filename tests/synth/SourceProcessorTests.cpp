@@ -86,7 +86,8 @@ struct Render
     std::vector<float> right;
 };
 
-double rms (const std::vector<float>& samples)
+template<typename Samples>
+double rms (const Samples& samples)
 {
     double sum = 0.0;
     for (const auto sample : samples)
@@ -2055,12 +2056,165 @@ TEST_CASE("Equator2 dangling effect routes compile without changing their endpoi
     CHECK(accepted.preset->modulationRouteCount == 0);
     base = graphEffect (*base, 1, preset::EffectType::RoomReverb);
     const auto active = withRoute (*base, "LFO 1:0", "Effect 1:44");
-    const auto rejected = compileRuntimePreset (*active, assets);
-    CHECK_FALSE(rejected.preset);
-    REQUIRE(rejected.diagnostics.size() == 1);
-    CHECK(rejected.diagnostics[0].error == RuntimePresetError::UnsupportedRoute);
+    const auto live = compileRuntimePreset (*active, assets);
+    REQUIRE_MESSAGE(live.preset, live.errorMessage (*active));
+    REQUIRE(live.preset->modulationRouteCount == 1);
+    CHECK(live.preset->modulationRoutes[0].destination == RuntimeModulationDestination::RoomReverbDelay);
     const auto unknown = withRoute (*base, "LFO 1:0", "Effect 1:102");
     CHECK_FALSE(compileRuntimePreset (*unknown, assets).preset);
+}
+
+TEST_CASE("all remaining effect-slot indexes compile live and ignore a different slot type")
+{
+    using D = solstice::synth::RuntimeModulationDestination;
+    using Type = preset::EffectType;
+    const GeneratedAssets assets;
+    const std::array<std::pair<Type, std::vector<std::size_t>>, 9> groups {{
+        {Type::RoomReverb, {44,45,46,47}},
+        {Type::BigReverb, {48,52,53,54,55,56}},
+        {Type::Filter, {58,59,60,61,62,63,64,65,66,67,121}},
+        {Type::ModelDist, {75,76,77,78,79,80}},
+        {Type::Eq, {81,82,83,84,86,87,88,89,90,91,92,93,94,95}},
+        {Type::Flanger, {96,97,98,99,100,101}},
+        {Type::Phaser, {104,105,106,107,108}},
+        {Type::NoiseGate, {110,111,112,113,114,115,116,117}},
+        {Type::UtilityGain, {119,120}}}};
+    for (const auto& [type, indexes] : groups)
+    {
+        const auto base = graphEffect (*graphDocument (0x01U), 1, type);
+        for (const auto index : indexes)
+        {
+            CAPTURE(index);
+            const auto endpoint = "Effect 1:" + std::to_string (index);
+            const auto route = withRoute (*base, "Macro:0", endpoint, "0.5");
+            const auto compiled = compileRuntimePreset (*route, assets);
+            REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*route));
+            REQUIRE(compiled.preset->modulationRouteCount == 1);
+            const auto& runtime = compiled.preset->modulationRoutes[0];
+            CHECK(runtime.destination == solstice::synth::effectSlotDestination (index));
+            CHECK(solstice::synth::effectSlotIndex (runtime.destination) == index);
+            CHECK(runtime.target == 0);
+            CHECK(runtime.macro.scope == solstice::synth::MacroRouteScope::Global);
+            const auto wrong = graphEffect (*base, 1, type == Type::RoomReverb ? Type::BigReverb : Type::RoomReverb);
+            const auto dangling = withRoute (*wrong, "Macro:0", endpoint, "0.5");
+            const auto inactive = compileRuntimePreset (*dangling, assets);
+            REQUIRE_MESSAGE(inactive.preset, inactive.errorMessage (*dangling));
+            CHECK(inactive.preset->modulationRouteCount == 0);
+        }
+    }
+    CHECK(solstice::synth::effectSlotDestination (102) == static_cast<D> (solstice::synth::runtimeDestinationCount));
+}
+
+TEST_CASE("Ring Modulator Mixer Gain routes each bus and keeps per-voice send values")
+{
+    const GeneratedAssets assets;
+    constexpr std::array<const char*, 5> buses {"Filter 1", "Filter 2", "FX 1", "FX 2", "Dry"};
+    for (std::size_t bus = 0; bus < buses.size(); ++bus)
+    {
+        CAPTURE(bus);
+        const auto base = graphDocument (0x03U, "1", "0", "0", {
+            {"Source 1 to Filter 1 Mixer Gain", "0"}, {"Source 2 to Filter 2 Mixer Gain", "0"},
+            {"Source 1 Ring Mod Source", "1"}, {"Source 1 Ring Mod Amount", "1"},
+            {"Ring Mod to Filter 1 Mixer Gain", "0"}, {"Ring Mod to Filter 2 Mixer Gain", "0"},
+            {"Ring Mod to FX 1 Mixer Gain", "0"}, {"Ring Mod to FX 2 Mixer Gain", "0"},
+            {"Ring Mod to Dry Mixer Gain", "0"},
+            {"Input 1 to Dry Mixer Gain", "1"}, {"Input 2 to Dry Mixer Gain", "1"}});
+        const auto endpoint = "Ring Modulator Mixer Gain:" + std::to_string (bus);
+        const auto route = withRoute (*base, "Strike 1:0", endpoint);
+        const auto compiled = compileRuntimePreset (*route, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*route));
+        REQUIRE(compiled.preset->modulationRouteCount == 1);
+        CHECK(compiled.preset->modulationRoutes[0].parameter == bus);
+        const auto control = withRoute (*base, "Strike 1:0", endpoint, "0");
+        const auto quiet = compileRuntimePreset (*control, assets);
+        REQUIRE(quiet.preset);
+        const auto active = renderGraph (*compiled.preset);
+        CHECK(hasAudio (active.left));
+        CHECK(! hasAudio (renderGraph (*quiet.preset).left));
+        if (bus == 4)
+        {
+            const MidiEvent soft {MidiEvent::Type::NoteOn, 16, 60, 1};
+            const auto low = renderGraph (*compiled.preset, &soft, 1);
+            CHECK(rms (active.left) > 5.0 * rms (low.left));
+        }
+    }
+}
+
+TEST_CASE("per-note Big Reverb mix holds the last active voice through the effect release tail")
+{
+    const GeneratedAssets assets;
+    auto base = graphDocument (0x01U, "1", "0", "0", {
+        {"Source 1 to Filter 1 Mixer Gain", "0"}, {"Source 1 to FX 1 Mixer Gain", "1"},
+        {"Slide Absolute To Relative Mode Enabled", "0"}, {"Amp Envelope Release", "0"}});
+    base = graphEffect (*base, 1, preset::EffectType::BigReverb);
+    base = graphEdit (*base, "Effect 1 Big Reverb Dry / Wet", "0");
+    const auto route = withRoute (*base, "Slide 1:0", "Effect 1:57");
+    const auto compiled = compileRuntimePreset (*route, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*route));
+    const auto fixed = graphEdit (*base, "Effect 1 Big Reverb Dry / Wet", "1");
+    const auto reference = compileRuntimePreset (*fixed, assets);
+    REQUIRE(reference.preset);
+    const auto quiet = compileRuntimePreset (*base, assets);
+    REQUIRE(quiet.preset);
+    const std::vector<MidiEvent> events {
+        {MidiEvent::Type::ControlChange, 0, 0, 0, 1, 74, 127},
+        {MidiEvent::Type::NoteOn, 16, 60, 127, 1},
+        {MidiEvent::Type::NoteOff, 700, 60, 0, 1}};
+    const auto held = routeTimeline (*compiled.preset, 16000, events);
+    const auto expected = routeTimeline (*reference.preset, 16000, events);
+    const auto dry = routeTimeline (*quiet.preset, 16000, events);
+    CHECK(held.left == expected.left);
+    CHECK(held.right == expected.right);
+    double tail = 0.0;
+    for (std::size_t frame = 1500; frame < 16000; ++frame)
+        tail += std::abs (held.left[frame] - dry.left[frame]);
+    CHECK(tail > 0.01);
+
+    const std::vector<MidiEvent> chord {
+        {MidiEvent::Type::ControlChange, 0, 0, 0, 1, 74, 127},
+        {MidiEvent::Type::ControlChange, 1, 0, 0, 2, 74, 32},
+        {MidiEvent::Type::NoteOn, 16, 60, 127, 1},
+        {MidiEvent::Type::NoteOn, 16, 64, 127, 2},
+        {MidiEvent::Type::NoteOff, 700, 60, 0, 1},
+        {MidiEvent::Type::NoteOff, 900, 64, 0, 2}};
+    const auto both = routeTimeline (*compiled.preset, 16000, chord);
+    const auto reversed = std::vector<MidiEvent> {
+        {MidiEvent::Type::ControlChange, 0, 0, 0, 2, 74, 32},
+        {MidiEvent::Type::ControlChange, 1, 0, 0, 1, 74, 127},
+        chord[3], chord[2],
+        chord[4], chord[5]};
+    const auto order = routeTimeline (*compiled.preset, 16000, reversed);
+    CHECK(both.left == order.left);
+}
+
+TEST_CASE("live remaining effect controls and Ring sends allocate nothing on the audio thread")
+{
+    using Type = preset::EffectType;
+    const GeneratedAssets assets;
+    auto base = graphDocument (0x01U);
+    const std::array<std::pair<Type, std::size_t>, 9> effects {{
+        {Type::RoomReverb, 44}, {Type::BigReverb, 48}, {Type::ModelDist, 75},
+        {Type::Eq, 81}, {Type::Filter, 58}, {Type::Flanger, 96},
+        {Type::Phaser, 104}, {Type::NoiseGate, 115}, {Type::UtilityGain, 119}}};
+    for (std::size_t slot = 0; slot < effects.size(); ++slot)
+    {
+        base = graphEffect (*base, slot + 1, effects[slot].first);
+        base = withRoute (*base, "Macro:0",
+            "Effect " + std::to_string (slot + 1) + ":" + std::to_string (effects[slot].second), "0.5");
+    }
+    base = withRoute (*base, "Macro:0", "Ring Modulator Mixer Gain:4", "0.5");
+    const auto compiled = compileRuntimePreset (*base, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*base));
+    PresetProcessor processor (*compiled.preset, 48000.0);
+    StereoBlock block;
+    processor.processBlock (block, &graphNote, 1);
+    PerformanceSnapshot performance;
+    performance.macro1 = 1.0F;
+    allocationCount = 0;
+    countAllocations = true;
+    processor.processBlock (block, nullptr, 0, block.frames, performance);
+    countAllocations = false;
+    CHECK(allocationCount == 0);
 }
 
 TEST_CASE("Equator2 saved 2.0.11 fixtures compile without fixture route failures")

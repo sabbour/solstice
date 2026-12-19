@@ -229,8 +229,78 @@ enum class RuntimeModulationDestination
     LfoFade,
     MathScale,
     MathQuantise,
-    MathLag
+    MathLag,
+    RoomReverbDelay,
+    RoomReverbSize,
+    RoomReverbDamping,
+    RoomReverbMix,
+    BigReverbRoomSize,
+    BigReverbDampingFrequency,
+    BigReverbPreDelay,
+    BigReverbEarlyGain,
+    BigReverbLateGain,
+    BigReverbStereoWidth,
+    EffectFilterCutoff,
+    EffectFilterResonance,
+    EffectFilterDrive,
+    EffectFilterCombDelay,
+    EffectFilterCombMix,
+    EffectFilterCombFeedback,
+    EffectFilterWaveshaperBias,
+    EffectFilterWaveshaperLevel,
+    EffectFilterToneHpf,
+    EffectFilterToneLpf,
+    EffectFilterMix,
+    ModelDistortionDrive,
+    ModelDistortionLowCut,
+    ModelDistortionHighCut,
+    ModelDistortionInputGain,
+    ModelDistortionOutputGain,
+    ModelDistortionMix,
+    EqualizerFrequency1,
+    EqualizerGain1,
+    EqualizerQ1,
+    EqualizerFrequency2,
+    EqualizerQ2,
+    EqualizerFrequency3,
+    EqualizerGain3,
+    EqualizerQ3,
+    EqualizerFrequency4,
+    EqualizerGain4,
+    EqualizerQ4,
+    EqualizerFrequency5,
+    EqualizerGain5,
+    EqualizerQ5,
+    FlangerRate,
+    FlangerDepth,
+    FlangerPosition,
+    FlangerFeedback,
+    FlangerStereoWidth,
+    FlangerPhase,
+    PhaserPitch,
+    PhaserResonance,
+    PhaserDepth,
+    PhaserRate,
+    PhaserPhase,
+    NoiseGateAttack,
+    NoiseGateHold,
+    NoiseGateRelease,
+    NoiseGateThreshold,
+    NoiseGateHysteresis,
+    NoiseGateMix,
+    NoiseGateLowPass,
+    NoiseGateHighPass,
+    UtilityPan,
+    UtilityWidth,
+    RingModSend
 };
+
+/** Returns the destination for the remaining effect controls and their existing neighbors. */
+/** Any thread can call it without allocation or failure. An unhandled index returns runtimeDestinationCount. */
+[[nodiscard]] RuntimeModulationDestination effectSlotDestination (std::size_t index) noexcept;
+/** Returns the index for the remaining effect controls and their existing neighbors. */
+/** Any thread can call it without allocation or failure. Other destinations return 122. */
+[[nodiscard]] std::size_t effectSlotIndex (RuntimeModulationDestination destination) noexcept;
 
 /**
  * Maps a shared filter (0 or 1) and parameter (0 to 9). Other inputs return Filter1Cutoff.
@@ -281,9 +351,9 @@ struct MacroRoute
     RuntimeModulationSource source, RuntimeModulationDestination destination,
     bool sharedClock = false) noexcept;
 
-/** Number of supported destination IDs, including the last source destination. */
+/** Number of fixed route groups, including the last runtime destination. */
 inline constexpr std::size_t runtimeDestinationCount =
-    static_cast<std::size_t> (RuntimeModulationDestination::MathLag) + 1;
+    static_cast<std::size_t> (RuntimeModulationDestination::RingModSend) + 1;
 
 /** Identifies one fixed modulation lane for runtime dependency ordering. */
 enum class RuntimeModulationModuleKind { Envelope, Lfo, Math, MultiMod };

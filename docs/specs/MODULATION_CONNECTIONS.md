@@ -150,6 +150,12 @@ LFO Fade accepts live inputs and changes the fade time of its lane. Math Scale F
 
 `FX Routing Gain:0` accepts the supported modulation sources. It changes feedback live in routing modes 2 and 3. Modes 0 and 1 keep the stored value. Rack bypass also keeps the stored value.
 
+The remaining effect controls accept live routes on Model Distortion, Big Reverb, Room Reverb, all five EQ bands, Filter, Flanger, Phaser, Noise Gate and Utility Pan and Width. Each active slot keeps its own settings and history. A route to a different effect type keeps its stored destination and adds no runtime write.
+
+`Ring Modulator Mixer Gain:0–4` accepts live routes to Filter 1, Filter 2, FX 1, FX 2 and Dry. Each voice applies its own send offsets to the Ring Modulator output before it joins the buses. The stored gain supplies the base.
+
+Per-note routes to shared effects hold the last active voice value through the effect tail. A new note can replace that value. Big Reverb Dry / Wet uses the largest nonnegative Slide value among sounding voices, and holds it after release.
+
 The [note source limits](MODULATION_SOURCES.md#native-implementation-gates) also apply. Multi-mod to either Multi-mod lane fails at nonzero weight, including a self-route. A valid populated zero-weight self-route can occupy a runtime entry without a dependency. A nonzero per-note input to free Frequency fails. An inherited flag cannot repair an invalid active source rule.
 
 **Four compiled pairs lack a source read.** Both Frequency and Level on `Multi-mod 1` and `Multi-mod 2` receive zero instead of `Slide 1:0`. A curve with a nonzero first Y can give a fixed offset. Eight more paths to these destinations read raw Strike or Press instead of their Expression results. These need a curve correction, not eight more pairs.

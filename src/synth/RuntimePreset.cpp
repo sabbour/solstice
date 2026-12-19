@@ -711,6 +711,33 @@ std::array<bool, 6> activeSourceSlots (
     std::array<bool, 6> active {};
     for (std::size_t source = 0; source < active.size(); ++source)
         active[source] = hasSend (preset, source, soloActive);
+    const auto ringBus = [&preset] ()
+    {
+        for (std::size_t route = 0; route < preset.modulationRouteCount; ++route)
+        {
+            const auto& modulation = preset.modulationRoutes[route];
+            if (modulation.destination == RuntimeModulationDestination::RingModSend
+                && modulation.weight != 0.0F)
+                return true;
+        }
+        return std::any_of (preset.ringModSends.begin(), preset.ringModSends.end(),
+                            [] (float gain) { return gain > 0.0F; });
+    }();
+    if (ringBus)
+        for (std::size_t source = 0; source < active.size(); ++source)
+        {
+            const auto& config = preset.sources[source];
+            const auto amount = std::any_of (preset.modulationRoutes.begin(),
+                preset.modulationRoutes.begin() + preset.modulationRouteCount,
+                [source] (const RuntimeModulationRoute& route)
+                { return route.target == source
+                    && route.destination == RuntimeModulationDestination::SourceRingModAmount
+                    && route.weight != 0.0F; });
+            if (config.enabled && ! config.muted && (! soloActive || config.solo)
+                && config.config.ringModSource != source
+                && (config.config.ringModAmount != 0.0F || amount))
+                active[source] = true;
+        }
     bool changed;
     do
     {
@@ -895,6 +922,95 @@ std::optional<std::size_t> slotDestination (
         || slot > (prefix == "Effect " ? 12U : 6U))
         return std::nullopt;
     return slot - 1;
+}
+
+std::optional<std::pair<std::size_t, std::size_t>> effectSlotRoute (std::string_view destination) noexcept
+{
+    const auto colon = destination.rfind (':');
+    if (colon == std::string_view::npos)
+        return std::nullopt;
+    const auto slot = slotDestination (destination, destination.substr (colon), "Effect ");
+    const auto text = destination.substr (colon + 1);
+    if (! slot || text.empty() || text.size() > 3 || text.front() == '0' && text.size() > 1)
+        return std::nullopt;
+    unsigned index = 0;
+    const auto end = text.data() + text.size();
+    const auto parsed = std::from_chars (text.data(), end, index);
+    if (parsed.ec != std::errc {} || parsed.ptr != end || index > 121)
+        return std::nullopt;
+    if (index == 49 || index == 50 || index == 51 || index == 57
+        || index == 85 || index == 103 || index == 109 || index == 118)
+        return std::nullopt;
+    if (static_cast<std::size_t> (effectSlotDestination (index)) >= runtimeDestinationCount)
+        return std::nullopt;
+    return std::pair {*slot, static_cast<std::size_t> (index)};
+}
+
+bool effectSlotMatches (const EffectSlotConfig& slot, std::size_t index) noexcept
+{
+    if (index >= 44 && index <= 47) return slot.type == EffectType::RoomReverb;
+    if (index == 48 || (index >= 52 && index <= 56)) return slot.type == EffectType::BigReverb;
+    if ((index >= 58 && index <= 67) || index == 121) return slot.type == EffectType::Filter;
+    if (index >= 75 && index <= 80) return slot.type == EffectType::ModelDistortion;
+    if (index >= 81 && index <= 95) return slot.type == EffectType::Equalizer;
+    if (index >= 96 && index <= 101) return slot.type == EffectType::Flanger;
+    if (index >= 104 && index <= 108) return slot.type == EffectType::Phaser;
+    if (index >= 110 && index <= 117) return slot.type == EffectType::NoiseGate;
+    if (index == 119 || index == 120) return slot.type == EffectType::UtilityGain;
+    return false;
+}
+
+float effectSlotBase (const EffectSlotConfig& slot, std::size_t index) noexcept
+{
+    const auto& room = slot.roomReverb;
+    const auto& big = slot.bigReverb;
+    const auto& model = slot.modelDistortion;
+    const auto& flanger = slot.flanger;
+    const auto& phaser = slot.phaser;
+    const auto& gate = slot.noiseGate;
+    if (index >= 44 && index <= 47)
+        return std::array {room.delay, room.size, room.damping, room.dryWet}[index - 44];
+    if (index == 48) return big.roomSize;
+    if (index >= 52 && index <= 56)
+        return std::array {big.dampingFrequency, big.preDelay, big.earlyGain, big.lateGain,
+                           big.stereoWidth}[index - 52];
+    if (index >= 75 && index <= 80)
+        return std::array {model.drive, model.lowCut, model.highCut, model.inputGain,
+                           model.outputGain, model.dryWet}[index - 75];
+    if (index >= 81 && index <= 95)
+    {
+        const auto& band = slot.equalizer.bands[(index - 81) / 3];
+        return std::array {band.frequency, band.gain, band.q}[(index - 81) % 3];
+    }
+    if (index >= 96 && index <= 101)
+        return std::array {flanger.rate, flanger.depth, flanger.position, flanger.feedback,
+                           flanger.stereoWidth, flanger.phase}[index - 96];
+    if (index >= 104 && index <= 108)
+        return std::array {phaser.pitch, phaser.resonance, phaser.depth, phaser.rate,
+                           phaser.phaseOffset}[index - 104];
+    if (index >= 110 && index <= 117)
+        return std::array {gate.attack, gate.hold, gate.release, gate.threshold, gate.hysteresis,
+                           gate.dryWet, gate.lowPass, gate.highPass}[index - 110];
+    if (index == 119) return slot.utilityPanAngle / 1.5707963267948966F * 2.0F - 1.0F;
+    if (index == 120) return slot.utilitySide * 0.5F;
+    if (index == 121) return slot.filter.dryWet;
+    const auto& filter = slot.filter.filter;
+    const auto tone = [] (double hz) { return static_cast<float> (
+        std::pow (std::log (std::max (10.0, hz) / 10.0) / std::log (1185.93), 1.0 / 1.620145)); };
+    switch (index)
+    {
+    case 58: return static_cast<float> (std::log (filter.cutoffHz / 20.0) / std::log (750.0));
+    case 59: return static_cast<float> (filter.resonance);
+    case 60: return static_cast<float> (filter.drive);
+    case 61: return static_cast<float> ((filter.combDelaySeconds - 0.0002) / 0.0198);
+    case 62: return static_cast<float> (filter.combMix);
+    case 63: return static_cast<float> (filter.combFeedback);
+    case 64: return static_cast<float> (filter.waveshaperBias);
+    case 65: return static_cast<float> (filter.normalizedWaveshaperLevel.value_or (filter.waveshaperLevel));
+    case 66: return tone (filter.toneHighpassHz);
+    case 67: return tone (filter.toneLowpassHz);
+    default: return 0.0F;
+    }
 }
 
 struct IndexedSource
@@ -2310,10 +2426,11 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             parameters, "Source " + std::to_string (i + 1) + " Filter ");
     }
     for (std::size_t bus = 0; bus < runtime.ringModSends.size(); ++bus)
-        runtime.ringModSends[bus] = mixerGain (
-            static_cast<float> (std::clamp (number (
-                parameters, "Ring Mod to "
-                    + std::string (busNames[bus]) + " Mixer Gain"), 0.0, 1.0)));
+    {
+        runtime.ringModSendValues[bus] = static_cast<float> (std::clamp (number (
+            parameters, "Ring Mod to " + std::string (busNames[bus]) + " Mixer Gain"), 0.0, 1.0));
+        runtime.ringModSends[bus] = mixerGain (runtime.ringModSendValues[bus]);
+    }
     const auto filterRouting = number (parameters, "Filter Routing Type");
     if (filterRouting == 0.0)
         runtime.filterRouting = FilterRouting::Serial;
@@ -2585,6 +2702,16 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             connection.destination, "Source ", 6, 5);
         const auto filterSend = mixerDestination (
             connection.destination, "Filter ", 2, 3);
+        const auto ringSend = [&] () -> std::optional<std::size_t>
+        {
+            constexpr std::string_view prefix {"Ring Modulator Mixer Gain:"};
+            if (connection.destination.size() != prefix.size() + 1
+                || connection.destination.compare (0, prefix.size(), prefix) != 0
+                || connection.destination.back() < '0' || connection.destination.back() > '4')
+                return std::nullopt;
+            return static_cast<std::size_t> (connection.destination.back() - '0');
+        }();
+        const auto effectSlot = effectSlotRoute (connection.destination);
         std::optional<std::pair<std::size_t, std::size_t>> sharedFilter;
         constexpr std::array<std::string_view, 10> filterIndexes {
             ":0", ":1", ":2", ":3", ":4", ":5", ":6", ":7", ":8", ":9"};
@@ -2724,6 +2851,23 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                                : RuntimeModulationDestination::MathLag;
             target = mathSource1.value_or (mathSource2.value_or (
                 mathScale.value_or (mathQuantise.value_or (mathLag.value_or (0)))));
+        }
+        else if (routeInput && ringSend)
+        {
+            source = routeInput->kind;
+            sourceTarget = routeInput->target;
+            destination = RuntimeModulationDestination::RingModSend;
+            parameter = *ringSend;
+        }
+        else if (routeInput && effectSlot)
+        {
+            source = routeInput->kind;
+            sourceTarget = routeInput->target;
+            target = effectSlot->first;
+            parameter = effectSlot->second;
+            destination = effectSlotDestination (parameter);
+            const auto& slot = runtime.effects.slots[target];
+            baseSetting = ! slot.enabled || ! effectSlotMatches (slot, parameter);
         }
         else if (connection.source == "Amp Envelope:0" && output)
         {
@@ -3708,6 +3852,9 @@ bool PresetProcessor::sourceActive (const std::size_t source) const noexcept
 
 bool effectDestination (RuntimeModulationDestination destination) noexcept
 {
+    if (destination >= RuntimeModulationDestination::RoomReverbDelay
+        && destination <= RuntimeModulationDestination::UtilityWidth)
+        return true;
     switch (destination)
     {
     case RuntimeModulationDestination::ChorusDepth:
@@ -4019,6 +4166,8 @@ float PresetProcessor::modulationSourceValue (
     {
     case RuntimeModulationSource::AmpEnvelope:
         if (voice == nullptr || (route.destination != RuntimeModulationDestination::EffectRoutingFeedback
+            && route.destination != RuntimeModulationDestination::RingModSend
+            && ! effectDestination (route.destination)
             && route.destination != RuntimeModulationDestination::LfoFade
             && route.destination != RuntimeModulationDestination::MathScale
             && route.destination != RuntimeModulationDestination::MathQuantise
@@ -4091,7 +4240,8 @@ float PresetProcessor::modulationSourceValue (
         const auto target = route.source == RuntimeModulationSource::Lfo1
             ? std::size_t {0} : route.sourceTarget;
         bipolar = target < lfos.size() && lfos[target].bipolar;
-        if (voice == nullptr && route.destination == RuntimeModulationDestination::EffectRoutingFeedback
+        if (voice == nullptr && (route.destination == RuntimeModulationDestination::EffectRoutingFeedback
+            || effectDestination (route.destination))
             && target < lfos.size() && ! lfos[target].trigger)
         {
             const auto& config = lfos[target];
@@ -4127,7 +4277,8 @@ float PresetProcessor::modulationSourceValue (
         if (route.sourceTarget >= values.multiMod.size())
             return 0.0F;
         bipolar = multiModBipolar[route.sourceTarget];
-        if (voice == nullptr && route.destination == RuntimeModulationDestination::EffectRoutingFeedback
+        if (voice == nullptr && (route.destination == RuntimeModulationDestination::EffectRoutingFeedback
+            || effectDestination (route.destination))
             && ! multiMods[route.sourceTarget].trigger)
         {
             const auto& config = multiMods[route.sourceTarget];
@@ -4592,10 +4743,12 @@ void PresetProcessor::adoptVoicesFrom (PresetProcessor& previous) noexcept
     {
         std::swap (effects, previous.effects);
         effects->setRoutingFeedback (routingFeedbackBase);
-        lastSlide = previous.lastSlide;
     }
     else
         effects->adoptStateFrom (*previous.effects, presetIdentity == previous.presetIdentity);
+    lastSlide = previous.lastSlide;
+    effectHolds = previous.effectHolds;
+    feedbackHolds = previous.feedbackHolds;
     streams = previous.streams;
     channelSlide = previous.channelSlide;
     channelGlide = previous.channelGlide;
@@ -4623,6 +4776,7 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
       filterSendValues (preset.filterSendValues),
       filterInputGains (preset.filterInputGains),
       ringModSends (preset.ringModSends),
+      ringModSendValues (preset.ringModSendValues),
       filterRouting (preset.filterRouting),
       routingFeedbackBase (preset.effects.feedback),
       routingFeedbackEnabled (! preset.effects.bypass
@@ -4743,7 +4897,24 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
         const auto& modulation = preset.modulationRoutes[route];
         if (effectDestination (modulation.destination)
             && modulation.target < effectSlotCount)
-            effectModulation[modulation.target].routed = true;
+        {
+            auto& effect = effectModulation[modulation.target];
+            effect.routed = true;
+            if (modulation.destination >= RuntimeModulationDestination::RoomReverbDelay
+                && modulation.destination <= RuntimeModulationDestination::UtilityWidth)
+            {
+                const auto index = effectSlotIndex (modulation.destination);
+                const auto found = std::find (effect.controls.begin(),
+                    effect.controls.begin() + effect.controlCount, static_cast<std::uint8_t> (index));
+                if (found == effect.controls.begin() + effect.controlCount)
+                {
+                    effect.controls[effect.controlCount++] = static_cast<std::uint8_t> (index);
+                    effect.bases[index] = effectSlotBase (preset.effects.slots[modulation.target], index);
+                }
+            }
+        }
+        if (modulation.destination == RuntimeModulationDestination::RingModSend)
+            ringModRouted = true;
         if (modulation.destination == RuntimeModulationDestination::EffectRoutingFeedback)
             routingFeedbackRouted = true;
         if (modulation.source == RuntimeModulationSource::Envelope2)
@@ -5080,6 +5251,8 @@ void PresetProcessor::reset() noexcept
         source.reset();
     filterVoiceSerials = {};
     lastSlide = 0.0F;
+    effectHolds = {};
+    feedbackHolds = {};
     effects->reset();
     noteModulation = {};
     channelSlide.fill (detail::defaultMpeSlide);
@@ -5156,6 +5329,8 @@ void PresetProcessor::processBlock (
             processEffectsTo (std::min (event.sampleOffset, frameCount));
             filterVoiceSerials = {};
             lastSlide = 0.0F;
+            effectHolds = {};
+            feedbackHolds = {};
             for (auto& lanes : filters)
                 for (auto& lane : lanes)
                     if (lane)
@@ -5256,7 +5431,8 @@ void PresetProcessor::processBlock (
         {
             if (route.macro.active)
                 return route.macro.scope == MacroRouteScope::Global;
-            if (destination != RuntimeModulationDestination::EffectRoutingFeedback)
+            if (destination != RuntimeModulationDestination::EffectRoutingFeedback
+                && ! effectDestination (destination))
                 return false;
             return (route.source == RuntimeModulationSource::Lfo
                        && route.sourceTarget < lfos.size() && ! lfos[route.sourceTarget].trigger)
@@ -5283,11 +5459,15 @@ void PresetProcessor::processBlock (
                               : evaluateModulationRoute (route.curve, route.weight, source);
         }
         float selected = 0.0F;
+        bool found = false, slideRoute = false;
+        float slide = 0.0F, selectedSlide = -1.0F;
+        std::uint64_t selectedSerial = 0;
         for (std::size_t voice = 0; voice < values.size(); ++voice)
         {
             if (! values[voice].active)
                 continue;
             float candidate = 0.0F;
+            bool voiceSlide = false;
             for (auto position = first; position < last; ++position)
             {
                 const auto& route = (*modulationRoutes)[routeGroups.route (position)];
@@ -5298,6 +5478,13 @@ void PresetProcessor::processBlock (
                 const auto source = modulationSourceValue (
                     route, &noteModulation[voice],
                     values[voice], performance, bipolar);
+                if (route.source == RuntimeModulationSource::Slide && route.sourceTarget == 0
+                    && destination == RuntimeModulationDestination::BigReverbMix)
+                {
+                    slideRoute = true;
+                    voiceSlide = true;
+                    slide = std::max (slide, std::max (source, 0.0F));
+                }
                 const auto input = route.source == RuntimeModulationSource::Slide
                     && route.sourceTarget == 0
                     && destination == RuntimeModulationDestination::BigReverbMix
@@ -5308,8 +5495,59 @@ void PresetProcessor::processBlock (
                     : evaluateModulationRoute (
                         route.curve, route.weight, input);
             }
-            if (std::abs (candidate) > std::abs (selected))
+            const auto serial = noteModulation[voice].serial;
+            if (! found || (slideRoute && voiceSlide
+                    ? (values[voice].slide[0] > selectedSlide
+                       || (values[voice].slide[0] == selectedSlide && serial >= selectedSerial))
+                    : std::abs (candidate) > std::abs (selected)
+                       || (std::abs (candidate) == std::abs (selected) && serial >= selectedSerial)))
+            {
                 selected = candidate;
+                selectedSerial = serial;
+                if (voiceSlide) selectedSlide = values[voice].slide[0];
+                found = true;
+            }
+        }
+        if (slideRoute)
+        {
+            if (found) lastSlide = slide;
+        }
+        const auto key = static_cast<std::size_t> (destination);
+        auto& hold = destination == RuntimeModulationDestination::EffectRoutingFeedback
+            ? feedbackHolds[key] : effectHolds[target][key];
+        bool hasNoteRoute = false, hasSlideRoute = false, hasOtherNoteRoute = false;
+        for (auto position = first; position < last; ++position)
+        {
+            const auto& route = (*modulationRoutes)[routeGroups.route (position)];
+            if (route.destination == destination && route.target == target && ! globalSource (route))
+            {
+                hasNoteRoute = true;
+                if (route.source == RuntimeModulationSource::Slide && route.sourceTarget == 0
+                    && destination == RuntimeModulationDestination::BigReverbMix)
+                    hasSlideRoute = true;
+                else
+                    hasOtherNoteRoute = true;
+            }
+        }
+        if (hasNoteRoute)
+        {
+            if (found) { hold = {selected, true}; }
+            else if (hold.valid)
+            {
+                selected = hold.value;
+                if (hasSlideRoute && ! hasOtherNoteRoute)
+                {
+                    selected = 0.0F;
+                    for (auto position = first; position < last; ++position)
+                    {
+                        const auto& route = (*modulationRoutes)[routeGroups.route (position)];
+                        if (route.destination == destination && route.target == target && ! globalSource (route))
+                            selected += mpeSlideRelative
+                                ? evaluateBipolarModulationRoute (route.curve, route.weight, lastSlide)
+                                : evaluateModulationRoute (route.curve, route.weight, lastSlide);
+                    }
+                }
+            }
         }
         return limits.limit (static_cast<float> (
             static_cast<double> (base) + global + selected));
@@ -5358,7 +5596,7 @@ void PresetProcessor::processBlock (
         }
         for (std::size_t slot = 0; effectControl && slot < effectSlotCount; ++slot)
         {
-            const auto& control = effectModulation[slot];
+            auto& control = effectModulation[slot];
             if (! control.routed)
                 continue;
             if (control.type == EffectType::Chorus)
@@ -5603,6 +5841,18 @@ void PresetProcessor::processBlock (
                     lastFlangerMix[slot] = mix;
                 }
             }
+            for (std::size_t position = 0; position < control.controlCount; ++position)
+            {
+                const auto index = control.controls[position];
+                const auto value = effectValue (
+                    effectSlotDestination (index), slot, control.bases[index], noteValues);
+                if (value != control.last[index])
+                {
+                    processEffectsTo (frame);
+                    effects->setSlotControl (slot, index, value);
+                    control.last[index] = value;
+                }
+            }
         }
         std::array<VoiceMix, mpeVoiceCount> voices {};
         std::array<std::array<SourceVoiceFrame, mpeVoiceCount>, 6> sourceFrames {};
@@ -5665,8 +5915,30 @@ void PresetProcessor::processBlock (
                 const auto right = gain * carrier.right * modulator.right;
                 for (std::size_t bus = 0; bus < ringModSends.size(); ++bus)
                 {
-                    voices[voice].left[bus] += left * ringModSends[bus];
-                    voices[voice].right[bus] += right * ringModSends[bus];
+                    auto send = ringModSends[bus];
+                    if (ringModRouted)
+                    {
+                        constexpr auto destination = RuntimeModulationDestination::RingModSend;
+                        float offset = 0.0F;
+                        bool routed = false;
+                        for (auto position = routeGroups.begin (destination);
+                             position < routeGroups.end (destination); ++position)
+                        {
+                            const auto& route = (*modulationRoutes)[routeGroups.route (position)];
+                            if (route.destination != destination || route.parameter != bus)
+                                continue;
+                            routed = true;
+                            bool bipolar = false;
+                            const auto value = modulationSourceValue (
+                                route, &noteModulation[voice], noteValues[voice], performance, bipolar);
+                            offset += bipolar ? evaluateBipolarModulationRoute (route.curve, route.weight, value)
+                                              : evaluateModulationRoute (route.curve, route.weight, value);
+                        }
+                        if (routed)
+                            send = mixerGain (std::clamp (ringModSendValues[bus] + offset, 0.0F, 1.0F));
+                    }
+                    voices[voice].left[bus] += left * send;
+                    voices[voice].right[bus] += right * send;
                 }
             }
         }

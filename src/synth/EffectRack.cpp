@@ -340,7 +340,7 @@ struct SimpleDistortionState
 
 struct EqualizerState
 {
-    EqualizerState (const EqualizerConfig& config, double sampleRate)
+    EqualizerState (const EqualizerConfig& config, double sampleRate) : rate (sampleRate)
     {
         for (std::size_t band = 0; band < bands.size(); ++band)
         {
@@ -349,6 +349,7 @@ struct EqualizerState
             const double q = 0.1 + 9.9 * unit (source.q, 0.2);
             const double gainDb = 24.0 * std::clamp (
                 static_cast<double> (source.gain), -1.0, 1.0);
+            gains[band] = gainDb / 24.0;
             bands[band] = detail::Biquad (
                 detail::BiquadResponse::Peaking,
                 detail::frequencyAngle (
@@ -366,11 +367,29 @@ struct EqualizerState
     {
         if (band >= bands.size())
             return;
+        gains[band] = std::clamp (static_cast<double> (gain), -1.0, 1.0);
         bands[band] = detail::Biquad (
             detail::BiquadResponse::Peaking,
             angles[band], qs[band],
-            24.0 * std::clamp (
-                static_cast<double> (gain), -1.0, 1.0));
+            24.0 * gains[band]);
+    }
+
+    void setBand (std::size_t band, std::size_t control, float value) noexcept
+    {
+        if (band >= bands.size())
+            return;
+        if (control == 1)
+        {
+            setGain (band, value);
+            return;
+        }
+        if (control == 0)
+            angles[band] = detail::frequencyAngle (
+                frequency (unit (value, (band + 1.0) / 6.0)), rate);
+        else
+            qs[band] = 0.1 + 9.9 * unit (value, 0.2);
+        bands[band] = detail::Biquad (
+            detail::BiquadResponse::Peaking, angles[band], qs[band], 24.0 * gains[band]);
     }
 
     float process (float input, std::size_t channel) noexcept
@@ -384,7 +403,8 @@ struct EqualizerState
     void reset() noexcept { histories = {}; }
 
     std::array<detail::Biquad, 5> bands {};
-    std::array<double, 5> angles {}, qs {};
+    std::array<double, 5> angles {}, qs {}, gains {};
+    double rate = 48000.0;
     std::array<std::array<detail::Biquad::History, 5>, 2> histories {};
 };
 
@@ -550,6 +570,21 @@ struct PhaserState
         dryWet = unit (mix, 0.5);
     }
 
+    void setControl (std::size_t index, float value) noexcept
+    {
+        switch (index)
+        {
+        case 104: pitch = unit (value, 0.56632334); break;
+        case 105: resonance = unit (value, 0.3); break;
+        case 106: depth = unit (value, 0.52083331); break;
+        case 107: rate = unit (value, 0.36); break;
+        case 108: phaseOffset = twoPi * unit (value, 0.0); break;
+        default: return;
+        }
+        if (index == 104 || index == 106 || index == 108)
+            updateCoefficients();
+    }
+
     static constexpr double twoPi = 6.28318530717958647692;
     static constexpr std::array<std::size_t, 4> stageCounts {4, 6, 8, 12};
 
@@ -631,7 +666,8 @@ private:
 struct NoiseGateState
 {
     NoiseGateState (const NoiseGateConfig& config, double sampleRate)
-        : attack (pole (unit (config.attack, 0.045), sampleRate)),
+        : rate (sampleRate),
+          attack (pole (unit (config.attack, 0.045), sampleRate)),
           release (pole (unit (config.release, 0.315), sampleRate)),
           opening (std::pow (10.0, 3.0 * (unit (config.threshold, 0.5) - 1.0))),
           closing (opening * std::pow (
@@ -641,6 +677,8 @@ struct NoiseGateState
           highPass (filterPole (unit (config.highPass, 0.0), sampleRate)),
           hold (roundNearestEven (sampleRate * time (unit (config.hold, 0.0))))
     {
+        threshold = unit (config.threshold, 0.5);
+        hysteresis = unit (config.hysteresis, 0.0);
     }
 
     void process (float& left, float& right) noexcept
@@ -678,6 +716,27 @@ struct NoiseGateState
         counter = -1;
     }
 
+    void setControl (std::size_t index, float value) noexcept
+    {
+        switch (index)
+        {
+        case 110: attack = pole (unit (value, 0.045), rate); break;
+        case 111: hold = roundNearestEven (rate * time (unit (value, 0.0))); break;
+        case 112: release = pole (unit (value, 0.315), rate); break;
+        case 113:
+        case 114:
+            if (index == 113) threshold = unit (value, 0.5);
+            else hysteresis = unit (value, 0.0);
+            opening = std::pow (10.0, 3.0 * (threshold - 1.0));
+            closing = opening * std::pow (10.0, 0.6 * (hysteresis - 1.0));
+            break;
+        case 115: dryWet = unit (value, 0.5); break;
+        case 116: lowPass = filterPole (unit (value, 1.0), rate); break;
+        case 117: highPass = filterPole (unit (value, 0.0), rate); break;
+        default: break;
+        }
+    }
+
     static double time (double value) noexcept
     {
         return 0.0001 + 4.9999 * value * value;
@@ -707,7 +766,8 @@ struct NoiseGateState
             std::fmod (lower, 2.0) == 0.0 ? lower : upper);
     }
 
-    double attack, release, opening, closing, dryWet, lowPass, highPass;
+    double rate, attack, release, opening, closing, dryWet, lowPass, highPass;
+    double threshold = 0.5, hysteresis = 0.0;
     std::int64_t hold;
     std::array<double, 2> low {}, high {};
     double peak = 0.0, gain = 0.0;
@@ -783,6 +843,22 @@ struct ModelDistortionState
     }
 
     void setMix (float value) noexcept { dryWet = unit (value, 1.0); }
+
+    void setControl (std::size_t index, float value) noexcept
+    {
+        switch (index)
+        {
+        case 75: driveControl = unit (value, 0.2); break;
+        case 76: lowPass.setCutoffFrequencyHz (static_cast<float> (
+            20.0 + 21980.0 * std::pow (unit (value, 1.0), 4.0))); break;
+        case 77: highPass.setCutoffFrequencyHz (static_cast<float> (
+            20.0 + 21980.0 * std::pow (unit (value, 0.0), 4.0))); break;
+        case 78: inputTarget = gainValue (unit (value, 0.3)); break;
+        case 79: outputTarget = gainValue (unit (value, 0.9)); break;
+        case 80: setMix (value); break;
+        default: break;
+        }
+    }
 
 private:
     void processChunk (float* left, float* right, std::size_t frames) noexcept
@@ -1740,6 +1816,30 @@ struct FlangerState
         mix = static_cast<float> (unit (value, 0.5));
     }
 
+    void setControl (std::size_t index, float value) noexcept
+    {
+        switch (index)
+        {
+        case 96:
+        {
+            const auto hz = 0.1F * std::pow (50.0F, static_cast<float> (unit (value, 0.41)));
+            phaseIncrement = std::clamp (hz / sampleRate, 0.0F, 1.0F);
+            delaySlew = std::min (1.0F, 8.0F * phaseIncrement);
+            break;
+        }
+        case 97: delaySpan = maximumDelay * static_cast<float> (unit (value, 0.25)); break;
+        case 98: baseDelay = std::min (maximumDelay, sampleRate * 0.01F
+            * static_cast<float> (unit (value, 0.3))); break;
+        case 99:
+            feedback = std::sqrt (static_cast<float> (unit (value, 0.65)));
+            inputGain = std::sqrt (1.0F - 0.95F * feedback);
+            break;
+        case 100: cross = 0.5F - 0.5F * static_cast<float> (unit (value, 1.0)); break;
+        case 101: phaseOffset = static_cast<float> (unit (value, 0.0)); break;
+        default: break;
+        }
+    }
+
 private:
     [[nodiscard]] float wave (float phaseValue) const noexcept
     {
@@ -2097,11 +2197,16 @@ struct ReverbDelayLine
     {
         if (delay == 0)
             return input;
-        const auto output = data[index];
+        const auto output = data[(index + data.size() - delay) % data.size()];
         data[index] = input;
         if (++index >= data.size())
             index = 0;
         return output;
+    }
+
+    void setDelay (std::size_t frames) noexcept
+    {
+        delay = std::min (frames, data.size());
     }
 
     float tap (std::size_t offset) const noexcept
@@ -2178,9 +2283,12 @@ struct RoomReverbState
     RoomReverbState (double sampleRate, double roomSize, double damping,
                      double dryWet, double delaySeconds)
         : dryWet (unit (dryWet, 0.25)),
-          preDelayLeft (delaySize (delaySeconds, sampleRate) + 1),
-          preDelayRight (delaySize (delaySeconds, sampleRate) + 1)
+          rate (sampleRate),
+          preDelayLeft (delaySize (0.1, sampleRate) + 1),
+          preDelayRight (delaySize (0.1, sampleRate) + 1)
     {
+        preDelayLeft.setDelay (delaySize (delaySeconds, sampleRate) + 1);
+        preDelayRight.setDelay (delaySize (delaySeconds, sampleRate) + 1);
         constexpr std::array<double, 8> combBases {
             1116.0, 1188.0, 1277.0, 1356.0,
             1422.0, 1491.0, 1557.0, 1617.0
@@ -2248,13 +2356,33 @@ struct RoomReverbState
                 allpass->reset();
     }
 
+    void setControl (std::size_t index, float value) noexcept
+    {
+        if (index == 44)
+        {
+            const auto frames = delaySize (0.1 * unit (value, 0.15), rate) + 1;
+            preDelayLeft.setDelay (frames);
+            preDelayRight.setDelay (frames);
+        }
+        else if (index == 45 || index == 46)
+        {
+            const auto next = unit (value, index == 45 ? 0.1 : 0.7);
+            for (auto& channel : combs)
+                for (auto& comb : channel)
+                    if (index == 45) comb->feedbackGain = 0.7 + 0.28 * next;
+                    else comb->dampingGain = 0.4 * next;
+        }
+        else if (index == 47)
+            dryWet = unit (value, 0.25);
+    }
+
     static std::size_t delaySize (double seconds, double sampleRate) noexcept
     {
         return static_cast<std::size_t> (std::max (
             0.0, std::clamp (seconds, 0.0, 1.0) * sampleRate));
     }
 
-    double dryWet;
+    double dryWet, rate;
     ReverbDelayLine preDelayLeft, preDelayRight;
     std::array<std::array<std::unique_ptr<DampedComb>, 8>, 2> combs {};
     std::array<std::array<std::unique_ptr<Allpass>, 4>, 2> allpasses {};
@@ -2264,12 +2392,12 @@ struct ReverbDiffuser
 {
     static constexpr int interval = 512;
 
-    void prepare (float frames, float phaseStep)
+    void prepare (float frames, float phaseStep, float maximumFrames)
     {
         length = std::max (2.0F, frames);
         step = phaseStep;
         std::size_t capacity = 4;
-        while (capacity < static_cast<std::size_t> (1.6F * length) + 2)
+        while (capacity < static_cast<std::size_t> (1.6F * maximumFrames) + 2)
             capacity *= 2;
         history.resize (capacity);
         for (int i = 0; i < interval; ++i)
@@ -2277,6 +2405,12 @@ struct ReverbDiffuser
         initialPhase = phase;
         updateTargets();
         delays = targets;
+    }
+
+    void setLength (float frames) noexcept
+    {
+        length = std::max (2.0F, frames);
+        updateTargets();
     }
 
     void advance() noexcept
@@ -2351,11 +2485,37 @@ struct BigReverbState
           decay (unit (config.decay, 0.7)),
           reflectionDecay (decay),
           baseLateGain (unit (config.lateGain, 0.75)),
+          sampleRate (rate),
+          room (unit (config.roomSize, 0.5)),
+          preDelay (unit (config.preDelay, 0.33)),
+          dampingGain (unit (config.dampingGain, 0.8)),
           diffusion (static_cast<float> (0.3 + 0.4 * unit (config.density, 0.14))),
           earlyLeft (static_cast<std::size_t> ((0.12 + 486.4 / 882.0) * rate) + 1),
           earlyRight (earlyLeft.delay),
           lowShelf (detail::BiquadResponse::LowShelf,
                     detail::frequencyAngle (30.0, rate), butterworth, -2.0)
+    {
+        setReflections();
+        const auto damping = unit (config.dampingFrequency, 0.78);
+        dampingAngle = detail::frequencyAngle (
+            500.0 + 19500.0 * damping * damping, rate);
+        highShelf = detail::Biquad (
+            detail::BiquadResponse::HighShelf, dampingAngle, butterworth, -24.0 + 22.0 * dampingGain);
+        const auto scale = 0.5 * (1.0 + diffusion * diffusion);
+        lateGain = baseLateGain * scale * scale;
+        constexpr std::array<float, 4> lengths {5.5F, 8.0F, 6.0F, 7.5F};
+        constexpr std::array<float, 4> ratesHz {0.9F, 0.90059114F, 0.92497855F, 1.00598563F};
+        for (std::size_t i = 0; i < stages.size(); ++i)
+            stages[i].prepare (roomLength() * lengths[i], ratesHz[i] * static_cast<float> (1.0 / rate),
+                               300.0F * lengths[i] * static_cast<float> (rate / 44100.0));
+    }
+
+    float roomLength() const noexcept
+    {
+        return static_cast<float> (30.0 + 270.0 * room) * static_cast<float> (sampleRate / 44100.0);
+    }
+
+    void setReflections() noexcept
     {
         // The two taps in each pair share a gain based on the left travel time.
         constexpr std::array<double, 16> distances {
@@ -2364,33 +2524,15 @@ struct BigReverbState
         constexpr std::array<int, 16> offsets {
             16, -16, 16, -16, 16, 16, -16, 16, 16, -16, 16, -16, 16, -16, -16, -16
         };
-        const auto room = unit (config.roomSize, 0.5);
-        const auto preDelay = unit (config.preDelay, 0.33);
         const auto start = 0.0001 + 0.1199 * preDelay * preDelay;
         const auto travel = (0.05 + 0.95 * room) / 882.0;
         for (std::size_t i = 0; i < reflections.size(); ++i)
         {
             const auto time = start + distances[i] * travel;
-            reflections[i] = {static_cast<std::size_t> (time * rate),
-                              static_cast<std::size_t> ((time + offsets[i] * travel) * rate),
+            reflections[i] = {static_cast<std::size_t> (time * sampleRate),
+                              static_cast<std::size_t> ((time + offsets[i] * travel) * sampleRate),
                               (1.0 + decay - time) / 48.0};
         }
-
-        const auto damping = unit (config.dampingFrequency, 0.78);
-        dampingAngle = detail::frequencyAngle (
-            500.0 + 19500.0 * damping * damping, rate);
-        highShelf = detail::Biquad (
-            detail::BiquadResponse::HighShelf,
-            dampingAngle,
-            butterworth, -24.0 + 22.0 * unit (config.dampingGain, 0.8));
-        const auto scale = 0.5 * (1.0 + diffusion * diffusion);
-        lateGain = baseLateGain * scale * scale;
-        constexpr std::array<float, 4> lengths {5.5F, 8.0F, 6.0F, 7.5F};
-        constexpr std::array<float, 4> ratesHz {0.9F, 0.90059114F, 0.92497855F, 1.00598563F};
-        const auto size = static_cast<float> (30.0 + 270.0 * room);
-        for (std::size_t i = 0; i < stages.size(); ++i)
-            stages[i].prepare (size * lengths[i] * static_cast<float> (rate / 44100.0),
-                               ratesHz[i] * static_cast<float> (1.0 / rate));
     }
 
     float feedback (float input, std::size_t path) noexcept
@@ -2419,9 +2561,41 @@ struct BigReverbState
 
     void setDampingGain (float gain) noexcept
     {
+        dampingGain = unit (gain, 0.8);
         highShelf = detail::Biquad (
             detail::BiquadResponse::HighShelf, dampingAngle,
-            butterworth, -24.0 + 22.0 * unit (gain, 0.8));
+            butterworth, -24.0 + 22.0 * dampingGain);
+    }
+
+    void setControl (std::size_t index, float value) noexcept
+    {
+        if (index == 48)
+        {
+            room = unit (value, 0.5);
+            setReflections();
+            constexpr std::array<float, 4> lengths {5.5F, 8.0F, 6.0F, 7.5F};
+            for (std::size_t i = 0; i < stages.size(); ++i)
+                stages[i].setLength (roomLength() * lengths[i]);
+        }
+        else if (index == 52)
+        {
+            const auto damping = unit (value, 0.78);
+            dampingAngle = detail::frequencyAngle (500.0 + 19500.0 * damping * damping, sampleRate);
+            setDampingGain (static_cast<float> (dampingGain));
+        }
+        else if (index == 53)
+        {
+            preDelay = unit (value, 0.33);
+            setReflections();
+        }
+        else if (index == 54) earlyGain = 1.5 * unit (value, 0.75);
+        else if (index == 55)
+        {
+            baseLateGain = unit (value, 0.75);
+            const auto scale = 0.5 * (1.0 + diffusion * diffusion);
+            lateGain = baseLateGain * scale * scale;
+        }
+        else if (index == 56) width = unit (value, 0.6);
     }
 
     void process (float* left, float* right, std::size_t frames) noexcept
@@ -2471,6 +2645,7 @@ struct BigReverbState
     }
 
     double dryWet, width, earlyGain, decay, reflectionDecay, baseLateGain, lateGain, dampingAngle = 0.0;
+    double sampleRate, room, preDelay, dampingGain;
     float diffusion, returnLeft = 0.0F, returnRight = 0.0F, lateReturn = 0.0F;
     ReverbDelayLine earlyLeft, earlyRight;
     std::array<Reflection, 16> reflections {};
@@ -2634,7 +2809,8 @@ struct RackFilter
             const double frames = 1.0 + sampleRate
                 * std::clamp (finiteValue (config.combDelaySeconds), 0.0002, 0.02);
             const double fraction = frames - std::floor (frames);
-            delay.resize (static_cast<std::size_t> (frames));
+            delay.resize (std::max<std::size_t> (1, static_cast<std::size_t> (1.0 + sampleRate * 0.02)));
+            delayLength = static_cast<std::size_t> (frames);
             allpass = (1.0 - fraction) / (1.0 + fraction);
             feedback = 0.99 * std::clamp (config.combFeedback, -1.0, 1.0);
         }
@@ -2736,10 +2912,10 @@ struct RackFilter
                     * (config.type == FilterType::SvBP24 ? 0.684 : 1.0);
             case FilterType::Comb:
             {
-                auto& tap = delay[write][channel];
+                const auto tap = delay[(write + delay.size() - delayLength) % delay.size()][channel];
                 const double past = allpass * tap + state.previous;
                 state.previous = tap - allpass * past;
-                tap = input + feedback * past;
+                delay[write][channel] = input + feedback * past;
                 return input + config.combMix * past;
             }
             case FilterType::Saturation: case FilterType::Wavefolder:
@@ -2813,6 +2989,47 @@ struct RackFilter
         }
     }
 
+    void setControl (std::size_t index, float value) noexcept
+    {
+        if (index == 121) { mix = unit (value, 1.0); return; }
+        if (index < 58 || index > 67) return;
+        switch (index)
+        {
+        case 58: setCutoff (frequency (unit (value, 0.5)), config.resonance); break;
+        case 59: setCutoff (config.cutoffHz, unit (value, 0.0)); break;
+        case 60:
+            config.drive = unit (value, 0.0);
+            drive = std::exp2 (4.0 * config.drive);
+            if (ladder) ladder->setDrive (static_cast<float> (1.2 + 8.8 * config.drive));
+            break;
+        case 61:
+        {
+            if (delay.empty()) break;
+            const auto frames = 1.0 + rate * (0.0002 + 0.0198 * unit (value, 0.5));
+            const auto fraction = frames - std::floor (frames);
+            delayLength = std::min (delay.size(), static_cast<std::size_t> (frames));
+            allpass = (1.0 - fraction) / (1.0 + fraction);
+            break;
+        }
+        case 62: config.combMix = std::clamp (static_cast<double> (value), -1.0, 1.0); break;
+        case 63: feedback = 0.99 * std::clamp (static_cast<double> (value), -1.0, 1.0); break;
+        case 64: config.waveshaperBias = unit (value, 0.0); break;
+        case 65:
+            config.waveshaperLevel = mixerGain (static_cast<float> (unit (value, 1.0)));
+            break;
+        case 66:
+        case 67:
+        {
+            const auto control = unit (value, index == 66 ? 0.0 : 1.0);
+            const auto hz = 10.0 * std::pow (1185.93, std::pow (control, 1.620145));
+            if (index == 66) toneHP = detail::Biquad (Response::Highpass, detail::frequencyAngle (hz, rate), 1.0 / 1.4);
+            else toneLP = detail::Biquad (Response::Lowpass, detail::frequencyAngle (hz, rate), 1.0 / 1.4);
+            break;
+        }
+        default: break;
+        }
+    }
+
     FilterConfig config;
     double mix, rate, step = 0.0, damping = 0.0, drive = 1.0, feedback = 0.0;
     double allpass = 0.0, envelopeStep = 0.0, dcPole = 0.0;
@@ -2820,7 +3037,7 @@ struct RackFilter
     detail::Biquad first, second, toneHP, toneLP;
     std::array<History, 2> history {};
     std::vector<std::array<double, 2>> delay;
-    std::size_t write = 0;
+    std::size_t write = 0, delayLength = 1;
 };
 
 bool sameSlotSettings (const EffectSlotConfig& a, const EffectSlotConfig& b) noexcept

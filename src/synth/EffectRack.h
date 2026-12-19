@@ -376,6 +376,28 @@ public:
     void setFlangerMix (std::size_t slot, float mix) noexcept;
     void setSimpleDelay (
         std::size_t slot, const std::array<float, 6>& values) noexcept;
+    // Audio thread. Sets normalized controls without clearing state. Invalid slots and types do nothing.
+    // These calls cannot allocate or fail. Arrays use the preset control order, excluding separate mix setters.
+    void setModelDistortion (std::size_t slot, const std::array<float, 6>& values) noexcept;
+    void setRoomReverb (std::size_t slot, const std::array<float, 4>& values) noexcept;
+    void setBigReverb (std::size_t slot, const std::array<float, 10>& values) noexcept;
+    void setBigReverbRoomSize (std::size_t slot, float value) noexcept;
+    void setBigReverbDampingFrequency (std::size_t slot, float value) noexcept;
+    void setBigReverbPreDelay (std::size_t slot, float value) noexcept;
+    void setBigReverbEarlyGain (std::size_t slot, float value) noexcept;
+    void setBigReverbLateGain (std::size_t slot, float value) noexcept;
+    void setBigReverbStereoWidth (std::size_t slot, float value) noexcept;
+    void setEqualizer (std::size_t slot, std::size_t band, const std::array<float, 3>& values) noexcept;
+    void setEqualizerFrequency (std::size_t slot, std::size_t band, float value) noexcept;
+    void setEqualizerQ (std::size_t slot, std::size_t band, float value) noexcept;
+    void setFilter (std::size_t slot, const std::array<float, 11>& values) noexcept;
+    void setFlanger (std::size_t slot, const std::array<float, 6>& values) noexcept;
+    void setPhaser (std::size_t slot, const std::array<float, 5>& values) noexcept;
+    void setNoiseGate (std::size_t slot, const std::array<float, 8>& values) noexcept;
+    void setUtilityPan (std::size_t slot, float value) noexcept;
+    void setUtilityWidth (std::size_t slot, float value) noexcept;
+    // Audio thread. Sets one normalized effect index without clearing state. Invalid indexes do nothing.
+    void setSlotControl (std::size_t slot, std::size_t index, float value) noexcept;
 
     // Audio thread. A live preview changes the accepted base without replacing the rack.
     // A stale generation, wrong type or nonfinite value returns false and leaves the sound intact.

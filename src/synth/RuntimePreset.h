@@ -105,6 +105,7 @@ struct RuntimePreset
     std::array<std::array<float, 3>, 2> filterSendValues {};
     std::array<float, 2> filterInputGains {};
     std::array<float, 5> ringModSends {};
+    std::array<float, 5> ringModSendValues {};
     FilterRouting filterRouting = FilterRouting::Parallel;
     std::array<float, 3> outputGains {};
     std::array<float, 3> outputValues {};
@@ -348,6 +349,8 @@ private:
     std::array<std::array<int, 2>, 6> sourceFmModulators {};
     std::array<std::size_t, 6> ringModSources {};
     std::array<float, 5> ringModSends {};
+    std::array<float, 5> ringModSendValues {};
+    bool ringModRouted = false;
     std::array<std::size_t, 6> sourceRenderOrder {};
     std::size_t sourceRenderCount = 0;
     std::array<std::array<float, 3>, 2> filterSends;
@@ -384,9 +387,16 @@ private:
         WeightedCurve flangerMix;
         float baseFlangerMix = 0.0F;
         EffectType type = EffectType::Empty;
+        std::array<std::uint8_t, 122> controls {};
+        std::array<float, 122> bases {};
+        std::array<float, 122> last {};
+        std::size_t controlCount = 0;
     };
     static constexpr std::size_t effectSlotCount = 12;
     std::unique_ptr<EffectModulation[]> effectModulation;
+    struct EffectHold { float value = 0.0F; bool valid = false; };
+    std::array<std::array<EffectHold, runtimeDestinationCount>, effectSlotCount> effectHolds {};
+    std::array<EffectHold, runtimeDestinationCount> feedbackHolds {};
     float lastSlide = 0.0F;
     float presetGain = 1.0F;
     std::array<RuntimeKeytracking, 4> keytracking;
