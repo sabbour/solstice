@@ -515,6 +515,15 @@ TEST_CASE("The SEABOARD preset selector lists the rows of the arrows and loads a
     CHECK(rows[1].name == "Browser Next");
     CHECK(page.presets().loadedId == fixture.file.id());
     CHECK(selector.shownText() == "Browser Load");
+    // Each row has the preset type of its browser row, so the selector shows the same type icon.
+    for (const auto& row : rows)
+    {
+        const auto& all = fixture.browser.model().library.rows;
+        const auto source = std::find_if(all.begin(), all.end(), [&row](const auto& item) { return item.id == row.id; });
+        REQUIRE(source != all.end());
+        CHECK(source->type.has_value());
+        CHECK(row.type == source->type);
+    }
 
     // The arrows skip the unreadable row, and the selector follows each load.
     fixture.parts.stepPreset(1);

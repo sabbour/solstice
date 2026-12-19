@@ -65,6 +65,10 @@ inline constexpr const char* compact { "solstice.compact" };
 inline constexpr const char* style { "solstice.style" };
 /** If true, the focus ring is round. */
 inline constexpr const char* focusRound { "solstice.focusRound" };
+/** If true, the component draws its own focus cue, so the shell draws no focus ring around it. */
+inline constexpr const char* ownFocusCue { "solstice.ownFocusCue" };
+/** If true on a juce::ComboBox, the text starts after an icon that the box draws before it. */
+inline constexpr const char* leadingIcon { "solstice.leadingIcon" };
 /** Fixture override on a component or an ancestor: "hover" or "active". */
 inline constexpr const char* visualState { "solstice.visualState" };
 /**

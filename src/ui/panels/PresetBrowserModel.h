@@ -1,5 +1,7 @@
 #pragma once
 
+#include "components/WorkflowModel.h"
+
 #include <juce_graphics/juce_graphics.h>
 
 #include <optional>
@@ -24,6 +26,17 @@ enum class PresetKind
     Mpe,
     Standard
 };
+
+/**
+ * Returns the type icon of a preset: the icon, the name, and the colour that
+ * each preset list and picker shows. Any thread can call it. Allocation can
+ * throw an exception.
+ */
+inline RowMarker presetKindMarker(PresetKind kind)
+{
+    return kind == PresetKind::Mpe ? RowMarker { Icon::Keys, "MPE preset", tokens::colour::press }
+                                   : RowMarker { Icon::StandardKeys, "Standard preset", tokens::colour::glide };
+}
 
 /** The engine that a preset can use. Solstice currently lists Equator2 presets. */
 enum class PresetEngine

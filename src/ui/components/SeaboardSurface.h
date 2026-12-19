@@ -49,9 +49,12 @@ namespace solstice::ui
  * feedback list, so a timer repaints the surface while one fades. With
  * reduced motion, a fixed Strike bar and a fixed Lift ring replace the bloom
  * and the ripple, and nothing animates. A note outside the range shows a
- * Glide arrow at the nearer edge. The selected note shows a focus dot in the
- * lower ribbon only while the surface has keyboard focus. A surface that
- * refuses input shows the status at its centre.
+ * Glide arrow at the nearer edge. The selected note shows a focus ring
+ * around its keywave and a focus dot in the lower ribbon only while the
+ * surface shows the keyboard cue: after Tab moves the focus to it, or after
+ * a surface key. A touch or a click hides the cue. The surface draws its own
+ * cue, so the shell draws no focus ring around it. A surface that refuses
+ * input shows the status at its centre.
  *
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. A model that refuses input, a new first note, focus loss, a hidden
@@ -123,6 +126,8 @@ public:
     int gestureCount() const noexcept { return tracker_.count(); }
     /** Returns the screen reader text: the range, the selected note, and its feedback values. */
     juce::String announcement() const;
+    /** Returns true while the surface shows the keyboard cue on the selected note. It cannot fail. */
+    bool showsFocusCue() const;
 
     /** Returns the note of a local point, or -1 outside the surface. */
     int noteAt(juce::Point<float> position) const;
@@ -135,7 +140,7 @@ public:
     /** Returns the lower glide ribbon. */
     juce::Rectangle<float> lowerRibbon() const;
 
-    /** Draws the marks, the selection dot, and the status. JUCE calls it on the message thread. */
+    /** Draws the marks, the keyboard cue, and the status. JUCE calls it on the message thread. */
     void paint(juce::Graphics&) override;
     /** Starts a gesture on the cell under the pointer. JUCE calls it on the message thread. */
     void mouseDown(const juce::MouseEvent&) override;
@@ -147,9 +152,9 @@ public:
     bool keyPressed(const juce::KeyPress& key) override;
     /** Ends the Space gesture when Space goes up. JUCE calls it on the message thread. */
     bool keyStateChanged(bool isKeyDown) override;
-    /** Shows the selection dot. JUCE calls it on the message thread. */
+    /** Shows the keyboard cue if Tab moved the focus. JUCE calls it on the message thread. */
     void focusGained(FocusChangeType) override;
-    /** Ends each gesture and hides the selection dot. JUCE calls it on the message thread. */
+    /** Ends each gesture and hides the keyboard cue. JUCE calls it on the message thread. */
     void focusLost(FocusChangeType) override;
     /** Ends each gesture and each fade when the surface becomes hidden. JUCE calls it on the message thread. */
     void visibilityChanged() override;
@@ -202,6 +207,7 @@ private:
     std::vector<PianoNoteFeedback> feedback_;
     std::vector<Fade> fades_;
     int selected_ { 60 };
+    bool keyboardCue_ { false };
     int feedbackRepaints_ { 0 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SeaboardSurface)

@@ -28,20 +28,22 @@ struct SeaboardPageModel
 };
 
 /**
- * One row of the preset selector: the row ID that a choice sends and the
- * name that the list shows. Plain data. Any thread can make or copy it.
- * Allocation can throw an exception.
+ * One row of the preset selector: the row ID that a choice sends, the name
+ * that the list shows, and the preset type when the library knows it. A
+ * known type shows the type icon of the preset browser row. Plain data. Any
+ * thread can make or copy it. Allocation can throw an exception.
  */
 struct SeaboardPreset
 {
     std::string id;
     juce::String name;
+    std::optional<PresetKind> type;
 };
 
-/** Returns true if two rows have the same ID and name. Any thread can call it. It cannot fail. */
+/** Returns true if two rows have the same ID, name, and type. Any thread can call it. It cannot fail. */
 inline bool operator==(const SeaboardPreset& a, const SeaboardPreset& b) noexcept
 {
-    return a.id == b.id && a.name == b.name;
+    return a.id == b.id && a.name == b.name && a.type == b.type;
 }
 
 /**

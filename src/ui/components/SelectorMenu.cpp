@@ -142,6 +142,15 @@ public:
                 paintMark(graphics, area);
                 auto textArea = getLocalBounds().withTrimmedLeft(tokens::space::sm).withTrimmedRight(tokens::space::xs);
                 textArea.removeFromRight(tokens::size::compactIcon + tokens::space::xs);
+                if (const auto& marker = owner_.markers_[static_cast<std::size_t>(index_)]; marker.has_value())
+                {
+                    // The icon has the size and the colour of the preset browser row marker.
+                    const auto size = tokens::size::icon;
+                    drawIcon(graphics, marker->icon,
+                             textArea.removeFromLeft(size).withSizeKeepingCentre(size, size).toFloat(),
+                             colour(isEnabled() ? marker->colour : tokens::colour::disabledInk));
+                    textArea.removeFromLeft(tokens::space::sm);
+                }
                 if (const auto& detail = owner_.details_[static_cast<std::size_t>(index_)]; detail.isNotEmpty())
                 {
                     const auto width = static_cast<int>(std::ceil(textWidth(detail, tokens::type::caption)));
@@ -257,6 +266,7 @@ ChoiceMenu::ChoiceMenu(SelectorMenuStyle style, const juce::StringArray& labels,
         content_.addAndMakeVisible(*choices_.back());
     }
     details_.resize(choices_.size());
+    markers_.resize(choices_.size());
 }
 
 ChoiceMenu::~ChoiceMenu() = default;
@@ -289,6 +299,12 @@ void ChoiceMenu::setDetail(int index, const juce::String& detail)
     choice(index).repaint();
 }
 
+void ChoiceMenu::setMarker(int index, std::optional<RowMarker> marker)
+{
+    markers_.at(static_cast<std::size_t>(index)) = std::move(marker);
+    choice(index).repaint();
+}
+
 int ChoiceMenu::preferredWidth(int gridColumns) const
 {
     if (style_ == SelectorMenuStyle::FilterGrid)
@@ -300,6 +316,8 @@ int ChoiceMenu::preferredWidth(int gridColumns) const
         auto width = textWidth(choices_[index]->getButtonText(), tokens::type::controlValue);
         if (details_[index].isNotEmpty())
             width += static_cast<float>(tokens::space::md) + std::ceil(textWidth(details_[index], tokens::type::caption));
+        if (markers_[index].has_value())
+            width += static_cast<float>(tokens::size::icon + tokens::space::sm);
         widest = juce::jmax(widest, width);
     }
     const auto textSpan = static_cast<int>(std::ceil(widest));

@@ -642,9 +642,12 @@ juce::Font SolsticeLookAndFeel::getComboBoxFont(juce::ComboBox&)
 
 void SolsticeLookAndFeel::positionComboBoxText(juce::ComboBox& box, juce::Label& label)
 {
-    // The right trim keeps the text clear of the arrow.
+    // The right trim keeps the text clear of the arrow. A leading icon has the icon size and a small gap at each side.
+    const auto left = box.getProperties()[property::leadingIcon]
+                        ? tokens::space::sm + tokens::size::icon + tokens::space::sm
+                        : tokens::space::md;
     label.setBounds(box.getLocalBounds()
-                        .withTrimmedLeft(tokens::space::md)
+                        .withTrimmedLeft(left)
                         .withTrimmedRight(tokens::space::xl + tokens::space::sm));
     label.setBorderSize({});
     label.setFont(getComboBoxFont(box));
