@@ -9,9 +9,7 @@ void EffectRack::setChorus (std::size_t slot, float speed, float mix) noexcept
         return;
     if (auto& chorus = state->slots[slot].chorus)
     {
-        const auto rate = chorus->centerFrames / 0.015;
-        const auto hz = 0.1 + 9.9 * std::pow (unit (speed, 0.3), 2);
-        chorus->advance = std::fmod (ChorusState::twoPi * hz / rate, ChorusState::twoPi);
+        chorus->setSpeed (speed);
         chorus->gains = ChorusState::mixGains (unit (mix, 0.25));
     }
 }
@@ -24,9 +22,8 @@ void EffectRack::setChorus (
     if (slot < state->slots.size())
         if (auto& chorus = state->slots[slot].chorus)
         {
-            const auto rate = chorus->centerFrames / 0.015;
-            chorus->excursion = rate * (0.001 + 0.004 * unit (depth, 0.3));
-            chorus->phaseOffset = 0.25 * ChorusState::twoPi * unit (stereoWidth, 0.5);
+            chorus->setDepth (depth);
+            chorus->setWidth (stereoWidth);
         }
 }
 

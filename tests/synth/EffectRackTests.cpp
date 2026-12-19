@@ -10,7 +10,6 @@
 #include <memory>
 #include <set>
 #include <string_view>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -1144,8 +1143,7 @@ TEST_CASE("Chorus blends the direct and delayed paths in the selected lane")
     const auto echo = std::find_if (lanes.fx2Left.begin() + impulse + 1, lanes.fx2Left.end(),
                                     [] (float value) { return value > 0.01F; });
     REQUIRE(echo != lanes.fx2Left.end());
-    CHECK(echo - lanes.fx2Left.begin() - impulse >= 420);
-    CHECK(echo - lanes.fx2Left.begin() - impulse <= 495);
+    CHECK(echo - lanes.fx2Left.begin() - impulse == 404);
 
     for (const auto mix : {0.0F, 0.25F, 0.5F, 1.0F})
     {
@@ -1275,16 +1273,17 @@ TEST_CASE("Chorus pulse transfer follows delay depth and stereo modulation phase
         rack.processBlock (
             response.fx1Left.data(), response.fx1Right.data(),
             response.fx2Left.data(), response.fx2Right.data(), responseFrames);
-        const auto peak = [] (const auto& samples)
+        return response;
+    };
+
+    const auto checkTaps = [] (const auto& samples, std::array<int, 3> arrivals)
+    {
+        for (const int frame : arrivals)
         {
-            std::size_t index = 32;
-            for (std::size_t frame = index + 1; frame < samples.size(); ++frame)
-                if (std::abs (samples[frame]) > std::abs (samples[index]))
-                    index = frame;
-            return index;
-        };
-        return std::make_tuple (peak (response.fx1Left), peak (response.fx1Right),
-                                response.fx1Left, response.fx1Right);
+            CAPTURE(frame);
+            const auto start = samples.begin() + frame;
+            CHECK(*std::max_element (start, start + 10) > 0.1F);
+        }
     };
 
     EffectRackConfig config;
@@ -1296,24 +1295,21 @@ TEST_CASE("Chorus pulse transfer follows delay depth and stereo modulation phase
     const auto shallow = pulse (config);
     config.slots[0].chorus.depth = 1.0F;
     const auto deep = pulse (config);
-    REQUIRE(std::get<0> (deep) > std::get<0> (shallow));
-    CHECK(std::get<0> (deep) - std::get<0> (shallow) > 10);
-    CHECK(std::get<0> (deep) == std::get<1> (deep));
-    CHECK(std::get<2> (deep) == std::get<3> (deep));
+    checkTaps (shallow.fx1Left, {492, 527, 555});
+    checkTaps (deep.fx1Left, {365, 534, 678});
+    CHECK(deep.fx1Left == deep.fx1Right);
     const auto deepRepeat = pulse (config);
-    CHECK(std::get<2> (deepRepeat) == std::get<2> (deep));
-    CHECK(std::get<3> (deepRepeat) == std::get<3> (deep));
+    CHECK(deepRepeat.fx1Left == deep.fx1Left);
+    CHECK(deepRepeat.fx1Right == deep.fx1Right);
 
     config.slots[0].chorus.stereoWidth = 1.0F;
     const auto phased = pulse (config);
-    REQUIRE(std::get<1> (phased) < std::get<0> (phased));
-    CHECK(std::get<0> (phased) - std::get<1> (phased) > 100);
-    CHECK(std::get<2> (phased) != std::get<3> (phased));
+    CHECK(phased.fx1Left == deep.fx1Left);
+    checkTaps (phased.fx1Right, {374, 515, 688});
+    CHECK(phased.fx1Left != phased.fx1Right);
     const auto phasedRepeat = pulse (config);
-    CHECK(std::get<0> (phasedRepeat) == std::get<0> (phased));
-    CHECK(std::get<1> (phasedRepeat) == std::get<1> (phased));
-    CHECK(std::get<2> (phasedRepeat) == std::get<2> (phased));
-    CHECK(std::get<3> (phasedRepeat) == std::get<3> (phased));
+    CHECK(phasedRepeat.fx1Left == phased.fx1Left);
+    CHECK(phasedRepeat.fx1Right == phased.fx1Right);
 }
 
 TEST_CASE("Chorus live Depth and Stereo Width preserve state and the maximum delay")

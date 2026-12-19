@@ -1890,7 +1890,9 @@ RenderBatch renderReferenceBatch (
         ReferenceTeardown teardown (
             loaded.session, definition.id, repeatNumber);
 
-        const bool primeSource = referenceSourceNeedsPrime (definition.source);
+        const bool chorusNoise = definition.effect == differential::CaseEffect::Chorus
+            && definition.source == differential::CaseSource::PinkNoise;
+        const bool primeSource = referenceSourceNeedsPrime (definition.source) || chorusNoise;
         if (primeSource)
             solstice::host::makeHostSessionEngine (*loaded.session)->reset();
         const auto slot = definition.sourceFixture ? definition.sourceFixture->slot : 1;
@@ -2006,7 +2008,7 @@ RenderBatch renderReferenceBatch (
                         return std::abs (sample) > differential::silenceFloor;
                     });
                 if (audible
-                    && definition.source == differential::CaseSource::Wavetable)
+                    && (definition.source == differential::CaseSource::Wavetable || chorusNoise))
                 {
                     for (std::size_t start = 8192;
                          start < sustainedEnd && audible; start += 1024)
@@ -3681,8 +3683,8 @@ TEST_CASE("#398 Chorus Width native response")
     const auto highSide = sideRms (high);
     REQUIRE(lowSide > 0.0);
     REQUIRE(highSide > 0.0);
-    std::cout << "First-note native side response: "
-              << 20.0 * std::log10 (highSide / lowSide) << " dB\n";
+    const auto responseDb = 20.0 * std::log10 (highSide / lowSide);
+    CHECK(std::abs (responseDb - 11.48884) < 0.05);
 }
 
 TEST_CASE("differential campaign selects the fixed foundation and attack control")
@@ -6862,6 +6864,7 @@ TEST_CASE("compare Chorus with symmetric metrics")
     const auto performance = performanceSnapshot (pink->performance);
     auto definition = *pink;
     definition.fieldIds = {"Effect 1 Type"};
+    definition.effect = differential::CaseEffect::Chorus;
 
     const auto dryDocument = buildEffectPreset (
         base.value->document, {"Chorus Control", "Effect 1 Type", "0"});

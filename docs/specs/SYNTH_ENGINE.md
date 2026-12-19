@@ -312,7 +312,9 @@ Per-note routes to shared effects keep the last active voice value through the t
 
 The late path mixes the direct signal with four delay stages. Each stage has two modulated allpass filters and a fixed delay. Density sets the allpass gain. Damping Gain and Damping Frequency shape the high frequencies in the feedback between pairs of stages. Early Gain, Late Gain, and Stereo Width change the output mix without a change to the feedback.
 
-Depth sets the Chorus delay range. Speed sets the modulation rate. Stereo Width changes the phase of the right delay relative to the left delay. Depth (`:13`) and Stereo Width (`:15`) also accept live routes. At zero Dry / Wet, Chorus passes both channels unchanged. The wet path uses a band limit and a small gain correction near 2.25 kHz. Chorus keeps separate state in each slot. A processor reset clears the delay and restarts the modulation.
+Chorus sums three delay taps per channel. Depth sets the delay range and Speed sets the modulation rate. Stereo Width advances the right channel by up to 60 degrees. The phase advance follows the square of Stereo Width. Depth (`:13`) and Stereo Width (`:15`) also accept live routes. At zero Dry / Wet, Chorus passes both channels unchanged.
+
+The wet path filters the input before it enters the delay. Each slot keeps its own delay and modulation state. A processor reset clears the delay and restarts the modulation.
 
 Room Reverb compiles Delay, Size, Damping, and Dry / Wet from the active slot. The control-thread constructor prepares the stereo delay, comb, and allpass state. The audio callback processes the prepared state without allocation. Reset clears the reverb tail.
 
