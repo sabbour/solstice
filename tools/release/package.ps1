@@ -213,10 +213,9 @@ Extract the files to one folder.
 Keep Solstice.exe, solstice-setup-helper.exe, and solstice-crash-helper.exe in the same folder.
 To install the VST3 manually, copy the complete Solstice.vst3 bundle to the
 64-bit Common Files\VST3 folder.
-Install the Microsoft Visual C++ 2015-2022 Redistributable (x64).
 Start Solstice.exe.
 
-Solstice opens onboarding when the setup state is incomplete.
+Solstice opens SYNTH with the built-in init MPE preset. ROLI software is optional.
 '@
 Set-Content -LiteralPath (Join-Path $stagePath 'START-HERE.txt') `
     -Value $startGuide -Encoding utf8
