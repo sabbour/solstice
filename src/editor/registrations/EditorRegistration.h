@@ -17,6 +17,7 @@
 #include "panels/PresetBrowserPage.h"
 #include "panels/RoutingPage.h"
 #include "panels/SaveAsPanel.h"
+#include "panels/SeaboardPage.h"
 #include "panels/SynthPage.h"
 #include "panels/UnsavedDialog.h"
 #include "shell/AppShell.h"
@@ -53,7 +54,8 @@ namespace solstice::editor
  * continuation one time after a successful write. After a write error or a
  * cancelled file choice, it does not call it, and the preset keeps its
  * edits. registerUnsaved sets continueAfterUnsaved. A browser load, the
- * preset arrows, NEW, Open, and the window close give their action to it. It
+ * preset arrows, the SEABOARD preset selector, NEW, Open, and the window
+ * close give their action to it. It
  * runs the action at once if the preset has no edits. Otherwise it shows the
  * unsaved dialog and keeps the action pending until the user chooses.
  *
@@ -61,6 +63,12 @@ namespace solstice::editor
  * browser gives no preset browser. registerPresetBrowser sets
  * openPresetBrowser. It shows the browser page in place of the editor
  * page. Escape in the browser shows the last editor page again.
+ *
+ * The main window sets seaboard before the first registration. A null
+ * seaboard gives no SEABOARD preset selector. registerPresetBrowser sends
+ * the page the rows that stepPreset uses, in the same order, at each
+ * browser update. A preset choice on the page loads the row in the same
+ * way as a browser load, and the SEABOARD page stays open.
  *
  * The main window sets saveAs and userPresets before the first
  * registration. A null saveAs gives no SAVE AS panel. userPresets returns
@@ -103,6 +111,7 @@ struct EditorParts
     std::function<void(std::function<void()>)> continueAfterUnsaved;
     ui::PresetBrowserPage* browser { nullptr };
     std::function<void()> openPresetBrowser;
+    ui::SeaboardPage* seaboard { nullptr };
     ui::SaveAsPanel* saveAs { nullptr };
     std::function<std::filesystem::path()> userPresets;
     std::function<void(std::function<void()>)> openSaveAs;

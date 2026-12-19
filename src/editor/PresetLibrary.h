@@ -113,10 +113,6 @@ public:
     ui::PresetBrowserModel browserModel(ui::PresetQuery query) const;
     /** Returns copied rows that match query in display order. The function cannot fail. */
     std::vector<ui::PresetRowModel> visibleRows(const ui::PresetQuery& query) const;
-    /** Returns the next selectable row ID, or nullopt when query has no selectable rows. */
-    std::optional<std::string> adjacent(
-        const std::optional<std::string>& id, int step,
-        const ui::PresetQuery& query) const;
     /** Finds the row ID for path without regard to Windows path letter case. */
     std::optional<std::string> rowId(const std::filesystem::path& path) const;
 

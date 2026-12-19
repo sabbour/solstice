@@ -314,35 +314,6 @@ TEST_CASE("Library query combines groups and sorts rows naturally")
     CHECK(rows.back().name == "Pad 2");
 }
 
-TEST_CASE("Adjacent skips unreadable rows and wraps only outside the visible list")
-{
-    TempDirectory directory("adjacent");
-    const auto factory = directory.path() / "factory";
-    const auto user = directory.path() / "user";
-    write(user / "A.equatorpreset", preset("2.0.11", "5D"));
-    write(user / "B.equatorpreset", {});
-    write(user / "C.equatorpreset", preset("2.0.11", "5D"));
-    REQUIRE(std::filesystem::create_directories(factory));
-    const auto initial = app::scanLibrary(factory, user);
-    DispatchQueue dispatch;
-    app::PresetLibraryOptions options;
-    options.dispatch = [&dispatch](std::function<void()> callback) {
-        dispatch.dispatch(std::move(callback));
-    };
-    options.scan = [&initial](const auto&, const auto&, const auto&) { return initial; };
-    app::PresetLibrary library(std::move(options));
-    library.scan(factory, user);
-    dispatch.runNext();
-
-    const auto a = rowNamed(initial, "A").id;
-    const auto c = rowNamed(initial, "C").id;
-    CHECK(library.adjacent(a, 1, {}) == c);
-    CHECK_FALSE(library.adjacent(a, -1, {}));
-    CHECK_FALSE(library.adjacent(c, 1, {}));
-    CHECK(library.adjacent(std::string("not-visible"), 1, {}) == a);
-    CHECK(library.adjacent(std::string("not-visible"), -1, {}) == c);
-}
-
 TEST_CASE("PresetLibrary destruction cancels a slow scan")
 {
     std::atomic<bool> started { false };

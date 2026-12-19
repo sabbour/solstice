@@ -38,13 +38,13 @@ The Keytracking curve and the full piano fill the note strip. The `SEABOARD` tab
 
 ![Seaboard Block](seaboard-block.png)
 
-- **Goal:** Play a chord by touch on a full instrument page, bend one note across the keywaves, and see the five gestures from the screen and from an MPE instrument.
+- **Goal:** Play a chord by touch on a full instrument page, bend one note across the keywaves, see the five gestures from the screen and from an MPE instrument, and choose a preset without leaving the page.
 - **Issue:** #393
 - **Spec:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#seaboard-block-page), [MPE_PIANO.md](../../docs/specs/MPE_PIANO.md#play-the-seaboard-block)
-- **Regions:** top bar with the selected `SEABOARD` tab, dark page, instrument body, Octave down, keywaves, sharp ridges, upper glide ribbon, lower glide ribbon, Octave up
-- **States:** idle, focus, disabled, mixed input, release, reduced motion, octave limit
+- **Regions:** top bar with the selected `SEABOARD` tab, dark page, preset selector, instrument body, Octave down, keywaves, sharp ridges, upper glide ribbon, lower glide ribbon, Octave up
+- **States:** idle, focus, disabled, mixed input, release, reduced motion, octave limit, preset list
 
-The top bar is the only chrome. The page under it keeps the dark window color, and one dark Seaboard Block sits at its center. The body is twice as wide as it is high, has rounded corners, a soft rim, and a soft shadow. Twenty-five contoured keywaves fill the body between two smooth glide ribbons. Ten sharp ridges rise in groups of two and three, each with a light line down its centre. Each ridge drops on a curved shoulder, and its soft shadow bends into the groove of its lower keywave. The art comes from [`assets/seaboard/seaboard-block.svg`](../../assets/seaboard/README.md). A subtle chevron sits in each side bezel beside the upper ribbon. The page has no text, card, panel, or synth control.
+The top bar is the only chrome. The page under it keeps the dark window color, and one dark Seaboard Block sits at its center. A compact preset selector box sits above the body, centred over the seven centre keywaves. It shows `init MPE`, the open preset, and opens the presets of `<` and `>` under the box. The body is twice as wide as it is high, has rounded corners, a soft rim, and a soft shadow. Twenty-five contoured keywaves fill the body between two smooth glide ribbons. Ten sharp ridges rise in groups of two and three, each with a light line down its centre. Each ridge drops on a curved shoulder, and its soft shadow bends into the groove of its lower keywave. The art comes from [`assets/seaboard/seaboard-block.svg`](../../assets/seaboard/README.md). A subtle chevron sits in each side bezel beside the upper ribbon. The page has no text, card, panel, or synth control.
 
 The chord has four notes. `C3` from the screen bends up two keywaves, so the orange Glide line on both ribbons runs from `C3` to a tick at `D3`. Its green Slide light sits high with a glowing trail from the bottom of the field, inside a large soft cyan Press circle. An MPE instrument holds a second `C3` in its own lane. `E3` holds with light pressure, so its Press circle is small. The MPE instrument strikes `G3`, which opens a red Strike bloom. A violet Lift ripple grows and fades at the last position of a released `A3`, while its Press circle dissolves.
 

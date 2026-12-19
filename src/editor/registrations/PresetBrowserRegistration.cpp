@@ -89,7 +89,52 @@ void registerPresetBrowser(EditorParts& parts)
         state->collectionsCurrent = true;
     };
 
-    const auto update = [&parts, state, syncCollections]
+    // The preset arrows and the SEABOARD preset selector use these rows: the open playlist, or the rows of the browser
+    // query. A row that Solstice cannot read is not in the list.
+    const auto navigationRows = [&parts, state]
+    {
+        std::vector<ui::PresetRowModel> rows;
+        if (parts.library == nullptr)
+            return rows;
+        const auto openId = parts.browser->openPlaylistId();
+        if (parts.browser->view() != ui::PresetBrowserView::Presets && !openId.empty())
+        {
+            const auto playlist = findPlaylist(state->playlists, openId);
+            if (playlist && (*playlist)->ok)
+            {
+                const auto& all = parts.library->result().rows;
+                for (const auto& entry : (*playlist)->model.entries)
+                {
+                    if (!entry.rowId)
+                        continue;
+                    const auto row = std::find_if(all.begin(), all.end(),
+                        [&entry](const auto& item) { return item.id == *entry.rowId; });
+                    if (row != all.end() && row->access != ui::PresetAccess::Unreadable)
+                        rows.push_back(*row);
+                }
+                return rows;
+            }
+        }
+        rows = parts.library->visibleRows(parts.browser->model().library.query);
+        rows.erase(std::remove_if(rows.begin(), rows.end(),
+            [](const auto& row) { return row.access == ui::PresetAccess::Unreadable; }), rows.end());
+        return rows;
+    };
+
+    const auto showSeaboardPresets = [&parts, navigationRows]
+    {
+        if (parts.seaboard == nullptr)
+            return;
+        ui::SeaboardPresetsModel model;
+        for (const auto& row : navigationRows())
+            model.rows.push_back({ row.id, juce::String::fromUTF8(row.name.c_str()) });
+        if (parts.library != nullptr && parts.session.path())
+            model.loadedId = parts.library->rowId(*parts.session.path()).value_or(std::string {});
+        model.name = parts.shell.document().name;
+        parts.seaboard->setPresets(std::move(model));
+    };
+
+    const auto update = [&parts, state, syncCollections, showSeaboardPresets]
     {
         auto model = parts.browser->model();
         if (parts.library != nullptr)
@@ -165,6 +210,7 @@ void registerPresetBrowser(EditorParts& parts)
         model.autoDetect = state->autoDetect;
         model.auditionNotices = auditionNotices(parts.engine, parts.profile);
         parts.browser->setModel(std::move(model));
+        showSeaboardPresets();
         if (parts.updateTopBar)
             parts.updateTopBar();
     };
@@ -201,44 +247,24 @@ void registerPresetBrowser(EditorParts& parts)
             });
     };
 
-    const auto adjacent = [&parts, state](int step) -> std::optional<std::string>
+    const auto adjacent = [&parts, navigationRows](int step) -> std::optional<std::string>
     {
-        if (parts.library == nullptr)
+        const auto rows = navigationRows();
+        if (rows.empty())
             return std::nullopt;
         const auto loaded = parts.session.path()
             ? parts.library->rowId(*parts.session.path())
             : std::nullopt;
-        const auto openId = parts.browser->openPlaylistId();
-        if (parts.browser->view() != ui::PresetBrowserView::Presets && !openId.empty())
-        {
-            auto playlist = findPlaylist(state->playlists, openId);
-            if (playlist && (*playlist)->ok)
-            {
-                std::vector<std::string> ids;
-                for (const auto& entry : (*playlist)->model.entries)
-                    if (entry.rowId)
-                    {
-                        const auto row = std::find_if(parts.library->result().rows.begin(),
-                            parts.library->result().rows.end(),
-                            [&entry](const auto& item) { return item.id == *entry.rowId; });
-                        if (row != parts.library->result().rows.end()
-                            && row->access != ui::PresetAccess::Unreadable)
-                            ids.push_back(row->id);
-                    }
-                if (ids.empty())
-                    return std::nullopt;
-                const auto found = loaded
-                    ? std::find(ids.begin(), ids.end(), *loaded)
-                    : ids.end();
-                if (found == ids.end())
-                    return step < 0 ? ids.back() : ids.front();
-                const auto next = std::distance(ids.begin(), found) + (step < 0 ? -1 : 1);
-                if (next < 0 || next >= static_cast<std::ptrdiff_t>(ids.size()))
-                    return std::nullopt;
-                return ids[static_cast<std::size_t>(next)];
-            }
-        }
-        return parts.library->adjacent(loaded, step, parts.browser->model().library.query);
+        const auto found = loaded
+            ? std::find_if(rows.begin(), rows.end(), [&loaded](const auto& row) { return row.id == *loaded; })
+            : rows.end();
+        // A preset outside the list steps to the first or the last row.
+        if (found == rows.end())
+            return step < 0 ? rows.back().id : rows.front().id;
+        const auto next = std::distance(rows.begin(), found) + (step < 0 ? -1 : 1);
+        if (next < 0 || next >= static_cast<std::ptrdiff_t>(rows.size()))
+            return std::nullopt;
+        return rows[static_cast<std::size_t>(next)].id;
     };
 
     parts.stepPreset = [&parts, adjacent, load](int step)
@@ -258,6 +284,8 @@ void registerPresetBrowser(EditorParts& parts)
         return adjacent(-1).has_value() || adjacent(1).has_value();
     };
     parts.updateBrowserModel = update;
+    if (parts.seaboard != nullptr)
+        parts.seaboard->setPresetCallback([load](const ui::LoadPreset& action) { load(action.id); });
 
     parts.openPresetBrowser = [&parts, back, update]
     {
@@ -297,7 +325,8 @@ void registerPresetBrowser(EditorParts& parts)
     };
 
     parts.browser->setActionCallback(
-        [&parts, state, update, close, load, reveal, updateWrite](const ui::PresetBrowserPageAction& action)
+        [&parts, state, update, close, load, reveal, updateWrite, showSeaboardPresets](
+            const ui::PresetBrowserPageAction& action)
         {
             std::visit(
                 [&](const auto& value)
@@ -373,6 +402,7 @@ void registerPresetBrowser(EditorParts& parts)
                                         }
                                     }
                                     parts.browser->setModel(std::move(model));
+                                    showSeaboardPresets();
                                     if (parts.updateTopBar)
                                         parts.updateTopBar();
                                 }

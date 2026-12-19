@@ -610,31 +610,6 @@ std::vector<ui::PresetRowModel> PresetLibrary::visibleRows(
     return rows;
 }
 
-std::optional<std::string> PresetLibrary::adjacent(
-    const std::optional<std::string>& id, const int step,
-    const ui::PresetQuery& query) const
-{
-    const auto rows = visibleRows(query);
-    std::vector<std::size_t> selectable;
-    for (std::size_t index = 0; index < rows.size(); ++index)
-        if (rows[index].access != ui::PresetAccess::Unreadable)
-            selectable.push_back(index);
-    if (selectable.empty())
-        return std::nullopt;
-
-    const auto found = id ? std::find_if(selectable.begin(), selectable.end(),
-        [&rows, &id](std::size_t index) { return equalPath(rows[index].id, *id); })
-                           : selectable.end();
-    if (found == selectable.end())
-        return rows[step < 0 ? selectable.back() : selectable.front()].id;
-
-    const auto offset = std::distance(selectable.begin(), found);
-    const auto next = offset + (step < 0 ? -1 : 1);
-    if (next < 0 || next >= static_cast<std::ptrdiff_t>(selectable.size()))
-        return std::nullopt;
-    return rows[selectable[static_cast<std::size_t>(next)]].id;
-}
-
 std::optional<std::string> PresetLibrary::rowId(
     const std::filesystem::path& path) const
 {

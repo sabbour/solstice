@@ -123,6 +123,7 @@ void EditorController::attach(EditorView& view)
     parts.confirm = [this](std::string message, std::function<void()> accept) { confirm(message, std::move(accept)); };
     parts.saveDocument = [this](std::function<void()> after) { saveDocument(std::move(after)); };
     parts.browser = &view.browser();
+    parts.seaboard = &view.seaboard();
     parts.saveAs = &view.saveAs();
     parts.userPresets = [this] { return platform_.paths.myPresets; };
     parts.library = &library_;

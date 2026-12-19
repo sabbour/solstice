@@ -1,11 +1,15 @@
 #pragma once
 
+#include "components/ComboBox.h"
 #include "components/IconButton.h"
 #include "components/SeaboardSurface.h"
+#include "panels/PresetBrowserModel.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <functional>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace solstice::ui
@@ -24,9 +28,43 @@ struct SeaboardPageModel
 };
 
 /**
+ * One row of the preset selector: the row ID that a choice sends and the
+ * name that the list shows. Plain data. Any thread can make or copy it.
+ * Allocation can throw an exception.
+ */
+struct SeaboardPreset
+{
+    std::string id;
+    juce::String name;
+};
+
+/** Returns true if two rows have the same ID and name. Any thread can call it. It cannot fail. */
+inline bool operator==(const SeaboardPreset& a, const SeaboardPreset& b) noexcept
+{
+    return a.id == b.id && a.name == b.name;
+}
+
+/**
+ * The preset selector of the SEABOARD page. rows holds the presets of the
+ * < and > buttons of the top bar, in the same order. loadedId is the row of
+ * the open preset. If no row has that ID, the box shows name and selects no
+ * row. An empty list disables the selector. Plain data. Any thread can make
+ * or copy it. Allocation can throw an exception.
+ */
+struct SeaboardPresetsModel
+{
+    std::vector<SeaboardPreset> rows;
+    std::string loadedId;
+    juce::String name { "init MPE" };
+};
+
+/**
  * The SEABOARD page: one Seaboard Block on the dark page, under the top bar.
- * The page holds the playing surface and the Octave down and Octave up
- * chevrons in the side bezels. It shows no other control, text, or panel.
+ * The page holds the preset selector above the body, the playing surface,
+ * and the Octave down and Octave up chevrons in the side bezels. It shows no
+ * other control, text, or panel. A choice in the preset selector ends each
+ * local gesture and then sends LoadPreset. The editor loads the preset, and
+ * the page stays open.
  * The page keeps the first note of the range for its life. A chevron moves
  * the range by one octave and stops at each limit. The chevron help gives
  * the range, because the page shows no range text.
@@ -68,6 +106,12 @@ public:
     void releaseNotes();
     /** Moves the range by a number of octaves. The range stops at each limit. The surface ends its notes first. */
     void stepOctave(int octaves);
+    /** Shows the preset list and the open preset. A list equal to the last list keeps the selector items. */
+    void setPresets(SeaboardPresetsModel model);
+    /** Returns the last preset model. The reference is valid until the next setPresets. */
+    const SeaboardPresetsModel& presets() const noexcept { return presets_; }
+    /** Sets the callback for a preset choice. The open preset sends no action. An empty callback drops each action. */
+    void setPresetCallback(std::function<void(const LoadPreset&)> callback);
 
     /** Returns the first note of the range. */
     int firstNote() const noexcept { return surface_.firstNote(); }
@@ -77,6 +121,8 @@ public:
     IconButton& octaveDown() noexcept { return octaveDown_; }
     /** Returns the Octave up chevron. The page owns it. */
     IconButton& octaveUp() noexcept { return octaveUp_; }
+    /** Returns the preset selector. The page owns it. */
+    ComboBox& presetSelector() noexcept { return presetSelector_; }
     /** Returns the stage layer under the controls. The page owns it. */
     juce::Component& stage() noexcept;
     /** Returns the count of times the stage layer drew the body art. A test can read it to check the cache. */
@@ -90,13 +136,19 @@ public:
 private:
     class Stage;
     class SurfaceFrame;
+    class PresetFrame;
 
     void update();
+    void choosePreset(const ControlEvent& event);
 
     SeaboardPageModel model_;
+    SeaboardPresetsModel presets_;
+    std::function<void(const LoadPreset&)> presetCallback_;
     std::unique_ptr<Stage> stage_;
     std::unique_ptr<SurfaceFrame> frame_;
+    std::unique_ptr<PresetFrame> presetFrame_;
     SeaboardSurface& surface_;
+    ComboBox& presetSelector_;
     IconButton octaveDown_;
     IconButton octaveUp_;
 

@@ -182,6 +182,7 @@ struct Fixture
         shell.setPage(&routing, "ROUTING", &workspace);
         shell.setSize(1461, 972);
         parts.browser = &browser;
+        parts.seaboard = &seaboard;
         parts.refresh = [this]
         {
             ++refreshes;
@@ -257,6 +258,7 @@ struct Fixture
     ui::GlobalPanel global;
     ui::UnsavedDialog unsaved;
     ui::PresetBrowserPage browser;
+    ui::SeaboardPage seaboard;
     app::PresetSession session;
     app::EditorViewState state { app::makeEditorViewState() };
     app::HostService hostService;
@@ -479,6 +481,68 @@ TEST_CASE("A live scan updates the browser, and the top bar steps the filtered r
     fixture.parts.stepPreset(-1);
     REQUIRE(fixture.session.path().has_value());
     CHECK(*fixture.session.path() == fixture.file.path());
+}
+
+TEST_CASE("The SEABOARD preset selector lists the rows of the arrows and loads a choice on its page")
+{
+    Fixture fixture;
+    const auto next = fixture.file.add("Browser Next", "11111111111111111111111111111111");
+    // An empty file is unreadable, so the arrows and the selector skip it.
+    std::ofstream(fixture.file.folder() / "Browser Middle.equatorpreset").close();
+    DeferredDispatch dispatch;
+    app::PresetLibrary library {
+        app::PresetLibraryOptions {
+            [&dispatch](std::function<void()> action) { dispatch.dispatch(std::move(action)); },
+            {},
+            [&fixture]
+            {
+                if (fixture.parts.updateBrowserModel)
+                    fixture.parts.updateBrowserModel();
+            }
+        }
+    };
+    fixture.parts.library = &library;
+    REQUIRE(fixture.session.open(fixture.file.path()).ok);
+    library.scan(fixture.file.folder() / "Factory", fixture.file.folder());
+    dispatch.run();
+    REQUIRE(fixture.browser.model().library.rows.size() == 3);
+
+    auto& page = fixture.seaboard;
+    auto& selector = page.presetSelector();
+    const auto& rows = page.presets().rows;
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0].name == "Browser Load");
+    CHECK(rows[1].name == "Browser Next");
+    CHECK(page.presets().loadedId == fixture.file.id());
+    CHECK(selector.shownText() == "Browser Load");
+
+    // The arrows skip the unreadable row, and the selector follows each load.
+    fixture.parts.stepPreset(1);
+    REQUIRE(fixture.session.path().has_value());
+    CHECK(*fixture.session.path() == next);
+    CHECK(selector.selectedIndex() == 1);
+
+    // A choice on the page ends the held note, loads the row, and keeps the page.
+    fixture.shell.setSelectedTab(ui::EditorTab::Seaboard);
+    fixture.shell.setPage(&page, ui::editorTabName(ui::EditorTab::Seaboard), nullptr);
+    std::vector<ui::PianoGestureAction> notes;
+    page.setPianoCallback([&notes](const ui::PianoGestureAction& action) { notes.push_back(action); });
+    REQUIRE(page.surface().keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    CHECK(selector.keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    CHECK(*fixture.session.path() == fixture.file.path());
+    CHECK(fixture.shell.page() == &page);
+    REQUIRE(notes.size() == 2);
+    CHECK(notes.back().phase == ui::PianoGesturePhase::End);
+    CHECK(selector.selectedIndex() == 0);
+
+    // With edits, a choice asks first, as a browser load does.
+    fixture.makeEdits();
+    CHECK(selector.keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+    REQUIRE(fixture.shell.modal() == &fixture.unsaved);
+    fixture.unsaved.choose(ui::UnsavedChoice::Cancel);
+    CHECK(fixture.session.unsaved());
+    CHECK_FALSE(fixture.session.path().has_value());
+    CHECK(fixture.shell.page() == &page);
 }
 
 TEST_CASE("preset step and load events use basenames")

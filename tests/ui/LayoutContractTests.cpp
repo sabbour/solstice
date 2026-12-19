@@ -1010,7 +1010,7 @@ TEST_CASE("About, the app menu, Audio and MIDI Settings, and New preset match th
     }
 }
 
-TEST_CASE("The SEABOARD page has only its three controls at the target bounds on both canvas scales")
+TEST_CASE("The SEABOARD page has only its four controls at the target bounds on both canvas scales")
 {
     juce::ScopedJuceInitialiser_GUI initialiser;
     for (const auto scale : { 1.0, 0.75 })
@@ -1022,6 +1022,7 @@ TEST_CASE("The SEABOARD page has only its three controls at the target bounds on
         shell.setDocument({ "Factory preset", false, false, true, "Equator2 Factory", "Save makes a copy." });
         shell.setSize(juce::roundToInt(1461 * scale), juce::roundToInt(972 * scale));
         ui::SeaboardPage page;
+        page.setPresets({ { { "factory", "Factory preset" } }, "factory", "Factory preset" });
         shell.setSelectedTab(ui::EditorTab::Seaboard);
         shell.setPage(&page, ui::editorTabName(ui::EditorTab::Seaboard));
 
@@ -1031,12 +1032,17 @@ TEST_CASE("The SEABOARD page has only its three controls at the target bounds on
         CHECK(shell.helpPlace() == ui::HelpPlace::None);
         CHECK(shell.tabButton(ui::EditorTab::Seaboard).model().selected);
 
-        // The contract rows are the focusable controls of the page, in Tab order.
+        // The contract rows are the focusable controls of the page, in Tab order. The box of the preset selector takes
+        // the focus for the selector.
         const auto traverser = page.createKeyboardFocusTraverser();
         REQUIRE(traverser != nullptr);
         const auto focusable = traverser->getAllComponents(&page);
-        checkOverlay("Seaboard Block", { "All" }, focusable);
-        CHECK(focusable == std::vector<juce::Component*> { &page.octaveDown(), &page.surface(), &page.octaveUp() });
+        REQUIRE(focusable.size() == 4);
+        CHECK(page.presetSelector().isParentOf(focusable[0]));
+        const std::vector<juce::Component*> controls { &page.presetSelector(), &page.octaveDown(), &page.surface(),
+                                                       &page.octaveUp() };
+        CHECK(std::equal(focusable.begin() + 1, focusable.end(), controls.begin() + 1));
+        checkOverlay("Seaboard Block", { "All" }, controls);
 
         // The stage layer draws the body, so the body rectangle comes from the stage layer.
         const auto& stage = ui::tokens::canvas::seaboard::stage;
@@ -1045,6 +1051,7 @@ TEST_CASE("The SEABOARD page has only its three controls at the target bounds on
                   measured("Seaboard", "Instrument body", "1"));
         checkRegions(shell, {
             { "Seaboard", "Stage", "1", &page.stage() },
+            { "Seaboard", "Preset selector", "1", page.presetSelector().getParentComponent() },
             { "Seaboard", "Playing surface", "1", &page.surface() },
             { "Seaboard", "Octave chevrons", "1", &page.octaveDown() },
             { "Seaboard", "Octave chevrons", "2", &page.octaveUp() },

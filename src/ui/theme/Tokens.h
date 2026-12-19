@@ -606,7 +606,8 @@ inline constexpr Bounds piano { 3, 882, 1453, 86 };
 /**
  * The SEABOARD page. The stage is the page area under the top bar. The body keeps the 2:1 shape of the hardware.
  * The playing surface sits inside the body with a 12 px top bezel, a 32 px bottom bezel, and 32 px side bezels. Each
- * octave chevron sits in a side bezel beside the upper ribbon, outside the playing surface.
+ * octave chevron sits in a side bezel beside the upper ribbon, outside the playing surface. The preset selector box
+ * sits 32 px above the body, over the seven centre keywaves, so it has the width of the keywaves under it.
  */
 namespace canvas::seaboard
 {
@@ -615,6 +616,7 @@ inline constexpr Bounds body { 98, 177, 1264, 632 };
 inline constexpr Bounds surface { 130, 189, 1200, 588 };
 inline constexpr Bounds octaveDown { 102, 205, 24, 24 };
 inline constexpr Bounds octaveUp { 1334, 205, 24, 24 };
+inline constexpr Bounds presets { 562, 121, 336, size::compactControlHeight };
 } // namespace canvas::seaboard
 
 /**
