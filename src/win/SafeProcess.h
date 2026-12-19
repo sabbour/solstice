@@ -1,0 +1,56 @@
+#pragma once
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace solstice::win {
+
+/** The caller owns the launch data. A process reads a copy of each argument. */
+struct ProcessRequest {
+    std::filesystem::path executable;
+    std::vector<std::wstring> arguments;
+    std::chrono::milliseconds timeout { std::chrono::seconds(30) };
+    std::size_t maximumOutputBytes = 256 * 1024;
+};
+
+/** The caller owns the value. Code on any worker thread can inspect it. */
+enum class ProcessStatus {
+    Completed,
+    LaunchError,
+    TimedOut,
+    Cancelled,
+    OutputLimit,
+    IoError
+};
+
+/**
+ * The caller owns the bounded output copy.
+ *
+ * Worker code can call runProcess. Launch and wait errors return LaunchError or
+ * IoError. A nonzero child exit code returns Completed with that exit code.
+ */
+struct ProcessResult {
+    ProcessStatus status = ProcessStatus::IoError;
+    std::uint32_t exitCode = 0;
+    std::string output;
+    std::string errorOutput;
+    std::string error;
+};
+
+/**
+ * Starts one executable without a shell and waits for its process tree.
+ *
+ * The caller owns request and cancellation. Worker code can call this
+ * function. Timeout, cancellation, or output limits kill the process tree.
+ * Child output stays within the request limit for each stream.
+ */
+[[nodiscard]] ProcessResult runProcess(
+    const ProcessRequest& request,
+    const std::function<bool()>& cancellation = {});
+
+} // namespace solstice::win
