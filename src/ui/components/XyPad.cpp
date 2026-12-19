@@ -71,7 +71,13 @@ int XyPad::axisColumnWidth() const noexcept
 
 juce::Rectangle<float> XyPad::padBounds() const
 {
-    const auto side = static_cast<float>(model_.compact ? tokens::size::compactXyPad : tokens::size::xyPad);
+    auto side = static_cast<float>(model_.compact ? tokens::size::compactXyPad : tokens::size::xyPad);
+    if (model_.fill)
+    {
+        const auto axisRow = model_.compact ? 0 : tokens::space::xs + tokens::type::caption.lineHeight;
+        const auto textRows = axisRow + tokens::space::xs + tokens::type::controlValue.lineHeight;
+        side = static_cast<float>(juce::jmax(0, juce::jmin(getWidth() - axisColumnWidth(), getHeight() - textRows)));
+    }
     return { static_cast<float>(axisColumnWidth()), 0.0f, side, side };
 }
 

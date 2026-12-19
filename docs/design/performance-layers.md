@@ -28,6 +28,24 @@ The live Windows view used `3 is the Analog Number` at 120 BPM. Its faders read 
 
 The accessibility tree gives help text for root, scale, shape, timing, order, layer selection, slot selection and Hold. Arrow navigation exposed the scale and order labels in the spec. The module header arrows identify BLOCKS assignment. Solstice gives collapse its own button. The live fixture covers one named pattern, Rate 8 and 16 and four named effect settings. Record the selector text and slider values for each additional fixture before adding it.
 
+### Preview the PERFORM page
+
+The production editor has no performance view yet. Before the page reads `PerformanceConfig`, a gallery fixture draws the full page with the shared native controls, so the layout can be reviewed against the reference. The [`PerformanceFixture`](../../tools/component-gallery/editor/PerformanceFixture.cpp) renders three states into the snapshot test: [Multi](../../.impeccable/mocks/62-perform-multi.png), [Single](../../.impeccable/mocks/63-perform-single.png) and [Collapsed](../../.impeccable/mocks/64-perform-collapsed.png). The fixture uses fixed values and sends no action. The art is original Solstice work on the tokens in `Tokens.h`, and no reference capture enters Git.
+
+The page follows the reference order. The MACROS column at the left keeps the three faders with the live names `LPF Cutoff`, `LPF Res` and `Pluck`, and the X/Y pad with `Driven HPF` and `LPF Motion`. Key and Scale sit above SMART CHORDS, and Tempo and Clock sit above ARPEGGIATOR. AUDIO EFFECTS spans both modules, and the piano stays at the bottom. Each module has a power switch with `On` or `Off` text at the right of its title row. An inactive module draws `inactiveVeil` over its body and keeps its values, so the Collapsed state shows Smart Chords and Audio Effects dimmed.
+
+SMART CHORDS shows the seven A Minor degrees as vertical faders with the chord shape above each handle. Add Bass, Auto Invert, the signed Strum slider and Subdivision sit under the faders. In Single, A reads `Triad`, so the piano marks 45, 57, 60 and 64 as in the spec example. In Multi, all degrees read `5th`.
+
+The ARPEGGIATOR puts the pattern selector in its title row, so the three layer tabs read as parts of that pattern. Hits and Offset sit left of the ring, and Rate and Octave sit right of it. Each dial shows its value in the cap, so a value does not need a hover. Feel and Order sit under the ring. Gate belongs to the selected layer. Swing and Hold apply to all layers. The Single state selects Layer 2 with 12 Hits and Offset 1, so the pattern reads `Basic Triplets*`.
+
+The ring draws all three layers at once. Layer 1 is the outer ring. The selected layer draws its hits in primary ink at full size, and the other layers draw smaller hits in secondary ink. A layer with zero Hits draws only its track. Empty positions are small raised dots. The playhead crosses all three rings, and the current hit of the selected layer has an outline, so the step does not rely on color. The center shows the Hits count and the selected layer. The ring uses only the ink ladder because the 5D hues belong to the MPE dimensions.
+
+AUDIO EFFECTS puts the pads at the left and the four rows at the right. Each row has its family, its preset and its Hold switch, with Single and Multi at the right end. In Multi, four compact pads form a square. In Single, one large pad shows the axis names of the selected row. A row arrow selects the row, and a line joins the selected row to the pad. Both views show Reverb Hold on, as in acceptance 12.
+
+The large pad needs a new `fill` field on `XyPadModel`. With `fill`, the square pad takes the largest size that its bounds hold. Other pads keep the token size, so no existing snapshot changes. The Collapsed state shows the Arpeggiator title row only, with the pattern name, a `Playing, Layer 1` status and the expand button.
+
+Two choices stay open for the production slice. The top bar has no PERFORM tab yet, so the preview keeps the SYNTH tab selected; the page needs its own tab before wiring. The macro column has free space under the pad, which a Master control or a taller fader could use.
+
 ## Keep settings separate from notes
 
 The main editor reuses the controls in `ui/components`, `MacroPad`, `LowerWorkspace`, the modulation views and the effect inspector. `ui` reads typed models and emits typed actions. It owns the selected tab, disclosure, Single or Multi view, selected pad and focus. The message thread in `editor` validates each performance action and sends a complete `PerformanceConfig` through [EditorEngine](../../src/editor/EditorEngine.h). The audio thread publishes a bounded snapshot of each layer's position and hit mask. The ring displays that snapshot. No component sends notes, reads a processor or runs a clock. `synth` owns no panels.
