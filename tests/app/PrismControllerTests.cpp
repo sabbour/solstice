@@ -148,3 +148,34 @@ TEST_CASE("PRISM shows the importer error for a file that is not a WAV")
     CHECK(prism.panel().errorBanner().isVisible());
     CHECK(model.recent.empty());
 }
+
+TEST_CASE("PRISM refuses import and reopen without a cache root and writes no relative cache files")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source);
+    const auto previous = std::filesystem::current_path();
+    std::filesystem::current_path(directory.path());
+
+    {
+        ui::AppShell shell;
+        prepare(shell);
+        app::PrismController prism(shell, {});
+        prism.toggle();
+        const auto& model = prism.panel().model();
+        CHECK(model.recent.empty());
+
+        prism.act({ ui::PrismActionKind::DropFile, juce::String(source.wstring().c_str()) });
+        CHECK(model.state == ui::PrismImportState::Failed);
+        CHECK(model.error == "PRISM cannot find the LocalAppData folder, so it cannot store sources.");
+        CHECK(prism.panel().errorBanner().isVisible());
+
+        prism.act({ ui::PrismActionKind::SelectSource, "missing" });
+        prism.drain();
+        CHECK(model.state == ui::PrismImportState::Failed);
+    }
+
+    std::filesystem::current_path(previous);
+    CHECK_FALSE(std::filesystem::exists(directory.path() / "sources"));
+}
