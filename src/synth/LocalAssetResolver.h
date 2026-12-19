@@ -2,6 +2,7 @@
 
 #include "RuntimePreset.h"
 
+#include <cstddef>
 #include <filesystem>
 #include <memory>
 #include <string_view>
@@ -9,6 +10,8 @@
 
 namespace solstice::synth
 {
+inline constexpr std::size_t defaultRetainedInstrumentBytes = 512U * 1024U * 1024U;
+
 /**
  * The file index of the local Wavetable and instrument catalogs, plus the
  * decoded assets that resolvers share. The index does not change after the
@@ -30,10 +33,14 @@ public:
      * Scans wavetableRoots, then instrumentRoots. It keeps the first wavetable and all instrument copies for each exact ID.
      * Call this constructor only off the audio thread because it scans the catalogs synchronously.
      * Root order sets duplicate-ID priority. Instruments use the first complete copy for an ID.
+     * It strongly retains recent decoded instruments up to retainedInstrumentBytes.
+     * A larger instrument stays shared only while an active resolver owns it.
      * File errors produce no index entry. Allocation errors propagate.
      */
     LocalAssetCatalog(std::vector<std::filesystem::path> wavetableRoots,
-                      std::vector<std::filesystem::path> instrumentRoots);
+                      std::vector<std::filesystem::path> instrumentRoots,
+                      std::size_t retainedInstrumentBytes
+                          = defaultRetainedInstrumentBytes);
 
     ~LocalAssetCatalog();
 
@@ -49,7 +56,8 @@ private:
 /**
  * Resolves exact preset IDs from local Wavetable and instrument files.
  * The resolver keeps each decoded table, sample, and region map that it returns until it is destroyed.
- * Resolvers of one catalog share decoded assets, so a second resolver does not decode an asset again.
+ * Resolvers share active assets. The catalog retains recent sample sets up to
+ * its byte limit, so a later resolver can reuse them.
  * Call scanning and resolution off the audio thread. One resolver serves one thread at a time.
  * No usable copy returns no asset. Allocation errors propagate.
  * Do not destroy the resolver while a processor borrows its assets.
