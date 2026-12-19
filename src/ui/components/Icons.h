@@ -102,4 +102,15 @@ float solsticeMarkWidth(float height);
  * asserts.
  */
 const juce::Drawable* aboutBanner();
+
+/**
+ * Returns the parsed Seaboard Block body from
+ * assets/seaboard/seaboard-block.svg. The art fills the 1264 by 632 unit
+ * view box of tokens::canvas::seaboard::body, and its keywaves have the
+ * centres of the SeaboardSurface cells. The first call parses the SVG. The
+ * process keeps the drawable until it exits. Call it on the JUCE message
+ * thread. If the SVG does not parse, it returns nullptr and a debug build
+ * asserts.
+ */
+const juce::Drawable* seaboardArt();
 } // namespace solstice::ui

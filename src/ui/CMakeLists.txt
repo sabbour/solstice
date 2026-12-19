@@ -89,6 +89,8 @@ juce_add_binary_data(solstice_ui_icons
         # The top bar draws the Solstice mark from the app icon source. About Solstice draws the banner.
         ${PROJECT_SOURCE_DIR}/assets/solstice-app-icon.svg
         ${PROJECT_SOURCE_DIR}/assets/about/solstice-about-banner.svg
+        # The SEABOARD page draws the instrument body from this art.
+        ${PROJECT_SOURCE_DIR}/assets/seaboard/seaboard-block.svg
 )
 
 add_library(solstice_ui STATIC

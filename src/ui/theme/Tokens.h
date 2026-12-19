@@ -37,15 +37,15 @@ inline constexpr std::uint32_t inactiveVeil { 0x99131315 };
 inline constexpr std::uint32_t coverShadeTop { 0x12000000 };
 inline constexpr std::uint32_t coverShadeBottom { 0xb3000000 };
 /**
- * The SEABOARD page. The light stage fills the page area. The charcoal body runs from the top color to the bottom
- * color. The crests use the highlight, and a groove at half opacity marks each keywave boundary. The body casts a
- * black shadow at 25% opacity. No other page uses these colors.
+ * The SEABOARD page. The art in assets/seaboard/seaboard-block.svg uses these colors: the charcoal rubber of the body
+ * and the ribbons, the shadows in the grooves, the lit crests, and the highlight on the ridge tops and the top edge.
+ * The page behind the body is the window color, and the body casts a black shadow at 25% opacity on it. No other
+ * page uses these colors.
  */
-inline constexpr std::uint32_t stage { 0xffe8e8e4 };
-inline constexpr std::uint32_t seaboardBodyTop { 0xff37383b };
-inline constexpr std::uint32_t seaboardBodyBottom { 0xff2e2f32 };
-inline constexpr std::uint32_t keywaveHighlight { 0xff46474b };
-inline constexpr std::uint32_t keywaveGroove { 0x80111113 };
+inline constexpr std::uint32_t seaboardBody { 0xff29292a };
+inline constexpr std::uint32_t keywaveShadow { 0xff161617 };
+inline constexpr std::uint32_t keywaveCrest { 0xff303031 };
+inline constexpr std::uint32_t keywaveHighlight { 0xff38383a };
 inline constexpr std::uint32_t seaboardShadow { 0x40000000 };
 
 inline constexpr std::uint32_t strike { 0xfff0302f };
@@ -163,27 +163,22 @@ inline constexpr int compactXyPad { 88 };
 inline constexpr int pianoKeyHeight { 64 };
 inline constexpr int compactPianoKeyHeight { 40 };
 /**
- * Seaboard Block. Each glide ribbon has this height at the top and bottom of the playing surface. The crest of a
- * natural keywave and the ridge of a sharp keywave use these fractions of the keywave width. A ridge covers the
- * ridge length fraction of the keywave field, and its light line covers the light line fraction of the ridge. Under
- * a sharp ridge, the keywave continues as a crest of the ridge width. The Slide light, the Strike flash, and the
- * largest Lift ring use the diameters.
+ * Seaboard Block. Each glide ribbon has this height at the top and bottom of the playing surface. The keywaves,
+ * the ridges, and the light lines come from assets/seaboard/seaboard-block.svg, which tools/ui/seaboard_art.py
+ * writes from the same ribbon height and the surface bounds. The Slide light, the largest Press circle, the Strike
+ * bloom, and the largest Lift ripple use the diameters. A Strike bloom and a Lift ripple fade out over their times.
  */
 inline constexpr int seaboardRibbonHeight { 56 };
-inline constexpr float seaboardCrestWidth { 0.72f };
-inline constexpr float seaboardRidgeWidth { 0.48f };
-inline constexpr float seaboardRidgeLength { 0.6f };
-inline constexpr float seaboardLightLine { 0.6f };
 inline constexpr float seaboardLightDiameter { 12.0f };
+inline constexpr float seaboardPressDiameter { 72.0f };
 inline constexpr float seaboardFlashDiameter { 48.0f };
-inline constexpr float seaboardLiftDiameter { 36.0f };
-/** The body corner radius, the width of a groove between two keywaves, and the blur and offset of both shadows. */
+inline constexpr float seaboardLiftDiameter { 64.0f };
+inline constexpr int seaboardStrikeFadeMs { 700 };
+inline constexpr int seaboardLiftFadeMs { 900 };
+/** The body corner radius and the blur and offset of the body shadow on the page. */
 inline constexpr float seaboardBodyRadius { 20.0f };
-inline constexpr float keywaveGrooveWidth { 8.0f };
 inline constexpr int seaboardShadowRadius { 48 };
 inline constexpr int seaboardShadowOffset { 24 };
-inline constexpr int seaboardRidgeShadowRadius { 8 };
-inline constexpr int seaboardRidgeShadowOffset { 4 };
 /**
  * Glow of a gesture mark. The glow has this opacity at the edge of the mark and fades to zero at the spread times
  * the mark radius. A line glows to the half Slide light diameter on each side.
@@ -609,7 +604,7 @@ inline constexpr Bounds piano { 3, 882, 1453, 86 };
 } // namespace canvas::browser
 
 /**
- * The SEABOARD page. The stage fills the page area under the top bar. The body keeps the 2:1 shape of the hardware.
+ * The SEABOARD page. The stage is the page area under the top bar. The body keeps the 2:1 shape of the hardware.
  * The playing surface sits inside the body with a 12 px top bezel, a 32 px bottom bezel, and 32 px side bezels. Each
  * octave chevron sits in a side bezel beside the upper ribbon, outside the playing surface.
  */

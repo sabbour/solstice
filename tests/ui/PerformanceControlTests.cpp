@@ -1205,40 +1205,155 @@ TEST_CASE("The Seaboard surface shows the selection dot only while it has the ke
     CHECK(image.getPixelAt(dot.x, dot.y).getARGB() != tokens::colour::focus);
 }
 
-TEST_CASE("The Seaboard keywave layer draws once, and a feedback change draws only the glowing marks")
+namespace
+{
+// The surface marks over black, so a test can read each hue without the transparent background.
+juce::Image renderMarks(SeaboardSurface& surface)
+{
+    juce::Image image(juce::Image::RGB, surface.getWidth(), surface.getHeight(), true);
+    juce::Graphics graphics(image);
+    graphics.fillAll(juce::Colours::black);
+    surface.paintEntireComponent(graphics, false);
+    return image;
+}
+} // namespace
+
+TEST_CASE("The Press circle grows with pressure")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     Seaboard board;
     auto& surface = board.surface;
-    const auto first = surface.createComponentSnapshot(surface.getLocalBounds(), true, 1.0f);
-    CHECK(surface.instrumentPaints() == 1);
+    PianoNoteFeedback note;
+    note.note = 60;
+    note.voice = 2;
+    note.slide = 64;
 
-    // C#2 is a sharp ridge. Its light line runs along the middle of the upper field.
+    note.press = 20;
+    surface.setFeedback({ note });
+    const auto light = *surface.feedbackPosition(0);
+    // A point inside the largest circle, outside the Slide glow and the circle of a light touch.
+    const auto probe = juce::Point<int>(juce::roundToInt(light.x + tokens::size::seaboardPressDiameter * 0.42f),
+                                        juce::roundToInt(light.y));
+    const auto light20 = renderMarks(surface).getPixelAt(probe.x, probe.y);
+    note.press = 127;
+    surface.setFeedback({ note });
+    const auto full = renderMarks(surface).getPixelAt(probe.x, probe.y);
+    CHECK(light20.getBlue() == 0);
+    CHECK(full.getBlue() > 0);
+}
+
+TEST_CASE("A Strike bloom and a Lift ripple fade out on their own, and reduced motion shows fixed marks")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    Seaboard board;
+    auto& surface = board.surface;
+    double now = 1000.0;
+    surface.setDisplayClock([&now] { return now; });
+    PianoNoteFeedback note;
+    note.note = 60;
+    note.voice = 2;
+    note.strike = 120;
+    note.press = 90;
+    note.slide = 64;
+    note.attack = true;
+
+    // The bloom opens at the touch and fades out while the note holds.
+    surface.setFeedback({ note });
+    CHECK(surface.fadingMarks() == 1);
+    const auto light = *surface.feedbackPosition(0);
+    const auto bloom = juce::Point<int>(juce::roundToInt(light.x), juce::roundToInt(light.y - 10.0f));
+    const auto opened = renderMarks(surface).getPixelAt(bloom.x, bloom.y).getRed();
+    note.attack = false;
+    surface.setFeedback({ note });
+    CHECK(surface.fadingMarks() == 1);
+    now += tokens::size::seaboardStrikeFadeMs * 0.5;
+    surface.advanceFades();
+    const auto halfway = renderMarks(surface).getPixelAt(bloom.x, bloom.y).getRed();
+    now += tokens::size::seaboardStrikeFadeMs * 0.5;
+    surface.advanceFades();
+    CHECK(surface.fadingMarks() == 0);
+    const auto gone = renderMarks(surface).getPixelAt(bloom.x, bloom.y).getRed();
+    CHECK(opened > halfway);
+    CHECK(halfway > gone);
+
+    // The ripple starts at the release and keeps fading after the feedback list drops the note.
+    note.released = true;
+    note.lift = 100;
+    surface.setFeedback({ note });
+    CHECK(surface.fadingMarks() == 1);
+    surface.setFeedback({});
+    now += tokens::size::seaboardLiftFadeMs * 0.3;
+    surface.advanceFades();
+    CHECK(surface.fadingMarks() == 1);
+    const auto rippled = renderMarks(surface);
+    auto lit = false;
+    for (int x = juce::roundToInt(light.x); x < rippled.getWidth() && !lit; ++x)
+        lit = rippled.getPixelAt(x, juce::roundToInt(light.y)).getBlue() > 0;
+    CHECK(lit);
+    now += tokens::size::seaboardLiftFadeMs;
+    surface.advanceFades();
+    CHECK(surface.fadingMarks() == 0);
+
+    // Reduced motion shows the fixed Strike bar and starts no fade.
+    auto model = surface.model();
+    model.reducedMotion = true;
+    surface.setModel(model);
+    note = {};
+    note.note = 64;
+    note.strike = 120;
+    note.attack = true;
+    surface.setFeedback({ note });
+    CHECK(surface.fadingMarks() == 0);
+}
+
+TEST_CASE("The SEABOARD page draws the body art once, with a light line on the centre of each sharp cell")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    SeaboardPage page;
+    page.setSize(tokens::canvas::seaboard::stage.width, tokens::canvas::seaboard::stage.height);
+    auto& surface = page.surface();
+    const auto origin = surface.getParentComponent()->getPosition().toFloat();
     const auto field = surface.fieldBounds();
-    const auto ridge = surface.cellBounds(49);
-    CHECK(first.getPixelAt(juce::roundToInt(ridge.getCentreX()), juce::roundToInt(field.getY() + field.getHeight() * 0.3f))
-              .getARGB()
-          == tokens::colour::primaryInk);
-    // The surface has no fill, so the body under it shows between the keywaves.
-    CHECK(first.getPixelAt(1, 1).getAlpha() == 0);
+    const auto lineAt = [&](int note)
+    {
+        return juce::Point<int>(juce::roundToInt(origin.x + surface.cellBounds(note).getCentreX()),
+                                juce::roundToInt(origin.y + field.getY() + field.getHeight() * 0.3f));
+    };
 
+    const auto first = page.createComponentSnapshot(page.getLocalBounds(), true, 1.0f);
+    CHECK(page.instrumentPaints() == 1);
+    // The art and the hit cells share their centres, so each sharp keywave carries a light line and no natural one does.
+    for (auto note = surface.firstNote(); note <= surface.lastNote(); ++note)
+    {
+        const auto at = lineAt(note);
+        CHECK((first.getPixelAt(at.x, at.y).getARGB() == tokens::colour::secondaryInk) == PianoKeyboard::isBlackKey(note));
+    }
+    // The page behind the body has the window color.
+    CHECK(first.getPixelAt(4, 4).getARGB() == tokens::colour::window);
+
+    // A feedback change draws only the marks. The body art stays in its cached image.
     PianoNoteFeedback note;
     note.note = 60;
     note.voice = 2;
     note.strike = 100;
     note.press = 127;
     note.slide = 64;
-    surface.setFeedback({ note });
-    const auto second = surface.createComponentSnapshot(surface.getLocalBounds(), true, 1.0f);
-    CHECK(surface.instrumentPaints() == 1);
+    page.setPianoFeedback({ note });
+    const auto second = page.createComponentSnapshot(page.getLocalBounds(), true, 1.0f);
+    CHECK(page.instrumentPaints() == 1);
+    const auto light = origin + *surface.feedbackPosition(0);
+    const auto glow = juce::Point<int>(juce::roundToInt(light.x + tokens::size::seaboardLightDiameter * 0.75f),
+                                       juce::roundToInt(light.y));
+    CHECK(second.getPixelAt(glow.x, glow.y).getGreen() > first.getPixelAt(glow.x, glow.y).getGreen());
 
-    // The Slide light glows in its hue beyond the light edge, and the Press halo glows around it.
-    const auto light = *surface.feedbackPosition(0);
-    const auto radius = tokens::size::seaboardLightDiameter * 0.5f;
-    const auto glow = second.getPixelAt(juce::roundToInt(light.x + radius * 1.5f), juce::roundToInt(light.y));
-    const auto before = first.getPixelAt(juce::roundToInt(light.x + radius * 1.5f), juce::roundToInt(light.y));
-    CHECK(glow != before);
-    CHECK(glow.getGreen() > before.getGreen());
+    // A surface that refuses input dims its light lines.
+    SeaboardPageModel model;
+    model.pianoEnabled = false;
+    page.setModel(model);
+    const auto dimmed = page.createComponentSnapshot(page.getLocalBounds(), true, 1.0f);
+    CHECK(page.instrumentPaints() == 2);
+    const auto sharp = lineAt(49);
+    CHECK(dimmed.getPixelAt(sharp.x, sharp.y).getARGB() == tokens::colour::caption);
 }
 
 namespace

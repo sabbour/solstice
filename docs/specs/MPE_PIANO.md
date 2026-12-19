@@ -46,11 +46,11 @@ Press follows the pressure of each finger from 0 to 127. If the device supplies 
 
 Both surfaces show the notes that the engine accepts. A physical Seaboard, another MPE controller and on-screen input use the same [gesture colors](../../DESIGN.md#semantic-colors). Separate marks distinguish two voices on one pitch. The Keytracking Piano keeps its velocity bar, pressure fill, bend line, Slide diamond and Lift arrow.
 
-On the Seaboard Block, Strike flashes at the first position. A harder strike gives a brighter flash. The Press halo expands with pressure and contracts as pressure falls. A vertical light trail ends at the Slide position on the keywave. A horizontal Glide trail on the ribbons connects the original note to a tick at the current pitch. Each mark glows in its own hue on the dark body, so each touch reads as a lit trace.
+On the Seaboard Block, each mark is soft, and each change fades out. Strike opens as a red bloom at the first position and fades out over 700 ms. A harder strike gives a brighter bloom. The Press circle grows with pressure and shrinks as pressure falls. A vertical light trail ends at the Slide position on the keywave. A horizontal Glide trail on the ribbons connects the original note to a tick at the current pitch. Each mark glows in its own hue on the dark body, so each touch reads as a lit trace.
 
-At release, a Lift mark fades at the last position over 200 ms. A faster release gives a larger mark.
+At release, the keytracking piano shows a Lift mark at the key for 200 ms. The Seaboard Block shows a Lift ripple that grows from the Press circle at the last position and fades out over 900 ms, while the Press circle and the light dissolve. A faster release gives a larger mark.
 
-The display samples both inputs 30 times per second. It shows an attack and release even for a short tap between samples. A held note with steady values stays still after the flash. A note outside the visible range points to the nearer edge. The page keeps its octave so that the keys under your fingers stay in place.
+The display samples both inputs 30 times per second. It shows an attack and release even for a short tap between samples. A held note with steady values stays still after the bloom fades. A note outside the visible range points to the nearer edge. The page keeps its octave so that the keys under your fingers stay in place.
 
 ### Audition in the preset browser
 
@@ -73,7 +73,7 @@ These results apply in standalone Solstice and Solstice VST3:
 5. Two notes start at CC 74 values 32 and 96, then move to 64. Absolute Slide agrees. Relative Slide moves up for the first note and down for the second.
 6. With one member, a second contact stays silent through the first release. A fresh touch reuses the free member. This works in both zones and with the member occupied by a MIDI instrument.
 7. Cancel one of two touches. The other note continues. Start a new pair for each interruption: focus loss, page change, octave change and VST3 window close. Each interruption ends both local notes once and leaves a held external note active.
-8. A short tap shows Strike and Lift. After 200 ms the release mark disappears. A new Strike on the same key remains visible. With steady input and no active flash or fade, the surface requests zero repaints.
+8. A short tap shows Strike and Lift. After 200 ms the piano release mark disappears, and after 900 ms the Seaboard ripple has faded out. A new Strike on the same key remains visible. With steady input and no active bloom or ripple, the surface requests zero repaints.
 
 ## Delivery
 

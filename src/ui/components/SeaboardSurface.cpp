@@ -30,19 +30,6 @@ juce::String inputName(PianoInput input)
     return input == PianoInput::Local ? "Piano" : "MIDI";
 }
 
-// A capsule with a highlight at its centre that fades to clear at both sides. The stops follow a rounded profile.
-void fillCrest(juce::Graphics& graphics, juce::Rectangle<float> crest)
-{
-    const auto highlight = colour(tokens::colour::keywaveHighlight);
-    juce::ColourGradient gradient(highlight.withAlpha(0.0f), crest.getX(), 0.0f,
-                                  highlight.withAlpha(0.0f), crest.getRight(), 0.0f, false);
-    gradient.addColour(0.25, highlight.withAlpha(0.75f));
-    gradient.addColour(0.5, highlight);
-    gradient.addColour(0.75, highlight.withAlpha(0.75f));
-    graphics.setGradientFill(gradient);
-    graphics.fillRoundedRectangle(crest, crest.getWidth() * 0.5f);
-}
-
 // The glow under a light or a flash: the glow opacity out to the mark edge, then a fade to clear at the spread.
 void glowDisc(juce::Graphics& graphics, juce::Colour hue, juce::Point<float> centre, float radius, float alpha)
 {
@@ -91,33 +78,30 @@ void glowLine(juce::Graphics& graphics, juce::Colour hue, juce::Line<float> line
     graphics.setColour(hue);
     graphics.drawLine(line, tokens::size::indicatorWidth);
 }
-} // namespace
 
-// The static art of the surface. JUCE keeps it in an image, so a feedback tick copies the image and draws no keywave.
-class SeaboardSurface::Keywaves final : public juce::Component
+// A smooth start and end, so a fade has no visible step.
+float smooth(float value)
 {
-public:
-    explicit Keywaves(SeaboardSurface& owner) : owner_(owner)
-    {
-        setInterceptsMouseClicks(false, false);
-        setAccessible(false);
-        setBufferedToImage(true);
-    }
+    const auto t = juce::jlimit(0.0f, 1.0f, value);
+    return t * t * (3.0f - 2.0f * t);
+}
 
-    void paint(juce::Graphics& graphics) override
-    {
-        ++owner_.instrumentPaints_;
-        owner_.drawKeywaves(graphics);
-    }
-
-private:
-    SeaboardSurface& owner_;
-};
+// A soft disc in the hue. It is faint at its centre, brightest just inside its edge, and fades to clear at the edge,
+// so its size reads at once without a hard outline.
+void softCircle(juce::Graphics& graphics, juce::Colour hue, juce::Point<float> centre, float diameter, float alpha)
+{
+    const auto radius = diameter * 0.5f;
+    juce::ColourGradient gradient(hue.withMultipliedAlpha(0.16f * alpha), centre, hue.withAlpha(0.0f),
+                                  centre.translated(radius, 0.0f), true);
+    gradient.addColour(0.72, hue.withMultipliedAlpha(0.28f * alpha));
+    gradient.addColour(0.9, hue.withMultipliedAlpha(0.42f * alpha));
+    graphics.setGradientFill(gradient);
+    graphics.fillEllipse(juce::Rectangle<float>(diameter, diameter).withCentre(centre));
+}
+} // namespace
 
 SeaboardSurface::SeaboardSurface()
 {
-    keywaves_ = std::make_unique<Keywaves>(*this);
-    addAndMakeVisible(*keywaves_);
     setWantsKeyboardFocus(true);
     tracker_.setCallback([this](const PianoGestureAction& action)
     {
@@ -140,9 +124,12 @@ void SeaboardSurface::setModel(const MpePianoModel& model)
     if (next.firstNote != model_.firstNote || !next.keyboard.enabled)
         releaseGestures();
 
-    // The light lines use the caption ink while the surface refuses input, so only that change draws the art again.
-    if (next.keyboard.enabled != model_.keyboard.enabled)
-        keywaves_->repaint();
+    // Reduced motion shows fixed marks, so no mark keeps fading.
+    if (next.reducedMotion && !fades_.empty())
+    {
+        fades_.clear();
+        stopTimer();
+    }
     model_ = std::move(next);
     setComponentID(model_.keyboard.id);
     setTitle(model_.keyboard.label);
@@ -198,9 +185,85 @@ void SeaboardSurface::setFeedback(std::vector<PianoNoteFeedback> feedback)
     if (feedback == feedback_)
         return;
 
+    auto previous = std::move(feedback_);
     feedback_ = std::move(feedback);
+    startFades(previous);
     ++feedbackRepaints_;
     repaint();
+}
+
+void SeaboardSurface::setDisplayClock(std::function<double()> clock)
+{
+    displayClock_ = std::move(clock);
+}
+
+double SeaboardSurface::displayNow() const
+{
+    return displayClock_ ? displayClock_() : juce::Time::getMillisecondCounterHiRes();
+}
+
+float SeaboardSurface::pressDiameter(int press) const
+{
+    using namespace tokens::size;
+    return seaboardLightDiameter + (seaboardPressDiameter - seaboardLightDiameter) * fraction(press);
+}
+
+void SeaboardSurface::startFades(const std::vector<PianoNoteFeedback>& previous)
+{
+    if (model_.reducedMotion || getWidth() <= 0 || getHeight() <= 0)
+        return;
+
+    const auto now = displayNow();
+    const auto had = [&previous](const PianoNoteFeedback& note, bool attack, bool released)
+    {
+        return std::any_of(previous.begin(), previous.end(), [&](const PianoNoteFeedback& old)
+        {
+            return old.note == note.note && old.input == note.input && old.voice == note.voice
+                && (!attack || old.attack) && (!released || old.released);
+        });
+    };
+    const auto size = juce::Point<float>(static_cast<float>(getWidth()), static_cast<float>(getHeight()));
+    for (std::size_t index = 0; index < feedback_.size(); ++index)
+    {
+        const auto& note = feedback_[index];
+        const auto position = feedbackPosition(index);
+        if (!position || note.note < firstNote() || note.note > lastNote())
+            continue;
+        const juce::Point<float> place { position->x / size.x, position->y / size.y };
+        if (note.attack && !had(note, true, false))
+            fades_.push_back({ false, place, fraction(note.strike), 0.0f, now });
+        // The ripple starts at the release, so a release seen late is already part way through its fade.
+        if (note.released && !had(note, false, true))
+            fades_.push_back({ true, place, fraction(note.lift), pressDiameter(note.press), now - note.releaseAgeMs });
+    }
+    if (!fades_.empty() && !isTimerRunning())
+        startTimerHz(60);
+}
+
+void SeaboardSurface::advanceFades()
+{
+    const auto now = displayNow();
+    const auto faded = [now](const Fade& fade)
+    {
+        const auto length = fade.lift ? tokens::size::seaboardLiftFadeMs : tokens::size::seaboardStrikeFadeMs;
+        return now - fade.startMs >= length;
+    };
+    fades_.erase(std::remove_if(fades_.begin(), fades_.end(), faded), fades_.end());
+    if (fades_.empty())
+        stopTimer();
+    repaint();
+}
+
+void SeaboardSurface::timerCallback()
+{
+    // A surface off the screen shows no fade, so it stops the timer at once.
+    if (!isShowing())
+    {
+        fades_.clear();
+        stopTimer();
+        return;
+    }
+    advanceFades();
 }
 
 bool SeaboardSurface::isVisibleFeedback(const PianoNoteFeedback& note) const noexcept
@@ -476,8 +539,11 @@ void SeaboardSurface::focusLost(FocusChangeType)
 
 void SeaboardSurface::visibilityChanged()
 {
-    if (!isVisible())
-        releaseGestures();
+    if (isVisible())
+        return;
+    releaseGestures();
+    fades_.clear();
+    stopTimer();
 }
 
 void SeaboardSurface::enablementChanged()
@@ -498,63 +564,6 @@ std::unique_ptr<juce::AccessibilityHandler> SeaboardSurface::createAccessibility
     return makeAnnouncedHandler(*this, juce::AccessibilityRole::group, [this] { return announcement(); });
 }
 
-void SeaboardSurface::drawKeywaves(juce::Graphics& graphics) const
-{
-    using namespace tokens::size;
-    const auto field = fieldBounds();
-    const auto width = cellWidth();
-    if (width <= 0.0f || field.getHeight() <= 0.0f)
-        return;
-
-    // A groove marks each boundary between two keywaves and fades out at its sides.
-    const auto groove = colour(tokens::colour::keywaveGroove);
-    for (auto index = 1; index < seaboardNoteCount; ++index)
-    {
-        const auto x = width * static_cast<float>(index);
-        const auto area = field.withX(x - keywaveGrooveWidth * 0.5f).withWidth(keywaveGrooveWidth);
-        juce::ColourGradient gradient(groove.withAlpha(0.0f), area.getX(), 0.0f, groove.withAlpha(0.0f), area.getRight(), 0.0f,
-                                      false);
-        gradient.addColour(0.5, groove);
-        graphics.setGradientFill(gradient);
-        graphics.fillRoundedRectangle(area, keywaveGrooveWidth * 0.5f);
-    }
-
-    // A ridge has the body fill, so it reads as the same rubber raised over the field.
-    const auto body = juce::ColourGradient::vertical(colour(tokens::colour::seaboardBodyTop), 0.0f,
-                                                     colour(tokens::colour::seaboardBodyBottom), static_cast<float>(getHeight()));
-    const auto ridgeLength = field.getHeight() * seaboardRidgeLength;
-    const auto lineLength = ridgeLength * seaboardLightLine;
-    const auto light = colour(model_.keyboard.enabled ? tokens::colour::primaryInk : tokens::colour::caption);
-    const auto shadow = juce::DropShadow(colour(tokens::colour::controlWell), seaboardRidgeShadowRadius,
-                                         { 0, seaboardRidgeShadowOffset });
-
-    for (auto note = firstNote(); note <= lastNote(); ++note)
-    {
-        const auto centre = centreOf(note);
-        if (!PianoKeyboard::isBlackKey(note))
-        {
-            fillCrest(graphics, field.withX(centre - width * seaboardCrestWidth * 0.5f).withWidth(width * seaboardCrestWidth));
-            continue;
-        }
-
-        const auto ridgeWidth = width * seaboardRidgeWidth;
-        const auto ridge = field.withX(centre - ridgeWidth * 0.5f).withWidth(ridgeWidth).withHeight(ridgeLength);
-        juce::Path path;
-        path.addRoundedRectangle(ridge, ridgeWidth * 0.5f);
-        shadow.drawForPath(graphics, path);
-        graphics.setGradientFill(body);
-        graphics.fillPath(path);
-        fillCrest(graphics, ridge);
-        graphics.setColour(light);
-        graphics.fillRoundedRectangle(juce::Rectangle<float>(indicatorWidth, lineLength).withCentre(ridge.getCentre()),
-                                      indicatorWidth * 0.5f);
-
-        // Under the ridge the keywave continues as a lower crest of the ridge width, so the whole cell reads as one note.
-        const auto lower = field.withTop(ridge.getBottom() + static_cast<float>(seaboardRidgeShadowOffset * 2));
-        fillCrest(graphics, lower.withX(centre - ridgeWidth * 0.5f).withWidth(ridgeWidth));
-    }
-}
-
 void SeaboardSurface::drawFeedback(juce::Graphics& graphics, std::size_t index) const
 {
     using namespace tokens::size;
@@ -571,12 +580,11 @@ void SeaboardSurface::drawFeedback(juce::Graphics& graphics, std::size_t index) 
 
     if (entry.released)
     {
-        // Lift: a ring at the last position. A faster release gives a larger ring. It fades over the Lift time.
-        auto alpha = 1.0f - static_cast<float>(entry.releaseAgeMs) / static_cast<float>(pianoLiftDisplayMs);
+        // Lift: the ripple in the fade list. With reduced motion, a fixed ring at the last position shows until the
+        // Lift time ends. A faster release gives a larger ring.
         if (model_.reducedMotion)
-            alpha = 1.0f;
-        const auto diameter = light + (seaboardLiftDiameter - light) * fraction(entry.lift);
-        glowRing(graphics, colour(dimensionColour(MpeDimension::Lift)), *position, diameter, juce::jlimit(0.0f, 1.0f, alpha));
+            glowRing(graphics, colour(dimensionColour(MpeDimension::Lift)), *position,
+                     light + (seaboardLiftDiameter - light) * fraction(entry.lift), 1.0f);
         return;
     }
 
@@ -631,9 +639,8 @@ void SeaboardSurface::drawFeedback(juce::Graphics& graphics, std::size_t index) 
         }
     }
 
-    // Press: a halo that grows from the light to the keywave width.
-    glowRing(graphics, colour(dimensionColour(MpeDimension::Press)), *position, light + (width - light) * fraction(entry.press),
-             1.0f);
+    // Press: a soft circle that grows with pressure from the light to the largest Press circle.
+    softCircle(graphics, colour(dimensionColour(MpeDimension::Press)), *position, pressDiameter(entry.press), 1.0f);
 
     glowDisc(graphics, slide, *position, light * 0.5f, 1.0f);
     graphics.setColour(slide);
@@ -641,33 +648,61 @@ void SeaboardSurface::drawFeedback(juce::Graphics& graphics, std::size_t index) 
     graphics.setColour(colour(tokens::colour::chrome));
     graphics.drawEllipse(juce::Rectangle<float>(light, light).withCentre(*position), hairline);
 
-    // Strike: a flash on the first frame, brighter for a harder strike. Reduced motion shows a fixed bar.
-    const auto strike = colour(dimensionColour(MpeDimension::Strike));
+    // Strike: the bloom in the fade list. Reduced motion shows a fixed bar, wider for a harder strike.
     if (model_.reducedMotion)
     {
+        const auto strike = colour(dimensionColour(MpeDimension::Strike));
         const auto bar = juce::jmax(indicatorWidth, width * fraction(entry.strike));
         const auto area = juce::Rectangle<float>(bar, trackWidth).withCentre({ origin, field.getY() + trackWidth * 0.5f });
         glowLine(graphics, strike, { area.getX(), area.getCentreY(), area.getRight(), area.getCentreY() });
         graphics.setColour(strike);
         graphics.fillRect(area);
     }
-    else if (entry.attack)
+}
+
+void SeaboardSurface::drawFade(juce::Graphics& graphics, const Fade& fade, double now) const
+{
+    using namespace tokens::size;
+    const juce::Point<float> centre { fade.position.x * static_cast<float>(getWidth()),
+                                      fade.position.y * static_cast<float>(getHeight()) };
+    const auto length = static_cast<float>(fade.lift ? seaboardLiftFadeMs : seaboardStrikeFadeMs);
+    const auto age = juce::jlimit(0.0f, 1.0f, static_cast<float>(now - fade.startMs) / length);
+    // Each fading mark grows quickly at first and then slows, while its light falls away on a smooth curve.
+    const auto grow = 1.0f - (1.0f - age) * (1.0f - age);
+    const auto alpha = 1.0f - smooth(age);
+
+    if (!fade.lift)
     {
-        const auto radius = seaboardFlashDiameter * 0.5f;
-        const auto flash = strike.withMultipliedAlpha(fraction(entry.strike));
-        graphics.setGradientFill(juce::ColourGradient(flash, *position, strike.withAlpha(0.0f), position->translated(radius, 0.0f),
-                                                      true));
-        graphics.fillEllipse(juce::Rectangle<float>(seaboardFlashDiameter, seaboardFlashDiameter).withCentre(*position));
+        // Strike: a soft bloom that opens out from the touch, brighter for a harder strike.
+        const auto strike = colour(dimensionColour(MpeDimension::Strike));
+        const auto radius = seaboardFlashDiameter * (0.6f + 0.65f * grow);
+        juce::ColourGradient bloom(strike.withMultipliedAlpha(fade.strength * alpha), centre, strike.withAlpha(0.0f),
+                                   centre.translated(radius, 0.0f), true);
+        bloom.addColour(0.45, strike.withMultipliedAlpha(0.5f * fade.strength * alpha));
+        graphics.setGradientFill(bloom);
+        graphics.fillEllipse(juce::Rectangle<float>(radius * 2.0f, radius * 2.0f).withCentre(centre));
+        return;
     }
+
+    // Lift: the Press circle and the light dissolve in the first half, and a ripple grows from the circle edge. A
+    // faster release sends the ripple further.
+    const auto dissolve = 1.0f - smooth(age * 2.0f);
+    if (dissolve > 0.0f)
+    {
+        softCircle(graphics, colour(dimensionColour(MpeDimension::Press)), centre, fade.press, dissolve);
+        glowDisc(graphics, colour(dimensionColour(MpeDimension::Slide)), centre, seaboardLightDiameter * 0.5f, dissolve);
+    }
+    const auto start = juce::jmax(seaboardLightDiameter, fade.press);
+    const auto reach = seaboardLiftDiameter * (0.35f + 0.65f * fade.strength);
+    glowRing(graphics, colour(dimensionColour(MpeDimension::Lift)), centre, start + reach * grow, alpha);
 }
 
-void SeaboardSurface::resized()
+void SeaboardSurface::paint(juce::Graphics& graphics)
 {
-    keywaves_->setBounds(getLocalBounds());
-}
-
-void SeaboardSurface::paintOverChildren(juce::Graphics& graphics)
-{
+    // The fading marks lie under the live marks, so a new touch always shows on top.
+    const auto now = displayNow();
+    for (const auto& fade : fades_)
+        drawFade(graphics, fade, now);
     for (std::size_t index = 0; index < feedback_.size(); ++index)
         drawFeedback(graphics, index);
 
@@ -680,8 +715,8 @@ void SeaboardSurface::paintOverChildren(juce::Graphics& graphics)
                                  .withCentre({ centreOf(selected_), lowerRibbon().getCentreY() }));
     }
 
-    // A surface that refuses input dims its light lines in the keywave layer and shows its status. A veil would draw a
-    // dark panel inside the body.
+    // A surface that refuses input shows its status, and the page dims the light lines. A veil would draw a dark panel
+    // inside the body.
     if (!model_.keyboard.enabled)
     {
         if (model_.keyboard.statusCaption.isNotEmpty())

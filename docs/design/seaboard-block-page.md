@@ -4,7 +4,7 @@ Issue: [#393](https://github.com/sabbour/solstice/issues/393). Specs: [MPE piano
 
 ## What this phase delivers
 
-A musician clicks `SEABOARD` in the top bar and sees one large dark Seaboard Block on a light stage. Only the top bar stays above it. The instrument has a rounded body, 25 contoured keywaves, 10 raised sharp ridges with light lines, smooth glide ribbons, and two subtle octave chevrons. Each touch from the screen or from a physical MPE controller glows on the keywaves in the five dimension hues. The footer and the preset browser show only the full Keytracking piano again, at their Equator2 bounds.
+A musician clicks `SEABOARD` in the top bar and sees one large dark Seaboard Block on the dark page. Only the top bar stays above it. The instrument has a rounded body, 25 contoured keywaves, 10 raised sharp ridges with light lines, smooth glide ribbons, and two subtle octave chevrons. Each touch from the screen or from a physical MPE controller glows on the keywaves in the five dimension hues, and each change fades out softly. The footer and the preset browser show only the full Keytracking piano again, at their Equator2 bounds.
 
 The input path of [#381](https://github.com/sabbour/solstice/issues/381) stays the same. This phase keeps the gesture tracker, the MPE messages, the channel allocation, the hit cells, and the feedback mapper as they are. It changes where the surface lives and how it draws.
 
@@ -28,17 +28,21 @@ The top bar has three measured groups. The left group holds the wordmark, the th
 
 The footer and the browser go back to their state before #392. `LowerWorkspace` and `PresetBrowserPage` lose the selector, the octave column, the inline surface, and the `PianoViewAction` API. `PianoView`, `MpePianoModel::view`, `PianoViewAction`, and `PianoViewCallback` have no other user, so they go too. The Keytracking curve and piano return to `(376, 896, 1065, 22)` and `(376, 918, 1065, 45)`. The browser piano returns to the full `(3, 882, 1453, 86)` audition strip.
 
-## Draw the hardware with cached 2D art
+## Draw the hardware from one SVG file
 
 The [page geometry](../specs/EDITOR_UI.md#seaboard-block-page-geometry) puts a 1264 by 632 px body at the center of the page area. The body keeps the 2:1 shape of the hardware and leaves 98 px of stage at each side. A 32 px side bezel holds each chevron outside the playing surface, so a chevron never takes a touch from a note. The surface is 1200 px wide, so each of the 25 keywaves is 48 px wide. The upper and lower ribbons are 56 px high. The bottom bezel is wider than the top bezel, so the bottom band reads larger, as on the hardware.
 
-The page owns a stage layer that paints the stage, the shadow, and the body. The surface owns a keywave layer that paints the keywaves, the grooves, the ridges, and the light lines. Both layers are buffered to images and take no mouse input. The surface paints the marks over its layer in `paintOverChildren`. A feedback tick then copies the two cached images and paints only the marks. The shadow and the gradients render again only when the size, the scale, or the enabled state changes. A full redraw of the shadow and 35 gradient shapes at 30 Hz would load the message thread under x64 emulation for no visible gain. JUCE renders a buffered image again at each new physical scale, so the ridges stay sharp at 200%.
+The first drawn version used token fractions for capsule crests and narrow ridges. Next to the straight-on view of the hardware it looked like 25 equal bars, because the real body has fat ridges, narrow dark valleys, a curved shoulder where each ridge drops, and soft shadows. Those shapes are hard to keep right in drawing code, so the body art is one SVG file, `assets/seaboard/seaboard-block.svg`, with the view box of the body. `tools/ui/seaboard_art.py` writes it from the same body, surface, ribbon, and cell sizes as the tokens, so each ridge, groove, and light line has the centre of its hit cell. A test checks a light line on the centre of each sharp cell and on no natural cell.
 
-Every value comes from new or changed tokens in [`Tokens.h`](../../src/ui/theme/Tokens.h): `stage`, `seaboardBodyTop`, `seaboardBodyBottom`, `keywaveHighlight`, `keywaveGroove`, `seaboardShadow`, the body radius, the bezels, the shadow blurs and offsets, the ridge and light-line fractions, the glow spread and opacity, and the page bounds. The body colors are lighter than `activeTrack`, so the charcoal body matches the hardware and the crests still read on it. The ribbon and mark sizes change value. The old values fit the 67 px strip, which no longer exists.
+JUCE `Drawable` renders paths, strokes, gradients, and opacity, but it has no blur. A soft light or shadow is therefore a stack of round strokes on one center line, from wide and faint to narrow and strong, with a combined opacity that follows a smooth curve. Stacks of one color saturate where they overlap, so a ridge can flow into the next crest with no seam. The page owns one stage layer that fills the page with the `window` color, paints the shadow, and draws the art. The layer is buffered to an image and takes no mouse input. It draws again only when the size, the scale, or the enabled state changes, and then a copy of the art takes the `caption` ink for the light lines. The surface has no art layer. A feedback tick copies the cached image and paints only the marks. JUCE renders a buffered image again at each new physical scale, so the light lines stay sharp at 200%.
 
-## Make each touch glow
+Every value comes from new or changed tokens in [`Tokens.h`](../../src/ui/theme/Tokens.h): `seaboardBody`, `keywaveShadow`, `keywaveCrest`, `keywaveHighlight`, `seaboardShadow`, the body radius, the shadow blur and offset, the mark diameters, the fade times, the glow spread and opacity, and the page bounds. The SVG uses only these colors and `secondaryInk` and `caption`. The colors match the measured gray levels of the hardware view: the body near 41 of 255, the grooves near 23, the crests near 47, and the ridge tops near 52. The page has no light stage, so nothing bright surrounds the instrument. The ribbon and mark sizes change value. The old values fit the 67 px strip, which no longer exists.
 
-Each mark keeps its shape and its hue, so color is not the only cue. Under each mark, a gradient in the same hue fades from half opacity at the mark edge to zero at twice the mark radius. Gradients need no blurred image and no animation, so a glow costs one fill. Each ring, line, and tick also draws over a `chrome` stroke 2 px wider. Without it, Strike and Lift fall under 3:1 on the crest highlight.
+## Make each touch glow and fade
+
+Each mark keeps its shape and its hue, so color is not the only cue. Under each mark, a gradient in the same hue fades from half opacity at the mark edge to zero at twice the mark radius, so a glow costs one fill. Each ring, line, and tick also draws over a `chrome` stroke 2 px wider. Without it, Strike and Lift fall under 3:1 on the crest highlight. Press is a soft circle that grows with pressure up to 72 px. It is brightest just inside its edge and clear at the edge, so its size reads at once without a hard outline.
+
+Each change fades out instead of stopping. The feedback model sets `attack` for one frame and keeps a released note for only 200 ms, and the keytracking piano needs that model as it is. The surface therefore keeps its own short list of fading marks. A new `attack` starts a Strike bloom that opens out and fades over 700 ms. A new release starts a Lift ripple that grows from the Press circle and fades over 900 ms, while the circle and the light dissolve. The ripple starts at the release time that the feedback gives, so a late frame does not restart it. A 60 Hz timer repaints the surface only while a mark fades, and it stops when the list is empty or the surface is off the screen. Each fade grows fast and then slows, and its light falls on a smooth curve. With reduced motion, the list stays empty and the fixed Strike bar and Lift ring show instead. The gallery fixes the clock, so each snapshot is the same.
 
 The Slide trail fades from zero at the field bottom to full opacity at the light. This makes the trail read as the path of the touch. The selection dot shows only while the surface has keyboard focus, so the instrument shows no blue dot to a touch or mouse player.
 
@@ -65,7 +69,9 @@ Tests:
 - The page, the body, the surface, and the chevrons match the geometry rows at full scale and at 75%.
 - A chevron changes the range, ends the local notes, and stops at each limit.
 - Removal of the page ends the local notes once.
-- An unchanged feedback list requests no repaint, and a changed list does not repaint the keywave layer.
+- An unchanged feedback list requests no repaint, and a changed list does not draw the body art again.
+- A light line sits on the centre of each sharp cell and on no natural cell.
+- The Press circle grows with pressure. A Strike bloom and a Lift ripple fade out on their own, and reduced motion starts no fade.
 - The workspace and the browser have no `Piano view` control and keep their measured piano bounds.
 
 ### Slice C: Tests, snapshots, and Changeset
