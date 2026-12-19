@@ -150,7 +150,7 @@ TEST_CASE("CP01 a source row click shows the source and a second badge click sho
     }
 }
 
-TEST_CASE("CP02 the analyzer clears the source mark and a source selection closes it")
+TEST_CASE("CP02 the analyzer toggles the source mark and a source selection closes it")
 {
     juce::ScopedJuceInitialiser_GUI initialiser;
     for (const auto scale : scales)
@@ -159,22 +159,65 @@ TEST_CASE("CP02 the analyzer clears the source mark and a source selection close
         auto fixture = makeFixture(scale);
         const auto workspaceBefore = fixture->workspace().getBounds();
 
+        click(*fixture, fixture->sourceRow(2));
+        CHECK(fixture->state().source == 2);
         click(*fixture, fixture->analyzerButton());
         CHECK_FALSE(fixture->state().source.has_value());
         CHECK(fixture->centerText() == "ANALYZER");
         for (int source = 0; source < ui::editorSourceCount; ++source)
             CHECK_FALSE(isPrimary(fixture->sourceBadge(source)));
 
-        const auto analyzer = fixture->state();
         click(*fixture, fixture->analyzerButton());
-        CHECK(fixture->state() == analyzer);
+        CHECK(fixture->state().source == 2);
+        CHECK(fixture->centerText() == "SOURCE 3");
+        CHECK(isPrimary(fixture->sourceBadge(2)));
+
+        click(*fixture, fixture->sourceBadge(2));
+        CHECK_FALSE(fixture->state().source.has_value());
+        click(*fixture, fixture->analyzerButton());
+        CHECK(fixture->state().source == 2);
+        click(*fixture, fixture->analyzerButton());
+        CHECK_FALSE(fixture->state().source.has_value());
 
         click(*fixture, fixture->sourceBadge(1));
         CHECK(fixture->state().source == 1);
         CHECK(fixture->centerText() == "SOURCE 2");
+        click(*fixture, fixture->analyzerButton());
+        click(*fixture, fixture->analyzerButton());
+        CHECK(fixture->state().source == 1);
         CHECK(fixture->workspace().getBounds() == workspaceBefore);
         CHECK(fixture->presetWrites() == 0);
     }
+}
+
+TEST_CASE("The analyzer toggle defaults to Source 1 and remembers each selected source")
+{
+    ui::EditorPanelState state;
+    state.source.reset();
+    CHECK(ui::applyPanelAction(state, ui::ShowAnalyzer {}).stateChanged);
+    CHECK(state.source == 0);
+    CHECK(ui::applyPanelAction(state, ui::ShowAnalyzer {}).stateChanged);
+    CHECK_FALSE(state.source.has_value());
+
+    state.source = 2;
+    CHECK(ui::applyPanelAction(state, ui::ShowAnalyzer {}).stateChanged);
+    CHECK(ui::applyPanelAction(state, ui::ShowAnalyzer {}).stateChanged);
+    CHECK(state.source == 2);
+
+    CHECK(ui::applyPanelAction(state, ui::SelectSource { 4, ui::SourceClick::Row }).stateChanged);
+    CHECK(state.lastSource == 4);
+    CHECK_FALSE(ui::applyPanelAction(state, ui::SelectSource { 4, ui::SourceClick::Row }).stateChanged);
+    CHECK(ui::applyPanelAction(state, ui::SelectSource { 4, ui::SourceClick::Badge }).stateChanged);
+    CHECK_FALSE(state.source.has_value());
+    CHECK(ui::applyPanelAction(state, ui::ShowAnalyzer {}).stateChanged);
+    CHECK(state.source == 4);
+
+    CHECK(ui::applyPanelAction(state, ui::SelectSource { 3, ui::SourceClick::Badge }).stateChanged);
+    CHECK(state.lastSource == 3);
+    CHECK(ui::applyPanelAction(state, ui::ShowAnalyzer {}).stateChanged);
+    CHECK_FALSE(ui::applyPanelAction(state, ui::SelectSource { 6, ui::SourceClick::Row }).stateChanged);
+    CHECK(ui::applyPanelAction(state, ui::ShowAnalyzer {}).stateChanged);
+    CHECK(state.source == 3);
 }
 
 TEST_CASE("CP03 a filter type edit writes the preset and keeps the expanded source")

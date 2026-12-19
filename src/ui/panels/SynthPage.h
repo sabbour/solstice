@@ -192,6 +192,7 @@ private:
     EditorPanelCallback panelCallback_;
     std::function<void(const ContentEvent&)> contentCallback_;
     std::optional<int> selected_ { 0 };
+    int lastSource_ { 0 };
     std::array<std::optional<int>, 6> chosenContent_ {};
 
     std::array<std::unique_ptr<SourceCard>, 6> sources_;

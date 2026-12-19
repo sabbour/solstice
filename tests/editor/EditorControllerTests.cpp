@@ -94,6 +94,41 @@ TEST_CASE("controller owns shared session history state and wiring")
     CHECK_FALSE(controller.state().values.empty());
 }
 
+TEST_CASE("the top-bar waveform analyzer toggle restores the selected source")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    RecordingEngine engine;
+    editor::EditorController controller(engine, {});
+    editor::EditorView view;
+    controller.attach(view);
+    controller.showPage(ui::EditorTab::Synth);
+
+    auto& shell = view.shell();
+    auto& synth = view.synth();
+    REQUIRE(synth.selectedSource() == 0);
+    CHECK_FALSE(shell.analyzerButton().model().selected);
+    const auto help = shell.analyzerButton().helpModel();
+    REQUIRE(help.has_value());
+    CHECK(help->summary.contains("center panel of SYNTH"));
+    CHECK(help->detail.contains("last selected source"));
+    shell.analyzerButton().press();
+    CHECK(synth.analyzer().isVisible());
+    CHECK(shell.analyzerButton().model().selected);
+    shell.analyzerButton().press();
+    CHECK(synth.selectedSource() == 0);
+    CHECK_FALSE(shell.analyzerButton().model().selected);
+
+    synth.source(1).badge().onClick();
+    REQUIRE(synth.selectedSource() == 1);
+    shell.analyzerButton().press();
+    CHECK(synth.analyzer().isVisible());
+    shell.analyzerButton().press();
+    CHECK(synth.selectedSource() == 1);
+    CHECK(synth.expanded(1).isVisible());
+    CHECK_FALSE(shell.analyzerButton().model().selected);
+    controller.detach();
+}
+
 TEST_CASE("the editor feedback timer publishes every MPE gesture to the piano model")
 {
     const juce::ScopedJuceInitialiser_GUI juce;
