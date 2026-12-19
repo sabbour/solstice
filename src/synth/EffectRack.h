@@ -275,13 +275,16 @@ struct EffectSlotConfig
  * One 12-slot effect rack. The compiler owns and validates these copied values.
  * Any thread can copy the configuration without failure.
  */
-struct EffectRackConfig
+struct RuntimeEffectChain
 {
     bool bypass = false;
     EffectRouting routing = EffectRouting::Mixed;
     float feedback = 0.0F;
     std::array<EffectSlotConfig, 12> slots {};
 };
+
+/** Compatibility name for callers that still use the rack configuration. */
+using EffectRackConfig = RuntimeEffectChain;
 
 /** One allocation preflight for all enabled delay rings. Any thread can copy it without failure. */
 struct SimpleDelayStoragePlan
@@ -296,7 +299,7 @@ struct SimpleDelayStoragePlan
  * The sample rate clamps to the processor limits. A false plan names the first slot over the rack budget.
  */
 [[nodiscard]] SimpleDelayStoragePlan planSimpleDelayStorage (
-    const EffectRackConfig& config, double sampleRate) noexcept;
+    const RuntimeEffectChain& config, double sampleRate) noexcept;
 
 /** An explicit allocation failure before the rack prepares any slot state. */
 class EffectRackStorageError final : public std::exception
@@ -318,7 +321,7 @@ class EffectRack
 public:
     // Control thread. Copies settings after a storage preflight. Construction can allocate.
     // Construction throws EffectRackStorageError before allocation when delay storage exceeds its budget.
-    explicit EffectRack (const EffectRackConfig& config, double sampleRate = 48000.0);
+    explicit EffectRack (const RuntimeEffectChain& config, double sampleRate = 48000.0);
     ~EffectRack();
 
     // Control thread. Clears every stateful effect. It cannot fail or allocate.

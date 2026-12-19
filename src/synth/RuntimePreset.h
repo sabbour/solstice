@@ -120,7 +120,7 @@ struct RuntimePreset
     std::array<RuntimeModulationModule, 15> modulationOrder {};
     std::size_t modulationOrderCount = 0;
     std::array<float, 5> macroDefaults {};
-    EffectRackConfig effects;
+    RuntimeEffectChain effects;
     // A stable hash of the preset UUID. A different value starts effect state from the new targets.
     std::uint64_t presetIdentity = 0;
     // A hash of the preset values that set the effects. Equal values let a new processor keep the effect state.
@@ -329,7 +329,8 @@ private:
         modulationFrames (const PerformanceSnapshot& performance) noexcept;
     void advanceModulation (
         const PerformanceSnapshot& performance,
-        const std::array<VoiceModulationFrame, mpeVoiceCount>& frames) noexcept;
+        const std::array<VoiceModulationFrame, mpeVoiceCount>& frames,
+        const std::array<float, maxRuntimeRoutes>& globalMacroOffsets) noexcept;
 
     std::array<SourceProcessor, 6> sources;
     std::array<bool, 6> configuredSources {};
@@ -352,7 +353,6 @@ private:
     std::array<float, 2> filterInputGains;
     FilterRouting filterRouting;
     SourceOutputModulation outputModulation;
-    WeightedCurve envelope2Attack;
     struct EffectModulation
     {
         bool routed = false;
