@@ -340,6 +340,18 @@ std::vector<DifferentialCase> makeManifest()
          {"Multi-mod 1:0", "Source 1:0"}},
         MidiFixture::Velocity, PerformanceFixture {0, 0, 0, 1, 0});
 
+    closePair (
+        "modulation-398-slot-chorus-width",
+        {"Effect 1 Chorus Stereo Width"},
+        {{"Source 1 to Dry Mixer Gain", "0"}, {"Source 1 to FX 1 Mixer Gain", "1"},
+         {"Output to FX 1 Mixer Gain", "1"}, {"Output to FX 2 Mixer Gain", "0"},
+         {"Output to Dry Mixer Gain", "0"}, {"Effect Routing Type", "1"},
+         {"Effect 1 Chorus Depth", "0.25"}, {"Effect 1 Chorus Stereo Width", "0.25"},
+         {"Effect 1 Chorus Dry / Wet", "1"}},
+        {{"Macro:0", "Effect 1:15", "0.5"}},
+        MidiFixture::Velocity, PerformanceFixture {1, 0, 0, 0, 0});
+    cases[cases.size() - 2].effect = cases.back().effect = CaseEffect::Chorus;
+
     {
         auto item = base ("global-preset-level", CaseFamily::Global,
                           {"Preset Level"});
