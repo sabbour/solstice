@@ -150,3 +150,22 @@ TEST_CASE("PRISM cancels YouTube search and keeps process output bounded")
     CHECK(processCancelled.search("pad").status
           == app::PrismYouTubeSearchStatus::Cancelled);
 }
+
+TEST_CASE("SafeProcess reports overflow from the final pipe drain")
+{
+    CHECK(win::completeProcessStatus(
+              win::ProcessStatus::Completed, true, false)
+          == win::ProcessStatus::OutputLimit);
+    CHECK(win::completeProcessStatus(
+              win::ProcessStatus::Completed, false, true)
+          == win::ProcessStatus::OutputLimit);
+    CHECK(win::completeProcessStatus(
+              win::ProcessStatus::Completed, false, false)
+          == win::ProcessStatus::Completed);
+    CHECK(win::completeProcessStatus(
+              win::ProcessStatus::Cancelled, true, true)
+          == win::ProcessStatus::Cancelled);
+    CHECK(win::completeProcessStatus(
+              win::ProcessStatus::TimedOut, true, false)
+          == win::ProcessStatus::TimedOut);
+}
