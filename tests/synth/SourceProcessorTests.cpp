@@ -4865,6 +4865,32 @@ TEST_CASE("Strike replaces the default velocity gain")
     CHECK(renderAt (127, true) / fullVelocity == doctest::Approx (3.0).epsilon (0.000001));
 }
 
+TEST_CASE("Wavetable velocity is unity without changing Saw or other sources")
+{
+    auto table = twoCycleTable();
+    SourceProcessorConfig config;
+    config.source = SourceType::WavetableAsset;
+    config.wavetable = &table;
+    config.level = 1.0F;
+    config.envelopeLevel = 1.0F;
+    const auto ratio = [&] (const int velocity)
+    {
+        const MidiEvent note {MidiEvent::Type::NoteOn, 16, 60, velocity};
+        const MidiEvent full {MidiEvent::Type::NoteOn, 16, 60, 127};
+        return rms (render (config, {note}, 4096).left)
+            / rms (render (config, {full}, 4096).left);
+    };
+    table.id = "51e4c29db49544c3970d13482978978b";
+    CHECK(ratio (48) == doctest::Approx (1.0F).epsilon (0.00001));
+    CHECK(ratio (112) == doctest::Approx (1.0F).epsilon (0.00001));
+    table.id = "other-wavetable";
+    CHECK(ratio (48) == doctest::Approx (1.0F).epsilon (0.00001));
+    config.source = SourceType::Sine;
+    CHECK(ratio (112) == doctest::Approx (1.0F).epsilon (0.00001));
+    config.source = SourceType::Saw;
+    CHECK(ratio (48) == doctest::Approx (48.0F / 127.0F).epsilon (0.00001));
+}
+
 TEST_CASE("a fast Lift ends a keytracked Strike-routed Amp Envelope immediately")
 {
     const GeneratedAssets assets;
