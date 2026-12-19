@@ -344,6 +344,93 @@ TEST_CASE("a space at the end of an instrument folder is part of the sample path
     std::filesystem::remove_all(folder);
 }
 
+TEST_CASE("a shared catalog keeps a decoded sample set across engine candidates")
+{
+    TempRoot root;
+    const auto instruments = root.path() / "Samples";
+    const auto instrumentFile =
+        instruments / "Voice" / "Voice.roliinstrument";
+    const auto audioFile = instrumentFile.parent_path() / "voice.roliaudio";
+    writeAudio(audioFile);
+    writeInstrument(instrumentFile, instrumentHeaderId, "voice.roliaudio");
+
+    auto catalog = std::make_shared<synth::LocalAssetCatalog>(
+        std::vector<std::filesystem::path>{},
+        std::vector<std::filesystem::path>{instruments});
+    {
+        synth::LocalAssetResolver resolver(catalog);
+        REQUIRE(resolver.resolveSample(instrumentId).regionCount == 2);
+    }
+    std::filesystem::remove(audioFile);
+    std::filesystem::remove(instrumentFile);
+
+    synth::LocalAssetResolver replacement(catalog);
+    const auto cached = replacement.resolveSample(instrumentId);
+    REQUIRE(cached.regionCount == 2);
+    CHECK(cached.regions[0].audio->frameCount() == 4);
+}
+
+TEST_CASE("a shared catalog evicts old samples and keeps oversized active assets weak")
+{
+    TempRoot root;
+    const auto instruments = root.path() / "Samples";
+    const auto firstHeader = "44444444444444444444444444444444";
+    const auto firstId = "44444444-4444-4444-4444-444444444444";
+    const auto secondHeader = "55555555555555555555555555555555";
+    const auto secondId = "55555555-5555-5555-5555-555555555555";
+    const auto firstInstrument =
+        instruments / "First" / "Voice.roliinstrument";
+    const auto secondInstrument =
+        instruments / "Second" / "Voice.roliinstrument";
+    const auto firstAudio = firstInstrument.parent_path() / "voice.roliaudio";
+    const auto secondAudio = secondInstrument.parent_path() / "voice.roliaudio";
+    writeAudio(firstAudio);
+    writeInstrument(firstInstrument, firstHeader, "voice.roliaudio");
+    writeAudio(secondAudio);
+    writeInstrument(secondInstrument, secondHeader, "voice.roliaudio");
+
+    auto bounded = std::make_shared<synth::LocalAssetCatalog>(
+        std::vector<std::filesystem::path>{},
+        std::vector<std::filesystem::path>{instruments},
+        500);
+    {
+        synth::LocalAssetResolver first(bounded);
+        REQUIRE(first.resolveSample(firstId).regionCount == 2);
+    }
+    {
+        synth::LocalAssetResolver second(bounded);
+        REQUIRE(second.resolveSample(secondId).regionCount == 2);
+    }
+    std::filesystem::remove(firstAudio);
+    std::filesystem::remove(firstInstrument);
+    std::filesystem::remove(secondAudio);
+    std::filesystem::remove(secondInstrument);
+    synth::LocalAssetResolver afterEviction(bounded);
+    CHECK(afterEviction.resolveSample(firstId).regionCount == 0);
+    CHECK(afterEviction.resolveSample(secondId).regionCount == 2);
+
+    const auto activeRoot = root.path() / "Active";
+    const auto activeInstrument =
+        activeRoot / "Voice.roliinstrument";
+    const auto activeAudio = activeRoot / "voice.roliaudio";
+    writeAudio(activeAudio);
+    writeInstrument(activeInstrument, instrumentHeaderId, "voice.roliaudio");
+    auto weak = std::make_shared<synth::LocalAssetCatalog>(
+        std::vector<std::filesystem::path>{},
+        std::vector<std::filesystem::path>{activeRoot}, 1);
+    auto active = std::make_unique<synth::LocalAssetResolver>(weak);
+    REQUIRE(active->resolveSample(instrumentId).regionCount == 2);
+    std::filesystem::remove(activeAudio);
+    std::filesystem::remove(activeInstrument);
+    {
+        synth::LocalAssetResolver replacement(weak);
+        CHECK(replacement.resolveSample(instrumentId).regionCount == 2);
+    }
+    active.reset();
+    synth::LocalAssetResolver released(weak);
+    CHECK(released.resolveSample(instrumentId).regionCount == 0);
+}
+
 TEST_CASE("local resolver owns exact wavetables and complete sample region maps")
 {
     TempRoot root;

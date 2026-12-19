@@ -9,6 +9,8 @@
 #include <cmath>
 #include <fstream>
 #include <iterator>
+#include <limits>
+#include <list>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
@@ -471,6 +473,7 @@ struct LoadedInstrument
 {
     std::vector<std::unique_ptr<DecodedAudio>> audio;
     std::vector<SampleRegion> regions;
+    std::size_t bytes = 0;
 };
 
 ResolvedSample resolvedSample(const LoadedInstrument& instrument) noexcept
@@ -481,14 +484,51 @@ ResolvedSample resolvedSample(const LoadedInstrument& instrument) noexcept
 
 struct LocalAssetCatalog::Impl
 {
+    struct RetainedInstrument
+    {
+        std::shared_ptr<const LoadedInstrument> instrument;
+        std::size_t bytes;
+        std::list<std::string>::iterator recent;
+    };
+
     std::unordered_map<std::string, IndexedFile> wavetableFiles;
     // Factory and Soundpack copies can share a UUID but use different instrument formats.
     std::unordered_map<std::string, std::vector<IndexedFile>> instrumentFiles;
     std::unordered_map<std::string, IndexedFile> wavetableAliases;
-    // Weak entries let resolvers share decoded assets. The last resolver that uses an asset frees it.
     std::mutex mutex;
     std::unordered_map<std::string, std::weak_ptr<const DecodedWavetable>> wavetables;
     std::unordered_map<std::string, std::weak_ptr<const LoadedInstrument>> instruments;
+    std::unordered_map<std::string, RetainedInstrument> retained;
+    std::list<std::string> recent;
+    std::size_t retainedBytes = 0;
+    std::size_t retentionLimit = defaultRetainedInstrumentBytes;
+
+    void retain(std::string key,
+                const std::shared_ptr<const LoadedInstrument>& instrument)
+    {
+        const auto found = retained.find(key);
+        if (found != retained.end())
+        {
+            recent.splice(recent.end(), recent, found->second.recent);
+            return;
+        }
+        if (instrument->bytes > retentionLimit)
+            return;
+        recent.push_back(key);
+        retained.emplace(std::move(key), RetainedInstrument {
+            instrument, instrument->bytes, std::prev(recent.end())});
+        retainedBytes += instrument->bytes;
+        while (retainedBytes > retentionLimit && ! recent.empty())
+        {
+            const auto oldest = *recent.begin();
+            const auto old = retained.find(oldest);
+            recent.erase(recent.begin());
+            if (old == retained.end())
+                continue;
+            retainedBytes -= old->second.bytes;
+            retained.erase(old);
+        }
+    }
 };
 
 LocalAssetCatalog::LocalAssetCatalog()
@@ -502,9 +542,11 @@ LocalAssetCatalog::LocalAssetCatalog()
 
 LocalAssetCatalog::LocalAssetCatalog(
     std::vector<std::filesystem::path> wavetableRoots,
-    std::vector<std::filesystem::path> instrumentRoots)
+    std::vector<std::filesystem::path> instrumentRoots,
+    const std::size_t retainedInstrumentBytes)
     : impl_(std::make_unique<Impl>())
 {
+    impl_->retentionLimit = retainedInstrumentBytes;
     indexRoots(wavetableRoots, AssetKind::Wavetable,
                impl_->wavetableFiles, &impl_->wavetableAliases);
     indexRoots(instrumentRoots, AssetKind::Instrument, impl_->instrumentFiles);
@@ -589,6 +631,7 @@ ResolvedSample LocalAssetResolver::resolveSample(std::string_view id) const
     if (auto shared = catalog.instruments[key].lock())
     {
         const auto result = resolvedSample(*shared);
+        catalog.retain(key, shared);
         impl_->instruments.emplace(key, std::move(shared));
         return result;
     }
@@ -648,8 +691,19 @@ ResolvedSample LocalAssetResolver::resolveSample(std::string_view id) const
         if (owned->regions.size() != decoded.value.regions.size())
             continue;
 
+        owned->bytes = sizeof(*owned)
+            + owned->audio.capacity() * sizeof(decltype(owned->audio)::value_type)
+            + owned->regions.capacity() * sizeof(SampleRegion);
+        for (const auto& audio : owned->audio)
+        {
+            owned->bytes += sizeof(*audio)
+                + audio->channels.capacity() * sizeof(std::vector<float>);
+            for (const auto& channel : audio->channels)
+                owned->bytes += channel.capacity() * sizeof(float);
+        }
         const auto result = resolvedSample(*owned);
         catalog.instruments[key] = owned;
+        catalog.retain(key, owned);
         impl_->instruments.emplace(key, std::move(owned));
         return result;
     }
