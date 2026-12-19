@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -395,6 +396,81 @@ TEST_CASE("native live engine chunks a variable host block with rebased MIDI")
         for (int sample = 0; sample < actual.getNumSamples(); ++sample)
             CHECK(expected.getSample (channel, sample)
                   == actual.getSample (channel, sample));
+}
+
+TEST_CASE("native live engine uses the device sample rate after compile")
+{
+    const auto document = noiseDocument();
+    const auto type = solstice::preset::planParamValue (
+        *document, "Source 1 Type", "0");
+    REQUIRE(type.valid());
+    const auto typed = solstice::preset::apply (*document, type.plan);
+    REQUIRE(typed.valid());
+    const auto choice = solstice::preset::planWavetableChoice (
+        *typed.document, 1, "sine", "");
+    REQUIRE(choice.valid());
+    const auto edited = solstice::preset::apply (*typed.document, choice.plan);
+    REQUIRE(edited.valid());
+    const auto envelope = solstice::preset::planParamValue (
+        *edited.document, "Amp Envelope Release", "0.08");
+    REQUIRE(envelope.valid());
+    const auto final = solstice::preset::apply (*edited.document, envelope.plan);
+    REQUIRE(final.valid());
+    auto compiled = solstice::host::compilePresetEngine (
+        *final.document, 48000.0, {}, {});
+    REQUIRE(compiled.ok());
+
+    for (const int rate : {44100, 48000, 96000})
+    {
+        CAPTURE(rate);
+        compiled.engine->prepare (static_cast<double> (rate), 512);
+        const auto onset = rate / 10;
+        const auto release = rate * 3 / 4;
+        juce::AudioBuffer<float> buffer (2, 512);
+        std::vector<float> samples (static_cast<std::size_t> (rate), 0.0F);
+        allocationCount = 0;
+        for (int position = 0; position < rate; position += 512)
+        {
+            juce::MidiBuffer midi;
+            if (onset >= position && onset < position + 512)
+                midi.addEvent (juce::MidiMessage::noteOn (1, 60, 100.0F), onset - position);
+            if (release >= position && release < position + 512)
+                midi.addEvent (juce::MidiMessage::noteOff (1, 60, 0.0F), release - position);
+            countAllocations = true;
+            compiled.engine->processBlock (buffer, midi);
+            countAllocations = false;
+            const auto count = std::min (512, rate - position);
+            std::copy_n (buffer.getReadPointer (0), count, samples.begin() + position);
+        }
+        CHECK(allocationCount == 0);
+        CHECK(std::all_of (samples.begin(), samples.begin() + onset,
+                           [] (const float value) { return value == 0.0F; }));
+        CHECK(std::abs (samples[static_cast<std::size_t> (onset + rate / 100)]) > 0.001F);
+
+        int first = -1;
+        int last = -1;
+        int crossings = 0;
+        for (int frame = onset + rate / 20; frame < release - rate / 20; ++frame)
+        {
+            if (samples[static_cast<std::size_t> (frame - 1)] > 0.0F
+                || samples[static_cast<std::size_t> (frame)] <= 0.0F)
+                continue;
+            if (first < 0)
+                first = frame;
+            last = frame;
+            ++crossings;
+        }
+        REQUIRE(crossings > 2);
+        const auto pitch = static_cast<double> (crossings - 1) * rate / (last - first);
+        CHECK(std::abs (pitch - 261.6255653005986) < 0.5);
+        const auto audible = [] (const float* data, const int count)
+        {
+            return std::any_of (data, data + count,
+                [] (const float value) { return std::abs (value) > 0.001F; });
+        };
+        CHECK(audible (samples.data() + release + rate / 20, 512));
+        CHECK_FALSE(audible (samples.data() + rate - 512, 512));
+    }
 }
 
 TEST_CASE("native live engine allocates no memory in the audio callback")

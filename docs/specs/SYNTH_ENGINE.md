@@ -24,6 +24,8 @@ Both engines accept the same `.equatorpreset` document and the same MPE layout. 
 
 The Solstice engine compiles the immutable preset document before audio starts. The worker-thread compiler uses `LocalAssetResolver` for the six source types, each source asset, the route graph, filters, modulation curves, MPE configuration, and effect chain.
 
+The engine uses the audio device sample rate from the first preset. A device that runs at 44.1, 48, or 96 kHz plays notes at the correct pitch and timing without another compile.
+
 Sampler and Granular presets can store the instrument UUID with hyphens or as 32 hexadecimal digits. Both spellings select the same catalog entry. The resolver checks the instrument header and keeps the original spelling in the preset.
 
 The compiler reports a blocked preset when it cannot resolve a required asset or a required sound rule. The active audio engine keeps the last sound until a new compiled preset is ready. The application then swaps the completed runtime state at a safe audio boundary.

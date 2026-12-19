@@ -159,7 +159,8 @@ private:
  * The engine shares one process-wide catalog, so only the first compile scans
  * the local catalogs. A missing asset scans the catalogs again for this
  * attempt, so a later explicit retry sees installed assets. The result owns its
- * resolver for the processor lifetime. A missing asset or unsupported rule
+ * resolver and compiled preset for the processor lifetime. prepare can change
+ * the sample rate without another compile. A missing asset or unsupported rule
  * returns an error. Allocation and resolver exceptions become the same error
  * result. Calls from two threads are safe.
  */
