@@ -1,4 +1,5 @@
 #include "Modulation.h"
+#include "Biquad.h"
 #include "ExpressionBend.h"
 
 #include <algorithm>
@@ -33,14 +34,14 @@ double envelopeBeats (double raw) noexcept
         1.0 / 4.0, 1.0 / 3.0, 3.0 / 8.0, 1.0 / 2.0, 2.0 / 3.0,
         3.0 / 4.0, 1.0, 4.0 / 3.0, 1.5, 2.0, 8.0 / 3.0, 3.0, 4.0,
         16.0 / 3.0, 6.0, 8.0, 32.0 / 3.0, 12.0, 16.0};
-    const auto unit = std::isfinite (raw) ? std::clamp (raw, 0.0, 1.0) : 0.0;
+    const auto unit = detail::isFinite (raw) ? std::clamp (raw, 0.0, 1.0) : 0.0;
     return beats[static_cast<std::size_t> (
         std::round (unit * static_cast<double> (beats.size() - 1)))];
 }
 
 double syncedEnvelopeSeconds (const double raw, const double requestedTempo) noexcept
 {
-    const auto tempo = std::isfinite (requestedTempo) && requestedTempo > 0.0
+    const auto tempo = detail::isFinite (requestedTempo) && requestedTempo > 0.0
         ? requestedTempo : 120.0;
     return envelopeBeats (raw) * 60.0 / tempo;
 }
@@ -51,14 +52,14 @@ double modulationSyncBeats (const double raw) noexcept
         1.0 / 128.0, 1.0 / 96.0, 1.0 / 64.0, 1.0 / 48.0, 1.0 / 32.0,
         1.0 / 24.0, 1.0 / 16.0, 1.0 / 12.0, 1.0 / 8.0, 1.0 / 6.0,
         1.0 / 4.0, 1.0 / 3.0, 1.0 / 2.0, 2.0 / 3.0, 1.0, 1.5, 2.0};
-    const auto value = std::isfinite (raw) ? std::clamp (raw, 0.0, 1.0) : 0.0;
+    const auto value = detail::isFinite (raw) ? std::clamp (raw, 0.0, 1.0) : 0.0;
     return beats[static_cast<std::size_t> (
         std::round (value * static_cast<double> (beats.size() - 1)))];
 }
 
 float VoiceEnvelope::next (const EnvelopeSettings& settings, double rate, bool released) noexcept
 {
-    if (! std::isfinite (rate) || rate <= 0.0)
+    if (! detail::isFinite (rate) || rate <= 0.0)
         rate = 48000.0;
     if (settings.repeat == EnvelopeRepeat::AdsR && settings.attackCurve.linear())
     {
@@ -360,7 +361,7 @@ float evaluateModulationCurve (
 {
     if (curve.pointCount == 0)
         return 0.0F;
-    const auto value = std::isfinite (requested) ? requested : curve.points[0].x;
+    const auto value = detail::isFinite (requested) ? requested : curve.points[0].x;
     if (value <= curve.points[0].x)
         return curve.points[0].y;
     for (std::size_t index = 1; index < curve.pointCount; ++index)
@@ -387,7 +388,7 @@ float evaluateModulationRoute (
     const ModulationCurve& curve, const float weight, const float value) noexcept
 {
     const auto result = weight * evaluateModulationCurve (curve, value);
-    return std::isfinite (result) ? result : 0.0F;
+    return detail::isFinite (result) ? result : 0.0F;
 }
 
 float evaluateMultiModCurve (
@@ -395,7 +396,7 @@ float evaluateMultiModCurve (
 {
     if (curve.pointCount == 0)
         return 0.0F;
-    const auto value = std::isfinite (requested) ? requested : curve.points[0].x;
+    const auto value = detail::isFinite (requested) ? requested : curve.points[0].x;
     if (value <= curve.points[0].x)
         return curve.points[0].y;
     for (std::size_t index = 1; index < curve.pointCount; ++index)
@@ -418,11 +419,11 @@ float evaluateMultiModCurve (
 float evaluateBipolarModulationRoute (
     const ModulationCurve& curve, const float weight, const float value) noexcept
 {
-    const auto input = std::isfinite (value) ? std::clamp (value, -1.0F, 1.0F) : 0.0F;
+    const auto input = detail::isFinite (value) ? std::clamp (value, -1.0F, 1.0F) : 0.0F;
     const auto output = 2.0F * evaluateModulationCurve (
         curve, 0.5F + 0.5F * input) - 1.0F;
     const auto result = weight * output;
-    return std::isfinite (result) ? result : 0.0F;
+    return detail::isFinite (result) ? result : 0.0F;
 }
 
 std::uint32_t detail::noteRandomiseSeed (
@@ -450,23 +451,62 @@ float detail::noteRandomiseValue (
     return static_cast<float> (state >> 8) / 16777216.0F;
 }
 
-float mixerGain (float value) noexcept
+void RuntimeRouteGroups::build (
+    const RuntimeModulationRoute* routes, const std::size_t routeCount) noexcept
 {
-    constexpr int lastIndex = 127;
-    if (! std::isfinite (value))
-        return 0.0F;
-    const auto position = std::clamp (
-        static_cast<double> (value), 0.0, 1.0) * lastIndex;
-    const auto index = static_cast<int> (position);
-    const auto gain = [] (int sample)
+    starts = {};
+    count = routes == nullptr ? 0 : routeCount;
+    grouped = count <= order.size();
+    if (! grouped)
+        return;
+    std::array<std::uint16_t, slots + 1> next {};
+    for (std::size_t index = 0; index < count; ++index)
+    {
+        const auto slot = static_cast<std::size_t> (routes[index].destination);
+        if (slot >= slots)
+        {
+            grouped = false;
+            return;
+        }
+        ++next[slot + 1];
+    }
+    for (std::size_t slot = 0; slot < slots; ++slot)
+        next[slot + 1] = static_cast<std::uint16_t> (next[slot + 1] + next[slot]);
+    starts = next;
+    for (std::size_t index = 0; index < count; ++index)
+        order[next[static_cast<std::size_t> (routes[index].destination)]++] =
+            static_cast<std::uint16_t> (index);
+}
+
+namespace
+{
+constexpr int lastMixerGainIndex = 127;
+
+// The audio thread reads mixer gains for each voice and frame. The table keeps the pow calls out of that loop.
+const std::array<double, lastMixerGainIndex + 1> mixerGainPoints = []
+{
+    std::array<double, lastMixerGainIndex + 1> points {};
+    for (int sample = 0; sample <= lastMixerGainIndex; ++sample)
     {
         const double minGain = std::pow (10.0, -0.6);
-        return (std::pow (
-            10.0, -0.6 * (1.0 - static_cast<double> (sample) / lastIndex))
+        points[static_cast<std::size_t> (sample)] = (std::pow (
+            10.0, -0.6 * (1.0 - static_cast<double> (sample) / lastMixerGainIndex))
             - minGain) / (1.0 - minGain);
-    };
-    const auto lower = gain (index);
-    const auto upper = gain (std::min (index + 1, lastIndex));
+    }
+    return points;
+}();
+} // namespace
+
+float mixerGain (float value) noexcept
+{
+    if (! detail::isFinite (value))
+        return 0.0F;
+    const auto position = std::clamp (
+        static_cast<double> (value), 0.0, 1.0) * lastMixerGainIndex;
+    const auto index = static_cast<int> (position);
+    const auto lower = mixerGainPoints[static_cast<std::size_t> (index)];
+    const auto upper = mixerGainPoints[static_cast<std::size_t> (
+        std::min (index + 1, lastMixerGainIndex))];
     return static_cast<float> (
         lower + (upper - lower) * (position - index));
 }

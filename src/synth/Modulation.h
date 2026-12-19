@@ -309,6 +309,45 @@ struct RuntimeModulationRoute
     bool inherited = false;
 };
 
+/**
+ * Route indices grouped by destination in document order. The owner builds it on the control
+ * thread. It copies indices, not routes. The audio thread reads it without allocation or failure.
+ * Each destination visits its own routes in document order, so sums match a scan of every route.
+ */
+class RuntimeRouteGroups
+{
+public:
+    /**
+     * Control thread. Borrows routes during the call. A null pointer gives an empty group.
+     * More routes than the table holds or a destination outside it keep one full scan.
+     */
+    void build (const RuntimeModulationRoute* routes, std::size_t routeCount) noexcept;
+    /** Audio thread. Returns the first position. An unknown destination is empty when grouped. */
+    [[nodiscard]] std::size_t begin (RuntimeModulationDestination destination) const noexcept
+    {
+        const auto slot = static_cast<std::size_t> (destination);
+        return ! grouped ? 0 : slot < slots ? starts[slot] : count;
+    }
+    /** Audio thread. Returns the position after the last. An unknown destination is empty when grouped. */
+    [[nodiscard]] std::size_t end (RuntimeModulationDestination destination) const noexcept
+    {
+        const auto slot = static_cast<std::size_t> (destination);
+        return ! grouped ? count : slot < slots ? starts[slot + 1] : count;
+    }
+    /** Audio thread. Returns the route index at a position from begin to end. Other positions are invalid. */
+    [[nodiscard]] std::size_t route (std::size_t position) const noexcept
+    {
+        return grouped ? order[position] : position;
+    }
+
+private:
+    static constexpr std::size_t slots = 256;
+    std::array<std::uint16_t, slots + 1> starts {};
+    std::array<std::uint16_t, maxRuntimeRoutes> order {};
+    std::size_t count = 0;
+    bool grouped = false;
+};
+
 /** Current note-owned source values used by every active source slot. */
 struct VoiceModulationFrame
 {

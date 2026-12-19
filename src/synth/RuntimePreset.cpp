@@ -1,4 +1,5 @@
 #include "RuntimePreset.h"
+#include "Biquad.h"
 #include "MpeSlide.h"
 #include "Preset.h"
 
@@ -3859,7 +3860,7 @@ float PresetProcessor::modulationSourceValue (
             performance.x, performance.y}};
         const auto index = static_cast<std::size_t> (route.source)
             - static_cast<std::size_t> (RuntimeModulationSource::Macro1);
-        return std::isfinite (controls[index])
+        return detail::isFinite (controls[index])
             ? std::clamp (controls[index], 0.0F, 1.0F) : 0.0F;
     }
     case RuntimeModulationSource::Strike:
@@ -3935,11 +3936,11 @@ PresetProcessor::modulationFrames (
 {
     std::array<VoiceModulationFrame, mpeVoiceCount> frames {};
     const std::array<float, 5> performanceValues {{
-        std::isfinite (performance.macro1) ? std::clamp (performance.macro1, 0.0F, 1.0F) : 0.0F,
-        std::isfinite (performance.macro2) ? std::clamp (performance.macro2, 0.0F, 1.0F) : 0.0F,
-        std::isfinite (performance.macro3) ? std::clamp (performance.macro3, 0.0F, 1.0F) : 0.0F,
-        std::isfinite (performance.x) ? std::clamp (performance.x, 0.0F, 1.0F) : 0.0F,
-        std::isfinite (performance.y) ? std::clamp (performance.y, 0.0F, 1.0F) : 0.0F}};
+        detail::isFinite (performance.macro1) ? std::clamp (performance.macro1, 0.0F, 1.0F) : 0.0F,
+        detail::isFinite (performance.macro2) ? std::clamp (performance.macro2, 0.0F, 1.0F) : 0.0F,
+        detail::isFinite (performance.macro3) ? std::clamp (performance.macro3, 0.0F, 1.0F) : 0.0F,
+        detail::isFinite (performance.x) ? std::clamp (performance.x, 0.0F, 1.0F) : 0.0F,
+        detail::isFinite (performance.y) ? std::clamp (performance.y, 0.0F, 1.0F) : 0.0F}};
     for (std::size_t voiceIndex = 0; voiceIndex < noteModulation.size(); ++voiceIndex)
     {
         auto& voice = noteModulation[voiceIndex];
@@ -3972,10 +3973,10 @@ PresetProcessor::modulationFrames (
             const std::size_t lane)
         {
             float offset = 0.0F;
-            for (std::size_t routeIndex = 0;
-                 routeIndex < modulationRouteCount; ++routeIndex)
+            for (auto position = routeGroups.begin (destination);
+                 position < routeGroups.end (destination); ++position)
             {
-                const auto& route = (*modulationRoutes)[routeIndex];
+                const auto& route = (*modulationRoutes)[routeGroups.route (position)];
                 if (route.destination != destination || route.target != lane)
                     continue;
                 bool bipolar = false;
@@ -4162,7 +4163,7 @@ void PresetProcessor::advanceModulation (
     const PerformanceSnapshot& performance,
     const std::array<VoiceModulationFrame, mpeVoiceCount>& frames) noexcept
 {
-    if (std::isfinite (performance.tempoBpm) && performance.tempoBpm > 0.0)
+    if (detail::isFinite (performance.tempoBpm) && performance.tempoBpm > 0.0)
         lastTempoBpm = performance.tempoBpm;
     const auto advanceLfo = [this] (
         const std::size_t lane, LfoPlayhead& playhead,
@@ -4196,12 +4197,13 @@ void PresetProcessor::advanceModulation (
         {
             auto frequency = lfos[lane].frequency;
             const VoiceModulationFrame values;
-            for (std::size_t routeIndex = 0;
-                 routeIndex < modulationRouteCount; ++routeIndex)
+            constexpr auto destination = RuntimeModulationDestination::LfoFrequency;
+            for (auto position = routeGroups.begin (destination);
+                 position < routeGroups.end (destination); ++position)
             {
-                const auto& route = (*modulationRoutes)[routeIndex];
+                const auto& route = (*modulationRoutes)[routeGroups.route (position)];
                 if (route.destination
-                        != RuntimeModulationDestination::LfoFrequency
+                        != destination
                     || route.target != lane)
                     continue;
                 bool bipolar = false;
@@ -4276,12 +4278,13 @@ void PresetProcessor::advanceModulation (
         {
             auto frequency = multiMods[lane].frequency;
             const VoiceModulationFrame values;
-            for (std::size_t routeIndex = 0;
-                 routeIndex < modulationRouteCount; ++routeIndex)
+            constexpr auto destination = RuntimeModulationDestination::MultiModFrequency;
+            for (auto position = routeGroups.begin (destination);
+                 position < routeGroups.end (destination); ++position)
             {
-                const auto& route = (*modulationRoutes)[routeIndex];
+                const auto& route = (*modulationRoutes)[routeGroups.route (position)];
                 if (route.destination
-                        != RuntimeModulationDestination::MultiModFrequency
+                        != destination
                     || route.target != lane)
                     continue;
                 bool bipolar = false;
@@ -4403,6 +4406,7 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
     modulationRoutes =
         std::make_unique<std::array<RuntimeModulationRoute, maxRuntimeRoutes>> (
             preset.modulationRoutes);
+    routeGroups.build (modulationRoutes->data(), modulationRouteCount);
     for (auto& lanes : filters)
         for (std::size_t filter = 0; filter < lanes.size(); ++filter)
             if (preset.filters[filter].enabled)
@@ -4902,10 +4906,21 @@ void PresetProcessor::processBlock (
         const float base,
         const std::array<VoiceModulationFrame, mpeVoiceCount>& values)
     {
-        float global = 0.0F;
-        for (std::size_t index = 0; index < modulationRouteCount; ++index)
+        const auto limit = [destination] (const float value)
         {
-            const auto& route = (*modulationRoutes)[index];
+            return destination
+                    == RuntimeModulationDestination::EqualizerGain2
+                ? std::clamp (value, -1.0F, 1.0F)
+                : std::clamp (value, 0.0F, 1.0F);
+        };
+        const auto first = routeGroups.begin (destination);
+        const auto last = routeGroups.end (destination);
+        if (first == last)
+            return limit (base + 0.0F);
+        float global = 0.0F;
+        for (auto position = first; position < last; ++position)
+        {
+            const auto& route = (*modulationRoutes)[routeGroups.route (position)];
             if (route.destination != destination || route.target != target
                 || route.source < RuntimeModulationSource::Macro1
                 || route.source > RuntimeModulationSource::Macro5)
@@ -4922,9 +4937,9 @@ void PresetProcessor::processBlock (
             if (! values[voice].active)
                 continue;
             float candidate = selected;
-            for (std::size_t index = 0; index < modulationRouteCount; ++index)
+            for (auto position = first; position < last; ++position)
             {
-                const auto& route = (*modulationRoutes)[index];
+                const auto& route = (*modulationRoutes)[routeGroups.route (position)];
                 if (route.destination != destination || route.target != target
                     || (route.source >= RuntimeModulationSource::Macro1
                         && route.source <= RuntimeModulationSource::Macro5))
@@ -4943,10 +4958,7 @@ void PresetProcessor::processBlock (
                 > std::abs (selected - base))
                 selected = candidate;
         }
-        return destination
-                == RuntimeModulationDestination::EqualizerGain2
-            ? std::clamp (selected, -1.0F, 1.0F)
-            : std::clamp (selected, 0.0F, 1.0F);
+        return limit (selected);
     };
     std::array<float, 12> lastBigMix {}, lastBigDecay {}, lastBigDensity {};
     std::array<float, 12> lastBigDamping {};

@@ -377,6 +377,8 @@ private:
     std::size_t modulationOrderCount = 0;
     std::unique_ptr<std::array<RuntimeModulationRoute, maxRuntimeRoutes>> modulationRoutes;
     std::size_t modulationRouteCount = 0;
+    // Groups the routes by destination, so the audio loop reads only the routes of each destination.
+    RuntimeRouteGroups routeGroups;
     std::array<bool, 4> randomiseBipolar {};
     bool flipFlopBipolar = false;
     std::array<StreamModulationState, 32> streams;

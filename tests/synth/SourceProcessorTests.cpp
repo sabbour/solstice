@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "AssetDecoder.h"
+#include "Biquad.h"
 #include "LocalAssetResolver.h"
 #include "Preset.h"
 #include "RuntimePreset.h"
@@ -6747,4 +6748,112 @@ TEST_CASE("the graph owns its configuration and repeats fixed blocks without all
         CHECK(first[i].left == second[i].left);
         CHECK(first[i].right == second[i].right);
     }
+}
+
+TEST_CASE("route groups read each destination in document order")
+{
+    using solstice::synth::RuntimeModulationDestination;
+    using solstice::synth::RuntimeModulationRoute;
+    const auto positions = [] (const solstice::synth::RuntimeRouteGroups& groups,
+                               const RuntimeModulationDestination destination)
+    {
+        std::vector<std::size_t> result;
+        for (auto position = groups.begin (destination);
+             position < groups.end (destination); ++position)
+            result.push_back (groups.route (position));
+        return result;
+    };
+    std::array<RuntimeModulationRoute, 5> routes {};
+    routes[0].destination = RuntimeModulationDestination::SourceLevel;
+    routes[1].destination = RuntimeModulationDestination::Filter1Cutoff;
+    routes[2].destination = RuntimeModulationDestination::SourceLevel;
+    routes[3].destination = RuntimeModulationDestination::SourcePan;
+    routes[4].destination = RuntimeModulationDestination::SourceLevel;
+    solstice::synth::RuntimeRouteGroups groups;
+    CHECK(groups.begin (RuntimeModulationDestination::SourceLevel)
+          == groups.end (RuntimeModulationDestination::SourceLevel));
+    groups.build (routes.data(), routes.size());
+
+    CHECK(positions (groups, RuntimeModulationDestination::SourceLevel)
+          == std::vector<std::size_t> {0, 2, 4});
+    CHECK(positions (groups, RuntimeModulationDestination::Filter1Cutoff)
+          == std::vector<std::size_t> {1});
+    CHECK(positions (groups, RuntimeModulationDestination::SourcePan)
+          == std::vector<std::size_t> {3});
+    CHECK(positions (groups, RuntimeModulationDestination::SourceFine).empty());
+
+    const auto outside = static_cast<RuntimeModulationDestination> (256);
+    CHECK(positions (groups, outside).empty());
+    routes[1].destination = outside;
+    groups.build (routes.data(), routes.size());
+    CHECK(positions (groups, RuntimeModulationDestination::SourceFine)
+          == std::vector<std::size_t> {0, 1, 2, 3, 4});
+
+    // A route table larger than the group table keeps one scan of every route.
+    std::vector<RuntimeModulationRoute> many (solstice::synth::maxRuntimeRoutes + 1);
+    groups.build (many.data(), many.size());
+    CHECK(positions (groups, RuntimeModulationDestination::SourceFine).size() == many.size());
+    CHECK(groups.route (7) == 7);
+
+    many.pop_back();
+    groups.build (many.data(), many.size());
+    CHECK(positions (groups, RuntimeModulationDestination::OutputFx1).size() == many.size());
+    CHECK(positions (groups, RuntimeModulationDestination::SourceFine).empty());
+    groups.build (nullptr, 0);
+    CHECK(positions (groups, RuntimeModulationDestination::OutputFx1).empty());
+}
+
+TEST_CASE("audio thread finite test matches std::isfinite")
+{
+    using solstice::synth::detail::isFinite;
+    for (const auto value : {0.0F, -0.0F, 1.0e-40F, -3.5F,
+                             std::numeric_limits<float>::denorm_min(),
+                             -std::numeric_limits<float>::denorm_min(),
+                             std::numeric_limits<float>::min(),
+                             std::numeric_limits<float>::max(),
+                             std::numeric_limits<float>::lowest(),
+                             std::numeric_limits<float>::infinity(),
+                             -std::numeric_limits<float>::infinity(),
+                             std::numeric_limits<float>::quiet_NaN()})
+        CHECK(isFinite (value) == std::isfinite (value));
+    for (const auto value : {0.0, -0.0, 1.0e-300, -3.5,
+                             std::numeric_limits<double>::denorm_min(),
+                             -std::numeric_limits<double>::denorm_min(),
+                             std::numeric_limits<double>::min(),
+                             std::numeric_limits<double>::max(),
+                             std::numeric_limits<double>::lowest(),
+                             std::numeric_limits<double>::infinity(),
+                             -std::numeric_limits<double>::infinity(),
+                             std::numeric_limits<double>::quiet_NaN()})
+        CHECK(isFinite (value) == std::isfinite (value));
+}
+
+TEST_CASE("mixer gain table matches the pow formula across a sweep")
+{
+    // The table must give the same gains as the pow curve that it replaces.
+    const auto reference = [] (const float value)
+    {
+        if (! std::isfinite (value))
+            return 0.0F;
+        constexpr int lastIndex = 127;
+        const auto position = std::clamp (static_cast<double> (value), 0.0, 1.0) * lastIndex;
+        const auto index = static_cast<int> (position);
+        const auto gain = [] (const int sample)
+        {
+            const double minGain = std::pow (10.0, -0.6);
+            return (std::pow (10.0, -0.6 * (1.0 - static_cast<double> (sample) / lastIndex))
+                    - minGain) / (1.0 - minGain);
+        };
+        const auto lower = gain (index);
+        const auto upper = gain (std::min (index + 1, lastIndex));
+        return static_cast<float> (lower + (upper - lower) * (position - index));
+    };
+    for (int step = -10; step <= 1010; ++step)
+    {
+        const auto value = static_cast<float> (step) / 1000.0F;
+        CHECK(solstice::synth::mixerGain (value) == reference (value));
+    }
+    CHECK(solstice::synth::mixerGain (std::numeric_limits<float>::quiet_NaN()) == 0.0F);
+    CHECK(solstice::synth::mixerGain (std::numeric_limits<float>::infinity()) == 0.0F);
+    CHECK(solstice::synth::mixerGain (-std::numeric_limits<float>::infinity()) == 0.0F);
 }
