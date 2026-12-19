@@ -75,6 +75,28 @@ void dispatchPostedMessages()
     }
 }
 
+class ScopedCursor
+{
+public:
+    ScopedCursor() : previous_(juce::Desktop::getMousePosition()) {}
+    ~ScopedCursor() { moveTo(previous_); }
+
+    void moveTo(juce::Point<int> position) { juce::Desktop::setMousePosition(position); }
+
+private:
+    juce::Point<int> previous_;
+};
+
+void sendNativeMouseMove(juce::Component& shell, juce::Point<int> position)
+{
+    const auto physical = juce::Desktop::getInstance().getDisplays().logicalToPhysical(position);
+    auto* native = static_cast<HWND>(shell.getWindowHandle());
+    POINT local { physical.x, physical.y };
+    REQUIRE(native != nullptr);
+    REQUIRE(ScreenToClient(native, &local) != 0);
+    SendMessageW(native, WM_MOUSEMOVE, 0, MAKELPARAM(local.x, local.y));
+}
+
 juce::Rectangle<int> canvasArea(ui::AppShell& shell, juce::Component& component)
 {
     return shell.canvas().getLocalArea(&component, component.getLocalBounds());
@@ -593,6 +615,8 @@ TEST_CASE("GLOBAL: F1 puts HelpView above the scrim with focus and F1 returns to
     HelpFixture fixture(HelpFixtureView::Control, 1.0);
     auto& shell = fixture.shell();
     auto& view = shell.helpView();
+    CHECK(shell.helpPlace() == ui::HelpPlace::InfoPanel);
+    CHECK(view.isVisible());
     shell.setPageHelp([](const juce::String&, const juce::Component* modal) -> std::optional<ui::HelpModel>
     {
         if (modal != nullptr)
@@ -601,6 +625,10 @@ TEST_CASE("GLOBAL: F1 puts HelpView above the scrim with focus and F1 returns to
     });
     ui::GlobalPanel global;
     shell.setGlobalCallback([&shell, &global] { shell.showModal(&global, &shell.globalButton()); });
+    // Windows can send a mouse move when the modal appears under the cursor. Keep this focus test outside the window.
+    ScopedCursor cursor;
+    shell.setTopLeftPosition(16, 16);
+    cursor.moveTo({ 0, 0 });
     // The accessibility actions need a native window.
     test::DesktopTestWindow window(shell);
     window.activate();
@@ -649,6 +677,41 @@ TEST_CASE("GLOBAL: F1 puts HelpView above the scrim with focus and F1 returns to
     dispatchPostedMessages();
     CHECK(shell.modal() == nullptr);
     CHECK_FALSE(view.isVisible());
+}
+
+TEST_CASE("GLOBAL scrim shows the dialog topic when Windows moves the pointer over the open modal")
+{
+    if (!test::desktopTestsEnabled())
+        return;
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    HelpFixture fixture(HelpFixtureView::Control, 1.0);
+    auto& shell = fixture.shell();
+    auto& view = shell.helpView();
+    ui::GlobalPanel global;
+    ScopedCursor cursor;
+    shell.setTopLeftPosition(16, 16);
+    cursor.moveTo({ 0, 0 });
+    test::DesktopTestWindow window(shell);
+    window.activate();
+    dispatchPostedMessages();
+    shell.setPointerTarget(nullptr);
+
+    const auto position = shell.globalButton().getScreenPosition() + shell.globalButton().getLocalBounds().getCentre();
+    cursor.moveTo(position);
+    dispatchPostedMessages();
+    shell.showModal(&global, &shell.globalButton());
+    CHECK_FALSE(view.isVisible());
+
+    // The modal covers the same point as GLOBAL. A Windows mouse move selects the scrim.
+    sendNativeMouseMove(shell, position);
+    dispatchPostedMessages();
+    REQUIRE(shell.helpTopic().has_value());
+    CHECK(shell.helpTopic()->id == "dialog.global");
+    CHECK(view.isVisible());
+
+    cursor.moveTo({ 0, 0 });
+    dispatchPostedMessages();
+    shell.closeModal();
 }
 
 TEST_CASE("GLOBAL keeps the mode readout when its default focus arrives after the peer gains focus")
