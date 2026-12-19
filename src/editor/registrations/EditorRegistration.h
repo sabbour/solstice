@@ -17,6 +17,7 @@
 #include "panels/PresetBrowserPage.h"
 #include "panels/RoutingPage.h"
 #include "panels/SaveAsPanel.h"
+#include "panels/PerformancePanel.h"
 #include "panels/SeaboardPage.h"
 #include "panels/SynthPage.h"
 #include "panels/UnsavedDialog.h"
@@ -112,6 +113,8 @@ struct EditorParts
     ui::PresetBrowserPage* browser { nullptr };
     std::function<void()> openPresetBrowser;
     ui::SeaboardPage* seaboard { nullptr };
+    /** The PERFORM view of the SEABOARD tab. The attached view owns it. */
+    ui::PerformancePanel* perform { nullptr };
     ui::SaveAsPanel* saveAs { nullptr };
     std::function<std::filesystem::path()> userPresets;
     std::function<void(std::function<void()>)> openSaveAs;

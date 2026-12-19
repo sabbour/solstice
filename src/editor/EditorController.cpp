@@ -166,6 +166,7 @@ void EditorController::attach(EditorView& view)
     parts.saveDocument = [this](std::function<void()> after) { saveDocument(std::move(after)); };
     parts.browser = &view.browser();
     parts.seaboard = &view.seaboard();
+    parts.perform = &view.perform();
     parts.saveAs = &view.saveAs();
     parts.userPresets = [this] { return platform_.paths.myPresets; };
     parts.library = &library_;

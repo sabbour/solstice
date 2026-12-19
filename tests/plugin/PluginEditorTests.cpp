@@ -16,6 +16,7 @@
 #include <Windows.h>
 
 #include <array>
+#include <cmath>
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
@@ -981,4 +982,59 @@ TEST_CASE ("The plug-in reads My presets from setup.userPresets in the Solstice 
            == solstice::plugin::pluginUserPresets (
                solstice::plugin::solsticeSettingsFile(), knownDocuments.path));
     std::filesystem::remove_all (folder);
+}
+namespace
+{
+// Plays one SEABOARD note for 8 blocks of 256 frames and returns the RMS of the left channel.
+double seaboardNoteRms (Processor& processor, solstice::editor::EditorParts& parts)
+{
+    auto& surface = parts.seaboard->surface();
+    REQUIRE (surface.keyPressed (juce::KeyPress (juce::KeyPress::spaceKey)));
+    juce::AudioBuffer<float> output (2, 256);
+    juce::MidiBuffer midi;
+    double sum = 0.0;
+    for (int block = 0; block < 8; ++block)
+    {
+        output.clear();
+        processor.processBlock (output, midi);
+        for (int frame = 0; frame < output.getNumSamples(); ++frame)
+            sum += static_cast<double> (output.getSample (0, frame)) * output.getSample (0, frame);
+    }
+    parts.seaboard->releaseNotes();
+    for (int block = 0; block < 64; ++block)
+        processor.processBlock (output, midi);
+    return std::sqrt (sum / (8.0 * 256.0));
+}
+} // namespace
+
+TEST_CASE ("The VST3 PERFORM view turns Smart Chords on, and the SEABOARD surface then plays the chord")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    Processor processor;
+    processor.prepareToPlay (48000.0, 256);
+    auto window = openWindow (processor);
+    auto& controller = processor.editorController();
+    auto* parts = controller.parts();
+    REQUIRE (parts != nullptr);
+    REQUIRE (parts->perform != nullptr);
+    REQUIRE (parts->engine.pianoReady());
+
+    controller.showPage (solstice::ui::EditorTab::Seaboard);
+    const auto single = seaboardNoteRms (processor, *parts);
+    REQUIRE (single > 0.0);
+
+    // The switch on the instrument opens PERFORM. Its power switch writes the processor setting.
+    REQUIRE (parts->seaboard->viewSwitch().keyPressed (juce::KeyPress (juce::KeyPress::rightKey)));
+    REQUIRE (controller.performShown());
+    REQUIRE (parts->perform->power (0).keyPressed (juce::KeyPress (juce::KeyPress::spaceKey)));
+    CHECK (processor.performanceConfig().chords.enabled);
+    REQUIRE (parts->perform->viewSwitch().keyPressed (juce::KeyPress (juce::KeyPress::leftKey)));
+    CHECK_FALSE (controller.performShown());
+
+    // A Minor with Add Bass plays more tones from the same key, so the same note gets louder.
+    const auto chord = seaboardNoteRms (processor, *parts);
+    MESSAGE ("Seaboard note RMS: single " << single << ", Smart Chords " << chord);
+    CHECK (chord > single * 1.3);
+    window.reset();
+    processor.releaseResources();
 }
