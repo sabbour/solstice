@@ -1171,38 +1171,78 @@ TEST_CASE("Two touches and the mouse play independent Seaboard notes")
     CHECK(surface.gestureCount() == 0);
 }
 
-TEST_CASE("The Seaboard surface shows the selection dot only while it has the keyboard focus")
+TEST_CASE("The Seaboard surface shows its keyboard cue only for keyboard use and never takes the shell focus ring")
 {
     if (!solstice::test::desktopTestsEnabled())
         return;
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     Seaboard board;
     auto& surface = board.surface;
-    // A second focusable control takes the focus away from the surface.
+    // A second focusable control before the surface gives Tab a place to start.
     juce::Component holder;
     juce::Component other;
     holder.setSize(surface.getWidth(), surface.getHeight());
     holder.addAndMakeVisible(surface);
     other.setWantsKeyboardFocus(true);
     other.setBounds(0, 0, 1, 1);
+    other.setExplicitFocusOrder(1);
+    surface.setExplicitFocusOrder(2);
     holder.addAndMakeVisible(other);
     solstice::test::PointerHost host(holder, true);
-    const auto dot = juce::Point<int>(juce::roundToInt(surface.cellBounds(surface.selectedNote()).getCentreX()),
-                                      juce::roundToInt(surface.lowerRibbon().getCentreY()));
+    const auto dotAt = [&surface]
+    {
+        return juce::Point<int>(juce::roundToInt(surface.cellBounds(surface.selectedNote()).getCentreX()),
+                                juce::roundToInt(surface.lowerRibbon().getCentreY()));
+    };
+    // The ring on the selected keywave is inside the cell, on its left edge.
+    const auto ringAt = [&surface]
+    {
+        const auto cell = surface.cellBounds(surface.selectedNote());
+        return juce::Point<int>(juce::roundToInt(cell.getX()) + 1, juce::roundToInt(cell.getCentreY()));
+    };
+    const auto shows = [&surface](juce::Point<int> point)
+    {
+        const auto image = surface.createComponentSnapshot(surface.getLocalBounds(), true, 1.0f);
+        return image.getPixelAt(point.x, point.y).getARGB() == tokens::colour::focus;
+    };
 
-    // A touch or mouse player sees the instrument without the keyboard position.
-    auto image = surface.createComponentSnapshot(surface.getLocalBounds(), true, 1.0f);
-    CHECK(image.getPixelAt(dot.x, dot.y).getARGB() != tokens::colour::focus);
+    // The surface draws its own cue, so the shell draws no ring around the whole instrument.
+    CHECK(static_cast<bool>(surface.getProperties()[property::ownFocusCue]));
+    CHECK_FALSE(shows(dotAt()));
 
+    // The page gives the surface the focus when it opens. A touch or mouse player sees no keyboard position.
     solstice::test::focus(surface);
     REQUIRE(surface.hasKeyboardFocus(false));
-    image = surface.createComponentSnapshot(surface.getLocalBounds(), true, 1.0f);
-    CHECK(image.getPixelAt(dot.x, dot.y).getARGB() == tokens::colour::focus);
+    CHECK_FALSE(surface.showsFocusCue());
+    CHECK_FALSE(shows(dotAt()));
+    CHECK_FALSE(shows(ringAt()));
 
+    // The first surface key shows the ring and the dot on the selected keywave.
+    REQUIRE(host.pressKey(juce::KeyPress(juce::KeyPress::rightKey)));
+    CHECK(surface.showsFocusCue());
+    CHECK(shows(dotAt()));
+    CHECK(shows(ringAt()));
+
+    // A click on a keywave hides the cue again, while the surface keeps the focus.
+    const auto point = board.at(surface.firstNote() + 3, 64);
+    REQUIRE(host.send(surface, point, true));
+    REQUIRE(host.send(surface, point, false));
+    CHECK(surface.hasKeyboardFocus(false));
+    CHECK_FALSE(surface.showsFocusCue());
+    CHECK_FALSE(shows(dotAt()));
+    CHECK_FALSE(shows(ringAt()));
+
+    // Tab into the surface shows the cue at once.
     solstice::test::focus(other);
     REQUIRE_FALSE(surface.hasKeyboardFocus(false));
-    image = surface.createComponentSnapshot(surface.getLocalBounds(), true, 1.0f);
-    CHECK(image.getPixelAt(dot.x, dot.y).getARGB() != tokens::colour::focus);
+    other.moveKeyboardFocusToSibling(true);
+    REQUIRE(surface.hasKeyboardFocus(false));
+    CHECK(surface.showsFocusCue());
+    CHECK(shows(ringAt()));
+
+    solstice::test::focus(other);
+    CHECK_FALSE(surface.showsFocusCue());
+    CHECK_FALSE(shows(dotAt()));
 }
 
 namespace
@@ -1412,6 +1452,79 @@ TEST_CASE("The SEABOARD page puts the chevrons in the bezels and moves the range
     CHECK(actions.size() == 2);
 }
 
+TEST_CASE("A click or Return on a SEABOARD chevron moves the played notes by 12 semitones and keeps hardware notes")
+{
+    if (!solstice::test::desktopTestsEnabled())
+        return;
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    SeaboardPage page;
+    std::vector<PianoGestureAction> actions;
+    page.setPianoCallback([&actions](const PianoGestureAction& action) { actions.push_back(action); });
+    page.setSize(tokens::canvas::seaboard::stage.width, tokens::canvas::seaboard::stage.height);
+    solstice::test::PointerHost host(page, true);
+    auto& surface = page.surface();
+    const auto key = surface.cellBounds(surface.firstNote() + 4).getCentre();
+    const auto play = [&]
+    {
+        actions.clear();
+        REQUIRE(host.send(surface, key, true));
+        REQUIRE(host.send(surface, key, false));
+        REQUIRE_FALSE(actions.empty());
+        CHECK(actions.front().phase == PianoGesturePhase::Start);
+        return actions.front().note;
+    };
+    const auto clickChevron = [&](IconButton& chevron)
+    {
+        const auto centre = chevron.getLocalBounds().getCentre().toFloat();
+        // The pointer reaches the chevron through the page, so no layer above it takes the click.
+        CHECK(page.getComponentAt(page.getLocalPoint(&chevron, centre).roundToInt()) == &chevron);
+        REQUIRE(host.send(chevron, centre, true));
+        REQUIRE(host.send(chevron, centre, false));
+    };
+
+    const auto low = play();
+    CHECK(low == 52);
+
+    // A hardware note stays in the feedback through each octave change.
+    PianoNoteFeedback external;
+    external.note = 64;
+    external.input = PianoInput::External;
+    external.press = 90;
+    page.setPianoFeedback({ external });
+
+    clickChevron(page.octaveUp());
+    CHECK(page.firstNote() == 60);
+    CHECK(play() == low + 12);
+    clickChevron(page.octaveDown());
+    clickChevron(page.octaveDown());
+    CHECK(page.firstNote() == 36);
+    CHECK(play() == low - 12);
+    REQUIRE(surface.feedback().size() == 1);
+    CHECK(surface.feedback().front() == external);
+
+    // Tab goes from the surface to Octave up, and Return on it moves the range once.
+    solstice::test::focus(surface);
+    surface.moveKeyboardFocusToSibling(true);
+    REQUIRE(solstice::test::focusedComponent() == &page.octaveUp());
+    REQUIRE(host.pressKey(juce::KeyPress(juce::KeyPress::returnKey)));
+    CHECK(page.firstNote() == 48);
+
+    // A held local note ends once when a chevron moves the range.
+    actions.clear();
+    CHECK(surface.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    clickChevron(page.octaveUp());
+    CHECK(page.firstNote() == 60);
+    CHECK(countPhase(actions, PianoGesturePhase::End) == 1);
+    CHECK(surface.gestureCount() == 0);
+    CHECK(surface.feedback().front() == external);
+
+    // At the top limit the chevron is disabled and a click changes nothing.
+    page.stepOctave(10);
+    CHECK(page.firstNote() == seaboardHighestFirstNote);
+    clickChevron(page.octaveUp());
+    CHECK(page.firstNote() == seaboardHighestFirstNote);
+}
+
 TEST_CASE("The SEABOARD page dims an unavailable surface and ends its notes once when it leaves its parent")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
@@ -1467,13 +1580,27 @@ TEST_CASE("The SEABOARD preset selector shows the open preset and ends the local
     CHECK_FALSE(selector.model().enabled);
 
     SeaboardPresetsModel presets;
-    presets.rows = { { "a", "Glass Keys" }, { "b", "Warm Pad" }, { "c", "Bright Lead" } };
+    presets.rows = { { "a", "Glass Keys", PresetKind::Mpe }, { "b", "Warm Pad", PresetKind::Standard }, { "c", "Bright Lead" } };
     presets.loadedId = "b";
     page.setPresets(presets);
     CHECK(selector.model().enabled);
     CHECK(selector.choices().size() == 3);
     CHECK(selector.selectedIndex() == 1);
     CHECK(selector.shownText() == "Warm Pad");
+    // The rows carry the type icons of the preset browser. A row with no known type has no icon.
+    REQUIRE(selector.choices()[0].marker.has_value());
+    CHECK(selector.choices()[0].marker->icon == presetKindMarker(PresetKind::Mpe).icon);
+    CHECK(selector.choices()[0].marker->colour == presetKindMarker(PresetKind::Mpe).colour);
+    REQUIRE(selector.choices()[1].marker.has_value());
+    CHECK(selector.choices()[1].marker->icon == Icon::StandardKeys);
+    CHECK_FALSE(selector.choices()[2].marker.has_value());
+    // The closed box keeps room for the icon of the open preset before its name.
+    juce::Component* closed = nullptr;
+    for (auto* child : selector.getChildren())
+        if (dynamic_cast<juce::ComboBox*>(child) != nullptr)
+            closed = child;
+    REQUIRE(closed != nullptr);
+    CHECK(static_cast<bool>(closed->getProperties()[property::leadingIcon]));
 
     // A preset that is not in the list shows its name and selects no row.
     presets.loadedId.clear();
@@ -1481,6 +1608,7 @@ TEST_CASE("The SEABOARD preset selector shows the open preset and ends the local
     page.setPresets(presets);
     CHECK(selector.selectedIndex() == -1);
     CHECK(selector.shownText() == "New Sound");
+    CHECK_FALSE(static_cast<bool>(closed->getProperties()[property::leadingIcon]));
 
     // A choice ends the held note once and then asks for the load. The box shows the open preset until the editor
     // sends the new one.
@@ -1500,6 +1628,10 @@ TEST_CASE("The SEABOARD preset selector shows the open preset and ends the local
     CHECK(menu->getBounds()
           == box.withY(box.getBottom()).withHeight(3 * tokens::editor::menuRowHeight + 2 * tokens::space::xs));
     CHECK(menu->selectedIndex() == 1);
+    // A screen reader names the type of each row, as on a preset browser row.
+    CHECK(menu->choice(0).getDescription().startsWith("MPE preset"));
+    CHECK(menu->choice(1).getDescription().startsWith("Standard preset"));
+    CHECK(menu->choice(2).getDescription() == closed->getDescription());
     CHECK(static_cast<juce::Component&>(menu->choice(0)).keyPressed(juce::KeyPress(juce::KeyPress::returnKey)));
     CHECK(selector.openMenu() == nullptr);
     CHECK(loads == std::vector<std::string> { "c", "a" });

@@ -225,7 +225,12 @@ void SeaboardPage::setPresets(SeaboardPresetsModel model)
         std::vector<SelectorChoice> choices;
         choices.reserve(rows.size());
         for (std::size_t index = 0; index < rows.size(); ++index)
-            choices.push_back({ rows[index].name, static_cast<double>(index) });
+        {
+            SelectorChoice choice { rows[index].name, static_cast<double>(index) };
+            if (rows[index].type.has_value())
+                choice.marker = presetKindMarker(*rows[index].type);
+            choices.push_back(std::move(choice));
+        }
         presetSelector_.setChoices(std::move(choices));
     }
 

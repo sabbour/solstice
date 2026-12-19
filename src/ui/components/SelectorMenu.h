@@ -2,6 +2,7 @@
 
 #include "components/HelpModel.h"
 #include "components/ScrollPanel.h"
+#include "components/WorkflowModel.h"
 #include "theme/SolsticeTheme.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -28,14 +29,17 @@ enum class SelectorMenuStyle
 /**
  * One choice of a selector: the visible label and the stored value that a
  * choice command sends. A choice that is not enabled shows in the disabled
- * ink, takes no focus, and sends no choice command. Plain data. Any thread
- * can make or copy it. Copy can throw an allocation exception.
+ * ink, takes no focus, and sends no choice command. A List choice with a
+ * marker shows its icon before the label, in the open menu and in the closed
+ * box. Plain data. Any thread can make or copy it. Copy can throw an
+ * allocation exception.
  */
 struct SelectorChoice
 {
     juce::String label;
     double value { 0.0 };
     bool enabled { true };
+    std::optional<RowMarker> marker; // icon before the label. No marker shows no icon.
 };
 
 /**
@@ -85,6 +89,11 @@ public:
      * ink and adds to preferredWidth. The index must be less than choiceCount.
      */
     void setDetail(int index, const juce::String& detail);
+    /**
+     * List style: sets the icon before the label of a choice and adds the
+     * icon width to preferredWidth. The index must be less than choiceCount.
+     */
+    void setMarker(int index, std::optional<RowMarker> marker);
 
     /**
      * Sets the top-left corner of the first filter tile, in menu coordinates.
@@ -127,6 +136,7 @@ private:
     juce::Point<int> gridOrigin_;
     std::vector<std::unique_ptr<Choice>> choices_;
     std::vector<juce::String> details_;
+    std::vector<std::optional<RowMarker>> markers_;
     juce::Component content_;
     ScrollPanel scroll_;
     std::function<void(int)> chooseCallback_;

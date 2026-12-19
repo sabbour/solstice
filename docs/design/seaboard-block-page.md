@@ -44,7 +44,7 @@ Each mark keeps its shape and its hue, so color is not the only cue. Under each 
 
 Each change fades out instead of stopping. The feedback model sets `attack` for one frame and keeps a released note for only 200 ms, and the keytracking piano needs that model as it is. The surface therefore keeps its own short list of fading marks. A new `attack` starts a Strike bloom that opens out and fades over 700 ms. A new release starts a Lift ripple that grows from the Press circle and fades over 900 ms, while the circle and the light dissolve. The ripple starts at the release time that the feedback gives, so a late frame does not restart it. A 60 Hz timer repaints the surface only while a mark fades, and it stops when the list is empty or the surface is off the screen. Each fade grows fast and then slows, and its light falls on a smooth curve. With reduced motion, the list stays empty and the fixed Strike bar and Lift ring show instead. The gallery fixes the clock, so each snapshot is the same.
 
-The Slide trail fades from zero at the field bottom to full opacity at the light. This makes the trail read as the path of the touch. The selection dot shows only while the surface has keyboard focus, so the instrument shows no blue dot to a touch or mouse player.
+The Slide trail fades from zero at the field bottom to full opacity at the light. This makes the trail read as the path of the touch. The selection dot shows only with the keyboard cue, so the instrument shows no blue dot to a touch or mouse player.
 
 ## Choose a preset on the page
 
@@ -55,6 +55,18 @@ The selector must list the same presets as the arrows, or the two controls would
 A choice changes the sound under the fingers, so the page ends its local notes before it sends the action, as an octave change does. The surface already ends them when the selector takes the keyboard focus, but a second finger can hold a note while the first one opens the menu. Notes from a MIDI instrument stay with the engine.
 
 The box has no label line, because it shows the preset name and the top bar names the preset too. It is a 24 px compact box, the height of the top bar controls, 32 px above the body and as wide as the seven centre keywaves. Thus it lines up with the instrument and leaves the stage clear. The Factory Library has about 2,400 presets. The menu normally measures each name to find its width, and that took about 300 ms under x64 emulation. The page gives the menu a fixed area under the box with the width of the box, so the menu opens in about 6 ms. The selector also builds its items again only when the list changes, because the browser update runs after each edit.
+
+## Show the keyboard position on the played note
+
+The first build used the shell focus ring for the surface. The page gives the surface the focus when it opens, so Space plays at once, and a click on a keywave keeps the focus there. The shell therefore drew a bright cyan frame around the whole playing surface for each player, also for a player who only used the mouse or a touch screen. The frame covered the bezel, competed with the touch marks, and still did not show which note Space would play.
+
+The surface now draws its own cue, and a new `ownFocusCue` component property tells `AppShell` to skip its ring for that component. The cue is the shell focus ring around the selected keywave and the selection dot under it, in the `focus` token. It shows when Tab moves the focus to the surface and after each surface key, and a touch or a click hides it. JUCE gives the cause of each focus change, so the surface needs no global input tracker. The surface keeps the focus through a click, so the keys still work at once, and the screen reader still reads the surface and its selected note.
+
+## Keep the chevrons and the type icons honest
+
+The chevrons already called `stepOctave`, which moves the first note by 12 and ends the local gestures before the new range shows. The body art is the same in each octave, so a player cannot see the move, and only the pitch proves it. The tests therefore send real pointer events through a test peer to each chevron, play the same keywave before and after, and check a 12-semitone change. They also check that Tab from the surface reaches `Octave up` and that Return moves the range, that a chevron stops at each limit, and that a hardware note stays in the feedback.
+
+The preset browser marks each row with an MPE or Standard icon in the Press or Glide hue, but the page selector showed names alone. The two pickers list the same presets, so they now show the same icons. `presetKindMarker` in `PresetBrowserModel.h` is the one source of the icon, the name, and the hue for both. `SeaboardPreset` carries the row type from the browser rows, and `SelectorChoice` gets an optional `RowMarker`. The list menu draws the marker before the label at the browser row size, and the closed box draws the marker of the open preset before its name. A screen reader hears the type name first on each menu row, as on a browser row. The page keeps its fixed menu area, its rebuild only on a list change, its order, and its load through the browser load function, so the speed, the favorites and playlist order, and the unsaved dialog stay as before.
 
 Tests:
 

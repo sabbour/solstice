@@ -1552,7 +1552,8 @@ void AppShell::paintFocusRing(juce::Graphics& graphics)
     auto* focused = juce::Component::getCurrentlyFocusedComponent();
     auto& canvas = *canvas_;
 
-    if (focused == nullptr || !canvas.isParentOf(focused) || !focused->isShowing())
+    if (focused == nullptr || !canvas.isParentOf(focused) || !focused->isShowing()
+        || focused->getProperties()[property::ownFocusCue])
         return;
 
     // A control in a viewport can scroll out of view. Its ring must not cover the top bar or a tile outside the viewport.

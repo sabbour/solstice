@@ -224,9 +224,9 @@ void showSeaboard(WorkspaceFixture& fixture, bool reducedMotion = false)
     model.reducedMotion = reducedMotion;
     fixture.seaboard().setModel(model);
     // The top bar shows init MPE, a new preset that is not in the list, so the selector shows its name.
-    fixture.seaboard().setPresets({ { { "Factory/Glass Keys", "Glass Keys" },
-                                      { "Factory/Warm Pad", "Warm Pad" },
-                                      { "Factory/Bright Lead", "Bright Lead" } },
+    fixture.seaboard().setPresets({ { { "Factory/Glass Keys", "Glass Keys", ui::PresetKind::Mpe },
+                                      { "Factory/Warm Pad", "Warm Pad", ui::PresetKind::Mpe },
+                                      { "Factory/Bright Lead", "Bright Lead", ui::PresetKind::Standard } },
                                     {},
                                     "init MPE" });
     fixture.send(ui::SelectPage { ui::EditorTab::Seaboard });

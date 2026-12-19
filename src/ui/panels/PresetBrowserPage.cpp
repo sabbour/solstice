@@ -551,9 +551,7 @@ ListRowModel rowModel(const PresetRowModel& row, bool loaded)
 
     model.title = toString(row.name);
     if (row.type.has_value())
-        model.marker = *row.type == PresetKind::Mpe
-            ? RowMarker { Icon::Keys, "MPE preset", tokens::colour::press }
-            : RowMarker { Icon::StandardKeys, "Standard preset", tokens::colour::glide };
+        model.marker = presetKindMarker(*row.type);
     model.trailingWidth = geometry::firstRow.height + tokens::space::xs;
     if (row.access == PresetAccess::PlayOnly)
     {

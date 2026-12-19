@@ -127,7 +127,7 @@ void registerPresetBrowser(EditorParts& parts)
             return;
         ui::SeaboardPresetsModel model;
         for (const auto& row : navigationRows())
-            model.rows.push_back({ row.id, juce::String::fromUTF8(row.name.c_str()) });
+            model.rows.push_back({ row.id, juce::String::fromUTF8(row.name.c_str()), row.type });
         if (parts.library != nullptr && parts.session.path())
             model.loadedId = parts.library->rowId(*parts.session.path()).value_or(std::string {});
         model.name = parts.shell.document().name;

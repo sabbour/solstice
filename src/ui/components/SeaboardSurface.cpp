@@ -103,6 +103,7 @@ void softCircle(juce::Graphics& graphics, juce::Colour hue, juce::Point<float> c
 SeaboardSurface::SeaboardSurface()
 {
     setWantsKeyboardFocus(true);
+    getProperties().set(property::ownFocusCue, true);
     tracker_.setCallback([this](const PianoGestureAction& action)
     {
         if (callback_)
@@ -425,6 +426,8 @@ void SeaboardSurface::mouseDown(const juce::MouseEvent& event)
     if (note < 0)
         return;
 
+    // A touch or a click hides the keyboard position until the next key.
+    keyboardCue_ = false;
     setSelectedNote(note);
     if (!acceptsInput())
         return;
@@ -477,6 +480,14 @@ bool SeaboardSurface::keyPressed(const juce::KeyPress& key)
 {
     const auto code = key.getKeyCode();
     auto next = selected_;
+    const auto handled = code == juce::KeyPress::leftKey || code == juce::KeyPress::rightKey || code == juce::KeyPress::upKey
+                      || code == juce::KeyPress::downKey || code == juce::KeyPress::escapeKey
+                      || code == juce::KeyPress::spaceKey;
+    if (handled && !keyboardCue_)
+    {
+        keyboardCue_ = true;
+        repaint();
+    }
 
     if (code == juce::KeyPress::leftKey)
         --next;
@@ -526,15 +537,23 @@ bool SeaboardSurface::keyStateChanged(bool)
     return false;
 }
 
-void SeaboardSurface::focusGained(FocusChangeType)
+void SeaboardSurface::focusGained(FocusChangeType cause)
 {
+    // Tab shows the keyboard position at once. A click or the page opening shows it after the first key.
+    keyboardCue_ = cause == focusChangedByTabKey;
     repaint();
 }
 
 void SeaboardSurface::focusLost(FocusChangeType)
 {
+    keyboardCue_ = false;
     releaseGestures();
     repaint();
+}
+
+bool SeaboardSurface::showsFocusCue() const
+{
+    return keyboardCue_ && hasKeyboardFocus(false) && model_.keyboard.enabled;
 }
 
 void SeaboardSurface::visibilityChanged()
@@ -706,9 +725,12 @@ void SeaboardSurface::paint(juce::Graphics& graphics)
     for (std::size_t index = 0; index < feedback_.size(); ++index)
         drawFeedback(graphics, index);
 
-    // The keyboard position shows only to a keyboard user, so a touch or mouse player sees the instrument alone.
-    if (hasKeyboardFocus(false) && model_.keyboard.enabled)
+    // The keyboard position shows only to a keyboard user, so a touch or mouse player sees the instrument alone. A ring
+    // on the selected keywave replaces the shell ring around the whole surface.
+    if (showsFocusCue())
     {
+        const auto cell = cellBounds(selected_).reduced(tokens::size::focusRingOffset + tokens::size::focusRingWidth);
+        drawFocusRing(graphics, cell, false);
         const auto diameter = tokens::size::statusDot;
         graphics.setColour(colour(tokens::colour::focus));
         graphics.fillEllipse(juce::Rectangle<float>(diameter, diameter)

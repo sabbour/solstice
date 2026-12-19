@@ -32,8 +32,33 @@ public:
         owner_.showMenu();
     }
 
+    // The marker of the shown choice sits before the text, as in the open menu.
+    void setMarker(std::optional<RowMarker> marker)
+    {
+        const auto hadMarker = marker_.has_value();
+        marker_ = std::move(marker);
+        if (hadMarker != marker_.has_value())
+        {
+            getProperties().set(property::leadingIcon, marker_.has_value());
+            resized();
+        }
+        repaint();
+    }
+
+    void paint(juce::Graphics& graphics) override
+    {
+        juce::ComboBox::paint(graphics);
+        if (!marker_.has_value())
+            return;
+        const auto size = tokens::size::icon;
+        const auto area = getLocalBounds().withTrimmedLeft(tokens::space::sm).removeFromLeft(size);
+        drawIcon(graphics, marker_->icon, area.withSizeKeepingCentre(size, size).toFloat(),
+                 colour(isEnabled() ? marker_->colour : tokens::colour::disabledInk));
+    }
+
 private:
     ui::ComboBox& owner_;
+    std::optional<RowMarker> marker_;
 };
 
 ComboBox::ComboBox()
@@ -161,11 +186,14 @@ void ComboBox::rebuildItems()
 void ComboBox::sync()
 {
     // A value with no choice shows its stored token and selects no choice, so the box offers no default.
-    if (const auto index = selectedIndex(); index >= 0)
+    const auto index = selectedIndex();
+    if (index >= 0)
         box_->setSelectedItemIndex(index, juce::dontSendNotification);
     else
         box_->setText(model().valueText.isNotEmpty() ? model().valueText : formatValue(model().value, 3),
                       juce::dontSendNotification);
+    box_->setMarker(index >= 0 && style_ == SelectorMenuStyle::List ? choices_[static_cast<std::size_t>(index)].marker
+                                                                    : std::nullopt);
 
     applyModel(*this, *box_, control_, model().valueText.isNotEmpty() ? model().valueText : shownText());
 }
@@ -187,8 +215,15 @@ void ComboBox::showMenu()
         // A screen reader reads the selector help on each choice. A disabled choice takes no click and no focus.
         for (auto index = 0; index < menu->choiceCount(); ++index)
         {
-            menu->choice(index).setDescription(box_->getDescription());
-            menu->choice(index).setEnabled(choices_[static_cast<std::size_t>(index)].enabled);
+            const auto& choice = choices_[static_cast<std::size_t>(index)];
+            // A screen reader names the marker, as on a preset browser row.
+            const auto description = box_->getDescription();
+            menu->choice(index).setDescription(!choice.marker.has_value() ? description
+                                               : description.isEmpty()    ? choice.marker->label
+                                                                          : choice.marker->label + "\n" + description);
+            menu->choice(index).setEnabled(choice.enabled);
+            if (choice.marker.has_value())
+                menu->setMarker(index, choice.marker);
         }
         if (gridOrigin_)
             menu->setGridOrigin(*gridOrigin_);
