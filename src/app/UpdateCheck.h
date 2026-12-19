@@ -2,6 +2,7 @@
 
 #include "EditorPlatform.h"
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -107,14 +108,24 @@ public:
 };
 
 /**
- * Makes the GitHub API client of one check. It uses anonymous HTTPS to
- * api.github.com with Windows certificate validation. It sends no
- * credentials or cookies and follows no redirect. A redirect gives a status
- * of 3xx, which the check treats as an error. All requests of the client
- * share a deadline of 15 seconds, and each response body stops at 8 MiB. Call
- * it on any thread. Allocation can throw an exception.
+ * Makes the GitHub API client of one check. It uses anonymous asynchronous
+ * WinHTTP over HTTPS to api.github.com with Windows certificate validation.
+ * It sends no credentials or cookies and follows no redirect. If WinHTTP
+ * does not accept one of these settings, the request does not start and get
+ * gives status 0. A redirect gives a status of 3xx, which the check treats as
+ * an error. All requests of the client share a deadline of 15 seconds, and
+ * each response body stops at 8 MiB. get returns when the response ends, at
+ * the deadline, or at cancel. It does not wait for WinHTTP to release the
+ * request; WinHTTP owns a reference to the request state until it closes the
+ * handle. Call it on any thread. Allocation can throw an exception.
  */
 std::unique_ptr<UpdateApi> makeGitHubApi(const std::string& userAgent);
+
+/**
+ * Tests only: the same client for another HTTPS host, port, and deadline.
+ * Allocation can throw an exception.
+ */
+std::unique_ptr<UpdateApi> makeHttpsApiForTest(const std::string& host, int port, std::chrono::milliseconds deadline);
 
 /**
  * Runs one check for the channel of the installed build. Stable offers a
@@ -154,7 +165,12 @@ public:
     UpdateWorker(const UpdateWorker&) = delete;
     UpdateWorker& operator=(const UpdateWorker&) = delete;
 
-    /** Starts one check. While a check runs, it returns false and starts nothing. */
+    /**
+     * Starts one check. While a check runs, it returns false and starts
+     * nothing. If the system cannot start the thread, it returns false and
+     * the worker stays free. An exception from the API or the check gives an
+     * Error result.
+     */
     bool start(Done done);
     /** True from start until the result runs. It cannot fail. */
     bool running() const noexcept { return running_; }
