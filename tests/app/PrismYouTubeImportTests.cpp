@@ -246,7 +246,7 @@ TEST_CASE("PRISM tracked tool manifest has valid release metadata")
           == app::PrismYouTubeToolManifestStatus::ToolsUnverified);
 }
 
-TEST_CASE("PRISM provisions one explicit local tool bundle atomically")
+TEST_CASE("PRISM provisions one explicit local tool bundle and reuses it")
 {
     TestDirectory directory;
     const auto bundle = directory.path() / "bundle";
@@ -277,6 +277,29 @@ TEST_CASE("PRISM provisions one explicit local tool bundle atomically")
           == installed.tools.deno.executable);
     CHECK(active.tools.ffmpeg.executable
           == installed.tools.ffmpeg.executable);
+
+    const auto markerPath = toolsRoot / "youtube-active.json";
+    const auto markerBytes = std::filesystem::file_size(markerPath);
+    const auto markerWriteTime = std::filesystem::last_write_time(markerPath);
+    const auto ffmpegWriteTime =
+        std::filesystem::last_write_time(installed.tools.ffmpeg.executable);
+    writeTool(bundle / pins.deno.assetName, "corrupt after install");
+
+    const auto repeated =
+        app::provisionPrismYouTubeToolsFromLocalBundle(
+            manifest, toolsRoot, request);
+    REQUIRE(repeated.status
+            == app::PrismYouTubeToolProvisionStatus::Ready);
+    CHECK(repeated.tools.ytDlp.executable
+          == installed.tools.ytDlp.executable);
+    CHECK(std::filesystem::file_size(markerPath) == markerBytes);
+    CHECK(std::filesystem::last_write_time(markerPath) == markerWriteTime);
+    CHECK(std::filesystem::last_write_time(
+              installed.tools.ffmpeg.executable) == ffmpegWriteTime);
+    CHECK(std::distance(
+              std::filesystem::directory_iterator(
+                  toolsRoot / "youtube-versions"),
+              std::filesystem::directory_iterator()) == 1);
 }
 
 TEST_CASE("PRISM preserves active tools for corrupt bundles and cancel")
@@ -298,6 +321,9 @@ TEST_CASE("PRISM preserves active tools for corrupt bundles and cancel")
     const auto originalHash =
         win::sha256File(installed.tools.ffmpeg.executable);
 
+    auto updatePins = pins;
+    updatePins.ffmpeg.sha256 = std::string(64, '0');
+    writeTool(manifest, manifestText(updatePins));
     writeTool(bundle / pins.deno.assetName, "corrupt archive");
     const auto corrupt =
         app::provisionPrismYouTubeToolsFromLocalBundle(
@@ -311,6 +337,7 @@ TEST_CASE("PRISM preserves active tools for corrupt bundles and cancel")
     CHECK(cancelled.status
           == app::PrismYouTubeToolProvisionStatus::Cancelled);
 
+    writeTool(manifest, manifestText(pins));
     const auto preserved =
         app::loadActivePrismYouTubeToolManifest(manifest, toolsRoot);
     REQUIRE(preserved.status

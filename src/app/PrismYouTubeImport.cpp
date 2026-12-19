@@ -620,17 +620,23 @@ provisionPrismYouTubeToolsFromLocalBundle(
         return provisionFailure(
             PrismYouTubeToolProvisionStatus::Cancelled);
 
+    const auto rootCheck = win::hasReparsePoint(privateToolsRoot);
+    if (! rootCheck.status.ok || rootCheck.present)
+        return provisionFailure(
+            PrismYouTubeToolProvisionStatus::IoError,
+            "The private PRISM YouTube tools path is invalid.");
+    const auto activeTools =
+        loadActivePrismYouTubeToolManifest(manifestPath, privateToolsRoot);
+    if (activeTools.status == PrismYouTubeToolManifestStatus::Ready)
+        return { PrismYouTubeToolProvisionStatus::Ready, {},
+                 activeTools.tools };
+
     const auto bundleCheck =
         win::hasReparsePoint(request.localBundleRoot);
     if (! bundleCheck.status.ok || bundleCheck.present)
         return provisionFailure(
             PrismYouTubeToolProvisionStatus::InvalidBundle,
             "The PRISM YouTube tool bundle path is invalid.");
-    const auto rootCheck = win::hasReparsePoint(privateToolsRoot);
-    if (! rootCheck.status.ok || rootCheck.present)
-        return provisionFailure(
-            PrismYouTubeToolProvisionStatus::IoError,
-            "The private PRISM YouTube tools path is invalid.");
 
     const auto started = std::chrono::steady_clock::now();
     const auto deadline = started + kProvisionTimeout;
