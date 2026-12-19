@@ -381,6 +381,7 @@ public:
         int note = 0;
         int channel = 1;
         float velocity = 0.0F;
+        float velocityGain = 0.0F;
         float strikeInput = 0.0F;
         float strikeValue = 0.0F;
         VoiceEnvelope envelope2;
@@ -694,7 +695,7 @@ public:
                 const double voiceLevel = ampEnvelopeLevel (voice);
                 const auto frame = renderFilteredVoice (voice, envelope > 0.0, static_cast<float> (envelope * voiceLevel));
                 const auto velocity = config.mpe.strikeAmpEnvelopeRouted
-                    ? 1.0F : voice.velocity;
+                    ? 1.0F : voice.velocityGain;
                 leftOutput += frame.left * velocity * envelope * voiceLevel;
                 rightOutput += frame.right * velocity * envelope * voiceLevel;
             }
@@ -990,8 +991,8 @@ public:
             }
             const auto frame = renderFilteredVoice (
                 voice, audible, level, phaseModulation);
-            const auto velocity =
-                config.mpe.strikeAmpEnvelopeRouted ? 1.0F : voice.velocity;
+            const auto velocity = config.mpe.strikeAmpEnvelopeRouted
+                ? 1.0F : voice.velocityGain;
             auto& out = output[i];
             out.serial = voice.serial;
             out.note = voice.note;
@@ -1744,6 +1745,10 @@ private:
         selected->channel = channel;
         selected->local = local;
         selected->velocity = static_cast<float> (velocity) / 127.0F;
+        selected->velocityGain =
+            config.source == SourceType::Sine
+            || config.source == SourceType::WavetableAsset
+                ? 1.0F : selected->velocity;
         // Preserve the MIDI midpoint when expanding to the Strike curve's 14-bit range.
         const auto strike = velocity == 127 ? 16383 : 128 * velocity + 2 * std::max (0, velocity - 64);
         selected->strikeInput = static_cast<float> (strike) / 16383.0F;
