@@ -8,6 +8,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -60,8 +61,13 @@ app::PrismYouTubeToolPin pinTool(
         "windows-x64",
         hash.sha256,
         "https://example.test/" + std::string(name) + ".zip",
+        std::string(name) + ".exe",
+        hash.sha256,
+        "https://example.test/" + std::string(name) + ".sha256",
         "test-license",
-        "https://example.test/" + std::string(name) + "-source"
+        "https://example.test/" + std::string(name) + "-license",
+        "https://example.test/" + std::string(name) + "-source",
+        "https://example.test/" + std::string(name) + "-build-source"
     };
 }
 
@@ -73,6 +79,32 @@ app::PrismYouTubeToolPins toolsFor(const std::filesystem::path& root)
         pinTool(root / "deno.exe", "deno"),
         pinTool(root / "ffmpeg.exe", "ffmpeg")
     };
+}
+
+std::string manifestText(const app::PrismYouTubeToolPins& tools)
+{
+    auto tool = [](const app::PrismYouTubeToolPin& pin,
+                   std::string_view fileName) {
+        std::ostringstream stream;
+        stream
+            << "{\"version\":\"" << pin.version
+            << "\",\"architecture\":\"" << pin.architecture
+            << "\",\"fileName\":\"" << fileName
+            << "\",\"sha256\":\"" << pin.sha256
+            << "\",\"downloadUrl\":\"" << pin.downloadUrl
+            << "\",\"assetName\":\"" << pin.assetName
+            << "\",\"assetSha256\":\"" << pin.assetSha256
+            << "\",\"checksumUrl\":\"" << pin.checksumUrl
+            << "\",\"license\":\"" << pin.license
+            << "\",\"licenseUrl\":\"" << pin.licenseUrl
+            << "\",\"sourceUrl\":\"" << pin.sourceUrl
+            << "\",\"buildSourceUrl\":\"" << pin.buildSourceUrl << "\"}";
+        return stream.str();
+    };
+    return "{\"schemaVersion\":1,\"tools\":{\"ytDlp\":"
+        + tool(tools.ytDlp, "yt-dlp.exe") + ",\"deno\":"
+        + tool(tools.deno, "deno.exe") + ",\"ffmpeg\":"
+        + tool(tools.ffmpeg, "ffmpeg.exe") + "}}";
 }
 
 std::filesystem::path outputPath(const win::ProcessRequest& request)
@@ -114,6 +146,50 @@ app::PrismYouTubeImportRequest authorizedRequest()
 }
 
 } // namespace
+
+TEST_CASE("PRISM loads only complete tools with matching installed hashes")
+{
+    TestDirectory directory;
+    const auto root = directory.path() / "tools";
+    auto tools = toolsFor(root);
+    const auto manifest = directory.path() / "youtube-tools.json";
+    writeTool(manifest, manifestText(tools));
+
+    const auto loaded = app::loadPrismYouTubeToolManifest(manifest, root);
+    REQUIRE(loaded.status
+            == app::PrismYouTubeToolManifestStatus::Ready);
+    CHECK(loaded.tools.ytDlp.executable == tools.ytDlp.executable);
+    CHECK(loaded.tools.deno.executable == tools.deno.executable);
+    CHECK(loaded.tools.ffmpeg.executable == tools.ffmpeg.executable);
+
+    writeTool(root / "ffmpeg.exe", "changed");
+    const auto mismatch = app::loadPrismYouTubeToolManifest(manifest, root);
+    CHECK(mismatch.status
+          == app::PrismYouTubeToolManifestStatus::ToolsUnverified);
+
+    writeTool(root / "ffmpeg.exe", "ffmpeg");
+    std::filesystem::remove(root / "deno.exe");
+    const auto missing = app::loadPrismYouTubeToolManifest(manifest, root);
+    CHECK(missing.status
+          == app::PrismYouTubeToolManifestStatus::ToolsUnverified);
+
+    writeTool(manifest, "{\"schemaVersion\":1,\"tools\":{}}");
+    const auto incomplete = app::loadPrismYouTubeToolManifest(
+        manifest, root);
+    CHECK(incomplete.status
+          == app::PrismYouTubeToolManifestStatus::InvalidManifest);
+}
+
+TEST_CASE("PRISM tracked tool manifest has valid release metadata")
+{
+    TestDirectory directory;
+    const auto manifest = std::filesystem::path(SOLSTICE_SOURCE_DIR)
+        / "tools" / "prism" / "youtube-tools.json";
+    const auto result = app::loadPrismYouTubeToolManifest(
+        manifest, directory.path() / "missing-tools");
+    CHECK(result.status
+          == app::PrismYouTubeToolManifestStatus::ToolsUnverified);
+}
 
 TEST_CASE("PRISM converts authorized YouTube media with fixed bounds")
 {
