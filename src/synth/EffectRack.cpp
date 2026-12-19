@@ -1283,20 +1283,35 @@ private:
 
 struct ChorusState
 {
+    void setWidth (float width) noexcept
+    {
+        const auto w = unit (width, 0.5);
+        const auto offset = twoPi / 6.0 * w * w;
+        rightSin = std::sin (offset);
+        rightCos = std::cos (offset);
+    }
+
+    void setSpeed (float speed) noexcept
+    {
+        advance = twoPi * (0.1 + 0.9 * unit (speed, 0.3)) / rate;
+    }
+
+    void setDepth (float depth) noexcept
+    {
+        excursion = delayRate * (0.001 + 0.004 * unit (depth, 0.3));
+    }
+
     ChorusState (const ChorusConfig& config, double sampleRate)
-        : centerFrames (0.015 * sampleRate),
-          excursion (sampleRate * (0.001 + 0.004 * unit (config.depth, 0.3))),
-          advance (std::fmod (
-              twoPi * (0.1 + 9.9 * std::pow (unit (config.speed, 0.3), 2)) / sampleRate, twoPi)),
-          phaseOffset (0.25 * twoPi * unit (config.stereoWidth, 0.5)),
-          delaySmoothing (-std::expm1 (-1.0 / (0.09 * sampleRate))),
+        : rate (sampleRate), delayRate (sampleRate / 1.02), centerFrames (0.015 * delayRate),
+          delaySmoothing (-std::expm1 (-1.0 / (0.1 * sampleRate))),
           gains (mixGains (unit (config.dryWet, 0.25))),
-          highPass (detail::BiquadResponse::Highpass, detail::frequencyAngle (42.0, sampleRate), butterworth),
-          lowPass1 (detail::BiquadResponse::Lowpass, detail::frequencyAngle (3000.0, sampleRate), 0.5411961),
-          lowPass2 (detail::BiquadResponse::Lowpass, detail::frequencyAngle (3000.0, sampleRate), 1.306563),
-          midBand (detail::BiquadResponse::Peaking, detail::frequencyAngle (2250.0, sampleRate), 2.0, 0.32),
+          highPass (detail::BiquadResponse::Highpass, detail::frequencyAngle (72.0, sampleRate), 0.684),
+          lowPass (detail::BiquadResponse::Lowpass, detail::frequencyAngle (2092.0, sampleRate), 1.33),
           delay (static_cast<std::size_t> (std::ceil (centerFrames + 0.005 * sampleRate)) + 2)
     {
+        setDepth (config.depth);
+        setSpeed (config.speed);
+        setWidth (config.stereoWidth);
     }
 
     void processBlock (float* left, float* right, std::size_t frames) noexcept
@@ -1305,9 +1320,13 @@ struct ChorusState
             return;
         for (std::size_t i = 0; i < frames; ++i)
         {
-            delayScale += delaySmoothing * (1.0 - delayScale);
-            left[i] = process (left[i], 0, phase);
-            right[i] = process (right[i], 1, phase - phaseOffset);
+            // Smooth the shared oscillator so live Width edits keep the delay history.
+            center += delaySmoothing * (centerFrames - center);
+            sine += delaySmoothing * (std::sin (phase) - sine);
+            cosine += delaySmoothing * (std::cos (phase) - cosine);
+            left[i] = process (left[i], 0, sine, cosine);
+            right[i] = process (right[i], 1, sine * rightCos + cosine * rightSin,
+                                cosine * rightCos - sine * rightSin);
             if (++write == delay.size())
                 write = 0;
             phase += advance;
@@ -1321,32 +1340,35 @@ struct ChorusState
         std::fill (delay.begin(), delay.end(), std::array<float, 2> {});
         write = 0;
         phase = 0.0;
-        delayScale = 0.0;
+        center = sine = cosine = 0.0;
         previousInput = {};
         histories = {};
     }
 
-    float process (float input, std::size_t channel, double angle) noexcept
+    float process (float input, std::size_t channel, double s, double c) noexcept
     {
         constexpr double direct = 0.300365;
         constexpr double directHighShelf = 0.025;
-        constexpr double feedback = 0.2;
-        constexpr double delayed = 1.55;
+        constexpr double delayed = 0.9524;
         const double dry = finiteValue (input);
         const double directInput =
             dry - directHighShelf * (dry - previousInput[channel]);
         previousInput[channel] = dry;
         auto& history = histories[channel];
-        const double filtered = midBand.process (lowPass2.process (
-            lowPass1.process (highPass.process (dry, history[0]), history[1]), history[2]), history[3]);
+        const double filtered = lowPass.process (highPass.process (dry, history[0]), history[1]);
         delay[write][channel] = finiteSample (filtered);
-        const double frames = delayScale * (centerFrames + excursion * std::sin (angle));
-        const auto offset = static_cast<std::size_t> (frames);
-        const auto a = write >= offset ? write - offset : write + delay.size() - offset;
-        const auto b = a == 0 ? delay.size() - 1 : a - 1;
-        const double fraction = frames - static_cast<double> (offset);
-        const double tap = (1.0 - fraction) * delay[a][channel] + fraction * delay[b][channel];
-        delay[write][channel] = finiteSample (filtered + feedback * tap);
+        double tap = 0.0;
+        // Three reads of the same delay line, 120 degrees apart.
+        constexpr double sin120 = 0.8660254037844386;
+        for (const double modulation : {s, -0.5 * s + sin120 * c, -0.5 * s - sin120 * c})
+        {
+            const double frames = center + excursion * modulation;
+            const auto offset = static_cast<std::size_t> (frames);
+            const auto a = write >= offset ? write - offset : write + delay.size() - offset;
+            const auto b = a == 0 ? delay.size() - 1 : a - 1;
+            const double fraction = frames - static_cast<double> (offset);
+            tap += (1.0 - fraction) * delay[a][channel] + fraction * delay[b][channel];
+        }
         return finiteSample (
             gains[0] * dry + gains[1] * (direct * directInput + delayed * tap));
     }
@@ -1369,13 +1391,13 @@ struct ChorusState
     }
 
     static constexpr double twoPi = 6.28318530717958647692;
-    double centerFrames, excursion, advance, phaseOffset, delaySmoothing;
+    double rate, delayRate, centerFrames, excursion, advance, rightSin, rightCos, delaySmoothing;
     std::array<double, 2> gains;
-    detail::Biquad highPass, lowPass1, lowPass2, midBand;
-    std::array<std::array<detail::Biquad::History, 4>, 2> histories {};
+    detail::Biquad highPass, lowPass;
+    std::array<std::array<detail::Biquad::History, 2>, 2> histories {};
     std::vector<std::array<float, 2>> delay;
     std::size_t write = 0;
-    double phase = 0.0, delayScale = 0.0;
+    double phase = 0.0, center = 0.0, sine = 0.0, cosine = 0.0;
     std::array<double, 2> previousInput {};
 };
 
@@ -3441,10 +3463,8 @@ struct SlotState
         if (type == EffectType::Chorus)
         {
             const auto& target = settings.chorus;
-            chorus->phaseOffset = 0.25 * ChorusState::twoPi * unit (target.stereoWidth, 0.5);
-            chorus->advance = std::fmod (ChorusState::twoPi
-                * (0.1 + 9.9 * std::pow (unit (target.speed, 0.3), 2))
-                / (chorus->centerFrames / 0.015), ChorusState::twoPi);
+            chorus->setWidth (target.stereoWidth);
+            chorus->setSpeed (target.speed);
             chorus->gains = ChorusState::mixGains (unit (target.dryWet, 0.25));
         }
         else if (type == EffectType::BigReverb)
@@ -3647,9 +3667,7 @@ struct EffectRack::State
         else if (slot.type == EffectType::Chorus && slot.chorus)
         {
             slot.chorus->gains = ChorusState::mixGains (pad.x);
-            const auto hz = 0.1 + 9.9 * std::pow (pad.y, 2);
-            slot.chorus->advance = std::fmod (ChorusState::twoPi * hz
-                / (slot.chorus->centerFrames / 0.015), ChorusState::twoPi);
+            slot.chorus->setSpeed (pad.y);
         }
     }
 
