@@ -26,6 +26,7 @@ add_library(solstice_gallery_sections STATIC
     editor/PresetBrowserRegistration.cpp
     editor/SaveAsRegistration.cpp
     editor/HelpRegistration.cpp
+    editor/PerformanceFixture.cpp
 )
 target_include_directories(solstice_gallery_sections PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(solstice_gallery_sections

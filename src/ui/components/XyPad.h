@@ -27,6 +27,8 @@ struct XyPadModel
     bool enabled { true };
     bool readOnly { false };
     bool compact { false };
+    // If true, the square pad grows to the largest size that the component bounds hold. Otherwise it has the token size.
+    bool fill { false };
 };
 
 /**
