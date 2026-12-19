@@ -217,6 +217,24 @@ TEST_CASE ("The plug-in editor sets performance parameters and plays the piano t
     auto* parts = processor.editorController().parts();
     REQUIRE (parts != nullptr);
     auto& engine = parts->engine;
+    auto config = processor.editorController().performanceConfig();
+    config.chords.enabled = true;
+    config.layers[1].hits = 12;
+    REQUIRE(processor.editorController().setPerformanceConfig(config).ok());
+    CHECK(solstice::synth::samePerformanceConfig(processor.editorController().performanceConfig(), config));
+    auto invalid = config;
+    invalid.layers[0].hits = 25;
+    CHECK_FALSE(processor.editorController().setPerformanceConfig(invalid).ok());
+    CHECK(solstice::synth::samePerformanceConfig(processor.editorController().performanceConfig(), config));
+    config.pads[0].hold = true;
+    config.pads[0].contact = true;
+    REQUIRE(processor.editorController().setPerformanceConfig(config).ok());
+    processor.editorController().releaseInput();
+    CHECK_FALSE(processor.editorController().performanceConfig().pads[0].contact);
+    CHECK(processor.editorController().performanceConfig().pads[0].hold);
+    config.chords.enabled = false;
+    config.pads[0].contact = false;
+    REQUIRE(processor.editorController().setPerformanceConfig(config).ok());
 
     using solstice::editor::GestureEdge;
     using solstice::editor::PerformanceControl;
@@ -764,7 +782,9 @@ TEST_CASE ("A version 2 state set before the first window opens shows its docume
     state.document.path = target.u8string();
     state.document.source = solstice::plugin::PluginDocumentSource::UserFile;
     state.document.editorScale = 0.9F;
-    const auto bytes = solstice::plugin::encodePluginState (state);
+    auto bytes = solstice::plugin::encodePluginState (state);
+    bytes.resize (bytes.size() - 93);
+    bytes[4] = 2;
 
     Processor restored;
     restored.setStateInformation (bytes.data(), static_cast<int> (bytes.size()));
@@ -773,7 +793,7 @@ TEST_CASE ("A version 2 state set before the first window opens shows its docume
     CHECK (std::vector<std::uint8_t> (
                static_cast<const std::uint8_t*> (again.getData()),
                static_cast<const std::uint8_t*> (again.getData()) + again.getSize())
-           == bytes);
+           == solstice::plugin::encodePluginState (state));
 
     auto window = openWindow (restored);
     pumpMessages();

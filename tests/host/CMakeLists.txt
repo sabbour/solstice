@@ -23,6 +23,12 @@ target_compile_definitions(solstice_tests_host_realhost PRIVATE
     SOLSTICE_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
     _CRT_SECURE_NO_WARNINGS)
 
+solstice_add_test(host NAME host_performance_realhost
+    SOURCES PerformanceReference.cpp LABELS realhost)
+target_include_directories(solstice_tests_host_performance_realhost PRIVATE "${PROJECT_SOURCE_DIR}/tests/performance")
+target_link_libraries(solstice_tests_host_performance_realhost PRIVATE solstice_preset solstice_synth)
+target_compile_definitions(solstice_tests_host_performance_realhost PRIVATE _CRT_SECURE_NO_WARNINGS)
+
 solstice_add_test(host NAME host_differential
     SOURCES DifferentialProof.cpp DifferentialCampaign.cpp NO_CTEST)
 target_link_libraries(solstice_tests_host_differential PRIVATE solstice_preset solstice_synth)

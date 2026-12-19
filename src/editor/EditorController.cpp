@@ -74,6 +74,19 @@ EditorParts* EditorController::parts() noexcept
     return attachment_ != nullptr ? &attachment_->parts : nullptr;
 }
 
+CommitResult EditorController::setPerformanceConfig(const synth::PerformanceConfig& config)
+{
+    const auto result = engine_.setPerformanceConfig(config);
+    if (!result.ok() && !result.error.empty())
+        showMessage(result.error);
+    return result;
+}
+
+synth::PerformanceConfig EditorController::performanceConfig() const
+{
+    return engine_.performanceConfig();
+}
+
 void EditorController::attach(EditorView& view)
 {
     detach();

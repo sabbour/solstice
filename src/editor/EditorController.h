@@ -75,6 +75,10 @@ public:
      * the history stay. It cannot fail.
      */
     void releaseInput() noexcept { engine_.releaseInput(); }
+    /** Sends native performance settings without editing the preset. Invalid input leaves the engine unchanged. */
+    CommitResult setPerformanceConfig(const synth::PerformanceConfig& config);
+    /** Copies the current native performance settings from the engine. */
+    [[nodiscard]] synth::PerformanceConfig performanceConfig() const;
     /** Returns true while a view is attached. It cannot fail. */
     [[nodiscard]] bool attached() const noexcept { return attachment_ != nullptr; }
     /** Returns the registration parts of the attached view, or null. */

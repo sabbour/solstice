@@ -295,7 +295,10 @@ solstice::editor::CommitResult DesktopEditorEngine::setPerformance(
 solstice::editor::CommitResult DesktopEditorEngine::setPerformanceConfig(
     const synth::PerformanceConfig& config)
 {
-    return commit(host_.setPerformanceConfig(config));
+    const auto result = commit(host_.setPerformanceConfig(config));
+    if (result.ok())
+        performanceConfig_ = config;
+    return result;
 }
 
 solstice::editor::CommitResult DesktopEditorEngine::pianoGesture(

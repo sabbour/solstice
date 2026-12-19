@@ -143,7 +143,7 @@ public:
     // It does not return an error.
     void close();
 
-    // Message thread. Sends one local command to the live MIDI collector.
+    // Message thread. Sends one local command to the native queue or the host MIDI collector.
     // A closed session, suspended input, and busy channel return accepted false.
     [[nodiscard]] HostMidiCommandResult sendLocalMidi (
         const HostMidiCommand& command);

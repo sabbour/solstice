@@ -129,6 +129,8 @@ public:
         std::size_t index);
     /** Message thread. Stores native note and pad settings without a preset reload. Invalid values return false. */
     [[nodiscard]] bool setPerformanceConfig (const synth::PerformanceConfig& config) noexcept;
+    /** Message thread. Copies the current native settings, including transient pad contact. */
+    [[nodiscard]] synth::PerformanceConfig performanceConfig() const;
     /**
      * Message thread, one writer. Queues one local editor MIDI message. The
      * audio thread adds it at the start of the next block. Returns false

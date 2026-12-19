@@ -57,7 +57,7 @@ TEST_CASE("plugin state preserves a framed unknown version")
     state.requestedPreset = "requested";
     state.acceptedPreset = "accepted";
     auto bytes = solstice::plugin::encodePluginState (state);
-    bytes[4] = 3;
+    bytes[4] = 4;
 
     const auto decoded =
         solstice::plugin::decodePluginState (
@@ -85,7 +85,7 @@ TEST_CASE("plugin state round trips the editor document")
         solstice::plugin::decodePluginState (bytes.data(), bytes.size());
 
     REQUIRE(decoded.valid());
-    CHECK(decoded.version == 2);
+    CHECK(decoded.version == 3);
     CHECK(decoded.state.document.path == state.document.path);
     CHECK(
         decoded.state.document.source
@@ -172,4 +172,81 @@ TEST_CASE("plugin state decodes a version 1 frame with a default document")
     CHECK(
         decoded.state.document.editorScale
         == solstice::plugin::defaultEditorScale);
+}
+
+TEST_CASE("plugin state restores all performance settings without pad contacts")
+{
+    solstice::plugin::PluginState state;
+    state.requestedPreset = "requested";
+    state.acceptedPreset = "accepted";
+    auto& config = state.performanceConfig;
+    config.chords.enabled = true;
+    config.chords.root = 11;
+    config.chords.scale = solstice::synth::PerformanceScale::Major;
+    for (std::size_t i = 0; i < config.chords.shapes.size(); ++i)
+        config.chords.shapes[i] = static_cast<solstice::synth::ChordShape> (i % 3);
+    config.chords.bass = false;
+    config.chords.invert = true;
+    config.chords.strum = -100;
+    config.chords.subdivision = 0;
+    config.arpeggiator = true;
+    config.patternId = 255;
+    for (std::size_t i = 0; i < config.layers.size(); ++i)
+    {
+        auto& layer = config.layers[i];
+        layer.hits = static_cast<int> (i + 12);
+        layer.offset = static_cast<int> (i + 1);
+        layer.rate = 128;
+        layer.feel = solstice::synth::ArpFeel::Dotted;
+        layer.fineSubdivision = i == 0 ? -1 : static_cast<int> (i);
+        layer.octaves = static_cast<int> (i + 2);
+        layer.order = solstice::synth::ArpOrder::Random;
+        layer.gate = 100;
+    }
+    config.swing = 75;
+    config.hold = true;
+    config.sync = false;
+    config.freeBeatMs = 2000;
+    config.audioEffects = true;
+    for (std::size_t i = 0; i < config.pads.size(); ++i)
+    {
+        auto& pad = config.pads[i];
+        pad.x = static_cast<float> (i) / 4.0F;
+        pad.y = 1.0F - pad.x;
+        pad.hold = i % 2 == 0;
+        pad.contact = true;
+    }
+    const auto bytes = solstice::plugin::encodePluginState (state);
+    const auto decoded = solstice::plugin::decodePluginState (bytes.data(), bytes.size());
+    REQUIRE(decoded.valid());
+    auto saved = config;
+    for (auto& pad : saved.pads)
+        pad.contact = false;
+    CHECK(solstice::synth::samePerformanceConfig (decoded.state.performanceConfig, saved));
+    CHECK(solstice::plugin::encodePluginState (decoded.state) == bytes);
+    auto bad = bytes;
+    bad.back() = 2;
+    CHECK_FALSE(solstice::plugin::decodePluginState (bad.data(), bad.size()).valid());
+    bad = bytes;
+    bad[bad.size() - 93] = 0;
+    CHECK_FALSE(solstice::plugin::decodePluginState (bad.data(), bad.size()).valid());
+    bad = bytes;
+    bad.pop_back();
+    CHECK_FALSE(solstice::plugin::decodePluginState (bad.data(), bad.size()).valid());
+    config.chords.strum = 101;
+    CHECK_THROWS(static_cast<void> (solstice::plugin::encodePluginState (state)));
+}
+
+TEST_CASE("plugin version 2 restores default performance settings")
+{
+    solstice::plugin::PluginState state;
+    state.requestedPreset = "requested";
+    state.acceptedPreset = "accepted";
+    auto bytes = solstice::plugin::encodePluginState (state);
+    bytes.resize (bytes.size() - 93);
+    bytes[4] = 2;
+    const auto decoded = solstice::plugin::decodePluginState (bytes.data(), bytes.size());
+    REQUIRE(decoded.valid());
+    CHECK(decoded.version == 2);
+    CHECK(solstice::synth::samePerformanceConfig (decoded.state.performanceConfig, {}));
 }

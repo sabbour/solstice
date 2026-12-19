@@ -38,6 +38,7 @@ public:
         double value,
         solstice::editor::GestureEdge edge) override;
     solstice::editor::CommitResult setPerformanceConfig(const synth::PerformanceConfig& config) override;
+    synth::PerformanceConfig performanceConfig() const override { return performanceConfig_; }
     solstice::editor::CommitResult pianoGesture(
         const ui::PianoGestureAction& action) override;
     void resetNotes() override;
@@ -70,5 +71,6 @@ private:
     std::optional<solstice::editor::DocumentCommit> lastCommit_;
     std::vector<std::string> lastChangedFields_;
     bool lastKeepLiveValues_ { true };
+    synth::PerformanceConfig performanceConfig_;
 };
 } // namespace solstice::app

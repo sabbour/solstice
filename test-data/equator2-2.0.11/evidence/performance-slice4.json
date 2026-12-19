@@ -1,0 +1,60 @@
+{
+  "id": "performance-slice4",
+  "fixture": "tests/performance/PerformanceFixture.h",
+  "presetUuid": "00000000000000000000000000000379",
+  "presetSha256": "DEBEA13AEE70D5D994AC65BFDA334963363C72CC5FD68B60930F550424548552",
+  "reference": {
+    "name": "ROLI Studio Player 1.4.1 VST3",
+    "sha256": "3A8E62F879649039870902CAB4196ACC39F0C61A7E8E86F066C51AF6111B7EA5",
+    "latencyFrames": 0
+  },
+  "sampleRate": 48000,
+  "blockFrames": 512,
+  "renderFrames": 48000,
+  "tempoBpm": 120,
+  "mpe": {"zone": "lower", "memberChannels": 15},
+  "master": 0.5,
+  "notes": [
+    [0, "on", 60, 96, 2],
+    [0, "on", 64, 96, 2],
+    [0, "on", 67, 96, 2],
+    [24000, "off", 60, 80, 2],
+    [24000, "off", 64, 80, 2],
+    [24000, "off", 67, 80, 2]
+  ],
+  "nativePlayersSampleEqual": true,
+  "heldChordMatchesFixedReplay": true,
+  "cases": [
+    {
+      "id": "control",
+      "macro1": 0,
+      "y": 0,
+      "native": {"peak": 0, "rms": 0, "side": 0, "tail": 0},
+      "reference": {"peak": 0, "rms": 0, "side": 0, "tail": 0}
+    },
+    {
+      "id": "source",
+      "macro1": 1,
+      "y": 0,
+      "native": {"peak": 0.178899362683, "rms": 0.0365823689933, "side": 0.0120556231037, "tail": 0.0283942748284},
+      "reference": {"peak": 0.711001455784, "rms": 0.145403067988, "side": 0.0517925989546, "tail": 0.15459469409}
+    },
+    {
+      "id": "chorus",
+      "macro1": 1,
+      "y": 0.5,
+      "native": {"peak": 0.181897699833, "rms": 0.0381262938096, "side": 0.0168775811771, "tail": 0.0294390076461},
+      "reference": {"peak": 0.735864579678, "rms": 0.158467773774, "side": 0.0707195919554, "tail": 0.165046712117}
+    }
+  ],
+  "firstReferenceChangeMetric": "Audio peak",
+  "firstNativeReferenceMismatch": "Audio peak",
+  "parameters": {"macro1": 659925057, "y": 659925061, "master": 1335647034},
+  "readback": {
+    "sourceLevel": "0",
+    "effect7Type": "4",
+    "effect7Enabled": "1",
+    "routes": ["Macro:0 -> Source 1:0", "Macro:4 -> Effect 7:16"],
+    "curveCoefficients": ["0.5", "0.5"]
+  }
+}

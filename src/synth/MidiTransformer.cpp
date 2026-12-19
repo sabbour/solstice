@@ -42,6 +42,7 @@ bool validPerformanceConfig (const PerformanceConfig& config) noexcept
     if (chords.root < 0 || chords.root > 11 || (chords.scale != PerformanceScale::Major
         && chords.scale != PerformanceScale::Minor) || chords.strum < -100 || chords.strum > 100
         || chords.subdivision < 0 || chords.subdivision >= static_cast<int> (performanceDivisions.size())
+        || config.patternId < 0 || config.patternId > 255
         || config.swing < 0 || config.swing > 100 || config.freeBeatMs < 50 || config.freeBeatMs > 2000)
         return false;
     for (const auto shape : chords.shapes)

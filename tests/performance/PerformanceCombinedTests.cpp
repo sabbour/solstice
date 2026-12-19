@@ -1,0 +1,234 @@
+#include <doctest/doctest.h>
+
+#include "PerformanceFixture.h"
+#include "LiveAudioEngine.h"
+#include "SolsticeAudioProcessor.h"
+
+#include <chrono>
+#include <limits>
+#include <memory>
+#include <thread>
+
+namespace
+{
+using namespace performance;
+using solstice::plugin::SolsticeAudioProcessor;
+
+std::shared_ptr<const solstice::preset::PresetDocument> document (const bool broken = false)
+{
+    const auto parsed = solstice::preset::parse (fixture (broken));
+    if (! parsed.valid())
+        throw std::runtime_error ("The performance fixture is invalid.");
+    return parsed.document;
+}
+
+std::unique_ptr<solstice::host::LiveAudioEngine> standalone (const bool broken = false)
+{
+    auto compiled = solstice::host::compilePresetEngine (*document (broken), 48000.0, {}, {});
+    if (! broken && ! compiled.ok())
+        throw std::runtime_error (compiled.error);
+    if (compiled.engine)
+        compiled.engine->setMidiLayout ({synth::MidiChannelMode::Lower, 15});
+    return std::move (compiled.engine);
+}
+
+void preparePlugin (SolsticeAudioProcessor& processor)
+{
+    processor.prepareToPlay (48000.0, 512);
+    if (! processor.loadPresetBytes (fixture()))
+        throw std::runtime_error ("The plugin did not request the performance fixture.");
+    for (int i = 0; i < 1000; ++i)
+    {
+        juce::AudioBuffer<float> output (2, 512);
+        juce::MidiBuffer midi;
+        processor.processBlock (output, midi);
+        if (processor.editorState().acceptedPresetUuid == uuid)
+        {
+            processor.reset();
+            return;
+        }
+        std::this_thread::sleep_for (std::chrono::milliseconds (2));
+    }
+    throw std::runtime_error ("The plugin did not accept the performance fixture.");
+}
+
+void setPlugin (SolsticeAudioProcessor& processor, const float macro1, const float y)
+{
+    processor.performanceParameter (0).setValueNotifyingHost (macro1);
+    processor.performanceParameter (4).setValueNotifyingHost (y);
+    processor.performanceParameter (5).setValueNotifyingHost (0.5F);
+}
+
+void setStandalone (solstice::host::LiveAudioEngine& engine, const float macro1, const float y)
+{
+    engine.setPerformance ({macro1, 0.0F, 0.0F, 0.0F, y}, 0.5F);
+}
+
+std::vector<float> native (SolsticeAudioProcessor& processor, const std::vector<Note>& notes)
+{
+    return render (notes, [&] (auto& buffer, auto& midi, const std::size_t frame)
+    {
+        if (frame == 0) setPlugin (processor, 0.5F, 0.5F);
+        processor.processBlock (buffer, midi);
+    });
+}
+
+std::vector<float> desktop (solstice::host::LiveAudioEngine& engine, const std::vector<Note>& notes)
+{
+    return render (notes, [&] (auto& buffer, auto& midi, const std::size_t frame)
+    {
+        if (frame == 0) setStandalone (engine, 0.5F, 0.5F);
+        engine.processBlock (buffer, midi);
+    });
+}
+}
+
+TEST_CASE("combined performance separates MIDI, parameter and stereo audio failures")
+{
+    const auto notes = fixedNotes();
+    CHECK(noteDifference (notes, scheduledNotes()).empty());
+    auto wrong = notes;
+    wrong[3].frame += 1;
+    CHECK(noteDifference (notes, wrong) == "MIDI event 3 frame 24000 != 24001");
+    wrong = notes; wrong.erase (wrong.begin() + 3);
+    CHECK(noteDifference (notes, wrong) == "MIDI event 3 pitch");
+    wrong = notes; wrong.pop_back();
+    CHECK(noteDifference (notes, wrong) == "MIDI missing event 5");
+
+    const std::vector<Parameter> expected {{"659925057", 0, 0.5F, 0.5F}, {"659925061", 0, 0.5F, 0.5F}};
+    CHECK(parameterDifference (expected, expected).empty());
+    auto parameters = expected;
+    parameters[1].found = false;
+    CHECK(parameterDifference (expected, parameters) == "Parameter missing 659925061");
+    parameters = expected; parameters[1].observed = 0.4F;
+    CHECK(parameterDifference (expected, parameters) == "Parameter readback 659925061");
+
+    const std::vector<float> a {0.1F, -0.2F, 0.3F, 0.4F};
+    CHECK(audioDifference (a, a).empty());
+    auto b = a; b[2] = 0.5F;
+    CHECK(audioDifference (a, b) == "Audio sample 2");
+    b = a; b[3] = std::numeric_limits<float>::quiet_NaN();
+    CHECK(audioDifference (a, b) == "Audio nonfinite sample 3");
+    CHECK(scalarDifference ({0.5, 0.2, 0.1, 0.01}, {0.5, 0.2, 0.1, 0.01}).empty());
+    CHECK(scalarDifference ({0.5, 0.2, 0.1, 0.01}, {0.5, 0.1, 0.1, 0.01}) == "Audio RMS");
+}
+
+TEST_CASE("combined held triad and fixed replay agree in the standalone and VST3 with no editor")
+{
+    auto desktopEngine = standalone();
+    REQUIRE(desktopEngine);
+    desktopEngine->prepare (48000.0, 512);
+    SolsticeAudioProcessor plugin;
+    preparePlugin (plugin);
+    CHECK(plugin.getActiveEditor() == nullptr);
+    REQUIRE(plugin.setPerformanceConfig (configuration()));
+    desktopEngine->setPerformanceConfig (configuration());
+    const std::vector<Note> held {{0, true, 60, 96, midiChannel}, {releaseFrame, false, 60, 80, midiChannel}};
+    const auto a = desktop (*desktopEngine, held);
+    const auto b = native (plugin, held);
+    INFO(audioDifference (a, b));
+    INFO("desktop=" << scalars (a).peak << "," << scalars (a).rms << " plugin=" << scalars (b).peak << "," << scalars (b).rms);
+    CHECK(audioDifference (a, b).empty());
+    CHECK(scalars (a).peak > 0);
+    CHECK(scalars (a).tail > 0);
+
+    auto replay = standalone();
+    replay->prepare (48000.0, 512);
+    SolsticeAudioProcessor pluginReplay;
+    preparePlugin (pluginReplay);
+    const auto c = desktop (*replay, fixedNotes());
+    const auto d = native (pluginReplay, fixedNotes());
+    INFO(audioDifference (c, d));
+    INFO("desktop=" << scalars (c).peak << "," << scalars (c).rms << " plugin=" << scalars (d).peak << "," << scalars (d).rms);
+    CHECK(audioDifference (c, d).empty());
+    CHECK(audioDifference (a, c).empty());
+
+    auto silent = standalone();
+    silent->prepare (48000.0, 512);
+    silent->setPerformance ({0.0F, 0.0F, 0.0F, 0.0F, 0.0F}, 0.5F);
+    const auto control = render (fixedNotes(), [&] (auto& buffer, auto& midi, auto) { silent->processBlock (buffer, midi); });
+    CHECK(scalars (control).peak == 0);
+    CHECK_FALSE(audioDifference (c, control).empty());
+
+    const auto actual = std::vector<Parameter> {
+        {"solstice.performance.macro1", 0, 0.5F, plugin.performanceParameter (0).get()},
+        {"solstice.performance.y", 0, 0.5F, plugin.performanceParameter (4).get()}};
+    CHECK(parameterDifference (actual, actual).empty());
+    CHECK(plugin.performanceParameter (0).get() == doctest::Approx (0.5F));
+    CHECK(plugin.performanceParameter (4).get() == doctest::Approx (0.5F));
+}
+
+TEST_CASE("combined performance keeps accepted sound when the standalone and VST3 reject candidates")
+{
+    auto accepted = standalone();
+    REQUIRE(accepted);
+    accepted->prepare (48000.0, 512);
+    accepted->setPerformanceConfig (configuration());
+    setStandalone (*accepted, 0.5F, 0.5F);
+    solstice::host::LiveAudioEngineHandoff handoff;
+    handoff.start (std::move (accepted), 1);
+    const std::vector<Note> held {{0, true, 60, 96, midiChannel}};
+    const auto process = [&] (auto& buffer, auto& midi, auto) { handoff.blockEntry()->processBlock (buffer, midi); };
+    const auto before = render (held, process);
+    CHECK(scalars (before).peak > 0);
+    auto broken = solstice::host::compilePresetEngine (*document (true), 48000.0, {}, {});
+    CHECK_FALSE(broken.ok());
+    CHECK_FALSE(broken.error.empty());
+    CHECK(handoff.generation() == 1);
+    auto rejected = standalone();
+    rejected->prepare (48000.0, 512);
+    REQUIRE(handoff.publish (std::move (rejected), 2).empty());
+    REQUIRE(handoff.reject (2));
+    const auto after = render ({}, process);
+    CHECK(scalars (after).peak > 0);
+    CHECK(handoff.generation() == 1);
+
+    SolsticeAudioProcessor plugin;
+    preparePlugin (plugin);
+    setPlugin (plugin, 0.5F, 0.5F);
+    const auto good = render (held, [&] (auto& buffer, auto& midi, auto) { plugin.processBlock (buffer, midi); });
+    CHECK(scalars (good).peak > 0);
+    REQUIRE(plugin.loadPresetBytes (fixture (true), true));
+    for (int i = 0; i < 1000; ++i)
+    {
+        juce::AudioBuffer<float> buffer (2, 512);
+        juce::MidiBuffer midi;
+        plugin.processBlock (buffer, midi);
+        if (! plugin.editorState().candidatePending && ! plugin.editorState().error.empty())
+            break;
+        std::this_thread::sleep_for (std::chrono::milliseconds (2));
+    }
+    CHECK(plugin.editorState().acceptedPresetUuid == uuid);
+    CHECK_FALSE(plugin.editorState().error.empty());
+    const auto current = render ({}, [&] (auto& buffer, auto& midi, auto) { plugin.processBlock (buffer, midi); });
+    CHECK(scalars (current).peak > 0);
+}
+
+TEST_CASE("the standalone native engine passes local MIDI separately and applies its MPE layout")
+{
+    auto external = standalone();
+    auto local = standalone();
+    REQUIRE(external->nativeMidi());
+    REQUIRE(local->nativeMidi());
+    setStandalone (*external, 1.0F, 0.5F);
+    setStandalone (*local, 1.0F, 0.5F);
+    juce::AudioBuffer<float> a (2, 512), b (2, 512);
+    auto externalMidi = midi ({{0, true, 60, 96, midiChannel}}, 0, 512);
+    juce::MidiBuffer empty;
+    synth::AdditionalMidiEvent localNote;
+    localNote.bytes = {0x91, 60, 96};
+    localNote.size = 3;
+    external->processBlock (a, externalMidi);
+    local->processBlockWithLocal (b, empty, &localNote, 1);
+    for (int frame = 0; frame < 512; ++frame)
+    {
+        CHECK(a.getSample (0, frame) == b.getSample (0, frame));
+        CHECK(a.getSample (1, frame) == b.getSample (1, frame));
+    }
+    CHECK(a.getMagnitude (0, 512) > 0);
+    auto filtered = standalone();
+    setStandalone (*filtered, 1.0F, 0.5F);
+    auto master = midi ({{0, true, 60, 96, 1}}, 0, 512);
+    filtered->processBlock (a, master);
+    CHECK(a.getMagnitude (0, 512) == 0);
+}

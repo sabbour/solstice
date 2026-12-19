@@ -189,7 +189,15 @@ Compare a bypassed performance pad with direct playback. Apply Filter while Reve
 
 ### Slice D: Combined performance and reference replay
 
-Branch `test/performance-replay`. A held triad drives the two macro cases through a Chorus in slot 7. Compare the native players with the editor closed and replay the fixed notes through the optional probe. The tests distinguish a wrong release frame, a missing parameter and an audio mismatch. They also exercise a missing reference and a rejected candidate without loss of the accepted sound.
+Branch `feat/379-performance-slice4`. A held triad drives the two macro cases through a Chorus in slot 7. The native tests compare standalone Solstice and the Solstice VST3 with no editor, and replay fixed notes in both players.
+
+The optional `solstice_tests_host_performance_realhost` target replays the same notes through patched Studio Player 1.4.1. It checks the binary hash, preset UUID, routes and effect fields, then reads Macro 1 and Y back. It records peak, RMS, side RMS and release-tail RMS for each case. It returns 77 when `SOLSTICE_REAL_HOST` is not set or the reference binary is absent.
+
+`SOLSTICE_PERFORMANCE_REFERENCE_PATH` can point to another reference bundle folder. The probe checks the same patched hash.
+
+The portable tests name a wrong release frame, a missing parameter and an audio mismatch separately. They also reject a candidate without loss of accepted sound. The VST3 project stores all performance settings, but it restores no pad contact or held key.
+
+The [scalar evidence](../../test-data/equator2-2.0.11/evidence/performance-slice4.json) records the generated fixture, fixed notes and local reference results. The native players repeat exactly. The reference comparison reports its first failed metric rather than a match.
 
 ## Not in this phase
 

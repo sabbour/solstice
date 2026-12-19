@@ -61,9 +61,21 @@ public:
                     engine->reset();
             }
             if (engine != nullptr)
-                engine->processBlock (buffer, midi);
+            {
+                if (engine->nativeMidi())
+                {
+                    const auto count = owner.readLocal (owner.localBlock.data(), owner.localBlock.size());
+                    engine->processBlockWithLocal (buffer, midi, owner.localBlock.data(), count);
+                }
+                else
+                {
+                    (void) owner.readLocal (owner.localBlock.data(), owner.localBlock.size());
+                    engine->processBlock (buffer, midi);
+                }
+            }
             else
             {
+                (void) owner.readLocal (owner.localBlock.data(), owner.localBlock.size());
                 buffer.clear();
                 midi.clear();
             }
@@ -152,6 +164,10 @@ public:
     std::atomic<int> currentMaximumBlockSize {HostSession::blockSize};
     std::vector<juce::String> midiInputs;
     HostMidiRouter router;
+    synth::MidiChannelLayout midiLayout {synth::MidiChannelMode::Lower, 15};
+    juce::AbstractFifo localFifo {1024};
+    std::array<synth::AdditionalMidiEvent, 1024> localEvents {};
+    std::array<synth::AdditionalMidiEvent, 1024> localBlock {};
     std::mutex inputLock;
     bool acceptingMidi = false;
     bool midiSuspended = false;
@@ -162,6 +178,55 @@ public:
     std::uint64_t replayAfterBlock = 0;
     std::uint64_t replayGeneration = 0;
     bool configurationQueued = false;
+
+    bool queueLocal (const juce::MidiBuffer& midi)
+    {
+        if (midi.isEmpty())
+            return true;
+        auto* engine = handoff.active();
+        if (engine == nullptr || ! engine->nativeMidi())
+        {
+            queueMidiMessages (midi, player.getMidiMessageCollector());
+            return true;
+        }
+        for (const auto event : midi)
+        {
+            if (event.numBytes <= 0 || event.numBytes > 3)
+                continue;
+            const auto scope = localFifo.write (1);
+            if (scope.blockSize1 + scope.blockSize2 == 0)
+                return false;
+            auto& target = localEvents[static_cast<std::size_t> (
+                scope.blockSize1 > 0 ? scope.startIndex1 : scope.startIndex2)];
+            target = {};
+            target.size = static_cast<std::uint8_t> (event.numBytes);
+            std::copy_n (event.data, event.numBytes, target.bytes.begin());
+        }
+        return true;
+    }
+
+    std::size_t readLocal (synth::AdditionalMidiEvent* target, const std::size_t capacity) noexcept
+    {
+        const auto ready = static_cast<std::size_t> (localFifo.getNumReady());
+        if (ready == 0)
+            return 0;
+        const auto count = std::min (ready, capacity);
+        const auto scope = localFifo.read (static_cast<int> (ready));
+        std::size_t written = 0;
+        for (const auto& block : {std::pair<int, int> {scope.startIndex1, scope.blockSize1},
+                                  std::pair<int, int> {scope.startIndex2, scope.blockSize2}})
+            for (int i = block.first; i < block.first + block.second && written < count; ++i)
+                target[written++] = localEvents[static_cast<std::size_t> (i)];
+        return written;
+    }
+
+    void updateLayout (const MpeLayout& layout) noexcept
+    {
+        midiLayout = {layout.enabled ? (layout.upperZone ? synth::MidiChannelMode::Upper
+            : synth::MidiChannelMode::Lower) : synth::MidiChannelMode::Standard, layout.members()};
+        if (auto* engine = handoff.active())
+            engine->setMidiLayout (midiLayout);
+    }
 
     void queueConfiguration()
     {
@@ -177,8 +242,14 @@ public:
             auto noteOff = juce::MidiMessage::noteOff (
                 note.channel, note.note, 64.0F);
             noteOff.setTimeStamp (now);
-            player.getMidiMessageCollector()
-                .addMessageToQueue (noteOff);
+            if (note.local && handoff.active() != nullptr && handoff.active()->nativeMidi())
+            {
+                juce::MidiBuffer midi;
+                midi.addEvent (noteOff, 0);
+                (void) queueLocal (midi);
+            }
+            else
+                player.getMidiMessageCollector().addMessageToQueue (noteOff);
         }
         for (auto channel = 1; channel <= 16; ++channel)
         {
@@ -212,12 +283,11 @@ public:
             auto noteOff = juce::MidiMessage::noteOff (
                 note.channel, note.note, 64.0F);
             noteOff.setTimeStamp (now);
-            player.getMidiMessageCollector()
-                .addMessageToQueue (noteOff);
+            juce::MidiBuffer midi;
+            midi.addEvent (noteOff, 0);
+            (void) queueLocal (midi);
         }
-        queueMidiMessages (
-            router.resumeActiveNotes(true),
-            player.getMidiMessageCollector());
+        (void) queueLocal (router.resumeActiveNotes(true));
     }
 
     void scheduleCurrentMidi(const std::uint64_t stateGeneration = 0)
@@ -394,6 +464,7 @@ HostResult LiveAudio::openEngine (
         engine->setPerformance (
             impl->performanceMacros, impl->performanceMaster);
         engine->setPerformanceConfig (impl->performanceConfig);
+        engine->setMidiLayout (impl->midiLayout);
         if (session != nullptr)
             session->setLive (true);
         impl->handoff.start (std::move (engine), 1);
@@ -418,6 +489,7 @@ HostResult LiveAudio::openEngine (
         }
         impl->deviceManager.addAudioCallback (&impl->playerCallback);
         impl->router.setLayout (settings.mpe);
+        impl->updateLayout (settings.mpe);
         auto configuration = impl->router.configurationMessages();
         for (const auto event : configuration)
         {
@@ -461,6 +533,7 @@ HostResult LiveAudio::publish (
             engine->setPerformance (
                 impl->performanceMacros, impl->performanceMaster);
             engine->setPerformanceConfig (impl->performanceConfig);
+            engine->setMidiLayout (impl->midiLayout);
             engine->prepare (
                 impl->currentSampleRate.load (std::memory_order_acquire),
                 impl->currentMaximumBlockSize.load (std::memory_order_acquire));
@@ -588,12 +661,30 @@ void LiveAudio::close()
     {
         juce::AudioBuffer<float> buffer (2, HostSession::blockSize);
         if (auto* engine = impl->handoff.active())
-            engine->processBlock (buffer, releases);
+        {
+            if (engine->nativeMidi())
+            {
+                std::array<synth::AdditionalMidiEvent, 1024> local {};
+                std::size_t count = 0;
+                for (const auto event : releases)
+                    if (event.numBytes > 0 && event.numBytes <= 3 && count < local.size())
+                    {
+                        auto& target = local[count++];
+                        target.size = static_cast<std::uint8_t> (event.numBytes);
+                        std::copy_n (event.data, event.numBytes, target.bytes.begin());
+                    }
+                juce::MidiBuffer midi;
+                engine->processBlockWithLocal (buffer, midi, local.data(), count);
+            }
+            else
+                engine->processBlock (buffer, releases);
+        }
     }
     impl->player.setProcessor (nullptr);
     impl->deviceManager.closeAudioDevice();
 
     impl->handoff.clear();
+    impl->localFifo.reset();
     impl->resetRequested.store (0, std::memory_order_release);
     impl->router.clear();
 }
@@ -608,13 +699,16 @@ HostMidiCommandResult LiveAudio::sendLocalMidi (
         const std::lock_guard<std::mutex> guard (impl->inputLock);
         if (impl->midiSuspended)
             return {{}, false, "MIDI is suspended while the preset loads."};
+        if (auto* engine = impl->handoff.active())
+            if (engine->nativeMidi()
+                && impl->localFifo.getFreeSpace() < (command.kind == HostMidiCommand::Kind::NoteStart ? 4 : 1))
+                return {{}, false, "The local MIDI queue is full."};
         result = impl->router.send (command);
     }
     if (! result.accepted)
         return result;
-    queueMidiMessages(
-        result.messages,
-        impl->player.getMidiMessageCollector());
+    if (! impl->queueLocal (result.messages))
+        return {{}, false, "The local MIDI queue is full."};
     return result;
 }
 
@@ -640,18 +734,16 @@ void LiveAudio::suspendMidi()
     }
     if (! hasEngine)
         return;
+    if (releases.getNumEvents() > 0)
+        (void) impl->queueLocal (releases);
+    juce::MidiBuffer resets;
     for (auto channel = 1; channel <= 16; ++channel)
-    {
-        for (auto message : {
-                 juce::MidiMessage::allNotesOff (channel),
-                 juce::MidiMessage::allSoundOff (channel) })
+        for (auto message : {juce::MidiMessage::allNotesOff (channel), juce::MidiMessage::allSoundOff (channel)})
         {
             message.setTimeStamp (now);
-            releases.addEvent (message, 0);
+            resets.addEvent (message, 0);
         }
-    }
-    queueMidiMessages (
-        releases, impl->player.getMidiMessageCollector());
+    queueMidiMessages (resets, impl->player.getMidiMessageCollector());
 }
 
 void LiveAudio::resumeMidi()
@@ -693,9 +785,7 @@ void LiveAudio::releaseLocalNotes()
     auto releases = impl->router.releaseLocalNotes();
     if (releases.isEmpty())
         return;
-    queueMidiMessages(
-        releases,
-        impl->player.getMidiMessageCollector());
+    (void) impl->queueLocal (releases);
 }
 
 juce::AudioDeviceManager& LiveAudio::devices() noexcept
@@ -718,6 +808,7 @@ void LiveAudio::setMpeLayout (const MpeLayout& layout)
 {
     releaseLocalNotes();
     impl->router.setLayout (layout);
+    impl->updateLayout (layout);
     if (impl->handoff.generation() == 0)
         return;
     const auto now = juce::Time::getMillisecondCounterHiRes() * 0.001;
