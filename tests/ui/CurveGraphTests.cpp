@@ -475,6 +475,33 @@ TEST_CASE("An envelope node moves its stage values and the next nodes follow")
           == doctest::Approx(0.09 / 0.25));
 }
 
+TEST_CASE("An LFO preview shows two cycles with the Equator2 start phase")
+{
+    const auto valueAt = [](const CurveModel& curve, double x)
+    {
+        const auto point = std::find_if(curve.trace.begin(), curve.trace.end(),
+                                        [x](const GraphPoint& p) { return std::abs(p.x - x) < 1.0e-9; });
+        REQUIRE(point != curve.trace.end());
+        return point->y;
+    };
+
+    LfoModel model;
+    model.shape = LfoShape::Triangle;
+    auto curve = lfoCurve(model);
+    CHECK(valueAt(curve, 0.0) == doctest::Approx(0.0));
+    CHECK(valueAt(curve, 0.25) == doctest::Approx(1.0));
+    CHECK(valueAt(curve, 0.5) == doctest::Approx(0.0));
+    CHECK(valueAt(curve, 0.75) == doctest::Approx(1.0));
+    CHECK(valueAt(curve, 1.0) == doctest::Approx(0.0));
+
+    model.shape = LfoShape::Sine;
+    curve = lfoCurve(model);
+    CHECK(valueAt(curve, 0.0) == doctest::Approx(0.5));
+    CHECK(valueAt(curve, 0.125) == doctest::Approx(1.0));
+    CHECK(valueAt(curve, 0.625) == doctest::Approx(1.0));
+    CHECK(valueAt(curve, 0.875) == doctest::Approx(0.0));
+}
+
 TEST_CASE("An LFO phase node moves on X and sets the phase")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
@@ -485,8 +512,8 @@ TEST_CASE("An LFO phase node moves on X and sets the phase")
 
     const auto curve = lfoCurve(model);
     REQUIRE(curve.nodes.size() == 1);
-    CHECK(near(curve.nodes[0].position, { 0.25, 0.0 }));
-    CHECK(lfoWithNode(model, 0, { 0.6, 0.9 }).phase == doctest::Approx(0.6));
+    CHECK(near(curve.nodes[0].position, { 0.125, 0.0 }));
+    CHECK(lfoWithNode(model, 0, { 0.3, 0.9 }).phase == doctest::Approx(0.6));
 
     // The ramp jumps at the phase. The trace has a vertical edge there.
     auto jumps = 0;
