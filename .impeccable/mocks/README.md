@@ -727,3 +727,24 @@ The main canvas shows the `SYNTH` page in the plug-in window. The top bar ends w
 - **States:** modal open, MPE on, Lower zone, 15 member channels
 
 `MIDI Settings…` in the plug-in app menu opens this modal over the dimmed editor. It takes the place of the audio and MIDI settings of the application. The DAW selects the audio device, sample rate, buffer size, and MIDI inputs, so the modal has no selector for them. The `MPE` toggle is on, `Zone` is `Lower`, and `Member channels` is `15`, which are the defaults. `Reset to Defaults` sets these values again. `Done` closes the modal.
+
+<a id="perform-preview"></a>
+## PERFORM preview
+
+![PERFORM preview in Multi](62-perform-multi.png)
+
+- **Goal:** Play a chord, a three-layer pattern and four effect pads from one page.
+- **Issue:** #379
+- **Specs:** [PERFORMANCE.md](../../docs/specs/PERFORMANCE.md#high-fidelity-performance-view), [performance-layers.md](../../docs/design/performance-layers.md#preview-the-perform-page)
+- **Regions:** top bar, MACROS, Key, Scale, Tempo, Clock, SMART CHORDS, ARPEGGIATOR, three-layer ring, AUDIO EFFECTS, piano
+- **States:** all modules on, A Minor, Basic Triplets with Layer 1 selected, Multi, Reverb Hold on
+
+This preview comes from the gallery fixture before the page reads `PerformanceConfig`. The MACROS column keeps the three faders and the X/Y pad at the left. Key and Scale sit over SMART CHORDS, and Tempo and Clock sit over ARPEGGIATOR. AUDIO EFFECTS spans both modules over the piano. The ring shows all three layers: Layer 1 is the outer ring, the selected layer has large primary-ink hits, and a silent layer shows only its track.
+
+![PERFORM preview in Single](63-perform-single.png)
+
+Single selects Layer 2 with 12 Hits and Offset 1, so the pattern reads `Basic Triplets*`. A reads `Triad`, so the piano marks 45, 57, 60 and 64. Audio Effects shows one large pad with the `Cutoff` and `Resonance` axes of the selected Filter row. A line joins the row to the pad. Reverb Hold stays on.
+
+![PERFORM preview with the Arpeggiator collapsed](64-perform-collapsed.png)
+
+The collapsed Arpeggiator keeps its title row with the pattern name, `Playing, Layer 1` and the expand button. Smart Chords and Audio Effects are off. Their bodies are dimmed, and their controls keep their values.

@@ -3,6 +3,7 @@
 #include "GallerySection.h"
 #include "editor/EffectsFixture.h"
 #include "editor/HelpFixture.h"
+#include "editor/PerformanceFixture.h"
 #include "editor/PresetBrowserFixture.h"
 #include "editor/SaveAsFixture.h"
 #include "editor/WorkspaceFixture.h"
@@ -480,6 +481,23 @@ TEST_CASE("SEABOARD page states match the committed snapshots on the full canvas
                             juce::roundToInt(ui::tokens::canvas::height * scale));
             state.apply(fixture);
             checkSnapshot(fixture.shell(), juce::String(state.name) + "-" + suffix, update);
+        }
+    }
+}
+
+TEST_CASE("PERFORM preview states match the committed snapshots on the full canvas and at 75%")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto update = updateSnapshots();
+
+    for (const auto& entry : gallery::editor::performanceViews())
+    {
+        for (const auto& [suffix, scale] : canvasScales)
+        {
+            gallery::editor::PerformanceFixture fixture(entry.view);
+            fixture.setSize(juce::roundToInt(ui::tokens::canvas::width * scale),
+                            juce::roundToInt(ui::tokens::canvas::height * scale));
+            checkSnapshot(fixture.shell(), juce::String(entry.name) + "-" + suffix, update);
         }
     }
 }
