@@ -162,6 +162,8 @@ TEST_CASE("PRISM converts authorized YouTube media with fixed bounds")
         L"--no-overwrites",
         L"--max-filesize",
         L"1G",
+        L"--match-filter",
+        L"duration <= 600",
         L"--max-downloads",
         L"1",
         L"--retries",
@@ -181,13 +183,15 @@ TEST_CASE("PRISM converts authorized YouTube media with fixed bounds")
         L"0",
         L"--ffmpeg-location",
         tools.ffmpeg.executable.wstring(),
+        L"--postprocessor-args",
+        L"FFmpegExtractAudio:-fs 1073741824 -t 600 -xerror",
         L"--js-runtimes",
         L"deno:" + tools.deno.executable.wstring(),
         L"--output",
-        captured.arguments.at(32),
+        captured.arguments.at(36),
         L"https://www.youtube.com/watch?v=AbCdEf123_-"
     });
-    const auto templatePath = captured.arguments.at(32);
+    const auto templatePath = captured.arguments.at(36);
     CHECK(templatePath.rfind(staging.wstring(), 0) == 0);
     const std::wstring suffix(L"source.%(ext)s");
     CHECK(templatePath.size() >= suffix.size());
@@ -283,7 +287,7 @@ TEST_CASE("PRISM rejects oversized and missing YouTube WAV output")
            const std::function<bool()>&) {
             const auto path = outputPath(request);
             std::ofstream(path).close();
-            std::filesystem::resize_file(path, 1024ULL * 1024ULL * 1024ULL + 1);
+            std::filesystem::resize_file(path, 1024ULL * 1024ULL * 1024ULL);
             return win::ProcessResult {
                 win::ProcessStatus::Completed, 0, {}, {}, {}
             };
@@ -307,6 +311,24 @@ TEST_CASE("PRISM rejects oversized and missing YouTube WAV output")
     CHECK(missing.status == app::PrismYouTubeImportStatus::InvalidOutput);
     CHECK(std::filesystem::is_empty(
         directory.path() / "missing-staging"));
+
+    const auto capped = app::importPrismYouTubeWav(
+        cache,
+        directory.path() / "capped-staging",
+        authorizedRequest(),
+        tools,
+        {},
+        [](const win::ProcessRequest& request,
+           const std::function<bool()>&) {
+            writeWav(outputPath(request));
+            return win::ProcessResult {
+                win::ProcessStatus::Completed, 1, {}, "File size limit", {}
+            };
+        });
+    CHECK(capped.status == app::PrismYouTubeImportStatus::ProcessError);
+    CHECK(std::filesystem::is_empty(
+        directory.path() / "capped-staging"));
+    CHECK_FALSE(std::filesystem::exists(cache.root() / "sources"));
 
     const auto outputLimit = app::importPrismYouTubeWav(
         cache,
