@@ -80,6 +80,10 @@ PresetReloadAction PresetReload::start (
     revision_ = revision;
     presetBytes_ = *preset.bytes();
     expectedUuid_ = preset.uuid().value;
+    expectedVersion_ = preset.version().value;
+    expectedEngineNode_ = expectedVersion_.size() >= 2
+            && expectedVersion_[0] == '1' && expectedVersion_[1] == '.'
+        ? "Equator" : "Equator2";
     expectedFields_ = std::move (expectedFields);
     lastTransientError_.clear();
     settlePolls_ = std::max (0, settlePolls);
@@ -127,7 +131,10 @@ PresetReloadAction PresetReload::onReadback (
             }
         }
 
-        if (loaded.uuid == expectedUuid_ && mismatches.empty())
+        if (loaded.engineNode == expectedEngineNode_
+            && loaded.uuid == expectedUuid_
+            && loaded.version == expectedVersion_
+            && mismatches.empty())
         {
             ++sequentialMatches_;
             if (sequentialMatches_ >= settlePolls_ + 1)
@@ -159,7 +166,9 @@ PresetReloadAction PresetReload::onReadback (
     {
         if (loaded.error.empty()
             && ! expectedFields_.empty()
-            && loaded.uuid == expectedUuid_)
+            && loaded.engineNode == expectedEngineNode_
+            && loaded.uuid == expectedUuid_
+            && loaded.version == expectedVersion_)
         {
             return {PresetReloadAction::Kind::Done,
                     revision_,

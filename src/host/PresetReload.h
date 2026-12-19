@@ -84,6 +84,8 @@ private:
     std::uint64_t revision_ = 0;
     std::string presetBytes_;
     std::string expectedUuid_;
+    std::string expectedVersion_;
+    std::string expectedEngineNode_;
     std::vector<PresetReadbackField> expectedFields_;
     std::string lastTransientError_;
     int settlePolls_ = 0;

@@ -157,6 +157,30 @@ std::shared_ptr<const solstice::preset::PresetDocument> preset (
     return edited.document;
 }
 
+std::shared_ptr<const solstice::preset::PresetDocument> legacyPreset (
+    const std::string& uuid)
+{
+    auto bytes = readFile (
+        std::filesystem::path (SOLSTICE_SOURCE_DIR)
+        / "test-data"
+        / "equator2-2.0.11"
+        / "init-mpe.equatorpreset");
+    const auto versionStart = bytes.find ("version=\"2.0.11\"");
+    REQUIRE(versionStart != std::string::npos);
+    bytes.replace (
+        versionStart, std::string_view ("version=\"2.0.11\"").size(),
+        "version=\"1.9.6\"");
+    const auto parsed = solstice::preset::parse (bytes);
+    REQUIRE(parsed.document);
+    const auto plan =
+        solstice::preset::planRootUuid (*parsed.document, uuid);
+    REQUIRE(plan.valid());
+    const auto edited =
+        solstice::preset::apply (*parsed.document, plan.plan);
+    REQUIRE(edited.document);
+    return edited.document;
+}
+
 PluginStateBlob stateWith (
     const solstice::preset::PresetDocument& document,
     const PluginStateBlob& current)
@@ -436,6 +460,22 @@ TEST_CASE("preset reload waits after an empty readback uuid")
     CHECK(reload.onReadback (playerState()).kind
           == PresetReloadAction::Kind::Poll);
     CHECK(reload.onReadback (set.state).kind
+          == PresetReloadAction::Kind::Done);
+}
+
+TEST_CASE("preset reload rejects a stale engine node with the same UUID")
+{
+    const auto legacy = legacyPreset (
+        "848d262d8ecb4782b64c0cf785589366");
+    const auto modern = preset (legacy->uuid().value);
+    PresetReload reload;
+    const auto requested = reload.start (5, *legacy, playerState(), 0);
+    REQUIRE(requested.kind == PresetReloadAction::Kind::SetState);
+
+    const auto stale = stateWith (*modern, requested.state);
+    CHECK(reload.onReadback (stale).kind
+          == PresetReloadAction::Kind::Poll);
+    CHECK(reload.onReadback (requested.state).kind
           == PresetReloadAction::Kind::Done);
 }
 

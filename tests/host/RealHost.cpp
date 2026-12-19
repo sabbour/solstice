@@ -339,6 +339,127 @@ TEST_CASE ("real host plays one factory preset of each version")
     CHECK(hashesAfter == hashesBefore);
 }
 
+TEST_CASE("real host proves the bounded Equator 1 Reverb Wet pair")
+{
+    const auto factoryRoot = factoryLibraryPath();
+    const std::array<std::pair<const char*, const char*>, 2> cases {{
+        {"Drama Brass", "Drama Brass.equatorpreset"},
+        {"Kevin's Bass", "Kevin's Bass.equatorpreset"}
+    }};
+    const auto presetsRoot = factoryRoot / "Presets" / "equator1" / "BLOCKS";
+    if (factoryRoot.empty()
+        || ! std::filesystem::is_regular_file (
+               presetsRoot / cases.front().second)
+        || ! std::filesystem::is_regular_file (
+               presetsRoot / cases.back().second)
+        || ! std::filesystem::exists (pluginPath))
+    {
+        MESSAGE("The bounded Studio Player reference inputs are missing. This test case is skipped.");
+        return;
+    }
+
+    juce::ScopedJuceInitialiser_GUI initializer;
+    const auto loaded = solstice::host::HostSession::load (pluginPath);
+    REQUIRE_MESSAGE(loaded.ok(), loaded.error);
+
+    for (const auto& entry : cases)
+    {
+        CAPTURE(entry.first);
+        const auto path = presetsRoot / entry.second;
+        const auto sourceBytes = readFile (path);
+        const auto sourceHash = solstice::win::sha256File (path);
+        REQUIRE(sourceHash.status.ok);
+        const auto parsed = solstice::preset::parse (sourceBytes);
+        REQUIRE(parsed.document);
+        REQUIRE(solstice::preset::playable (*parsed.document));
+        REQUIRE(solstice::preset::isEquator1Version (
+            parsed.document->version().value));
+
+        const auto originalWet = parameterValue (
+            *parsed.document, "Reverb Wet");
+        const bool hasExpectedWet =
+            originalWet == "0.5" || originalWet == "0";
+        REQUIRE(hasExpectedWet);
+        const std::string changedWet =
+            originalWet == "0" ? "1" : "0";
+        const auto edit = solstice::preset::planParamValue (
+            *parsed.document, "Reverb Wet", changedWet);
+        REQUIRE(edit.valid());
+        REQUIRE(edit.plan.edits.size() == 1);
+        const auto changed =
+            solstice::preset::apply (*parsed.document, edit.plan);
+        REQUIRE(changed.document);
+        REQUIRE(solstice::preset::playable (*changed.document));
+        CHECK(*changed.document->bytes() != sourceBytes);
+
+        const auto baseline = solstice::host::reloadBlocking (
+            *loaded.session,
+            *parsed.document,
+            solstice::host::presetReloadFirstLoadSettlePolls,
+            {{"PARAM.Reverb Wet.value", originalWet, 1.0}});
+        REQUIRE_MESSAGE(baseline.ok(), baseline.error);
+        const auto baselineRead =
+            solstice::host::PresetStateAdapter::readLoadedPreset (
+                baseline.state);
+        REQUIRE_MESSAGE(baselineRead.error.empty(), baselineRead.error);
+        CHECK(baselineRead.engineNode == "Equator");
+        CHECK(baselineRead.uuid == parsed.document->uuid().value);
+        CHECK(baselineRead.version == parsed.document->version().value);
+        const auto baselineAudio = loaded.session->renderFixedMidi();
+        REQUIRE_MESSAGE(baselineAudio.ok(), baselineAudio.error);
+        const auto baselineRms = rms (baselineAudio);
+        REQUIRE(baselineRms > 0.000001);
+
+        const auto wet = solstice::host::reloadBlocking (
+            *loaded.session,
+            *changed.document,
+            0,
+            {{"PARAM.Reverb Wet.value", changedWet, 1.0}});
+        REQUIRE_MESSAGE(wet.ok(), wet.error);
+        const auto wetRead =
+            solstice::host::PresetStateAdapter::readLoadedPreset (wet.state);
+        REQUIRE_MESSAGE(wetRead.error.empty(), wetRead.error);
+        CHECK(wetRead.engineNode == "Equator");
+        CHECK(wetRead.uuid == parsed.document->uuid().value);
+        CHECK(wetRead.version == parsed.document->version().value);
+        const auto wetAudio = loaded.session->renderFixedMidi();
+        REQUIRE_MESSAGE(wetAudio.ok(), wetAudio.error);
+
+        const auto control = solstice::host::reloadBlocking (
+            *loaded.session,
+            *parsed.document,
+            0,
+            {{"PARAM.Reverb Wet.value", originalWet, 1.0}});
+        REQUIRE_MESSAGE(control.ok(), control.error);
+        const auto controlRead =
+            solstice::host::PresetStateAdapter::readLoadedPreset (
+                control.state);
+        REQUIRE_MESSAGE(controlRead.error.empty(), controlRead.error);
+        CHECK(controlRead.values.at ("PARAM.Reverb Wet.value") == originalWet);
+        const auto controlAudio = loaded.session->renderFixedMidi();
+        REQUIRE_MESSAGE(controlAudio.ok(), controlAudio.error);
+
+        const auto responseRms = differenceRms (baselineAudio, wetAudio);
+        const auto controlRms = differenceRms (baselineAudio, controlAudio);
+        CHECK(responseRms > 0.000001);
+        CHECK(responseRms > 4.0 * controlRms);
+        CHECK(readFile (path) == sourceBytes);
+        const auto hashAfter = solstice::win::sha256File (path);
+        REQUIRE(hashAfter.status.ok);
+        CHECK(hashAfter.sha256 == sourceHash.sha256);
+
+        std::cout << "equator1-reference\t" << entry.first
+                  << "\tnode=" << baselineRead.engineNode
+                  << "\tuuid=" << baselineRead.uuid
+                  << "\tversion=" << baselineRead.version
+                  << "\twet=" << originalWet << "->" << changedWet
+                  << "\tbaseline-rms=" << std::setprecision (9) << baselineRms
+                  << "\tcontrol-rms=" << controlRms
+                  << "\tresponse-rms=" << responseRms
+                  << "\tsha256=" << sourceHash.sha256 << '\n';
+    }
+}
+
 TEST_CASE("real host proves a scalar field sample")
 {
     juce::ScopedJuceInitialiser_GUI initializer;
