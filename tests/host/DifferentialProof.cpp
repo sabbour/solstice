@@ -199,6 +199,34 @@ RenderResult renderReferenceTimeline (
         || source == differential::CaseSource::Granular;
 }
 
+[[nodiscard]] bool referenceSourceNeedsPrime (
+    const differential::CaseSource source) noexcept
+{
+    return source == differential::CaseSource::Wavetable
+        || sampleSourceNeedsPrime (source);
+}
+
+[[nodiscard]] bool referenceReadinessCanSound (
+    const differential::DifferentialCase& definition) noexcept
+{
+    if (definition.id.find ("/no-send/") != std::string::npos)
+        return false;
+    for (const auto& edit : definition.parameters)
+    {
+        for (int source = 1; source <= 6; ++source)
+        {
+            const auto prefix = "Source " + std::to_string (source) + " ";
+            if ((edit.id == prefix + "Enabled" && edit.value == "0")
+                || (edit.id == prefix + "Level" && edit.value == "0")
+                || (edit.id == prefix + "Mute" && edit.value == "1")
+                || (edit.id == prefix + "Sampler Start Offset"
+                    && edit.value == "1"))
+                return false;
+        }
+    }
+    return true;
+}
+
 template <class T>
 struct ValueResult
 {
@@ -1860,8 +1888,8 @@ RenderBatch renderReferenceBatch (
         ReferenceTeardown teardown (
             loaded.session, definition.id, repeatNumber);
 
-        const bool sampleSource = sampleSourceNeedsPrime (definition.source);
-        if (sampleSource)
+        const bool primeSource = referenceSourceNeedsPrime (definition.source);
+        if (primeSource)
             solstice::host::makeHostSessionEngine (*loaded.session)->reset();
         const auto slot = definition.sourceFixture ? definition.sourceFixture->slot : 1;
         referenceStage (definition.id, repeatNumber, "state", "start");
@@ -1890,7 +1918,7 @@ RenderBatch renderReferenceBatch (
             return batch;
         }
         referenceStage (definition.id, repeatNumber, "state", "complete");
-        if (sampleSource)
+        if (primeSource)
         {
             const auto preroll = loaded.session->renderMidi ({}, blockSize);
             if (! preroll.ok())
@@ -1938,7 +1966,9 @@ RenderBatch renderReferenceBatch (
         referenceStage (
             definition.id, repeatNumber, "readback",
             failure.empty() ? "complete" : "blocked", failure);
-        if (sampleSource && failure.empty())
+        solstice::host::RenderResult readyPrefix;
+        bool haveReadyPrefix = false;
+        if (primeSource && referenceReadinessCanSound (definition) && failure.empty())
         {
             constexpr std::size_t readinessFrames = 32768;
             std::vector<solstice::host::MidiRenderEvent> readinessEvents;
@@ -1961,15 +1991,41 @@ RenderBatch renderReferenceBatch (
                     readinessError = readiness.error;
                     break;
                 }
+                constexpr std::size_t channelCount = 2;
+                constexpr std::size_t sustainedStart = 20480;
+                constexpr std::size_t sustainedEnd = 28672;
                 audible = std::any_of (
-                    readiness.interleavedSamples.begin(),
-                    readiness.interleavedSamples.end(),
+                    readiness.interleavedSamples.begin()
+                        + sustainedStart * channelCount,
+                    readiness.interleavedSamples.begin()
+                        + sustainedEnd * channelCount,
                     [] (const float sample)
                     {
                         return std::abs (sample) > differential::silenceFloor;
                     });
+                if (audible
+                    && definition.source == differential::CaseSource::Wavetable)
+                {
+                    for (std::size_t start = 8192;
+                         start < sustainedEnd && audible; start += 1024)
+                    {
+                        audible = std::any_of (
+                            readiness.interleavedSamples.begin()
+                                + start * channelCount,
+                            readiness.interleavedSamples.begin()
+                                + (start + 1024) * channelCount,
+                            [] (const float sample)
+                            {
+                                return std::abs (sample) > differential::silenceFloor;
+                            });
+                    }
+                }
                 if (audible)
+                {
+                    readyPrefix = std::move (readiness);
+                    haveReadyPrefix = true;
                     break;
+                }
                 referenceStage (
                     definition.id, repeatNumber, "sample-readiness",
                     "poll", "attempt " + std::to_string (++attempt));
@@ -2010,7 +2066,6 @@ RenderBatch renderReferenceBatch (
                 error = message;
                 return batch;
             }
-            solstice::host::makeHostSessionEngine (*loaded.session)->reset();
         }
         if (run == 0)
         {
@@ -2018,14 +2073,41 @@ RenderBatch renderReferenceBatch (
             performanceReadback = *appliedPerformance.value;
         }
         batch.performance.push_back (*appliedPerformance.value);
+        auto renderEvents = events;
+        auto remainingFrames = renderFrames;
+        if (haveReadyPrefix)
+        {
+            constexpr std::size_t prefixFrames = 32768;
+            renderEvents.erase (
+                std::remove_if (
+                    renderEvents.begin(), renderEvents.end(),
+                    [] (const auto& event)
+                    {
+                        return event.sampleOffset < prefixFrames;
+                    }),
+                renderEvents.end());
+            for (auto& event : renderEvents)
+                event.sampleOffset -= prefixFrames;
+            remainingFrames -= prefixFrames;
+        }
         auto rendered = renderReferenceTimeline (
-            *loaded.session, events, renderFrames, definition.id, repeatNumber);
+            *loaded.session, renderEvents, remainingFrames,
+            definition.id, repeatNumber);
         if (! rendered.ok())
         {
             referenceStage (
                 definition.id, repeatNumber, "render", "blocked", rendered.error);
             error = rendered.error;
             return batch;
+        }
+        if (haveReadyPrefix)
+        {
+            readyPrefix.interleavedSamples.insert (
+                readyPrefix.interleavedSamples.end(),
+                rendered.interleavedSamples.begin(),
+                rendered.interleavedSamples.end());
+            readyPrefix.frames += rendered.frames;
+            rendered = std::move (readyPrefix);
         }
         batch.renders.push_back (std::move (rendered));
         batch.latency.push_back (loaded.session->latencyFrames());
@@ -3522,6 +3604,7 @@ TEST_CASE("reference Granular Textures cold and primed readiness")
     CHECK(sampleSourceNeedsPrime (differential::CaseSource::Sampler));
     CHECK(sampleSourceNeedsPrime (differential::CaseSource::Granular));
     CHECK_FALSE(sampleSourceNeedsPrime (differential::CaseSource::Wavetable));
+    CHECK(referenceSourceNeedsPrime (differential::CaseSource::Wavetable));
     const auto coldPeak = render (false);
     const auto primedPeak = render (true);
     CAPTURE(coldPeak);

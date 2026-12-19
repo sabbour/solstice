@@ -26,7 +26,7 @@ inline constexpr std::size_t onsetHop = 64;
 inline constexpr double silenceFloor = 1.0 / 32768.0;
 inline constexpr double levelToleranceDb = 0.05;
 inline constexpr double shapeToleranceDb = 0.25;
-inline constexpr double shapeFloorRatio = 0.0001; // -80 dB relative to the feature reference.
+inline constexpr double shapeFloorRatio = 1.0 / 1024.0; // About -60 dB relative to the feature reference.
 inline constexpr double statisticSigmas = 3.0;
 
 struct FrameRange
