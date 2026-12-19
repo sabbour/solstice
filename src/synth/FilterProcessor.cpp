@@ -1,5 +1,6 @@
 #include "FilterProcessor.h"
 #include "Biquad.h"
+#include "Modulation.h"
 
 #include <algorithm>
 #include <array>
@@ -169,6 +170,7 @@ struct FilterProcessor::State
                 config.waveshaperBias, 0.0, 1.0, 0.0);
             baseWaveLevel = bounded (
                 config.waveshaperLevel, 0.0, 1.0, 1.0);
+            normalizedWaveLevel = config.normalizedWaveshaperLevel;
             bias = 0.75 * baseWaveBias;
             level = baseWaveLevel;
             if (type == FilterType::Saturation)
@@ -349,9 +351,10 @@ struct FilterProcessor::State
         if (offset == waveLevelOffset)
             return;
         waveLevelOffset = bounded (offset, -1.0, 1.0, 0.0);
-        level = std::clamp (
-            baseWaveLevel + waveLevelOffset, 0.0, 1.0)
-            * (type == FilterType::Saturation ? 1.40 : 1.29);
+        const auto adjusted = std::clamp (
+            (normalizedWaveLevel ? *normalizedWaveLevel : baseWaveLevel) + waveLevelOffset, 0.0, 1.0);
+        level = (normalizedWaveLevel ? mixerGain (static_cast<float> (adjusted)) : adjusted)
+            * (type == FilterType::Saturation ? 1.40 : 1.0);
     }
 
     void continueFrom (const State& previous, int note) noexcept
@@ -528,6 +531,7 @@ private:
     double baseCombFeedback = 0.0, combFeedbackOffset = 0.0;
     double baseWaveBias = 0.0, waveBiasOffset = 0.0;
     double baseWaveLevel = 1.0, waveLevelOffset = 0.0;
+    std::optional<double> normalizedWaveLevel;
     double cutoffOffset = 0.0;
     double tunedCutoffOffset = 0.0, tunedResonanceOffset = 0.0;
     double tunedToneHighpassOffset = 0.0, tunedToneLowpassOffset = 0.0;

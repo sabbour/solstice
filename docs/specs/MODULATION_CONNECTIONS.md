@@ -144,6 +144,10 @@ The source type must match each type-specific setting. Chorus uses indexes 13 to
 
 Envelope 2 through 5 accept live Attack, Release, Level, Pluck Off Level and Pluck Off Width from independent sources. The Amp Envelope also accepts live Decay and Pluck Off inputs. These routes use the stored envelope settings and preserve stage progress when a time changes.
 
+Filter 1 accepts live Comb Delay, Comb Mix, Comb Feedback, Waveshaper Bias, Waveshaper Level and Tone HPF. Filter 2 accepts live Resonance, Tone HPF and Tone LPF. The three Filter 2 mixer gains also accept live routes. Each voice applies these controls before its filter output joins the buses.
+
+LFO Fade accepts live inputs and changes the fade time of its lane. Math Scale Factor, Quantise Resolution and Lag Amount change the selected Math operation. The Amp Envelope can move Wavetable Pulse Width, Symmetry, Unison and Stereo Spread. The envelope uses the level of the current note, including its release.
+
 `FX Routing Gain:0` accepts the supported modulation sources. It changes feedback live in routing modes 2 and 3. Modes 0 and 1 keep the stored value. Rack bypass also keeps the stored value.
 
 The [note source limits](MODULATION_SOURCES.md#native-implementation-gates) also apply. Multi-mod to either Multi-mod lane fails at nonzero weight, including a self-route. A valid populated zero-weight self-route can occupy a runtime entry without a dependency. A nonzero per-note input to free Frequency fails. An inherited flag cannot repair an invalid active source rule.

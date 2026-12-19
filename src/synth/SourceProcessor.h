@@ -208,7 +208,7 @@ struct SourceProcessorConfig
     std::array<bool, 5> lfoBipolar {};
     bool flipFlopBipolar = false;
     std::array<float, 5> sourceSendValues {};
-    std::array<float, 3> filter1SendValues {};
+    std::array<std::array<float, 3>, 2> filterSendValues {};
     bool ampAttackRouted = false;
     bool ampReleaseRouted = false;
     bool ampSustainRouted = false;
@@ -267,7 +267,7 @@ struct RuntimeRouteCache
     std::uint64_t change = 1;
     std::array<float, 5> performance {};
     std::array<std::array<Entry,
-        runtimeDestinationCount + 6>, mpeVoiceCount> voices {};
+        runtimeDestinationCount + 8>, mpeVoiceCount> voices {};
 };
 
 /**
@@ -297,21 +297,13 @@ struct SourceVoiceFrame
     float left = 0.0F, right = 0.0F;
     float fmLeft = 0.0F, fmRight = 0.0F;
     float cutoffOffset = 0.0F;
-    float resonanceOffset = 0.0F;
-    float driveOffset = 0.0F;
-    float filter2DriveOffset = 0.0F;
-    float toneLowpassOffset = 0.0F;
-    float filter2CombDelayOffset = 0.0F;
-    float filter2CombMixOffset = 0.0F;
-    float filter2CombFeedbackOffset = 0.0F;
-    float filter2WaveshaperBiasOffset = 0.0F;
-    float filter2WaveshaperLevelOffset = 0.0F;
+    std::array<std::array<float, 10>, 2> filterOffsets {};
     std::array<float, 2> cutoffOffsets {};
     float slide = 0.0F;
     std::array<float, 3> outputGains {};
     float ringModAmount = 0.0F;
     std::array<float, 5> sourceSendOffsets {};
-    std::array<float, 3> filter1SendOffsets {};
+    std::array<std::array<float, 3>, 2> filterSendOffsets {};
 };
 
 /**
