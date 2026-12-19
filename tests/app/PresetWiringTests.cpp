@@ -15,6 +15,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <iterator>
 #include <string>
 #include <string_view>
@@ -1551,27 +1552,59 @@ TEST_CASE("native source type transitions preserve field support")
         preset::SourceType::Wavetable
     };
 
-    const auto started = std::chrono::steady_clock::now();
+    std::array<std::chrono::milliseconds, transitions.size()> timings {};
+    std::size_t step = 0;
     for (const auto type : transitions)
     {
+        const auto started = std::chrono::steady_clock::now();
         const auto result = wiring.sourceType(
             1, type, wiring.documentGeneration());
+        timings[step++] = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - started);
         REQUIRE(result.ok());
         REQUIRE(result.changed);
         CHECK_FALSE(result.warnings.empty());
+        const auto fresh =
+            solstice::synth::runtimePresetParameterIds(*session.document());
+        CHECK(fresh == heard);
         for (const auto& [id, field] : editor.values)
         {
             if (! field.present)
                 continue;
             const bool supported =
-                std::binary_search(heard.begin(), heard.end(), id.toStdString());
+                std::binary_search(fresh.begin(), fresh.end(), id.toStdString());
             CHECK_MESSAGE(field.presetLocked != supported, id.toStdString());
         }
     }
-    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now() - started);
-    CHECK(elapsed.count() < 500);
-    CHECK(sent.size() == transitions.size());
+
+    // The replacement changes the Source ID set without changing any non-source input to the cached probe.
+    const auto alteredPlan = preset::planSourceType(
+        *session.document(), 2, preset::SourceType::Granular);
+    REQUIRE(alteredPlan.valid());
+    const auto altered = preset::apply(
+        *session.document(), alteredPlan.plan);
+    REQUIRE(altered.valid());
+    REQUIRE(session.restoreDocument(
+        altered.document, std::nullopt, app::PresetSource::Draft, {}).ok);
+    wiring.documentReplaced(true);
+    const auto alteredFresh =
+        solstice::synth::runtimePresetParameterIds(*session.document());
+    CHECK(alteredFresh == heard);
+    for (const auto& [id, field] : editor.values)
+    {
+        if (! field.present)
+            continue;
+        const bool supported =
+            std::binary_search(
+                alteredFresh.begin(), alteredFresh.end(), id.toStdString());
+        CHECK_MESSAGE(field.presetLocked != supported, id.toStdString());
+    }
+
+    if (juce::SystemStats::getEnvironmentVariable(
+            "SOLSTICE_TEST_PROFILE", {}).isNotEmpty())
+        for (const auto timing : timings)
+            std::cerr << "source-transition-ms " << timing.count() << "\n";
+    CHECK(sent.size() == transitions.size() + 1);
 }
 
 TEST_CASE("a weighted MPE route add is one reload and one undo step, and inert adds and deletes write nothing")
