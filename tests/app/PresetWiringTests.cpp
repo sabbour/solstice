@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -1531,6 +1532,46 @@ TEST_CASE("structural edits surface settings-reset and missing-destination warni
         sourceChanged.warnings.begin(), sourceChanged.warnings.end(),
         [](const preset::PlanResult::Warning& w) { return w.code == "settings-reset"; });
     CHECK(hasSettingsReset);
+}
+
+TEST_CASE("native source type transitions preserve field support")
+{
+    app::PresetSession session;
+    auto editor = app::makeEditorViewState();
+    std::vector<std::shared_ptr<const preset::PresetDocument>> sent;
+    app::PresetWiring wiring(
+        session, editor, std::make_unique<NativeEditorEngine>(sent));
+    const auto heard = solstice::synth::runtimePresetParameterIds(*session.document());
+    const std::array<preset::SourceType, 6> transitions {
+        preset::SourceType::Noise,
+        preset::SourceType::Wavetable,
+        preset::SourceType::Sampler,
+        preset::SourceType::Wavetable,
+        preset::SourceType::Granular,
+        preset::SourceType::Wavetable
+    };
+
+    const auto started = std::chrono::steady_clock::now();
+    for (const auto type : transitions)
+    {
+        const auto result = wiring.sourceType(
+            1, type, wiring.documentGeneration());
+        REQUIRE(result.ok());
+        REQUIRE(result.changed);
+        CHECK_FALSE(result.warnings.empty());
+        for (const auto& [id, field] : editor.values)
+        {
+            if (! field.present)
+                continue;
+            const bool supported =
+                std::binary_search(heard.begin(), heard.end(), id.toStdString());
+            CHECK_MESSAGE(field.presetLocked != supported, id.toStdString());
+        }
+    }
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - started);
+    CHECK(elapsed.count() < 500);
+    CHECK(sent.size() == transitions.size());
 }
 
 TEST_CASE("a weighted MPE route add is one reload and one undo step, and inert adds and deletes write nothing")

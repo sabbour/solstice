@@ -56,7 +56,7 @@ An amount drag writes one weight token on release. A curve gesture changes only 
 
 After a filter or group change, the editor checks the original pair before each write. A stale request refreshes the view without changing the row now under the pointer. Undo restores the exact previous bytes, including signed zero, absent coefficients and line endings. Save and reopen keep the route order from the document, independent of the order on screen.
 
-On `SYNTH`, you can switch a source among Wavetable, Sampler, Noise, and Granular. The switch keeps the common controls and routing. It resets the type-specific controls to the native defaults and keeps the source's stored asset references. Solstice shows each setting that resets before the user applies the change.
+On `SYNTH`, you can switch a source among Wavetable, Sampler, Noise, and Granular. The switch keeps the common controls and routing. It resets the type-specific controls to the native defaults and keeps the source's stored asset references. Solstice shows each setting that resets before the user applies the change. The editor keeps the native field classifications across all four source types, while the host prepares the new sound on its worker.
 
 The wavetable browser lists the wavetables of the base library and of your installed Soundpacks. A preset can refer to a wavetable that is not on your computer. Solstice keeps that reference until you choose a replacement.
 

@@ -9,6 +9,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -2516,6 +2517,118 @@ TEST_CASE("native settings edit publishes at once and stays ready")
         "native edit swap");
     CHECK(service.audioEngineStatus().phase == app::AudioEnginePhase::Ready);
     CHECK(service.audioEngineStatus().activeEngine == app::AudioEngine::Solstice);
+}
+
+TEST_CASE("source type audio candidates keep the accepted native engine on missing assets")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    std::atomic<int> compileCount {0};
+    std::atomic<int> publishCount {0};
+
+    app::HostService::TestHooks hooks;
+    hooks.compileEngine =
+        [&compileCount](const solstice::preset::PresetDocument& document, double)
+        {
+            ++compileCount;
+            const auto type = std::find_if(
+                document.parameters().begin(), document.parameters().end(),
+                [](const solstice::preset::ParameterRecord& parameter)
+                { return parameter.id == "Source 1 Type"; });
+            if (type != document.parameters().end() && type->value.value == "1.0")
+                return solstice::host::LiveAudioEngineResult {
+                    nullptr, "The sample set is unavailable."
+                };
+            return solstice::host::LiveAudioEngineResult {
+                std::make_unique<TestAudioEngine>(), {}
+            };
+        };
+    hooks.openEngine =
+        [](std::unique_ptr<solstice::host::LiveAudioEngine>)
+        { return solstice::host::HostResult {}; };
+    hooks.publishEngine =
+        [&publishCount](std::unique_ptr<solstice::host::LiveAudioEngine>,
+                        std::uint64_t)
+        {
+            ++publishCount;
+            return solstice::host::HostResult {};
+        };
+    hooks.acceptEngine = [](std::uint64_t) { return true; };
+    hooks.rejectEngine = [](std::uint64_t) { return false; };
+
+    app::PresetSession session;
+    app::HostService service(testSettings.get(), std::move(hooks));
+    REQUIRE(service.setDocument(session.document()).ok());
+    service.start("C:\\Missing.vst3");
+    pumpUntil(
+        [&service]
+        {
+            return service.audioEngineStatus().phase
+                == app::AudioEnginePhase::Ready;
+        },
+        "native source engine start");
+
+    const std::array<preset::SourceType, 6> transitions {
+        preset::SourceType::Noise,
+        preset::SourceType::Wavetable,
+        preset::SourceType::Sampler,
+        preset::SourceType::Wavetable,
+        preset::SourceType::Granular,
+        preset::SourceType::Wavetable
+    };
+    std::uint64_t expectedGeneration =
+        service.audioEngineStatus().generation;
+    int expectedPublishes = 0;
+    for (const auto type : transitions)
+    {
+        const auto plan = preset::planSourceType(
+            *session.document(), 1, type);
+        REQUIRE(plan.valid());
+        REQUIRE(session.applyEdit(session.revision(), plan).ok);
+        const auto beforeCompile = compileCount.load();
+        REQUIRE(service.reloadDocument(
+            session.document(),
+            {{"PARAM.Source 1 Type.value",
+              std::to_string(static_cast<int>(type))}},
+            true).ok());
+        pumpUntil(
+            [&compileCount, beforeCompile]
+            { return compileCount.load() > beforeCompile; },
+            "source audio compile");
+
+        if (type == preset::SourceType::Sampler)
+        {
+            pumpUntil(
+                [&service]
+                {
+                    return service.audioEngineStatus().phase
+                        == app::AudioEnginePhase::Error;
+                },
+                "missing sample-set error");
+            CHECK(service.audioEngineStatus().generation
+                  == expectedGeneration);
+            CHECK(service.audioEngineStatus().activeEngine
+                  == app::AudioEngine::Solstice);
+            CHECK(publishCount.load() == expectedPublishes);
+            continue;
+        }
+
+        ++expectedGeneration;
+        ++expectedPublishes;
+        pumpUntil(
+            [&service, expectedGeneration]
+            {
+                return service.audioEngineStatus().generation
+                    == expectedGeneration;
+            },
+            "source audio swap");
+        CHECK(service.audioEngineStatus().phase
+              == app::AudioEnginePhase::Ready);
+        CHECK(service.audioEngineStatus().activeEngine
+              == app::AudioEngine::Solstice);
+        CHECK(publishCount.load() == expectedPublishes);
+    }
+    CHECK(compileCount.load() == 7);
 }
 
 namespace

@@ -91,6 +91,17 @@ std::string feedbackKey(const EngineFeedbackNote& note)
         + ":" + std::to_string(note.note);
 }
 
+bool sourceParameter(std::string_view id)
+{
+    constexpr std::string_view prefix { "Source " };
+    if (id.size() <= prefix.size() + 1
+        || id.substr(0, prefix.size()) != prefix)
+        return false;
+    const auto digit = id[prefix.size()];
+    return digit >= '1' && digit <= '6'
+        && id[prefix.size() + 1] == ' ';
+}
+
 // A plain decimal token as Equator2 writes it, for example "0.5", "7.0", or "-1.0".
 std::string decimalToken(double value)
 {
@@ -197,11 +208,12 @@ void PresetWiring::sync()
     nativeAudioShown_ = engine_.nativeAudio();
     if (nativeAudioShown_)
     {
-        // The list costs many compiles. It changes with the parameter set, not with an edit of a value.
+        // The probe explores every source type, so the active source parameter set does not change its result.
         std::vector<std::string> keys;
         keys.reserve(session_.document()->parameters().size());
         for (const auto& parameter : session_.document()->parameters())
-            keys.emplace_back(parameter.id);
+            if (! sourceParameter(parameter.id))
+                keys.emplace_back(parameter.id);
         if (keys != heardKeys_ || heard_.empty())
         {
             heard_ = synth::runtimePresetParameterIds(*session_.document());
