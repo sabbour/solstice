@@ -116,6 +116,8 @@ std::size_t routeCacheIndex (RuntimeModulationDestination destination, std::size
         return destinations + parameter - 1;
     if (destination == RuntimeModulationDestination::Filter1Send && parameter > 0)
         return destinations + 4 + parameter - 1;
+    if (destination == RuntimeModulationDestination::Filter2Send && parameter > 0)
+        return destinations + 6 + parameter - 1;
     return static_cast<std::size_t> (destination);
 }
 
@@ -421,18 +423,10 @@ public:
         float sourceFilterToneLpf = 0.0F;
         float sampleStartOffset = 0.0F;
         bool sampleStartApplied = false;
-        float resonanceOffset = 0.0F;
-        float driveOffset = 0.0F;
-        float filter2DriveOffset = 0.0F;
-        float toneLowpassOffset = 0.0F;
-        float filter2CombDelayOffset = 0.0F;
-        float filter2CombMixOffset = 0.0F;
-        float filter2CombFeedbackOffset = 0.0F;
-        float filter2WaveshaperBiasOffset = 0.0F;
-        float filter2WaveshaperLevelOffset = 0.0F;
+        std::array<std::array<float, 10>, 2> filterOffsets {};
         std::array<float, 3> outputValues {};
         std::array<float, 5> sourceSendValues {};
-        std::array<float, 3> filter1SendValues {};
+        std::array<std::array<float, 3>, 2> filterSendValues {};
         std::array<float, 2> fmAmounts {};
         std::size_t samplesSinceNote = 0;
         bool local = false;
@@ -850,33 +844,11 @@ public:
             voice.sourceFilterToneLpf = ampRouted (
                 RuntimeModulationDestination::SourceFilterToneLpf, 0, 0,
                 0.0F, voice.sourceFilterToneLpf);
-            voice.resonanceOffset = ampRouted (
-                RuntimeModulationDestination::Filter1Resonance, 0, 0,
-                0.0F, voice.resonanceOffset);
-            voice.driveOffset = ampRouted (
-                RuntimeModulationDestination::Filter1Drive, 0, 0,
-                0.0F, voice.driveOffset);
-            voice.filter2DriveOffset = ampRouted (
-                RuntimeModulationDestination::Filter2Drive, 1, 0,
-                0.0F, voice.filter2DriveOffset);
-            voice.toneLowpassOffset = ampRouted (
-                RuntimeModulationDestination::Filter1ToneLpf, 0, 0,
-                0.0F, voice.toneLowpassOffset);
-            voice.filter2CombDelayOffset = ampRouted (
-                RuntimeModulationDestination::Filter2CombDelay, 1, 0,
-                0.0F, voice.filter2CombDelayOffset);
-            voice.filter2CombMixOffset = ampRouted (
-                RuntimeModulationDestination::Filter2CombMix, 1, 0,
-                0.0F, voice.filter2CombMixOffset);
-            voice.filter2CombFeedbackOffset = ampRouted (
-                RuntimeModulationDestination::Filter2CombFeedback, 1, 0,
-                0.0F, voice.filter2CombFeedbackOffset);
-            voice.filter2WaveshaperBiasOffset = ampRouted (
-                RuntimeModulationDestination::Filter2WaveshaperBias, 1, 0,
-                0.0F, voice.filter2WaveshaperBiasOffset);
-            voice.filter2WaveshaperLevelOffset = ampRouted (
-                RuntimeModulationDestination::Filter2WaveshaperLevel, 1, 0,
-                0.0F, voice.filter2WaveshaperLevelOffset);
+            for (std::size_t filter = 0; filter < voice.filterOffsets.size(); ++filter)
+                for (std::size_t control = 1; control < voice.filterOffsets[filter].size(); ++control)
+                    voice.filterOffsets[filter][control] = ampRouted (
+                        sharedFilterDestination (filter, control), filter, 0,
+                        0.0F, voice.filterOffsets[filter][control]);
             voice.coarseValue = std::clamp (
                 ampRouted (RuntimeModulationDestination::SourceCoarse,
                              0, 0, config.coarseValue, voice.coarseValue),
@@ -891,6 +863,11 @@ public:
                 -1.0F, 1.0F);
             if (config.source == SourceType::WavetableAsset)
             {
+                if (movingUnison && (ampRoutes[static_cast<std::size_t> (RuntimeModulationDestination::WavetableSymmetry)]
+                    || ampRoutes[static_cast<std::size_t> (RuntimeModulationDestination::WavetableUnison)]
+                    || ampRoutes[static_cast<std::size_t> (RuntimeModulationDestination::WavetableDetune)]
+                    || ampRoutes[static_cast<std::size_t> (RuntimeModulationDestination::WavetableStereoSpread)]))
+                    updateWavetableModulation (voice, values, level);
                 voice.fmAmounts = {{
                     std::clamp (
                         routedValue (RuntimeModulationDestination::SourceFmAmount1,
@@ -986,13 +963,16 @@ public:
                         RuntimeModulationDestination::SourceSend, 0, send,
                         values, config.sourceSendValues[send], 0.0F, level)
                         - config.sourceSendValues[send];
-            for (std::size_t send = 0;
-                 send < voice.filter1SendValues.size(); ++send)
-                if (ampRoutes[static_cast<std::size_t> (RuntimeModulationDestination::Filter1Send)])
-                    voice.filter1SendValues[send] = routedValue (
-                        RuntimeModulationDestination::Filter1Send, 0, send,
-                        values, config.filter1SendValues[send], 0.0F, level)
-                        - config.filter1SendValues[send];
+            for (std::size_t filter = 0; filter < voice.filterSendValues.size(); ++filter)
+                for (std::size_t send = 0; send < voice.filterSendValues[filter].size(); ++send)
+                {
+                    const auto destination = filter == 0 ? RuntimeModulationDestination::Filter1Send
+                                                         : RuntimeModulationDestination::Filter2Send;
+                    if (ampRoutes[static_cast<std::size_t> (destination)])
+                        voice.filterSendValues[filter][send] = routedValue (
+                            destination, filter, send, values, config.filterSendValues[filter][send], 0.0F, level)
+                            - config.filterSendValues[filter][send];
+                }
             const auto audible = envelope > 0.0
                 || (voice.attackPosition <= 0.0 && routedAttackHold (
                     static_cast<float> (voice.ampAttackSeconds), voice.routedAttack) > 0.0);
@@ -1017,23 +997,12 @@ public:
             out.note = voice.note;
             out.slide = voice.slideValue;
             out.cutoffOffsets[0] = routedValue (
-                RuntimeModulationDestination::Filter1Cutoff, 0, 0, noteValues[i], 0.0F)
+                RuntimeModulationDestination::Filter1Cutoff, 0, 0, noteValues[i], 0.0F, 0.0F, level)
                 + modulation.filter1Cutoff.offset (voice.strikeValue, envelope2)
                 + modulation.slideCutoff.offset (out.slide);
-            out.resonanceOffset = voice.resonanceOffset;
-            out.driveOffset = voice.driveOffset;
-            out.filter2DriveOffset = voice.filter2DriveOffset;
-            out.toneLowpassOffset = voice.toneLowpassOffset;
-            out.filter2CombDelayOffset = voice.filter2CombDelayOffset;
-            out.filter2CombMixOffset = voice.filter2CombMixOffset;
-            out.filter2CombFeedbackOffset =
-                voice.filter2CombFeedbackOffset;
-            out.filter2WaveshaperBiasOffset =
-                voice.filter2WaveshaperBiasOffset;
-            out.filter2WaveshaperLevelOffset =
-                voice.filter2WaveshaperLevelOffset;
+            out.filterOffsets = voice.filterOffsets;
             out.cutoffOffsets[1] = routedValue (
-                RuntimeModulationDestination::Filter2Cutoff, 0, 0, noteValues[i], 0.0F);
+                RuntimeModulationDestination::Filter2Cutoff, 1, 0, noteValues[i], 0.0F, 0.0F, level);
             out.left = frame.left;
             out.right = frame.right;
             const auto leftPan = sourcePanGain (-voice.pan);
@@ -1072,7 +1041,7 @@ public:
                     0, 0, values, config.ringModAmount, 0.0F, level),
                 0.0F, 1.0F);
             out.sourceSendOffsets = voice.sourceSendValues;
-            out.filter1SendOffsets = voice.filter1SendValues;
+            out.filterSendOffsets = voice.filterSendValues;
         }
         return output;
     }
@@ -2348,6 +2317,22 @@ private:
         }
     }
 
+    void updateWavetableModulation (
+        Voice& voice, const VoiceModulationFrame& values, float ampEnvelope = 0.0F) const noexcept
+    {
+        const auto control = [&] (RuntimeModulationDestination dest, float base, float low = 0.0F)
+        {
+            return std::clamp (routedValue (dest, 0, 0, values, base, 0.0F, ampEnvelope), low, 1.0F);
+        };
+        using Dest = RuntimeModulationDestination;
+        voice.symmetry = control (Dest::WavetableSymmetry, config.wavetableSymmetry, -1.0F);
+        const auto unison = control (Dest::WavetableUnison, config.normalizedUnison);
+        voice.wavetableDetune = control (Dest::WavetableDetune, config.wavetableDetune);
+        tuneOscillators (voice, 1 + static_cast<int> (std::round (4.0F * unison)),
+            voice.wavetableDetune,
+            control (Dest::WavetableStereoSpread, config.wavetableStereoSpread));
+    }
+
     void updateNoteModulation (
         Voice& voice, const VoiceModulationFrame& values,
         const SourceOutputModulation& outputModulation) noexcept
@@ -2364,18 +2349,10 @@ private:
         voice.sourceFilterWaveshaperLevel = 0.0F;
         voice.sourceFilterToneHpf = 0.0F;
         voice.sourceFilterToneLpf = 0.0F;
-        voice.resonanceOffset = 0.0F;
-        voice.driveOffset = 0.0F;
-        voice.filter2DriveOffset = 0.0F;
-        voice.toneLowpassOffset = 0.0F;
-        voice.filter2CombDelayOffset = 0.0F;
-        voice.filter2CombMixOffset = 0.0F;
-        voice.filter2CombFeedbackOffset = 0.0F;
-        voice.filter2WaveshaperBiasOffset = 0.0F;
-        voice.filter2WaveshaperLevelOffset = 0.0F;
+        voice.filterOffsets = {};
         voice.outputValues = {};
         voice.sourceSendValues = {};
-        voice.filter1SendValues = {};
+        voice.filterSendValues = {};
         voice.coarseValue = config.coarseValue;
         voice.fineValue = config.fineValue;
         voice.pan = config.pan;
@@ -2410,20 +2387,7 @@ private:
                          values, config.coarseValue),
             -1.0F, 1.0F);
         if (config.source == SourceType::WavetableAsset && movingUnison)
-        {
-            const auto control = [&] (RuntimeModulationDestination dest, float base, float low = 0.0F)
-            {
-                return std::clamp (routedValue (dest, 0, 0, values, base), low, 1.0F);
-            };
-            using Dest = RuntimeModulationDestination;
-            voice.symmetry = control (Dest::WavetableSymmetry, config.wavetableSymmetry, -1.0F);
-            const auto unison = control (Dest::WavetableUnison, config.normalizedUnison);
-            voice.wavetableDetune =
-                control (Dest::WavetableDetune, config.wavetableDetune);
-            tuneOscillators (voice, 1 + static_cast<int> (std::round (4.0F * unison)),
-                voice.wavetableDetune,
-                control (Dest::WavetableStereoSpread, config.wavetableStereoSpread));
-        }
+            updateWavetableModulation (voice, values);
         updateVoicePitch (voice);
 
         const auto baseLevel = config.performance.normalizedLevel;
@@ -2491,33 +2455,10 @@ private:
                 voice.sampleStartApplied = true;
             }
         }
-        voice.resonanceOffset =
-            routedValue (RuntimeModulationDestination::Filter1Resonance,
-                         0, 0, values, 0.0F);
-        voice.driveOffset =
-            routedValue (RuntimeModulationDestination::Filter1Drive,
-                         0, 0, values, 0.0F);
-        voice.filter2DriveOffset =
-            routedValue (RuntimeModulationDestination::Filter2Drive,
-                         1, 0, values, 0.0F);
-        voice.toneLowpassOffset =
-            routedValue (RuntimeModulationDestination::Filter1ToneLpf,
-                         0, 0, values, 0.0F);
-        voice.filter2CombDelayOffset =
-            routedValue (RuntimeModulationDestination::Filter2CombDelay,
-                         1, 0, values, 0.0F);
-        voice.filter2CombMixOffset =
-            routedValue (RuntimeModulationDestination::Filter2CombMix,
-                         1, 0, values, 0.0F);
-        voice.filter2CombFeedbackOffset =
-            routedValue (RuntimeModulationDestination::Filter2CombFeedback,
-                         1, 0, values, 0.0F);
-        voice.filter2WaveshaperBiasOffset =
-            routedValue (RuntimeModulationDestination::Filter2WaveshaperBias,
-                         1, 0, values, 0.0F);
-        voice.filter2WaveshaperLevelOffset =
-            routedValue (RuntimeModulationDestination::Filter2WaveshaperLevel,
-                         1, 0, values, 0.0F);
+        for (std::size_t filter = 0; filter < voice.filterOffsets.size(); ++filter)
+            for (std::size_t control = 1; control < voice.filterOffsets[filter].size(); ++control)
+                voice.filterOffsets[filter][control] = routedValue (
+                    sharedFilterDestination (filter, control), filter, 0, values, 0.0F);
 
         if (config.source == SourceType::WavetableAsset)
         {
@@ -2582,10 +2523,15 @@ private:
             voice.sourceSendValues[send] = routedValue (
                 RuntimeModulationDestination::SourceSend, 0, send,
                 values, config.sourceSendValues[send]) - config.sourceSendValues[send];
-        for (std::size_t send = 0; send < voice.filter1SendValues.size(); ++send)
-            voice.filter1SendValues[send] = routedValue (
-                RuntimeModulationDestination::Filter1Send, 0, send,
-                values, config.filter1SendValues[send]) - config.filter1SendValues[send];
+        for (std::size_t filter = 0; filter < voice.filterSendValues.size(); ++filter)
+            for (std::size_t send = 0; send < voice.filterSendValues[filter].size(); ++send)
+            {
+                const auto destination = filter == 0 ? RuntimeModulationDestination::Filter1Send
+                                                     : RuntimeModulationDestination::Filter2Send;
+                voice.filterSendValues[filter][send] = routedValue (
+                    destination, filter, send, values, config.filterSendValues[filter][send])
+                    - config.filterSendValues[filter][send];
+            }
         for (std::size_t output = 0; output < voice.outputValues.size(); ++output)
             voice.outputValues[output] = routedValue (
                 static_cast<RuntimeModulationDestination> (output), 0, 0,

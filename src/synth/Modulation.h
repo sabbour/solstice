@@ -215,8 +215,43 @@ enum class RuntimeModulationDestination
     AmpEnvelopeDecay,
     AmpEnvelopePluckLevel,
     AmpEnvelopePluckWidth,
-    SourceNoiseDensity
+    SourceNoiseDensity,
+    Filter1CombDelay,
+    Filter1CombMix,
+    Filter1CombFeedback,
+    Filter1WaveshaperBias,
+    Filter1WaveshaperLevel,
+    Filter1ToneHpf,
+    Filter2Resonance,
+    Filter2ToneHpf,
+    Filter2ToneLpf,
+    Filter2Send,
+    LfoFade,
+    MathScale,
+    MathQuantise,
+    MathLag
 };
+
+/**
+ * Maps a shared filter (0 or 1) and parameter (0 to 9). Other inputs return Filter1Cutoff.
+ * Any thread can call it without allocation or failure. It owns no data.
+ */
+[[nodiscard]] inline constexpr RuntimeModulationDestination sharedFilterDestination (
+    std::size_t filter, std::size_t parameter) noexcept
+{
+    constexpr RuntimeModulationDestination filters[2][10] {
+        {RuntimeModulationDestination::Filter1Cutoff, RuntimeModulationDestination::Filter1Resonance,
+         RuntimeModulationDestination::Filter1Drive, RuntimeModulationDestination::Filter1CombDelay,
+         RuntimeModulationDestination::Filter1CombMix, RuntimeModulationDestination::Filter1CombFeedback,
+         RuntimeModulationDestination::Filter1WaveshaperBias, RuntimeModulationDestination::Filter1WaveshaperLevel,
+         RuntimeModulationDestination::Filter1ToneHpf, RuntimeModulationDestination::Filter1ToneLpf},
+        {RuntimeModulationDestination::Filter2Cutoff, RuntimeModulationDestination::Filter2Resonance,
+         RuntimeModulationDestination::Filter2Drive, RuntimeModulationDestination::Filter2CombDelay,
+         RuntimeModulationDestination::Filter2CombMix, RuntimeModulationDestination::Filter2CombFeedback,
+         RuntimeModulationDestination::Filter2WaveshaperBias, RuntimeModulationDestination::Filter2WaveshaperLevel,
+         RuntimeModulationDestination::Filter2ToneHpf, RuntimeModulationDestination::Filter2ToneLpf}};
+    return filter < 2 && parameter < 10 ? filters[filter][parameter] : filters[0][0];
+}
 
 /** The scope of one macro route. Any thread can copy it without failure. */
 enum class MacroRouteScope { Voice, Global };
@@ -248,7 +283,7 @@ struct MacroRoute
 
 /** Number of supported destination IDs, including the last source destination. */
 inline constexpr std::size_t runtimeDestinationCount =
-    static_cast<std::size_t> (RuntimeModulationDestination::SourceNoiseDensity) + 1;
+    static_cast<std::size_t> (RuntimeModulationDestination::MathLag) + 1;
 
 /** Identifies one fixed modulation lane for runtime dependency ordering. */
 enum class RuntimeModulationModuleKind { Envelope, Lfo, Math, MultiMod };

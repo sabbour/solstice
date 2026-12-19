@@ -4199,6 +4199,233 @@ TEST_CASE("the compiler reads descending Keytracking curves without changing byt
     CHECK(hasAudio (rendered.left));
 }
 
+TEST_CASE("Filter 1 and Filter 2 controls modulate their own voice filters")
+{
+    const GeneratedAssets assets;
+    struct Case { std::size_t filter; std::size_t index; const char* type; const char* base; const char* value; };
+    const std::array<Case, 9> cases {{
+        {1, 3, "6", "Comb Delay", "0.5"}, {1, 4, "6", "Comb Mix", "0"},
+        {1, 5, "6", "Comb Feedback", "0"}, {1, 6, "14", "Waveshaper Bias", "0"},
+        {1, 7, "14", "Waveshaper Level", "0.5"}, {1, 8, "0", "Tone HPF", "0"},
+        {2, 1, "0", "Resonance", "0.1"}, {2, 8, "0", "Tone HPF", "0"},
+        {2, 9, "0", "Tone LPF", "0.5"}}};
+    for (const auto& item : cases)
+    {
+        CAPTURE(item.filter);
+        CAPTURE(item.index);
+        const auto prefix = "Filter " + std::to_string (item.filter);
+        auto base = graphDocument (0x01U, "1", "1", "0", {
+            {"Source 1 to Filter 1 Mixer Gain", "0"}, {"Source 1 to Filter 2 Mixer Gain", "0"},
+            {"Source 1 Wavetable Symmetry", "0"}, {"Source 1 Wavetable Unison", "1"},
+            {"Filter 1 Enabled", "1"}, {"Filter 2 Enabled", "1"},
+            {"Filter 1 Tone Enabled", "1"}, {"Filter 2 Tone Enabled", "1"},
+            {"Filter 1 Cutoff", "0.75"}, {"Filter 2 Cutoff", "0.75"},
+            {"Filter 1 Drive", "0.5"}, {"Filter 2 Drive", "0.5"}});
+        base = graphEdit (*base, "Source 1 to " + prefix + " Mixer Gain", "1");
+        base = graphEdit (*base, prefix + " Type", item.type);
+        base = graphEdit (*base, prefix + " " + item.base, item.value);
+        const auto endpoint = prefix + ":" + std::to_string (item.index);
+        const auto route = withRoute (*base, "Macro:0", endpoint, "0.5");
+        const auto control = withRoute (*base, "Macro:0", endpoint, "0");
+        const auto active = compileRuntimePreset (*route, assets);
+        const auto quiet = compileRuntimePreset (*control, assets);
+        REQUIRE_MESSAGE(active.preset, active.errorMessage (*route));
+        REQUIRE_MESSAGE(quiet.preset, quiet.errorMessage (*control));
+        REQUIRE(active.preset->modulationRouteCount == 1);
+        CHECK(active.preset->modulationRoutes[0].destination
+              == solstice::synth::sharedFilterDestination (item.filter - 1, item.index));
+        CHECK(active.preset->modulationRoutes[0].target == item.filter - 1);
+        const auto baseline = renderGraph (*active.preset);
+        const auto reference = renderGraph (*quiet.preset, PerformanceSnapshot {1.0F});
+        const auto changed = renderGraph (*active.preset, PerformanceSnapshot {1.0F});
+        REQUIRE((hasAudio (baseline.left) || hasAudio (baseline.right)));
+        CHECK(baseline.left == reference.left);
+        CHECK(baseline.right == reference.right);
+        CHECK((changed.left != reference.left || changed.right != reference.right));
+        CHECK(changed.left == renderGraph (*active.preset, PerformanceSnapshot {1.0F}).left);
+    }
+}
+
+TEST_CASE("Filter 2 Mixer Gain routes each bus and keeps both filters independent")
+{
+    const GeneratedAssets assets;
+    constexpr std::array<const char*, 3> buses {"FX 1", "FX 2", "Dry"};
+    for (std::size_t bus = 0; bus < buses.size(); ++bus)
+    {
+        CAPTURE(bus);
+        auto base = graphDocument (0x01U, "0", "0", "0", {
+            {"Source 1 to Filter 1 Mixer Gain", "0"}, {"Source 1 to Filter 2 Mixer Gain", "1"}});
+        base = graphEdit (*base, "Input 2 to " + std::string (buses[bus]) + " Mixer Gain", "0");
+        const auto endpoint = "Filter 2 Mixer Gain:" + std::to_string (bus);
+        const auto route = withRoute (*base, "Macro:0", endpoint);
+        const auto compiled = compileRuntimePreset (*route, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*route));
+        CHECK(compiled.preset->modulationRoutes[0].destination == RuntimeModulationDestination::Filter2Send);
+        CHECK(compiled.preset->modulationRoutes[0].target == 1);
+        CHECK(compiled.preset->modulationRoutes[0].parameter == bus);
+        const auto quiet = renderGraph (*compiled.preset);
+        const auto opened = renderGraph (*compiled.preset, PerformanceSnapshot {1.0F});
+        CHECK_FALSE((hasAudio (quiet.left) || hasAudio (quiet.right)));
+        CHECK((hasAudio (opened.left) || hasAudio (opened.right)));
+
+        const auto slide = withRoute (*base, "Slide 1:0", endpoint);
+        const auto noteRoute = compileRuntimePreset (*slide, assets);
+        REQUIRE_MESSAGE(noteRoute.preset, noteRoute.errorMessage (*slide));
+        const MidiEvent events[] {graphNote, {MidiEvent::Type::ControlChange, 128, 0, 0, 1, 74, 127}};
+        const auto still = renderGraph (*noteRoute.preset);
+        const auto moved = renderGraph (*noteRoute.preset, events, 2);
+        CHECK(std::equal (still.left.begin(), still.left.begin() + 128, moved.left.begin()));
+        CHECK(moved.left != still.left);
+    }
+    const auto base = graphDocument (0x01U, "0", "0", "0", {
+        {"Source 1 to Filter 1 Mixer Gain", "1"}, {"Source 1 to Filter 2 Mixer Gain", "1"}});
+    auto both = withRoute (*base, "Macro:0", "Filter 1 Mixer Gain:2");
+    both = withRoute (*both, "Macro:1", "Filter 2 Mixer Gain:2");
+    const auto compiled = compileRuntimePreset (*both, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*both));
+    const auto first = renderGraph (*compiled.preset, PerformanceSnapshot {1.0F});
+    const auto second = renderGraph (*compiled.preset, PerformanceSnapshot {0.0F, 1.0F});
+    CHECK(first.left == second.left);
+}
+
+TEST_CASE("LFO Fade modulates each lane before its output reaches a destination")
+{
+    const GeneratedAssets assets;
+    for (std::size_t lane = 1; lane <= 5; ++lane)
+    {
+        CAPTURE(lane);
+        const auto prefix = "LFO " + std::to_string (lane);
+        auto base = graphDocument (0x01U, "1", "0", "0", {
+            {"Source 1 Pan", "0"}, {"Source 1 Wavetable Symmetry", "0"}});
+        base = graphEdit (*base, prefix + " Frequency", "0");
+        base = graphEdit (*base, prefix + " Wave Shape", "2");
+        base = graphEdit (*base, prefix + " Polarity", "1");
+        base = graphEdit (*base, prefix + " Trigger", "1");
+        base = graphEdit (*base, prefix + " Level", "1");
+        base = graphEdit (*base, prefix + " Fade", "0");
+        auto route = withRoute (*base, "Macro:0", prefix + ":2", "0.5");
+        route = withRoute (*route, prefix + ":0", "Source 1:3", "0.8");
+        auto control = withRoute (*base, "Macro:0", prefix + ":2", "0");
+        control = withRoute (*control, prefix + ":0", "Source 1:3", "0.8");
+        const auto active = compileRuntimePreset (*route, assets);
+        const auto quiet = compileRuntimePreset (*control, assets);
+        REQUIRE_MESSAGE(active.preset, active.errorMessage (*route));
+        REQUIRE_MESSAGE(quiet.preset, quiet.errorMessage (*control));
+        CHECK(active.preset->modulationRoutes[0].destination == RuntimeModulationDestination::LfoFade);
+        const auto changed = renderGraph (*active.preset, PerformanceSnapshot {1.0F});
+        const auto reference = renderGraph (*quiet.preset, PerformanceSnapshot {1.0F});
+        REQUIRE((hasAudio (changed.left) || hasAudio (changed.right)));
+        CHECK(changed.left != reference.left);
+        CHECK(changed.right != reference.right);
+    }
+}
+
+TEST_CASE("Math Scale Quantise and Lag change their own downstream output")
+{
+    const GeneratedAssets assets;
+    for (std::size_t lane = 1; lane <= 4; ++lane)
+    {
+        CAPTURE(lane);
+        const auto prefix = "Math " + std::to_string (lane);
+        for (std::size_t control = 2; control <= 4; ++control)
+        {
+            CAPTURE(control);
+            auto base = graphDocument (0x01U, "1", "0", "0", {
+                {"Source 1 Pan", "0"}, {"Source 1 Wavetable Symmetry", "0"}});
+            base = graphEdit (*base, prefix + " Mode", control == 2 ? "0" : control == 3 ? "2" : "5");
+            base = graphEdit (*base, prefix + " Source 1 Amount", control == 2 ? "0.5" : control == 3 ? "0.35" : "0");
+            base = graphEdit (*base, prefix + " Source 2 Amount", "0.5");
+            base = graphEdit (*base, prefix + " Scale Factor", "0.25");
+            base = graphEdit (*base, prefix + " Quantise Resolution", "0");
+            base = graphEdit (*base, prefix + " Lag Amount", "0");
+            auto route = withRoute (*base, "Macro:0", prefix + ":" + std::to_string (control));
+            auto reference = withRoute (*base, "Macro:0", prefix + ":" + std::to_string (control), "0");
+            if (control == 4)
+            {
+                route = withRoute (*route, "Press 1:0", prefix + ":0");
+                reference = withRoute (*reference, "Press 1:0", prefix + ":0");
+            }
+            route = withRoute (*route, prefix + ":0", "Source 1:3", "0.8");
+            reference = withRoute (*reference, prefix + ":0", "Source 1:3", "0.8");
+            const auto active = compileRuntimePreset (*route, assets);
+            const auto quiet = compileRuntimePreset (*reference, assets);
+            REQUIRE_MESSAGE(active.preset, active.errorMessage (*route));
+            REQUIRE_MESSAGE(quiet.preset, quiet.errorMessage (*reference));
+            CHECK(active.preset->modulationRoutes[0].destination
+                  == (control == 2 ? RuntimeModulationDestination::MathScale
+                      : control == 3 ? RuntimeModulationDestination::MathQuantise
+                                     : RuntimeModulationDestination::MathLag));
+            const MidiEvent events[] {graphNote, {MidiEvent::Type::ChannelPressure, 16, 0, 0, 1, 0, 127}};
+            const auto changed = renderGraph (*active.preset, events, 2, PerformanceSnapshot {1.0F});
+            const auto expected = renderGraph (*quiet.preset, events, 2, PerformanceSnapshot {1.0F});
+            REQUIRE((hasAudio (changed.left) || hasAudio (changed.right)));
+            CHECK((changed.left != expected.left || changed.right != expected.right));
+        }
+    }
+}
+
+TEST_CASE("Amp Envelope moves Pulse Width Symmetry Unison and Stereo Spread live")
+{
+    solstice::synth::LocalAssetResolver assets ({}, {});
+    auto base = graphDocument (0x01U, "1", "0", "0", {
+        {"Amp Envelope Attack", "0"}, {"Amp Envelope Decay", "0.1"}, {"Amp Envelope Sustain", "0.2"},
+        {"Source 1 Wavetable Symmetry", "-0.375"}, {"Source 1 Wavetable Unison", "0"},
+        {"Source 1 Wavetable Detune", "0.5"}, {"Source 1 Wavetable Stereo Spread", "0.25"}});
+    const auto choice = preset::planWavetableChoice (*base, 1, "pulse", "Pulse");
+    REQUIRE(choice.valid());
+    const auto selected = preset::apply (*base, choice.plan);
+    REQUIRE(selected.valid());
+    base = selected.document;
+    for (const auto index : {5, 6, 7, 9})
+    {
+        CAPTURE(index);
+        if (index == 9)
+            base = graphEdit (*base, "Source 1 Wavetable Unison", "0.5");
+        const auto endpoint = "Source 1:" + std::to_string (index);
+        const auto route = withRoute (*base, "Amp Envelope:0", endpoint);
+        const auto reference = withRoute (*base, "Amp Envelope:0", endpoint, "0");
+        const auto active = compileRuntimePreset (*route, assets);
+        const auto quiet = compileRuntimePreset (*reference, assets);
+        REQUIRE_MESSAGE(active.preset, active.errorMessage (*route));
+        REQUIRE_MESSAGE(quiet.preset, quiet.errorMessage (*reference));
+        CHECK(active.preset->modulationRoutes[0].source == RuntimeModulationSource::AmpEnvelope);
+        CHECK(active.preset->modulationRoutes[0].target == 0);
+        const auto changed = routeTimeline (*active.preset, 16000, {graphNote});
+        const auto expected = routeTimeline (*quiet.preset, 16000, {graphNote});
+        const auto repeated = routeTimeline (*active.preset, 16000, {graphNote});
+        REQUIRE(rms (changed.left) > 0.001);
+        CHECK(changed.left == repeated.left);
+        CHECK(changed.right == repeated.right);
+        CHECK((changed.left != expected.left || changed.right != expected.right));
+    }
+}
+
+TEST_CASE("the new filter and modulation consumers allocate no audio memory")
+{
+    const GeneratedAssets assets;
+    auto document = graphDocument (0x01U, "1", "1", "0", {
+        {"Filter 1 Enabled", "1"}, {"Filter 1 Type", "6"}, {"Filter 2 Enabled", "1"},
+        {"LFO 1 Fade", "0"}, {"Math 1 Scale Factor", "0.5"}});
+    document = withRoute (*document, "Macro:0", "Filter 1:3");
+    document = withRoute (*document, "Macro:0", "Filter 2:1");
+    document = withRoute (*document, "Macro:0", "Filter 2 Mixer Gain:2");
+    document = withRoute (*document, "Macro:0", "LFO 1:2");
+    document = withRoute (*document, "Macro:0", "Math 1:2");
+    document = withRoute (*document, "Amp Envelope:0", "Source 1:6");
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+    PresetProcessor processor (*compiled.preset, 48000.0);
+    StereoBlock block;
+    PerformanceSnapshot performance {1.0F};
+    allocationCount = 0;
+    countAllocations = true;
+    processor.processBlock (block, &graphNote, 1, StereoBlock::frames, performance);
+    processor.processBlock (block, nullptr, 0, StereoBlock::frames, performance);
+    countAllocations = false;
+    CHECK(allocationCount == 0);
+    CHECK(hasAudio (block.left));
+}
+
 TEST_CASE("the compiler keeps five MPE curve families and proven route rules")
 {
     const GeneratedAssets assets;

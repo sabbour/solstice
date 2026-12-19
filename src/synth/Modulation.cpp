@@ -443,6 +443,8 @@ MacroRoute compileMacroRoute (
         result.scale = 1.5F;
         break;
     case RuntimeModulationDestination::WavetableSymmetry:
+    case RuntimeModulationDestination::Filter1CombMix:
+    case RuntimeModulationDestination::Filter1CombFeedback:
     case RuntimeModulationDestination::Filter2CombMix:
     case RuntimeModulationDestination::Filter2CombFeedback:
     case RuntimeModulationDestination::SourceFilterCombMix:

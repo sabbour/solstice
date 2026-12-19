@@ -669,7 +669,7 @@ bool hasSend (const RuntimePreset& preset, std::size_t index, bool soloActive) n
         for (std::size_t input = 0; input < preset.filterSends[i].size(); ++input)
         {
             bool sendCanSound = preset.filterSends[i][input] > 0.0F;
-            if (i == 0)
+            if (! sendCanSound)
             {
                 for (std::size_t route = 0;
                      route < preset.modulationRouteCount && ! sendCanSound;
@@ -677,8 +677,9 @@ bool hasSend (const RuntimePreset& preset, std::size_t index, bool soloActive) n
                 {
                     const auto& modulation = preset.modulationRoutes[route];
                     if (modulation.destination
-                            != RuntimeModulationDestination::Filter1Send
-                        || modulation.parameter != input)
+                            != (i == 0 ? RuntimeModulationDestination::Filter1Send
+                                        : RuntimeModulationDestination::Filter2Send)
+                        || modulation.target != i || modulation.parameter != input)
                         continue;
                     sendCanSound = std::abs (modulation.weight) > 0.0F
                         && (modulation.source == RuntimeModulationSource::Randomise
@@ -1599,7 +1600,8 @@ FilterConfig compileFilter (const Parameters& parameters, const std::string& pre
     filter.combMix = std::clamp (raw ("Comb Mix"), -1.0, 1.0);
     filter.combFeedback = std::clamp (raw ("Comb Feedback"), -1.0, 1.0);
     filter.waveshaperBias = unit ("Waveshaper Bias");
-    filter.waveshaperLevel = mixerGain (static_cast<float> (unit ("Waveshaper Level", 1.0)));
+    filter.normalizedWaveshaperLevel = unit ("Waveshaper Level", 1.0);
+    filter.waveshaperLevel = mixerGain (static_cast<float> (*filter.normalizedWaveshaperLevel));
     filter.toneEnabled = raw ("Tone Enabled") > 0.5;
     filter.tonePost = raw ("Tone Post Mode Enabled") > 0.5;
     filter.toneHighpassHz = 10.0 * std::pow (1500.0, unit ("Tone HPF"));
@@ -2078,9 +2080,13 @@ destinationModule (
         return {{RuntimeModulationModuleKind::Envelope, target}};
     case RuntimeModulationDestination::LfoLevel:
     case RuntimeModulationDestination::LfoFrequency:
+    case RuntimeModulationDestination::LfoFade:
         return {{RuntimeModulationModuleKind::Lfo, target}};
     case RuntimeModulationDestination::MathSource1:
     case RuntimeModulationDestination::MathSource2:
+    case RuntimeModulationDestination::MathScale:
+    case RuntimeModulationDestination::MathQuantise:
+    case RuntimeModulationDestination::MathLag:
         return {{RuntimeModulationModuleKind::Math, target}};
     case RuntimeModulationDestination::MultiModLevel:
     case RuntimeModulationDestination::MultiModFrequency:
@@ -2577,24 +2583,18 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         const auto sampleStart = slotDestination (connection.destination, ":26");
         const auto sourceSend = mixerDestination (
             connection.destination, "Source ", 6, 5);
-        const auto filter1Send = mixerDestination (
+        const auto filterSend = mixerDestination (
             connection.destination, "Filter ", 2, 3);
-        const auto filterResonance = slotDestination (
-            connection.destination, ":1", "Filter ");
-        const auto filterDrive = slotDestination (
-            connection.destination, ":2", "Filter ");
-        const auto filterToneLpf = slotDestination (
-            connection.destination, ":9", "Filter ");
-        const auto filterCombDelay = slotDestination (
-            connection.destination, ":3", "Filter ");
-        const auto filterCombMix = slotDestination (
-            connection.destination, ":4", "Filter ");
-        const auto filterCombFeedback = slotDestination (
-            connection.destination, ":5", "Filter ");
-        const auto filterWaveBias = slotDestination (
-            connection.destination, ":6", "Filter ");
-        const auto filterWaveLevel = slotDestination (
-            connection.destination, ":7", "Filter ");
+        std::optional<std::pair<std::size_t, std::size_t>> sharedFilter;
+        constexpr std::array<std::string_view, 10> filterIndexes {
+            ":0", ":1", ":2", ":3", ":4", ":5", ":6", ":7", ":8", ":9"};
+        for (std::size_t index = 0; index < filterIndexes.size(); ++index)
+            if (const auto slot = slotDestination (
+                    connection.destination, filterIndexes[index], "Filter "))
+            {
+                sharedFilter = std::pair {*slot, index};
+                break;
+            }
         const auto sourceFilter = sourceFilterDestination (
             connection.destination, 0);
         const auto sourceFilterResonance = sourceFilterDestination (
@@ -2623,10 +2623,18 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             connection.destination, ":0", "LFO ");
         const auto lfoLevel = slotDestination (
             connection.destination, ":1", "LFO ");
+        const auto lfoFade = slotDestination (
+            connection.destination, ":2", "LFO ");
         const auto mathSource1 = slotDestination (
             connection.destination, ":0", "Math ");
         const auto mathSource2 = slotDestination (
             connection.destination, ":1", "Math ");
+        const auto mathScale = slotDestination (
+            connection.destination, ":2", "Math ");
+        const auto mathQuantise = slotDestination (
+            connection.destination, ":3", "Math ");
+        const auto mathLag = slotDestination (
+            connection.destination, ":4", "Math ");
         const auto envelopeAttack = slotDestination (
             connection.destination, ":0", "Envelope ");
         const auto envelopeRelease = slotDestination (
@@ -2688,8 +2696,8 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                                 : RuntimeModulationDestination::EnvelopeLevel;
             target = selected - 1;
         }
-        else if (routeInput && (lfoFrequency || lfoLevel)
-                 && lfoFrequency.value_or (lfoLevel.value_or (5)) < 5
+        else if (routeInput && (lfoFrequency || lfoLevel || lfoFade)
+                 && lfoFrequency.value_or (lfoLevel.value_or (lfoFade.value_or (5))) < 5
                  && ! (connection.source == "Slide 1:0"
                        && connection.destination == "LFO 1:1"
                        && legacyLfoCoarse))
@@ -2698,18 +2706,24 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             sourceTarget = routeInput->target;
             destination = lfoFrequency
                 ? RuntimeModulationDestination::LfoFrequency
-                : RuntimeModulationDestination::LfoLevel;
-            target = lfoFrequency.value_or (lfoLevel.value_or (0));
+                : lfoLevel ? RuntimeModulationDestination::LfoLevel
+                           : RuntimeModulationDestination::LfoFade;
+            target = lfoFrequency.value_or (lfoLevel.value_or (lfoFade.value_or (0)));
         }
-        else if (routeInput && (mathSource1 || mathSource2)
-                 && mathSource1.value_or (mathSource2.value_or (4)) < 4)
+        else if (routeInput && (mathSource1 || mathSource2 || mathScale || mathQuantise || mathLag)
+                 && mathSource1.value_or (mathSource2.value_or (
+                     mathScale.value_or (mathQuantise.value_or (mathLag.value_or (4))))) < 4)
         {
             source = routeInput->kind;
             sourceTarget = routeInput->target;
             destination = mathSource1
                 ? RuntimeModulationDestination::MathSource1
-                : RuntimeModulationDestination::MathSource2;
-            target = mathSource1.value_or (mathSource2.value_or (0));
+                : mathSource2 ? RuntimeModulationDestination::MathSource2
+                : mathScale ? RuntimeModulationDestination::MathScale
+                : mathQuantise ? RuntimeModulationDestination::MathQuantise
+                               : RuntimeModulationDestination::MathLag;
+            target = mathSource1.value_or (mathSource2.value_or (
+                mathScale.value_or (mathQuantise.value_or (mathLag.value_or (0)))));
         }
         else if (connection.source == "Amp Envelope:0" && output)
         {
@@ -3004,10 +3018,10 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             destination = RuntimeModulationDestination::SourceCoarse;
             target = *targetSource;
         }
-        else if (ampInput && (pulseWidth || symmetry || unison || detune || spread))
+        else if ((ampInput || ampEnvelopeSource) && (pulseWidth || symmetry || unison || detune || spread))
         {
-            source = ampInput->kind;
-            sourceTarget = ampInput->target;
+            source = ampInput ? ampInput->kind : RuntimeModulationSource::AmpEnvelope;
+            sourceTarget = ampInput ? ampInput->target : 0;
             target = pulseWidth.value_or (
                 symmetry.value_or (unison.value_or (detune.value_or (spread.value_or (0)))));
             destination = pulseWidth ? RuntimeModulationDestination::WavetablePulseWidth
@@ -3032,23 +3046,13 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                      || (gestureInput && (sourceFmAmount1 || sourceFmAmount2))
                      || wavetable
                      || connection.destination == "Amp Envelope:4"
-                     || connection.destination == "Filter 1:0"
-                     || connection.destination == "Filter 2:0"
-                     || (filterResonance && *filterResonance == 0)
-                     || (filterDrive && *filterDrive == 0)
-                     || (filterDrive && *filterDrive == 1)
-                     || (filterToneLpf && *filterToneLpf == 0)
-                     || (filterCombDelay && *filterCombDelay == 1)
-                     || (filterCombMix && *filterCombMix == 1)
-                     || (filterCombFeedback && *filterCombFeedback == 1)
-                     || (filterWaveBias && *filterWaveBias == 1)
-                     || (filterWaveLevel && *filterWaveLevel == 1)
+                     || (sharedFilter && sharedFilter->first < 2)
                      || sourceFilter || sourceFilterResonance || sourceFilterDrive
                      || sourceFilterCombDelay || sourceFilterCombMix
                      || sourceFilterCombFeedback || sourceFilterWaveshaperBias
                      || sourceFilterWaveshaperLevel
                      || sourceFilterToneHpf || sourceFilterToneLpf
-                     || sourceSend || (filter1Send && filter1Send->first == 0)))
+                     || sourceSend || filterSend))
         {
             const auto input = ampEnvelopeSource
                 ? IndexedSource {RuntimeModulationSource::AmpEnvelope, 0}
@@ -3059,47 +3063,10 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                 destination = *output;
             else if (connection.destination == "Amp Envelope:4")
                 destination = RuntimeModulationDestination::AmpEnvelopeLevel;
-            else if (connection.destination == "Filter 1:0")
-                destination = RuntimeModulationDestination::Filter1Cutoff;
-            else if (filterResonance && *filterResonance == 0)
-                destination = RuntimeModulationDestination::Filter1Resonance;
-            else if (filterDrive && *filterDrive == 0)
-                destination = RuntimeModulationDestination::Filter1Drive;
-            else if (filterDrive && *filterDrive == 1)
+            else if (sharedFilter)
             {
-                destination = RuntimeModulationDestination::Filter2Drive;
-                target = 1;
-            }
-            else if (filterToneLpf && *filterToneLpf == 0)
-                destination = RuntimeModulationDestination::Filter1ToneLpf;
-            else if (filterCombDelay && *filterCombDelay == 1)
-            {
-                destination =
-                    RuntimeModulationDestination::Filter2CombDelay;
-                target = 1;
-            }
-            else if (filterCombMix && *filterCombMix == 1)
-            {
-                destination = RuntimeModulationDestination::Filter2CombMix;
-                target = 1;
-            }
-            else if (filterCombFeedback && *filterCombFeedback == 1)
-            {
-                destination =
-                    RuntimeModulationDestination::Filter2CombFeedback;
-                target = 1;
-            }
-            else if (filterWaveBias && *filterWaveBias == 1)
-            {
-                destination =
-                    RuntimeModulationDestination::Filter2WaveshaperBias;
-                target = 1;
-            }
-            else if (filterWaveLevel && *filterWaveLevel == 1)
-            {
-                destination =
-                    RuntimeModulationDestination::Filter2WaveshaperLevel;
-                target = 1;
+                destination = sharedFilterDestination (sharedFilter->first, sharedFilter->second);
+                target = sharedFilter->first;
             }
             else if (sourceFilter)
             {
@@ -3155,8 +3122,6 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                     RuntimeModulationDestination::SourceFilterToneLpf;
                 target = *sourceFilterToneLpf;
             }
-            else if (connection.destination == "Filter 2:0")
-                destination = RuntimeModulationDestination::Filter2Cutoff;
             else if (volume)
             {
                 destination = RuntimeModulationDestination::SourceLevel;
@@ -3249,11 +3214,12 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                 target = sourceSend->first;
                 parameter = sourceSend->second;
             }
-            else if (filter1Send)
+            else if (filterSend)
             {
-                destination = RuntimeModulationDestination::Filter1Send;
-                target = 0;
-                parameter = filter1Send->second;
+                destination = filterSend->first == 0 ? RuntimeModulationDestination::Filter1Send
+                                                     : RuntimeModulationDestination::Filter2Send;
+                target = filterSend->first;
+                parameter = filterSend->second;
             }
             else
             {
@@ -3351,7 +3317,8 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             continue;
         }
         if (destination == RuntimeModulationDestination::LfoLevel
-            || destination == RuntimeModulationDestination::LfoFrequency)
+            || destination == RuntimeModulationDestination::LfoFrequency
+            || destination == RuntimeModulationDestination::LfoFade)
         {
             if (target >= lfoCompiled.size()
                 || (! lfoCompiled[target]
@@ -3366,7 +3333,10 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             runtime.noteSources->lfoCompiled[target] = true;
         }
         if (destination == RuntimeModulationDestination::MathSource1
-            || destination == RuntimeModulationDestination::MathSource2)
+            || destination == RuntimeModulationDestination::MathSource2
+            || destination == RuntimeModulationDestination::MathScale
+            || destination == RuntimeModulationDestination::MathQuantise
+            || destination == RuntimeModulationDestination::MathLag)
         {
             if (target >= mathCompiled.size()
                 || (! mathCompiled[target]
@@ -4048,7 +4018,11 @@ float PresetProcessor::modulationSourceValue (
     switch (route.source)
     {
     case RuntimeModulationSource::AmpEnvelope:
-        if (voice == nullptr || route.destination != RuntimeModulationDestination::EffectRoutingFeedback)
+        if (voice == nullptr || (route.destination != RuntimeModulationDestination::EffectRoutingFeedback
+            && route.destination != RuntimeModulationDestination::LfoFade
+            && route.destination != RuntimeModulationDestination::MathScale
+            && route.destination != RuntimeModulationDestination::MathQuantise
+            && route.destination != RuntimeModulationDestination::MathLag))
             return 0.0F;
         for (std::size_t source = 0; source < sources.size(); ++source)
             if (sourceActive (source))
@@ -4125,7 +4099,23 @@ float PresetProcessor::modulationSourceValue (
             const auto raw = config.shape == RuntimeLfo::Shape::Random
                     || config.shape == RuntimeLfo::Shape::SampleHold
                 ? playhead.sample : lfoWave (config.shape, playhead.phase);
-            const auto fade = std::clamp (static_cast<float> (playhead.age / config.fadeSeconds), 0.0F, 1.0F);
+            float fadeOffset = 0.0F;
+            constexpr auto fadeDestination = RuntimeModulationDestination::LfoFade;
+            for (auto position = routeGroups.begin (fadeDestination);
+                 position < routeGroups.end (fadeDestination); ++position)
+            {
+                const auto& input = (*modulationRoutes)[routeGroups.route (position)];
+                if (input.destination != fadeDestination || input.target != target)
+                    continue;
+                bool inputBipolar = false;
+                const auto value = modulationSourceValue (input, nullptr, values, performance, inputBipolar);
+                fadeOffset += inputBipolar ? evaluateBipolarModulationRoute (input.curve, input.weight, value)
+                                           : evaluateModulationRoute (input.curve, input.weight, value);
+            }
+            const auto fadeControl = std::clamp (
+                (config.fadeSeconds - 0.0001F) / 4.9999F + fadeOffset, 0.0F, 1.0F);
+            const auto fade = std::clamp (
+                static_cast<float> (playhead.age / (0.0001F + 4.9999F * fadeControl)), 0.0F, 1.0F);
             return config.level * fade * (bipolar ? 2.0F * raw - 1.0F : raw);
         }
         return target < values.lfos.size() ? values.lfos[target] : 0.0F;
@@ -4292,8 +4282,12 @@ PresetProcessor::modulationFrames (
                 const auto raw = config.shape == RuntimeLfo::Shape::Random
                         || config.shape == RuntimeLfo::Shape::SampleHold
                         ? playhead.sample : lfoWave (config.shape, playhead.phase);
+                const auto fadeBase = (config.fadeSeconds - 0.0001F) / 4.9999F;
+                const auto fadeControl = std::clamp (
+                    fadeBase + routeSum (RuntimeModulationDestination::LfoFade, lane),
+                    0.0F, 1.0F);
                 const auto fade = std::clamp (
-                    static_cast<float> (playhead.age / config.fadeSeconds),
+                    static_cast<float> (playhead.age / (0.0001F + 4.9999F * fadeControl)),
                     0.0F, 1.0F);
                 const auto value = config.bipolar ? 2.0F * raw - 1.0F : raw;
                 const auto level = std::clamp (
@@ -4321,20 +4315,29 @@ PresetProcessor::modulationFrames (
                     config.second + routeSum (
                         RuntimeModulationDestination::MathSource2, lane),
                     0.0F, 1.0F);
+                const auto scale = std::clamp (
+                    config.scale + routeSum (RuntimeModulationDestination::MathScale, lane),
+                    0.0F, 1.0F);
+                const auto quantise = std::clamp (
+                    config.quantise + routeSum (RuntimeModulationDestination::MathQuantise, lane),
+                    0.0F, 1.0F);
+                const auto lag = std::clamp (
+                    config.lag + routeSum (RuntimeModulationDestination::MathLag, lane),
+                    0.0F, 1.0F);
                 float value = 0.0F;
                 switch (config.mode)
                 {
                 case RuntimeMath::Mode::Add:
-                    value = (first + second) * config.scale;
+                    value = (first + second) * scale;
                     break;
                 case RuntimeMath::Mode::Multiply:
-                    value = first * second * config.scale;
+                    value = first * second * scale;
                     break;
                 case RuntimeMath::Mode::Quantise:
                 {
                     const auto steps = std::max (
                         2.0F, std::round (
-                            253.0F * config.quantise + 2.0F));
+                            253.0F * quantise + 2.0F));
                     value = std::round (first * (steps - 1.0F))
                         / (steps - 1.0F);
                     break;
@@ -4349,7 +4352,7 @@ PresetProcessor::modulationFrames (
                 {
                     const auto amount = std::clamp (
                         1.0F - std::exp (-1.0F / std::max (
-                            1.0F, config.lag * static_cast<float> (rate))),
+                            1.0F, lag * static_cast<float> (rate))),
                         0.0F, 1.0F);
                     state.previous += amount * (first - state.previous);
                     value = state.previous;
@@ -4960,7 +4963,7 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
             config.randomiseBipolar = randomiseBipolar;
             config.flipFlopBipolar = flipFlopBipolar;
             config.sourceSendValues = source.sendValues;
-            config.filter1SendValues = preset.filterSendValues[0];
+            config.filterSendValues = preset.filterSendValues;
             config.noteModulationRoutes = modulationRoutes->data();
             config.noteModulationRouteCount = modulationRouteCount;
             config.noteModulationTarget = i;
@@ -5214,19 +5217,11 @@ void PresetProcessor::processBlock (
         std::uint64_t serial = 0;
         int note = 60;
         float cutoffOffset = 0.0F;
-        float resonanceOffset = 0.0F;
-        float driveOffset = 0.0F;
-        float filter2DriveOffset = 0.0F;
-        float toneLowpassOffset = 0.0F;
-        float filter2CombDelayOffset = 0.0F;
-        float filter2CombMixOffset = 0.0F;
-        float filter2CombFeedbackOffset = 0.0F;
-        float filter2WaveshaperBiasOffset = 0.0F;
-        float filter2WaveshaperLevelOffset = 0.0F;
+        std::array<std::array<float, 10>, 2> filterOffsets {};
         std::array<float, 2> cutoffOffsets {};
         std::array<float, 5> left {}, right {};
         std::array<float, 3> gains {};
-        std::array<float, 3> filter1SendOffsets {};
+        std::array<std::array<float, 3>, 2> filterSendOffsets {};
     };
     const auto effectValue = [this, &performance, &globalMacroOffsets] (
         const RuntimeModulationDestination destination,
@@ -5637,23 +5632,10 @@ void PresetProcessor::processBlock (
                 mix.serial = input.serial;
                 mix.note = input.note;
                 mix.cutoffOffset = input.cutoffOffset;
-                mix.resonanceOffset = input.resonanceOffset;
-                mix.driveOffset = input.driveOffset;
-                mix.filter2DriveOffset = input.filter2DriveOffset;
-                mix.toneLowpassOffset = input.toneLowpassOffset;
-                mix.filter2CombDelayOffset =
-                    input.filter2CombDelayOffset;
-                mix.filter2CombMixOffset =
-                    input.filter2CombMixOffset;
-                mix.filter2CombFeedbackOffset =
-                    input.filter2CombFeedbackOffset;
-                mix.filter2WaveshaperBiasOffset =
-                    input.filter2WaveshaperBiasOffset;
-                mix.filter2WaveshaperLevelOffset =
-                    input.filter2WaveshaperLevelOffset;
+                mix.filterOffsets = input.filterOffsets;
                 mix.cutoffOffsets = input.cutoffOffsets;
                 mix.gains = input.outputGains;
-                mix.filter1SendOffsets = input.filter1SendOffsets;
+                mix.filterSendOffsets = input.filterSendOffsets;
                 for (std::size_t bus = 0; bus < mix.left.size(); ++bus)
                 {
                     const auto gain = input.sourceSendOffsets[bus] == 0.0F
@@ -5717,26 +5699,16 @@ void PresetProcessor::processBlock (
                     if (filterVoiceSerials[voice] != mix.serial)
                         lane->startNote (mix.note);
                     lane->modulateCutoff (mix.cutoffOffsets[filter]);
-                    if (filter == 0)
-                    {
-                        lane->modulateResonance (mix.resonanceOffset);
-                        lane->modulateDrive (mix.driveOffset);
-                        lane->modulateToneLowpass (mix.toneLowpassOffset);
-                    }
-                    else if (filter == 1)
-                    {
-                        lane->modulateDrive (mix.filter2DriveOffset);
-                        lane->modulateCombDelay (
-                            mix.filter2CombDelayOffset);
-                        lane->modulateCombMix (
-                            mix.filter2CombMixOffset);
-                        lane->modulateCombFeedback (
-                            mix.filter2CombFeedbackOffset);
-                        lane->modulateWaveshaperBias (
-                            mix.filter2WaveshaperBiasOffset);
-                        lane->modulateWaveshaperLevel (
-                            mix.filter2WaveshaperLevelOffset);
-                    }
+                    const auto& offsets = mix.filterOffsets[filter];
+                    lane->modulateResonance (offsets[1]);
+                    lane->modulateDrive (offsets[2]);
+                    lane->modulateCombDelay (offsets[3]);
+                    lane->modulateCombMix (offsets[4]);
+                    lane->modulateCombFeedback (offsets[5]);
+                    lane->modulateWaveshaperBias (offsets[6]);
+                    lane->modulateWaveshaperLevel (offsets[7]);
+                    lane->modulateToneHighpass (offsets[8]);
+                    lane->modulateToneLowpass (offsets[9]);
                     lane->processBlock (&mix.left[filter], &mix.right[filter], 1);
                 }
             }
@@ -5765,10 +5737,10 @@ void PresetProcessor::processBlock (
             {
                 for (std::size_t filter = 0; filter < outputs; ++filter)
                 {
-                    const auto gain = filter == 0 && mix.filter1SendOffsets[bus] != 0.0F
+                    const auto gain = mix.filterSendOffsets[filter][bus] != 0.0F
                         ? mixerGain (std::clamp (
                             filterSendValues[filter][bus]
-                                + mix.filter1SendOffsets[bus],
+                                + mix.filterSendOffsets[filter][bus],
                             0.0F, 1.0F))
                         : filterSends[filter][bus];
                     mix.left[outputStart + bus] += mix.left[filter] * gain;

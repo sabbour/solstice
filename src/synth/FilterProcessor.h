@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <optional>
 
 namespace solstice::synth
 {
@@ -26,6 +27,8 @@ struct FilterConfig
     double combFeedback = 0.0;
     double waveshaperBias = 0.0;
     double waveshaperLevel = 1.0;
+    // The runtime supplies the normalized preset control alongside its converted base gain.
+    std::optional<double> normalizedWaveshaperLevel;
     bool toneEnabled = false;
     bool tonePost = false;
     double toneHighpassHz = 10.0;

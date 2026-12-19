@@ -301,6 +301,26 @@ TEST_CASE("Wavefolder Drive follows the measured gain before the first fold")
     CHECK(gain() / initial == doctest::Approx (3.148).epsilon (0.01));
 }
 
+TEST_CASE("a normalized waveshaper level moves from its stored gain and restores it at zero")
+{
+    auto config = enabled (FilterType::Wavefolder);
+    config.waveshaperLevel = 0.33387048;
+    config.normalizedWaveshaperLevel = 0.5;
+    const auto render = [&] (const float offset)
+    {
+        FilterProcessor filter (config, sampleRate);
+        std::array<float, 128> left {}, right {};
+        left.fill (0.1F);
+        filter.modulateWaveshaperLevel (offset);
+        filter.processBlock (left.data(), right.data(), left.size());
+        return left.back();
+    };
+    const auto base = render (0.0F);
+    CHECK(base > 0.0F);
+    CHECK(render (0.5F) > 2.0F * base);
+    CHECK(render (-0.5F) == 0.0F);
+}
+
 TEST_CASE("tone removes lows and highs and POST removes harmonics made by the shaper")
 {
     auto config = enabled (FilterType::Wavefolder);
