@@ -28,6 +28,8 @@ The [MPE gesture connections](EDITOR_UI.md#connect-an-mpe-gesture) and [transfer
 
 [MPE piano](MPE_PIANO.md) describes how you play the five ROLI gestures on the Keytracking piano and on the Seaboard Block page. It also describes how both surfaces show the gestures from your MIDI instrument.
 
+[Quarter-tone mode](QUARTER_TONE.md) describes how to play the notes between piano keys in standalone Solstice and Solstice VST3.
+
 [Preset editing](PRESET_EDITING.md) describes how you create, open, edit, and save Equator2 presets. It owns the editing boundary that keeps the rest of each file intact.
 
 [Preset library](PRESET_LIBRARY.md) describes how you find and play the Equator2 factory presets and your own presets. It owns the save folder and the **Save As** rules for older presets.
@@ -76,6 +78,7 @@ The phase issues track delivery. Each feature specification contains its accepta
 | Note and Multi-mod sources | [#286](https://github.com/sabbour/solstice/issues/286) | [Designs for #290 to #293](MODULATION_SOURCES.md#delivery) | Live modulation from active routes in older and current presets. |
 | Solstice VST3 | [#237](https://github.com/sabbour/solstice/issues/237) | [Solstice VST3](../design/solstice-vst3.md) | A DAW instrument that uses the same original processor and local assets. |
 | Full plug-in editor | [#262](https://github.com/sabbour/solstice/issues/262) | [Solstice VST3](../design/solstice-vst3.md#share-one-editor) | The standalone editor, preset browser, and file commands in the Solstice VST3. |
+| Quarter-tone mode (0.3.0) | Pending | [Quarter-tone mode](../design/quarter-tone.md) | Play quarter tones without changing MIDI note numbers or MPE Glide. |
 
 ## Where decisions live
 
