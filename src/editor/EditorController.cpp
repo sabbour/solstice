@@ -1,4 +1,5 @@
 #include "EditorController.h"
+#include "PerformanceSettings.h"
 
 #include "EditorView.h"
 #include "LiveCurveMarkers.h"
@@ -127,6 +128,34 @@ void EditorController::attach(EditorView& view)
         [this](const ui::PianoGestureAction& action) { static_cast<void>(engine_.pianoGesture(action)); });
     view.seaboard().setPianoCallback(
         [this](const ui::PianoGestureAction& action) { static_cast<void>(engine_.pianoGesture(action)); });
+    // The PERFORM view and the SEABOARD instrument share the SEABOARD tab. The switch on each view moves to the other.
+    view.seaboard().setPerformCallback([this] { showPerform(); });
+    view.perform().setPianoCallback(
+        [this](const ui::PianoGestureAction& action) { static_cast<void>(engine_.pianoGesture(action)); });
+    view.perform().setActionCallback(
+        [this, &view](const ui::PerformancePanelAction& action)
+        {
+            if (const auto* change = std::get_if<ui::PerformanceSettingsChange>(&action))
+            {
+                const auto result = engine_.setPerformanceConfig(editor::performanceConfig(change->settings));
+                if (!result.ok())
+                {
+                    showMessage(result.error);
+                    refresh();
+                }
+            }
+            else if (const auto* macro = std::get_if<ui::MacroAction>(&action))
+            {
+                const auto result = wiring_.macro(*macro);
+                if (!result.ok())
+                    showMessage(result.error);
+                view.workspace().setLiveMacros(engine_.liveMacros());
+            }
+            else
+            {
+                showPage(ui::EditorTab::Seaboard);
+            }
+        });
     // Each window reads the system animation setting once. The page keeps it across model updates.
     auto seaboard = view.seaboard().model();
     seaboard.reducedMotion = solstice::win::reducedMotion();
@@ -179,6 +208,8 @@ void EditorController::detach() noexcept
         return;
     // The top bar registration set the status callback with references to the parts.
     engine_.setStatusCallback({});
+    attachment_->view.perform().setActionCallback({});
+    attachment_->view.seaboard().setPerformCallback({});
     *attachment_->alive = false;
     attachment_.reset();
 }
@@ -197,6 +228,7 @@ void EditorController::showPage(const ui::EditorTab tab)
     auto& view = attachment_->view;
     auto& shell = view.shell();
     page_ = tab;
+    performShown_ = false;
     shell.setSelectedTab(tab);
     shell.setNavigationVisible(true);
     juce::Component* page = &view.synth();
@@ -247,6 +279,17 @@ void EditorController::showPage(const ui::EditorTab tab)
     }
 }
 
+void EditorController::showPerform()
+{
+    if (attachment_ == nullptr)
+        return;
+    showPage(ui::EditorTab::Seaboard);
+    auto& view = attachment_->view;
+    performShown_ = true;
+    view.shell().setPage(&view.perform(), "PERFORM", nullptr);
+    view.perform().viewSwitch().grabKeyboardFocus();
+}
+
 void EditorController::refresh()
 {
     if (attachment_ == nullptr)
@@ -273,6 +316,7 @@ void EditorController::refresh()
                                           pianoStatus.isNotEmpty() ? pianoStatus : juce::String("The VST3 host is not ready."),
                                           "Wait for VST3 Ready, or use Select VST3." });
     view.seaboard().setModel(std::move(seaboard));
+    view.perform().setModel(performanceModel(engine_.performanceConfig(), live, pianoReady, pianoStatus));
     view.routing().setModel({ state_.values, true });
     view.effects().setModel({ state_.values, true, session_.editable() });
     view.global().setModel({ state_.values, true });
@@ -378,13 +422,18 @@ void EditorController::timerCallback()
     auto feedback = pianoFeedback_.map(engineFeedback, engine_.pitchBendRange());
     view.browser().setPianoFeedback(feedback);
     view.seaboard().setPianoFeedback(feedback);
+    view.perform().setPianoFeedback(feedback);
     view.workspace().setPianoFeedback(std::move(feedback));
     const auto markers = expressionMarkers(engineFeedback, wiring_.structureChoices());
     view.workspace().setExpressionMarkers(markers);
     if (attachment_->parts.showCurveMarkers)
         attachment_->parts.showCurveMarkers(markers);
     if (view.shell().hostStatus().state == ui::HostState::Ready)
-        view.workspace().setLiveMacros(engine_.liveMacros());
+    {
+        const auto live = engine_.liveMacros();
+        view.workspace().setLiveMacros(live);
+        view.perform().setLiveMacros(live);
+    }
     // Only the SYNTH page draws the live output. Another page clears it, so SYNTH never shows an old trace.
     if (view.shell().selectedTab() == ui::EditorTab::Synth)
     {

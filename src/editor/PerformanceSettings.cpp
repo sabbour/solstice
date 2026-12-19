@@ -1,0 +1,109 @@
+#include "PerformanceSettings.h"
+
+namespace solstice::editor
+{
+namespace
+{
+ui::PerformanceLayerSettings layerSettings(const synth::ArpLayer& layer)
+{
+    return { layer.hits, layer.offset, layer.rate, layer.fineSubdivision, static_cast<int>(layer.feel), layer.octaves,
+             static_cast<int>(layer.order), layer.gate };
+}
+
+synth::ArpLayer arpLayer(const ui::PerformanceLayerSettings& layer)
+{
+    synth::ArpLayer result;
+    result.hits = layer.hits;
+    result.offset = layer.offset;
+    result.rate = layer.rate;
+    result.fineSubdivision = layer.fineSubdivision;
+    result.feel = static_cast<synth::ArpFeel>(layer.feel);
+    result.octaves = layer.octaves;
+    result.order = static_cast<synth::ArpOrder>(layer.order);
+    result.gate = layer.gate;
+    return result;
+}
+} // namespace
+
+ui::PerformanceSettings performanceSettings(const synth::PerformanceConfig& config)
+{
+    ui::PerformanceSettings result;
+    const auto& chords = config.chords;
+    result.chords = chords.enabled;
+    result.root = chords.root;
+    result.scale = chords.scale == synth::PerformanceScale::Major ? 0 : 1;
+    for (std::size_t index = 0; index < chords.shapes.size(); ++index)
+        result.shapes[index] = static_cast<int>(chords.shapes[index]);
+    result.bass = chords.bass;
+    result.invert = chords.invert;
+    result.strum = chords.strum;
+    result.subdivision = chords.subdivision;
+
+    result.arpeggiator = config.arpeggiator;
+    result.patternId = config.patternId;
+    for (std::size_t index = 0; index < config.layers.size(); ++index)
+        result.layers[index] = layerSettings(config.layers[index]);
+    result.swing = config.swing;
+    result.hold = config.hold;
+    result.sync = config.sync;
+    result.freeBeatMs = config.freeBeatMs;
+
+    result.effects = config.audioEffects;
+    for (std::size_t index = 0; index < config.pads.size(); ++index)
+    {
+        const auto& pad = config.pads[index];
+        result.pads[index] = { pad.effect != synth::PerformanceEffect::None, pad.x, pad.y, pad.hold, pad.contact };
+    }
+    return result;
+}
+
+synth::PerformanceConfig performanceConfig(const ui::PerformanceSettings& settings)
+{
+    synth::PerformanceConfig result;
+    auto& chords = result.chords;
+    chords.enabled = settings.chords;
+    chords.root = settings.root;
+    // Only Major and Minor have native interval tables. The view does not offer the other scales.
+    chords.scale = settings.scale == 0 ? synth::PerformanceScale::Major : synth::PerformanceScale::Minor;
+    for (std::size_t index = 0; index < chords.shapes.size(); ++index)
+        chords.shapes[index] = static_cast<synth::ChordShape>(settings.shapes[index]);
+    chords.bass = settings.bass;
+    chords.invert = settings.invert;
+    chords.strum = settings.strum;
+    chords.subdivision = settings.subdivision;
+
+    result.arpeggiator = settings.arpeggiator;
+    result.patternId = settings.patternId;
+    for (std::size_t index = 0; index < result.layers.size(); ++index)
+        result.layers[index] = arpLayer(settings.layers[index]);
+    result.swing = settings.swing;
+    result.hold = settings.hold;
+    result.sync = settings.sync;
+    result.freeBeatMs = settings.freeBeatMs;
+
+    result.audioEffects = settings.effects;
+    for (std::size_t index = 0; index < result.pads.size(); ++index)
+    {
+        const auto& pad = settings.pads[index];
+        result.pads[index] = { pad.assigned ? synth::performancePadEffects[index] : synth::PerformanceEffect::None,
+                               pad.x, pad.y, pad.hold, pad.contact };
+    }
+    return result;
+}
+
+ui::PerformancePanelModel performanceModel(const synth::PerformanceConfig& config,
+                                           const ui::LiveMacros& live,
+                                           bool pianoEnabled,
+                                           const juce::String& pianoStatus)
+{
+    ui::PerformancePanelModel model;
+    model.settings = performanceSettings(config);
+    model.patternLayers = performanceSettings(synth::PerformanceConfig {}).layers;
+    model.playableScales[0] = true;
+    model.playableScales[1] = true;
+    model.live = live;
+    model.pianoEnabled = pianoEnabled;
+    model.pianoStatus = pianoStatus;
+    return model;
+}
+} // namespace solstice::editor

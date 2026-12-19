@@ -630,6 +630,11 @@ inline constexpr Bounds surface { 130, 189, 1200, 588 };
 inline constexpr Bounds octaveDown { 102, 205, 24, 24 };
 inline constexpr Bounds octaveUp { 1334, 205, 24, 24 };
 inline constexpr Bounds presets { 562, 121, 336, size::compactControlHeight };
+/**
+ * The Seaboard and Perform switch. The SEABOARD page and the PERFORM view put it at the same place, so one click
+ * moves between the instrument and its performance settings. It is the temporary link between the two views.
+ */
+inline constexpr Bounds viewSwitch { 12, 42, 192, 44 };
 } // namespace canvas::seaboard
 
 /**

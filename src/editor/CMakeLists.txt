@@ -9,6 +9,7 @@ add_library(solstice_editor STATIC
     PresetCollections.cpp
     PresetDocumentModel.cpp
     PresetHistory.cpp
+    PerformanceSettings.cpp
     PresetLibrary.cpp
     PresetSave.cpp
     PresetSession.cpp
