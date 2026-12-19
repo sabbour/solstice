@@ -1,4 +1,40 @@
-# Native preset compatibility on 2026-12-18
+# Native preset compatibility
+
+## Equator 1 audit on 2026-12-19
+
+The current-main native audit scanned all 2,434 installed paths at `10579cb0972133fe58366ea0d1a6723fa9b6aefe`. The 675-path Equator 1 manifest has SHA-256 `dabc292f3031e9f6733c3bdb4fff8e9e83e2dfd685955a9e34f169fa5a82cc1c`.
+
+The Equator 1 subset passes 217 paths and fails 458 paths. The 1,759 Equator2 paths still pass. The full audit passes 1,976 paths and fails 458 paths.
+
+| Equator 1 version | Files | Pass | Fail | Unsupported |
+|---|---:|---:|---:|---:|
+| `1.9.0` | 206 | 56 | 150 | 0 |
+| `1.9.1` | 2 | 0 | 2 | 0 |
+| `1.9.3` | 136 | 48 | 88 | 0 |
+| `1.9.4` | 106 | 54 | 52 | 0 |
+| `1.9.6` | 68 | 16 | 52 | 0 |
+| `1.9.7` | 48 | 12 | 36 | 0 |
+| `1.10.2` | 2 | 0 | 2 | 0 |
+| `1.11.0` | 11 | 4 | 7 | 0 |
+| `1.12.1` | 96 | 27 | 69 | 0 |
+| **All** | **675** | **217** | **458** | **0** |
+
+The first-error report ranks the remaining paths as follows:
+
+| First error | Paths |
+|---|---:|
+| Live Macro route to `FM Depth A:0` | 107 |
+| Live Macro route to `FM Depth B:0` | 79 |
+| Keytracking-to-filter modulation | 49 |
+| Missing named wavetable | 46 |
+| Keytracking-to-oscillator-level modulation | 33 |
+| Invalid expression-curve coordinate | 24 |
+
+The next isolated candidate is **8-Bit Octaves**, format `1.9.3`, route 79, `Macro:2` to `FM Depth A:0`. This path is the first instance in the largest first-error group.
+
+The 2026-12-18 evidence records eight Equator 1 passes as an aggregate count. Its per-path report is not in the repository or this local audit tree. The eight identities cannot be recovered from the retained evidence.
+
+## Baseline on 2026-12-18
 
 The [local audit](../../../CONTRIBUTING.md#local-preset-compatibility) scanned all 2,434 installed paths from the #286 worktree based on `9513329e`. It upgraded older formats in memory, checked no-edit bytes, resolved active assets, and rendered 96,000 stereo frames.
 
