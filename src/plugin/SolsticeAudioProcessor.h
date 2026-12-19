@@ -154,6 +154,8 @@ public:
         PluginMidiEvent* out, std::size_t capacity, bool& overflow) noexcept;
     /** Message thread. Copies the latest output. Returns false before the first block. */
     bool readOutput (synth::LiveOutputSnapshot& out) noexcept;
+    /** Any thread. Returns what the native note tools played in the latest block. It cannot fail. */
+    [[nodiscard]] synth::PerformanceActivity performanceActivity() const noexcept;
     /** Message thread. Stops all voices at the next block. It cannot fail. */
     void stopNotes() noexcept;
     /**

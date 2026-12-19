@@ -1128,4 +1128,33 @@ void MidiTransformer::frameImpl (std::uint64_t frameNumber, Emit emit) noexcept
             advance (stream, layer, emit);
         }
 }
+
+void MidiTransformer::activity (PerformanceActivity& out) const noexcept
+{
+    out = {};
+    if (! active())
+        return;
+    for (std::size_t layer = 0; layer < out.steps.size(); ++layer)
+    {
+        const Clock* newest = nullptr;
+        for (const auto& stream : clocks)
+            if (stream[layer].running && (newest == nullptr || stream[layer].start > newest->start))
+                newest = &stream[layer];
+        if (newest != nullptr && config.layers[layer].hits > 0)
+            out.steps[layer] = static_cast<int> (newest->step % 24);
+    }
+    const auto mark = [&out] (int pitch) {
+        if (pitch >= 0 && pitch < 128)
+            out.notes[static_cast<std::size_t> (pitch / 64)] |= std::uint64_t {1} << (pitch % 64);
+    };
+    // The Arpeggiator sounds its step on the clock. Smart Chords alone sounds its tones directly.
+    for (const auto& stream : clocks)
+        for (const auto& clock : stream)
+            if (clock.running && clock.gate)
+                mark (clock.pitch);
+    if (! config.arpeggiator)
+        for (const auto& tone : tones)
+            if (tone.active && ! tone.pending)
+                mark (tone.pitch);
+}
 } // namespace solstice::synth

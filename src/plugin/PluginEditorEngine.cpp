@@ -414,6 +414,11 @@ editor::EngineFeedback PluginEditorEngine::feedback() const
     return result;
 }
 
+synth::PerformanceActivity PluginEditorEngine::performanceActivity() const
+{
+    return processor_.performanceActivity();
+}
+
 synth::LiveOutputSnapshot PluginEditorEngine::output() const
 {
     processor_.readOutput (*output_);

@@ -66,11 +66,15 @@ public:
                 {
                     const auto count = owner.readLocal (owner.localBlock.data(), owner.localBlock.size());
                     engine->processBlockWithLocal (buffer, midi, owner.localBlock.data(), count);
+                    synth::PerformanceActivity activity;
+                    engine->performanceActivity (activity);
+                    owner.activity.publish (activity);
                 }
                 else
                 {
                     (void) owner.readLocal (owner.localBlock.data(), owner.localBlock.size());
                     engine->processBlock (buffer, midi);
+                    owner.activity.publish ({});
                 }
             }
             else
@@ -175,6 +179,7 @@ public:
     std::atomic<std::uint64_t> midiReplays {0};
     std::atomic<float> outputPeak {0.0F};
     LiveOutputCapture output;
+    synth::PerformanceActivityBuffer activity;
     std::uint64_t replayAfterBlock = 0;
     std::uint64_t replayGeneration = 0;
     bool configurationQueued = false;
@@ -760,6 +765,11 @@ HostMidiFeedbackSnapshot LiveAudio::feedback() const
 float LiveAudio::lastOutputPeak() const noexcept
 {
     return impl->outputPeak.load(std::memory_order_acquire);
+}
+
+synth::PerformanceActivity LiveAudio::performanceActivity() const
+{
+    return impl->activity.read();
 }
 
 std::optional<LiveOutputSnapshot> LiveAudio::outputSnapshot()

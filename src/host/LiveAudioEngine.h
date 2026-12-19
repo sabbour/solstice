@@ -57,6 +57,8 @@ public:
 
     /** Control thread. Stores the native MIDI layout. Foreign engines ignore it. */
     virtual void setMidiLayout (const synth::MidiChannelLayout& layout) noexcept;
+    /** Audio thread, after a block. Copies what the native note tools play. A foreign engine reports nothing. */
+    virtual void performanceActivity (synth::PerformanceActivity& out) const noexcept { out = {}; }
     /** Any thread. Returns true when the engine owns local MIDI separately. */
     virtual bool nativeMidi() const noexcept { return false; }
     /**

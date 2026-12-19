@@ -652,6 +652,13 @@ public:
         const auto localCount = collectLocalMidi (
             midi, local.data(), local.size());
         renderBlock (buffer, midi, parameters, local.data(), localCount, tempoBpm);
+        synth::PerformanceActivity played;
+        // The audio thread reads the engine through the same atomic pointer as renderBlock. The message thread owns
+        // and frees the unique_ptr.
+        if (auto* engine = activePointer.load (std::memory_order_acquire);
+            engine != nullptr && engine->processor != nullptr)
+            engine->processor->performanceActivity (played);
+        activity.publish (played);
         if (hostRate != captureRate_)
         {
             captureRate_ = hostRate;
@@ -1092,6 +1099,7 @@ public:
     std::atomic<bool> mergedDawBeforeLocalAtEqualOffset_ {false};
     synth::LiveOutputCapture capture;
     synth::PerformanceConfigBuffer performanceConfig;
+    synth::PerformanceActivityBuffer activity;
     double captureRate_ = 0.0;
     std::atomic<std::uint64_t> restoreCount {0};
     std::unique_ptr<PreparedPreset> active;
@@ -1291,6 +1299,11 @@ std::size_t SolsticeAudioProcessor::readPlayedMidi (
     copy (scope.startIndex1, scope.blockSize1);
     copy (scope.startIndex2, scope.blockSize2);
     return count;
+}
+
+synth::PerformanceActivity SolsticeAudioProcessor::performanceActivity() const noexcept
+{
+    return impl_->activity.read();
 }
 
 bool SolsticeAudioProcessor::readOutput (

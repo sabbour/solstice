@@ -164,6 +164,12 @@ PerformanceFixture::PerformanceFixture(PerformanceView view) : strip_(std::make_
     {
         perform_.setPianoFeedback({ heldNote(45), heldNote(57), heldNote(64) });
     }
+    // A fixed engine report: the key A3 is held, Layer 1 is on step 6, and the step sounds E4. Single adds Layer 2.
+    ui::PerformancePlayback playback;
+    playback.steps = { 6, view == PerformanceView::Single ? 9 : -1, -1 };
+    playback.generated.set(64);
+    playback.held = { 57 };
+    perform_.setPlayback(playback);
     shell_.setPage(&perform_, "PERFORM", nullptr);
 }
 

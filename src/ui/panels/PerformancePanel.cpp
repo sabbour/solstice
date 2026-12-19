@@ -3,6 +3,7 @@
 #include "components/Announcement.h"
 #include "theme/SolsticeTheme.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace solstice::ui
@@ -194,6 +195,14 @@ public:
         return performanceLayerAnnouncement(settings_, selected_);
     }
 
+    void setSteps(const std::array<int, performanceLayerCount>& steps)
+    {
+        if (steps == steps_)
+            return;
+        steps_ = steps;
+        repaint();
+    }
+
     void paint(juce::Graphics& graphics) override
     {
         const auto area = getLocalBounds().toFloat();
@@ -233,6 +242,19 @@ public:
                 graphics.setColour(colour(selected ? tokens::colour::primaryInk : tokens::colour::secondaryInk));
                 graphics.fillEllipse(juce::Rectangle<float>(diameter, diameter).withCentre(point));
             }
+
+            // The engine step of this layer gets an outline, so the step does not rely on color. It moves only when
+            // the engine reports a new step, so reduced motion needs no other form.
+            const auto step = steps_[static_cast<std::size_t>(layer)];
+            if (step >= 0)
+            {
+                const auto point = centre.getPointOnCircumference(radius, angleFor(step));
+                const auto ring = (selected ? tokens::size::graphNodeDiameter : tokens::size::graphNodeDiameter * 0.5f)
+                                + tokens::size::focusRingOffset * 2.0f;
+                graphics.setColour(colour(selected ? tokens::colour::primaryInk : tokens::colour::secondaryInk));
+                graphics.drawEllipse(juce::Rectangle<float>(ring, ring).withCentre(point),
+                                     selected ? tokens::size::indicatorWidth : tokens::size::hairline);
+            }
         }
 
         const auto& shown = layers_[static_cast<std::size_t>(selected_)];
@@ -253,6 +275,7 @@ public:
 private:
     PerformanceSettings settings_;
     std::array<PerformanceLayerSettings, performanceLayerCount> layers_ {};
+    std::array<int, performanceLayerCount> steps_ { -1, -1, -1 };
     int selected_ { 0 };
 };
 
@@ -679,6 +702,27 @@ void PerformancePanel::setPianoFeedback(std::vector<PianoNoteFeedback> feedback)
     parts_->piano.setFeedback(std::move(feedback));
 }
 
+bool operator==(const PerformancePlayback& a, const PerformancePlayback& b) noexcept
+{
+    return a.steps == b.steps && a.generated == b.generated && a.held == b.held;
+}
+
+void PerformancePanel::setPlayback(const PerformancePlayback& playback)
+{
+    if (playback == playback_)
+        return;
+    playback_ = playback;
+    parts_->ring.setSteps(playback_.steps);
+    // Only the piano model depends on the report. update() builds the same highlights when another value changes.
+    auto piano = parts_->piano.model();
+    piano.highlightedNotes.clear();
+    for (int note = 0; note < 128; ++note)
+        if (playback_.generated.test(static_cast<std::size_t>(note)))
+            piano.highlightedNotes.push_back(note);
+    parts_->piano.setModel(std::move(piano));
+    repaint();
+}
+
 void PerformancePanel::selectLayer(int layer)
 {
     selectedLayer_ = juce::jlimit(0, performanceLayerCount - 1, layer);
@@ -722,6 +766,7 @@ IconButton& PerformancePanel::effectArrow(int row) noexcept { return parts_->arr
 Toggle& PerformancePanel::effectHold(int row) noexcept { return parts_->holds[static_cast<std::size_t>(juce::jlimit(0, 3, row))]; }
 VerticalSlider& PerformancePanel::shape(int degree) noexcept { return parts_->shapes[static_cast<std::size_t>(juce::jlimit(0, 6, degree))]; }
 juce::Component& PerformancePanel::ring() noexcept { return parts_->ring; }
+std::vector<int> PerformancePanel::pianoHighlights() const { return parts_->piano.model().highlightedNotes; }
 
 Toggle& PerformancePanel::power(int module) noexcept
 {
@@ -895,6 +940,10 @@ void PerformancePanel::update()
     piano.label = "Piano";
     piano.enabled = model_.pianoEnabled;
     piano.statusCaption = model_.pianoStatus;
+    // The piano marks the notes that the engine generates, so a strum or a step lights its note when it sounds.
+    for (int note = 0; note < 128; ++note)
+        if (playback_.generated.test(static_cast<std::size_t>(note)))
+            piano.highlightedNotes.push_back(note);
     p.piano.setModel(piano);
 }
 
@@ -906,13 +955,42 @@ void PerformancePanel::paint(juce::Graphics& graphics)
 void PerformancePanel::paintOverChildren(juce::Graphics& graphics)
 {
     auto& p = *parts_;
-    // The collapsed Arpeggiator keeps its pattern name in the title row.
+    // The collapsed Arpeggiator keeps its pattern name in the title row, and a status dot while the engine plays it.
     if (collapsed_)
     {
         auto area = p.arp.headerArea().translated(p.arp.getX(), p.arp.getY());
         area.removeFromLeft(static_cast<int>(std::ceil(textWidth("ARPEGGIATOR", tokens::type::sectionTitle))) + tokens::space::xl);
         area.removeFromRight(ModuleTile::powerWidth() + tokens::space::sm + tokens::editor::headerButton + tokens::space::xl);
-        drawText(graphics, p.pattern.shownText(), area, tokens::type::controlValue);
+        const auto name = p.pattern.shownText();
+        drawText(graphics, name, area.removeFromLeft(static_cast<int>(std::ceil(textWidth(name, tokens::type::controlValue)))),
+                 tokens::type::controlValue);
+        const auto playing = std::any_of(playback_.steps.begin(), playback_.steps.end(), [](int step) { return step >= 0; });
+        if (playing)
+        {
+            area.removeFromLeft(tokens::space::xl);
+            drawStatusDot(graphics, area.removeFromLeft(tokens::space::md).toFloat().getCentre(), StatusTone::Success);
+            area.removeFromLeft(tokens::space::xs);
+            drawText(graphics, "Playing", area, tokens::type::status);
+        }
+    }
+
+    // A held key marks its scale degree under the fader label. The mark follows the key, not the generated tones.
+    if (model_.settings.chords)
+    {
+        const auto& steps = scaleSteps[static_cast<std::size_t>(juce::jlimit(0, 1, model_.settings.scale))];
+        for (int degree = 0; degree < degreeCount; ++degree)
+        {
+            const auto pitch = (model_.settings.root + steps[static_cast<std::size_t>(degree)]) % 12;
+            const auto held = std::any_of(playback_.held.begin(), playback_.held.end(), [pitch](int note) { return note % 12 == pitch; });
+            if (!held)
+                continue;
+            const auto fader = p.shapes[static_cast<std::size_t>(degree)].getBounds().translated(p.chords.getX(), p.chords.getY());
+            const auto mark = juce::Rectangle<float>(static_cast<float>(fader.getCentreX()) - tokens::space::md,
+                                                     static_cast<float>(fader.getBottom() + tokens::space::xs),
+                                                     tokens::space::md * 2.0f, tokens::size::indicatorWidth);
+            graphics.setColour(colour(tokens::colour::primaryInk));
+            graphics.fillRoundedRectangle(mark, tokens::size::indicatorWidth * 0.5f);
+        }
     }
 
     // In Single, a line joins the selected row to the large pad.

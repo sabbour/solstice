@@ -44,7 +44,24 @@ The ring draws all three layers at once. Layer 1 is the outer ring. The selected
 
 AUDIO EFFECTS puts the pads at the left and the four rows at the right. Each row selects its native preset or `Off`, and each has its own Hold, for example `Reverb Hold`. In Multi, four pads form a square. In Single, one large pad shows the axis names of the selected row, and a line joins the row to the pad. A drag sets the contact and the position. Release ends the contact, and the effect stops unless its Hold is on. The large pad uses the `fill` field of `XyPadModel`. Other pads keep their token size, so no other snapshot changes.
 
-Two parts of the reference stay open. The engine does not yet send the playing position of each layer to the editor, so the ring shows the pattern without a playhead, and the collapsed Arpeggiator shows its pattern name without an activity light. A bounded position snapshot from `MidiTransformer` through both engines adds them. The Studio Player replay comparison still reports its audio mismatch separately, in the [scalar evidence](../../test-data/equator2-2.0.11/evidence/performance-slice4.json).
+One part of the reference stays open. The Studio Player replay comparison still reports its audio mismatch separately, in the [scalar evidence](../../test-data/equator2-2.0.11/evidence/performance-slice4.json).
+
+### Show what the engine plays
+
+The view shows only what the engine reports. `MidiTransformer::activity` copies, on the audio thread and without allocation, the step 0 to 23 of the newest running clock of each layer and a 128-bit mask of the pitches that the note tools sound now. The Arpeggiator reports its clock note. Smart Chords alone reports its struck tones, so a strummed tone appears only when it sounds. Each owner publishes this value after each block into a `PerformanceActivityBuffer` of three atomic words: `LiveAudio` in the desktop app and the processor in the VST3. `EditorEngine::performanceActivity` reads it on the message thread, and the 30 Hz editor timer sends it to the view as a `PerformancePlayback`. The view keeps no clock. The ring outlines the reported step on each running layer, the piano marks the generated pitches, a short bar under a degree fader marks a held key in that degree, and the collapsed Arpeggiator shows `Playing` while a layer reports a step. Each change is a jump to the new report, with no fade, so reduced motion needs no other form. These marks use ink and shape, not hue. A missing report shows nothing, because the UI does not guess a step.
+
+The reference shows the same kinds of feedback. The table records one observation pass of ROLI Studio Player 1.4.1 through Computer Use. The test used A Major, Basic Triplets, Up Down, Hold on, Add Bass on, and a single tap on key B. The captures stay local. The column on the right separates what was seen from what this pass could not show.
+
+| Case | Observed in Studio Player | Not established by this pass |
+| --- | --- | --- |
+| Arpeggiator ring | The ring has 24 dashes. One dash at a time turns orange, and its position changes between captures. After Hold is off and the key is up, the last orange dash stays lit. | The step order and the step timing, because a capture takes longer than one triplet step. |
+| Arpeggiator controls | With the Arpeggiator on, the Hits and Rate fader fills turn orange, and Hold shows an orange pill. | Behavior with the module collapsed. User input interrupted that capture. |
+| Piano strip | The note that the pattern plays now has a bright ring, and the other tones of the chord have dim dots. | Whether the lights follow the note-on or the scheduled step. |
+| Smart Chords | The degree of the held key, B, turns magenta in its label and shape text, and stays magenta after release. | Strum order and spacing for positive and negative Strum, and chords without the Arpeggiator. A mouse tap releases before a capture. |
+| Interaction matrix | Not run. A held triad, release and retrigger, Swing against Strum spacing, whether the Arpeggiator takes chord tones before or after Strum, and what Hold keeps all need held keys and sample timing. | All rows. A mouse gives one short tap, and a screenshot cannot measure timing. The matrix needs MIDI or audio onset capture through the patched Studio Player VST3 with these settings in its state. |
+| Audio Effects pads | Not run. Audio Effects was off. | Pad and Hold feedback. |
+
+Two differences are deliberate. Solstice clears the step when a layer stops, while the reference keeps its last dash lit. Solstice marks the held degree only while the key is down, while the reference keeps it after release. Both reference behaviors are recorded above, so the production slice can change them after the matrix runs. The pass found no engine mismatch, because it did not measure timing. The Studio Player replay audio mismatch stays separate.
 
 ## Keep settings separate from notes
 

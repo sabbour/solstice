@@ -213,3 +213,21 @@ TEST_CASE("PERFORM ends a pad contact when a press releases without a move")
     CHECK_FALSE(sent.back().pads[0].contact);
     CHECK_FALSE(panel.model().settings.pads[0].contact);
 }
+
+TEST_CASE("PERFORM keeps the generated-note marks when another value changes")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    PerformancePanel panel;
+    panel.setBounds(0, 0, tokens::canvas::width, tokens::canvas::height - tokens::size::topBarHeight);
+    panel.setModel(basicModel());
+    PerformancePlayback playback;
+    playback.generated.set(64);
+    panel.setPlayback(playback);
+    // A live macro report rebuilds the controls. The piano still marks the sounding note.
+    auto live = basicModel().live;
+    live.values[0] = 0.4;
+    panel.setLiveMacros(live);
+    panel.selectLayer(2);
+    CHECK(panel.playback().generated.test(64));
+    CHECK(panel.pianoHighlights() == std::vector<int> { 64 });
+}

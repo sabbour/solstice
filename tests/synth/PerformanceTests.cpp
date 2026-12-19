@@ -1000,3 +1000,38 @@ TEST_CASE("the audio callback allocates nothing and refuses a seventeenth key")
     CHECK(h.transformer.limitReached());
 }
 }
+
+TEST_CASE("performance activity reports the step of each running layer and the generated pitches")
+{
+    Harness h;
+    h.config = chords (true);
+    h.begin();
+    PerformanceActivity idle;
+    h.transformer.activity (idle);
+    CHECK (idle.steps == std::array<int, 3> {{-1, -1, -1}});
+
+    // Key 60 plays C Major Up in eighth notes: 60 at frame 0, then 64 at frame 12,000.
+    h.input (note (0, 60));
+    h.run (1);
+    PerformanceActivity first;
+    h.transformer.activity (first);
+    CHECK (first.steps[0] >= 0);
+    CHECK (first.steps[1] == -1);
+    CHECK (first.steps[2] == -1);
+    CHECK ((first.notes[0] >> 60 & 1U) == 1U);
+
+    h.run (12001);
+    PerformanceActivity second;
+    h.transformer.activity (second);
+    CHECK (second.steps[0] == (first.steps[0] + 1) % 24);
+    // The 50% gate ended 60 at frame 6,000, and 64 sounds from frame 12,000.
+    CHECK ((second.notes[1] & 1U) == 1U);
+    CHECK ((second.notes[0] >> 60 & 1U) == 0U);
+
+    // The buffer returns the same values to a reader on another thread.
+    PerformanceActivityBuffer buffer;
+    buffer.publish (second);
+    const auto read = buffer.read();
+    CHECK (read.steps == second.steps);
+    CHECK (read.notes == second.notes);
+}

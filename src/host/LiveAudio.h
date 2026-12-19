@@ -181,6 +181,8 @@ public:
     // published block. The audio callback captures the output without allocation or a lock.
     // A closed connection keeps its last snapshot. It cannot fail.
     [[nodiscard]] std::optional<LiveOutputSnapshot> outputSnapshot();
+    // Any thread. Returns what the native note tools played in the latest block. It cannot fail.
+    [[nodiscard]] synth::PerformanceActivity performanceActivity() const;
 
     // Any thread. Returns the number of completed held-note replay batches.
     [[nodiscard]] std::uint64_t midiReplayCount() const noexcept;

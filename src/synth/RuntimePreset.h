@@ -266,6 +266,8 @@ public:
 
     // Audio thread. Reports a refused key or MIDI batch since reset. It cannot fail.
     [[nodiscard]] bool performanceLimitReached() const noexcept;
+    // Audio thread. Copies the layer steps and the scheduled pitches that sound now. It cannot fail or allocate.
+    void performanceActivity (PerformanceActivity& out) const noexcept;
 
 private:
     bool sourceActive (std::size_t source) const noexcept;
