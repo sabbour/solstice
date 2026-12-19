@@ -741,22 +741,30 @@ The main canvas shows the `SYNTH` page in the plug-in window. The top bar ends w
 `MIDI Settings…` in the plug-in app menu opens this modal over the dimmed editor. It takes the place of the audio and MIDI settings of the application. The DAW selects the audio device, sample rate, buffer size, and MIDI inputs, so the modal has no selector for them. The `MPE` toggle is on, `Zone` is `Lower`, and `Member channels` is `15`, which are the defaults. `Reset to Defaults` sets these values again. `Done` closes the modal.
 
 <a id="perform-preview"></a>
-## PERFORM preview
+## SEABOARD tab: PERFORM view
 
-![PERFORM preview in Multi](62-perform-multi.png)
+![SEABOARD with the Seaboard and Perform switch](65-perform-seaboard-switch.png)
 
-- **Goal:** Play a chord, a three-layer pattern and four effect pads from one page.
+- **Goal:** Play the instrument and change how it plays from one tab.
 - **Issue:** #379
-- **Specs:** [PERFORMANCE.md](../../docs/specs/PERFORMANCE.md#high-fidelity-performance-view), [performance-layers.md](../../docs/design/performance-layers.md#preview-the-perform-page)
-- **Regions:** top bar, MACROS, Key, Scale, Tempo, Clock, SMART CHORDS, ARPEGGIATOR, three-layer ring, AUDIO EFFECTS, piano
-- **States:** all modules on, A Minor, Basic Triplets with Layer 1 selected, Multi, Reverb Hold on
+- **Specs:** [PERFORMANCE.md](../../docs/specs/PERFORMANCE.md#high-fidelity-performance-view), [performance-layers.md](../../docs/design/performance-layers.md#connect-perform-to-the-seaboard-tab)
+- **Regions:** top bar, Seaboard and Perform switch, MACROS, Key, Scale, Clock, Free beat, SMART CHORDS, ARPEGGIATOR, three-layer ring, AUDIO EFFECTS, piano
+- **States:** instrument with the switch, Multi, Single, collapsed, compact strip preview
 
-This preview comes from the gallery fixture before the page reads `PerformanceConfig`. The MACROS column keeps the three faders and the X/Y pad at the left. Key and Scale sit over SMART CHORDS, and Tempo and Clock sit over ARPEGGIATOR. AUDIO EFFECTS spans both modules over the piano. The ring shows all three layers: Layer 1 is the outer ring, the selected layer has large primary-ink hits, and a silent layer shows only its track.
+The recommended navigation pairs two views on the SEABOARD tab. The instrument shows only the switch at the top left, so the surface stays clear. `Perform` opens the PERFORM view, which shows the same switch at the same place.
 
-![PERFORM preview in Single](63-perform-single.png)
+![PERFORM in Multi](62-perform-multi.png)
 
-Single selects Layer 2 with 12 Hits and Offset 1, so the pattern reads `Basic Triplets*`. A reads `Triad`, so the piano marks 45, 57, 60 and 64. Audio Effects shows one large pad with the `Cutoff` and `Resonance` axes of the selected Filter row. A line joins the row to the pad. Reverb Hold stays on.
+All three modules are on. Layer 1 of Basic Triplets is selected, and Audio Effects is in Multi with Reverb Hold on. The ring shows all three layers: Layer 1 is the outer ring, the selected layer has large primary-ink hits, and a silent layer shows only its track.
 
-![PERFORM preview with the Arpeggiator collapsed](64-perform-collapsed.png)
+![PERFORM in Single](63-perform-single.png)
 
-The collapsed Arpeggiator keeps its title row with the pattern name, `Playing, Layer 1` and the expand button. Smart Chords and Audio Effects are off. Their bodies are dimmed, and their controls keep their values.
+Layer 2 has 12 Hits and Offset 1, so the pattern reads `Basic Triplets*`. A reads `Triad`, so the piano marks 45, 57, 60 and 64. Audio Effects shows one large pad with the `Cutoff` and `Resonance` axes of the selected Filter row. A line joins the row to the pad. Reverb Hold stays on.
+
+![PERFORM with the Arpeggiator collapsed](64-perform-collapsed.png)
+
+The collapsed Arpeggiator keeps its title row with the pattern name and the expand button. Smart Chords and Audio Effects are off. Their bodies are dimmed, and their controls keep their values.
+
+![SEABOARD with a compact performance strip](66-perform-compact-strip.png)
+
+This is the alternative navigation, as a preview only. A strip under the instrument body shows each module power switch with a short state line and `Open PERFORM`. The surface stays clear, but the strip takes the space under the body.

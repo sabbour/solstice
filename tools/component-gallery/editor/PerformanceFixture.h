@@ -1,6 +1,8 @@
 #pragma once
 
 #include "GallerySection.h"
+#include "panels/PerformancePanel.h"
+#include "panels/SeaboardPage.h"
 #include "shell/AppShell.h"
 
 #include <memory>
@@ -9,14 +11,17 @@
 namespace solstice::gallery::editor
 {
 /**
- * One preview state of the PERFORM page from docs/design/performance-layers.md. The preview shows the layout and the
- * control states before the production page uses PerformanceConfig. Any thread can read it.
+ * One state of the SEABOARD tab with its PERFORM view, from docs/design/performance-layers.md. The paired states use
+ * the production SeaboardPage and PerformancePanel. The compact state is a navigation preview only. Any thread can
+ * read it.
  */
 enum class PerformanceView
 {
-    Multi,    // all modules on, Layer 1 selected, Audio Effects in Multi with Reverb held
-    Single,   // Layer 2 edited and selected, Audio Effects in Single with Filter selected and Reverb still held
-    Collapsed // Arpeggiator collapsed and playing, Smart Chords and Audio Effects off and dimmed
+    Seaboard,  // the instrument with the Seaboard and Perform switch
+    Multi,     // all modules on, Layer 1 selected, Audio Effects in Multi with Reverb held
+    Single,    // Layer 2 edited and selected, Audio Effects in Single with Filter selected and Reverb still held
+    Collapsed, // Arpeggiator collapsed and playing, Smart Chords and Audio Effects off and dimmed
+    Compact    // preview: the instrument with one compact performance strip under the body
 };
 
 /** One snapshot stem and its view. */
@@ -26,22 +31,24 @@ struct PerformanceViewEntry
     PerformanceView view;
 };
 
-/** Returns the preview states in snapshot order. Static data. Call it on the JUCE message thread. */
+/** Returns the states in snapshot order. Static data. Call it on the JUCE message thread. */
 const std::vector<PerformanceViewEntry>& performanceViews();
 
 /**
- * A fixed canvas AppShell that shows the PERFORM page preview in one state. The fixture owns the shell and the page.
+ * A fixed canvas AppShell that shows one state of the SEABOARD tab. The fixture owns the shell and the pages.
  * Construct and use it on the JUCE message thread. It writes no disk state. Allocation can throw an exception.
  */
 class PerformanceFixture final : public GallerySection
 {
 public:
     explicit PerformanceFixture(PerformanceView view);
-    /** Removes the page from the shell before the page is deleted. */
+    /** Removes the page from the shell before the pages are deleted. */
     ~PerformanceFixture() override;
 
     /** Returns the shell. The fixture owns it. */
     ui::AppShell& shell() noexcept { return shell_; }
+    /** Returns the PERFORM view. The fixture owns it. */
+    ui::PerformancePanel& perform() noexcept { return perform_; }
 
     /** Returns the canvas height for a width. */
     int heightForWidth(int width) override;
@@ -49,9 +56,11 @@ public:
     void resized() override;
 
 private:
-    class Page;
+    class CompactStrip;
 
     ui::AppShell shell_;
-    std::unique_ptr<Page> page_;
+    ui::SeaboardPage seaboard_;
+    ui::PerformancePanel perform_;
+    std::unique_ptr<CompactStrip> strip_;
 };
 } // namespace solstice::gallery::editor

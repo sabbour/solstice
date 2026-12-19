@@ -14,7 +14,9 @@ For example, a pressure change belongs to the finger that holds a chord. The mix
 
 The main editor shows the same controls in the desktop application and Solstice VST3. Use the supplied Studio Player screenshot with **A Minor**, **Basic Triplets**, **24 Hits** and four Audio Effects rows as the visual reference. The [design](../design/performance-layers.md#reference-evidence) separates the screenshot from the live control readings.
 
-Keep the three macro faders and their X/Y pad beside the performance controls. Put Smart Chords below the key and scale selectors. Put the Multi-Layer Arpeggiator beside it below the tempo. Audio Effects spans the width of both modules below them. The piano stays available. Each module has its own power control. An inactive module dims its controls and keeps their values.
+The PERFORM view shares the SEABOARD tab with the [Seaboard Block page](EDITOR_UI.md#seaboard-block-page). A `Seaboard` and `Perform` switch sits at the same top-left place on both views, so one click or one arrow key moves between the instrument and its performance settings. The SEABOARD tab stays selected in both views. The instrument surface shows no performance control. The settings apply to every note that the instrument plays, from the surface, the piano or MIDI. This switch is the current link between the two views. The [design](../design/performance-layers.md#connect-perform-to-the-seaboard-tab) compares it with a compact strip under the instrument.
+
+Keep the three macro faders and their X/Y pad beside the performance controls. Put Smart Chords below the key and scale selectors. Put the Multi-Layer Arpeggiator beside it below the clock. Audio Effects spans the width of both modules below them. The piano stays available. Each module has its own power control. An inactive module dims its controls and keeps their values.
 
 In Solstice, a separate disclosure button collapses the Arpeggiator to its header, preset name and activity indicator. Expand it to restore the selected layer and its controls. Collapsing the view never stops a pattern. The reference header arrow has a hardware assignment label.
 
