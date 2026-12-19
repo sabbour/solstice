@@ -207,7 +207,8 @@ DecodedEquatorState decodeEquatorState (const juce::ValueTree& node)
         result.core = juce::ValueTree::readFromData (
             bytes + position, size - position);
     }
-    if (! result.core.isValid())
+    if (! result.core.isValid()
+        || (! legacy && ! result.core.hasType ("Eq2CoreState")))
     {
         result.error = node.getType().toString().toStdString()
             + " plugin state has an unreadable core state.";
