@@ -19,7 +19,7 @@ namespace
 {
 inline constexpr std::size_t voiceCount = mpeVoiceCount;
 inline constexpr std::size_t grainsPerVoice = 8;
-inline constexpr int maxUnison = 10;
+inline constexpr int maxUnison = 5;
 inline constexpr float singleWavetableGain = 0.48768F;
 inline constexpr int middleC = 60;
 inline constexpr std::size_t wavetableSize = 1024;
@@ -31,10 +31,12 @@ inline constexpr double routedAttackThresholdSeconds = 0.0023;
 inline constexpr double routedAttackHoldSeconds = 0.0025;
 inline constexpr double pi = 3.14159265358979323846;
 inline constexpr float inverseSqrt2 = 0.7071067811865475F;
+inline constexpr float wavetableDcStep = 0.001308068F;
 inline constexpr float noiseBinWidth = 2.0F / 16777216.0F;
 inline constexpr float whiteNoiseGain = 0.992F;
 inline constexpr float samplerLevelGain = 0.992F;
-inline constexpr float granularLevelGain = 5.1F;
+inline constexpr float fmInputGain = 1.02F;
+inline constexpr float granularLevelGain = 3.3F;
 inline constexpr float granularSideGain = 2.8F;
 inline constexpr float crackleGain = 0.433F;
 inline constexpr std::size_t crackleStartupFrames = 192;
@@ -380,6 +382,7 @@ public:
         std::array<float, 3> outputValues {};
         std::array<float, 5> sourceSendValues {};
         std::array<float, 3> filter1SendValues {};
+        std::array<float, 2> fmAmounts {};
         std::size_t samplesSinceNote = 0;
         bool local = false;
         int slideOrigin = detail::defaultMpeSlide;
@@ -390,6 +393,7 @@ public:
         std::array<WavetableOscillator, maxUnison> oscillators {};
         std::array<double, maxUnison> phases {};
         std::array<WavetableRead, maxUnison> wavetableReads {};
+        std::array<float, maxUnison> wavetableDc {};
         double phaseStep = 0.0;
         double envelope = 0.0;
         bool routedEnvelope = false;
@@ -686,7 +690,9 @@ public:
 
     std::array<SourceVoiceFrame, mpeVoiceCount> renderPresetFrame (
         const SourceOutputModulation& modulation, bool hasRoutes,
-        const std::array<VoiceModulationFrame, mpeVoiceCount>& noteValues) noexcept
+        const std::array<VoiceModulationFrame, mpeVoiceCount>& noteValues,
+        const std::array<
+            const std::array<SourceVoiceFrame, mpeVoiceCount>*, 2>& fmSources) noexcept
     {
         std::array<SourceVoiceFrame, mpeVoiceCount> output {};
         for (std::size_t i = 0; i < voices.size(); ++i)
@@ -789,6 +795,17 @@ public:
                 -1.0F, 1.0F);
             if (config.source == SourceType::WavetableAsset)
             {
+                voice.fmAmounts = {{
+                    std::clamp (
+                        routedValue (RuntimeModulationDestination::SourceFmAmount1,
+                                     0, 0, values, config.fmAmounts[0],
+                                     0.0F, level),
+                        0.0F, 1.0F),
+                    std::clamp (
+                        routedValue (RuntimeModulationDestination::SourceFmAmount2,
+                                     0, 0, values, config.fmAmounts[1],
+                                     0.0F, level),
+                        0.0F, 1.0F)}};
                 voice.wavetableDetune = std::clamp (
                     routedValue (RuntimeModulationDestination::WavetableDetune,
                                  0, 0, values, config.wavetableDetune,
@@ -885,8 +902,22 @@ public:
             const auto audible = envelope > 0.0
                 || (voice.attackPosition <= 0.0 && routedAttackHold (
                     static_cast<float> (voice.ampAttackSeconds), voice.routedAttack) > 0.0);
-            const auto frame = renderFilteredVoice (voice, audible, level);
-            const auto velocity = hasRoutes || config.mpe.strikeAmpEnvelopeRouted ? 1.0F : voice.velocity;
+            float phaseModulation = 0.0F;
+            for (std::size_t source = 0; source < fmSources.size(); ++source)
+            {
+                if (fmSources[source] == nullptr)
+                    continue;
+                const auto& input = (*fmSources[source])[i];
+                if (input.serial == voice.serial)
+                {
+                    phaseModulation += voice.fmAmounts[source]
+                        * 0.5F * (input.fmLeft + input.fmRight);
+                }
+            }
+            const auto frame = renderFilteredVoice (
+                voice, audible, level, phaseModulation);
+            const auto velocity =
+                config.mpe.strikeAmpEnvelopeRouted ? 1.0F : voice.velocity;
             auto& out = output[i];
             out.serial = voice.serial;
             out.note = voice.note;
@@ -911,6 +942,12 @@ public:
                 RuntimeModulationDestination::Filter2Cutoff, 0, 0, noteValues[i], 0.0F);
             out.left = frame.left;
             out.right = frame.right;
+            const auto leftPan = sourcePanGain (-voice.pan);
+            const auto rightPan = sourcePanGain (voice.pan);
+            out.fmLeft = audible && leftPan > 0.0F
+                ? fmInputGain * frame.left / leftPan : 0.0F;
+            out.fmRight = audible && rightPan > 0.0F
+                ? fmInputGain * frame.right / rightPan : 0.0F;
             for (std::size_t bus = 0; bus < out.outputGains.size(); ++bus)
             {
                 auto gain = modulation.bases[bus];
@@ -935,6 +972,11 @@ public:
                     gain *= level;
                 out.outputGains[bus] = velocity * gain;
             }
+            out.ringModAmount = std::clamp (
+                routedValue (
+                    RuntimeModulationDestination::SourceRingModAmount,
+                    0, 0, values, config.ringModAmount, 0.0F, level),
+                0.0F, 1.0F);
             out.sourceSendOffsets = voice.sourceSendValues;
             out.filter1SendOffsets = voice.filter1SendValues;
         }
@@ -1192,11 +1234,15 @@ private:
         {
             const auto offset = oscillatorCount == 1 ? 0.0F
                 : 2.0F * static_cast<float> (i) / static_cast<float> (oscillatorCount - 1) - 1.0F;
+            const auto voicePosition =
+                static_cast<float> (i) - 0.5F * static_cast<float> (oscillatorCount - 1);
             const auto angle = (1.0 + offset * spread) * (pi / 4.0);
             voice.oscillators[static_cast<std::size_t> (i)] = {
-                std::exp2 (offset * detune * (45.0 / 1200.0)),
-                singleWavetableGain * static_cast<float> (std::cos (angle)) / inverseSqrt2,
-                singleWavetableGain * static_cast<float> (std::sin (angle)) / inverseSqrt2
+                std::exp2 (voicePosition * detune * (85.0 / 1200.0)),
+                singleWavetableGain
+                    * static_cast<float> (std::cos (angle)) / inverseSqrt2,
+                singleWavetableGain
+                    * static_cast<float> (std::sin (angle)) / inverseSqrt2
             };
         }
     }
@@ -1720,6 +1766,12 @@ private:
             return;
         voice.mpe.lift = static_cast<float> (velocity) / 127.0F;
         voice.gate = false;
+        if (config.pitchKeytracking && config.mpe.strikeAmpEnvelopeRouted
+            && static_cast<float> (velocity) >= voice.velocity * 127.0F)
+        {
+            voice.active = false;
+            return;
+        }
         if (voice.envelopeRepeat == EnvelopeRepeat::AdsPr)
         {
             voice.pluckSamples = pluckDuration();
@@ -1939,6 +1991,7 @@ private:
                 destination == RuntimeModulationDestination::SourceLevel
                 || destination == RuntimeModulationDestination::SourceFine
                 || destination == RuntimeModulationDestination::SourcePan
+                || destination == RuntimeModulationDestination::SourceRingModAmount
                 || destination == RuntimeModulationDestination::SourceNoiseWidth
                 || destination == RuntimeModulationDestination::SourceSend
                 || destination == RuntimeModulationDestination::SourceFilterCutoff
@@ -2144,7 +2197,7 @@ private:
             const auto unison = control (Dest::WavetableUnison, config.normalizedUnison);
             voice.wavetableDetune =
                 control (Dest::WavetableDetune, config.wavetableDetune);
-            tuneOscillators (voice, 1 + static_cast<int> (std::round (9.0F * unison)),
+            tuneOscillators (voice, 1 + static_cast<int> (std::round (4.0F * unison)),
                 voice.wavetableDetune,
                 control (Dest::WavetableStereoSpread, config.wavetableStereoSpread));
         }
@@ -2539,8 +2592,7 @@ private:
             ? voiceSpan : std::floor (available / step);
         if (span < 2.0)
             return;
-        const auto age = sampleRate >= 40000.0 && voice.firstGrain
-            ? grainPeak * span : 1.0;
+        const auto age = 1.0;
         voice.firstGrain = false;
         *grain = {age, span, position, reverse ? -pitch : pitch, voice.sampleStep,
                   panRandom * (voice.inPreset
@@ -2692,7 +2744,8 @@ private:
         return {output.left * whiteNoiseGain, output.right * whiteNoiseGain};
     }
 
-    StereoFrame renderWavetable (Voice& voice, bool audible) const noexcept
+    StereoFrame renderWavetable (
+        Voice& voice, bool audible, float phaseModulation) noexcept
     {
         StereoFrame output;
         auto pair = cycles;
@@ -2710,7 +2763,10 @@ private:
             auto& phase = voice.phases[index];
             if (audible && pair.first != nullptr)
             {
-                auto warped = phase;
+                auto warped = std::fmod (
+                    phase + 16.5 * static_cast<double> (phaseModulation), 1.0);
+                if (warped < 0.0)
+                    warped += 1.0;
                 const auto width = voice.wavetablePulseWidth;
                 if (config.wavetablePulse)
                 {
@@ -2722,7 +2778,12 @@ private:
                             : baseWidth + (1.0F - baseWidth)
                                 * (warped - width) / (1.0F - width);
                 }
-                warped += voice.symmetry * warped * (1.0F - warped);
+                const auto power = 1.0
+                    + (voice.symmetry < 0.0F ? 4.0F : 6.0F)
+                        * std::abs (voice.symmetry);
+                warped = voice.symmetry < 0.0F
+                    ? std::pow (warped, power)
+                    : 1.0 - std::pow (1.0 - warped, power);
                 const auto read = wavetableBands.empty() ? WavetableRead {} : voice.wavetableReads[index];
                 const auto sampleAt = [&] (const float* cycle)
                 {
@@ -2735,6 +2796,10 @@ private:
                 auto sample = sampleAt (pair.first);
                 if (pair.blend > 0.0F)
                     sample = interpolate (sample, sampleAt (pair.next), pair.blend);
+                auto& dc = voice.wavetableDc[index];
+                dc += wavetableDcStep * (sample - dc);
+                if (voice.symmetry != 0.0F)
+                    sample -= dc;
                 output.left += sample * oscillator.left;
                 output.right += sample * oscillator.right;
             }
@@ -2755,9 +2820,11 @@ private:
         return result;
     }
 
-    StereoFrame renderFilteredVoice (Voice& voice, bool audible, float ampLevel) noexcept
+    StereoFrame renderFilteredVoice (
+        Voice& voice, bool audible, float ampLevel,
+        float phaseModulation = 0.0F) noexcept
     {
-        auto frame = renderVoice (voice, audible, ampLevel);
+        auto frame = renderVoice (voice, audible, ampLevel, phaseModulation);
         if (voice.normalizedLevelOffset != 0.0F || voice.pan != config.pan)
         {
             auto level = mixerGain (std::clamp (
@@ -2845,7 +2912,9 @@ private:
             detail::frequencyAngle (33.0, sampleRate), 1.414, 0.69);
     }
 
-    StereoFrame renderVoice (Voice& voice, bool audible, float ampLevel) noexcept
+    StereoFrame renderVoice (
+        Voice& voice, bool audible, float ampLevel,
+        float phaseModulation = 0.0F) noexcept
     {
         float mono = 0.0F;
         switch (config.source)
@@ -2870,7 +2939,7 @@ private:
             return projectNoise (left, right, voice.noiseWidth);
         }
         case SourceType::WavetableAsset:
-            return renderWavetable (voice, audible);
+            return renderWavetable (voice, audible, phaseModulation);
         default:
             if (audible)
             {
@@ -2971,9 +3040,11 @@ void SourceProcessor::processPresetEvent (
 
 std::array<SourceVoiceFrame, mpeVoiceCount> SourceProcessor::renderPresetFrame (
     const SourceOutputModulation& modulation, bool hasRoutes,
-    const std::array<VoiceModulationFrame, mpeVoiceCount>& noteValues) noexcept
+    const std::array<VoiceModulationFrame, mpeVoiceCount>& noteValues,
+    const std::array<
+        const std::array<SourceVoiceFrame, mpeVoiceCount>*, 2>& fmSources) noexcept
 {
-    return impl->renderPresetFrame (modulation, hasRoutes, noteValues);
+    return impl->renderPresetFrame (modulation, hasRoutes, noteValues, fmSources);
 }
 
 bool SourceProcessor::voiceSnapshot (

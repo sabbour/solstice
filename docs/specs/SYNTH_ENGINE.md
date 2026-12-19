@@ -44,7 +44,9 @@ Mute removes a source from the direct mix. If an enabled, unmuted source is solo
 
 The Wavetable source reads the exact `id` of its `WAVETABlE` slot. The built-in IDs are `sine`, `sawtooth`, `square`, `triangle`, `pulse`, `digital_3`, `digital_4`, `digital_8`, `digital_9`, `digital_12`, `digital_19`, `digital_21`, `digital_22`, `digital_23`, and `digital_29`. Each selects a measured Solstice waveform without a catalog file. A 32-digit hexadecimal ID selects an installed wavetable by its exact identity. The exact legacy IDs `digital_1` and `digital_11` select the installed `Digital` wavetable. Equator 1 codes `23` and `29` select the same measured cycles as their named IDs. The older IDs `Analog - Pro-1 Hard Sync`, `Cyberentix`, and `Hard-to-Comb` select silent compatibility tables. The optional `name` never selects a table. Solstice does not trim IDs or change case.
 
-Both kinds of table use the same position, symmetry, unison, detune, stereo spread, and FM controls. Each oscillator scales the stored amplitude by `0.48768` and rounds phase to single precision before it wraps. For 2,048-sample cycles, it blends between harmonic bands as pitch rises. The native `pulse` waveform rebuilds its cycle from the Pulse Width duty cycle before band limiting. Installed wavetable cycles keep their stored shape.
+Both kinds of table use the same position, symmetry, unison, detune, stereo spread, and FM controls. The stored Unison value selects 1 to 10 voices for the editor. The playback engine scales this value to 1 to 5 oscillators. Each oscillator scales the stored amplitude by `0.48768`. It rounds phase to single precision before it wraps. For 2,048-sample cycles, it blends between harmonic bands as pitch rises. The native `pulse` waveform rebuilds its cycle from the Pulse Width duty cycle before band limiting. Installed wavetable cycles keep their stored shape.
+
+An FM input adds the mean of the selected source channels to the Wavetable phase. The source amount sets a depth of up to 16.5 cycles. An FM source renders even when it has no direct mixer send. Ring modulation uses the product of two different source channels and sends twice that product to the Ring Mod buses. A source selected as its own ring modulator has no ring effect.
 
 The Sampler source reads its local sample set and applies start offset and level. The Granular source also reads a local sample set. It applies rate, position, grain size, tilt, shape, random depth, width, pitch, sampler index, scan rate, and direction. It measures grain size as a multiple of the interval between launches. With BPM Sync on, Rate selects a musical launch interval and Grain Size keeps the same interval multiplier. A valid host tempo changes the launch rate and the window duration together. Invalid tempo uses 120 BPM. A zero-beat division stops new grain launches.
 
@@ -108,7 +110,7 @@ Glide (`Glidetracking:0` to `Source N:1`) bends source pitch over a 48-semitone 
 
 Strike 1 and Envelope 2 can both move Filter 1 Cutoff (`Filter 1:0`), Wavetable Position (`Source N:4`), and Granular Grain Tilt (`Source N:18`). The engine applies the Strike expression curve before the route curve. It adds the weighted route values to the normalized base setting and limits the sum to 0 through 1. Cutoff then follows the logarithmic frequency scale. Each voice reads the current wavetable cycles or grain window without a change to other notes. If a preset omits Wavetable Position, the engine reads the older Oscillator Wavetable Position field.
 
-Filter 2 Cutoff combines the macro and note routes for each voice. Each note keeps its own Wavetable Symmetry, Unison, Detune and Stereo Spread. The engine adds the modulation to the stored Unison value before it rounds the result to an oscillator count. Oscillators start in phase. Each has the gain of one oscillator and uses equal-power pan. Detune moves the outer pair up to 45 cents from the center pitch. A change to the oscillator settings keeps the phase of each active oscillator.
+Filter 2 Cutoff combines the macro and note routes for each voice. Each note keeps its own Wavetable Symmetry, Unison, Detune and Stereo Spread. The engine adds the modulation to the stored Unison value before it rounds the result to an oscillator count. The oscillators start in phase and use equal-power pan. Detune moves adjacent playback oscillators by up to 85 cents. A change to the oscillator settings keeps the phase of each active oscillator.
 
 ### Route and Expression curves
 
@@ -176,6 +178,8 @@ Repeat Type controls what follows Decay and what happens when you release a key:
 | 3 | ADS-PR | Attack and Decay lead to Sustain. | One Pluck stage precedes Release. Pluck Off Level sets its peak and Pluck Off Width sets its duration. |
 
 Each new note starts a fresh Attack. A repeat changes the envelope without restarting the source or triggering a new note. A stolen voice loses its old loop and release. Reset stops all envelopes immediately.
+
+When Strike drives Amp Envelope Level, Lift at or above the Strike value ends a pitch-keytracked source without a tail. A fixed-pitch source keeps the normal Release stage.
 
 With **SYNC** off, Attack and Decay use the [free times](FIELD_VALUES.md#envelopes). With **SYNC** on, Attack and Decay use musical divisions. One quarter note lasts 500 ms at 120 BPM and 1 s at 60 BPM. Release and Pluck Off Width keep their free times in both states. A tempo change keeps the stage position and changes the time left. The standalone engine and a plug-in without a valid host tempo use 120 BPM.
 

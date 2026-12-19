@@ -2625,7 +2625,7 @@ TEST_CASE("the compiler configures six source slots that each reach the mix")
     CHECK(sources[0].config.wavetablePulseWidth == 0.625F);
     CHECK_FALSE(sources[0].config.wavetableMorph);
     CHECK(sources[0].config.wavetableSymmetry == -0.375F);
-    CHECK(sources[0].config.wavetableUnison == 10);
+    CHECK(sources[0].config.wavetableUnison == 5);
     CHECK(sources[0].config.wavetableDetune == 0.75F);
     CHECK(sources[0].config.wavetableStereoSpread == 0.5F);
     CHECK(sources[2].instrumentId == granularId);
@@ -4067,7 +4067,7 @@ TEST_CASE("preset level and live master scale the final mix independently")
     CHECK(level (silence) == 0.0);
 }
 
-TEST_CASE("only the Strike route changes Pink Noise gain with velocity")
+TEST_CASE("Strike replaces the default velocity gain")
 {
     const GeneratedAssets assets;
     const auto base = graphDocument (0x02U, "0", "0", "1", {
@@ -4090,13 +4090,45 @@ TEST_CASE("only the Strike route changes Pink Noise gain with velocity")
         const auto output = renderGraph (*compiled.preset, &note, 1);
         return rms (std::vector<float> (output.left.begin(), output.left.end()));
     };
-    const auto baseLevel = renderAt (48, false);
-    REQUIRE(baseLevel > 0.0);
-    CHECK(renderAt (112, false) == doctest::Approx (baseLevel).epsilon (0.00001));
-    CHECK(renderAt (48, true) / baseLevel == doctest::Approx (1.7500458).epsilon (0.000001));
-    CHECK(renderAt (64, true) / baseLevel == doctest::Approx (2.0000610).epsilon (0.000001));
-    CHECK(renderAt (112, true) / baseLevel == doctest::Approx (2.7618263).epsilon (0.000001));
-    CHECK(renderAt (127, true) / baseLevel == doctest::Approx (3.0).epsilon (0.000001));
+    const auto fullVelocity = renderAt (127, false);
+    REQUIRE(fullVelocity > 0.0);
+    CHECK(renderAt (48, false) / fullVelocity
+          == doctest::Approx (48.0 / 127.0).epsilon (0.00001));
+    CHECK(renderAt (112, false) / fullVelocity
+          == doctest::Approx (112.0 / 127.0).epsilon (0.00001));
+    CHECK(renderAt (48, true) / fullVelocity == doctest::Approx (1.7500458).epsilon (0.000001));
+    CHECK(renderAt (64, true) / fullVelocity == doctest::Approx (2.0000610).epsilon (0.000001));
+    CHECK(renderAt (112, true) / fullVelocity == doctest::Approx (2.7618263).epsilon (0.000001));
+    CHECK(renderAt (127, true) / fullVelocity == doctest::Approx (3.0).epsilon (0.000001));
+}
+
+TEST_CASE("a fast Lift ends a keytracked Strike-routed Amp Envelope immediately")
+{
+    const GeneratedAssets assets;
+    const auto base = graphDocument (0x02U, "0", "0", "1", {
+        {"Output to Dry Mixer Gain", "0"},
+        {"Amp Envelope Level", "0.25"},
+        {"Amp Envelope Sustain", "1"},
+        {"Amp Envelope Release", "1"},
+    });
+    auto bytes = withAmpEnvelopeRoute (*base->bytes(), 2, "1");
+    bytes.insert (bytes.find ("</MODMATRIX>"),
+        connection ("Strike 1:0", "Amp Envelope:4", "0.5"));
+    const auto document = preset::parse (std::move (bytes));
+    REQUIRE(document.valid());
+    const auto compiled = compileRuntimePreset (*document.document, assets);
+    REQUIRE(compiled.preset);
+    constexpr std::array<MidiEvent, 2> events {{
+        MidiEvent {MidiEvent::Type::NoteOn, 0, 60, 48},
+        MidiEvent {MidiEvent::Type::NoteOff, 128, 60, 64}
+    }};
+    auto tracked = renderGraph (*compiled.preset, events.data(), events.size());
+    CHECK(tracked.left[256] == 0.0F);
+
+    auto fixed = *compiled.preset;
+    fixed.sources[1].config.pitchKeytracking = false;
+    const auto fixedRender = renderGraph (fixed, events.data(), events.size());
+    CHECK(std::abs (fixedRender.left[256]) > 0.0F);
 }
 
 TEST_CASE("Strike reachability keeps a zero-base output source active")
@@ -4768,14 +4800,14 @@ TEST_CASE("grain size scales with the time between launches")
     };
     const auto standard = atMinimumSize ("0.1515151560306549", 3400);
     CHECK(standard.left[150] > 0.0F);
-    CHECK(standard.left[350] == doctest::Approx (2.52196));
-    CHECK(standard.left[1585] == doctest::Approx (1.2149));
+    CHECK(standard.left[350] == doctest::Approx (1.92815));
+    CHECK(standard.left[1585] == doctest::Approx (0.791992));
     CHECK(standard.left[3150] > 0.0F);
 
     const auto fastest = atMinimumSize ("1", 550);
     CHECK(fastest.left[24] > 0.0F);
-    CHECK(fastest.left[60] == doctest::Approx (0.539285));
-    CHECK(fastest.left[240] == doctest::Approx (0.478561));
+    CHECK(fastest.left[60] == doctest::Approx (0.380401));
+    CHECK(fastest.left[240] == doctest::Approx (0.336437));
     CHECK(fastest.left[504] > 0.0F);
 }
 
@@ -4885,7 +4917,7 @@ TEST_CASE("wavetable symmetry reshapes a cycle")
 
     config.wavetableSymmetry = -1.0F;
     const auto shifted = render (config, note, 8, 3520.0);
-    CHECK(shifted.left[4] == -neutral.left[4]);
+    CHECK(shifted.left[4] == doctest::Approx (0.488393F));
 }
 
 TEST_CASE("wavetable unison detunes and spreads its oscillators deterministically")
@@ -4900,7 +4932,7 @@ TEST_CASE("wavetable unison detunes and spreads its oscillators deterministicall
     config.wavetableUnison = 2;
     const auto pair = render (config, note, 1024);
     CHECK(rms (pair.left) == doctest::Approx (2.0 * rms (single.left)));
-    config.wavetableUnison = 10;
+    config.wavetableUnison = 5;
     const auto centered = render (config, note, 1024);
     CHECK(centered.left != single.left);
     CHECK(centered.left == centered.right);
@@ -4915,6 +4947,72 @@ TEST_CASE("wavetable unison detunes and spreads its oscillators deterministicall
     const auto spread = render (config, note, 1024);
     CHECK(spread.left != spread.right);
     CHECK(render (config, note, 1024).left == spread.left);
+}
+
+TEST_CASE("FM and Ring Mod use an enabled source without a direct send")
+{
+    const GeneratedAssets assets;
+    const auto renderPreset = [&] (
+        const std::initializer_list<std::pair<const char*, const char*>> edits)
+    {
+        const auto document = graphDocument (
+            0x03U, "1", "0", "0", edits);
+        const auto compiled = compileRuntimePreset (*document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+        return renderGraph (*compiled.preset);
+    };
+    const auto fmControl = renderPreset ({
+        {"Source 2 to Filter 2 Mixer Gain", "0"},
+        {"Source 1 FM Modulator 1", "2"},
+        {"Source 1 FM Source Amount 1", "0"}});
+    const auto fm = renderPreset ({
+        {"Source 2 to Filter 2 Mixer Gain", "0"},
+        {"Source 1 FM Modulator 1", "2"},
+        {"Source 1 FM Source Amount 1", "1"}});
+    CHECK(hasAudio (fm.left));
+    CHECK(fm.left != fmControl.left);
+    const auto ringControl = renderPreset ({
+        {"Source 2 to Filter 2 Mixer Gain", "0"},
+        {"Source 1 Ring Mod Source", "1"},
+        {"Source 1 Ring Mod Amount", "0"} ,
+        {"Ring Mod to Dry Mixer Gain", "1"}});
+    const auto ring = renderPreset ({
+        {"Source 2 to Filter 2 Mixer Gain", "0"},
+        {"Source 1 Ring Mod Source", "1"},
+        {"Source 1 Ring Mod Amount", "1"},
+        {"Ring Mod to Dry Mixer Gain", "1"}});
+    CHECK(hasAudio (ring.left));
+    CHECK(ring.left != ringControl.left);
+
+    const auto ringRouteDocument = graphDocument (
+        0x03U, "1", "0", "0", {
+            {"Source 2 to Filter 2 Mixer Gain", "0"},
+            {"Source 1 Ring Mod Source", "1"},
+            {"Source 1 Ring Mod Amount", "0"},
+            {"Ring Mod to Dry Mixer Gain", "1"}});
+    auto ringRouteBytes = *ringRouteDocument->bytes();
+    const auto matrixEnd = ringRouteBytes.find ("</MODMATRIX>");
+    REQUIRE(matrixEnd != std::string::npos);
+    ringRouteBytes.insert (
+        matrixEnd, connection ("Strike 1:0", "Source 1:12"));
+    const auto parsedRingRoute = preset::parse (std::move (ringRouteBytes));
+    REQUIRE(parsedRingRoute.valid());
+    const auto ringRouted = compileRuntimePreset (
+        *parsedRingRoute.document, assets);
+    REQUIRE_MESSAGE(ringRouted.preset,
+                    ringRouted.errorMessage (*parsedRingRoute.document));
+    CHECK(renderGraph (*ringRouted.preset).left != ringControl.left);
+
+    const auto ringSelfControl = renderPreset ({
+        {"Source 1 Ring Mod Source", "0"},
+        {"Source 1 Ring Mod Amount", "0"},
+        {"Ring Mod to Dry Mixer Gain", "1"}});
+    const auto ringSelf = renderPreset ({
+        {"Source 1 Ring Mod Source", "0"},
+        {"Source 1 Ring Mod Amount", "1"},
+        {"Ring Mod to Dry Mixer Gain", "1"}});
+    CHECK(ringSelf.left == ringSelfControl.left);
+    CHECK(ringSelf.right == ringSelfControl.right);
 }
 
 TEST_CASE("each grain varies its start inside the selected sample region")

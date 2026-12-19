@@ -704,6 +704,54 @@ bool hasSend (const RuntimePreset& preset, std::size_t index, bool soloActive) n
     return false;
 }
 
+std::array<bool, 6> activeSourceSlots (
+    const RuntimePreset& preset, const bool soloActive) noexcept
+{
+    std::array<bool, 6> active {};
+    for (std::size_t source = 0; source < active.size(); ++source)
+        active[source] = hasSend (preset, source, soloActive);
+    bool changed;
+    do
+    {
+        changed = false;
+        for (std::size_t target = 0; target < active.size(); ++target)
+        {
+            if (! active[target])
+                continue;
+            const auto add = [&] (const std::size_t input)
+            {
+                if (input < active.size() && ! active[input]
+                    && preset.sources[input].enabled
+                    && ! preset.sources[input].muted
+                    && preset.sources[input].config.level > 0.0F)
+                {
+                    active[input] = true;
+                    changed = true;
+                }
+            };
+            const auto& config = preset.sources[target].config;
+            for (std::size_t modulation = 0;
+                 modulation < config.fmModulators.size(); ++modulation)
+                if (config.fmModulators[modulation] != 0
+                    && config.fmAmounts[modulation] != 0.0F)
+                    add (static_cast<std::size_t> (
+                        config.fmModulators[modulation] - 1));
+            const auto ringAmountRouted = std::any_of (
+                preset.modulationRoutes.begin(),
+                preset.modulationRoutes.begin() + preset.modulationRouteCount,
+                [target] (const RuntimeModulationRoute& route)
+                {
+                    return route.target == target
+                        && route.destination
+                            == RuntimeModulationDestination::SourceRingModAmount;
+                });
+            if (config.ringModAmount != 0.0F || ringAmountRouted)
+                add (config.ringModSource);
+        }
+    } while (changed);
+    return active;
+}
+
 bool compileSource (RuntimeSource& source, const Parameters& parameters, std::size_t index,
                     float presetSemitones)
 {
@@ -750,9 +798,26 @@ bool compileSource (RuntimeSource& source, const Parameters& parameters, std::si
         config.wavetableMorph = raw ("Wavetable Morph", 1.0) > 0.5;
         config.wavetableSymmetry = static_cast<float> (std::clamp (raw ("Wavetable Symmetry"), -1.0, 1.0));
         config.normalizedUnison = unit ("Wavetable Unison");
-        config.wavetableUnison = static_cast<int> (std::round (9.0F * config.normalizedUnison)) + 1;
+        config.wavetableUnison = static_cast<int> (std::round (
+            4.0F * config.normalizedUnison)) + 1;
         config.wavetableDetune = unit ("Wavetable Detune", 0.1);
         config.wavetableStereoSpread = unit ("Wavetable Stereo Spread");
+        for (std::size_t modulation = 0;
+             modulation < config.fmModulators.size(); ++modulation)
+        {
+            const auto number =
+                std::to_string (modulation + 1);
+            config.fmModulators[modulation] = std::clamp (
+                static_cast<int> (std::round (
+                    raw ("FM Modulator " + number))),
+                0, 6);
+            config.fmAmounts[modulation] =
+                unit ("FM Source Amount " + number);
+        }
+        config.ringModSource = static_cast<std::size_t> (
+            std::clamp (static_cast<int> (std::round (
+                raw ("Ring Mod Source"))), 0, 5));
+        config.ringModAmount = unit ("Ring Mod Amount");
     }
     else if (type == static_cast<int> (preset::SourceType::Sampler))
     {
@@ -2208,6 +2273,11 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         runtime.sources[i].config.filter = compileFilter (
             parameters, "Source " + std::to_string (i + 1) + " Filter ");
     }
+    for (std::size_t bus = 0; bus < runtime.ringModSends.size(); ++bus)
+        runtime.ringModSends[bus] = mixerGain (
+            static_cast<float> (std::clamp (number (
+                parameters, "Ring Mod to "
+                    + std::string (busNames[bus]) + " Mixer Gain"), 0.0, 1.0)));
     const auto filterRouting = number (parameters, "Filter Routing Type");
     if (filterRouting == 0.0)
         runtime.filterRouting = FilterRouting::Serial;
@@ -2462,7 +2532,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         const auto wavetableDetune = slotDestination (connection.destination, ":8");
         const auto sourceFmAmount1 = slotDestination (connection.destination, ":10");
         const auto sourceFmAmount2 = slotDestination (connection.destination, ":11");
-        const auto sourceWidth = slotDestination (connection.destination, ":12");
+        const auto sourceRingModAmount = slotDestination (connection.destination, ":12");
         const auto granularPosition = slotDestination (connection.destination, ":16");
         const auto granularShape = slotDestination (connection.destination, ":19");
         const auto granularStartRandom = slotDestination (connection.destination, ":21");
@@ -2945,7 +3015,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                      || granularStartRandom || granularStereoWidth
                      || granularSamplerIndex || granularDirection
                      || sampleStart
-                     || sourceWidth
+                     || sourceRingModAmount
                      || wavetableDetune
                      || (gestureInput && (sourceFmAmount1 || sourceFmAmount2))
                      || wavetable
@@ -3091,10 +3161,10 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                                          : RuntimeModulationDestination::SourcePan;
                 target = sourceFine.value_or (sourcePan.value_or (0));
             }
-            else if (sourceWidth)
+            else if (sourceRingModAmount)
             {
-                destination = RuntimeModulationDestination::SourceNoiseWidth;
-                target = *sourceWidth;
+                destination = RuntimeModulationDestination::SourceRingModAmount;
+                target = *sourceRingModAmount;
             }
             else if (wavetableDetune)
             {
@@ -3464,10 +3534,11 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         return result;
 
     const bool soloActive = hasSolo (runtime);
+    const auto activeSources = activeSourceSlots (runtime, soloActive);
     for (std::size_t i = 0; i < runtime.sources.size(); ++i)
     {
         auto& source = runtime.sources[i];
-        if (! hasSend (runtime, i, soloActive))
+        if (! activeSources[i])
             continue;
 
         auto& config = source.config;
@@ -4375,6 +4446,7 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
       effects (std::make_unique<EffectRack> (preset.effects, sampleRate)), filterSends (preset.filterSends),
       filterSendValues (preset.filterSendValues),
       filterInputGains (preset.filterInputGains),
+      ringModSends (preset.ringModSends),
       filterRouting (preset.filterRouting),
       presetGain (preset.presetGain),
       mpeCurves (preset.mpeCurves),
@@ -4686,10 +4758,11 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
                 {modulation.curve, modulation.weight};
     }
     const bool soloActive = hasSolo (preset);
+    const auto active = activeSourceSlots (preset, soloActive);
     for (std::size_t i = 0; i < sources.size(); ++i)
     {
         const auto& source = preset.sources[i];
-        if (hasSend (preset, i, soloActive))
+        if (active[i])
         {
             auto config = source.config;
             config.noiseSeedSalt = static_cast<std::uint32_t> (i) * 0x9E3779B9U;
@@ -4800,8 +4873,32 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
             configuredSources[i] = true;
             sourceSends[i] = source.sends;
             sourceSendValues[i] = source.sendValues;
+            sourceFmModulators[i] = config.fmModulators;
+            ringModSources[i] = config.ringModSource;
         }
     }
+    std::array<bool, 6> ordered {};
+    for (std::size_t pass = 0; pass < ordered.size(); ++pass)
+        for (std::size_t source = 0; source < ordered.size(); ++source)
+        {
+            if (! configuredSources[source] || ordered[source])
+                continue;
+            bool ready = true;
+            for (const auto modulator : sourceFmModulators[source])
+                if (modulator != 0
+                    && static_cast<std::size_t> (modulator - 1) != source
+                    && configuredSources[static_cast<std::size_t> (modulator - 1)]
+                    && ! ordered[static_cast<std::size_t> (modulator - 1)])
+                    ready = false;
+            if (ready)
+            {
+                ordered[source] = true;
+                sourceRenderOrder[sourceRenderCount++] = source;
+            }
+        }
+    for (std::size_t source = 0; source < ordered.size(); ++source)
+        if (configuredSources[source] && ! ordered[source])
+            sourceRenderOrder[sourceRenderCount++] = source;
     reset();
 }
 
@@ -5240,11 +5337,24 @@ void PresetProcessor::processBlock (
             }
         }
         std::array<VoiceMix, mpeVoiceCount> voices {};
-        for (std::size_t i = 0; i < sourceCount; ++i)
+        std::array<std::array<SourceVoiceFrame, mpeVoiceCount>, 6> sourceFrames {};
+        for (std::size_t i = 0; i < sourceRenderCount; ++i)
         {
-            const auto source = activeSources[i];
+            const auto source = sourceRenderOrder[i];
+            std::array<
+                const std::array<SourceVoiceFrame, mpeVoiceCount>*, 2> fmSources {};
+            for (std::size_t modulation = 0;
+                 modulation < fmSources.size(); ++modulation)
+            {
+                const auto modulator = sourceFmModulators[source][modulation];
+                if (modulator != 0
+                    && configuredSources[static_cast<std::size_t> (modulator - 1)])
+                    fmSources[modulation] =
+                        &sourceFrames[static_cast<std::size_t> (modulator - 1)];
+            }
             const auto frames = sources[source].renderPresetFrame (
-                outputModulation, hasRoutes, noteValues);
+                outputModulation, hasRoutes, noteValues, fmSources);
+            sourceFrames[source] = frames;
             for (std::size_t voice = 0; voice < frames.size(); ++voice)
             {
                 const auto& input = frames[voice];
@@ -5279,6 +5389,29 @@ void PresetProcessor::processBlock (
                             + input.sourceSendOffsets[bus], 0.0F, 1.0F);
                     mix.left[bus] += input.left * gain;
                     mix.right[bus] += input.right * gain;
+                }
+            }
+        }
+        for (std::size_t target = 0; target < configuredSources.size(); ++target)
+        {
+            if (! configuredSources[target] || ringModSources[target] == target
+                || ! configuredSources[ringModSources[target]])
+                continue;
+            for (std::size_t voice = 0; voice < voices.size(); ++voice)
+            {
+                const auto& carrier = sourceFrames[target][voice];
+                const auto& modulator = sourceFrames[ringModSources[target]][voice];
+                if (carrier.serial == 0 || modulator.serial != carrier.serial)
+                    continue;
+                const auto gain = 2.0F * carrier.ringModAmount;
+                if (gain == 0.0F)
+                    continue;
+                const auto left = gain * carrier.left * modulator.left;
+                const auto right = gain * carrier.right * modulator.right;
+                for (std::size_t bus = 0; bus < ringModSends.size(); ++bus)
+                {
+                    voices[voice].left[bus] += left * ringModSends[bus];
+                    voices[voice].right[bus] += right * ringModSends[bus];
                 }
             }
         }
