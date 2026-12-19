@@ -3782,6 +3782,22 @@ std::vector<std::string> runtimePresetParameterIds (const preset::PresetDocument
         log.names = &names;
         const ScopedParameterReads scope {log};
         static_cast<void> (compileParameters (document, parameters, nullptr));
+        // The compiler reads a modulator lane only when a route uses it. A new route makes the lane audible, so its fields stay editable.
+        for (std::size_t lane = 0; lane < 5; ++lane)
+        {
+            RuntimeLfo lfo;
+            static_cast<void> (compileLfoLane (parameters, lane, lfo));
+        }
+        for (std::size_t lane = 0; lane < 4; ++lane)
+        {
+            RuntimeMath math;
+            static_cast<void> (compileMathLane (parameters, lane, math));
+        }
+        for (std::size_t lane = 0; lane < 2; ++lane)
+        {
+            RuntimeMultiMod multiMod;
+            static_cast<void> (compileMultiModLane (document, parameters, lane, multiMod));
+        }
         found.insert (names.begin(), names.end());
     };
     // Sets one value for a compile, then restores the document value.

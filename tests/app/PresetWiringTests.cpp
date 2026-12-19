@@ -257,12 +257,31 @@ TEST_CASE("each field that the native synth cannot play is disabled with a reaso
     }
     CHECK(enabled > 0);
     CHECK(disabled > 0);
-    for (const auto* id : { "LFO 1 Frequency", "Voice Mode" })
+    const auto locked = [&](const char* id)
     {
         const auto found = editor.values.find(id);
         REQUIRE_MESSAGE(found != editor.values.end(), id);
-        CHECK_MESSAGE(found->second.presetLocked, id);
-    }
+        return found->second.presetLocked;
+    };
+    // A modulator lane without a route still has a native implementation, so a new route can use it.
+    const std::array<const char*, 5> lanes {
+        "Math 1 Mode", "Math 4 Lag Amount", "LFO 1 Frequency", "LFO 1 BPM Sync Enabled", "LFO 5 Wave Shape" };
+    for (const auto* id : lanes)
+        CHECK_MESSAGE(! locked(id), id);
+    CHECK(locked("Voice Mode"));
+
+    // A route changes compiler reads but not parameter names. The same fields stay editable with and without it.
+    REQUIRE(wiring.setConnection("Math 1:0", "Source 1:0", 1.0).changed);
+    CHECK(solstice::synth::runtimePresetParameterIds(*session.document()) == heard);
+    for (const auto* id : lanes)
+        CHECK_MESSAGE(! locked(id), id);
+    CHECK(locked("Voice Mode"));
+    const auto route = wiring.findConnection("Math 1:0", "Source 1:0");
+    REQUIRE(route);
+    REQUIRE(wiring.removeConnection(*route, wiring.documentGeneration()).changed);
+    CHECK(! locked("Math 1 Mode"));
+    REQUIRE(wiring.control({ "Math 1 Mode", ui::ControlGesture::Commit, 2.0 }).changed);
+    CHECK(parameter(*session.document(), "Math 1 Mode") == "2.0");
 
     native.native = false;
     REQUIRE(wiring.syncAudioEngine());
