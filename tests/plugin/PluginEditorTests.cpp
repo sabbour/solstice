@@ -77,7 +77,10 @@ void pumpMessages()
 
 std::filesystem::path tempFolder (const char* name)
 {
-    const auto path = std::filesystem::temp_directory_path()
+    const auto root = solstice::win::resolveFinalPath (
+        std::filesystem::temp_directory_path());
+    REQUIRE (root.status.ok);
+    const auto path = root.path
         / (std::string ("solstice-plugin-") + name + "-"
            + std::to_string (juce::Time::currentTimeMillis()));
     std::filesystem::remove_all (path);

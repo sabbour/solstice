@@ -485,6 +485,13 @@ TEST_CASE("Menus and tooltips at 75% are canvas children next to their openers")
     SUBCASE("a knob context menu")
     {
         auto& knob = fixture.page.knob;
+        // The shell has no peer, but JUCE still clips popup targets to the primary work area, which can be 1024 px wide.
+        const auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay();
+        REQUIRE(display != nullptr);
+        const auto area = display->userArea.withWidth(juce::jmin(display->userArea.getWidth(), 1024));
+        const auto right = fixture.page.getLocalArea(nullptr, area).getRight();
+        knob.setTopLeftPosition(juce::jmin(knob.getX(), right - knob.getWidth() - tokens::space::md), knob.getY());
+        REQUIRE(area.contains(knob.getScreenBounds()));
         auto chosen = 0;
         juce::PopupMenu menu;
         menu.addItem("First", [&chosen] { chosen = 1; });
