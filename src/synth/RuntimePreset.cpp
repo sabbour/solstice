@@ -5460,14 +5460,21 @@ void PresetProcessor::processBlock (
                 || (route.source == RuntimeModulationSource::MultiMod
                     && route.sourceTarget < multiMods.size() && ! multiMods[route.sourceTarget].trigger);
         };
+        bool roomSlideOnly = destination == RuntimeModulationDestination::RoomReverbMix;
         double global = 0.0;
         for (auto position = first; position < last; ++position)
         {
             const auto index = routeGroups.route (position);
             const auto& route = (*modulationRoutes)[index];
-            if (route.destination != destination || route.target != target
-                || ! globalSource (route))
+            if (route.destination != destination || route.target != target)
                 continue;
+            if (! globalSource (route))
+            {
+                if (route.weight != 0.0F
+                    && (route.source != RuntimeModulationSource::Slide || route.sourceTarget != 0))
+                    roomSlideOnly = false;
+                continue;
+            }
             if (route.macro.active)
             {
                 global += globalMacroOffsets[index];
@@ -5520,8 +5527,7 @@ void PresetProcessor::processBlock (
             const auto newer = serial >= selectedSerial;
             const auto priority = slideRoute && voiceSlide ? values[voice].slide[0] : std::abs (candidate);
             const auto previous = slideRoute && voiceSlide ? selectedSlide : std::abs (selected);
-            const auto prefer = destination == RuntimeModulationDestination::RoomReverbMix
-                ? newer : priority > previous || (priority == previous && newer);
+            const auto prefer = roomSlideOnly ? newer : priority > previous || (priority == previous && newer);
             if (! found || prefer)
             {
                 selected = candidate;

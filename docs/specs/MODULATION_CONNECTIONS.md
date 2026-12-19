@@ -154,7 +154,9 @@ The remaining effect controls accept live routes on Model Distortion, Big Reverb
 
 `Ring Modulator Mixer Gain:0–4` accepts live routes to Filter 1, Filter 2, FX 1, FX 2 and Dry. Each voice applies its own send offsets to the Ring Modulator output before it joins the buses. The stored gain supplies the base.
 
-Per-note routes to shared effects hold the last active voice value through the effect tail. A new note can replace that value. Room Reverb Dry / Wet uses the newest active voice, even when its Slide returns the mix to the stored value. Big Reverb Dry / Wet uses the largest nonnegative Slide value among sounding voices and holds it after release.
+Per-note routes to shared effects hold the last active voice value through the effect tail. A new note can replace that value. Big Reverb Dry / Wet uses the largest nonnegative Slide value among sounding voices and holds it after release.
+
+When Slide 1 is the only active per-note input to Room Reverb Dry / Wet, the newest voice controls the mix. If another per-note source contributes, the voice with the largest absolute combined offset wins. This includes routes that mix Press and Slide. Global inputs add to the mix without changing voice selection.
 
 The [note source limits](MODULATION_SOURCES.md#native-implementation-gates) also apply. Multi-mod to either Multi-mod lane fails at nonzero weight, including a self-route. A valid populated zero-weight self-route can occupy a runtime entry without a dependency. A nonzero per-note input to free Frequency fails. An inherited flag cannot repair an invalid active source rule.
 
