@@ -87,3 +87,8 @@ add_custom_command(TARGET Solstice POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         $<TARGET_FILE:solstice-crash-helper>
         $<TARGET_FILE_DIR:Solstice>/solstice-crash-helper.exe)
+add_custom_command(TARGET Solstice POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:Solstice>/prism
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${PROJECT_SOURCE_DIR}/tools/prism/youtube-tools.json
+        $<TARGET_FILE_DIR:Solstice>/prism/youtube-tools.json)

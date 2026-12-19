@@ -2,6 +2,7 @@
 
 #include "components/ActionButton.h"
 #include "panels/MidiSettingsPanel.h"
+#include "panels/PrismPanel.h"
 #include "shell/AppShell.h"
 
 #include <algorithm>
@@ -660,6 +661,73 @@ TEST_CASE("The PRISM panel widens the fixed canvas and keeps the editor page lay
     CHECK(shell.canvas().getWidth() == tokens::canvas::width);
     shell.setNavigationVisible(false);
     CHECK_FALSE(shell.prismButton().isVisible());
+}
+
+TEST_CASE("The PRISM YouTube section shows the tool files, then the search, and sends typed actions")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PrismPanel panel;
+    panel.setSize(tokens::canvas::sidePanelWidth, tokens::canvas::height);
+    std::vector<PrismAction> actions;
+    panel.setActionCallback([&actions](const PrismAction& action) { actions.push_back(action); });
+
+    CHECK_FALSE(panel.chooseToolsButton().isVisible());
+    CHECK_FALSE(panel.searchField().isVisible());
+
+    PrismPanelModel model;
+    model.youtube.state = PrismYouTubeState::NeedsTools;
+    model.youtube.toolFiles = { { "yt-dlp.exe", "yt-dlp 1.0, Unlicense", "https://example.test/yt-dlp.exe" },
+                                { "deno.zip", "Deno 1.0, MIT", "https://example.test/deno.zip" },
+                                { "ffmpeg.zip", "FFmpeg 1.0, LGPL", "https://example.test/ffmpeg.zip" } };
+    panel.setModel(model);
+    REQUIRE(panel.toolLink(1).isVisible());
+    CHECK(panel.toolLink(1).getButtonText() == "deno.zip");
+    CHECK(panel.chooseToolsButton().isEnabled());
+    panel.toolLink(1).onClick();
+    panel.chooseToolsButton().onClick();
+    REQUIRE(actions.size() == 2);
+    CHECK(actions[0].kind == PrismActionKind::OpenLink);
+    CHECK(actions[0].value == "https://example.test/deno.zip");
+    CHECK(actions[1].kind == PrismActionKind::ChooseToolFolder);
+
+    actions.clear();
+    model.youtube.state = PrismYouTubeState::Ready;
+    model.youtube.results = { { "AbCdEf123_-", "Neon Coast", "Night Drive, 3:58" }, { "ZyXwVu987_-", "Glass Lead", "Studio, 1:15" } };
+    model.youtube.selectedId = "AbCdEf123_-";
+    for (int index = 0; index < PrismPanel::maximumRecentRows; ++index)
+        model.recent.push_back({ juce::String(index), "Source " + juce::String(index), "0:10, 48.0 kHz, mono, cached" });
+    model.sourceId = "0";
+    model.sourceName = "Source 0";
+    model.waveform.assign(64, { -0.5f, 0.5f });
+    panel.setModel(model);
+    CHECK_FALSE(panel.toolLink(0).isVisible());
+    CHECK(panel.searchField().isVisible());
+    CHECK(panel.resultRow(0).isVisible());
+    CHECK(panel.resultRow(0).model().selected);
+    CHECK(panel.permissionBox().isVisible());
+    CHECK_FALSE(panel.importButton().isEnabled());
+
+    // Visible content stays above the footer and inside the panel.
+    const auto footerTop = panel.getHeight() - tokens::space::xl - tokens::type::caption.lineHeight;
+    for (auto* child : panel.getChildren())
+        if (child->isVisible())
+            CHECK(child->getBottom() <= footerTop);
+    CHECK(panel.waveformView().getY() > panel.importButton().getBottom());
+
+    panel.resultRow(1).select();
+    CHECK(actions.back().kind == PrismActionKind::SelectResult);
+    CHECK(actions.back().value == "ZyXwVu987_-");
+    model.youtube.permission = true;
+    panel.setModel(model);
+    CHECK(panel.importButton().isEnabled());
+    panel.importButton().onClick();
+    CHECK(actions.back().kind == PrismActionKind::ImportResult);
+    CHECK(actions.back().value == "AbCdEf123_-");
+
+    model.state = PrismImportState::Importing;
+    panel.setModel(model);
+    CHECK_FALSE(panel.importButton().isEnabled());
+    CHECK_FALSE(panel.searchButton().isEnabled());
 }
 TEST_CASE("The SAVE slot stays in a clean preset, so an edit moves no top bar control")
 {

@@ -1,7 +1,11 @@
 #include "PrismController.h"
 
+#include "PrismYouTubeImport.h"
+
 #include <algorithm>
 #include <cmath>
+#include <deque>
+#include <mutex>
 #include <system_error>
 #include <utility>
 
@@ -11,6 +15,8 @@ namespace {
 constexpr int kDrainIntervalMs = 33;
 constexpr std::size_t kDrainLimit = 8;
 const juce::String kNoCacheError { "PRISM cannot find the LocalAppData folder, so it cannot store sources." };
+const juce::String kToolsChanged { "The YouTube tools are not installed or changed. Choose the tool folder again." };
+constexpr int kMaximumTitleLength = 200;
 
 juce::String fromUtf8(const std::string& text)
 {
@@ -28,6 +34,28 @@ juce::String clockText(double seconds)
     return juce::String(total / 60) + ":" + juce::String(total % 60).paddedLeft('0', 2);
 }
 
+juce::String toolDetail(const PrismYouTubeToolPin& pin, const juce::String& name)
+{
+    return name + " " + fromUtf8(pin.version) + ", " + fromUtf8(pin.license);
+}
+
+// yt-dlp titles can have line breaks. The cache accepts a single line of text.
+std::string displayTitle(const std::string& title)
+{
+    auto text = fromUtf8(title);
+    juce::String clean;
+    for (auto character : text)
+        clean << (character < 0x20 || character == 0x7F ? juce::juce_wchar(' ') : character);
+    return clean.trim().substring(0, kMaximumTitleLength).toStdString();
+}
+
+juce::String provisionError(const PrismYouTubeToolProvisionResult& result)
+{
+    if (result.status == PrismYouTubeToolProvisionStatus::InvalidBundle)
+        return "The folder must contain the three files from the list, unchanged. Download them again from the links.";
+    return fromUtf8(result.error);
+}
+
 juce::String detailText(const PrismLocalSource& source)
 {
     const auto channels = source.channels == 1 ? juce::String("mono")
@@ -39,11 +67,35 @@ juce::String detailText(const PrismLocalSource& source)
 
 } // namespace
 
-PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cacheRoot)
+// The worker result of one tool check, tool install, search, or YouTube import.
+struct PrismController::Outcome
+{
+    std::uint64_t token = 0;
+    bool ready = false;
+    bool cancelled = false;
+    bool toolsMissing = false;
+    juce::String error;
+    std::vector<ui::PrismToolFileRow> toolFiles;
+    std::vector<PrismYouTubeSearchItem> items;
+    std::unique_ptr<PrismLocalSource> source;
+};
+
+// Workers post outcomes here. The message thread drains them.
+struct PrismController::Inbox
+{
+    std::mutex mutex;
+    std::deque<Outcome> outcomes;
+};
+
+PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cacheRoot,
+                                 std::filesystem::path toolManifest, PrismProcessRunner processRunner)
     : shell_(shell),
       cache_(std::move(cacheRoot)),
       runner_(static_cast<std::uint32_t>(juce::SystemStats::getNumCpus())),
-      importer_(cache_, runner_)
+      importer_(cache_, runner_),
+      manifest_(std::move(toolManifest)),
+      process_(std::move(processRunner)),
+      inbox_(std::make_shared<Inbox>())
 {
     panel_.setActionCallback([this](const ui::PrismAction& action) { act(action); });
     shell_.setPrismCallback([this] { toggle(); });
@@ -64,7 +116,10 @@ void PrismController::toggle()
         return;
     }
     if (!listed_)
+    {
         listCachedSources();
+        checkTools();
+    }
     shell_.setSidePanel(&panel_);
 }
 
@@ -88,8 +143,11 @@ void PrismController::act(const ui::PrismAction& action)
         return;
     case ui::PrismActionKind::Cancel:
         if (activeJob_ != 0) {
-            importer_.cancel(activeJob_);
-            model_.activity = "Cancelling the import";
+            if (activeKind_ == JobKind::Local)
+                importer_.cancel(activeJob_);
+            else
+                runner_.cancel(activeJob_);
+            model_.activity = "Cancelling";
             publish();
         }
         return;
@@ -105,7 +163,203 @@ void PrismController::act(const ui::PrismAction& action)
         if (shell_.sidePanel() == &panel_)
             shell_.setSidePanel(nullptr);
         return;
+    case ui::PrismActionKind::OpenLink: {
+        // Only the links of the tracked tool list open. The browser asks the user before it saves a file.
+        const auto& files = model_.youtube.toolFiles;
+        if (std::any_of(files.begin(), files.end(), [&action](const ui::PrismToolFileRow& file) { return file.url == action.value; }))
+            juce::URL(action.value).launchInDefaultBrowser();
+        return;
     }
+    case ui::PrismActionKind::ChooseToolFolder:
+        chooseToolFolder();
+        return;
+    case ui::PrismActionKind::Search:
+        startSearch(action.value);
+        return;
+    case ui::PrismActionKind::SelectResult:
+        if (busy() || model_.youtube.state != ui::PrismYouTubeState::Ready)
+            return;
+        if (std::any_of(results_.begin(), results_.end(), [&action](const PrismYouTubeSearchItem& item) {
+                return fromUtf8(item.videoId) == action.value;
+            })) {
+            // Permission belongs to one selected recording.
+            if (model_.youtube.selectedId != action.value)
+                model_.youtube.permission = false;
+            model_.youtube.selectedId = action.value;
+            publish();
+        }
+        return;
+    case ui::PrismActionKind::SetPermission:
+        if (busy() || model_.youtube.selectedId.isEmpty())
+            return;
+        model_.youtube.permission = action.value == "1";
+        publish();
+        return;
+    case ui::PrismActionKind::ImportResult:
+        startYouTubeImport();
+        return;
+    }
+}
+
+std::uint64_t PrismController::submit(JobKind kind, std::function<Outcome(const std::function<bool()>&)> work)
+{
+    const auto token = ++nextToken_;
+    auto inbox = inbox_;
+    const auto id = runner_.submit(PrismJobClass::Normal,
+                                   [token, inbox, work = std::move(work)](const PrismJobCancellation& cancellation) {
+                                       auto outcome = work([&cancellation] { return cancellation.requested(); });
+                                       outcome.token = token;
+                                       const std::lock_guard lock(inbox->mutex);
+                                       inbox->outcomes.push_back(std::move(outcome));
+                                   });
+    if (kind != JobKind::None) {
+        activeJob_ = id;
+        activeKind_ = kind;
+        activeToken_ = token;
+    }
+    startTimer(kDrainIntervalMs);
+    return token;
+}
+
+void PrismController::begin(JobKind, const juce::String& activity, const juce::String& detail)
+{
+    model_.state = ui::PrismImportState::Importing;
+    model_.activity = activity;
+    model_.activityDetail = detail;
+    model_.error.clear();
+    publish();
+}
+
+void PrismController::checkTools()
+{
+    if (manifest_.empty() || cache_.root().empty())
+        return;
+    const auto manifest = manifest_;
+    const auto tools = cache_.root() / "tools";
+    checkToken_ = submit(JobKind::None, [manifest, tools](const std::function<bool()>&) {
+        Outcome outcome;
+        const auto described = describePrismYouTubeToolBundle(manifest);
+        if (described.status != PrismYouTubeToolManifestStatus::Ready) {
+            outcome.error = "PRISM cannot read its YouTube tool list. Install Solstice again.";
+            return outcome;
+        }
+        outcome.toolFiles = {
+            { fromUtf8(described.tools.ytDlp.assetName), toolDetail(described.tools.ytDlp, "yt-dlp"),
+              fromUtf8(described.tools.ytDlp.downloadUrl) },
+            { fromUtf8(described.tools.deno.assetName), toolDetail(described.tools.deno, "Deno"),
+              fromUtf8(described.tools.deno.downloadUrl) },
+            { fromUtf8(described.tools.ffmpeg.assetName), toolDetail(described.tools.ffmpeg, "FFmpeg"),
+              fromUtf8(described.tools.ffmpeg.downloadUrl) },
+        };
+        outcome.ready = loadActivePrismYouTubeToolManifest(manifest, tools).status
+            == PrismYouTubeToolManifestStatus::Ready;
+        return outcome;
+    });
+}
+
+void PrismController::chooseToolFolder()
+{
+    if (busy() || model_.youtube.state != ui::PrismYouTubeState::NeedsTools)
+        return;
+    chooser_ = std::make_unique<juce::FileChooser>("Choose the folder with the YouTube tool files");
+    const auto safe = juce::Component::SafePointer<ui::PrismPanel>(&panel_);
+    chooser_->launchAsync(
+        juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+        [this, safe](const juce::FileChooser& chooser) {
+            const auto folder = chooser.getResult();
+            if (safe != nullptr && folder != juce::File())
+                installTools(std::filesystem::path(folder.getFullPathName().toWideCharPointer()));
+        });
+}
+
+void PrismController::installTools(const std::filesystem::path& folder)
+{
+    if (busy() || manifest_.empty() || cache_.root().empty())
+        return;
+    const auto manifest = manifest_;
+    const auto tools = cache_.root() / "tools";
+    // The user chose this folder for the tools, which authorizes the install.
+    const PrismYouTubeToolProvisionRequest request { folder, true };
+    submit(JobKind::Tools, [manifest, tools, request](const std::function<bool()>& cancelled) {
+        Outcome outcome;
+        const auto result = provisionPrismYouTubeToolsFromLocalBundle(manifest, tools, request, cancelled);
+        outcome.ready = result.status == PrismYouTubeToolProvisionStatus::Ready;
+        outcome.cancelled = result.status == PrismYouTubeToolProvisionStatus::Cancelled;
+        if (!outcome.ready && !outcome.cancelled)
+            outcome.error = provisionError(result);
+        return outcome;
+    });
+    begin(JobKind::Tools, "Installing the YouTube tools", "Checking each file and copying it to the Solstice tools folder.");
+}
+
+void PrismController::startSearch(const juce::String& query)
+{
+    const auto text = query.trim();
+    if (busy() || text.isEmpty() || model_.youtube.state != ui::PrismYouTubeState::Ready)
+        return;
+    model_.youtube.query = text;
+    model_.youtube.results.clear();
+    model_.youtube.selectedId.clear();
+    model_.youtube.permission = false;
+    model_.youtube.message.clear();
+    results_.clear();
+    const auto manifest = manifest_;
+    const auto tools = cache_.root() / "tools";
+    const auto process = process_;
+    submit(JobKind::Search, [manifest, tools, process, query = text.toStdString()](const std::function<bool()>& cancelled) {
+        Outcome outcome;
+        const auto active = loadActivePrismYouTubeToolManifest(manifest, tools);
+        if (active.status != PrismYouTubeToolManifestStatus::Ready) {
+            outcome.toolsMissing = true;
+            return outcome;
+        }
+        const PrismYouTubeSearch search(active.tools.ytDlp.executable, active.tools.deno.executable, process);
+        auto result = search.search(query, cancelled);
+        outcome.ready = result.status == PrismYouTubeSearchStatus::Ready;
+        outcome.cancelled = result.status == PrismYouTubeSearchStatus::Cancelled;
+        if (result.status == PrismYouTubeSearchStatus::InvalidQuery)
+            outcome.error = "Type a shorter search on one line.";
+        else if (!outcome.ready && !outcome.cancelled)
+            outcome.error = "YouTube search failed. Make sure that you are online, then search again.";
+        outcome.items = std::move(result.items);
+        return outcome;
+    });
+    begin(JobKind::Search, "Searching YouTube for \"" + text + "\"", "Only the search text goes to YouTube.");
+}
+
+void PrismController::startYouTubeImport()
+{
+    if (busy() || !model_.youtube.permission || cache_.root().empty())
+        return;
+    const auto found = std::find_if(results_.begin(), results_.end(), [this](const PrismYouTubeSearchItem& item) {
+        return fromUtf8(item.videoId) == model_.youtube.selectedId;
+    });
+    if (found == results_.end())
+        return;
+    const PrismYouTubeImportRequest request { found->videoId, displayTitle(found->title), true };
+    const auto manifest = manifest_;
+    const auto tools = cache_.root() / "tools";
+    const auto staging = cache_.root() / "staging";
+    const auto process = process_;
+    auto* cache = &cache_;
+    submit(JobKind::YouTube, [manifest, tools, staging, process, request, cache](const std::function<bool()>& cancelled) {
+        Outcome outcome;
+        const auto active = loadActivePrismYouTubeToolManifest(manifest, tools);
+        if (active.status != PrismYouTubeToolManifestStatus::Ready) {
+            outcome.toolsMissing = true;
+            return outcome;
+        }
+        auto result = importPrismYouTubeWav(*cache, staging, request, active.tools, cancelled, process);
+        outcome.ready = result.status == PrismYouTubeImportStatus::Ready && result.source != nullptr;
+        outcome.cancelled = result.status == PrismYouTubeImportStatus::Cancelled;
+        if (!outcome.ready && !outcome.cancelled)
+            outcome.error = result.status == PrismYouTubeImportStatus::ProcessError
+                ? juce::String("The download failed. YouTube can refuse a recording, or it can be longer than 10 minutes.")
+                : fromUtf8(result.error);
+        outcome.source = std::move(result.source);
+        return outcome;
+    });
+    begin(JobKind::YouTube, "Importing " + fromUtf8(request.displayName), "Downloading the audio and converting it to WAV.");
 }
 
 void PrismController::startImport(const std::filesystem::path& path)
@@ -113,6 +367,8 @@ void PrismController::startImport(const std::filesystem::path& path)
     if (activeJob_ != 0 || refuseWithoutCache())
         return;
     activeJob_ = importer_.import(path);
+    activeKind_ = JobKind::Local;
+    model_.activityDetail.clear();
     model_.state = ui::PrismImportState::Importing;
     model_.activity = "Importing " + juce::String(path.filename().wstring().c_str());
     model_.error.clear();
@@ -125,6 +381,8 @@ void PrismController::startReopen(const juce::String& sourceId, const juce::Stri
     if (activeJob_ != 0 || refuseWithoutCache())
         return;
     activeJob_ = importer_.reopen(sourceId.toStdString());
+    activeKind_ = JobKind::Local;
+    model_.activityDetail.clear();
     model_.state = ui::PrismImportState::Importing;
     model_.activity = "Opening " + name;
     model_.error.clear();
@@ -177,8 +435,70 @@ void PrismController::drain()
 {
     for (auto& result : importer_.drainResults(kDrainLimit))
         apply(std::move(result));
-    if (activeJob_ == 0 && catalogJobs_.empty())
+    std::vector<Outcome> outcomes;
+    {
+        const std::lock_guard lock(inbox_->mutex);
+        while (!inbox_->outcomes.empty() && outcomes.size() < kDrainLimit) {
+            outcomes.push_back(std::move(inbox_->outcomes.front()));
+            inbox_->outcomes.pop_front();
+        }
+    }
+    for (auto& outcome : outcomes)
+        applyOutcome(std::move(outcome));
+    // Each job outcome goes through the inbox, so the runner updates have no other reader.
+    (void)runner_.drainUpdates(kDrainLimit);
+    if (activeJob_ == 0 && catalogJobs_.empty() && checkToken_ == 0)
         stopTimer();
+}
+
+void PrismController::applyOutcome(Outcome outcome)
+{
+    auto& youtube = model_.youtube;
+    if (outcome.token == checkToken_) {
+        checkToken_ = 0;
+        youtube.toolFiles = std::move(outcome.toolFiles);
+        youtube.message = outcome.error;
+        youtube.state = outcome.ready ? ui::PrismYouTubeState::Ready : ui::PrismYouTubeState::NeedsTools;
+        publish();
+        return;
+    }
+    if (outcome.token != activeToken_ || activeJob_ == 0)
+        return;
+
+    const auto kind = activeKind_;
+    activeJob_ = 0;
+    activeKind_ = JobKind::None;
+    activeToken_ = 0;
+    model_.activity.clear();
+    model_.activityDetail.clear();
+    model_.state = ui::PrismImportState::Idle;
+    if (outcome.toolsMissing) {
+        youtube.state = ui::PrismYouTubeState::NeedsTools;
+        model_.state = ui::PrismImportState::Failed;
+        model_.error = kToolsChanged;
+    } else if (!outcome.ready && !outcome.cancelled) {
+        model_.state = ui::PrismImportState::Failed;
+        model_.error = outcome.error;
+    } else if (outcome.ready && kind == JobKind::Tools) {
+        youtube.state = ui::PrismYouTubeState::Ready;
+        youtube.message.clear();
+    } else if (outcome.ready && kind == JobKind::Search) {
+        results_ = std::move(outcome.items);
+        if (results_.size() > static_cast<std::size_t>(ui::PrismPanel::maximumSearchRows))
+            results_.resize(static_cast<std::size_t>(ui::PrismPanel::maximumSearchRows));
+        for (const auto& item : results_)
+            youtube.results.push_back({ fromUtf8(item.videoId), fromUtf8(item.title),
+                                        fromUtf8(item.channel) + ", " + clockText(item.durationSeconds) });
+        youtube.message = results_.empty() ? juce::String("YouTube found no results. Try other words.") : juce::String();
+    } else if (outcome.ready && kind == JobKind::YouTube && outcome.source != nullptr) {
+        remember(*outcome.source, true);
+        show(*outcome.source);
+        results_.clear();
+        youtube.results.clear();
+        youtube.selectedId.clear();
+        youtube.permission = false;
+    }
+    publish();
 }
 
 void PrismController::apply(PrismLocalImportResult result)
@@ -190,11 +510,13 @@ void PrismController::apply(PrismLocalImportResult result)
         publish();
         return;
     }
-    if (result.jobId != activeJob_)
+    if (activeKind_ != JobKind::Local || result.jobId != activeJob_)
         return;
 
     activeJob_ = 0;
+    activeKind_ = JobKind::None;
     model_.activity.clear();
+    model_.activityDetail.clear();
     switch (result.status) {
     case PrismLocalImportStatus::Ready:
         model_.state = ui::PrismImportState::Idle;

@@ -19,6 +19,9 @@ const juce::String subtitleText { "Recreate a sound from a song." };
 const juce::String dropCaption { "WAV files only. Audio stays on this computer." };
 const juce::String emptyRecentText { "Sources that you open show here. They open again without a new import." };
 const juce::String footerText { "Audio stays on this computer." };
+const juce::String toolsCaption { "Download these files to one folder, then choose it." };
+const juce::String searchDetail { "Only the search text goes to YouTube." };
+const juce::String permissionText { "I have permission to use this audio" };
 
 juce::String clockText(double seconds)
 {
@@ -110,6 +113,55 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
     addChildComponent(cancel_);
     addChildComponent(error_);
     addChildComponent(*waveform_);
+
+    for (int index = 0; index < maximumToolFiles; ++index)
+    {
+        auto link = std::make_unique<LinkButton>(juce::String(), tokens::type::detail);
+        auto* raw = link.get();
+        link->onClick = [this, raw]
+        {
+            const auto index = static_cast<std::size_t>(std::find_if(toolLinks_.begin(), toolLinks_.end(),
+                                                                     [raw](const auto& entry) { return entry.get() == raw; })
+                                                        - toolLinks_.begin());
+            if (index < model_.youtube.toolFiles.size())
+                send({ PrismActionKind::OpenLink, model_.youtube.toolFiles[index].url });
+        };
+        addChildComponent(*link);
+        toolLinks_.push_back(std::move(link));
+    }
+    chooseTools_.onClick = [this] { send({ PrismActionKind::ChooseToolFolder, {} }); };
+    addChildComponent(chooseTools_);
+    search_.setEventCallback([this](const TextEvent& event)
+    {
+        if (event.gesture == TextGesture::Commit && event.text.trim().isNotEmpty())
+            send({ PrismActionKind::Search, event.text.trim() });
+    });
+    searchButton_.onClick = [this]
+    {
+        if (search_.text().trim().isNotEmpty())
+            send({ PrismActionKind::Search, search_.text().trim() });
+    };
+    addChildComponent(search_);
+    addChildComponent(searchButton_);
+    for (int index = 0; index < maximumSearchRows; ++index)
+    {
+        auto row = std::make_unique<ListRow>();
+        row->setEventCallback([this](const ItemEvent& event)
+        {
+            if (event.gesture == ItemGesture::Select)
+                send({ PrismActionKind::SelectResult, event.id });
+        });
+        addChildComponent(*row);
+        results_.push_back(std::move(row));
+    }
+    permission_.setEventCallback([this](const ControlEvent& event)
+    {
+        if (event.gesture == ControlGesture::Commit || event.gesture == ControlGesture::Reset)
+            send({ PrismActionKind::SetPermission, event.value >= 0.5 ? "1" : "0" });
+    });
+    import_.onClick = [this] { send({ PrismActionKind::ImportResult, model_.youtube.selectedId }); };
+    addChildComponent(permission_);
+    addChildComponent(import_);
     for (int index = 0; index < maximumRecentRows; ++index)
     {
         auto row = std::make_unique<ListRow>();
@@ -154,7 +206,7 @@ void PrismPanel::update()
     ListRowModel activity;
     activity.id = "prism.activity";
     activity.title = model_.activity;
-    activity.detail = "Copying the file and reading the waveform.";
+    activity.detail = model_.activityDetail.isNotEmpty() ? model_.activityDetail : juce::String("Copying the file and reading the waveform.");
     activity.busy = true;
     activity.trailingWidth = cancel_.preferredWidth(tokens::space::md) + tokens::space::md;
     activity_.setModel(activity);
@@ -164,6 +216,8 @@ void PrismPanel::update()
 
     error_.setMessage(model_.error, StatusTone::Error);
     error_.setVisible(model_.state == PrismImportState::Failed && model_.error.isNotEmpty());
+
+    updateYouTube(importing);
 
     const auto hasSource = model_.sourceId.isNotEmpty();
     waveform_->setPeaks(model_.waveform, model_.sourceName + ", " + clockText(model_.durationSeconds));
@@ -189,6 +243,140 @@ void PrismPanel::update()
     }
     resized();
     repaint();
+}
+
+void PrismPanel::updateYouTube(bool busy)
+{
+    const auto& youtube = model_.youtube;
+    const auto needsTools = youtube.state == PrismYouTubeState::NeedsTools;
+    const auto ready = youtube.state == PrismYouTubeState::Ready;
+
+    for (std::size_t index = 0; index < toolLinks_.size(); ++index)
+    {
+        auto& link = *toolLinks_[index];
+        const auto shown = needsTools && index < youtube.toolFiles.size();
+        if (shown)
+        {
+            const auto& file = youtube.toolFiles[index];
+            link.setButtonText(file.name);
+            link.setTitle(file.name);
+            link.setDescription(file.detail);
+            link.setTooltip(file.url);
+        }
+        link.setVisible(shown);
+    }
+    chooseTools_.setVisible(needsTools);
+    chooseTools_.setEnabled(!busy && !youtube.toolFiles.empty());
+
+    TextModel search;
+    search.id = "prism.youtube.search";
+    search.label = "Search YouTube";
+    search.labelVisible = false;
+    search.placeholder = "Search YouTube";
+    search.text = youtube.query;
+    search.detail = searchDetail;
+    search.enabled = !busy;
+    search_.setModel(search);
+    search_.setVisible(ready);
+    searchButton_.setVisible(ready);
+    searchButton_.setEnabled(!busy);
+
+    for (std::size_t index = 0; index < results_.size(); ++index)
+    {
+        auto& row = *results_[index];
+        if (!ready || index >= youtube.results.size())
+        {
+            row.setVisible(false);
+            continue;
+        }
+        const auto& result = youtube.results[index];
+        ListRowModel rowModel;
+        rowModel.id = result.id;
+        rowModel.title = result.title;
+        rowModel.detail = result.detail;
+        rowModel.selected = result.id == youtube.selectedId;
+        rowModel.enabled = !busy;
+        row.setModel(rowModel);
+        row.setVisible(true);
+    }
+
+    const auto chosen = ready && !youtube.results.empty();
+    ControlModel permission;
+    permission.id = "prism.youtube.permission";
+    permission.label = permissionText;
+    permission.value = youtube.permission ? 1.0 : 0.0;
+    permission.maximum = 1.0;
+    permission.enabled = !busy && youtube.selectedId.isNotEmpty();
+    permission_.setModel(permission);
+    permission_.setVisible(chosen);
+    import_.setVisible(chosen);
+    import_.setEnabled(!busy && youtube.permission && youtube.selectedId.isNotEmpty());
+}
+
+juce::Rectangle<int> PrismPanel::footerArea() const
+{
+    return getLocalBounds().reduced(padding, 0).removeFromBottom(tokens::space::xl + tokens::type::caption.lineHeight)
+        .withHeight(tokens::type::caption.lineHeight);
+}
+
+void PrismPanel::layoutYouTube(juce::Rectangle<int>& area)
+{
+    toolDetails_.clear();
+    youtubeCaption_ = {};
+    youtubeMessage_ = {};
+    if (model_.youtube.state == PrismYouTubeState::Unavailable)
+    {
+        youtubeArea_ = {};
+        return;
+    }
+    const auto top = area.getY();
+    takeSection(area);
+    if (model_.youtube.state == PrismYouTubeState::NeedsTools)
+    {
+        youtubeCaption_ = area.removeFromTop(tokens::type::caption.lineHeight);
+        for (auto& link : toolLinks_)
+        {
+            if (!link->isVisible())
+                continue;
+            area.removeFromTop(tokens::space::xs);
+            const auto line = area.removeFromTop(tokens::type::detail.lineHeight);
+            link->setBounds(line.withWidth(juce::jmin(line.getWidth(), link->preferredWidth())));
+            toolDetails_.push_back(area.removeFromTop(tokens::type::caption.lineHeight));
+        }
+        if (!model_.youtube.message.isEmpty())
+            youtubeMessage_ = area.removeFromTop(tokens::type::caption.lineHeight);
+        area.removeFromTop(tokens::space::sm);
+        chooseTools_.setBounds(area.removeFromTop(chooseTools_.preferredHeight())
+                                   .withWidth(chooseTools_.preferredWidth(tokens::space::lg)));
+    }
+    else
+    {
+        auto row = area.removeFromTop(search_.preferredHeight());
+        const auto buttonWidth = searchButton_.preferredWidth(tokens::space::lg);
+        auto button = row.removeFromRight(buttonWidth);
+        row.removeFromRight(tokens::space::sm);
+        search_.setBounds(row);
+        const auto well = search_.wellBounds().translated(row.getX(), row.getY());
+        searchButton_.setBounds(button.withY(well.getY()).withHeight(well.getHeight()));
+        area.removeFromTop(tokens::space::sm);
+        for (auto& result : results_)
+            if (result->isVisible())
+                result->setBounds(area.removeFromTop(result->preferredHeight()));
+        if (permission_.isVisible())
+        {
+            area.removeFromTop(tokens::space::sm);
+            auto line = area.removeFromTop(juce::jmax(permission_.preferredHeight(), import_.preferredHeight()));
+            const auto importWidth = import_.preferredWidth(tokens::space::lg);
+            import_.setBounds(line.removeFromRight(importWidth).withSizeKeepingCentre(importWidth, import_.preferredHeight()));
+            line.removeFromRight(tokens::space::sm);
+            permission_.setBounds(line.withSizeKeepingCentre(line.getWidth(), permission_.preferredHeight()));
+        }
+        else if (model_.youtube.message.isNotEmpty())
+        {
+            youtubeMessage_ = area.removeFromTop(tokens::type::caption.lineHeight);
+        }
+    }
+    youtubeArea_ = getLocalBounds().withTop(top).withBottom(area.getY());
 }
 
 juce::Rectangle<int> PrismPanel::dropArea() const
@@ -224,6 +412,7 @@ void PrismPanel::resized()
         area.removeFromTop(tokens::space::md);
         error_.setBounds(area.removeFromTop(bannerHeight));
     }
+    layoutYouTube(area);
     if (waveform_->isVisible())
     {
         takeSection(area);
@@ -232,9 +421,16 @@ void PrismPanel::resized()
         area.removeFromTop(tokens::type::caption.lineHeight);
     }
     takeSection(area);
-    for (auto& row : recent_)
-        if (row->isVisible())
-            row->setBounds(area.removeFromTop(row->preferredHeight()));
+    const auto limit = footerArea().getY() - tokens::space::md;
+    for (std::size_t index = 0; index < recent_.size(); ++index)
+    {
+        auto& row = *recent_[index];
+        if (index >= model_.recent.size())
+            continue;
+        const auto bounds = area.removeFromTop(row.preferredHeight());
+        row.setBounds(bounds);
+        row.setVisible(bounds.getBottom() <= limit);
+    }
 }
 
 void PrismPanel::paint(juce::Graphics& graphics)
@@ -279,6 +475,18 @@ void PrismPanel::paint(juce::Graphics& graphics)
     if (error_.isVisible())
         flow.removeFromTop(tokens::space::md + bannerHeight);
 
+    if (!youtubeArea_.isEmpty())
+    {
+        drawText(graphics, "YOUTUBE", takeSection(flow), tokens::type::sectionTitle);
+        if (!youtubeCaption_.isEmpty())
+            drawText(graphics, toolsCaption, youtubeCaption_, tokens::type::caption);
+        for (std::size_t index = 0; index < toolDetails_.size() && index < model_.youtube.toolFiles.size(); ++index)
+            drawText(graphics, model_.youtube.toolFiles[index].detail, toolDetails_[index], tokens::type::caption);
+        if (!youtubeMessage_.isEmpty())
+            drawText(graphics, model_.youtube.message, youtubeMessage_, tokens::type::caption);
+        flow = flow.withTop(youtubeArea_.getBottom());
+    }
+
     if (waveform_->isVisible())
     {
         drawText(graphics, "SOURCE WAVEFORM", takeSection(flow), tokens::type::sectionTitle);
@@ -295,8 +503,7 @@ void PrismPanel::paint(juce::Graphics& graphics)
         drawText(graphics, emptyRecentText, flow.removeFromTop(tokens::type::caption.lineHeight * 2), tokens::type::caption,
                  juce::Justification::topLeft);
 
-    const auto footer = bounds.reduced(padding, 0).removeFromBottom(tokens::space::xl + tokens::type::caption.lineHeight)
-                            .withHeight(tokens::type::caption.lineHeight);
+    const auto footer = footerArea();
     const auto iconArea = footer.withWidth(tokens::size::icon).toFloat();
     drawIcon(graphics, Icon::Information, iconArea, colour(tokens::colour::information));
     drawText(graphics, footerText, footer.withTrimmedLeft(tokens::size::icon + tokens::space::sm), tokens::type::caption,

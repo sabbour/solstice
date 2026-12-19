@@ -153,6 +153,11 @@ Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'LICENSE') `
     -Destination (Join-Path $stagePath 'LICENSE')
 Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'THIRD_PARTY_NOTICES.md') `
     -Destination (Join-Path $stagePath 'THIRD_PARTY_NOTICES.md')
+# PRISM reads the YouTube tool list from the prism folder next to Solstice.exe.
+$prismStagePath = Join-Path $stagePath 'prism'
+New-Item -ItemType Directory -Path $prismStagePath | Out-Null
+Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'tools\prism\youtube-tools.json') `
+    -Destination (Join-Path $prismStagePath 'youtube-tools.json')
 
 $juceSourcePath = Join-Path $BuildDirectory '_deps\juce-src'
 $licensesPath = Join-Path $stagePath 'licenses'
@@ -210,7 +215,7 @@ foreach ($licenseCopy in $licenseCopies) {
 
 $startGuide = @'
 Extract the files to one folder.
-Keep Solstice.exe, solstice-setup-helper.exe, and solstice-crash-helper.exe in the same folder.
+Keep Solstice.exe, solstice-setup-helper.exe, solstice-crash-helper.exe, and the prism folder in the same folder.
 To install the VST3 manually, copy the complete Solstice.vst3 bundle to the
 64-bit Common Files\VST3 folder.
 Start Solstice.exe.
@@ -242,6 +247,7 @@ $expectedFiles = @(
     'licenses/JUCE-libpng-LICENSE.txt'
     'licenses/JUCE-zlib-LICENSE.txt'
     'licenses/Red-Hat-Display-OFL.txt'
+    'prism/youtube-tools.json'
     'solstice-crash-helper.exe'
     'solstice-setup-helper.exe'
 ) + $pluginFiles

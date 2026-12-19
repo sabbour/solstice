@@ -1,13 +1,17 @@
 #include "PrismController.h"
+#include "Win.h"
 
 #include <doctest/doctest.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <memory>
+#include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -178,4 +182,195 @@ TEST_CASE("PRISM refuses import and reopen without a cache root and writes no re
 
     std::filesystem::current_path(previous);
     CHECK_FALSE(std::filesystem::exists(directory.path() / "sources"));
+}
+namespace
+{
+namespace win = solstice::win;
+
+void writeText(const std::filesystem::path& path, std::string_view contents)
+{
+    std::ofstream stream(path, std::ios::binary);
+    stream << contents;
+    REQUIRE(stream.good());
+}
+
+std::string sha256(const std::filesystem::path& path)
+{
+    const auto hash = win::sha256File(path);
+    REQUIRE(hash.status.ok);
+    return hash.sha256;
+}
+
+void writeZip(const std::filesystem::path& archive, const std::filesystem::path& source, const juce::String& entry)
+{
+    juce::ZipFile::Builder builder;
+    builder.addFile(juce::File(source.wstring().c_str()), 0, entry);
+    juce::FileOutputStream stream(juce::File(archive.wstring().c_str()));
+    REQUIRE(stream.openedOk());
+    REQUIRE(builder.writeToStream(stream, nullptr));
+}
+
+std::string toolJson(const std::string& fileName, const std::string& sha, const std::string& asset, const std::string& entry,
+                     const std::string& assetSha)
+{
+    const std::string base = "https://example.test/" + asset;
+    return "{\"version\":\"1.0\",\"architecture\":\"windows-x64\",\"fileName\":\"" + fileName + "\",\"sha256\":\"" + sha
+        + "\",\"downloadUrl\":\"" + base + "\",\"assetName\":\"" + asset + "\",\"archiveEntry\":\"" + entry
+        + "\",\"assetSha256\":\"" + assetSha + "\",\"checksumUrl\":\"" + base + ".sha256\",\"license\":\"MIT\","
+        + "\"licenseUrl\":\"" + base + "/license\",\"sourceUrl\":\"" + base + "/source\",\"buildSourceUrl\":\"" + base
+        + "/build\"}";
+}
+
+// Writes a synthetic local tool bundle and its manifest. The tools are text files, so no real process can start.
+std::filesystem::path writeToolBundle(const std::filesystem::path& root, const std::filesystem::path& bundle)
+{
+    std::filesystem::create_directories(root);
+    std::filesystem::create_directories(bundle);
+    writeText(bundle / "yt-dlp.exe", "fake yt-dlp");
+    writeText(root / "deno.exe", "fake deno");
+    writeText(root / "ffmpeg.exe", "fake ffmpeg");
+    writeZip(bundle / "deno-test.zip", root / "deno.exe", "deno.exe");
+    writeZip(bundle / "ffmpeg-test.zip", root / "ffmpeg.exe", "ffmpeg/bin/ffmpeg.exe");
+    const auto manifest = root / "youtube-tools.json";
+    writeText(manifest,
+              "{\"schemaVersion\":1,\"tools\":{\"ytDlp\":"
+                  + toolJson("yt-dlp.exe", sha256(bundle / "yt-dlp.exe"), "yt-dlp.exe", "", sha256(bundle / "yt-dlp.exe"))
+                  + ",\"deno\":"
+                  + toolJson("deno.exe", sha256(root / "deno.exe"), "deno-test.zip", "deno.exe", sha256(bundle / "deno-test.zip"))
+                  + ",\"ffmpeg\":"
+                  + toolJson("ffmpeg.exe", sha256(root / "ffmpeg.exe"), "ffmpeg-test.zip", "ffmpeg/bin/ffmpeg.exe",
+                             sha256(bundle / "ffmpeg-test.zip"))
+                  + "}}");
+    return manifest;
+}
+
+bool hasArgument(const win::ProcessRequest& request, const std::wstring& value)
+{
+    return std::find(request.arguments.begin(), request.arguments.end(), value) != request.arguments.end();
+}
+
+// A fake yt-dlp: search returns two results, a "slow" search waits for Cancel, and a download writes a WAV.
+struct FakeYouTube
+{
+    std::mutex mutex;
+    std::vector<win::ProcessRequest> requests;
+    std::thread::id caller;
+
+    app::PrismProcessRunner runner()
+    {
+        return [this](const win::ProcessRequest& request, const std::function<bool()>& cancelled) {
+            {
+                const std::lock_guard lock(mutex);
+                requests.push_back(request);
+                caller = std::this_thread::get_id();
+            }
+            if (hasArgument(request, L"--extract-audio"))
+            {
+                const auto output = std::find(request.arguments.begin(), request.arguments.end(), L"--output");
+                std::wstring path = *(output + 1);
+                path.replace(path.find(L"%(ext)s"), 7, L"wav");
+                writeWav(std::filesystem::path(path));
+                return win::ProcessResult { win::ProcessStatus::Completed, 0, {}, {}, {} };
+            }
+            if (request.arguments.back() == L"ytsearch8:slow pad")
+            {
+                while (!cancelled())
+                    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                return win::ProcessResult { win::ProcessStatus::Cancelled, 0, {}, {}, {} };
+            }
+            return win::ProcessResult { win::ProcessStatus::Completed, 0,
+                                        "{\"entries\":[{\"id\":\"AbCdEf123_-\",\"title\":\"Neon Coast\",\"channel\":\"Night Drive\","
+                                        "\"duration\":238},{\"id\":\"ZyXwVu987_-\",\"title\":\"Glass Lead\",\"channel\":\"Studio\","
+                                        "\"duration\":75}]}",
+                                        {}, {} };
+        };
+    }
+
+    std::size_t downloads()
+    {
+        const std::lock_guard lock(mutex);
+        return static_cast<std::size_t>(std::count_if(requests.begin(), requests.end(), [](const auto& request) {
+            return hasArgument(request, L"--extract-audio");
+        }));
+    }
+};
+} // namespace
+
+TEST_CASE("PRISM installs a chosen tool folder, searches YouTube on a worker, and imports a permitted result")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto manifest = writeToolBundle(directory.path() / "release", directory.path() / "bundle");
+    const auto cacheRoot = directory.path() / "cache";
+    FakeYouTube youtube;
+
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, cacheRoot, manifest, youtube.runner());
+    prism.toggle();
+    const auto& model = prism.panel().model();
+    waitFor(prism, [&model] { return model.youtube.state != ui::PrismYouTubeState::Unavailable; });
+    REQUIRE(model.youtube.state == ui::PrismYouTubeState::NeedsTools);
+    REQUIRE(model.youtube.toolFiles.size() == 3);
+    CHECK(model.youtube.toolFiles[1].name == "deno-test.zip");
+    CHECK(model.youtube.toolFiles[1].url == "https://example.test/deno-test.zip");
+    CHECK(prism.panel().chooseToolsButton().isVisible());
+
+    // A search before the install does nothing.
+    prism.act({ ui::PrismActionKind::Search, "warm pad" });
+    CHECK(model.state == ui::PrismImportState::Idle);
+
+    prism.installTools(directory.path() / "bundle");
+    CHECK(model.state == ui::PrismImportState::Importing);
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    INFO(model.error);
+    REQUIRE(model.youtube.state == ui::PrismYouTubeState::Ready);
+    CHECK(std::filesystem::exists(cacheRoot / "tools" / "youtube-active.json"));
+    CHECK(prism.panel().searchField().isVisible());
+
+    prism.act({ ui::PrismActionKind::Search, "warm pad" });
+    CHECK(model.state == ui::PrismImportState::Importing);
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    REQUIRE(model.youtube.results.size() == 2);
+    CHECK(youtube.caller != std::this_thread::get_id());
+    CHECK(model.youtube.results[0].title == "Neon Coast");
+    CHECK(model.youtube.results[0].detail == "Night Drive, 3:58");
+
+    // Import needs permission for the selected recording. Permission does not move to another result.
+    prism.act({ ui::PrismActionKind::SelectResult, "AbCdEf123_-" });
+    prism.act({ ui::PrismActionKind::ImportResult, {} });
+    CHECK(model.state == ui::PrismImportState::Idle);
+    CHECK_FALSE(prism.panel().importButton().isEnabled());
+    prism.act({ ui::PrismActionKind::SetPermission, "1" });
+    CHECK(prism.panel().importButton().isEnabled());
+    prism.act({ ui::PrismActionKind::SelectResult, "ZyXwVu987_-" });
+    CHECK_FALSE(model.youtube.permission);
+    prism.act({ ui::PrismActionKind::SelectResult, "AbCdEf123_-" });
+    prism.act({ ui::PrismActionKind::SetPermission, "1" });
+    prism.act({ ui::PrismActionKind::ImportResult, {} });
+    CHECK(model.activity == "Importing Neon Coast");
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    INFO(model.error);
+    REQUIRE(model.state == ui::PrismImportState::Idle);
+    CHECK(youtube.downloads() == 1);
+    CHECK(model.sourceName == "Neon Coast");
+    CHECK(model.waveform.size() == 1024);
+    REQUIRE_FALSE(model.recent.empty());
+    CHECK(model.recent.front().id == model.sourceId);
+    CHECK(model.youtube.results.empty());
+    CHECK_FALSE(model.youtube.permission);
+    {
+        const std::lock_guard lock(youtube.mutex);
+        for (const auto& request : youtube.requests)
+            CHECK(hasArgument(request, L"--no-cookies"));
+    }
+
+    // A cancelled search shows no stale results and no error.
+    prism.act({ ui::PrismActionKind::Search, "slow pad" });
+    prism.act({ ui::PrismActionKind::Cancel, {} });
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    CHECK(model.state == ui::PrismImportState::Idle);
+    CHECK(model.youtube.results.empty());
+    CHECK(model.error.isEmpty());
+    CHECK(model.sourceName == "Neon Coast");
 }
