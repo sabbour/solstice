@@ -122,6 +122,7 @@ struct RuntimePreset
     std::size_t modulationOrderCount = 0;
     std::array<float, 5> macroDefaults {};
     RuntimeEffectChain effects;
+    bool legacyFmConfigZero = false;
     // A stable hash of the preset UUID. A different value starts effect state from the new targets.
     std::uint64_t presetIdentity = 0;
     // A hash of the preset values that set the effects. Equal values let a new processor keep the effect state.

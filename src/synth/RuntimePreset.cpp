@@ -199,6 +199,10 @@ Parameters legacyParameters (const preset::PresetDocument& document)
     copy ("Octave Shift", "Octave Shift", "0");
     copy ("Transpose", "Transpose", "0");
     copy ("Fine Tune", "Fine Tune", "0");
+    copy ("Legacy FM Enabled", "FMEnabled", "0");
+    copy ("Legacy FM Configuration", "FM Configuration", "0");
+    copy ("Legacy FM Depth A", "FM Depth A", "0");
+    copy ("Legacy FM Depth B", "FM Depth B", "0");
     copy ("Filter Routing Type", "Filter Block Configuration", "0");
     copy ("Slide Absolute To Relative Mode Enabled",
           "Slide Absolute To Relative Mode Enabled", "1");
@@ -257,6 +261,14 @@ Parameters legacyParameters (const preset::PresetDocument& document)
             copy (target + "Noise Width", prefix + "Width", "0.5");
         }
         parameters[target + "Pitch Keytracking Enabled"] = "1";
+    }
+    if (number (parameters, "Legacy FM Enabled") > 0.5
+        && number (parameters, "Legacy FM Configuration") == 0.0)
+    {
+        parameters["Source 2 FM Modulator 1"] = "1";
+        copy ("Source 2 FM Source Amount 1", "FM Depth A", "0");
+        parameters["Source 3 FM Modulator 1"] = "2";
+        copy ("Source 3 FM Source Amount 1", "FM Depth B", "0");
     }
 
     for (std::size_t filter = 0; filter < 2; ++filter)
@@ -495,9 +507,9 @@ std::string legacyRouteDestination (std::string_view destination)
         || unchanged ("LFO "))
         return std::string (destination);
     if (name == "FM Depth A")
-        return "Source 1:10";
+        return "Source 2:10";
     if (name == "FM Depth B")
-        return "Source 1:11";
+        return "Source 3:10";
 
     static constexpr std::array<std::pair<std::string_view, std::size_t>, 6> bitcrusher {{
         {"Bitcrusher Drive", 0}, {"Bitcrusher Crush", 1}, {"Bitcrusher Reduce", 2},
@@ -761,7 +773,40 @@ std::array<bool, 6> activeSourceSlots (
             for (std::size_t modulation = 0;
                  modulation < config.fmModulators.size(); ++modulation)
                 if (config.fmModulators[modulation] != 0
-                    && config.fmAmounts[modulation] != 0.0F)
+                        && (config.fmAmounts[modulation] != 0.0F
+                            || (preset.legacyFmConfigZero && std::any_of (
+                                preset.modulationRoutes.begin(),
+                                preset.modulationRoutes.begin() + preset.modulationRouteCount,
+                                [target, modulation] (const RuntimeModulationRoute& route)
+                                {
+                                    if (route.target != target
+                                        || route.destination
+                                            != (modulation == 0
+                                                ? RuntimeModulationDestination::SourceFmAmount1
+                                                : RuntimeModulationDestination::SourceFmAmount2))
+                                        return false;
+                                    const bool bipolarPossible =
+                                        route.source == RuntimeModulationSource::Glide
+                                        || route.source == RuntimeModulationSource::Slide
+                                        || route.source == RuntimeModulationSource::Lfo1
+                                        || route.source == RuntimeModulationSource::Randomise
+                                        || route.source == RuntimeModulationSource::MultiMod
+                                        || route.source == RuntimeModulationSource::FlipFlop
+                                        || route.source == RuntimeModulationSource::Lfo
+                                        || route.source == RuntimeModulationSource::Math;
+                                    if (route.weight > 0.0F)
+                                        return std::any_of (
+                                            route.curve.points.begin(),
+                                            route.curve.points.begin() + route.curve.pointCount,
+                                            [] (const ModulationCurveInput& point)
+                                            { return point.y > 0.0F; });
+                                    return bipolarPossible
+                                        && std::any_of (
+                                            route.curve.points.begin(),
+                                            route.curve.points.begin() + route.curve.pointCount,
+                                            [] (const ModulationCurveInput& point)
+                                            { return point.y != 0.5F; });
+                                }))))
                     add (static_cast<std::size_t> (
                         config.fmModulators[modulation] - 1));
             const auto ringAmountRouted = std::any_of (
@@ -2380,6 +2425,9 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
     for (const auto& instrument : document.samplerInstruments())
         if (instrument.source < runtime.sources.size())
             runtime.sources[instrument.source].instrumentId = instrument.uuid.value;
+    runtime.legacyFmConfigZero = legacy
+        && number (parameters, "Legacy FM Enabled") > 0.5
+        && number (parameters, "Legacy FM Configuration") == 0.0;
     if (legacy)
         for (std::size_t oscillator = 0; oscillator < 3; ++oscillator)
         {
@@ -2425,6 +2473,14 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         runtime.sources[i].config.filter = compileFilter (
             parameters, "Source " + std::to_string (i + 1) + " Filter ");
     }
+    if (legacy
+        && number (parameters, "Legacy FM Enabled") > 0.5
+        && number (parameters, "Legacy FM Configuration") != 0.0
+        && (number (parameters, "Legacy FM Depth A") != 0.0
+            || number (parameters, "Legacy FM Depth B") != 0.0))
+        result.diagnostics.push_back ({
+            RuntimePresetError::UnsupportedModulationRule, 0, {}, 0, 0,
+            "FM Configuration"});
     for (std::size_t bus = 0; bus < runtime.ringModSends.size(); ++bus)
     {
         runtime.ringModSendValues[bus] = static_cast<float> (std::clamp (number (
@@ -3187,7 +3243,8 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                      || sourceRingModAmount
                      || noiseWidth || noiseDensity
                      || wavetableDetune
-                     || (gestureInput && (sourceFmAmount1 || sourceFmAmount2))
+                     || ((sourceFmAmount1 || sourceFmAmount2)
+                         && (legacy || gestureInput))
                      || wavetable
                      || connection.destination == "Amp Envelope:4"
                      || (sharedFilter && sharedFilter->first < 2)
@@ -3349,8 +3406,20 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                     ? RuntimeModulationDestination::SourceFmAmount1
                     : RuntimeModulationDestination::SourceFmAmount2;
                 target = sourceFmAmount1.value_or (sourceFmAmount2.value_or (0));
+                const auto amount = sourceFmAmount1 ? 0 : 1;
                 baseSetting = runtime.sources[target].config.source
-                    != SourceType::WavetableAsset;
+                        != SourceType::WavetableAsset
+                    || (legacy
+                        && runtime.sources[target].config.fmModulators[amount] == 0);
+                if (legacy
+                    && number (parameters, "Legacy FM Enabled") > 0.5
+                    && number (parameters, "Legacy FM Configuration") != 0.0)
+                {
+                    result.diagnostics.push_back ({
+                        RuntimePresetError::UnsupportedRoute, 0, {}, 0, route + 1,
+                        "FM Configuration"});
+                    continue;
+                }
             }
             else if (sourceSend)
             {

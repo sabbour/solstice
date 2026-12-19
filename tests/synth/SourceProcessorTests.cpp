@@ -7425,6 +7425,191 @@ TEST_CASE("the compiler translates an Equator 1 oscillator and mapped route in m
         != evaluateModulationCurve (curve, 0.5F));
 }
 
+TEST_CASE("Equator 1 FM config zero maps the measured serial oscillator network")
+{
+    const std::string bytes =
+        "<EQUATOR_PRESET version=\"1.9.3\" uuid=\"00000000000000000000000000000045\" tags=\"fixture\">\n"
+        "  <MODMATRIX>\n"
+        "    <CONNECTION source=\"Macro:2\" dest=\"FM Depth A:0\" weight=\"0.4\" mapping=\"0\"/>\n"
+        "    <CONNECTION source=\"Macro:1\" dest=\"FM Depth B:0\" weight=\"0.3\" mapping=\"0\"/>\n"
+        "  </MODMATRIX>\n"
+        "  <PARAM id=\"FMEnabled\" value=\"1\"/>\n"
+        "  <PARAM id=\"FM Configuration\" value=\"0\"/>\n"
+        "  <PARAM id=\"FM Depth A\" value=\"0.25\"/>\n"
+        "  <PARAM id=\"FM Depth B\" value=\"0.5\"/>\n"
+        "  <PARAM id=\"OSC 1Enabled\" value=\"1\"/>\n"
+        "  <PARAM id=\"OSC 1Waveform\" value=\"1\"/>\n"
+        "  <PARAM id=\"OSC 1Level\" value=\"0.7\"/>\n"
+        "  <PARAM id=\"OSC 2Enabled\" value=\"1\"/>\n"
+        "  <PARAM id=\"OSC 2Waveform\" value=\"2\"/>\n"
+        "  <PARAM id=\"OSC 2Level\" value=\"0.7\"/>\n"
+        "  <PARAM id=\"OSC 2Dry\" value=\"1\"/>\n"
+        "  <PARAM id=\"OSC 3Enabled\" value=\"1\"/>\n"
+        "  <PARAM id=\"OSC 3Waveform\" value=\"3\"/>\n"
+        "  <PARAM id=\"OSC 3Level\" value=\"0.7\"/>\n"
+        "  <PARAM id=\"OSC 3Dry\" value=\"1\"/>\n"
+        "  <PARAM id=\"PresetLevel\" value=\"0.8\"/>\n"
+        "</EQUATOR_PRESET>\n";
+    const auto parsed = preset::parse (bytes);
+    REQUIRE(parsed.document);
+    REQUIRE(preset::playable (*parsed.document));
+    Equator1Assets assets;
+    const auto compiled = compileRuntimePreset (*parsed.document, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
+    REQUIRE(compiled.preset->modulationRouteCount == 2);
+    CHECK(compiled.preset->sources[1].config.fmModulators[0] == 1);
+    CHECK(compiled.preset->sources[1].config.fmAmounts[0]
+          == doctest::Approx (0.25F));
+    CHECK(compiled.preset->sources[2].config.fmModulators[0] == 2);
+    CHECK(compiled.preset->sources[2].config.fmAmounts[0]
+          == doctest::Approx (0.5F));
+    CHECK(compiled.preset->modulationRoutes[0].destination
+          == RuntimeModulationDestination::SourceFmAmount1);
+    CHECK(compiled.preset->modulationRoutes[0].target == 1);
+    CHECK(compiled.preset->modulationRoutes[1].destination
+          == RuntimeModulationDestination::SourceFmAmount1);
+    CHECK(compiled.preset->modulationRoutes[1].target == 2);
+    CHECK(*parsed.document->bytes() == bytes);
+
+    auto zero = parsed.document;
+    for (std::size_t route = 0; route < parsed.document->connections().size(); ++route)
+    {
+        const auto plan = preset::planModMatrixWeight (*zero, route, "0");
+        REQUIRE(plan.valid());
+        const auto applied = preset::apply (*zero, plan.plan);
+        REQUIRE(applied.document);
+        zero = applied.document;
+    }
+    const auto control = compileRuntimePreset (*zero, assets);
+    REQUIRE_MESSAGE(control.preset, control.errorMessage (*zero));
+    const std::vector<MidiEvent> events {
+        {MidiEvent::Type::NoteOn, 0, 60, 127}};
+    const auto controlled = routeTimeline (
+        *control.preset, 4096, events, {});
+    const auto zeroRouted = routeTimeline (
+        *compiled.preset, 4096, events, {});
+    CHECK(zeroRouted.left == controlled.left);
+    CHECK(zeroRouted.right == controlled.right);
+    PerformanceSnapshot performance;
+    performance.macro2 = 1.0F;
+    performance.macro3 = 1.0F;
+    const auto response = routeTimeline (
+        *compiled.preset, 4096, events, performance);
+    CHECK(response.left != controlled.left);
+    CHECK(response.right != controlled.right);
+    CHECK(routeTimeline (
+              *compiled.preset, 4096, events, performance).left
+          == response.left);
+
+    auto unsupportedBytes = bytes;
+    unsupportedBytes.replace (
+        unsupportedBytes.find ("FM Configuration\" value=\"0"),
+        std::string_view {"FM Configuration\" value=\"0"}.size(),
+        "FM Configuration\" value=\"1");
+    const auto unsupported = preset::parse (std::move (unsupportedBytes));
+    REQUIRE(unsupported.document);
+    const auto unmeasured =
+        compileRuntimePreset (*unsupported.document, assets);
+    CHECK_FALSE(unmeasured.preset);
+    CHECK(std::any_of (
+        unmeasured.diagnostics.begin(), unmeasured.diagnostics.end(),
+        [] (const RuntimePresetResult::Diagnostic& item)
+        {
+            return item.error
+                == RuntimePresetError::UnsupportedModulationRule
+                && item.field == "FM Configuration";
+        }));
+}
+
+TEST_CASE("an inactive negative legacy FM route keeps a missing modulator inactive")
+{
+    const std::string bytes =
+        "<EQUATOR_PRESET version=\"1.9.3\" uuid=\"00000000000000000000000000000046\" tags=\"fixture\">\n"
+        "  <MODMATRIX>\n"
+        "    <CONNECTION source=\"Macro:2\" dest=\"FM Depth A:0\" weight=\"-0.4\" mapping=\"0\"/>\n"
+        "  </MODMATRIX>\n"
+        "  <PARAM id=\"FMEnabled\" value=\"1\"/>\n"
+        "  <PARAM id=\"FM Configuration\" value=\"0\"/>\n"
+        "  <PARAM id=\"FM Depth A\" value=\"0\"/>\n"
+        "  <PARAM id=\"FM Depth B\" value=\"0\"/>\n"
+        "  <PARAM id=\"OSC 1Enabled\" value=\"1\"/>\n"
+        "  <PARAM id=\"OSC 1Waveform\" value=\"1\"/>\n"
+        "  <PARAM id=\"OSC 1Level\" value=\"0.7\"/>\n"
+        "  <PARAM id=\"OSC 2Enabled\" value=\"1\"/>\n"
+        "  <PARAM id=\"OSC 2Waveform\" value=\"2\"/>\n"
+        "  <PARAM id=\"OSC 2Level\" value=\"0.7\"/>\n"
+        "  <PARAM id=\"OSC 2Dry\" value=\"1\"/>\n"
+        "</EQUATOR_PRESET>\n";
+    struct Assets final : AssetResolver
+    {
+        const DecodedWavetable* resolveWavetable (std::string_view id) const override
+        {
+            return id == "2" ? &table : nullptr;
+        }
+        ResolvedSample resolveSample (std::string_view) const override { return {}; }
+        DecodedWavetable table = twoCycleTable();
+    } assets;
+    const auto parsed = preset::parse (bytes);
+    REQUIRE(parsed.document);
+    const auto compiled = compileRuntimePreset (*parsed.document, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
+    CHECK(compiled.preset->modulationRouteCount == 1);
+
+    const auto plan = preset::planModMatrixWeight (*parsed.document, 0, "0.4");
+    REQUIRE(plan.valid());
+    const auto positive = preset::apply (*parsed.document, plan.plan);
+    REQUIRE(positive.document);
+    const auto active = compileRuntimePreset (*positive.document, assets);
+    REQUIRE_FALSE(active.preset);
+    REQUIRE(active.diagnostics.size() == 1);
+    CHECK(active.diagnostics.front().error == RuntimePresetError::MissingAsset);
+    CHECK(active.diagnostics.front().source == 1);
+}
+
+TEST_CASE("modern FM routes keep the existing gesture gate and asset reachability")
+{
+    auto base = graphDocument (0x01U, "1", "0", "0", {
+        {"Source 1 FM Modulator 1", "2"},
+        {"Source 1 FM Source Amount 1", "0"},
+        {"Source 2 Enabled", "1"},
+        {"Source 2 to Filter 1 Mixer Gain", "0"},
+        {"Source 2 to Filter 2 Mixer Gain", "0"},
+        {"Source 2 to FX 1 Mixer Gain", "0"},
+        {"Source 2 to FX 2 Mixer Gain", "0"},
+        {"Source 2 to Dry Mixer Gain", "0"}});
+    const auto macro = withRoute (*base, "Macro:0", "Source 1:10");
+    const GeneratedAssets assets;
+    const auto rejected = compileRuntimePreset (*macro, assets);
+    REQUIRE_FALSE(rejected.preset);
+    REQUIRE(rejected.diagnostics.size() == 1);
+    CHECK(rejected.diagnostics.front().error
+          == RuntimePresetError::UnsupportedRoute);
+
+    struct OneAsset final : AssetResolver
+    {
+        const DecodedWavetable* resolveWavetable (std::string_view) const override
+        {
+            return requests++ == 0 ? &table : nullptr;
+        }
+        ResolvedSample resolveSample (std::string_view) const override { return {}; }
+        DecodedWavetable table = twoCycleTable();
+        mutable std::size_t requests = 0;
+    } oneAsset;
+    const auto gesture = withRoute (*base, "Strike 1:0", "Source 1:10");
+    const auto accepted = compileRuntimePreset (*gesture, oneAsset);
+    REQUIRE_MESSAGE(accepted.preset, accepted.errorMessage (*gesture));
+    REQUIRE(accepted.preset->modulationRouteCount == 1);
+    CHECK(oneAsset.requests == 1);
+
+    const auto noModulator = graphEdit (*base, "Source 1 FM Modulator 1", "0");
+    const auto pending = withRoute (*noModulator, "Strike 1:0", "Source 1:10");
+    oneAsset.requests = 0;
+    const auto unchanged = compileRuntimePreset (*pending, oneAsset);
+    REQUIRE_MESSAGE(unchanged.preset, unchanged.errorMessage (*pending));
+    REQUIRE(unchanged.preset->modulationRouteCount == 1);
+    CHECK(oneAsset.requests == 1);
+}
+
 TEST_CASE("the compiler models the measured Model Delay length load state")
 {
     const GeneratedAssets assets;
