@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 #include <juce_audio_formats/juce_audio_formats.h>
+#include <juce_core/juce_core.h>
 
 #include <algorithm>
 #include <chrono>
@@ -62,6 +63,7 @@ app::PrismYouTubeToolPin pinTool(
         hash.sha256,
         "https://example.test/" + std::string(name) + ".zip",
         std::string(name) + ".exe",
+        "",
         hash.sha256,
         "https://example.test/" + std::string(name) + ".sha256",
         "test-license",
@@ -81,6 +83,58 @@ app::PrismYouTubeToolPins toolsFor(const std::filesystem::path& root)
     };
 }
 
+void writeZip(
+    const std::filesystem::path& archive,
+    const std::filesystem::path& source,
+    std::string_view entry)
+{
+    juce::ZipFile::Builder builder;
+    builder.addFile(
+        juce::File(source.wstring().c_str()),
+        0,
+        juce::String::fromUTF8(
+            entry.data(), static_cast<int>(entry.size())));
+    juce::FileOutputStream stream(
+        juce::File(archive.wstring().c_str()));
+    REQUIRE(stream.openedOk());
+    REQUIRE(builder.writeToStream(stream, nullptr));
+}
+
+app::PrismYouTubeToolPins provisionPinsFor(
+    const std::filesystem::path& referenceRoot,
+    const std::filesystem::path& bundleRoot)
+{
+    auto pins = toolsFor(referenceRoot);
+    std::filesystem::create_directories(bundleRoot);
+    std::filesystem::copy_file(
+        pins.ytDlp.executable,
+        bundleRoot / pins.ytDlp.assetName,
+        std::filesystem::copy_options::overwrite_existing);
+
+    pins.deno.assetName = "deno-x86_64-pc-windows-msvc.zip";
+    pins.deno.archiveEntry = "deno.exe";
+    writeZip(
+        bundleRoot / pins.deno.assetName,
+        pins.deno.executable,
+        pins.deno.archiveEntry);
+    const auto denoArchiveHash =
+        win::sha256File(bundleRoot / pins.deno.assetName);
+    REQUIRE(denoArchiveHash.status.ok);
+    pins.deno.assetSha256 = denoArchiveHash.sha256;
+
+    pins.ffmpeg.assetName = "ffmpeg-win64-lgpl.zip";
+    pins.ffmpeg.archiveEntry = "ffmpeg/bin/ffmpeg.exe";
+    writeZip(
+        bundleRoot / pins.ffmpeg.assetName,
+        pins.ffmpeg.executable,
+        pins.ffmpeg.archiveEntry);
+    const auto ffmpegArchiveHash =
+        win::sha256File(bundleRoot / pins.ffmpeg.assetName);
+    REQUIRE(ffmpegArchiveHash.status.ok);
+    pins.ffmpeg.assetSha256 = ffmpegArchiveHash.sha256;
+    return pins;
+}
+
 std::string manifestText(const app::PrismYouTubeToolPins& tools)
 {
     auto tool = [](const app::PrismYouTubeToolPin& pin,
@@ -93,6 +147,7 @@ std::string manifestText(const app::PrismYouTubeToolPins& tools)
             << "\",\"sha256\":\"" << pin.sha256
             << "\",\"downloadUrl\":\"" << pin.downloadUrl
             << "\",\"assetName\":\"" << pin.assetName
+            << "\",\"archiveEntry\":\"" << pin.archiveEntry
             << "\",\"assetSha256\":\"" << pin.assetSha256
             << "\",\"checksumUrl\":\"" << pin.checksumUrl
             << "\",\"license\":\"" << pin.license
@@ -189,6 +244,121 @@ TEST_CASE("PRISM tracked tool manifest has valid release metadata")
         manifest, directory.path() / "missing-tools");
     CHECK(result.status
           == app::PrismYouTubeToolManifestStatus::ToolsUnverified);
+}
+
+TEST_CASE("PRISM provisions one explicit local tool bundle atomically")
+{
+    TestDirectory directory;
+    const auto bundle = directory.path() / "bundle";
+    auto pins = provisionPinsFor(
+        directory.path() / "reference", bundle);
+    const auto manifest = directory.path() / "youtube-tools.json";
+    writeTool(manifest, manifestText(pins));
+    const auto toolsRoot = directory.path() / "tools";
+
+    app::PrismYouTubeToolProvisionRequest request { bundle, false };
+    CHECK(app::provisionPrismYouTubeToolsFromLocalBundle(
+              manifest, toolsRoot, request).status
+          == app::PrismYouTubeToolProvisionStatus::InvalidRequest);
+
+    request.userAuthorized = true;
+    const auto installed =
+        app::provisionPrismYouTubeToolsFromLocalBundle(
+            manifest, toolsRoot, request);
+    REQUIRE(installed.status
+            == app::PrismYouTubeToolProvisionStatus::Ready);
+    const auto active =
+        app::loadActivePrismYouTubeToolManifest(manifest, toolsRoot);
+    REQUIRE(active.status
+            == app::PrismYouTubeToolManifestStatus::Ready);
+    CHECK(active.tools.ytDlp.executable
+          == installed.tools.ytDlp.executable);
+    CHECK(active.tools.deno.executable
+          == installed.tools.deno.executable);
+    CHECK(active.tools.ffmpeg.executable
+          == installed.tools.ffmpeg.executable);
+}
+
+TEST_CASE("PRISM preserves active tools for corrupt bundles and cancel")
+{
+    TestDirectory directory;
+    const auto bundle = directory.path() / "bundle";
+    auto pins = provisionPinsFor(
+        directory.path() / "reference", bundle);
+    const auto manifest = directory.path() / "youtube-tools.json";
+    writeTool(manifest, manifestText(pins));
+    const auto toolsRoot = directory.path() / "tools";
+    app::PrismYouTubeToolProvisionRequest request { bundle, true };
+
+    const auto installed =
+        app::provisionPrismYouTubeToolsFromLocalBundle(
+            manifest, toolsRoot, request);
+    REQUIRE(installed.status
+            == app::PrismYouTubeToolProvisionStatus::Ready);
+    const auto originalHash =
+        win::sha256File(installed.tools.ffmpeg.executable);
+
+    writeTool(bundle / pins.deno.assetName, "corrupt archive");
+    const auto corrupt =
+        app::provisionPrismYouTubeToolsFromLocalBundle(
+            manifest, toolsRoot, request);
+    CHECK(corrupt.status
+          == app::PrismYouTubeToolProvisionStatus::InvalidBundle);
+
+    const auto cancelled =
+        app::provisionPrismYouTubeToolsFromLocalBundle(
+            manifest, toolsRoot, request, [] { return true; });
+    CHECK(cancelled.status
+          == app::PrismYouTubeToolProvisionStatus::Cancelled);
+
+    const auto preserved =
+        app::loadActivePrismYouTubeToolManifest(manifest, toolsRoot);
+    REQUIRE(preserved.status
+            == app::PrismYouTubeToolManifestStatus::Ready);
+    CHECK(preserved.tools.ffmpeg.executable
+          == installed.tools.ffmpeg.executable);
+    const auto preservedHash =
+        win::sha256File(preserved.tools.ffmpeg.executable);
+    REQUIRE(preservedHash.status.ok);
+    CHECK(preservedHash.sha256 == originalHash.sha256);
+}
+
+TEST_CASE("PRISM rejects unexpected ZIP paths and executable hashes")
+{
+    TestDirectory directory;
+    const auto bundle = directory.path() / "bundle";
+    auto pins = provisionPinsFor(
+        directory.path() / "reference", bundle);
+    const auto manifest = directory.path() / "youtube-tools.json";
+    const auto toolsRoot = directory.path() / "tools";
+    app::PrismYouTubeToolProvisionRequest request { bundle, true };
+
+    const auto wrongPath = directory.path() / "deno-wrong.exe";
+    writeTool(wrongPath, "deno");
+    writeZip(bundle / pins.deno.assetName, wrongPath, "../deno.exe");
+    const auto pathArchiveHash =
+        win::sha256File(bundle / pins.deno.assetName);
+    REQUIRE(pathArchiveHash.status.ok);
+    pins.deno.assetSha256 = pathArchiveHash.sha256;
+    writeTool(manifest, manifestText(pins));
+    CHECK(app::provisionPrismYouTubeToolsFromLocalBundle(
+              manifest, toolsRoot, request).status
+          == app::PrismYouTubeToolProvisionStatus::InvalidBundle);
+
+    const auto wrongExecutable = directory.path() / "deno-changed.exe";
+    writeTool(wrongExecutable, "changed");
+    writeZip(
+        bundle / pins.deno.assetName,
+        wrongExecutable,
+        pins.deno.archiveEntry);
+    const auto executableArchiveHash =
+        win::sha256File(bundle / pins.deno.assetName);
+    REQUIRE(executableArchiveHash.status.ok);
+    pins.deno.assetSha256 = executableArchiveHash.sha256;
+    writeTool(manifest, manifestText(pins));
+    CHECK(app::provisionPrismYouTubeToolsFromLocalBundle(
+              manifest, toolsRoot, request).status
+          == app::PrismYouTubeToolProvisionStatus::InvalidBundle);
 }
 
 TEST_CASE("PRISM converts authorized YouTube media with fixed bounds")

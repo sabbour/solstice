@@ -30,18 +30,29 @@ CPU output is the inference baseline. On Windows, PRISM uses DirectML for a mode
 
 Solstice runs the official Windows x64 `yt-dlp.exe` in a child process. It sends a fixed argument list without a shell and ignores external yt-dlp settings. It uses flat `ytsearch` JSON for search and a fixed progress template for downloads. The selection resolves to a validated video ID and a single watch URL. This ports the behavior from [Mizan's URL handling](https://github.com/sabbour/mizan/blob/main/host/mizan/youtube.py) and [download service](https://github.com/sabbour/mizan/blob/main/host/mizan/engine/media.py), without embedding Python.
 
-On first YouTube use, a job downloads a pinned executable and a supported Deno release to the Solstice tools folder. The official executable contains EJS scripts, but YouTube extraction also needs the [JavaScript runtime](https://github.com/yt-dlp/yt-dlp/wiki/EJS). Solstice passes the full path to Deno. App releases update the tool manifest, including supported versions and hashes. A job verifies each new version, then replaces the active copy. A failed update leaves the previous copy intact.
+On an explicit first YouTube request, a job can install a pinned executable and a supported Deno release to the private Solstice tools folder. The official executable contains EJS scripts, but YouTube extraction also needs the [JavaScript runtime](https://github.com/yt-dlp/yt-dlp/wiki/EJS). Solstice passes the full path to Deno. App releases update the tool manifest, including supported versions and hashes. A job verifies every asset and executable before it activates the generation. A failed update leaves the active generation intact.
 
 PRISM prefers a single audio stream that JUCE can decode. If yt-dlp needs to convert a stream or use an external downloader, the same tool manifest supplies a pinned FFmpeg build on demand. yt-dlp then produces WAV for JUCE. Local files always use JUCE and never need the YouTube tools.
 
 The tracked [tool manifest](../../tools/prism/youtube-tools.json) pins one
 Windows x64 release asset and extracted executable for yt-dlp, Deno, and
 FFmpeg. Each pin records the publisher checksum, installed file checksum,
-license, source commit, and reproducible build source. The FFmpeg pin uses the
-LGPL static build. yt-dlp can inspect audio with FFmpeg when FFprobe is absent,
-so the converter does not require an FFprobe pin. The manifest loader accepts
-only explicitly installed files with exact names and hashes. It performs no
-download or extraction. The worker rejects every incomplete or mismatched pin.
+license, source commit, and reproducible build source. Each archive pin also
+records one exact entry path. The FFmpeg pin uses the LGPL static build.
+yt-dlp can inspect audio with FFmpeg when FFprobe is absent, so the converter
+does not require an FFprobe pin. The manifest loader accepts only explicitly
+installed files with exact names and hashes. The worker rejects every
+incomplete or mismatched pin.
+
+The current network helper in `UpdateCheck.cpp` serves small GitHub API
+responses. It cannot stream large release assets, so this slice does not
+extend that client. It accepts a local bundle only after explicit user or job
+authorization. The importer checks the exact asset digest, extracts only the
+manifest entry, and checks the executable digest. It publishes each file with
+the Windows atomic helpers into an inactive generation. It then publishes one
+active-generation marker. A future downloader must use the exact pinned URL,
+reject redirects, disable credentials and cookies, cap each read and the total
+size, enforce a deadline, and preserve the same generation boundary.
 The fixed process arguments reject media longer than 600 seconds, cap the
 converted WAV at 1 GiB, and fail a capped or truncated conversion.
 
