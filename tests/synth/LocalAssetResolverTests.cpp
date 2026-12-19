@@ -221,14 +221,15 @@ void appendRegion(
 void writeInstrument(
     const std::filesystem::path& file,
     std::string_view id,
-    std::string_view sample)
+    std::string_view sample,
+    std::int32_t lowKey = 24)
 {
     std::vector<std::uint8_t> bytes;
     append(bytes, "ROLI");
     appendU32(bytes, 1);
     append(bytes, id);
     bytes.push_back(0);
-    appendRegion(bytes, sample, 24, 59);
+    appendRegion(bytes, sample, lowKey, 59);
     appendRegion(bytes, sample, 60, 96);
     writeBytes(file, bytes);
 }
@@ -423,4 +424,85 @@ TEST_CASE("local resolver rejects changed identities and escaping sample referen
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "voice.roliaudio");
     CHECK(resolver.resolveSample(instrumentId).regionCount == 0);
+}
+
+TEST_CASE("local resolver tries complete instrument copies in root order for the exact UUID")
+{
+    TempRoot root;
+    const auto first = root.path() / "a-factory";
+    const auto second = root.path() / "b-pack";
+    const auto third = root.path() / "c-pack";
+    const auto firstFile = first / "Voice.roliinstrument";
+    const auto secondFile = second / "Voice.roliinstrument";
+    const auto thirdFile = third / "Voice.roliinstrument";
+    std::vector<std::uint8_t> legacy;
+    append(legacy, "ROLI");
+    appendU32(legacy, 1);
+    append(legacy, instrumentHeaderId);
+    legacy.push_back(0);
+    appendU32(legacy, 2);
+    appendU32(legacy, 0);
+    writeBytes(firstFile, legacy);
+    writeInstrument(secondFile, instrumentHeaderId, "voice.roliaudio", 20);
+    writeAudio(second / "voice.roliaudio");
+    writeInstrument(thirdFile, "33333333333333333333333333333333", "voice.roliaudio");
+    writeAudio(third / "voice.roliaudio");
+
+    synth::LocalAssetResolver missing({}, {first, third});
+    CHECK(missing.resolveSample(instrumentId).regionCount == 0);
+    CHECK(missing.resolveSample(escapingInstrumentId).regionCount == 2);
+
+    synth::LocalAssetResolver fallback({}, {first, second, third});
+    const auto sample = fallback.resolveSample(instrumentId);
+    REQUIRE(sample.regionCount == 2);
+    CHECK(sample.regions[0].lowNote == 20);
+    CHECK(sample.regions[0].audio == sample.regions[1].audio);
+    CHECK(fallback.resolveSample(instrumentHeaderId).regions == sample.regions);
+
+    writeInstrument(firstFile, instrumentHeaderId, "voice.roliaudio");
+    writeAudio(first / "voice.roliaudio");
+    synth::LocalAssetResolver priority({}, {first, second, third});
+    const auto preferred = priority.resolveSample(instrumentId);
+    REQUIRE(preferred.regionCount == 2);
+    CHECK(preferred.regions[0].lowNote == 24);
+
+    writeBytes(first / "voice.roliaudio", {'b', 'a', 'd'});
+    synth::LocalAssetResolver invalidAudio({}, {first, second});
+    const auto valid = invalidAudio.resolveSample(instrumentId);
+    REQUIRE(valid.regionCount == 2);
+    CHECK(valid.regions[0].lowNote == 20);
+
+    writeInstrument(firstFile, instrumentHeaderId, "missing.roliaudio");
+    synth::LocalAssetResolver absentAudio({}, {first, second});
+    const auto complete = absentAudio.resolveSample(instrumentId);
+    REQUIRE(complete.regionCount == 2);
+    CHECK(complete.regions[0].lowNote == 20);
+    writeInstrument(secondFile, instrumentHeaderId, "missing.roliaudio");
+    synth::LocalAssetResolver neither({}, {first, second});
+    CHECK(neither.resolveSample(instrumentId).regionCount == 0);
+}
+
+TEST_CASE("an instrument copy with an unreadable region does not return a partial map")
+{
+    TempRoot root;
+    const auto first = root.path() / "first";
+    const auto second = root.path() / "second";
+    std::vector<std::uint8_t> partial;
+    append(partial, "ROLI");
+    appendU32(partial, 1);
+    append(partial, instrumentHeaderId);
+    partial.push_back(0);
+    appendRegion(partial, "voice.roliaudio", 24, 59);
+    appendRegion(partial, "missing.roliaudio", 60, 96);
+    writeBytes(first / "Voice.roliinstrument", partial);
+    writeAudio(first / "voice.roliaudio");
+    writeInstrument(second / "Voice.roliinstrument", instrumentHeaderId, "voice.roliaudio", 20);
+    writeAudio(second / "voice.roliaudio");
+
+    synth::LocalAssetResolver fallback({}, {first, second});
+    const auto sample = fallback.resolveSample(instrumentId);
+    REQUIRE(sample.regionCount == 2);
+    CHECK(sample.regions[0].lowNote == 20);
+    synth::LocalAssetResolver incomplete({}, {first});
+    CHECK(incomplete.resolveSample(instrumentId).regionCount == 0);
 }

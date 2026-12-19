@@ -253,6 +253,18 @@ std::optional<std::string> indexedId(const std::filesystem::path& file, AssetKin
     return hyphenateUuid(identity->second);
 }
 
+void indexFile(std::unordered_map<std::string, IndexedFile>& index,
+               std::string id, IndexedFile file)
+{
+    index.try_emplace(std::move(id), std::move(file));
+}
+
+void indexFile(std::unordered_map<std::string, std::vector<IndexedFile>>& index,
+               std::string id, IndexedFile file)
+{
+    index[std::move(id)].push_back(std::move(file));
+}
+
 std::string lowercaseExtension(const std::filesystem::path& file)
 {
     auto extension = file.extension().u8string();
@@ -326,10 +338,11 @@ std::vector<std::filesystem::path> filesUnder(
     return files;
 }
 
+template <class Index>
 void indexRoots(
     const std::vector<std::filesystem::path>& roots,
     AssetKind kind,
-    std::unordered_map<std::string, IndexedFile>& index,
+    Index& index,
     std::unordered_map<std::string, IndexedFile>* aliases = nullptr)
 {
     const std::string_view extension = kind == AssetKind::Wavetable
@@ -348,7 +361,7 @@ void indexRoots(
             auto id = indexedId(canonical, kind);
             if (! id)
                 continue;
-            index.try_emplace(std::move(*id), IndexedFile {canonical, *root});
+            indexFile(index, std::move(*id), IndexedFile {canonical, *root});
             if (kind == AssetKind::Wavetable && aliases != nullptr)
             {
                 auto stem = canonical.stem().u8string();
@@ -370,19 +383,25 @@ void indexRoots(
 }
 
 std::optional<IndexedFile> usableIndexEntry(
+    const IndexedFile& entry)
+{
+    if (!hasNoReparsePoint(entry.file))
+        return std::nullopt;
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(entry.file, error) || error)
+        return std::nullopt;
+    const auto canonical = std::filesystem::weakly_canonical(entry.file, error);
+    if (error || !confined(canonical, entry.root) || canonical != entry.file)
+        return std::nullopt;
+    return entry;
+}
+
+std::optional<IndexedFile> usableIndexEntry(
     const std::unordered_map<std::string, IndexedFile>& index,
     std::string_view id)
 {
     const auto entry = index.find(std::string(id));
-    if (entry == index.end() || !hasNoReparsePoint(entry->second.file))
-        return std::nullopt;
-    std::error_code error;
-    if (!std::filesystem::is_regular_file(entry->second.file, error) || error)
-        return std::nullopt;
-    const auto canonical = std::filesystem::weakly_canonical(entry->second.file, error);
-    if (error || !confined(canonical, entry->second.root) || canonical != entry->second.file)
-        return std::nullopt;
-    return entry->second;
+    return entry == index.end() ? std::nullopt : usableIndexEntry(entry->second);
 }
 
 InstalledRoots installedRoots()
@@ -463,7 +482,8 @@ ResolvedSample resolvedSample(const LoadedInstrument& instrument) noexcept
 struct LocalAssetCatalog::Impl
 {
     std::unordered_map<std::string, IndexedFile> wavetableFiles;
-    std::unordered_map<std::string, IndexedFile> instrumentFiles;
+    // Factory and Soundpack copies can share a UUID but use different instrument formats.
+    std::unordered_map<std::string, std::vector<IndexedFile>> instrumentFiles;
     std::unordered_map<std::string, IndexedFile> wavetableAliases;
     // Weak entries let resolvers share decoded assets. The last resolver that uses an asset frees it.
     std::mutex mutex;
@@ -573,57 +593,66 @@ ResolvedSample LocalAssetResolver::resolveSample(std::string_view id) const
         return result;
     }
 
-    const auto file = usableIndexEntry(catalog.instrumentFiles, key);
-    if (!file)
+    const auto files = catalog.instrumentFiles.find(key);
+    if (files == catalog.instrumentFiles.end())
         return {};
-    auto decoded = decodeRoliInstrument(file->file);
-    if (!decoded.ok() || hyphenateUuid(decoded.value.uuid) != key)
-        return {};
-
-    auto owned = std::make_shared<LoadedInstrument>();
-    owned->audio.reserve(decoded.value.regions.size());
-    owned->regions.reserve(decoded.value.regions.size());
-    std::unordered_map<std::string, DecodedAudio*> decodedFiles;
-    for (const auto& sourceRegion : decoded.value.regions)
+    for (const auto& entry : files->second)
     {
-        const auto sampleFile = confinedSampleFile(*file, sourceRegion);
-        if (!sampleFile)
-            return {};
-        const auto pathKey = sampleFile->generic_u8string();
-        auto audio = decodedFiles.find(pathKey);
-        if (audio == decodedFiles.end())
+        const auto file = usableIndexEntry(entry);
+        if (!file)
+            continue;
+        auto decoded = decodeRoliInstrument(file->file);
+        if (!decoded.ok() || hyphenateUuid(decoded.value.uuid) != key)
+            continue;
+
+        auto owned = std::make_shared<LoadedInstrument>();
+        owned->audio.reserve(decoded.value.regions.size());
+        owned->regions.reserve(decoded.value.regions.size());
+        std::unordered_map<std::string, DecodedAudio*> decodedFiles;
+        for (const auto& sourceRegion : decoded.value.regions)
         {
-            auto sample = decodeRoliAudio(*sampleFile);
-            if (!sample.ok())
-                return {};
-            auto sampleOwner = std::make_unique<DecodedAudio>(std::move(sample.value));
-            audio = decodedFiles.emplace(pathKey, sampleOwner.get()).first;
-            owned->audio.push_back(std::move(sampleOwner));
+            const auto sampleFile = confinedSampleFile(*file, sourceRegion);
+            if (!sampleFile)
+                break;
+            const auto pathKey = sampleFile->generic_u8string();
+            auto audio = decodedFiles.find(pathKey);
+            if (audio == decodedFiles.end())
+            {
+                auto sample = decodeRoliAudio(*sampleFile);
+                if (!sample.ok())
+                    break;
+                auto sampleOwner = std::make_unique<DecodedAudio>(std::move(sample.value));
+                audio = decodedFiles.emplace(pathKey, sampleOwner.get()).first;
+                owned->audio.push_back(std::move(sampleOwner));
+            }
+
+            SampleRegion region;
+            region.audio = audio->second;
+            region.rootNote = sourceRegion.pitchKeyCenter;
+            region.lowNote = sourceRegion.lowKey;
+            region.highNote = sourceRegion.highKey;
+            region.lowVelocity = sourceRegion.lowVelocity;
+            region.highVelocity = sourceRegion.highVelocity;
+            region.startFrame = static_cast<std::size_t>(sourceRegion.offset);
+            // Attack - Pluck stores an end past the last frame of each sample.
+            region.endFrame = static_cast<std::size_t>(std::min(sourceRegion.end, region.audio->frameCount()));
+            region.loop = sourceRegion.loopMode != 0;
+            region.loopStart = static_cast<std::size_t>(sourceRegion.loopStart);
+            region.loopEnd = static_cast<std::size_t>(sourceRegion.loopEnd);
+            region.tune = sourceRegion.tune;
+            region.transpose = sourceRegion.transpose;
+            region.volume = static_cast<float>(sourceRegion.volume);
+            region.pan = static_cast<float>(sourceRegion.pan);
+            owned->regions.push_back(region);
         }
+        if (owned->regions.size() != decoded.value.regions.size())
+            continue;
 
-        SampleRegion region;
-        region.audio = audio->second;
-        region.rootNote = sourceRegion.pitchKeyCenter;
-        region.lowNote = sourceRegion.lowKey;
-        region.highNote = sourceRegion.highKey;
-        region.lowVelocity = sourceRegion.lowVelocity;
-        region.highVelocity = sourceRegion.highVelocity;
-        region.startFrame = static_cast<std::size_t>(sourceRegion.offset);
-        // Attack - Pluck stores an end past the last frame of each sample.
-        region.endFrame = static_cast<std::size_t>(std::min(sourceRegion.end, region.audio->frameCount()));
-        region.loop = sourceRegion.loopMode != 0;
-        region.loopStart = static_cast<std::size_t>(sourceRegion.loopStart);
-        region.loopEnd = static_cast<std::size_t>(sourceRegion.loopEnd);
-        region.tune = sourceRegion.tune;
-        region.transpose = sourceRegion.transpose;
-        region.volume = static_cast<float>(sourceRegion.volume);
-        region.pan = static_cast<float>(sourceRegion.pan);
-        owned->regions.push_back(region);
+        const auto result = resolvedSample(*owned);
+        catalog.instruments[key] = owned;
+        impl_->instruments.emplace(key, std::move(owned));
+        return result;
     }
-
-    const auto result = resolvedSample(*owned);
-    catalog.instruments[key] = owned;
-    impl_->instruments.emplace(key, std::move(owned));
-    return result;
+    return {};
 }
 } // namespace solstice::synth
