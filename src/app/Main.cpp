@@ -363,8 +363,9 @@ private:
 
     void configureLibrary()
     {
+        // A missing folder keeps its path, so the browser can make it when the user asks.
         editorController_.setPaths(editor::standardEditorPaths(
-            userPresetsReady_ ? paths_.userPresets : std::filesystem::path()));
+            userPresetsReady_ || userPresetsMissing_ ? paths_.userPresets : std::filesystem::path()));
     }
 
     void showSoundpackModal(app::SoundpackModal modal)
@@ -513,6 +514,7 @@ private:
     {
         paths_ = paths;
         userPresetsReady_ = userFolder.state == setup::FolderState::Ready;
+        userPresetsMissing_ = userFolder.state == setup::FolderState::Missing;
         configureLibrary();
         if (soundpackFolder.path.empty())
             soundpacks_.setTargetError(soundpackError);
@@ -693,6 +695,8 @@ private:
                     safe->paths_ = paths;
                     safe->userPresetsReady_ =
                         report.folders[0].state == setup::FolderState::Ready;
+                    safe->userPresetsMissing_ =
+                        report.folders[0].state == setup::FolderState::Missing;
                     safe->configureLibrary();
                     if (!paths.soundpacks.empty())
                     {
@@ -780,6 +784,8 @@ private:
                     {
                         safe->userPresetsReady_ =
                             report.folders[0].state == setup::FolderState::Ready;
+                        safe->userPresetsMissing_ =
+                            report.folders[0].state == setup::FolderState::Missing;
                         safe->configureLibrary();
                         safe->soundpacks_.setUserPresets(
                             safe->userPresetsReady_
@@ -816,6 +822,7 @@ private:
                                                             result.getFullPathName());
                 safe->settings_.getUserSettings()->saveIfNeeded();
                 safe->userPresetsReady_ = false;
+                safe->userPresetsMissing_ = false;
                 safe->soundpacks_.setUserPresets({});
                 safe->configureLibrary();
                 safe->inspectAgain("Inspecting setup folders.");
@@ -871,6 +878,7 @@ private:
     ui::OnboardingViewModel viewModel_;
     setup::SetupPaths paths_;
     bool userPresetsReady_ { false };
+    bool userPresetsMissing_ { false };
     bool soundpacksStarted_ { false };
     bool startupRecovery_ { false };
     std::uint64_t setupInspectionRevision_ { 0 };

@@ -45,6 +45,9 @@ struct EditorPlatform
         FileRequest,
         std::function<void(std::optional<std::filesystem::path>)>)> chooseFile;
     std::function<void(const std::filesystem::path&)> reveal;
+    // Opens a folder in the file manager and returns an empty string or the error text. This callback reports
+    // its OS failure, so the preset browser can show it. Empty: the editor uses Windows File Explorer.
+    std::function<std::string(const std::filesystem::path&)> openFolder;
     std::function<void(const std::string&)> openUrl;
     std::function<void()> openDeviceSettings;
     std::function<void()> openInstall;

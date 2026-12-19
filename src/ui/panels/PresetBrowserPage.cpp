@@ -572,7 +572,7 @@ PresetBrowserPage::PresetBrowserPage() : parts_(std::make_unique<Parts>(*this))
 
     // Library and Soundpacks
     parts.library.setRegion("Library", "Left");
-    parts.libraryButton.setModel(iconModel("browser.library", "Library", Icon::Folder));
+    parts.libraryButton.setModel(iconModel("browser.library", "Open My presets folder", Icon::Folder));
     attachHelp(parts.libraryButton, catalogHelp("browser.library"));
     parts.libraryButton.setEventCallback([this](const ItemEvent&) { send(RevealLibrary {}); });
     TextModel search;
@@ -1257,19 +1257,24 @@ void PresetBrowserPage::update()
     const auto unreadable = model_.library.status.unreadableCount > 0
                          || std::any_of(model_.library.rows.begin(), model_.library.rows.end(),
                                         [](const auto& row) { return !readable(row); });
+    const auto& status = model_.library.status;
+    const auto userMissing = std::any_of(status.roots.begin(), status.roots.end(), [](const auto& root)
+                                         { return root.location == PresetLocation::User
+                                               && root.state == LibraryRootState::Missing
+                                               && !root.path.empty(); });
     parts.search.setVisible(presets || playlists);
     parts.tools.setVisible(presets);
     parts.list.setVisible(presets);
-    parts.scanFooter.setVisible(presets && unreadable);
+    parts.scanFooter.setVisible(presets && (unreadable || userMissing));
     parts.playlists.setVisible(playlists);
     parts.playlistFooter.setVisible(playlists);
     parts.nameArea.setVisible(edit);
     parts.order.setVisible(edit);
     parts.editFooter.setVisible(edit);
 
-    const auto& status = model_.library.status;
-    parts.scanSummary.setText(juce::String(status.unreadableCount) + " of " + juce::String(status.fileCount)
-                              + " files did not open.");
+    parts.scanSummary.setText(userMissing
+        ? juce::String("My presets folder is missing. Click the folder icon to make it.")
+        : juce::String(status.unreadableCount) + " of " + juce::String(status.fileCount) + " files did not open.");
 
     updateRows();
     updatePlaylists();

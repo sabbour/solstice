@@ -8,6 +8,7 @@ add_library(solstice_editor STATIC
     LiveOutputView.cpp
     PresetCollections.cpp
     PresetDocumentModel.cpp
+    PresetFolder.cpp
     PresetHistory.cpp
     PerformanceSettings.cpp
     PresetLibrary.cpp

@@ -4,6 +4,7 @@
 #include "EditorView.h"
 #include "LiveCurveMarkers.h"
 #include "PresetDocumentModel.h"
+#include "PresetFolder.h"
 #include "WavetableCatalog.h"
 #include "Win.h"
 #include "registrations/EditorRegistration.h"
@@ -172,6 +173,7 @@ void EditorController::attach(EditorView& view)
     parts.library = &library_;
     parts.collections = collections_.get();
     parts.refreshLibrary = [this] { scanLibrary(); };
+    parts.openFolder = platform_.openFolder ? platform_.openFolder : FolderOpener(openFolderInExplorer);
     parts.profile = platform_.profile;
     parts.openDeviceSettings = platform_.openDeviceSettings;
     parts.openRoliSetup = platform_.openRoliSetup;

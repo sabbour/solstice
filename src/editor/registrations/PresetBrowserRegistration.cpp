@@ -1,5 +1,6 @@
 #include "registrations/EditorRegistration.h"
 
+#include "PresetFolder.h"
 #include "Win.h"
 
 #include <algorithm>
@@ -336,11 +337,16 @@ void registerPresetBrowser(EditorParts& parts)
                         close();
                     else if constexpr (std::is_same_v<Action, ui::RevealLibrary>)
                     {
-                        if (parts.library)
-                            for (const auto& root : parts.library->result().status.roots)
-                                if (root.location == ui::PresetLocation::User
-                                    && root.state == ui::LibraryRootState::Ready)
-                                    reveal(std::filesystem::u8path(root.path));
+                        const auto folder = parts.userPresets ? parts.userPresets() : std::filesystem::path();
+                        const auto result = openPresetFolder(folder, parts.openFolder);
+                        if (!result.ok)
+                            parts.showMessage(result.error);
+                        // A new folder changes the My presets root from Missing to Ready.
+                        if (result.created && parts.refreshLibrary)
+                        {
+                            state->collectionsCurrent = false;
+                            parts.refreshLibrary();
+                        }
                     }
                     else if constexpr (std::is_same_v<Action, ui::SetAutoDetect>)
                     {

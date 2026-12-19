@@ -123,6 +123,8 @@ struct EditorParts
     std::function<void()> updateBrowserModel;
     std::function<void()> updateTopBar;
     std::function<void()> refreshLibrary;
+    // Opens a folder in the file manager. It returns an empty string or the error text.
+    std::function<std::string(const std::filesystem::path&)> openFolder;
     std::function<void(int)> stepPreset;
     std::function<bool()> canStepPreset;
     // Shows the live curve markers of the feedback timer in Strike, Glide, Slide, Press, Lift order. Empty: no pop-up marker.

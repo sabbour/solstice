@@ -472,6 +472,19 @@ WinResult revealInFileManager(const std::filesystem::path& path)
              std::system_category().message(static_cast<int>(result)) };
 }
 
+WinResult openFolderInFileManager(const std::filesystem::path& folder)
+{
+    SHELLEXECUTEINFOW information {};
+    information.cbSize = sizeof(information);
+    information.fMask = SEE_MASK_FLAG_NO_UI;
+    information.lpVerb = L"explore";
+    information.lpFile = folder.c_str();
+    information.nShow = SW_SHOWNORMAL;
+    if (ShellExecuteExW(&information))
+        return { true, 0, {} };
+    return resultFromError(GetLastError());
+}
+
 WinResult removeCreatedTemp(const std::filesystem::path& temp)
 {
     if (temp.empty())

@@ -84,7 +84,7 @@ inline ui::PresetDetailsModel presetBrowserDetails(const ui::PresetRowModel& row
 }
 
 /**
- * The six preset browser states of the snapshots. Any thread can call it.
+ * The seven preset browser states of the snapshots. Any thread can call it.
  * Allocation can throw an exception.
  */
 inline std::vector<PresetBrowserState> presetBrowserStates()
@@ -119,6 +119,19 @@ inline std::vector<PresetBrowserState> presetBrowserStates()
     readError.library.status.readableCount = readError.library.rows.size() - 1;
     readError.library.status.unreadableCount = 1;
     states.push_back({ "browser-read-error", loaded(readError, 0) });
+
+    // A new computer: the configured My presets folder does not exist yet, so only factory rows show.
+    auto missing = base;
+    missing.library.rows = { base.library.rows[8] };
+    missing.library.status.fileCount = 1;
+    missing.library.status.readableCount = 1;
+    missing.library.status.roots = {
+        { ui::PresetLocation::Factory, "C:\\Users\\Public\\Documents\\ROLI\\Equator2\\Factory Library\\Presets",
+          ui::LibraryRootState::Ready, {}, 1 },
+        { ui::PresetLocation::User, "C:\\Users\\You\\OneDrive\\Documents\\ROLI\\Equator2\\Presets",
+          ui::LibraryRootState::Missing, "The preset folder is missing.", 0 },
+    };
+    states.push_back({ "browser-my-presets-missing", loaded(missing, 0) });
 
     states.push_back({ "playlists", loaded(base, 0), ui::PresetBrowserView::Playlists, "live" });
     states.push_back({ "edit-playlist", loaded(base, 0), ui::PresetBrowserView::EditPlaylist, "live" });
