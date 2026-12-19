@@ -19,6 +19,7 @@ struct PrismYouTubeToolPin {
     std::string sha256;
     std::string downloadUrl;
     std::string assetName;
+    std::string archiveEntry;
     std::string assetSha256;
     std::string checksumUrl;
     std::string license;
@@ -45,6 +46,30 @@ enum class PrismYouTubeToolManifestStatus {
 struct PrismYouTubeToolManifestResult {
     PrismYouTubeToolManifestStatus status =
         PrismYouTubeToolManifestStatus::InvalidManifest;
+    std::string error;
+    PrismYouTubeToolPins tools;
+};
+
+/** The caller owns the explicit local-bundle request. */
+struct PrismYouTubeToolProvisionRequest {
+    std::filesystem::path localBundleRoot;
+    bool userAuthorized = false;
+};
+
+/** The caller owns the terminal provisioning result and its copied pins. */
+enum class PrismYouTubeToolProvisionStatus {
+    Ready,
+    InvalidRequest,
+    InvalidManifest,
+    InvalidBundle,
+    Cancelled,
+    IoError
+};
+
+/** The caller owns the result. Worker code can inspect it on any thread. */
+struct PrismYouTubeToolProvisionResult {
+    PrismYouTubeToolProvisionStatus status =
+        PrismYouTubeToolProvisionStatus::IoError;
     std::string error;
     PrismYouTubeToolPins tools;
 };
@@ -84,6 +109,32 @@ struct PrismYouTubeImportResult {
 [[nodiscard]] PrismYouTubeToolManifestResult loadPrismYouTubeToolManifest(
     const std::filesystem::path& manifestPath,
     const std::filesystem::path& installedToolsRoot);
+
+/**
+ * Loads the active provisioned generation below one private tools root.
+ *
+ * Worker code can call this function. The caller owns the manifest and tools
+ * root. Failure does not change the active generation.
+ */
+[[nodiscard]] PrismYouTubeToolManifestResult
+loadActivePrismYouTubeToolManifest(
+    const std::filesystem::path& manifestPath,
+    const std::filesystem::path& privateToolsRoot);
+
+/**
+ * Atomically activates one verified local tool bundle after explicit authorization.
+ *
+ * Worker code can call this function. The caller owns the tracked manifest,
+ * bundle, and private tools root. The function checks exact release-asset
+ * hashes, reads only exact ZIP entries, and checks extracted hashes. A failure
+ * leaves the previous active generation intact. No network request occurs.
+ */
+[[nodiscard]] PrismYouTubeToolProvisionResult
+provisionPrismYouTubeToolsFromLocalBundle(
+    const std::filesystem::path& manifestPath,
+    const std::filesystem::path& privateToolsRoot,
+    const PrismYouTubeToolProvisionRequest& request,
+    const std::function<bool()>& cancellation = {});
 
 /**
  * Downloads one authorized video as WAV and imports it into the PRISM cache.
