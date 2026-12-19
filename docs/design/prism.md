@@ -53,6 +53,11 @@ the Windows atomic helpers into an inactive generation. It then publishes one
 active-generation marker. A future downloader must use the exact pinned URL,
 reject redirects, disable credentials and cookies, cap each read and the total
 size, enforce a deadline, and preserve the same generation boundary.
+Before staging, a retry validates the active generation against the same
+manifest. A complete match returns that generation without file or marker
+writes. Different old generations stay while workers can still borrow their
+executables. Cleanup needs generation lifetime tracking, not unconditional
+deletion after activation.
 The fixed process arguments reject media longer than 600 seconds, cap the
 converted WAV at 1 GiB, and fail a capped or truncated conversion.
 

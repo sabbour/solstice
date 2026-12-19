@@ -127,7 +127,8 @@ loadActivePrismYouTubeToolManifest(
  * Worker code can call this function. The caller owns the tracked manifest,
  * bundle, and private tools root. The function checks exact release-asset
  * hashes, reads only exact ZIP entries, and checks extracted hashes. A failure
- * leaves the previous active generation intact. No network request occurs.
+ * leaves the previous active generation intact. A matching active generation
+ * is reused without writes. No network request occurs.
  */
 [[nodiscard]] PrismYouTubeToolProvisionResult
 provisionPrismYouTubeToolsFromLocalBundle(
