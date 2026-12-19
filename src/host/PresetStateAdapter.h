@@ -24,13 +24,15 @@ struct PluginStateBlob
 };
 
 /**
- * One decoded preset identity. The result owns the UUID text.
+ * One decoded preset identity. The result owns the engine, UUID, and version text.
  * Any thread can copy it. Readback decode failures return an error.
- * A transient error marks an incomplete Equator2 state payload during reload.
+ * A transient error marks an incomplete engine state payload during reload.
  */
 struct LoadedPreset
 {
+    std::string engineNode;
     std::string uuid;
+    std::string version;
     std::map<std::string, std::string> values;
     bool hasMpeConfiguration = false;
     std::string error;

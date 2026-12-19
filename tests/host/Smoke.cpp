@@ -125,6 +125,27 @@ TEST_CASE("preset state adapter puts the preset into the Equator2 node")
     CHECK(read.values.at ("KEYTRACKING1.node.count") == "2");
     CHECK(read.values.at ("KEYTRACKING1.node.1.pitch") == "1.0");
     CHECK(read.values.at ("KEYTRACKING1.node.1.amount") == "1.0");
+    CHECK(read.engineNode == "Equator2");
+    CHECK(read.version == "2.0.11");
+}
+
+TEST_CASE("preset state adapter puts an Equator 1 preset into the legacy node")
+{
+    const std::string bytes =
+        "<EQUATOR_PRESET version=\"1.9.6\" uuid=\"legacyuuid\">"
+        "<PARAM id=\"Reverb Wet\" value=\"0.5\"/>"
+        "</EQUATOR_PRESET>";
+    const auto result = solstice::host::PresetStateAdapter::build (
+        bytes, playerState());
+    REQUIRE(result.ok());
+
+    const auto read =
+        solstice::host::PresetStateAdapter::readLoadedPreset (result);
+    REQUIRE(read.error.empty());
+    CHECK(read.engineNode == "Equator");
+    CHECK(read.uuid == "legacyuuid");
+    CHECK(read.version == "1.9.6");
+    CHECK(read.values.at ("PARAM.Reverb Wet.value") == "0.5");
 }
 
 TEST_CASE("preset state adapter validates empty and invalid input")

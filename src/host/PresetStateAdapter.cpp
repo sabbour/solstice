@@ -24,6 +24,8 @@ constexpr std::size_t chunkSizeOffset = 0xAC;
 constexpr std::size_t chunkOffset = 0xB0;
 constexpr std::array<std::uint8_t, 4> equator2StateHeader {
     0x20, 0x00, 0x47, 0xFF};
+constexpr std::array<std::uint8_t, 4> equatorStateHeader {
+    0x10, 0x00, 0x50, 0xFF};
 
 PluginStateBlob fail (std::string error)
 {
@@ -132,7 +134,7 @@ struct DecodedEquatorState
     bool transient = false;
 };
 
-DecodedEquatorState decodeEquator2State (const juce::ValueTree& node)
+DecodedEquatorState decodeEquatorState (const juce::ValueTree& node)
 {
     DecodedEquatorState result;
     if (! node.isValid() || ! node.hasProperty ("stateData"))
@@ -144,50 +146,85 @@ DecodedEquatorState decodeEquator2State (const juce::ValueTree& node)
     juce::MemoryBlock data;
     if (! data.fromBase64Encoding (stateData))
     {
-        result.error = "Equator2 plugin state is not readable.";
+        result.error = node.getType().toString().toStdString()
+            + " plugin state is not readable.";
         result.transient = true;
         return result;
     }
-    if (data.getSize() <= equator2StateHeader.size()
+    const auto legacy = node.hasType ("Equator");
+    const auto& header =
+        legacy ? equatorStateHeader : equator2StateHeader;
+    if (data.getSize() <= header.size()
         || std::memcmp (
                data.getData(),
-               equator2StateHeader.data(),
-               equator2StateHeader.size())
+               header.data(),
+               header.size())
             != 0)
     {
-        result.error = "Equator2 plugin state has an unknown layout.";
+        result.error = node.getType().toString().toStdString()
+            + " plugin state has an unknown layout.";
         result.transient = true;
         return result;
     }
 
     const auto* bytes = static_cast<const char*> (data.getData());
     const auto size = data.getSize();
-    auto position = equator2StateHeader.size();
-    while (position < size && bytes[position] != 0)
-        ++position;
-    if (position >= size)
+    auto position = header.size();
+    if (! legacy)
     {
-        result.error = "Equator2 plugin state has no UUID terminator.";
-        result.transient = true;
-        return result;
+        while (position < size && bytes[position] != 0)
+            ++position;
+        if (position >= size)
+        {
+            result.error = node.getType().toString().toStdString()
+                + " plugin state has no UUID terminator.";
+            result.transient = true;
+            return result;
+        }
+        ++position;
     }
 
-    result.core = juce::ValueTree::readFromData (
-        bytes + position + 1, size - position - 1);
-    if (! result.core.isValid() || ! result.core.hasType ("Eq2CoreState"))
+    if (legacy)
     {
-        result.error = "Equator2 plugin state has an unreadable core state.";
+        constexpr std::size_t legacyPrefixPadding = 20;
+        auto uuidStart = position + legacyPrefixPadding;
+        auto uuidEnd = uuidStart;
+        while (uuidEnd < size && bytes[uuidEnd] != 0)
+            ++uuidEnd;
+        if (uuidEnd < size)
+        {
+            const auto preset = juce::ValueTree::readFromData (
+                bytes + uuidEnd + 1, size - uuidEnd - 1);
+            if (preset.isValid() && preset.hasType ("EQUATOR_PRESET"))
+            {
+                result.core = juce::ValueTree ("AVCoreState");
+                result.core.appendChild (preset, nullptr);
+            }
+        }
+    }
+    else
+    {
+        result.core = juce::ValueTree::readFromData (
+            bytes + position, size - position);
+    }
+    if (! result.core.isValid())
+    {
+        result.error = node.getType().toString().toStdString()
+            + " plugin state has an unreadable core state.";
         result.transient = true;
         result.core = {};
     }
     return result;
 }
 
-juce::MemoryBlock equator2State (
+juce::MemoryBlock equatorState (
     const juce::ValueTree& preset,
-    const juce::ValueTree& previousCore)
+    const juce::ValueTree& previousCore,
+    const bool legacy)
 {
-    juce::ValueTree core ("Eq2CoreState");
+    const juce::Identifier coreType (
+        legacy ? "AVCoreState" : "Eq2CoreState");
+    juce::ValueTree core (coreType);
     if (previousCore.isValid())
         core.copyPropertiesFrom (previousCore, nullptr);
     core.setProperty ("modified", false, nullptr);
@@ -199,8 +236,18 @@ juce::MemoryBlock equator2State (
 
     juce::MemoryOutputStream stream;
     // This four-byte marker and UUID precede the JUCE binary tree.
-    stream.write (equator2StateHeader.data(), equator2StateHeader.size());
-    stream.writeString (preset.getProperty ("uuid").toString());
+    const auto& header =
+        legacy ? equatorStateHeader : equator2StateHeader;
+    stream.write (header.data(), header.size());
+    if (! legacy)
+        stream.writeString (preset.getProperty ("uuid").toString());
+    else
+    {
+        stream.writeRepeatedByte (0, 20);
+        stream.writeString (preset.getProperty ("uuid").toString());
+        preset.writeToStream (stream);
+        return stream.getMemoryBlock();
+    }
     core.writeToStream (stream);
     return stream.getMemoryBlock();
 }
@@ -210,6 +257,8 @@ void readPresetFields (const juce::ValueTree& preset,
 {
     values["EQUATOR_PRESET.uuid"] =
         preset.getProperty ("uuid").toString().toStdString();
+    values["EQUATOR_PRESET.version"] =
+        preset.getProperty ("version").toString().toStdString();
 
     for (const auto& child : preset)
         if (child.hasType ("PARAM"))
@@ -363,6 +412,8 @@ PluginStateBlob PresetStateAdapter::build (
     if (presetXml == nullptr || ! presetXml->hasTagName ("EQUATOR_PRESET"))
         return fail ("Preset bytes are not a readable Equator preset document.");
     const auto preset = juce::ValueTree::fromXml (*presetXml);
+    const auto legacy = solstice::preset::isEquator1Version (
+        preset.getProperty ("version").toString().toStdString());
 
     DecodedState decoded;
     if (auto error = decode (currentState, decoded); ! error.empty())
@@ -373,24 +424,27 @@ PluginStateBlob PresetStateAdapter::build (
     if (! player.hasType ("RoliStudioPlayer") || ! graph.isValid())
         return fail ("Current plugin state has no plugin graph.");
 
-    auto synthIndex = graph.indexOf (graph.getChildWithName ("Equator2"));
+    const juce::Identifier engineNode (legacy ? "Equator" : "Equator2");
+    auto synthIndex = graph.indexOf (graph.getChildWithName (engineNode));
     if (synthIndex < 0)
-        synthIndex = graph.indexOf (graph.getChildWithName ("Equator"));
+        synthIndex = graph.indexOf (
+            graph.getChildWithName (legacy ? "Equator2" : "Equator"));
     if (synthIndex < 0)
         return fail ("Current plugin state has no Equator node.");
 
-    // Equator2 plays 2.x presets. The older Equator node does not.
     const auto oldNode = graph.getChild (synthIndex);
-    juce::ValueTree node ("Equator2");
+    juce::ValueTree node (engineNode);
     node.copyPropertiesFrom (oldNode, nullptr);
-    // Keep the graph node identity but remove a library preset identifier.
     node.removeProperty ("presetUid", nullptr);
-    const auto previousCore = decodeEquator2State (oldNode);
+    const auto previousCore = decodeEquatorState (oldNode);
+    const juce::Identifier coreType (
+        legacy ? "AVCoreState" : "Eq2CoreState");
+    const auto reusableCore = previousCore.core.hasType (coreType)
+        ? previousCore.core : juce::ValueTree {};
     node.setProperty (
         "stateData",
-        equator2State (preset, previousCore.core).toBase64Encoding(),
+        equatorState (preset, reusableCore, legacy).toBase64Encoding(),
         nullptr);
-    // Keep the node position so the plugin graph order and other nodes stay unchanged.
     graph.removeChild (synthIndex, nullptr);
     graph.addChild (node, synthIndex, nullptr);
 
@@ -468,11 +522,13 @@ LoadedPreset PresetStateAdapter::readLoadedPreset (
         return result;
     }
 
-    const auto node = graph.getChildWithName ("Equator2");
+    auto node = graph.getChildWithName ("Equator2");
+    if (! node.isValid() || ! node.hasProperty ("stateData"))
+        node = graph.getChildWithName ("Equator");
     if (! node.isValid() || ! node.hasProperty ("stateData"))
         return result;
 
-    const auto decodedCore = decodeEquator2State (node);
+    const auto decodedCore = decodeEquatorState (node);
     if (! decodedCore.error.empty())
     {
         result.error = decodedCore.error;
@@ -482,6 +538,7 @@ LoadedPreset PresetStateAdapter::readLoadedPreset (
     if (! decodedCore.core.isValid())
         return result;
 
+    result.engineNode = node.getType().toString().toStdString();
     result.hasMpeConfiguration =
         decodedCore.core.getChildWithName ("MPEConfiguration").isValid();
     const auto preset = decodedCore.core.getChildWithName ("EQUATOR_PRESET");
@@ -490,6 +547,10 @@ LoadedPreset PresetStateAdapter::readLoadedPreset (
 
     result.uuid = preset
         .getProperty ("uuid")
+        .toString()
+        .toStdString();
+    result.version = preset
+        .getProperty ("version")
         .toString()
         .toStdString();
     readPresetFields (preset, result.values);

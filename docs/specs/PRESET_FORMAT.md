@@ -477,7 +477,7 @@ The plugin builds the graph on the message thread after it loads. If the host do
 
 The plugin can restore a startup preset later. This restore often occurs three to four seconds after load. It replaces a state that the host set before the restore. Some runs have no startup restore.
 
-### Equator2 node
+### Equator and Equator2 nodes
 
 The `Equator` node runs the older Equator 1 engine. It stores parameter IDs such as `Amp EnvelopeSustain`. If the host puts an Equator2 2.x preset into that node, the engine keeps the parameters as unknown entries. The note renders silent.
 
@@ -491,11 +491,13 @@ The `Equator2` node plays 2.x presets. Its decoded `stateData` has this structur
 
 `Eq2CoreState` has the boolean property `modified` and the children `EQUATOR_PRESET`, `MPEConfiguration`, `GUIState`, and `MasterClock`. `ValueTree::fromXml` converts the preset document into the `EQUATOR_PRESET` child. All attribute values stay strings.
 
+The `Equator` node uses a separate state layout. It starts with `10 00 50 FF`, then 20 zero bytes. A null-terminated preset UUID follows. The remaining bytes are the JUCE binary `EQUATOR_PRESET` `ValueTree`. Its readback has the same preset UUID and version as the original document.
+
 ### State replacement and readback
 
-`host/PresetStateAdapter` builds the new state from the current state. It replaces the `Equator` or `Equator2` graph node with an `Equator2` node. The new node keeps `graphNodeId` and omits `presetUid`. In its `stateData`, `Eq2CoreState` contains the edited `EQUATOR_PRESET`. When the current node has a valid core state, the adapter also keeps `MPEConfiguration`, `GUIState`, `MasterClock`, and any other children except the old preset. The adapter updates both big-endian size fields and encodes the component again. When the current core state is incomplete, the adapter sends the preset as the only child.
+`host/PresetStateAdapter` builds the new state from the current state. A 1.x preset replaces the engine node with `Equator`. A 2.x preset replaces it with `Equator2`. The new node keeps `graphNodeId` and omits `presetUid`. For 2.x, `Eq2CoreState` contains the edited `EQUATOR_PRESET`. When the current Equator2 core is valid, the adapter also keeps `MPEConfiguration`, `GUIState`, `MasterClock`, and any other children except the old preset. The 1.x state contains its binary `EQUATOR_PRESET` tree directly. The adapter updates both big-endian size fields and encodes the component again. When the current core state is incomplete, the adapter sends the preset as the only child.
 
-The plugin applies state on the message thread. The host must dispatch messages and read state back until the `EQUATOR_PRESET` `uuid` in the `Equator2` node matches the preset. If the startup restore replaces the state, the host sets it again. An early readback can show an empty `EQUATOR_PRESET`. A readback can also show a new `graphNodeId`, an empty UUID before `Eq2CoreState`, and engine version `2.0.16` in `EQUATOR_PRESET`.
+The plugin applies state on the message thread. The host must dispatch messages and read state back until the engine node, `EQUATOR_PRESET` `uuid`, and `version` match the preset. If the startup restore replaces the state, the host sets it again. An early readback can show an empty `EQUATOR_PRESET`. A readback can also show a new `graphNodeId`, an empty UUID before `Eq2CoreState`, and engine version `2.0.16` in an Equator2 `EQUATOR_PRESET`.
 
 Readback gives the current engine state. It is not a `.equatorpreset` export. Use it to compare the loaded state with the expected sound settings.
 
