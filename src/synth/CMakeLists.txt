@@ -4,6 +4,7 @@ add_library(solstice_synth STATIC
     FilterProcessor.cpp
     LocalAssetResolver.cpp
     LiveOutput.cpp
+    MidiTransformer.cpp
     Modulation.cpp
     PresetProcessorAdapter.cpp
     SourceProcessor.cpp

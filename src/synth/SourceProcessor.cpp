@@ -1442,6 +1442,13 @@ private:
     void processEvent (const MidiEvent& event, bool inPreset = false,
                        bool routedEnvelope = false, bool routedAttack = false) noexcept
     {
+        if (event.type == MidiEvent::Type::MidiOverflow)
+        {
+            for (auto& voice : voices)
+                if (voice.active && voice.local == event.local)
+                    voice = {};
+            return;
+        }
         if (event.type == MidiEvent::Type::Reset)
         {
             reset();
@@ -1456,7 +1463,7 @@ private:
             if (event.note >= 0 && event.note <= 127
                 && event.velocity >= 0 && event.velocity <= 127)
                 noteOff (
-                    event.channel, event.note, event.velocity, event.local);
+                    event.channel, event.note, event.velocity, event.local, event.performanceSerial);
             return;
         case MidiEvent::Type::NoteOn:
             if (event.note < 0 || event.note > 127
@@ -1465,7 +1472,7 @@ private:
             if (event.velocity == 0)
             {
                 noteOff (
-                    event.channel, event.note, event.velocity, event.local);
+                    event.channel, event.note, event.velocity, event.local, event.performanceSerial);
                 return;
             }
             noteOn (
@@ -1474,23 +1481,38 @@ private:
             return;
         case MidiEvent::Type::PitchBend:
             if (event.value >= 0 && event.value <= 16383)
-                pitchBend (event.channel, event.value);
+                pitchBend (event.channel, event.value, event.performanceSerial);
             return;
         case MidiEvent::Type::ControlChange:
             if (event.controller == 74 && event.value >= 0 && event.value <= 127)
-                slide (event.channel, event.value);
+                slide (event.channel, event.value, event.performanceSerial);
             return;
         case MidiEvent::Type::ChannelPressure:
             if (event.value >= 0 && event.value <= 127)
-                pressure (event.channel, event.value);
+                pressure (event.channel, event.value, event.performanceSerial);
             return;
         case MidiEvent::Type::AllNotesOff:
+            if (event.performanceSerial != 0)
+            {
+                for (auto& voice : voices)
+                    if (voice.active && voice.serial == event.performanceSerial)
+                        releaseVoice (voice, std::clamp (event.velocity, 0, 127));
+                return;
+            }
             noteOffChannel (event.channel, event.velocity);
             return;
         case MidiEvent::Type::AllSoundOff:
+            if (event.performanceSerial != 0)
+            {
+                for (auto& voice : voices)
+                    if (voice.active && voice.serial == event.performanceSerial)
+                        voice = {};
+                return;
+            }
             allSoundOffChannel (event.channel);
             return;
         case MidiEvent::Type::Reset:
+        case MidiEvent::Type::MidiOverflow:
             return;
         }
     }
@@ -1694,13 +1716,14 @@ private:
         const int channel,
         const int note,
         const int velocity,
-        const bool local) noexcept
+        const bool local,
+        const std::uint64_t serial = 0) noexcept
     {
         for (auto& voice : voices)
         {
             if (! voice.active || ! voice.gate
                 || voice.channel != channel || voice.note != note
-                || voice.local != local)
+                || voice.local != local || (serial != 0 && voice.serial != serial))
                 continue;
             releaseVoice (voice, velocity);
         }
@@ -1751,23 +1774,25 @@ private:
         voice.releaseStartEnvelope = voice.envelope;
     }
 
-    void pitchBend (const int channel, const int value) noexcept
+    void pitchBend (const int channel, const int value, const std::uint64_t serial = 0) noexcept
     {
         const auto bend = static_cast<float> (value - 8192) / 8192.0F;
-        channelGlide[static_cast<std::size_t> (channel - 1)] = bend;
+        if (serial == 0)
+            channelGlide[static_cast<std::size_t> (channel - 1)] = bend;
         for (auto& voice : voices)
-            if (voice.active && voice.gate && voice.channel == channel)
+            if (voice.active && voice.gate && voice.channel == channel && (serial == 0 || voice.serial == serial))
             {
                 voice.mpe.glide = bend;
                 updateVoicePitch (voice);
             }
     }
 
-    void slide (const int channel, const int value) noexcept
+    void slide (const int channel, const int value, const std::uint64_t serial = 0) noexcept
     {
-        channelSlide[static_cast<std::size_t> (channel - 1)] = value;
+        if (serial == 0)
+            channelSlide[static_cast<std::size_t> (channel - 1)] = value;
         for (auto& voice : voices)
-            if (voice.active && voice.gate && voice.channel == channel)
+            if (voice.active && voice.gate && voice.channel == channel && (serial == 0 || voice.serial == serial))
             {
                 if (voice.slideOriginPending)
                     voice.slideOrigin = value;
@@ -1790,12 +1815,13 @@ private:
                 detail::defaultMpeSlide;
     }
 
-    void pressure (const int channel, const int value) noexcept
+    void pressure (const int channel, const int value, const std::uint64_t serial = 0) noexcept
     {
         const auto amount = static_cast<float> (value) / 127.0F;
-        channelPress[static_cast<std::size_t> (channel - 1)] = amount;
+        if (serial == 0)
+            channelPress[static_cast<std::size_t> (channel - 1)] = amount;
         for (auto& voice : voices)
-            if (voice.active && voice.gate && voice.channel == channel)
+            if (voice.active && voice.gate && voice.channel == channel && (serial == 0 || voice.serial == serial))
                 voice.mpe.press = amount;
     }
 

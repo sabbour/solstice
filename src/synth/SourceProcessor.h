@@ -295,6 +295,7 @@ struct SourceVoiceFrame
  * local marks a note that the Solstice editor owns. Invalid values are ignored.
  * stream groups member channels or separates Standard channels and local notes.
  * presetVoice and presetSerial are preset-processor annotations for a new strike.
+ * performanceSerial and performanceLayer scope scheduled releases and gestures to one strike.
  * NoteOn velocity zero acts as NoteOff for the same owner.
  */
 struct MidiEvent
@@ -308,7 +309,8 @@ struct MidiEvent
         ChannelPressure,
         AllNotesOff,
         AllSoundOff,
-        Reset
+        Reset,
+        MidiOverflow
     };
 
     Type type = Type::NoteOn;
@@ -322,6 +324,8 @@ struct MidiEvent
     std::uint8_t stream = 0;
     std::int8_t presetVoice = -1;
     std::uint64_t presetSerial = 0;
+    std::uint64_t performanceSerial = 0;
+    std::int8_t performanceLayer = -1;
 };
 
 /**
