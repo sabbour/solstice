@@ -110,7 +110,9 @@ x = cc <= 64 ? cc × 128 : 8192 + (cc - 64) × 8191 / 63
 
 For a strike origin `s` and current value `x`, relative Slide is `+1` when `x = 16383`, `0` when `x = s`, and `(x - s) / (x < s ? s : 16383 - s)` otherwise. Thus a note that starts at CC 74 value 127 starts at `+1`. The engine applies the selected Slide Expression curve after this calculation for each lane.
 
-Glide (`Glidetracking:0` to `Source N:1`) bends source pitch over a 48-semitone range. Strike 1 changes the level of the Amp Envelope (`Amp Envelope:4`) or Envelope 2 (`Envelope 2:4`). Each note starts its own Envelope 2. Envelope 2 uses unsynced ADS-R with a linear attack. At note-off, Envelope 2 starts its release from its current value. Its release does not stop the voice.
+Glide (`Glidetracking:0` to `Source N:1`) bends source pitch over a 48-semitone range. Strike 1 changes the level of the Amp Envelope (`Amp Envelope:4`) or Envelope 2 (`Envelope 2:4`). Each note starts its own Envelope 2 through 5. The envelopes use their stored repeat, sync and slopes. At note-off, Release starts from the current value and does not stop the voice.
+
+Envelope 2 through 5 accept live Attack, Decay, Sustain, Release, Level, Pluck Off Level and Pluck Off Width inputs. Each numbered envelope owns its settings and stage. A route leaves the other envelopes unchanged. The native compiler accepts independent gesture, macro and note-source inputs for these controls.
 
 Strike 1 and Envelope 2 can both move Filter 1 Cutoff (`Filter 1:0`), Wavetable Position (`Source N:4`), and Granular Grain Tilt (`Source N:18`). The engine applies the Strike expression curve before the route curve. It adds the weighted route values to the normalized base setting and limits the sum to 0 through 1. Cutoff then follows the logarithmic frequency scale. Each voice reads the current wavetable cycles or grain window without a change to other notes. If a preset omits Wavetable Position, the engine reads the older Oscillator Wavetable Position field.
 
@@ -215,7 +217,7 @@ The columns give the [destination indexes](../../test-data/equator2-2.0.11/evide
 
 All five macros and all four Press and Strike lanes must drive each of the four destinations. The same rules apply to the other independent sources in the table. Each pair needs a valid source mode and its own audio proof. The [source limits](MODULATION_SOURCES.md#native-implementation-gates) still apply. An unknown mode cannot use a default waveform or another lane.
 
-As a source, `Amp Envelope:0` supplies the finished envelope. As a destination, it means Attack. A direct or indirect return to the same envelope needs a measured feedback rule. Until then, the pair stays unsupported. Decay `:1` and Pluck controls `:5` and `:6` remain separate destinations.
+As a source, `Amp Envelope:0` supplies the finished envelope. As a destination, it means Attack. A direct or indirect return to the same envelope needs a measured feedback rule. Until then, the pair stays unsupported. Decay `:1` and Pluck controls `:5` and `:6` also play live.
 
 #### How the inputs combine
 
@@ -228,9 +230,12 @@ The resulting value `v` controls one part of the note:
 | Destination | Response |
 | --- | --- |
 | Attack | Free time is `0.0001 + 31.9999 × v²` seconds. With Sync on, the nearest integer to `28 × v` selects the [beat division](../../test-data/equator2-2.0.11/evidence/amp-envelope-compatibility/README.md#bpm-sync). Ties round up. Index zero takes one frame. Other divisions take `60 × beats / BPM` seconds. |
+| Decay | Free time is `0.0001 + 31.9999 × v²` seconds. With Sync on, it uses the same beat divisions as Attack. |
 | Release | Time is `0.005 + 31.995 × v²` seconds in both Sync states. A change during Release changes the remaining time. |
 | Sustain | Decay moves from one toward the current `v` at its current curve position. A held plateau follows `v` directly. |
 | Level | The unscaled envelope times `v` feeds the direct path, output routes and Granular Scan Rate. Level stays live through Pluck and Release. |
+| Pluck Off Level | The Pluck peak moves from the note-off value toward one by `v`. |
+| Pluck Off Width | Time is `0.0001 + 1.9999 × v²` seconds in both Sync states. |
 
 When a duration changes, the engine keeps the slope, fractional progress and any remaining hold or delay. It emits the current level before the next increment. A tempo change affects synced Attack and Decay from the first frame of the block. The [output timing rules](#route-and-modulate-sound) apply after conversion. An input alone never adds a minimum ramp, onset hold or release grid.
 

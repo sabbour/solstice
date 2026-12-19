@@ -77,6 +77,7 @@ bool sourceSpecific (RuntimeModulationDestination destination) noexcept
         || destination == RuntimeModulationDestination::SourceFmAmount1
         || destination == RuntimeModulationDestination::SourceFmAmount2
         || destination == RuntimeModulationDestination::SourceNoiseWidth
+        || destination == RuntimeModulationDestination::SourceNoiseDensity
         || destination == RuntimeModulationDestination::SourceSend
         || destination == RuntimeModulationDestination::SourceFilterCutoff
         || destination == RuntimeModulationDestination::SourceFilterResonance
@@ -388,6 +389,7 @@ public:
         float wavetablePulseWidth = 0.25F;
         float wavetableDetune = 0.0F;
         float noiseWidth = 0.0F;
+        float noiseDensity = 1.0F;
         float granularRate = 0.0F;
         float granularSize = 0.0F;
         float granularPosition = 0.0F;
@@ -401,6 +403,10 @@ public:
         float ampEnvelopeOffset = 0.0F;
         double ampAttackSeconds = 0.0;
         double ampReleaseSeconds = 0.0;
+        double ampDecaySeconds = 0.0;
+        double ampPluckWidthSeconds = 0.0;
+        float ampPluckLevel = 1.0F;
+        bool ampDecayInitialized = false;
         float normalizedLevelOffset = 0.0F;
         float cutoffOffset = 0.0F;
         float sourceFilterOffset = 0.0F;
@@ -554,8 +560,9 @@ public:
         auto newRegions = prepareRegions (requested);
         auto newFilters = prepareFilters (requested.filter, sampleRate);
         std::vector<RuntimeModulationRoute> newRoutes;
-        std::array<bool, 256> newAmpRoutes {};
-        std::array<bool, 256> newDynamicRoutes {};
+        std::array<bool, runtimeDestinationCount> newAmpRoutes {};
+        std::array<bool, runtimeDestinationCount> newDynamicRoutes {};
+        std::array<bool, runtimeDestinationCount> newSampleEnvelopeRoutes {};
         for (std::size_t i = 0; i < requested.noteModulationRouteCount
              && requested.noteModulationRoutes != nullptr; ++i)
         {
@@ -565,6 +572,8 @@ public:
             newRoutes.push_back (route);
             if (route.source == RuntimeModulationSource::AmpEnvelope)
                 newAmpRoutes[static_cast<std::size_t> (route.destination)] = true;
+            if (route.source == RuntimeModulationSource::Envelope && route.sourceTarget == 0)
+                newSampleEnvelopeRoutes[static_cast<std::size_t> (route.destination)] = true;
             if (route.source == RuntimeModulationSource::AmpEnvelope
                 || route.source == RuntimeModulationSource::Lfo1
                 || route.source == RuntimeModulationSource::Lfo
@@ -583,6 +592,7 @@ public:
         noteRoutes = std::move (newRoutes);
         ampRoutes = newAmpRoutes;
         dynamicRoutes = newDynamicRoutes;
+        sampleEnvelopeRoutes = newSampleEnvelopeRoutes;
         invalidateRoutes();
         clearRouteCache();
         config.noteModulationRoutes = noteRoutes.data();
@@ -603,6 +613,7 @@ public:
         config.normalizedAttack = bounded (config.normalizedAttack, 0.0F, 1.0F);
         config.normalizedDecay = bounded (config.normalizedDecay, 0.0F, 1.0F);
         config.normalizedRelease = bounded (config.normalizedRelease, 0.0F, 1.0F);
+        config.normalizedPluckWidth = bounded (config.normalizedPluckWidth, 0.0F, 1.0F, 0.1F);
         config.pitchSemitones = bounded (config.pitchSemitones, -97.0F, 97.0F);
         config.coarseValue = bounded (config.coarseValue, -1.0F, 1.0F);
         config.wavetablePosition = bounded (config.wavetablePosition, 0.0F, 1.0F);
@@ -684,6 +695,7 @@ public:
                     continue;
 
                 voice.noiseWidth = config.noiseWidth;
+                voice.noiseDensity = config.noiseDensity;
                 const double envelope = advanceEnvelope (voice);
                 const double voiceLevel = ampEnvelopeLevel (voice);
                 const auto frame = renderFilteredVoice (voice, envelope > 0.0, static_cast<float> (envelope * voiceLevel));
@@ -740,6 +752,8 @@ public:
                         voice.ampAttackSeconds = config.attackSeconds;
                     if (! config.ampReleaseRouted)
                         voice.ampReleaseSeconds = config.releaseSeconds;
+                    if (! config.ampDecayRouted)
+                        voice.ampDecaySeconds = config.decaySeconds;
                     updateVoiceTiming (voice);
                 }
                 else
@@ -957,6 +971,11 @@ public:
                 voice.noiseWidth = std::clamp (
                     routedValue (RuntimeModulationDestination::SourceNoiseWidth,
                                  0, 0, values, config.noiseWidth,
+                                 0.0F, level),
+                    0.0F, 1.0F);
+                voice.noiseDensity = std::clamp (
+                    routedValue (RuntimeModulationDestination::SourceNoiseDensity,
+                                 0, 0, values, config.noiseDensity,
                                  0.0F, level),
                     0.0F, 1.0F);
             }
@@ -1281,8 +1300,6 @@ private:
     {
         normalizedLevel = config.performance.normalizedLevel;
         pinkBassStep = static_cast<float> (1.0 - std::exp (-2.0 * pi * 150.0 / sampleRate));
-        const auto densitySquared = config.noiseDensity * config.noiseDensity;
-        whiteNoiseThreshold = 1.0F - densitySquared * densitySquared;
         const auto pitch = std::exp2 (static_cast<double> (config.pitchSemitones) / 12.0);
         for (int note = 0; note < 128; ++note)
             phaseSteps[static_cast<std::size_t> (note)] =
@@ -1466,7 +1483,7 @@ private:
         const auto rising = progress <= 0.5;
         const auto fraction = rising ? 2.0 * progress : 2.0 * (1.0 - progress);
         const auto peak = voice.pluckStartEnvelope
-            + (1.0 - voice.pluckStartEnvelope) * config.pluckLevel;
+            + (1.0 - voice.pluckStartEnvelope) * voice.ampPluckLevel;
         const auto end = rising ? peak : voice.pluckStartEnvelope;
         const auto start = rising ? voice.pluckStartEnvelope : peak;
         return start + (end - start) * fraction;
@@ -1483,9 +1500,9 @@ private:
             : std::floor (samples / routedEnvelopeStep) * routedEnvelopeStep;
     }
 
-    double pluckDuration() const noexcept
+    double pluckDuration (const Voice& voice) const noexcept
     {
-        return std::max (1.0, static_cast<double> (config.pluckWidthSeconds) * sampleRate);
+        return std::max (1.0, voice.ampPluckWidthSeconds * sampleRate);
     }
 
     void updateVoiceTiming (Voice& voice) const noexcept
@@ -1508,7 +1525,9 @@ private:
                 voice.pluckSamples > 0.0
                     ? voice.pluckPosition / voice.pluckSamples
                     : 1.0;
-            voice.pluckSamples = pluckDuration();
+            if (! config.ampPluckWidthRouted)
+                voice.ampPluckWidthSeconds = config.pluckWidthSeconds;
+            voice.pluckSamples = pluckDuration (voice);
             voice.pluckPosition = std::clamp (progress, 0.0, 1.0) * voice.pluckSamples;
             voice.envelope = pluckLevel (voice);
             return;
@@ -1551,11 +1570,12 @@ private:
                 voice.decaySamples > 0.0
                     ? voice.decayPosition / voice.decaySamples
                     : 1.0;
-            voice.decaySamples = static_cast<double> (config.decaySeconds) * sampleRate;
+            voice.decaySamples = voice.ampDecaySeconds * sampleRate;
             if (config.envelopeSync && voice.decaySamples <= 0.0)
                 voice.decaySamples = 1.0;
             voice.decayPosition = std::clamp (progress, 0.0, 1.0) * voice.decaySamples;
-            voice.sustainLevel = config.sustainLevel;
+            if (! config.ampSustainRouted)
+                voice.sustainLevel = config.sustainLevel;
             voice.envelope = voice.decaySamples > 0.0
                 ? decayLevel (voice)
                 : voice.sustainLevel;
@@ -1801,11 +1821,14 @@ private:
         selected->attackStartEnvelope = 0.0;
         selected->ampAttackSeconds = config.attackSeconds;
         selected->ampReleaseSeconds = config.releaseSeconds;
+        selected->ampDecaySeconds = config.decaySeconds;
+        selected->ampPluckWidthSeconds = config.pluckWidthSeconds;
+        selected->ampPluckLevel = config.pluckLevel;
         selected->attackPosition = -routedAttackHold (
             static_cast<float> (selected->ampAttackSeconds), routedAttack) * sampleRate;
         selected->attackSamples = attackDuration (*selected);
         selected->decaySamples =
-            static_cast<double> (config.decaySeconds)
+            selected->ampDecaySeconds
             * sampleRate;
         if (config.envelopeSync && selected->decaySamples <= 0.0)
             selected->decaySamples = 1.0;
@@ -1877,7 +1900,7 @@ private:
         }
         if (voice.envelopeRepeat == EnvelopeRepeat::AdsPr)
         {
-            voice.pluckSamples = pluckDuration();
+            voice.pluckSamples = pluckDuration (voice);
             voice.pluckPosition = 0.0;
             voice.pluckStartEnvelope = voice.envelope;
             voice.releaseSamples = releaseDuration (voice);
@@ -2086,7 +2109,7 @@ private:
                 {
                     frame = config.globalRouteCache->generation;
                     change = config.globalRouteCache->change;
-                    constexpr std::size_t interval = 16;
+                    const std::size_t interval = sampleEnvelopeRoutes[slot] ? 1 : 16;
                     phase = static_cast<std::size_t> ((frame - 1) % interval);
                     boundary = frame - phase;
                     if (cached->frame == boundary && cached->change == change
@@ -2110,9 +2133,12 @@ private:
                 continue;
             const bool ampInput =
                 destination == RuntimeModulationDestination::AmpAttack
+                || destination == RuntimeModulationDestination::AmpEnvelopeDecay
                 || destination == RuntimeModulationDestination::AmpEnvelopeRelease
                 || destination == RuntimeModulationDestination::AmpEnvelopeSustain
-                || destination == RuntimeModulationDestination::AmpEnvelopeLevel;
+                || destination == RuntimeModulationDestination::AmpEnvelopeLevel
+                || destination == RuntimeModulationDestination::AmpEnvelopePluckLevel
+                || destination == RuntimeModulationDestination::AmpEnvelopePluckWidth;
             const bool macro = route.source >= RuntimeModulationSource::Macro1
                 && route.source <= RuntimeModulationSource::Macro5;
             const bool gesture = route.source >= RuntimeModulationSource::Strike
@@ -2224,6 +2250,45 @@ private:
         else
             voice.ampAttackSeconds = attackSeconds;
 
+        const auto normalizedDecay = std::clamp (
+            routedValue (RuntimeModulationDestination::AmpEnvelopeDecay, 0, 0,
+                         values, config.normalizedDecay), 0.0F, 1.0F);
+        const auto decaySeconds = ! config.ampDecayRouted ? config.decaySeconds
+            : config.envelopeSync
+            ? syncedEnvelopeSeconds (normalizedDecay, currentTempoBpm)
+            : 0.0001 + 31.9999 * static_cast<double> (normalizedDecay) * normalizedDecay;
+        if (voice.ampDecaySeconds != decaySeconds && voice.envelopeStage == EnvelopeStage::Decay)
+        {
+            const auto progress = voice.decaySamples > 0.0
+                ? std::max (0.0, voice.decayPosition) / voice.decaySamples : 1.0;
+            voice.ampDecaySeconds = decaySeconds;
+            voice.decaySamples = decaySeconds * sampleRate;
+            if (config.envelopeSync && voice.decaySamples <= 0.0)
+                voice.decaySamples = 1.0;
+            if (voice.decayPosition >= 0.0)
+                voice.decayPosition = std::clamp (progress, 0.0, 1.0) * voice.decaySamples;
+            voice.envelope = voice.decaySamples > 0.0 ? decayLevel (voice) : voice.sustainLevel;
+        }
+        else
+        {
+            if (voice.ampDecaySeconds != decaySeconds)
+            {
+                if (voice.envelopeStage == EnvelopeStage::Sustain && voice.gate
+                    && ! voice.ampDecayInitialized && voice.decaySamples == 0.0
+                    && decaySeconds > 0.0)
+                {
+                    voice.envelopeStage = EnvelopeStage::Decay;
+                    voice.decayPosition = 0.0;
+                    voice.envelope = 1.0;
+                }
+                if (voice.envelopeStage == EnvelopeStage::Attack
+                    || voice.envelopeStage == EnvelopeStage::Decay)
+                    voice.decaySamples = decaySeconds * sampleRate;
+            }
+            voice.ampDecaySeconds = decaySeconds;
+        }
+        voice.ampDecayInitialized = true;
+
         const auto normalizedRelease = std::clamp (
             routedValue (RuntimeModulationDestination::AmpEnvelopeRelease, 0, 0,
                          values, config.normalizedRelease),
@@ -2246,6 +2311,28 @@ private:
         }
         else
             voice.ampReleaseSeconds = releaseSeconds;
+
+        voice.ampPluckLevel = std::clamp (
+            routedValue (RuntimeModulationDestination::AmpEnvelopePluckLevel, 0, 0,
+                         values, config.pluckLevel), 0.0F, 1.0F);
+        const auto normalizedPluckWidth = std::clamp (
+            routedValue (RuntimeModulationDestination::AmpEnvelopePluckWidth, 0, 0,
+                         values, config.normalizedPluckWidth), 0.0F, 1.0F);
+        const auto pluckWidth = config.ampPluckWidthRouted ? 0.0001 + 1.9999
+            * static_cast<double> (normalizedPluckWidth) * normalizedPluckWidth
+            : static_cast<double> (config.pluckWidthSeconds);
+        if (voice.ampPluckWidthSeconds != pluckWidth && voice.envelopeStage == EnvelopeStage::Pluck)
+        {
+            const auto progress = voice.pluckSamples > 0.0
+                ? std::max (0.0, voice.pluckPosition) / voice.pluckSamples : 1.0;
+            voice.ampPluckWidthSeconds = pluckWidth;
+            voice.pluckSamples = pluckDuration (voice);
+            voice.pluckPosition = std::clamp (progress, 0.0, 1.0) * voice.pluckSamples;
+        }
+        else
+            voice.ampPluckWidthSeconds = pluckWidth;
+        if (voice.envelopeStage == EnvelopeStage::Pluck)
+            voice.envelope = pluckLevel (voice);
 
         if (voice.gate && voice.envelopeStage != EnvelopeStage::Release
             && voice.envelopeStage != EnvelopeStage::Pluck)
@@ -2834,10 +2921,10 @@ private:
         return sum * pinkGain;
     }
 
-    float renderCrackle (std::uint32_t& seed) const noexcept
+    float renderCrackle (std::uint32_t& seed, float density) const noexcept
     {
         const auto uniform = noiseSample (seed);
-        const auto threshold = interpolate (0.99875F, 0.96F, config.noiseDensity);
+        const auto threshold = interpolate (0.99875F, 0.96F, density);
         return std::abs (uniform) > threshold ? uniform * crackleGain : 0.0F;
     }
 
@@ -2863,22 +2950,24 @@ private:
         const auto common = 0.55F * bass - 0.17F * voice.sharedBass;
         const auto left = pinkSample (1.07F * first - 0.7F * lowLeft + common, voice.leftNoise);
         const auto right = pinkSample (1.07F * second - 0.7F * lowRight + common, voice.rightNoise);
-        const auto threshold = pinkGateMaximum * (1.0F - config.noiseDensity);
+        const auto threshold = pinkGateMaximum * (1.0F - voice.noiseDensity);
         return projectNoise (std::abs (left) > threshold ? left : 0.0F,
                              std::abs(right) > threshold ? right : 0.0F,
                              voice.noiseWidth);
     }
 
     StereoFrame renderWhiteNoise (
-        std::uint32_t& seed, float width) const noexcept
+        std::uint32_t& seed, float width, float density) const noexcept
     {
         auto left = noiseSample (seed);
         auto right = noiseSample (seed);
-        if (whiteNoiseThreshold > 0.0F)
+        const auto densitySquared = density * density;
+        const auto threshold = 1.0F - densitySquared * densitySquared;
+        if (threshold > 0.0F)
         {
-            if (std::abs (left) <= whiteNoiseThreshold)
+            if (std::abs (left) <= threshold)
                 left = 0.0F;
-            if (std::abs (right) <= whiteNoiseThreshold)
+            if (std::abs (right) <= threshold)
                 right = 0.0F;
         }
         const auto output = projectNoise (left, right, width);
@@ -3108,13 +3197,13 @@ private:
             if (! audible)
                 return {};
             if (config.noiseType == NoiseType::White)
-                return renderWhiteNoise (voice.noiseState, voice.noiseWidth);
+                return renderWhiteNoise (voice.noiseState, voice.noiseWidth, voice.noiseDensity);
             if (config.noiseType == NoiseType::Pink)
                 return renderPinkNoise (voice);
             if (voice.crackleFrames++ < crackleStartupFrames)
                 return {};
-            const auto left = renderCrackle (voice.noiseState);
-            const auto right = renderCrackle (voice.noiseState);
+            const auto left = renderCrackle (voice.noiseState, voice.noiseDensity);
+            const auto right = renderCrackle (voice.noiseState, voice.noiseDensity);
             return projectNoise (left, right, voice.noiseWidth);
         }
         case SourceType::WavetableAsset:
@@ -3140,8 +3229,9 @@ private:
     std::vector<float> wavetableBands;
     std::vector<float> pulseCycle;
     std::vector<RuntimeModulationRoute> noteRoutes;
-    std::array<bool, 256> ampRoutes {};
-    std::array<bool, 256> dynamicRoutes {};
+    std::array<bool, runtimeDestinationCount> ampRoutes {};
+    std::array<bool, runtimeDestinationCount> dynamicRoutes {};
+    std::array<bool, runtimeDestinationCount> sampleEnvelopeRoutes {};
     RuntimeRouteGroups routeGroups;
     using RouteCache = std::array<std::array<RuntimeRouteCache::Entry,
         runtimeDestinationCount + 6>, voiceCount>;
@@ -3168,7 +3258,6 @@ private:
     double grainRate = 0.0;
     double grainSpan = 0.0;
     float grainGain = 1.0F;
-    float whiteNoiseThreshold = 0.0F;
     double sampleRate = defaultSampleRate;
     float pinkBassStep = 0.0F;
     double routedEnvelopeStep = routedReleaseStepSeconds * defaultSampleRate;

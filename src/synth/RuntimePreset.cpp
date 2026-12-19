@@ -442,7 +442,7 @@ std::string legacyRouteDestination (std::string_view destination)
     if (name == "Noise Level")
         return "Source 6:0";
     if (name == "Noise Width")
-        return "Source 6:12";
+        return "Source 6:13";
 
     const auto mixer = [&] (std::string_view oldPrefix, std::size_t count,
                             std::size_t offset) -> std::optional<std::string>
@@ -890,7 +890,8 @@ std::optional<std::size_t> slotDestination (
     unsigned slot = 0;
     const auto end = numberText.data() + numberText.size();
     const auto parsed = std::from_chars (numberText.data(), end, slot);
-    if (parsed.ec != std::errc {} || parsed.ptr != end || slot > (prefix == "Effect " ? 12U : 6U))
+    if (parsed.ec != std::errc {} || parsed.ptr != end || slot == 0
+        || slot > (prefix == "Effect " ? 12U : 6U))
         return std::nullopt;
     return slot - 1;
 }
@@ -993,12 +994,18 @@ std::optional<RuntimeModulationDestination> ampDestination (
 {
     if (destination == "Amp Envelope:0")
         return RuntimeModulationDestination::AmpAttack;
+    if (destination == "Amp Envelope:1")
+        return RuntimeModulationDestination::AmpEnvelopeDecay;
     if (destination == "Amp Envelope:2")
         return RuntimeModulationDestination::AmpEnvelopeSustain;
     if (destination == "Amp Envelope:3")
         return RuntimeModulationDestination::AmpEnvelopeRelease;
     if (destination == "Amp Envelope:4")
         return RuntimeModulationDestination::AmpEnvelopeLevel;
+    if (destination == "Amp Envelope:5")
+        return RuntimeModulationDestination::AmpEnvelopePluckLevel;
+    if (destination == "Amp Envelope:6")
+        return RuntimeModulationDestination::AmpEnvelopePluckWidth;
     return std::nullopt;
 }
 
@@ -1549,6 +1556,7 @@ std::optional<EnvelopeSettings> compileEnvelope (
         *syncValue == 1.0,
         static_cast<float> (*decay),
         static_cast<float> (*release),
+        static_cast<float> (*pluckWidth),
     };
     if (result.sync)
     {
@@ -2071,6 +2079,10 @@ destinationModule (
 {
     switch (destination)
     {
+    case RuntimeModulationDestination::EnvelopeAttack:
+    case RuntimeModulationDestination::EnvelopeRelease:
+    case RuntimeModulationDestination::EnvelopePluckLevel:
+    case RuntimeModulationDestination::EnvelopePluckWidth:
     case RuntimeModulationDestination::EnvelopeSustain:
     case RuntimeModulationDestination::EnvelopeDecay:
     case RuntimeModulationDestination::EnvelopeLevel:
@@ -2360,6 +2372,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             source.config.normalizedAttack = runtime.ampEnvelope.normalizedAttack;
             source.config.normalizedDecay = runtime.ampEnvelope.normalizedDecay;
             source.config.normalizedRelease = runtime.ampEnvelope.normalizedRelease;
+            source.config.normalizedPluckWidth = runtime.ampEnvelope.normalizedPluckWidth;
         }
     }
     runtime.outputValues = {{
@@ -2564,6 +2577,8 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         const auto sourceFmAmount1 = slotDestination (connection.destination, ":10");
         const auto sourceFmAmount2 = slotDestination (connection.destination, ":11");
         const auto sourceRingModAmount = slotDestination (connection.destination, ":12");
+        const auto noiseWidth = slotDestination (connection.destination, ":13");
+        const auto noiseDensity = slotDestination (connection.destination, ":14");
         const auto granularPosition = slotDestination (connection.destination, ":16");
         const auto granularShape = slotDestination (connection.destination, ":19");
         const auto granularStartRandom = slotDestination (connection.destination, ":21");
@@ -2623,6 +2638,14 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             connection.destination, ":0", "Math ");
         const auto mathSource2 = slotDestination (
             connection.destination, ":1", "Math ");
+        const auto envelopeAttack = slotDestination (
+            connection.destination, ":0", "Envelope ");
+        const auto envelopeRelease = slotDestination (
+            connection.destination, ":3", "Envelope ");
+        const auto envelopePluckLevel = slotDestination (
+            connection.destination, ":5", "Envelope ");
+        const auto envelopePluckWidth = slotDestination (
+            connection.destination, ":6", "Envelope ");
         const auto envelopeSustain = slotDestination (
             connection.destination, ":2", "Envelope ");
         const auto envelopeDecay = slotDestination (
@@ -2653,35 +2676,28 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             sourceTarget = routeInput->target;
             destination = *ampOutput;
         }
-        else if (routeInput && macroSourceIndex (connection.source)
-                 && connection.destination == "Envelope 2:0")
+        else if (routeInput && (envelopeAttack || envelopeRelease || envelopePluckLevel
+                                || envelopePluckWidth || envelopeSustain || envelopeDecay || envelopeLevel))
         {
-            source = routeInput->kind;
-            destination = RuntimeModulationDestination::Envelope2Attack;
-        }
-        else if (routeInput && envelopeSustain
-                 && *envelopeSustain >= 1 && *envelopeSustain < 5)
-        {
-            source = routeInput->kind;
-            sourceTarget = routeInput->target;
-            destination = RuntimeModulationDestination::EnvelopeSustain;
-            target = *envelopeSustain - 1;
-        }
-        else if (routeInput && envelopeDecay
-                 && *envelopeDecay >= 1 && *envelopeDecay < 5)
-        {
+            const auto selected = envelopeAttack.value_or (envelopeRelease.value_or (
+                envelopePluckLevel.value_or (envelopePluckWidth.value_or (
+                    envelopeSustain.value_or (envelopeDecay.value_or (envelopeLevel.value_or (0)))))));
+            if (selected < 1 || selected >= 5)
+            {
+                result.diagnostics.push_back ({
+                    RuntimePresetError::UnsupportedRoute, 0, {}, 0, route + 1, "dest"});
+                continue;
+            }
             source = routeInput->kind;
             sourceTarget = routeInput->target;
-            destination = RuntimeModulationDestination::EnvelopeDecay;
-            target = *envelopeDecay - 1;
-        }
-        else if (routeInput && envelopeLevel
-                 && *envelopeLevel >= 2 && *envelopeLevel < 5)
-        {
-            source = routeInput->kind;
-            sourceTarget = routeInput->target;
-            destination = RuntimeModulationDestination::EnvelopeLevel;
-            target = *envelopeLevel - 1;
+            destination = envelopeAttack ? RuntimeModulationDestination::EnvelopeAttack
+                : envelopeRelease ? RuntimeModulationDestination::EnvelopeRelease
+                : envelopePluckLevel ? RuntimeModulationDestination::EnvelopePluckLevel
+                : envelopePluckWidth ? RuntimeModulationDestination::EnvelopePluckWidth
+                : envelopeSustain ? RuntimeModulationDestination::EnvelopeSustain
+                : envelopeDecay ? RuntimeModulationDestination::EnvelopeDecay
+                                : RuntimeModulationDestination::EnvelopeLevel;
+            target = selected - 1;
         }
         else if (routeInput && (lfoFrequency || lfoLevel)
                  && lfoFrequency.value_or (lfoLevel.value_or (5)) < 5
@@ -2725,19 +2741,16 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             baseSetting = runtime.sources[target].config.source != SourceType::Granular;
         }
         else if (connection.source == "Strike 1:0"
-                 && (connection.destination == "Amp Envelope:4"
-                     || connection.destination == "Envelope 2:4"))
+                 && connection.destination == "Amp Envelope:4")
         {
             source = RuntimeModulationSource::Strike;
-            destination = connection.destination == "Amp Envelope:4"
-                ? RuntimeModulationDestination::AmpEnvelopeLevel
-                : RuntimeModulationDestination::Envelope2Level;
+            destination = RuntimeModulationDestination::AmpEnvelopeLevel;
         }
         else if ((connection.source == "Envelope 2:0" || connection.source == "Strike 1:0")
                  && (connection.destination == "Filter 1:0" || wavetable || tilt))
         {
             source = connection.source == "Envelope 2:0"
-                ? RuntimeModulationSource::Envelope2 : RuntimeModulationSource::Strike;
+                ? RuntimeModulationSource::Envelope : RuntimeModulationSource::Strike;
             destination = wavetable ? RuntimeModulationDestination::WavetablePosition
                         : tilt ? RuntimeModulationDestination::GranularTilt
                                : RuntimeModulationDestination::Filter1Cutoff;
@@ -3025,6 +3038,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                      || granularSamplerIndex || granularDirection
                      || sampleStart
                      || sourceRingModAmount
+                     || noiseWidth || noiseDensity
                      || wavetableDetune
                      || (gestureInput && (sourceFmAmount1 || sourceFmAmount2))
                      || wavetable
@@ -3174,6 +3188,13 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             {
                 destination = RuntimeModulationDestination::SourceRingModAmount;
                 target = *sourceRingModAmount;
+            }
+            else if (noiseWidth || noiseDensity)
+            {
+                destination = noiseWidth ? RuntimeModulationDestination::SourceNoiseWidth
+                                         : RuntimeModulationDestination::SourceNoiseDensity;
+                target = noiseWidth.value_or (noiseDensity.value_or (0));
+                baseSetting = runtime.sources[target].config.source != SourceType::Noise;
             }
             else if (wavetableDetune)
             {
@@ -3334,8 +3355,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         // Keep the stored setting when an older file routes a control outside the live graph.
         if (baseSetting)
             continue;
-        if ((source == RuntimeModulationSource::Envelope2 || destination == RuntimeModulationDestination::Envelope2Attack)
-            && ! envelope2)
+        if (source == RuntimeModulationSource::Envelope2 && ! envelope2)
         {
             if (! connection.inherited)
                 result.diagnostics.push_back ({RuntimePresetError::UnsupportedEnvelope2Rule, 0, {}, 0, 0, envelopeField});
@@ -3371,7 +3391,11 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             mathCompiled[target] = true;
             runtime.noteSources->mathCompiled[target] = true;
         }
-        if (destination == RuntimeModulationDestination::EnvelopeSustain
+        if (destination == RuntimeModulationDestination::EnvelopeAttack
+            || destination == RuntimeModulationDestination::EnvelopeRelease
+            || destination == RuntimeModulationDestination::EnvelopePluckLevel
+            || destination == RuntimeModulationDestination::EnvelopePluckWidth
+            || destination == RuntimeModulationDestination::EnvelopeSustain
             || destination == RuntimeModulationDestination::EnvelopeDecay
             || destination == RuntimeModulationDestination::EnvelopeLevel)
         {
@@ -4221,6 +4245,12 @@ PresetProcessor::modulationFrames (
                 if (lane >= envelopeCompiled.size() || ! envelopeCompiled[lane])
                     continue;
                 auto settings = modulationEnvelopes[lane];
+                settings.normalizedAttack = std::clamp (
+                    settings.normalizedAttack + routeSum (
+                        RuntimeModulationDestination::EnvelopeAttack, lane), 0.0F, 1.0F);
+                settings.normalizedRelease = std::clamp (
+                    settings.normalizedRelease + routeSum (
+                        RuntimeModulationDestination::EnvelopeRelease, lane), 0.0F, 1.0F);
                 settings.sustainLevel = std::clamp (
                     settings.sustainLevel + routeSum (
                         RuntimeModulationDestination::EnvelopeSustain, lane),
@@ -4233,6 +4263,18 @@ PresetProcessor::modulationFrames (
                     settings.normalizedDecay + routeSum (
                         RuntimeModulationDestination::EnvelopeDecay, lane),
                     0.0F, 1.0F);
+                settings.pluckLevel = std::clamp (
+                    settings.pluckLevel + routeSum (
+                        RuntimeModulationDestination::EnvelopePluckLevel, lane), 0.0F, 1.0F);
+                settings.normalizedPluckWidth = std::clamp (
+                    settings.normalizedPluckWidth + routeSum (
+                        RuntimeModulationDestination::EnvelopePluckWidth, lane), 0.0F, 1.0F);
+                settings.attackSeconds = 0.0001F
+                    + 31.9999F * settings.normalizedAttack * settings.normalizedAttack;
+                settings.releaseSeconds = 0.005F
+                    + 31.995F * settings.normalizedRelease * settings.normalizedRelease;
+                settings.pluckWidthSeconds = 0.0001F
+                    + 1.9999F * settings.normalizedPluckWidth * settings.normalizedPluckWidth;
                 if (settings.sync)
                 {
                     settings.attackSeconds = static_cast<float> (
@@ -4241,9 +4283,6 @@ PresetProcessor::modulationFrames (
                     settings.decaySeconds = static_cast<float> (
                         syncedEnvelopeSeconds (
                             settings.normalizedDecay, performance.tempoBpm));
-                    settings.releaseSeconds = static_cast<float> (
-                        syncedEnvelopeSeconds (
-                            settings.normalizedRelease, performance.tempoBpm));
                 }
                 else
                     settings.decaySeconds = 0.0001F
@@ -4725,8 +4764,6 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
             outputModulation.curves[destination] = modulation.curve;
             outputModulation.weights[destination] = modulation.weight;
         }
-        else if (modulation.destination == RuntimeModulationDestination::Envelope2Level)
-            outputModulation.strikeEnvelope2 = {modulation.curve, modulation.weight};
         else if (modulation.destination == RuntimeModulationDestination::Filter1Cutoff
                  && (modulation.source == RuntimeModulationSource::Envelope2
                      || ((modulation.source == RuntimeModulationSource::Slide
@@ -4968,6 +5005,10 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
                     config.ampReleaseRouted = true;
                 else if (modulation.destination == RuntimeModulationDestination::AmpEnvelopeSustain)
                     config.ampSustainRouted = true;
+                else if (modulation.destination == RuntimeModulationDestination::AmpEnvelopeDecay)
+                    config.ampDecayRouted = true;
+                else if (modulation.destination == RuntimeModulationDestination::AmpEnvelopePluckWidth)
+                    config.ampPluckWidthRouted = true;
                 else if (modulation.target == i
                          && ((modulation.destination == RuntimeModulationDestination::WavetablePosition
                               && config.source == SourceType::WavetableAsset)
@@ -5133,26 +5174,6 @@ void PresetProcessor::processBlock (
         if (route.macro.active && route.macro.scope == MacroRouteScope::Global)
             globalMacroOffsets[index] = route.macro.offset (
                 route.curve, route.weight, performanceValues[route.macro.index]);
-    }
-    constexpr auto attackDestination = RuntimeModulationDestination::Envelope2Attack;
-    double attackOffset = 0.0;
-    bool attackRouted = false;
-    for (auto position = routeGroups.begin (attackDestination);
-         position < routeGroups.end (attackDestination); ++position)
-    {
-        const auto& route = (*modulationRoutes)[routeGroups.route (position)];
-        if (route.destination != attackDestination || ! route.macro.active)
-            continue;
-        attackRouted = true;
-        attackOffset += route.macro.offset (
-            route.curve, route.weight, performanceValues[route.macro.index]);
-    }
-    if (attackRouted)
-    {
-        const auto attack = std::clamp (
-            static_cast<double> (outputModulation.envelope2.normalizedAttack) + attackOffset, 0.0, 1.0);
-        outputModulation.envelope2.attackSeconds = static_cast<float> (
-            0.0001 + 31.9999 * attack * attack);
     }
     const bool performanceChanged = globalRouteCache->performance != performanceValues;
     if (performanceChanged)

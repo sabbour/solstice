@@ -50,6 +50,8 @@ The destination map recognizes 1,813 IDs across all slot types. Each row gives t
 
 For example, Wavetable Offset, Granular Grain Width and Granular Frequency Random Depth select Position, Grain Size and Pitch Random Depth. `Filter N Mixer Gain` uses `Input N` settings. `Ring Modulator Mixer Gain` uses `Ring Mod` settings. Bitcrusher Blend selects Dry / Wet. Model Delay XFeedback selects Crossover. These display names never replace endpoint text.
 
+`Source N:12` names Ring Mod Amount and never writes Noise Width. `Source N:13` and `Source N:14` write Noise Width and Noise Density only on Noise sources. Other source types keep their stored settings for these two indexes.
+
 The [legacy field table](PRESET_FORMAT.md#field-identity-and-precedence) resolves the base setting in the same slot. A current field takes priority over an alias such as `Oscillator Wavetable Position` or `Reverb2 Mix`. A bad current value fails. A missing value uses the rule for the original format. A field alias never changes an index or creates a new route.
 
 ### Decide what plays
@@ -138,7 +140,9 @@ At [c4a391ea](https://github.com/sabbour/solstice/tree/c4a391ea2115989c6c61a770d
 | `Slide 1:0` | `M` | 4 | 0 |
 | **Total** | | **894** | **890** |
 
-The source type must match each type-specific setting. Chorus uses indexes 13 to 16. Big Reverb uses 57. Envelope 2 playback needs repeat and sync off and a linear attack. Both LFO paths need LFO 1 Wave Shape 4, Polarity 1, Trigger on, Sync off and Fade 0. The coarse path samples the triangle at grain launch with Update Grain Pitch off. The Slide input to LFO Level needs that downstream path to affect audio.
+The source type must match each type-specific setting. Chorus uses indexes 13 to 16. Big Reverb uses 57. Both LFO paths need LFO 1 Wave Shape 4, Polarity 1, Trigger on, Sync off and Fade 0. The coarse path samples the triangle at grain launch with Update Grain Pitch off. The Slide input to LFO Level needs that downstream path to affect audio.
+
+Envelope 2 through 5 accept live Attack, Release, Level, Pluck Off Level and Pluck Off Width from independent sources. The Amp Envelope also accepts live Decay and Pluck Off inputs. These routes use the stored envelope settings and preserve stage progress when a time changes.
 
 `FX Routing Gain:0` accepts the supported modulation sources. It changes feedback live in routing modes 2 and 3. Modes 0 and 1 keep the stored value. Rack bypass also keeps the stored value.
 

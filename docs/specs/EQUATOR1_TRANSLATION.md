@@ -24,6 +24,8 @@ The editor shows the original preset name, version and play-only status. Preset 
 
 The top bar shows `Solstice Loading` while the engine prepares the sound. Solstice keeps each source in its original position, even when another source is off. This keeps the filters, mixer sends and modulation connections on the intended sources.
 
+The Equator 1 Noise Width destination translates to `Source 6:13`. `Source 6:12` remains Ring Mod Amount and leaves Noise Width unchanged.
+
 Solstice uses the installed samples and waveforms that the sound requires. A disabled sampler can retain a reference to a missing instrument. A sampler with zero initial level can still need its instrument because a gesture can raise the level.
 
 When the sound is ready, Solstice changes processors at an audio block boundary and shows `Solstice Ready`. Native playback uses the [Solstice engine](SYNTH_ENGINE.md) without a Studio Player session.
