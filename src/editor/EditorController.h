@@ -90,6 +90,13 @@ public:
      * the preset library. Without an attached view, it does nothing.
      */
     void showPage(ui::EditorTab tab);
+    /**
+     * Shows the PERFORM view in place of the SEABOARD instrument. The SEABOARD tab stays selected, and the switch on
+     * each view returns to the other. Without an attached view, it does nothing.
+     */
+    void showPerform();
+    /** Returns true while the PERFORM view shows. It cannot fail. */
+    [[nodiscard]] bool performShown() const noexcept { return performShown_; }
     /** Returns the last page that showPage showed, or SYNTH. It cannot fail. */
     [[nodiscard]] ui::EditorTab page() const noexcept { return page_; }
     /** Sends new models to every view of the attached view. Without a view, it does nothing. */
@@ -137,6 +144,7 @@ private:
     std::unique_ptr<PresetCollections> collections_;
     bool libraryOpened_ { false };
     ui::EditorTab page_ { ui::EditorTab::Synth };
+    bool performShown_ { false };
     std::unique_ptr<Attachment> attachment_;
     // File chooser results hold a weak reference. The destructor resets it before it destroys the chooser.
     std::shared_ptr<bool> alive_ { std::make_shared<bool>(true) };

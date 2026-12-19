@@ -1,0 +1,189 @@
+#include <doctest/doctest.h>
+
+#include "panels/PerformancePanel.h"
+#include "theme/Tokens.h"
+
+#include <vector>
+
+namespace
+{
+using namespace solstice::ui;
+
+PerformancePanelModel basicModel()
+{
+    PerformancePanelModel model;
+    model.patternLayers = PerformanceSettings {}.layers;
+    model.playableScales[0] = true;
+    model.playableScales[1] = true;
+    return model;
+}
+
+juce::MouseEvent mouseEvent(juce::Component& component, juce::Point<float> position, juce::Point<float> down, bool dragged)
+{
+    const auto now = juce::Time::getCurrentTime();
+    return { juce::Desktop::getInstance().getMainMouseSource(),
+             position,
+             juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier),
+             juce::MouseInputSource::defaultPressure,
+             juce::MouseInputSource::defaultOrientation,
+             juce::MouseInputSource::defaultRotation,
+             juce::MouseInputSource::defaultTiltX,
+             juce::MouseInputSource::defaultTiltY,
+             &component,
+             &component,
+             now,
+             down,
+             now,
+             1,
+             dragged };
+}
+
+juce::KeyPress key(int code)
+{
+    return juce::KeyPress(code);
+}
+
+juce::String accessibleValue(juce::Component& component)
+{
+    const auto handler = component.createAccessibilityHandler();
+    if (handler == nullptr || handler->getValueInterface() == nullptr)
+        return {};
+    return handler->getValueInterface()->getCurrentValueAsString();
+}
+} // namespace
+
+TEST_CASE("PERFORM layer tabs follow the arrow keys and announce the layer, its Hits, and silence")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    PerformancePanel panel;
+    panel.setBounds(0, 0, tokens::canvas::width, tokens::canvas::height - tokens::size::topBarHeight);
+    panel.setModel(basicModel());
+    std::vector<PerformancePanelAction> actions;
+    panel.setActionCallback([&actions](const PerformancePanelAction& action) { actions.push_back(action); });
+
+    CHECK(panel.selectedLayer() == 0);
+    CHECK(panel.layerTab(0).model().selected);
+    CHECK(performanceLayerAnnouncement(panel.model().settings, 0) == "Layer 1 Hits, 24");
+
+    // Right moves to Layer 2 and selects it. Selecting a tab changes no setting.
+    CHECK(panel.layerTab(0).keyPressed(key(juce::KeyPress::rightKey)));
+    CHECK(panel.selectedLayer() == 1);
+    CHECK(panel.layerTab(1).model().selected);
+    CHECK(accessibleValue(panel.ring()) == "Layer 2 Hits, 0, silent");
+    CHECK(panel.hits().model().value == 0.0);
+    CHECK(actions.empty());
+
+    // End reaches Layer 3. The Hold names say which Hold they are.
+    CHECK(panel.layerTab(1).keyPressed(key(juce::KeyPress::endKey)));
+    CHECK(panel.selectedLayer() == 2);
+    CHECK(panel.patternHold().getTitle() == "Pattern Hold");
+    CHECK(panel.effectHold(1).getTitle() == "Reverb Hold");
+    CHECK(panel.effectHold(1).model().value == 0.0);
+}
+
+TEST_CASE("PERFORM marks a changed pattern with a star and reads the Hits of the selected layer")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    PerformancePanel panel;
+    panel.setBounds(0, 0, tokens::canvas::width, tokens::canvas::height - tokens::size::topBarHeight);
+    auto model = basicModel();
+    panel.setModel(model);
+    CHECK(panel.pattern().shownText() == "Basic Triplets");
+
+    model.settings.layers[1].hits = 12;
+    model.settings.layers[1].offset = 1;
+    panel.setModel(model);
+    CHECK(panel.pattern().shownText() == "Basic Triplets*");
+
+    panel.selectLayer(1);
+    CHECK(accessibleValue(panel.ring()) == "Layer 2 Hits, 12");
+}
+
+TEST_CASE("PERFORM collapses the Arpeggiator to its title row and keeps the pattern playing")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    PerformancePanel panel;
+    panel.setBounds(0, 0, tokens::canvas::width, tokens::canvas::height - tokens::size::topBarHeight);
+    auto model = basicModel();
+    model.settings.arpeggiator = true;
+    panel.setModel(model);
+    std::vector<PerformancePanelAction> actions;
+    panel.setActionCallback([&actions](const PerformancePanelAction& action) { actions.push_back(action); });
+
+    REQUIRE(panel.layerTab(0).isVisible());
+    panel.collapseButton().press();
+    CHECK(panel.arpeggiatorCollapsed());
+    CHECK_FALSE(panel.layerTab(0).getParentComponent()->isVisible());
+    CHECK_FALSE(panel.hits().isVisible());
+    CHECK(panel.collapseButton().isVisible());
+    CHECK(panel.collapseButton().model().label == "Expand Arpeggiator");
+    // The view state sends no setting, so the pattern keeps playing.
+    CHECK(actions.empty());
+    panel.collapseButton().press();
+    CHECK(panel.layerTab(0).getParentComponent()->isVisible());
+}
+
+TEST_CASE("PERFORM shows one large pad in Single and four pads in Multi with the same assignments")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    PerformancePanel panel;
+    panel.setBounds(0, 0, tokens::canvas::width, tokens::canvas::height - tokens::size::topBarHeight);
+    auto model = basicModel();
+    model.settings.effects = true;
+    model.settings.pads[1].hold = true;
+    model.settings.pads[1].x = 0.7f;
+    panel.setModel(model);
+
+    CHECK(panel.effectPad(0).isVisible());
+    CHECK_FALSE(panel.singlePad().isVisible());
+    CHECK(panel.effectsView().keyPressed(key(juce::KeyPress::leftKey)));
+    CHECK(panel.effectsSingle());
+    CHECK(panel.singlePad().isVisible());
+    CHECK_FALSE(panel.effectPad(0).isVisible());
+    CHECK(panel.singlePad().model().xLabel == "Cutoff");
+    panel.effectArrow(1).press();
+    CHECK(panel.selectedEffect() == 1);
+    CHECK(panel.singlePad().model().xLabel == "Decay");
+    CHECK(panel.singlePad().model().x == doctest::Approx(0.7));
+    CHECK(panel.effectArrow(1).model().selected);
+    // The large pad fills the height of its area.
+    CHECK(panel.singlePad().padBounds().getHeight() > static_cast<float>(tokens::size::xyPad));
+    CHECK(panel.effectHold(1).model().value == 1.0);
+}
+
+TEST_CASE("PERFORM macro faders send one gesture ID for each drag")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    PerformancePanel panel;
+    panel.setBounds(0, 0, tokens::canvas::width, tokens::canvas::height - tokens::size::topBarHeight);
+    panel.setModel(basicModel());
+    std::vector<MacroAction> macros;
+    panel.setActionCallback([&macros](const PerformancePanelAction& action)
+    {
+        if (const auto* macro = std::get_if<MacroAction>(&action))
+            macros.push_back(*macro);
+    });
+
+    // X and Y share the pad. One drag sends Preview, then Commit, with one ID for each macro.
+    auto& pad = panel.macroPad();
+    const auto centre = pad.padBounds().getCentre();
+    const auto corner = pad.padBounds().getTopRight();
+    pad.mouseDown(mouseEvent(pad, centre, centre, false));
+    pad.mouseDrag(mouseEvent(pad, corner, centre, true));
+    pad.mouseUp(mouseEvent(pad, corner, centre, true));
+    REQUIRE(macros.size() >= 4);
+    CHECK(macros.front().macro == 3);
+    CHECK(macros.front().gesture == ControlGesture::Preview);
+    CHECK(macros.front().gestureId != 0);
+    CHECK(macros.back().macro == 4);
+    CHECK(macros.back().gesture == ControlGesture::Commit);
+    for (const auto& macro : macros)
+        CHECK(macro.gestureId == (macro.macro == 3 ? macros.front().gestureId : macros[1].gestureId));
+    CHECK(macros.front().gestureId != macros[1].gestureId);
+
+    // A live value from the engine shows on the fader.
+    auto live = basicModel().live;
+    live.values[0] = 0.25;
+    panel.setLiveMacros(live);
+    CHECK(panel.model().live.values[0] == doctest::Approx(0.25));
+}

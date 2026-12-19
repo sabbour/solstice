@@ -1,0 +1,1087 @@
+#include "panels/PerformancePanel.h"
+
+#include "components/Announcement.h"
+#include "theme/SolsticeTheme.h"
+
+#include <cmath>
+
+namespace solstice::ui
+{
+namespace
+{
+constexpr int ringPositions { 24 };
+constexpr int macroX { 3 };
+constexpr int macroY { 4 };
+constexpr int degreeCount { 7 };
+constexpr std::array<const char*, 3> moduleNames { "Smart Chords", "Arpeggiator", "Audio Effects" };
+constexpr std::array<const char*, 3> shapeNames { "Off", "5th", "Triad" };
+constexpr std::array<const char*, 12> noteNames { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+constexpr std::array<const char*, 3> feelNames { "Straight", "Dotted", "Triplet" };
+constexpr std::array<const char*, 8> orderNames { "As played", "Up", "Down", "Up Down", "Down Up", "Up Up Down",
+                                                  "Down Down Up", "Random" };
+// Plain rates first, then the fine divisions.
+constexpr int rateChoiceCount { static_cast<int>(performanceRates.size()) + performanceDivisionCount };
+constexpr std::array<std::array<int, degreeCount>, 2> scaleSteps { { { 0, 2, 4, 5, 7, 9, 11 }, { 0, 2, 3, 5, 7, 8, 10 } } };
+
+int headerHeight()
+{
+    return tokens::space::tilePaddingY * 2 + tokens::size::compactControlHeight;
+}
+
+int headerControlY()
+{
+    return tokens::space::tilePaddingY + tokens::type::sectionTitle.lineHeight / 2 - tokens::size::compactControlHeight / 2;
+}
+
+juce::Rectangle<int> pageArea(const tokens::canvas::Bounds& bounds)
+{
+    const auto& stage = tokens::canvas::seaboard::stage;
+    return { bounds.x - stage.x, bounds.y - stage.y, bounds.width, bounds.height };
+}
+
+ControlModel valueModel(juce::String id, juce::String label, double value, double minimum, double maximum,
+                        juce::String valueText = {})
+{
+    ControlModel model;
+    model.id = std::move(id);
+    model.label = std::move(label);
+    model.value = value;
+    model.minimum = minimum;
+    model.maximum = maximum;
+    model.defaultValue = minimum;
+    model.step = 1.0;
+    model.valueText = std::move(valueText);
+    return model;
+}
+
+ControlModel choiceModel(juce::String id, juce::String label, int index, int count, juce::String valueText = {})
+{
+    // The page is dense, so every selector uses the compact box.
+    auto model = valueModel(std::move(id), std::move(label), index, 0.0, juce::jmax(0, count - 1), std::move(valueText));
+    model.compact = true;
+    return model;
+}
+
+ControlModel switchModel(juce::String id, juce::String label, bool on)
+{
+    return valueModel(std::move(id), std::move(label), on ? 1.0 : 0.0, 0.0, 1.0);
+}
+
+int rateChoice(const PerformanceLayerSettings& layer)
+{
+    if (layer.fineSubdivision >= 0)
+        return static_cast<int>(performanceRates.size()) + layer.fineSubdivision;
+    for (std::size_t index = 0; index < performanceRates.size(); ++index)
+        if (performanceRates[index] == layer.rate)
+            return static_cast<int>(index);
+    return 4;
+}
+
+juce::String rateText(int choice)
+{
+    const auto rates = static_cast<int>(performanceRates.size());
+    return choice < rates ? juce::String(performanceRates[static_cast<std::size_t>(choice)])
+                          : performanceDivisionText(choice - rates);
+}
+
+void setRateChoice(PerformanceLayerSettings& layer, int choice)
+{
+    const auto rates = static_cast<int>(performanceRates.size());
+    if (choice < rates)
+    {
+        layer.rate = performanceRates[static_cast<std::size_t>(juce::jmax(0, choice))];
+        layer.fineSubdivision = -1;
+    }
+    else
+    {
+        layer.fineSubdivision = juce::jmin(performanceDivisionCount - 1, choice - rates);
+    }
+}
+
+// Spreads the hits over the positions as evenly as possible, then rotates the pattern by the offset.
+bool isHit(const PerformanceLayerSettings& layer, int position)
+{
+    if (layer.hits <= 0)
+        return false;
+    const auto index = (position - layer.offset + ringPositions) % ringPositions;
+    return (index * layer.hits) % ringPositions < layer.hits;
+}
+
+juce::String degreeName(const PerformanceSettings& settings, int degree)
+{
+    const auto& steps = scaleSteps[static_cast<std::size_t>(juce::jlimit(0, 1, settings.scale))];
+    return noteNames[static_cast<std::size_t>((settings.root + steps[static_cast<std::size_t>(degree)]) % 12)];
+}
+
+/** A module tile with a power switch at the right end of the title row. An inactive module dims its body. */
+class ModuleTile final : public SectionTile
+{
+public:
+    explicit ModuleTile(juce::String title) : SectionTile(title), name_(std::move(title))
+    {
+        addAndMakeVisible(power);
+    }
+
+    void setActive(bool active)
+    {
+        active_ = active;
+        power.setModel(switchModel("perform." + name_.removeCharacters(" ").toLowerCase() + ".power", "Power", active));
+        power.setDescription(name_);
+        repaint();
+    }
+
+    juce::Rectangle<int> headerArea() const
+    {
+        return getLocalBounds().reduced(tokens::space::tilePaddingX, 0).withY(headerControlY()).withHeight(tokens::size::compactControlHeight);
+    }
+
+    juce::Rectangle<int> body() const
+    {
+        return getLocalBounds().withTrimmedTop(headerHeight()).reduced(tokens::space::tilePaddingX, 0).withTrimmedBottom(tokens::space::tilePaddingY);
+    }
+
+    static int powerWidth()
+    {
+        return tokens::size::switchWidth + tokens::space::sm + tokens::size::controlColumn / 2;
+    }
+
+    void resized() override
+    {
+        power.setBounds(headerArea().removeFromRight(powerWidth()));
+    }
+
+    void paintOverChildren(juce::Graphics& graphics) override
+    {
+        if (active_)
+            return;
+        graphics.setColour(colour(tokens::colour::inactiveVeil));
+        graphics.fillRect(getLocalBounds().withTrimmedTop(headerHeight()).reduced(1));
+    }
+
+    Toggle power;
+
+private:
+    juce::String name_;
+    bool active_ { true };
+};
+
+/**
+ * The three-layer pattern ring. Layer 1 is the outer ring. The selected layer draws large hits in primary ink, and
+ * the other layers draw small hits in secondary ink. A silent layer draws only its track.
+ */
+class PatternRing final : public juce::Component
+{
+public:
+    PatternRing()
+    {
+        setTitle("Pattern");
+    }
+
+    void set(const PerformanceSettings& settings, int selected)
+    {
+        const auto changed = selected != selected_ || settings.layers[static_cast<std::size_t>(selected)].hits
+                                                          != layers_[static_cast<std::size_t>(selected)].hits;
+        settings_ = settings;
+        layers_ = settings.layers;
+        selected_ = selected;
+        repaint();
+        if (changed)
+            announceStateChange(*this);
+    }
+
+    juce::String announcement() const
+    {
+        return performanceLayerAnnouncement(settings_, selected_);
+    }
+
+    void paint(juce::Graphics& graphics) override
+    {
+        const auto area = getLocalBounds().toFloat();
+        const auto centre = area.getCentre();
+        const auto outer = juce::jmin(area.getWidth(), area.getHeight()) * 0.5f - tokens::size::statusDot;
+        const auto ringGap = static_cast<float>(tokens::space::lg + tokens::space::xs);
+
+        graphics.setColour(colour(tokens::colour::display));
+        graphics.fillEllipse(juce::Rectangle<float>(outer * 2.0f, outer * 2.0f).withCentre(centre).expanded(tokens::size::statusDot));
+
+        const auto angleFor = [](int position)
+        { return juce::MathConstants<float>::twoPi * static_cast<float>(position) / static_cast<float>(ringPositions); };
+
+        for (int layer = performanceLayerCount - 1; layer >= 0; --layer)
+        {
+            const auto radius = outer - ringGap * static_cast<float>(layer);
+            const auto selected = layer == selected_;
+            const auto& pattern = layers_[static_cast<std::size_t>(layer)];
+
+            graphics.setColour(colour(selected ? tokens::colour::activeTrack : tokens::colour::hairline));
+            graphics.drawEllipse(juce::Rectangle<float>(radius * 2.0f, radius * 2.0f).withCentre(centre),
+                                 selected ? tokens::size::indicatorWidth : tokens::size::hairline);
+            if (pattern.hits == 0)
+                continue;
+
+            for (int position = 0; position < ringPositions; ++position)
+            {
+                const auto point = centre.getPointOnCircumference(radius, angleFor(position));
+                if (!isHit(pattern, position))
+                {
+                    const auto rest = tokens::size::indicatorWidth * 2.0f;
+                    graphics.setColour(colour(tokens::colour::raisedControl));
+                    graphics.fillEllipse(juce::Rectangle<float>(rest, rest).withCentre(point));
+                    continue;
+                }
+                const auto diameter = selected ? tokens::size::graphNodeDiameter : tokens::size::graphNodeDiameter * 0.5f;
+                graphics.setColour(colour(selected ? tokens::colour::primaryInk : tokens::colour::secondaryInk));
+                graphics.fillEllipse(juce::Rectangle<float>(diameter, diameter).withCentre(point));
+            }
+        }
+
+        const auto& shown = layers_[static_cast<std::size_t>(selected_)];
+        auto text = juce::Rectangle<int>(juce::roundToInt(outer), tokens::type::pageTitle.lineHeight + tokens::type::caption.lineHeight * 2)
+                        .withCentre(centre.roundToInt());
+        drawText(graphics, juce::String(shown.hits), text.removeFromTop(tokens::type::pageTitle.lineHeight), tokens::type::pageTitle,
+                 juce::Justification::centred);
+        drawText(graphics, shown.hits == 0 ? "Hits, silent" : "Hits", text.removeFromTop(tokens::type::caption.lineHeight),
+                 tokens::type::detail, juce::Justification::centred);
+        drawText(graphics, "Layer " + juce::String(selected_ + 1), text, tokens::type::caption, juce::Justification::centred);
+    }
+
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
+    {
+        return makeAnnouncedHandler(*this, juce::AccessibilityRole::staticText, [this] { return announcement(); });
+    }
+
+private:
+    PerformanceSettings settings_;
+    std::array<PerformanceLayerSettings, performanceLayerCount> layers_ {};
+    int selected_ { 0 };
+};
+
+/** Holds the three layer tabs, so the arrow keys move only among them. */
+class LayerTabs final : public juce::Component
+{
+public:
+    LayerTabs()
+    {
+        for (auto& tab : tabs)
+            addAndMakeVisible(tab);
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds();
+        const auto width = area.getWidth() / performanceLayerCount;
+        for (auto& tab : tabs)
+            tab.setBounds(area.removeFromLeft(width));
+    }
+
+    std::array<TabButton, performanceLayerCount> tabs;
+};
+} // namespace
+
+bool operator==(const PerformanceLayerSettings& a, const PerformanceLayerSettings& b) noexcept
+{
+    return a.hits == b.hits && a.offset == b.offset && a.rate == b.rate && a.fineSubdivision == b.fineSubdivision
+        && a.feel == b.feel && a.octaves == b.octaves && a.order == b.order && a.gate == b.gate;
+}
+
+bool operator==(const PerformancePadSettings& a, const PerformancePadSettings& b) noexcept
+{
+    return a.assigned == b.assigned && a.x == b.x && a.y == b.y && a.hold == b.hold && a.contact == b.contact;
+}
+
+bool operator==(const PerformanceSettings& a, const PerformanceSettings& b) noexcept
+{
+    return a.chords == b.chords && a.root == b.root && a.scale == b.scale && a.shapes == b.shapes && a.bass == b.bass
+        && a.invert == b.invert && a.strum == b.strum && a.subdivision == b.subdivision && a.arpeggiator == b.arpeggiator
+        && a.patternId == b.patternId && a.layers == b.layers && a.swing == b.swing && a.hold == b.hold && a.sync == b.sync
+        && a.freeBeatMs == b.freeBeatMs && a.effects == b.effects && a.pads == b.pads;
+}
+
+const std::array<const char*, 19>& performanceScaleNames()
+{
+    static constexpr std::array<const char*, 19> names { "Major", "Minor", "Harmonic Minor", "Pentatonic Neutral",
+                                                         "Pentatonic Major", "Pentatonic Minor", "Blues", "Dorian",
+                                                         "Phrygian", "Lydian", "Mixolydian", "Locrian", "Whole Tone",
+                                                         "Arabic (a)", "Arabic (b)", "Japanese", "Ryukyu",
+                                                         "8-Tone Spanish", "Chromatic" };
+    return names;
+}
+
+juce::String performanceDivisionText(int index)
+{
+    static constexpr std::array<std::array<int, 2>, performanceDivisionCount> divisions {
+        { { 1, 128 }, { 1, 96 }, { 1, 64 }, { 1, 48 }, { 1, 32 }, { 1, 24 }, { 1, 16 }, { 1, 12 }, { 1, 8 },
+          { 1, 6 }, { 1, 4 }, { 1, 3 }, { 1, 2 }, { 2, 3 }, { 1, 1 }, { 3, 2 }, { 2, 1 } }
+    };
+    const auto& division = divisions[static_cast<std::size_t>(juce::jlimit(0, performanceDivisionCount - 1, index))];
+    if (division[1] == 1)
+        return juce::String(division[0]) + (division[0] == 1 ? " beat" : " beats");
+    return juce::String(division[0]) + "/" + juce::String(division[1]) + " beat";
+}
+
+const std::array<PerformancePadNames, performancePadCount>& performancePadNames()
+{
+    static constexpr std::array<PerformancePadNames, performancePadCount> names { { { "Filter", "Low-pass", "Cutoff", "Resonance" },
+                                                                                   { "Reverb", "Variverb", "Decay", "Damping" },
+                                                                                   { "Delay", "Fragments", "Brightness", "Speed" },
+                                                                                   { "Chorus", "Emulsion", "Intensity", "Vintage" } } };
+    return names;
+}
+
+juce::String performanceLayerAnnouncement(const PerformanceSettings& settings, int layer)
+{
+    const auto index = juce::jlimit(0, performanceLayerCount - 1, layer);
+    const auto hits = settings.layers[static_cast<std::size_t>(index)].hits;
+    return "Layer " + juce::String(index + 1) + " Hits, " + juce::String(hits) + (hits == 0 ? ", silent" : "");
+}
+
+class PerformancePanel::Parts
+{
+public:
+    SegmentedSelector viewSwitch;
+
+    SectionTile macros { "Macros" };
+    std::array<VerticalSlider, 3> faders;
+    XyPad macroPad;
+    std::array<bool, liveMacroCount> dragging {};
+    std::array<std::uint64_t, liveMacroCount> gestureIds {};
+    std::uint64_t nextGestureId { 1 };
+
+    ComboBox root;
+    ComboBox scale;
+    SegmentedSelector clock;
+    Stepper beat;
+
+    ModuleTile chords { moduleNames[0] };
+    std::array<VerticalSlider, degreeCount> shapes;
+    Toggle bass { Toggle::Style::Checkbox };
+    Toggle invert { Toggle::Style::Checkbox };
+    HorizontalSlider strum;
+    ComboBox subdivision;
+
+    ModuleTile arp { moduleNames[1] };
+    ComboBox pattern;
+    IconButton collapse;
+    LayerTabs layerTabs;
+    Knob hits;
+    Knob offset;
+    Knob rate;
+    Knob octave;
+    PatternRing ring;
+    ComboBox feel;
+    ComboBox order;
+    HorizontalSlider gate;
+    HorizontalSlider swing;
+    Toggle hold;
+
+    ModuleTile effects { moduleNames[2] };
+    SegmentedSelector effectsView;
+    XyPad singlePad;
+    std::array<ComboBox, performancePadCount> assignments;
+    std::array<Toggle, performancePadCount> holds;
+    std::array<IconButton, performancePadCount> arrows;
+    std::array<XyPad, performancePadCount> pads;
+    std::array<juce::Rectangle<int>, performancePadCount> rowBounds {};
+
+    PianoKeyboard piano;
+};
+
+PerformancePanel::PerformancePanel() : parts_(std::make_unique<Parts>())
+{
+    setTitle("PERFORM");
+    auto& p = *parts_;
+
+    p.viewSwitch.setOptions({ "Seaboard", "Perform" });
+    p.viewSwitch.setModel(choiceModel("seaboard.view", "View", 1, 2));
+    p.viewSwitch.setEventCallback([this](const ControlEvent& event)
+    {
+        if (event.gesture == ControlGesture::Commit && juce::roundToInt(event.value) == 0 && callback_)
+            callback_(ShowSeaboard {});
+        update();
+    });
+    addAndMakeVisible(p.viewSwitch);
+
+    // MACROS: Macro 1 to 3 as faders and Macro X and Y as the pad. Each drag sends one gesture ID.
+    addAndMakeVisible(p.macros);
+    const auto sendMacro = [this](int macro, ControlGesture gesture, double value)
+    {
+        auto& parts = *parts_;
+        const auto index = static_cast<std::size_t>(macro);
+        std::uint64_t id = 0;
+        if (gesture == ControlGesture::Preview)
+        {
+            if (!parts.dragging[index])
+            {
+                parts.dragging[index] = true;
+                parts.gestureIds[index] = parts.nextGestureId++;
+            }
+            id = parts.gestureIds[index];
+        }
+        else if (parts.dragging[index])
+        {
+            id = parts.gestureIds[index];
+            parts.dragging[index] = false;
+        }
+        model_.live.values[index] = value;
+        if (callback_)
+            callback_(MacroAction { macro, gesture, value, id });
+    };
+    for (int macro = 0; macro < 3; ++macro)
+    {
+        auto& fader = p.faders[static_cast<std::size_t>(macro)];
+        fader.setEventCallback([sendMacro, macro](const ControlEvent& event) { sendMacro(macro, event.gesture, event.value / 100.0); });
+        p.macros.addAndMakeVisible(fader);
+    }
+    p.macroPad.setEventCallback([sendMacro](const XyEvent& event)
+    {
+        sendMacro(macroX, event.gesture, event.x);
+        sendMacro(macroY, event.gesture, event.y);
+    });
+    p.macros.addAndMakeVisible(p.macroPad);
+
+    // Key, Scale, and the clock.
+    {
+        juce::StringArray roots;
+        for (const auto* name : noteNames)
+            roots.add(name);
+        p.root.setOptions(roots);
+    }
+    p.root.setEventCallback([this](const ControlEvent& event)
+    {
+        auto settings = model_.settings;
+        settings.root = juce::jlimit(0, 11, juce::roundToInt(event.value));
+        send(settings);
+    });
+    p.scale.setEventCallback([this](const ControlEvent& event)
+    {
+        const auto index = juce::roundToInt(event.value);
+        if (index < 0 || index >= static_cast<int>(model_.playableScales.size()) || !model_.playableScales[static_cast<std::size_t>(index)])
+            return;
+        auto settings = model_.settings;
+        settings.scale = index;
+        send(settings);
+    });
+    p.clock.setOptions({ "Sync", "Free" });
+    p.clock.setEventCallback([this](const ControlEvent& event)
+    {
+        auto settings = model_.settings;
+        settings.sync = juce::roundToInt(event.value) == 0;
+        send(settings);
+    });
+    p.beat.setEventCallback([this](const ControlEvent& event)
+    {
+        auto settings = model_.settings;
+        settings.freeBeatMs = juce::jlimit(50, 2000, juce::roundToInt(event.value));
+        send(settings);
+    });
+    for (auto* control : std::initializer_list<juce::Component*> { &p.root, &p.scale, &p.clock, &p.beat })
+        addAndMakeVisible(*control);
+
+    // SMART CHORDS.
+    addAndMakeVisible(p.chords);
+    p.chords.power.setEventCallback([this](const ControlEvent& event)
+    {
+        auto settings = model_.settings;
+        settings.chords = event.value > 0.5;
+        send(settings);
+    });
+    for (int degree = 0; degree < degreeCount; ++degree)
+    {
+        auto& shape = p.shapes[static_cast<std::size_t>(degree)];
+        shape.setEventCallback([this, degree](const ControlEvent& event)
+        {
+            auto settings = model_.settings;
+            settings.shapes[static_cast<std::size_t>(degree)] = juce::jlimit(0, 2, juce::roundToInt(event.value));
+            send(settings);
+        });
+        p.chords.addAndMakeVisible(shape);
+    }
+    p.bass.setEventCallback([this](const ControlEvent& event)
+    {
+        auto settings = model_.settings;
+        settings.bass = event.value > 0.5;
+        send(settings);
+    });
+    p.invert.setEventCallback([this](const ControlEvent& event)
+    {
+        auto settings = model_.settings;
+        settings.invert = event.value > 0.5;
+        send(settings);
+    });
+    p.strum.setEventCallback([this](const ControlEvent& event)
+    {
+        auto settings = model_.settings;
+        settings.strum = juce::jlimit(-100, 100, juce::roundToInt(event.value));
+        send(settings);
+    });
+    {
+        juce::StringArray divisions;
+        for (int index = 0; index < performanceDivisionCount; ++index)
+            divisions.add(performanceDivisionText(index));
+        p.subdivision.setOptions(divisions);
+    }
+    p.subdivision.setEventCallback([this](const ControlEvent& event)
+    {
+        auto settings = model_.settings;
+        settings.subdivision = juce::jlimit(0, performanceDivisionCount - 1, juce::roundToInt(event.value));
+        send(settings);
+    });
+    for (auto* control : std::initializer_list<juce::Component*> { &p.bass, &p.invert, &p.strum, &p.subdivision })
+        p.chords.addAndMakeVisible(*control);
+
+    // ARPEGGIATOR.
+    addAndMakeVisible(p.arp);
+    p.arp.power.setEventCallback([this](const ControlEvent& event)
+    {
+        auto settings = model_.settings;
+        settings.arpeggiator = event.value > 0.5;
+        send(settings);
+    });
+    // Choosing the pattern again restores its layers, so a changed pattern loses its `*`.
+    p.pattern.setEventCallback([this](const ControlEvent& event)
+    {
+        if (event.gesture != ControlGesture::Commit)
+            return;
+        auto settings = model_.settings;
+        settings.layers = model_.patternLayers;
+        send(settings);
+    });
+    p.collapse.setEventCallback([this](const ItemEvent&)
+    {
+        setArpeggiatorCollapsed(!collapsed_);
+        parts_->collapse.grabKeyboardFocus();
+    });
+    for (int layer = 0; layer < performanceLayerCount; ++layer)
+        p.layerTabs.tabs[static_cast<std::size_t>(layer)].setEventCallback([this, layer](const ItemEvent&) { selectLayer(layer); });
+
+    const auto editLayer = [this](std::function<void(PerformanceLayerSettings&, int)> change)
+    {
+        return [this, change](const ControlEvent& event)
+        {
+            auto settings = model_.settings;
+            change(settings.layers[static_cast<std::size_t>(selectedLayer_)], juce::roundToInt(event.value));
+            send(settings);
+        };
+    };
+    p.hits.setEventCallback(editLayer([](PerformanceLayerSettings& layer, int value) { layer.hits = juce::jlimit(0, 24, value); }));
+    p.offset.setEventCallback(editLayer([](PerformanceLayerSettings& layer, int value) { layer.offset = juce::jlimit(0, 23, value); }));
+    p.rate.setEventCallback(editLayer([](PerformanceLayerSettings& layer, int value) { setRateChoice(layer, value); }));
+    p.octave.setEventCallback(editLayer([](PerformanceLayerSettings& layer, int value) { layer.octaves = juce::jlimit(1, 4, value); }));
+    p.feel.setOptions({ feelNames[0], feelNames[1], feelNames[2] });
+    p.feel.setEventCallback(editLayer([](PerformanceLayerSettings& layer, int value) { layer.feel = juce::jlimit(0, 2, value); }));
+    {
+        juce::StringArray orders;
+        for (const auto* name : orderNames)
+            orders.add(name);
+        p.order.setOptions(orders);
+    }
+    p.order.setEventCallback(editLayer([](PerformanceLayerSettings& layer, int value) { layer.order = juce::jlimit(0, 7, value); }));
+    p.gate.setEventCallback(editLayer([](PerformanceLayerSettings& layer, int value) { layer.gate = juce::jlimit(1, 100, value); }));
+    p.swing.setEventCallback([this](const ControlEvent& event)
+    {
+        auto settings = model_.settings;
+        settings.swing = juce::jlimit(0, 100, juce::roundToInt(event.value));
+        send(settings);
+    });
+    p.hold.setEventCallback([this](const ControlEvent& event)
+    {
+        auto settings = model_.settings;
+        settings.hold = event.value > 0.5;
+        send(settings);
+    });
+    for (auto* control : std::initializer_list<juce::Component*> { &p.pattern, &p.collapse, &p.layerTabs, &p.hits, &p.offset, &p.rate,
+                                                                   &p.octave, &p.ring, &p.feel, &p.order, &p.gate, &p.swing, &p.hold })
+        p.arp.addAndMakeVisible(*control);
+
+    // AUDIO EFFECTS.
+    addAndMakeVisible(p.effects);
+    p.effects.power.setEventCallback([this](const ControlEvent& event)
+    {
+        auto settings = model_.settings;
+        settings.effects = event.value > 0.5;
+        send(settings);
+    });
+    p.effectsView.setOptions({ "Single", "Multi" });
+    p.effectsView.setEventCallback([this](const ControlEvent& event) { setEffectsSingle(juce::roundToInt(event.value) == 0); });
+    p.effects.addAndMakeVisible(p.effectsView);
+
+    // A drag applies the effect. Release bypasses it unless Hold is on.
+    const auto padEvent = [this](int row, const XyEvent& event)
+    {
+        auto settings = model_.settings;
+        auto& pad = settings.pads[static_cast<std::size_t>(row)];
+        pad.x = static_cast<float>(juce::jlimit(0.0, 1.0, event.x));
+        pad.y = static_cast<float>(juce::jlimit(0.0, 1.0, event.y));
+        pad.contact = event.gesture == ControlGesture::Preview;
+        send(settings);
+    };
+    p.singlePad.setEventCallback([this, padEvent](const XyEvent& event) { padEvent(selectedEffect_, event); });
+    p.effects.addAndMakeVisible(p.singlePad);
+    for (int row = 0; row < performancePadCount; ++row)
+    {
+        const auto index = static_cast<std::size_t>(row);
+        p.assignments[index].setEventCallback([this, row](const ControlEvent& event)
+        {
+            auto settings = model_.settings;
+            auto& pad = settings.pads[static_cast<std::size_t>(row)];
+            pad.assigned = juce::roundToInt(event.value) == 1;
+            pad.contact = false;
+            send(settings);
+        });
+        p.holds[index].setEventCallback([this, row](const ControlEvent& event)
+        {
+            auto settings = model_.settings;
+            settings.pads[static_cast<std::size_t>(row)].hold = event.value > 0.5;
+            send(settings);
+        });
+        p.arrows[index].setEventCallback([this, row](const ItemEvent&) { selectEffect(row); });
+        p.pads[index].setEventCallback([padEvent, row](const XyEvent& event) { padEvent(row, event); });
+        for (auto* control : std::initializer_list<juce::Component*> { &p.assignments[index], &p.holds[index], &p.arrows[index], &p.pads[index] })
+            p.effects.addAndMakeVisible(*control);
+    }
+
+    addAndMakeVisible(p.piano);
+    update();
+}
+
+PerformancePanel::~PerformancePanel() = default;
+
+void PerformancePanel::setModel(PerformancePanelModel model)
+{
+    model_ = std::move(model);
+    update();
+}
+
+void PerformancePanel::setActionCallback(PerformancePanelCallback callback)
+{
+    callback_ = std::move(callback);
+}
+
+void PerformancePanel::setPianoCallback(PianoGestureCallback callback)
+{
+    parts_->piano.setGestureCallback(std::move(callback));
+}
+
+void PerformancePanel::setLiveMacros(const LiveMacros& live)
+{
+    auto shown = live;
+    for (std::size_t index = 0; index < shown.values.size(); ++index)
+        if (parts_->dragging[index])
+            shown.values[index] = model_.live.values[index];
+    if (shown == model_.live)
+        return;
+    model_.live = shown;
+    update();
+}
+
+void PerformancePanel::setPianoFeedback(std::vector<PianoNoteFeedback> feedback)
+{
+    parts_->piano.setFeedback(std::move(feedback));
+}
+
+void PerformancePanel::selectLayer(int layer)
+{
+    selectedLayer_ = juce::jlimit(0, performanceLayerCount - 1, layer);
+    update();
+}
+
+void PerformancePanel::setArpeggiatorCollapsed(bool collapsed)
+{
+    collapsed_ = collapsed;
+    update();
+    resized();
+    repaint();
+}
+
+void PerformancePanel::setEffectsSingle(bool single)
+{
+    single_ = single;
+    update();
+    resized();
+    repaint();
+}
+
+void PerformancePanel::selectEffect(int row)
+{
+    selectedEffect_ = juce::jlimit(0, performancePadCount - 1, row);
+    update();
+    repaint();
+}
+
+SegmentedSelector& PerformancePanel::viewSwitch() noexcept { return parts_->viewSwitch; }
+TabButton& PerformancePanel::layerTab(int layer) noexcept { return parts_->layerTabs.tabs[static_cast<std::size_t>(juce::jlimit(0, 2, layer))]; }
+Knob& PerformancePanel::hits() noexcept { return parts_->hits; }
+ComboBox& PerformancePanel::pattern() noexcept { return parts_->pattern; }
+Toggle& PerformancePanel::patternHold() noexcept { return parts_->hold; }
+IconButton& PerformancePanel::collapseButton() noexcept { return parts_->collapse; }
+SegmentedSelector& PerformancePanel::effectsView() noexcept { return parts_->effectsView; }
+XyPad& PerformancePanel::effectPad(int row) noexcept { return parts_->pads[static_cast<std::size_t>(juce::jlimit(0, 3, row))]; }
+XyPad& PerformancePanel::singlePad() noexcept { return parts_->singlePad; }
+XyPad& PerformancePanel::macroPad() noexcept { return parts_->macroPad; }
+IconButton& PerformancePanel::effectArrow(int row) noexcept { return parts_->arrows[static_cast<std::size_t>(juce::jlimit(0, 3, row))]; }
+Toggle& PerformancePanel::effectHold(int row) noexcept { return parts_->holds[static_cast<std::size_t>(juce::jlimit(0, 3, row))]; }
+VerticalSlider& PerformancePanel::shape(int degree) noexcept { return parts_->shapes[static_cast<std::size_t>(juce::jlimit(0, 6, degree))]; }
+juce::Component& PerformancePanel::ring() noexcept { return parts_->ring; }
+
+Toggle& PerformancePanel::power(int module) noexcept
+{
+    auto& p = *parts_;
+    return module == 0 ? p.chords.power : module == 1 ? p.arp.power : p.effects.power;
+}
+
+void PerformancePanel::send(PerformanceSettings settings)
+{
+    if (settings == model_.settings)
+        return;
+    model_.settings = settings;
+    update();
+    if (callback_)
+        callback_(PerformanceSettingsChange { std::move(settings) });
+}
+
+void PerformancePanel::update()
+{
+    auto& p = *parts_;
+    const auto& s = model_.settings;
+
+    for (int macro = 0; macro < 3; ++macro)
+    {
+        auto fader = valueModel(liveMacroId(macro), liveMacroLabel(macro), model_.live.values[static_cast<std::size_t>(macro)] * 100.0,
+                                0.0, 100.0);
+        fader.step = 0.0;
+        fader.unit = "%";
+        fader.enabled = model_.live.available;
+        p.faders[static_cast<std::size_t>(macro)].setModel(fader);
+    }
+    XyPadModel macroPad;
+    macroPad.id = "perform.macro.xy";
+    macroPad.label = "Macro X and Macro Y";
+    macroPad.xLabel = liveMacroLabel(macroX);
+    macroPad.yLabel = liveMacroLabel(macroY);
+    macroPad.x = model_.live.values[static_cast<std::size_t>(macroX)];
+    macroPad.y = model_.live.values[static_cast<std::size_t>(macroY)];
+    macroPad.enabled = model_.live.available;
+    macroPad.fill = true;
+    p.macroPad.setModel(macroPad);
+
+    p.root.setModel(choiceModel("perform.root", "Key", s.root, 12));
+    {
+        std::vector<SelectorChoice> scales;
+        const auto& names = performanceScaleNames();
+        for (std::size_t index = 0; index < names.size(); ++index)
+            scales.push_back({ names[index], static_cast<double>(index), model_.playableScales[index] });
+        p.scale.setChoices(std::move(scales));
+        auto scale = choiceModel("perform.scale", "Scale", s.scale, static_cast<int>(names.size()));
+        scale.note = "Major and Minor play now. The other scales have no native interval table yet.";
+        p.scale.setModel(scale);
+    }
+    p.clock.setModel(choiceModel("perform.clock", "Clock", s.sync ? 0 : 1, 2));
+    auto beat = valueModel("perform.beat", "Free beat", s.freeBeatMs, 50.0, 2000.0);
+    beat.unit = "ms";
+    beat.compact = true;
+    beat.defaultValue = 500.0;
+    beat.enabled = !s.sync;
+    if (s.sync)
+        beat.note = "Sync follows the DAW tempo, or 120 BPM in the desktop app. Select Free to set the beat.";
+    p.beat.setModel(beat);
+
+    p.chords.setActive(s.chords);
+    for (int degree = 0; degree < degreeCount; ++degree)
+    {
+        const auto shape = s.shapes[static_cast<std::size_t>(degree)];
+        p.shapes[static_cast<std::size_t>(degree)].setModel(
+            valueModel("perform.shape." + juce::String(degree + 1), degreeName(s, degree), shape, 0.0, 2.0,
+                       shapeNames[static_cast<std::size_t>(juce::jlimit(0, 2, shape))]));
+    }
+    p.bass.setModel(switchModel("perform.bass", "Add Bass", s.bass));
+    p.invert.setModel(switchModel("perform.invert", "Auto Invert", s.invert));
+    auto strum = valueModel("perform.strum", "Strum", s.strum, -100.0, 100.0);
+    strum.unit = "%";
+    strum.defaultValue = 0.0;
+    p.strum.setModel(strum);
+    p.subdivision.setModel(choiceModel("perform.subdivision", "Subdivision", s.subdivision, performanceDivisionCount));
+
+    p.arp.setActive(s.arpeggiator);
+    const auto changed = s.layers != model_.patternLayers;
+    p.pattern.setOptions({ model_.patternName });
+    p.pattern.setModel(choiceModel("perform.pattern", "Pattern", 0, 1, model_.patternName + (changed ? "*" : "")));
+    IconButtonModel collapse;
+    collapse.id = "perform.collapse";
+    collapse.label = collapsed_ ? "Expand Arpeggiator" : "Collapse Arpeggiator";
+    collapse.icon = collapsed_ ? Icon::Expand : Icon::Collapse;
+    p.collapse.setModel(collapse);
+    for (int layer = 0; layer < performanceLayerCount; ++layer)
+        p.layerTabs.tabs[static_cast<std::size_t>(layer)].setModel(
+            { "perform.layer." + juce::String(layer + 1), "Layer " + juce::String(layer + 1), std::nullopt, layer == selectedLayer_ });
+
+    const auto& layer = s.layers[static_cast<std::size_t>(selectedLayer_)];
+    // Each dial shows its value in the cap, so a value does not need a hover.
+    const auto dial = [](juce::String id, juce::String label, double value, double minimum, double maximum, juce::String text)
+    {
+        auto model = valueModel(std::move(id), std::move(label), value, minimum, maximum, text);
+        model.capText = text;
+        return model;
+    };
+    p.hits.setModel(dial("perform.hits", "Hits", layer.hits, 0.0, 24.0, juce::String(layer.hits)));
+    p.offset.setModel(dial("perform.offset", "Offset", layer.offset, 0.0, 23.0, juce::String(layer.offset)));
+    const auto rate = rateChoice(layer);
+    p.rate.setModel(dial("perform.rate", "Rate", rate, 0.0, rateChoiceCount - 1, rateText(rate)));
+    p.octave.setModel(dial("perform.octave", "Octave", layer.octaves, 1.0, 4.0, juce::String(layer.octaves)));
+    p.feel.setModel(choiceModel("perform.feel", "Feel", layer.feel, 3));
+    p.order.setModel(choiceModel("perform.order", "Order", layer.order, 8));
+    auto gate = valueModel("perform.gate", "Gate", layer.gate, 1.0, 100.0);
+    gate.unit = "%";
+    gate.defaultValue = 50.0;
+    p.gate.setModel(gate);
+    auto swing = valueModel("perform.swing", "Swing", s.swing, 0.0, 100.0);
+    swing.unit = "%";
+    p.swing.setModel(swing);
+    p.hold.setModel(switchModel("perform.hold", "Pattern Hold", s.hold));
+    p.ring.set(s, selectedLayer_);
+
+    const auto expanded = !collapsed_;
+    for (auto* control : std::initializer_list<juce::Component*> { &p.pattern, &p.layerTabs, &p.hits, &p.offset, &p.rate, &p.octave,
+                                                                   &p.ring, &p.feel, &p.order, &p.gate, &p.swing, &p.hold })
+        control->setVisible(expanded);
+
+    p.effects.setActive(s.effects);
+    p.effectsView.setModel(choiceModel("perform.effects.view", "View", single_ ? 0 : 1, 2));
+    const auto& names = performancePadNames();
+    for (int row = 0; row < performancePadCount; ++row)
+    {
+        const auto index = static_cast<std::size_t>(row);
+        const auto& name = names[index];
+        const auto& pad = s.pads[index];
+        p.assignments[index].setOptions({ "Off", name.preset });
+        p.assignments[index].setModel(choiceModel("perform.effect." + juce::String(row + 1), name.family, pad.assigned ? 1 : 0, 2));
+        p.holds[index].setModel(switchModel("perform.effect." + juce::String(row + 1) + ".hold", juce::String(name.family) + " Hold", pad.hold));
+        IconButtonModel arrow;
+        arrow.id = "perform.effect." + juce::String(row + 1) + ".select";
+        arrow.label = "Show " + juce::String(name.family) + " on the large pad";
+        arrow.icon = Icon::ChevronLeft;
+        arrow.selected = row == selectedEffect_;
+        p.arrows[index].setModel(arrow);
+        p.arrows[index].setVisible(single_);
+
+        XyPadModel small;
+        small.id = "perform.effect." + juce::String(row + 1) + ".pad";
+        small.label = juce::String(name.family) + " pad";
+        small.xLabel = name.x;
+        small.yLabel = name.y;
+        small.x = pad.x;
+        small.y = pad.y;
+        small.enabled = pad.assigned;
+        small.compact = true;
+        small.fill = true;
+        p.pads[index].setModel(small);
+        p.pads[index].setVisible(!single_);
+    }
+    const auto& active = s.pads[static_cast<std::size_t>(selectedEffect_)];
+    const auto& activeName = names[static_cast<std::size_t>(selectedEffect_)];
+    XyPadModel large;
+    large.id = "perform.effect.single.pad";
+    large.label = juce::String(activeName.family) + " pad";
+    large.xLabel = activeName.x;
+    large.yLabel = activeName.y;
+    large.x = active.x;
+    large.y = active.y;
+    large.enabled = active.assigned;
+    large.fill = true;
+    p.singlePad.setModel(large);
+    p.singlePad.setVisible(single_);
+
+    PianoKeyboardModel piano;
+    piano.id = "perform.piano";
+    piano.label = "Piano";
+    piano.enabled = model_.pianoEnabled;
+    piano.statusCaption = model_.pianoStatus;
+    p.piano.setModel(piano);
+}
+
+void PerformancePanel::paint(juce::Graphics& graphics)
+{
+    graphics.fillAll(colour(tokens::colour::window));
+}
+
+void PerformancePanel::paintOverChildren(juce::Graphics& graphics)
+{
+    auto& p = *parts_;
+    // The collapsed Arpeggiator keeps its pattern name in the title row.
+    if (collapsed_)
+    {
+        auto area = p.arp.headerArea().translated(p.arp.getX(), p.arp.getY());
+        area.removeFromLeft(static_cast<int>(std::ceil(textWidth("ARPEGGIATOR", tokens::type::sectionTitle))) + tokens::space::xl);
+        area.removeFromRight(ModuleTile::powerWidth() + tokens::space::sm + tokens::editor::headerButton + tokens::space::xl);
+        drawText(graphics, p.pattern.shownText(), area, tokens::type::controlValue);
+    }
+
+    // In Single, a line joins the selected row to the large pad.
+    if (single_)
+    {
+        const auto row = p.rowBounds[static_cast<std::size_t>(selectedEffect_)].translated(p.effects.getX(), p.effects.getY());
+        const auto pad = p.singlePad.padBounds().translated(static_cast<float>(p.effects.getX() + p.singlePad.getX()),
+                                                             static_cast<float>(p.effects.getY() + p.singlePad.getY()));
+        const auto y = static_cast<float>(row.getCentreY());
+        graphics.setColour(colour(tokens::colour::secondaryInk));
+        graphics.drawLine(pad.getRight() + tokens::space::sm, y, static_cast<float>(row.getX() - tokens::space::xs), y, tokens::size::hairline);
+    }
+}
+
+void PerformancePanel::resized()
+{
+    auto& p = *parts_;
+    const auto gap = tokens::space::gutter;
+    auto area = getLocalBounds().reduced(gap);
+
+    p.piano.setBounds(area.removeFromBottom(p.piano.preferredHeight()));
+    area.removeFromBottom(gap);
+
+    // The switch sits where the SEABOARD page shows it.
+    const auto switchArea = pageArea(tokens::canvas::seaboard::viewSwitch);
+    p.viewSwitch.setBounds(switchArea.withHeight(p.viewSwitch.preferredHeight()));
+    auto strip = area.removeFromTop(p.root.preferredHeight());
+    area.removeFromTop(gap);
+
+    auto macroColumn = area.removeFromLeft(tokens::size::controlColumn * 3);
+    area.removeFromLeft(gap);
+    p.macros.setBounds(macroColumn);
+    {
+        auto body = p.macros.contentBounds().withTrimmedTop(tokens::type::sectionTitle.lineHeight + tokens::space::lg);
+        auto faders = body.removeFromTop(p.faders[0].preferredHeight());
+        body.removeFromTop(tokens::space::xxl);
+        const auto faderWidth = faders.getWidth() / static_cast<int>(p.faders.size());
+        for (auto& fader : p.faders)
+            fader.setBounds(faders.removeFromLeft(faderWidth));
+        p.macroPad.setBounds(body.withHeight(body.getWidth()));
+    }
+
+    // Key and Scale sit over Smart Chords. The clock sits over the Arpeggiator.
+    strip.removeFromLeft(macroColumn.getWidth() + gap);
+    const auto columnWidth = (area.getWidth() - gap) / 2;
+    auto chordStrip = strip.removeFromLeft(columnWidth).reduced(tokens::space::tilePaddingX, 0);
+    strip.removeFromLeft(gap);
+    strip = strip.reduced(tokens::space::tilePaddingX, 0);
+    p.root.setBounds(chordStrip.removeFromLeft(tokens::size::controlColumn));
+    chordStrip.removeFromLeft(tokens::space::md);
+    p.scale.setBounds(chordStrip.removeFromLeft(tokens::size::controlColumn * 2));
+    p.clock.setBounds(strip.removeFromLeft(tokens::size::controlColumn * 3 / 2));
+    strip.removeFromLeft(tokens::space::md);
+    p.beat.setBounds(strip.removeFromLeft(tokens::size::controlColumn * 3 / 2));
+
+    const auto moduleHeight = headerHeight() + p.layerTabs.tabs[0].preferredHeight() + tokens::space::lg + tokens::size::xyPad * 3 / 2
+                            + tokens::space::xl + tokens::space::md + p.feel.preferredHeight() + tokens::space::lg
+                            + p.gate.preferredHeight() + tokens::space::tilePaddingY;
+    auto modules = area.removeFromTop(moduleHeight);
+    area.removeFromTop(gap);
+    p.effects.setBounds(area);
+    p.chords.setBounds(modules.removeFromLeft(columnWidth));
+    modules.removeFromLeft(gap);
+    p.arp.setBounds(collapsed_ ? modules.withHeight(headerHeight()) : modules);
+
+    // SMART CHORDS.
+    {
+        auto body = p.chords.body();
+        auto footer = body.removeFromBottom(p.strum.preferredHeight());
+        body.removeFromBottom(tokens::space::lg);
+        auto options = body.removeFromBottom(tokens::size::compactControlHeight);
+        body.removeFromBottom(tokens::space::lg);
+        p.subdivision.setBounds(footer.removeFromRight(tokens::size::controlColumn * 3 / 2));
+        footer.removeFromRight(tokens::space::xl);
+        p.strum.setBounds(footer);
+        p.bass.setBounds(options.removeFromLeft(tokens::size::controlColumn * 3 / 2));
+        p.invert.setBounds(options.removeFromLeft(tokens::size::controlColumn * 3 / 2));
+        auto faders = body.withSizeKeepingCentre(body.getWidth(), p.shapes[0].preferredHeight());
+        const auto faderWidth = faders.getWidth() / degreeCount;
+        for (auto& shape : p.shapes)
+            shape.setBounds(faders.removeFromLeft(faderWidth));
+    }
+
+    // ARPEGGIATOR.
+    {
+        auto header = p.arp.headerArea();
+        header.removeFromRight(ModuleTile::powerWidth() + tokens::space::sm);
+        p.collapse.setBounds(header.removeFromRight(tokens::editor::headerButton)
+                                 .withSizeKeepingCentre(tokens::editor::headerButton, tokens::editor::headerButton));
+        auto title = p.arp.headerArea();
+        title.removeFromLeft(static_cast<int>(std::ceil(textWidth("ARPEGGIATOR", tokens::type::sectionTitle))) + tokens::space::xl);
+        const auto patternTop = title.getY() - tokens::type::controlLabel.lineHeight - tokens::space::xs;
+        p.pattern.setBounds(title.getX(), patternTop, tokens::size::controlColumn * 2, p.pattern.preferredHeight());
+
+        auto body = p.arp.body();
+        p.layerTabs.setBounds(body.removeFromTop(p.layerTabs.tabs[0].preferredHeight()));
+        body.removeFromTop(tokens::space::lg);
+        auto footer = body.removeFromBottom(p.gate.preferredHeight());
+        body.removeFromBottom(tokens::space::lg);
+        const auto footerColumn = (footer.getWidth() - tokens::space::xl * 2) / 3;
+        p.gate.setBounds(footer.removeFromLeft(footerColumn));
+        footer.removeFromLeft(tokens::space::xl);
+        p.swing.setBounds(footer.removeFromLeft(footerColumn));
+        footer.removeFromLeft(tokens::space::xl);
+        p.hold.setBounds(footer.withTrimmedTop(footer.getHeight() - p.hold.preferredHeight()));
+
+        auto selectors = body.removeFromBottom(p.feel.preferredHeight());
+        body.removeFromBottom(tokens::space::md);
+        auto left = body.removeFromLeft(tokens::size::controlColumn);
+        auto right = body.removeFromRight(tokens::size::controlColumn);
+        const auto knobHeight = p.hits.preferredHeight();
+        const auto knobsTop = left.getCentreY() - knobHeight - tokens::space::md;
+        p.hits.setBounds(left.withY(knobsTop).withHeight(knobHeight));
+        p.offset.setBounds(left.withY(knobsTop + knobHeight + tokens::space::xl).withHeight(knobHeight));
+        p.rate.setBounds(right.withY(knobsTop).withHeight(knobHeight));
+        p.octave.setBounds(right.withY(knobsTop + knobHeight + tokens::space::xl).withHeight(knobHeight));
+        const auto side = juce::jmin(body.getWidth(), body.getHeight());
+        p.ring.setBounds(body.withSizeKeepingCentre(side, side));
+        const auto selectorWidth = (body.getWidth() - tokens::space::md) / 2;
+        selectors = selectors.withX(body.getX()).withWidth(body.getWidth());
+        p.feel.setBounds(selectors.removeFromLeft(selectorWidth));
+        selectors.removeFromLeft(tokens::space::md);
+        p.order.setBounds(selectors);
+    }
+
+    // AUDIO EFFECTS.
+    {
+        auto body = p.effects.body();
+        const auto padArea = body.removeFromLeft(body.getHeight());
+        body.removeFromLeft(tokens::space::xxl + tokens::space::xl);
+        p.singlePad.setBounds(padArea);
+        const auto cellSide = (padArea.getHeight() - gap) / 2;
+        for (int index = 0; index < performancePadCount; ++index)
+            p.pads[static_cast<std::size_t>(index)].setBounds(padArea.getX() + (index % 2) * (cellSide + gap),
+                                                              padArea.getY() + (index / 2) * (cellSide + gap), cellSide, cellSide);
+
+        auto rows = body;
+        p.effectsView.setBounds(rows.removeFromRight(tokens::size::controlColumn * 2).withHeight(p.effectsView.preferredHeight()));
+        rows.removeFromRight(tokens::space::xl);
+        const auto rowHeight = p.assignments[0].preferredHeight();
+        const auto lead = tokens::editor::headerButton + tokens::space::md;
+        for (std::size_t index = 0; index < p.assignments.size(); ++index)
+        {
+            auto row = rows.removeFromTop(rowHeight);
+            rows.removeFromTop(tokens::space::xs);
+            const auto boxCentre = row.getBottom() - tokens::size::compactControlHeight / 2;
+            p.rowBounds[index] = row.withTrimmedLeft(-lead)
+                                     .withY(boxCentre - tokens::size::compactControlHeight / 2)
+                                     .withHeight(tokens::size::compactControlHeight);
+            p.arrows[index].setBounds(juce::Rectangle<int>(tokens::editor::headerButton, tokens::editor::headerButton)
+                                          .withCentre({ row.getX() - lead + tokens::editor::headerButton / 2, boxCentre }));
+            p.assignments[index].setBounds(row.removeFromLeft(tokens::size::controlColumn * 2));
+            row.removeFromLeft(tokens::space::xl);
+            p.holds[index].setBounds(row.removeFromLeft(tokens::size::controlColumn * 2)
+                                         .withTrimmedTop(row.getHeight() - p.holds[index].preferredHeight() - tokens::space::xs / 2));
+        }
+    }
+}
+
+void PerformancePanel::parentHierarchyChanged()
+{
+    juce::Component::parentHierarchyChanged();
+    // AppShell removes the page when the user leaves it. Notes and pads that the user holds must not stay on.
+    if (getParentComponent() != nullptr)
+        return;
+    parts_->piano.releaseGestures();
+    auto settings = model_.settings;
+    for (auto& pad : settings.pads)
+        pad.contact = false;
+    send(settings);
+}
+} // namespace solstice::ui

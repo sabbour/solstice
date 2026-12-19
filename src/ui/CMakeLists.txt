@@ -175,6 +175,7 @@ add_library(solstice_ui STATIC
     panels/RoutingPage.cpp
     panels/SaveAsPanel.cpp
     panels/SchemaControls.cpp
+    panels/PerformancePanel.cpp
     panels/SeaboardPage.cpp
     panels/SoundpackLibrary.cpp
     panels/SoundpackModel.cpp

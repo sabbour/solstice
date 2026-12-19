@@ -157,11 +157,21 @@ SeaboardPage::SeaboardPage()
     addAndMakeVisible(octaveDown_);
     addAndMakeVisible(*frame_);
     addAndMakeVisible(octaveUp_);
-    presetFrame_->setExplicitFocusOrder(1);
-    octaveDown_.setExplicitFocusOrder(2);
-    frame_->setExplicitFocusOrder(3);
+    presetFrame_->setExplicitFocusOrder(2);
+    octaveDown_.setExplicitFocusOrder(3);
+    frame_->setExplicitFocusOrder(4);
     surface_.setExplicitFocusOrder(1);
-    octaveUp_.setExplicitFocusOrder(4);
+    octaveUp_.setExplicitFocusOrder(5);
+    // The switch comes first in the reading order. It is hidden until the owner sets its callback.
+    viewSwitch_.setOptions({ "Seaboard", "Perform" });
+    viewSwitch_.setExplicitFocusOrder(1);
+    addChildComponent(viewSwitch_);
+    viewSwitch_.setEventCallback([this](const ControlEvent& event)
+    {
+        if (event.gesture == ControlGesture::Commit && juce::roundToInt(event.value) == 1 && performCallback_)
+            performCallback_();
+        showViewSwitch();
+    });
     octaveDown_.setEventCallback([this](const ItemEvent&) { stepOctave(-1); });
     octaveUp_.setEventCallback([this](const ItemEvent&) { stepOctave(1); });
     presetSelector_.setEventCallback([this](const ControlEvent& event) { choosePreset(event); });
@@ -315,6 +325,26 @@ void SeaboardPage::resized()
     frame_->setBounds(pageArea(tokens::canvas::seaboard::surface));
     octaveDown_.setBounds(pageArea(tokens::canvas::seaboard::octaveDown));
     octaveUp_.setBounds(pageArea(tokens::canvas::seaboard::octaveUp));
+    const auto switchArea = pageArea(tokens::canvas::seaboard::viewSwitch);
+    viewSwitch_.setBounds(switchArea.withHeight(viewSwitch_.preferredHeight()));
+}
+
+void SeaboardPage::setPerformCallback(std::function<void()> callback)
+{
+    performCallback_ = std::move(callback);
+    showViewSwitch();
+}
+
+void SeaboardPage::showViewSwitch()
+{
+    ControlModel model;
+    model.id = "seaboard.view";
+    model.label = "View";
+    model.maximum = 1.0;
+    model.step = 1.0;
+    model.compact = true;
+    viewSwitch_.setModel(model);
+    viewSwitch_.setVisible(static_cast<bool>(performCallback_));
 }
 
 void SeaboardPage::parentHierarchyChanged()

@@ -1,5 +1,6 @@
 #include "EditorController.h"
 #include "EditorView.h"
+#include "PerformanceSettings.h"
 #include "Win.h"
 
 #include <doctest/doctest.h>
@@ -44,6 +45,15 @@ public:
     editor::CommitResult setPerformance(
         editor::PerformanceControl, double,
         editor::GestureEdge) override { return {}; }
+    editor::CommitResult setPerformanceConfig(const solstice::synth::PerformanceConfig& config) override
+    {
+        if (!solstice::synth::validPerformanceConfig(config))
+            return { false, "The performance setting is not valid." };
+        performance = config;
+        ++performanceWrites;
+        return {};
+    }
+    solstice::synth::PerformanceConfig performanceConfig() const override { return performance; }
     editor::CommitResult pianoGesture(
         const ui::PianoGestureAction& action) override
     {
@@ -64,6 +74,8 @@ public:
     std::vector<bool> preserve;
     std::vector<ui::PianoGestureAction> gestures;
     editor::EngineFeedback feedbackValue;
+    solstice::synth::PerformanceConfig performance;
+    int performanceWrites { 0 };
     bool ready { false };
 };
 
@@ -399,4 +411,148 @@ TEST_CASE("A SEABOARD preset choice loads the row of the preset arrows and keeps
     controller.reset();
     std::error_code error;
     std::filesystem::remove_all(folder, error);
+}
+namespace
+{
+juce::MouseEvent padEvent(juce::Component& component, juce::Point<float> position, juce::Point<float> down, bool dragged)
+{
+    const auto now = juce::Time::getCurrentTime();
+    return { juce::Desktop::getInstance().getMainMouseSource(),
+             position,
+             juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier),
+             juce::MouseInputSource::defaultPressure,
+             juce::MouseInputSource::defaultOrientation,
+             juce::MouseInputSource::defaultRotation,
+             juce::MouseInputSource::defaultTiltX,
+             juce::MouseInputSource::defaultTiltY,
+             &component,
+             &component,
+             now,
+             down,
+             now,
+             1,
+             dragged };
+}
+} // namespace
+
+TEST_CASE("The SEABOARD switch shows PERFORM, which sends native settings and plays the same engine")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    RecordingEngine engine;
+    engine.ready = true;
+    editor::EditorController controller(engine, {});
+    editor::EditorView view;
+    view.shell().setBounds(0, 0, ui::tokens::canvas::width, ui::tokens::canvas::height);
+    controller.attach(view);
+    controller.showPage(ui::EditorTab::Seaboard);
+
+    // The switch is the only performance control on the instrument page.
+    auto& seaboardSwitch = view.seaboard().viewSwitch();
+    REQUIRE(seaboardSwitch.isVisible());
+    CHECK(seaboardSwitch.keyPressed(juce::KeyPress(juce::KeyPress::rightKey)));
+    CHECK(controller.performShown());
+    CHECK(view.shell().page() == &view.perform());
+    CHECK(view.shell().selectedTab() == ui::EditorTab::Seaboard);
+    CHECK(view.shell().workspace() == nullptr);
+
+    // A module switch sends one complete native setting and leaves the preset alone.
+    auto& perform = view.perform();
+    CHECK(perform.power(0).keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    CHECK(engine.performance.chords.enabled);
+    CHECK(engine.performance.chords.root == 9);
+    CHECK(engine.performance.chords.scale == solstice::synth::PerformanceScale::Minor);
+    CHECK(perform.power(1).keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    CHECK(engine.performance.arpeggiator);
+    CHECK(engine.performance.layers[0].hits == 24);
+
+    // The piano of the view plays the same engine as the SEABOARD surface.
+    CHECK(engine.commits.empty());
+    controller.showPage(ui::EditorTab::Seaboard);
+    CHECK_FALSE(controller.performShown());
+    CHECK(view.shell().page() == &view.seaboard());
+    CHECK(view.seaboard().surface().keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    REQUIRE(engine.gestures.size() == 1);
+    // The instrument plays with the settings of the PERFORM view, because both use one engine setting.
+    CHECK(controller.performanceConfig().chords.enabled);
+    controller.showPerform();
+    CHECK(view.perform().model().settings.chords);
+    controller.detach();
+}
+
+TEST_CASE("Audio Effects keeps a held Reverb while a Filter contact ends in Single, as in acceptance 12")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    RecordingEngine engine;
+    engine.ready = true;
+    editor::EditorController controller(engine, {});
+    editor::EditorView view;
+    view.shell().setBounds(0, 0, ui::tokens::canvas::width, ui::tokens::canvas::height);
+    controller.attach(view);
+    controller.showPerform();
+    auto& perform = view.perform();
+    CHECK(perform.power(2).keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    REQUIRE(engine.performance.audioEffects);
+
+    // Hold Reverb in Multi.
+    CHECK_FALSE(perform.effectsSingle());
+    CHECK(perform.effectHold(1).keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    CHECK(engine.performance.pads[1].hold);
+    CHECK(perform.effectHold(1).getTitle() == "Reverb Hold");
+
+    // Select Filter in Single, drag its pad, and release.
+    perform.setEffectsSingle(true);
+    perform.selectEffect(0);
+    auto& pad = perform.singlePad();
+    REQUIRE(pad.isVisible());
+    const auto centre = pad.padBounds().getCentre();
+    const auto corner = pad.padBounds().getTopRight();
+    pad.mouseDown(padEvent(pad, centre, centre, false));
+    pad.mouseDrag(padEvent(pad, corner, centre, true));
+    CHECK(engine.performance.pads[0].contact);
+    CHECK(engine.performance.pads[0].x > 0.9f);
+    pad.mouseUp(padEvent(pad, corner, centre, true));
+    CHECK_FALSE(engine.performance.pads[0].contact);
+    CHECK(engine.performance.pads[0].effect == solstice::synth::PerformanceEffect::LowPass);
+    CHECK(engine.performance.pads[1].hold);
+
+    // Return to Multi and release Reverb. The preset has no commit.
+    perform.setEffectsSingle(false);
+    CHECK(perform.effectHold(1).keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    CHECK_FALSE(engine.performance.pads[1].hold);
+    CHECK(engine.commits.empty());
+    controller.detach();
+}
+
+TEST_CASE("Performance settings convert to the view and back without loss")
+{
+    solstice::synth::PerformanceConfig config;
+    config.chords.enabled = true;
+    config.chords.root = 0;
+    config.chords.scale = solstice::synth::PerformanceScale::Major;
+    config.chords.shapes[0] = solstice::synth::ChordShape::Triad;
+    config.chords.strum = -40;
+    config.chords.subdivision = 0;
+    config.arpeggiator = true;
+    config.layers[1] = { 12, 1, 16, solstice::synth::ArpFeel::Straight, 3, 2, solstice::synth::ArpOrder::Up, 75 };
+    config.swing = 20;
+    config.hold = true;
+    config.sync = false;
+    config.freeBeatMs = 750;
+    config.audioEffects = true;
+    config.pads[2] = { solstice::synth::PerformanceEffect::None, 0.25F, 0.75F, true, false };
+
+    const auto settings = editor::performanceSettings(config);
+    CHECK(settings.scale == 0);
+    CHECK(settings.shapes[0] == 2);
+    CHECK(settings.layers[1].fineSubdivision == 3);
+    CHECK_FALSE(settings.pads[2].assigned);
+    CHECK(solstice::synth::samePerformanceConfig(editor::performanceConfig(settings), config));
+    CHECK(solstice::synth::samePerformanceConfig(editor::performanceConfig(editor::performanceSettings({})), {}));
+
+    // Only the scales with a native interval table are playable. The view keeps the other names visible.
+    const auto model = editor::performanceModel(config, {}, true, {});
+    CHECK(model.playableScales[0]);
+    CHECK(model.playableScales[1]);
+    CHECK_FALSE(model.playableScales[2]);
+    CHECK(model.patternLayers[0].hits == 24);
 }

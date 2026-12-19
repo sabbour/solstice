@@ -2,6 +2,7 @@
 
 #include "components/ComboBox.h"
 #include "components/IconButton.h"
+#include "components/SegmentedSelector.h"
 #include "components/SeaboardSurface.h"
 #include "panels/PresetBrowserModel.h"
 
@@ -114,6 +115,13 @@ public:
     const SeaboardPresetsModel& presets() const noexcept { return presets_; }
     /** Sets the callback for a preset choice. The open preset sends no action. An empty callback drops each action. */
     void setPresetCallback(std::function<void(const LoadPreset&)> callback);
+    /**
+     * Shows the Seaboard and Perform switch at the top left of the stage and sets its callback. The switch calls it
+     * when the user selects Perform. An empty callback hides the switch.
+     */
+    void setPerformCallback(std::function<void()> callback);
+    /** Returns the Seaboard and Perform switch. The page owns it. */
+    SegmentedSelector& viewSwitch() noexcept { return viewSwitch_; }
 
     /** Returns the first note of the range. */
     int firstNote() const noexcept { return surface_.firstNote(); }
@@ -142,6 +150,7 @@ private:
 
     void update();
     void choosePreset(const ControlEvent& event);
+    void showViewSwitch();
 
     SeaboardPageModel model_;
     SeaboardPresetsModel presets_;
@@ -153,6 +162,8 @@ private:
     ComboBox& presetSelector_;
     IconButton octaveDown_;
     IconButton octaveUp_;
+    SegmentedSelector viewSwitch_;
+    std::function<void()> performCallback_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SeaboardPage)
 };

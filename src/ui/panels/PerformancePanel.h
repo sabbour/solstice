@@ -1,0 +1,207 @@
+#pragma once
+
+#include "components/ComboBox.h"
+#include "components/HorizontalSlider.h"
+#include "components/IconButton.h"
+#include "components/Knob.h"
+#include "components/PianoKeyboard.h"
+#include "components/SectionTile.h"
+#include "components/SegmentedSelector.h"
+#include "components/Stepper.h"
+#include "components/TabButton.h"
+#include "components/Toggle.h"
+#include "components/VerticalSlider.h"
+#include "components/XyPad.h"
+#include "panels/MacroPad.h"
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include <array>
+#include <functional>
+#include <variant>
+
+namespace solstice::ui
+{
+inline constexpr int performanceLayerCount { 3 };
+inline constexpr int performancePadCount { 4 };
+inline constexpr int performanceShapeCount { 12 };
+/** The beat divisions of Strum and of a fine layer rate, in the order of synth::performanceDivisions. */
+inline constexpr int performanceDivisionCount { 17 };
+/** The plain layer rates. Rate 8 is an eighth note. */
+inline constexpr std::array<int, 8> performanceRates { 1, 2, 4, 8, 16, 32, 64, 128 };
+
+/** One Arpeggiator layer as the panel shows it. Choice fields use the synth enum order. Any thread can copy it. */
+struct PerformanceLayerSettings
+{
+    int hits { 0 };              // 0 to 24. Zero silences the layer.
+    int offset { 0 };            // 0 to 23
+    int rate { 16 };             // one of performanceRates when fineSubdivision is -1
+    int fineSubdivision { -1 };  // -1, or a division index that replaces the rate
+    int feel { 0 };              // Straight, Dotted, Triplet
+    int octaves { 1 };           // 1 to 4
+    int order { 1 };             // As played, Up, Down, Up Down, Down Up, Up Up Down, Down Down Up, Random
+    int gate { 50 };             // 1 to 100 percent
+};
+
+/** One Audio Effects row. Any thread can copy it. */
+struct PerformancePadSettings
+{
+    bool assigned { true }; // false: the row has no effect
+    float x { 0.0f };
+    float y { 0.0f };
+    bool hold { false };
+    bool contact { false }; // true while a pointer holds the pad
+};
+
+/**
+ * The complete performance settings that the PERFORM view edits. They mirror synth::PerformanceConfig, so the
+ * editor converts them without loss. Any thread can copy them.
+ */
+struct PerformanceSettings
+{
+    bool chords { false };
+    int root { 9 };  // pitch class, 0 is C
+    int scale { 1 }; // index into performanceScaleNames
+    std::array<int, performanceShapeCount> shapes { 1, 1, 1, 1, 1, 1, 1 }; // Off, 5th, Triad
+    bool bass { true };
+    bool invert { false };
+    int strum { 0 };        // -100 to 100 percent
+    int subdivision { 12 }; // division index, 12 is 1/2 beat
+
+    bool arpeggiator { false };
+    int patternId { 0 };
+    std::array<PerformanceLayerSettings, performanceLayerCount> layers { { { 24, 0, 8, -1, 2, 1, 0, 50 }, {}, {} } };
+    int swing { 0 };
+    bool hold { false };
+    bool sync { true };
+    int freeBeatMs { 500 };
+
+    bool effects { false };
+    std::array<PerformancePadSettings, performancePadCount> pads {};
+};
+
+bool operator==(const PerformanceLayerSettings& a, const PerformanceLayerSettings& b) noexcept;
+bool operator==(const PerformancePadSettings& a, const PerformancePadSettings& b) noexcept;
+bool operator==(const PerformanceSettings& a, const PerformanceSettings& b) noexcept;
+
+/** The 19 reference scale names in selector order. Static data. Any thread can read it. */
+const std::array<const char*, 19>& performanceScaleNames();
+/** The text of one beat division, for example "1/2 beat". Any thread can call it. It cannot fail. */
+juce::String performanceDivisionText(int index);
+/** The family, preset, and axis names of each Audio Effects row. Static data. Any thread can read it. */
+struct PerformancePadNames
+{
+    const char* family;
+    const char* preset;
+    const char* x;
+    const char* y;
+};
+const std::array<PerformancePadNames, performancePadCount>& performancePadNames();
+
+/** Everything that the PERFORM view shows. The owner builds it on the message thread. */
+struct PerformancePanelModel
+{
+    PerformanceSettings settings;
+    /** The layers of the selected pattern. A layer that differs marks the pattern name with `*`. */
+    std::array<PerformanceLayerSettings, performanceLayerCount> patternLayers {};
+    juce::String patternName { "Basic Triplets" };
+    /** Scale indices that the engine plays. Other scales show disabled with a reason. */
+    std::array<bool, 19> playableScales {};
+    LiveMacros live;
+    bool pianoEnabled { true };
+    juce::String pianoStatus;
+};
+
+/** A complete new setting. The owner sends it to the engine and then sends the accepted model back. */
+struct PerformanceSettingsChange
+{
+    PerformanceSettings settings;
+};
+
+/** The Seaboard and Perform switch asks for the SEABOARD instrument. */
+struct ShowSeaboard
+{
+};
+
+using PerformancePanelAction = std::variant<PerformanceSettingsChange, MacroAction, ShowSeaboard>;
+using PerformancePanelCallback = std::function<void(const PerformancePanelAction&)>;
+
+/** Returns the text that a screen reader reads for one layer, for example "Layer 2 Hits, 0, silent". */
+juce::String performanceLayerAnnouncement(const PerformanceSettings& settings, int layer);
+
+/**
+ * The PERFORM view: MACROS, Key, Scale, Clock, SMART CHORDS, the Multi-Layer ARPEGGIATOR with its three-layer ring,
+ * AUDIO EFFECTS in Single or Multi, and the piano.
+ *
+ * The panel is service-free. It shows a PerformancePanelModel and sends a PerformancePanelAction for each user edit.
+ * It owns the view state that changes no performance value: the selected layer, the collapsed Arpeggiator, the
+ * Single or Multi view, and the selected effect row. The owner keeps the panel alive while AppShell shows it.
+ * Construct, use, and destroy it on the JUCE message thread. Allocation can throw an exception.
+ */
+class PerformancePanel final : public juce::Component
+{
+public:
+    PerformancePanel();
+    ~PerformancePanel() override;
+
+    /** Shows a model. A drag in progress keeps its pad position until it ends. */
+    void setModel(PerformancePanelModel model);
+    const PerformancePanelModel& model() const noexcept { return model_; }
+    /** Sets the one callback for all edits. An empty callback drops each edit. */
+    void setActionCallback(PerformancePanelCallback callback);
+    /** Sets the callback of the piano. */
+    void setPianoCallback(PianoGestureCallback callback);
+    /** Shows live macro values. It does nothing while the user drags a macro. */
+    void setLiveMacros(const LiveMacros& live);
+    /** Shows the notes that sound. */
+    void setPianoFeedback(std::vector<PianoNoteFeedback> feedback);
+
+    /** The view state. Each setter changes no performance value. */
+    void selectLayer(int layer);
+    int selectedLayer() const noexcept { return selectedLayer_; }
+    void setArpeggiatorCollapsed(bool collapsed);
+    bool arpeggiatorCollapsed() const noexcept { return collapsed_; }
+    void setEffectsSingle(bool single);
+    bool effectsSingle() const noexcept { return single_; }
+    void selectEffect(int row);
+    int selectedEffect() const noexcept { return selectedEffect_; }
+
+    /** Controls for tests and for focus. The panel owns them. */
+    SegmentedSelector& viewSwitch() noexcept;
+    TabButton& layerTab(int layer) noexcept;
+    Knob& hits() noexcept;
+    ComboBox& pattern() noexcept;
+    Toggle& patternHold() noexcept;
+    IconButton& collapseButton() noexcept;
+    SegmentedSelector& effectsView() noexcept;
+    XyPad& effectPad(int row) noexcept;
+    XyPad& singlePad() noexcept;
+    XyPad& macroPad() noexcept;
+    IconButton& effectArrow(int row) noexcept;
+    Toggle& effectHold(int row) noexcept;
+    Toggle& power(int module) noexcept; // 0 Smart Chords, 1 Arpeggiator, 2 Audio Effects
+    VerticalSlider& shape(int degree) noexcept;
+    juce::Component& ring() noexcept;
+
+    void paint(juce::Graphics&) override;
+    void paintOverChildren(juce::Graphics&) override;
+    void resized() override;
+    void parentHierarchyChanged() override;
+
+private:
+    class Parts;
+
+    void send(PerformanceSettings settings);
+    void update();
+
+    PerformancePanelModel model_;
+    PerformancePanelCallback callback_;
+    int selectedLayer_ { 0 };
+    bool collapsed_ { false };
+    bool single_ { false };
+    int selectedEffect_ { 0 };
+    std::unique_ptr<Parts> parts_;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PerformancePanel)
+};
+} // namespace solstice::ui
