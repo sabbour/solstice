@@ -106,6 +106,10 @@ WinResult copyFileDurable(const std::filesystem::path& source,
 // Shows path in Windows File Explorer. The caller owns the path and calls this
 // on the message thread. Failure returns the shell error and changes no file.
 WinResult revealInFileManager(const std::filesystem::path& path);
+// Opens one existing folder in Windows File Explorer and shows its contents. The
+// caller owns the path and calls this on the message thread after a user action.
+// Failure returns the shell error and changes no file.
+WinResult openFolderInFileManager(const std::filesystem::path& folder);
 // Removes only a temp returned by this module. The caller owns the path. Code on
 // any thread can call. A missing file means success. Other deletion errors return.
 WinResult removeCreatedTemp(const std::filesystem::path& temp);

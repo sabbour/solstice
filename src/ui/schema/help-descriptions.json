@@ -1999,9 +1999,9 @@
     },
     {
       "id": "browser.library",
-      "title": "Library",
-      "summary": "Shows the preset library folder in File Explorer.",
-      "detail": "The browser stays open."
+      "title": "Open My presets folder",
+      "summary": "Opens your My presets folder in File Explorer. If the folder is missing, Solstice makes it.",
+      "detail": "Copy .equatorpreset files into the folder, then click Refresh. To play one file where it is, use Open. A full Soundpack keeps its manifest and its assets. Solstice copies no files."
     },
     {
       "id": "browser.library-search",

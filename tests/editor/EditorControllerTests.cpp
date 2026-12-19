@@ -1,7 +1,9 @@
 #include "EditorController.h"
 #include "EditorView.h"
 #include "PerformanceSettings.h"
+#include "PresetFolder.h"
 #include "Win.h"
+#include "components/IconButton.h"
 
 #include <doctest/doctest.h>
 
@@ -411,6 +413,118 @@ TEST_CASE("A SEABOARD preset choice loads the row of the preset arrows and keeps
 
     controller->detach();
     controller.reset();
+    std::error_code error;
+    std::filesystem::remove_all(folder, error);
+}
+
+namespace
+{
+juce::Component* findById(juce::Component& root, const juce::String& id)
+{
+    if (root.getComponentID() == id)
+        return &root;
+    for (auto* child : root.getChildren())
+        if (auto* found = findById(*child, id))
+            return found;
+    return nullptr;
+}
+} // namespace
+
+TEST_CASE("Open My presets folder makes a missing custom folder after a key press, opens it, and scans it")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    RecordingEngine engine;
+    const auto folder = tempRoot()
+        / ("solstice-open-presets-" + std::to_string(juce::Time::currentTimeMillis()));
+    editor::EditorPlatform platform;
+    platform.paths.factoryPresets = folder / "Factory";
+    // A custom folder whose parent is also missing, as after a new ROLI Setup choice.
+    platform.paths.myPresets = folder / "Custom" / "My presets";
+    REQUIRE(std::filesystem::create_directories(platform.paths.factoryPresets / "Presets"));
+    std::vector<std::filesystem::path> opened;
+    platform.openFolder = [&opened](const std::filesystem::path& path)
+    {
+        opened.push_back(path);
+        return std::string();
+    };
+    auto controller = std::make_unique<editor::EditorController>(engine, platform);
+    const auto before = *controller->session().document()->bytes();
+    editor::EditorView view;
+    controller->attach(view);
+
+    auto* button = dynamic_cast<ui::IconButton*>(findById(view.browser(), "browser.library"));
+    REQUIRE(button != nullptr);
+    CHECK(button->getTitle() == "Open My presets folder");
+    CHECK(button->keyPressed(juce::KeyPress(juce::KeyPress::returnKey)));
+
+    REQUIRE(opened.size() == 1);
+    CHECK(opened.front() == platform.paths.myPresets);
+    CHECK(std::filesystem::is_directory(platform.paths.myPresets));
+    // Solstice makes only the folder. It adds no subfolder or file and keeps the open preset.
+    CHECK(std::filesystem::directory_iterator(platform.paths.myPresets) == std::filesystem::directory_iterator());
+    CHECK(*controller->session().document()->bytes() == before);
+
+    const auto userReady = [&controller]
+    {
+        for (const auto& root : controller->library().result().status.roots)
+            if (root.location == ui::PresetLocation::User)
+                return root.state == ui::LibraryRootState::Ready;
+        return false;
+    };
+    for (auto wait = 0; wait < 50 && !userReady(); ++wait)
+        pumpMessages();
+    CHECK(userReady());
+
+    // A second press opens the existing folder and makes nothing new.
+    CHECK(button->keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    CHECK(opened.size() == 2);
+
+    controller->detach();
+    controller.reset();
+    std::error_code error;
+    std::filesystem::remove_all(folder, error);
+}
+
+TEST_CASE("Open My presets folder reports each failure with the folder path")
+{
+    const auto folder = tempRoot()
+        / ("solstice-open-presets-fail-" + std::to_string(juce::Time::currentTimeMillis()));
+    const auto missing = folder / "My presets";
+    const auto failing = [](const std::filesystem::path&) { return std::string("Access is denied."); };
+
+    const auto noOpen = editor::openPresetFolder(missing, failing);
+    CHECK_FALSE(noOpen.ok);
+    CHECK(noOpen.created);
+    CHECK(noOpen.error.find(missing.u8string()) != std::string::npos);
+    CHECK(noOpen.error.find("Access is denied.") != std::string::npos);
+
+    const auto file = folder / "file.txt";
+    {
+        std::ofstream stream(file, std::ios::binary);
+        stream << "keep";
+    }
+    bool called = false;
+    const auto notFolder = editor::openPresetFolder(file, [&called](const std::filesystem::path&)
+    {
+        called = true;
+        return std::string();
+    });
+    CHECK_FALSE(notFolder.ok);
+    CHECK_FALSE(notFolder.created);
+    CHECK_FALSE(called);
+    CHECK(notFolder.error.find("is not a folder") != std::string::npos);
+    CHECK(std::filesystem::file_size(file) == 4);
+
+    // A missing parent that is a file stops the create.
+    const auto blocked = editor::openPresetFolder(file / "My presets", failing);
+    CHECK_FALSE(blocked.ok);
+    CHECK_FALSE(blocked.created);
+    CHECK(blocked.error.find("cannot") != std::string::npos);
+
+    const auto empty = editor::openPresetFolder({}, failing);
+    CHECK_FALSE(empty.ok);
+    CHECK(empty.error.find("ROLI Setup") != std::string::npos);
+
     std::error_code error;
     std::filesystem::remove_all(folder, error);
 }

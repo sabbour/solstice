@@ -53,8 +53,9 @@ Select `SAVE` to write the open preset. Select `SAVE AS` to set the name, the ty
 
 Solstice reads loose `.equatorpreset` files from your My presets folder. The default folder is `ROLI\Equator2\Presets` in your Documents folder. If Windows moves Documents, for example to OneDrive, Solstice uses the moved folder. If you selected a different folder in **ROLI Setup**, Solstice uses that folder.
 
-1. Copy the `.equatorpreset` files from your archive into the My presets folder. Put them at the top level or in the `MPE` and `Standard` subfolders.
-2. Open the preset browser and select **Refresh**. The presets show with the `User` location.
+1. Open the preset browser and click the folder icon, **Open My presets folder**. File Explorer opens the folder. If the folder does not exist yet, Solstice makes it first.
+2. Copy the `.equatorpreset` files from your archive into the My presets folder. Put them at the top level or in the `MPE` and `Standard` subfolders.
+3. In the preset browser, select **Refresh**. The presets show with the `User` location.
 
 To play one file without a copy, select **Open** in the app menu and select the file. Solstice keeps the file in its location. **Save** writes back to that file.
 
