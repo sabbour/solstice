@@ -18,6 +18,7 @@
 #include "WavetableCatalog.h"
 #include "Win.h"
 #include "RuntimeLog.h"
+#include "SolsticeCommit.h"
 #include "SolsticeVersion.h"
 
 #include "panels/CoverCropPanel.h"
@@ -934,6 +935,30 @@ public:
 
             const auto result = juce::File(arguments[versionIndex + 1].unquoted())
                 .replaceWithText(solstice::nativeVersion);
+            setApplicationReturnValue(result ? 0 : 1);
+            systemRequestedQuit();
+            return;
+        }
+
+        const auto stampIndex = arguments.indexOf("--build-stamp-file");
+        if (stampIndex >= 0)
+        {
+            if (stampIndex + 1 >= arguments.size())
+            {
+                setApplicationReturnValue(1);
+                systemRequestedQuit();
+                return;
+            }
+
+            const auto stamp = juce::String("{\"channel\":\"")
+                + solstice::buildChannel
+                + "\",\"version\":\""
+                + solstice::nativeVersion
+                + "\",\"commit\":\""
+                + solstice::buildCommitFull
+                + "\"}";
+            const auto result = juce::File(arguments[stampIndex + 1].unquoted())
+                .replaceWithText(stamp);
             setApplicationReturnValue(result ? 0 : 1);
             systemRequestedQuit();
             return;

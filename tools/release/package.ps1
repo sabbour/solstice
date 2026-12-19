@@ -33,6 +33,14 @@ $version = & (Join-Path $PSScriptRoot 'validate.ps1') `
     -RepositoryRoot $RepositoryRoot `
     -ChangelogPath $ChangelogPath `
     -DevBuild:$DevBuild
+$commit = & git -C $RepositoryRoot rev-parse HEAD
+if ($LASTEXITCODE -ne 0 -or $commit -cnotmatch '^[0-9a-f]{40}$') {
+    throw 'Cannot read the full Solstice commit.'
+}
+$expectedChannel = if ($DevBuild) { 'Dev' } else { 'Stable' }
+$package = Get-Content -Raw -LiteralPath (Join-Path $RepositoryRoot 'package.json') |
+    ConvertFrom-Json
+$nativeVersion = [string] $package.version
 
 $BuildDirectory = (Resolve-Path -LiteralPath $BuildDirectory).Path
 $OutputDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
@@ -227,6 +235,13 @@ if ($Sign) {
         (Join-Path $stagePath 'Solstice.vst3\Contents\x86_64-win\Solstice.vst3')
     )
 }
+
+& (Join-Path $PSScriptRoot 'assert-build-stamp.ps1') `
+    -Executable (Join-Path $stagePath 'Solstice.exe') `
+    -Channel $expectedChannel `
+    -Version $nativeVersion `
+    -Commit $commit `
+    -OutputDirectory $OutputDirectory
 
 $binaryArchiveName = "Solstice-$version-windows-x64.zip"
 $binaryArchivePath = Join-Path $OutputDirectory $binaryArchiveName

@@ -52,6 +52,7 @@ jobs:
         shell: pwsh
         env:
           SOLSTICE_DESKTOP_TESTS: "1"
+          SOLSTICE_BUILD_CHANNEL: Dev
         run: ./tools/dev.ps1 all -Preset x64-release
 
       - name: Package and publish dev

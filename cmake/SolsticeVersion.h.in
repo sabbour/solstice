@@ -3,4 +3,5 @@
 namespace solstice
 {
 inline constexpr char nativeVersion[] = "@SOLSTICE_PACKAGE_VERSION@";
+inline constexpr char buildChannel[] = "@SOLSTICE_BUILD_CHANNEL@";
 }
