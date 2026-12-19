@@ -5,7 +5,9 @@
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include <limits>
 #include <mutex>
+#include <optional>
 #include <system_error>
 #include <utility>
 
@@ -17,6 +19,11 @@ constexpr std::size_t kDrainLimit = 8;
 const juce::String kNoCacheError { "PRISM cannot find the LocalAppData folder, so it cannot store sources." };
 const juce::String kToolsChanged { "The YouTube tools are not installed or changed. Choose the tool folder again." };
 constexpr int kMaximumTitleLength = 200;
+// Each drain reads at most this many runner updates. The runner posts at most four updates for each job.
+constexpr std::size_t kUpdateDrainLimit = 64;
+// The active job ID when the runner refuses a job. The runner never gives this ID.
+constexpr std::uint64_t kRefusedJob = std::numeric_limits<std::uint64_t>::max();
+const juce::String kJobStopped { "The PRISM job stopped because of an error. Try again." };
 
 juce::String fromUtf8(const std::string& text)
 {
@@ -212,8 +219,18 @@ std::uint64_t PrismController::submit(JobKind kind, std::function<Outcome(const 
                                        const std::lock_guard lock(inbox->mutex);
                                        inbox->outcomes.push_back(std::move(outcome));
                                    });
+    if (id == 0) {
+        // The runner stops only during shutdown. The next drain shows the failure, so the panel never waits.
+        Outcome refused;
+        refused.token = token;
+        refused.error = kJobStopped;
+        const std::lock_guard lock(inbox_->mutex);
+        inbox_->outcomes.push_back(std::move(refused));
+    } else {
+        jobTokens_.emplace(id, token);
+    }
     if (kind != JobKind::None) {
-        activeJob_ = id;
+        activeJob_ = id == 0 ? kRefusedJob : id;
         activeKind_ = kind;
         activeToken_ = token;
     }
@@ -445,9 +462,41 @@ void PrismController::drain()
     }
     for (auto& outcome : outcomes)
         applyOutcome(std::move(outcome));
-    // Each job outcome goes through the inbox, so the runner updates have no other reader.
-    (void)runner_.drainUpdates(kDrainLimit);
-    if (activeJob_ == 0 && catalogJobs_.empty() && checkToken_ == 0)
+
+    // A job posts its outcome before the runner posts its terminal update. The runner does not call a job that
+    // was cancelled in the queue, and it catches a thrown failure. For those jobs, the update gives the outcome.
+    for (const auto& update : runner_.drainUpdates(kUpdateDrainLimit)) {
+        if (update.status != PrismJobStatus::Completed && update.status != PrismJobStatus::Cancelled
+            && update.status != PrismJobStatus::Failed)
+            continue;
+        const auto found = jobTokens_.find(update.id);
+        if (found == jobTokens_.end())
+            continue;
+        const auto token = found->second;
+        jobTokens_.erase(found);
+        std::optional<Outcome> posted;
+        {
+            const std::lock_guard lock(inbox_->mutex);
+            const auto entry = std::find_if(inbox_->outcomes.begin(), inbox_->outcomes.end(),
+                                            [token](const Outcome& outcome) { return outcome.token == token; });
+            if (entry != inbox_->outcomes.end()) {
+                posted = std::move(*entry);
+                inbox_->outcomes.erase(entry);
+            }
+        }
+        if (posted) {
+            applyOutcome(std::move(*posted));
+            continue;
+        }
+        // An outcome that drained before has the same token. applyOutcome ignores a token that is not current.
+        Outcome terminal;
+        terminal.token = token;
+        terminal.cancelled = update.status == PrismJobStatus::Cancelled;
+        if (!terminal.cancelled)
+            terminal.error = kJobStopped;
+        applyOutcome(std::move(terminal));
+    }
+    if (activeJob_ == 0 && catalogJobs_.empty() && checkToken_ == 0 && jobTokens_.empty())
         stopTimer();
 }
 
