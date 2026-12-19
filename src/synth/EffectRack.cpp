@@ -23,7 +23,7 @@ constexpr double butterworth = 0.70710678118654752;
 
 double finiteValue (double value) noexcept
 {
-    return std::isfinite (value) ? value : 0.0;
+    return detail::isFinite (value) ? value : 0.0;
 }
 
 float finiteSample (double value) noexcept

@@ -21,6 +21,18 @@ inline double cleanSample (double value) noexcept
 }
 
 /**
+ * Returns the same result as std::isfinite for a float or a double.
+ * Any thread, including the audio thread, can call it without failure.
+ */
+template <typename Value>
+[[nodiscard]] inline bool isFinite (Value value) noexcept
+{
+    // MSVC compiles std::isfinite to a runtime-library call. The audio thread makes this test
+    // for each route and frame, and each call is slow when the x64 build runs on ARM64.
+    return std::abs (value) <= std::numeric_limits<Value>::max();
+}
+
+/**
  * Returns a bounded digital frequency angle. The caller owns the values.
  * The control thread can call it without failure.
  */

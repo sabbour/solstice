@@ -498,6 +498,7 @@ public:
         regions = std::move (newRegions);
         filters = std::move (newFilters);
         config = requested;
+        routeGroups.build (config.noteModulationRoutes, config.noteModulationRouteCount);
         config.sampleRegions = nullptr;
         config.sampleRegionCount = 0;
         config.sampleAudio = nullptr;
@@ -1881,13 +1882,19 @@ private:
         const float existingOffset = 0.0F,
         const float ampEnvelope = 0.0F) const noexcept
     {
+        const auto first = routeGroups.begin (destination);
+        const auto last = routeGroups.end (destination);
+        if (first == last)
+            return base + existingOffset;
         float additive = existingOffset;
         float scale = 1.0F;
         float minimum = -std::numeric_limits<float>::infinity();
         float maximum = std::numeric_limits<float>::infinity();
-        for (std::size_t index = 0; index < config.noteModulationRouteCount; ++index)
+        for (std::size_t position = first; position < last; ++position)
         {
-            const auto& route = config.noteModulationRoutes[index];
+            const auto& route = config.noteModulationRoutes[routeGroups.route (position)];
+            if (route.destination != destination)
+                continue;
             const bool ampInput =
                 destination == RuntimeModulationDestination::AmpAttack
                 || destination == RuntimeModulationDestination::AmpEnvelopeRelease
@@ -1962,8 +1969,7 @@ private:
                 || destination == RuntimeModulationDestination::SourceCoarse
                 || (destination >= RuntimeModulationDestination::WavetablePosition
                     && destination <= RuntimeModulationDestination::WavetableStereoSpread);
-            if (route.destination != destination
-                || route.target != (sourceSpecific
+            if (route.target != (sourceSpecific
                     ? config.noteModulationTarget : target)
                 || route.parameter != parameter)
                 continue;
@@ -2885,6 +2891,8 @@ private:
     std::size_t cycleLength = 0;
     std::vector<float> wavetableBands;
     std::vector<float> pulseCycle;
+    // Each voice reads about 80 destinations per sample. Most have no route, and the others have few.
+    RuntimeRouteGroups routeGroups;
     bool movingUnison = false;
     double grainRate = 0.0;
     double grainSpan = 0.0;
