@@ -299,6 +299,10 @@ The text under the banner is centered. `Version 0.1.0-alpha.4` uses the item tit
 
 The menu drops from the menu icon over the `SYNTH` page without a scrim. `Open…` loads a preset file from outside the library and asks first if the preset has edits. `Audio and MIDI Settings…` opens the settings modal. `Animation` is a switch that turns interface motion on or off. `Manual` and `Support` open in the browser, so they show an external-link mark.
 
+![App menu with an update](21-app-menu-update.png)
+
+A Stable or Dev release build of the desktop app adds `Check for Updates` after `Support`. After a check finds a newer release, `View Release` follows with the offered version at its right end, for example `0.3.10` or `Dev 0.1.0`, and an external-link mark. Its help gives the full Dev build commit, the installer name, and the SHA-256 digest. The rows are disabled while a check runs. A local build and the VST3 have no update rows. [UPDATES.md](../../docs/specs/UPDATES.md) gives the behavior.
+
 <a id="audio-midi-settings"></a>
 ## Audio and MIDI settings
 

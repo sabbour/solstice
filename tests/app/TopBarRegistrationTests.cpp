@@ -52,7 +52,8 @@ ui::ControlEvent levelEdit(double value)
 // The editor parts of the main window. The document callback stands in for the file commands of the main window.
 struct Fixture
 {
-    explicit Fixture(std::filesystem::path root = {}, bool touchScreen = false) : factoryRoot(std::move(root))
+    explicit Fixture(std::filesystem::path root = {}, bool touchScreen = false, bool updates = false)
+        : factoryRoot(std::move(root))
     {
         shell.setFixedCanvas(true);
         shell.setNavigationVisible(true);
@@ -64,6 +65,11 @@ struct Fixture
         parts.openRoliSetup = [this] { ++roliSetupOpens; };
         if (touchScreen)
             parts.openTouchSettings = [this] { ++touchSettingsOpens; };
+        if (updates)
+        {
+            parts.updateMenu = [this] { return updateMenu; };
+            parts.updateCommand = [this](solstice::editor::UpdateCommand command) { updateCommands.push_back(command); };
+        }
         app::editor::registerTopBar(parts);
         parts.refresh();
     }
@@ -105,6 +111,8 @@ struct Fixture
     std::vector<ui::DocumentCommand> documents;
     int roliSetupOpens { 0 };
     int touchSettingsOpens { 0 };
+    solstice::editor::UpdateMenu updateMenu;
+    std::vector<solstice::editor::UpdateCommand> updateCommands;
     app::PresetWiring wiring {
         session, state,
         { [this](std::shared_ptr<const preset::PresetDocument>, std::vector<host::PresetReadbackField>, bool) { ++reloads; },
@@ -495,4 +503,71 @@ TEST_CASE("A touch screen adds Touch Settings, which opens Windows Settings only
     CHECK(fixture.shell.modal() == nullptr);
     CHECK(fixture.bytes() == before);
     CHECK(fixture.session.unsaved());
+}
+TEST_CASE("The desktop update rows send typed commands and keep the unsaved preset")
+{
+    {
+        // Without update callbacks, as in a local build and the VST3, the menu has no update rows.
+        Fixture fixture;
+        fixture.shell.menuButton().press();
+        auto* menu = dynamic_cast<ui::AppMenu*>(fixture.shell.modal());
+        REQUIRE(menu != nullptr);
+        CHECK_FALSE(menu->row(ui::AppMenuCommand::CheckForUpdates).isVisible());
+        CHECK_FALSE(menu->row(ui::AppMenuCommand::ViewRelease).isVisible());
+    }
+
+    Fixture fixture({}, false, true);
+    fixture.edit(0.3);
+    const auto before = fixture.bytes();
+    fixture.updateMenu.release = "0.3.10";
+    fixture.updateMenu.detail = "Stable 0.3.10. Installer Solstice-0.3.10-windows-x64-setup.exe, SHA-256 " + std::string(64, 'a') + ".";
+    fixture.parts.refresh();
+    fixture.shell.menuButton().press();
+    auto* menu = dynamic_cast<ui::AppMenu*>(fixture.shell.modal());
+    REQUIRE(menu != nullptr);
+    auto& check = menu->row(ui::AppMenuCommand::CheckForUpdates);
+    auto& release = menu->row(ui::AppMenuCommand::ViewRelease);
+    CHECK(check.isVisible());
+    CHECK(release.isVisible());
+    CHECK(menu->cardBounds().getHeight() == ui::tokens::canvas::appMenu.height + 2 * ui::tokens::canvas::appMenuRowHeight);
+    const auto* target = dynamic_cast<ui::HelpTarget*>(&release);
+    REQUIRE(target != nullptr);
+    const auto help = target->helpModel();
+    REQUIRE(help.has_value());
+    REQUIRE(help->value.has_value());
+    CHECK(help->value->contains(std::string(64, 'a')));
+
+    release.onClick();
+    CHECK(fixture.shell.modal() == nullptr);
+    CHECK(fixture.updateCommands == std::vector { solstice::editor::UpdateCommand::ViewRelease });
+    CHECK(fixture.bytes() == before);
+    CHECK(fixture.session.unsaved());
+
+    // A running check disables both rows.
+    fixture.updateMenu.checking = true;
+    fixture.parts.refresh();
+    fixture.shell.menuButton().press();
+    menu = dynamic_cast<ui::AppMenu*>(fixture.shell.modal());
+    REQUIRE(menu != nullptr);
+    CHECK_FALSE(menu->row(ui::AppMenuCommand::CheckForUpdates).isEnabled());
+    CHECK_FALSE(menu->row(ui::AppMenuCommand::ViewRelease).isEnabled());
+    fixture.updateMenu.checking = false;
+    fixture.parts.refresh();
+    menu->row(ui::AppMenuCommand::CheckForUpdates).onClick();
+    CHECK(fixture.updateCommands.back() == solstice::editor::UpdateCommand::Check);
+    CHECK(fixture.session.unsaved());
+}
+
+TEST_CASE("The plug-in app menu has no update rows, also with update callbacks")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    ui::AppMenu menu;
+    ui::AppMenuModel model;
+    model.profile = ui::ShellProfile::Plugin;
+    model.updates = { true, false, "0.3.10", "Stable 0.3.10" };
+    menu.setModel(model);
+    menu.setSize(ui::tokens::canvas::width, ui::tokens::canvas::height);
+    CHECK_FALSE(menu.row(ui::AppMenuCommand::CheckForUpdates).isVisible());
+    CHECK_FALSE(menu.row(ui::AppMenuCommand::ViewRelease).isVisible());
+    CHECK(menu.cardBounds().getHeight() == ui::tokens::canvas::appMenu.height - 4 * ui::tokens::canvas::appMenuRowHeight);
 }

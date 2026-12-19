@@ -175,6 +175,11 @@ void EditorController::attach(EditorView& view)
     parts.profile = platform_.profile;
     parts.openDeviceSettings = platform_.openDeviceSettings;
     parts.openRoliSetup = platform_.openRoliSetup;
+    if (platform_.updateMenu && platform_.updateCommand)
+    {
+        parts.updateMenu = platform_.updateMenu;
+        parts.updateCommand = platform_.updateCommand;
+    }
     // A computer without a touch screen does not need the Windows touch gesture setting.
     if (solstice::win::touchScreen())
         parts.openTouchSettings = [this]

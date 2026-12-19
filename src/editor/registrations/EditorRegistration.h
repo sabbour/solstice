@@ -138,6 +138,9 @@ struct EditorParts
     std::function<void()> openRoliSetup;
     // Opens the Windows Touch settings page. Empty: the menu has no Touch Settings row.
     std::function<void()> openTouchSettings;
+    // The update state and commands of the desktop app. Empty: the menu has no update rows.
+    std::function<UpdateMenu()> updateMenu;
+    std::function<void(UpdateCommand)> updateCommand;
     // The undo history of the owner. Null: the top bar keeps its own history for the life of the registration.
     PresetHistory* history { nullptr };
 };

@@ -148,6 +148,14 @@ private:
         ui::AppMenuModel model { false, false, animationReason, parts_.profile };
         model.engine = parts_.engine.engineChoice() == EngineChoice::Vst3 ? ui::AppMenuEngine::Vst3 : ui::AppMenuEngine::Solstice;
         model.touchSettings = static_cast<bool>(parts_.openTouchSettings);
+        if (parts_.updateMenu && parts_.updateCommand)
+        {
+            const auto updates = parts_.updateMenu();
+            model.updates.shown = true;
+            model.updates.checking = updates.checking;
+            model.updates.release = juce::String::fromUTF8(updates.release.c_str());
+            model.updates.detail = juce::String::fromUTF8(updates.detail.c_str());
+        }
         return model;
     }
 
@@ -238,6 +246,14 @@ private:
             case ui::AppMenuCommand::Support:
                 parts_.shell.closeModal();
                 juce::URL(ui::solsticeIssuesUrl).launchInDefaultBrowser();
+                return;
+            case ui::AppMenuCommand::CheckForUpdates:
+            case ui::AppMenuCommand::ViewRelease:
+                // The check runs on the update worker. The menu closes, and the preset stays open with its edits.
+                parts_.shell.closeModal();
+                if (parts_.updateCommand)
+                    parts_.updateCommand(command == ui::AppMenuCommand::CheckForUpdates ? UpdateCommand::Check
+                                                                                        : UpdateCommand::ViewRelease);
                 return;
             case ui::AppMenuCommand::SolsticeEngine:
                 selectEngine(EngineChoice::Solstice);

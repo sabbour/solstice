@@ -29,6 +29,27 @@ enum class FileRequest
     SavePreset
 };
 
+/** An update command of the desktop app menu. Any thread can read it. It cannot fail. */
+enum class UpdateCommand
+{
+    Check,
+    ViewRelease
+};
+
+/**
+ * The update state that the desktop app menu shows. checking disables the
+ * update rows. Empty release text shows no View Release row. release is the
+ * offered version, with the channel for Dev. detail gives the full build
+ * commit for Dev, the installer name, and its SHA-256 digest. A value type.
+ * Any thread can copy it. Copy can throw an allocation exception.
+ */
+struct UpdateMenu
+{
+    bool checking { false };
+    std::string release;
+    std::string detail;
+};
+
 /**
  * Product-owned window and file operations.
  *
@@ -51,6 +72,9 @@ struct EditorPlatform
     std::function<void()> openRoliSetup;
     // Runs each time the editor shows SYNTH, ROUTING, or EFFECTS, before the page shows.
     std::function<void()> editorShown;
+    // The desktop app sets both update callbacks. Empty: the app menu has no update rows, as in the VST3.
+    std::function<UpdateMenu()> updateMenu;
+    std::function<void(UpdateCommand)> updateCommand;
 };
 
 /**

@@ -1230,6 +1230,18 @@
       "detail": "Report a problem or ask a question there. Give the version and the build from About Solstice."
     },
     {
+      "id": "menu.check-updates",
+      "title": "Check for Updates",
+      "summary": "Asks GitHub for a newer Solstice release in the channel of this build.",
+      "detail": "A Stable build looks for a higher release version. A Dev build looks for a newer build on the same line of development. Solstice does not offer an older build or a change of channel. Solstice also checks one time after the editor opens. The check does not change the open preset."
+    },
+    {
+      "id": "menu.view-release",
+      "title": "View Release",
+      "summary": "Opens the GitHub page of the offered release in the browser.",
+      "detail": "Solstice first checks the release again. If the installer changed, Solstice does not open the page. Download the installer that Solstice names, and compare its SHA-256 hash with the digest that Solstice shows. Solstice does not download or run the installer. Save your work and close Solstice before you run it."
+    },
+    {
       "id": "menu.about",
       "title": "About Solstice",
       "summary": "Shows the version, the build, and the credits of Solstice.",

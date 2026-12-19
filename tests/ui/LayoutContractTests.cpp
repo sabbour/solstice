@@ -999,6 +999,11 @@ TEST_CASE("About, the app menu, Audio and MIDI Settings, and New preset match th
             checkOverlay("App menu", { "Touch screen" }, fixture.menu().controls());
         }
         {
+            // A release build adds Check for Updates, and an offer adds View Release, before About Solstice.
+            gallery::editor::TopBarFixture fixture(gallery::editor::TopBarView::UpdateAppMenu, scale);
+            checkOverlay("App menu", { "Updates", "Update offer" }, fixture.menu().controls());
+        }
+        {
             gallery::editor::TopBarFixture fixture(gallery::editor::TopBarView::AudioMidi, scale);
             std::vector<std::string> inputs;
             for (const auto& input : gallery::editor::audioMidiFixture().inputs)

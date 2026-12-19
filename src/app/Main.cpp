@@ -15,6 +15,8 @@
 #include "PrismController.h"
 #include "SetupService.h"
 #include "SoundpackController.h"
+#include "UpdateCheck.h"
+#include "registrations/EditorRegistration.h"
 #include "WavetableCatalog.h"
 #include "Win.h"
 #include "RuntimeLog.h"
@@ -317,8 +319,45 @@ private:
         platform.openDeviceSettings = [this] { audioSettings_.show(); };
         platform.openInstall = [this] { showEditorPage(ui::EditorTab::Install); };
         platform.openRoliSetup = [this] { showRoliSetup(); };
-        platform.editorShown = [this] { startEditorHost(); };
+        platform.editorShown = [this] { startEditorHost(); scheduleUpdateCheck(); };
+        // Only Stable and Dev release builds check GitHub. A local build has no update rows.
+        if (installedBuild().channel != app::UpdateChannel::Local)
+        {
+            platform.updateMenu = [this] { return updates_.menu(); };
+            platform.updateCommand = [this](editor::UpdateCommand command)
+            {
+                if (command == editor::UpdateCommand::Check)
+                    updates_.checkNow();
+                else
+                    updates_.viewRelease();
+            };
+        }
         return platform;
+    }
+
+    static app::InstalledBuild installedBuild()
+    {
+        return { app::updateChannel(solstice::buildChannel), solstice::nativeVersion, solstice::buildCommitFull };
+    }
+
+    // The automatic check runs one time, a short time after the editor first shows.
+    void scheduleUpdateCheck()
+    {
+        if (updateCheckScheduled_ || installedBuild().channel == app::UpdateChannel::Local)
+            return;
+        updateCheckScheduled_ = true;
+        const auto safe = juce::Component::SafePointer<MainWindow>(this);
+        juce::Timer::callAfterDelay(10000, [safe]
+        {
+            if (safe != nullptr)
+                safe->updates_.checkInBackground();
+        });
+    }
+
+    void updateMenuChanged()
+    {
+        if (auto* parts = editorController_.parts(); parts != nullptr && parts->updateTopBar)
+            parts->updateTopBar();
     }
 
     // The shared editor controller connects the editor pages. The app adds onboarding, INSTALL, and the VST3 host.
@@ -892,6 +931,22 @@ private:
     // The PRISM workers stop before the shell and the editor go away.
     app::PrismController prism_ { shell_, prismCacheRoot() };
     std::unique_ptr<juce::FileChooser> soundpackChooser_;
+    bool updateCheckScheduled_ { false };
+    // The worker cancels and joins a running check before the controller and the editor go away.
+    app::UpdateController updates_ { {
+        [this](app::UpdateWorker::Done done) { return updateWorker_.start(std::move(done)); },
+        [](const std::string& url) { juce::URL(juce::String(url)).launchInDefaultBrowser(); },
+        [](const std::string& message)
+        {
+            juce::NativeMessageBox::showMessageBoxAsync(
+                juce::MessageBoxIconType::InfoIcon, "Solstice Updates", juce::String::fromUTF8(message.c_str()));
+        },
+        [this] { updateMenuChanged(); } } };
+    app::UpdateWorker updateWorker_ {
+        installedBuild(),
+        [] { return app::makeGitHubApi(std::string("Solstice/") + solstice::nativeVersion); },
+        [](std::function<void()> result) { juce::MessageManager::callAsync(std::move(result)); }
+    };
     // The last member, so its workers stop before the pages and panels that its results update go away.
     app::SoundpackController soundpacks_ {
         { {},

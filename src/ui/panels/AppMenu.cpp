@@ -18,7 +18,7 @@ struct RowSpec
     bool engine { false };
 };
 
-constexpr std::array<RowSpec, 10> rowSpecs { {
+constexpr std::array<RowSpec, 12> rowSpecs { {
     { AppMenuCommand::Open, "Open\xe2\x80\xa6", Icon::Folder, false, "menu.open" },
     { AppMenuCommand::AudioMidiSettings, "Audio and MIDI Settings\xe2\x80\xa6", Icon::Settings, false, "menu.audio-midi" },
     { AppMenuCommand::RoliSetup, "ROLI Setup", Icon::Settings, false, "menu.roli-setup" },
@@ -28,10 +28,13 @@ constexpr std::array<RowSpec, 10> rowSpecs { {
     { AppMenuCommand::TouchSettings, "Touch Settings", Icon::Settings, true, "menu.touch-settings" },
     { AppMenuCommand::Manual, "Manual", Icon::Book, true, "menu.manual" },
     { AppMenuCommand::Support, "Support", Icon::Information, true, "menu.support" },
+    { AppMenuCommand::CheckForUpdates, "Check for Updates", Icon::Reset, false, "menu.check-updates" },
+    { AppMenuCommand::ViewRelease, "View Release", Icon::Import, true, "menu.view-release" },
     { AppMenuCommand::About, "About Solstice", Icon::Information, false, "menu.about" },
 } };
 
 const juce::String animationText { "Animation" };
+const juce::String checkingReason { "Solstice is checking GitHub for updates." };
 
 // The card keeps the distance of tokens::canvas::appMenu from the right edge of the canvas.
 constexpr int rightMargin { tokens::canvas::width - tokens::canvas::appMenu.x - tokens::canvas::appMenu.width };
@@ -65,6 +68,14 @@ public:
         attachHelp(*this, catalogHelp(help));
     }
 
+    // The value text shows at the right end of the row, and the help gives the value and the notices.
+    void setValue(const juce::String& value, std::optional<juce::String> helpValue, std::vector<HelpNotice> notices)
+    {
+        value_ = value;
+        attachHelp(*this, catalogHelp(spec_.help, std::move(helpValue), std::move(notices)));
+        repaint();
+    }
+
     void paintButton(juce::Graphics& graphics, bool isMouseOver, bool isButtonDown) override
     {
         if (isMouseOver || isButtonDown)
@@ -76,16 +87,21 @@ public:
         auto area = getLocalBounds().reduced(tokens::space::md, 0);
         const auto size = iconSize(false);
         const auto iconArea = area.removeFromLeft(size).withSizeKeepingCentre(size, size).toFloat();
+        const auto ink = colour(isEnabled() ? tokens::colour::secondaryInk : tokens::colour::disabledInk);
         if (!spec_.engine || getToggleState())
-            drawIcon(graphics, spec_.icon, iconArea, colour(tokens::colour::secondaryInk));
+            drawIcon(graphics, spec_.icon, iconArea, ink);
         area.removeFromLeft(tokens::space::sm);
         if (spec_.external)
         {
             const auto small = iconSize(true);
             drawIcon(graphics, Icon::External, area.removeFromRight(small).withSizeKeepingCentre(small, small).toFloat(),
                      colour(tokens::colour::caption));
+            area.removeFromRight(tokens::space::xs);
         }
-        drawText(graphics, getButtonText(), area, tokens::type::controlValue);
+        if (value_.isNotEmpty())
+            drawText(graphics, value_, area, tokens::type::caption, colour(tokens::colour::caption), juce::Justification::centredRight);
+        drawText(graphics, getButtonText(), area, tokens::type::controlValue,
+                 colour(isEnabled() ? tokens::colour::primaryInk : tokens::colour::disabledInk));
     }
 
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
@@ -122,6 +138,7 @@ private:
     };
 
     RowSpec spec_;
+    juce::String value_;
 };
 
 AppMenu::AppMenu()
@@ -186,6 +203,22 @@ void AppMenu::setModel(AppMenuModel model)
     row(AppMenuCommand::Vst3Engine).setToggleState(model.engine == AppMenuEngine::Vst3, juce::dontSendNotification);
     touchSettings_ = model.touchSettings;
     row(AppMenuCommand::TouchSettings).setVisible(touchSettings_);
+    // Only the desktop app checks for updates. The VST3 has no update rows.
+    const auto& updates = model.updates;
+    const auto showUpdates = engines && updates.shown;
+    const auto showRelease = showUpdates && updates.release.isNotEmpty();
+    std::vector<HelpNotice> checking;
+    if (updates.checking)
+        checking.push_back({ HelpNoticeKind::DisabledDependency, checkingReason, {} });
+    auto& check = *rows_[rowIndex(AppMenuCommand::CheckForUpdates)];
+    check.setVisible(showUpdates);
+    check.setEnabled(!updates.checking);
+    check.setValue({}, std::nullopt, checking);
+    auto& release = *rows_[rowIndex(AppMenuCommand::ViewRelease)];
+    release.setVisible(showRelease);
+    release.setEnabled(!updates.checking);
+    release.setValue(updates.release, showRelease ? std::optional<juce::String>(updates.detail) : std::nullopt, checking);
+    updateRows_ = (showUpdates ? 1 : 0) + (showRelease ? 1 : 0);
     resized();
     repaint();
 }
@@ -220,8 +253,8 @@ juce::Button& AppMenu::row(AppMenuCommand command) noexcept
 juce::Rectangle<int> AppMenu::cardBounds() const
 {
     const auto& menu = tokens::canvas::appMenu;
-    // The plug-in omits ROLI Setup and the three engine rows. The token height has no Touch Settings row.
-    const auto rows = (touchSettings_ ? 1 : 0) - (profile_ == ShellProfile::Desktop ? 0 : 4);
+    // The plug-in omits ROLI Setup and the three engine rows. The token height has no Touch Settings or update rows.
+    const auto rows = (touchSettings_ ? 1 : 0) + updateRows_ - (profile_ == ShellProfile::Desktop ? 0 : 4);
     return { getWidth() - rightMargin - menu.width, menu.y, menu.width, menu.height + rows * tokens::canvas::appMenuRowHeight };
 }
 
