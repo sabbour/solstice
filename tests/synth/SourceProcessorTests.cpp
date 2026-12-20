@@ -5120,6 +5120,12 @@ TEST_CASE("Equator 1 mode one above-unity Keytracking scales additive level rout
     CHECK(nonIdentity.second->diagnostics.front().error
           == RuntimePresetError::UnsupportedRoute);
     CHECK(nonIdentity.second->diagnostics.front().route == 1);
+    const auto nearUnityNonIdentity = compile (replaceAll (
+        replaceOnce (bytes, "mapping=\"0\"/>", "mapping=\"0.25\"/>"),
+        maximum, "1.00000001"));
+    REQUIRE_MESSAGE(nearUnityNonIdentity.second->preset,
+                    nearUnityNonIdentity.second->errorMessage (
+                        *nearUnityNonIdentity.first));
     const auto otherConsumer = compile (replaceOnce (
         bytes, "dest=\"Oscillator Level:0\"",
         "dest=\"Filter 1 Cutoff:0\""));
