@@ -836,7 +836,7 @@ public:
             true,
             tempoBpm};
         (void) performanceConfig.read (performance.config);
-        (void) tuning.read (performance.tuning);
+        performance.hasTuning = tuning.read (performance.tuning);
         if (auto* engine =
                 activePointer.load (std::memory_order_acquire))
         {
@@ -1091,6 +1091,7 @@ public:
 
     bool setTuning (const synth::TuningSettings& settings) noexcept
     {
+        std::lock_guard<std::mutex> lock (stateMutex_);
         return tuning.publish (settings);
     }
 

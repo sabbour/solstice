@@ -149,6 +149,7 @@ struct PerformanceSnapshot
     std::array<EffectSlotPreview, 12> previews {};
     // One resolved pitch table and its mode revision at the audio block boundary.
     TuningSettings tuning;
+    bool hasTuning = false;
 };
 
 /** Identifies a compile error. Any thread can copy this value without failure. */
