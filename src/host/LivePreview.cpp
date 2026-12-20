@@ -1,9 +1,17 @@
 #include "LivePreview.h"
 
+#include "Modulation.h"
+
 #include <algorithm>
+#include <cmath>
 
 namespace solstice::host
 {
+float liveMasterGain (const float level) noexcept
+{
+    return std::isfinite (level) ? 2.0F * synth::mixerGain (std::clamp (level, 0.0F, 1.0F)) : 0.0F;
+}
+
 std::string LivePreviewPlayer::play (std::unique_ptr<const LivePreviewClip> clip, const std::size_t startFrame)
 {
     collect();
@@ -39,6 +47,11 @@ LivePreviewStatus LivePreviewPlayer::status() noexcept
         ? frame_.load (std::memory_order_acquire)
         : starts_[slot];
     return {true, frame};
+}
+
+void LivePreviewPlayer::setGain (const float gain) noexcept
+{
+    gain_.store (std::isfinite (gain) && gain > 0.0F ? gain : 0.0F, std::memory_order_release);
 }
 
 void LivePreviewPlayer::clear() noexcept
@@ -80,6 +93,8 @@ bool LivePreviewPlayer::render (float* const* output, const int channels, const 
         const auto slot = request & 3;
         playing_ = slot == noSlot ? nullptr : clips_[slot];
         position_ = slot == noSlot ? 0 : starts_[slot];
+        // status reads frame_ once seen_ names this command, so the start frame goes out first.
+        frame_.store (position_, std::memory_order_release);
         seen_.store (request, std::memory_order_release);
     }
     if (playing_ == nullptr || frames <= 0)
@@ -90,6 +105,7 @@ bool LivePreviewPlayer::render (float* const* output, const int channels, const 
         ended_.store (current_, std::memory_order_release);
         return false;
     }
+    const auto gain = gain_.load (std::memory_order_acquire);
     const auto size = playing_->left.size();
     const auto count = static_cast<std::size_t> (frames);
     for (int channel = 0; channel < channels; ++channel)
@@ -103,7 +119,7 @@ bool LivePreviewPlayer::render (float* const* output, const int channels, const 
         for (std::size_t index = 0; index < count; ++index)
         {
             const auto frame = position_ + index;
-            target[index] = source != nullptr && frame < size ? source[frame] : 0.0F;
+            target[index] = source != nullptr && frame < size ? gain * source[frame] : 0.0F;
         }
     }
     position_ = std::min (size, position_ + count);

@@ -36,6 +36,13 @@ struct LivePreviewStatus
 };
 
 /**
+ * Any thread. Returns the linear output gain of one normalized master level,
+ * 2 * mixerGain (level). The native engine applies this gain to its output,
+ * and nativeUnityMaster gives 1. Zero and invalid values give 0. It cannot fail.
+ */
+[[nodiscard]] float liveMasterGain (float level) noexcept;
+
+/**
  * Plays one clip in place of the live output, without allocation on the audio
  * thread. The live engine keeps processing each block, so it keeps its held
  * notes. The preview only replaces what the device receives. A clip plays
@@ -70,8 +77,15 @@ public:
      */
     [[nodiscard]] LivePreviewStatus status() noexcept;
 
-    /** Control thread, after the audio callbacks stop. Stops and frees every clip. */
+    /** Control thread. Stops and frees every clip after the audio callbacks stop. It keeps the gain. */
     void clear() noexcept;
+
+    /**
+     * Any thread. Sets the linear gain that the next audio block applies to
+     * the clip. A value that is not finite or is below zero gives silence. It
+     * does not change the live output. It cannot fail.
+     */
+    void setGain (float gain) noexcept;
 
     /**
      * Audio thread. Writes the clip over the output while a clip plays and
@@ -93,6 +107,7 @@ private:
     std::atomic<std::uint64_t> seen_ {noSlot};
     std::atomic<std::uint64_t> ended_ {noSlot};
     std::atomic<std::size_t> frame_ {0};
+    std::atomic<float> gain_ {1.0F};
     // Audio thread only.
     std::uint64_t current_ = noSlot;
     const LivePreviewClip* playing_ = nullptr;

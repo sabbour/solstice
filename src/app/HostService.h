@@ -443,15 +443,17 @@ public:
     [[nodiscard]] std::optional<double> previewSampleRate() const noexcept;
     /**
      * Message thread. Plays one prepared clip in place of the live output.
-     * The live engine keeps its notes. Closed live audio and the errors of
-     * LiveAudio::playPreview return an error and play nothing.
+     * The live engine keeps its notes. The clip gets the gain of the current
+     * output level, and a later level change applies while it plays. Closed
+     * live audio and the errors of LiveAudio::playPreview return an error
+     * and play nothing.
      */
     [[nodiscard]] host::HostResult playPreview(
         std::unique_ptr<const host::LivePreviewClip> clip, std::size_t startFrame);
     /** Message thread. Stops the preview clip. Closed live audio does nothing. It cannot fail. */
     void stopPreview() noexcept;
     /** Message thread. Returns the preview state. Closed live audio gives the stopped state. */
-    [[nodiscard]] host::LivePreviewStatus previewStatus() noexcept;
+    [[nodiscard]] host::LivePreviewStatus previewStatus();
     /**
      * Returns the stamp of the native engine that plays the current
      * document. It gives no value while the hosted engine plays, while a
@@ -538,6 +540,8 @@ private:
     [[nodiscard]] host::HostResult readMacroValues();
     void updateNativePerformance() noexcept;
     [[nodiscard]] host::HostResult applyOutputLevel();
+    // Message thread. Gives the current output level to preview clips, so they follow the master level.
+    void syncPreviewLevel();
     [[nodiscard]] host::HostResult applyMpeLayout();
     [[nodiscard]] host::HostResult writeParameter(const host::PerformanceParameter& parameter, double value);
     [[nodiscard]] host::LiveAudioSettings audioSettings() const;
