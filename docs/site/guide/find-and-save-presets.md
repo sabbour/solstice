@@ -47,7 +47,9 @@ Select `SAVE` to write the open preset. Select `SAVE AS` to set the name, the ty
 | User preset | 2.0.11 | Editable | `SAVE` overwrites the file. `SAVE AS` writes a new copy. |
 | Factory preset | 2.0.11 | Editable | The banner tells you that `SAVE` replaces the factory file. The banner `Save As` keeps the original and writes a copy in My presets. |
 | Older preset | 2.0.6 to 2.0.10 | Editable | Opens as format 2.0.11. A setting that the older format does not store has no value until you set it. `SAVE` writes the file in format 2.0.11. `SAVE AS` writes a 2.0.11 copy and keeps the original. |
-| Other formats | Before 2.0.6 | Play-only | Plays with read-only controls. |
+| Supported older preset | Before 2.0.6 | Play-only | Plays with read-only controls. |
+
+Solstice translates supported Equator 1 presets for native playback. A preset that needs an unsupported waveform or a missing asset gives a reason in the top bar.
 
 ## Use presets from your own archive
 

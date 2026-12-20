@@ -1,6 +1,6 @@
-# Release 0.1.0
+# 0.1.0 preview overview
 
-Solstice 0.1.0 is the first release. It edits MPE presets, plays them with the Solstice synth engine, and installs Soundpacks. The release is a Windows x64 ZIP with Solstice, the setup helper, the license files, a checksum, and the corresponding source.
+Solstice 0.1.0 is a development preview. It edits MPE presets, plays them with the Solstice synth engine, and installs Soundpacks. The [release notes](/release-notes#public-dev-build) list the features in the signed Dev installer.
 
 ## Setup
 

@@ -37,6 +37,7 @@ export default defineConfig({
             { text: 'Find and save presets', link: '/guide/find-and-save-presets' },
             { text: 'Edit sounds', link: '/guide/edit-sounds' },
             { text: 'Play and audition', link: '/guide/play-and-audition' },
+            { text: 'Match audio with PRISM', link: '/guide/prism' },
             { text: 'Manage Soundpacks', link: '/guide/manage-soundpacks' },
             { text: 'Troubleshoot', link: '/guide/troubleshoot' },
             { text: 'Release Notes', link: '/release-notes' }

@@ -4,10 +4,11 @@ Solstice runs on Windows 10 or 11 x64. It plays and edits presets with its own e
 
 ## Install Solstice
 
-1. Download the Windows x64 release ZIP from the [GitHub releases page](https://github.com/sabbour/solstice/releases).
-2. Compare the SHA-256 hash of the ZIP with the checksum file in the release.
-3. Extract the ZIP to a folder that you own, for example `C:\Tools\Solstice`.
-4. Start `Solstice.exe`.
+1. Download the [signed Windows x64 Dev installer](https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-windows-x64-setup.exe).
+2. Compare the SHA-256 hash of the installer with the [checksum file](https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-windows-x64-setup.exe.sha256).
+3. Run the installer and open **Solstice** from the Start menu.
+
+For a portable copy, download the [Windows x64 ZIP](https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-windows-x64.zip). Compare its hash with the [ZIP checksum](https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-windows-x64.zip.sha256). Extract the ZIP to a folder that you own and start `Solstice.exe`.
 
 ## Configure ROLI Studio Player
 

@@ -5,9 +5,12 @@ titleTemplate: MPE preset editor and Soundpack builder
 
 hero:
   text: MPE preset editor and Soundpack builder.
-  tagline: Edit sounds for ROLI Studio Player on Windows, play them live with MPE, and install them as your own Soundpacks.
+  tagline: Edit Equator sounds, play them with MPE, and build Soundpacks on Windows. Use PRISM to match a synth sound from audio.
   actions:
     - theme: brand
+      text: Download Dev for Windows
+      link: https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-windows-x64-setup.exe
+    - theme: alt
       text: Get started
       link: /guide/get-started
     - theme: alt
@@ -15,14 +18,12 @@ hero:
       link: https://github.com/sabbour/solstice
 ---
 
-<!-- Add a Download button to the hero actions when the 0.1.0 release installer is published. -->
-
 <div class="sol-signal-bar" aria-hidden="true">
   <span></span><span></span><span></span><span></span><span></span>
 </div>
 
-::: info Pre-release
-Solstice 0.1.0 is in pre-release. No release ZIP is published yet. Check [GitHub Releases](https://github.com/sabbour/solstice/releases) for build updates and future downloads.
+::: info Development preview
+The signed Dev installer runs on Windows 10 or 11 x64. See [what is in the download](/release-notes#public-dev-build) and [what is on main](/release-notes#changes-on-main).
 :::
 
 <figure class="sol-hero-stage">
@@ -55,7 +56,7 @@ The `ROUTING` page sends each source to `Filter 1`, `Filter 2`, `FX 1`, `FX 2`, 
 
 ## Shape expression and modulation
 
-The lower workspace holds the macros, the modulation panels, the Mod Matrix, Math and Random, the envelopes, the LFOs, and the keytracking piano. It stays in place when you change the page. Right-click any target knob to inspect and edit its modulation connections.
+The lower workspace holds macros, the Mod Matrix, Math and Random, envelopes, LFOs, and the keytracking piano. Right-click a target knob to edit its modulation connections. Supported knobs show a live marker as modulation moves the sound.
 
 </div>
 <div class="sol-dims">
@@ -80,12 +81,20 @@ Solstice plays each preset with its own synth engine. While you drag a control, 
 
 The on-screen piano sends Strike, Glide, Slide, Press, and Lift on separate MIDI channels. Connect an MPE controller in `Audio and MIDI Settings` to play with your own hands.
 
+Use **PERFORM** to play Smart Chords and arpeggios. Select Rast or Bayati to play with Maqam tuning.
+
 [Play and audition](/guide/play-and-audition)
 </div>
 <figure class="sol-frame">
   <img src="/images/audio-midi-settings.png" alt="Audio and MIDI Settings with the audio device, the test tone, and the MIDI inputs">
 </figure>
 </section>
+
+## Match a synth sound with PRISM
+
+Open a WAV file or import a YouTube recording that you have permission to use. Mark a short passage, select a stem, and let PRISM find notes and match the sound. Save the result as a new preset.
+
+[Match audio with PRISM](/guide/prism)
 
 <section class="sol-band reverse">
 <div>
@@ -108,7 +117,7 @@ The `INSTALL` page keeps each Soundpack as a saved draft with its own presets an
 
 ## System requirements and specs
 
-Solstice targets Windows 10 or 11 (x64). When published, each release provides a signed Windows installer, a portable ZIP, license files, a checksum, and the corresponding source.
+Solstice runs on Windows 10 or 11 x64. The [Dev release](https://github.com/sabbour/solstice/releases/tag/dev) provides a signed installer, a portable ZIP, checksums, and the corresponding source.
 
 [Read release notes](/release-notes)
 </div>
@@ -116,7 +125,7 @@ Solstice targets Windows 10 or 11 (x64). When published, each release provides a
   <div class="sol-spec"><dt>Operating system</dt><dd>Windows 10 or 11, x64</dd></div>
   <div class="sol-spec"><dt>Sound engine</dt><dd>Solstice engine. ROLI Studio Player 1.4.1 VST3 as the reference.</dd></div>
   <div class="sol-spec"><dt>Editable presets</dt><dd>Format 2.0.11. Formats 2.0.6 to 2.0.10 open as 2.0.11.</dd></div>
-  <div class="sol-spec"><dt>Older presets</dt><dd>Before 2.0.6: play with read-only controls</dd></div>
+  <div class="sol-spec"><dt>Older presets</dt><dd>Play supported older presets with read-only controls.</dd></div>
   <div class="sol-spec"><dt>Sources</dt><dd>Switch each source among Wavetable, Sampler, Noise, and Granular.</dd></div>
   <div class="sol-spec"><dt>Input</dt><dd>On-screen MPE piano or any MIDI and MPE controller</dd></div>
   <div class="sol-spec"><dt>Minimum display</dt><dd>1280 × 720 px or higher, scales with window</dd></div>
@@ -141,7 +150,7 @@ Solstice targets Windows 10 or 11 (x64). When published, each release provides a
 
 <div class="sol-faq-item">
 <h3>Which presets can Solstice edit?</h3>
-<p>Solstice edits presets in format 2.0.11. It opens a preset in format 2.0.6 to 2.0.10 as format 2.0.11, and <code>Save</code> writes format 2.0.11. You can edit a factory preset. <code>Save</code> replaces the factory file, and <code>Save As</code> keeps the original and writes a copy in My presets. A preset before format 2.0.6 plays with read-only controls.</p>
+<p>Solstice edits presets in format 2.0.11. It opens formats 2.0.6 to 2.0.10 as format 2.0.11. <code>Save</code> replaces the open file, including a factory preset. <code>Save As</code> keeps the original and writes a copy in My presets. Supported older presets play with read-only controls.</p>
 </div>
 
 <div class="sol-faq-item">
