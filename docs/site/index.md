@@ -86,7 +86,9 @@ Use **PERFORM** to play Smart Chords and arpeggios. Select Rast or Bayati to pla
 [Play and audition](/guide/play-and-audition)
 </div>
 <figure class="sol-frame">
-  <img src="/images/audio-midi-settings.png" alt="Audio and MIDI Settings with the audio device, the test tone, and the MIDI inputs">
+  <a href="/images/perform-maqam.webp">
+    <img src="/images/perform-maqam.webp" width="1461" height="972" loading="lazy" alt="The PERFORM view with Smart Chords, a three-layer arpeggiator, and Maqam offsets on the piano keys">
+  </a>
 </figure>
 </section>
 
@@ -95,6 +97,11 @@ Use **PERFORM** to play Smart Chords and arpeggios. Select Rast or Bayati to pla
 Open a WAV file or import a YouTube recording that you have permission to use. Mark a short passage, select a stem, and let PRISM find notes and match the sound. Save the result as a new preset.
 
 [Match audio with PRISM](/guide/prism)
+
+<figure>
+  <img src="/images/prism-candidate.webp" width="390" height="640" loading="lazy" alt="The PRISM panel with a marked waveform, stem choices, detected notes, a Cutoff and Release match, and playback controls">
+  <figcaption>PRISM on main, with a matched preset and playback controls.</figcaption>
+</figure>
 
 <section class="sol-band reverse">
 <div>
