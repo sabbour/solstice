@@ -87,6 +87,13 @@ public:
     int preferredWidth() const;
     /** Returns the height for the current model. */
     int preferredHeight() const;
+    /**
+     * Returns the smallest well width that shows the X and Y readout in full for each value from 0 to 1.
+     * Call it on the message thread. It cannot fail.
+     */
+    static int readoutWidth();
+    /** Returns the smallest height of a fill pad whose well shows the full readout. It cannot fail. */
+    int minimumFillHeight() const;
 
     /** JUCE calls this method on the message thread for painting. It cannot fail. */
     void paint(juce::Graphics&) override;

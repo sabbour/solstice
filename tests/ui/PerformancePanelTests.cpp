@@ -231,3 +231,33 @@ TEST_CASE("PERFORM keeps the generated-note marks when another value changes")
     CHECK(panel.playback().generated.test(64));
     CHECK(panel.pianoHighlights() == std::vector<int> { 64 });
 }
+
+TEST_CASE("PERFORM keeps the full effect pad readout with Quarter tones on and the same layout with it off")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    PerformancePanel panel;
+    // The page area of the fixed canvas. The 75% view scales the same layout.
+    panel.setBounds(0, 0, tokens::canvas::width, tokens::canvas::height - tokens::editor::topBarHeight);
+    auto model = basicModel();
+    model.settings.effects = true;
+    panel.setModel(model);
+    std::vector<juce::Rectangle<int>> off;
+    for (int row = 0; row < 4; ++row)
+        off.push_back(panel.effectPad(row).getBounds());
+    const auto offPiano = panel.piano().getBounds();
+
+    model.quarterTones = true;
+    panel.setModel(model);
+    REQUIRE(panel.piano().raisedRow().isVisible());
+    for (int row = 0; row < 4; ++row)
+    {
+        CAPTURE(row);
+        CHECK(panel.effectPad(row).padBounds().getWidth() >= static_cast<float>(XyPad::readoutWidth()));
+    }
+
+    model.quarterTones = false;
+    panel.setModel(model);
+    for (int row = 0; row < 4; ++row)
+        CHECK(panel.effectPad(row).getBounds() == off[static_cast<std::size_t>(row)]);
+    CHECK(panel.piano().getBounds() == offPiano);
+}
