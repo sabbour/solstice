@@ -18,6 +18,127 @@ function Get-Sha256File {
     }
 }
 
+function Test-ReleaseAssetMatchesFile {
+    param(
+        [Parameter(Mandatory)]
+        [pscustomobject] $Asset,
+
+        [Parameter(Mandatory)]
+        [string] $Path
+    )
+
+    $size = (Get-Item -LiteralPath $Path).Length
+    $digest = "sha256:$(Get-Sha256File -Path $Path)"
+    return [int64] $Asset.size -eq $size `
+        -and [string] $Asset.digest -ceq $digest `
+        -and [string] $Asset.state -ceq 'uploaded'
+}
+
+function Assert-RemoteTagCommit {
+    param(
+        [Parameter(Mandatory)]
+        [string] $RepositoryRoot,
+
+        [Parameter(Mandatory)]
+        [string] $ReleaseTag,
+
+        [Parameter(Mandatory)]
+        [string] $Commit
+    )
+
+    $remoteRefs = @(& git -C $RepositoryRoot ls-remote origin `
+        "refs/tags/$ReleaseTag" "refs/tags/$ReleaseTag^{}")
+    if ($LASTEXITCODE -ne 0) {
+        throw "Cannot read the remote release tag '$ReleaseTag'."
+    }
+    $peeledRef = @($remoteRefs |
+        Where-Object {
+            $_ -match "\srefs/tags/$([regex]::Escape($ReleaseTag))\^\{\}$"
+        })
+    $directRef = @($remoteRefs |
+        Where-Object {
+            $_ -match "\srefs/tags/$([regex]::Escape($ReleaseTag))$"
+        })
+    $tagRef = if ($peeledRef.Count -eq 1) {
+        $peeledRef[0]
+    } else {
+        $directRef | Select-Object -First 1
+    }
+    if (-not $tagRef -or ($tagRef -split '\s+')[0] -cne $Commit) {
+        throw "The remote tag '$ReleaseTag' does not identify the packaged commit."
+    }
+}
+
+function Rename-ReleaseAsset {
+    param(
+        [Parameter(Mandatory)]
+        [int64] $AssetId,
+
+        [Parameter(Mandatory)]
+        [string] $Name
+    )
+
+    $response = & gh api --method PATCH `
+        "repos/sabbour/solstice/releases/assets/$AssetId" -f "name=$Name"
+    if ($LASTEXITCODE -ne 0) {
+        throw "Cannot rename release asset $AssetId to '$Name'."
+    }
+    $renamed = $response | ConvertFrom-Json
+    if ([string] $renamed.name -cne $Name) {
+        throw "Release asset $AssetId was not renamed to '$Name'."
+    }
+}
+
+function Remove-UnreferencedReleaseAsset {
+    param(
+        [Parameter(Mandatory)]
+        [pscustomobject] $Release,
+
+        [Parameter(Mandatory)]
+        [pscustomobject] $Asset
+    )
+
+    $assetId = [int64] $Asset.id
+    if ([string] $Release.body -match `
+            ('"assetId"\s*:\s*' + [regex]::Escape([string] $assetId) + '\b')) {
+        throw "Release asset $assetId is referenced by the current dev record."
+    }
+    & gh api --method DELETE "repos/sabbour/solstice/releases/assets/$assetId"
+    if ($LASTEXITCODE -ne 0) {
+        throw "Cannot remove unreferenced release asset $assetId."
+    }
+}
+
+function Get-DevRelease {
+    $response = & gh api 'repos/sabbour/solstice/releases?per_page=100'
+    if ($LASTEXITCODE -ne 0) {
+        throw "Cannot list the dev releases (exit code $LASTEXITCODE)."
+    }
+    $parsed = ConvertFrom-Json -InputObject ($response -join "`n")
+    $matches = @(
+        foreach ($candidate in [object[]] $parsed) {
+            if ($candidate.PSObject.Properties.Name -contains 'tag_name' `
+                    -and $candidate.tag_name -ceq 'dev') {
+                $candidate
+            }
+        }
+    )
+    if ($matches.Count -gt 1) {
+        throw "Expected at most one dev release. Found $($matches.Count)."
+    }
+    return $matches | Select-Object -First 1
+}
+
+function Get-DevReleaseById {
+    param([Parameter(Mandatory)][int64] $ReleaseId)
+
+    $response = & gh api "repos/sabbour/solstice/releases/$ReleaseId"
+    if ($LASTEXITCODE -ne 0) {
+        throw "Cannot read dev release $ReleaseId (exit code $LASTEXITCODE)."
+    }
+    return $response | ConvertFrom-Json
+}
+
 function Invoke-DevBuild {
     param(
         [Parameter(Mandatory)]
@@ -55,25 +176,23 @@ function Get-DevInstallerRecord {
         [string] $InstallerPath,
 
         [Parameter(Mandatory)]
-        [bool] $Draft
+        [pscustomobject] $Release,
+
+        [string] $InstallerName = (Split-Path -Leaf $InstallerPath),
+
+        [switch] $RequireTargetCommit
     )
 
-    $releaseJson = & gh api 'repos/sabbour/solstice/releases/tags/dev'
-    if ($LASTEXITCODE -ne 0) {
-        throw "Cannot read the uploaded dev release (exit code $LASTEXITCODE)."
-    }
-    $release = $releaseJson | ConvertFrom-Json
-    if ($release.tag_name -cne 'dev' `
-            -or $release.target_commitish -cne $Commit `
-            -or $release.prerelease -cne $true `
-            -or $release.draft -cne $Draft) {
+    $Release = Get-DevReleaseById -ReleaseId ([int64] $Release.id)
+    if ($Release.tag_name -cne 'dev' `
+            -or ($RequireTargetCommit -and $Release.target_commitish -cne $Commit) `
+            -or $Release.prerelease -cne $true) {
         throw 'The uploaded dev release does not match the packaged commit and publication state.'
     }
 
-    $installerName = Split-Path -Leaf $InstallerPath
-    $matches = @($release.assets | Where-Object { $_.name -ceq $installerName })
+    $matches = @($Release.assets | Where-Object { $_.name -ceq $InstallerName })
     if ($matches.Count -ne 1) {
-        throw "Expected one uploaded dev installer named '$installerName'. Found $($matches.Count)."
+        throw "Expected one uploaded dev installer named '$InstallerName'. Found $($matches.Count)."
     }
 
     $asset = $matches[0]
@@ -100,10 +219,11 @@ function Get-DevInstallerRecord {
     }
 
     return [pscustomobject] @{
-        name = $installerName
+        name = $InstallerName
         assetId = $assetId
         size = [int64] $asset.size
         digest = [string] $asset.digest
+        release = $Release
     }
 }
 
@@ -165,40 +285,38 @@ function Publish-DevRelease {
     if ($mainRef.Count -ne 1 -or ($mainRef[0] -split '\s+')[0] -cne $Commit) {
         throw 'The dev release must use the latest commit on origin/main.'
     }
-    $release = @(& gh release view dev --json tagName 2>&1)
-    $releaseExists = $LASTEXITCODE -eq 0
-    if (-not $releaseExists `
-            -and ($release -join "`n") -notmatch 'release not found|HTTP 404') {
-        throw "Cannot read the dev release: $($release -join "`n")"
-    }
-
-    $devRef = @($remoteRefs | Where-Object { $_ -match '\srefs/tags/dev$' })
-    if ($devRef.Count -eq 0 -or ($devRef[0] -split '\s+')[0] -cne $Commit) {
-        & git -C $RepositoryRoot push --force origin `
-            "${Commit}:refs/tags/dev"
-        if ($LASTEXITCODE -ne 0) {
-            throw "Cannot update the dev tag (exit code $LASTEXITCODE)."
-        }
-    }
+    $release = Get-DevRelease
+    $releaseExists = $null -ne $release
 
     $notes = Join-Path $OutputDirectory 'Solstice-dev-release-notes.md'
+    $installerPath = Join-Path $OutputDirectory `
+        'Solstice-dev-windows-x64-setup.exe'
+    $stagedInstallerName = "Solstice-dev-windows-x64-setup-$Commit.exe"
+    $stagedInstallerPath = Join-Path $OutputDirectory $stagedInstallerName
+    Copy-Item -LiteralPath $installerPath -Destination $stagedInstallerPath -Force
+    $stagedChecksumName = "$stagedInstallerName.sha256"
+    $stagedChecksumPath = Join-Path $OutputDirectory $stagedChecksumName
+    Copy-Item -LiteralPath "$installerPath.sha256" `
+        -Destination $stagedChecksumPath -Force
+    Set-Content -LiteralPath $stagedChecksumPath `
+        -Value "$(Get-Sha256File -Path $stagedInstallerPath)  Solstice-dev-windows-x64-setup.exe" `
+        -Encoding ascii
     $artifacts = @(
         'Solstice-dev-windows-x64.zip'
         'Solstice-dev-windows-x64.zip.sha256'
-        'Solstice-dev-windows-x64-setup.exe'
-        'Solstice-dev-windows-x64-setup.exe.sha256'
         'Solstice-dev-source.zip'
     ) | ForEach-Object { Join-Path $OutputDirectory $_ }
 
     if (-not $releaseExists) {
         & gh release create dev --target $Commit --prerelease `
             --title 'Solstice dev' --notes-file $notes --draft
-    } else {
-        & gh release edit dev --target $Commit --prerelease `
-            --title 'Solstice dev'
-    }
-    if ($LASTEXITCODE -ne 0) {
-        throw "Cannot prepare the dev release (exit code $LASTEXITCODE)."
+        if ($LASTEXITCODE -ne 0) {
+            throw "Cannot prepare the dev release (exit code $LASTEXITCODE)."
+        }
+        $release = Get-DevRelease
+        if ($null -eq $release -or -not [bool] $release.draft) {
+            throw 'The new dev release is not an accessible draft.'
+        }
     }
 
     & gh release upload dev @artifacts --clobber
@@ -206,12 +324,74 @@ function Publish-DevRelease {
         throw "Cannot upload the dev release assets (exit code $LASTEXITCODE)."
     }
 
-    $installerPath = Join-Path $OutputDirectory `
-        'Solstice-dev-windows-x64-setup.exe'
+    $canonicalName = 'Solstice-dev-windows-x64-setup.exe'
+    $canonicalMatches = @($release.assets |
+        Where-Object { $_.name -ceq $canonicalName })
+    $canonicalChecksumName = 'Solstice-dev-windows-x64-setup.exe.sha256'
+    $canonicalChecksumMatchesBefore = @($release.assets |
+        Where-Object { $_.name -ceq $canonicalChecksumName })
+    $canonicalChecksumReady = $canonicalChecksumMatchesBefore.Count -eq 1 `
+        -and (Test-ReleaseAssetMatchesFile `
+            -Asset $canonicalChecksumMatchesBefore[0] `
+            -Path $stagedChecksumPath)
+    $canonicalReady = $canonicalMatches.Count -eq 1 `
+        -and (Test-ReleaseAssetMatchesFile `
+            -Asset $canonicalMatches[0] -Path $installerPath)
+    $stagedMatches = @($release.assets |
+        Where-Object { $_.name -ceq $stagedInstallerName })
+    $stagedChecksumMatchesBefore = @($release.assets |
+        Where-Object { $_.name -ceq $stagedChecksumName })
+    $activeInstallerName = $stagedInstallerName
+    if ($canonicalReady) {
+        $activeInstallerName = $canonicalName
+    } else {
+        if ($stagedMatches.Count -eq 0) {
+            & gh release upload dev $stagedInstallerPath
+            if ($LASTEXITCODE -ne 0) {
+                throw "Cannot upload the staged dev installer (exit code $LASTEXITCODE)."
+            }
+            $release = Get-DevReleaseById -ReleaseId ([int64] $release.id)
+        } elseif ($stagedMatches.Count -ne 1) {
+            throw "Expected at most one staged dev installer. Found $($stagedMatches.Count)."
+        } elseif (-not (Test-ReleaseAssetMatchesFile `
+                -Asset $stagedMatches[0] -Path $stagedInstallerPath)) {
+            Remove-UnreferencedReleaseAsset `
+                -Release $release -Asset $stagedMatches[0]
+            & gh release upload dev $stagedInstallerPath
+            if ($LASTEXITCODE -ne 0) {
+                throw "Cannot replace the invalid staged dev installer (exit code $LASTEXITCODE)."
+            }
+            $release = Get-DevReleaseById -ReleaseId ([int64] $release.id)
+        }
+    }
+    if (-not $canonicalChecksumReady) {
+        if ($stagedChecksumMatchesBefore.Count -eq 0) {
+            & gh release upload dev $stagedChecksumPath
+            if ($LASTEXITCODE -ne 0) {
+                throw "Cannot upload the staged dev installer checksum (exit code $LASTEXITCODE)."
+            }
+            $release = Get-DevReleaseById -ReleaseId ([int64] $release.id)
+        } elseif ($stagedChecksumMatchesBefore.Count -ne 1) {
+            throw "Expected at most one staged dev checksum. Found $($stagedChecksumMatchesBefore.Count)."
+        } elseif (-not (Test-ReleaseAssetMatchesFile `
+                -Asset $stagedChecksumMatchesBefore[0] `
+                -Path $stagedChecksumPath)) {
+            Remove-UnreferencedReleaseAsset `
+                -Release $release -Asset $stagedChecksumMatchesBefore[0]
+            & gh release upload dev $stagedChecksumPath
+            if ($LASTEXITCODE -ne 0) {
+                throw "Cannot replace the invalid staged dev checksum (exit code $LASTEXITCODE)."
+            }
+            $release = Get-DevReleaseById -ReleaseId ([int64] $release.id)
+        }
+    }
+
     $installer = Get-DevInstallerRecord `
         -Commit $Commit `
         -InstallerPath $installerPath `
-        -Draft (-not $releaseExists)
+        -InstallerName $activeInstallerName `
+        -Release $release `
+        -RequireTargetCommit:$(-not $releaseExists)
     $package = Get-Content -Raw -LiteralPath (
         Join-Path $RepositoryRoot 'package.json') | ConvertFrom-Json
     $finalNotes = Add-FinalDevRecord `
@@ -223,14 +403,119 @@ function Publish-DevRelease {
         'Solstice-dev-release-notes-final.md'
     Set-Content -LiteralPath $finalNotesPath -Value $finalNotes -Encoding utf8
 
-    if ($releaseExists) {
-        & gh release edit dev --target $Commit --prerelease `
-            --title 'Solstice dev' --notes-file $finalNotesPath
-    } else {
+    $oldCanonicalMatches = @($installer.release.assets |
+        Where-Object { $_.name -ceq $canonicalName })
+    if ($oldCanonicalMatches.Count -gt 1) {
+        throw "Expected at most one current dev installer. Found $($oldCanonicalMatches.Count)."
+    }
+    $oldCanonical = $oldCanonicalMatches | Select-Object -First 1
+    $oldCanonicalChecksumMatches = @($installer.release.assets |
+        Where-Object { $_.name -ceq $canonicalChecksumName })
+    if ($oldCanonicalChecksumMatches.Count -gt 1) {
+        throw "Expected at most one current dev checksum. Found $($oldCanonicalChecksumMatches.Count)."
+    }
+    $oldCanonicalChecksum = $oldCanonicalChecksumMatches | Select-Object -First 1
+    $stagedChecksumMatches = @($installer.release.assets |
+        Where-Object {
+            if ($canonicalChecksumReady) {
+                $_.name -ceq $canonicalChecksumName
+            } else {
+                $_.name -ceq $stagedChecksumName
+            }
+        })
+    if ($stagedChecksumMatches.Count -ne 1 `
+            -or -not (Test-ReleaseAssetMatchesFile `
+                -Asset $stagedChecksumMatches[0] -Path $stagedChecksumPath)) {
+        throw 'The staged dev installer checksum does not match the local checksum.'
+    }
+    $stagedChecksum = $stagedChecksumMatches[0]
+    $canonicalIsNew = $oldCanonical `
+        -and [int64] $oldCanonical.id -eq $installer.assetId
+    $canonicalChecksumIsNew = $oldCanonicalChecksum `
+        -and [int64] $oldCanonicalChecksum.id -eq [int64] $stagedChecksum.id
+    $oldRenamed = $false
+    $newRenamed = $false
+    $oldChecksumRenamed = $false
+    $newChecksumRenamed = $false
+    $tagPushed = $false
+    try {
+        if ($oldCanonical -and -not $canonicalIsNew) {
+            Rename-ReleaseAsset `
+                -AssetId ([int64] $oldCanonical.id) `
+                -Name "$canonicalName.previous-$($oldCanonical.id)"
+            $oldRenamed = $true
+        }
+        if (-not $canonicalIsNew) {
+            Rename-ReleaseAsset -AssetId $installer.assetId -Name $canonicalName
+            $newRenamed = $true
+        }
+        if ($oldCanonicalChecksum -and -not $canonicalChecksumIsNew) {
+            Rename-ReleaseAsset `
+                -AssetId ([int64] $oldCanonicalChecksum.id) `
+                -Name "$canonicalChecksumName.previous-$($oldCanonicalChecksum.id)"
+            $oldChecksumRenamed = $true
+        }
+        if (-not $canonicalChecksumIsNew) {
+            Rename-ReleaseAsset `
+                -AssetId ([int64] $stagedChecksum.id) `
+                -Name $canonicalChecksumName
+            $newChecksumRenamed = $true
+        }
+
+        $canonicalInstaller = [pscustomobject] @{
+            name = $canonicalName
+            assetId = $installer.assetId
+            size = $installer.size
+            digest = $installer.digest
+        }
+        $canonicalNotes = Add-FinalDevRecord `
+            -Notes (Get-Content -Raw -LiteralPath $notes) `
+            -Version ([string] $package.version) `
+            -Commit $Commit `
+            -Installer $canonicalInstaller
+        Set-Content -LiteralPath $finalNotesPath -Value $canonicalNotes -Encoding utf8
+        $devRef = @($remoteRefs | Where-Object { $_ -match '\srefs/tags/dev$' })
+        if ($devRef.Count -eq 0 -or ($devRef[0] -split '\s+')[0] -cne $Commit) {
+            & git -C $RepositoryRoot push --force origin `
+                "${Commit}:refs/tags/dev"
+            if ($LASTEXITCODE -ne 0) {
+                throw "Cannot update the dev tag (exit code $LASTEXITCODE)."
+            }
+            $tagPushed = $true
+        }
+
         & gh release edit dev --target $Commit --prerelease `
             --title 'Solstice dev' --notes-file $finalNotesPath --draft=false
-    }
-    if ($LASTEXITCODE -ne 0) {
-        throw "Cannot publish the final dev release record (exit code $LASTEXITCODE)."
+        if ($LASTEXITCODE -ne 0) {
+            throw "Cannot publish the final dev release record (exit code $LASTEXITCODE)."
+        }
+    } catch {
+        if ($tagPushed -and $devRef.Count -eq 1) {
+            & git -C $RepositoryRoot push --force origin `
+                "$(($devRef[0] -split '\s+')[0]):refs/tags/dev"
+            if ($LASTEXITCODE -ne 0) {
+                throw 'Cannot restore the previous dev tag.'
+            }
+        }
+        if ($newChecksumRenamed) {
+            Rename-ReleaseAsset `
+                -AssetId ([int64] $stagedChecksum.id) `
+                -Name $stagedChecksumName
+        }
+        if ($oldChecksumRenamed) {
+            Rename-ReleaseAsset `
+                -AssetId ([int64] $oldCanonicalChecksum.id) `
+                -Name $canonicalChecksumName
+        }
+        if ($newRenamed) {
+            Rename-ReleaseAsset -AssetId $installer.assetId `
+                -Name $stagedInstallerName
+        }
+        if ($oldRenamed) {
+            Rename-ReleaseAsset `
+                -AssetId ([int64] $oldCanonical.id) `
+                -Name $canonicalName
+        }
+        throw
     }
 }

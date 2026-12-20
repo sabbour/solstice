@@ -36,7 +36,8 @@ try {
         -ReleaseTag dev `
         -OutputDirectory $OutputDirectory `
         -RepositoryRoot $RepositoryRoot `
-        -DevBuild
+        -DevBuild `
+        -Sign
     if ($LASTEXITCODE -ne 0) {
         throw "The dev package failed with exit code $LASTEXITCODE."
     }

@@ -72,10 +72,11 @@ std::string stableAsset(const std::string& version, long long id = 11, const std
     return asset("Solstice-" + version + "-windows-x64-setup.exe", id, digest);
 }
 
-std::string record(const std::string& version, const std::string& commit, long long assetId, const std::string& digest)
+std::string record(const std::string& version, const std::string& commit, long long assetId, const std::string& digest,
+                   const std::string& name = "Solstice-dev-windows-x64-setup.exe")
 {
     return "{\"schema\":1,\"version\":\"" + version + "\",\"commit\":\"" + commit
-        + "\",\"installer\":{\"name\":\"Solstice-dev-windows-x64-setup.exe\",\"assetId\":" + std::to_string(assetId)
+        + "\",\"installer\":{\"name\":\"" + name + "\",\"assetId\":" + std::to_string(assetId)
         + ",\"size\":1000,\"digest\":\"" + digest + "\"}}";
 }
 
@@ -250,6 +251,7 @@ TEST_CASE("A partial Dev replacement gives no offer")
         api.set("/releases/tags/dev", devRelease(record("0.1.0", next, 21, digestA), devAsset(22, digestB), next));
         CHECK(checkForUpdate(dev(), api).status == UpdateStatus::Error);
     }
+
     SUBCASE("A moved tag with the old record")
     {
         FakeApi api;
@@ -275,6 +277,33 @@ TEST_CASE("A partial Dev replacement gives no offer")
         CHECK(result.status == UpdateStatus::Error);
         CHECK_FALSE(result.offer.has_value());
     }
+}
+
+TEST_CASE("Dev accepts a commit-qualified installer staged beside the live asset")
+{
+    const auto name = "Solstice-dev-windows-x64-setup-" + next + ".exe";
+    FakeApi api;
+    api.set("/releases/tags/dev",
+            devRelease(record("0.1.0", next, 21, digestA, name),
+                       devAsset(12, digestB) + "," + asset(name, 21, digestA), next));
+    api.set("/git/ref/tags/dev", tagRef(next));
+    api.set("/compare/" + base + "..." + next, comparison("ahead", base));
+
+    const auto result = checkForUpdate(dev(), api);
+    REQUIRE(result.status == UpdateStatus::Available);
+    CHECK(result.offer->installer == name);
+    CHECK(result.offer->assetId == 21);
+}
+
+TEST_CASE("Dev rejects a staged installer name from a different commit")
+{
+    FakeApi api;
+    const auto name = "Solstice-dev-windows-x64-setup-" + base + ".exe";
+    api.set("/releases/tags/dev",
+            devRelease(record("0.1.0", next, 21, digestA, name), asset(name, 21, digestA), next));
+    api.set("/git/ref/tags/dev", tagRef(next));
+
+    CHECK(checkForUpdate(dev(), api).status == UpdateStatus::Error);
 }
 
 TEST_CASE("View Release opens the page only for the same fresh offer")

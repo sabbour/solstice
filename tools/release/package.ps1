@@ -371,6 +371,28 @@ if (-not $SkipInstaller) {
     $installerChecksumPath = "$installerPath.sha256"
     Set-Content -LiteralPath $installerChecksumPath `
         -Value "$installerHash  $installerName" -Encoding ascii
+
+    if ($Sign) {
+        $verificationStagePath = Join-Path $OutputDirectory '.signature-verification'
+        Remove-Item -LiteralPath $verificationStagePath -Recurse -Force `
+            -ErrorAction SilentlyContinue
+        New-Item -ItemType Directory -Path $verificationStagePath | Out-Null
+        try {
+            Expand-Archive -LiteralPath $binaryArchivePath `
+                -DestinationPath $verificationStagePath
+            & (Join-Path $PSScriptRoot 'sign.ps1') -VerifyOnly -Path @(
+                (Join-Path $verificationStagePath 'Solstice.exe')
+                (Join-Path $verificationStagePath 'solstice-setup-helper.exe')
+                (Join-Path $verificationStagePath 'solstice-crash-helper.exe')
+                (Join-Path $verificationStagePath `
+                    'Solstice.vst3\Contents\x86_64-win\Solstice.vst3')
+                $installerPath
+            )
+        } finally {
+            Remove-Item -LiteralPath $verificationStagePath -Recurse -Force `
+                -ErrorAction SilentlyContinue
+        }
+    }
 }
 
 Remove-Item -LiteralPath $stagePath -Recurse -Force
