@@ -50,6 +50,8 @@ add_test(NAME host_route_398_math_quantise COMMAND solstice_tests_host_different
     "--test-case=#398 Math Quantise route matches a fixed resolution")
 set_tests_properties(host_route_398_filter2_dry_gain host_route_398_math_quantise
     PROPERTIES LABELS localassets SKIP_RETURN_CODE 77)
+add_test(NAME host_route_398_lfo_fade COMMAND solstice_tests_host_differential
+    "--test-case=#398 LFO Fade portable native anchors")
 add_test(NAME differential_modulation_close
     COMMAND "${Python3_EXECUTABLE}"
     "${PROJECT_SOURCE_DIR}/tools/differential/test_modulation_close.py")

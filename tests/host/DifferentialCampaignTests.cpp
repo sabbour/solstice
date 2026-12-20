@@ -71,12 +71,12 @@ TEST_CASE("differential manifest covers every implemented sound family")
 {
     using namespace differential;
     const auto& manifest = differentialManifest();
-    CHECK(manifest.size() == 73);
+    CHECK(manifest.size() == 76);
     CHECK(familyCount (CaseFamily::Sources) == 6);
     CHECK(familyCount (CaseFamily::Filters) == 15);
     CHECK(familyCount (CaseFamily::Routing) == 6);
     CHECK(familyCount (CaseFamily::Effects) == 5);
-    CHECK(familyCount (CaseFamily::Modulation) == 37);
+    CHECK(familyCount (CaseFamily::Modulation) == 40);
     CHECK(familyCount (CaseFamily::Mpe) == 2);
     CHECK(familyCount (CaseFamily::Global) == 2);
     std::set<std::string> ids;
@@ -94,7 +94,8 @@ TEST_CASE("differential manifest covers every implemented sound family")
             CHECK(std::any_of (manifest.begin(), manifest.end(),
                 [&] (const auto& other) { return other.id == item.controlCaseId; }));
         }
-    CHECK(anchorCase().source == CaseSource::Wavetable);
+    CHECK(anchorCase().source == CaseSource::Sine);
+    CHECK_FALSE(stochasticSource (CaseSource::Sine));
     CHECK_FALSE(stochasticSource (CaseSource::Wavetable));
     CHECK(stochasticSource (CaseSource::PinkNoise));
     CHECK(stochasticSource (CaseSource::Granular));
@@ -171,6 +172,7 @@ TEST_CASE("#274 close pairs change one live route input")
             if (index != 0 || active.performance)
                 CHECK(control->routes[index].weight == active.routes[index].weight);
         }
+
         if (active.performance)
         {
             REQUIRE(control->performance);
@@ -208,6 +210,39 @@ TEST_CASE("#274 close pairs change one live route input")
     const auto pressAttack = find ("modulation-274-press-amp-attack-active");
     REQUIRE(pressAttack != manifest.end());
     CHECK(pressAttack->routes.front().weight == "0.25");
+}
+
+TEST_CASE("#398 LFO Fade probe keeps one portable control set")
+{
+    using namespace differential;
+    const auto& manifest = differentialManifest();
+    std::vector<DifferentialCase> probe;
+    std::copy_if (manifest.begin(), manifest.end(), std::back_inserter (probe),
+        [] (const auto& item)
+        {
+            return item.id.rfind ("modulation-398-lfo-fade-", 0) == 0;
+        });
+    REQUIRE(probe.size() == 3);
+    const auto& control = probe[0];
+    const auto& anchor = probe[1];
+    const auto& active = probe[2];
+    CHECK(control.id == "modulation-398-lfo-fade-control");
+    CHECK(anchor.id == "modulation-398-lfo-fade-static");
+    CHECK(active.id == "modulation-398-lfo-fade-active");
+    for (const auto& item : probe)
+    {
+        CHECK(item.source == CaseSource::Sine);
+        CHECK_FALSE(item.sourceFixture);
+        CHECK(item.midi == MidiFixture::Velocity);
+    }
+    CHECK(control.routes.size() == 1);
+    CHECK(anchor.routes == control.routes);
+    REQUIRE(active.routes.size() == 2);
+    CHECK(active.routes.front() == control.routes.front());
+    CHECK(active.routes.back().source == "Macro:0");
+    CHECK(active.routes.back().destination == "LFO 1:2");
+    CHECK(active.controlCaseId == control.id);
+    CHECK(anchor.controlCaseId == control.id);
 }
 
 TEST_CASE("differential batch records every execution status")

@@ -25,6 +25,7 @@ enum class CaseFamily
 
 enum class CaseSource
 {
+    Sine,
     Wavetable,
     Sampler,
     WhiteNoise,
@@ -78,6 +79,11 @@ struct RouteEdit
     std::string source;
     std::string destination;
     std::string weight = "1.0";
+    [[nodiscard]] bool operator== (const RouteEdit& other) const
+    {
+        return source == other.source && destination == other.destination
+            && weight == other.weight;
+    }
 };
 
 struct PerformanceFixture

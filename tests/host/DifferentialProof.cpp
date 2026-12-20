@@ -575,6 +575,7 @@ preset::SourceType sourceType (const differential::CaseSource source)
     switch (source)
     {
         case CaseSource::Wavetable: return preset::SourceType::Wavetable;
+        case CaseSource::Sine: return preset::SourceType::Wavetable;
         case CaseSource::Sampler: return preset::SourceType::Sampler;
         case CaseSource::WhiteNoise:
         case CaseSource::PinkNoise:
@@ -720,6 +721,13 @@ ValueResult<BuiltPreset> buildPreset (const differential::DifferentialCase& defi
     if (fixture || kind != preset::SourceType::Wavetable)
     {
         document = applyPlan (*document, preset::planSourceType (*document, slot, kind), error);
+        if (! document)
+            return {{}, error};
+    }
+    if (definition.source == differential::CaseSource::Sine)
+    {
+        document = applyPlan (*document, preset::planWavetableChoice (
+            *document, slot, "sine", {}), error);
         if (! document)
             return {{}, error};
     }
@@ -4438,6 +4446,61 @@ TEST_CASE("#398 Math Quantise route matches a fixed resolution")
     const auto fixed = render (fixedDefinition);
     REQUIRE(fixed.ok());
     CHECK(exactRender (routed, fixed));
+}
+
+TEST_CASE("#398 LFO Fade portable native anchors")
+{
+    const auto anchorBuilt = buildCampaignPreset (differential::anchorCase());
+    REQUIRE_MESSAGE(anchorBuilt.ok(), anchorBuilt.error);
+    const auto anchorAssets = anchorBuilt.value->document->wavetableSlots();
+    CHECK(std::find_if (
+        anchorAssets.begin(), anchorAssets.end(),
+        [] (const auto& slot) { return slot.source == 0 && slot.id.value == "sine"; })
+        != anchorAssets.end());
+    const synth::LocalAssetResolver assets;
+    const auto anchorCompiled = synth::compileRuntimePreset (
+        *anchorBuilt.value->document, assets);
+    REQUIRE_MESSAGE(
+        anchorCompiled.preset,
+        anchorCompiled.errorMessage (*anchorBuilt.value->document));
+    const auto anchor = renderNative (
+        *anchorCompiled.preset,
+        fixedMidi (differential::anchorCase().midi),
+        performanceSnapshot (std::nullopt));
+    REQUIRE(anchor.ok());
+    float anchorPeak = 0.0F;
+    for (const auto sample : anchor.interleavedSamples)
+        anchorPeak = std::max (anchorPeak, std::abs (sample));
+    CHECK(anchorPeak > differential::silenceFloor);
+
+    const auto cases = selectedManifest ("modulation-398-lfo-fade-");
+    REQUIRE(cases.size() == 3);
+    std::vector<RenderResult> renders;
+    for (const auto& item : cases)
+    {
+        CAPTURE(item.id);
+        const auto built = buildCampaignPreset (item);
+        REQUIRE_MESSAGE(built.ok(), built.error);
+        CHECK_MESSAGE(
+            std::find_if (
+                built.value->document->wavetableSlots().begin(),
+                built.value->document->wavetableSlots().end(),
+                [] (const auto& slot) { return slot.source == 0 && slot.id.value == "sine"; })
+                != built.value->document->wavetableSlots().end(),
+            "The probe must use the built-in sine table.");
+        const auto compiled = synth::compileRuntimePreset (*built.value->document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*built.value->document));
+        renders.push_back (renderNative (
+            *compiled.preset, fixedMidi (item.midi),
+            performanceSnapshot (item.performance)));
+        CHECK(renders.back().ok());
+        float peak = 0.0F;
+        for (const auto sample : renders.back().interleavedSamples)
+            peak = std::max (peak, std::abs (sample));
+        CHECK(peak > differential::silenceFloor);
+    }
+    CHECK_FALSE(exactRender (renders[0], renders[1]));
+    CHECK(exactRender (renders[1], renders[2]));
 }
 
 TEST_CASE("#398 Chorus Width native response")
