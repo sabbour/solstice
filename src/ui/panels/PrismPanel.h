@@ -144,8 +144,9 @@ enum class PrismNotesState
  * shows the score of the preset and the unchanged control. FieldOff tells the
  * user that the preset does not use the control, so no render ran. Stopped
  * tells the user that the match stopped. Stale tells the user that the editor
- * preset changed during or after the match, so the result is old. Any thread
- * can read it. It cannot fail.
+ * preset changed during or after the match, so the result is old. Opened tells
+ * the user that the candidate is open in the editor as an unsaved preset. Any
+ * thread can read it. It cannot fail.
  */
 enum class PrismMatchState
 {
@@ -154,7 +155,8 @@ enum class PrismMatchState
     NoImprovement,
     FieldOff,
     Stopped,
-    Stale
+    Stale,
+    Opened
 };
 
 /**
@@ -183,7 +185,8 @@ inline constexpr int prismHighestNote = 127;
  * for the control to change the sound, for example "Filter 1". The candidate
  * is not in the editor. secondControl, secondBefore, and secondAfter give a
  * second control that the same candidate changes, or secondControl is empty.
- * canSave shows Save As with an Improved result.
+ * canSave shows Save As with an Improved result. canOpen shows Open Candidate
+ * with an Improved result.
  * savedName is the name of the last saved copy in My presets, or empty.
  * canPlay shows Play Reference, Play Candidate, Stop, and Loop with an
  * Improved result. loop is true when playback repeats the clip. rootNote is
@@ -207,6 +210,7 @@ struct PrismMatchModel
     juce::String secondBefore;
     juce::String secondAfter;
     bool canSave { false };
+    bool canOpen { false };
     juce::String savedName;
     bool canPlay { false };
     PrismAuditionState playing { PrismAuditionState::None };
@@ -287,6 +291,8 @@ enum class PrismActionKind
     AddClip,          // Add clip. It adds a second clip slot and selects it.
     SelectStem,       // a stem chip. value has the stem ID.
     SaveCandidate,    // Save As in MATCH
+    OpenCandidate,    // Open Candidate in MATCH
+    DiscardCandidate, // Discard in MATCH while the candidate is open in the editor
     PlayReference,    // Play Reference in MATCH
     PlayCandidate,    // Play Candidate in MATCH
     StopPlayback,     // Stop in MATCH
@@ -313,8 +319,10 @@ struct PrismAction
  * a screen reader reads them. The MATCH section shows the score of the
  * editor preset and of the best candidate, and the control that the
  * candidate changes, for example "Filter 1 Cutoff 1.0 kHz → 3.2 kHz". The
- * candidate stays out of the editor. Save As beside the score sends
- * SaveCandidate, and it is disabled while a job runs. With a result that can
+ * candidate stays out of the editor until the user selects Open Candidate,
+ * which sends OpenCandidate. Save As beside the score sends SaveCandidate.
+ * Both are disabled while a job runs. While the candidate is open in the
+ * editor, Discard beside the score sends DiscardCandidate. With a result that can
  * play, Play Reference, Play Candidate, and Stop show below the change line.
  * The audio that plays has the primary style, and Stop is enabled only while
  * audio plays. The panel never starts audio itself. The YouTube section shows the tool files to download and
@@ -416,6 +424,10 @@ public:
     TextLine& matchCaption() noexcept { return matchCaption_; }
     /** Returns Save As of the match. It shows with an Improved result that can be saved. The panel owns it. */
     ActionButton& saveCandidateButton() noexcept { return saveCandidate_; }
+    /** Returns Open Candidate of the match. It shows with an Improved result that can open. The panel owns it. */
+    ActionButton& openCandidateButton() noexcept { return openCandidate_; }
+    /** Returns Discard of the match. It shows while the candidate is open in the editor. The panel owns it. */
+    ActionButton& discardCandidateButton() noexcept { return discardCandidate_; }
     /** Returns Play Reference of the match. It shows with an Improved result that can play. The panel owns it. */
     ActionButton& playReferenceButton() noexcept { return playReference_; }
     /** Returns Play Candidate of the match. It shows with an Improved result that can play. The panel owns it. */
@@ -479,6 +491,8 @@ private:
     TextLine matchSecondChange_ { tokens::type::detail };
     TextLine matchCaption_ { tokens::type::caption };
     ActionButton saveCandidate_ { "Save As", ActionButton::Variant::Secondary };
+    ActionButton openCandidate_ { "Open Candidate", ActionButton::Variant::Secondary };
+    ActionButton discardCandidate_ { "Discard", ActionButton::Variant::Secondary };
     ActionButton playReference_ { "Play Reference", ActionButton::Variant::Secondary };
     ActionButton playCandidate_ { "Play Candidate", ActionButton::Variant::Secondary };
     ActionButton stopPlayback_ { "Stop", ActionButton::Variant::Secondary };

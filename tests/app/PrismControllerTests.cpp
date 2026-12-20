@@ -1365,6 +1365,84 @@ TEST_CASE("PRISM saves a matched candidate as a new preset and keeps the editor 
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
 }
 
+TEST_CASE("PRISM opens only a current candidate in the editor and sends Discard only for that open")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, MatchFlow::frames);
+    MissingLevelMatchFlow flow;
+    std::vector<std::shared_ptr<const preset::PresetDocument>> opened;
+    std::vector<std::uint64_t> discards;
+    bool owning = false;
+    app::PrismCandidateEditor editor {
+        [&](std::shared_ptr<const preset::PresetDocument> document) {
+            opened.push_back(std::move(document));
+            owning = true;
+            ++flow.generation;
+            return static_cast<std::uint64_t>(opened.size());
+        },
+        [&](std::uint64_t attachment) { return owning && attachment == opened.size(); },
+        [&](std::uint64_t attachment) {
+            discards.push_back(attachment);
+            if (attachment == opened.size())
+                owning = false;
+        }
+    };
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
+                               flow.presetSource(), flow.renderer(), {}, {}, {}, editor);
+    importSource(prism, source);
+    prism.act({ ui::PrismActionKind::MarkClip, "0-57600" });
+    const auto& model = prism.panel().model();
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    waitForMatch(prism);
+    REQUIRE(model.match.state == ui::PrismMatchState::Improved);
+    CHECK(prism.panel().openCandidateButton().isVisible());
+
+    // An edit makes the result old, so Open Candidate sends nothing.
+    ++flow.generation;
+    prism.act({ ui::PrismActionKind::OpenCandidate, {} });
+    CHECK(opened.empty());
+    CHECK(model.match.state == ui::PrismMatchState::Stale);
+
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    waitForMatch(prism);
+    REQUIRE(model.match.state == ui::PrismMatchState::Improved);
+    const auto candidate = prism.matchResult().candidateDocument;
+    prism.act({ ui::PrismActionKind::OpenCandidate, {} });
+    REQUIRE(opened.size() == 1);
+    CHECK(opened[0] == candidate);
+    CHECK(model.match.state == ui::PrismMatchState::Opened);
+    CHECK(prism.panel().discardCandidateButton().isVisible());
+    CHECK_FALSE(prism.panel().saveCandidateButton().isVisible());
+    CHECK_FALSE(prism.panel().openCandidateButton().isVisible());
+    // The editor generation changed with the open, but the open candidate gets no stale update.
+    prism.drain();
+    CHECK(model.match.state == ui::PrismMatchState::Opened);
+
+    prism.act({ ui::PrismActionKind::DiscardCandidate, {} });
+    CHECK(discards == std::vector<std::uint64_t> { 1 });
+    CHECK(model.match.state == ui::PrismMatchState::Stale);
+    // A late click sends nothing.
+    prism.act({ ui::PrismActionKind::DiscardCandidate, {} });
+    CHECK(discards.size() == 1);
+
+    // When the editor leaves the candidate, for example after Save As, the panel stops offering Discard.
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    waitForMatch(prism);
+    REQUIRE(model.match.state == ui::PrismMatchState::Improved);
+    prism.act({ ui::PrismActionKind::OpenCandidate, {} });
+    REQUIRE(opened.size() == 2);
+    owning = false;
+    prism.drain();
+    CHECK(model.match.state == ui::PrismMatchState::Stale);
+    CHECK_FALSE(prism.panel().discardCandidateButton().isVisible());
+    prism.act({ ui::PrismActionKind::DiscardCandidate, {} });
+    CHECK(discards.size() == 1);
+}
 TEST_CASE("PRISM plays the reference and the candidate only on request and stops for each state change")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

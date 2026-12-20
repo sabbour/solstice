@@ -188,3 +188,41 @@ TEST_CASE("Cancel, Close, and Escape keep the preset and its edits and run no na
     fixture.unsaved.choose(ui::UnsavedChoice::Save);
     CHECK(fixture.log.empty());
 }
+
+TEST_CASE("A navigation handles an open candidate first and then the earlier preset with its edits")
+{
+    Fixture fixture;
+    solstice::editor::PresetCandidate candidate;
+    fixture.parts.candidate = &candidate;
+    fixture.makeEdits();
+    app::PresetSession other;
+    REQUIRE(candidate.open(fixture.session, other.document()).ok);
+
+    // Cancel keeps the candidate.
+    fixture.navigate();
+    REQUIRE(fixture.shell.modal() == &fixture.unsaved);
+    fixture.unsaved.choose(ui::UnsavedChoice::Cancel);
+    CHECK(fixture.log.empty());
+    CHECK(candidate.owns(fixture.session));
+
+    // Discard of the candidate restores the earlier preset, which then gets its own prompt.
+    fixture.navigate();
+    fixture.unsaved.choose(ui::UnsavedChoice::Discard);
+    CHECK(fixture.log.empty());
+    CHECK_FALSE(candidate.owns(fixture.session));
+    CHECK(*fixture.session.document()->bytes() == fixture.before);
+    REQUIRE(fixture.shell.modal() == &fixture.unsaved);
+    fixture.unsaved.choose(ui::UnsavedChoice::Cancel);
+    CHECK(fixture.log.empty());
+    CHECK(*fixture.session.document()->bytes() == fixture.before);
+
+    // Save of the candidate continues to the earlier preset in the same way, and its edits are never lost.
+    REQUIRE(candidate.open(fixture.session, other.document()).ok);
+    fixture.navigate();
+    fixture.unsaved.choose(ui::UnsavedChoice::Save);
+    CHECK(fixture.log == std::vector<std::string> { "write" });
+    CHECK(*fixture.session.document()->bytes() == fixture.before);
+    REQUIRE(fixture.shell.modal() == &fixture.unsaved);
+    fixture.unsaved.choose(ui::UnsavedChoice::Discard);
+    CHECK(fixture.log == std::vector<std::string> { "write", "navigate" });
+}

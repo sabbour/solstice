@@ -558,6 +558,19 @@ The PRISM panel is closed, and the **SYNTH** page uses the full width. The **PRI
 
 The image puts the top right of two gallery renders side by side. The tray sits below the top bar at the right edge of the canvas, over the editor page. The current row has the busy dot, the job title and detail, the **Running** or **Cancelling** status, and **Cancel**. **Cancel** is disabled while the job cancels. The last row shows **Done**, **Stopped**, or **Failed** and the reason. Differences from mock 36: one running job and one result, no progress bar, time left, **Retry**, **Clear finished**, or footer note, and the tray shows without a click on the badge.
 
+<a id="prism-open-candidate"></a>
+## PRISM panel: open the candidate in the editor
+
+![PRISM panel: open the candidate in the editor](76-prism-open-candidate.png)
+
+- **Goal:** Let the user play and edit a better candidate with the real controls, and then keep it with **SAVE AS** or go back to the earlier preset with **Discard**.
+- **Issue:** #68
+- **Spec:** [PRISM.md](../../docs/specs/PRISM.md#delivery)
+- **Regions:** MATCH with the score line and **Open Candidate** and **Save As** on one row, the change line, and the caption
+- **States:** better Filter 1 Cutoff found with **Open Candidate** and **Save As**, and the same result after it opened in the editor with **Discard**
+
+The image puts the PRISM panel of two gallery renders side by side. **Open Candidate** is a secondary action button to the left of **Save As** on the score line. After the open, **Discard** takes their place, and the caption reads "The candidate is open in the editor. SAVE AS keeps it as a new preset. Discard opens the earlier preset again." The editor shows the candidate as an unsaved preset without a file. Differences from mock 33: one control, no A/B, pins, or match updates of the open candidate.
+
 <a id="prism-job-interrupted"></a>
 ## Shell job tray: interrupted job after restart
 

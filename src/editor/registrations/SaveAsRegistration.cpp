@@ -63,13 +63,16 @@ void registerSaveAs(EditorParts& parts)
 
     // The candidate of the open panel. An empty document means that the panel saves the open preset.
     auto candidate = std::make_shared<CandidateSaveAs>();
+    // True when the panel saves the candidate that is open in the editor.
+    auto draft = std::make_shared<bool>(false);
 
-    const auto modelFor = [&parts, candidate](const ui::SaveAsRequest& request)
+    const auto modelFor = [&parts, candidate, draft](const ui::SaveAsRequest& request)
     {
         const auto folder = parts.userPresets ? parts.userPresets() : std::filesystem::path();
-        auto model = saveAsModel(folder, request, parts.session.path());
+        const auto openFile = *draft && parts.candidate != nullptr ? parts.candidate->earlierPath() : parts.session.path();
+        auto model = saveAsModel(folder, request, openFile);
         // A candidate is always a new file. It never replaces the open preset or another preset.
-        if (candidate->document != nullptr && model.available && model.mode == ui::SaveAsMode::Update)
+        if ((candidate->document != nullptr || *draft) && model.available && model.mode == ui::SaveAsMode::Update)
         {
             model.mode = ui::SaveAsMode::SaveAs;
             model.available = false;
@@ -81,7 +84,7 @@ void registerSaveAs(EditorParts& parts)
     auto afterSave = std::make_shared<std::function<void()>>();
     auto openedRevision = std::make_shared<std::uint64_t>(0);
 
-    parts.openSaveAs = [&parts, modelFor, afterSave, openedRevision, candidate](std::function<void()> after)
+    parts.openSaveAs = [&parts, modelFor, afterSave, openedRevision, candidate, draft](std::function<void()> after)
     {
         if (!parts.session.canSaveAs())
         {
@@ -89,13 +92,17 @@ void registerSaveAs(EditorParts& parts)
             return;
         }
         *candidate = {};
+        *draft = parts.candidate != nullptr && parts.candidate->owns(parts.session);
         *afterSave = std::move(after);
         *openedRevision = parts.session.revision();
-        parts.saveAs->setModel(modelFor(currentRequest(parts.session, parts.session.document())));
+        auto request = currentRequest(parts.session, parts.session.document());
+        if (*draft)
+            request.name = parts.candidate->name();
+        parts.saveAs->setModel(modelFor(request));
         parts.shell.showModal(parts.saveAs, &parts.shell.saveAsButton());
     };
 
-    parts.openCandidateSaveAs = [&parts, modelFor, afterSave, candidate](CandidateSaveAs next)
+    parts.openCandidateSaveAs = [&parts, modelFor, afterSave, candidate, draft](CandidateSaveAs next)
     {
         if (next.document == nullptr || presetAccess(*next.document) != PresetAccess::Editable
             || (next.current && !next.current()))
@@ -104,6 +111,7 @@ void registerSaveAs(EditorParts& parts)
             return;
         }
         *afterSave = {};
+        *draft = false;
         *candidate = std::move(next);
         auto request = currentRequest(parts.session, candidate->document);
         request.name += candidate->nameSuffix;
@@ -112,13 +120,14 @@ void registerSaveAs(EditorParts& parts)
     };
 
     parts.saveAs->setActionCallback(
-        [&parts, modelFor, afterSave, openedRevision, candidate](const ui::SaveAsAction& action)
+        [&parts, modelFor, afterSave, openedRevision, candidate, draft](const ui::SaveAsAction& action)
         {
             if (std::holds_alternative<ui::CancelSaveAs>(action))
             {
                 // Cancel writes nothing, so an existing file stays as it is.
                 *afterSave = {};
                 *candidate = {};
+                *draft = false;
                 parts.shell.closeModal();
                 return;
             }
@@ -165,6 +174,37 @@ void registerSaveAs(EditorParts& parts)
                 stale.available = false;
                 stale.error = "The open preset changed. Close and open Save As again.";
                 parts.saveAs->setModel(std::move(stale));
+                return;
+            }
+
+            if (*draft)
+            {
+                // The edited candidate in the editor goes to a new file. A failure keeps the draft open.
+                const auto& submit = std::get<ui::SubmitSaveAs>(action);
+                auto model = modelFor(submit.request);
+                if (!model.available)
+                {
+                    parts.saveAs->setModel(std::move(model));
+                    return;
+                }
+                const auto result = parts.candidate->saveAs(parts.session, model.target,
+                                                            saveAsMetadata(submit.request), parts.log);
+                if (!result.ok)
+                {
+                    model.error = errorText(result);
+                    parts.saveAs->setModel(std::move(model));
+                    return;
+                }
+                *draft = false;
+                parts.wiring.sync();
+                if (parts.refresh)
+                    parts.refresh();
+                if (parts.refreshLibrary)
+                    parts.refreshLibrary();
+                parts.wiring.documentReplaced();
+                parts.shell.closeModal();
+                if (auto continuation = std::exchange(*afterSave, {}))
+                    continuation();
                 return;
             }
 

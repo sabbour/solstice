@@ -460,6 +460,12 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
     saveCandidate_.setTitle("Save the candidate as a new preset");
     saveCandidate_.onClick = [this] { send({ PrismActionKind::SaveCandidate, {} }); };
     addChildComponent(saveCandidate_);
+    openCandidate_.setTitle("Open the candidate in the editor as an unsaved preset");
+    openCandidate_.onClick = [this] { send({ PrismActionKind::OpenCandidate, {} }); };
+    addChildComponent(openCandidate_);
+    discardCandidate_.setTitle("Discard the candidate and open the preset from before again");
+    discardCandidate_.onClick = [this] { send({ PrismActionKind::DiscardCandidate, {} }); };
+    addChildComponent(discardCandidate_);
     playReference_.setTitle("Play the reference stem");
     playReference_.onClick = [this] { send({ PrismActionKind::PlayReference, {} }); };
     playCandidate_.setTitle("Play the candidate preset");
@@ -760,6 +766,14 @@ void PrismPanel::updateMatch(bool shown, bool busy)
     {
         caption = "The editor preset changed, so the result is old. Select " + name + " again to match it.";
     }
+    else if (shown && match.state == PrismMatchState::Opened)
+    {
+        score = "Score " + juce::String(match.beforeScore) + " " + arrow + " " + juce::String(match.afterScore);
+        change = match.control + " " + match.before + " " + arrow + " " + match.after;
+        if (match.secondControl.isNotEmpty())
+            secondChange = match.secondControl + " " + match.secondBefore + " " + arrow + " " + match.secondAfter;
+        caption = "The candidate is open in the editor. SAVE AS keeps it as a new preset. Discard opens the earlier preset again.";
+    }
     matchScore_.setText(score);
     matchScore_.setVisible(score.isNotEmpty());
     matchChange_.setText(change);
@@ -770,6 +784,9 @@ void PrismPanel::updateMatch(bool shown, bool busy)
     matchCaption_.setVisible(caption.isNotEmpty());
     saveCandidate_.setVisible(shown && match.state == PrismMatchState::Improved && match.canSave);
     saveCandidate_.setEnabled(!busy);
+    openCandidate_.setVisible(shown && match.state == PrismMatchState::Improved && match.canOpen);
+    openCandidate_.setEnabled(!busy);
+    discardCandidate_.setVisible(shown && match.state == PrismMatchState::Opened);
     const auto playable = shown && match.state == PrismMatchState::Improved && match.canPlay;
     const auto style = [&match](PrismAuditionState state) {
         return match.playing == state ? ActionButton::Variant::Primary : ActionButton::Variant::Secondary;
@@ -967,12 +984,19 @@ void PrismPanel::resized()
     if (matchCaption_.isVisible())
     {
         matchTitle_ = takeSection(area);
-        if (saveCandidate_.isVisible())
+        if (saveCandidate_.isVisible() || openCandidate_.isVisible() || discardCandidate_.isVisible())
         {
             auto line = area.removeFromTop(juce::jmax(tokens::type::itemTitle.lineHeight, saveCandidate_.preferredHeight()));
-            const auto saveWidth = saveCandidate_.preferredWidth(tokens::space::lg);
-            saveCandidate_.setBounds(line.removeFromRight(saveWidth).withSizeKeepingCentre(saveWidth, saveCandidate_.preferredHeight()));
-            line.removeFromRight(tokens::space::sm);
+            // The score line keeps the candidate actions at its right end, in the order Open Candidate, Save As, Discard.
+            for (auto* button : { &discardCandidate_, &saveCandidate_, &openCandidate_ })
+            {
+                if (!button->isVisible())
+                    continue;
+                const auto width = button->preferredWidth(tokens::space::lg);
+                button->setBounds(line.removeFromRight(width).withSizeKeepingCentre(width, button->preferredHeight()));
+                line.removeFromRight(tokens::space::xs);
+            }
+            line.removeFromRight(tokens::space::xs);
             matchScore_.setBounds(line.withSizeKeepingCentre(line.getWidth(), tokens::type::itemTitle.lineHeight));
         }
         else if (matchScore_.isVisible())

@@ -75,6 +75,30 @@ struct PresetTemplate
 /// empty list. Allocation can throw an exception.
 std::vector<PresetTemplate> findPresetTemplates(const std::filesystem::path& factoryRoot);
 
+/// A copy of the document and the file state of one session: the path, the
+/// source, the saved bytes and digest, and the exact bytes of an older file
+/// that the session upgraded. It shares the document and owns the other
+/// values. PresetSession::snapshot makes it, and restoreSnapshot uses it.
+/// The message thread uses it. It cannot fail.
+class PresetSessionSnapshot
+{
+public:
+    /// Returns the path of the copied state, when it has one.
+    const std::optional<std::filesystem::path>& path() const noexcept { return path_; }
+
+private:
+    friend class PresetSession;
+
+    std::shared_ptr<const preset::PresetDocument> document_;
+    std::optional<std::filesystem::path> path_;
+    PresetSource source_ = PresetSource::Draft;
+    std::optional<std::string> savedBytes_;
+    std::string savedDigest_;
+    std::optional<std::string> fileDigest_;
+    std::optional<std::string> originalBytes_;
+    std::string upgradedFrom_;
+};
+
 /// One current preset and its file state.
 ///
 /// EditorController owns the session. Returned documents remain valid while their
@@ -242,6 +266,15 @@ public:
         std::optional<std::filesystem::path> path,
         PresetSource source,
         std::string savedDigest);
+    /// Returns a copy of the current document and file state. The session
+    /// revision and document generation are not in the copy. It cannot fail.
+    PresetSessionSnapshot snapshot() const;
+    /// Makes the copied document and file state current again with all of
+    /// their values, also unsaved edits and the exact bytes of an upgraded
+    /// older file. It advances the session revision and the document
+    /// generation, as each replacement does. A snapshot without a document
+    /// leaves the session unchanged and returns a failure.
+    PresetSessionResult restoreSnapshot(const PresetSessionSnapshot& snapshot);
 
 private:
     std::shared_ptr<const preset::PresetDocument> document_;

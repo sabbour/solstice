@@ -334,6 +334,7 @@ void EditorController::attach(EditorView& view)
     parts.log = log_;
     parts.confirm = [this](std::string message, std::function<void()> accept) { confirm(message, std::move(accept)); };
     parts.saveDocument = [this](std::function<void()> after) { saveDocument(std::move(after)); };
+    parts.candidate = &candidate_;
     parts.browser = &view.browser();
     parts.seaboard = &view.seaboard();
     parts.perform = &view.perform();
@@ -579,11 +580,60 @@ void EditorController::showMessage(const std::string& message)
         attachment_ != nullptr ? &attachment_->view.shell() : nullptr);
 }
 
-void EditorController::confirm(const std::string& message, std::function<void()> accept)
+std::uint64_t EditorController::openCandidate(std::shared_ptr<const preset::PresetDocument> document)
+{
+    const auto result = candidate_.open(session_, std::move(document));
+    reportSessionResult(result);
+    if (!result.ok)
+        return 0;
+    wiring_.documentReplaced();
+    pianoFeedback_.clear();
+    return candidate_.attachment();
+}
+
+bool EditorController::candidateOpen(const std::uint64_t attachment) const noexcept
+{
+    return candidate_.owns(session_, attachment);
+}
+
+void EditorController::discardCandidate(const std::uint64_t attachment)
+{
+    if (!candidate_.owns(session_, attachment))
+        return;
+    if (!candidate_.edited(session_))
+    {
+        restoreEarlierPreset();
+        return;
+    }
+    // The prompt is asynchronous. A navigation or a new candidate before OK ends this attachment.
+    confirm("Discard your edits to the candidate? Solstice opens the preset from before the match again.",
+            [this, attachment]
+            {
+                if (candidate_.owns(session_, attachment))
+                    restoreEarlierPreset();
+            },
+            "Discard");
+}
+
+void EditorController::restoreEarlierPreset()
+{
+    if (attachment_ != nullptr)
+    {
+        solstice::editor::restoreCandidate(attachment_->parts);
+        pianoFeedback_.clear();
+        return;
+    }
+    const auto result = candidate_.restore(session_);
+    reportSessionResult(result);
+    if (result.ok)
+        wiring_.documentReplaced();
+}
+
+void EditorController::confirm(const std::string& message, std::function<void()> accept, const char* acceptLabel)
 {
     auto options = juce::MessageBoxOptions::makeOptionsOkCancel(
         juce::MessageBoxIconType::WarningIcon, "Solstice", juce::String(juce::CharPointer_UTF8(message.c_str())),
-        "Change", "Cancel", attachment_ != nullptr ? &attachment_->view.shell() : nullptr);
+        acceptLabel, "Cancel", attachment_ != nullptr ? &attachment_->view.shell() : nullptr);
     const std::weak_ptr<bool> alive = attachment_ != nullptr ? attachment_->alive : std::shared_ptr<bool> {};
     juce::NativeMessageBox::showAsync(options, [alive, accept = std::move(accept)](int result)
     {

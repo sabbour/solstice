@@ -7,6 +7,7 @@
 #include "PresetCollections.h"
 #include "PresetHistory.h"
 #include "PresetLibrary.h"
+#include "PresetSave.h"
 #include "PresetSession.h"
 #include "PresetWiring.h"
 
@@ -120,6 +121,20 @@ public:
     void documentReplaced();
     /** Shows one error to the user. Empty text shows nothing. */
     void showMessage(const std::string& message);
+    /**
+     * Opens a candidate document, for example from PRISM, as an unsaved pathless draft through PresetCandidate. The
+     * earlier document and its file state stay in memory. Returns the attachment number, or zero after a failure,
+     * which shows its reason and keeps the open preset.
+     */
+    std::uint64_t openCandidate(std::shared_ptr<const preset::PresetDocument> document);
+    /** Returns true while the candidate of this attachment owns the editor. It cannot fail. */
+    [[nodiscard]] bool candidateOpen(std::uint64_t attachment) const noexcept;
+    /**
+     * Restores the preset from before the candidate when the candidate of this attachment owns the editor. An edited
+     * candidate asks the user first, and the check runs again after OK. Another attachment, or a newer document,
+     * changes nothing.
+     */
+    void discardCandidate(std::uint64_t attachment);
 
 private:
     struct Attachment;
@@ -129,7 +144,8 @@ private:
     void saveDocument(std::function<void()> after);
     void reportSessionResult(const PresetSessionResult& result);
     void choosePreset(std::function<void(const std::filesystem::path&)> complete);
-    void confirm(const std::string& message, std::function<void()> accept);
+    void confirm(const std::string& message, std::function<void()> accept, const char* acceptLabel = "Change");
+    void restoreEarlierPreset();
     void libraryChanged();
     void updateDocumentModel();
     // Moves the live marker of the Filter 1 Cutoff knob on SYNTH.
@@ -141,6 +157,7 @@ private:
     EditorPlatform platform_;
     solstice::win::RuntimeLog* log_;
     PresetSession session_;
+    PresetCandidate candidate_;
     EditorViewState state_;
     PresetHistory history_;
     PresetWiring wiring_;
