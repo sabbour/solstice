@@ -199,6 +199,9 @@ public:
     /** Releases one published candidate that was not adopted. */
     using RejectEngineStep =
         std::function<bool(std::uint64_t)>;
+    /** Asks the active engine to reset at the next audio block under one new generation. */
+    using ResetEngineStep =
+        std::function<host::HostResult(std::uint64_t)>;
     /** Replaces one parameter text read. The message thread calls it. */
     using ParameterTextStep =
         std::function<host::ParameterTextResult(
@@ -230,6 +233,7 @@ public:
         AcceptEngineStep acceptEngine;
         OpenEngineStep openEngine;
         RejectEngineStep rejectEngine;
+        ResetEngineStep resetEngine;
         NativePerformanceStep nativePerformance;
     };
 
@@ -352,7 +356,9 @@ public:
     [[nodiscard]] std::function<juce::String(double)> outputLevelFormat() const;
     /**
      * Sends a MIDI reset to the active engine: note-off for each local note, then
-     * All Notes Off and All Sound Off on each channel. It changes no preset
+     * All Notes Off and All Sound Off on each channel. The active Solstice
+     * engine also resets at the next audio block under a new state
+     * generation, so destinationStamp changes at once. It changes no preset
      * byte. The message thread calls it. Closed live audio only clears the
      * local notes. It cannot fail.
      */
@@ -563,6 +569,7 @@ private:
     AcceptEngineStep acceptEngineStep_;
     OpenEngineStep openEngineStep_;
     RejectEngineStep rejectEngineStep_;
+    ResetEngineStep resetEngineStep_;
     NativePerformanceStep nativePerformanceStep_;
     RevisionGuard revisions_;
     std::uint64_t timerRevision_ = 0;

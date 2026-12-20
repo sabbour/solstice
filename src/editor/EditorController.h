@@ -132,8 +132,10 @@ private:
     void confirm(const std::string& message, std::function<void()> accept);
     void libraryChanged();
     void updateDocumentModel();
-    // Moves the live marker of the Filter 1 Cutoff knob on SYNTH. Other pages clear it.
-    void showLiveDestination(const EngineFeedback& feedback, bool synthShown);
+    // Moves the live marker of the Filter 1 Cutoff knob on SYNTH.
+    void showLiveDestination(const EngineFeedback& feedback);
+    // Hides the marker and rearms the gate while SYNTH does not show.
+    void clearLiveDestination();
 
     EditorEngine& engine_;
     EditorPlatform platform_;

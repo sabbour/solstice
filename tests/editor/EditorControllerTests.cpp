@@ -855,6 +855,32 @@ TEST_CASE("The 30 Hz feedback timer moves only the live marker of the Filter 1 C
     pumpMessages();
     CHECK(knob->modulationCurrent().has_value());
 
+    // Hidden navigation and INSTALL clear the marker. SYNTH then waits for a newer snapshot.
+    for (const auto install : { false, true })
+    {
+        CAPTURE(install);
+        engine.destinationAdvances = true;
+        pumpMessages();
+        REQUIRE(knob->modulationCurrent().has_value());
+        if (install)
+            view.shell().setSelectedTab(ui::EditorTab::Install);
+        else
+            view.shell().setNavigationVisible(false);
+        pumpMessages();
+        CHECK_FALSE(knob->modulationCurrent().has_value());
+        engine.destinationAdvances = false;
+        if (install)
+            view.shell().setSelectedTab(ui::EditorTab::Synth);
+        else
+            view.shell().setNavigationVisible(true);
+        engine.feedbackValue.destination.snapshot.sequence += 1;
+        pumpMessages();
+        CHECK_FALSE(knob->modulationCurrent().has_value());
+        engine.destinationAdvances = true;
+        pumpMessages();
+        CHECK(knob->modulationCurrent().has_value());
+    }
+
     // A hosted engine plays notes but gives no destination value, so the knob stays static.
     auto& note = engine.feedbackValue.notes[0];
     note.note = 60;
