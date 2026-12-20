@@ -81,14 +81,17 @@ std::uint64_t mapFrame(
     std::uint64_t sourceFrame,
     std::uint64_t sourceReadStart,
     double sourceSampleRate,
-    std::uint64_t outputFrames)
+    std::uint64_t outputFrames,
+    bool upperBound)
 {
     const long double offset = static_cast<long double>(
         sourceFrame - sourceReadStart);
-    const auto converted = std::llround(
+    const auto scaled =
         offset * static_cast<long double>(kTargetSampleRate)
-        / static_cast<long double>(sourceSampleRate));
-    return std::min<std::uint64_t>(outputFrames, static_cast<std::uint64_t>(converted));
+        / static_cast<long double>(sourceSampleRate);
+    const auto converted = upperBound ? std::ceil(scaled) : std::floor(scaled);
+    return std::min<std::uint64_t>(
+        outputFrames, static_cast<std::uint64_t>(converted));
 }
 
 } // namespace
@@ -186,9 +189,11 @@ PrismSeparationInputResult preparePrismSeparationInput(
     input->sourceClipStartFrame = clip.startFrame;
     input->sourceClipEndFrame = clip.endFrame;
     input->clipStartFrame =
-        mapFrame(clip.startFrame, readStart, source.sampleRate, outputFrames);
+        mapFrame(
+            clip.startFrame, readStart, source.sampleRate, outputFrames, false);
     input->clipEndFrame =
-        mapFrame(clip.endFrame, readStart, source.sampleRate, outputFrames);
+        mapFrame(
+            clip.endFrame, readStart, source.sampleRate, outputFrames, true);
 
     BoundedReaderSource bounded(*reader, readStart, readEnd);
     juce::ResamplingAudioSource resampler(&bounded, false, 2);
