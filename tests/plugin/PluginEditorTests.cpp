@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "AssetFreeSine.h"
 #include "EditorController.h"
 #include "EditorScale.h"
 #include "registrations/EditorRegistration.h"
@@ -1046,17 +1047,13 @@ TEST_CASE ("The VST3 piano and Seaboard play a +50 cent note beside its ordinary
     const juce::ScopedJuceInitialiser_GUI juce;
     Processor processor;
     processor.prepareToPlay (48000.0, 256);
-    const auto parsed = solstice::preset::parse (processor.requestedPresetBytes());
-    REQUIRE (parsed.valid());
-    const auto plan = solstice::preset::planParamValue (*parsed.document, "Source 1 Type", "0");
-    REQUIRE (plan.valid());
-    const auto sine = solstice::preset::apply (*parsed.document, plan.plan);
-    REQUIRE (sine.valid());
-    REQUIRE (processor.loadPresetBytes (std::string (*sine.document->bytes())));
+    REQUIRE (processor.loadPresetBytes (
+        solstice::plugin::test::assetFreeSinePreset (processor.requestedPresetBytes())));
     juce::AudioBuffer<float> output (2, 256);
     juce::MidiBuffer midi;
     for (int attempt = 0; attempt < 5000 && ! processor.candidateReadyForTesting(); ++attempt)
         juce::Thread::sleep (2);
+    INFO ("Candidate error: " << processor.editorState().error);
     REQUIRE (processor.candidateReadyForTesting());
     processor.processBlock (output, midi);
 
@@ -1174,17 +1171,13 @@ TEST_CASE ("VST3 MIDI Settings selects Maqam, labels the existing keys, and keep
     const juce::ScopedJuceInitialiser_GUI juce;
     Processor processor;
     processor.prepareToPlay (48000.0, 256);
-    const auto parsed = solstice::preset::parse (processor.requestedPresetBytes());
-    REQUIRE (parsed.valid());
-    const auto plan = solstice::preset::planParamValue (*parsed.document, "Source 1 Type", "0");
-    REQUIRE (plan.valid());
-    const auto sine = solstice::preset::apply (*parsed.document, plan.plan);
-    REQUIRE (sine.valid());
-    REQUIRE (processor.loadPresetBytes (std::string (*sine.document->bytes())));
+    REQUIRE (processor.loadPresetBytes (
+        solstice::plugin::test::assetFreeSinePreset (processor.requestedPresetBytes())));
     juce::AudioBuffer<float> output (2, 256);
     juce::MidiBuffer midi;
     for (int attempt = 0; attempt < 5000 && ! processor.candidateReadyForTesting(); ++attempt)
         juce::Thread::sleep (2);
+    INFO ("Candidate error: " << processor.editorState().error);
     REQUIRE (processor.candidateReadyForTesting());
     processor.processBlock (output, midi);
     const auto requested = processor.requestedPresetBytes();
