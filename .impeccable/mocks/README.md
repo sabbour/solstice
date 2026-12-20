@@ -408,6 +408,19 @@ The image puts the PRISM panel of three gallery renders side by side. Difference
 
 The image puts the PRISM panel of three gallery renders side by side. Each note line reads like "A4, 440.0 Hz, 0:12.05 to 0:12.62". The times use the source clock, like the clip caption. The panel shows the first six notes and gives the total in the caption. Differences from mocks 31 and 35: one clip, note lines instead of note chips, no stage row, and no **Change clip** or **Change stem** buttons. The stem chips stay above the message.
 
+<a id="prism-match"></a>
+## PRISM panel: match of the selected stem
+
+![PRISM panel: match of the selected stem](43-prism-match.png)
+
+- **Goal:** Show the score of the editor preset, the best score, and the control that the candidate changes, and make clear that the editor preset did not change.
+- **Issue:** #68
+- **Spec:** [PRISM.md](../../docs/specs/PRISM.md#delivery)
+- **Regions:** NOTES of Other, MATCH with the score line, the change line, and the caption, RECENT SOURCES
+- **States:** better Filter 1 Cutoff found, no better value, preset changed during the match
+
+The image puts the PRISM panel of three gallery renders side by side. The score line reads like "Score 48 → 96" and the change line like "Filter 1 Cutoff 105 Hz → 1.5 kHz". Differences from mocks 32 and 33: one control, no stage row or progress bar, no A/B or audition actions, no **Changes** list with reasons, and no **Stop**, **Save As**, or **Discard**. The candidate stays out of the editor.
+
 <a id="prism-clips"></a>
 ## PRISM panel: mark clips
 

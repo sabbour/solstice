@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
@@ -110,6 +111,92 @@ struct PrismMatchStepResult {
  */
 [[nodiscard]] PrismMatchStepResult runPrismMatchStep(
     const PrismMatchStepRequest& request,
+    const PrismCandidateRenderer& renderer,
+    const std::function<bool()>& current,
+    const std::function<bool()>& cancelled = {});
+
+/** The longest reference that PRISM matches: one four-second clip at 48 kHz. */
+inline constexpr std::size_t prismMaximumMatchFrames = 4 * 48000 + 1;
+
+/**
+ * Reads one cached stem WAV file as a 48 kHz stereo reference. A mono stem
+ * plays on both channels. A stem with more channels uses its first two. A job
+ * worker can call it. The file is only read. A missing, unreadable, empty, or
+ * longer than four seconds file, or a cancel, returns audio with an error.
+ */
+[[nodiscard]] PrismRenderAudio readPrismReference(
+    const std::filesystem::path& stem,
+    const std::function<bool()>& cancelled = {});
+
+/**
+ * Renders the timed notes of one request with the native offline engine at a
+ * fixed velocity of 100 on MIDI channel 2. It compiles its own engine and
+ * never touches the live audio engine. A job worker can call it. It checks
+ * cancelled between 512-frame blocks. A compile failure or a cancel returns
+ * audio with an error.
+ */
+[[nodiscard]] PrismRenderAudio renderPrismNotes(
+    const preset::PresetDocument& document,
+    const PrismRenderRequest& request,
+    const std::function<bool()>& cancelled);
+
+/** The field that the bounded match changes. */
+inline constexpr const char* prismMatchFieldId = "Filter 1 Cutoff";
+
+enum class PrismFieldMatchStatus {
+    Improved,
+    NoImprovement,
+    InvalidInput,
+    RenderFailed,
+    Cancelled,
+    Stale
+};
+
+/**
+ * Inputs for one bounded match of one field. The notes use seconds from the
+ * start of the reference. The caller owns all values through the call.
+ */
+struct PrismFieldMatchRequest {
+    std::shared_ptr<const preset::PresetDocument> document;
+    PrismRenderAudio reference;
+    std::vector<PrismNote> notes;
+    std::string fieldId = prismMatchFieldId;
+};
+
+/**
+ * The result of one bounded field match. Only an Improved result owns a
+ * candidate document. before is the score of the starting document. after is
+ * the best score. startValue and value are raw field values. renders counts
+ * the offline renders, including the render of the starting document.
+ */
+struct PrismFieldMatchResult {
+    PrismFieldMatchStatus status = PrismFieldMatchStatus::InvalidInput;
+    std::string error;
+    double startValue = 0.0;
+    double value = 0.0;
+    PrismAudioScore before;
+    PrismAudioScore after;
+    std::size_t renders = 0;
+    std::shared_ptr<const preset::PresetDocument> candidateDocument;
+};
+
+/** The most candidate renders of one field match, after the starting render. */
+inline constexpr std::size_t prismMaximumCandidateRenders = 8;
+
+/**
+ * Renders the starting document once, then moves one field up and down in
+ * steps of 20, 10, and 5 percent of its schema range. Each candidate goes
+ * through runPrismMatchStep. A step that lowers the loss moves the field.
+ * Otherwise, the step becomes half as large. The search stops after
+ * prismMaximumCandidateRenders candidates. It never changes the input
+ * document. The render length is the full reference, so the tail after the
+ * last note fills the rest of the clip. A job worker can call it. A cancel
+ * or a stale input returns no candidate. A note end after the reference end
+ * moves to the end. A missing field, no note inside the reference, and render
+ * or score failures return an error and no candidate.
+ */
+[[nodiscard]] PrismFieldMatchResult runPrismFieldMatch(
+    const PrismFieldMatchRequest& request,
     const PrismCandidateRenderer& renderer,
     const std::function<bool()>& current,
     const std::function<bool()>& cancelled = {});
