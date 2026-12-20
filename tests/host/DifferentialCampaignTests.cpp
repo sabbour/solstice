@@ -35,6 +35,35 @@ differential::CaseResult completeEvidence (differential::CaseStatus status,
     details->setProperty ("metrics", juce::var (std::make_unique<juce::DynamicObject>().release()));
     return {status, stage, message, juce::var (details.release())};
 }
+
+differential::Features replayFeature (double level, std::uint64_t fingerprint)
+{
+    differential::Features feature;
+    feature.silent = false;
+    feature.fingerprint = fingerprint;
+    feature.peak = 0.5;
+    feature.paired["outputRmsDb"] = {level, 0.05};
+    return feature;
+}
+
+differential::CaseResult replayResult (
+    double equator2, double solstice, std::uint64_t offset,
+    const juce::var& provenance)
+{
+    auto evidence = std::make_unique<juce::DynamicObject>();
+    evidence->setProperty ("referenceEngine", "Synthetic reference 1");
+    evidence->setProperty ("evidenceTag", "preserved");
+    differential::CaseMeasurement measurement;
+    measurement.equator2 = {
+        replayFeature (equator2, offset + 1), replayFeature (equator2, offset + 2)};
+    measurement.solstice = {
+        replayFeature (solstice, offset + 3), replayFeature (solstice, offset + 4)};
+    measurement.exactSolsticeRepeats = true;
+    differential::CaseResult result {
+        differential::CaseStatus::Blocked, {}, {},
+        juce::var (evidence.release()), std::move (measurement), provenance};
+    return result;
+}
 } // namespace
 
 TEST_CASE("differential manifest covers every implemented sound family")
@@ -302,4 +331,111 @@ TEST_CASE("differential batch continues after a case failure or blocker")
     REQUIRE(counts != nullptr);
     CHECK(static_cast<int> (counts->getProperty ("mismatch")) == 1);
     CHECK(static_cast<int> (counts->getProperty ("blocked")) == 1);
+}
+
+TEST_CASE("source matrix judgement inputs replay the same C++ batch after restart")
+{
+    using namespace differential;
+    std::vector<DifferentialCase> manifest;
+    for (std::size_t index = 0; index < 11; ++index)
+    {
+        manifest.push_back ({
+            "synthetic-" + std::to_string (index), CaseFamily::Sources,
+            CaseSource::Wavetable, CaseEffect::None, MidiFixture::Velocity, {"Field"}});
+        if (index == 1)
+            manifest.back().controlCaseId = "synthetic-0";
+    }
+    auto provenanceObject = std::make_unique<juce::DynamicObject>();
+    provenanceObject->setProperty ("sourceRevision", "synthetic-revision");
+    provenanceObject->setProperty ("runId", "interrupted-run");
+    const juce::var provenance (provenanceObject.release());
+    constexpr auto fingerprint = "synthetic-manifest-fingerprint";
+    const auto executor = [&] (const DifferentialCase& item)
+    {
+        if (item.id == anchorCase().id || item.id != "synthetic-1")
+            return replayResult (-12.0, -12.0, 10, provenance);
+        return replayResult (-6.0, -6.0, 20, provenance);
+    };
+    const auto direct = executeBatch (manifest, executor);
+
+    BatchResult interrupted;
+    interrupted.anchors.push_back ({0, replayResult (-12.0, -12.0, 10, provenance)});
+    for (std::size_t index = 0; index < 2; ++index)
+        interrupted.cases.push_back ({
+            manifest[index], executor (manifest[index])});
+    std::vector<juce::var> caseInputs;
+    for (std::size_t index = 0; index < interrupted.cases.size(); ++index)
+        caseInputs.push_back (caseJudgementInput (
+            interrupted.cases[index], index, fingerprint, provenance));
+    std::vector<juce::var> anchorInputs {
+        anchorJudgementInput (interrupted.anchors.front(), 0, fingerprint, provenance)};
+
+    const auto transfer = [&] (const juce::var& value)
+    {
+        return juce::JSON::parse (juce::JSON::toString (value, true));
+    };
+    BatchResult restarted;
+    for (std::size_t index = 0; index < caseInputs.size(); ++index)
+    {
+        CompletedCase item;
+        std::string error;
+        REQUIRE(loadJudgementInput (
+            transfer (caseInputs[index]), manifest[index], fingerprint, index, item, error));
+        restarted.cases.push_back (std::move (item));
+    }
+    for (std::size_t index = 2; index < manifest.size(); ++index)
+        restarted.cases.push_back ({manifest[index], executor (manifest[index])});
+    AnchorRun first;
+    std::string error;
+    REQUIRE(loadAnchorJudgementInput (
+        transfer (anchorInputs.front()), fingerprint, 0, 0, first, error));
+    restarted.anchors.push_back (std::move (first));
+    restarted.anchors.push_back (
+        {10, replayResult (-12.0, -12.0, 30, provenance)});
+    restarted.anchors.push_back (
+        {11, replayResult (-12.0, -12.0, 40, provenance)});
+
+    judgeBatch (restarted);
+    CHECK(restarted.anchors[1].position == 10);
+    CHECK(restarted.anchors[2].position == 11);
+    CHECK(restarted.cases[1].result.status == CaseStatus::AudiblePass);
+    CHECK(juce::JSON::toString (campaignEvidence (restarted), true)
+          == juce::JSON::toString (campaignEvidence (direct), true));
+
+    auto malformed = transfer (caseInputs.front());
+    malformed.getDynamicObject()->setProperty ("fingerprint", "wrong");
+    CompletedCase unused;
+    CHECK_FALSE(loadJudgementInput (
+        malformed, manifest.front(), fingerprint, 0, unused, error));
+    CHECK(error.find ("fingerprint") != std::string::npos);
+    CHECK_FALSE(loadJudgementInput (
+        transfer (caseInputs.front()), manifest.front(), "wrong-source-fingerprint",
+        0, unused, error));
+    CHECK(error.find ("source fingerprint") != std::string::npos);
+    auto missing = transfer (caseInputs.front());
+    missing.getDynamicObject()->removeProperty ("payload");
+    CHECK_FALSE(loadJudgementInput (
+        missing, manifest.front(), fingerprint, 0, unused, error));
+    CHECK(error.find ("fingerprint") != std::string::npos);
+    CHECK_FALSE(loadJudgementInput (
+        transfer (caseInputs.front()), manifest[1], fingerprint, 0, unused, error));
+    CHECK(error.find ("wrong shard") != std::string::npos);
+    auto wrongAnchor = transfer (anchorInputs.front());
+    auto payload = wrongAnchor["payload"].toString().toStdString();
+    auto body = juce::JSON::parse (juce::String (payload));
+    body["input"].getDynamicObject()->setProperty ("position", 10);
+    const auto changed = juce::JSON::toString (body).toStdString();
+    wrongAnchor.getDynamicObject()->setProperty (
+        "payload", juce::String (changed));
+    wrongAnchor.getDynamicObject()->setProperty ("fingerprint",
+        juce::String ("recalculated-wrong-anchor"));
+    CHECK_FALSE(loadAnchorJudgementInput (
+        wrongAnchor, fingerprint, 0, 0, first, error));
+    CHECK(error.find ("fingerprint") != std::string::npos);
+    CHECK_FALSE(loadAnchorJudgementInput (
+        transfer (anchorInputs.front()), fingerprint, 0, 10, first, error));
+    CHECK(error.find ("anchor") != std::string::npos);
+    CHECK_FALSE(loadAnchorJudgementInput (
+        juce::var {}, fingerprint, 0, 0, first, error));
+    CHECK(error.find ("schema") != std::string::npos);
 }

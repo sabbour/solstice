@@ -425,7 +425,7 @@ The repository must not contain ROLI binaries, factory presets, samples, wavetab
 
 Each local differential run exports an aligned 32-bit float WAV pair for each completed render of a case or anchor. Each pair has one file from the actual reference and one Solstice file. Both files use the same trim, latency compensation, sample rate, channel order, and MIDI timeline. The harness exports a completed pair before a later repeat or readback check can block the case.
 
-The source matrix writes diagnostic progress after each completed case and anchor. If the worker stops, the run keeps the completed evidence and WAV paths. These files do not form a campaign and do not pass any gate. The final matrix still needs one exact replay of all 150 cases and the original rejudge with all 16 anchors.
+The source matrix writes one bounded diagnostic checkpoint after each completed case and anchor. It keeps scalar judgement inputs, provenance, source fingerprint, and completed WAV paths. The C++ replay loader rejects malformed, missing, wrong-fingerprint, wrong-shard, and wrong-anchor input. It then uses the original batch judge for outcomes, control proof, metrics, and load history. Python does not recreate the judgement or recover a real worker. The checkpoints do not form a campaign or pass a gate. The final matrix still needs one exact replay of all 150 cases and all 16 anchors.
 
 The index records run numbers 1 through N and the pair count for each row. Each full-render hash stays separate from each trimmed WAV payload hash. The report tool checks those hashes and counts. Each run builds the runner and records the source revision, manifest hash, runner hash, and dirty state. The [foundation sweep](#foundation-sweep) checks the fixed cases and anchors.
 

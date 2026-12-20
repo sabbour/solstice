@@ -141,6 +141,7 @@ struct CaseResult
     juce::var evidence;
     // Set when both engines rendered. The batch decides the final status.
     std::optional<CaseMeasurement> measurement;
+    juce::var provenance;
 };
 
 struct CompletedCase
@@ -201,6 +202,31 @@ static_assert (preRollFrames >= 2048 && preRollFrames % solstice::host::HostSess
 [[nodiscard]] BatchResult executeBatch (const std::vector<DifferentialCase>& manifest,
                                          const CaseExecutor& executor,
                                          const BatchObserver& observer = {});
+// Offline only. Rejudges scalar inputs owned by batch. It does not render,
+// recover a worker, or write output. Allocation failures propagate.
+void judgeBatch (BatchResult& batch);
+// Offline only. Returns owned JSON. It writes no files and fails by throwing on
+// allocation failure.
+[[nodiscard]] juce::var caseJudgementInput (
+    const CompletedCase& completed, std::size_t position,
+    std::string_view sourceFingerprint, const juce::var& provenance);
+// Offline only. Returns owned JSON. It writes no files and fails by throwing on
+// allocation failure.
+[[nodiscard]] juce::var anchorJudgementInput (
+    const AnchorRun& anchor, std::size_t number,
+    std::string_view sourceFingerprint, const juce::var& provenance);
+// Offline only. Borrows input and provenance for the call. Returns false for a
+// malformed, missing, wrong-fingerprint, or wrong-shard input.
+[[nodiscard]] bool loadJudgementInput (
+    const juce::var& input, const DifferentialCase& expected,
+    std::string_view sourceFingerprint, std::size_t expectedPosition,
+    CompletedCase& completed, std::string& error);
+// Offline only. Borrows input and provenance for the call. Returns false for a
+// malformed, missing, wrong-fingerprint, or wrong-anchor input.
+[[nodiscard]] bool loadAnchorJudgementInput (
+    const juce::var& input, std::string_view sourceFingerprint,
+    std::size_t expectedNumber, std::size_t expectedPosition,
+    AnchorRun& anchor, std::string& error);
 [[nodiscard]] Judgement judgeCase (const CaseMeasurement& measurement,
                                    const History& equator2History,
                                    const History& solsticeHistory);
