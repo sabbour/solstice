@@ -9,6 +9,7 @@
 #include "Win.h"
 #include "components/Knob.h"
 #include "registrations/EditorRegistration.h"
+#include "theme/Tokens.h"
 
 #include <utility>
 
@@ -45,6 +46,32 @@ constexpr std::array<const char*, 6> sourceWavetableSymmetryIds {
     "Source 1 Wavetable Symmetry", "Source 2 Wavetable Symmetry",
     "Source 3 Wavetable Symmetry", "Source 4 Wavetable Symmetry",
     "Source 5 Wavetable Symmetry", "Source 6 Wavetable Symmetry"};
+
+struct EffectMixFields
+{
+    const char* mix { "" };
+    const char* rightMix { "" };
+};
+
+constexpr std::array<EffectMixFields, 17> effectMixFields {{
+    {},
+    {"Bitcrusher Dry / Wet"},
+    {"Simple Distortion Dry / Wet"},
+    {},
+    {"Chorus Dry / Wet"},
+    {"Simple Delay Left Wet", "Simple Delay Right Wet"},
+    {"Model Delay Dry / Wet"},
+    {"Grain Delay Wet"},
+    {"Room Reverb Dry / Wet"},
+    {"Big Reverb Dry / Wet"},
+    {"Filter Dry / Wet"},
+    {"Compressor Dry / Wet"},
+    {"Model Distortion Dry / Wet"},
+    {"Flanger Dry / Wet"},
+    {"Phaser Dry / Wet"},
+    {"Noise Gate Dry / Wet"},
+    {}
+}};
 
 std::array<ui::Knob*, 48> liveDestinationKnobs(ui::SynthPage& synth)
 {
@@ -83,6 +110,31 @@ std::array<ui::Knob*, 48> liveDestinationKnobs(ui::SynthPage& synth)
     return knobs;
 }
 
+void clearEffectDestinations(ui::EffectsPage& effects)
+{
+    for (int knob = 0; knob < 6; ++knob)
+        effects.bitcrusherKnob(knob).setModulationCurrent(std::nullopt);
+    for (int knob = 0; knob < ui::tokens::canvas::effects::settingCount; ++knob)
+        effects.settingKnob(knob).setModulationCurrent(std::nullopt);
+}
+
+ui::Knob* effectDestinationKnob(ui::EffectsPage& effects, const juce::String& id)
+{
+    for (int knob = 0; knob < 6; ++knob)
+    {
+        auto& current = effects.bitcrusherKnob(knob);
+        if (current.isVisible() && current.model().id == id)
+            return &current;
+    }
+    for (int knob = 0; knob < ui::tokens::canvas::effects::settingCount; ++knob)
+    {
+        auto& current = effects.settingKnob(knob);
+        if (current.isVisible() && current.model().id == id)
+            return &current;
+    }
+    return nullptr;
+}
+
 void setLiveDestination(ui::Knob* knob, const std::optional<float> value)
 {
     if (knob == nullptr)
@@ -96,6 +148,37 @@ void setLiveDestination(ui::Knob* knob, const std::optional<float> value)
     // The dial draws the marker as an offset from the base value.
     const auto base = (model.value - model.minimum) / (model.maximum - model.minimum);
     knob->setModulationCurrent(static_cast<double>(*value) - base);
+}
+
+void showLiveEffectDestination(
+    ui::EffectsPage& effects,
+    const std::optional<synth::LiveDestinationValue>& value)
+{
+    clearEffectDestinations(effects);
+    if (!value)
+        return;
+    const auto slot = static_cast<std::size_t>(effects.selectedSlot());
+    if (slot >= value->effectMixes.size())
+        return;
+    const auto& live = value->effectMixes[slot];
+    const auto id = "Effect " + juce::String(effects.selectedSlot() + 1) + " Type";
+    const auto found = effects.model().values.find(id);
+    const auto currentType = found == effects.model().values.end()
+        ? 0 : juce::jlimit(0, static_cast<int>(effectMixFields.size() - 1),
+                           juce::roundToInt(found->second.raw));
+    if (live.type == 0 || live.type != static_cast<std::uint8_t>(currentType))
+        return;
+    const auto& fields = effectMixFields[currentType];
+    if (*fields.mix != '\0')
+        setLiveDestination(
+            effectDestinationKnob(
+                effects, "Effect " + juce::String(effects.selectedSlot() + 1) + " " + fields.mix),
+            live.mix);
+    if (*fields.rightMix != '\0')
+        setLiveDestination(
+            effectDestinationKnob(
+                effects, "Effect " + juce::String(effects.selectedSlot() + 1) + " " + fields.rightMix),
+            live.rightMix);
 }
 } // namespace
 
@@ -322,6 +405,7 @@ void EditorController::showPage(const ui::EditorTab tab)
 
     auto& view = attachment_->view;
     auto& shell = view.shell();
+    clearLiveDestination();
     page_ = tab;
     performShown_ = false;
     shell.setSelectedTab(tab);
@@ -578,7 +662,9 @@ void EditorController::timerCallback()
     {
         view.synth().setLiveOutput({});
     }
-    if (view.shell().selectedTab() == ui::EditorTab::Synth && !performShown_)
+    if ((view.shell().selectedTab() == ui::EditorTab::Synth
+         || view.shell().selectedTab() == ui::EditorTab::Effects)
+        && !performShown_)
         showLiveDestination(engineFeedback);
     else
         clearLiveDestination();
@@ -586,17 +672,27 @@ void EditorController::timerCallback()
 
 void EditorController::clearLiveDestination()
 {
-    // The marker waits for a snapshot newer than the one present when SYNTH shows again.
+    // The marker waits for a snapshot newer than the one present when a destination page shows again.
     liveDestination_.restart();
     for (auto* knob : liveDestinationKnobs(attachment_->view.synth()))
         if (knob != nullptr)
             knob->setModulationCurrent(std::nullopt);
+    clearEffectDestinations(attachment_->view.effects());
 }
 
 void EditorController::showLiveDestination(const EngineFeedback& feedback)
 {
     const auto value = liveDestination_.value(
         feedback.destination, juce::Time::getMillisecondCounterHiRes());
+    if (attachment_->view.shell().selectedTab() == ui::EditorTab::Effects)
+    {
+        for (auto* knob : liveDestinationKnobs(attachment_->view.synth()))
+            if (knob != nullptr)
+                knob->setModulationCurrent(std::nullopt);
+        showLiveEffectDestination(attachment_->view.effects(), value);
+        return;
+    }
+    clearEffectDestinations(attachment_->view.effects());
     const auto knobs = liveDestinationKnobs(attachment_->view.synth());
     setLiveDestination(knobs[0], value ? value->filter1Cutoff : std::nullopt);
     setLiveDestination(knobs[1], value ? value->filter2Cutoff : std::nullopt);

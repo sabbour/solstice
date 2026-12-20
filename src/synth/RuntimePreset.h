@@ -282,8 +282,8 @@ public:
     [[nodiscard]] bool performanceLimitReached() const noexcept;
     // Audio thread. Copies the layer steps and the scheduled pitches that sound now. It cannot fail or allocate.
     void performanceActivity (PerformanceActivity& out) const noexcept;
-    // Audio thread, after a block. Returns the destination value of the last frame of the latest
-    // nonempty block, from the newest voice that renders. reset clears it. It cannot fail or allocate.
+    // Audio thread, after a block. Returns the sampled per-voice destinations of the last frame
+    // and the applied shared effect mixes. reset clears it. It cannot fail or allocate.
     [[nodiscard]] LiveDestinationValue liveDestination() const noexcept { return stagedDestination; }
     // Audio thread. Returns the number of source cutoff values read for live
     // destination feedback since reset. It cannot fail or allocate.

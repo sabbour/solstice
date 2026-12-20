@@ -5662,7 +5662,8 @@ void PresetProcessor::processBlock (
         const RuntimeModulationDestination destination,
         const std::size_t target,
         float base,
-        const std::array<VoiceModulationFrame, mpeVoiceCount>& values)
+        const std::array<VoiceModulationFrame, mpeVoiceCount>& values,
+        bool* available = nullptr)
     {
         const auto previewBase = [&] (const float value) noexcept
         {
@@ -5686,7 +5687,11 @@ void PresetProcessor::processBlock (
         const auto limits = compileMacroRoute (
             RuntimeModulationSource::Macro1, destination);
         if (first == last)
+        {
+            if (available != nullptr)
+                *available = false;
             return limits.limit (base);
+        }
         const auto globalSource = [this, destination] (const RuntimeModulationRoute& route)
         {
             if (route.macro.active)
@@ -5701,6 +5706,7 @@ void PresetProcessor::processBlock (
         };
         bool roomSlideOnly = destination == RuntimeModulationDestination::RoomReverbMix;
         double global = 0.0;
+        bool hasGlobalRoute = false;
         for (auto position = first; position < last; ++position)
         {
             const auto index = routeGroups.route (position);
@@ -5714,6 +5720,7 @@ void PresetProcessor::processBlock (
                     roomSlideOnly = false;
                 continue;
             }
+            hasGlobalRoute = true;
             if (route.macro.active)
             {
                 global += globalMacroOffsets[index];
@@ -5816,8 +5823,21 @@ void PresetProcessor::processBlock (
                 }
             }
         }
+        if (available != nullptr)
+            *available = hasGlobalRoute || (hasNoteRoute && (found || hold.valid));
         return limits.limit (static_cast<float> (
             static_cast<double> (base) + global + selected));
+    };
+    std::array<LiveEffectMixValue, 12> effectMixes {};
+    const auto captureEffectMix = [&effectMixes] (
+        const std::size_t slot, const EffectType type, const float value,
+        const bool available, const bool right = false) noexcept
+    {
+        if (! available || slot >= effectMixes.size())
+            return;
+        auto& mix = effectMixes[slot];
+        mix.type = static_cast<std::uint8_t> (type);
+        (right ? mix.rightMix : mix.mix) = value;
     };
     std::array<float, 12> lastBigMix {}, lastBigDecay {}, lastBigDensity {};
     std::array<float, 12> lastBigDamping {};
@@ -5872,9 +5892,11 @@ void PresetProcessor::processBlock (
                 const auto speed = effectValue (
                     RuntimeModulationDestination::ChorusSpeed,
                     slot, control.baseSpeed, noteValues);
+                bool mixAvailable = false;
                 const auto mix = effectValue (
                     RuntimeModulationDestination::ChorusMix,
-                    slot, control.baseMix, noteValues);
+                    slot, control.baseMix, noteValues, &mixAvailable);
+                captureEffectMix (slot, control.type, mix, mixAvailable);
                 const auto depth = effectValue (
                     RuntimeModulationDestination::ChorusDepth,
                     slot, control.baseDepth, noteValues);
@@ -5894,9 +5916,11 @@ void PresetProcessor::processBlock (
             }
             else if (control.type == EffectType::BigReverb)
             {
+                bool mixAvailable = false;
                 const auto mix = effectValue (
                     RuntimeModulationDestination::BigReverbMix,
-                    slot, control.baseMix, noteValues);
+                    slot, control.baseMix, noteValues, &mixAvailable);
+                captureEffectMix (slot, control.type, mix, mixAvailable);
                 const auto decay = effectValue (
                     RuntimeModulationDestination::BigReverbDecay,
                     slot, control.baseDecay, noteValues);
@@ -5931,9 +5955,12 @@ void PresetProcessor::processBlock (
                     RuntimeModulationDestination::CompressorOutGain,
                     RuntimeModulationDestination::CompressorMix};
                 auto values = control.baseCompressor;
+                bool mixAvailable = false;
                 for (std::size_t index = 0; index < values.size(); ++index)
                     values[index] = effectValue (
-                        destinations[index], slot, values[index], noteValues);
+                        destinations[index], slot, values[index], noteValues,
+                        index == 6 ? &mixAvailable : nullptr);
+                captureEffectMix (slot, control.type, values[6], mixAvailable);
                 if (values != lastCompressor[slot])
                 {
                     processEffectsTo (frame);
@@ -5957,10 +5984,13 @@ void PresetProcessor::processBlock (
                         RuntimeModulationDestination::GrainDelayWet,
                         RuntimeModulationDestination::GrainDelayFeedback}};
                 std::array<float, 11> values {};
+                bool mixAvailable = false;
                 for (std::size_t index = 0; index < values.size(); ++index)
                     values[index] = effectValue (
                         destinations[index], slot,
-                        control.baseGrainDelay[index], noteValues);
+                        control.baseGrainDelay[index], noteValues,
+                        index == 9 ? &mixAvailable : nullptr);
+                captureEffectMix (slot, control.type, values[9], mixAvailable);
                 if (values != lastGrainDelay[slot])
                 {
                     processEffectsTo (frame);
@@ -5991,10 +6021,13 @@ void PresetProcessor::processBlock (
                         RuntimeModulationDestination::BitcrusherMix,
                         RuntimeModulationDestination::BitcrusherLevel}};
                 std::array<float, 6> values {};
+                bool mixAvailable = false;
                 for (std::size_t index = 0; index < values.size(); ++index)
                     values[index] = effectValue (
                         destinations[index], slot,
-                        control.baseBitcrusher[index], noteValues);
+                        control.baseBitcrusher[index], noteValues,
+                        index == 4 ? &mixAvailable : nullptr);
+                captureEffectMix (slot, control.type, values[4], mixAvailable);
                 if (values != lastBitcrusher[slot])
                 {
                     processEffectsTo (frame);
@@ -6014,10 +6047,13 @@ void PresetProcessor::processBlock (
                         RuntimeModulationDestination::SimpleDistortionMix,
                         RuntimeModulationDestination::SimpleDistortionLevel}};
                 std::array<float, 7> values {};
+                bool mixAvailable = false;
                 for (std::size_t index = 0; index < values.size(); ++index)
                     values[index] = effectValue (
                         destinations[index], slot,
-                        control.baseSimpleDistortion[index], noteValues);
+                        control.baseSimpleDistortion[index], noteValues,
+                        index == 5 ? &mixAvailable : nullptr);
+                captureEffectMix (slot, control.type, values[5], mixAvailable);
                 if (values != lastSimpleDistortion[slot])
                 {
                     processEffectsTo (frame);
@@ -6040,10 +6076,13 @@ void PresetProcessor::processBlock (
                         RuntimeModulationDestination::ModelDelayMix,
                         RuntimeModulationDestination::ModelDelayDrive}};
                 std::array<float, 10> values {};
+                bool mixAvailable = false;
                 for (std::size_t index = 0; index < values.size(); ++index)
                     values[index] = effectValue (
                         destinations[index], slot,
-                        control.baseModelDelay[index], noteValues);
+                        control.baseModelDelay[index], noteValues,
+                        index == 8 ? &mixAvailable : nullptr);
+                captureEffectMix (slot, control.type, values[8], mixAvailable);
                 if (values != lastModelDelay[slot])
                 {
                     processEffectsTo (frame);
@@ -6074,10 +6113,15 @@ void PresetProcessor::processBlock (
                         RuntimeModulationDestination::SimpleDelayFeedbackRight,
                         RuntimeModulationDestination::SimpleDelayWetRight}};
                 std::array<float, 6> values {};
+                std::array<bool, 2> mixAvailable {};
                 for (std::size_t index = 0; index < values.size(); ++index)
                     values[index] = effectValue (
                         destinations[index], slot,
-                        control.baseSimpleDelay[index], noteValues);
+                        control.baseSimpleDelay[index], noteValues,
+                        index == 2 ? &mixAvailable[0]
+                        : index == 5 ? &mixAvailable[1] : nullptr);
+                captureEffectMix (slot, control.type, values[2], mixAvailable[0]);
+                captureEffectMix (slot, control.type, values[5], mixAvailable[1], true);
                 if (values != lastSimpleDelay[slot])
                 {
                     processEffectsTo (frame);
@@ -6087,9 +6131,11 @@ void PresetProcessor::processBlock (
             }
             else if (control.type == EffectType::Phaser)
             {
+                bool mixAvailable = false;
                 const auto mix = effectValue (
                     RuntimeModulationDestination::PhaserMix,
-                    slot, control.basePhaserMix, noteValues);
+                    slot, control.basePhaserMix, noteValues, &mixAvailable);
+                captureEffectMix (slot, control.type, mix, mixAvailable);
                 if (mix != lastPhaserMix[slot])
                 {
                     processEffectsTo (frame);
@@ -6099,9 +6145,11 @@ void PresetProcessor::processBlock (
             }
             else if (control.type == EffectType::Flanger)
             {
+                bool mixAvailable = false;
                 const auto mix = effectValue (
                     RuntimeModulationDestination::FlangerMix,
-                    slot, control.baseFlangerMix, noteValues);
+                    slot, control.baseFlangerMix, noteValues, &mixAvailable);
+                captureEffectMix (slot, control.type, mix, mixAvailable);
                 if (mix != lastFlangerMix[slot])
                 {
                     processEffectsTo (frame);
@@ -6112,8 +6160,14 @@ void PresetProcessor::processBlock (
             for (std::size_t position = 0; position < control.controlCount; ++position)
             {
                 const auto index = control.controls[position];
+                const auto mix = index == 47 || index == 80
+                    || index == 115 || index == 121;
+                bool mixAvailable = false;
                 const auto value = effectValue (
-                    effectSlotDestination (index), slot, control.bases[index], noteValues);
+                    effectSlotDestination (index), slot, control.bases[index], noteValues,
+                    mix ? &mixAvailable : nullptr);
+                if (mix)
+                    captureEffectMix (slot, control.type, value, mixAvailable);
                 if (value != control.last[index])
                 {
                     processEffectsTo (frame);
@@ -6293,8 +6347,9 @@ void PresetProcessor::processBlock (
         advanceModulation (performance, noteValues, globalMacroOffsets);
         if (frame + 1 == frameCount)
         {
-            // The marker follows the newest voice that renders, so a released voice keeps it until it ends.
             stagedDestination = {};
+            stagedDestination.effectMixes = effectMixes;
+            // The marker follows the newest voice that renders, so a released voice keeps it until it ends.
             std::size_t newest = voices.size();
             for (std::size_t voice = 0; voice < voices.size(); ++voice)
                 if (voices[voice].serial != 0

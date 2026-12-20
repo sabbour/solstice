@@ -44,11 +44,11 @@ namespace solstice::editor
                                                 const ui::ModulationSourceId& source);
 
 /**
- * Decides on each editor tick if the live cutoff values can show. Values show
+ * Decides on each editor tick if the live destination values can show. Values show
  * only when their snapshot has the current engine stamp, its
  * sequence advanced in the last staleMs, and it is newer than the snapshot
  * at the latest restart. restart starts with no value, for example when the
- * editor enters SYNTH or attaches. The editor owns one
+ * editor enters SYNTH or EFFECTS, or attaches. The editor owns one
  * gate. Only the message thread uses it. It cannot fail.
  */
 class LiveDestinationGate
@@ -58,7 +58,7 @@ public:
     static constexpr double staleMs = 150.0;
 
     /**
-     * Returns the absolute cutoff positions from 0 to 1, or no value. nowMs is
+     * Returns the absolute destination positions, or no value. nowMs is
      * a steady clock in milliseconds.
      */
     [[nodiscard]] std::optional<synth::LiveDestinationValue> value(

@@ -1104,6 +1104,8 @@ TEST_CASE("native live engine reports the routed destination values of the newes
     edit (solstice::preset::planParamValue (*current, "Filter 1 Enabled", "1"));
     edit (solstice::preset::planParamValue (*current, "Filter 2 Enabled", "1"));
     edit (solstice::preset::planParamValue (*current, "Source 1 Filter Enabled", "1"));
+    edit (solstice::preset::planEffectType (
+        *current, 1, solstice::preset::EffectType::BigReverb));
     edit (solstice::preset::planModMatrixAdd (*current, "Strike 1:0", "Filter 1:0"));
     edit (solstice::preset::planModMatrixAdd (*current, "Strike 1:0", "Filter 2:0"));
     edit (solstice::preset::planModMatrixAdd (*current, "Strike 1:0", "Source 1 Filter:0"));
@@ -1111,6 +1113,8 @@ TEST_CASE("native live engine reports the routed destination values of the newes
     edit (solstice::preset::planModMatrixAdd (*current, "Strike 1:0", "Source 1:3"));
     edit (solstice::preset::planModMatrixAdd (*current, "Strike 1:0", "Source 1:4"));
     edit (solstice::preset::planModMatrixAdd (*current, "Strike 1:0", "Source 1:6"));
+    edit (solstice::preset::planModMatrixAdd (
+        *current, "Strike 1:0", "Effect 1:57"));
     auto bytes = std::string (*current->bytes());
     std::string routes;
     for (const auto* destination : {
@@ -1154,6 +1158,9 @@ TEST_CASE("native live engine reports the routed destination values of the newes
     CHECK(value.sourcePans[0].has_value());
     CHECK(value.sourceWavetablePositions[0].has_value());
     CHECK(value.sourceWavetableSymmetries[0].has_value());
+    CHECK(value.effectMixes[0].type
+          == static_cast<std::uint8_t>(solstice::preset::EffectType::BigReverb));
+    CHECK(value.effectMixes[0].mix.has_value());
     CHECK(value.voiceSerial != 0);
     engine.reset();
     engine.liveDestination (value);
@@ -1170,4 +1177,6 @@ TEST_CASE("native live engine reports the routed destination values of the newes
     CHECK_FALSE(value.sourcePans[0].has_value());
     CHECK_FALSE(value.sourceWavetablePositions[0].has_value());
     CHECK_FALSE(value.sourceWavetableSymmetries[0].has_value());
+    CHECK(value.effectMixes[0].type == 0);
+    CHECK_FALSE(value.effectMixes[0].mix.has_value());
 }

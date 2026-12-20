@@ -1118,6 +1118,7 @@ void EffectsPage::update()
         model.exactText = token.isNotEmpty() ? token : juce::String(raw);
         model.readOnly = !structural || found == values.end() || found->second.presetLocked;
         model.enabled = enabled;
+        model.modulation = found != values.end() ? found->second.modulation : std::nullopt;
         model.help = bitcrusherHelp(id, index, model.exactText,
                                     found != values.end() ? found->second.notices : std::vector<HelpNotice> {},
                                     structural);
@@ -1157,6 +1158,7 @@ void EffectsPage::update()
         model.exactText = model.valueText;
         model.readOnly = !structural || found == values.end() || found->second.presetLocked;
         model.enabled = enabled;
+        model.modulation = found != values.end() ? found->second.modulation : std::nullopt;
         model.help = settingHelp(id, model.label, effectName(values, selected), model.exactText,
                                  found != values.end() ? found->second.notices : std::vector<HelpNotice> {},
                                  structural);
