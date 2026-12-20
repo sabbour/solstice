@@ -73,27 +73,27 @@ PrismStemChoice choosePrismStem(
             if (stopped(cancelled))
                 return result(PrismStemChoiceStatus::Cancelled);
             const auto& stem = audio[index];
-            std::fill(buffer.begin(), buffer.end(), 0.0F);
-            for (std::size_t offset = 0; offset < length && start + offset < stem.frames; ++offset) {
-                const auto hann = 0.5 - 0.5 * std::cos(juce::MathConstants<double>::twoPi * static_cast<double>(offset)
-                                                       / static_cast<double>(kWindowFrames - 1));
-                float sum = 0.0F;
-                for (std::size_t channel = 0; channel < stem.channels; ++channel)
-                    sum += stem.samples[(start + offset) * stem.channels + channel];
-                buffer[offset] = static_cast<float>(hann * sum / static_cast<double>(stem.channels));
-            }
-            fft.performFrequencyOnlyForwardTransform(buffer.data(), true);
             const auto binHz = rate / static_cast<double>(kWindowFrames);
+            // Each channel has its own spectrum. A sum of the waveforms would cancel a pitch in opposite polarity.
             double energy = 0.0;
-            for (const auto pitch : active) {
-                // The nearest bin always counts, so a low pitch with a band narrower than one bin still counts.
-                const auto nearest = static_cast<std::size_t>(std::lround(pitch / binHz));
-                const auto low = std::min(nearest, static_cast<std::size_t>(std::ceil(pitch / kBandRatio / binHz)));
-                const auto high = std::max(nearest, static_cast<std::size_t>(std::floor(pitch * kBandRatio / binHz)));
-                for (auto bin = std::max<std::size_t>(low, 1); bin <= high && bin < kWindowFrames / 2; ++bin)
-                    energy += static_cast<double>(buffer[bin]) * static_cast<double>(buffer[bin]);
+            for (std::size_t channel = 0; channel < stem.channels; ++channel) {
+                std::fill(buffer.begin(), buffer.end(), 0.0F);
+                for (std::size_t offset = 0; offset < length && start + offset < stem.frames; ++offset) {
+                    const auto hann = 0.5 - 0.5 * std::cos(juce::MathConstants<double>::twoPi * static_cast<double>(offset)
+                                                           / static_cast<double>(kWindowFrames - 1));
+                    buffer[offset] = static_cast<float>(hann * stem.samples[(start + offset) * stem.channels + channel]);
+                }
+                fft.performFrequencyOnlyForwardTransform(buffer.data(), true);
+                for (const auto pitch : active) {
+                    // The nearest bin always counts, so a low pitch with a band narrower than one bin still counts.
+                    const auto nearest = static_cast<std::size_t>(std::lround(pitch / binHz));
+                    const auto low = std::min(nearest, static_cast<std::size_t>(std::ceil(pitch / kBandRatio / binHz)));
+                    const auto high = std::max(nearest, static_cast<std::size_t>(std::floor(pitch * kBandRatio / binHz)));
+                    for (auto bin = std::max<std::size_t>(low, 1); bin <= high && bin < kWindowFrames / 2; ++bin)
+                        energy += static_cast<double>(buffer[bin]) * static_cast<double>(buffer[bin]);
+                }
             }
-            choice.energy[index] += energy;
+            choice.energy[index] += energy / static_cast<double>(stem.channels);
         }
     }
     if (choice.pitchFrames != 0)

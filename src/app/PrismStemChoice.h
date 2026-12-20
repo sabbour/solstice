@@ -52,8 +52,10 @@ struct PrismStemChoice
  * A job worker can call this function. The stem files are only read. pitches
  * are the notes of the source mix in clip seconds. A note shorter than
  * prismMinimumStableNoteSeconds is not evidence. The function measures each
- * stem in Hann windows and adds the energy within a quarter tone of each
- * active pitch. It averages only the windows with stable pitch evidence. With
+ * channel of each stem in Hann windows, adds the energy within a quarter tone
+ * of each active pitch, and averages the channels. A pitch in opposite
+ * polarity on two channels therefore keeps its energy. It averages only the
+ * windows with stable pitch evidence. With
  * no evidence, or no stem energy at the pitches, the result is Other as an
  * Estimate. A stem that cannot be read returns Unavailable, and a cancel
  * returns Cancelled.

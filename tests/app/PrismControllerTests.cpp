@@ -2030,6 +2030,21 @@ std::array<std::filesystem::path, 6> writeChoiceStems(app::PrismCache& cache, co
     return paths;
 }
 
+// Writes interleaved stereo frames as a 48 kHz float WAV.
+std::string stereoWavText(const std::vector<float>& left, const std::vector<float>& right)
+{
+    juce::MemoryBlock bytes;
+    std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::MemoryOutputStream>(bytes, false);
+    juce::AudioFormatWriterOptions options;
+    options = options.withSampleRate(48000.0).withNumChannels(2).withBitsPerSample(32).withSampleFormat(
+        juce::AudioFormatWriterOptions::SampleFormat::floatingPoint);
+    std::unique_ptr<juce::AudioFormatWriter> writer(juce::WavAudioFormat().createWriterFor(stream, options));
+    REQUIRE(writer != nullptr);
+    const float* channels[] { left.data(), right.data() };
+    REQUIRE(writer->writeFromFloatArrays(channels, 2, static_cast<int>(left.size())));
+    writer.reset();
+    return { static_cast<const char*>(bytes.getData()), bytes.getSize() };
+}
 const std::vector<app::PrismNote> kStableA4 { { 0.0, 0.5, 69, 440.0, 0.9F } };
 } // namespace
 
@@ -2240,4 +2255,34 @@ TEST_CASE("PRISM drops a stem choice that finishes after Cancel")
     CHECK(model.stemChoice == ui::PrismStemChoiceState::None);
     CHECK(model.stems.size() == 6);
     CHECK(analyzer.calls() == 0);
+}
+
+TEST_CASE("PRISM measures each stereo channel, so an antiphase target pitch keeps its energy")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    app::PrismCache cache(directory.path() / "cache");
+    // Piano holds a strong A4 with the right channel in opposite polarity, so L + R is silent. Guitar holds a
+    // weaker A4 in phase on both channels.
+    const auto target = tone(440.0, 0.4F);
+    auto inverted = target;
+    for (auto& sample : inverted)
+        sample = -sample;
+    const auto weaker = tone(440.0, 0.1F);
+    const std::vector<float> silence(kChoiceFrames, 0.0F);
+    std::array<std::filesystem::path, 6> stems;
+    for (std::size_t index = 0; index < stems.size(); ++index) {
+        const auto name = juce::String(std::string(app::prismStemNames[index])).toLowerCase().toStdString();
+        const auto text = index == 5 ? stereoWavText(target, inverted)
+            : index == 4             ? stereoWavText(weaker, weaker)
+                                     : stereoWavText(silence, silence);
+        stems[index] = cache.publish(std::filesystem::path("stereo") / (name + ".wav"), text).path;
+    }
+
+    const auto choice = app::choosePrismStem(stems, kStableA4);
+    INFO(choice.error);
+    CHECK(choice.status == app::PrismStemChoiceStatus::Measured);
+    CHECK(choice.stem == 5);
+    // Each channel of Piano has four times the amplitude of Guitar, so sixteen times its band energy.
+    CHECK(choice.energy[5] == doctest::Approx(16.0 * choice.energy[4]).epsilon(0.01));
 }
