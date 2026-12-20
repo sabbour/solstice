@@ -2601,6 +2601,76 @@ TEST_CASE("per-note Big Reverb mix holds the last active voice through the effec
     CHECK(both.left == order.left);
 }
 
+TEST_CASE("shared effect mix feedback uses the applied value through release and tail")
+{
+    const GeneratedAssets assets;
+    auto base = graphDocument(0x01U, "1", "0", "0", {
+        {"Source 1 to Filter 1 Mixer Gain", "0"}, {"Source 1 to FX 1 Mixer Gain", "1"},
+        {"Slide Absolute To Relative Mode Enabled", "0"}, {"Amp Envelope Release", "0"}});
+    base = graphEffect(*base, 1, preset::EffectType::BigReverb);
+    base = graphEdit(*base, "Effect 1 Big Reverb Dry / Wet", "0");
+    const auto routed = withRoute(*base, "Slide 1:0", "Effect 1:57");
+    const auto compiled = compileRuntimePreset(*routed, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage(*routed));
+    const auto fixed = compileRuntimePreset(
+        *graphEdit(*base, "Effect 1 Big Reverb Dry / Wet", "1"), assets);
+    REQUIRE(fixed.preset);
+    const auto inactiveDocument = graphEdit(*routed, "Effect 1 Enabled", "0");
+    const auto inactive = compileRuntimePreset(*inactiveDocument, assets);
+    REQUIRE(inactive.preset);
+    const auto mismatchedDocument = graphEffect(
+        *routed, 1, preset::EffectType::Bitcrusher);
+    const auto mismatched = compileRuntimePreset(*mismatchedDocument, assets);
+    REQUIRE(mismatched.preset);
+
+    constexpr MidiEvent slide {
+        MidiEvent::Type::ControlChange, 0, 0, 0, 1, 74, 127};
+    constexpr MidiEvent note {
+        MidiEvent::Type::NoteOn, 16, 60, 127, 1};
+    constexpr MidiEvent off {
+        MidiEvent::Type::NoteOff, 0, 60, 0, 1};
+    const std::array firstEvents {slide, note};
+    PresetProcessor processor(*compiled.preset, 48000.0);
+    PresetProcessor fixedProcessor(*fixed.preset, 48000.0);
+    StereoBlock output, expected;
+    bool tailHeard = false;
+    for (std::size_t block = 0; block < 12; ++block)
+    {
+        const MidiEvent* events = block == 0
+            ? firstEvents.data() : block == 2 ? &off : nullptr;
+        const auto eventCount = block == 0 ? firstEvents.size() : block == 2 ? 1U : 0U;
+        allocationCount = 0;
+        countAllocations = true;
+        processor.processBlock(output, events, eventCount, StereoBlock::frames);
+        const auto destination = processor.liveDestination();
+        countAllocations = false;
+        CHECK(allocationCount == 0);
+        fixedProcessor.processBlock(expected, events, eventCount, StereoBlock::frames);
+        CHECK(output.left == expected.left);
+        CHECK(output.right == expected.right);
+        const auto& mix = destination.effectMixes[0];
+        REQUIRE(mix.type == static_cast<std::uint8_t>(preset::EffectType::BigReverb));
+        REQUIRE(mix.mix.has_value());
+        CHECK(*mix.mix == doctest::Approx(1.0F));
+        CHECK_FALSE(mix.rightMix.has_value());
+        if (block >= 3)
+            tailHeard = tailHeard || hasAudio(output.left);
+    }
+    CHECK(tailHeard);
+
+    processor.reset();
+    CHECK(processor.liveDestination().effectMixes[0].type == 0);
+    CHECK_FALSE(processor.liveDestination().effectMixes[0].mix.has_value());
+    for (const auto* runtime : {&*inactive.preset, &*mismatched.preset})
+    {
+        PresetProcessor other(*runtime, 48000.0);
+        other.processBlock(output, firstEvents.data(), firstEvents.size());
+        CHECK(other.liveDestination().effectMixes[0].type == 0);
+        CHECK_FALSE(other.liveDestination().effectMixes[0].mix.has_value());
+        CHECK_FALSE(other.liveDestination().effectMixes[0].rightMix.has_value());
+    }
+}
+
 TEST_CASE("Room Reverb mix follows the newest Slide and holds it through release")
 {
     const GeneratedAssets assets;

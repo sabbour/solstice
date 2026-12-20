@@ -4,7 +4,9 @@ Issue: [#470](https://github.com/sabbour/solstice/issues/470). Spec: [Live desti
 
 ## What this slice delivers
 
-Filter 1 and Filter 2 Cutoff, Resonance, and Drive show the native modulation value while a note plays and releases. Source 1 to Source 6 filter Cutoff, Resonance, and Drive show the same values when the filter displays and consumes the control. Source 1 to Source 6 Level, Pan, Wavetable Position, and Wavetable Symmetry use the same path. Each dial keeps its base tick and route range. The slice connects the existing markers to played values in the standalone and Solstice VST3 editors.
+Filter 1 and Filter 2 Cutoff, Resonance, and Drive show the native modulation value while a note plays and releases. Source 1 to Source 6 filter Cutoff, Resonance, and Drive show the same values when the filter displays and consumes the control.
+
+Source 1 to Source 6 Level, Pan, Wavetable Position, and Wavetable Symmetry use the same path. The selected effect also shows its routed Dry / Wet control, or the equivalent Wet or Mix control, from the shared effect value. Each dial keeps its base tick and route range. The slice connects the existing markers to played values in the standalone and Solstice VST3 editors.
 
 ## Starting point
 
@@ -28,11 +30,15 @@ The source processor keeps the normalized Level and raw Pan positions that its g
 
 The wavetable renderer keeps Position in the dial range `0..1` after it combines the route offset with the base. It keeps Symmetry in the raw `-1..1` range used by the phase warp. The feedback path reads those applied values on the final rendered frame and converts Symmetry to dial coordinates once per block. It does not evaluate a route curve again. A non-Wavetable source, a disabled source, and a source that did not render the selected voice publish no Wavetable value.
 
-The tap does not evaluate curves again or change filter coefficients. Shared effects use their own `effectValue()` selection and release hold. A later effect marker must use the value that the shared effect receives.
+The tap does not evaluate curves again or change filter coefficients. Shared effect markers use the value from `effectValue()` after its preview, route, limit, voice selection, and tail hold. The audio path records that applied value. It does not select a voice again for the marker or calculate a second route value.
 
 ## Publish one bounded value
 
-The processor owns one staged value that the audio thread can read through `PresetProcessorAdapter`. It replaces the staged value after every nonempty chunk, including a chunk that ends without a rendered voice. The fixed snapshot has Filter 1 and Filter 2 Cutoff, Resonance, and Drive. It also has Cutoff, Resonance, Drive, Level, Pan, Wavetable Position, and Wavetable Symmetry for six sources. It includes the selected voice serial, an engine stamp, and a sequence. The processor reads each source destination only on the final rendered frame, only for an explicitly routed and active source, and only when that source rendered the selected voice on the frame. The Wavetable controls also require an available Wavetable source. The supported destination identities are fixed, so the snapshot needs no strings or route array.
+The processor owns one staged value that the audio thread can read through `PresetProcessorAdapter`. It replaces the staged value after every nonempty chunk, including a chunk that ends without a rendered voice. The fixed snapshot has Filter 1 and Filter 2 Cutoff, Resonance, and Drive.
+
+The snapshot also has Cutoff, Resonance, Drive, Level, Pan, Wavetable Position, and Wavetable Symmetry for six sources. Each of the 12 effect slots has one bounded mix value and the current effect type. Simple Delay also has its second Wet value. The snapshot includes the selected per-note voice serial, an engine stamp, and a sequence.
+
+The processor reads each source destination on the final rendered frame. It reads only an explicitly routed and active source that rendered the selected voice. The Wavetable controls also require an available Wavetable source. The processor samples the already-applied effect mix values once at the end of the chunk. The supported destination identities are fixed, so the snapshot needs no strings or route array.
 
 `LiveAudio` and `SolsticeAudioProcessor` each own one preallocated exchange. The audio thread publishes the result of the last chunk once per nonempty callback. The message thread copies the latest complete snapshot. The exchange keeps just the latest value and permits no partial read. The callback does not allocate, lock, parse, or call the UI.
 
@@ -40,11 +46,11 @@ The engine stamp identifies the adopted native candidate and its reset epoch. Th
 
 Reset clears the staged value. A known reset, preset replacement, route or base edit, or engine switch clears the dot before the next valid sample. A pending preview keeps the dot clear until the audio matches the base and routes on screen. A rejected compile keeps the prior sound but leaves the dot unset for the changed view.
 
-Hosted, empty, and missing snapshots clear the dot. If the sequence does not advance for 150 ms, the editor treats the snapshot as missing. Leaving `SYNTH` or detaching the editor clears the dot. On return, the editor waits for a publication newer than the snapshot present at entry.
+Hosted, empty, and missing snapshots clear the dot. If the sequence does not advance for 150 ms, the editor treats the snapshot as missing. Leaving `SYNTH`, leaving `EFFECTS`, or detaching the editor clears the dot. On return, the editor waits for a publication newer than the snapshot present at entry.
 
 ## Update the existing dial
 
-The desktop and plug-in include the destination snapshot in the existing `EditorEngine::feedback()` result. `EditorController` reads it once on the existing 30 Hz timer. On `SYNTH`, it reaches the shared cutoff knobs through `SynthPage::filter()`, the source filter knobs through each expanded `SourcePanel`, and the source Level and Pan knobs through `SourceCard`. A narrow knob setter updates the existing `modulationCurrent` property. It repaints each dial when its marker changes and does nothing for an equal value.
+The desktop and plug-in include the destination snapshot in the existing `EditorEngine::feedback()` result. `EditorController` reads it once on the existing 30 Hz timer. On `SYNTH`, it reaches the shared cutoff knobs through `SynthPage::filter()`, the source filter knobs through each expanded `SourcePanel`, and the source Level and Pan knobs through `SourceCard`. On `EFFECTS`, it finds the selected slot's existing Dry / Wet, Wet, or Mix knob. The page copies the static route span from the setting's `FieldValue`. A narrow knob setter updates the existing `modulationCurrent` property. It repaints each dial when its marker changes and does nothing for an equal value.
 
 The controller subtracts the knob's current normalized base from the reported absolute value. The theme adds the base back and limits the result to the dial endpoints. The dot follows the full dial and does not clamp to the static span. This path keeps the scalar control, static span, accessibility range, and edit state unchanged. A feedback tick does not rebuild a model, run layout, or send an edit action.
 
@@ -84,6 +90,14 @@ Add Wavetable Position and Symmetry for Source 1 to Source 6 to the same fixed s
 
 The synth test routes an envelope and Macro to all 12 controls. It checks the applied coordinates through release, the newest rendered voice, reset, sample equality, and zero allocation. It proves one read per available routed source and no read for disabled, unrouted, or non-Wavetable sources. The editor test moves the existing `WT Pos` and `Symmetry` knobs without changing their base values, route ranges, preset bytes, or hosted behavior. The native and plug-in integration tests prove the Source 1 path.
 
+### Slice F: shared effect mix
+
+Add one live mix value for each active effect slot. Include the left and right Wet controls of Simple Delay. The processor captures the exact value that `effectValue()` sends to the current type's effect control. It copies the fixed values at the end of one native chunk. No feedback path evaluates a route or reads a voice during the sample.
+
+The snapshot leaves a value empty when the slot is off or the route targets another type. It also leaves the value empty when the mix has no active global route, note, or held tail. The hold keeps a per-note value through release and the shared effect tail. The editor checks the snapshot type against the selected slot type before it moves the existing knob marker. Reset, stale feedback, a hosted engine, and a page change clear the marker.
+
+The synth test uses a routed Big Reverb Dry / Wet value. It compares every sample with a fixed mix, checks the exact applied position, and checks zero allocations. It proves the marker through note release and the effect tail. It also proves that disabled and type-mismatched slots stay empty. The editor test proves the static span, current marker, type mismatch, reset, and hosted clears. The native and plug-in tests prove the fixed publication path in Release.
+
 ## Not in this slice
 
-Other destination read points, shared effect markers, source playback phase, and route coverage stay with their own slices. The dials use the existing art and layout.
+Other destination read points, source playback phase, and route coverage stay with their own slices. The dials use the existing art and layout.

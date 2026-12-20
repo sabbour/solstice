@@ -83,11 +83,26 @@ private:
 };
 
 /**
+ * The applied mix of one shared effect slot. type is the active native effect
+ * type. mix and rightMix are empty until that exact control has an applied
+ * route. Simple Delay uses rightMix for its second Wet control. This is a
+ * fixed-size value type. Any thread can make and copy it. It cannot fail.
+ */
+struct LiveEffectMixValue
+{
+    std::uint8_t type { 0 };
+    std::optional<float> mix;
+    std::optional<float> rightMix;
+};
+
+/**
  * The live destination values of one native chunk. Each value is the
  * normalized position from 0 to 1 that the consumer of voiceSerial last
- * applied. A value is empty when its consumer or route is unavailable.
- * voiceSerial is 0 with no values. A fixed-size value type. Any thread can
- * make and copy it. It cannot fail.
+ * applied. Effect slots hold the shared value from their own control and
+ * voice selection, including tail holds. A value is empty when its consumer
+ * or route is unavailable. voiceSerial is 0 when no per-voice value is
+ * present. A fixed-size value type. Any thread can make and copy it. It cannot
+ * fail.
  */
 struct LiveDestinationValue
 {
@@ -104,6 +119,7 @@ struct LiveDestinationValue
     std::array<std::optional<float>, 6> sourcePans {};
     std::array<std::optional<float>, 6> sourceWavetablePositions {};
     std::array<std::optional<float>, 6> sourceWavetableSymmetries {};
+    std::array<LiveEffectMixValue, 12> effectMixes {};
     std::uint64_t voiceSerial { 0 };
 };
 

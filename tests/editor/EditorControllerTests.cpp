@@ -1190,3 +1190,92 @@ TEST_CASE("The 30 Hz feedback timer moves only the live destination markers")
     controller.detach();
     std::filesystem::remove(path);
 }
+
+TEST_CASE("The effects page uses the existing dial marker for a current shared mix")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    RecordingEngine engine;
+    editor::EditorController controller(engine, {});
+    const auto effect = solstice::preset::planEffectType(
+        *controller.session().document(), 1, solstice::preset::EffectType::BigReverb);
+    REQUIRE(effect.valid());
+    const auto changed = solstice::preset::apply(
+        *controller.session().document(), effect.plan);
+    REQUIRE(changed.valid());
+    auto bytes = *changed.document->bytes();
+    const auto matrix = bytes.find("</MODMATRIX>");
+    REQUIRE(matrix != std::string::npos);
+    bytes.insert(matrix,
+        "    <CONNECTION source=\"Macro:0\" dest=\"Effect 1:57\" weight=\"0.5\">\r\n"
+        "      <CURVE_STATE>\r\n"
+        "        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\r\n"
+        "        <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>\r\n"
+        "      </CURVE_STATE>\r\n"
+        "    </CONNECTION>\r\n");
+    const auto path = writePreset("effect-mix-route.equatorpreset", bytes);
+    REQUIRE(controller.session().open(path).ok);
+    controller.documentReplaced();
+    engine.commits.clear();
+
+    editor::EditorView view;
+    controller.attach(view);
+    controller.showPage(ui::EditorTab::Effects);
+    ui::Knob* mix = nullptr;
+    for (int index = 0; index < ui::tokens::canvas::effects::settingCount; ++index)
+    {
+        auto& knob = view.effects().settingKnob(index);
+        if (knob.model().id == "Effect 1 Big Reverb Dry / Wet")
+            mix = &knob;
+    }
+    REQUIRE(mix != nullptr);
+    REQUIRE(mix->isVisible());
+    REQUIRE(mix->model().modulation.has_value());
+    const auto base = (mix->model().value - mix->model().minimum)
+        / (mix->model().maximum - mix->model().minimum);
+    const auto staticMinimum = mix->model().modulation->minimum;
+    const auto staticMaximum = mix->model().modulation->maximum;
+
+    auto& destination = engine.feedbackValue.destination;
+    destination.current = solstice::synth::LiveDestinationStamp { 4, 0 };
+    destination.snapshot.stamp = { 4, 0 };
+    destination.snapshot.value.effectMixes[0].type =
+        static_cast<std::uint8_t>(solstice::preset::EffectType::BigReverb);
+    destination.snapshot.value.effectMixes[0].mix = 0.8F;
+    engine.destinationAdvances = true;
+    pumpMessages();
+    REQUIRE(mix->modulationCurrent().has_value());
+    CHECK(*mix->modulationCurrent() == doctest::Approx(0.8 - base).epsilon(0.0001));
+    CHECK(mix->model().value == doctest::Approx(base));
+    CHECK(mix->model().modulation->minimum == staticMinimum);
+    CHECK(mix->model().modulation->maximum == staticMaximum);
+    CHECK(engine.commits.empty());
+
+    destination.snapshot.value.effectMixes[0].type =
+        static_cast<std::uint8_t>(solstice::preset::EffectType::RoomReverb);
+    pumpMessages();
+    CHECK_FALSE(mix->modulationCurrent().has_value());
+
+    destination.snapshot.value.effectMixes[0].type =
+        static_cast<std::uint8_t>(solstice::preset::EffectType::BigReverb);
+    pumpMessages();
+    REQUIRE(mix->modulationCurrent().has_value());
+    destination.current = solstice::synth::LiveDestinationStamp { 4, 1 };
+    pumpMessages();
+    CHECK_FALSE(mix->modulationCurrent().has_value());
+
+    destination.current = solstice::synth::LiveDestinationStamp { 4, 0 };
+    pumpMessages();
+    REQUIRE(mix->modulationCurrent().has_value());
+    destination.snapshot.value.effectMixes[0].mix.reset();
+    pumpMessages();
+    CHECK_FALSE(mix->modulationCurrent().has_value());
+
+    destination.current.reset();
+    destination.snapshot.value.effectMixes[0].mix = 0.8F;
+    pumpMessages();
+    CHECK_FALSE(mix->modulationCurrent().has_value());
+    CHECK(engine.commits.empty());
+
+    controller.detach();
+    std::filesystem::remove(path);
+}

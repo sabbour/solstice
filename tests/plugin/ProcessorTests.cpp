@@ -1200,11 +1200,15 @@ TEST_CASE("plugin publishes the routed destination values of the adopted preset 
     edit (solstice::preset::planParamValue (*document, "Filter 1 Enabled", "1"));
     edit (solstice::preset::planParamValue (*document, "Filter 2 Enabled", "1"));
     edit (solstice::preset::planParamValue (*document, "Source 1 Filter Enabled", "1"));
+    edit (solstice::preset::planEffectType (
+        *document, 1, solstice::preset::EffectType::BigReverb));
     edit (solstice::preset::planModMatrixAdd (*document, "Strike 1:0", "Filter 1:0"));
     edit (solstice::preset::planModMatrixAdd (*document, "Strike 1:0", "Filter 2:0"));
     edit (solstice::preset::planModMatrixAdd (*document, "Strike 1:0", "Source 1 Filter:0"));
     edit (solstice::preset::planModMatrixAdd (*document, "Strike 1:0", "Source 1:0"));
     edit (solstice::preset::planModMatrixAdd (*document, "Strike 1:0", "Source 1:3"));
+    edit (solstice::preset::planModMatrixAdd (
+        *document, "Strike 1:0", "Effect 1:57"));
     auto routed = std::string (*document->bytes());
     std::string routes;
     for (const auto* destination : {
@@ -1250,6 +1254,9 @@ TEST_CASE("plugin publishes the routed destination values of the adopted preset 
     REQUIRE(snapshot.value.sourcePans[0].has_value());
     CHECK_FALSE(snapshot.value.sourceWavetablePositions[0].has_value());
     CHECK_FALSE(snapshot.value.sourceWavetableSymmetries[0].has_value());
+    CHECK(snapshot.value.effectMixes[0].type
+          == static_cast<std::uint8_t>(solstice::preset::EffectType::BigReverb));
+    CHECK(snapshot.value.effectMixes[0].mix.has_value());
     CHECK(snapshot.value.voiceSerial != 0);
     const auto sequence = snapshot.sequence;
     snapshot = play (false);
@@ -1267,6 +1274,9 @@ TEST_CASE("plugin publishes the routed destination values of the adopted preset 
     CHECK(snapshot.value.sourcePans[0].has_value());
     CHECK_FALSE(snapshot.value.sourceWavetablePositions[0].has_value());
     CHECK_FALSE(snapshot.value.sourceWavetableSymmetries[0].has_value());
+    CHECK(snapshot.value.effectMixes[0].type
+          == static_cast<std::uint8_t>(solstice::preset::EffectType::BigReverb));
+    CHECK(snapshot.value.effectMixes[0].mix.has_value());
 
     // While the next candidate compiles, the old sound plays and its value has an old stamp.
     std::mutex gateMutex;
@@ -1308,6 +1318,8 @@ TEST_CASE("plugin publishes the routed destination values of the adopted preset 
     CHECK_FALSE(snapshot.value.sourcePans[0].has_value());
     CHECK_FALSE(snapshot.value.sourceWavetablePositions[0].has_value());
     CHECK_FALSE(snapshot.value.sourceWavetableSymmetries[0].has_value());
+    CHECK(snapshot.value.effectMixes[0].type == 0);
+    CHECK_FALSE(snapshot.value.effectMixes[0].mix.has_value());
 
     // A rejected compile keeps the old sound, so its value never gets the new stamp.
     edit (solstice::preset::planModMatrixAdd (*document, "Multi-mod 1:0", "Multi-mod 1:0"));
