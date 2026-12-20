@@ -12,6 +12,7 @@ add_library(solstice_app STATIC
     PrismController.cpp
     PrismJobRunner.cpp
     PrismLocalImport.cpp
+    PrismMatch.cpp
     PrismModelCache.cpp
     PrismNoteAnalysis.cpp
     PrismSeparationInput.cpp
