@@ -76,6 +76,10 @@ ControlValues documentControlValues(const solstice::preset::PresetDocument& docu
         if (index >= 1 && index <= 3)
             for (const auto* spec : sourceTypeControls(source, typeNames[index]))
                 add(*spec);
+        for (const auto* suffix : {"Wavetable Position", "Wavetable Symmetry"})
+            if (const auto* spec = findSourceControl(
+                    "Source " + std::to_string(source) + " " + suffix))
+                add(*spec);
     }
 
     return values;

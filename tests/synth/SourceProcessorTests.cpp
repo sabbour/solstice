@@ -6192,6 +6192,179 @@ TEST_CASE("source Level and Pan publish their resolved envelope and macro positi
     }
 }
 
+TEST_CASE("source Wavetable Position and Symmetry publish applied envelope and macro positions without allocations")
+{
+    const GeneratedAssets assets;
+    std::vector<std::pair<std::string, std::string>> settings {
+        {"Envelope 2 Level", "1"}, {"Envelope 2 Attack", "0.04"},
+        {"Envelope 2 Decay", "0.02"}, {"Envelope 2 Sustain", "0.6"},
+        {"Envelope 2 Release", "0.05"}, {"Amp Envelope Level", "1"},
+        {"Amp Envelope Attack", "0.04"}, {"Amp Envelope Decay", "0.02"},
+        {"Amp Envelope Sustain", "0.6"}, {"Amp Envelope Release", "0.2"},
+        {"Source 1 Wavetable Position", "0.3"},
+        {"Source 1 Wavetable Symmetry", "0"},
+        {"Source 1 Wavetable Morph", "1"}};
+    std::string routes;
+    auto document = graphDocument(0x3FU, "1", "1", "0");
+    for (std::size_t source = 0; source < 6; ++source)
+    {
+        const auto prefix = "Source " + std::to_string(source + 1);
+        settings.emplace_back(prefix + " Wavetable Position", "0.3");
+        settings.emplace_back(prefix + " Wavetable Symmetry", "0");
+        settings.emplace_back(prefix + " Wavetable Morph", "1");
+        routes += connection("Envelope 2:0", prefix + ":4", "0.5")
+            + connection("Macro:0", prefix + ":4", "-0.2")
+            + connection("Amp Envelope:0", prefix + ":6", "0.5")
+            + connection("Macro:0", prefix + ":6", "-0.2");
+    }
+    for (std::size_t source = 2; source <= 6; ++source)
+    {
+        const auto type = preset::planSourceType(
+            *document, source, preset::SourceType::Wavetable);
+        REQUIRE(type.valid());
+        const auto typed = preset::apply(*document, type.plan);
+        REQUIRE(typed.valid());
+        document = typed.document;
+        const auto choice = preset::planWavetableChoice(
+            *document, source, "graph-wt", "Generated");
+        REQUIRE(choice.valid());
+        const auto changed = preset::apply(*document, choice.plan);
+        REQUIRE(changed.valid());
+        document = changed.document;
+    }
+    for (const auto& [id, value] : settings)
+    {
+        const auto plan = preset::planParamValue(*document, id, value);
+        REQUIRE_MESSAGE(plan.valid(), id);
+        const auto edited = preset::apply(*document, plan.plan);
+        REQUIRE(edited.valid());
+        document = edited.document;
+    }
+    auto bytes = *document->bytes();
+    bytes.insert(bytes.find("</MODMATRIX>"), routes);
+    const auto parsed = preset::parse(std::move(bytes));
+    REQUIRE(parsed.valid());
+    const auto compiled = compileRuntimePreset(*parsed.document, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage(*parsed.document));
+
+    constexpr MidiEvent note {MidiEvent::Type::NoteOn, 0, 60, 100, 2};
+    constexpr MidiEvent off {MidiEvent::Type::NoteOff, 0, 60, 0, 2};
+    PerformanceSnapshot performance;
+    performance.macro1 = 0.5F;
+    PresetProcessor processor(*compiled.preset, 48000.0);
+    PresetProcessor reference(*compiled.preset, 48000.0);
+    std::array<std::optional<float>, 6> heldPositions {}, heldSymmetries {};
+    std::array<std::optional<float>, 6> releasedPositions {}, releasedSymmetries {};
+    for (std::size_t block = 0; block < 26; ++block)
+    {
+        const MidiEvent* event = block == 0 ? &note : block == 20 ? &off : nullptr;
+        StereoBlock output, untapped;
+        allocationCount = 0;
+        countAllocations = true;
+        processor.processBlock(output, event, event != nullptr ? 1 : 0,
+                               StereoBlock::frames, performance);
+        const auto destination = processor.liveDestination();
+        countAllocations = false;
+        CHECK(allocationCount == 0);
+        reference.processBlock(untapped, event, event != nullptr ? 1 : 0,
+                                StereoBlock::frames, performance);
+        CHECK(output.left == untapped.left);
+        CHECK(output.right == untapped.right);
+        CHECK(destination.voiceSerial != 0);
+        CHECK(processor.liveSourceWavetablePositionReadsForTesting() == (block + 1) * 6);
+        CHECK(processor.liveSourceWavetableSymmetryReadsForTesting() == (block + 1) * 6);
+        for (std::size_t source = 0; source < 6; ++source)
+        {
+            CAPTURE(source);
+            CAPTURE(block);
+            REQUIRE(destination.sourceWavetablePositions[source].has_value());
+            REQUIRE(destination.sourceWavetableSymmetries[source].has_value());
+            if (block == 19)
+            {
+                heldPositions[source] = destination.sourceWavetablePositions[source];
+                heldSymmetries[source] = destination.sourceWavetableSymmetries[source];
+            }
+            if (block == 23)
+            {
+                releasedPositions[source] = destination.sourceWavetablePositions[source];
+                releasedSymmetries[source] = destination.sourceWavetableSymmetries[source];
+            }
+        }
+    }
+    for (std::size_t source = 0; source < 6; ++source)
+    {
+        CAPTURE(source);
+        REQUIRE(heldPositions[source].has_value());
+        REQUIRE(heldSymmetries[source].has_value());
+        REQUIRE(releasedPositions[source].has_value());
+        REQUIRE(releasedSymmetries[source].has_value());
+        CHECK(*heldPositions[source] == doctest::Approx(0.5).epsilon(0.002));
+        CHECK(*heldSymmetries[source] == doctest::Approx(0.6).epsilon(0.002));
+        CHECK(*releasedPositions[source] < *heldPositions[source]);
+        CHECK(*releasedSymmetries[source] < *heldSymmetries[source]);
+    }
+
+    processor.reset();
+    CHECK(processor.liveSourceWavetablePositionReadsForTesting() == 0);
+    CHECK(processor.liveSourceWavetableSymmetryReadsForTesting() == 0);
+    for (std::size_t source = 0; source < 6; ++source)
+    {
+        CHECK_FALSE(processor.liveDestination().sourceWavetablePositions[source].has_value());
+        CHECK_FALSE(processor.liveDestination().sourceWavetableSymmetries[source].has_value());
+    }
+}
+
+TEST_CASE("source Wavetable feedback skips disabled unrouted and unavailable controls")
+{
+    const GeneratedAssets assets;
+    const auto base = graphDocument(0x01U, "1", "1", "0", {
+        {"Source 1 Wavetable Position", "0.3"},
+        {"Source 1 Wavetable Symmetry", "0"},
+        {"Source 1 Wavetable Morph", "1"}});
+    const auto routes =
+        connection("Strike 1:0", "Source 1:4", "0.5")
+        + connection("Strike 1:0", "Source 1:6", "0.5");
+    constexpr MidiEvent note {MidiEvent::Type::NoteOn, 0, 60, 100, 2};
+    const auto check = [&] (
+        const preset::PresetDocument& document, const std::string& added,
+        const std::size_t reads)
+    {
+        auto bytes = *document.bytes();
+        if (!added.empty())
+            bytes.insert(bytes.find("</MODMATRIX>"), added);
+        const auto parsed = preset::parse(std::move(bytes));
+        REQUIRE(parsed.valid());
+        const auto compiled = compileRuntimePreset(*parsed.document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage(*parsed.document));
+        PresetProcessor processor(*compiled.preset, 48000.0);
+        StereoBlock output;
+        processor.processBlock(output, &note, 1);
+        CHECK(processor.liveSourceWavetablePositionReadsForTesting() == reads);
+        CHECK(processor.liveSourceWavetableSymmetryReadsForTesting() == reads);
+        CHECK(processor.liveDestination().sourceWavetablePositions[0].has_value()
+              == (reads != 0));
+        CHECK(processor.liveDestination().sourceWavetableSymmetries[0].has_value()
+              == (reads != 0));
+    };
+
+    check(*base, routes, 1);
+    check(*base, "", 0);
+
+    const auto disabledPlan = preset::planParamValue(
+        *base, "Source 1 Enabled", "0");
+    REQUIRE(disabledPlan.valid());
+    const auto disabled = preset::apply(*base, disabledPlan.plan);
+    REQUIRE(disabled.valid());
+    check(*disabled.document, routes, 0);
+
+    const auto noisePlan = preset::planSourceType(
+        *base, 1, preset::SourceType::Noise);
+    REQUIRE(noisePlan.valid());
+    const auto noise = preset::apply(*base, noisePlan.plan);
+    REQUIRE(noise.valid());
+    check(*noise.document, routes, 0);
+}
+
 TEST_CASE("source destination values follow the newest rendered voice")
 {
     const GeneratedAssets assets;
@@ -6214,7 +6387,9 @@ TEST_CASE("source destination values follow the newest rendered voice")
         + connection ("Strike 1:0", "Source 1 Filter:1", "0.5")
         + connection ("Strike 1:0", "Source 1 Filter:2", "0.5")
         + connection ("Strike 1:0", "Source 1:0", "0.5")
-        + connection ("Strike 1:0", "Source 1:3", "0.5"));
+        + connection ("Strike 1:0", "Source 1:3", "0.5")
+        + connection ("Strike 1:0", "Source 1:4", "0.5")
+        + connection ("Strike 1:0", "Source 1:6", "0.5"));
     const auto parsed = preset::parse (std::move (bytes));
     REQUIRE(parsed.valid());
     const auto compiled = compileRuntimePreset (*parsed.document, assets);
@@ -6234,13 +6409,14 @@ TEST_CASE("source destination values follow the newest rendered voice")
     };
     const auto values = [] (const solstice::synth::LiveDestinationValue& destination)
     {
-        return std::array<std::optional<float>, 11> {
+        return std::array<std::optional<float>, 13> {
             destination.filter1Cutoff, destination.filter2Cutoff,
             destination.filter1Resonance, destination.filter2Resonance,
             destination.filter1Drive, destination.filter2Drive,
             destination.sourceFilterCutoffs[0], destination.sourceFilterResonances[0],
             destination.sourceFilterDrives[0], destination.sourceLevels[0],
-            destination.sourcePans[0]};
+            destination.sourcePans[0], destination.sourceWavetablePositions[0],
+            destination.sourceWavetableSymmetries[0]};
     };
     const auto alone = [&] (const MidiEvent& event)
     {
@@ -6273,6 +6449,8 @@ TEST_CASE("source destination values follow the newest rendered voice")
     CHECK(processor.liveSourceDriveReadsForTesting() == 1);
     CHECK(processor.liveSourceLevelReadsForTesting() == 1);
     CHECK(processor.liveSourcePanReadsForTesting() == 1);
+    CHECK(processor.liveSourceWavetablePositionReadsForTesting() == 1);
+    CHECK(processor.liveSourceWavetableSymmetryReadsForTesting() == 1);
     process (processor, output, &second, 1);
     const auto secondSerial = processor.liveDestination().voiceSerial;
     CHECK(secondSerial > firstSerial);
@@ -6282,6 +6460,8 @@ TEST_CASE("source destination values follow the newest rendered voice")
     CHECK(processor.liveSourceDriveReadsForTesting() == 2);
     CHECK(processor.liveSourceLevelReadsForTesting() == 2);
     CHECK(processor.liveSourcePanReadsForTesting() == 2);
+    CHECK(processor.liveSourceWavetablePositionReadsForTesting() == 2);
+    CHECK(processor.liveSourceWavetableSymmetryReadsForTesting() == 2);
 
     // The second note keeps the value through its release. Then the value returns to the first note.
     process (processor, output, &secondOff, 1);
@@ -6311,6 +6491,8 @@ TEST_CASE("source destination values follow the newest rendered voice")
     CHECK(processor.liveSourceDriveReadsForTesting() == 0);
     CHECK(processor.liveSourceLevelReadsForTesting() == 0);
     CHECK(processor.liveSourcePanReadsForTesting() == 0);
+    CHECK(processor.liveSourceWavetablePositionReadsForTesting() == 0);
+    CHECK(processor.liveSourceWavetableSymmetryReadsForTesting() == 0);
     for (const auto value : values(processor.liveDestination()))
         CHECK_FALSE(value.has_value());
 }

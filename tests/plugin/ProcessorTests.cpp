@@ -1179,7 +1179,7 @@ TEST_CASE("plugin maps Master to the shared processor output")
     CHECK(output.getMagnitude (0, 256) == 0.0F);
 }
 
-TEST_CASE("plugin publishes the routed cutoff values of the adopted preset for the editor")
+TEST_CASE("plugin publishes the routed destination values of the adopted preset for the editor")
 {
     Processor processor;
     processor.prepareToPlay (48000.0, 512);
@@ -1209,7 +1209,8 @@ TEST_CASE("plugin publishes the routed cutoff values of the adopted preset for t
     std::string routes;
     for (const auto* destination : {
              "Filter 1:1", "Filter 1:2", "Filter 2:1", "Filter 2:2",
-             "Source 1 Filter:1", "Source 1 Filter:2"})
+             "Source 1 Filter:1", "Source 1 Filter:2",
+             "Source 1:4", "Source 1:6"})
         routes += "    <CONNECTION source=\"Strike 1:0\" dest=\"" + std::string(destination)
             + "\" weight=\"0.5\">\r\n"
               "      <CURVE_STATE>\r\n"
@@ -1247,6 +1248,8 @@ TEST_CASE("plugin publishes the routed cutoff values of the adopted preset for t
     REQUIRE(snapshot.value.sourceFilterDrives[0].has_value());
     REQUIRE(snapshot.value.sourceLevels[0].has_value());
     REQUIRE(snapshot.value.sourcePans[0].has_value());
+    CHECK_FALSE(snapshot.value.sourceWavetablePositions[0].has_value());
+    CHECK_FALSE(snapshot.value.sourceWavetableSymmetries[0].has_value());
     CHECK(snapshot.value.voiceSerial != 0);
     const auto sequence = snapshot.sequence;
     snapshot = play (false);
@@ -1262,6 +1265,8 @@ TEST_CASE("plugin publishes the routed cutoff values of the adopted preset for t
     CHECK(snapshot.value.sourceFilterDrives[0].has_value());
     CHECK(snapshot.value.sourceLevels[0].has_value());
     CHECK(snapshot.value.sourcePans[0].has_value());
+    CHECK_FALSE(snapshot.value.sourceWavetablePositions[0].has_value());
+    CHECK_FALSE(snapshot.value.sourceWavetableSymmetries[0].has_value());
 
     // While the next candidate compiles, the old sound plays and its value has an old stamp.
     std::mutex gateMutex;
@@ -1301,6 +1306,8 @@ TEST_CASE("plugin publishes the routed cutoff values of the adopted preset for t
     CHECK_FALSE(snapshot.value.filter1Drive.has_value());
     CHECK_FALSE(snapshot.value.sourceLevels[0].has_value());
     CHECK_FALSE(snapshot.value.sourcePans[0].has_value());
+    CHECK_FALSE(snapshot.value.sourceWavetablePositions[0].has_value());
+    CHECK_FALSE(snapshot.value.sourceWavetableSymmetries[0].has_value());
 
     // A rejected compile keeps the old sound, so its value never gets the new stamp.
     edit (solstice::preset::planModMatrixAdd (*document, "Multi-mod 1:0", "Multi-mod 1:0"));

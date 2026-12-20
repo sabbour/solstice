@@ -4,7 +4,7 @@ Issue: [#470](https://github.com/sabbour/solstice/issues/470). Spec: [Live desti
 
 ## What this slice delivers
 
-Filter 1 and Filter 2 Cutoff, Resonance, and Drive show the native modulation value while a note plays and releases. Source 1 to Source 6 filter Cutoff, Resonance, and Drive show the same values when the filter displays and consumes the control. Source 1 to Source 6 Level and Pan use the same path. Each dial keeps its base tick and route range. The slice connects the existing markers to played values in the standalone and Solstice VST3 editors.
+Filter 1 and Filter 2 Cutoff, Resonance, and Drive show the native modulation value while a note plays and releases. Source 1 to Source 6 filter Cutoff, Resonance, and Drive show the same values when the filter displays and consumes the control. Source 1 to Source 6 Level, Pan, Wavetable Position, and Wavetable Symmetry use the same path. Each dial keeps its base tick and route range. The slice connects the existing markers to played values in the standalone and Solstice VST3 editors.
 
 ## Starting point
 
@@ -26,11 +26,13 @@ The filter keeps the normalized Resonance and Drive values after each consumer u
 
 The source processor keeps the normalized Level and raw Pan positions that its gain stage consumes for each voice. Level routes store an offset from the normalized Level base. The gain stage combines and limits that value before it converts the normalized position to linear gain. Pan routes store the raw value from -1 to 1 that the stereo pan gains consume. The feedback path converts Pan to dial coordinates once per block. It does not recover Level from the Amp Envelope, converted gain, stereo channel, or post-fader output.
 
+The wavetable renderer keeps Position in the dial range `0..1` after it combines the route offset with the base. It keeps Symmetry in the raw `-1..1` range used by the phase warp. The feedback path reads those applied values on the final rendered frame and converts Symmetry to dial coordinates once per block. It does not evaluate a route curve again. A non-Wavetable source, a disabled source, and a source that did not render the selected voice publish no Wavetable value.
+
 The tap does not evaluate curves again or change filter coefficients. Shared effects use their own `effectValue()` selection and release hold. A later effect marker must use the value that the shared effect receives.
 
 ## Publish one bounded value
 
-The processor owns one staged value that the audio thread can read through `PresetProcessorAdapter`. It replaces the staged value after every nonempty chunk, including a chunk that ends without a rendered voice. The fixed snapshot has Filter 1 and Filter 2 Cutoff, Resonance, and Drive. It also has Cutoff, Resonance, Drive, Level, and Pan for six sources. It includes the selected voice serial, an engine stamp, and a sequence. The processor reads each source destination only on the final rendered frame, only for an explicitly routed and active source, and only when that source rendered the selected voice on the frame. The supported destination identities are fixed, so the snapshot needs no strings or route array.
+The processor owns one staged value that the audio thread can read through `PresetProcessorAdapter`. It replaces the staged value after every nonempty chunk, including a chunk that ends without a rendered voice. The fixed snapshot has Filter 1 and Filter 2 Cutoff, Resonance, and Drive. It also has Cutoff, Resonance, Drive, Level, Pan, Wavetable Position, and Wavetable Symmetry for six sources. It includes the selected voice serial, an engine stamp, and a sequence. The processor reads each source destination only on the final rendered frame, only for an explicitly routed and active source, and only when that source rendered the selected voice on the frame. The Wavetable controls also require an available Wavetable source. The supported destination identities are fixed, so the snapshot needs no strings or route array.
 
 `LiveAudio` and `SolsticeAudioProcessor` each own one preallocated exchange. The audio thread publishes the result of the last chunk once per nonempty callback. The message thread copies the latest complete snapshot. The exchange keeps just the latest value and permits no partial read. The callback does not allocate, lock, parse, or call the UI.
 
@@ -75,6 +77,12 @@ The synth test routes Envelope 2 and Macro to both controls on all six sources. 
 Add Filter 1 and Filter 2 Resonance and Drive to the fixed snapshot. Add the same two source-filter controls for Source 1 to Source 6. The filter processor reports the normalized value passed to its displayed consumer. A source value stays empty when the route was not compiled, the source did not render the selected voice, the filter is off, or the current filter type hides that control.
 
 The synth test routes Envelope 2 to all 16 controls. It checks the applied coordinates through release, sample equality, disabled and unrouted states, one read per active routed source, and zero allocation. The two-voice test checks these controls with the newest held or released voice. The editor test routes all 16 controls and moves only the existing markers. The plug-in test proves the shared controls and the Source 1 equivalents through its real render path.
+
+### Slice E: source Wavetable Position and Symmetry
+
+Add Wavetable Position and Symmetry for Source 1 to Source 6 to the same fixed snapshot. The existing controls read the exact Position and phase-warp Symmetry values that the selected voice last used. Convert only Symmetry from the raw range to dial coordinates.
+
+The synth test routes an envelope and Macro to all 12 controls. It checks the applied coordinates through release, the newest rendered voice, reset, sample equality, and zero allocation. It proves one read per available routed source and no read for disabled, unrouted, or non-Wavetable sources. The editor test moves the existing `WT Pos` and `Symmetry` knobs without changing their base values, route ranges, preset bytes, or hosted behavior. The native and plug-in integration tests prove the Source 1 path.
 
 ## Not in this slice
 

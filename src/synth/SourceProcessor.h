@@ -462,6 +462,14 @@ private:
     [[nodiscard]] std::optional<float> presetPanPosition (
         std::size_t voice) const noexcept;
 
+    // Audio thread. Returns the Wavetable Position and Symmetry dial positions
+    // last applied by one Wavetable voice. A hidden or inactive control gives
+    // no value. It cannot fail or allocate.
+    [[nodiscard]] std::optional<float> presetWavetablePosition (
+        std::size_t voice) const noexcept;
+    [[nodiscard]] std::optional<float> presetWavetableSymmetry (
+        std::size_t voice) const noexcept;
+
     // Audio thread. Fills the fixed voice slots from the current note-owned modulation values.
     // Preset sources keep the same note slots even when a sample ends or has no region.
     // The result owns its values. This call cannot allocate or fail.

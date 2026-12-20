@@ -12,6 +12,8 @@ namespace solstice::ui
 namespace
 {
 constexpr std::array<std::string_view, 3> sourceTypes { "Noise", "Sampler", "Granular" };
+constexpr std::array<std::string_view, 2> liveWavetableSuffixes {
+    "Wavetable Position", "Wavetable Symmetry" };
 
 // The parts of "Source N <Type> <name>": the source number and the text after "Source N ".
 struct SourceField
@@ -34,6 +36,19 @@ std::optional<SourceField> sourceField(std::string_view id)
         if (suffix.size() > type.size() + 1 && suffix.substr(0, type.size()) == type && suffix[type.size()] == ' ')
             return SourceField { digit - '0', suffix, type };
     return std::nullopt;
+}
+
+bool liveWavetableField(std::string_view id) noexcept
+{
+    constexpr std::string_view prefix { "Source " };
+    if (id.size() < prefix.size() + 3 || id.substr(0, prefix.size()) != prefix
+        || id[prefix.size()] < '1' || id[prefix.size()] > '6'
+        || id[prefix.size() + 1] != ' ')
+        return false;
+    const auto suffix = id.substr(prefix.size() + 2);
+    return std::find(
+        liveWavetableSuffixes.begin(), liveWavetableSuffixes.end(), suffix)
+        != liveWavetableSuffixes.end();
 }
 
 std::string sourceId(int source, std::string_view suffix)
@@ -72,6 +87,8 @@ const Table& table()
             if (const auto field = sourceField(spec.schemaId))
                 if (std::find(result.suffixes.begin(), result.suffixes.end(), field->suffix) == result.suffixes.end())
                     result.suffixes.push_back(field->suffix);
+        for (const auto suffix : liveWavetableSuffixes)
+            result.suffixes.push_back(suffix);
 
         for (const auto suffix : result.suffixes)
         {
@@ -100,9 +117,13 @@ const Table& table()
                 copy.spec.section = copy.section;
                 if (copy.spec.placement == ControlPlacement::Hidden)
                     copy.spec.placement = ControlPlacement::Primary;
+                const auto liveFeedback = std::find(
+                    liveWavetableSuffixes.begin(), liveWavetableSuffixes.end(), suffix)
+                    != liveWavetableSuffixes.end();
                 const auto noChoices = copy.spec.displayTransform.formula == DisplayFormula::Choice
                     && copy.spec.choices.empty();
-                copy.spec.editability = noChoices ? Editability::ReadOnly : Editability::Editable;
+                copy.spec.editability = liveFeedback || noChoices
+                    ? Editability::ReadOnly : Editability::Editable;
                 copy.spec.evidence.clear();
                 // A dependency on a field of the copied source moves to the same field of Source N.
                 const auto ownPrefix = "Source " + std::to_string(representativeSource) + " ";
@@ -122,7 +143,7 @@ const Table& table()
 
 const ControlSpec* findSourceControl(std::string_view schemaId)
 {
-    if (sourceField(schemaId))
+    if (sourceField(schemaId) || liveWavetableField(schemaId))
     {
         const auto& specs = table().specs;
         if (const auto found = specs.find(schemaId); found != specs.end())
