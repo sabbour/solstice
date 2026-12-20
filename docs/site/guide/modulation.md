@@ -34,7 +34,9 @@ The envelope mode changes the sequence. `ADR` goes straight from decay to releas
 
 ## LFO speed, phase, and sample and hold
 
-A low-frequency oscillator (LFO) repeats a control waveform. With `SYNC` off, `Freq` sets cycles per second. With `SYNC` on, the cycle follows a beat division, so the speed changes with tempo. Phase is the position within the cycle. With `TRIGGER` on, each note restarts the LFO cycle. With `TRIGGER` off, a new note reads the phase of the running cycle.
+A low-frequency oscillator (LFO) repeats a control waveform. With `SYNC` off, `Freq` shows and edits the rate in Hz. With `SYNC` on, `Freq` selects a beat division from 1/128 to 2 beats. One arrow press moves to the next or previous division. Turning `SYNC` on or off keeps the stored `Freq` value.
+
+Phase is the position within the cycle. With `TRIGGER` on, each note restarts the LFO cycle. With `TRIGGER` off, a new note reads the phase of the running cycle.
 
 `Sine` and `Triangle` move up and down continuously. A sine changes direction smoothly. A triangle uses straight ramps. A rising or falling sawtooth ramps in one direction and returns abruptly. `Square` switches between two levels.
 
