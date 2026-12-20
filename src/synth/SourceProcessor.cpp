@@ -485,8 +485,7 @@ public:
 
     using VoiceFilters = std::array<std::optional<FilterProcessor>, voiceCount>;
 
-    Impl() : routeCache (std::make_unique<RouteCache>()),
-             warpTables (std::make_unique<WarpTables>())
+    Impl() : routeCache (std::make_unique<RouteCache>())
     {
         channelSlide.fill (detail::defaultMpeSlide);
         channelGlide = {};
@@ -640,9 +639,6 @@ public:
             config.mpe.glidePitchWeight = 0.0F;
         if (! std::isfinite (config.mpe.strikeAmpEnvelopeWeight))
             config.mpe.strikeAmpEnvelopeWeight = 0.0F;
-        if (config.source == SourceType::WavetableAsset)
-            for (std::size_t voice = 0; voice < voices.size(); ++voice)
-                prepareWarp (voice, config.wavetableSymmetry);
         prepareWavetable (config.source == SourceType::WavetableAsset ? config.wavetable : nullptr);
         updatePreparedState (true);
     }
@@ -1187,13 +1183,9 @@ private:
             return;
         cycleLength = table->cycleLength;
         movingUnison = false;
-        movingSymmetry = false;
         for (std::size_t i = 0; i < config.noteModulationRouteCount; ++i)
         {
             const auto& route = config.noteModulationRoutes[i];
-            if (route.target == config.noteModulationTarget
-                && route.destination == RuntimeModulationDestination::WavetableSymmetry)
-                movingSymmetry = true;
             if (route.target == config.noteModulationTarget
                 && route.destination >= RuntimeModulationDestination::WavetableSymmetry
                 && route.destination <= RuntimeModulationDestination::WavetableStereoSpread)
@@ -2977,7 +2969,7 @@ private:
                             : baseWidth + (1.0F - baseWidth)
                                 * (warped - width) / (1.0F - width);
                 }
-                warped = warp (static_cast<std::size_t> (&voice - voices.data()), voice.symmetry, warped);
+                warped = warp (voice.symmetry, warped);
                 const auto read = wavetableBands.empty() ? WavetableRead {} : voice.wavetableReads[index];
                 const auto sampleAt = [&] (const float* cycle)
                 {
@@ -3005,43 +2997,16 @@ private:
         return output;
     }
 
-    void prepareWarp (std::size_t voice, float symmetry) noexcept
-    {
-        if (warpValid[voice] && warpSymmetries[voice] == symmetry)
-            return;
-        warpValid[voice] = true;
-        warpSymmetries[voice] = symmetry;
-        if (symmetry == 0.0F)
-            return;
-        const auto power = 1.0 + (symmetry < 0.0F ? 4.0F : 6.0F) * std::abs (symmetry);
-        auto& table = (*warpTables)[voice];
-        for (std::size_t index = 0; index < table.size(); ++index)
-        {
-            const auto phase = static_cast<double> (index) / static_cast<double> (table.size() - 1);
-            table[index] = symmetry < 0.0F ? std::pow (phase, power)
-                : 1.0 - std::pow (1.0 - phase, power);
-        }
-    }
-
-    double warp (std::size_t voice, float symmetry, double phase) noexcept
+    double warp (float symmetry, double phase) const noexcept
     {
         if (symmetry == 0.0F)
             return phase;
-        // A live symmetry route changes each sample, so it must not rebuild a table each time.
-        if (movingSymmetry)
-        {
-            const auto power = 1.0 + (symmetry < 0.0F ? 4.0F : 6.0F) * std::abs (symmetry);
-            return symmetry < 0.0F ? std::pow (phase, power)
-                : 1.0 - std::pow (1.0 - phase, power);
-        }
-        prepareWarp (voice, symmetry);
-        const auto& table = (*warpTables)[voice];
-        const auto position = std::clamp (phase, 0.0, 1.0) * static_cast<double> (table.size() - 1);
-        const auto index = static_cast<std::size_t> (position);
-        if (index + 1 == table.size())
-            return table[index];
-        const auto fraction = position - static_cast<double> (index);
-        return table[index] + fraction * (table[index + 1] - table[index]);
+        const auto kneePhase = 0.5 + 0.3 * static_cast<double> (symmetry);
+        const auto kneeAddress = 0.5 - 0.3 * static_cast<double> (symmetry);
+        if (phase <= kneePhase)
+            return phase * kneeAddress / kneePhase;
+        return kneeAddress
+            + (phase - kneePhase) * (1.0 - kneeAddress) / (1.0 - kneePhase);
     }
 
     static std::unique_ptr<VoiceFilters> prepareFilters (const FilterConfig& config, double rate)
@@ -3202,10 +3167,6 @@ private:
     using RouteCache = std::array<std::array<RuntimeRouteCache::Entry,
         runtimeDestinationCount + 6>, voiceCount>;
     std::unique_ptr<RouteCache> routeCache;
-    using WarpTables = std::array<std::array<double, 2048>, voiceCount>;
-    std::unique_ptr<WarpTables> warpTables;
-    std::array<float, voiceCount> warpSymmetries {};
-    std::array<bool, voiceCount> warpValid {};
     std::uint64_t routeGeneration = 1;
     Voice* routeVoice = nullptr;
     void clearRouteCache() noexcept
@@ -3220,7 +3181,6 @@ private:
             ++routeGeneration;
     }
     bool movingUnison = false;
-    bool movingSymmetry = false;
     double grainRate = 0.0;
     double grainSpan = 0.0;
     float grainGain = 1.0F;

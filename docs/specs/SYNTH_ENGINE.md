@@ -118,7 +118,7 @@ Envelope 2 through 5 accept live Attack, Decay, Sustain, Release, Level, Pluck O
 
 Strike 1 and Envelope 2 can both move Filter 1 Cutoff (`Filter 1:0`), Wavetable Position (`Source N:4`), and Granular Grain Tilt (`Source N:18`). The engine applies the Strike expression curve before the route curve. It adds the weighted route values to the normalized base setting and limits the sum to 0 through 1. Cutoff then follows the logarithmic frequency scale. Each voice reads the current wavetable cycles or grain window without a change to other notes. If a preset omits Wavetable Position, the engine reads the older Oscillator Wavetable Position field.
 
-Filter 2 Cutoff combines the macro and note routes for each voice. Each note keeps its own Wavetable Symmetry, Unison, Detune and Stereo Spread. The engine adds the modulation to the stored Unison value before it rounds the result to an oscillator count. The oscillators start in phase and use equal-power pan. Detune moves adjacent playback oscillators by up to 85 cents. A change to the oscillator settings keeps the phase of each active oscillator.
+Filter 2 Cutoff combines the macro and note routes for each voice. Each note keeps its own Wavetable Symmetry, Unison, Detune and Stereo Spread. For cycle phase `x` and Symmetry `s`, Symmetry uses two lines through `(0, 0)`, `(0.5 + 0.3s, 0.5 - 0.3s)`, and `(1, 1)`. The engine adds the modulation to the stored Unison value before it rounds the result to an oscillator count. The oscillators start in phase and use equal-power pan. Detune moves adjacent playback oscillators by up to 85 cents. A change to the oscillator settings keeps the phase of each active oscillator.
 
 ### Route and Expression curves
 
