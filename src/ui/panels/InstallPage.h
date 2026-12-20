@@ -44,6 +44,7 @@ struct SoundpackWorkspace
     juce::String activePackId;      // empty means no active pack
     juce::String presetSearch;
     juce::String destination; // resolved Soundpacks root. The user cannot change it.
+    juce::String roliFolder;  // resolved ROLI folder in Public Documents
     CollisionPolicy policy { CollisionPolicy::BackUpAndReplace };
     std::vector<PatchBadge> patchBadges; // read-only ROLI Studio Player patch state
 };

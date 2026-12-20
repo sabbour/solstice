@@ -2,6 +2,7 @@
 
 #include "CoverImage.h"
 #include "DefaultCovers.h"
+#include "PresetFolder.h"
 
 #include "Preset.h"
 
@@ -38,6 +39,30 @@ std::string utf8(const juce::String& value)
 juce::String pathText(const path& value)
 {
     return juce::String(value.wstring().c_str());
+}
+
+// The ROLI folder is the parent of the Soundpacks root in Public Documents. Returns an empty string after File
+// Explorer opens it, or the error text. It makes only the missing ROLI folder and changes no file.
+std::string openRoliFolder(const path& folder, const editor::FolderOpener& open)
+{
+    if (folder.empty())
+        return "Windows did not report the Public Documents folder, so Solstice cannot find the ROLI folder.";
+    const auto name = folder.u8string();
+    std::error_code error;
+    const auto status = std::filesystem::status(folder, error);
+    if (status.type() == std::filesystem::file_type::not_found)
+    {
+        std::filesystem::create_directory(folder, error);
+        if (error)
+            return "Solstice cannot make the ROLI folder " + name + ". " + error.message();
+    }
+    else if (error)
+        return "Solstice cannot read the ROLI folder " + name + ". " + error.message();
+    else if (status.type() != std::filesystem::file_type::directory)
+        return "The ROLI path is not a folder: " + name + ".";
+
+    const auto opened = open ? open(folder) : editor::openFolderInExplorer(folder);
+    return opened.empty() ? std::string() : "File Explorer did not open the ROLI folder " + name + ". " + opened;
 }
 
 path pathFrom(const juce::String& value)
@@ -994,6 +1019,12 @@ void SoundpackController::handleTarget(const ui::InstallTargetEvent& event)
 {
     if (event.action == ui::InstallAction::OpenRoliSetup)
         return;
+    if (event.action == ui::InstallAction::OpenRoliFolder)
+    {
+        const auto roli = paths_.installRoot.empty() ? path() : paths_.installRoot.parent_path();
+        message(openRoliFolder(roli, options_.openFolder));
+        return;
+    }
     if (event.action == ui::InstallAction::SetPolicy)
     {
         if (findDraft(active_) == nullptr)
@@ -1551,6 +1582,7 @@ ui::InstallPageModel SoundpackController::pageModel() const
     model.target.installing = installing_;
     model.target.progress = progress_;
     model.target.patchBadges = patchBadges_;
+    model.target.roliFolder = paths_.installRoot.empty() ? juce::String() : pathText(paths_.installRoot.parent_path());
 
     const auto active = std::find_if(packs_.begin(), packs_.end(),
                                      [this](const auto& entry) { return entry.workspaceId == active_; });

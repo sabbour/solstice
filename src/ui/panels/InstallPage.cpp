@@ -142,6 +142,7 @@ SoundpackWorkspace soundpackWorkspaceFixture()
     workspace.packs[3].author.clear();
     workspace.activePackId = "starter";
     workspace.destination = "C:\\Users\\Public\\Documents\\ROLI\\Soundpacks";
+    workspace.roliFolder = "C:\\Users\\Public\\Documents\\ROLI";
     workspace.patchBadges = { { "Studio Player EXE 1.4.1 patched", StatusTone::Success },
                               { "VST3 1.4.1 patched", StatusTone::Success } };
     return workspace;
@@ -194,6 +195,7 @@ InstallPageModel makeInstallPageModel(const SoundpackWorkspace& workspace)
     model.target.validation = validate(workspace);
     model.target.selectedPackIds = checkedPackIds(model.library);
     model.target.patchBadges = workspace.patchBadges;
+    model.target.roliFolder = workspace.roliFolder;
     if (active != nullptr)
         model.target.preview = active->preview;
 

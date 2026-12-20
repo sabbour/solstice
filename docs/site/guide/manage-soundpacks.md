@@ -45,3 +45,15 @@ Select `INSTALL` in the top bar to open the Soundpack library. Solstice keeps ea
 3. Confirm the install. Each replacement of an installed pack needs its own approval.
 
 Solstice installs each pack to `%PUBLIC%\Documents\ROLI\Soundpacks`. It keeps a backup of each replaced pack in `ROLI\.solstice-soundpacks`. If Solstice stops during an install, the next start restores or completes each interrupted pack. Restart ROLI Studio Player to see the new packs.
+
+## Restore a ROLI backup
+
+Copy a ROLI backup into the ROLI folder in Public Documents. Equator2 and ROLI Studio Player read their content from this folder.
+
+1. Extract the backup.
+2. In `INSTALL`, find **ROLI FOLDER**. It shows the folder path, usually `C:\Users\Public\Documents\ROLI`.
+3. Select **Open ROLI folder**. File Explorer opens the folder. If the folder does not exist, Solstice makes the empty folder first.
+4. Copy the contents of the extracted backup into this folder. Keep the `Equator2` and `Soundpacks` folders.
+5. Restart Equator2 or ROLI Studio Player.
+
+Solstice does not copy or change the backup files. To open your personal presets, use **Open My presets folder** in the preset browser.

@@ -13,6 +13,7 @@ namespace
 constexpr int treeRowHeight { tokens::type::detail.lineHeight + tokens::space::xs };
 constexpr int treeIndent { tokens::space::lg };
 constexpr int groupTitleHeight { tokens::type::sectionTitle.lineHeight + tokens::space::sm };
+constexpr int roliStepLines { 3 };
 constexpr int progressRowHeight { tokens::type::itemTitle.lineHeight + tokens::space::xs + tokens::type::detail.lineHeight };
 
 int treeHeight(std::size_t nodes)
@@ -243,12 +244,20 @@ InstallTarget::InstallTarget()
     });
     install_.onClick = [this] { installSelected(); };
     roliSetup_.onClick = [this] { openRoliSetup(); };
+    openRoliFolder_.onClick = [this] { openRoliFolder(); };
+    roliPath_.setAccessibleName("ROLI folder");
+    roliSteps_.setMaximumLines(roliStepLines);
+    roliSteps_.setText("To restore a ROLI backup, copy the contents of the extracted backup into this folder. "
+                       "Keep the Equator2 and Soundpacks folders.");
 
     addAndMakeVisible(destination_);
     addAndMakeVisible(policy_);
     addAndMakeVisible(*tree_);
     addAndMakeVisible(install_);
     addAndMakeVisible(roliSetup_);
+    addAndMakeVisible(roliPath_);
+    addAndMakeVisible(roliSteps_);
+    addAndMakeVisible(openRoliFolder_);
     setModel({});
 }
 
@@ -353,6 +362,11 @@ void InstallTarget::setModel(InstallTargetModel model)
     install_.setComponentID(model_.id + ".install");
     roliSetup_.setComponentID(model_.id + ".roli-setup");
     attachHelp(roliSetup_, catalogHelp("install.target.setup"));
+    roliPath_.setComponentID(model_.id + ".roli-folder");
+    roliPath_.setText(model_.roliFolder.isNotEmpty() ? model_.roliFolder
+                                                     : juce::String("Windows did not report the Public Documents folder."));
+    openRoliFolder_.setComponentID(model_.id + ".open-roli-folder");
+    attachHelp(openRoliFolder_, catalogHelp("install.target.open-roli-folder"));
     // An enabled button shows what the install does with an existing pack. A disabled button shows the notice.
     attachHelp(install_, catalogHelp("install.target.install",
                                      readiness_.enabled ? std::optional { readiness_.text } : std::nullopt,
@@ -385,6 +399,12 @@ void InstallTarget::openRoliSetup()
 {
     if (callback_)
         callback_({ InstallAction::OpenRoliSetup, model_.policy, {} });
+}
+
+void InstallTarget::openRoliFolder()
+{
+    if (callback_)
+        callback_({ InstallAction::OpenRoliFolder, model_.policy, {} });
 }
 
 int InstallTarget::validationHeight() const
@@ -425,7 +445,9 @@ int InstallTarget::preferredHeight() const
                             + tokens::space::lg + groupTitleHeight + treeHeight(model_.preview.size())
                             + tokens::space::lg + progressHeight()
                             + tokens::size::controlHeight + tokens::space::xs + tokens::type::detail.lineHeight
-                            + badgeHeight() + tokens::space::lg + tokens::size::controlHeight);
+                            + badgeHeight() + tokens::space::lg + groupTitleHeight + tokens::type::detail.lineHeight
+                            + tokens::space::xs + tokens::type::detail.lineHeight * roliStepLines + tokens::space::sm
+                            + tokens::size::controlHeight);
 }
 
 void InstallTarget::paint(juce::Graphics& graphics)
@@ -448,6 +470,9 @@ void InstallTarget::paint(juce::Graphics& graphics)
     if (!model_.patchBadges.empty())
         drawText(graphics, "ROLI STUDIO PLAYER", badgeTitle_.withHeight(tokens::type::sectionTitle.lineHeight),
                  tokens::type::sectionTitle);
+
+    drawText(graphics, "ROLI FOLDER", roliTitle_.withHeight(tokens::type::sectionTitle.lineHeight),
+             tokens::type::sectionTitle);
 
     // An enabled button gets a secondary-ink note. A disabled button gets the caption ink, as its next step.
     drawText(graphics, readiness_.text, reasonText_, tokens::type::detail,
@@ -512,6 +537,16 @@ void InstallTarget::resized()
         }
     }
     content.removeFromTop(tokens::space::lg);
-    roliSetup_.setBounds(content.removeFromTop(tokens::size::controlHeight));
+    roliTitle_ = content.removeFromTop(groupTitleHeight);
+    roliPath_.setBounds(content.removeFromTop(tokens::type::detail.lineHeight));
+    content.removeFromTop(tokens::space::xs);
+    roliSteps_.setBounds(content.removeFromTop(tokens::type::detail.lineHeight * roliStepLines));
+    content.removeFromTop(tokens::space::sm);
+    // Both ROLI actions share one row, so the wide page keeps Install Selected and PRESETS with no scroll.
+    auto actions = content.removeFromTop(tokens::size::controlHeight);
+    const auto half = (actions.getWidth() - tokens::space::sm) / 2;
+    openRoliFolder_.setBounds(actions.removeFromLeft(half));
+    actions.removeFromLeft(tokens::space::sm);
+    roliSetup_.setBounds(actions);
 }
 } // namespace solstice::ui

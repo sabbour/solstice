@@ -240,6 +240,7 @@ struct InstallTargetModel
     bool installing { false };
     std::vector<PackProgressItem> progress; // one row for each pack of the current or last job, in job order
     std::vector<PatchBadge> patchBadges;    // the EXE and VST3 patch state. Empty shows no badge group.
+    juce::String roliFolder;                // ROLI folder in Public Documents. Empty means Windows did not report it.
 };
 
 /** Kind of action in an InstallTargetEvent. */
@@ -247,7 +248,8 @@ enum class InstallAction
 {
     SetPolicy,      // InstallTargetEvent::policy has the new policy for the active pack
     InstallSelected,// ask the owner to validate packIds and show the confirmation
-    OpenRoliSetup   // open the optional ROLI file and folder setup page
+    OpenRoliSetup,  // open the optional ROLI file and folder setup page
+    OpenRoliFolder  // open the ROLI folder in Public Documents in File Explorer
 };
 
 /** One action from InstallTarget. The owner uses its resolved root as the target. */

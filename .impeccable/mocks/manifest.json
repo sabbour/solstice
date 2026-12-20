@@ -289,7 +289,10 @@
         "validation",
         "Install Selected",
         "progress",
-        "patch badges"
+        "patch badges",
+        "ROLI folder",
+        "Open ROLI folder",
+        "ROLI Setup"
       ],
       "states": [
         "draft",
