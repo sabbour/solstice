@@ -434,6 +434,19 @@ The image puts the PRISM panel of four gallery renders side by side. The score l
 
 The image puts the PRISM panel of two gallery renders side by side. **Save As** is a secondary action button at the right of the score line. It opens the existing **SAVE AS** panel with the open preset name and " PRISM" after it. After a save, the caption reads like "Saved to My presets as Night Keys PRISM. The editor preset did not change." Differences from mock 33: one control, no A/B, **Stop**, or **Discard**, and the candidate stays out of the editor.
 
+<a id="prism-audition"></a>
+## PRISM panel: play the reference and the candidate
+
+![PRISM panel: play the reference and the candidate](48-prism-audition.png)
+
+- **Goal:** Let the user hear the selected stem and the candidate at the same level before a save, while live preview pauses.
+- **Issue:** #68
+- **Spec:** [PRISM.md](../../docs/specs/PRISM.md#delivery)
+- **Regions:** MATCH with **Play Reference**, **Play Candidate**, and **Stop** below the change line, and the caption
+- **States:** a better candidate with nothing playing, and the same result while the candidate plays
+
+The image puts the PRISM panel of two gallery renders side by side. The three compact action buttons sit on one row. The sound that plays has the primary style, and **Stop** is enabled only during playback. During playback, the caption reads like "Playing the candidate. Live sound is paused until it stops." Differences from mock 33: two buttons in place of the **Reference** and **Solstice** toggle, and no **Loop**, **Root**, **+3rd**, **+5th**, or **+Oct**.
+
 <a id="prism-clips"></a>
 ## PRISM panel: mark clips
 

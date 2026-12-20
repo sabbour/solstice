@@ -4,6 +4,7 @@
 #include "HostMidi.h"
 #include "LiveOutput.h"
 #include "LiveAudioEngine.h"
+#include "LivePreview.h"
 
 #include <cstdint>
 #include <array>
@@ -209,6 +210,22 @@ public:
 
     // Any thread. Returns the configured per-note bend range.
     [[nodiscard]] int pitchBendRange() const noexcept;
+
+    /**
+     * Message thread. Plays one prepared clip in place of the live output
+     * from startFrame. The live engine keeps processing, so held notes and
+     * MIDI stay with it, and the live sound comes back when the clip stops.
+     * Closed live audio, a clip rate that is not the device rate, an invalid
+     * clip, or a busy player returns an error and changes nothing.
+     */
+    [[nodiscard]] HostResult playPreview (
+        std::unique_ptr<const LivePreviewClip> clip, std::size_t startFrame = 0);
+
+    /** Message thread. Stops the preview clip at the next audio block. It cannot fail. */
+    void stopPreview() noexcept;
+
+    /** Message thread. Returns whether a preview clip plays and its next frame. */
+    [[nodiscard]] LivePreviewStatus previewStatus() noexcept;
 
 private:
     class Impl;

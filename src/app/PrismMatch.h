@@ -183,6 +183,8 @@ struct PrismFieldMatchResult {
     PrismAudioScore after;
     std::size_t renders = 0;
     std::shared_ptr<const preset::PresetDocument> candidateDocument;
+    /** The notes, rate, and length of each render of the match. A replay of the candidate uses it. */
+    PrismRenderRequest render;
 };
 
 /** The most candidate renders of one match, after the starting render. */

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PrismAudition.h"
 #include "PrismCache.h"
 #include "PrismJobRunner.h"
 #include "PrismLocalImport.h"
@@ -104,6 +105,14 @@ using PrismCandidateSaver = std::function<void(CandidateSaveAs)>;
  * stem are still those of the match when the user selects Save As and again
  * before the write. An old candidate is not saved, and the panel shows the
  * result as old. The editor preset and the candidate do not change.
+ *
+ * After an Improved match, the match job renders the candidate once more and
+ * sets it and the reference stem to the same level. Play Reference and Play
+ * Candidate send that audio to the audition output in place of the live
+ * output. Nothing plays until the user selects one. A switch between them
+ * keeps the playback position. Stop, a clip or stem change, a new source, a
+ * stale result, Save As, closing the panel, and destruction stop the audio.
+ * When the output cannot play, the panel shows the reason and plays nothing.
  */
 class PrismController final : private juce::Timer
 {
@@ -119,13 +128,14 @@ public:
      * separator makes each marked clip show an error. An empty analyzer leaves
      * a selected stem unchanged. An empty preset source or renderer starts no
      * match. The app gives the preset session and renderPrismNotes. An
-     * empty saver hides Save As in MATCH.
+     * empty saver hides Save As in MATCH. An audition output that is not
+     * ready hides Play Reference and Play Candidate.
      */
     PrismController(ui::AppShell& shell, std::filesystem::path cacheRoot,
                     std::filesystem::path toolManifest = {}, PrismProcessRunner processRunner = {},
                     PrismSeparator separator = {}, PrismNoteAnalyzer analyzer = {},
                     PrismPresetSource presetSource = {}, PrismCandidateRenderer renderer = {},
-                    PrismCandidateSaver saver = {});
+                    PrismCandidateSaver saver = {}, PrismAuditionOutput audition = {});
     ~PrismController() override;
 
     PrismController(const PrismController&) = delete;
@@ -183,6 +193,9 @@ private:
     void startMatch();
     void clearMatch();
     void saveCandidate();
+    void play(ui::PrismAuditionState which);
+    void stopAudition();
+    void dropStaleMatch();
     bool candidateCurrent() const;
     void showMatch(const PrismStartingPreset& start);
     bool showsMatchResult() const noexcept;
@@ -213,6 +226,10 @@ private:
     PrismPresetSource presetSource_;
     PrismCandidateRenderer renderer_;
     PrismCandidateSaver saver_;
+    PrismAuditionOutput audition_;
+    // The leveled 48 kHz audio of the shown Improved match. Both are null without a playable result.
+    std::shared_ptr<const PrismRenderAudio> referenceAudio_;
+    std::shared_ptr<const PrismRenderAudio> candidateAudio_;
     // The saver callbacks hold a weak copy, so they do nothing after the controller goes away.
     std::shared_ptr<char> life_ { std::make_shared<char>() };
     std::shared_ptr<Inbox> inbox_;

@@ -1,7 +1,7 @@
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 
 solstice_add_test(host SOURCES Smoke.cpp PresetReloadTests.cpp HostMidiTests.cpp
-    LiveOutputTests.cpp LiveAudioEngineTests.cpp DifferentialMetricTests.cpp
+    LiveOutputTests.cpp LiveAudioEngineTests.cpp LivePreviewTests.cpp DifferentialMetricTests.cpp
     DifferentialCampaign.cpp DifferentialCampaignTests.cpp DifferentialArtifactTests.cpp)
 target_link_libraries(solstice_tests_host PRIVATE solstice_preset)
 target_compile_definitions(solstice_tests_host PRIVATE

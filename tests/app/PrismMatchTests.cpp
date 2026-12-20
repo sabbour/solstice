@@ -1,4 +1,5 @@
 #include "Preset.h"
+#include "PrismAudition.h"
 #include "PrismJobRunner.h"
 #include "PrismMatch.h"
 #include "RuntimePreset.h"
@@ -617,4 +618,41 @@ TEST_CASE("PRISM reads a cached stem as a 48 kHz stereo reference")
     CHECK_FALSE(app::readPrismReference(folder / "long.wav").ok());
     CHECK_FALSE(app::readPrismReference(folder / "missing.wav").ok());
     std::filesystem::remove_all(folder);
+}
+
+TEST_CASE("PRISM A/B audio has one level and plays at the device rate")
+{
+    app::PrismRenderAudio reference { 48000, 2, 4800, std::vector<float>(9600, 0.0F), {} };
+    app::PrismRenderAudio candidate = reference;
+    for (std::size_t index = 0; index < reference.samples.size(); ++index) {
+        reference.samples[index] = 0.4F * static_cast<float>(std::sin(static_cast<double>(index) * 0.01));
+        candidate.samples[index] = 0.05F * static_cast<float>(std::sin(static_cast<double>(index) * 0.02));
+    }
+    app::levelPrismAudition(reference, candidate);
+    const auto rms = [](const app::PrismRenderAudio& audio) {
+        double sum = 0.0;
+        for (const auto sample : audio.samples)
+            sum += static_cast<double>(sample) * sample;
+        return std::sqrt(sum / static_cast<double>(audio.samples.size()));
+    };
+    CHECK(rms(candidate) == doctest::Approx(rms(reference)).epsilon(0.001));
+    CHECK(rms(reference) == doctest::Approx(0.4 / std::sqrt(2.0)).epsilon(0.01));
+
+    // A silent candidate keeps its level.
+    app::PrismRenderAudio silent { 48000, 2, 4800, std::vector<float>(9600, 0.0F), {} };
+    app::levelPrismAudition(reference, silent);
+    CHECK(rms(silent) == 0.0);
+
+    const auto same = app::makePrismPreviewClip(reference, 48000.0);
+    REQUIRE(same != nullptr);
+    CHECK(same->left.size() == 4800);
+    CHECK(same->left[10] == reference.samples[20]);
+    CHECK(same->right[10] == reference.samples[21]);
+    const auto resampled = app::makePrismPreviewClip(reference, 44100.0);
+    REQUIRE(resampled != nullptr);
+    CHECK(resampled->sampleRate == 44100.0);
+    CHECK(resampled->left.size() == 4410);
+    CHECK(resampled->valid());
+    CHECK(app::makePrismPreviewClip(reference, 0.0) == nullptr);
+    CHECK(app::makePrismPreviewClip(app::PrismRenderAudio {}, 48000.0) == nullptr);
 }

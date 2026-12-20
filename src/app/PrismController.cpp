@@ -143,6 +143,8 @@ struct PrismController::Outcome
     std::array<std::filesystem::path, 6> stems;
     PrismNoteAnalysisResult noteAnalysis;
     PrismFieldMatchResult match;
+    std::shared_ptr<const PrismRenderAudio> referenceAudio;
+    std::shared_ptr<const PrismRenderAudio> candidateAudio;
     bool stale = false;
 };
 
@@ -157,7 +159,7 @@ PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cach
                                  std::filesystem::path toolManifest, PrismProcessRunner processRunner,
                                  PrismSeparator separator, PrismNoteAnalyzer analyzer,
                                  PrismPresetSource presetSource, PrismCandidateRenderer renderer,
-                                 PrismCandidateSaver saver)
+                                 PrismCandidateSaver saver, PrismAuditionOutput audition)
     : shell_(shell),
       cache_(std::move(cacheRoot)),
       runner_(static_cast<std::uint32_t>(juce::SystemStats::getNumCpus())),
@@ -169,6 +171,7 @@ PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cach
       presetSource_(std::move(presetSource)),
       renderer_(std::move(renderer)),
       saver_(std::move(saver)),
+      audition_(std::move(audition)),
       inbox_(std::make_shared<Inbox>())
 {
     panel_.setActionCallback([this](const ui::PrismAction& action) { act(action); });
@@ -178,6 +181,7 @@ PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cach
 PrismController::~PrismController()
 {
     stopTimer();
+    stopAudition();
     shell_.setPrismCallback({});
     if (shell_.sidePanel() == &panel_)
         shell_.setSidePanel(nullptr);
@@ -186,6 +190,8 @@ PrismController::~PrismController()
 void PrismController::toggle()
 {
     if (shell_.sidePanel() == &panel_) {
+        stopAudition();
+        publish();
         shell_.setSidePanel(nullptr);
         return;
     }
@@ -234,8 +240,11 @@ void PrismController::act(const ui::PrismAction& action)
         return;
     }
     case ui::PrismActionKind::Close:
-        if (shell_.sidePanel() == &panel_)
+        if (shell_.sidePanel() == &panel_) {
+            stopAudition();
+            publish();
             shell_.setSidePanel(nullptr);
+        }
         return;
     case ui::PrismActionKind::OpenLink: {
         // Only the links of the tracked tool list open. The browser asks the user before it saves a file.
@@ -280,6 +289,16 @@ void PrismController::act(const ui::PrismAction& action)
         return;
     case ui::PrismActionKind::SaveCandidate:
         saveCandidate();
+        return;
+    case ui::PrismActionKind::PlayReference:
+        play(ui::PrismAuditionState::Reference);
+        return;
+    case ui::PrismActionKind::PlayCandidate:
+        play(ui::PrismAuditionState::Candidate);
+        return;
+    case ui::PrismActionKind::StopPlayback:
+        stopAudition();
+        publish();
         return;
     }
 }
@@ -532,11 +551,62 @@ void PrismController::selectStem(const juce::String& id)
 
 void PrismController::clearMatch()
 {
+    stopAudition();
     matchRevision_->fetch_add(1);
     match_ = {};
     matchStart_ = {};
     matchStem_.clear();
+    referenceAudio_.reset();
+    candidateAudio_.reset();
     model_.match = {};
+}
+
+// Drops a result whose starting preset or stem changed. The panel asks the user to match again.
+void PrismController::dropStaleMatch()
+{
+    stopAudition();
+    match_ = {};
+    referenceAudio_.reset();
+    candidateAudio_.reset();
+    model_.match = {};
+    model_.match.state = ui::PrismMatchState::Stale;
+}
+
+void PrismController::stopAudition()
+{
+    if (model_.match.playing == ui::PrismAuditionState::None)
+        return;
+    if (audition_.ready())
+        audition_.stop();
+    model_.match.playing = ui::PrismAuditionState::None;
+}
+
+void PrismController::play(ui::PrismAuditionState which)
+{
+    if (busy() || !model_.match.canPlay || model_.match.playing == which || referenceAudio_ == nullptr
+        || candidateAudio_ == nullptr || !audition_.ready())
+        return;
+    if (!candidateCurrent()) {
+        dropStaleMatch();
+        publish();
+        return;
+    }
+    // A switch keeps the playback position, so the user hears the same note in both sounds.
+    std::size_t start = 0;
+    if (model_.match.playing != ui::PrismAuditionState::None) {
+        const auto status = audition_.status();
+        if (status.playing)
+            start = status.frame;
+    }
+    const auto& audio = which == ui::PrismAuditionState::Reference ? *referenceAudio_ : *candidateAudio_;
+    if (start >= audio.frames)
+        start = 0;
+    const auto error = audition_.play(audio, start);
+    model_.match.playError = fromUtf8(error);
+    model_.match.playing = error.empty() ? which : ui::PrismAuditionState::None;
+    if (error.empty())
+        startTimer(kDrainIntervalMs);
+    publish();
 }
 
 bool PrismController::candidateCurrent() const
@@ -552,12 +622,13 @@ void PrismController::saveCandidate()
     if (!saver_ || model_.match.state != ui::PrismMatchState::Improved)
         return;
     if (!candidateCurrent()) {
-        match_ = {};
-        model_.match = {};
-        model_.match.state = ui::PrismMatchState::Stale;
+        dropStaleMatch();
         publish();
         return;
     }
+    // Save As opens another panel, so the audio stops before it opens.
+    stopAudition();
+    publish();
     const std::weak_ptr<char> alive = life_;
     const auto document = match_.candidateDocument;
     CandidateSaveAs request;
@@ -589,12 +660,13 @@ void PrismController::startMatch()
     const auto revision = matchRevision_->fetch_add(1) + 1;
     auto shared = matchRevision_;
     const auto renderer = renderer_;
+    const auto audition = audition_.ready();
     PrismFieldMatchRequest request;
     request.document = start.document;
     request.notes = noteAnalysis_.notes;
     submit(
         JobKind::Match,
-        [stemPath, renderer, request = std::move(request), shared, revision](const std::function<bool()>& cancelled) mutable {
+        [stemPath, renderer, audition, request = std::move(request), shared, revision](const std::function<bool()>& cancelled) mutable {
             Outcome outcome;
             const auto current = [shared, revision] { return shared->load() == revision; };
             request.reference = readPrismReference(stemPath, cancelled);
@@ -607,6 +679,24 @@ void PrismController::startMatch()
                 return outcome;
             }
             outcome.match = runPrismFieldMatch(request, renderer, current, cancelled);
+            // A/B needs the candidate audio. The match keeps only scores, so the job renders the candidate once more.
+            if (audition && outcome.match.status == PrismFieldMatchStatus::Improved) {
+                auto candidate = renderer(*outcome.match.candidateDocument, outcome.match.render, cancelled);
+                if (cancelled()) {
+                    outcome.cancelled = true;
+                    return outcome;
+                }
+                if (!current()) {
+                    outcome.stale = true;
+                    return outcome;
+                }
+                auto reference = request.reference;
+                if (candidate.ok() && candidate.frames == reference.frames) {
+                    levelPrismAudition(reference, candidate);
+                    outcome.referenceAudio = std::make_shared<const PrismRenderAudio>(std::move(reference));
+                    outcome.candidateAudio = std::make_shared<const PrismRenderAudio>(std::move(candidate));
+                }
+            }
             switch (outcome.match.status) {
             case PrismFieldMatchStatus::Improved:
             case PrismFieldMatchStatus::NoImprovement:
@@ -651,6 +741,8 @@ void PrismController::showMatch(const PrismStartingPreset& start)
     const auto& after = match_.candidateDocument != nullptr ? *match_.candidateDocument : *start.document;
     match.after = fromUtf8(ui::formatDisplayValue(after, *spec, match_.value));
     match.canSave = saver_ && match_.candidateDocument != nullptr;
+    match.canPlay = audition_.ready() && match_.candidateDocument != nullptr && referenceAudio_ != nullptr
+        && candidateAudio_ != nullptr;
 }
 
 void PrismController::startNoteAnalysis()
@@ -776,9 +868,12 @@ void PrismController::drain()
     // A shown result describes the preset that it started from, so a later edit makes it old.
     if (activeKind_ != JobKind::Match && showsMatchResult() && presetSource_
         && presetSource_().generation != matchStart_.generation) {
-        match_ = {};
-        model_.match = {};
-        model_.match.state = ui::PrismMatchState::Stale;
+        dropStaleMatch();
+        publish();
+    }
+    // The audio stops by itself at its end, or when the output device closes or changes its rate.
+    if (model_.match.playing != ui::PrismAuditionState::None && audition_.ready() && !audition_.status().playing) {
+        model_.match.playing = ui::PrismAuditionState::None;
         publish();
     }
     for (auto& result : importer_.drainResults(kDrainLimit))
@@ -879,6 +974,8 @@ void PrismController::applyOutcome(Outcome outcome)
             model_.match.state = ui::PrismMatchState::Stopped;
         } else if (outcome.ready) {
             match_ = std::move(outcome.match);
+            referenceAudio_ = std::move(outcome.referenceAudio);
+            candidateAudio_ = std::move(outcome.candidateAudio);
             showMatch(start);
         }
     }

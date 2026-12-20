@@ -437,6 +437,22 @@ public:
      */
     [[nodiscard]] std::optional<synth::LiveDestinationSnapshot> destinationSnapshot();
     /**
+     * Message thread. Returns the rate of the open audio device, or no value
+     * while live audio is closed. A preview clip must use this rate.
+     */
+    [[nodiscard]] std::optional<double> previewSampleRate() const noexcept;
+    /**
+     * Message thread. Plays one prepared clip in place of the live output.
+     * The live engine keeps its notes. Closed live audio and the errors of
+     * LiveAudio::playPreview return an error and play nothing.
+     */
+    [[nodiscard]] host::HostResult playPreview(
+        std::unique_ptr<const host::LivePreviewClip> clip, std::size_t startFrame);
+    /** Message thread. Stops the preview clip. Closed live audio does nothing. It cannot fail. */
+    void stopPreview() noexcept;
+    /** Message thread. Returns the preview state. Closed live audio gives the stopped state. */
+    [[nodiscard]] host::LivePreviewStatus previewStatus() noexcept;
+    /**
      * Returns the stamp of the native engine that plays the current
      * document. It gives no value while the hosted engine plays, while a
      * candidate waits, or when the active engine compiled another document,

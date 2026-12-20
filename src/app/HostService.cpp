@@ -1211,6 +1211,34 @@ std::optional<synth::LiveDestinationSnapshot> HostService::destinationSnapshot()
     return liveAudio_->destinationSnapshot();
 }
 
+std::optional<double> HostService::previewSampleRate() const noexcept
+{
+    if (! audioOpen_ || liveAudio_ == nullptr)
+        return std::nullopt;
+    return liveAudio_->sampleRate();
+}
+
+host::HostResult HostService::playPreview(
+    std::unique_ptr<const host::LivePreviewClip> clip, const std::size_t startFrame)
+{
+    if (! audioOpen_ || liveAudio_ == nullptr)
+        return {"Audio output is off. Choose an output device in Audio settings."};
+    return liveAudio_->playPreview(std::move(clip), startFrame);
+}
+
+void HostService::stopPreview() noexcept
+{
+    if (liveAudio_ != nullptr)
+        liveAudio_->stopPreview();
+}
+
+host::LivePreviewStatus HostService::previewStatus() noexcept
+{
+    if (! audioOpen_ || liveAudio_ == nullptr)
+        return {};
+    return liveAudio_->previewStatus();
+}
+
 std::optional<synth::LiveDestinationStamp> HostService::destinationStamp() const noexcept
 {
     // The sound matches the editor only after the native engine of the current document plays.

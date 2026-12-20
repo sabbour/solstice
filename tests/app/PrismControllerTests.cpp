@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -1220,6 +1221,138 @@ TEST_CASE("PRISM saves a matched candidate as a new preset and keeps the editor 
     CHECK(requests[1].current());
     prism.act({ ui::PrismActionKind::SelectStem, "vocals" });
     CHECK_FALSE(requests[1].current());
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+}
+
+TEST_CASE("PRISM plays the reference and the candidate only on request and stops for each state change")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, MatchFlow::frames);
+    MissingLevelMatchFlow flow;
+    struct Play
+    {
+        std::vector<float> samples;
+        std::size_t start = 0;
+    };
+    std::vector<Play> plays;
+    int stops = 0;
+    solstice::host::LivePreviewStatus status;
+    std::string playError;
+    app::PrismAuditionOutput output;
+    output.play = [&](const app::PrismRenderAudio& audio, std::size_t start) {
+        if (!playError.empty())
+            return playError;
+        plays.push_back({ audio.samples, start });
+        status = { true, start };
+        return std::string();
+    };
+    output.stop = [&] {
+        ++stops;
+        status = {};
+    };
+    output.status = [&] { return status; };
+    int saves = 0;
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
+                               flow.presetSource(), flow.renderer(), [&saves](app::CandidateSaveAs) { ++saves; },
+                               output);
+    importSource(prism, source);
+    prism.act({ ui::PrismActionKind::MarkClip, "0-57600" });
+    const auto& model = prism.panel().model();
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    waitForMatch(prism);
+    INFO(model.error);
+    REQUIRE(model.match.state == ui::PrismMatchState::Improved);
+    auto& panel = prism.panel();
+
+    // The job renders the candidate once more for A/B, and nothing plays until the user asks.
+    CHECK(flow.renders.load() == prism.matchResult().renders + 1);
+    CHECK(model.match.canPlay);
+    CHECK(panel.playReferenceButton().isVisible());
+    CHECK(panel.playCandidateButton().isVisible());
+    CHECK(panel.stopPlaybackButton().isVisible());
+    CHECK_FALSE(panel.stopPlaybackButton().isEnabled());
+    CHECK(plays.empty());
+
+    prism.act({ ui::PrismActionKind::PlayReference, {} });
+    REQUIRE(plays.size() == 1);
+    CHECK(plays[0].start == 0);
+    CHECK(plays[0].samples.size() == MatchFlow::frames * 2);
+    CHECK(model.match.playing == ui::PrismAuditionState::Reference);
+    CHECK(panel.stopPlaybackButton().isEnabled());
+    CHECK(panel.matchCaption().getText() == "Playing the reference. Live sound is paused until it stops.");
+    // A second select of the audio that plays does not start it again.
+    prism.act({ ui::PrismActionKind::PlayReference, {} });
+    CHECK(plays.size() == 1);
+
+    // A switch starts the candidate at the same position. Both sounds have the same level.
+    status.frame = 24000;
+    prism.act({ ui::PrismActionKind::PlayCandidate, {} });
+    REQUIRE(plays.size() == 2);
+    CHECK(plays[1].start == 24000);
+    CHECK(plays[1].samples != plays[0].samples);
+    const auto rms = [](const std::vector<float>& samples) {
+        double sum = 0.0;
+        for (const auto sample : samples)
+            sum += static_cast<double>(sample) * sample;
+        return std::sqrt(sum / static_cast<double>(samples.size()));
+    };
+    CHECK(rms(plays[1].samples) == doctest::Approx(rms(plays[0].samples)).epsilon(0.01));
+    CHECK(model.match.playing == ui::PrismAuditionState::Candidate);
+
+    prism.act({ ui::PrismActionKind::StopPlayback, {} });
+    CHECK(stops == 1);
+    CHECK(model.match.playing == ui::PrismAuditionState::None);
+    CHECK(panel.matchCaption().getText() == "This is a candidate. The editor preset did not change.");
+
+    // The end of the audio shows the stopped state at the next drain.
+    prism.act({ ui::PrismActionKind::PlayCandidate, {} });
+    status = {};
+    prism.drain();
+    CHECK(model.match.playing == ui::PrismAuditionState::None);
+
+    // An output that cannot play shows its reason and plays nothing.
+    playError = "Audio output is off. Choose an output device in Audio settings.";
+    prism.act({ ui::PrismActionKind::PlayReference, {} });
+    CHECK(plays.size() == 3);
+    CHECK(model.match.playing == ui::PrismAuditionState::None);
+    CHECK(panel.matchCaption().getText() == juce::String(playError));
+    playError.clear();
+
+    // Save As, closing the panel, and a preset edit each stop the audio.
+    prism.act({ ui::PrismActionKind::PlayReference, {} });
+    prism.act({ ui::PrismActionKind::SaveCandidate, {} });
+    CHECK(saves == 1);
+    CHECK(stops == 2);
+    CHECK(model.match.playing == ui::PrismAuditionState::None);
+    prism.act({ ui::PrismActionKind::PlayReference, {} });
+    REQUIRE(shell.sidePanel() == &panel);
+    prism.act({ ui::PrismActionKind::Close, {} });
+    CHECK(stops == 3);
+    CHECK(model.match.playing == ui::PrismAuditionState::None);
+    prism.toggle();
+    prism.act({ ui::PrismActionKind::PlayCandidate, {} });
+    ++flow.generation;
+    prism.drain();
+    CHECK(stops == 4);
+    CHECK(model.match.state == ui::PrismMatchState::Stale);
+    CHECK_FALSE(panel.playCandidateButton().isVisible());
+    prism.act({ ui::PrismActionKind::PlayCandidate, {} });
+    CHECK(plays.size() == 6);
+
+    // A stem change stops the audio of the old match. The editor preset never changed.
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    waitForMatch(prism);
+    REQUIRE(model.match.state == ui::PrismMatchState::Improved);
+    prism.act({ ui::PrismActionKind::PlayCandidate, {} });
+    prism.act({ ui::PrismActionKind::SelectStem, "vocals" });
+    CHECK(stops == 5);
+    CHECK(model.match.playing == ui::PrismAuditionState::None);
+    CHECK(*flow.live->bytes() == flow.liveBytes);
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
 }
 

@@ -974,7 +974,8 @@ private:
         [this](app::CandidateSaveAs request) {
             if (auto* parts = editorController_.parts(); parts != nullptr && parts->openCandidateSaveAs)
                 parts->openCandidateSaveAs(std::move(request));
-        }
+        },
+        app::makePrismAuditionOutput(hostService_)
     };
     std::unique_ptr<juce::FileChooser> soundpackChooser_;
     bool updateCheckScheduled_ { false };
