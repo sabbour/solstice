@@ -1339,6 +1339,32 @@ std::optional<std::filesystem::path> newRunDirectory (
     return directory;
 }
 
+std::optional<std::filesystem::path> openResumeDirectory (
+    const std::filesystem::path& root, const std::string& runId,
+    std::string& error)
+{
+    if (runId.empty() || runId == "." || runId == ".."
+        || runId.find_first_of ("/\\:") != std::string::npos)
+    {
+        error = "The run ID must be one folder name: " + runId;
+        return std::nullopt;
+    }
+    const auto directory = root / runId;
+    if (! std::filesystem::is_directory (directory))
+    {
+        error = "The source recovery run folder is missing: "
+            + directory.generic_string();
+        return std::nullopt;
+    }
+    if (std::filesystem::exists (directory / "campaign.json")
+        || std::filesystem::exists (directory / "index.json"))
+    {
+        error = "The source recovery run already has canonical output.";
+        return std::nullopt;
+    }
+    return directory;
+}
+
 bool alignedRenders (const RenderBatch& batch)
 {
     for (std::size_t run = 0; run < batch.renders.size(); ++run)
@@ -1456,7 +1482,8 @@ juce::var listeningIndex (const juce::var& campaign, const ExportedCases& export
 void publishSourceProgress (
     const std::filesystem::path& runDirectory, const std::string& runId,
     const differential::BatchResult& completed, const ExportedCases& exported,
-    std::size_t& publishedCases, std::size_t& publishedAnchors)
+    std::size_t& publishedCases, std::size_t& publishedAnchors,
+    const std::string& runnerSha256, const std::string& manifestHash)
 {
     const auto root = runDirectory / "completed";
     std::filesystem::create_directories (root / "cases");
@@ -1465,6 +1492,8 @@ void publishSourceProgress (
     provenance->setProperty (
         "sourceRevision", juce::String (solstice::buildCommitFull));
     provenance->setProperty ("runId", juce::String (runId));
+    provenance->setProperty ("runnerSha256", juce::String (runnerSha256));
+    provenance->setProperty ("manifestFingerprint", juce::String (manifestHash));
     const juce::var provenanceValue (provenance.release());
     while (publishedCases < completed.cases.size())
     {
@@ -1493,7 +1522,7 @@ void publishSourceProgress (
         checkpoint->setProperty ("runs", exportedRuns (exported, item.definition.id));
         checkpoint->setProperty (
             "judgementInput", differential::caseJudgementInput (
-                item, position, solstice::buildCommitFull, provenanceValue));
+                item, position, manifestHash, provenanceValue));
         std::ostringstream name;
         name << std::setw (4) << std::setfill ('0') << position + 1 << ".json";
         const auto path = root / "cases" / name.str();
@@ -1529,13 +1558,296 @@ void publishSourceProgress (
         checkpoint->setProperty ("runs", exportedRuns (exported, exportId));
         checkpoint->setProperty (
             "judgementInput", differential::anchorJudgementInput (
-                item, number, solstice::buildCommitFull, provenanceValue));
+                item, number, manifestHash, provenanceValue));
         std::ostringstream name;
         name << std::setw (4) << std::setfill ('0') << item.position << ".json";
         const auto path = root / "anchors" / name.str();
         writeReferenceRunFile (path, juce::var (checkpoint.release()));
         REQUIRE(std::filesystem::is_regular_file (path));
     }
+}
+
+std::string currentRunnerSha256()
+{
+    const auto hash = solstice::win::sha256File (
+        juce::File::getSpecialLocation (juce::File::currentExecutableFile)
+            .getFullPathName().toStdString());
+    if (! hash.status.ok)
+        throw std::runtime_error (
+            "The differential runner could not be hashed: " + hash.status.message);
+    return hash.sha256;
+}
+
+std::string wavPayloadSha256 (const std::filesystem::path& path)
+{
+    std::ifstream input (path, std::ios::binary);
+    if (! input)
+        throw std::runtime_error ("A recovered WAV file is missing: "
+                                  + path.generic_string());
+    std::vector<char> bytes (
+        (std::istreambuf_iterator<char> (input)), std::istreambuf_iterator<char>());
+    constexpr std::size_t headerSize = 56;
+    constexpr std::size_t expectedPayload = frames * 2 * sizeof (float);
+    const auto read32 = [&] (std::size_t offset)
+    {
+        std::uint32_t value = 0;
+        for (std::size_t byte = 0; byte < 4; ++byte)
+            value |= static_cast<std::uint32_t> (
+                static_cast<unsigned char> (bytes[offset + byte])) << (8 * byte);
+        return value;
+    };
+    if (bytes.size() != headerSize + expectedPayload
+        || std::memcmp (bytes.data(), "RIFF", 4) != 0
+        || std::memcmp (bytes.data() + 8, "WAVEfmt ", 8) != 0
+        || std::memcmp (bytes.data() + 36, "fact", 4) != 0
+        || std::memcmp (bytes.data() + 48, "data", 4) != 0)
+        throw std::runtime_error ("A recovered WAV file has the wrong format: "
+                                  + path.generic_string());
+    if (read32 (24) != renderRate
+        || static_cast<unsigned char> (bytes[22]) != 2
+        || static_cast<unsigned char> (bytes[34]) != 32
+        || read32 (44) != frames
+        || read32 (52) != expectedPayload)
+        throw std::runtime_error ("A recovered WAV file has wrong dimensions: "
+                                  + path.generic_string());
+    const auto hash = solstice::win::sha256Bytes (
+        std::string_view (bytes.data() + headerSize, expectedPayload));
+    if (! hash.status.ok)
+        throw std::runtime_error (
+            "A recovered WAV payload could not be hashed: " + hash.status.message);
+    return hash.sha256;
+}
+
+std::vector<ExportedPair> loadExportedPairs (
+    const std::filesystem::path& runDirectory, const std::string& id,
+    const juce::var& value)
+{
+    const auto* runs = value.getArray();
+    if (runs == nullptr || runs->size() > static_cast<int> (stochasticRepeats))
+        throw std::runtime_error ("The recovered WAV run count is not bounded for " + id);
+    std::vector<ExportedPair> result;
+    for (int index = 0; index < runs->size(); ++index)
+    {
+        const auto& run = runs->getReference (index);
+        if (static_cast<int> (run["run"]) != index + 1)
+            throw std::runtime_error ("The recovered WAV run order is wrong for " + id);
+        const auto prefix = exportFileName (id) + "/run-" + std::to_string (index + 1);
+        ExportedPair pair {
+            index + 1,
+            run["equator2A"].toString().toStdString(),
+            run["solsticeB"].toString().toStdString(),
+            run["equator2TrimmedSha256"].toString().toStdString(),
+            run["solsticeTrimmedSha256"].toString().toStdString()};
+        if (pair.equator2 != prefix + "-equator2-a.wav"
+            || pair.solstice != prefix + "-solstice-b.wav"
+            || pair.equator2TrimmedSha256.length() != 64
+            || pair.solsticeTrimmedSha256.length() != 64)
+            throw std::runtime_error ("The recovered WAV association is wrong for " + id);
+        if (wavPayloadSha256 (runDirectory / pair.equator2) != pair.equator2TrimmedSha256
+            || wavPayloadSha256 (runDirectory / pair.solstice)
+                != pair.solsticeTrimmedSha256)
+            throw std::runtime_error ("A recovered WAV payload fingerprint is wrong for " + id);
+        result.push_back (std::move (pair));
+    }
+    return result;
+}
+
+bool sameProvenance (
+    const juce::var& actual, const std::string& runId,
+    const std::string& runnerSha256, const std::string& manifestHash)
+{
+    const auto* object = actual.getDynamicObject();
+    return object != nullptr
+        && object->getProperty ("sourceRevision").toString()
+            == juce::String (solstice::buildCommitFull)
+        && object->getProperty ("runId").toString() == juce::String (runId)
+        && object->getProperty ("runnerSha256").toString()
+            == juce::String (runnerSha256)
+        && object->getProperty ("manifestFingerprint").toString()
+            == juce::String (manifestHash);
+}
+
+bool sameReference (
+    const juce::var& evidence, const ReferencePlugin& reference)
+{
+    const auto* engines = evidence["engines"].getDynamicObject();
+    const auto* equator2 = engines == nullptr
+        ? nullptr : engines->getProperty ("equator2").getDynamicObject();
+    return equator2 != nullptr
+        && equator2->getProperty ("plugin").toString()
+            == (reference.studioPlayer
+                ? "ROLI Studio Player.vst3" : "Equator2.vst3")
+        && equator2->getProperty ("version").toString()
+            == juce::String (reference.version)
+        && equator2->getProperty ("vst3Sha256").toString()
+            == juce::String (reference.hash);
+}
+
+juce::var midiEvidence (const std::vector<solstice::host::MidiRenderEvent>& events);
+juce::var protocolEvidence (std::size_t repeats);
+
+bool sameFrozenInputs (
+    const juce::var& evidence, const differential::DifferentialCase& definition)
+{
+    const auto repeats = differential::stochasticSource (definition.source)
+        ? stochasticRepeats : deterministicRepeats;
+    const auto expectedMidi = midiEvidence (differential::fixedMidi (definition.midi));
+    const auto expectedAudio = protocolEvidence (repeats);
+    return juce::JSON::toString (evidence["midi"])
+            == juce::JSON::toString (expectedMidi)
+        && juce::JSON::toString (evidence["audio"])
+            == juce::JSON::toString (expectedAudio);
+}
+
+struct RecoveredSourceProgress
+{
+    differential::BatchResult batch;
+    ExportedCases exported;
+    std::size_t cases = 0, anchors = 0;
+};
+
+bool wrongRecoveredPairCount (
+    const differential::CaseResult& result, std::size_t pairCount)
+{
+    return result.measurement
+        && (result.measurement->equator2.size() != pairCount
+            || result.measurement->solstice.size() != pairCount);
+}
+
+RecoveredSourceProgress loadRecoveredSourceProgress (
+    const std::filesystem::path& runDirectory, const std::string& runId,
+    const std::vector<differential::DifferentialCase>& manifest,
+    const ReferencePlugin& reference, const std::string& runnerSha256,
+    const std::string& manifestHash)
+{
+    RecoveredSourceProgress recovered;
+    const auto load = [&] (const std::filesystem::path& path,
+                           const char* schema, bool anchor,
+                           std::size_t expectedNumber, std::size_t position)
+    {
+        const auto checkpoint = juce::JSON::parse (
+            juce::File (juce::String (path.wstring().c_str())).loadFileAsString());
+        const auto* object = checkpoint.getDynamicObject();
+        if (object == nullptr
+            || object->getProperty ("schema").toString() != juce::String (schema)
+            || static_cast<int> (object->getProperty ("schemaVersion")) != 1
+            || ! static_cast<bool> (object->getProperty ("diagnostic"))
+            || static_cast<bool> (object->getProperty ("canonical"))
+            || object->getProperty ("runId").toString() != juce::String (runId)
+            || object->getProperty ("sourceRevision").toString()
+                != juce::String (solstice::buildCommitFull))
+            throw std::runtime_error (
+                "A recovered source checkpoint has wrong identity: "
+                + path.filename().generic_string());
+        const auto expectedId = anchor
+            ? "anchor-wavetable-default-" + std::to_string (expectedNumber + 1)
+            : manifest[expectedNumber].id;
+        if (static_cast<std::int64_t> (object->getProperty ("position"))
+                != static_cast<std::int64_t> (position)
+            || object->getProperty ("caseId").toString().toStdString() != expectedId)
+            throw std::runtime_error (
+                "A recovered source checkpoint names the wrong position: "
+                + path.filename().generic_string());
+        if (anchor)
+        {
+            differential::AnchorRun item;
+            std::string error;
+            if (! differential::loadAnchorJudgementInput (
+                    object->getProperty ("judgementInput"), manifestHash,
+                    expectedNumber, position, item, error)
+                || ! sameProvenance (
+                    item.result.provenance, runId, runnerSha256, manifestHash)
+                || ! sameReference (item.result.evidence, reference)
+                || ! sameFrozenInputs (
+                    item.result.evidence, differential::anchorCase()))
+                throw std::runtime_error ("A recovered anchor is invalid: " + error);
+            const auto exportId = "anchor-wavetable-default-"
+                + std::to_string (expectedNumber + 1);
+            auto pairs = loadExportedPairs (
+                runDirectory, exportId, object->getProperty ("runs"));
+            if (wrongRecoveredPairCount (item.result, pairs.size()))
+                throw std::runtime_error (
+                    "A recovered anchor has the wrong WAV pair count.");
+            recovered.exported[exportId] = std::move (pairs);
+            recovered.batch.anchors.push_back (std::move (item));
+            ++recovered.anchors;
+        }
+        else
+        {
+            differential::CompletedCase item;
+            std::string error;
+            if (! differential::loadJudgementInput (
+                    object->getProperty ("judgementInput"), manifest[expectedNumber],
+                    manifestHash, position, item, error)
+                || ! sameProvenance (
+                    item.result.provenance, runId, runnerSha256, manifestHash)
+                || ! sameReference (item.result.evidence, reference)
+                || ! sameFrozenInputs (item.result.evidence, manifest[expectedNumber]))
+                throw std::runtime_error ("A recovered case is invalid: " + error);
+            const auto* fixture = manifest[expectedNumber].sourceFixture
+                ? &*manifest[expectedNumber].sourceFixture : nullptr;
+            if (fixture != nullptr
+                && item.result.evidence["preset"]["sha256"].toString()
+                    != juce::String (fixture->hash))
+                throw std::runtime_error (
+                    "A recovered case uses the wrong frozen preset: "
+                    + item.definition.id);
+            auto pairs = loadExportedPairs (
+                runDirectory, manifest[expectedNumber].id,
+                object->getProperty ("runs"));
+            if (wrongRecoveredPairCount (item.result, pairs.size()))
+                throw std::runtime_error (
+                    "A recovered case has the wrong WAV pair count: "
+                    + item.definition.id);
+            recovered.exported[manifest[expectedNumber].id] = std::move (pairs);
+            recovered.batch.cases.push_back (std::move (item));
+            ++recovered.cases;
+        }
+    };
+    const auto checkpoints = [&] (const std::filesystem::path& directory)
+    {
+        std::vector<std::filesystem::path> files;
+        if (std::filesystem::is_directory (directory))
+            for (const auto& entry : std::filesystem::directory_iterator (directory))
+            {
+                if (! entry.is_regular_file() || entry.path().extension() != ".json")
+                    throw std::runtime_error (
+                        "The recovered progress directory contains foreign data.");
+                files.push_back (entry.path());
+            }
+        std::sort (files.begin(), files.end());
+        return files;
+    };
+    const auto caseFiles = checkpoints (runDirectory / "completed" / "cases");
+    if (caseFiles.size() > manifest.size())
+        throw std::runtime_error ("The recovered source cases are missing or unbounded.");
+    for (std::size_t position = 0; position < caseFiles.size(); ++position)
+    {
+        std::ostringstream name;
+        name << std::setw (4) << std::setfill ('0') << position + 1 << ".json";
+        if (caseFiles[position].filename().generic_string() != name.str())
+            throw std::runtime_error ("The recovered source case prefix is not exact.");
+        load (caseFiles[position], "solstice.differential-diagnostic-case",
+              false, position, position);
+    }
+    std::vector<std::size_t> anchorPositions {0};
+    for (std::size_t position = differential::anchorInterval;
+         position < manifest.size(); position += differential::anchorInterval)
+        anchorPositions.push_back (position);
+    anchorPositions.push_back (manifest.size());
+    const auto anchorFiles = checkpoints (runDirectory / "completed" / "anchors");
+    if (anchorFiles.empty() || anchorFiles.size() > 16 || anchorFiles.size() > anchorPositions.size())
+        throw std::runtime_error ("The recovered source anchors are missing or unbounded.");
+    for (std::size_t number = 0; number < anchorFiles.size(); ++number)
+    {
+        std::ostringstream name;
+        name << std::setw (4) << std::setfill ('0') << anchorPositions[number] << ".json";
+        if (anchorFiles[number].filename().generic_string() != name.str())
+            throw std::runtime_error ("The recovered source anchor prefix is not exact.");
+        load (anchorFiles[number], "solstice.differential-diagnostic-anchor",
+              true, number, anchorPositions[number]);
+    }
+    return recovered;
 }
 
 void writeCapturedRender (const std::filesystem::path& root, std::string name,
@@ -4018,7 +4330,10 @@ TEST_CASE("source progress writes diagnostic evidence without a final result")
         {caseId, {{1, "case/run-1-equator2-a.wav",
                    "case/run-1-solstice-b.wav"}}}};
     std::size_t cases = 0, anchors = 0;
-    publishSourceProgress (root, "run", batch, exported, cases, anchors);
+    publishSourceProgress (
+        root, "run", batch, exported, cases, anchors,
+        currentRunnerSha256(), differential::manifestFingerprint (
+            selectedManifest ("source-matrix")));
 
     CHECK(cases == 1);
     CHECK(anchors == 1);
@@ -4038,8 +4353,123 @@ TEST_CASE("source progress writes diagnostic evidence without a final result")
     CHECK(checkpoint["judgementInput"]["schema"].toString()
           == "solstice.differential-judgement-input");
     CHECK(checkpoint["judgementInput"]["fingerprint"].toString().isNotEmpty());
+    const auto checkpointBody = juce::JSON::parse (
+        checkpoint["judgementInput"]["payload"].toString());
+    CHECK(checkpointBody["provenance"]["runnerSha256"].toString()
+          == juce::String (currentRunnerSha256()));
+    CHECK(checkpointBody["provenance"]["manifestFingerprint"].toString().isNotEmpty());
     CHECK_FALSE(std::filesystem::exists (root / "campaign.json"));
     CHECK_FALSE(std::filesystem::exists (root / "index.json"));
+    std::filesystem::remove_all (root);
+}
+
+TEST_CASE("source recovery reloads one pinned synthetic prefix and WAV pair")
+{
+    const auto root = std::filesystem::path (SOLSTICE_SOURCE_DIR)
+        / "build" / "x64-release" / "source-recovery-prefix-test";
+    std::filesystem::remove_all (root);
+    const auto manifest = selectedManifest ("source-matrix");
+    const auto manifestHash = differential::manifestFingerprint (manifest);
+    const auto runnerHash = currentRunnerSha256();
+    const auto runId = "synthetic-source-recovery";
+    std::string error;
+    const auto runDirectory = newRunDirectory (root, runId, error);
+    REQUIRE(runDirectory);
+    ReferencePlugin reference;
+    reference.version = "2.5.2";
+    reference.hash = "synthetic-reference-hash";
+
+    differential::BatchResult batch;
+    const auto& definition = manifest.front();
+    auto caseEvidence = emptyCaseEvidence (definition, reference);
+    caseEvidence["preset"].getDynamicObject()->setProperty (
+        "sha256", juce::String (definition.sourceFixture->hash));
+    caseEvidence.getDynamicObject()->setProperty (
+        "midi", midiEvidence (differential::fixedMidi (definition.midi)));
+    caseEvidence.getDynamicObject()->setProperty (
+        "audio", protocolEvidence (
+            differential::stochasticSource (definition.source)
+                ? stochasticRepeats : deterministicRepeats));
+    differential::CaseResult caseResult {
+        differential::CaseStatus::Blocked, "synthetic-interrupt",
+        "The next reference repeat timed out.", caseEvidence};
+    batch.cases.push_back ({definition, std::move (caseResult)});
+    auto anchorEvidence = emptyCaseEvidence (differential::anchorCase(), reference);
+    anchorEvidence.getDynamicObject()->setProperty (
+        "midi", midiEvidence (
+            differential::fixedMidi (differential::anchorCase().midi)));
+    anchorEvidence.getDynamicObject()->setProperty (
+        "audio", protocolEvidence (deterministicRepeats));
+    batch.anchors.push_back ({
+        0, {differential::CaseStatus::Blocked, "synthetic-interrupt",
+            "The next anchor repeat timed out.", anchorEvidence}});
+    RenderBatch host;
+    host.renders.emplace_back (RenderResult {
+        {}, renderRate, 2, renderFrames, std::vector<float> (renderFrames * 2)});
+    host.latency.push_back (0);
+    RenderBatch native = host;
+    const ExportedCases exported {{
+        definition.id, exportPairs (*runDirectory, definition.id, host, native)}};
+    std::size_t cases = 0, anchors = 0;
+    publishSourceProgress (
+        *runDirectory, runId, batch, exported, cases, anchors,
+        runnerHash, manifestHash);
+
+    const auto recovered = loadRecoveredSourceProgress (
+        *runDirectory, runId, manifest, reference, runnerHash, manifestHash);
+    CHECK(recovered.cases == 1);
+    CHECK(recovered.anchors == 1);
+    CHECK(recovered.batch.cases.front().definition.id == definition.id);
+    CHECK(recovered.exported.at (definition.id).size() == 1);
+
+    const auto casePath = *runDirectory / "completed" / "cases" / "0001.json";
+    const auto original = juce::File (juce::String (casePath.wstring().c_str()))
+        .loadFileAsString();
+    juce::File (juce::String ((*runDirectory / "campaign.json").wstring().c_str()))
+        .replaceWithText ("{}\n");
+    CHECK_FALSE(openResumeDirectory (root, runId, error));
+    CHECK(error.find ("canonical output") != std::string::npos);
+    std::filesystem::remove (*runDirectory / "campaign.json");
+
+    auto malformed = juce::JSON::parse (original);
+    malformed["judgementInput"].getDynamicObject()->setProperty (
+        "fingerprint", "foreign");
+    REQUIRE(juce::File (juce::String (casePath.wstring().c_str()))
+        .replaceWithText (juce::JSON::toString (malformed, true)));
+    CHECK_THROWS(loadRecoveredSourceProgress (
+        *runDirectory, runId, manifest, reference, runnerHash, manifestHash));
+    REQUIRE(juce::File (juce::String (casePath.wstring().c_str()))
+        .replaceWithText (original));
+
+    auto wrongReference = recovered.batch.cases.front();
+    wrongReference.result.evidence["engines"]["equator2"]
+        .getDynamicObject()->setProperty ("vst3Sha256", "foreign-reference-hash");
+    auto wrongReferenceCheckpoint = juce::JSON::parse (original);
+    wrongReferenceCheckpoint.getDynamicObject()->setProperty (
+        "judgementInput", differential::caseJudgementInput (
+            wrongReference, 0, manifestHash,
+            wrongReference.result.provenance));
+    REQUIRE(juce::File (juce::String (casePath.wstring().c_str()))
+        .replaceWithText (juce::JSON::toString (
+            wrongReferenceCheckpoint, true)));
+    CHECK_THROWS(loadRecoveredSourceProgress (
+        *runDirectory, runId, manifest, reference, runnerHash, manifestHash));
+    REQUIRE(juce::File (juce::String (casePath.wstring().c_str()))
+        .replaceWithText (original));
+
+    const auto wav = *runDirectory / exported.at (definition.id).front().equator2;
+    std::ofstream changed (wav, std::ios::binary | std::ios::in);
+    changed.seekp (60);
+    changed.put ('X');
+    changed.close();
+    CHECK_THROWS(loadRecoveredSourceProgress (
+        *runDirectory, runId, manifest, reference, runnerHash, manifestHash));
+    exportPairs (*runDirectory, definition.id, host, native);
+
+    const auto foreign = *runDirectory / "completed" / "cases" / "foreign.json";
+    juce::File (juce::String (foreign.wstring().c_str())).replaceWithText ("{}\n");
+    CHECK_THROWS(loadRecoveredSourceProgress (
+        *runDirectory, runId, manifest, reference, runnerHash, manifestHash));
     std::filesystem::remove_all (root);
 }
 
@@ -6179,13 +6609,25 @@ TEST_CASE("run the cross-family differential campaign")
     const auto manifest = selectedManifest (filter);
     if (manifest.empty())
         FAIL("SOLSTICE_DIFFERENTIAL_FILTER selected no cases.");
+    const bool resumeSource =
+        filter.equalsIgnoreCase ("source-matrix")
+        && juce::SystemStats::getEnvironmentVariable (
+            "SOLSTICE_DIFFERENTIAL_RESUME_SOURCE", {}) == "1";
     const auto runId = exportRunId();
     std::string exportError;
-    const auto runDirectory = newRunDirectory (exportRoot(), runId, exportError);
+    const auto runDirectory = resumeSource
+        ? openResumeDirectory (exportRoot(), runId, exportError)
+        : newRunDirectory (exportRoot(), runId, exportError);
     if (! runDirectory)
         FAIL(exportError);
     std::cout << "Run folder: " << runDirectory->generic_string() << '\n';
-    ExportedCases exported;
+    const auto manifestHash = differential::manifestFingerprint (manifest);
+    const auto runnerSha256 = currentRunnerSha256();
+    std::optional<RecoveredSourceProgress> recovered;
+    if (resumeSource)
+        recovered = loadRecoveredSourceProgress (
+            *runDirectory, runId, manifest, reference, runnerSha256, manifestHash);
+    ExportedCases exported = recovered ? recovered->exported : ExportedCases {};
     std::size_t anchorRuns = 0;
     const bool chorusCampaign =
         manifest.front().family == CaseFamily::Effects
@@ -6208,7 +6650,8 @@ TEST_CASE("run the cross-family differential campaign")
     std::optional<RenderResult> utilitySourceIdentityInput;
     std::map<std::string, UtilityReferenceSummary> utilityReferences;
 
-    std::size_t publishedCases = 0, publishedAnchors = 0;
+    std::size_t publishedCases = recovered ? recovered->cases : 0;
+    std::size_t publishedAnchors = recovered ? recovered->anchors : 0;
     const bool publishSourceProgress =
         filter.equalsIgnoreCase ("source-matrix");
     differential::BatchObserver progressObserver;
@@ -6217,9 +6660,9 @@ TEST_CASE("run the cross-family differential campaign")
         {
             ::publishSourceProgress (
                 *runDirectory, runId, completed, exported,
-                publishedCases, publishedAnchors);
+                publishedCases, publishedAnchors, runnerSha256, manifestHash);
         };
-    auto batch = executeBatch (manifest, [&] (const DifferentialCase& definition)
+    const auto executeCase = [&] (const DifferentialCase& definition)
     {
         std::cerr << "Rendering " << definition.id << '\n';
         const bool roomCase =
@@ -6690,7 +7133,11 @@ TEST_CASE("run the cross-family differential campaign")
                 "strictPass", selfControl ? selfControlPass : parityPass);
         }
         return CaseResult {CaseStatus::Blocked, {}, {}, evidence, std::move (measurement)};
-    }, progressObserver);
+    };
+    auto batch = resumeSource
+        ? executeRecoveredBatch (
+            manifest, recovered->batch, executeCase, progressObserver)
+        : executeBatch (manifest, executeCase, progressObserver);
 
     std::size_t roomParityCount = 0, roomParityPassCount = 0;
     std::size_t roomSelfControlCount = 0, roomSelfControlPassCount = 0;

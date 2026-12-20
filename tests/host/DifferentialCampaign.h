@@ -196,12 +196,20 @@ static_assert (preRollFrames >= 2048 && preRollFrames % solstice::host::HostSess
 [[nodiscard]] std::string_view familyName (CaseFamily family) noexcept;
 [[nodiscard]] std::string_view statusName (CaseStatus status) noexcept;
 [[nodiscard]] std::string_view sourceName (CaseSource source) noexcept;
+[[nodiscard]] std::string manifestFingerprint (
+    const std::vector<DifferentialCase>& manifest);
 // Runs the anchor first, after every anchorInterval cases, and last. Then it
 // judges every measured case with the anchor load history and upgrades a
 // metric pass to an audible pass when the Equator2 control differs.
 [[nodiscard]] BatchResult executeBatch (const std::vector<DifferentialCase>& manifest,
                                          const CaseExecutor& executor,
                                          const BatchObserver& observer = {});
+// Runs a validated interrupted prefix without calling executor for restored
+// cases or anchors. The suffix renders normally, then the full batch is judged.
+// Offline only. Invalid prefix structure throws std::runtime_error.
+[[nodiscard]] BatchResult executeRecoveredBatch (
+    const std::vector<DifferentialCase>& manifest, const BatchResult& completed,
+    const CaseExecutor& executor, const BatchObserver& observer = {});
 // Offline only. Rejudges scalar inputs owned by batch. It does not render,
 // recover a worker, or write output. Allocation failures propagate.
 void judgeBatch (BatchResult& batch);

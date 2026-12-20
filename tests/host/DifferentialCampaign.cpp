@@ -12,6 +12,7 @@
 #include <memory>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 #include <unordered_map>
 #include <utility>
 
@@ -440,6 +441,47 @@ std::string inputFingerprint (const std::string& text)
     return output.str();
 }
 
+std::string definitionText (const DifferentialCase& definition)
+{
+    auto object = std::make_unique<juce::DynamicObject>();
+    object->setProperty ("id", juce::String (definition.id));
+    object->setProperty ("family", juce::String (familyName (definition.family).data()));
+    object->setProperty ("source", juce::String (sourceName (definition.source).data()));
+    object->setProperty ("effect", static_cast<int> (definition.effect));
+    object->setProperty ("midi", static_cast<int> (definition.midi));
+    object->setProperty ("controlCaseId", juce::String (definition.controlCaseId));
+    juce::Array<juce::var> fields, parameters, routes;
+    for (const auto& field : definition.fieldIds)
+        fields.add (juce::String (field));
+    for (const auto& parameter : definition.parameters)
+        parameters.add (juce::String (parameter.id + "=" + parameter.value));
+    for (const auto& route : definition.routes)
+        routes.add (juce::String (
+            route.source + "->" + route.destination + "=" + route.weight));
+    object->setProperty ("fields", fields);
+    object->setProperty ("parameters", parameters);
+    object->setProperty ("routes", routes);
+    if (definition.performance)
+    {
+        juce::Array<juce::var> performance {
+            definition.performance->macro1, definition.performance->macro2,
+            definition.performance->macro3, definition.performance->macro4,
+            definition.performance->macro5, definition.performance->master};
+        object->setProperty ("performance", performance);
+    }
+    if (definition.sourceFixture)
+    {
+        auto fixture = std::make_unique<juce::DynamicObject>();
+        fixture->setProperty ("slot", definition.sourceFixture->slot);
+        fixture->setProperty ("assetId", juce::String (definition.sourceFixture->assetId));
+        fixture->setProperty ("assetName", juce::String (definition.sourceFixture->assetName));
+        fixture->setProperty ("uuid", juce::String (definition.sourceFixture->uuid));
+        fixture->setProperty ("hash", juce::String (definition.sourceFixture->hash));
+        object->setProperty ("sourceFixture", juce::var (fixture.release()));
+    }
+    return juce::JSON::toString (juce::var (object.release())).toStdString();
+}
+
 juce::var valueEvidence (const Value& value)
 {
     auto object = std::make_unique<juce::DynamicObject>();
@@ -752,6 +794,14 @@ std::string_view sourceName (CaseSource source) noexcept
         case CaseSource::Granular: return "granular";
     }
     return "unknown";
+}
+
+std::string manifestFingerprint (const std::vector<DifferentialCase>& manifest)
+{
+    std::string text = definitionText (anchorCase());
+    for (const auto& definition : manifest)
+        text += "\n" + definitionText (definition);
+    return inputFingerprint (text);
 }
 
 const DifferentialCase& anchorCase()
@@ -1347,6 +1397,9 @@ juce::var caseJudgementInput (
     input->setProperty ("kind", "case");
     input->setProperty ("position", static_cast<std::int64_t> (position));
     input->setProperty ("caseId", juce::String (completed.definition.id));
+    input->setProperty (
+        "definitionFingerprint", juce::String (inputFingerprint (
+            definitionText (completed.definition))));
     input->setProperty ("result", resultEvidence (completed.result));
     return judgementInput (juce::var (input.release()), sourceFingerprint, provenance);
 }
@@ -1359,6 +1412,9 @@ juce::var anchorJudgementInput (
     input->setProperty ("kind", "anchor");
     input->setProperty ("number", static_cast<std::int64_t> (number));
     input->setProperty ("position", static_cast<std::int64_t> (anchor.position));
+    input->setProperty (
+        "definitionFingerprint", juce::String (inputFingerprint (
+            definitionText (anchorCase()))));
     input->setProperty ("result", resultEvidence (anchor.result));
     return judgementInput (juce::var (input.release()), sourceFingerprint, provenance);
 }
@@ -1379,6 +1435,12 @@ bool loadJudgementInput (
         || object->getProperty ("caseId").toString().toStdString() != expected.id)
     {
         error = "The judgement case is from the wrong shard or position.";
+        return false;
+    }
+    if (object->getProperty ("definitionFingerprint").toString().toStdString()
+        != inputFingerprint (definitionText (expected)))
+    {
+        error = "The judgement case definition is from the wrong manifest.";
         return false;
     }
     CaseResult result;
@@ -1410,6 +1472,12 @@ bool loadAnchorJudgementInput (
             != static_cast<std::int64_t> (expectedPosition))
     {
         error = "The judgement anchor is missing or from the wrong position.";
+        return false;
+    }
+    if (object->getProperty ("definitionFingerprint").toString().toStdString()
+        != inputFingerprint (definitionText (anchorCase())))
+    {
+        error = "The judgement anchor definition is wrong.";
         return false;
     }
     CaseResult result;
@@ -1464,6 +1532,56 @@ BatchResult executeBatch (const std::vector<DifferentialCase>& manifest,
         observer (batch);
     judgeBatch (batch);
     return batch;
+}
+
+BatchResult executeRecoveredBatch (
+    const std::vector<DifferentialCase>& manifest, const BatchResult& completed,
+    const CaseExecutor& executor, const BatchObserver& observer)
+{
+    if (completed.cases.size() > manifest.size()
+        || ! std::equal (
+            completed.cases.begin(), completed.cases.end(), manifest.begin(),
+            [] (const CompletedCase& item, const DifferentialCase& definition)
+            {
+                return item.definition.id == definition.id
+                    && definitionText (item.definition) == definitionText (definition);
+            }))
+        throw std::runtime_error (
+            "The recovered source cases do not match the manifest prefix.");
+    const auto anchorPositions = [&]
+    {
+        std::vector<std::size_t> positions {0};
+        for (std::size_t position = anchorInterval;
+             position < manifest.size(); position += anchorInterval)
+            positions.push_back (position);
+        positions.push_back (manifest.size());
+        return positions;
+    }();
+    if (completed.anchors.size() > anchorPositions.size())
+        throw std::runtime_error ("The recovered batch has extra anchors.");
+    for (std::size_t index = 0; index < completed.anchors.size(); ++index)
+        if (completed.anchors[index].position != anchorPositions[index])
+            throw std::runtime_error (
+                "The recovered anchors do not match the manifest positions.");
+    std::size_t caseIndex = 0, anchorIndex = 0;
+    const auto recover = [&] (const DifferentialCase& definition)
+    {
+        if (definition.id == anchorCase().id)
+        {
+            if (anchorIndex < completed.anchors.size())
+                return completed.anchors[anchorIndex++].result;
+            ++anchorIndex;
+            return executor (definition);
+        }
+        if (caseIndex < completed.cases.size())
+        {
+            const auto result = completed.cases[caseIndex++].result;
+            return result;
+        }
+        ++caseIndex;
+        return executor (definition);
+    };
+    return executeBatch (manifest, recover, observer);
 }
 
 juce::var campaignEvidence (const BatchResult& result)

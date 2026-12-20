@@ -2532,6 +2532,13 @@ def repair_source_blocks(run_dir, executable):
     shutil.rmtree(shard_root)
     return len(blocked)
 
+def resume_source_timeout(executable, environment, run_dir):
+    """Run one bounded fresh worker that resumes the same source run."""
+    resumed = dict(environment)
+    resumed["SOLSTICE_DIFFERENTIAL_RESUME_SOURCE"] = "1"
+    return run_bounded_reference_process(
+        [str(executable), CAMPAIGN_TEST], resumed, run_dir)
+
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -2619,7 +2626,34 @@ def main(argv=None):
             f"{blocker['run']} exceeded {blocker['timeoutMilliseconds']} ms: "
             f"{blocker['message']}",
             file=sys.stderr)
-        return 1
+        if not arguments.filter or arguments.filter.lower() != "source-matrix":
+            return 1
+        print("Resuming the same source run in one fresh C++ worker.", flush=True)
+        try:
+            code = resume_source_timeout(executable, environment, run_dir)
+        except (OSError, ValueError, json.JSONDecodeError) as error:
+            print(f"The source resume proof is incomplete: {error}",
+                  file=sys.stderr)
+            return 1
+        if code == REFERENCE_RENDER_TIMEOUT_EXIT_CODE:
+            try:
+                resumed_blocker = reference_timeout_blocker(run_dir)
+            except (OSError, ValueError, json.JSONDecodeError) as error:
+                print(f"The resumed reference timeout is incomplete: {error}",
+                      file=sys.stderr)
+                return 1
+            if resumed_blocker is not None:
+                print(
+                    f"Blocked at {resumed_blocker['stage']}: "
+                    f"{resumed_blocker['caseId']} repeat "
+                    f"{resumed_blocker['run']} exceeded "
+                    f"{resumed_blocker['timeoutMilliseconds']} ms: "
+                    f"{resumed_blocker['message']}",
+                    file=sys.stderr)
+            return 1
+        if code != 0:
+            return code
+    blocker = None
     if not (run_dir / "index.json").is_file():
         print(f"The campaign stopped before it wrote {run_dir / 'index.json'}.", file=sys.stderr)
         return code or 1
