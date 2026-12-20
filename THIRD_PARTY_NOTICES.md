@@ -41,6 +41,13 @@ PRISM downloads the pinned `htdemucs_6s_fp16weights.onnx` model on first separat
 The model uses the MIT License. The release and installer contain the full model license in the `licenses` folder.
 The model stays in the local Solstice cache. Solstice does not upload audio or stems.
 
+## Basic Pitch
+
+PRISM downloads the official Spotify Basic Pitch `nmp.onnx` model on first note analysis.
+Spotify provides Basic Pitch under the Apache License 2.0.
+The release contains the full license in the `licenses` folder.
+The model stays in the local Solstice cache. Solstice does not upload audio or stems.
+
 ## Red Hat Display
 
 The files under `assets/fonts/RedHatDisplay` use the SIL Open Font License version 1.1.

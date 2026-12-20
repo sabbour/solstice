@@ -12,6 +12,8 @@ add_library(solstice_app STATIC
     PrismController.cpp
     PrismJobRunner.cpp
     PrismLocalImport.cpp
+    PrismModelCache.cpp
+    PrismNoteAnalysis.cpp
     PrismSeparationInput.cpp
     PrismSeparation.cpp
     PrismSeparationOutput.cpp
@@ -102,6 +104,9 @@ add_custom_command(TARGET Solstice POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${PROJECT_SOURCE_DIR}/tools/prism/separation-model.json
         $<TARGET_FILE_DIR:Solstice>/prism/separation-model.json
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${PROJECT_SOURCE_DIR}/tools/prism/note-model.json
+        $<TARGET_FILE_DIR:Solstice>/prism/note-model.json
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         $<TARGET_FILE:solstice_onnxruntime>
         $<TARGET_FILE_DIR:Solstice>/onnxruntime.dll

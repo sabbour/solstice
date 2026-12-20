@@ -101,9 +101,33 @@ juce::String separationError(const PrismSeparationResult& result)
     return kJobStopped;
 }
 
+juce::String noteAnalysisError(const PrismNoteAnalysisResult& result)
+{
+    switch (result.status) {
+    case PrismNoteAnalysisStatus::InvalidManifest:
+        return "PRISM cannot read its note model list. Install Solstice again.";
+    case PrismNoteAnalysisStatus::ModelUnavailable:
+        return "The note model did not download. Make sure that you are online, then select the stem again.";
+    case PrismNoteAnalysisStatus::ModelHashMismatch:
+        return "The downloaded note model is not the expected file. Select the stem again to download it again.";
+    case PrismNoteAnalysisStatus::RuntimeError:
+        return ("Note analysis failed. " + fromUtf8(result.error)).trimEnd();
+    case PrismNoteAnalysisStatus::InvalidInput:
+        return result.error.empty()
+            ? juce::String("PRISM cannot analyze this stem.")
+            : fromUtf8(result.error);
+    case PrismNoteAnalysisStatus::IoError:
+        return ("PRISM cannot save the note analysis. " + fromUtf8(result.error)).trimEnd();
+    case PrismNoteAnalysisStatus::Ready:
+    case PrismNoteAnalysisStatus::Cancelled:
+        break;
+    }
+    return kJobStopped;
+}
+
 } // namespace
 
-// The worker result of one tool check, tool install, search, YouTube import, or clip separation.
+// The worker result of one tool, import, separation, or note-analysis job.
 struct PrismController::Outcome
 {
     std::uint64_t token = 0;
@@ -115,6 +139,7 @@ struct PrismController::Outcome
     std::vector<PrismYouTubeSearchItem> items;
     std::unique_ptr<PrismLocalSource> source;
     std::array<std::filesystem::path, 6> stems;
+    PrismNoteAnalysisResult noteAnalysis;
 };
 
 // Workers post outcomes here. The message thread drains them.
@@ -126,7 +151,7 @@ struct PrismController::Inbox
 
 PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cacheRoot,
                                  std::filesystem::path toolManifest, PrismProcessRunner processRunner,
-                                 PrismSeparator separator)
+                                 PrismSeparator separator, PrismNoteAnalyzer analyzer)
     : shell_(shell),
       cache_(std::move(cacheRoot)),
       runner_(static_cast<std::uint32_t>(juce::SystemStats::getNumCpus())),
@@ -134,6 +159,7 @@ PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cach
       manifest_(std::move(toolManifest)),
       process_(std::move(processRunner)),
       separator_(std::move(separator)),
+      analyzer_(std::move(analyzer)),
       inbox_(std::make_shared<Inbox>())
 {
     panel_.setActionCallback([this](const ui::PrismAction& action) { act(action); });
@@ -436,6 +462,7 @@ void PrismController::startSeparation(const juce::String& range)
     model_.stems.clear();
     model_.selectedStem.clear();
     stems_ = {};
+    noteAnalysis_ = {};
     if (!separator_) {
         model_.state = ui::PrismImportState::Failed;
         model_.error = "Stem separation is not available in this build of Solstice.";
@@ -472,9 +499,51 @@ void PrismController::selectStem(const juce::String& id)
     if (busy())
         return;
     if (std::any_of(model_.stems.begin(), model_.stems.end(), [&id](const ui::PrismStemRow& stem) { return stem.id == id; })) {
+        if (model_.selectedStem == id && noteAnalysis_.status == PrismNoteAnalysisStatus::Ready)
+            return;
         model_.selectedStem = id;
+        noteAnalysis_ = {};
         publish();
+        startNoteAnalysis();
     }
+}
+
+void PrismController::startNoteAnalysis()
+{
+    if (busy() || ! analyzer_ || model_.sourceId.isEmpty()
+        || model_.clipStart >= model_.clipEnd)
+        return;
+    const auto stemPath = selectedStemPath();
+    if (stemPath.empty())
+        return;
+    auto* cache = &cache_;
+    const auto analyzer = analyzer_;
+    const auto sourceId = model_.sourceId.toStdString();
+    const PrismNoteAnalysisInput input {
+        stemPath,
+        model_.selectedStem.toStdString(),
+        model_.clipStart,
+        model_.clipEnd
+    };
+    submit(
+        JobKind::Analyze,
+        [cache, analyzer, sourceId, input](const std::function<bool()>& cancelled) {
+            Outcome outcome;
+            outcome.noteAnalysis =
+                analyzer(*cache, sourceId, input, cancelled);
+            outcome.cancelled =
+                outcome.noteAnalysis.status == PrismNoteAnalysisStatus::Cancelled;
+            outcome.ready =
+                outcome.noteAnalysis.status == PrismNoteAnalysisStatus::Ready;
+            if (! outcome.ready && ! outcome.cancelled)
+                outcome.error = noteAnalysisError(outcome.noteAnalysis);
+            return outcome;
+        },
+        PrismJobClass::Heavy);
+    begin(
+        JobKind::Analyze,
+        "Finding notes in " + model_.selectedStem.toUpperCase(),
+        "The first analysis downloads the 230 kB Basic Pitch model.");
 }
 
 std::filesystem::path PrismController::selectedStemPath() const
@@ -627,6 +696,8 @@ void PrismController::applyOutcome(Outcome outcome)
     model_.activity.clear();
     model_.activityDetail.clear();
     model_.state = ui::PrismImportState::Idle;
+    if (kind == JobKind::Analyze)
+        noteAnalysis_ = std::move(outcome.noteAnalysis);
     if (outcome.toolsMissing) {
         youtube.state = ui::PrismYouTubeState::NeedsTools;
         model_.state = ui::PrismImportState::Failed;
@@ -729,6 +800,7 @@ void PrismController::show(const PrismLocalSource& source)
     model_.stems.clear();
     model_.selectedStem.clear();
     stems_ = {};
+    noteAnalysis_ = {};
     model_.waveform.clear();
     model_.waveform.reserve(source.waveform.size());
     for (const auto& point : source.waveform)

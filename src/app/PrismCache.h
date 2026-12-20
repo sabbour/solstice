@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -12,7 +13,8 @@ enum class PrismCacheWrite {
     Published,
     Existing,
     InvalidPath,
-    IoError
+    IoError,
+    Cancelled
 };
 
 /** The caller owns the result. Code on any worker thread can call. */
@@ -48,6 +50,14 @@ public:
      */
     [[nodiscard]] PrismCacheWriteResult publish(
         const std::filesystem::path& relativePath, std::string_view bytes);
+    /**
+     * A worker can publish text while cancellation is still false.
+     * The cancellation runs immediately before cache I/O. A true result
+     * returns Cancelled without changing the entry.
+     */
+    [[nodiscard]] PrismCacheWriteResult publish(
+        const std::filesystem::path& relativePath, std::string_view bytes,
+        const std::function<bool()>& cancellation);
     /**
      * A worker can read a completed entry. Missing data returns found false.
      * Other read failures return error true.

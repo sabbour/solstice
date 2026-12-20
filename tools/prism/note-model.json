@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "basic-pitch-nmp",
+  "version": "v0.4.0",
+  "fileName": "nmp.onnx",
+  "url": "https://raw.githubusercontent.com/spotify/basic-pitch/v0.4.0/basic_pitch/saved_models/icassp_2022/nmp.onnx",
+  "sha256": "2c3c1d144bfa61ad236e92e169c13535c880469a12a047d4e73451f2c059a0ec",
+  "sizeBytes": 230444,
+  "license": "Apache-2.0",
+  "licenseUrl": "https://raw.githubusercontent.com/spotify/basic-pitch/v0.4.0/LICENSE",
+  "sourceUrl": "https://github.com/spotify/basic-pitch/tree/v0.4.0/basic_pitch/saved_models/icassp_2022",
+  "inputName": "serving_default_input_2:0",
+  "noteOutputName": "StatefulPartitionedCall:1",
+  "onsetOutputName": "StatefulPartitionedCall:2",
+  "contourOutputName": "StatefulPartitionedCall:0",
+  "sampleRate": 22050,
+  "samples": 43844,
+  "frames": 172,
+  "noteBins": 88,
+  "contourBins": 264,
+  "overlapFrames": 30
+}

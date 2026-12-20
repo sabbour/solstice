@@ -94,6 +94,7 @@ $installerRequirements = @(
     'Source: "{#StageDir}\msvcp140_1.dll"; DestDir: "{app}"'
     'Source: "{#StageDir}\vcruntime140.dll"; DestDir: "{app}"'
     'Source: "{#StageDir}\vcruntime140_1.dll"; DestDir: "{app}"'
+    'Source: "{#StageDir}\prism\note-model.json"; DestDir: "{app}\prism"'
     'Source: "{#StageDir}\prism\separation-model.json"; DestDir: "{app}\prism"'
 )
 foreach ($requirement in $installerRequirements) {

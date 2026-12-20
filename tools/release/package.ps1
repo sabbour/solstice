@@ -177,13 +177,15 @@ Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'LICENSE') `
     -Destination (Join-Path $stagePath 'LICENSE')
 Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'THIRD_PARTY_NOTICES.md') `
     -Destination (Join-Path $stagePath 'THIRD_PARTY_NOTICES.md')
-# PRISM reads the YouTube tool list from the prism folder next to Solstice.exe.
+# PRISM reads the tool and model lists from the prism folder next to Solstice.exe.
 $prismStagePath = Join-Path $stagePath 'prism'
 New-Item -ItemType Directory -Path $prismStagePath | Out-Null
 Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'tools\prism\youtube-tools.json') `
     -Destination (Join-Path $prismStagePath 'youtube-tools.json')
 Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'tools\prism\separation-model.json') `
     -Destination (Join-Path $prismStagePath 'separation-model.json')
+Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'tools\prism\note-model.json') `
+    -Destination (Join-Path $prismStagePath 'note-model.json')
 
 $juceSourcePath = Join-Path $BuildDirectory '_deps\juce-src'
 $onnxRuntimeSourcePath = Join-Path $BuildDirectory '_deps\onnxruntime-src'
@@ -214,6 +216,10 @@ $licenseCopies = @(
     @{
         Source = Join-Path $RepositoryRoot 'licenses\HTDEMUCS-6S-MIT.txt'
         Name = 'HTDEMUCS-6S-MIT.txt'
+    }
+    @{
+        Source = Join-Path $RepositoryRoot 'licenses\BASIC-PITCH-APACHE-2.0.txt'
+        Name = 'BASIC-PITCH-APACHE-2.0.txt'
     }
     @{
         Source = Join-Path $RepositoryRoot 'licenses\VISUAL-CPP-2022-REDIST.txt'
@@ -281,6 +287,7 @@ $expectedFiles = @(
     'Solstice.exe'
     'START-HERE.txt'
     'THIRD_PARTY_NOTICES.md'
+    'licenses/BASIC-PITCH-APACHE-2.0.txt'
     'licenses/HTDEMUCS-6S-MIT.txt'
     'licenses/ONNX-RUNTIME-MIT.txt'
     'licenses/ONNX-RUNTIME-ThirdPartyNotices.txt'
@@ -298,6 +305,7 @@ $expectedFiles = @(
     'onnxruntime.dll'
     'msvcp140.dll'
     'msvcp140_1.dll'
+    'prism/note-model.json'
     'prism/separation-model.json'
     'prism/youtube-tools.json'
     'solstice-crash-helper.exe'

@@ -41,6 +41,15 @@ PrismCache::PrismCache(std::filesystem::path root)
 PrismCacheWriteResult PrismCache::publish(
     const std::filesystem::path& relativePath, std::string_view bytes)
 {
+    return publish(relativePath, bytes, {});
+}
+
+PrismCacheWriteResult PrismCache::publish(
+    const std::filesystem::path& relativePath, std::string_view bytes,
+    const std::function<bool()>& cancellation)
+{
+    if (cancellation && cancellation())
+        return { PrismCacheWrite::Cancelled, {}, "The PRISM cache write was cancelled." };
     if (! safeRelativePath(relativePath))
         return { PrismCacheWrite::InvalidPath, {}, "The PRISM cache path is not relative." };
 

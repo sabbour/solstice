@@ -3,6 +3,7 @@
 #include "PrismCache.h"
 #include "PrismJobRunner.h"
 #include "PrismLocalImport.h"
+#include "PrismNoteAnalysis.h"
 #include "PrismSeparation.h"
 #include "PrismYouTubeSearch.h"
 
@@ -33,17 +34,27 @@ using PrismSeparator = std::function<PrismSeparationResult(
     PrismCache&, std::string_view sourceId, PrismSeparationClip, const std::function<bool()>& cancelled)>;
 
 /**
- * Connects the PRISM panel to the local WAV importer, the YouTube source, and
- * stem separation.
+ * Finds notes in one selected cached stem. A job worker calls it with the
+ * controller cache and job cancellation. Tests can give a fake. The app gives
+ * analyzePrismStem with the shipped model manifest.
+ */
+using PrismNoteAnalyzer = std::function<PrismNoteAnalysisResult(
+    PrismCache&, std::string_view sourceId, const PrismNoteAnalysisInput&,
+    const std::function<bool()>& cancelled)>;
+
+/**
+ * Connects the PRISM panel to the local WAV importer, the YouTube source,
+ * stem separation, and note analysis.
  *
  * The app owns the controller. The shell must outlive it. Construct, call,
  * and destroy it on the JUCE message thread. The controller sets the PRISM
  * callback of the shell and shows or hides its panel. It sends imports, cache
  * reopens, tool checks, tool installs, YouTube searches, YouTube imports, and
- * clip separations to the job runner and drains their results with a timer,
+ * clip separations and note analysis to the job runner and drains their
+ * results with a timer,
  * so the message thread never waits for file, process, model, or network
- * work. One job at a time can use the panel activity row. A result applies
- * only if it belongs to the current job. Errors show in the panel.
+ * work. One job at a time can use the panel activity row. The controller
+ * applies the results of that job. Errors show in the panel.
  * Destruction hides the panel, cancels pending work, and waits for the active
  * worker. A separation stops its inference call when it is cancelled.
  */
@@ -58,11 +69,12 @@ public:
      * tools go below cacheRoot/tools, and conversions stage below
      * cacheRoot/staging. Tests can give a process runner, so no real process
      * starts. An empty runner uses the safe Windows process wrapper. An empty
-     * separator makes each marked clip show an error.
+     * separator makes each marked clip show an error. An empty analyzer leaves
+     * a selected stem unchanged.
      */
     PrismController(ui::AppShell& shell, std::filesystem::path cacheRoot,
                     std::filesystem::path toolManifest = {}, PrismProcessRunner processRunner = {},
-                    PrismSeparator separator = {});
+                    PrismSeparator separator = {}, PrismNoteAnalyzer analyzer = {});
     ~PrismController() override;
 
     PrismController(const PrismController&) = delete;
@@ -85,6 +97,8 @@ public:
     ui::PrismPanel& panel() noexcept { return panel_; }
     /** Returns the cached file of the selected stem, or an empty path. The path stays valid until the source is removed. */
     std::filesystem::path selectedStemPath() const;
+    /** The controller owns the latest selected-stem note result. The message thread can read it. */
+    const PrismNoteAnalysisResult& noteAnalysis() const noexcept { return noteAnalysis_; }
 
 private:
     enum class JobKind
@@ -94,7 +108,8 @@ private:
         Tools,
         Search,
         YouTube,
-        Separate
+        Separate,
+        Analyze
     };
     struct Inbox;
     struct Outcome;
@@ -107,6 +122,7 @@ private:
     void startYouTubeImport();
     void startSeparation(const juce::String& range);
     void selectStem(const juce::String& id);
+    void startNoteAnalysis();
     std::uint64_t submit(JobKind kind, std::function<Outcome(const std::function<bool()>&)> work,
                          PrismJobClass jobClass = PrismJobClass::Normal);
     void begin(JobKind kind, const juce::String& activity, const juce::String& detail);
@@ -129,6 +145,7 @@ private:
     std::filesystem::path manifest_;
     PrismProcessRunner process_;
     PrismSeparator separator_;
+    PrismNoteAnalyzer analyzer_;
     std::shared_ptr<Inbox> inbox_;
     std::uint64_t activeJob_ = 0;
     JobKind activeKind_ = JobKind::None;
@@ -142,6 +159,7 @@ private:
     std::vector<PrismLocalSource> recent_;
     // The cached stem files of the marked clip, in prismStemNames order. Empty paths mean no stems.
     std::array<std::filesystem::path, 6> stems_;
+    PrismNoteAnalysisResult noteAnalysis_;
     ui::PrismPanelModel model_;
     bool listed_ = false;
 };

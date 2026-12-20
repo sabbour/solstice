@@ -531,6 +531,50 @@ struct FakeSeparator
     }
 };
 
+struct FakeAnalyzer
+{
+    std::mutex mutex;
+    std::vector<app::PrismNoteAnalysisInput> inputs;
+    std::thread::id caller;
+    std::atomic<bool> hold { false };
+    std::atomic<bool> running { false };
+    std::atomic<bool> sawCancel { false };
+
+    app::PrismNoteAnalyzer analyzer()
+    {
+        return [this](app::PrismCache&, std::string_view,
+                      const app::PrismNoteAnalysisInput& input,
+                      const std::function<bool()>& cancelled) {
+            {
+                const std::lock_guard lock(mutex);
+                inputs.push_back(input);
+                caller = std::this_thread::get_id();
+            }
+            running = true;
+            while (hold && !cancelled())
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            app::PrismNoteAnalysisResult result;
+            result.status = cancelled()
+                ? app::PrismNoteAnalysisStatus::Cancelled
+                : app::PrismNoteAnalysisStatus::Ready;
+            if (!cancelled()) {
+                result.provider = "CPU";
+                result.notes.push_back({ 0.1, 0.9, 69, 440.0, 0.8F });
+            } else {
+                sawCancel = true;
+            }
+            running = false;
+            return result;
+        };
+    }
+
+    std::size_t calls()
+    {
+        const std::lock_guard lock(mutex);
+        return inputs.size();
+    }
+};
+
 // Imports the 0.1 s test WAV through the panel and waits until its waveform shows.
 void importSource(app::PrismController& prism, const std::filesystem::path& source)
 {
@@ -615,6 +659,50 @@ TEST_CASE("PRISM separates a marked clip on a worker, lists six cached stems, an
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     CHECK(model.stems.size() == 6);
     CHECK(fake.calls() == 2);
+}
+
+TEST_CASE("PRISM analyzes one selected cached stem and cancels stale note work")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source);
+    FakeSeparator separator;
+    FakeAnalyzer analyzer;
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(
+        shell, directory.path() / "cache", {}, {},
+        separator.separator(), analyzer.analyzer());
+    importSource(prism, source);
+    prism.act({ ui::PrismActionKind::MarkClip, "0-2400" });
+    const auto& model = prism.panel().model();
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+
+    analyzer.hold = true;
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    CHECK(model.selectedStem == "bass");
+    CHECK(model.activity == "Finding notes in BASS");
+    waitFor(prism, [&analyzer] { return analyzer.running.load(); });
+    CHECK(analyzer.caller != std::this_thread::get_id());
+    CHECK(analyzer.inputs.front().stemPath == prism.selectedStemPath());
+    prism.act({ ui::PrismActionKind::Cancel, {} });
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    CHECK(analyzer.sawCancel);
+    CHECK(prism.noteAnalysis().status == app::PrismNoteAnalysisStatus::Cancelled);
+
+    analyzer.hold = false;
+    prism.act({ ui::PrismActionKind::SelectStem, "vocals" });
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    INFO(model.error);
+    REQUIRE(prism.noteAnalysis().status == app::PrismNoteAnalysisStatus::Ready);
+    REQUIRE(prism.noteAnalysis().notes.size() == 1);
+    CHECK(prism.noteAnalysis().notes.front().midiNote == 69);
+    CHECK(separator.calls() == 1);
+    CHECK(analyzer.calls() == 2);
+
+    prism.act({ ui::PrismActionKind::SelectStem, "vocals" });
+    CHECK(analyzer.calls() == 2);
 }
 
 TEST_CASE("PRISM cancels a running separation, shows a separation error, and stops the job on close")
