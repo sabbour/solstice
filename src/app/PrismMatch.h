@@ -189,17 +189,18 @@ inline constexpr std::size_t prismMaximumCandidateRenders = 8;
 
 /**
  * Renders the starting document once. The default request then searches active
- * Filter 1 Cutoff and one active Source Level. It skips inactive fields and
- * keeps the one field with the lowest strict improvement. It shares
- * prismMaximumCandidateRenders across the fields. Each field moves up and down
- * in steps of 20, 10, and 5 percent of its schema range. Each candidate goes
- * through runPrismMatchStep. It never changes the input document. The render
- * length is the full reference, so the tail after the last note fills the rest
- * of the clip. A job worker can call it. A request with no active field returns
- * FieldInactive before any render. A cancel or a stale input returns no
- * candidate. A note end after the reference end moves to the end. A missing
- * field, no note inside the reference, and render or score failures return an
- * error and no candidate.
+ * Filter 1 Cutoff and one active Source Level. The Source Level trial is
+ * optional. A missing, invalid, or uneditable Source Level does not stop the
+ * requested field. It skips inactive fields and keeps the one field with the
+ * lowest strict improvement. It shares prismMaximumCandidateRenders across the
+ * fields. Each field moves up and down in steps of 20, 10, and 5 percent of
+ * its schema range. Each candidate goes through runPrismMatchStep. It never
+ * changes the input document. The render length is the full reference, so the
+ * tail after the last note fills the rest of the clip. A job worker can call
+ * it. A request with no active field returns FieldInactive before any render.
+ * A cancel or a stale input returns no candidate. A note end after the
+ * reference end moves to the end. A missing requested field, no note inside
+ * the reference, and render or score failures return an error and no candidate.
  */
 [[nodiscard]] PrismFieldMatchResult runPrismFieldMatch(
     const PrismFieldMatchRequest& request,

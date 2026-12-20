@@ -85,6 +85,28 @@ std::shared_ptr<const preset::PresetDocument> withoutSources()
     return document;
 }
 
+std::shared_ptr<const preset::PresetDocument> withoutLevel(
+    const std::shared_ptr<const preset::PresetDocument>& document)
+{
+    const auto bytes = *document->bytes();
+    const auto field = bytes.find(
+        "<PARAM id=\"Source 1 Level\"");
+    REQUIRE(field != std::string::npos);
+    auto start = bytes.rfind('\n', field);
+    if (start == std::string::npos) {
+        start = 0;
+    } else {
+        ++start;
+    }
+    auto end = bytes.find('\n', field);
+    REQUIRE(end != std::string::npos);
+    auto partial = bytes;
+    partial.erase(start, end - start + 1);
+    const auto parsed = preset::parse(std::move(partial));
+    REQUIRE(parsed.document != nullptr);
+    return parsed.document;
+}
+
 app::PrismRenderAudio renderNative(
     const preset::PresetDocument& document,
     const app::PrismRenderRequest& request,
@@ -351,6 +373,51 @@ TEST_CASE("PRISM field match moves Filter 1 Cutoff toward a rendered reference w
     REQUIRE(again.ok());
     CHECK(app::scorePrismAudio(reference, again).loss
           == doctest::Approx(result.after.loss).epsilon(1.0e-12));
+}
+
+TEST_CASE("PRISM field match keeps cutoff when an active Source Level is not stored")
+{
+    const auto starting = withoutLevel(proofDocument(0.25));
+    const auto target = withoutLevel(proofDocument(0.62));
+    CHECK(value(*starting, "Filter 1 Cutoff") != "");
+    CHECK(value(*starting, "Source 1 Level").empty());
+    const std::vector<app::PrismNote> notes {
+        {0.10, 0.80, 60, 261.6256, 0.95F}
+    };
+    const auto reference = renderNative(
+        *target, {notes, 0, 48000, 57600}, {});
+    REQUIRE_MESSAGE(reference.ok(), reference.error);
+
+    std::size_t renders = 0;
+    const auto result = app::runPrismFieldMatch(
+        {starting, reference, notes},
+        [&](const preset::PresetDocument& document,
+            const app::PrismRenderRequest& request,
+            const std::function<bool()>& cancelled) {
+            ++renders;
+            return renderNative(document, request, cancelled);
+        },
+        [] { return true; });
+    REQUIRE_MESSAGE(result.status == app::PrismFieldMatchStatus::Improved,
+                    result.error);
+    CHECK(result.fieldId == "Filter 1 Cutoff");
+    CHECK(std::abs(result.value - 0.62) < std::abs(0.25 - 0.62));
+    CHECK(result.renders <= app::prismMaximumCandidateRenders + 1);
+    REQUIRE(result.candidateDocument != nullptr);
+    CHECK(std::stod(value(
+              *result.candidateDocument, "Filter 1 Cutoff"))
+          == doctest::Approx(result.value).epsilon(1.0e-12));
+    CHECK(value(*result.candidateDocument, "Source 1 Level").empty());
+
+    const auto explicitLevel = app::runPrismFieldMatch(
+        {starting, reference, notes, "Source 1 Level"},
+        renderNative,
+        [] { return true; });
+    CHECK(explicitLevel.status
+          == app::PrismFieldMatchStatus::InvalidInput);
+    CHECK(explicitLevel.error
+          == "This preset does not store Source 1 Level.");
+    CHECK(explicitLevel.candidateDocument == nullptr);
 }
 
 TEST_CASE("PRISM field match moves an active Source Level while Filter 1 is off")
