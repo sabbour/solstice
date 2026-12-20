@@ -33,7 +33,6 @@ constexpr std::array<RowSpec, 12> rowSpecs { {
     { AppMenuCommand::About, "About Solstice", Icon::Information, false, "menu.about" },
 } };
 
-const juce::String animationText { "Animation" };
 const juce::String checkingReason { "Solstice is checking GitHub for updates." };
 
 // The card keeps the distance of tokens::canvas::appMenu from the right edge of the canvas.
@@ -152,16 +151,12 @@ AppMenu::AppMenu()
         rows_[index] = std::make_unique<Row>(rowSpecs[index]);
         rows_[index]->onClick = [this, command = rowSpecs[index].command] { send(command); };
     }
-    animation_.setEventCallback([this](const ControlEvent&) { send(AppMenuCommand::Animation); });
 
-    std::vector<juce::Component*> all { rows_[0].get(), rows_[1].get(), rows_[2].get(), &animation_ };
-    for (std::size_t index = 3; index < rows_.size(); ++index)
-        all.push_back(rows_[index].get());
     auto order = 1;
-    for (auto* control : all)
+    for (auto& control : rows_)
     {
         control->setExplicitFocusOrder(order++);
-        addAndMakeVisible(control);
+        addAndMakeVisible(*control);
     }
     setModel({});
 }
@@ -176,19 +171,6 @@ std::optional<HelpModel> AppMenu::helpModel() const
 void AppMenu::setModel(AppMenuModel model)
 {
     profile_ = model.profile;
-    ControlModel toggle;
-    toggle.id = "menu.animation";
-    toggle.label = animationText;
-    toggle.value = model.animation ? 1.0 : 0.0;
-    toggle.step = 1.0;
-    toggle.compact = true;
-    toggle.enabled = model.animationEnabled;
-    std::vector<HelpNotice> notices;
-    if (!model.animationEnabled && model.animationReason.isNotEmpty())
-        notices.push_back({ HelpNoticeKind::Unsupported, model.animationReason, {} });
-    toggle.help = catalogHelp("menu.animation", juce::String(model.animation ? "On" : "Off"), notices);
-    animation_.setModel(toggle);
-    animation_.setTooltip(model.animationEnabled ? juce::String() : model.animationReason);
     // The DAW owns the audio device in the plug-in, so the settings row names only the MIDI settings.
     if (model.profile == ShellProfile::Plugin)
         rows_[1]->setText(juce::String::fromUTF8("MIDI Settings\xe2\x80\xa6"), "menu.midi-settings");
@@ -236,12 +218,10 @@ void AppMenu::send(AppMenuCommand command)
 
 std::vector<juce::Component*> AppMenu::controls()
 {
-    std::vector<juce::Component*> result { rows_[0].get(), rows_[1].get(), rows_[2].get(), &animation_ };
-    for (std::size_t index = 3; index < rows_.size(); ++index)
-        if (rows_[index]->isVisible())
-            result.push_back(rows_[index].get());
-    if (!rows_[2]->isVisible())
-        result.erase(result.begin() + 2);
+    std::vector<juce::Component*> result;
+    for (auto& control : rows_)
+        if (control->isVisible())
+            result.push_back(control.get());
     return result;
 }
 
@@ -261,32 +241,13 @@ juce::Rectangle<int> AppMenu::cardBounds() const
 void AppMenu::paint(juce::Graphics& graphics)
 {
     drawTileFrame(graphics, cardBounds().toFloat());
-
-    // The Animation row draws its icon and text here. The toggle at the right end is the control.
-    auto row = animation_.getBounds().withX(cardBounds().getX()).withWidth(animation_.getRight() - cardBounds().getX());
-    row.reduce(tokens::space::md, 0);
-    const auto size = iconSize(false);
-    const auto enabled = animation_.model().enabled;
-    drawIcon(graphics, Icon::Analyzer, row.removeFromLeft(size).withSizeKeepingCentre(size, size).toFloat(),
-             colour(enabled ? tokens::colour::secondaryInk : tokens::colour::disabledInk));
-    row.removeFromLeft(tokens::space::sm);
-    drawText(graphics, animationText, row, tokens::type::controlValue,
-             colour(enabled ? tokens::colour::primaryInk : tokens::colour::disabledInk));
 }
 
 void AppMenu::resized()
 {
     auto card = cardBounds().reduced(0, tokens::space::xs);
     for (auto* control : controls())
-    {
-        const auto row = card.removeFromTop(tokens::canvas::appMenuRowHeight);
-        if (control == &animation_)
-            animation_.setBounds(row.withTrimmedLeft(row.getWidth() - tokens::space::md - tokens::size::switchWidth)
-                                     .withTrimmedRight(tokens::space::md)
-                                     .withSizeKeepingCentre(tokens::size::switchWidth, animation_.preferredHeight()));
-        else
-            control->setBounds(row);
-    }
+        control->setBounds(card.removeFromTop(tokens::canvas::appMenuRowHeight));
 }
 
 void AppMenu::mouseDown(const juce::MouseEvent& event)

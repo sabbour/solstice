@@ -291,13 +291,13 @@ The text under the banner is centered. `Version 0.1.0-alpha.4` uses the item tit
 
 ![App menu](21-app-menu.png)
 
-- **Goal:** Open the app commands from the menu icon: Open, audio and MIDI settings, animation, the manual, and support.
+- **Goal:** Open the app commands from the menu icon: Open, audio and MIDI settings, the manual, and support.
 - **Issue:** #66
 - **Spec:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#top-bar)
-- **Regions:** menu icon, Open…, Audio and MIDI Settings…, Animation, Manual, Support
-- **States:** menu open, hover row, toggle on, external link
+- **Regions:** menu icon, Open…, Audio and MIDI Settings…, Manual, Support
+- **States:** menu open, hover row, external link
 
-The menu drops from the menu icon over the `SYNTH` page without a scrim. `Open…` loads a preset file from outside the library and asks first if the preset has edits. `Audio and MIDI Settings…` opens the settings modal. `Animation` is a switch that turns interface motion on or off. `Manual` and `Support` open in the browser, so they show an external-link mark.
+The menu drops from the menu icon over the `SYNTH` page without a scrim. `Open…` loads a preset file from outside the library and asks first if the preset has edits. `Audio and MIDI Settings…` opens the settings modal. `Manual` and `Support` open in the browser, so they show an external-link mark.
 
 ![App menu with an update](21-app-menu-update.png)
 

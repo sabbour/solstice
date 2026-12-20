@@ -320,11 +320,11 @@ inline constexpr Bounds topBarRight { 968, 0, 493, editor::topBarHeight };
 /** The About Solstice card. */
 inline constexpr Bounds aboutCard { 489, 316, 480, 340 };
 /**
- * The desktop app menu under the top bar at the right edge, with its ten rows. Each row has the appMenuRowHeight.
+ * The desktop app menu under the top bar at the right edge, with its nine rows. Each row has the appMenuRowHeight.
  * The plug-in menu omits desktop-only rows, so its card is shorter.
  * On a touch screen, the Touch Settings row adds one appMenuRowHeight to the card.
  */
-inline constexpr Bounds appMenu { 1259, editor::topBarHeight, 197, 328 };
+inline constexpr Bounds appMenu { 1259, editor::topBarHeight, 197, 296 };
 inline constexpr int appMenuRowHeight { 32 };
 /** The width of a dialog card that the top bar opens, for example Audio and MIDI Settings and New preset. */
 inline constexpr int dialogWidth { 480 };
