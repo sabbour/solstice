@@ -674,6 +674,61 @@ TEST_CASE("The PRISM clip and stem states match the committed snapshots on the f
     }
 }
 
+// Two clips of one source. Clip 2 is selected and shows its stems, notes, and an Improved match, and clip 1 shows
+// as an outline. The second state has clip 1 marked and an empty clip 2 slot that waits for a drag.
+TEST_CASE("The PRISM two-clip states match the committed snapshots on the full canvas")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto update = updateSnapshots();
+    const ui::HostStatusModel readyStatus { ui::HostState::Ready, "VST3 Ready", {} };
+
+    auto twoClips = prismFixture(ui::PrismImportState::Idle);
+    twoClips.sampleRate = 44100.0;
+    twoClips.frameCount = 48 * 44100;
+    twoClips.clips = { { 12 * 44100, 12 * 44100 + 79380 }, { 27 * 44100, 27 * 44100 + 66150 } };
+    twoClips.selectedClip = 1;
+    twoClips.clipStart = twoClips.clips[1].start;
+    twoClips.clipEnd = twoClips.clips[1].end;
+    for (const auto* name : { "Drums", "Bass", "Other", "Vocals", "Guitar", "Piano" })
+        twoClips.stems.push_back({ juce::String(name).toLowerCase(), name });
+    twoClips.selectedStem = "other";
+    twoClips.notesState = ui::PrismNotesState::Ready;
+    twoClips.notes = { { 69, 440.2, 27.05, 27.62 }, { 76, 659.1, 27.31, 27.88 }, { 72, 523.4, 27.70, 28.40 } };
+    twoClips.match = { ui::PrismMatchState::Improved, 52, 91, "Filter 1 Cutoff", "105 Hz", "1.2 kHz" };
+    twoClips.match.canSave = true;
+
+    auto addClip = prismFixture(ui::PrismImportState::Idle);
+    addClip.sampleRate = 44100.0;
+    addClip.frameCount = 48 * 44100;
+    addClip.clips = { { 12 * 44100, 12 * 44100 + 79380 }, ui::PrismClipRow {} };
+    addClip.selectedClip = 1;
+
+    const std::array<std::pair<const char*, const ui::PrismPanelModel*>, 2> states { {
+        { "prism-two-clips", &twoClips },
+        { "prism-add-clip", &addClip },
+    } };
+    for (const auto& [name, model] : states)
+    {
+        ui::SynthPage synth;
+        gallery::editor::applySynthFixture(synth, gallery::editor::SynthState::ExpandedWavetable);
+        ui::LowerWorkspace lower;
+        ui::PrismPanel prism;
+        prism.setModel(*model);
+        ui::AppShell shell;
+        shell.setFixedCanvas(true);
+        shell.setNavigationVisible(true);
+        shell.setHostStatus(readyStatus);
+        shell.setPrismCallback([] {});
+        shell.setSelectedTab(ui::EditorTab::Synth);
+        shell.setPage(&synth, "SYNTH", &lower);
+        shell.setSidePanel(&prism);
+        shell.setSize(ui::tokens::canvas::width + ui::tokens::canvas::sidePanelWidth, ui::tokens::canvas::height);
+        checkSnapshot(shell, juce::String(name) + "-canvas", update);
+        shell.setSidePanel(nullptr);
+        shell.setPage(nullptr, {});
+    }
+}
+
 TEST_CASE("Lower workspace states match the committed snapshots on the full canvas and at 75%")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

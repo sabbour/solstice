@@ -113,6 +113,14 @@ using PrismCandidateSaver = std::function<void(CandidateSaveAs)>;
  * keeps the playback position. Stop, a clip or stem change, a new source, a
  * stale result, Save As, closing the panel, and destruction stop the audio.
  * When the output cannot play, the panel shows the reason and plays nothing.
+ *
+ * One source can keep two clip slots. Add clip adds the second slot after the
+ * first clip is marked, and a clip chip selects a slot. MarkClip marks the
+ * selected slot and refuses a range that overlaps or touches the other clip,
+ * so two passages never form one input. Each slot keeps its own stems, notes,
+ * match, candidate, and audio. A switch needs an idle panel, stops the audio,
+ * and shows the saved results of the selected slot without a new job. A
+ * saved result that started from an older editor preset shows as old.
  */
 class PrismController final : private juce::Timer
 {
@@ -180,8 +188,29 @@ private:
     };
     struct Inbox;
     struct Outcome;
+    // The saved results of one clip slot while another slot is selected. The selected slot keeps its live state in
+    // the members below, and stash() copies it here before a switch.
+    struct ClipState
+    {
+        std::uint64_t start = 0;
+        std::uint64_t end = 0;
+        std::array<std::filesystem::path, 6> stems;
+        juce::String selectedStem;
+        PrismNoteAnalysisResult noteAnalysis;
+        ui::PrismNotesState notesState = ui::PrismNotesState::None;
+        PrismFieldMatchResult match;
+        PrismStartingPreset matchStart;
+        std::filesystem::path matchStem;
+        std::shared_ptr<const PrismRenderAudio> referenceAudio;
+        std::shared_ptr<const PrismRenderAudio> candidateAudio;
+        ui::PrismMatchModel matchModel;
+    };
 
     void timerCallback() override;
+    void selectClip(const juce::String& index);
+    void addClip();
+    void stash();
+    void restore(std::size_t index);
     void startImport(const std::filesystem::path& path);
     void checkTools();
     void chooseToolFolder();
@@ -243,7 +272,10 @@ private:
     std::map<std::uint64_t, std::uint64_t> jobTokens_;
     std::set<std::uint64_t> catalogJobs_;
     std::vector<PrismLocalSource> recent_;
-    // The cached stem files of the marked clip, in prismStemNames order. Empty paths mean no stems.
+    // The clip slots of the open source, at most PrismPanel::maximumClips. Only unselected slots hold current data.
+    std::vector<ClipState> clips_;
+    std::size_t selectedClip_ = 0;
+    // The cached stem files of the selected clip, in prismStemNames order. Empty paths mean no stems.
     std::array<std::filesystem::path, 6> stems_;
     PrismNoteAnalysisResult noteAnalysis_;
     PrismFieldMatchResult match_;

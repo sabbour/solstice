@@ -284,6 +284,12 @@ void PrismController::act(const ui::PrismAction& action)
     case ui::PrismActionKind::MarkClip:
         startSeparation(action.value);
         return;
+    case ui::PrismActionKind::SelectClip:
+        selectClip(action.value);
+        return;
+    case ui::PrismActionKind::AddClip:
+        addClip();
+        return;
     case ui::PrismActionKind::SelectStem:
         selectStem(action.value);
         return;
@@ -487,6 +493,23 @@ void PrismController::startSeparation(const juce::String& range)
     const auto limit = static_cast<std::uint64_t>(model_.sampleRate * ui::PrismPanel::maximumClipSeconds);
     if (start >= end || end > model_.frameCount || end - start > limit)
         return;
+    // Each clip is a separate input. A clip that overlaps or touches another clip would join two passages.
+    for (std::size_t index = 0; index < clips_.size(); ++index) {
+        const auto& other = clips_[index];
+        if (index == selectedClip_ || other.start == other.end || start > other.end || end < other.start)
+            continue;
+        model_.state = ui::PrismImportState::Failed;
+        model_.error = "Clip " + juce::String(static_cast<int>(selectedClip_ + 1)) + " touches clip "
+            + juce::String(static_cast<int>(index + 1)) + ". Leave a gap between the clips, then mark it again.";
+        publish();
+        return;
+    }
+    if (clips_.empty()) {
+        clips_.emplace_back();
+        selectedClip_ = 0;
+    }
+    clips_[selectedClip_].start = start;
+    clips_[selectedClip_].end = end;
 
     model_.clipStart = start;
     model_.clipEnd = end;
@@ -546,6 +569,86 @@ void PrismController::selectStem(const juce::String& id)
         showNotes(ui::PrismNotesState::None);
         publish();
         startNoteAnalysis();
+    }
+}
+
+void PrismController::selectClip(const juce::String& value)
+{
+    const auto index = static_cast<std::size_t>(value.getIntValue());
+    if (busy() || value.isEmpty() || !value.containsOnly("0123456789") || index >= clips_.size() || index == selectedClip_)
+        return;
+    stopAudition();
+    stash();
+    selectedClip_ = index;
+    restore(index);
+    publish();
+}
+
+// The second slot starts empty. The next MarkClip marks it, and the first clip keeps its results.
+void PrismController::addClip()
+{
+    if (busy() || clips_.size() != 1 || clips_.front().start == clips_.front().end
+        || clips_.size() >= static_cast<std::size_t>(ui::PrismPanel::maximumClips))
+        return;
+    stopAudition();
+    stash();
+    clips_.emplace_back();
+    selectedClip_ = clips_.size() - 1;
+    restore(selectedClip_);
+    publish();
+}
+
+void PrismController::stash()
+{
+    if (selectedClip_ >= clips_.size())
+        return;
+    auto& clip = clips_[selectedClip_];
+    clip.stems = stems_;
+    clip.selectedStem = model_.selectedStem;
+    clip.noteAnalysis = noteAnalysis_;
+    clip.notesState = model_.notesState;
+    clip.match = match_;
+    clip.matchStart = matchStart_;
+    clip.matchStem = matchStem_;
+    clip.referenceAudio = referenceAudio_;
+    clip.candidateAudio = candidateAudio_;
+    clip.matchModel = model_.match;
+    clip.matchModel.playing = ui::PrismAuditionState::None;
+    clip.matchModel.playError.clear();
+}
+
+// Shows the saved results of one clip. No job runs, because a switch needs an idle panel.
+void PrismController::restore(std::size_t index)
+{
+    const auto& clip = clips_[index];
+    if (model_.state == ui::PrismImportState::Failed) {
+        model_.state = ui::PrismImportState::Idle;
+        model_.error.clear();
+    }
+    model_.clipStart = clip.start;
+    model_.clipEnd = clip.end;
+    stems_ = clip.stems;
+    model_.stems.clear();
+    if (std::none_of(stems_.begin(), stems_.end(), [](const auto& path) { return path.empty(); }))
+        for (const auto name : prismStemNames) {
+            const auto text = juce::String(std::string(name));
+            model_.stems.push_back({ text.toLowerCase(), text });
+        }
+    model_.selectedStem = clip.selectedStem;
+    noteAnalysis_ = clip.noteAnalysis;
+    showNotes(clip.notesState);
+    match_ = clip.match;
+    matchStart_ = clip.matchStart;
+    matchStem_ = clip.matchStem;
+    referenceAudio_ = clip.referenceAudio;
+    candidateAudio_ = clip.candidateAudio;
+    model_.match = clip.matchModel;
+    if (showsMatchResult()) {
+        // A preset edit while the clip was not selected makes its result old.
+        if (presetSource_ && presetSource_().generation != matchStart_.generation)
+            dropStaleMatch();
+        else
+            startTimer(kDrainIntervalMs);
     }
 }
 
@@ -638,10 +741,18 @@ void PrismController::saveCandidate()
         return !alive.expired() && match_.candidateDocument == document && candidateCurrent();
     };
     request.saved = [this, alive, document](const std::filesystem::path& file) {
-        if (alive.expired() || match_.candidateDocument != document)
+        if (alive.expired())
             return;
-        model_.match.savedName = fromUtf8(file.stem().u8string());
-        publish();
+        const auto name = fromUtf8(file.stem().u8string());
+        if (match_.candidateDocument == document) {
+            model_.match.savedName = name;
+            publish();
+            return;
+        }
+        // The user selected another clip while Save As was open. The name goes to the clip of the candidate.
+        for (std::size_t index = 0; index < clips_.size(); ++index)
+            if (index != selectedClip_ && clips_[index].match.candidateDocument == document)
+                clips_[index].matchModel.savedName = name;
     };
     saver_(std::move(request));
 }
@@ -1081,6 +1192,8 @@ void PrismController::show(const PrismLocalSource& source)
     model_.frameCount = source.frameCount;
     model_.clipStart = 0;
     model_.clipEnd = 0;
+    clips_.clear();
+    selectedClip_ = 0;
     model_.stems.clear();
     model_.selectedStem.clear();
     stems_ = {};
@@ -1108,6 +1221,10 @@ void PrismController::showNotes(ui::PrismNotesState state)
 
 void PrismController::publish()
 {
+    model_.clips.clear();
+    for (const auto& clip : clips_)
+        model_.clips.push_back({ clip.start, clip.end });
+    model_.selectedClip = selectedClip_;
     model_.recent.clear();
     for (const auto& source : recent_)
         model_.recent.push_back({ fromUtf8(source.sourceId), fromUtf8(source.displayName), detailText(source) + ", cached" });
