@@ -1089,7 +1089,7 @@
       "id": "menu",
       "title": "Menu",
       "summary": "Opens the app menu.",
-      "detail": "The menu has Open, Audio and MIDI Settings, Animation, the engine choice, Manual, Support, and About Solstice."
+      "detail": "The menu has Open, Audio and MIDI Settings, the engine choice, Manual, Support, and About Solstice."
     },
     {
       "id": "prism",
@@ -1186,12 +1186,6 @@
       "title": "MIDI Settings…",
       "summary": "Opens the MPE layout of this plug-in.",
       "detail": "The DAW selects the audio device and routes MIDI to the plug-in. Set the MPE zone and the member channels here."
-    },
-    {
-      "id": "menu.animation",
-      "title": "Animation",
-      "summary": "Turns interface motion on or off.",
-      "detail": "Solstice has no interface motion, so the switch stays off and disabled."
     },
     {
       "id": "menu.engine-solstice",

@@ -1169,19 +1169,17 @@
       "file": "21-app-menu.png",
       "issue": 66,
       "mode": "operate",
-      "goal": "Open the app commands from the menu icon: Open, audio and MIDI settings, animation, the manual, and support.",
+      "goal": "Open the app commands from the menu icon: Open, audio and MIDI settings, the manual, and support.",
       "regions": [
         "menu icon",
         "Open…",
         "Audio and MIDI Settings…",
-        "Animation",
         "Manual",
         "Support"
       ],
       "states": [
         "menu open",
         "hover row",
-        "toggle on",
         "external link"
       ],
       "sharedHeader": [

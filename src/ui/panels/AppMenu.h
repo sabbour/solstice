@@ -1,7 +1,6 @@
 #pragma once
 
 #include "components/HelpModel.h"
-#include "components/Toggle.h"
 #include "shell/ShellProfile.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -18,7 +17,6 @@ enum class AppMenuCommand
     Open,
     AudioMidiSettings,
     RoliSetup,
-    Animation,
     SolsticeEngine,
     Vst3Engine,
     SelectVst3,
@@ -39,9 +37,7 @@ enum class AppMenuEngine
 };
 
 /**
- * View model of the app menu. The Animation toggle shows animation. While
- * animationEnabled is false, the toggle is disabled and animationReason is
- * its tooltip. In the Plugin profile the settings row reads "MIDI Settings…"
+ * View model of the app menu. In the Plugin profile the settings row reads "MIDI Settings…"
  * and still sends AudioMidiSettings, and the engine rows do not show. engine
  * is the engine row that shows a check mark in the Desktop profile.
  * touchSettings shows the Touch Settings row in both profiles. The owner sets
@@ -64,9 +60,6 @@ struct AppMenuModel
         juce::String detail;
     };
 
-    bool animation { false };
-    bool animationEnabled { false };
-    juce::String animationReason;
     ShellProfile profile { ShellProfile::Desktop };
     AppMenuEngine engine { AppMenuEngine::Solstice };
     bool touchSettings { false };
@@ -77,8 +70,8 @@ struct AppMenuModel
  * The app menu under the menu icon. It covers the whole canvas without a
  * scrim and shows its rows in one card under the top bar at the right edge,
  * as tokens::canvas::appMenu gives. The rows are Open…, Audio and MIDI
- * Settings… (MIDI Settings… in the Plugin profile), ROLI Setup, the Animation
- * toggle, Solstice Engine, VST3 Engine, Select VST3…, Touch Settings, Manual,
+ * Settings… (MIDI Settings… in the Plugin profile), ROLI Setup, Solstice
+ * Engine, VST3 Engine, Select VST3…, Touch Settings, Manual,
  * Support, Check for Updates, View Release, and About Solstice. The Plugin
  * profile omits ROLI Setup, the engine rows, and the update rows, so the card
  * is shorter. Touch Settings and the update rows show only while the model
@@ -87,14 +80,12 @@ struct AppMenuModel
  * Release show an external link icon. AppShell::showModal shows the panel. The panel is a keyboard focus
  * container, so Tab and the Up and Down keys stay in the card.
  *
- * A row sends its command. The Animation toggle sends Animation. Escape and a
+ * A row sends its command. Escape and a
  * click outside the card send Close, so a click on the menu icon also closes
  * the menu. The panel does not remove itself. The owner closes the modal and
  * runs the command.
  *
- * Help: each row has the catalog help of its command. While the Animation
- * toggle is disabled, its help has animationReason as an unavailable notice.
- * The panel itself is a help target with the menu topic. Reading the help
+ * Help: each row has the catalog help of its command. The panel itself is a help target with the menu topic. Reading the help
  * sends no action.
  *
  * The app owns the panel. Construct, update, and use it on the JUCE message
@@ -118,14 +109,12 @@ public:
 
     /** Returns the card bounds in local coordinates. */
     juce::Rectangle<int> cardBounds() const;
-    /** Returns the visible rows in order. The Animation row is the toggle. The panel owns them. */
+    /** Returns the visible rows in order. The panel owns them. */
     std::vector<juce::Component*> controls();
-    /** Returns the button of a command row. The command must not be Animation or Close. The panel owns it. */
+    /** Returns the button of a command row. The command must not be Close. The panel owns it. */
     juce::Button& row(AppMenuCommand command) noexcept;
-    /** Returns the Animation toggle. The panel owns it. */
-    Toggle& animationToggle() noexcept { return animation_; }
 
-    /** Draws the card and the row icons. JUCE calls it on the message thread. It cannot fail. */
+    /** Draws the card. JUCE calls it on the message thread. It cannot fail. */
     void paint(juce::Graphics&) override;
     /** JUCE calls this method on the message thread for layout. It cannot fail. */
     void resized() override;
@@ -140,7 +129,6 @@ private:
     void send(AppMenuCommand command);
 
     std::array<std::unique_ptr<Row>, 12> rows_;
-    Toggle animation_;
     ShellProfile profile_ { ShellProfile::Desktop };
     bool touchSettings_ { false };
     int updateRows_ { 0 };

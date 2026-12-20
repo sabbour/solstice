@@ -1322,7 +1322,7 @@ TEST_CASE("C-top-bar: each dialog and menu control gives its catalog topic and t
     for (auto* control : menu.menu().controls())
         menuIds.insert(pointerTopic(menu.shell(), *control)->id);
     CHECK(menuIds == std::set<juce::String> {
-        "menu.open", "menu.audio-midi", "menu.roli-setup", "menu.animation", "menu.engine-solstice",
+        "menu.open", "menu.audio-midi", "menu.roli-setup", "menu.engine-solstice",
         "menu.engine-vst3", "menu.select-vst3", "menu.manual", "menu.support", "menu.about" });
 
     TopBarFixture pluginMenu(TopBarView::PluginAppMenu, 1.0);
@@ -1330,7 +1330,7 @@ TEST_CASE("C-top-bar: each dialog and menu control gives its catalog topic and t
     for (auto* control : pluginMenu.menu().controls())
         pluginMenuIds.insert(pointerTopic(pluginMenu.shell(), *control)->id);
     // The plug-in plays only its own engine, so its menu has no engine rows.
-    CHECK(pluginMenuIds == std::set<juce::String> { "menu.open", "menu.midi-settings", "menu.animation", "menu.manual",
+    CHECK(pluginMenuIds == std::set<juce::String> { "menu.open", "menu.midi-settings", "menu.manual",
                                                     "menu.support", "menu.about" });
 
     TopBarFixture midi(TopBarView::MidiSettings, 1.0);
@@ -1448,13 +1448,6 @@ TEST_CASE("C-top-bar: unavailable dialog controls give the reason and the next a
             CHECK(notice.nextAction.isNotEmpty());
         }
         CHECK(pointerTopic(fixture.shell(), settings.mpeToggle())->value == juce::String("Off"));
-    }
-    {
-        TopBarFixture fixture(TopBarView::AppMenu, 1.0);
-        fixture.menu().setModel({ false, false, "Solstice has no interface motion to turn off." });
-        const auto topic = pointerTopic(fixture.shell(), fixture.menu().animationToggle());
-        CHECK(topic->id == "menu.animation");
-        CHECK(onlyNotice(topic).reason == "Solstice has no interface motion to turn off.");
     }
 }
 

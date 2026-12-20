@@ -453,6 +453,18 @@ TEST_CASE("The app menu marks the engine that plays and opens About Solstice")
     CHECK_FALSE(vst3.getToggleState());
     CHECK(menu->cardBounds().getHeight() == ui::tokens::canvas::appMenu.height);
 
+    // The commands keep their order and their Tab order without the Animation row.
+    const std::vector<juce::Component*> rows {
+        &menu->row(ui::AppMenuCommand::Open), &menu->row(ui::AppMenuCommand::AudioMidiSettings),
+        &menu->row(ui::AppMenuCommand::RoliSetup), &solstice, &vst3, &menu->row(ui::AppMenuCommand::SelectVst3),
+        &menu->row(ui::AppMenuCommand::Manual), &menu->row(ui::AppMenuCommand::Support), &menu->row(ui::AppMenuCommand::About)
+    };
+    CHECK(menu->controls() == rows);
+    CHECK(static_cast<int>(rows.size()) * ui::tokens::canvas::appMenuRowHeight + 2 * ui::tokens::space::xs
+          == ui::tokens::canvas::appMenu.height);
+    for (std::size_t index = 1; index < rows.size(); ++index)
+        CHECK(rows[index]->getExplicitFocusOrder() > rows[index - 1]->getExplicitFocusOrder());
+
     // About Solstice replaces the menu. Escape closes it.
     menu->row(ui::AppMenuCommand::About).onClick();
     auto* about = dynamic_cast<ui::AboutPanel*>(fixture.shell.modal());
@@ -477,7 +489,9 @@ TEST_CASE("The plug-in app menu has no engine rows")
              ui::AppMenuCommand::SelectVst3
          })
         CHECK_FALSE(menu.row(command).isVisible());
-    CHECK(menu.controls().size() == 6);
+    CHECK(menu.controls() == std::vector<juce::Component*> {
+        &menu.row(ui::AppMenuCommand::Open), &menu.row(ui::AppMenuCommand::AudioMidiSettings),
+        &menu.row(ui::AppMenuCommand::Manual), &menu.row(ui::AppMenuCommand::Support), &menu.row(ui::AppMenuCommand::About) });
     CHECK(menu.cardBounds().getHeight() == ui::tokens::canvas::appMenu.height - 4 * ui::tokens::canvas::appMenuRowHeight);
 }
 

@@ -24,7 +24,6 @@ const juce::String stepReason { "The preset library adds the previous and next p
 const juce::String stepAction { "Click the preset name to open the preset browser and choose a preset." };
 const juce::String playOnlyHistoryReason { "This preset format is play-only, so it has no edit history." };
 const juce::String playOnlyHistoryAction { "Open or make a preset in a supported format to edit it." };
-const juce::String animationReason { "Solstice has no interface motion to turn off." };
 
 // The first template is a blank Standard preset. The blank row is init MPE. The Factory Library templates follow.
 const ui::PresetTemplateModel standardTemplate { "standard", "init Standard", "Standard" };
@@ -145,7 +144,8 @@ public:
 private:
     ui::AppMenuModel menuModel() const
     {
-        ui::AppMenuModel model { false, false, animationReason, parts_.profile };
+        ui::AppMenuModel model;
+        model.profile = parts_.profile;
         model.engine = parts_.engine.engineChoice() == EngineChoice::Vst3 ? ui::AppMenuEngine::Vst3 : ui::AppMenuEngine::Solstice;
         model.touchSettings = static_cast<bool>(parts_.openTouchSettings);
         if (parts_.updateMenu && parts_.updateCommand)
@@ -268,8 +268,6 @@ private:
             case ui::AppMenuCommand::About:
                 // About replaces the menu. Its close gives the focus back to the menu button.
                 parts_.shell.showModal(&about_, &parts_.shell.menuButton());
-                return;
-            case ui::AppMenuCommand::Animation:
                 return;
             case ui::AppMenuCommand::Close:
                 parts_.shell.closeModal();
