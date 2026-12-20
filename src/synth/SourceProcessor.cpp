@@ -1940,7 +1940,8 @@ private:
             return;
         voice.mpe.lift = static_cast<float> (velocity) / 127.0F;
         voice.gate = false;
-        if (config.pitchKeytracking && config.mpe.strikeAmpEnvelopeRouted
+        if (config.source != SourceType::Sampler
+            && config.pitchKeytracking && config.mpe.strikeAmpEnvelopeRouted
             && static_cast<float> (velocity) >= voice.velocity * 127.0F)
         {
             voice.active = false;
