@@ -576,6 +576,55 @@ TEST_CASE("The PRISM YouTube states match the committed snapshots on the full ca
     }
 }
 
+// One marked clip: separation runs with Cancel, then the six cached stems show with Other selected.
+TEST_CASE("The PRISM clip and stem states match the committed snapshots on the full canvas")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto update = updateSnapshots();
+    const ui::HostStatusModel readyStatus { ui::HostState::Ready, "VST3 Ready", {} };
+
+    auto separating = prismFixture(ui::PrismImportState::Importing);
+    separating.sampleRate = 44100.0;
+    separating.frameCount = 48 * 44100;
+    separating.clipStart = 12 * 44100;
+    separating.clipEnd = separating.clipStart + 79380;
+    separating.activity = "Separating 0:12.0 to 0:13.8";
+    separating.activityDetail = "The first separation downloads a 136 MB model.";
+
+    auto stems = separating;
+    stems.state = ui::PrismImportState::Idle;
+    stems.activity.clear();
+    stems.activityDetail.clear();
+    for (const auto* name : { "Drums", "Bass", "Other", "Vocals", "Guitar", "Piano" })
+        stems.stems.push_back({ juce::String(name).toLowerCase(), name });
+    stems.selectedStem = "other";
+
+    const std::array<std::pair<const char*, const ui::PrismPanelModel*>, 2> states { {
+        { "prism-clip-separating", &separating },
+        { "prism-clip-stems", &stems },
+    } };
+    for (const auto& [name, model] : states)
+    {
+        ui::SynthPage synth;
+        gallery::editor::applySynthFixture(synth, gallery::editor::SynthState::ExpandedWavetable);
+        ui::LowerWorkspace lower;
+        ui::PrismPanel prism;
+        prism.setModel(*model);
+        ui::AppShell shell;
+        shell.setFixedCanvas(true);
+        shell.setNavigationVisible(true);
+        shell.setHostStatus(readyStatus);
+        shell.setPrismCallback([] {});
+        shell.setSelectedTab(ui::EditorTab::Synth);
+        shell.setPage(&synth, "SYNTH", &lower);
+        shell.setSidePanel(&prism);
+        shell.setSize(ui::tokens::canvas::width + ui::tokens::canvas::sidePanelWidth, ui::tokens::canvas::height);
+        checkSnapshot(shell, juce::String(name) + "-canvas", update);
+        shell.setSidePanel(nullptr);
+        shell.setPage(nullptr, {});
+    }
+}
+
 TEST_CASE("Lower workspace states match the committed snapshots on the full canvas and at 75%")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

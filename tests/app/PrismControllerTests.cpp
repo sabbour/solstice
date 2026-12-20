@@ -43,9 +43,9 @@ private:
     std::filesystem::path path_;
 };
 
-void writeWav(const std::filesystem::path& path)
+void writeWav(const std::filesystem::path& path, std::size_t frames = 4800)
 {
-    std::vector<float> samples(4800);
+    std::vector<float> samples(frames);
     for (std::size_t index = 0; index < samples.size(); ++index)
         samples[index] = 0.5F * static_cast<float>(std::sin(static_cast<double>(index) * 0.05));
     auto* output = new juce::FileOutputStream(juce::File(juce::String::fromUTF8(path.u8string().c_str())));
@@ -467,4 +467,244 @@ TEST_CASE("PRISM shows a failure when the search process throws and stays usable
     CHECK(model.state == ui::PrismImportState::Idle);
     CHECK(model.error.isEmpty());
     CHECK(model.youtube.results.size() == 2);
+}
+
+namespace
+{
+// A fake HTDemucs separator. It runs on the job worker, waits for Cancel while hold is set, and otherwise
+// publishes six small cache files for the clip and returns them in prismStemNames order.
+struct FakeSeparator
+{
+    std::mutex mutex;
+    std::vector<app::PrismSeparationClip> clips;
+    std::thread::id caller;
+    std::atomic<bool> hold { false };
+    std::atomic<bool> running { false };
+    std::atomic<bool> sawCancel { false };
+    std::atomic<bool> returned { false };
+    app::PrismSeparationStatus failure { app::PrismSeparationStatus::Ready };
+
+    app::PrismSeparator separator()
+    {
+        return [this](app::PrismCache& cache, std::string_view sourceId, app::PrismSeparationClip clip,
+                      const std::function<bool()>& cancelled) {
+            {
+                const std::lock_guard lock(mutex);
+                clips.push_back(clip);
+                caller = std::this_thread::get_id();
+            }
+            running = true;
+            app::PrismSeparationResult result;
+            while (hold && !cancelled())
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            if (cancelled())
+            {
+                sawCancel = true;
+                result.status = app::PrismSeparationStatus::Cancelled;
+            }
+            else if (failure != app::PrismSeparationStatus::Ready)
+            {
+                result.status = failure;
+            }
+            else
+            {
+                result.status = app::PrismSeparationStatus::Ready;
+                const auto folder = std::filesystem::path("sources") / std::string(sourceId) / "clips"
+                    / (std::to_string(clip.startFrame) + "-" + std::to_string(clip.endFrame));
+                for (std::size_t index = 0; index < result.stems.size(); ++index)
+                {
+                    const auto name = juce::String(std::string(app::prismStemNames[index])).toLowerCase().toStdString();
+                    const auto written = cache.publish(folder / (name + ".wav"), name);
+                    result.stems[index] = written.path;
+                }
+            }
+            running = false;
+            returned = true;
+            return result;
+        };
+    }
+
+    std::size_t calls()
+    {
+        const std::lock_guard lock(mutex);
+        return clips.size();
+    }
+};
+
+// Imports the 0.1 s test WAV through the panel and waits until its waveform shows.
+void importSource(app::PrismController& prism, const std::filesystem::path& source)
+{
+    prism.toggle();
+    prism.act({ ui::PrismActionKind::DropFile, juce::String(source.wstring().c_str()) });
+    const auto& model = prism.panel().model();
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    REQUIRE(model.state == ui::PrismImportState::Idle);
+}
+
+// Marks a clip with the waveform keyboard path: Right creates a clip from the start, and Return commits it.
+void markClipWithKeyboard(app::PrismController& prism)
+{
+    auto& waveform = prism.panel().waveformView();
+    REQUIRE(waveform.getWantsKeyboardFocus());
+    REQUIRE(waveform.keyPressed(juce::KeyPress(juce::KeyPress::rightKey)));
+    REQUIRE(waveform.keyPressed(juce::KeyPress(juce::KeyPress::returnKey)));
+}
+} // namespace
+
+TEST_CASE("PRISM separates a marked clip on a worker, lists six cached stems, and selects one")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source);
+    FakeSeparator fake;
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, fake.separator());
+    importSource(prism, source);
+    const auto& model = prism.panel().model();
+    CHECK(model.clipEnd == model.clipStart);
+    CHECK_FALSE(prism.panel().stemChip(0).isVisible());
+
+    // An empty clip or a clip past the end of the source starts no job.
+    prism.act({ ui::PrismActionKind::MarkClip, "0-4801" });
+    prism.act({ ui::PrismActionKind::MarkClip, "2400-2400" });
+    CHECK(model.state == ui::PrismImportState::Idle);
+    CHECK(fake.calls() == 0);
+
+    markClipWithKeyboard(prism);
+    CHECK(model.state == ui::PrismImportState::Importing);
+    CHECK(model.activity == "Separating 0:00.0 to 0:00.1");
+    CHECK(model.clipStart == 0);
+    CHECK(model.clipEnd == 4800);
+    CHECK(prism.panel().cancelButton().isVisible());
+    CHECK_FALSE(prism.panel().waveformView().getWantsKeyboardFocus());
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    INFO(model.error);
+    REQUIRE(model.state == ui::PrismImportState::Idle);
+    CHECK(fake.caller != std::this_thread::get_id());
+    REQUIRE(fake.calls() == 1);
+    CHECK(fake.clips.front().startFrame == 0);
+    CHECK(fake.clips.front().endFrame == 4800);
+
+    REQUIRE(model.stems.size() == 6);
+    CHECK(model.stems[0].name == "Drums");
+    CHECK(model.stems[2].id == "other");
+    CHECK(model.stems[5].name == "Piano");
+    CHECK(model.selectedStem.isEmpty());
+    CHECK(prism.selectedStemPath().empty());
+    for (std::size_t index = 0; index < 6; ++index)
+        CHECK(prism.panel().stemChip(index).isVisible());
+
+    // One click selects a stem. It reads the cached file and runs no new separation.
+    prism.panel().stemChip(1).clicked();
+    CHECK(model.selectedStem == "bass");
+    CHECK(prism.panel().stemChip(1).isSelected());
+    CHECK(prism.selectedStemPath().filename() == "bass.wav");
+    CHECK(std::filesystem::is_regular_file(prism.selectedStemPath()));
+    prism.act({ ui::PrismActionKind::SelectStem, "vocals" });
+    CHECK(prism.selectedStemPath().filename() == "vocals.wav");
+    prism.act({ ui::PrismActionKind::SelectStem, "kazoo" });
+    CHECK(model.selectedStem == "vocals");
+    CHECK(fake.calls() == 1);
+
+    // A new clip clears the old stems until its own separation ends.
+    prism.act({ ui::PrismActionKind::MarkClip, "1200-3600" });
+    CHECK(model.stems.empty());
+    CHECK(model.selectedStem.isEmpty());
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    CHECK(model.stems.size() == 6);
+    CHECK(fake.calls() == 2);
+}
+
+TEST_CASE("PRISM cancels a running separation, shows a separation error, and stops the job on close")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source);
+    FakeSeparator fake;
+
+    {
+        ui::AppShell shell;
+        prepare(shell);
+        app::PrismController prism(shell, directory.path() / "cache", {}, {}, fake.separator());
+        importSource(prism, source);
+        const auto& model = prism.panel().model();
+
+        fake.hold = true;
+        prism.act({ ui::PrismActionKind::MarkClip, "1200-3600" });
+        waitFor(prism, [&fake] { return fake.running.load(); });
+        prism.act({ ui::PrismActionKind::Cancel, {} });
+        CHECK(model.activity == "Cancelling");
+        waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+        CHECK(fake.sawCancel);
+        CHECK(model.state == ui::PrismImportState::Idle);
+        CHECK(model.error.isEmpty());
+        CHECK(model.stems.empty());
+        CHECK(model.clipStart == 1200);
+        CHECK(model.clipEnd == 3600);
+
+        fake.hold = false;
+        fake.failure = app::PrismSeparationStatus::ModelUnavailable;
+        prism.act({ ui::PrismActionKind::MarkClip, "1200-3600" });
+        waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+        CHECK(model.state == ui::PrismImportState::Failed);
+        CHECK(model.error == "The separation model did not download. Make sure that you are online, then mark the clip again.");
+        CHECK(prism.panel().errorBanner().isVisible());
+        CHECK(model.stems.empty());
+
+        // Destruction with a running separation cancels it and waits for the worker.
+        fake.failure = app::PrismSeparationStatus::Ready;
+        fake.hold = true;
+        fake.sawCancel = false;
+        fake.returned = false;
+        prism.act({ ui::PrismActionKind::MarkClip, "0-2400" });
+        CHECK(model.error.isEmpty());
+        waitFor(prism, [&fake] { return fake.running.load(); });
+    }
+    CHECK(fake.sawCancel);
+    CHECK(fake.returned);
+    CHECK_FALSE(fake.running);
+}
+
+TEST_CASE("PRISM shows an error for a marked clip when separation is not available")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source);
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache");
+    importSource(prism, source);
+    prism.act({ ui::PrismActionKind::MarkClip, "0-2400" });
+    const auto& model = prism.panel().model();
+    CHECK(model.state == ui::PrismImportState::Failed);
+    CHECK(model.error == "Stem separation is not available in this build of Solstice.");
+    CHECK(model.stems.empty());
+}
+
+TEST_CASE("PRISM accepts a marked clip of four seconds and refuses a longer clip")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "phrase.wav";
+    writeWav(source, 5 * 48000);
+    FakeSeparator fake;
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, fake.separator());
+    importSource(prism, source);
+    const auto& model = prism.panel().model();
+    REQUIRE(model.frameCount == 5 * 48000);
+
+    prism.act({ ui::PrismActionKind::MarkClip, "1000-193001" });
+    CHECK(model.state == ui::PrismImportState::Idle);
+    CHECK(model.clipEnd == model.clipStart);
+    prism.act({ ui::PrismActionKind::MarkClip, "1000-193000" });
+    CHECK(model.state == ui::PrismImportState::Importing);
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    CHECK(model.stems.size() == 6);
+    CHECK(fake.calls() == 1);
 }

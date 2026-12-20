@@ -1,4 +1,5 @@
 #include "PrismCache.h"
+#include "PrismController.h"
 #include "PrismLocalImport.h"
 #include "PrismSeparation.h"
 
@@ -6,6 +7,10 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <future>
+#include <thread>
 #include <cmath>
 #include <filesystem>
 #include <memory>
@@ -69,6 +74,63 @@ void writeSyntheticWav(const std::filesystem::path& path)
     REQUIRE(writer->writeFromFloatArrays(channels, 2, kFrames));
 }
 
+// The panel flow uses the cache of the first case, so the model downloads only once.
+void runPanelFlow(const std::filesystem::path& cacheRoot, const std::filesystem::path& sourcePath,
+                  const std::filesystem::path& manifest)
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    solstice::ui::AppShell shell;
+    shell.setFixedCanvas(true);
+    shell.setSize(1200, 800);
+    app::PrismController prism(
+        shell, cacheRoot, {}, {},
+        [manifest](app::PrismCache& cache, std::string_view sourceId,
+                   app::PrismSeparationClip clip, const std::function<bool()>& cancelled) {
+            return app::separatePrismClip(cache, manifest, sourceId, clip, cancelled);
+        });
+    prism.toggle();
+    const auto& model = prism.panel().model();
+
+    // Each drain runs on the message thread. It must never wait for the import, the download, or inference.
+    std::chrono::steady_clock::duration slowestDrain {};
+    const auto waitIdle = [&] {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(10);
+        while (model.state == solstice::ui::PrismImportState::Importing
+               && std::chrono::steady_clock::now() < deadline) {
+            const auto start = std::chrono::steady_clock::now();
+            prism.drain();
+            slowestDrain = std::max(slowestDrain, std::chrono::steady_clock::now() - start);
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        INFO(model.error);
+        REQUIRE(model.state == solstice::ui::PrismImportState::Idle);
+    };
+
+    prism.act({ solstice::ui::PrismActionKind::DropFile, juce::String(sourcePath.wstring().c_str()) });
+    waitIdle();
+    REQUIRE(model.frameCount == 88200);
+
+    const auto separationStart = std::chrono::steady_clock::now();
+    prism.act({ solstice::ui::PrismActionKind::MarkClip, "22050-66150" });
+    CHECK(model.state == solstice::ui::PrismImportState::Importing);
+    waitIdle();
+    MESSAGE("Full separation took " << std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - separationStart).count() << " ms.");
+    REQUIRE(model.stems.size() == 6);
+    prism.act({ solstice::ui::PrismActionKind::SelectStem, "other" });
+    const auto stem = prism.selectedStemPath();
+    REQUIRE(stem.filename() == "other.wav");
+    juce::File file(juce::String::fromUTF8(stem.u8string().c_str()));
+    std::unique_ptr<juce::AudioFormatReader> reader(
+        juce::WavAudioFormat().createReaderFor(file.createInputStream().release(), true));
+    REQUIRE(reader != nullptr);
+    CHECK(reader->lengthInSamples == 44100);
+    CHECK(reader->numChannels == 2);
+    const auto slowestMs = std::chrono::duration_cast<std::chrono::milliseconds>(slowestDrain).count();
+    MESSAGE("Slowest drain: " << slowestMs << " ms.");
+    CHECK(slowestMs < 50);
+}
+
 } // namespace
 
 TEST_CASE("PRISM runs pinned HTDemucs CPU separation on a synthetic clip")
@@ -117,4 +179,41 @@ TEST_CASE("PRISM runs pinned HTDemucs CPU separation on a synthetic clip")
         { 22050, 44100 });
     CHECK(reused.status == app::PrismSeparationStatus::Ready);
     CHECK(reused.stems == result.stems);
+
+    // Cancel during the inference call. The watcher thread polls the cancellation while ONNX Runtime runs, so a
+    // call from a thread other than the caller shows that inference started.
+    {
+        const auto caller = std::this_thread::get_id();
+        std::atomic<bool> inferenceStarted { false };
+        std::atomic<bool> cancel { false };
+        auto pending = std::async(std::launch::async, [&] {
+            const auto worker = std::this_thread::get_id();
+            return app::separatePrismClip(
+                cache, manifest, imported.source->sourceId, { 11025, 33075 },
+                [&cancel, &inferenceStarted, worker] {
+                    if (std::this_thread::get_id() != worker)
+                        inferenceStarted = true;
+                    return cancel.load();
+                });
+        });
+        (void)caller;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(120);
+        while (! inferenceStarted && std::chrono::steady_clock::now() < deadline)
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        REQUIRE(inferenceStarted);
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        const auto cancelledAt = std::chrono::steady_clock::now();
+        cancel = true;
+        const auto stopped = pending.get();
+        const auto stopMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - cancelledAt).count();
+        MESSAGE("Inference stopped " << stopMs << " ms after Cancel.");
+        CHECK(stopped.status == app::PrismSeparationStatus::Cancelled);
+        // ONNX Runtime checks the terminate flag between graph nodes, so the stop waits for the current node.
+        CHECK(stopMs < 3000);
+        for (const auto& entry : std::filesystem::recursive_directory_iterator(
+                 cache.root() / "sources" / imported.source->sourceId / "clips"))
+            CHECK(entry.path().string().find("11025-33075-") == std::string::npos);
+    }
 }
+

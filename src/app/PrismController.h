@@ -3,6 +3,7 @@
 #include "PrismCache.h"
 #include "PrismJobRunner.h"
 #include "PrismLocalImport.h"
+#include "PrismSeparation.h"
 #include "PrismYouTubeSearch.h"
 
 #include "panels/PrismPanel.h"
@@ -10,27 +11,41 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <set>
+#include <string_view>
 #include <vector>
 
 namespace solstice::app {
 
 /**
- * Connects the PRISM panel to the local WAV importer and the YouTube source.
+ * Separates one marked clip of a cached source into six stems. A job worker
+ * calls it with the cache of the controller and the cancellation of the job.
+ * The function must return soon after the cancellation turns true. Tests can
+ * give a fake. The app gives separatePrismClip with the shipped model manifest.
+ */
+using PrismSeparator = std::function<PrismSeparationResult(
+    PrismCache&, std::string_view sourceId, PrismSeparationClip, const std::function<bool()>& cancelled)>;
+
+/**
+ * Connects the PRISM panel to the local WAV importer, the YouTube source, and
+ * stem separation.
  *
  * The app owns the controller. The shell must outlive it. Construct, call,
  * and destroy it on the JUCE message thread. The controller sets the PRISM
  * callback of the shell and shows or hides its panel. It sends imports, cache
- * reopens, tool checks, tool installs, YouTube searches, and YouTube imports
- * to the job runner and drains their results with a timer, so the message
- * thread never waits for file, process, or network work. One job at a time
- * can use the panel activity row. A result applies only if it belongs to the
- * current job. Errors show in the panel. Destruction hides the panel, cancels
- * pending work, and waits for the active worker.
+ * reopens, tool checks, tool installs, YouTube searches, YouTube imports, and
+ * clip separations to the job runner and drains their results with a timer,
+ * so the message thread never waits for file, process, model, or network
+ * work. One job at a time can use the panel activity row. A result applies
+ * only if it belongs to the current job. Errors show in the panel.
+ * Destruction hides the panel, cancels pending work, and waits for the active
+ * worker. A separation stops its inference call when it is cancelled.
  */
 class PrismController final : private juce::Timer
 {
@@ -42,10 +57,12 @@ public:
      * app. An empty path or an empty cache root hides the YouTube section. The
      * tools go below cacheRoot/tools, and conversions stage below
      * cacheRoot/staging. Tests can give a process runner, so no real process
-     * starts. An empty runner uses the safe Windows process wrapper.
+     * starts. An empty runner uses the safe Windows process wrapper. An empty
+     * separator makes each marked clip show an error.
      */
     PrismController(ui::AppShell& shell, std::filesystem::path cacheRoot,
-                    std::filesystem::path toolManifest = {}, PrismProcessRunner processRunner = {});
+                    std::filesystem::path toolManifest = {}, PrismProcessRunner processRunner = {},
+                    PrismSeparator separator = {});
     ~PrismController() override;
 
     PrismController(const PrismController&) = delete;
@@ -66,6 +83,8 @@ public:
     PrismJobRunner& runner() noexcept { return runner_; }
     /** Returns the panel. The controller owns it. */
     ui::PrismPanel& panel() noexcept { return panel_; }
+    /** Returns the cached file of the selected stem, or an empty path. The path stays valid until the source is removed. */
+    std::filesystem::path selectedStemPath() const;
 
 private:
     enum class JobKind
@@ -74,7 +93,8 @@ private:
         Local,
         Tools,
         Search,
-        YouTube
+        YouTube,
+        Separate
     };
     struct Inbox;
     struct Outcome;
@@ -85,7 +105,10 @@ private:
     void chooseToolFolder();
     void startSearch(const juce::String& query);
     void startYouTubeImport();
-    std::uint64_t submit(JobKind kind, std::function<Outcome(const std::function<bool()>&)> work);
+    void startSeparation(const juce::String& range);
+    void selectStem(const juce::String& id);
+    std::uint64_t submit(JobKind kind, std::function<Outcome(const std::function<bool()>&)> work,
+                         PrismJobClass jobClass = PrismJobClass::Normal);
     void begin(JobKind kind, const juce::String& activity, const juce::String& detail);
     void applyOutcome(Outcome outcome);
     bool busy() const noexcept { return activeJob_ != 0; }
@@ -105,6 +128,7 @@ private:
     std::unique_ptr<juce::FileChooser> chooser_;
     std::filesystem::path manifest_;
     PrismProcessRunner process_;
+    PrismSeparator separator_;
     std::shared_ptr<Inbox> inbox_;
     std::uint64_t activeJob_ = 0;
     JobKind activeKind_ = JobKind::None;
@@ -116,6 +140,8 @@ private:
     std::map<std::uint64_t, std::uint64_t> jobTokens_;
     std::set<std::uint64_t> catalogJobs_;
     std::vector<PrismLocalSource> recent_;
+    // The cached stem files of the marked clip, in prismStemNames order. Empty paths mean no stems.
+    std::array<std::filesystem::path, 6> stems_;
     ui::PrismPanelModel model_;
     bool listed_ = false;
 };

@@ -59,6 +59,8 @@ inline constexpr std::uint32_t warning { 0xfff7b84c };
 inline constexpr std::uint32_t error { strike };
 inline constexpr std::uint32_t information { press };
 inline constexpr std::uint32_t focus { press };
+/** Press at 20% opacity. It fills the marked clip on the PRISM waveform. */
+inline constexpr std::uint32_t clipFill { 0x3327cbdd };
 inline constexpr std::uint32_t selected { activeTrack };
 inline constexpr std::uint32_t disabledInk { caption };
 } // namespace colour

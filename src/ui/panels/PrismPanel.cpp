@@ -22,11 +22,27 @@ const juce::String footerText { "Audio stays on this computer." };
 const juce::String toolsCaption { "Download these files to one folder, then choose it." };
 const juce::String searchDetail { "Only the search text goes to YouTube." };
 const juce::String permissionText { "I have permission to use this audio" };
+const juce::String clipHint { "Drag across the waveform to mark one clip of up to 4 seconds." };
+const juce::String stemHint { "Select the stem that holds the synth." };
 
 juce::String clockText(double seconds)
 {
     const auto total = juce::jmax(0, static_cast<int>(std::lround(seconds)));
     return juce::String(total / 60) + ":" + juce::String(total % 60).paddedLeft('0', 2);
+}
+
+// A position with tenths of a second, for example "1:02.4".
+juce::String tenthsText(double seconds)
+{
+    const auto tenths = juce::jmax(0, static_cast<int>(std::lround(seconds * 10.0)));
+    return juce::String(tenths / 600) + ":" + juce::String((tenths / 10) % 60).paddedLeft('0', 2) + "." + juce::String(tenths % 10);
+}
+
+juce::String clipText(const PrismPanelModel& model)
+{
+    const auto start = static_cast<double>(model.clipStart) / model.sampleRate;
+    const auto end = static_cast<double>(model.clipEnd) / model.sampleRate;
+    return "Clip " + tenthsText(start) + " to " + tenthsText(end) + ", " + juce::String(end - start, 1) + " s";
 }
 
 // The top of a section: its title and the space above it.
@@ -39,14 +55,17 @@ juce::Rectangle<int> takeSection(juce::Rectangle<int>& area)
 }
 } // namespace
 
-// Draws the waveform columns of the open source in a recessed well. It sends no action.
+// Draws the waveform columns of the open source in a recessed well and the marked clip over them. A drag or a
+// keyboard edit changes a preview clip. Release or Return sends the preview to the commit callback.
 class PrismPanel::Waveform final : public juce::Component
 {
 public:
+    std::function<void(std::uint64_t, std::uint64_t)> onCommit;
+
     Waveform()
     {
         setTitle("Source waveform");
-        setInterceptsMouseClicks(false, false);
+        setMouseCursor(juce::MouseCursor::IBeamCursor);
     }
 
     void setPeaks(const std::vector<PrismWaveformPeak>& peaks, const juce::String& description)
@@ -56,6 +75,98 @@ public:
         repaint();
     }
 
+    void setSource(double sampleRate, std::uint64_t frameCount, std::uint64_t clipStart, std::uint64_t clipEnd, bool enabled)
+    {
+        const auto changed = clipStart != clipStart_ || clipEnd != clipEnd_ || frameCount != frameCount_;
+        sampleRate_ = sampleRate;
+        frameCount_ = frameCount;
+        clipStart_ = clipStart;
+        clipEnd_ = clipEnd;
+        enabled_ = enabled && sampleRate > 0.0 && frameCount > 0;
+        // Unrelated model updates keep an unfinished drag or keyboard edit.
+        if (!enabled_ || (changed && !dragging_))
+        {
+            dragging_ = false;
+            previewStart_ = clipStart;
+            previewEnd_ = clipEnd;
+        }
+        setWantsKeyboardFocus(enabled_);
+        setInterceptsMouseClicks(enabled_, false);
+        repaint();
+    }
+
+    void mouseDown(const juce::MouseEvent& event) override
+    {
+        if (!enabled_)
+            return;
+        anchor_ = frameAt(event.position.x);
+        previewStart_ = previewEnd_ = anchor_;
+        dragging_ = true;
+        repaint();
+    }
+
+    void mouseDrag(const juce::MouseEvent& event) override
+    {
+        if (!dragging_)
+            return;
+        const auto frame = frameAt(event.position.x);
+        const auto limit = maximumFrames();
+        if (frame >= anchor_)
+        {
+            previewStart_ = anchor_;
+            previewEnd_ = juce::jmin(frame, anchor_ + limit);
+        }
+        else
+        {
+            previewStart_ = anchor_ - juce::jmin(anchor_ - frame, limit);
+            previewEnd_ = anchor_;
+        }
+        repaint();
+    }
+
+    void mouseUp(const juce::MouseEvent&) override
+    {
+        if (!dragging_)
+            return;
+        dragging_ = false;
+        commit();
+    }
+
+    bool keyPressed(const juce::KeyPress& key) override
+    {
+        if (!enabled_)
+            return false;
+        if (key == juce::KeyPress::returnKey)
+        {
+            commit();
+            return true;
+        }
+        const auto left = key.getKeyCode() == juce::KeyPress::leftKey;
+        if (!left && key.getKeyCode() != juce::KeyPress::rightKey)
+            return false;
+        const auto step = juce::jmax<std::uint64_t>(1, static_cast<std::uint64_t>(sampleRate_ * 0.1));
+        if (previewEnd_ <= previewStart_)
+        {
+            previewStart_ = 0;
+            previewEnd_ = juce::jmin(frameCount_, static_cast<std::uint64_t>(sampleRate_));
+        }
+        else if (key.getModifiers().isShiftDown())
+        {
+            const auto length = previewEnd_ - previewStart_;
+            const auto next = left ? (length > step ? length - step : length) : juce::jmin(length + step, maximumFrames());
+            previewEnd_ = juce::jmin(frameCount_, previewStart_ + next);
+        }
+        else
+        {
+            const auto length = previewEnd_ - previewStart_;
+            previewStart_ = left ? (previewStart_ > step ? previewStart_ - step : 0)
+                                 : juce::jmin(previewStart_ + step, frameCount_ - length);
+            previewEnd_ = previewStart_ + length;
+        }
+        repaint();
+        return true;
+    }
+
     void paint(juce::Graphics& graphics) override
     {
         const auto bounds = getLocalBounds().toFloat();
@@ -63,36 +174,97 @@ public:
         graphics.fillRoundedRectangle(bounds, tokens::size::insetRadius);
         drawInsetFrame(graphics, bounds);
 
-        const auto inner = bounds.reduced(tokens::space::sm, tokens::space::sm);
+        const auto inner = innerBounds();
         const auto centre = inner.getCentreY();
         graphics.setColour(colour(tokens::colour::hairline));
         graphics.fillRect(inner.getX(), centre, inner.getWidth(), tokens::size::hairline);
-        if (peaks_.empty())
-            return;
-
-        // One column per pixel. Each column takes the widest peak of the buckets under it.
-        const auto columns = juce::jmax(1, static_cast<int>(inner.getWidth()));
-        const auto half = inner.getHeight() * 0.5f;
-        graphics.setColour(colour(tokens::colour::secondaryInk));
-        for (int column = 0; column < columns; ++column)
+        if (!peaks_.empty())
         {
-            const auto first = static_cast<std::size_t>(column) * peaks_.size() / static_cast<std::size_t>(columns);
-            const auto last = juce::jmax(first + 1, static_cast<std::size_t>(column + 1) * peaks_.size() / static_cast<std::size_t>(columns));
-            auto low = 0.0f;
-            auto high = 0.0f;
-            for (auto index = first; index < last && index < peaks_.size(); ++index)
+            // One column per pixel. Each column takes the widest peak of the buckets under it.
+            const auto columns = juce::jmax(1, static_cast<int>(inner.getWidth()));
+            const auto half = inner.getHeight() * 0.5f;
+            graphics.setColour(colour(tokens::colour::secondaryInk));
+            for (int column = 0; column < columns; ++column)
             {
-                low = juce::jmin(low, peaks_[index].minimum);
-                high = juce::jmax(high, peaks_[index].maximum);
+                const auto first = static_cast<std::size_t>(column) * peaks_.size() / static_cast<std::size_t>(columns);
+                const auto last = juce::jmax(first + 1, static_cast<std::size_t>(column + 1) * peaks_.size() / static_cast<std::size_t>(columns));
+                auto low = 0.0f;
+                auto high = 0.0f;
+                for (auto index = first; index < last && index < peaks_.size(); ++index)
+                {
+                    low = juce::jmin(low, peaks_[index].minimum);
+                    high = juce::jmax(high, peaks_[index].maximum);
+                }
+                const auto top = centre - juce::jlimit(0.0f, 1.0f, high) * half;
+                const auto bottom = centre - juce::jlimit(-1.0f, 0.0f, low) * half;
+                graphics.fillRect(inner.getX() + static_cast<float>(column), top, 1.0f, juce::jmax(tokens::size::hairline, bottom - top));
             }
-            const auto top = centre - juce::jlimit(0.0f, 1.0f, high) * half;
-            const auto bottom = centre - juce::jlimit(-1.0f, 0.0f, low) * half;
-            graphics.fillRect(inner.getX() + static_cast<float>(column), top, 1.0f, juce::jmax(tokens::size::hairline, bottom - top));
         }
+
+        if (previewEnd_ > previewStart_ && frameCount_ > 0)
+        {
+            const auto x0 = xAt(previewStart_);
+            const auto x1 = juce::jmax(x0 + tokens::size::indicatorWidth, xAt(previewEnd_));
+            const juce::Rectangle<float> clip(x0, inner.getY(), x1 - x0, inner.getHeight());
+            graphics.setColour(colour(tokens::colour::clipFill));
+            graphics.fillRect(clip);
+            graphics.setColour(colour(tokens::colour::focus));
+            graphics.fillRect(clip.withWidth(tokens::size::indicatorWidth));
+            graphics.fillRect(clip.withX(clip.getRight() - tokens::size::indicatorWidth).withWidth(tokens::size::indicatorWidth));
+        }
+        if (hasKeyboardFocus(false))
+            drawFocusRing(graphics, bounds, false);
     }
 
+    void focusGained(FocusChangeType) override { repaint(); }
+    void focusLost(FocusChangeType) override { repaint(); }
+
 private:
+    juce::Rectangle<float> innerBounds() const
+    {
+        return getLocalBounds().toFloat().reduced(tokens::space::sm, tokens::space::sm);
+    }
+
+    std::uint64_t maximumFrames() const
+    {
+        return static_cast<std::uint64_t>(sampleRate_ * maximumClipSeconds);
+    }
+
+    std::uint64_t frameAt(float x) const
+    {
+        const auto inner = innerBounds();
+        const auto ratio = juce::jlimit(0.0, 1.0, static_cast<double>((x - inner.getX()) / juce::jmax(1.0f, inner.getWidth())));
+        return static_cast<std::uint64_t>(std::llround(ratio * static_cast<double>(frameCount_)));
+    }
+
+    float xAt(std::uint64_t frame) const
+    {
+        const auto inner = innerBounds();
+        return inner.getX() + inner.getWidth() * static_cast<float>(static_cast<double>(frame) / static_cast<double>(frameCount_));
+    }
+
+    void commit()
+    {
+        const auto start = previewStart_;
+        const auto end = previewEnd_;
+        // The owner sets the clip again from its model. A refused clip goes back to the last clip.
+        previewStart_ = clipStart_;
+        previewEnd_ = clipEnd_;
+        if (end > start && onCommit)
+            onCommit(start, end);
+        repaint();
+    }
+
     std::vector<PrismWaveformPeak> peaks_;
+    double sampleRate_ { 0.0 };
+    std::uint64_t frameCount_ { 0 };
+    std::uint64_t clipStart_ { 0 };
+    std::uint64_t clipEnd_ { 0 };
+    std::uint64_t previewStart_ { 0 };
+    std::uint64_t previewEnd_ { 0 };
+    std::uint64_t anchor_ { 0 };
+    bool dragging_ { false };
+    bool enabled_ { false };
 };
 
 PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
@@ -162,6 +334,24 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
     import_.onClick = [this] { send({ PrismActionKind::ImportResult, model_.youtube.selectedId }); };
     addChildComponent(permission_);
     addChildComponent(import_);
+    waveform_->onCommit = [this](std::uint64_t start, std::uint64_t end)
+    {
+        send({ PrismActionKind::MarkClip, juce::String(static_cast<juce::int64>(start)) + "-" + juce::String(static_cast<juce::int64>(end)) });
+    };
+    for (int index = 0; index < stemCount; ++index)
+    {
+        auto chip = std::make_unique<Chip>(juce::String());
+        auto* raw = chip.get();
+        chip->setSelectCallback([this, raw](bool)
+        {
+            const auto found = std::find_if(stems_.begin(), stems_.end(), [raw](const auto& entry) { return entry.get() == raw; });
+            const auto position = static_cast<std::size_t>(found - stems_.begin());
+            if (position < model_.stems.size())
+                send({ PrismActionKind::SelectStem, model_.stems[position].id });
+        });
+        addChildComponent(*chip);
+        stems_.push_back(std::move(chip));
+    }
     for (int index = 0; index < maximumRecentRows; ++index)
     {
         auto row = std::make_unique<ListRow>();
@@ -220,8 +410,26 @@ void PrismPanel::update()
     updateYouTube(importing);
 
     const auto hasSource = model_.sourceId.isNotEmpty();
-    waveform_->setPeaks(model_.waveform, model_.sourceName + ", " + clockText(model_.durationSeconds));
+    const auto marked = model_.clipEnd > model_.clipStart && model_.sampleRate > 0.0;
+    waveform_->setPeaks(model_.waveform, model_.sourceName + ", " + clockText(model_.durationSeconds) + ". "
+                                             + (marked ? clipText(model_) : clipHint));
+    waveform_->setSource(model_.sampleRate, model_.frameCount, model_.clipStart, model_.clipEnd, hasSource && !importing);
     waveform_->setVisible(hasSource);
+
+    for (std::size_t index = 0; index < stems_.size(); ++index)
+    {
+        auto& chip = *stems_[index];
+        const auto shown = hasSource && index < model_.stems.size();
+        if (shown)
+        {
+            const auto& stem = model_.stems[index];
+            chip.setButtonText(stem.name);
+            chip.setTitle(stem.name + " stem");
+            chip.setSelected(stem.id == model_.selectedStem);
+        }
+        chip.setEnabled(!importing);
+        chip.setVisible(shown);
+    }
 
     for (std::size_t index = 0; index < recent_.size(); ++index)
     {
@@ -419,8 +627,35 @@ void PrismPanel::resized()
         area.removeFromTop(tokens::type::itemTitle.lineHeight + tokens::type::detail.lineHeight + tokens::space::sm);
         waveform_->setBounds(area.removeFromTop(waveformHeight));
         area.removeFromTop(tokens::type::caption.lineHeight);
+        clipCaption_ = area.removeFromTop(tokens::type::caption.lineHeight);
     }
-    takeSection(area);
+    else
+    {
+        clipCaption_ = {};
+    }
+    stemTitle_ = {};
+    stemCaption_ = {};
+    if (std::any_of(stems_.begin(), stems_.end(), [](const auto& chip) { return chip->isVisible(); }))
+    {
+        stemTitle_ = takeSection(area);
+        auto line = area.removeFromTop(tokens::size::compactControlHeight);
+        for (auto& chip : stems_)
+        {
+            if (!chip->isVisible())
+                continue;
+            const auto width = chip->preferredWidth();
+            if (line.getWidth() < width)
+            {
+                area.removeFromTop(tokens::space::xs);
+                line = area.removeFromTop(tokens::size::compactControlHeight);
+            }
+            chip->setBounds(line.removeFromLeft(width));
+            line.removeFromLeft(tokens::space::xs);
+        }
+        area.removeFromTop(tokens::space::xs);
+        stemCaption_ = area.removeFromTop(tokens::type::caption.lineHeight);
+    }
+    recentTitle_ = takeSection(area);
     const auto limit = footerArea().getY() - tokens::space::md;
     for (std::size_t index = 0; index < recent_.size(); ++index)
     {
@@ -496,9 +731,22 @@ void PrismPanel::paint(juce::Graphics& graphics)
         const auto axis = flow.removeFromTop(tokens::type::caption.lineHeight);
         drawText(graphics, "0:00", axis, tokens::type::caption);
         drawText(graphics, clockText(model_.durationSeconds), axis, tokens::type::caption, juce::Justification::centredRight);
+        const auto marked = model_.clipEnd > model_.clipStart && model_.sampleRate > 0.0;
+        drawText(graphics, marked ? clipText(model_) : clipHint, clipCaption_, tokens::type::caption,
+                 colour(marked ? tokens::colour::secondaryInk : tokens::colour::caption));
     }
 
-    drawText(graphics, "RECENT SOURCES", takeSection(flow), tokens::type::sectionTitle);
+    if (!stemTitle_.isEmpty())
+    {
+        drawText(graphics, "STEMS", stemTitle_, tokens::type::sectionTitle);
+        const auto selected = std::find_if(model_.stems.begin(), model_.stems.end(),
+                                           [this](const PrismStemRow& stem) { return stem.id == model_.selectedStem; });
+        drawText(graphics, selected == model_.stems.end() ? stemHint : selected->name + " is selected. All six stems stay cached for this clip.",
+                 stemCaption_, tokens::type::caption);
+    }
+
+    drawText(graphics, "RECENT SOURCES", recentTitle_, tokens::type::sectionTitle);
+    flow = flow.withTop(recentTitle_.getBottom() + tokens::space::sm);
     if (model_.recent.empty())
         drawText(graphics, emptyRecentText, flow.removeFromTop(tokens::type::caption.lineHeight * 2), tokens::type::caption,
                  juce::Justification::topLeft);

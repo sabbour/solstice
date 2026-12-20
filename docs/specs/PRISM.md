@@ -95,6 +95,8 @@ PRISM uses editable fields and host state readback from [Phase 4](https://github
 | --- | --- | --- | --- | --- |
 | PRISM | [#68](https://github.com/sabbour/solstice/issues/68) | 0.2.0 | [PRISM design](../design/prism.md) | One editor panel for audio clips, automatic matching, and preset changes. |
 
+The current build has the source import and the first part of [Mark clips and start a match](#mark-clips-and-start-a-match) for one clip. Drag across the source waveform to mark one clip of up to four seconds. With the keyboard, the arrow keys move the clip, Shift and the arrow keys change its end, and Return marks it. Solstice then separates that clip on the CPU in the background. The first separation downloads the 136 MB HTDemucs model to the Solstice data folder. The activity row shows the clip with **Cancel**, and a failure shows its reason in the error banner. When the separation finishes, **STEMS** shows the six stems that Solstice saved for the clip, and one click selects a stem. A new clip replaces the previous clip and its stem list. More than one clip, the automatic stem choice, notes, matching, and the job tray come in later steps.
+
 ## Related documents
 
 - [PRISM mocks](../../.impeccable/mocks/README.md#prism-empty): Source selection, clip marking, progress, results, and alternate states.
