@@ -4,7 +4,7 @@ Read the [CHANGELOG](https://github.com/sabbour/solstice/blob/main/CHANGELOG.md)
 
 ## Public Dev build
 
-The [signed Windows x64 installer](https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-windows-x64-setup.exe) contains the 0.1.0 development preview from `263621db`. The [Dev release](https://github.com/sabbour/solstice/releases/tag/dev) also has a portable ZIP, checksums, and source.
+The [signed Windows x64 installer](https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-windows-x64-setup.exe) contains the 0.1.0 development preview from `c4d06a8b`. The [Dev release](https://github.com/sabbour/solstice/releases/tag/dev) also has a portable ZIP, checksums, and source.
 
 PRISM imports a WAV file or a permitted YouTube recording. Mark up to two clips in the same source. PRISM separates the stems, selects a stem, and finds its notes. Each clip keeps its own match. **Save As** writes the improved sound as a new preset.
 
@@ -12,7 +12,7 @@ The preview also includes Rast and Bayati tuning, five additional Smart Chord sh
 
 ### Recent additions
 
-- **PRISM:** Two independent clips, automatic stem selection, and a match for Filter 1 Cutoff and Amp Envelope Release. The match compares spectrum and loudness over time. Source Level still competes as a separate match.
+- **PRISM:** Match two clips together without replacing either clip's own result. PRISM compares spectrum and loudness over time to find one sound for both clips.
 - **PRISM playback:** Reference and Candidate playback at the same position and level, clip looping, and four note audition buttons.
 - **PRISM jobs:** While the PRISM panel is closed, the job tray shows the active job and the last result. Select **Cancel** to stop the active job.
 - **Edit a PRISM candidate:** **Open Candidate** opens the match as a draft. Save the draft as a new file or discard it to return to the previous preset and its edits.
