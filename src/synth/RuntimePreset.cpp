@@ -3871,6 +3871,27 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
     return compileParameters (document, parameters, &assets);
 }
 
+bool runtimeFilterEnabled (const preset::PresetDocument& document, std::size_t filter)
+{
+    if (filter >= 2)
+        return false;
+    const auto prefix = "Filter " + std::to_string (filter + 1) + " ";
+    if (preset::isEquator1Version (document.version().value))
+        return preset::playable (document)
+            && compileFilter (legacyParameters (document), prefix).enabled;
+    if (! document.valid())
+    {
+        if (! preset::playable (document))
+            return false;
+        const auto upgraded = preset::upgradeTo2011 (document);
+        return upgraded.valid() && runtimeFilterEnabled (*upgraded.document, filter);
+    }
+    Parameters parameters;
+    for (const auto& parameter : document.parameters())
+        parameters.emplace (parameter.id, parameter.value.value);
+    return compileFilter (parameters, prefix, filter == 0).enabled;
+}
+
 std::vector<std::string> runtimePresetParameterIds (const preset::PresetDocument& document)
 {
     if (preset::isEquator1Version (document.version().value))

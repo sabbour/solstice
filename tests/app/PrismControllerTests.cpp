@@ -847,6 +847,13 @@ std::string fileBytes(const std::filesystem::path& path)
     return { std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>() };
 }
 
+std::shared_ptr<const preset::PresetDocument> initPreset()
+{
+    auto parsed = preset::parse(preset::emitInitMpe("00000000000000000000000000006801"));
+    REQUIRE(parsed.valid());
+    return parsed.document;
+}
+
 std::shared_ptr<const preset::PresetDocument> filterPreset(double cutoff)
 {
     auto parsed = preset::parse(preset::emitInitMpe("00000000000000000000000000006801"));
@@ -1071,7 +1078,7 @@ TEST_CASE("PRISM stops a cancelled match, runs it again, and drops a match after
     CHECK(model.state == ui::PrismImportState::Idle);
     CHECK(model.error.isEmpty());
     CHECK(prism.matchResult().candidateDocument == nullptr);
-    CHECK(prism.panel().matchCaption().getText() == "The preset changed during the match. Select Vocals again to match it.");
+    CHECK(prism.panel().matchCaption().getText() == "The editor preset changed, so the result is old. Select Vocals again to match it.");
     CHECK(*flow.live->bytes() == flow.liveBytes);
 
     // Without a preset source or renderer, notes start no match.
@@ -1085,4 +1092,61 @@ TEST_CASE("PRISM stops a cancelled match, runs it again, and drops a match after
     waitFor(plain, [&plain] { return plain.panel().model().notesState == ui::PrismNotesState::Ready; });
     CHECK(plain.panel().model().state == ui::PrismImportState::Idle);
     CHECK(plain.panel().model().match.state == ui::PrismMatchState::None);
+}
+
+TEST_CASE("PRISM asks for Filter 1 with the default preset and drops a shown result after a preset edit")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, MatchFlow::frames);
+    MatchFlow flow;
+    // A first-time user has the default init MPE preset, with Filter 1 off.
+    flow.live = initPreset();
+    flow.liveBytes = *flow.live->bytes();
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
+                               flow.presetSource(), flow.renderer());
+    importSource(prism, source);
+    prism.act({ ui::PrismActionKind::MarkClip, "0-57600" });
+    const auto& model = prism.panel().model();
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    waitForMatch(prism);
+    INFO(model.error);
+    CHECK(model.match.state == ui::PrismMatchState::FieldOff);
+    CHECK(prism.matchResult().status == app::PrismFieldMatchStatus::FieldInactive);
+    CHECK(flow.renders.load() == 0);
+    CHECK(model.error.isEmpty());
+    CHECK_FALSE(prism.panel().matchScoreLine().isVisible());
+    CHECK(prism.panel().matchChangeLine().getText() == "Filter 1 is off, so Filter 1 Cutoff has no effect.");
+    CHECK(prism.panel().matchCaption().getText() == "Choose a preset with Filter 1 on, then select Bass again.");
+    CHECK(*flow.live->bytes() == flow.liveBytes);
+
+    // The user opens a preset with Filter 1 on. The shown result is old at the next drain.
+    flow.live = filterPreset(0.25);
+    flow.liveBytes = *flow.live->bytes();
+    ++flow.generation;
+    prism.drain();
+    CHECK(model.match.state == ui::PrismMatchState::Stale);
+    CHECK(prism.panel().matchCaption().getText()
+          == "The editor preset changed, so the result is old. Select Bass again to match it.");
+
+    // The same stem runs the match again for the new preset.
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    waitForMatch(prism);
+    REQUIRE(model.match.state == ui::PrismMatchState::Improved);
+    REQUIRE(prism.matchResult().candidateDocument != nullptr);
+    CHECK(flow.analyses.load() == 1);
+
+    // An edit after the match ends drops the shown score, change, and candidate.
+    ++flow.generation;
+    prism.drain();
+    CHECK(model.match.state == ui::PrismMatchState::Stale);
+    CHECK(prism.matchResult().candidateDocument == nullptr);
+    CHECK_FALSE(prism.panel().matchScoreLine().isVisible());
+    CHECK_FALSE(prism.panel().matchChangeLine().isVisible());
+    CHECK(*flow.live->bytes() == flow.liveBytes);
 }

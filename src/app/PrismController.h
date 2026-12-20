@@ -82,8 +82,11 @@ using PrismPresetSource = std::function<PrismStartingPreset()>;
  * of runPrismFieldMatch on a heavy worker. The match reads the stem and a
  * snapshot of the editor preset. It does not change the editor preset, the
  * stem, or the source. The panel shows the scores and the changed control of
- * the best candidate. An edit of the editor preset during the match makes the
- * result stale, so the panel shows no candidate for it.
+ * the best candidate. An edit of the editor preset during the match, or while
+ * the panel shows its result, makes the result stale, so the panel drops it.
+ * The timer keeps running while a result shows, to check the preset
+ * generation. If the compiled preset cannot use the field, the match renders
+ * nothing and the panel asks for a preset that uses it.
  */
 class PrismController final : private juce::Timer
 {
@@ -161,6 +164,7 @@ private:
     void startMatch();
     void clearMatch();
     void showMatch(const PrismStartingPreset& start);
+    bool showsMatchResult() const noexcept;
     void showNotes(ui::PrismNotesState state);
     std::uint64_t submit(JobKind kind, std::function<Outcome(const std::function<bool()>&)> work,
                          PrismJobClass jobClass = PrismJobClass::Normal);

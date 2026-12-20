@@ -1,6 +1,7 @@
 #include "Preset.h"
 #include "PrismJobRunner.h"
 #include "PrismMatch.h"
+#include "RuntimePreset.h"
 
 #include <doctest/doctest.h>
 
@@ -333,17 +334,46 @@ TEST_CASE("PRISM field match moves Filter 1 Cutoff toward a rendered reference w
           == doctest::Approx(result.after.loss).epsilon(1.0e-12));
 }
 
-TEST_CASE("PRISM field match reports no improvement for an inactive filter")
+TEST_CASE("PRISM field match renders nothing for the default preset with Filter 1 off")
 {
-    // In init MPE, Filter 1 is off, so its cutoff cannot change the sound.
+    // In init MPE, Filter 1 is off, so the compiled preset has no Filter 1 and its cutoff cannot change the sound.
     const auto starting = parseFixture();
-    REQUIRE(value(*starting, "Filter 1 Enabled") != "1.0");
+    CHECK_FALSE(solstice::synth::runtimeFilterEnabled(*starting, 0));
+    CHECK(solstice::synth::runtimeFilterEnabled(*proofDocument(0.25), 0));
     const auto target = proofDocument(0.65);
     const std::vector<app::PrismNote> notes {
         {0.05, 0.40, 64, 329.6276, 0.9F}
     };
     const auto reference = renderNative(
         *target, {notes, 0, 48000, 33600}, {});
+    REQUIRE(reference.ok());
+
+    std::size_t renders = 0;
+    const auto result = app::runPrismFieldMatch(
+        {starting, reference, notes},
+        [&](const preset::PresetDocument& document,
+            const app::PrismRenderRequest& request,
+            const std::function<bool()>& cancelled) {
+            ++renders;
+            return renderNative(document, request, cancelled);
+        },
+        [] { return true; });
+    CHECK(result.status == app::PrismFieldMatchStatus::FieldInactive);
+    CHECK(renders == 0);
+    CHECK(result.renders == 0);
+    CHECK_FALSE(result.before.valid);
+    CHECK(result.value == result.startValue);
+    CHECK(result.candidateDocument == nullptr);
+}
+
+TEST_CASE("PRISM field match reports no improvement when the preset already matches")
+{
+    const auto starting = proofDocument(0.62);
+    const std::vector<app::PrismNote> notes {
+        {0.05, 0.40, 64, 329.6276, 0.9F}
+    };
+    const auto reference = renderNative(
+        *starting, {notes, 0, 48000, 33600}, {});
     REQUIRE(reference.ok());
 
     const auto result = app::runPrismFieldMatch(

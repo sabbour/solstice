@@ -221,6 +221,16 @@ struct RuntimePresetResult
 [[nodiscard]] std::vector<std::string> runtimePresetParameterIds (const preset::PresetDocument& document);
 
 /**
+ * Returns true if the compiled preset has an active shared filter at index 0
+ * (Filter 1) or 1 (Filter 2). It uses the same filter rule as
+ * compileRuntimePreset, so a false result means that the processor creates no
+ * filter and its fields cannot change the sound. Unplayable documents and
+ * other indexes give false. Any thread can call it. It reads no files and
+ * resolves no assets. Allocation errors propagate.
+ */
+[[nodiscard]] bool runtimeFilterEnabled (const preset::PresetDocument& document, std::size_t filter);
+
+/**
  * One stereo block of 512 frames. The caller owns both channels.
  * Any thread can copy the block without failure. Do not read it during writes.
  */

@@ -567,6 +567,7 @@ void PrismController::startMatch()
             switch (outcome.match.status) {
             case PrismFieldMatchStatus::Improved:
             case PrismFieldMatchStatus::NoImprovement:
+            case PrismFieldMatchStatus::FieldInactive:
                 outcome.ready = true;
                 break;
             case PrismFieldMatchStatus::Cancelled:
@@ -595,11 +596,14 @@ void PrismController::showMatch(const PrismStartingPreset& start)
     const auto* spec = ui::findControl(prismMatchFieldId);
     if (spec == nullptr || start.document == nullptr)
         return;
-    match.state = match_.status == PrismFieldMatchStatus::Improved ? ui::PrismMatchState::Improved
-                                                                    : ui::PrismMatchState::NoImprovement;
+    match.state = match_.status == PrismFieldMatchStatus::Improved        ? ui::PrismMatchState::Improved
+                  : match_.status == PrismFieldMatchStatus::FieldInactive ? ui::PrismMatchState::FieldOff
+                                                                          : ui::PrismMatchState::NoImprovement;
     match.beforeScore = static_cast<int>(match_.before.score);
     match.afterScore = static_cast<int>(match_.after.score);
     match.control = fromUtf8(std::string(spec->schemaId));
+    // The owner is the first two words of the field ID, for example "Filter 1".
+    match.owner = match.control.upToLastOccurrenceOf(" ", false, false);
     match.before = fromUtf8(ui::formatDisplayValue(*start.document, *spec, match_.startValue));
     const auto& after = match_.candidateDocument != nullptr ? *match_.candidateDocument : *start.document;
     match.after = fromUtf8(ui::formatDisplayValue(after, *spec, match_.value));
@@ -725,6 +729,14 @@ void PrismController::drain()
     // An edit of the editor preset makes the running match stale. The worker sees it at its next safe point.
     if (activeKind_ == JobKind::Match && presetSource_ && presetSource_().generation != matchStart_.generation)
         matchRevision_->fetch_add(1);
+    // A shown result describes the preset that it started from, so a later edit makes it old.
+    if (activeKind_ != JobKind::Match && showsMatchResult() && presetSource_
+        && presetSource_().generation != matchStart_.generation) {
+        match_ = {};
+        model_.match = {};
+        model_.match.state = ui::PrismMatchState::Stale;
+        publish();
+    }
     for (auto& result : importer_.drainResults(kDrainLimit))
         apply(std::move(result));
     std::vector<Outcome> outcomes;
@@ -771,8 +783,15 @@ void PrismController::drain()
             terminal.error = kJobStopped;
         applyOutcome(std::move(terminal));
     }
-    if (activeJob_ == 0 && catalogJobs_.empty() && checkToken_ == 0 && jobTokens_.empty())
+    if (activeJob_ == 0 && catalogJobs_.empty() && checkToken_ == 0 && jobTokens_.empty() && !showsMatchResult())
         stopTimer();
+}
+
+bool PrismController::showsMatchResult() const noexcept
+{
+    const auto state = model_.match.state;
+    return state == ui::PrismMatchState::Improved || state == ui::PrismMatchState::NoImprovement
+        || state == ui::PrismMatchState::FieldOff;
 }
 
 void PrismController::applyOutcome(Outcome outcome)

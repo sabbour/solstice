@@ -31,6 +31,7 @@ target_link_libraries(solstice_app
         solstice_preset
         solstice_setup
         solstice_soundpacks
+        solstice_synth
         solstice_ui
         solstice_version
         solstice_win)
