@@ -68,6 +68,8 @@ struct HostMidiCommand
     int startPressure = 0;      // 0 to 127
     int startPitchBend = 8192;  // 0 to 16383
     int startSlide = 64;        // 0 to 127
+    // NoteStart only. The note starts 50 cents higher while the native engine has Quarter tones on. It sends no CC 119.
+    bool quarterTone = false;
 };
 
 /**
@@ -87,6 +89,7 @@ struct HostMidiFeedbackNote
     int liftVelocity = 0;
     bool active = false;
     bool local = false;
+    bool quarterTone = false; // a local note that started on the +50 cent row
 };
 
 /**
@@ -156,6 +159,9 @@ public:
      * cannot fail.
      */
     [[nodiscard]] HostMidiFeedbackSnapshot feedbackSnapshot() const;
+
+    // Any thread. Returns true when the local note that sounds on the channel started on the +50 cent row.
+    [[nodiscard]] bool isLocalQuarterTone (int channel) const;
 
     // Message thread. Returns and releases every local note before close.
     [[nodiscard]] juce::MidiBuffer releaseLocalNotes();

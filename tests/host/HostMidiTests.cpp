@@ -388,6 +388,41 @@ TEST_CASE("refreshed local MIDI uses a new member channel")
     CHECK(after.notes[0].channel != oldChannel);
 }
 
+TEST_CASE("a local +50 cent note keeps its own channel and its flag through a resume")
+{
+    HostMidiRouter router;
+    HostMidiCommand raised {HostMidiCommand::Kind::NoteStart, 1, 69, 100};
+    raised.quarterTone = true;
+    const auto raisedStart = router.send (raised);
+    REQUIRE(raisedStart.accepted);
+    const auto ordinary = router.send ({HostMidiCommand::Kind::NoteStart, 2, 69, 100});
+    REQUIRE(ordinary.accepted);
+    // The typed flag goes to the engine with the note-on. The router sends no CC 119.
+    for (const auto event : raisedStart.messages)
+        CHECK_FALSE(event.getMessage().isControllerOfType (119));
+
+    auto snapshot = router.feedback();
+    const auto raisedChannel = channel (snapshot, 1);
+    const auto ordinaryChannel = channel (snapshot, 2);
+    CHECK(raisedChannel != ordinaryChannel);
+    CHECK(feedback (snapshot, 1).quarterTone);
+    CHECK_FALSE(feedback (snapshot, 2).quarterTone);
+    CHECK(router.isLocalQuarterTone (raisedChannel));
+    CHECK_FALSE(router.isLocalQuarterTone (ordinaryChannel));
+
+    // A replay moves the voices, and the flag stays with the raised voice.
+    (void) router.resumeActiveNotes (true);
+    snapshot = router.feedback();
+    CHECK(router.isLocalQuarterTone (channel (snapshot, 1)));
+    CHECK_FALSE(router.isLocalQuarterTone (channel (snapshot, 2)));
+
+    const auto moved = channel (snapshot, 1);
+    REQUIRE(router.send ({HostMidiCommand::Kind::NoteEnd, 1, 69, 64}).accepted);
+    CHECK_FALSE(router.isLocalQuarterTone (moved));
+    snapshot = router.feedback();
+    CHECK(feedback (snapshot, 2).note == 69);
+}
+
 TEST_CASE("MIDI reset clears external notes and their resume values")
 {
     solstice::host::LiveAudio liveAudio;

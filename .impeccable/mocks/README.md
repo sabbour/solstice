@@ -785,3 +785,20 @@ The collapsed Arpeggiator keeps its title row with the pattern name and the expa
 ![SEABOARD with a compact performance strip](66-perform-compact-strip.png)
 
 This is the alternative navigation, as a preview only. A strip under the instrument body shows each module power switch with a short state line and `Open PERFORM`. The surface stays clear, but the strip takes the space under the body.
+
+<a id="quarter-tones-on-screen"></a>
+## Quarter tones on screen
+
+![PERFORM with the +50 cent row](68-perform-quarter-tones.png)
+
+- **Goal:** Play a note and its +50 cent neighbor together on the piano and on the Seaboard Block.
+- **Issue:** #428
+- **Specs:** [QUARTER_TONE.md](../../docs/specs/QUARTER_TONE.md#play-quarter-tones-on-screen), [quarter-tone.md](../../docs/design/quarter-tone.md#slice-d-on-screen-notes)
+- **Regions:** PERFORM piano, `+50¢` row, Seaboard Block, `+50¢` strip
+- **States:** Quarter tones on, an ordinary note and its raised neighbor held, Quarter tones off
+
+**Quarter tones** is on. The PERFORM piano shows a `+50¢` row above its keytracking bar. Each cell starts at the centre of one key and ends at the centre of the next key, so it sits between the two pitches. A3 and A3 +50 cents sound together from two touches. Each note shows its marks on its own row. The keys keep their size, and the modules above move up by the height of the row.
+
+![Seaboard Block with the +50 cent strip](69-seaboard-quarter-tones.png)
+
+The SEABOARD page shows a `+50¢` strip under the body. Its 25 cells start at the keywave centres and move with the octave chevrons. C3 and C3 +50 cents sound together. The body, the keywaves and the glide ribbons keep their places. With **Quarter tones** off, the piano and the page are the same as in [PERFORM in Multi](62-perform-multi.png) and [the Seaboard Block](seaboard-block.png).

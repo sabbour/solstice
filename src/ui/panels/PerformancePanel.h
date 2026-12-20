@@ -112,6 +112,7 @@ struct PerformancePanelModel
     LiveMacros live;
     bool pianoEnabled { true };
     juce::String pianoStatus;
+    bool quarterTones { false }; // the piano shows its +50 cent row
 };
 
 /** A complete new setting. The owner sends it to the engine and then sends the accepted model back. */
@@ -187,6 +188,8 @@ public:
 
     /** Controls for tests and for focus. The panel owns them. */
     SegmentedSelector& viewSwitch() noexcept;
+    /** Returns the piano at the bottom of the view. The panel owns it. */
+    PianoKeyboard& piano() noexcept;
     TabButton& layerTab(int layer) noexcept;
     Knob& hits() noexcept;
     ComboBox& pattern() noexcept;

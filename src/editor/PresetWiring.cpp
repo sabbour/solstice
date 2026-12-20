@@ -88,7 +88,7 @@ std::string feedbackKey(const EngineFeedbackNote& note)
     const auto source = std::string(note.sourceId.data());
     return source + ":"
         + std::to_string(note.local ? note.voiceId : note.channel)
-        + ":" + std::to_string(note.note);
+        + ":" + std::to_string(note.note) + (note.quarterTone ? "+" : "");
 }
 
 bool sourceParameter(std::string_view id)
@@ -1222,6 +1222,7 @@ PianoFeedbackMapper::map(
         note.slide = source.slide;
         note.released = ! source.active;
         note.lift = source.liftVelocity;
+        note.quarterTone = source.quarterTone;
 
         const auto key = feedbackKey(source);
         // A note that the last frame did not show as held starts with one Strike frame. A tap that ended between

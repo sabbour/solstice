@@ -318,13 +318,18 @@ void EditorController::refresh()
     auto seaboard = view.seaboard().model();
     seaboard.pianoEnabled = pianoReady;
     seaboard.pianoStatus = pianoStatus;
+    // Only the native engine plays the +50 cent notes. Hosted Studio Player keeps its usual notes.
+    quarterToneKeys_ = engine_.quarterTones() && engine_.nativeAudio();
+    seaboard.quarterTones = quarterToneKeys_;
     seaboard.pianoNotices.clear();
     if (!pianoReady)
         seaboard.pianoNotices.push_back({ ui::HelpNoticeKind::DisabledDependency,
                                           pianoStatus.isNotEmpty() ? pianoStatus : juce::String("The VST3 host is not ready."),
                                           "Wait for VST3 Ready, or use Select VST3." });
     view.seaboard().setModel(std::move(seaboard));
-    view.perform().setModel(performanceModel(engine_.performanceConfig(), live, pianoReady, pianoStatus));
+    auto perform = performanceModel(engine_.performanceConfig(), live, pianoReady, pianoStatus);
+    perform.quarterTones = quarterToneKeys_;
+    view.perform().setModel(std::move(perform));
     view.routing().setModel({ state_.values, true });
     view.effects().setModel({ state_.values, true, session_.editable() });
     view.global().setModel({ state_.values, true });
@@ -424,6 +429,9 @@ void EditorController::timerCallback()
     // Onboarding and the INSTALL page of the desktop app show no lower workspace.
     if (!view.shell().isNavigationVisible() || view.shell().selectedTab() == ui::EditorTab::Install)
         return;
+    // The settings card changes Quarter tones and the engine choice outside the editor, so the tick shows the change.
+    if (quarterToneKeys_ != (engine_.quarterTones() && engine_.nativeAudio()))
+        refresh();
     // Each setter returns at once when the value did not change, so an idle tick does no UI work.
     // The workspace piano, the browser audition piano, and the Seaboard Block play one engine, so all show the same notes.
     const auto engineFeedback = engine_.feedback();

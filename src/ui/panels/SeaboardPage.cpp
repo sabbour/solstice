@@ -157,11 +157,13 @@ SeaboardPage::SeaboardPage()
     addAndMakeVisible(octaveDown_);
     addAndMakeVisible(*frame_);
     addAndMakeVisible(octaveUp_);
+    addChildComponent(strip_);
     presetFrame_->setExplicitFocusOrder(2);
     octaveDown_.setExplicitFocusOrder(3);
     frame_->setExplicitFocusOrder(4);
     surface_.setExplicitFocusOrder(1);
     octaveUp_.setExplicitFocusOrder(5);
+    strip_.setExplicitFocusOrder(6);
     // The switch comes first in the reading order. It is hidden until the owner sets its callback.
     viewSwitch_.setOptions({ "Seaboard", "Perform" });
     viewSwitch_.setExplicitFocusOrder(1);
@@ -199,17 +201,20 @@ void SeaboardPage::setModel(SeaboardPageModel model)
 
 void SeaboardPage::setPianoCallback(PianoGestureCallback callback)
 {
-    surface_.setGestureCallback(std::move(callback));
+    surface_.setGestureCallback(callback);
+    strip_.setGestureCallback(std::move(callback));
 }
 
 void SeaboardPage::setPianoFeedback(std::vector<PianoNoteFeedback> feedback)
 {
+    strip_.setFeedback(feedback);
     surface_.setFeedback(std::move(feedback));
 }
 
 void SeaboardPage::releaseNotes()
 {
     surface_.releaseGestures();
+    strip_.releaseGestures();
 }
 
 void SeaboardPage::stepOctave(int octaves)
@@ -221,6 +226,7 @@ void SeaboardPage::stepOctave(int octaves)
     // The surface ends its notes before the range changes, so no note moves under a finger.
     surface.firstNote = next;
     surface_.setModel(surface);
+    // The strip gets new notes, so it ends its gestures too.
     update();
 }
 
@@ -314,6 +320,7 @@ void SeaboardPage::update()
     const auto range = PianoKeyboard::noteName(first) + " - " + PianoKeyboard::noteName(surface_.lastNote());
     octaveDown_.setModel(chevronModel("seaboard.octave-down", "Octave down", Icon::ChevronLeft, first > seaboardLowestFirstNote));
     attachHelp(octaveDown_, catalogHelp("seaboard.octave-down", range));
+    updateStrip();
     octaveUp_.setModel(chevronModel("seaboard.octave-up", "Octave up", Icon::Chevron, first < seaboardHighestFirstNote));
     attachHelp(octaveUp_, catalogHelp("seaboard.octave-up", range));
 }
@@ -325,8 +332,33 @@ void SeaboardPage::resized()
     frame_->setBounds(pageArea(tokens::canvas::seaboard::surface));
     octaveDown_.setBounds(pageArea(tokens::canvas::seaboard::octaveDown));
     octaveUp_.setBounds(pageArea(tokens::canvas::seaboard::octaveUp));
+    strip_.setBounds(pageArea(tokens::canvas::seaboard::quarterTones));
+    updateStrip();
     const auto switchArea = pageArea(tokens::canvas::seaboard::viewSwitch);
     viewSwitch_.setBounds(switchArea.withHeight(viewSwitch_.preferredHeight()));
+}
+
+void SeaboardPage::updateStrip()
+{
+    QuarterToneRowModel row;
+    row.id = "seaboard.quarterTones";
+    row.label = "Seaboard Block +50 cents";
+    row.enabled = model_.pianoEnabled;
+    row.bendRange = surface_.model().keyboard.bendRange;
+    const auto width = surface_.cellBounds(surface_.firstNote()).getWidth();
+    row.semitoneWidth = width;
+    if (model_.quarterTones && width > 0.0f)
+    {
+        // Each cell starts at the centre of its keywave, so it sits between that pitch and the next one.
+        for (auto note = surface_.firstNote(); note <= surface_.lastNote(); ++note)
+        {
+            const auto centre = strip_.getLocalPoint(&surface_, surface_.cellBounds(note).getCentre()).x;
+            row.cells.push_back({ note, { centre, 0.0f, width, static_cast<float>(strip_.getHeight()) } });
+        }
+        row.captionBounds = { 0.0f, 0.0f, row.cells.front().bounds.getX(), static_cast<float>(strip_.getHeight()) };
+    }
+    strip_.setModel(std::move(row));
+    strip_.setVisible(model_.quarterTones);
 }
 
 void SeaboardPage::setPerformCallback(std::function<void()> callback)

@@ -26,12 +26,17 @@ namespace solstice::plugin
 {
 class PluginEditorEngine;
 
-/** One short MIDI message. Any thread can copy it. */
+/**
+ * One short MIDI message. Any thread can copy it. quarterToneOffset asks for
+ * +50 cents on a local note-on. The engine applies it only while Quarter tones
+ * is on, and it does not change the CC 119 selection of the channel.
+ */
 struct PluginMidiEvent
 {
     std::array<std::uint8_t, 3> bytes {};
     std::uint8_t size = 0;
     bool local = false;
+    bool quarterToneOffset = false;
 };
 
 /**

@@ -21,7 +21,8 @@ enum class PerformanceView
     Multi,     // all modules on, Layer 1 selected, Audio Effects in Multi with Reverb held
     Single,    // Layer 2 edited and selected, Audio Effects in Single with Filter selected and Reverb still held
     Collapsed, // Arpeggiator collapsed and playing, Smart Chords and Audio Effects off and dimmed
-    Compact    // preview: the instrument with one compact performance strip under the body
+    Compact,   // preview: the instrument with one compact performance strip under the body
+    QuarterTones // Multi with Quarter tones on: the piano shows its +50 cent row, and A3 sounds with its raised neighbour
 };
 
 /** One snapshot stem and its view. */

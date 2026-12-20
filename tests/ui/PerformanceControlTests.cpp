@@ -1636,3 +1636,232 @@ TEST_CASE("The SEABOARD preset selector shows the open preset and ends the local
     CHECK(selector.openMenu() == nullptr);
     CHECK(loads == std::vector<std::string> { "c", "a" });
 }
+
+TEST_CASE("The piano +50 cent row keeps the keys and plays a raised note beside its ordinary key")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PianoKeyboard piano;
+    std::vector<PianoGestureAction> actions;
+    piano.setGestureCallback([&actions](const PianoGestureAction& action) { actions.push_back(action); });
+    bool spaceDown = true;
+    piano.raisedRow().setSpaceKeyState([&spaceDown] { return spaceDown; });
+    PianoKeyboardModel model;
+    model.id = "piano";
+    model.label = "Piano";
+    piano.setModel(model);
+    piano.setSize(1420, piano.preferredHeight());
+    piano.setVisible(true);
+    const auto offHeight = piano.preferredHeight();
+    const auto offKey = piano.keyBounds(60);
+    const auto offPixels = piano.createComponentSnapshot(piano.getLocalBounds());
+    CHECK_FALSE(piano.raisedRow().isVisible());
+
+    model.quarterTones = true;
+    piano.setModel(model);
+    piano.setSize(1420, piano.preferredHeight());
+    auto& row = piano.raisedRow();
+    const auto rowHeight = tokens::size::quarterToneRowHeight + tokens::space::xs;
+    REQUIRE(row.isVisible());
+    CHECK(piano.preferredHeight() == offHeight + rowHeight);
+    // The keys keep their size and move down under the row.
+    CHECK(piano.keyBounds(60) == offKey.translated(0.0f, static_cast<float>(rowHeight)));
+    CHECK(row.getBottom() < juce::roundToInt(piano.keyBounds(60).getY()));
+    // The C3 cell sits between the C3 and C#3 keys.
+    CHECK(row.cellBounds(60).getX() == doctest::Approx(piano.keyBounds(60).getCentreX()));
+    CHECK(row.cellBounds(60).getRight() == doctest::Approx(piano.keyBounds(61).getCentreX()));
+    CHECK(row.getTitle() == "Piano +50 cents");
+    CHECK(row.getWantsKeyboardFocus());
+    CHECK_FALSE(row.getMouseClickGrabsKeyboardFocus());
+
+    // The ordinary key and its raised neighbour play together and end alone.
+    const auto point = piano.keyBounds(60).getCentre().withY(piano.keyBounds(60).getBottom() - 4.0f);
+    piano.mouseDown(mouseEvent(piano, point, point));
+    row.setSelectedNote(60);
+    CHECK(row.keyPressed(key(juce::KeyPress::spaceKey)));
+    REQUIRE(actions.size() == 2);
+    CHECK(actions[0].note == 60);
+    CHECK_FALSE(actions[0].quarterTone);
+    CHECK(actions[1].note == 60);
+    CHECK(actions[1].quarterTone);
+    CHECK(actions[1].id == "piano.quarterTones");
+    CHECK(actions[0].pointer != actions[1].pointer);
+    piano.mouseUp(mouseEvent(piano, point, point));
+    REQUIRE(actions.size() == 3);
+    CHECK(actions[2].phase == PianoGesturePhase::End);
+    CHECK_FALSE(actions[2].quarterTone);
+    CHECK(row.gestureCount() == 1);
+
+    // Each feedback note shows only on its own row.
+    PianoNoteFeedback ordinary;
+    ordinary.note = 60;
+    ordinary.voice = 2;
+    auto raised = ordinary;
+    raised.voice = 3;
+    raised.quarterTone = true;
+    piano.setFeedback({ ordinary, raised });
+    CHECK(piano.feedbackBounds(0).getWidth() == doctest::Approx(piano.keyBounds(60).getWidth() - tokens::size::hairline));
+    CHECK(piano.feedbackBounds(1).isEmpty());
+    CHECK(row.feedback().size() == 2);
+
+    // The row keys move as on the keys. Space up ends the raised note.
+    spaceDown = false;
+    row.keyStateChanged(false);
+    REQUIRE(actions.size() == 4);
+    CHECK(actions[3].phase == PianoGesturePhase::End);
+    CHECK(actions[3].quarterTone);
+    CHECK(row.keyPressed(key(juce::KeyPress::upKey)));
+    CHECK(row.selectedNote() == 72);
+    CHECK(row.keyPressed(key(juce::KeyPress::leftKey)));
+    CHECK(row.selectedNote() == 71);
+
+    // Quarter tones off hides the row, ends its held note, and gives the same pixels as before.
+    spaceDown = true;
+    CHECK(row.keyPressed(key(juce::KeyPress::spaceKey)));
+    model.quarterTones = false;
+    piano.setFeedback({});
+    piano.setModel(model);
+    CHECK(countPhase(actions, PianoGesturePhase::End) == 3);
+    CHECK(row.gestureCount() == 0);
+    CHECK_FALSE(row.isVisible());
+    piano.setSize(1420, piano.preferredHeight());
+    CHECK(piano.preferredHeight() == offHeight);
+    CHECK(piano.keyBounds(60) == offKey);
+    const auto again = piano.createComponentSnapshot(piano.getLocalBounds());
+    REQUIRE(again.getBounds() == offPixels.getBounds());
+    bool same = true;
+    for (int y = 0; y < again.getHeight() && same; ++y)
+        for (int x = 0; x < again.getWidth() && same; ++x)
+            same = again.getPixelAt(x, y) == offPixels.getPixelAt(x, y);
+    CHECK(same);
+}
+
+TEST_CASE("The SEABOARD +50 cent strip sits under the body, follows the range, and ends its notes")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    SeaboardPage page;
+    std::vector<PianoGestureAction> actions;
+    page.setPianoCallback([&actions](const PianoGestureAction& action) { actions.push_back(action); });
+    page.setSize(tokens::canvas::seaboard::stage.width, tokens::canvas::seaboard::stage.height);
+    auto& strip = page.quarterToneStrip();
+    auto& surface = page.surface();
+    const auto surfaceBounds = surface.getParentComponent()->getBounds();
+    CHECK_FALSE(strip.isVisible());
+
+    SeaboardPageModel model;
+    model.quarterTones = true;
+    page.setModel(model);
+    REQUIRE(strip.isVisible());
+    CHECK(strip.getBounds() == pageBounds(tokens::canvas::seaboard::quarterTones));
+    // The body, the surface, and the ribbons keep their place. The strip takes no space from them.
+    CHECK(surface.getParentComponent()->getBounds() == surfaceBounds);
+    CHECK_FALSE(strip.getBounds().intersects(pageBounds(tokens::canvas::seaboard::body)));
+    REQUIRE(strip.model().cells.size() == static_cast<std::size_t>(seaboardNoteCount));
+    CHECK(strip.model().cells.front().note == surface.firstNote());
+    const auto centre = page.getLocalPoint(&surface, surface.cellBounds(60).getCentre()).x;
+    CHECK(page.getLocalPoint(&strip, strip.cellBounds(60).getPosition()).x == doctest::Approx(centre));
+    CHECK(strip.cellBounds(60).getWidth() == doctest::Approx(surface.cellBounds(60).getWidth()));
+
+    // A keywave and the strip cell above its pitch play together. A click on the strip keeps the surface focus.
+    CHECK(surface.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    const auto cell = strip.cellBounds(60).getCentre();
+    strip.mouseDown(mouseEvent(strip, cell, cell));
+    REQUIRE(actions.size() == 2);
+    CHECK(actions[0].note == 60);
+    CHECK_FALSE(actions[0].quarterTone);
+    CHECK(actions[1].note == 60);
+    CHECK(actions[1].quarterTone);
+    CHECK(actions[1].id == "seaboard.quarterTones");
+    strip.mouseUp(mouseEvent(strip, cell, cell));
+    CHECK(surface.gestureCount() == 1);
+    CHECK(strip.gestureCount() == 0);
+
+    // An octave change ends each local note once, and the strip follows the new range.
+    strip.mouseDown(mouseEvent(strip, cell, cell));
+    actions.clear();
+    page.stepOctave(1);
+    CHECK(countPhase(actions, PianoGesturePhase::End) == 2);
+    CHECK(strip.model().cells.front().note == 60);
+    CHECK(strip.gestureCount() == 0);
+
+    // The strip shows only raised feedback. The surface shows only ordinary feedback.
+    PianoNoteFeedback raised;
+    raised.note = 64;
+    raised.quarterTone = true;
+    page.setPianoFeedback({ raised });
+    CHECK_FALSE(surface.feedbackPosition(0).has_value());
+
+    // Quarter tones off hides the strip and ends its held note.
+    strip.mouseDown(mouseEvent(strip, cell, cell));
+    actions.clear();
+    model.quarterTones = false;
+    page.setModel(model);
+    CHECK_FALSE(strip.isVisible());
+    CHECK(countPhase(actions, PianoGesturePhase::End) == 1);
+    CHECK(strip.gestureCount() == 0);
+    CHECK(surface.getParentComponent()->getBounds() == surfaceBounds);
+}
+
+TEST_CASE("Two touches play a keywave and its +50 cent cell together, and Tab reaches each +50 cent row")
+{
+    if (!solstice::test::desktopTestsEnabled())
+        return;
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    SeaboardPage page;
+    std::vector<PianoGestureAction> actions;
+    page.setPianoCallback([&actions](const PianoGestureAction& action) { actions.push_back(action); });
+    page.setSize(tokens::canvas::seaboard::stage.width, tokens::canvas::seaboard::stage.height);
+    SeaboardPageModel model;
+    model.quarterTones = true;
+    page.setModel(model);
+    solstice::test::PointerHost host(page, true);
+    auto& surface = page.surface();
+    auto& strip = page.quarterToneStrip();
+    const auto touch = [&](juce::Component& target, juce::Point<float> point, bool down, int index)
+    {
+        REQUIRE(host.touch(target, point, down, index));
+    };
+    const auto keywave = surface.cellBounds(60).getCentre();
+    const auto cell = strip.cellBounds(60).getCentre();
+
+    touch(surface, keywave, true, 0);
+    REQUIRE(solstice::test::focusedComponent() == &surface);
+    touch(strip, cell, true, 1);
+    REQUIRE(actions.size() == 2);
+    CHECK_FALSE(actions[0].quarterTone);
+    CHECK(actions[1].quarterTone);
+    CHECK(actions[0].note == actions[1].note);
+    CHECK(actions[0].pointer != actions[1].pointer);
+    // The strip does not take the focus, so the held keywave continues.
+    CHECK(solstice::test::focusedComponent() == &surface);
+    CHECK(surface.gestureCount() == 1);
+    CHECK(strip.gestureCount() == 1);
+
+    touch(surface, keywave, false, 0);
+    CHECK(surface.gestureCount() == 0);
+    CHECK(strip.gestureCount() == 1);
+    touch(strip, cell, false, 1);
+    CHECK(strip.gestureCount() == 0);
+    CHECK(countPhase(actions, PianoGesturePhase::End) == 2);
+
+    // Tab moves from Octave up to the strip, and Space plays the selected raised note.
+    solstice::test::focus(page.octaveUp());
+    page.octaveUp().moveKeyboardFocusToSibling(true);
+    REQUIRE(solstice::test::focusedComponent() == &strip);
+    actions.clear();
+    REQUIRE(host.pressKey(juce::KeyPress(juce::KeyPress::spaceKey)));
+    REQUIRE(actions.size() == 1);
+    CHECK(actions[0].quarterTone);
+    page.releaseNotes();
+
+    // On the piano, Tab moves from the keys to their +50 cent row.
+    PianoKeyboard piano;
+    PianoKeyboardModel pianoModel;
+    pianoModel.quarterTones = true;
+    piano.setModel(pianoModel);
+    piano.setSize(1420, piano.preferredHeight());
+    solstice::test::PointerHost pianoHost(piano, true);
+    solstice::test::focus(piano);
+    REQUIRE(solstice::test::focusedComponent() == &piano);
+    piano.moveKeyboardFocusToSibling(true);
+    CHECK(solstice::test::focusedComponent() == &piano.raisedRow());
+}

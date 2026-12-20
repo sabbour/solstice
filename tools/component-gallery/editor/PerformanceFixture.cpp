@@ -20,6 +20,7 @@ ui::PerformancePanelModel fixtureModel(PerformanceView view)
     model.playableScales[1] = true;
     model.live.values = { 0.0, 0.0, 0.0, 0.5, 0.5 };
 
+    model.quarterTones = view == PerformanceView::QuarterTones;
     auto& settings = model.settings;
     const auto collapsed = view == PerformanceView::Collapsed;
     settings.chords = !collapsed;
@@ -109,7 +110,8 @@ const std::vector<PerformanceViewEntry>& performanceViews()
                                                            { "perform-multi", PerformanceView::Multi },
                                                            { "perform-single", PerformanceView::Single },
                                                            { "perform-collapsed", PerformanceView::Collapsed },
-                                                           { "perform-compact", PerformanceView::Compact } };
+                                                           { "perform-compact", PerformanceView::Compact },
+                                                           { "perform-quarter-tones", PerformanceView::QuarterTones } };
     return views;
 }
 
@@ -159,6 +161,13 @@ PerformanceFixture::PerformanceFixture(PerformanceView view) : strip_(std::make_
     {
         perform_.setArpeggiatorCollapsed(true);
         perform_.setPianoFeedback({ heldNote(57) });
+    }
+    else if (view == PerformanceView::QuarterTones)
+    {
+        auto raised = heldNote(57);
+        raised.voice = 5;
+        raised.quarterTone = true;
+        perform_.setPianoFeedback({ heldNote(45), heldNote(57), raised, heldNote(64) });
     }
     else
     {

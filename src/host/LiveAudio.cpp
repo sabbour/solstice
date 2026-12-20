@@ -218,6 +218,10 @@ public:
             target = {};
             target.size = static_cast<std::uint8_t> (event.numBytes);
             std::copy_n (event.data, event.numBytes, target.bytes.begin());
+            // The router knows which local voice started on the +50 cent row, so a replay keeps its pitch too.
+            const auto message = event.getMessage();
+            target.quarterToneOffset = message.isNoteOn()
+                && router.isLocalQuarterTone (message.getChannel());
         }
         return true;
     }

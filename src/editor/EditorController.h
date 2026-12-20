@@ -145,6 +145,7 @@ private:
     bool libraryOpened_ { false };
     ui::EditorTab page_ { ui::EditorTab::Synth };
     bool performShown_ { false };
+    bool quarterToneKeys_ { false }; // the piano and the Seaboard Block show their +50 cent targets
     std::unique_ptr<Attachment> attachment_;
     // File chooser results hold a weak reference. The destructor resets it before it destroys the chooser.
     std::shared_ptr<bool> alive_ { std::make_shared<bool>(true) };

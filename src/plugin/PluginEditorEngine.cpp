@@ -224,7 +224,8 @@ int PluginEditorEngine::allocateChannel() const
 }
 
 bool PluginEditorEngine::sendLocal (
-    const std::uint8_t status, const int data1, const int data2)
+    const std::uint8_t status, const int data1, const int data2,
+    const bool quarterToneOffset)
 {
     PluginMidiEvent event;
     event.bytes = {
@@ -233,6 +234,7 @@ bool PluginEditorEngine::sendLocal (
         static_cast<std::uint8_t> (std::clamp (data2, 0, 127))};
     event.size = (status & 0xF0) == channelPressure ? 2 : 3;
     event.local = true;
+    event.quarterToneOffset = quarterToneOffset;
     return processor_.queueLocalMidi (event);
 }
 
@@ -280,9 +282,11 @@ editor::CommitResult PluginEditorEngine::pianoGesture (
     if (action.phase == ui::PianoGesturePhase::Start)
     {
         if (! sendLocal (status (noteOn), action.note,
-                         std::clamp (action.strike, 1, 127)))
+                         std::clamp (action.strike, 1, 127),
+                         action.quarterTone))
             return {false, "The piano note did not start."};
         pianoVoices_[action.pointer] = {channel, action.note};
+        raisedChannels_[static_cast<std::size_t> (channel - 1)] = action.quarterTone;
     }
     return sent ? editor::CommitResult {}
                 : editor::CommitResult {false, "The piano gesture did not play."};
@@ -359,6 +363,7 @@ void PluginEditorEngine::drainMidi() const
                     note.slide = state.slide;
                     note.liftVelocity = kind == noteOff ? data2 : 64;
                     note.active = false;
+                    note.quarterTone = event.local && raisedChannels_[channel];
                     released_.push_back (note);
                 }
                 velocity_[owner][channel][data1] = 0;
@@ -402,6 +407,7 @@ editor::EngineFeedback PluginEditorEngine::feedback() const
                 note.pitchBend = channels_[channel].pitchBend;
                 note.slide = channels_[channel].slide;
                 note.active = true;
+                note.quarterTone = local && raisedChannels_[channel];
             }
     // Held notes come first, so a full array drops an old release and not a sounding note.
     for (const auto& note : released_)

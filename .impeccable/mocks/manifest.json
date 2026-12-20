@@ -3038,6 +3038,106 @@
         "../../docs/design/performance-layers.md#connect-perform-to-the-seaboard-tab"
       ],
       "spec": "../../docs/specs/PERFORMANCE.md#high-fidelity-performance-view"
+    },
+    {
+      "id": "perform-quarter-tones",
+      "title": "PERFORM with Quarter tones on",
+      "file": "68-perform-quarter-tones.png",
+      "issue": 428,
+      "relatedIssues": [
+        379
+      ],
+      "mode": "operate",
+      "goal": "Play a key and its +50 cent neighbour together on the PERFORM piano.",
+      "regions": [
+        "top bar",
+        "Seaboard and Perform switch",
+        "MACROS",
+        "SMART CHORDS",
+        "ARPEGGIATOR",
+        "AUDIO EFFECTS",
+        "+50¢ row",
+        "piano"
+      ],
+      "states": [
+        "Quarter tones on",
+        "A3 and A3 +50 cents held",
+        "keys keep their size"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "SEABOARD",
+        "<",
+        ">",
+        "preset type icon and name",
+        "SAVE AS",
+        "NEW",
+        "undo",
+        "redo",
+        "waveform",
+        "MASTER",
+        "MIDI reset",
+        "menu",
+        "INSTALL",
+        "VST3 Ready"
+      ],
+      "specs": [
+        "../../docs/specs/QUARTER_TONE.md#play-quarter-tones-on-screen",
+        "../../docs/design/quarter-tone.md#slice-d-on-screen-notes"
+      ],
+      "spec": "../../docs/specs/QUARTER_TONE.md#play-quarter-tones-on-screen"
+    },
+    {
+      "id": "seaboard-quarter-tones",
+      "title": "Seaboard Block with the +50 cent strip",
+      "file": "69-seaboard-quarter-tones.png",
+      "issue": 428,
+      "relatedIssues": [
+        393
+      ],
+      "mode": "operate",
+      "goal": "Play a keywave and its +50 cent neighbour together without losing keywave or ribbon space.",
+      "regions": [
+        "top bar",
+        "preset selector",
+        "Seaboard Block",
+        "+50¢ strip"
+      ],
+      "states": [
+        "Quarter tones on",
+        "C3 and C3 +50 cents held",
+        "body and ribbons unchanged"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "SEABOARD",
+        "<",
+        ">",
+        "preset type icon and name",
+        "SAVE AS",
+        "NEW",
+        "undo",
+        "redo",
+        "waveform",
+        "MASTER",
+        "MIDI reset",
+        "menu",
+        "INSTALL",
+        "VST3 Ready"
+      ],
+      "specs": [
+        "../../docs/specs/QUARTER_TONE.md#play-quarter-tones-on-screen",
+        "../../docs/design/quarter-tone.md#slice-d-on-screen-notes"
+      ],
+      "spec": "../../docs/specs/QUARTER_TONE.md#play-quarter-tones-on-screen"
     }
   ]
 }
