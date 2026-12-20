@@ -1459,9 +1459,23 @@ void compileMpeCurves (
     }
 }
 
+bool legacyKeytrackingAboveUnity (const preset::KeytrackingCurve& curve)
+{
+    return parsedNumber (curve.mode.value)
+            == std::optional<double> {1.0}
+        && std::any_of (
+            curve.points.begin(), curve.points.end(),
+            [] (const preset::KeytrackingPoint& point)
+    {
+        const auto amount = parsedNumber (point.amount.value);
+        return amount
+            && static_cast<float> (*amount) > 1.0F;
+    });
+}
+
 bool compileKeytrackingLane (
     const preset::PresetDocument& document, const std::size_t instance,
-    RuntimeKeytracking& runtime, const bool allowAboveUnity)
+    RuntimeKeytracking& runtime, const bool extendAboveUnity)
 {
     const auto curve = std::find_if (
         document.keytrackingCurves().begin(), document.keytrackingCurves().end(),
@@ -1496,14 +1510,9 @@ bool compileKeytrackingLane (
     const bool legacyModeOne =
         preset::isEquator1Version (document.version().value)
         && *mode == 1.0;
-    const bool aboveUnity = legacyModeOne && std::any_of (
-        curve->points.begin(), curve->points.end(),
-        [] (const preset::KeytrackingPoint& point)
-    {
-        const auto amount = parsedNumber (point.amount.value);
-        return amount && *amount > 1.0;
-    });
-    if (aboveUnity && ! allowAboveUnity)
+    const bool aboveUnity =
+        legacyModeOne && legacyKeytrackingAboveUnity (*curve);
+    if (aboveUnity && ! extendAboveUnity)
         return false;
     if (curve->points.size() < 2 || curve->points.size() > maxRouteCurvePoints)
         return false;
@@ -3556,16 +3565,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         }
         const bool aboveUnityKeytracking =
             keytrackingCurve != nullptr
-            && parsedNumber (keytrackingCurve->mode.value)
-                == std::optional<double> {1.0}
-            && std::any_of (
-                keytrackingCurve->points.begin(),
-                keytrackingCurve->points.end(),
-                [] (const preset::KeytrackingPoint& point)
-        {
-            const auto amount = parsedNumber (point.amount.value);
-            return amount && *amount > 1.0;
-        });
+            && legacyKeytrackingAboveUnity (*keytrackingCurve);
         const auto mapping = connection.mapping
             ? preset::parseStoredNumber (connection.mapping->value)
             : std::optional<double> {0.0};
