@@ -470,6 +470,38 @@ PresetSessionResult PresetSession::restoreDocument(
     return { true, {}, {} };
 }
 
+PresetSessionSnapshot PresetSession::snapshot() const
+{
+    PresetSessionSnapshot copy;
+    copy.document_ = document_;
+    copy.path_ = path_;
+    copy.source_ = source_;
+    copy.savedBytes_ = savedBytes_;
+    copy.savedDigest_ = savedDigest_;
+    copy.fileDigest_ = fileDigest_;
+    copy.originalBytes_ = originalBytes_;
+    copy.upgradedFrom_ = upgradedFrom_;
+    return copy;
+}
+
+PresetSessionResult PresetSession::restoreSnapshot(const PresetSessionSnapshot& snapshot)
+{
+    if (!snapshot.document_)
+        return failure("The earlier preset has no document.");
+    document_ = snapshot.document_;
+    path_ = snapshot.path_;
+    source_ = snapshot.source_;
+    savedBytes_ = snapshot.savedBytes_;
+    savedDigest_ = snapshot.savedDigest_;
+    fileDigest_ = snapshot.fileDigest_;
+    originalBytes_ = snapshot.originalBytes_;
+    upgradedFrom_ = snapshot.upgradedFrom_;
+    digestCheck_.reset();
+    ++revision_;
+    ++documentGeneration_;
+    return { true, {}, {} };
+}
+
 void PresetSession::markSaved(std::optional<std::string> bytes)
 {
     savedBytes_ = std::move(bytes);

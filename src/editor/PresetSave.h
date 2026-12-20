@@ -3,6 +3,7 @@
 #include "panels/SaveAsModel.h"
 #include "PresetSession.h"
 
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -55,5 +56,54 @@ PresetSessionResult saveCandidateAs(
     const std::filesystem::path& file,
     const PresetMetadata& metadata,
     solstice::win::RuntimeLog* log = nullptr);
+
+/// A candidate document that is open in the editor as a pathless draft, and
+/// the editor state from before it. open keeps a full snapshot of that state,
+/// so the earlier document, its unsaved edits, and its file state come back
+/// unchanged. The candidate owns the editor while the session revision is the
+/// revision that open made. An edit keeps that revision, and every other
+/// replacement ends the ownership, so a late action never changes a newer
+/// document. Each open gives a new attachment number for the caller.
+///
+/// EditorController owns the value. Every call runs on the message thread.
+/// A failed call leaves the session and this value unchanged. Allocation can
+/// throw an exception.
+class PresetCandidate
+{
+public:
+    /// Opens candidate as an unsaved pathless draft. When a candidate owns the
+    /// editor, the earlier state and name stay. Otherwise the current state
+    /// becomes the earlier state. A null or read-only candidate fails.
+    PresetSessionResult open(PresetSession& session, std::shared_ptr<const preset::PresetDocument> candidate);
+    /// Returns true while the candidate owns the editor.
+    bool owns(const PresetSession& session) const noexcept;
+    /// Returns true while the candidate of this attachment owns the editor.
+    bool owns(const PresetSession& session, std::uint64_t attachment) const noexcept;
+    /// Returns true when the candidate owns the editor and the user edited it.
+    bool edited(const PresetSession& session) const noexcept;
+    /// Returns the attachment number of the last open, or zero.
+    std::uint64_t attachment() const noexcept { return attachment_; }
+    /// Returns the first Save As name: the earlier preset name and " PRISM".
+    const std::string& name() const noexcept { return name_; }
+    /// Returns the path of the earlier preset, when it has one.
+    std::optional<std::filesystem::path> earlierPath() const;
+    /// Makes the earlier state current again and ends the ownership. It fails
+    /// and changes nothing when the candidate does not own the editor.
+    PresetSessionResult restore(PresetSession& session);
+    /// Writes the current edited candidate to a new file with a new UUID and
+    /// metadata, then restores the earlier state. An existing file, the path
+    /// of the earlier preset, a Factory Library target, or a write error
+    /// returns a failure and keeps the candidate open with its edits.
+    PresetSessionResult saveAs(PresetSession& session, const std::filesystem::path& file,
+                               const PresetMetadata& metadata, solstice::win::RuntimeLog* log = nullptr);
+
+private:
+    std::optional<PresetSessionSnapshot> earlier_;
+    std::string name_;
+    std::uint64_t revision_ = 0;
+    std::uint64_t generation_ = 0;
+    std::uint64_t attachment_ = 0;
+    bool attached_ = false;
+};
 
 } // namespace solstice::editor

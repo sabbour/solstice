@@ -172,4 +172,71 @@ PresetSessionResult saveCandidateAs(
     return copy.saveAs(file, false, metadata);
 }
 
+PresetSessionResult PresetCandidate::open(
+    PresetSession& session, std::shared_ptr<const preset::PresetDocument> candidate)
+{
+    if (candidate == nullptr || presetAccess(*candidate) != PresetAccess::Editable)
+        return { false, "The candidate cannot open in the editor.", {}, {} };
+    const bool keepEarlier = owns(session);
+    auto earlier = keepEarlier ? *earlier_ : session.snapshot();
+    const auto result = session.newFromTemplate(std::move(candidate));
+    if (!result.ok)
+        return result;
+    if (!keepEarlier)
+    {
+        name_ = (earlier.path() ? earlier.path()->stem().u8string() : std::string("init MPE")) + " PRISM";
+        earlier_ = std::move(earlier);
+    }
+    revision_ = session.revision();
+    generation_ = session.documentGeneration();
+    ++attachment_;
+    attached_ = true;
+    return result;
+}
+
+bool PresetCandidate::owns(const PresetSession& session) const noexcept
+{
+    return attached_ && earlier_ && session.revision() == revision_;
+}
+
+bool PresetCandidate::owns(const PresetSession& session, const std::uint64_t attachment) const noexcept
+{
+    return attachment != 0 && attachment == attachment_ && owns(session);
+}
+
+bool PresetCandidate::edited(const PresetSession& session) const noexcept
+{
+    return owns(session) && session.documentGeneration() != generation_;
+}
+
+std::optional<std::filesystem::path> PresetCandidate::earlierPath() const
+{
+    return earlier_ ? earlier_->path() : std::nullopt;
+}
+
+PresetSessionResult PresetCandidate::restore(PresetSession& session)
+{
+    if (!owns(session))
+        return { false, "The candidate is not open in the editor.", {}, {} };
+    const auto result = session.restoreSnapshot(*earlier_);
+    if (!result.ok)
+        return result;
+    attached_ = false;
+    earlier_.reset();
+    return result;
+}
+
+PresetSessionResult PresetCandidate::saveAs(PresetSession& session, const std::filesystem::path& file,
+                                            const PresetMetadata& metadata, solstice::win::RuntimeLog* log)
+{
+    if (!owns(session))
+        return { false, "The candidate is not open in the editor.", {}, {} };
+    if (const auto earlier = earlierPath(); earlier && win::sameWindowsPath(*earlier, file))
+        return { false, "Type a new name. The candidate cannot replace the preset from before.", {}, {} };
+    const auto saved = saveCandidateAs(session.document(), session.factoryRoot(), file, metadata, log);
+    if (!saved.ok)
+        return saved;
+    return restore(session);
+}
+
 } // namespace solstice::editor

@@ -86,6 +86,24 @@ using PrismPresetSource = std::function<PrismStartingPreset()>;
 using PrismCandidateSaver = std::function<void(CandidateSaveAs)>;
 
 /**
+ * Opens a candidate in the editor and leaves it again. The controller calls
+ * each function on the message thread. open puts the candidate in the editor
+ * as an unsaved draft and keeps the earlier editor preset. It returns an
+ * attachment number, or zero when the editor refused it. owns returns true
+ * while the candidate of that attachment is the editor preset. discard
+ * restores the earlier preset when the candidate of that attachment is still
+ * the editor preset, and asks first when the user edited it. Another
+ * attachment changes nothing. The app gives EditorController. Empty functions
+ * hide Open Candidate.
+ */
+struct PrismCandidateEditor
+{
+    std::function<std::uint64_t(std::shared_ptr<const preset::PresetDocument>)> open;
+    std::function<bool(std::uint64_t)> owns;
+    std::function<void(std::uint64_t)> discard;
+};
+
+/**
  * Connects the PRISM panel to the local WAV importer, the YouTube source,
  * stem separation, note analysis, and the bounded match.
  *
@@ -127,6 +145,12 @@ using PrismCandidateSaver = std::function<void(CandidateSaveAs)>;
  * stem are still those of the match when the user selects Save As and again
  * before the write. An old candidate is not saved, and the panel shows the
  * result as old. The editor preset and the candidate do not change.
+ *
+ * Open Candidate in MATCH sends the candidate of a current Improved result to
+ * the editor, which opens it as an unsaved draft. The panel then shows the
+ * Opened state with Discard and gets no more updates for that result. Discard
+ * sends the attachment of that open to the editor. When the editor no longer
+ * shows that candidate, the panel shows the result as old.
  *
  * After an Improved match, the match job renders the candidate once more and
  * sets it and the reference stem to the same level. Play Reference and Play
@@ -180,14 +204,15 @@ public:
      * match. The app gives the preset session and renderPrismNotes. An
      * empty saver hides Save As in MATCH. An audition output that is not
      * ready hides Play Reference and Play Candidate. An empty chooser selects
-     * no stem after a separation.
+     * no stem after a separation. An empty candidate editor hides Open
+     * Candidate.
      */
     PrismController(ui::AppShell& shell, std::filesystem::path cacheRoot,
                     std::filesystem::path toolManifest = {}, PrismProcessRunner processRunner = {},
                     PrismSeparator separator = {}, PrismNoteAnalyzer analyzer = {},
                     PrismPresetSource presetSource = {}, PrismCandidateRenderer renderer = {},
                     PrismCandidateSaver saver = {}, PrismAuditionOutput audition = {},
-                    PrismStemChooser chooser = {});
+                    PrismStemChooser chooser = {}, PrismCandidateEditor editor = {});
     ~PrismController() override;
 
     PrismController(const PrismController&) = delete;
@@ -253,6 +278,7 @@ private:
         std::shared_ptr<const PrismRenderAudio> referenceAudio;
         std::shared_ptr<const PrismRenderAudio> candidateAudio;
         ui::PrismMatchModel matchModel;
+        std::uint64_t opened = 0;
     };
 
     void timerCallback() override;
@@ -272,6 +298,7 @@ private:
     void startMatch();
     void clearMatch();
     void saveCandidate();
+    void openCandidate();
     void setLoop(bool on);
     void play(ui::PrismAuditionState which, bool restart = false);
     void playNote(const juce::String& semitones);
@@ -312,6 +339,9 @@ private:
     PrismCandidateSaver saver_;
     PrismAuditionOutput audition_;
     PrismStemChooser stemChooser_;
+    PrismCandidateEditor editor_;
+    // The editor attachment of the candidate that Open Candidate opened for the selected clip, or zero.
+    std::uint64_t opened_ = 0;
     // The leveled 48 kHz audio of the shown Improved match. Both are null without a playable result.
     std::shared_ptr<const PrismRenderAudio> referenceAudio_;
     std::shared_ptr<const PrismRenderAudio> candidateAudio_;

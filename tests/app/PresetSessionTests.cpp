@@ -654,6 +654,149 @@ TEST_CASE("A restored document uses its saved digest for the unsaved marker and 
     CHECK(read(path) == outside);
 }
 
+namespace
+{
+// A different editable preset, as a PRISM candidate of the fixture.
+std::shared_ptr<const preset::PresetDocument> candidateDocument()
+{
+    const auto parsed = preset::parse(replaceOnce(fixture(), "0.6615158319473267", "0.6000000000000000"));
+    REQUIRE(parsed.valid());
+    return parsed.document;
+}
+
+void editLevel(app::PresetSession& session, const char* value)
+{
+    const auto plan = session.planParamValue(session.revision(), "Preset Level", value);
+    REQUIRE(plan.valid());
+    REQUIRE(session.applyEdit(session.revision(), plan).ok);
+}
+} // namespace
+
+TEST_CASE("Discard of an open candidate gives back the earlier preset with its edits and file state")
+{
+    TempDirectory directory("candidate-restore");
+    const auto path = fixtureFile(directory, "Earlier.equatorpreset");
+    app::PresetSession session(directory.path() / "Factory");
+    REQUIRE(session.open(path).ok);
+    editLevel(session, "0.2");
+    const auto edited = *session.document()->bytes();
+    const auto savedDigest = session.savedDigest();
+    const auto earlierRevision = session.revision();
+
+    solstice::editor::PresetCandidate candidate;
+    REQUIRE(candidate.open(session, candidateDocument()).ok);
+    CHECK(candidate.owns(session, candidate.attachment()));
+    CHECK_FALSE(candidate.edited(session));
+    CHECK(candidate.name() == "Earlier PRISM");
+    CHECK_FALSE(session.path().has_value());
+    CHECK(session.source() == app::PresetSource::Draft);
+    CHECK(session.unsaved());
+    CHECK(session.revision() > earlierRevision);
+
+    const auto candidateRevision = session.revision();
+    REQUIRE(candidate.restore(session).ok);
+    CHECK(*session.document()->bytes() == edited);
+    CHECK(session.path() == path);
+    CHECK(session.source() == app::PresetSource::UserFile);
+    CHECK(session.unsaved());
+    CHECK(session.savedBytes() == fixture());
+    CHECK(session.savedDigest() == savedDigest);
+    // The restore is a new replacement. It does not reuse an earlier revision.
+    CHECK(session.revision() > candidateRevision);
+    CHECK_FALSE(candidate.owns(session));
+    CHECK_FALSE(candidate.restore(session).ok);
+
+    // The file state stays, so an outside change is still found before Save writes.
+    write(path, replaceOnce(fixture(), "Uncategorized", "Outside"));
+    const auto refused = session.save();
+    CHECK_FALSE(refused.ok);
+    CHECK(refused.error.find("changed outside Solstice") != std::string::npos);
+    write(path, fixture());
+    REQUIRE(session.save().ok);
+    CHECK(read(path) == edited);
+}
+
+TEST_CASE("Save As of an edited candidate writes a new file and a failed write keeps the draft")
+{
+    TempDirectory directory("candidate-save");
+    const auto path = fixtureFile(directory, "Earlier.equatorpreset");
+    app::PresetSession session(directory.path() / "Factory");
+    REQUIRE(session.open(path).ok);
+    editLevel(session, "0.2");
+    const auto earlier = *session.document()->bytes();
+
+    solstice::editor::PresetCandidate candidate;
+    REQUIRE(candidate.open(session, candidateDocument()).ok);
+    editLevel(session, "0.3");
+    CHECK(candidate.edited(session));
+    const auto draft = session.document();
+    const app::PresetMetadata metadata { draft->tags().value, draft->description().value };
+
+    // An existing file and the earlier preset are never replaced. The draft and its edit stay.
+    const auto taken = directory.path() / "Taken.equatorpreset";
+    write(taken, fixture());
+    CHECK_FALSE(candidate.saveAs(session, taken, metadata).ok);
+    CHECK_FALSE(candidate.saveAs(session, path, metadata).ok);
+    CHECK(candidate.owns(session));
+    CHECK(session.document() == draft);
+    CHECK(read(taken) == fixture());
+    CHECK(read(path) == fixture());
+
+    const auto target = directory.path() / "Earlier PRISM.equatorpreset";
+    REQUIRE(candidate.saveAs(session, target, metadata).ok);
+    auto saved = read(target);
+    const auto reopened = preset::parse(saved);
+    REQUIRE(reopened.valid());
+    const auto uuid = reopened.document->uuid().value;
+    CHECK(uuid != draft->uuid().value);
+    saved.replace(saved.find(uuid), uuid.size(), draft->uuid().value);
+    CHECK(saved == *draft->bytes());
+
+    // After the write, the earlier preset is back with its edits.
+    CHECK_FALSE(candidate.owns(session));
+    CHECK(session.path() == path);
+    CHECK(*session.document()->bytes() == earlier);
+    CHECK(session.unsaved());
+}
+
+TEST_CASE("A candidate gives back an unedited older preset exactly, and a newer document stays untouched")
+{
+    TempDirectory directory("candidate-older");
+    const auto path = directory.path() / "Older.equatorpreset";
+    const auto older = replaceOnce(fixture(), "2.0.11", "2.0.9");
+    write(path, older);
+    app::PresetSession session(directory.path() / "Factory");
+    REQUIRE(session.open(path).ok);
+    REQUIRE(session.upgradedFrom() == "2.0.9");
+
+    solstice::editor::PresetCandidate candidate;
+    REQUIRE(candidate.open(session, candidateDocument()).ok);
+    const auto first = candidate.attachment();
+    // A second candidate while the first owns the editor keeps the preset from before the first.
+    REQUIRE(candidate.open(session, candidateDocument()).ok);
+    CHECK_FALSE(candidate.owns(session, first));
+    REQUIRE(candidate.owns(session, candidate.attachment()));
+    REQUIRE(candidate.restore(session).ok);
+    CHECK(session.path() == path);
+    CHECK(session.upgradedFrom() == "2.0.9");
+    CHECK(session.originalBytes() == older);
+    CHECK(session.savedDigest() == solstice::win::sha256Bytes(older).sha256);
+    CHECK_FALSE(session.unsaved());
+    REQUIRE(session.save().ok);
+    CHECK(read(path) == older);
+
+    // A navigation replaces the candidate, so a late restore or save changes nothing.
+    REQUIRE(candidate.open(session, candidateDocument()).ok);
+    const auto late = candidate.attachment();
+    REQUIRE(session.newDocument().ok);
+    const auto newer = session.document();
+    CHECK_FALSE(candidate.owns(session, late));
+    CHECK_FALSE(candidate.restore(session).ok);
+    CHECK_FALSE(candidate.saveAs(session, directory.path() / "Late.equatorpreset", {}).ok);
+    CHECK(session.document() == newer);
+    CHECK_FALSE(std::filesystem::exists(directory.path() / "Late.equatorpreset"));
+}
+
 TEST_CASE("A restored supported older preset is editable and keeps the digest of its file")
 {
     TempDirectory directory("restored-older");

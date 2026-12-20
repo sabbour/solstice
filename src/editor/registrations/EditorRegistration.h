@@ -125,6 +125,10 @@ struct EditorParts
     // Shows the SAVE AS panel for a document that is not the open preset. registerSaveAs sets it. The write makes
     // a new file with saveCandidateAs, so the open preset and its unsaved edits stay. An existing name is refused.
     std::function<void(CandidateSaveAs)> openCandidateSaveAs;
+    // The candidate that is open in the editor, or null. The owner keeps it alive. While it owns the editor, SAVE AS
+    // writes the edited candidate as a new file only and then restores the earlier preset, and a navigation handles
+    // the candidate first and then the earlier preset with the normal unsaved check.
+    PresetCandidate* candidate { nullptr };
     PresetLibrary* library { nullptr };
     PresetCollections* collections { nullptr };
     std::function<void()> updateBrowserModel;
@@ -168,6 +172,13 @@ void finishEdit(EditorParts& parts, const PresetWiringResult& result, bool showW
  * runs only after OK. Call it on the message thread.
  */
 void runSynthEdit(EditorParts& parts, const ui::SynthPageAction& action);
+
+/**
+ * Restores the preset from before the candidate when the candidate of parts owns the editor, and sends the restored
+ * document to the views and the engine. It returns false and changes nothing when no candidate owns the editor or
+ * the restore fails. Call it on the message thread.
+ */
+bool restoreCandidate(EditorParts& parts);
 
 // The main window calls the registrations in this order. Each comment names the slice of
 // docs/design/equator2-replica.md that owns the function.

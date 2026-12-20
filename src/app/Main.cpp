@@ -987,7 +987,13 @@ private:
                 parts->openCandidateSaveAs(std::move(request));
         },
         app::makePrismAuditionOutput(hostService_),
-        prismStemChooser()
+        prismStemChooser(),
+        {
+            [this](std::shared_ptr<const preset::PresetDocument> document)
+            { return editorController_.openCandidate(std::move(document)); },
+            [this](std::uint64_t attachment) { return editorController_.candidateOpen(attachment); },
+            [this](std::uint64_t attachment) { editorController_.discardCandidate(attachment); }
+        }
     };
     std::unique_ptr<juce::FileChooser> soundpackChooser_;
     bool updateCheckScheduled_ { false };

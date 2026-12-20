@@ -629,6 +629,12 @@ TEST_CASE("The PRISM clip and stem states match the committed snapshots on the f
     auto saved = saveable;
     saved.match.savedName = "Night Keys PRISM";
 
+    // The same candidate with Open Candidate beside Save As, and after it opened in the editor with Discard.
+    auto openable = saveable;
+    openable.match.canOpen = true;
+    auto opened = matched;
+    opened.match.state = ui::PrismMatchState::Opened;
+
     // The same candidate with A/B and the note actions from A4 ready, while the candidate plays, and during +5th.
     auto audition = saveable;
     audition.match.canPlay = true;
@@ -657,7 +663,7 @@ TEST_CASE("The PRISM clip and stem states match the committed snapshots on the f
     auto filterOff = notes;
     filterOff.match = { ui::PrismMatchState::FieldOff, 0, 0, "Filter 1 Cutoff", "1.0 kHz", "1.0 kHz", "Filter 1" };
 
-    const std::array<std::pair<const char*, const ui::PrismPanelModel*>, 17> states { {
+    const std::array<std::pair<const char*, const ui::PrismPanelModel*>, 19> states { {
         { "prism-clip-separating", &separating },
         { "prism-clip-stems", &stems },
         { "prism-stem-choice", &stemChoice },
@@ -671,6 +677,8 @@ TEST_CASE("The PRISM clip and stem states match the committed snapshots on the f
         { "prism-match-stale", &stale },
         { "prism-match-save", &saveable },
         { "prism-match-saved", &saved },
+        { "prism-match-open", &openable },
+        { "prism-match-opened", &opened },
         { "prism-match-audition", &audition },
         { "prism-match-playing", &playing },
         { "prism-match-note", &note },

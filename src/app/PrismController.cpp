@@ -168,7 +168,7 @@ PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cach
                                  PrismSeparator separator, PrismNoteAnalyzer analyzer,
                                  PrismPresetSource presetSource, PrismCandidateRenderer renderer,
                                  PrismCandidateSaver saver, PrismAuditionOutput audition,
-                                 PrismStemChooser chooser)
+                                 PrismStemChooser chooser, PrismCandidateEditor editor)
     : shell_(shell),
       cache_(std::move(cacheRoot)),
       runner_(static_cast<std::uint32_t>(juce::SystemStats::getNumCpus())),
@@ -182,6 +182,7 @@ PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cach
       saver_(std::move(saver)),
       audition_(std::move(audition)),
       stemChooser_(std::move(chooser)),
+      editor_(std::move(editor)),
       inbox_(std::make_shared<Inbox>())
 {
     panel_.setActionCallback([this](const ui::PrismAction& action) { act(action); });
@@ -319,6 +320,18 @@ void PrismController::act(const ui::PrismAction& action)
         return;
     case ui::PrismActionKind::SaveCandidate:
         saveCandidate();
+        return;
+    case ui::PrismActionKind::OpenCandidate:
+        openCandidate();
+        return;
+    case ui::PrismActionKind::DiscardCandidate:
+        // The editor ignores an attachment that no longer owns it, so a late click leaves a newer preset alone.
+        if (model_.match.state == ui::PrismMatchState::Opened && editor_.discard)
+            editor_.discard(opened_);
+        if (model_.match.state == ui::PrismMatchState::Opened && editor_.owns && !editor_.owns(opened_)) {
+            dropStaleMatch();
+            publish();
+        }
         return;
     case ui::PrismActionKind::PlayReference:
         play(ui::PrismAuditionState::Reference);
@@ -685,6 +698,7 @@ void PrismController::stash()
     clip.matchModel = model_.match;
     clip.matchModel.playing = ui::PrismAuditionState::None;
     clip.matchModel.playError.clear();
+    clip.opened = opened_;
 }
 
 // Shows the saved results of one clip. No job runs, because a switch needs an idle panel.
@@ -714,7 +728,10 @@ void PrismController::restore(std::size_t index)
     referenceAudio_ = clip.referenceAudio;
     candidateAudio_ = clip.candidateAudio;
     model_.match = clip.matchModel;
-    if (showsMatchResult()) {
+    opened_ = clip.opened;
+    if (model_.match.state == ui::PrismMatchState::Opened)
+        startTimer(kDrainIntervalMs);
+    else if (showsMatchResult()) {
         // A preset edit while the clip was not selected makes its result old.
         if (presetSource_ && presetSource_().generation != matchStart_.generation)
             dropStaleMatch();
@@ -733,6 +750,7 @@ void PrismController::clearMatch()
     referenceAudio_.reset();
     candidateAudio_.reset();
     model_.match = {};
+    opened_ = 0;
 }
 
 // Drops a result whose starting preset or stem changed. The panel asks the user to match again.
@@ -744,6 +762,7 @@ void PrismController::dropStaleMatch()
     candidateAudio_.reset();
     model_.match = {};
     model_.match.state = ui::PrismMatchState::Stale;
+    opened_ = 0;
 }
 
 void PrismController::stopAudition()
@@ -911,6 +930,34 @@ void PrismController::saveCandidate()
     saver_(std::move(request));
 }
 
+void PrismController::openCandidate()
+{
+    if (!editor_.open || busy() || model_.match.state != ui::PrismMatchState::Improved)
+        return;
+    if (!candidateCurrent()) {
+        dropStaleMatch();
+        publish();
+        return;
+    }
+    stopAudition();
+    const auto attachment = editor_.open(match_.candidateDocument);
+    if (attachment == 0) {
+        publish();
+        return;
+    }
+    // The editor now holds the candidate. The result gets no more updates, and A/B and Save As leave the panel.
+    opened_ = attachment;
+    referenceAudio_.reset();
+    candidateAudio_.reset();
+    model_.match.state = ui::PrismMatchState::Opened;
+    model_.match.canSave = false;
+    model_.match.canOpen = false;
+    model_.match.canPlay = false;
+    model_.match.playError.clear();
+    publish();
+    startTimer(kDrainIntervalMs);
+}
+
 void PrismController::startMatch()
 {
     if (busy() || !presetSource_ || !renderer_ || noteAnalysis_.status != PrismNoteAnalysisStatus::Ready
@@ -1016,6 +1063,7 @@ void PrismController::showMatch(const PrismStartingPreset& start)
         }
     }
     match.canSave = saver_ && match_.candidateDocument != nullptr;
+    match.canOpen = editor_.open && match_.candidateDocument != nullptr;
     match.canPlay = audition_.ready() && match_.candidateDocument != nullptr && referenceAudio_ != nullptr
         && candidateAudio_ != nullptr;
     match.rootNote = match.canPlay && renderer_ ? prismRootNote(match_.render) : -1;
@@ -1153,6 +1201,11 @@ void PrismController::drain()
         dropStaleMatch();
         publish();
     }
+    // An open candidate shows as Opened while it is the editor preset. Save As, Discard, or a navigation ends that.
+    if (model_.match.state == ui::PrismMatchState::Opened && !(editor_.owns && editor_.owns(opened_))) {
+        dropStaleMatch();
+        publish();
+    }
     // The audio stops by itself at its end, or when the output device closes or changes its rate.
     if (model_.match.playing != ui::PrismAuditionState::None && audition_.ready() && !audition_.status().playing) {
         model_.match.playing = ui::PrismAuditionState::None;
@@ -1204,7 +1257,8 @@ void PrismController::drain()
             terminal.error = kJobStopped;
         applyOutcome(std::move(terminal));
     }
-    if (activeJob_ == 0 && catalogJobs_.empty() && checkToken_ == 0 && jobTokens_.empty() && !showsMatchResult())
+    if (activeJob_ == 0 && catalogJobs_.empty() && checkToken_ == 0 && jobTokens_.empty() && !showsMatchResult()
+        && model_.match.state != ui::PrismMatchState::Opened)
         stopTimer();
 }
 

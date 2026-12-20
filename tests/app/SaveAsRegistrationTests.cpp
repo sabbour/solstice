@@ -679,3 +679,64 @@ TEST_CASE("SAVE AS of a candidate writes a new preset and keeps the open preset 
     CHECK(fixture.shell.modal() == nullptr);
     CHECK(fixture.messages == std::vector<std::string> { "The candidate is old. Match again to make a new candidate." });
 }
+
+TEST_CASE("SAVE AS of the candidate in the editor writes the edited draft as a new file and restores the earlier preset")
+{
+    Fixture fixture;
+    solstice::editor::PresetCandidate candidate;
+    fixture.parts.candidate = &candidate;
+    const auto earlierFile = fixture.folder / "Presets" / "MPE" / "Night Keys.equatorpreset";
+    const auto earlierBytes = presetBytes("Keys,5D", "Warm pad");
+    write(earlierFile, earlierBytes);
+    REQUIRE(fixture.session.open(earlierFile).ok);
+    const auto edit = [&fixture](const char* field, const char* value) {
+        REQUIRE(fixture.session.applyEdit(fixture.session.revision(),
+                                          fixture.session.planParamValue(fixture.session.revision(), field, value))
+                    .ok);
+    };
+    edit("Filter 1 Enabled", "1.0");
+    const auto earlier = *fixture.session.document()->bytes();
+
+    REQUIRE(candidate.open(fixture.session, fixture.session.document()).ok);
+    edit("Filter 1 Cutoff", "0.6");
+    const auto draft = fixture.session.document();
+    int continued = 0;
+    fixture.parts.openSaveAs([&continued] { ++continued; });
+    REQUIRE(fixture.shell.modal() == &fixture.panel);
+    auto request = fixture.panel.model().request;
+    CHECK(request.name == "Night Keys PRISM");
+    CHECK(request.description == "Warm pad");
+
+    // The earlier preset name is refused. The draft and its edit stay open.
+    request.name = "Night Keys";
+    fixture.request(request);
+    fixture.panel.saveButton().onClick();
+    CHECK(fixture.shell.modal() == &fixture.panel);
+    CHECK(fixture.panel.model().error == "A preset with this name exists. Type a new name.");
+    CHECK(fixture.session.document() == draft);
+    CHECK(candidate.owns(fixture.session));
+    CHECK(read(earlierFile) == earlierBytes);
+
+    request.name = "Night Keys PRISM";
+    fixture.request(request);
+    fixture.panel.saveButton().onClick();
+    CHECK(fixture.shell.modal() == nullptr);
+    CHECK(fixture.messages.empty());
+    CHECK(continued == 1);
+    CHECK(fixture.libraryRefreshes == 1);
+    const auto target = fixture.folder / "Presets" / "MPE" / "Night Keys PRISM.equatorpreset";
+    auto saved = read(target);
+    const auto copy = preset::parse(saved);
+    REQUIRE(copy.valid());
+    const auto uuid = copy.document->uuid().value;
+    CHECK(uuid != draft->uuid().value);
+    saved.replace(saved.find(uuid), uuid.size(), draft->uuid().value);
+    CHECK(saved == *draft->bytes());
+
+    // The earlier preset is open again with its unsaved edit, and its file did not change.
+    CHECK_FALSE(candidate.owns(fixture.session));
+    CHECK(fixture.session.path() == earlierFile);
+    CHECK(fixture.session.unsaved());
+    CHECK(*fixture.session.document()->bytes() == earlier);
+    CHECK(read(earlierFile) == earlierBytes);
+}
