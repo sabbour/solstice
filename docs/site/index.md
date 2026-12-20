@@ -1,10 +1,10 @@
 ---
 layout: home
 title: Solstice
-titleTemplate: Equator synth, MPE preset editor, and Soundpack builder
+titleTemplate: Synth, MPE preset editor, and Soundpack builder
 
 hero:
-  text: Edit, play, and match Equator sounds.
+  text: Shape, play, and match synth sounds.
   tagline: Solstice is a Windows synth and MPE preset editor. Use PRISM to match a synth sound from audio. Build Soundpacks from your presets.
   actions:
     - theme: brand
@@ -79,29 +79,50 @@ The lower workspace holds macros, the Mod Matrix, Math and Random, envelopes, LF
 
 Solstice plays each preset with its own synth engine. While you drag a control, you hear the change on the notes that you hold. When you select a preset, Solstice holds new notes until the sound is ready, and then plays the new preset. The five live macros move the sound without a change to the preset file.
 
-The on-screen piano sends Strike, Glide, Slide, Press, and Lift on separate MIDI channels. Connect an MPE controller in `Audio and MIDI Settings` to play with your own hands.
-
-Use **PERFORM** to play Smart Chords and arpeggios. Select Rast or Bayati to play with Maqam tuning.
+The on-screen piano sends Strike, Glide, Slide, Press, and Lift on separate MIDI channels. Connect an MPE controller in `Audio and MIDI Settings` to play with your own hands. Use **PERFORM** to play Smart Chords and arpeggios.
 
 [Play and audition](/guide/play-and-audition)
 </div>
 <figure class="sol-frame">
-  <a href="/images/perform-maqam.webp">
-    <img src="/images/perform-maqam.webp" width="1461" height="972" loading="lazy" alt="The PERFORM view with Smart Chords, a three-layer arpeggiator, and Maqam offsets on the piano keys">
+  <a href="/images/seaboard-playing.webp">
+    <img src="/images/seaboard-playing.webp" width="1461" height="972" loading="lazy" alt="The SEABOARD view with four held notes. Each note shows a lit touch point with its Press glow, a vertical Slide trail, and Glide markers above and below the keys">
   </a>
 </figure>
 </section>
+
+<section class="sol-band reverse">
+<div>
+
+## Play with Maqam tuning
+
+Set **Tuning mode** to **Maqam** in `Audio and MIDI Settings`. Then select a **Maqam profile** and a **Tonic**. Solstice gives **Rast (Upper Rast)** and **Bayati (Nahawand)** in a 50-cent approximation.
+
+The piano labels show the offset on each tuned key, so you can see the maqam while you play. Select **Quarter-tone keys** to play the quarter-tone layout on screen.
+
+[Play with Maqam tuning](/guide/play-and-audition#play-with-maqam-tuning)
+</div>
+<figure class="sol-frame">
+  <a href="/images/perform-maqam.webp">
+    <img src="/images/perform-maqam.webp" width="1461" height="972" loading="lazy" alt="The PERFORM view with Maqam tuning. The piano labels show a -50 cent offset on the tuned keys">
+  </a>
+  <figcaption>PERFORM with Maqam tuning. The labels above the piano show −50¢ on each tuned key.</figcaption>
+</figure>
+</section>
+
+<section class="sol-band">
+<div>
 
 ## Match a synth sound with PRISM
 
 Open a WAV file or import a YouTube recording that you have permission to use. Mark a short passage, select a stem, and let PRISM find notes and match the sound. Save the result as a new preset.
 
 [Match audio with PRISM](/guide/prism)
-
-<figure>
+</div>
+<figure class="sol-frame sol-frame-narrow">
   <img src="/images/prism-candidate.webp" width="390" height="640" loading="lazy" alt="The PRISM panel with a marked waveform, stem choices, detected notes, a Cutoff and Release match, and playback controls">
   <figcaption>PRISM on main, with a matched preset and playback controls.</figcaption>
 </figure>
+</section>
 
 <section class="sol-band reverse">
 <div>
