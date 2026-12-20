@@ -1440,6 +1440,18 @@ bool compileKeytrackingLane (
     if (! mode || *mode != std::floor (*mode) || *mode < 0.0 || *mode > 2.0)
         return false;
     std::array<ModulationCurveInput, maxCurvePoints> points {};
+    if (curve->points.empty()
+        && preset::isEquator1Version (document.version().value)
+        && *mode == 0.0)
+    {
+        points = {{
+            {0.0F, 0.0F, 0.0F},
+            {1.0F, 1.0F, 0.0F},
+        }};
+        const auto compiled = compileModulationCurve (points.data(), 2);
+        runtime = {KeytrackingMode::Add, compiled.curve};
+        return compiled.valid();
+    }
     if (curve->points.size() < 2 || curve->points.size() > maxRouteCurvePoints)
         return false;
     const bool descending = [&]

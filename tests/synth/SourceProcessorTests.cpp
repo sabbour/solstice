@@ -4417,6 +4417,62 @@ TEST_CASE("the compiler reads descending Keytracking curves without changing byt
     CHECK(hasAudio (rendered.left));
 }
 
+TEST_CASE("Equator 1 empty mode zero Keytracking uses the legacy linear default")
+{
+    const std::string bytes =
+        "<EQUATOR_PRESET version=\"1.9.6\" uuid=\"00000000000000000000000000000047\" tags=\"fixture\">\n"
+        "  <MODMATRIX>\n"
+        "    <CONNECTION source=\"Keytracking 1:0\" dest=\"Filter 1 Cutoff:0\" weight=\"0.4\" mapping=\"0\"/>\n"
+        "  </MODMATRIX>\n"
+        "  <UNKNOWN data=\"kept\"/>\n"
+        "  <KEYTRACKING mode=\"0\"/>\n"
+        "  <PARAM id=\"OSC 1Enabled\" value=\"1\"/>\n"
+        "  <PARAM id=\"OSC 1Waveform\" value=\"7\"/>\n"
+        "  <PARAM id=\"OSC 1Level\" value=\"0.7\"/>\n"
+        "  <PARAM id=\"OSC 1Filter 1\" value=\"1\"/>\n"
+        "  <PARAM id=\"Filter 1Enabled\" value=\"1\"/>\n"
+        "  <PARAM id=\"Filter 1CutOff\" value=\"0.2\"/>\n"
+        "  <PARAM id=\"Filter 1 to Dry\" value=\"1\"/>\n"
+        "  <PARAM id=\"PresetLevel\" value=\"0.8\"/>\n"
+        "</EQUATOR_PRESET>\n";
+    const auto parsed = preset::parse (bytes);
+    REQUIRE(parsed.document);
+    REQUIRE(preset::playable (*parsed.document));
+    Equator1Assets assets;
+    const auto compiled = compileRuntimePreset (*parsed.document, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
+    REQUIRE(compiled.preset->noteSources);
+    REQUIRE(compiled.preset->modulationRouteCount == 1);
+    const auto& lane = compiled.preset->noteSources->keytracking[0];
+    CHECK(lane.mode == solstice::synth::KeytrackingMode::Add);
+    CHECK(lane.curve.pointCount == 2);
+    CHECK(evaluateModulationCurve (lane.curve, 0.0F) == doctest::Approx (0.0F));
+    CHECK(evaluateModulationCurve (lane.curve, 0.5F) == doctest::Approx (0.5F));
+    CHECK(evaluateModulationCurve (lane.curve, 1.0F) == doctest::Approx (1.0F));
+    CHECK(*parsed.document->bytes() == bytes);
+
+    const auto scale = preset::parse (
+        replaceOnce (bytes, "mode=\"0\"", "mode=\"1\""));
+    REQUIRE(scale.document);
+    CHECK_FALSE(compileRuntimePreset (*scale.document, assets).preset);
+
+    auto current = *graphDocument()->bytes();
+    const auto start = current.find ("  <KEYTRACKING1");
+    const auto close = current.find ("  </KEYTRACKING1>", start);
+    REQUIRE(start != std::string::npos);
+    REQUIRE(close != std::string::npos);
+    current.replace (
+        start, close + std::string_view {"  </KEYTRACKING1>"}.size() - start,
+        "  <KEYTRACKING1 mode=\"0\"/>");
+    current.insert (
+        current.find ("</MODMATRIX>"),
+        connection ("Keytracking 1:0", "Source 1:0"));
+    const auto modern = preset::parse (std::move (current));
+    REQUIRE(modern.valid());
+    CHECK_FALSE(compileRuntimePreset (
+                    *modern.document, GeneratedAssets {}).preset);
+}
+
 TEST_CASE("Filter 1 and Filter 2 controls modulate their own voice filters")
 {
     const GeneratedAssets assets;
