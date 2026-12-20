@@ -607,6 +607,106 @@ TEST_CASE("PRISM field match recovers Filter 1 Cut and Amp Envelope R from a kno
     CHECK(*starting->bytes() == startingBytes);
 }
 
+TEST_CASE("PRISM Cut and R match still finds a Source Level change with Filter 1 on and a long tail")
+{
+    const auto starting = setValue(
+        proofDocument(0.62), "Source 1 Level", "0.25");
+    const auto startingBytes = std::string(*starting->bytes());
+    const auto target = setValue(
+        proofDocument(0.62), "Source 1 Level", "0.62");
+    REQUIRE(changedFields(*starting, *target)
+            == std::vector<std::string> {"Source 1 Level"});
+    // The clip has 0.4 s after the note, so the match also searches Cut and R.
+    const std::vector<app::PrismNote> notes {
+        {0.10, 0.80, 60, 261.6256, 0.95F}
+    };
+    const auto reference = renderNative(
+        *target, {notes, 0, 48000, 57600}, {});
+    REQUIRE(reference.ok());
+
+    std::size_t renders = 0;
+    const auto result = app::runPrismFieldMatch(
+        {starting, reference, notes},
+        [&](const preset::PresetDocument& document,
+            const app::PrismRenderRequest& request,
+            const std::function<bool()>& cancelled) {
+            ++renders;
+            return renderNative(document, request, cancelled);
+        },
+        [] { return true; });
+    REQUIRE_MESSAGE(result.status == app::PrismFieldMatchStatus::Improved,
+                    result.error);
+    MESSAGE("Level 0.25 to " << result.value << ", score "
+            << result.before.score << " to " << result.after.score
+            << " in " << result.renders << " renders");
+    CHECK(result.renders == renders);
+    CHECK(app::prismMaximumCutReleaseCandidateRenders == 28);
+    CHECK(renders <= app::prismMaximumCutReleaseCandidateRenders + 1);
+    CHECK(result.fieldId == "Source 1 Level");
+    REQUIRE(result.changes.size() == 1);
+    CHECK(result.changes[0].fieldId == "Source 1 Level");
+    CHECK(result.changes[0].startValue == doctest::Approx(0.25));
+    CHECK(std::abs(result.value - 0.62) < std::abs(0.25 - 0.62));
+    REQUIRE(result.candidateDocument != nullptr);
+    CHECK(changedFields(*starting, *result.candidateDocument)
+          == std::vector<std::string> {"Source 1 Level"});
+    CHECK(std::stod(value(*result.candidateDocument, "Source 1 Level"))
+          == doctest::Approx(result.value).epsilon(1.0e-12));
+    CHECK(*starting->bytes() == startingBytes);
+}
+
+TEST_CASE("PRISM field match never reports a candidate without a change for an inconsistent renderer")
+{
+    const auto starting = proofDocument(0.25, 0.01);
+    const std::vector<app::PrismNote> notes {
+        {0.10, 0.45, 60, 261.6256, 0.95F}
+    };
+    const auto reference = renderNative(
+        *starting, {notes, 0, 48000, 96000}, {});
+    REQUIRE(reference.ok());
+    // The renderer gives silence for its first render and the reference for
+    // each later render, so every trial looks better than the start, and
+    // no trial looks better than another.
+    for (const auto release : {true, false}) {
+        CAPTURE(release);
+        const auto clip = release
+            ? reference
+            : renderNative(
+                *starting,
+                {notes, 0, 48000, static_cast<std::size_t>(0.47 * 48000)},
+                {});
+        REQUIRE(clip.ok());
+        std::size_t renders = 0;
+        const auto result = app::runPrismFieldMatch(
+            {starting, clip, notes},
+            [&](const preset::PresetDocument&,
+                const app::PrismRenderRequest& request,
+                const std::function<bool()>&) {
+                auto audio = clip;
+                if (++renders == 1) {
+                    std::fill(audio.samples.begin(), audio.samples.end(),
+                              0.0F);
+                }
+                CHECK(audio.frames == request.frames);
+                return audio;
+            },
+            [] { return true; });
+        CHECK(result.renders == renders);
+        if (result.status == app::PrismFieldMatchStatus::Improved) {
+            REQUIRE_FALSE(result.changes.empty());
+            REQUIRE(result.candidateDocument != nullptr);
+            CHECK(changedFields(*starting, *result.candidateDocument).size()
+                  == result.changes.size());
+            for (const auto& change : result.changes) {
+                CHECK(change.value != change.startValue);
+            }
+        } else {
+            CHECK(result.changes.empty());
+            CHECK(result.candidateDocument == nullptr);
+        }
+    }
+}
+
 TEST_CASE("PRISM Cut and R match keeps no candidate after a cancel or a stale input in the R search")
 {
     const auto starting = proofDocument(0.25, 0.01);

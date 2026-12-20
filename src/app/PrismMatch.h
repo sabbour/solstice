@@ -208,22 +208,26 @@ inline constexpr const char* prismReleaseFieldId = "Amp Envelope Release";
 inline constexpr std::size_t prismMinimumReleaseTailFrames = 4800;
 
 /**
- * The most candidate renders of a Cut and R match: Cut, then R, then Cut
- * again, after the starting render.
+ * The most candidate renders of a Cut and R match, after the starting render:
+ * Cut, then R, then Cut again, and the Source Level competitor with half of
+ * prismMaximumCandidateRenders.
  */
 inline constexpr std::size_t prismMaximumCutReleaseCandidateRenders =
-    3 * prismMaximumCandidateRenders;
+    3 * prismMaximumCandidateRenders + prismMaximumCandidateRenders / 2;
 
 /**
  * Renders the starting document once. The default request then searches active
  * Filter 1 Cutoff and one active Source Level. If Filter 1 is active, Amp
  * Envelope Release is editable, and the reference continues for at least
  * prismMinimumReleaseTailFrames after the last note, the default request
- * searches Cutoff and Release in its place, with no Source Level. It searches
- * Cutoff, then Release from the best Cutoff, and then Cutoff again only if
- * Release improved, with prismMaximumCandidateRenders for each search. The
- * candidate keeps both edits. Otherwise the Source Level trial is
- * optional. A missing, invalid, or uneditable Source Level does not stop the
+ * searches Cutoff and Release. It searches Cutoff, then Release from the best
+ * Cutoff, and then Cutoff again only if Release improved, with
+ * prismMaximumCandidateRenders for each search. That candidate keeps both
+ * edits and never changes Source Level. An active Source Level then searches
+ * alone from the starting document with half of prismMaximumCandidateRenders,
+ * and it replaces the Cut and R candidate only with a strictly lower loss.
+ * An Improved result always has at least one change. Otherwise the Source
+ * Level trial is optional. A missing, invalid, or uneditable Source Level does not stop the
  * requested field. It skips inactive fields and keeps the one field with the
  * lowest strict improvement. It shares prismMaximumCandidateRenders across the
  * fields. Each field moves up and down in steps of 20, 10, and 5 percent of

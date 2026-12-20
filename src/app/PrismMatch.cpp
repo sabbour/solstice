@@ -827,27 +827,53 @@ PrismFieldMatchResult runPrismFieldMatch(
             last = refined;
             cutValue = refined.value;
         }
-        if (last.score.loss >= result.before.loss) {
+        std::vector<PrismFieldChange> changes;
+        if (cutValue != cutSearch.start) {
+            changes.push_back({cutSearch.id, cutSearch.start, cutValue});
+        }
+        if (release.value != releaseSearch.start) {
+            changes.push_back(
+                {releaseSearch.id, releaseSearch.start, release.value});
+        }
+        // The Cut and R candidate never changes Source Level. A reference
+        // that differs only in level needs the single-field Level search, so
+        // it competes from the starting document with its old budget.
+        auto bestChanges = std::move(changes);
+        // A renderer that gives a lower loss for the same values gives no
+        // edit to report, so that candidate counts as the starting document.
+        auto bestSweep = bestChanges.empty() ? starting : last;
+        if (searches.size() > 1) {
+            const auto& levelSearch = searches[1];
+            auto levelFrom = starting;
+            levelFrom.value = levelSearch.start;
+            const auto level = sweep(
+                levelSearch, levelFrom,
+                prismMaximumCandidateRenders / searches.size());
+            if (failure) {
+                return *failure;
+            }
+            if (level.score.loss < bestSweep.score.loss
+                && level.value != levelSearch.start) {
+                bestSweep = level;
+                bestChanges = {
+                    {levelSearch.id, levelSearch.start, level.value}};
+            }
+        }
+        if (bestSweep.score.loss >= result.before.loss
+            || bestChanges.empty()) {
             result.fieldId = cutSearch.id;
             result.startValue = cutSearch.start;
             result.value = cutSearch.start;
             result.status = PrismFieldMatchStatus::NoImprovement;
             return result;
         }
-        if (cutValue != cutSearch.start) {
-            result.changes.push_back(
-                {cutSearch.id, cutSearch.start, cutValue});
-        }
-        if (release.value != releaseSearch.start) {
-            result.changes.push_back(
-                {releaseSearch.id, releaseSearch.start, release.value});
-        }
+        result.changes = std::move(bestChanges);
         result.fieldId = result.changes.front().fieldId;
         result.startValue = result.changes.front().startValue;
         result.value = result.changes.front().value;
-        result.after = last.score;
+        result.after = bestSweep.score;
         result.status = PrismFieldMatchStatus::Improved;
-        result.candidateDocument = last.document;
+        result.candidateDocument = bestSweep.document;
         return result;
     }
 
@@ -868,7 +894,8 @@ PrismFieldMatchResult runPrismFieldMatch(
         if (failure) {
             return *failure;
         }
-        if (searched.score.loss < bestLoss) {
+        if (searched.score.loss < bestLoss
+            && searched.value != search.start) {
             best = searched.document;
             bestLoss = searched.score.loss;
             result.fieldId = search.id;
