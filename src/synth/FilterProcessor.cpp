@@ -389,8 +389,14 @@ struct FilterProcessor::State
             const double past = validFrames >= delayFrames ? delay[tap][index] : 0.0;
             if (additiveComb)
             {
-                const double delayed = combAllpass * past + channel.combPrevious;
-                channel.combPrevious = past - combAllpass * delayed;
+                double delayed = past;
+                if (delayFraction == 0.0)
+                    channel.combPrevious = 0.0; // A unity allpass would alternate the old state forever.
+                else
+                {
+                    delayed = combAllpass * past + channel.combPrevious;
+                    channel.combPrevious = past - combAllpass * delayed;
+                }
                 delay[write][index] = clean (value + feedback * delayed);
                 value += combMix * delayed;
             }

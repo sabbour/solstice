@@ -198,6 +198,35 @@ TEST_CASE("HP24 and LP24 keep the measured gain at low Drive")
     CHECK(gain (250.0) / low == doctest::Approx (1.244).epsilon (0.01));
 }
 
+TEST_CASE("an integer Comb delay clears the fractional return on both channels")
+{
+    auto config = enabled (FilterType::Comb);
+    config.additiveComb = true;
+    config.combDelaySeconds = 0.00515;
+    config.combMix = 1.0;
+    config.combFeedback = 0.0;
+    FilterProcessor filter (config, sampleRate);
+    std::array<float, 1100> left {}, right {};
+    left[0] = 1.0F;
+    right[0] = -0.5F;
+    filter.processBlock (left.data(), right.data(), 249);
+    REQUIRE(left[248] != 0.0F);
+    REQUIRE(right[248] != 0.0F);
+
+    filter.modulateCombDelay (1.0F);
+    filter.processBlock (left.data() + 249, right.data() + 249, 800);
+    filter.modulateCombDelay (0.0F);
+    filter.processBlock (left.data() + 1049, right.data() + 1049, left.size() - 1049);
+    CHECK(left[961] == left[0]);
+    CHECK(right[961] == right[0]);
+    const auto silent = [] (float x) { return x == 0.0F; };
+    for (const auto* samples : {&left, &right})
+    {
+        CHECK(std::all_of (samples->begin() + 249, samples->begin() + 961, silent));
+        CHECK(std::all_of (samples->begin() + 962, samples->end(), silent));
+    }
+}
+
 TEST_CASE("comb mixes a fractional stereo delay and signed feedback")
 {
     auto config = enabled (FilterType::Comb);
