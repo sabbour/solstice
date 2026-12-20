@@ -1645,3 +1645,32 @@ TEST_CASE("a pending DAW grid start follows tempo, transport stop and position j
     slower.play (36000);
     CHECK(slower.strikes() == std::vector<std::uint64_t> {35712});
 }
+
+TEST_CASE("a pending DAW grid start is placed again at a block that begins on its old strike")
+{
+    // With 480-frame blocks, frame 24000 starts a block and is the planned strike for a key at 12001.
+    auto steady = gridHarness();
+    steady.play (12001, 480);
+    steady.key (note (0, 60), 12001, 480);
+    steady.play (30000, 480);
+    CHECK(steady.strikes() == std::vector<std::uint64_t> {24000});
+
+    // The host reports beat 0.95 at frame 24000. Beat 1.0 is 1,200 frames later.
+    auto seek = gridHarness();
+    seek.play (12001, 480);
+    seek.key (note (0, 60), 12001, 480);
+    seek.play (24000, 480);
+    seek.ppqOrigin = -0.05;
+    seek.play (30000, 480);
+    CHECK(seek.strikes() == std::vector<std::uint64_t> {25200});
+
+    // At 60 BPM, the same beat gives 2,400 frames to beat 1.0.
+    auto slower = gridHarness();
+    slower.play (12001, 480);
+    slower.key (note (0, 60), 12001, 480);
+    slower.play (24000, 480);
+    slower.tempo = 60.0;
+    slower.ppqOrigin = 0.95 - 24000.0 / 48000.0;
+    slower.play (30000, 480);
+    CHECK(slower.strikes() == std::vector<std::uint64_t> {26400});
+}

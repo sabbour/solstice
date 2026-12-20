@@ -386,12 +386,11 @@ void MidiTransformer::beginBlockImpl (double sampleRate, double newTempo, const 
                 clock.start = clock.anchor = static_cast<std::int64_t> (now);
                 continue;
             }
-            if (clock.start <= static_cast<std::int64_t> (now))
-                continue;
             const auto division = performanceDivision (clock.settings);
             const auto interval = static_cast<long double> (division.numerator) / division.denominator;
             const auto ppq = static_cast<long double> (transport.ppq);
             const auto sample = tempo / (static_cast<long double> (rate) * 60.0L);
+            // Place the start again from the current beat, also when the old start is this sample.
             // A jump of the DAW position takes the next line after the new position.
             if (ppq > clock.gridBeat + sample || clock.gridBeat - ppq > interval + 1.0e-9L)
                 clock.gridBeat = std::ceil (ppq / interval - 1.0e-9L) * interval;
