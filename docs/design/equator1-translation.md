@@ -172,6 +172,10 @@ The legacy families `Pressure Mapping Coef`, `Strike Mapping Coef`, `Pitch Bend 
 
 Studio Player treats an Equator 1 mode-zero Keytracking block with no nodes as the native linear curve. Club Legend route 60 changes at notes 36 and 84 when the route is active. The populated 3 Octave Vintage Lead route 52 stays equal to its zero-weight control at note 36 and responds at note 84. The compiler therefore supplies one identity curve only for legacy mode zero with zero nodes. It keeps populated curves and current-format empty curves on their existing paths.
 
+Classic Warm Pad stores a mode-one Keytracking amount of `1.0064934492111206055`. The measured native range accepts this amount only for an identity mapping route from that Keytracking lane to an oscillator level. The lane and route transfer keep the value instead of stopping at one. Other active consumers of the above-unity lane stay unsupported, and nonidentity mappings keep their existing endpoint at one. The exception preserves modern Keytracking, other modes, and in-range legacy routes.
+
+The native proof uses the additive Amp Envelope route in the stored topology. The isolated mode-one source-level base law remains open.
+
 A source level connection from Amp Envelope must shape the voice once. An extra automatic output envelope changes the attack and tail.
 
 ## Build the effect rack
