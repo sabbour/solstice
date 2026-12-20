@@ -1660,7 +1660,7 @@ TEST_CASE("The piano +50 cent row keeps the keys and plays a raised note beside 
     piano.setModel(model);
     piano.setSize(1420, piano.preferredHeight());
     auto& row = piano.raisedRow();
-    const auto rowHeight = tokens::size::quarterToneRowHeight + tokens::space::xs;
+    const auto rowHeight = tokens::type::status.lineHeight + tokens::size::quarterToneRowHeight + tokens::space::xs;
     REQUIRE(row.isVisible());
     CHECK(piano.preferredHeight() == offHeight + rowHeight);
     // The keys keep their size and move down under the row.
@@ -1669,6 +1669,10 @@ TEST_CASE("The piano +50 cent row keeps the keys and plays a raised note beside 
     // The C3 cell sits between the C3 and C#3 keys.
     CHECK(row.cellBounds(60).getX() == doctest::Approx(piano.keyBounds(60).getCentreX()));
     CHECK(row.cellBounds(60).getRight() == doctest::Approx(piano.keyBounds(61).getCentreX()));
+    // The label covers no target.
+    REQUIRE_FALSE(row.model().captionBounds.isEmpty());
+    for (const auto& cell : row.model().cells)
+        CHECK_FALSE(cell.bounds.intersects(row.model().captionBounds));
     CHECK(row.getTitle() == "Piano +50 cents");
     CHECK(row.getWantsKeyboardFocus());
     CHECK_FALSE(row.getMouseClickGrabsKeyboardFocus());
@@ -1760,6 +1764,9 @@ TEST_CASE("The SEABOARD +50 cent strip sits under the body, follows the range, a
     const auto centre = page.getLocalPoint(&surface, surface.cellBounds(60).getCentre()).x;
     CHECK(page.getLocalPoint(&strip, strip.cellBounds(60).getPosition()).x == doctest::Approx(centre));
     CHECK(strip.cellBounds(60).getWidth() == doctest::Approx(surface.cellBounds(60).getWidth()));
+    REQUIRE_FALSE(strip.model().captionBounds.isEmpty());
+    for (const auto& item : strip.model().cells)
+        CHECK_FALSE(item.bounds.intersects(strip.model().captionBounds));
 
     // A keywave and the strip cell above its pitch play together. A click on the strip keeps the surface focus.
     CHECK(surface.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));

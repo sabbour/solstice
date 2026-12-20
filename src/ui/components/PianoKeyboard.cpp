@@ -136,13 +136,16 @@ int PianoKeyboard::raisedHeight() const noexcept
 {
     if (!model_.quarterTones)
         return 0;
-    return (model_.compact ? tokens::size::compactQuarterToneRowHeight : tokens::size::quarterToneRowHeight)
+    // The label line sits over the cells, so the label covers no target.
+    return tokens::type::status.lineHeight
+         + (model_.compact ? tokens::size::compactQuarterToneRowHeight : tokens::size::quarterToneRowHeight)
          + tokens::space::xs;
 }
 
 void PianoKeyboard::updateRaisedRow()
 {
     const auto rowHeight = static_cast<float>(juce::jmax(0, raisedHeight() - tokens::space::xs));
+    const auto labelHeight = static_cast<float>(model_.quarterTones ? tokens::type::status.lineHeight : 0);
     raised_.setBounds(0, 0, getWidth(), static_cast<int>(rowHeight));
     QuarterToneRowModel row;
     row.id = model_.id + ".quarterTones";
@@ -158,9 +161,9 @@ void PianoKeyboard::updateRaisedRow()
         {
             const auto left = keyBounds(note).getCentreX();
             const auto right = note < pianoHighestNote ? keyBounds(note + 1).getCentreX() : static_cast<float>(getWidth());
-            row.cells.push_back({ note, { left, 0.0f, right - left, rowHeight } });
+            row.cells.push_back({ note, { left, labelHeight, right - left, rowHeight - labelHeight } });
         }
-        row.captionBounds = { 0.0f, 0.0f, white * 2.0f, rowHeight };
+        row.captionBounds = { 0.0f, 0.0f, white * 2.0f, labelHeight };
     }
     raised_.setModel(std::move(row));
 }

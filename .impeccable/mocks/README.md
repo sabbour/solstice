@@ -797,7 +797,7 @@ This is the alternative navigation, as a preview only. A strip under the instrum
 - **Regions:** PERFORM piano, `+50¢` row, Seaboard Block, `+50¢` strip
 - **States:** Quarter tones on, an ordinary note and its raised neighbor held, Quarter tones off
 
-**Quarter tones** is on. The PERFORM piano shows a `+50¢` row above its keytracking bar. Each cell starts at the centre of one key and ends at the centre of the next key, so it sits between the two pitches. A3 and A3 +50 cents sound together from two touches. Each note shows its marks on its own row. The keys keep their size, and the modules above move up by the height of the row.
+**Quarter tones** is on. The PERFORM piano shows a `+50¢` row above its keytracking bar. The `+50¢` label has its own line over the cells, so it covers no target. Each cell starts at the centre of one key and ends at the centre of the next key, so it sits between the two pitches. A3 and A3 +50 cents sound together from two touches. Each note shows its marks on its own row. The keys keep their size, and the modules above move up by the height of the row.
 
 ![Seaboard Block with the +50 cent strip](69-seaboard-quarter-tones.png)
 
