@@ -342,6 +342,9 @@ public:
             macros[4].load (std::memory_order_acquire),
             master.load (std::memory_order_acquire), true};
         (void) performanceConfig.read (performance.config);
+        const auto switchState = quarterTones.load (std::memory_order_acquire);
+        performance.quarterTones = (switchState & 1U) != 0;
+        performance.quarterToneRevision = switchState >> 1U;
         const auto packed = layout.load (std::memory_order_acquire);
         adapter->processBlock (buffer, midi, performance,
             {static_cast<synth::MidiChannelMode> (packed / 16), packed % 16}, local, count);
@@ -350,6 +353,11 @@ public:
     void setMidiLayout (const synth::MidiChannelLayout& value) noexcept override
     {
         layout.store (static_cast<int> (value.mode) * 16 + value.members(), std::memory_order_release);
+    }
+
+    void setQuarterTones (const bool enabled, const std::uint64_t revision) noexcept override
+    {
+        quarterTones.store ((revision << 1U) | (enabled ? 1U : 0U), std::memory_order_release);
     }
 
     void reset() noexcept override
@@ -403,6 +411,8 @@ private:
         0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
     std::atomic<float> master {nativeUnityMaster};
     synth::PerformanceConfigBuffer performanceConfig;
+    // Bit 0 is the switch, and the upper bits are its change revision.
+    std::atomic<std::uint64_t> quarterTones {0};
     std::atomic<int> layout {static_cast<int> (synth::MidiChannelMode::Standard) * 16 + 15};
 };
 

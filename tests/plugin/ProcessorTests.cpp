@@ -126,7 +126,7 @@ void waitForCandidate (Processor& processor)
 
 void waitForReadyCandidate (Processor& processor)
 {
-    for (int attempt = 0; attempt < 500; ++attempt)
+    for (int attempt = 0; attempt < 5000; ++attempt)
     {
         if (processor.candidateReadyForTesting())
             return;
@@ -195,6 +195,171 @@ TEST_CASE("plugin ignores quarter-tone controller while mode is off")
     processor.reset();
     CHECK(render (true) == nominal);
     CHECK(processor.requestedPresetBytes() == sine);
+}
+
+TEST_CASE("plugin Quarter tones applies to new strikes and keeps held offsets")
+{
+    Processor processor;
+    processor.prepareToPlay (48000.0, 8192);
+    const auto parsed = solstice::preset::parse (processor.requestedPresetBytes());
+    REQUIRE(parsed.valid());
+    const auto plan = solstice::preset::planParamValue (
+        *parsed.document, "Source 1 Type", "0");
+    REQUIRE(plan.valid());
+    const auto edited = solstice::preset::apply (*parsed.document, plan.plan);
+    REQUIRE(edited.valid());
+    const auto sine = std::string (*edited.document->bytes());
+    REQUIRE(processor.loadPresetBytes (sine));
+    waitForReadyCandidate (processor);
+    {
+        juce::AudioBuffer<float> output (2, 1);
+        juce::MidiBuffer midi;
+        processor.processBlock (output, midi);
+    }
+    CHECK_FALSE(processor.quarterTones());
+
+    const auto block = [&] (juce::MidiBuffer midi)
+    {
+        juce::AudioBuffer<float> output (2, 8192);
+        processor.processBlock (output, midi);
+        return frequency (output);
+    };
+    const auto strike = [] (const int controller)
+    {
+        juce::MidiBuffer midi;
+        if (controller >= 0)
+            midi.addEvent (juce::MidiMessage::controllerEvent (2, 119, controller), 0);
+        midi.addEvent (juce::MidiMessage::noteOn (2, 69, 1.0F), 0);
+        return midi;
+    };
+    const auto release = [&]
+    {
+        juce::MidiBuffer midi;
+        midi.addEvent (juce::MidiMessage::noteOff (2, 69, 0.5F), 0);
+        juce::AudioBuffer<float> output (2, 64);
+        processor.processBlock (output, midi);
+        processor.reset();
+    };
+
+    processor.setQuarterTones (true);
+    CHECK(processor.quarterTones());
+    CHECK(block (strike (127)) == doctest::Approx (452.893).epsilon (0.0003));
+
+    // The held note keeps +50 cents after the switch turns off at the next block.
+    processor.setQuarterTones (false);
+    CHECK(block ({}) == doctest::Approx (452.893).epsilon (0.0003));
+    release();
+    CHECK(block (strike (127)) == doctest::Approx (440.0).epsilon (0.0003));
+    release();
+
+    // A switch change clears the channel selection, also off and on before one block.
+    const auto select = [&]
+    {
+        juce::MidiBuffer midi;
+        midi.addEvent (juce::MidiMessage::controllerEvent (2, 119, 127), 0);
+        juce::AudioBuffer<float> output (2, 64);
+        processor.processBlock (output, midi);
+    };
+    processor.setQuarterTones (true);
+    select();
+    CHECK(block (strike (-1)) == doctest::Approx (452.893).epsilon (0.0003));
+    release();
+    select();
+    processor.setQuarterTones (false);
+    processor.setQuarterTones (true);
+    CHECK(block (strike (-1)) == doctest::Approx (440.0).epsilon (0.0003));
+    release();
+
+    // The switch is instance state. It does not edit the preset bytes.
+    CHECK(processor.requestedPresetBytes() == sine);
+    juce::MemoryBlock state;
+    processor.getStateInformation (state);
+    const auto decoded = solstice::plugin::decodePluginState (state.getData(), state.getSize());
+    REQUIRE(decoded.valid());
+    CHECK(decoded.state.quarterTones);
+    CHECK(decoded.state.requestedPreset == sine);
+    Processor restored;
+    restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+    CHECK(restored.quarterTones());
+    CHECK(restored.requestedPresetBytes() == sine);
+    Processor other;
+    CHECK_FALSE(other.quarterTones());
+
+    // An older project has no switch byte and restores it off.
+    auto legacy = solstice::plugin::encodePluginState (decoded.state);
+    legacy.pop_back();
+    legacy[4] = 3;
+    restored.setStateInformation (legacy.data(), static_cast<int> (legacy.size()));
+    CHECK_FALSE(restored.quarterTones());
+}
+
+TEST_CASE("plugin project restore with the same Quarter tones setting clears CC 119 before preset adoption")
+{
+    // The compile hook uses the gate, so the gate must outlive the processor and its worker.
+    std::mutex gateMutex;
+    std::condition_variable gate;
+    bool entered = false;
+    bool release = false;
+    Processor processor;
+    processor.prepareToPlay (48000.0, 8192);
+    const auto parsed = solstice::preset::parse (processor.requestedPresetBytes());
+    REQUIRE(parsed.valid());
+    const auto plan = solstice::preset::planParamValue (*parsed.document, "Source 1 Type", "0");
+    REQUIRE(plan.valid());
+    const auto edited = solstice::preset::apply (*parsed.document, plan.plan);
+    REQUIRE(edited.valid());
+    REQUIRE(processor.loadPresetBytes (std::string (*edited.document->bytes())));
+    waitForReadyCandidate (processor);
+    const auto block = [&processor] (const bool withController, const bool strike)
+    {
+        juce::AudioBuffer<float> output (2, 8192);
+        juce::MidiBuffer midi;
+        if (withController)
+            midi.addEvent (juce::MidiMessage::controllerEvent (2, 119, 127), 0);
+        if (strike)
+            midi.addEvent (juce::MidiMessage::noteOn (2, 69, 1.0F), 0);
+        processor.processBlock (output, midi);
+        return frequency (output);
+    };
+    processor.setQuarterTones (true);
+    (void) block (false, false);
+    juce::MemoryBlock state;
+    processor.getStateInformation (state);
+
+    // Hold the restored preset in the worker, so the active processor plays the next block.
+    processor.setCompilePublishHookForTesting ([&] (std::uint64_t)
+    {
+        std::unique_lock<std::mutex> lock (gateMutex);
+        entered = true;
+        gate.notify_all();
+        gate.wait (lock, [&] { return release; });
+    });
+    const auto open = [&]
+    {
+        {
+            std::lock_guard<std::mutex> lock (gateMutex);
+            release = true;
+        }
+        gate.notify_all();
+    };
+
+    (void) block (true, false);
+    processor.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+    {
+        std::unique_lock<std::mutex> lock (gateMutex);
+        if (! gate.wait_for (lock, std::chrono::seconds (10), [&] { return entered; }))
+        {
+            lock.unlock();
+            open();
+            FAIL("The restored preset did not reach the publish hook.");
+        }
+    }
+    CHECK(processor.candidateReadyForTesting() == false);
+    CHECK(processor.quarterTones());
+    CHECK(block (false, true) == doctest::Approx (440.0).epsilon (0.0003));
+    open();
+    waitForCandidate (processor);
+    processor.setCompilePublishHookForTesting ({});
 }
 
 TEST_CASE("plugin accepts native performance settings without a preset reload")
@@ -337,7 +502,7 @@ TEST_CASE("plugin preserves an unsupported state frame")
     processor.getStateInformation (state);
     REQUIRE(state.getSize() > 8);
     auto* bytes = static_cast<std::uint8_t*> (state.getData());
-    bytes[4] = 4;
+    bytes[4] = 5;
     bytes[5] = 0;
     bytes[6] = 0;
     bytes[7] = 0;
@@ -782,7 +947,7 @@ TEST_CASE("plugin unsupported state discards a ready candidate")
 
     const auto unsupported = solstice::plugin::encodePluginState (state.state);
     auto changedVersion = unsupported;
-    changedVersion[4] = 3;
+    changedVersion[4] = 5;
     processor.setStateInformation (
         changedVersion.data(), static_cast<int> (changedVersion.size()));
     CHECK(

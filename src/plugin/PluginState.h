@@ -10,7 +10,7 @@
 
 namespace solstice::plugin
 {
-inline constexpr std::uint32_t stateFormatVersion = 3;
+inline constexpr std::uint32_t stateFormatVersion = 4;
 
 inline constexpr std::array<const char*, 6> performanceParameterIds {
     "solstice.performance.macro1",
@@ -77,6 +77,8 @@ struct PluginState
     PluginMpeLayout mpe;
     PluginDocument document;
     synth::PerformanceConfig performanceConfig;
+    // The Quarter tones switch of this instance. Versions 1 to 3 decode it as off.
+    bool quarterTones = false;
 };
 
 /** The result of one state decode. The decoded state owns copied bytes. */
@@ -90,7 +92,7 @@ struct PluginStateDecode
     };
 
     Status status = Status::Corrupt;
-    /** The frame version. Versions 1 and 2 use default performance settings. */
+    /** The frame version. Versions 1 and 2 use default performance settings. Versions 1 to 3 have Quarter tones off. */
     std::uint32_t version = 0;
     PluginState state;
     std::vector<std::uint8_t> opaque;
@@ -113,7 +115,7 @@ struct PluginStateDecode
 /**
  * Decodes an untrusted state. A corrupt value reports Corrupt. A document path
  * that is not valid UTF-8 or that contains a NUL byte is corrupt.
- * Versions 1 to 3 decode. A framed state with another version
+ * Versions 1 to 4 decode. A framed state with another version
  * reports UnsupportedVersion and keeps the exact input in opaque for a
  * byte-identical next save.
  */

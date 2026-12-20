@@ -822,6 +822,9 @@ public:
             true,
             tempoBpm};
         (void) performanceConfig.read (performance.config);
+        const auto switchState = quarterTones.load (std::memory_order_acquire);
+        performance.quarterTones = (switchState & 1U) != 0;
+        performance.quarterToneRevision = switchState >> 1U;
         if (auto* engine =
                 activePointer.load (std::memory_order_acquire))
         {
@@ -948,6 +951,10 @@ public:
             state.mpe = restored.mpe;
             state.document = restored.document;
             state.performanceConfig = restored.performanceConfig;
+            state.quarterTones = restored.quarterTones;
+            // A restore always starts a new revision, so the next block clears CC 119 selections before the
+            // restored preset is adopted, also when the switch value stays the same.
+            publishQuarterTones (restored.quarterTones, true);
             opaqueState.clear();
             ++documentRevision_;
         }
@@ -1057,6 +1064,29 @@ public:
         return state.performanceConfig;
     }
 
+    bool getQuarterTones() const
+    {
+        std::lock_guard<std::mutex> lock (stateMutex_);
+        return state.quarterTones;
+    }
+
+    void setQuarterTones (const bool enabled)
+    {
+        std::lock_guard<std::mutex> lock (stateMutex_);
+        state.quarterTones = enabled;
+        publishQuarterTones (enabled, false);
+    }
+
+    // The caller holds stateMutex_, so the stored switch and the audio value change together.
+    void publishQuarterTones (const bool enabled, const bool newRevision) noexcept
+    {
+        const auto current = quarterTones.load (std::memory_order_acquire);
+        if (newRevision || ((current & 1U) != 0) != enabled)
+            quarterTones.store (
+                (((current >> 1U) + 1U) << 1U) | (enabled ? 1U : 0U),
+                std::memory_order_release);
+    }
+
     void setMpe (const PluginMpeLayout& layout)
     {
         {
@@ -1069,6 +1099,8 @@ public:
     // The state lock keeps the bytes, the document facts, and the revision of one commit together.
     mutable std::mutex stateMutex_;
     PluginState state;
+    // Bit 0 is the switch, and the upper bits count its changes. The audio thread reads it once at each block entry.
+    std::atomic<std::uint64_t> quarterTones {0};
     std::vector<std::uint8_t> opaqueState;
     std::uint64_t documentRevision_ = 1;
     std::string error;
@@ -1373,6 +1405,16 @@ void SolsticeAudioProcessor::setMpeLayout (const PluginMpeLayout& layout)
     copy.memberChannels = std::clamp (
         copy.memberChannels, 1, 15);
     impl_->setMpe (copy);
+}
+
+void SolsticeAudioProcessor::setQuarterTones (const bool enabled)
+{
+    impl_->setQuarterTones (enabled);
+}
+
+bool SolsticeAudioProcessor::quarterTones() const
+{
+    return impl_->getQuarterTones();
 }
 
 void SolsticeAudioProcessor::setCompilePublishHookForTesting (

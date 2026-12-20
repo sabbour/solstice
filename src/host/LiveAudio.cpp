@@ -64,6 +64,8 @@ public:
             {
                 if (engine->nativeMidi())
                 {
+                    const auto switchState = owner.quarterTones.load (std::memory_order_acquire);
+                    engine->setQuarterTones ((switchState & 1U) != 0, switchState >> 1U);
                     const auto count = owner.readLocal (owner.localBlock.data(), owner.localBlock.size());
                     engine->processBlockWithLocal (buffer, midi, owner.localBlock.data(), count);
                     synth::PerformanceActivity activity;
@@ -169,6 +171,16 @@ public:
     std::vector<juce::String> midiInputs;
     HostMidiRouter router;
     synth::MidiChannelLayout midiLayout {synth::MidiChannelMode::Lower, 15};
+    // Bit 0 is the Quarter tones switch, and the upper bits count its changes.
+    std::atomic<std::uint64_t> quarterTones {0};
+
+    void storeQuarterTones (const bool enabled) noexcept
+    {
+        const auto current = quarterTones.load (std::memory_order_acquire);
+        if (((current & 1U) != 0) != enabled)
+            quarterTones.store ((((current >> 1U) + 1U) << 1U) | (enabled ? 1U : 0U),
+                std::memory_order_release);
+    }
     juce::AbstractFifo localFifo {1024};
     std::array<synth::AdditionalMidiEvent, 1024> localEvents {};
     std::array<synth::AdditionalMidiEvent, 1024> localBlock {};
@@ -470,6 +482,7 @@ HostResult LiveAudio::openEngine (
             impl->performanceMacros, impl->performanceMaster);
         engine->setPerformanceConfig (impl->performanceConfig);
         engine->setMidiLayout (impl->midiLayout);
+        impl->storeQuarterTones (settings.quarterTones);
         if (session != nullptr)
             session->setLive (true);
         impl->handoff.start (std::move (engine), 1);
@@ -812,6 +825,11 @@ void LiveAudio::setMidiInputEnabled (const juce::String& identifier,
         impl->enableMidiInput (identifier);
     else
         impl->disableMidiInput (identifier);
+}
+
+void LiveAudio::setQuarterTones (const bool enabled) noexcept
+{
+    impl->storeQuarterTones (enabled);
 }
 
 void LiveAudio::setMpeLayout (const MpeLayout& layout)

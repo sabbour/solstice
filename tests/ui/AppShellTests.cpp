@@ -799,11 +799,58 @@ TEST_CASE("MIDI Settings sends one typed action for each edit and Escape sends D
     CHECK(actions[5].kind == Kind::Done);
 
     // With MPE off, the zone and the member channels are disabled and send nothing.
-    panel.setModel({ false, false, 15 });
+    panel.setModel({ { false, false, 15 } });
     actions.clear();
     CHECK_FALSE(panel.zoneSelector().model().enabled);
     CHECK_FALSE(panel.channelSelector().model().enabled);
     panel.zoneSelector().keyPressed(juce::KeyPress(juce::KeyPress::downKey));
     panel.channelSelector().keyPressed(juce::KeyPress(juce::KeyPress::upKey));
     CHECK(actions.empty());
+
+    // Quarter tones starts off, does not depend on MPE, and sits under the MPE row inside the card.
+    CHECK_FALSE(panel.quarterTonesToggle().isOn());
+    CHECK(panel.quarterTonesToggle().model().enabled);
+    CHECK(panel.quarterTonesToggle().model().label == "Quarter tones");
+    CHECK(panel.quarterTonesToggle().keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    REQUIRE(actions.size() == 1);
+    CHECK((actions[0].kind == Kind::QuarterTones && actions[0].enabled));
+    CHECK(panel.quarterTonesToggle().getY() >= panel.zoneSelector().getBottom());
+    CHECK(panel.resetButton().getY() > panel.quarterTonesToggle().getBottom());
+    CHECK(panel.cardBounds().contains(panel.quarterTonesToggle().getBounds()));
+    panel.setModel({ {}, { true } });
+    CHECK(panel.quarterTonesToggle().isOn());
+}
+
+TEST_CASE("Audio and MIDI Settings disables Quarter tones while Studio Player plays")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    AudioMidiSettings panel;
+    panel.setSize(1461, 972);
+    std::vector<AudioMidiAction> actions;
+    panel.setActionCallback([&actions](const AudioMidiAction& action) { actions.push_back(action); });
+
+    AudioMidiModel model;
+    model.inputs.push_back({ "seaboard", "Seaboard RISE 2", true, false });
+    panel.setModel(model);
+    auto& toggle = panel.quarterTonesToggle();
+    CHECK_FALSE(toggle.isOn());
+    CHECK(toggle.model().enabled);
+    CHECK(toggle.getY() >= panel.channelSelector().getBottom());
+    CHECK(panel.inputCheckbox(0).getY() >= toggle.getBottom());
+    CHECK(panel.cardBounds().contains(panel.inputCheckbox(0).getBounds()));
+    CHECK(toggle.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    REQUIRE(actions.size() == 1);
+    CHECK((actions[0].kind == AudioMidiAction::Kind::QuarterTones && actions[0].enabled));
+
+    // The stored value still shows, but the switch sends nothing and its help names the reason.
+    model.quarterTones = { true, false, "Quarter tones require the Solstice engine" };
+    panel.setModel(model);
+    actions.clear();
+    CHECK(toggle.isOn());
+    CHECK_FALSE(toggle.model().enabled);
+    toggle.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey));
+    CHECK(actions.empty());
+    REQUIRE(toggle.model().help.has_value());
+    REQUIRE(toggle.model().help->notices.size() == 1);
+    CHECK(toggle.model().help->notices[0].reason == juce::String("Quarter tones require the Solstice engine"));
 }

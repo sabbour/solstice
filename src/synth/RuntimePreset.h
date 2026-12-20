@@ -147,6 +147,8 @@ struct PerformanceSnapshot
     // Active previews replace their bases at block entry. The audio thread ignores stale or invalid updates.
     std::array<EffectSlotPreview, 12> previews {};
     bool quarterTones = false;
+    // Grows by one at each switch change. A new value clears the CC 119 selections, also after off and on in one block.
+    std::uint64_t quarterToneRevision = 0;
 };
 
 /** Identifies a compile error. Any thread can copy this value without failure. */
@@ -427,6 +429,7 @@ private:
     std::array<float, 16> channelPress {};
     std::array<bool, 16> channelQuarterTone {};
     bool quarterTones = false;
+    std::uint64_t quarterToneRevision = 0;
     std::array<NoteModulationState, mpeVoiceCount> noteModulation;
     std::unique_ptr<std::array<MpeCache, mpeVoiceCount>> mpeCache;
     std::array<MultiModPlayhead, 2> freeMultiMod;

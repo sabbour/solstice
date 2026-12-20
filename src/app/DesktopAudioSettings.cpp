@@ -9,6 +9,7 @@ namespace
 {
 const juce::String audioClosedText { "Audio output opens when the VST3 plugin is ready." };
 const juce::String audioClosedAction { "Close this dialog and wait for VST3 Ready." };
+const juce::String quarterTonesUnavailableText { "Quarter tones require the Solstice engine" };
 
 juce::String sampleRateText(double rate)
 {
@@ -19,6 +20,15 @@ juce::String bufferText(int samples, double rate)
 {
     const auto milliseconds = rate > 0.0 ? samples * 1000.0 / rate : 0.0;
     return juce::String(samples) + " samples (" + juce::String(milliseconds, 1) + " ms)";
+}
+
+// The same rule as the engine check mark in the app menu: an engine that has not started counts as Solstice.
+bool solsticeSelected(const AudioEngineStatus& status)
+{
+    if (status.phase == AudioEnginePhase::Idle)
+        return true;
+    const auto engine = status.phase == AudioEnginePhase::Loading ? status.requestedEngine : status.activeEngine;
+    return engine == AudioEngine::Solstice;
 }
 
 bool hasActiveNote(const host::HostMidiFeedbackSnapshot& feedback, const juce::String& identifier)
@@ -111,6 +121,11 @@ ui::AudioMidiModel DesktopAudioSettings::audioModel()
     }
     const auto layout = host_.mpeLayout();
     model.mpe = { layout.enabled, layout.upperZone, layout.memberChannels };
+    // Studio Player keeps its own pitch, so the stored switch shows but cannot change until Solstice plays again.
+    model.quarterTones.enabled = host_.quarterTones();
+    model.quarterTones.available = solsticeSelected(host_.audioEngineStatus());
+    if (!model.quarterTones.available)
+        model.quarterTones.unavailableText = quarterTonesUnavailableText;
     model.level = level();
     return model;
 }
@@ -202,6 +217,10 @@ void DesktopAudioSettings::audioAction(const ui::AudioMidiAction& action)
                 showMessage_(result.error);
             break;
         }
+        case ui::AudioMidiAction::Kind::QuarterTones:
+            if (solsticeSelected(host_.audioEngineStatus()))
+                host_.setQuarterTones(action.enabled);
+            break;
         case ui::AudioMidiAction::Kind::MidiInput:
             host_.setMidiInputEnabled(action.id, action.enabled);
             break;

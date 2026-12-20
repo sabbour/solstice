@@ -920,14 +920,17 @@ TEST_CASE("The plug-in app menu and MIDI Settings match the layout contract at b
             auto& settings = fixture.midiSettings();
             CHECK(shell.modal() == &settings);
             checkOverlay("MIDI settings", {}, settings.controls());
-            checkArea(shell, settings, settings.cardBounds(), canvasRectangle(490, 410, 480, 152));
+            checkArea(shell, settings, settings.cardBounds(), canvasRectangle(490, 394, 480, 184));
             auto* toggleSwitch = settings.mpeToggle().getChildComponent(0);
             REQUIRE(toggleSwitch != nullptr);
-            checkComponent(shell, *toggleSwitch, canvasRectangle(506, 476, 36, 20));
-            checkSelectorBox(shell, settings.zoneSelector(), canvasRectangle(659, 474, 141, 24));
-            checkSelectorBox(shell, settings.channelSelector(), canvasRectangle(812, 474, 142, 24));
-            checkComponent(shell, settings.resetButton(), canvasRectangle(506, 522, 103, 24));
-            checkComponent(shell, settings.doneButton(), canvasRectangle(858, 522, 96, 24));
+            checkComponent(shell, *toggleSwitch, canvasRectangle(506, 460, 36, 20));
+            checkSelectorBox(shell, settings.zoneSelector(), canvasRectangle(659, 458, 141, 24));
+            checkSelectorBox(shell, settings.channelSelector(), canvasRectangle(812, 458, 142, 24));
+            auto* quarterSwitch = settings.quarterTonesToggle().getChildComponent(0);
+            REQUIRE(quarterSwitch != nullptr);
+            checkComponent(shell, *quarterSwitch, canvasRectangle(506, 492, 36, 20));
+            checkComponent(shell, settings.resetButton(), canvasRectangle(506, 538, 103, 24));
+            checkComponent(shell, settings.doneButton(), canvasRectangle(858, 538, 96, 24));
         }
     }
 }

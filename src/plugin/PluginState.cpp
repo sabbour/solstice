@@ -236,7 +236,7 @@ std::vector<std::uint8_t> encodePluginState (const PluginState& state)
     std::vector<std::uint8_t> bytes;
     bytes.reserve (
         fixedHeaderSize + requestedSize + acceptedSize + documentHeaderSize
-        + document.path.size() + document.savedDigest.size() + 2 + performanceSize);
+        + document.path.size() + document.savedDigest.size() + 3 + performanceSize);
     bytes.insert (bytes.end(), magic.begin(), magic.end());
     appendUint32 (bytes, stateFormatVersion);
     appendUint64 (bytes, requestedSize);
@@ -268,6 +268,7 @@ std::vector<std::uint8_t> encodePluginState (const PluginState& state)
         document.savedDigest.begin(), document.savedDigest.end());
     appendUint16 (bytes, performanceSize);
     appendPerformance (bytes, state.performanceConfig);
+    bytes.push_back (state.quarterTones ? 1 : 0);
     return bytes;
 }
 
@@ -287,7 +288,7 @@ PluginStateDecode decodePluginState (
         || acceptedSize > maximumPresetBytes
         || fixedHeaderSize + requestedSize + acceptedSize > size)
         return corrupt ("The Solstice state length is not valid.");
-    if (version != 1 && version != 2 && version != stateFormatVersion)
+    if (version < 1 || version > stateFormatVersion)
         return unsupported (bytes, size, version);
     const auto presetsEnd = static_cast<std::size_t> (
         fixedHeaderSize + requestedSize + acceptedSize);
@@ -342,10 +343,21 @@ PluginStateDecode decodePluginState (
     const auto documentEnd = presetsEnd + documentHeaderSize + pathSize + savedDigestSize;
     if (version == 2 && documentEnd != size)
         return corrupt ("The Solstice editor document is not valid.");
-    if (version == stateFormatVersion
-        && (size - documentEnd != 2 + performanceSize || readUint16 (bytes + documentEnd) != performanceSize
-            || ! readPerformance (bytes + documentEnd + 2, state.performanceConfig)))
-        return corrupt ("The Solstice performance settings are not valid.");
+    if (version >= 3)
+    {
+        // Version 4 adds one switch byte after the version 3 performance block.
+        const std::size_t tailSize = 2 + performanceSize + (version >= 4 ? 1 : 0);
+        if (size - documentEnd != tailSize || readUint16 (bytes + documentEnd) != performanceSize
+            || ! readPerformance (bytes + documentEnd + 2, state.performanceConfig))
+            return corrupt ("The Solstice performance settings are not valid.");
+        if (version >= 4)
+        {
+            const auto quarterTones = bytes[documentEnd + 2 + performanceSize];
+            if (quarterTones > 1)
+                return corrupt ("The Solstice Quarter tones setting is not valid.");
+            state.quarterTones = quarterTones == 1;
+        }
+    }
     const auto* const path = tail + documentHeaderSize;
     if (! validPathText (path, pathSize))
         return corrupt ("The Solstice editor document path is not valid UTF-8.");

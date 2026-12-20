@@ -382,11 +382,19 @@ public:
      * the stored layout.
      */
     [[nodiscard]] host::HostResult setMpeLayout(const host::MpeLayout& layout);
+    /** Returns the stored Quarter tones switch, or off. The message thread calls it. */
+    [[nodiscard]] bool quarterTones() const;
+    /**
+     * Stores the Quarter tones switch for the next start. The native engine
+     * applies it to new strikes from the next audio block. The hosted Studio
+     * Player ignores it and keeps the stored value. The message thread calls it.
+     */
+    void setQuarterTones(bool enabled);
     /** Stores the current audio device state for the next start. The message thread calls it. */
     void saveAudioSettings();
     /**
      * Clears the stored audio and MIDI choices and opens the default devices
-     * with every MIDI input on and the default MPE layout. The message thread calls it. Closed live
+     * with every MIDI input on, the default MPE layout, and Quarter tones off. The message thread calls it. Closed live
      * audio only clears the choices.
      */
     void resetAudioSettings();

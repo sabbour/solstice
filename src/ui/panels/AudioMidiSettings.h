@@ -53,6 +53,27 @@ struct MpeSettingsModel
 };
 
 /**
+ * The Quarter tones switch. It is off by default. While available is false,
+ * the switch is disabled and unavailableText shows beside it and in its help.
+ * A value type. Any thread can make and copy it. Copy can throw an allocation
+ * exception.
+ */
+struct QuarterToneModel
+{
+    bool enabled { false };
+    bool available { true };
+    juce::String unavailableText;
+};
+
+/**
+ * Returns the control model of the Quarter tones switch with the ID
+ * midi.quarterTones and its catalog help. An unavailable switch is disabled,
+ * and its help gives unavailableText as the reason. Any thread can call it.
+ * Allocation can throw an exception.
+ */
+ControlModel quarterToneControl(const QuarterToneModel& model);
+
+/**
  * View model of Audio and MIDI Settings. While available is false, the audio
  * selectors and Play Test Tone are disabled and unavailableText replaces the
  * subtitle of the card. Their help gives unavailableText as the reason and
@@ -71,13 +92,14 @@ struct AudioMidiModel
     juce::String unavailableAction;
     double level { 0.0 };
     MpeSettingsModel mpe;
+    QuarterToneModel quarterTones;
     std::vector<MidiInputModel> inputs;
 };
 
 /**
  * One action from Audio and MIDI Settings. A selector action carries the
  * option index: 0 for the lower zone and 1 for the upper zone, or the member
- * channel count minus 1. MpeEnabled carries the new state in enabled. A MIDI
+ * channel count minus 1. MpeEnabled and QuarterTones carry the new state in enabled. A MIDI
  * input action carries the device ID and the new enabled state. Any thread can
  * copy it.
  */
@@ -93,6 +115,7 @@ struct AudioMidiAction
         MpeEnabled,
         MpeZone,
         MpeChannels,
+        QuarterTones,
         MidiInput,
         ResetDefaults,
         Done
@@ -110,8 +133,9 @@ struct AudioMidiAction
  * the AUDIO OUTPUT group with the driver type, output device, sample rate,
  * and buffer size selectors, Play Test Tone, and the output level meter. The
  * MIDI INPUTS group has the MPE switch, the zone and member channel selectors
- * for all inputs, and one row for each input with a checkbox and a dot for
- * incoming notes. The selectors are disabled while MPE is off. Reset to
+ * for all inputs, the Quarter tones switch under them, and one row for each
+ * input with a checkbox and a dot for incoming notes. The selectors are
+ * disabled while MPE is off. Quarter tones does not depend on MPE. Reset to
  * Defaults and Done
  * end the card. AppShell::showModal shows the panel. The panel is a keyboard
  * focus container, so Tab stays in the card.
@@ -166,6 +190,8 @@ public:
     ComboBox& zoneSelector() noexcept { return zone_; }
     /** Returns the member channel selector: index 0 is one channel. The panel owns it. */
     ComboBox& channelSelector() noexcept { return channels_; }
+    /** Returns the Quarter tones switch. The panel owns it. */
+    Toggle& quarterTonesToggle() noexcept { return quarterTones_; }
     /** Returns the checkbox of one MIDI input row. The panel owns it. */
     Checkbox& inputCheckbox(std::size_t index) noexcept;
     /** Returns Reset to Defaults. The panel owns it. */
@@ -195,6 +221,7 @@ private:
     Toggle mpe_;
     ComboBox zone_;
     ComboBox channels_;
+    Toggle quarterTones_;
     std::vector<std::unique_ptr<InputRow>> inputs_;
     ActionButton reset_ { "Reset to Defaults", ActionButton::Variant::Secondary };
     ActionButton done_ { "Done", ActionButton::Variant::Primary };

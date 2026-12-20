@@ -83,6 +83,7 @@ constexpr const char* disabledInputsKey = "audio.disabledMidiInputs";
 constexpr const char* mpeEnabledKey = "midi.mpeEnabled";
 constexpr const char* mpeUpperZoneKey = "midi.mpeUpperZone";
 constexpr const char* mpeChannelsKey = "midi.mpeMemberChannels";
+constexpr const char* quarterTonesKey = "midi.quarterTones";
 
 juce::PropertiesFile* userSettings(juce::ApplicationProperties& settings)
 {
@@ -887,6 +888,22 @@ host::HostResult HostService::setMpeLayout(const host::MpeLayout& layout)
         ? applyMpeLayout() : host::HostResult {};
 }
 
+bool HostService::quarterTones() const
+{
+    auto* file = userSettings(settings_);
+    return file != nullptr && file->getBoolValue(quarterTonesKey, false);
+}
+
+void HostService::setQuarterTones(const bool enabled)
+{
+    if (auto* file = userSettings(settings_))
+    {
+        file->setValue(quarterTonesKey, enabled);
+        file->saveIfNeeded();
+    }
+    liveAudio_->setQuarterTones(enabled);
+}
+
 host::HostResult HostService::applyMpeLayout()
 {
     // A plugin without the MPE parameters keeps its own settings. The MPE Configuration Message still applies.
@@ -920,6 +937,7 @@ host::LiveAudioSettings HostService::audioSettings() const
 {
     host::LiveAudioSettings result;
     result.mpe = mpeLayout();
+    result.quarterTones = quarterTones();
     if (auto* file = userSettings(settings_))
         result.deviceState = file->getValue(deviceStateKey);
     result.disabledMidiInputs = disabledInputs(settings_);
@@ -967,9 +985,11 @@ void HostService::resetAudioSettings()
         file->removeValue(mpeEnabledKey);
         file->removeValue(mpeUpperZoneKey);
         file->removeValue(mpeChannelsKey);
+        file->removeValue(quarterTonesKey);
         file->saveIfNeeded();
     }
     liveAudio_->setMpeLayout(mpeLayout());
+    liveAudio_->setQuarterTones(false);
     if (performanceParameters_.has_value() && hasSession())
         static_cast<void>(applyMpeLayout());
     auto* devices = audioDevices();

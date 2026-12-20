@@ -57,7 +57,7 @@ TEST_CASE("plugin state preserves a framed unknown version")
     state.requestedPreset = "requested";
     state.acceptedPreset = "accepted";
     auto bytes = solstice::plugin::encodePluginState (state);
-    bytes[4] = 4;
+    bytes[4] = 5;
 
     const auto decoded =
         solstice::plugin::decodePluginState (
@@ -85,7 +85,7 @@ TEST_CASE("plugin state round trips the editor document")
         solstice::plugin::decodePluginState (bytes.data(), bytes.size());
 
     REQUIRE(decoded.valid());
-    CHECK(decoded.version == 3);
+    CHECK(decoded.version == 4);
     CHECK(decoded.state.document.path == state.document.path);
     CHECK(
         decoded.state.document.source
@@ -228,7 +228,7 @@ TEST_CASE("plugin state restores all performance settings without pad contacts")
     bad.back() = 2;
     CHECK_FALSE(solstice::plugin::decodePluginState (bad.data(), bad.size()).valid());
     bad = bytes;
-    bad[bad.size() - 93] = 0;
+    bad[bad.size() - 94] = 0;
     CHECK_FALSE(solstice::plugin::decodePluginState (bad.data(), bad.size()).valid());
     bad = bytes;
     bad.pop_back();
@@ -243,10 +243,45 @@ TEST_CASE("plugin version 2 restores default performance settings")
     state.requestedPreset = "requested";
     state.acceptedPreset = "accepted";
     auto bytes = solstice::plugin::encodePluginState (state);
-    bytes.resize (bytes.size() - 93);
+    bytes.resize (bytes.size() - 94);
     bytes[4] = 2;
     const auto decoded = solstice::plugin::decodePluginState (bytes.data(), bytes.size());
     REQUIRE(decoded.valid());
     CHECK(decoded.version == 2);
     CHECK(solstice::synth::samePerformanceConfig (decoded.state.performanceConfig, {}));
+}
+TEST_CASE("plugin state stores Quarter tones and older versions restore it off")
+{
+    solstice::plugin::PluginState state;
+    state.requestedPreset = "<preset>requested\r\nopaque</preset>";
+    state.acceptedPreset = "<preset>accepted</preset>";
+    state.quarterTones = true;
+    auto bytes = solstice::plugin::encodePluginState (state);
+    REQUIRE(bytes[4] == 4);
+    REQUIRE(bytes.back() == 1);
+    const auto decoded = solstice::plugin::decodePluginState (bytes.data(), bytes.size());
+    REQUIRE(decoded.valid());
+    CHECK(decoded.version == 4);
+    CHECK(decoded.state.quarterTones);
+    CHECK(decoded.state.requestedPreset == state.requestedPreset);
+    CHECK(decoded.state.acceptedPreset == state.acceptedPreset);
+    CHECK(solstice::plugin::encodePluginState (decoded.state) == bytes);
+
+    // A version 3 frame ends after the performance block and has no switch byte.
+    auto legacy = bytes;
+    legacy.pop_back();
+    legacy[4] = 3;
+    const auto older = solstice::plugin::decodePluginState (legacy.data(), legacy.size());
+    REQUIRE(older.valid());
+    CHECK(older.version == 3);
+    CHECK_FALSE(older.state.quarterTones);
+    CHECK(older.state.requestedPreset == state.requestedPreset);
+
+    auto invalid = bytes;
+    invalid.back() = 2;
+    CHECK(solstice::plugin::decodePluginState (invalid.data(), invalid.size()).status
+          == solstice::plugin::PluginStateDecode::Status::Corrupt);
+    auto missing = bytes;
+    missing.pop_back();
+    CHECK_FALSE(solstice::plugin::decodePluginState (missing.data(), missing.size()).valid());
 }

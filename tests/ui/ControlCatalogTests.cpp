@@ -136,8 +136,8 @@ TEST_CASE("Every control has help and captured display facts")
     // Slice C-global, the 5 unsaved dialog topics of Slice C-unsaved, the 40 INSTALL, crop, and onboarding topics of
     // Slice C-workflow, the 53 preset browser, SAVE AS, and banner topics of Slice D, and the 6 plug-in shell and MIDI
     // Settings topics of Solstice VST3 E, the 5 SEABOARD tab, page, and preset selector topics, the PRISM entry, and the
-    // 2 update rows of the app menu.
-    CHECK(help.size() == catalog.size() + 8 + 55 + 3 + 55 + 4 + 5 + 40 + 53 + 6 + 5 + 1 + 2);
+    // 2 update rows of the app menu, and the Quarter tones switch.
+    CHECK(help.size() == catalog.size() + 8 + 55 + 3 + 55 + 4 + 5 + 40 + 53 + 6 + 5 + 1 + 2 + 1);
     for (const auto& spec : catalog)
     {
         CAPTURE(spec.schemaId);

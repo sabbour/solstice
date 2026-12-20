@@ -404,6 +404,38 @@ TEST_CASE("Audio and MIDI Settings sets one MPE layout for all inputs")
     CHECK(layout.memberChannels == 14);
 }
 
+TEST_CASE("Audio and MIDI Settings stores Quarter tones in the app settings, and Reset to Defaults turns it off")
+{
+    Fixture fixture;
+    const auto before = fixture.bytes();
+    fixture.shell.menuButton().press();
+    auto* menu = dynamic_cast<ui::AppMenu*>(fixture.shell.modal());
+    REQUIRE(menu != nullptr);
+    menu->row(ui::AppMenuCommand::AudioMidiSettings).onClick();
+    auto* settings = dynamic_cast<ui::AudioMidiSettings*>(fixture.shell.modal());
+    REQUIRE(settings != nullptr);
+
+    // The desktop starts the Solstice engine, so the switch is available and starts off.
+    CHECK_FALSE(settings->model().quarterTones.enabled);
+    CHECK(settings->model().quarterTones.available);
+    CHECK(settings->quarterTonesToggle().keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    CHECK(fixture.hostService.quarterTones());
+    auto* file = fixture.settings.get().getUserSettings();
+    REQUIRE(file != nullptr);
+    CHECK(file->getBoolValue("midi.quarterTones", false));
+    // The switch is not preset data, so the preset bytes and the unsaved marker stay.
+    CHECK(fixture.bytes() == before);
+    CHECK_FALSE(fixture.session.unsaved());
+
+    // A restart reads the stored switch.
+    app::HostService restarted { fixture.settings.get() };
+    CHECK(restarted.quarterTones());
+
+    settings->resetButton().onClick();
+    CHECK_FALSE(fixture.hostService.quarterTones());
+    CHECK_FALSE(file->containsKey("midi.quarterTones"));
+}
+
 TEST_CASE("The app menu marks the engine that plays and opens About Solstice")
 {
     Fixture fixture;

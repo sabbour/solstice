@@ -605,6 +605,61 @@ TEST_CASE("native live engine scales JUCE float velocity")
     CHECK(softRms < loudRms * 0.5F);
 }
 
+TEST_CASE("native live engine applies Quarter tones at block entry and keeps held offsets")
+{
+    const auto document = noiseDocument();
+    const auto type = solstice::preset::planParamValue (*document, "Source 1 Type", "0");
+    REQUIRE(type.valid());
+    const auto typed = solstice::preset::apply (*document, type.plan);
+    REQUIRE(typed.valid());
+    const auto choice = solstice::preset::planWavetableChoice (*typed.document, 1, "sine", "");
+    REQUIRE(choice.valid());
+    const auto edited = solstice::preset::apply (*typed.document, choice.plan);
+    REQUIRE(edited.valid());
+    auto compiled = solstice::host::compilePresetEngine (*edited.document, 48000.0, {}, {});
+    REQUIRE(compiled.ok());
+    auto& engine = *compiled.engine;
+    engine.prepare (48000.0, 8192);
+
+    const auto block = [&engine] (const int controller)
+    {
+        juce::AudioBuffer<float> buffer (2, 8192);
+        juce::MidiBuffer midi;
+        if (controller > 0)
+        {
+            midi.addEvent (juce::MidiMessage::controllerEvent (1, 119, controller), 0);
+            midi.addEvent (juce::MidiMessage::noteOn (1, 69, 1.0F), 0);
+        }
+        engine.processBlock (buffer, midi);
+        const auto* samples = buffer.getReadPointer (0);
+        double first = 0.0;
+        double last = 0.0;
+        int crossings = 0;
+        for (int index = 1; index < buffer.getNumSamples(); ++index)
+        {
+            if (samples[index - 1] > 0.0F || samples[index] <= 0.0F)
+                continue;
+            const auto crossing = index - 1 + samples[index - 1] / (samples[index - 1] - samples[index]);
+            if (crossings++ == 0)
+                first = crossing;
+            last = crossing;
+        }
+        return crossings < 2 ? 0.0 : (crossings - 1) * 48000.0 / (last - first);
+    };
+
+    // A foreign or older caller that never sets the switch keeps the ordinary pitch.
+    CHECK(block (127) == doctest::Approx (440.0).epsilon (0.0003));
+    engine.reset();
+
+    engine.setQuarterTones (true, 1);
+    CHECK(block (127) == doctest::Approx (452.893).epsilon (0.0003));
+    // The switch turns off at the next block entry. The held note keeps its offset.
+    engine.setQuarterTones (false, 2);
+    CHECK(block (0) == doctest::Approx (452.893).epsilon (0.0003));
+    engine.reset();
+    CHECK(block (127) == doctest::Approx (440.0).epsilon (0.0003));
+}
+
 TEST_CASE("native compile reports a missing active asset")
 {
     const auto plan = solstice::preset::planParamValue (

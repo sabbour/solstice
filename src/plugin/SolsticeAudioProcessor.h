@@ -115,6 +115,14 @@ public:
     void setMpeLayout (const PluginMpeLayout& layout);
     /** Message thread. Copies the stored MPE layout. It cannot fail. */
     [[nodiscard]] PluginMpeLayout mpeLayout() const noexcept;
+    /**
+     * Message thread. Stores the Quarter tones switch for host project state.
+     * The next audio block reads it. Held notes keep their offsets. It does
+     * not change the preset bytes or the document revision.
+     */
+    void setQuarterTones (bool enabled);
+    /** Any thread. Copies the stored Quarter tones switch under the state lock. */
+    [[nodiscard]] bool quarterTones() const;
     /** Any thread. Copies the exact requested preset bytes under the state lock. */
     [[nodiscard]] std::string requestedPresetBytes() const;
     /**

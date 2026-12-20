@@ -14,10 +14,22 @@
 namespace solstice::ui
 {
 /**
+ * View model of the plug-in MIDI Settings: the MPE layout and the Quarter
+ * tones switch. A value type. Any thread can make and copy it. Copy can throw
+ * an allocation exception.
+ */
+struct MidiSettingsModel
+{
+    MpeSettingsModel mpe;
+    QuarterToneModel quarterTones;
+};
+
+/**
  * MIDI Settings of the Solstice VST3 plug-in. It covers the whole canvas with
  * the scrim and shows one card of tokens::canvas::dialogWidth at the centre.
  * The card has the title MIDI SETTINGS, one row with the MPE switch and the
- * Zone and Member channels selectors, and Reset to Defaults and Done. The DAW
+ * Zone and Member channels selectors, the Quarter tones switch, and Reset to
+ * Defaults and Done. The DAW
  * owns the audio device and the MIDI routing, so the card has no device
  * selector, test tone, meter, or input row. Zone and Member channels are
  * disabled while MPE is off. AppShell::showModal shows the panel. The panel
@@ -25,7 +37,8 @@ namespace solstice::ui
  *
  * Each control sends one AudioMidiAction: MpeEnabled with the new state in
  * enabled, MpeZone with 0 for the lower zone and 1 for the upper zone,
- * MpeChannels with the member channel count minus 1, ResetDefaults, and Done.
+ * MpeChannels with the member channel count minus 1, QuarterTones with the
+ * new state in enabled, ResetDefaults, and Done.
  * Escape and Done send Done. The panel does not store a value and does not
  * remove itself. The owner applies each action, sends a new model, and
  * closes the modal.
@@ -49,10 +62,10 @@ public:
     /** Returns the dialog topic. Called on the JUCE message thread. It sends no action. */
     std::optional<HelpModel> helpModel() const override;
 
-    /** Shows an MPE layout. The panel copies it. It sends no action. */
-    void setModel(const MpeSettingsModel& model);
-    /** Returns the MPE layout that shows now. */
-    const MpeSettingsModel& model() const noexcept { return model_; }
+    /** Shows the MIDI settings. The panel copies them. It sends no action. */
+    void setModel(const MidiSettingsModel& model);
+    /** Returns the MIDI settings that show now. */
+    const MidiSettingsModel& model() const noexcept { return model_; }
     /** Sets the callback for each action. An empty callback drops each action. */
     void setActionCallback(std::function<void(const AudioMidiAction&)> callback);
 
@@ -66,6 +79,8 @@ public:
     ComboBox& zoneSelector() noexcept { return zone_; }
     /** Returns the member channel selector: index 0 is one channel. The panel owns it. */
     ComboBox& channelSelector() noexcept { return channels_; }
+    /** Returns the Quarter tones switch. The panel owns it. */
+    Toggle& quarterTonesToggle() noexcept { return quarterTones_; }
     /** Returns Reset to Defaults. The panel owns it. */
     juce::Button& resetButton() noexcept { return reset_; }
     /** Returns Done. The panel owns it. */
@@ -82,10 +97,11 @@ private:
     void send(AudioMidiAction action);
     int cardHeight() const;
 
-    MpeSettingsModel model_;
+    MidiSettingsModel model_;
     Toggle mpe_;
     ComboBox zone_;
     ComboBox channels_;
+    Toggle quarterTones_;
     ActionButton reset_ { "Reset to Defaults", ActionButton::Variant::Secondary };
     ActionButton done_ { "Done", ActionButton::Variant::Primary };
     std::function<void(const AudioMidiAction&)> callback_;

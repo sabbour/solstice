@@ -446,6 +446,17 @@ editor::CommitResult PluginEditorEngine::setMpe (
     return {};
 }
 
+bool PluginEditorEngine::quarterTones() const
+{
+    return processor_.quarterTones();
+}
+
+editor::CommitResult PluginEditorEngine::setQuarterTones (const bool enabled)
+{
+    processor_.setQuarterTones (enabled);
+    return {};
+}
+
 std::uint64_t PluginEditorEngine::generation() const noexcept
 {
     return restoreCount_;

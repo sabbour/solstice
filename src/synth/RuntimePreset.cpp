@@ -4839,6 +4839,7 @@ void PresetProcessor::adoptVoicesFrom (PresetProcessor& previous) noexcept
     performanceFrame = previous.performanceFrame;
     channelQuarterTone = previous.channelQuarterTone;
     quarterTones = previous.quarterTones;
+    quarterToneRevision = previous.quarterToneRevision;
     std::array<const SourceProcessor*, 6> peers {};
     for (std::size_t i = 0; i < sources.size(); ++i)
         if (previous.sourceActive (i))
@@ -5429,10 +5430,12 @@ void PresetProcessor::processBlock (
     const PerformanceSnapshot& performance) noexcept
 {
     frameCount = std::min (frameCount, StereoBlock::frames);
-    if (quarterTones != performance.quarterTones)
+    if (quarterTones != performance.quarterTones
+        || quarterToneRevision != performance.quarterToneRevision)
     {
         channelQuarterTone = {};
         quarterTones = performance.quarterTones;
+        quarterToneRevision = performance.quarterToneRevision;
     }
     effects->setPerformance (performance.config);
     for (const auto& preview : performance.previews)
