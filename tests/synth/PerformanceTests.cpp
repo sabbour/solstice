@@ -1196,3 +1196,118 @@ TEST_CASE("performance activity reports the step of each running layer and the g
     CHECK (read.steps == second.steps);
     CHECK (read.notes == second.notes);
 }
+
+namespace
+{
+// An editor note as the adapter gives it: the local origin and stream, and the typed offset.
+MidiEvent localNote (std::size_t at, int pitch, int channel, bool raisedOffset, MidiEvent::Type type = MidiEvent::Type::NoteOn)
+{
+    auto event = note (at, pitch, 96, channel);
+    event.type = type;
+    event.local = true;
+    event.stream = 16;
+    event.quarterToneOffset = raisedOffset && type == MidiEvent::Type::NoteOn;
+    return event;
+}
+
+MidiEvent selectOffset (int channel, int value)
+{
+    MidiEvent event;
+    event.type = MidiEvent::Type::ControlChange;
+    event.controller = 119;
+    event.value = value;
+    event.channel = channel;
+    return event;
+}
+} // namespace
+
+TEST_CASE("Local Smart Chords use the typed offset, ignore CC 119, and release each owner alone")
+{
+    const auto runtime = runtimeFixture();
+    PresetProcessor local (*runtime, 48000.0), external (*runtime, 48000.0), localOff (*runtime, 48000.0),
+        ordinary (*runtime, 48000.0);
+    PerformanceSnapshot performance;
+    performance.config = chords();
+    performance.quarterTones = true;
+    auto modeOff = performance;
+    modeOff.quarterTones = false;
+
+    // The local side asks the opposite of each CC 119. The external side gets the same offsets from CC 119 alone.
+    const std::array<MidiEvent, 4> localStrikes {
+        selectOffset (2, 127), selectOffset (3, 0), localNote (0, 60, 2, false), localNote (0, 60, 3, true)};
+    const std::array<MidiEvent, 4> externalStrikes {
+        selectOffset (2, 0), selectOffset (3, 127), note (0, 60, 96, 2), note (0, 60, 96, 3)};
+    const std::array<MidiEvent, 2> ordinaryStrikes {note (0, 60, 96, 2), note (0, 60, 96, 3)};
+    // Only the ordinary C releases. Its chord ends, and the raised chord keeps sounding.
+    const std::array<MidiEvent, 1> localRelease {localNote (0, 60, 2, false, MidiEvent::Type::NoteOff)};
+    const std::array<MidiEvent, 1> externalRelease {off (0, 60, 80, 2)};
+
+    std::array<StereoBlock, 6> localOutput, externalOutput, localOffOutput, ordinaryOutput;
+    bool raisedDiffers = false;
+    for (std::size_t block = 0; block < localOutput.size(); ++block)
+    {
+        const auto* localEvents = block == 0 ? localStrikes.data() : block == 2 ? localRelease.data() : nullptr;
+        const auto localCount = block == 0 ? localStrikes.size() : block == 2 ? localRelease.size() : 0;
+        const auto* externalEvents = block == 0 ? externalStrikes.data() : block == 2 ? externalRelease.data() : nullptr;
+        const auto externalCount = block == 0 ? externalStrikes.size() : block == 2 ? externalRelease.size() : 0;
+        const auto* ordinaryEvents = block == 0 ? ordinaryStrikes.data() : block == 2 ? externalRelease.data() : nullptr;
+        const auto ordinaryCount = block == 0 ? ordinaryStrikes.size() : block == 2 ? externalRelease.size() : 0;
+        local.processBlock (localOutput[block], localEvents, localCount, StereoBlock::frames, performance);
+        external.processBlock (externalOutput[block], externalEvents, externalCount, StereoBlock::frames, performance);
+        localOff.processBlock (localOffOutput[block], localEvents, localCount, StereoBlock::frames, modeOff);
+        ordinary.processBlock (ordinaryOutput[block], ordinaryEvents, ordinaryCount, StereoBlock::frames, modeOff);
+        CHECK(localOutput[block].left == externalOutput[block].left);
+        CHECK(localOutput[block].right == externalOutput[block].right);
+        // With the switch off, the typed offset plays the ordinary pitch.
+        CHECK(localOffOutput[block].left == ordinaryOutput[block].left);
+        raisedDiffers = raisedDiffers || localOutput[block].left != ordinaryOutput[block].left;
+    }
+    CHECK(raisedDiffers);
+}
+
+TEST_CASE("A local Arpeggiator keeps an ordinary key and its raised neighbor as separate owners")
+{
+    Harness h;
+    h.config = chords (true);
+    h.config.chords.enabled = false;
+    h.begin();
+    h.input (localNote (0, 60, 2, false));
+    h.input (localNote (0, 60, 3, true));
+    h.run (12001);
+    auto strikes = [&] (std::size_t from)
+    {
+        std::vector<Result> result;
+        const auto notes = h.notes (0);
+        for (std::size_t i = from; i < notes.size(); ++i)
+            if (notes[i].event.type == MidiEvent::Type::NoteOn)
+                result.push_back (notes[i]);
+        return result;
+    };
+    const auto both = strikes (0);
+    REQUIRE(both.size() >= 2);
+    CHECK(std::any_of (both.begin(), both.end(), [] (const Result& item) { return item.event.quarterToneOffset; }));
+    CHECK(std::any_of (both.begin(), both.end(), [] (const Result& item) { return ! item.event.quarterToneOffset; }));
+    for (const auto& item : both)
+        CHECK(item.event.local);
+
+    // The raised key releases alone. The pattern then plays only the ordinary key.
+    h.input (localNote (12001, 60, 3, false, MidiEvent::Type::NoteOff));
+    const auto releasedAt = h.notes (0).size();
+    h.run (60001);
+    const auto after = strikes (releasedAt);
+    REQUIRE_FALSE(after.empty());
+    for (const auto& item : after)
+        CHECK_FALSE(item.event.quarterToneOffset);
+    // Each release that the pattern sends keeps the offset of its own strike.
+    const auto notes = h.notes (0);
+    for (const auto& item : notes)
+        if (item.event.type == MidiEvent::Type::NoteOff)
+        {
+            const auto strike = std::find_if (notes.begin(), notes.end(), [&] (const Result& candidate) {
+                return candidate.event.type == MidiEvent::Type::NoteOn
+                    && candidate.event.performanceSerial == item.event.performanceSerial;
+            });
+            REQUIRE(strike != notes.end());
+            CHECK(item.event.quarterToneOffset == strike->event.quarterToneOffset);
+        }
+}

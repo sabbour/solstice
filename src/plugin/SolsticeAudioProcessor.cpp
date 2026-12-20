@@ -671,7 +671,8 @@ public:
     }
 
     void pushPlayed (
-        const std::uint8_t* data, const int size, const bool local) noexcept
+        const std::uint8_t* data, const int size, const bool local,
+        const bool quarterToneOffset = false) noexcept
     {
         if (size <= 0 || size > 3)
             return;
@@ -687,6 +688,7 @@ public:
         std::copy (data, data + size, event.bytes.begin());
         event.size = static_cast<std::uint8_t> (size);
         event.local = local;
+        event.quarterToneOffset = quarterToneOffset;
     }
 
     std::size_t collectLocalMidi (
@@ -711,7 +713,7 @@ public:
                     const auto& event =
                         localEvents[static_cast<std::size_t> (index)];
                     output[count++] = {event.bytes, event.size, event.quarterToneOffset};
-                    pushPlayed (event.bytes.data(), event.size, true);
+                    pushPlayed (event.bytes.data(), event.size, true, event.quarterToneOffset);
                 }
             };
             copy (scope.startIndex1, scope.blockSize1);

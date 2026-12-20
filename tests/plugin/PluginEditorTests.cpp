@@ -1166,3 +1166,54 @@ TEST_CASE ("The VST3 piano and Seaboard play a +50 cent note beside its ordinary
     window.reset();
     processor.releaseResources();
 }
+
+TEST_CASE ("A raised release keeps its offset when an ordinary note reuses its channel before the next block")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    Processor processor;
+    processor.prepareToPlay (48000.0, 256);
+    // One member channel, so the second touch must reuse the channel of the first.
+    processor.setMpeLayout ({solstice::plugin::PluginMpeMode::Lower, 1});
+    processor.setQuarterTones (true);
+    auto window = openWindow (processor);
+    auto* parts = processor.editorController().parts();
+    REQUIRE (parts != nullptr);
+    auto& engine = parts->engine;
+    REQUIRE (engine.pianoReady());
+    juce::AudioBuffer<float> output (2, 256);
+    juce::MidiBuffer midi;
+    const auto touch = [] (int pointer, solstice::ui::PianoGesturePhase phase, bool raised)
+    {
+        solstice::ui::PianoGestureAction action;
+        action.phase = phase;
+        action.pointer = pointer;
+        action.note = 69;
+        action.strike = 100;
+        action.quarterTone = raised;
+        return action;
+    };
+    using Phase = solstice::ui::PianoGesturePhase;
+
+    REQUIRE (engine.pianoGesture (touch (1, Phase::Start, true)).ok());
+    processor.processBlock (output, midi);
+    auto feedback = engine.feedback();
+    REQUIRE (feedback.noteCount == 1);
+    CHECK (feedback.notes[0].quarterTone);
+
+    // The release and the new strike reach the audio thread in the same block.
+    REQUIRE (engine.pianoGesture (touch (1, Phase::End, true)).ok());
+    REQUIRE (engine.pianoGesture (touch (2, Phase::Start, false)).ok());
+    processor.processBlock (output, midi);
+    feedback = engine.feedback();
+    REQUIRE (feedback.noteCount == 2);
+    const auto* held = feedback.notes[0].active ? &feedback.notes[0] : &feedback.notes[1];
+    const auto* lifted = feedback.notes[0].active ? &feedback.notes[1] : &feedback.notes[0];
+    REQUIRE (held->active);
+    REQUIRE_FALSE (lifted->active);
+    CHECK (held->channel == lifted->channel);
+    CHECK_FALSE (held->quarterTone);
+    CHECK (lifted->quarterTone);
+    REQUIRE (engine.pianoGesture (touch (2, Phase::End, false)).ok());
+    window.reset();
+    processor.releaseResources();
+}

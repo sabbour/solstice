@@ -29,7 +29,9 @@ class PluginEditorEngine;
 /**
  * One short MIDI message. Any thread can copy it. quarterToneOffset asks for
  * +50 cents on a local note-on. The engine applies it only while Quarter tones
- * is on, and it does not change the CC 119 selection of the channel.
+ * is on, and it does not change the CC 119 selection of the channel. In the
+ * played MIDI, it reports the request of each local note-on that the audio
+ * thread played.
  */
 struct PluginMidiEvent
 {
