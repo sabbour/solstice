@@ -32,7 +32,10 @@ namespace ui = solstice::ui;
 class TestDirectory final
 {
 public:
-    TestDirectory() : path_(std::filesystem::current_path() / "prism-controller-tests")
+    // CTest starts in a deep build folder. A cache root there puts the staged mix of the stem choice past MAX_PATH.
+    // A short temp folder for each test keeps the cache paths in the range of the app.
+    TestDirectory()
+        : path_(std::filesystem::temp_directory_path() / ("solstice-prism-" + juce::Uuid().toString().toStdString()))
     {
         std::filesystem::remove_all(path_);
         std::filesystem::create_directories(path_);
