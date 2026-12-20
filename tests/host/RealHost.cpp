@@ -583,6 +583,130 @@ TEST_CASE("real host proves bounded Equator 1 FM Depth config zero routes")
     }
 }
 
+TEST_CASE("real host measures bounded Equator 1 Keytracking mode zero routes")
+{
+    struct Case
+    {
+        const char* name;
+        std::size_t route;
+        const char* destination;
+        bool populated;
+    };
+    const std::array<Case, 2> cases {{
+        {"Club Legend", 59, "Filter 1 Cutoff:0", false},
+        {"3 Octave Vintage Lead", 51, "Filter 1 Cutoff:0", true}}};
+    const auto presetsRoot = factoryLibraryPath()
+        / "Presets" / "equator1" / "BLOCKS";
+    if (! std::filesystem::is_directory (presetsRoot)
+        || ! std::filesystem::exists (pluginPath))
+    {
+        MESSAGE("The bounded Studio Player Keytracking inputs are missing. This test case is skipped.");
+        return;
+    }
+
+    juce::ScopedJuceInitialiser_GUI initializer;
+    const auto loaded = solstice::host::HostSession::load (pluginPath);
+    REQUIRE_MESSAGE(loaded.ok(), loaded.error);
+    for (const auto& entry : cases)
+    {
+        CAPTURE(entry.name);
+        const auto path = presetsRoot
+            / (std::string (entry.name) + ".equatorpreset");
+        const auto sourceBytes = readFile (path);
+        REQUIRE_FALSE(sourceBytes.empty());
+        const auto sourceHash = solstice::win::sha256File (path);
+        REQUIRE(sourceHash.status.ok);
+        const auto parsed = solstice::preset::parse (sourceBytes);
+        REQUIRE(parsed.document);
+        REQUIRE(solstice::preset::playable (*parsed.document));
+        REQUIRE(solstice::preset::isEquator1Version (
+            parsed.document->version().value));
+        REQUIRE(entry.route < parsed.document->connections().size());
+        const auto& route = parsed.document->connections()[entry.route];
+        CHECK(route.source == "Keytracking 1:0");
+        CHECK(route.destination == entry.destination);
+        REQUIRE(parsed.document->keytrackingCurves().size() >= 1);
+        const auto& keytracking =
+            parsed.document->keytrackingCurves()[0];
+        CHECK(keytracking.mode.value == "0");
+        CHECK(keytracking.points.empty() == ! entry.populated);
+
+        const auto zeroPlan =
+            solstice::preset::planModMatrixWeight (
+                *parsed.document, entry.route, "0");
+        REQUIRE(zeroPlan.valid());
+        const auto zero =
+            solstice::preset::apply (*parsed.document, zeroPlan.plan);
+        REQUIRE(zero.document);
+        REQUIRE(solstice::preset::playable (*zero.document));
+        CHECK(*zero.document->bytes() != sourceBytes);
+
+        const auto render = [&] (
+            const solstice::preset::PresetDocument& document,
+            const std::string& expectedWeight,
+            const int note)
+        {
+            const auto prefix =
+                "MODMATRIX.connection." + std::to_string (entry.route);
+            const auto reload = solstice::host::reloadBlocking (
+                *loaded.session, document,
+                solstice::host::presetReloadFirstLoadSettlePolls,
+                {{prefix + ".source", "Keytracking 1:0", 1.0},
+                 {prefix + ".dest", entry.destination, 1.0},
+                 {prefix + ".weight", expectedWeight, 1.0}});
+            REQUIRE_MESSAGE(reload.ok(), reload.error);
+            const auto read =
+                solstice::host::PresetStateAdapter::readLoadedPreset (
+                    reload.state);
+            REQUIRE_MESSAGE(read.error.empty(), read.error);
+            CHECK(read.engineNode == "Equator");
+            CHECK(read.uuid == parsed.document->uuid().value);
+            CHECK(read.version == parsed.document->version().value);
+            CHECK(read.values.at (prefix + ".source")
+                  == "Keytracking 1:0");
+            CHECK(read.values.at (prefix + ".dest") == entry.destination);
+            CHECK(read.values.at (prefix + ".weight") == expectedWeight);
+            const std::vector<solstice::host::MidiRenderEvent> events {
+                {0, juce::MidiMessage::noteOn (1, note, 100.0F)},
+                {48000, juce::MidiMessage::noteOff (1, note)}};
+            const auto audio = loaded.session->renderMidi (events);
+            REQUIRE_MESSAGE(audio.ok(), audio.error);
+            REQUIRE(rms (audio) > 0.000001);
+            return audio;
+        };
+
+        bool provedResponse = false;
+        for (const int note : {36, 84})
+        {
+            const auto control =
+                render (*zero.document, "0", note);
+            const auto repeat =
+                render (*zero.document, "0", note);
+            const auto active =
+                render (*parsed.document, route.weight.value, note);
+            const auto controlRms = differenceRms (control, repeat);
+            const auto responseRms = differenceRms (control, active);
+            provedResponse =
+                provedResponse || responseRms > 4.0 * controlRms;
+            std::cout << "equator1-keytracking-reference\t" << entry.name
+                      << "\troute=" << entry.route + 1
+                      << "\tnote=" << note
+                      << "\tmode=0"
+                      << "\tnodes="
+                      << keytracking.points.size()
+                      << "\tzero-rms=" << std::setprecision (9)
+                      << rms (control)
+                      << "\tcontrol-rms=" << controlRms
+                      << "\tresponse-rms=" << responseRms << '\n';
+        }
+        CHECK(provedResponse);
+        CHECK(readFile (path) == sourceBytes);
+        const auto hashAfter = solstice::win::sha256File (path);
+        REQUIRE(hashAfter.status.ok);
+        CHECK(hashAfter.sha256 == sourceHash.sha256);
+    }
+}
+
 TEST_CASE("real host round trips 2.x through Equator 1")
 {
     const auto factoryRoot = factoryLibraryPath();
