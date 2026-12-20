@@ -463,6 +463,7 @@ void PrismController::startSeparation(const juce::String& range)
     model_.selectedStem.clear();
     stems_ = {};
     noteAnalysis_ = {};
+    showNotes(ui::PrismNotesState::None);
     if (!separator_) {
         model_.state = ui::PrismImportState::Failed;
         model_.error = "Stem separation is not available in this build of Solstice.";
@@ -503,6 +504,7 @@ void PrismController::selectStem(const juce::String& id)
             return;
         model_.selectedStem = id;
         noteAnalysis_ = {};
+        showNotes(ui::PrismNotesState::None);
         publish();
         startNoteAnalysis();
     }
@@ -696,8 +698,13 @@ void PrismController::applyOutcome(Outcome outcome)
     model_.activity.clear();
     model_.activityDetail.clear();
     model_.state = ui::PrismImportState::Idle;
-    if (kind == JobKind::Analyze)
+    if (kind == JobKind::Analyze) {
         noteAnalysis_ = std::move(outcome.noteAnalysis);
+        if (outcome.cancelled)
+            noteAnalysis_.status = PrismNoteAnalysisStatus::Cancelled;
+        showNotes(outcome.ready ? ui::PrismNotesState::Ready
+                                : outcome.cancelled ? ui::PrismNotesState::Stopped : ui::PrismNotesState::None);
+    }
     if (outcome.toolsMissing) {
         youtube.state = ui::PrismYouTubeState::NeedsTools;
         model_.state = ui::PrismImportState::Failed;
@@ -801,10 +808,24 @@ void PrismController::show(const PrismLocalSource& source)
     model_.selectedStem.clear();
     stems_ = {};
     noteAnalysis_ = {};
+    showNotes(ui::PrismNotesState::None);
     model_.waveform.clear();
     model_.waveform.reserve(source.waveform.size());
     for (const auto& point : source.waveform)
         model_.waveform.push_back({ point.minimum, point.maximum });
+}
+
+// The model notes come only from noteAnalysis_, so a cleared or stale result shows no notes.
+void PrismController::showNotes(ui::PrismNotesState state)
+{
+    model_.notesState = state;
+    model_.notes.clear();
+    if (state != ui::PrismNotesState::Ready || model_.sampleRate <= 0.0)
+        return;
+    const auto clipStart = static_cast<double>(model_.clipStart) / model_.sampleRate;
+    model_.notes.reserve(noteAnalysis_.notes.size());
+    for (const auto& note : noteAnalysis_.notes)
+        model_.notes.push_back({ note.midiNote, note.frequencyHz, clipStart + note.startSeconds, clipStart + note.endSeconds });
 }
 
 void PrismController::publish()

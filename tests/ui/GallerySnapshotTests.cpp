@@ -576,7 +576,8 @@ TEST_CASE("The PRISM YouTube states match the committed snapshots on the full ca
     }
 }
 
-// One marked clip: separation runs with Cancel, then the six cached stems show with Other selected.
+// One marked clip: separation runs with Cancel, then the six cached stems show with Other selected. Other then
+// shows its detected notes, Bass shows the warning for a stem with no notes, and a cancelled analysis shows its caption.
 TEST_CASE("The PRISM clip and stem states match the committed snapshots on the full canvas")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
@@ -599,9 +600,23 @@ TEST_CASE("The PRISM clip and stem states match the committed snapshots on the f
         stems.stems.push_back({ juce::String(name).toLowerCase(), name });
     stems.selectedStem = "other";
 
-    const std::array<std::pair<const char*, const ui::PrismPanelModel*>, 2> states { {
+    auto notes = stems;
+    notes.notesState = ui::PrismNotesState::Ready;
+    notes.notes = { { 69, 440.2, 12.05, 12.62 }, { 76, 659.1, 12.31, 12.88 }, { 72, 523.4, 12.70, 13.74 } };
+
+    auto noNotes = stems;
+    noNotes.selectedStem = "bass";
+    noNotes.notesState = ui::PrismNotesState::Ready;
+
+    auto stopped = stems;
+    stopped.notesState = ui::PrismNotesState::Stopped;
+
+    const std::array<std::pair<const char*, const ui::PrismPanelModel*>, 5> states { {
         { "prism-clip-separating", &separating },
         { "prism-clip-stems", &stems },
+        { "prism-notes", &notes },
+        { "prism-no-notes", &noNotes },
+        { "prism-notes-stopped", &stopped },
     } };
     for (const auto& [name, model] : states)
     {

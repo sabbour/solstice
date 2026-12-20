@@ -539,6 +539,7 @@ struct FakeAnalyzer
     std::atomic<bool> hold { false };
     std::atomic<bool> running { false };
     std::atomic<bool> sawCancel { false };
+    std::atomic<bool> silent { false };
 
     app::PrismNoteAnalyzer analyzer()
     {
@@ -559,7 +560,8 @@ struct FakeAnalyzer
                 : app::PrismNoteAnalysisStatus::Ready;
             if (!cancelled()) {
                 result.provider = "CPU";
-                result.notes.push_back({ 0.1, 0.9, 69, 440.0, 0.8F });
+                if (!silent)
+                    result.notes.push_back({ 0.01, 0.04, 69, 440.0, 0.8F });
             } else {
                 sawCancel = true;
             }
@@ -661,7 +663,7 @@ TEST_CASE("PRISM separates a marked clip on a worker, lists six cached stems, an
     CHECK(fake.calls() == 2);
 }
 
-TEST_CASE("PRISM analyzes one selected cached stem and cancels stale note work")
+TEST_CASE("PRISM analyzes one selected cached stem, shows its notes, and clears stale note work")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     TestDirectory directory;
@@ -675,9 +677,10 @@ TEST_CASE("PRISM analyzes one selected cached stem and cancels stale note work")
         shell, directory.path() / "cache", {}, {},
         separator.separator(), analyzer.analyzer());
     importSource(prism, source);
-    prism.act({ ui::PrismActionKind::MarkClip, "0-2400" });
+    prism.act({ ui::PrismActionKind::MarkClip, "2400-4800" });
     const auto& model = prism.panel().model();
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    CHECK(model.notesState == ui::PrismNotesState::None);
 
     analyzer.hold = true;
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
@@ -690,19 +693,54 @@ TEST_CASE("PRISM analyzes one selected cached stem and cancels stale note work")
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     CHECK(analyzer.sawCancel);
     CHECK(prism.noteAnalysis().status == app::PrismNoteAnalysisStatus::Cancelled);
+    CHECK(model.notesState == ui::PrismNotesState::Stopped);
+    CHECK(model.notes.empty());
+    CHECK(prism.panel().notesCaption().getText() == "Note analysis stopped. Select Bass again to find the notes.");
 
     analyzer.hold = false;
     prism.act({ ui::PrismActionKind::SelectStem, "vocals" });
+    CHECK(model.notesState == ui::PrismNotesState::None);
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     INFO(model.error);
     REQUIRE(prism.noteAnalysis().status == app::PrismNoteAnalysisStatus::Ready);
     REQUIRE(prism.noteAnalysis().notes.size() == 1);
     CHECK(prism.noteAnalysis().notes.front().midiNote == 69);
+    REQUIRE(model.notesState == ui::PrismNotesState::Ready);
+    REQUIRE(model.notes.size() == 1);
+    CHECK(model.notes.front().midiNote == 69);
+    CHECK(model.notes.front().frequencyHz == doctest::Approx(440.0));
+    // Note times are positions in the source: the clip starts at 0.05 s.
+    CHECK(model.notes.front().startSeconds == doctest::Approx(0.06));
+    CHECK(model.notes.front().endSeconds == doctest::Approx(0.09));
+    CHECK(prism.panel().noteLine(0).getText() == "A4, 440.0 Hz, 0:00.06 to 0:00.09");
     CHECK(separator.calls() == 1);
     CHECK(analyzer.calls() == 2);
 
     prism.act({ ui::PrismActionKind::SelectStem, "vocals" });
     CHECK(analyzer.calls() == 2);
+    CHECK(model.notes.size() == 1);
+
+    // A stem with no notes shows the warning, not the notes of the last stem.
+    analyzer.silent = true;
+    prism.act({ ui::PrismActionKind::SelectStem, "other" });
+    CHECK(model.notes.empty());
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    CHECK(model.notesState == ui::PrismNotesState::Ready);
+    CHECK(model.notes.empty());
+    CHECK(prism.panel().noNotesBanner().isVisible());
+
+    // A new clip clears the stems and the notes of the old clip.
+    analyzer.silent = false;
+    prism.act({ ui::PrismActionKind::SelectStem, "vocals" });
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    REQUIRE(model.notes.size() == 1);
+    prism.act({ ui::PrismActionKind::MarkClip, "0-2400" });
+    CHECK(model.notesState == ui::PrismNotesState::None);
+    CHECK(model.notes.empty());
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    CHECK(model.selectedStem.isEmpty());
+    CHECK(model.notes.empty());
+    CHECK_FALSE(prism.panel().noteLine(0).isVisible());
 }
 
 TEST_CASE("PRISM cancels a running separation, shows a separation error, and stops the job on close")

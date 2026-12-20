@@ -730,6 +730,68 @@ TEST_CASE("The PRISM YouTube section shows the tool files, then the search, and 
     CHECK_FALSE(panel.importButton().isEnabled());
     CHECK_FALSE(panel.searchButton().isEnabled());
 }
+
+TEST_CASE("The PRISM panel shows the notes of the selected stem as readable static text")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PrismPanel panel;
+    panel.setSize(tokens::canvas::sidePanelWidth, tokens::canvas::height);
+    PrismPanelModel model;
+    model.sourceId = "a1";
+    model.sourceName = "Lead.wav";
+    model.sampleRate = 44100.0;
+    model.frameCount = 48 * 44100;
+    model.clipStart = 12 * 44100;
+    model.clipEnd = model.clipStart + 44100;
+    model.waveform.assign(64, { -0.5f, 0.5f });
+    model.stems = { { "bass", "Bass" }, { "other", "Other" } };
+    model.selectedStem = "other";
+    model.notesState = PrismNotesState::Ready;
+    model.notes = { { 69, 440.0, 12.1, 12.9 }, { 61, 277.18, 12.25, 13.0 } };
+    panel.setModel(model);
+
+    REQUIRE(panel.noteLine(0).isVisible());
+    CHECK(panel.noteLine(0).getText() == "A4, 440.0 Hz, 0:12.10 to 0:12.90");
+    CHECK(panel.noteLine(1).getText() == "C#4, 277.2 Hz, 0:12.25 to 0:13.00");
+    CHECK(panel.noteLine(0).getTitle() == panel.noteLine(0).getText());
+    CHECK(panel.noteLine(0).createAccessibilityHandler()->getRole() == juce::AccessibilityRole::staticText);
+    CHECK_FALSE(panel.noteLine(2).isVisible());
+    CHECK(panel.notesCaption().getText() == "2 notes in Other.");
+    CHECK_FALSE(panel.noNotesBanner().isVisible());
+    CHECK(panel.noteLine(0).getY() > panel.stemChip(0).getBottom());
+
+    model.notes.assign(static_cast<std::size_t>(PrismPanel::maximumNoteRows) + 2, { 60, 261.63, 12.0, 12.5 });
+    panel.setModel(model);
+    CHECK(panel.noteLine(static_cast<std::size_t>(PrismPanel::maximumNoteRows) - 1).isVisible());
+    CHECK(panel.notesCaption().getText() == "8 notes in Other. The first 6 show here.");
+    const auto footerTop = panel.getHeight() - tokens::space::xl - tokens::type::caption.lineHeight;
+    CHECK(panel.noteLine(static_cast<std::size_t>(PrismPanel::maximumNoteRows) - 1).getBottom() <= footerTop);
+
+    model.notes.clear();
+    panel.setModel(model);
+    CHECK(panel.noNotesBanner().isVisible());
+    CHECK(panel.noNotesBanner().getTitle() == "No notes found in Other. Mark another clip or select another stem.");
+    CHECK_FALSE(panel.notesCaption().isVisible());
+    CHECK_FALSE(panel.noteLine(0).isVisible());
+
+    model.notesState = PrismNotesState::Stopped;
+    panel.setModel(model);
+    CHECK_FALSE(panel.noNotesBanner().isVisible());
+    CHECK(panel.notesCaption().getText() == "Note analysis stopped. Select Other again to find the notes.");
+
+    // Notes show only for a selected stem of the open source.
+    model.notesState = PrismNotesState::Ready;
+    model.notes = { { 69, 440.0, 12.1, 12.9 } };
+    model.selectedStem.clear();
+    panel.setModel(model);
+    CHECK_FALSE(panel.noteLine(0).isVisible());
+    CHECK_FALSE(panel.notesCaption().isVisible());
+    model.notesState = PrismNotesState::None;
+    model.selectedStem = "other";
+    panel.setModel(model);
+    CHECK_FALSE(panel.noteLine(0).isVisible());
+}
+
 TEST_CASE("The SAVE slot stays in a clean preset, so an edit moves no top bar control")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

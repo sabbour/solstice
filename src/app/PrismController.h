@@ -123,6 +123,7 @@ private:
     void startSeparation(const juce::String& range);
     void selectStem(const juce::String& id);
     void startNoteAnalysis();
+    void showNotes(ui::PrismNotesState state);
     std::uint64_t submit(JobKind kind, std::function<Outcome(const std::function<bool()>&)> work,
                          PrismJobClass jobClass = PrismJobClass::Normal);
     void begin(JobKind kind, const juce::String& activity, const juce::String& detail);
