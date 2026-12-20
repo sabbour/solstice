@@ -4995,6 +4995,182 @@ TEST_CASE("Equator 1 empty mode zero Keytracking uses the legacy linear default"
                     *modern.document, GeneratedAssets {}).preset);
 }
 
+TEST_CASE("Equator 1 mode one above-unity Keytracking scales additive level routes")
+{
+    constexpr auto maximum = "1.0064934492111206055";
+    const std::string bytes =
+        "<EQUATOR_PRESET version=\"1.9.6\" uuid=\"00000000000000000000000000000048\" tags=\"fixture\">\n"
+        "  <MODMATRIX>\n"
+        "    <CONNECTION source=\"Keytracking 1:0\" dest=\"Oscillator Level:0\" weight=\"1\" mapping=\"0\"/>\n"
+        "    <CONNECTION source=\"Amp Envelope:0\" dest=\"Oscillator Level:0\" weight=\"0.25\" mapping=\"0\"/>\n"
+        "  </MODMATRIX>\n"
+        "  <KEYTRACKING mode=\"1\">\n"
+        "    <NODE pitch=\"0\" amount=\"1\"/>\n"
+        "    <NODE pitch=\"0.3\" amount=\"1\"/>\n"
+        "    <NODE pitch=\"0.675\" amount=\"" + std::string (maximum) + "\"/>\n"
+        "    <NODE pitch=\"0.6833333333333333\" amount=\"" + std::string (maximum) + "\"/>\n"
+        "    <NODE pitch=\"0.7\" amount=\"" + std::string (maximum) + "\"/>\n"
+        "    <NODE pitch=\"1\" amount=\"1\"/>\n"
+        "  </KEYTRACKING>\n"
+        "  <PARAM id=\"OSC 1Enabled\" value=\"1\"/>\n"
+        "  <PARAM id=\"OSC 1Level\" value=\"0.5\"/>\n"
+        "  <PARAM id=\"OSC 1Waveform\" value=\"7\"/>\n"
+        "  <PARAM id=\"OSC 1Dry\" value=\"1\"/>\n"
+        "  <PARAM id=\"Amp EnvelopeAttack\" value=\"0\"/>\n"
+        "  <PARAM id=\"Amp EnvelopeDecay\" value=\"0\"/>\n"
+        "  <PARAM id=\"Amp EnvelopeSustain\" value=\"1\"/>\n"
+        "  <PARAM id=\"Amp EnvelopeRelease\" value=\"0.1\"/>\n"
+        "  <PARAM id=\"Amp EnvelopeLevel\" value=\"1\"/>\n"
+        "  <PARAM id=\"PresetLevel\" value=\"0.8\"/>\n"
+        "</EQUATOR_PRESET>\n";
+    const auto replaceAll = [] (std::string source,
+                               const std::string& from,
+                               const std::string& to)
+    {
+        for (auto position = source.find (from);
+             position != std::string::npos;
+             position = source.find (from, position + to.size()))
+            source.replace (position, from.size(), to);
+        return source;
+    };
+    Equator1Assets assets;
+    const auto compile = [&assets] (const std::string& source)
+    {
+        const auto parsed = preset::parse (source);
+        REQUIRE(parsed.document);
+        auto result = std::make_unique<RuntimePresetResult> (
+            compileRuntimePreset (*parsed.document, assets));
+        return std::make_pair (
+            std::move (parsed.document), std::move (result));
+    };
+    const auto render = [] (const RuntimePreset& preset, const int note)
+    {
+        const MidiEvent event {MidiEvent::Type::NoteOn, 0, note, 127};
+        auto processor = std::make_unique<PresetProcessor> (preset, 48000.0);
+        StereoBlock output;
+        processor->processBlock (output, &event, 1);
+        return output;
+    };
+
+    auto full = compile (bytes);
+    auto clamped = compile (replaceAll (
+        bytes, maximum, "1"));
+    auto zero = compile (replaceOnce (
+        bytes, "weight=\"1\" mapping=\"0\"/>", "weight=\"0\" mapping=\"0\"/>"));
+    REQUIRE_MESSAGE(full.second->preset,
+                    full.second->errorMessage (*full.first));
+    REQUIRE_MESSAGE(clamped.second->preset,
+                    clamped.second->errorMessage (*clamped.first));
+    REQUIRE_MESSAGE(zero.second->preset,
+                    zero.second->errorMessage (*zero.first));
+    CHECK(*full.first->bytes() == bytes);
+    CHECK(full.second->preset->modulationRouteCount == 2);
+    REQUIRE(full.second->preset->noteSources);
+    CHECK(evaluateModulationCurve (
+              full.second->preset->noteSources->keytracking[0].curve,
+              0.675F) > 1.0F);
+    CHECK(full.second->preset->modulationRoutes[0].source
+          == RuntimeModulationSource::Keytracking);
+    CHECK(evaluateModulationCurve (
+              full.second->preset->modulationRoutes[0].curve,
+              1.00649345F) > 1.0F);
+    CHECK(evaluateModulationRoute (
+              full.second->preset->modulationRoutes[0].curve,
+              full.second->preset->modulationRoutes[0].weight,
+              evaluateModulationCurve (
+                  full.second->preset->noteSources->keytracking[0].curve,
+                  0.675F)) > 1.0F);
+    for (const int note : {36, 81, 82, 84})
+    {
+        const auto fullAudio = render (*full.second->preset, note);
+        const auto clampedAudio = render (*clamped.second->preset, note);
+        const auto zeroAudio = render (*zero.second->preset, note);
+        const auto fullLevel = rms (fullAudio.left);
+        const auto clampedLevel = rms (clampedAudio.left);
+        std::vector<float> difference (fullAudio.left.size());
+        for (std::size_t sample = 0; sample < difference.size(); ++sample)
+            difference[sample] =
+                fullAudio.left[sample] - clampedAudio.left[sample];
+        std::cout << "equator1-keytracking-native\t"
+                  << "note=" << note
+                  << "\tfull-rms=" << std::setprecision (9) << fullLevel
+                  << "\tclamp-rms=" << clampedLevel
+                  << "\tzero-rms=" << rms (zeroAudio.left)
+                  << "\tfull-clamp=" << rms (difference) << '\n';
+        REQUIRE(fullLevel > 0.0);
+        if (note == 36)
+        {
+            CHECK(fullAudio.left == clampedAudio.left);
+            CHECK(fullAudio.left == zeroAudio.left);
+        }
+        else
+        {
+            CHECK(fullLevel > clampedLevel);
+            CHECK(clampedAudio.left == zeroAudio.left);
+        }
+    }
+
+    const auto above = compile (replaceOnce (
+        bytes, maximum, "1.006493449211121"));
+    CHECK_FALSE(above.second->preset);
+    const auto nonIdentity = compile (replaceOnce (
+        bytes, "mapping=\"0\"/>", "mapping=\"0.25\"/>"));
+    REQUIRE_FALSE(nonIdentity.second->preset);
+    REQUIRE_FALSE(nonIdentity.second->diagnostics.empty());
+    CHECK(nonIdentity.second->diagnostics.front().error
+          == RuntimePresetError::UnsupportedRoute);
+    CHECK(nonIdentity.second->diagnostics.front().route == 1);
+    const auto otherConsumer = compile (replaceOnce (
+        bytes, "dest=\"Oscillator Level:0\"",
+        "dest=\"Filter 1 Cutoff:0\""));
+    REQUIRE_FALSE(otherConsumer.second->preset);
+    REQUIRE_FALSE(otherConsumer.second->diagnostics.empty());
+    CHECK(otherConsumer.second->diagnostics.front().error
+          == RuntimePresetError::UnsupportedRoute);
+    CHECK(otherConsumer.second->diagnostics.front().route == 1);
+
+    const auto inRangeNonIdentityBytes = replaceAll (
+        replaceOnce (bytes, "mapping=\"0\"/>", "mapping=\"0.25\"/>"),
+        maximum, "1");
+    const auto inRangeNonIdentity =
+        compile (inRangeNonIdentityBytes);
+    REQUIRE_MESSAGE(inRangeNonIdentity.second->preset,
+                    inRangeNonIdentity.second->errorMessage (
+                        *inRangeNonIdentity.first));
+    CHECK(inRangeNonIdentity.second->preset->modulationRoutes[0]
+              .curve.points[1].x == 1.0F);
+    CHECK(inRangeNonIdentity.second->preset->modulationRoutes[0]
+              .curve.points[0].coefficient == 0.25F);
+
+    const auto acceptedModeTwo = compile (
+        replaceAll (
+            replaceOnce (bytes, "mode=\"1\"", "mode=\"2\""),
+            maximum, "1.00000001"));
+    REQUIRE_MESSAGE(acceptedModeTwo.second->preset,
+                    acceptedModeTwo.second->errorMessage (*acceptedModeTwo.first));
+    auto modernBytes = *graphDocument()->bytes();
+    const auto start = modernBytes.find ("  <KEYTRACKING1");
+    const auto close = modernBytes.find ("  </KEYTRACKING1>", start);
+    REQUIRE(start != std::string::npos);
+    REQUIRE(close != std::string::npos);
+    modernBytes.replace (
+        start, close + std::string_view {"  </KEYTRACKING1>"}.size() - start,
+        "  <KEYTRACKING1 mode=\"1\">\n"
+        "    <NODE pitch=\"0\" amount=\"1\"/>\n"
+        "    <NODE pitch=\"0.5\" amount=\"1.00000001\"/>\n"
+        "    <NODE pitch=\"1\" amount=\"1\"/>\n"
+        "  </KEYTRACKING1>");
+    modernBytes.insert (
+        modernBytes.find ("</MODMATRIX>"),
+        connection ("Keytracking 1:0", "Source 1:0"));
+    const auto modern = preset::parse (std::move (modernBytes));
+    REQUIRE(modern.valid());
+    const auto modernCompiled =
+        compileRuntimePreset (*modern.document, GeneratedAssets {});
+    REQUIRE_MESSAGE(modernCompiled.preset,
+                    modernCompiled.errorMessage (*modern.document));
+}
+
 TEST_CASE("Equator2 Filter 1 Comb keeps the dry input and moves the echo to the fixed delay")
 {
     const GeneratedAssets assets;

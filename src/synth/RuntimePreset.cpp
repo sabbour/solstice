@@ -24,6 +24,8 @@ constexpr std::array<double, 17> multiModSyncBeats {
     1.0 / 128.0, 1.0 / 96.0, 1.0 / 64.0, 1.0 / 48.0, 1.0 / 32.0,
     1.0 / 24.0, 1.0 / 16.0, 1.0 / 12.0, 1.0 / 8.0, 1.0 / 6.0,
     1.0 / 4.0, 1.0 / 3.0, 1.0 / 2.0, 2.0 / 3.0, 1.0, 1.5, 2.0};
+constexpr double legacyModeOneKeytrackingMaximum =
+    1.0064934492111206055;
 
 using Parameters = std::unordered_map<std::string, std::string>;
 
@@ -1459,7 +1461,7 @@ void compileMpeCurves (
 
 bool compileKeytrackingLane (
     const preset::PresetDocument& document, const std::size_t instance,
-    RuntimeKeytracking& runtime)
+    RuntimeKeytracking& runtime, const bool allowAboveUnity)
 {
     const auto curve = std::find_if (
         document.keytrackingCurves().begin(), document.keytrackingCurves().end(),
@@ -1491,6 +1493,18 @@ bool compileKeytrackingLane (
         runtime = {KeytrackingMode::Add, compiled.curve};
         return compiled.valid();
     }
+    const bool legacyModeOne =
+        preset::isEquator1Version (document.version().value)
+        && *mode == 1.0;
+    const bool aboveUnity = legacyModeOne && std::any_of (
+        curve->points.begin(), curve->points.end(),
+        [] (const preset::KeytrackingPoint& point)
+    {
+        const auto amount = parsedNumber (point.amount.value);
+        return amount && *amount > 1.0;
+    });
+    if (aboveUnity && ! allowAboveUnity)
+        return false;
     if (curve->points.size() < 2 || curve->points.size() > maxRouteCurvePoints)
         return false;
     const bool descending = [&]
@@ -1505,13 +1519,16 @@ bool compileKeytrackingLane (
             descending ? curve->points.size() - index - 1U : index];
         const auto x = parsedNumber (point.pitch.value);
         const auto y = parsedNumber (point.amount.value);
-        if (! x || ! y)
+        if (! x || ! y
+            || (aboveUnity && *y > legacyModeOneKeytrackingMaximum))
             return false;
         points[index] = {
             static_cast<float> (*x), static_cast<float> (*y), 0.0F};
     }
     const auto compiled = compileModulationCurve (
-        points.data(), curve->points.size());
+        points.data(), curve->points.size(), 0.0F,
+        aboveUnity
+            ? static_cast<float> (legacyModeOneKeytrackingMaximum) : 1.0F);
     if (! compiled.valid())
         return false;
     runtime = {
@@ -3524,23 +3541,64 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                     RuntimePresetError::DuplicateRoute, 0, {}, 0, route + 1});
             continue;
         }
+        const preset::KeytrackingCurve* keytrackingCurve = nullptr;
+        if (legacy && source == RuntimeModulationSource::Keytracking)
+        {
+            const auto found = std::find_if (
+                document.keytrackingCurves().begin(),
+                document.keytrackingCurves().end(),
+                [sourceTarget] (const preset::KeytrackingCurve& curve)
+            {
+                return curve.curve == sourceTarget + 1;
+            });
+            if (found != document.keytrackingCurves().end())
+                keytrackingCurve = &*found;
+        }
+        const bool aboveUnityKeytracking =
+            keytrackingCurve != nullptr
+            && parsedNumber (keytrackingCurve->mode.value)
+                == std::optional<double> {1.0}
+            && std::any_of (
+                keytrackingCurve->points.begin(),
+                keytrackingCurve->points.end(),
+                [] (const preset::KeytrackingPoint& point)
+        {
+            const auto amount = parsedNumber (point.amount.value);
+            return amount && *amount > 1.0;
+        });
+        const auto mapping = connection.mapping
+            ? preset::parseStoredNumber (connection.mapping->value)
+            : std::optional<double> {0.0};
+        const bool extendedKeytrackingRoute =
+            aboveUnityKeytracking
+            && destination == RuntimeModulationDestination::SourceLevel
+            && target < 3
+            && connection.nodes.empty()
+            && mapping && *mapping == 0.0;
+        if (aboveUnityKeytracking && ! extendedKeytrackingRoute)
+        {
+            result.diagnostics.push_back ({
+                RuntimePresetError::UnsupportedRoute, 0, {}, 0, route + 1});
+            continue;
+        }
         auto curve = compileStoredCurve (connection.nodes, 0.0F, 1.0F);
         if (legacy && connection.nodes.empty())
         {
-            const auto mapping = connection.mapping
-                ? preset::parseStoredNumber (connection.mapping->value)
-                : std::optional<double> {0.0};
             if (! mapping || *mapping < -1.0 || *mapping > 1.0)
             {
                 curve = {{}, ModulationCurveError::UnsupportedCoefficient};
             }
             else
             {
+                const float maximum = extendedKeytrackingRoute
+                    ? static_cast<float> (
+                        legacyModeOneKeytrackingMaximum)
+                    : 1.0F;
                 const std::array<ModulationCurveInput, 2> points {{
                     {0.0F, 0.0F, static_cast<float> (*mapping)},
-                    {1.0F, 1.0F, 0.0F}}};
+                    {maximum, maximum, 0.0F}}};
                 curve = compileModulationCurve (
-                    points.data(), points.size(), 0.0F, 1.0F);
+                    points.data(), points.size(), 0.0F, maximum);
             }
         }
         if (! weight || ! curve.valid()
@@ -3645,7 +3703,8 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             if (! keytrackingCompiled[sourceTarget])
                 keytrackingCompiled[sourceTarget] = compileKeytrackingLane (
                     document, sourceTarget,
-                    runtime.noteSources->keytracking[sourceTarget]);
+                    runtime.noteSources->keytracking[sourceTarget],
+                    extendedKeytrackingRoute);
             if (! keytrackingCompiled[sourceTarget])
             {
                 result.diagnostics.push_back ({
