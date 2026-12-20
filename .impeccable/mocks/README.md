@@ -413,13 +413,13 @@ The image puts the PRISM panel of three gallery renders side by side. Each note 
 
 ![PRISM panel: match of the selected stem](43-prism-match.png)
 
-- **Goal:** Show the score of the editor preset, the best score, and the control that the candidate changes, and make clear that the editor preset did not change.
+- **Goal:** Show the score of the editor preset, the best score, and each control that the candidate changes, and make clear that the editor preset did not change.
 - **Issue:** #68
 - **Spec:** [PRISM.md](../../docs/specs/PRISM.md#delivery)
-- **Regions:** NOTES of Other, MATCH with the score line, the change line, and the caption, RECENT SOURCES
-- **States:** better Filter 1 Cutoff found, no better value, Filter 1 off in the preset, preset changed during or after the match
+- **Regions:** NOTES of Other, MATCH with the score line, one or two change lines, and the caption, RECENT SOURCES
+- **States:** better Filter 1 Cutoff found, better Filter 1 Cutoff and Amp Envelope Release found, no better value, Filter 1 off in the preset, preset changed during or after the match
 
-The image puts the PRISM panel of four gallery renders side by side. The score line reads like "Score 48 → 96" and the change line like "Filter 1 Cutoff 105 Hz → 1.5 kHz". Differences from mocks 32 and 33: one control, no stage row or progress bar, no A/B or audition actions, no **Changes** list with reasons, and no **Stop**, **Save As**, or **Discard**. The candidate stays out of the editor.
+The image puts the PRISM panel of five gallery renders side by side. The score line reads like "Score 48 → 96" and the change line like "Filter 1 Cutoff 105 Hz → 1.5 kHz". The second render shows a candidate that changes two controls. Its second change line uses the same style below the first, for example "Amp Envelope Release 8 ms → 0.39 s". Differences from mocks 32 and 33: at most two controls, no stage row or progress bar, no A/B or audition actions, no **Changes** list with reasons, and no **Stop**, **Save As**, or **Discard**. The candidate stays out of the editor.
 
 <a id="prism-save-candidate"></a>
 ## PRISM panel: save the candidate

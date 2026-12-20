@@ -167,12 +167,21 @@ struct PrismFieldMatchRequest {
     std::string fieldId;
 };
 
+/** One control that the candidate changes, with raw start and end values. */
+struct PrismFieldChange {
+    std::string fieldId;
+    double startValue = 0.0;
+    double value = 0.0;
+};
+
 /**
  * The result of one bounded match. Only an Improved result owns a
  * candidate document. before is the score of the starting document. after is
- * the best score. fieldId identifies the one control reported by the result.
- * startValue and value are raw field values. renders counts the offline
- * renders, including the render of the starting document.
+ * the best score. fieldId, startValue, and value give the first change, or
+ * the first searched field without a change. changes lists every control that
+ * the candidate changes, in display order: one or two entries for an Improved
+ * result, and none otherwise. The values are raw field values. renders counts
+ * the offline renders, including the render of the starting document.
  */
 struct PrismFieldMatchResult {
     PrismFieldMatchStatus status = PrismFieldMatchStatus::InvalidInput;
@@ -180,6 +189,7 @@ struct PrismFieldMatchResult {
     std::string fieldId;
     double startValue = 0.0;
     double value = 0.0;
+    std::vector<PrismFieldChange> changes;
     PrismAudioScore before;
     PrismAudioScore after;
     std::size_t renders = 0;
@@ -188,12 +198,31 @@ struct PrismFieldMatchResult {
     PrismRenderRequest render;
 };
 
-/** The most candidate renders of one match, after the starting render. */
+/** The most candidate renders of one field search, after the starting render. */
 inline constexpr std::size_t prismMaximumCandidateRenders = 8;
+
+/** The release field that the default match searches after Filter 1 Cutoff. */
+inline constexpr const char* prismReleaseFieldId = "Amp Envelope Release";
+
+/** The shortest clip after the last note-off that gives evidence for R: 100 ms. */
+inline constexpr std::size_t prismMinimumReleaseTailFrames = 4800;
+
+/**
+ * The most candidate renders of a Cut and R match: Cut, then R, then Cut
+ * again, after the starting render.
+ */
+inline constexpr std::size_t prismMaximumCutReleaseCandidateRenders =
+    3 * prismMaximumCandidateRenders;
 
 /**
  * Renders the starting document once. The default request then searches active
- * Filter 1 Cutoff and one active Source Level. The Source Level trial is
+ * Filter 1 Cutoff and one active Source Level. If Filter 1 is active, Amp
+ * Envelope Release is editable, and the reference continues for at least
+ * prismMinimumReleaseTailFrames after the last note, the default request
+ * searches Cutoff and Release in its place, with no Source Level. It searches
+ * Cutoff, then Release from the best Cutoff, and then Cutoff again only if
+ * Release improved, with prismMaximumCandidateRenders for each search. The
+ * candidate keeps both edits. Otherwise the Source Level trial is
  * optional. A missing, invalid, or uneditable Source Level does not stop the
  * requested field. It skips inactive fields and keeps the one field with the
  * lowest strict improvement. It shares prismMaximumCandidateRenders across the

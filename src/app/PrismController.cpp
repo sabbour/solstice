@@ -874,6 +874,16 @@ void PrismController::showMatch(const PrismStartingPreset& start)
     match.before = fromUtf8(ui::formatDisplayValue(*start.document, *spec, match_.startValue));
     const auto& after = match_.candidateDocument != nullptr ? *match_.candidateDocument : *start.document;
     match.after = fromUtf8(ui::formatDisplayValue(after, *spec, match_.value));
+    if (match_.changes.size() > 1)
+    {
+        const auto& second = match_.changes[1];
+        if (const auto* secondSpec = ui::findControl(second.fieldId))
+        {
+            match.secondControl = fromUtf8(std::string(secondSpec->schemaId));
+            match.secondBefore = fromUtf8(ui::formatDisplayValue(*start.document, *secondSpec, second.startValue));
+            match.secondAfter = fromUtf8(ui::formatDisplayValue(after, *secondSpec, second.value));
+        }
+    }
     match.canSave = saver_ && match_.candidateDocument != nullptr;
     match.canPlay = audition_.ready() && match_.candidateDocument != nullptr && referenceAudio_ != nullptr
         && candidateAudio_ != nullptr;

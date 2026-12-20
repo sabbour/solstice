@@ -434,6 +434,7 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
     addChildComponent(noNotes_);
     addChildComponent(matchScore_);
     addChildComponent(matchChange_);
+    addChildComponent(matchSecondChange_);
     addChildComponent(matchCaption_);
     matchCaption_.setMaximumLines(2);
     saveCandidate_.setTitle("Save the candidate as a new preset");
@@ -686,11 +687,14 @@ void PrismPanel::updateMatch(bool shown, bool busy)
 
     juce::String score;
     juce::String change;
+    juce::String secondChange;
     juce::String caption;
     if (shown && match.state == PrismMatchState::Improved)
     {
         score = "Score " + juce::String(match.beforeScore) + " " + arrow + " " + juce::String(match.afterScore);
         change = match.control + " " + match.before + " " + arrow + " " + match.after;
+        if (match.secondControl.isNotEmpty())
+            secondChange = match.secondControl + " " + match.secondBefore + " " + arrow + " " + match.secondAfter;
         caption = match.savedName.isNotEmpty() ? "Saved to My presets as " + match.savedName + ". " + kept
                                                : "This is a candidate. " + kept;
         if (match.playError.isNotEmpty())
@@ -725,6 +729,8 @@ void PrismPanel::updateMatch(bool shown, bool busy)
     matchScore_.setVisible(score.isNotEmpty());
     matchChange_.setText(change);
     matchChange_.setVisible(change.isNotEmpty());
+    matchSecondChange_.setText(secondChange);
+    matchSecondChange_.setVisible(secondChange.isNotEmpty());
     matchCaption_.setText(caption);
     matchCaption_.setVisible(caption.isNotEmpty());
     saveCandidate_.setVisible(shown && match.state == PrismMatchState::Improved && match.canSave);
@@ -931,6 +937,8 @@ void PrismPanel::resized()
         }
         if (matchChange_.isVisible())
             matchChange_.setBounds(area.removeFromTop(tokens::type::detail.lineHeight));
+        if (matchSecondChange_.isVisible())
+            matchSecondChange_.setBounds(area.removeFromTop(tokens::type::detail.lineHeight));
         if (playReference_.isVisible())
         {
             area.removeFromTop(tokens::space::xs);
