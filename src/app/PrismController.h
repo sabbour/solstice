@@ -91,9 +91,10 @@ using PrismCandidateSaver = std::function<void(CandidateSaveAs)>;
  * When the selected stem has notes, the controller starts one bounded match
  * of runPrismFieldMatch on a heavy worker. The match reads the stem and a
  * snapshot of the editor preset. It searches active Filter 1 Cutoff and one
- * active Source Level, and it shares one candidate render budget. It does not
+ * active Source Level, or Filter 1 Cutoff and Amp Envelope Release when the
+ * clip has a tail, with the bounds of runPrismFieldMatch. It does not
  * change the editor preset, the stem, or the source. The panel shows the
- * scores and the exact changed control of the best strict improvement. An edit
+ * scores and each control that the one candidate changes, at most two. An edit
  * of the editor preset during the match, or while the panel shows its result,
  * makes the result stale, so the panel drops it. The timer keeps running while
  * a result shows, to check the preset generation. If the compiled preset cannot

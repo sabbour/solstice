@@ -629,6 +629,14 @@ TEST_CASE("The PRISM clip and stem states match the committed snapshots on the f
     playing.match.playing = ui::PrismAuditionState::Candidate;
     playing.match.loop = true;
 
+    // A candidate that changes Filter 1 Cutoff and Amp Envelope Release shows one line for each control.
+    auto release = audition;
+    release.match.afterScore = 100;
+    release.match.after = "1.1 kHz";
+    release.match.secondControl = "Amp Envelope Release";
+    release.match.secondBefore = "8 ms";
+    release.match.secondAfter = "0.39 s";
+
     auto unchanged = notes;
     unchanged.match = { ui::PrismMatchState::NoImprovement, 48, 48, "Filter 1 Cutoff", "1.0 kHz", "1.0 kHz" };
 
@@ -638,7 +646,7 @@ TEST_CASE("The PRISM clip and stem states match the committed snapshots on the f
     auto filterOff = notes;
     filterOff.match = { ui::PrismMatchState::FieldOff, 0, 0, "Filter 1 Cutoff", "1.0 kHz", "1.0 kHz", "Filter 1" };
 
-    const std::array<std::pair<const char*, const ui::PrismPanelModel*>, 13> states { {
+    const std::array<std::pair<const char*, const ui::PrismPanelModel*>, 14> states { {
         { "prism-clip-separating", &separating },
         { "prism-clip-stems", &stems },
         { "prism-notes", &notes },
@@ -652,6 +660,7 @@ TEST_CASE("The PRISM clip and stem states match the committed snapshots on the f
         { "prism-match-saved", &saved },
         { "prism-match-audition", &audition },
         { "prism-match-playing", &playing },
+        { "prism-match-release", &release },
     } };
     for (const auto& [name, model] : states)
     {

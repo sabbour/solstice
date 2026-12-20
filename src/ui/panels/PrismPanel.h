@@ -170,7 +170,9 @@ enum class PrismAuditionState
  * 100. control is the Equator2 control name, and before and after are its
  * display values, for example "1.0 kHz". owner names the part that must be on
  * for the control to change the sound, for example "Filter 1". The candidate
- * is not in the editor. canSave shows Save As with an Improved result.
+ * is not in the editor. secondControl, secondBefore, and secondAfter give a
+ * second control that the same candidate changes, or secondControl is empty.
+ * canSave shows Save As with an Improved result.
  * savedName is the name of the last saved copy in My presets, or empty.
  * canPlay shows Play Reference, Play Candidate, Stop, and Loop with an
  * Improved result. loop is true when playback repeats the clip. playing
@@ -187,6 +189,9 @@ struct PrismMatchModel
     juce::String before;
     juce::String after;
     juce::String owner;
+    juce::String secondControl;
+    juce::String secondBefore;
+    juce::String secondAfter;
     bool canSave { false };
     juce::String savedName;
     bool canPlay { false };
@@ -377,6 +382,7 @@ public:
     TextLine& matchScoreLine() noexcept { return matchScore_; }
     /** Returns the changed-control line of the match. It shows with a match result. The panel owns it. */
     TextLine& matchChangeLine() noexcept { return matchChange_; }
+    TextLine& matchSecondChangeLine() noexcept { return matchSecondChange_; }
     /** Returns the caption of the match. It shows with each match state except None. The panel owns it. */
     TextLine& matchCaption() noexcept { return matchCaption_; }
     /** Returns Save As of the match. It shows with an Improved result that can be saved. The panel owns it. */
@@ -435,6 +441,7 @@ private:
     MessageBanner noNotes_;
     TextLine matchScore_ { tokens::type::itemTitle };
     TextLine matchChange_ { tokens::type::detail };
+    TextLine matchSecondChange_ { tokens::type::detail };
     TextLine matchCaption_ { tokens::type::caption };
     ActionButton saveCandidate_ { "Save As", ActionButton::Variant::Secondary };
     ActionButton playReference_ { "Play Reference", ActionButton::Variant::Secondary };

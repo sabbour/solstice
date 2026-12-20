@@ -2,6 +2,8 @@
 #include "Preset.h"
 #include "RuntimePreset.h"
 #include "Win.h"
+#include "schema/ControlCatalog.h"
+#include "schema/ControlValue.h"
 
 #include <doctest/doctest.h>
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -887,6 +889,16 @@ std::shared_ptr<const preset::PresetDocument> filterPreset(double cutoff)
     return document;
 }
 
+std::shared_ptr<const preset::PresetDocument> releasePreset(double cutoff, double release)
+{
+    auto document = filterPreset(cutoff);
+    const auto planned = preset::planParamValue(*document, "Amp Envelope Release", std::to_string(release));
+    REQUIRE(planned.valid());
+    const auto applied = preset::apply(*document, planned.plan);
+    REQUIRE(applied.valid());
+    return applied.document;
+}
+
 std::shared_ptr<const preset::PresetDocument> levelPreset(double level)
 {
     auto document = initPreset();
@@ -987,13 +999,16 @@ struct MatchFlow
     std::atomic<std::size_t> analyses { 0 };
     std::atomic<bool> hold { false };
     std::atomic<bool> editDuringRender { false };
+    std::mutex renderedMutex;
+    std::string lastRendered;
 
     MatchFlow() : MatchFlow(filterPreset(0.25), filterPreset(0.62)) {}
 
     MatchFlow(
         std::shared_ptr<const preset::PresetDocument> starting,
-        const std::shared_ptr<const preset::PresetDocument>& target)
-        : live(std::move(starting)), liveBytes(*live->bytes())
+        const std::shared_ptr<const preset::PresetDocument>& target,
+        std::vector<app::PrismNote> clipNotes = { { 0.10, 0.80, 60, 261.6256, 0.95F } })
+        : notes(std::move(clipNotes)), live(std::move(starting)), liveBytes(*live->bytes())
     {
         const auto reference = app::renderPrismNotes(
             *target, {notes, 0, 48000, frames}, {});
@@ -1045,6 +1060,10 @@ struct MatchFlow
             // The user edits the editor preset while the first render runs.
             if (editDuringRender.exchange(false))
                 ++generation;
+            {
+                const std::scoped_lock lock(renderedMutex);
+                lastRendered = *document.bytes();
+            }
             return app::renderPrismNotes(document, request, cancelled);
         };
     }
@@ -1056,6 +1075,15 @@ struct LevelMatchFlow : MatchFlow
         : MatchFlow(
               withoutCutoff(levelPreset(0.25)),
               withoutCutoff(levelPreset(0.62))) {}
+};
+
+// The stems hold a note with Filter 1 Cutoff at 0.60 and Amp Envelope Release at 0.11. The editor preset starts at
+// 0.25 and 0.01. The clip has 0.75 s after the note, so the match searches Cut and R.
+struct ReleaseMatchFlow : MatchFlow
+{
+    ReleaseMatchFlow()
+        : MatchFlow(releasePreset(0.25, 0.01), releasePreset(0.60, 0.11),
+                    { { 0.10, 0.45, 60, 261.6256, 0.95F } }) {}
 };
 
 struct MissingLevelMatchFlow : MatchFlow
@@ -1104,7 +1132,9 @@ TEST_CASE("PRISM matches the notes of a selected stem and keeps the editor prese
                                        << model.match.afterScore << " in " << result.renders << " renders, "
                                        << model.match.before.toStdString() << " to " << model.match.after.toStdString());
     CHECK(flow.renders.load() == result.renders);
-    CHECK(result.renders == app::prismMaximumCandidateRenders + 1);
+    CHECK(result.renders <= app::prismMaximumCutReleaseCandidateRenders + 1);
+    CHECK(result.changes.size() == 1);
+    CHECK_FALSE(prism.panel().matchSecondChangeLine().isVisible());
     CHECK(result.after.loss < result.before.loss);
     CHECK(model.match.afterScore > model.match.beforeScore);
     CHECK(std::abs(result.value - 0.62) < std::abs(0.25 - 0.62));
@@ -1398,6 +1428,89 @@ TEST_CASE("PRISM plays the reference and the candidate only on request and stops
     CHECK(model.match.playing == ui::PrismAuditionState::None);
     CHECK(*flow.live->bytes() == flow.liveBytes);
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+}
+
+TEST_CASE("PRISM shows a Cut and R candidate and binds A/B and Save As to that document")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, MatchFlow::frames);
+    ReleaseMatchFlow flow;
+    std::vector<app::CandidateSaveAs> requests;
+    std::vector<std::vector<float>> plays;
+    solstice::host::LivePreviewStatus status;
+    app::PrismAuditionOutput output;
+    output.play = [&](const app::PrismRenderAudio& audio, std::size_t start, bool) {
+        plays.push_back(audio.samples);
+        status = { true, start };
+        return std::string();
+    };
+    output.stop = [&] { status = {}; };
+    output.status = [&] { return status; };
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
+                               flow.presetSource(), flow.renderer(),
+                               [&requests](app::CandidateSaveAs request) { requests.push_back(std::move(request)); },
+                               output);
+    importSource(prism, source);
+    prism.act({ ui::PrismActionKind::MarkClip, "0-57600" });
+    const auto& model = prism.panel().model();
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    waitForMatch(prism);
+    INFO(model.error);
+    REQUIRE(model.match.state == ui::PrismMatchState::Improved);
+    const auto& result = prism.matchResult();
+    REQUIRE(result.changes.size() == 2);
+    const auto candidate = result.candidateDocument;
+    REQUIRE(candidate != nullptr);
+    CHECK(presetValue(*candidate, "Filter 1 Cutoff") != presetValue(*flow.live, "Filter 1 Cutoff"));
+    CHECK(presetValue(*candidate, "Amp Envelope Release") != presetValue(*flow.live, "Amp Envelope Release"));
+
+    // MATCH shows both changes of the one candidate with the editor formatter.
+    const auto* cutSpec = ui::findControl("Filter 1 Cutoff");
+    const auto* releaseSpec = ui::findControl("Amp Envelope Release");
+    REQUIRE(cutSpec != nullptr);
+    REQUIRE(releaseSpec != nullptr);
+    const auto display = [](const preset::PresetDocument& document, const ui::ControlSpec& spec, double raw) {
+        return juce::String(juce::CharPointer_UTF8(ui::formatDisplayValue(document, spec, raw).c_str()));
+    };
+    const juce::String arrow { juce::CharPointer_UTF8("\xe2\x86\x92") };
+    CHECK(prism.panel().matchChangeLine().getText()
+          == "Filter 1 Cutoff " + display(*flow.live, *cutSpec, result.changes[0].startValue) + " " + arrow + " "
+              + display(*candidate, *cutSpec, result.changes[0].value));
+    MESSAGE(prism.panel().matchChangeLine().getText() << " | " << prism.panel().matchSecondChangeLine().getText());
+    CHECK(prism.panel().matchSecondChangeLine().isVisible());
+    CHECK(prism.panel().matchSecondChangeLine().getText()
+          == "Amp Envelope Release " + display(*flow.live, *releaseSpec, result.changes[1].startValue) + " " + arrow
+              + " " + display(*candidate, *releaseSpec, result.changes[1].value));
+
+    // The A/B render after the search is of the same candidate.
+    CHECK(flow.renders.load() == result.renders + 1);
+    {
+        const std::scoped_lock lock(flow.renderedMutex);
+        CHECK(flow.lastRendered == *candidate->bytes());
+    }
+    prism.act({ ui::PrismActionKind::PlayCandidate, {} });
+    CHECK(plays.size() == 1);
+
+    // Save As sends the same document with both edits. The editor preset keeps its bytes.
+    prism.act({ ui::PrismActionKind::SaveCandidate, {} });
+    REQUIRE(requests.size() == 1);
+    CHECK(requests[0].document == candidate);
+    CHECK(requests[0].current());
+    CHECK(*flow.live->bytes() == flow.liveBytes);
+    CHECK(flow.generation.load() == 1);
+
+    // A stale result hides both change lines.
+    ++flow.generation;
+    prism.drain();
+    CHECK(model.match.state == ui::PrismMatchState::Stale);
+    CHECK_FALSE(prism.panel().matchChangeLine().isVisible());
+    CHECK_FALSE(prism.panel().matchSecondChangeLine().isVisible());
+    CHECK_FALSE(requests[0].current());
 }
 
 TEST_CASE("PRISM stops and retries an active Source Level match and saves that exact control")
