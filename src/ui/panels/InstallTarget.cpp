@@ -13,7 +13,6 @@ namespace
 constexpr int treeRowHeight { tokens::type::detail.lineHeight + tokens::space::xs };
 constexpr int treeIndent { tokens::space::lg };
 constexpr int groupTitleHeight { tokens::type::sectionTitle.lineHeight + tokens::space::sm };
-constexpr int roliStepLines { 3 };
 constexpr int progressRowHeight { tokens::type::itemTitle.lineHeight + tokens::space::xs + tokens::type::detail.lineHeight };
 
 int treeHeight(std::size_t nodes)
@@ -246,9 +245,6 @@ InstallTarget::InstallTarget()
     roliSetup_.onClick = [this] { openRoliSetup(); };
     openRoliFolder_.onClick = [this] { openRoliFolder(); };
     roliPath_.setAccessibleName("ROLI folder");
-    roliSteps_.setMaximumLines(roliStepLines);
-    roliSteps_.setText("To restore a ROLI backup, copy the contents of the extracted backup into this folder. "
-                       "Keep the Equator2 and Soundpacks folders.");
 
     addAndMakeVisible(destination_);
     addAndMakeVisible(policy_);
@@ -256,7 +252,6 @@ InstallTarget::InstallTarget()
     addAndMakeVisible(install_);
     addAndMakeVisible(roliSetup_);
     addAndMakeVisible(roliPath_);
-    addAndMakeVisible(roliSteps_);
     addAndMakeVisible(openRoliFolder_);
     setModel({});
 }
@@ -446,7 +441,7 @@ int InstallTarget::preferredHeight() const
                             + tokens::space::lg + progressHeight()
                             + tokens::size::controlHeight + tokens::space::xs + tokens::type::detail.lineHeight
                             + badgeHeight() + tokens::space::lg + groupTitleHeight + tokens::type::detail.lineHeight
-                            + tokens::space::xs + tokens::type::detail.lineHeight * roliStepLines + tokens::space::sm
+                            + tokens::space::sm
                             + tokens::size::controlHeight);
 }
 
@@ -539,8 +534,6 @@ void InstallTarget::resized()
     content.removeFromTop(tokens::space::lg);
     roliTitle_ = content.removeFromTop(groupTitleHeight);
     roliPath_.setBounds(content.removeFromTop(tokens::type::detail.lineHeight));
-    content.removeFromTop(tokens::space::xs);
-    roliSteps_.setBounds(content.removeFromTop(tokens::type::detail.lineHeight * roliStepLines));
     content.removeFromTop(tokens::space::sm);
     // Both ROLI actions share one row, so the wide page keeps Install Selected and PRESETS with no scroll.
     auto actions = content.removeFromTop(tokens::size::controlHeight);
