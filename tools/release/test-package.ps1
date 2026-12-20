@@ -89,6 +89,12 @@ $installerRequirements = @(
     'Name: "installvst3"'
     'DestDir: "{commoncf64}\VST3\Solstice.vst3"'
     'Tasks: installvst3; Check: IsAdminInstallMode'
+    'Source: "{#StageDir}\onnxruntime.dll"; DestDir: "{app}"'
+    'Source: "{#StageDir}\msvcp140.dll"; DestDir: "{app}"'
+    'Source: "{#StageDir}\msvcp140_1.dll"; DestDir: "{app}"'
+    'Source: "{#StageDir}\vcruntime140.dll"; DestDir: "{app}"'
+    'Source: "{#StageDir}\vcruntime140_1.dll"; DestDir: "{app}"'
+    'Source: "{#StageDir}\prism\separation-model.json"; DestDir: "{app}\prism"'
 )
 foreach ($requirement in $installerRequirements) {
     if (-not $installerScript.Contains($requirement)) {
