@@ -194,7 +194,9 @@ inline constexpr int prismHighestNote = 127;
  * and a root note, Root, +3rd, +5th, and +Oct show, and a note above
  * prismHighestNote is unavailable. playing tells which audio plays.
  * playingOffset gives the semitones of the note while playing is Note.
- * playError has the reason that the last play failed, or is empty. A value type. Any thread can copy it. Copy can throw
+ * playError has the reason that the last play failed, or is empty. pair is true when the result comes from Match both
+ * clips. Then clipBefore and clipAfter give the score of each clip, worseClip gives the index of the clip that the best
+ * candidate makes worse, or -1, and A/B plays the selected clip. A value type. Any thread can copy it. Copy can throw
  * an allocation exception.
  */
 struct PrismMatchModel
@@ -218,6 +220,10 @@ struct PrismMatchModel
     int rootNote { -1 };
     int playingOffset { 0 };
     juce::String playError;
+    bool pair { false };
+    std::array<int, 2> clipBefore { 0, 0 };
+    std::array<int, 2> clipAfter { 0, 0 };
+    int worseClip { -1 };
 };
 
 /**
@@ -242,7 +248,8 @@ enum class PrismStemChoiceState { None, Measured, Estimate };
  * has the ID of the selected stem. stemChoice tells how PRISM chose that
  * stem, and the stem caption shows it. notesState and notes give the note result
  * of the selected stem. match gives the bounded match of those notes. The
- * stems, notes, and match always belong to the selected clip. A value type.
+ * stems and notes always belong to the selected clip. match belongs to the selected clip, or to both clips when
+ * match.pair is true. canMatchBoth shows Match both clips. A value type.
  * Any thread can make and copy it. Copy can throw an allocation exception.
  */
 struct PrismPanelModel
@@ -268,6 +275,7 @@ struct PrismPanelModel
     PrismNotesState notesState { PrismNotesState::None };
     std::vector<PrismNoteRow> notes;
     PrismMatchModel match;
+    bool canMatchBoth { false };
     std::vector<PrismSourceRow> recent;
     PrismYouTubeModel youtube;
 };
@@ -289,6 +297,7 @@ enum class PrismActionKind
     MarkClip,         // a clip commit on the waveform for the selected clip. value is "start-end" in source frames.
     SelectClip,       // a clip chip. value has the clip index, for example "1".
     AddClip,          // Add clip. It adds a second clip slot and selects it.
+    MatchBothClips,   // Match both clips. It matches one candidate to both clips.
     SelectStem,       // a stem chip. value has the stem ID.
     SaveCandidate,    // Save As in MATCH
     OpenCandidate,    // Open Candidate in MATCH
@@ -342,7 +351,9 @@ struct PrismAction
  * waveform shows the other marked clips with an outline and no edge
  * indicators. Drags and keys change only the selected clip. With more than
  * one slot, the clip caption starts with the number of the selected clip.
- * The chips and Add clip send no action while a job runs.
+ * With canMatchBoth, Match both clips shows beside the chips and sends MatchBothClips. With match.pair, MATCH shows
+ * the score of each clip below the score line. The chips, Add clip, and Match both clips send no action while a job
+ * runs.
  *
  * The panel shows the model that the app sends and does not change it. It
  * does no file work and calls no service. A file drop over the panel sends
@@ -409,6 +420,8 @@ public:
     Chip& clipChip(std::size_t index) noexcept { return *clipChips_[index]; }
     /** Returns Add clip. It shows with one marked clip and no second slot. The panel owns it. */
     ActionButton& addClipButton() noexcept { return addClip_; }
+    /** Returns Match both clips. It shows with canMatchBoth. The panel owns it. */
+    ActionButton& matchBothButton() noexcept { return matchBoth_; }
     /** Returns the note line at an index below maximumNoteRows. It shows only with notes. The panel owns it. */
     TextLine& noteLine(std::size_t index) noexcept { return *notes_[index]; }
     /** Returns the caption of the notes. It shows with notes and after a stopped analysis. The panel owns it. */
@@ -420,6 +433,8 @@ public:
     /** Returns the changed-control line of the match. It shows with a match result. The panel owns it. */
     TextLine& matchChangeLine() noexcept { return matchChange_; }
     TextLine& matchSecondChangeLine() noexcept { return matchSecondChange_; }
+    /** Returns the line with the score of each clip. It shows with a pair result. The panel owns it. */
+    TextLine& matchClipScoresLine() noexcept { return matchClipScores_; }
     /** Returns the caption of the match. It shows with each match state except None. The panel owns it. */
     TextLine& matchCaption() noexcept { return matchCaption_; }
     /** Returns Save As of the match. It shows with an Improved result that can be saved. The panel owns it. */
@@ -483,12 +498,14 @@ private:
     std::vector<std::unique_ptr<Chip>> stems_;
     std::vector<std::unique_ptr<Chip>> clipChips_;
     ActionButton addClip_ { "Add clip", ActionButton::Variant::Secondary };
+    ActionButton matchBoth_ { "Match both clips", ActionButton::Variant::Secondary };
     std::vector<std::unique_ptr<TextLine>> notes_;
     TextLine notesCaption_ { tokens::type::caption };
     MessageBanner noNotes_;
     TextLine matchScore_ { tokens::type::itemTitle };
     TextLine matchChange_ { tokens::type::detail };
     TextLine matchSecondChange_ { tokens::type::detail };
+    TextLine matchClipScores_ { tokens::type::detail };
     TextLine matchCaption_ { tokens::type::caption };
     ActionButton saveCandidate_ { "Save As", ActionButton::Variant::Secondary };
     ActionButton openCandidate_ { "Open Candidate", ActionButton::Variant::Secondary };

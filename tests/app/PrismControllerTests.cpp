@@ -2103,8 +2103,17 @@ struct TwoClipFlow : MatchFlow
     std::atomic<bool> holdSeparation { false };
 
     TwoClipFlow()
+        : TwoClipFlow(filterPreset(0.25), filterPreset(0.62), { { 0.10, 0.80, 60, 261.6256, 0.95F } },
+                      { { 0.10, 0.80, 67, 391.9954, 0.95F } })
     {
-        const auto reference = app::renderPrismNotes(*filterPreset(0.62), { secondNotes, 0, 48000, frames }, {});
+    }
+
+    TwoClipFlow(std::shared_ptr<const preset::PresetDocument> starting,
+                const std::shared_ptr<const preset::PresetDocument>& target, std::vector<app::PrismNote> firstNotes,
+                std::vector<app::PrismNote> clipTwoNotes)
+        : MatchFlow(std::move(starting), target, std::move(firstNotes)), secondNotes(std::move(clipTwoNotes))
+    {
+        const auto reference = app::renderPrismNotes(*target, { secondNotes, 0, 48000, frames }, {});
         REQUIRE(reference.ok());
         secondStem = wavBytes(reference);
     }
@@ -2348,6 +2357,196 @@ TEST_CASE("PRISM keeps two nonadjacent clips with their own stems, notes, match,
     CHECK(model.clips.size() == 2);
     CHECK(*flow.live->bytes() == flow.liveBytes);
     CHECK(plays > 0);
+}
+
+namespace
+{
+// Two clips of one source with the notes of a known Cut and R preset. Clip 1 holds C4 and clip 2 holds G4, and each
+// clip has a tail after its note.
+struct PairFlow : TwoClipFlow
+{
+    PairFlow(std::vector<app::PrismNote> clipTwoNotes = { { 0.20, 0.50, 67, 391.9954, 0.95F } })
+        : TwoClipFlow(releasePreset(0.25, 0.01), releasePreset(0.60, 0.11), { { 0.10, 0.45, 60, 261.6256, 0.95F } },
+                      std::move(clipTwoNotes))
+    {
+    }
+};
+
+// Marks both clips and waits for the automatic match of each clip. Clip 2 stays selected.
+void markBothClips(app::PrismController& prism)
+{
+    const auto& model = prism.panel().model();
+    const auto idle = [&model] { return model.state != ui::PrismImportState::Importing; };
+    prism.act({ ui::PrismActionKind::MarkClip, "0-57600" });
+    waitFor(prism, idle);
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    waitForMatch(prism);
+    prism.act({ ui::PrismActionKind::AddClip, {} });
+    prism.act({ ui::PrismActionKind::MarkClip, "72000-129600" });
+    waitFor(prism, idle);
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    waitForMatch(prism);
+    waitFor(prism, idle);
+}
+} // namespace
+
+TEST_CASE("PRISM matches both clips with one candidate and keeps the result of each clip")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, 144000);
+    PairFlow flow;
+    solstice::host::LivePreviewStatus status;
+    std::vector<std::size_t> playedFrames;
+    app::PrismAuditionOutput output;
+    output.play = [&](const app::PrismRenderAudio& audio, std::size_t start, bool) {
+        playedFrames.push_back(audio.frames);
+        status = { true, start };
+        return std::string();
+    };
+    output.stop = [&] { status = {}; };
+    output.status = [&] { return status; };
+    std::vector<app::CandidateSaveAs> saves;
+    std::uint64_t opens = 0;
+    app::PrismCandidateEditor editor;
+    editor.open = [&opens](std::shared_ptr<const preset::PresetDocument>) { return ++opens; };
+    editor.owns = [](std::uint64_t) { return true; };
+    editor.discard = [](std::uint64_t) {};
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
+                               flow.presetSource(), flow.renderer(),
+                               [&saves](app::CandidateSaveAs request) { saves.push_back(std::move(request)); }, output,
+                               {}, editor);
+    importSource(prism, source);
+    const auto& model = prism.panel().model();
+    const auto idle = [&model] { return model.state != ui::PrismImportState::Importing; };
+    CHECK_FALSE(model.canMatchBoth);
+    markBothClips(prism);
+    INFO(model.error);
+    REQUIRE(model.selectedClip == 1);
+    REQUIRE(model.match.state == ui::PrismMatchState::Improved);
+    const auto secondCandidate = prism.matchResult().candidateDocument;
+    prism.act({ ui::PrismActionKind::SelectClip, "0" });
+    const auto firstCandidate = prism.matchResult().candidateDocument;
+    REQUIRE(firstCandidate != nullptr);
+    REQUIRE(secondCandidate != nullptr);
+    prism.act({ ui::PrismActionKind::SelectClip, "1" });
+    CHECK(model.canMatchBoth);
+    CHECK(prism.panel().matchBothButton().isVisible());
+
+    // Match both clips renders each clip separately with one candidate and shows the score of each clip.
+    const auto before = flow.renders.load();
+    prism.act({ ui::PrismActionKind::MatchBothClips, {} });
+    CHECK(model.activity == "Matching both clips");
+    CHECK_FALSE(model.canMatchBoth);
+    waitFor(prism, idle);
+    REQUIRE(model.match.state == ui::PrismMatchState::Improved);
+    CHECK(model.match.pair);
+    const auto& pair = prism.pairMatchResult();
+    REQUIRE(pair.status == app::PrismFieldMatchStatus::Improved);
+    MESSAGE("Pair score " << pair.before.score << " to " << pair.after.score << " in " << pair.renders << " renders");
+    CHECK(pair.renders <= app::prismMaximumPairRenders);
+    CHECK(flow.renders.load() - before == pair.renders + 1);
+    const auto pairCandidate = pair.candidateDocument;
+    REQUIRE(pairCandidate != nullptr);
+    CHECK(pairCandidate != firstCandidate);
+    CHECK(pairCandidate != secondCandidate);
+    CHECK(prism.matchResult().candidateDocument == pairCandidate);
+    CHECK(model.match.clipAfter[0] == static_cast<int>(pair.clipAfter[0].score));
+    CHECK(model.match.clipAfter[1] == static_cast<int>(pair.clipAfter[1].score));
+    CHECK(prism.panel().matchClipScoresLine().isVisible());
+    CHECK(prism.panel().matchClipScoresLine().getText().startsWith("Clip 1 "));
+    CHECK_FALSE(prism.panel().openCandidateButton().isVisible());
+    CHECK(model.match.rootNote == -1);
+
+    // A/B plays clip 2, which was selected at the start. The last render is the candidate with the clip 2 note.
+    {
+        const std::scoped_lock lock(flow.renderedMutex);
+        CHECK(flow.lastRendered == *pairCandidate->bytes());
+        REQUIRE(flow.lastRequest.notes.size() == 1);
+        CHECK(flow.lastRequest.notes.front().midiNote == 67);
+    }
+    REQUIRE(prism.matchResult().render.notes.size() == 1);
+    CHECK(prism.matchResult().render.notes.front().midiNote == 67);
+    prism.act({ ui::PrismActionKind::PlayCandidate, {} });
+    CHECK(model.match.playing == ui::PrismAuditionState::Candidate);
+    CHECK(playedFrames.back() == MatchFlow::frames);
+    prism.act({ ui::PrismActionKind::OpenCandidate, {} });
+    CHECK(opens == 0);
+
+    // Save As sends the exact pair candidate and checks the pair again before the write.
+    prism.act({ ui::PrismActionKind::SaveCandidate, {} });
+    REQUIRE(saves.size() == 1);
+    CHECK(saves[0].document == pairCandidate);
+    CHECK(saves[0].current());
+    saves[0].saved(directory.path() / "Lead PRISM.equatorpreset");
+    CHECK(model.match.savedName == "Lead PRISM");
+
+    // A switch shows the result of each clip again. The pair result goes away, so its Save As refuses the write.
+    prism.act({ ui::PrismActionKind::SelectClip, "0" });
+    CHECK_FALSE(model.match.pair);
+    CHECK(model.match.state == ui::PrismMatchState::Improved);
+    CHECK(prism.matchResult().candidateDocument == firstCandidate);
+    CHECK_FALSE(saves[0].current());
+    prism.act({ ui::PrismActionKind::SelectClip, "1" });
+    CHECK_FALSE(model.match.pair);
+    CHECK(prism.matchResult().candidateDocument == secondCandidate);
+    CHECK_FALSE(prism.panel().matchClipScoresLine().isVisible());
+
+    // Cancel leaves the result of each clip in place.
+    flow.hold = true;
+    prism.act({ ui::PrismActionKind::MatchBothClips, {} });
+    CHECK(model.state == ui::PrismImportState::Importing);
+    prism.act({ ui::PrismActionKind::Cancel, {} });
+    waitFor(prism, idle);
+    flow.hold = false;
+    CHECK_FALSE(model.match.pair);
+    CHECK(model.match.state == ui::PrismMatchState::Improved);
+    CHECK(prism.matchResult().candidateDocument == secondCandidate);
+    CHECK(prism.pairMatchResult().candidateDocument == nullptr);
+
+    // A preset edit during the pair match makes it stale. The late result never shows.
+    flow.editDuringRender = true;
+    prism.act({ ui::PrismActionKind::MatchBothClips, {} });
+    waitFor(prism, idle);
+    CHECK_FALSE(model.match.pair);
+    CHECK(prism.pairMatchResult().candidateDocument == nullptr);
+    CHECK(model.match.state == ui::PrismMatchState::Stale);
+    prism.act({ ui::PrismActionKind::SelectClip, "0" });
+    CHECK(model.match.state == ui::PrismMatchState::Stale);
+    CHECK(*flow.live->bytes() == flow.liveBytes);
+}
+
+TEST_CASE("PRISM matches both clips only when each clip has a tail after its last note")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, 144000);
+    // Clip 2 ends 0.05 s after its note.
+    PairFlow flow({ { 0.10, 1.15, 67, 391.9954, 0.95F } });
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
+                               flow.presetSource(), flow.renderer());
+    importSource(prism, source);
+    const auto& model = prism.panel().model();
+    markBothClips(prism);
+    const auto result = prism.matchResult().candidateDocument;
+    const auto state = model.match.state;
+    REQUIRE(model.canMatchBoth);
+    const auto renders = flow.renders.load();
+    prism.act({ ui::PrismActionKind::MatchBothClips, {} });
+    CHECK(model.state == ui::PrismImportState::Failed);
+    CHECK(model.error
+          == "Clip 2 ends less than 0.1 s after its last note. Mark each clip with at least 0.1 s after the last "
+             "note, then match both clips again.");
+    CHECK(flow.renders.load() == renders);
+    CHECK_FALSE(model.match.pair);
+    CHECK(model.match.state == state);
+    CHECK(prism.matchResult().candidateDocument == result);
 }
 
 namespace

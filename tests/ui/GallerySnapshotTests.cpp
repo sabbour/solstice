@@ -754,7 +754,8 @@ TEST_CASE("The PRISM job tray matches the committed snapshots on the full canvas
 }
 
 // Two clips of one source. Clip 2 is selected and shows its stems, notes, and an Improved match, and clip 1 shows
-// as an outline. The second state has clip 1 marked and an empty clip 2 slot that waits for a drag.
+// as an outline. The second state has clip 1 marked and an empty clip 2 slot that waits for a drag. The third state
+// shows Match both clips and one candidate for both clips with the score of each clip.
 TEST_CASE("The PRISM two-clip states match the committed snapshots on the full canvas")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
@@ -782,9 +783,22 @@ TEST_CASE("The PRISM two-clip states match the committed snapshots on the full c
     addClip.clips = { { 12 * 44100, 12 * 44100 + 79380 }, ui::PrismClipRow {} };
     addClip.selectedClip = 1;
 
-    const std::array<std::pair<const char*, const ui::PrismPanelModel*>, 2> states { {
+    auto matchBoth = twoClips;
+    matchBoth.canMatchBoth = true;
+    matchBoth.match = { ui::PrismMatchState::Improved, 47, 100, "Filter 1 Cutoff", "105 Hz", "1.1 kHz" };
+    matchBoth.match.secondControl = "Amp Envelope Release";
+    matchBoth.match.secondBefore = "8 ms";
+    matchBoth.match.secondAfter = "0.39 s";
+    matchBoth.match.canSave = true;
+    matchBoth.match.canPlay = true;
+    matchBoth.match.pair = true;
+    matchBoth.match.clipBefore = { 46, 48 };
+    matchBoth.match.clipAfter = { 100, 100 };
+
+    const std::array<std::pair<const char*, const ui::PrismPanelModel*>, 3> states { {
         { "prism-two-clips", &twoClips },
         { "prism-add-clip", &addClip },
+        { "prism-match-both", &matchBoth },
     } };
     for (const auto& [name, model] : states)
     {

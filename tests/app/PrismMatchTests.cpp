@@ -1041,3 +1041,213 @@ TEST_CASE("A PRISM note audition starts at the first note, keeps a bounded lengt
     CHECK(app::prismRootNote({}) == -1);
     CHECK(app::makePrismNoteRequest({}, 0).frames == 0);
 }
+
+namespace {
+
+// Two clean clips of one known Wavetable preset with a low-pass filter. Each
+// clip has its own note and a long tail after it.
+struct PairFixture {
+    static constexpr std::size_t frames = 96000;
+    std::shared_ptr<const preset::PresetDocument> starting =
+        proofDocument(0.25, 0.01);
+    std::shared_ptr<const preset::PresetDocument> target =
+        proofDocument(0.60, 0.11);
+    std::vector<app::PrismNote> first {{0.10, 0.45, 60, 261.6256, 0.95F}};
+    std::vector<app::PrismNote> second {{0.20, 0.50, 67, 391.9954, 0.95F}};
+
+    app::PrismPairMatchRequest request(
+        const std::shared_ptr<const preset::PresetDocument>& clipTwoTarget = {},
+        const std::size_t secondFrames = frames)
+    {
+        app::PrismPairMatchRequest pair;
+        pair.document = starting;
+        pair.clips[0].notes = first;
+        pair.clips[0].reference =
+            renderNative(*target, {first, 0, 48000, frames}, {});
+        pair.clips[1].notes = second;
+        pair.clips[1].reference = renderNative(
+            clipTwoTarget ? *clipTwoTarget : *target,
+            {second, 0, 48000, secondFrames}, {});
+        REQUIRE(pair.clips[0].reference.ok());
+        REQUIRE(pair.clips[1].reference.ok());
+        return pair;
+    }
+};
+
+} // namespace
+
+TEST_CASE("PRISM pair match recovers Cut and R from two clean clips of one known preset")
+{
+    PairFixture fixture;
+    const auto startingBytes = std::string(*fixture.starting->bytes());
+    const auto request = fixture.request();
+
+    std::size_t renders = 0;
+    std::vector<app::PrismRenderRequest> seen;
+    const auto result = app::runPrismPairMatch(
+        request,
+        [&](const preset::PresetDocument& document,
+            const app::PrismRenderRequest& render,
+            const std::function<bool()>& cancelled) {
+            ++renders;
+            seen.push_back(render);
+            return renderNative(document, render, cancelled);
+        },
+        [] { return true; });
+    REQUIRE_MESSAGE(result.status == app::PrismFieldMatchStatus::Improved,
+                    result.error);
+    REQUIRE(result.candidateDocument != nullptr);
+    const auto cut = std::stod(
+        value(*result.candidateDocument, "Filter 1 Cutoff"));
+    const auto release = std::stod(
+        value(*result.candidateDocument, "Amp Envelope Release"));
+    MESSAGE("Cut " << cutoffHz(0.25) << " Hz to " << cutoffHz(cut)
+            << " Hz (target " << cutoffHz(0.60) << "), R "
+            << releaseSeconds(0.01) * 1000.0 << " ms to "
+            << releaseSeconds(release) * 1000.0 << " ms (target "
+            << releaseSeconds(0.11) * 1000.0 << "), score "
+            << result.before.score << " to " << result.after.score
+            << ", clips " << result.clipBefore[0].score << " to "
+            << result.clipAfter[0].score << " and "
+            << result.clipBefore[1].score << " to "
+            << result.clipAfter[1].score << " in " << result.renders
+            << " renders");
+    CHECK(result.after.score == 100.0);
+    CHECK(result.clipAfter[0].score == 100.0);
+    CHECK(result.clipAfter[1].score == 100.0);
+    CHECK(std::abs(cutoffHz(cut) - cutoffHz(0.60)) / cutoffHz(0.60) <= 0.10);
+    CHECK(std::abs(releaseSeconds(release) - releaseSeconds(0.11)) <= 0.050);
+    CHECK(result.renders == renders);
+    CHECK(renders <= app::prismMaximumPairRenders);
+    CHECK(app::prismMaximumPairRenders == 58);
+
+    // Each render plays the notes of one clip at the length of that clip.
+    // The search never joins the audio or the notes of the two clips.
+    REQUIRE(renders % 2 == 0);
+    for (std::size_t index = 0; index < seen.size(); ++index) {
+        const auto& expected = index % 2 == 0 ? fixture.first : fixture.second;
+        REQUIRE(seen[index].notes.size() == 1);
+        CHECK(seen[index].notes.front().midiNote == expected.front().midiNote);
+        CHECK(seen[index].frames == PairFixture::frames);
+    }
+
+    // The candidate changes Cut and R and nothing else. The mean score
+    // weighs both clips equally, and neither clip is worse.
+    auto edits = changedFields(*fixture.starting, *result.candidateDocument);
+    std::sort(edits.begin(), edits.end());
+    CHECK(edits == std::vector<std::string> {
+        "Amp Envelope Release", "Filter 1 Cutoff"});
+    REQUIRE(result.changes.size() == 2);
+    CHECK(result.changes[0].fieldId == "Filter 1 Cutoff");
+    CHECK(result.changes[1].fieldId == "Amp Envelope Release");
+    CHECK(result.after.loss
+          == doctest::Approx(
+              (result.clipAfter[0].loss + result.clipAfter[1].loss) / 2.0));
+    for (std::size_t index = 0; index < 2; ++index) {
+        CHECK(result.clipAfter[index].loss <= result.clipBefore[index].loss);
+        const auto again = renderNative(
+            *result.candidateDocument, result.render[index], {});
+        REQUIRE(again.ok());
+        CHECK(app::scorePrismAudio(request.clips[index].reference, again).loss
+              == doctest::Approx(result.clipAfter[index].loss)
+                     .epsilon(1.0e-12));
+    }
+    CHECK(*fixture.starting->bytes() == startingBytes);
+}
+
+TEST_CASE("PRISM pair match refuses a clip without a tail and a preset with Filter 1 off before any render")
+{
+    PairFixture fixture;
+    std::size_t renders = 0;
+    const auto counted = [&](const preset::PresetDocument& document,
+                             const app::PrismRenderRequest& render,
+                             const std::function<bool()>& cancelled) {
+        ++renders;
+        return renderNative(document, render, cancelled);
+    };
+
+    // Clip 2 ends 20 ms after its note, so it has no release evidence.
+    const auto shortTail = fixture.request(
+        {}, static_cast<std::size_t>(0.52 * 48000));
+    const auto refused = app::runPrismPairMatch(
+        shortTail, counted, [] { return true; });
+    CHECK(refused.status == app::PrismFieldMatchStatus::InvalidInput);
+    CHECK(refused.error.rfind("Clip 2 ends less than 0.1 s", 0) == 0);
+    CHECK(refused.candidateDocument == nullptr);
+    CHECK(renders == 0);
+
+    auto filterOff = fixture.request();
+    filterOff.document = setValue(
+        fixture.starting, "Filter 1 Enabled", "0.0");
+    const auto inactive = app::runPrismPairMatch(
+        filterOff, counted, [] { return true; });
+    CHECK(inactive.status == app::PrismFieldMatchStatus::FieldInactive);
+    CHECK(inactive.candidateDocument == nullptr);
+    CHECK(renders == 0);
+}
+
+TEST_CASE("PRISM pair match keeps no candidate that makes one clip worse")
+{
+    // Clip 2 comes from a darker Cut than the starting preset, and clip 1
+    // from a brighter Cut. A brighter Cut improves the mean of both clips,
+    // but it makes clip 2 worse.
+    PairFixture fixture;
+    const auto request = fixture.request(proofDocument(0.20, 0.01));
+    const auto result = app::runPrismPairMatch(
+        request, renderNative, [] { return true; });
+    REQUIRE_MESSAGE(
+        result.status == app::PrismFieldMatchStatus::NoImprovement,
+        result.error);
+    MESSAGE("clips " << result.clipBefore[0].score << " and "
+            << result.clipBefore[1].score << ", worse clip "
+            << result.worseClip << " in " << result.renders << " renders");
+    CHECK(result.worseClip == 1);
+    CHECK(result.candidateDocument == nullptr);
+    CHECK(result.changes.empty());
+    CHECK(result.renders <= app::prismMaximumPairRenders);
+}
+
+TEST_CASE("PRISM pair match keeps no candidate after a cancel or a stale input")
+{
+    PairFixture fixture;
+    const auto request = fixture.request();
+    // Renders 1 and 2 are the start and renders 3 to 18 search Cut, so
+    // render 21 is a trial of R for clip 1.
+    constexpr std::size_t releaseRender = 21;
+
+    std::size_t renders = 0;
+    bool cancel = false;
+    const auto cancelled = app::runPrismPairMatch(
+        request,
+        [&](const preset::PresetDocument& document,
+            const app::PrismRenderRequest& render,
+            const std::function<bool()>& stop) {
+            if (++renders == releaseRender) {
+                cancel = true;
+            }
+            return renderNative(document, render, stop);
+        },
+        [] { return true; },
+        [&] { return cancel; });
+    CHECK(renders == releaseRender);
+    CHECK(cancelled.status == app::PrismFieldMatchStatus::Cancelled);
+    CHECK(cancelled.candidateDocument == nullptr);
+    CHECK(cancelled.changes.empty());
+
+    renders = 0;
+    bool current = true;
+    const auto stale = app::runPrismPairMatch(
+        request,
+        [&](const preset::PresetDocument& document,
+            const app::PrismRenderRequest& render,
+            const std::function<bool()>& stop) {
+            if (++renders == releaseRender) {
+                current = false;
+            }
+            return renderNative(document, render, stop);
+        },
+        [&] { return current; });
+    CHECK(renders == releaseRender);
+    CHECK(stale.status == app::PrismFieldMatchStatus::Stale);
+    CHECK(stale.candidateDocument == nullptr);
+}
