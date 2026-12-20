@@ -118,6 +118,24 @@ int XyPad::preferredHeight() const
     return static_cast<int>(padBounds().getHeight()) + axisRow + tokens::space::xs + tokens::type::controlValue.lineHeight;
 }
 
+int XyPad::readoutWidth()
+{
+    // A value has one digit, a point, and two digits. The widest digit gives the widest value.
+    auto digit = 0.0f;
+    for (int value = 0; value <= 9; ++value)
+        digit = juce::jmax(digit, textWidth(juce::String(value), tokens::type::controlValue));
+    const auto number = static_cast<int>(std::ceil(digit * 3.0f + textWidth(".", tokens::type::controlValue)));
+    auto half = 0;
+    for (const auto* name : { "X", "Y" })
+        half = juce::jmax(half, static_cast<int>(std::ceil(textWidth(name, tokens::type::caption))) + tokens::space::xs + number);
+    return half * 2;
+}
+
+int XyPad::minimumFillHeight() const
+{
+    const auto axisRow = model_.compact ? 0 : tokens::space::xs + tokens::type::caption.lineHeight;
+    return readoutWidth() + axisRow + tokens::space::xs + tokens::type::controlValue.lineHeight;
+}
 void XyPad::paint(juce::Graphics& graphics)
 {
     auto state = controlState(*this);

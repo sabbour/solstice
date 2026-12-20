@@ -1086,9 +1086,17 @@ void PerformancePanel::resized()
     strip.removeFromLeft(tokens::space::md);
     p.beat.setBounds(strip.removeFromLeft(tokens::size::controlColumn * 3 / 2));
 
-    const auto moduleHeight = headerHeight() + p.layerTabs.tabs[0].preferredHeight() + tokens::space::lg + tokens::size::xyPad * 3 / 2
+    auto moduleHeight = headerHeight() + p.layerTabs.tabs[0].preferredHeight() + tokens::space::lg + tokens::size::xyPad * 3 / 2
                             + tokens::space::xl + tokens::space::md + p.feel.preferredHeight() + tokens::space::lg
                             + p.gate.preferredHeight() + tokens::space::tilePaddingY;
+    if (model_.quarterTones)
+    {
+        // The +50 cent row makes the piano taller. The effect pads take their side from the height, so the modules
+        // above give back only the height that each pad needs for its full X and Y readout.
+        const auto effectsBody = area.getHeight() - moduleHeight - gap - headerHeight() - tokens::space::tilePaddingY;
+        const auto needed = 2 * p.pads[0].minimumFillHeight() + gap;
+        moduleHeight -= juce::jmax(0, needed - effectsBody);
+    }
     auto modules = area.removeFromTop(moduleHeight);
     area.removeFromTop(gap);
     p.effects.setBounds(area);
