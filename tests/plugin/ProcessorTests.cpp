@@ -243,8 +243,17 @@ TEST_CASE("plugin Quarter tones applies to new strikes and keeps held offsets")
         processor.reset();
     };
 
+    REQUIRE(processor.setStoredTuning (solstice::synth::makeTuningSettings (
+        solstice::synth::TuningMode::Maqam,
+        solstice::synth::MaqamProfile::BayatiNahawand, 11)));
     processor.setQuarterTones (true);
     CHECK(processor.quarterTones());
+    CHECK(processor.tuning().mode
+          == solstice::synth::TuningMode::QuarterToneKeys);
+    CHECK(processor.tuning().profile
+          == solstice::synth::MaqamProfile::BayatiNahawand);
+    CHECK(processor.tuning().tonic == 11);
+    CHECK(solstice::synth::validTuningSettings (processor.tuning()));
     CHECK(block (strike (127)) == doctest::Approx (452.893).epsilon (0.0003));
 
     // The held note keeps +50 cents after the switch turns off at the next block.
@@ -378,20 +387,57 @@ TEST_CASE("plugin restores Bayati per instance without changing preset bytes")
     addMidi (strike, 0, 256);
     first.processBlock (sounding, strike);
     REQUIRE(rms (sounding) > 0.000001F);
+    std::array<solstice::plugin::PluginMidiEvent, 8> priorPlayed {};
+    bool priorOverflow = false;
+    (void) first.readPlayedMidi (
+        priorPlayed.data(), priorPlayed.size(), priorOverflow);
     juce::MemoryBlock state;
     first.getStateInformation (state);
     solstice::plugin::PluginMidiEvent staleLocal;
-    staleLocal.bytes = {0x90, 64, 127};
+    staleLocal.bytes = {0x91, 64, 127};
     staleLocal.size = 3;
     staleLocal.local = true;
     REQUIRE(first.queueLocalMidi (staleLocal));
     first.setStateInformation (
         state.getData(), static_cast<int> (state.getSize()));
+    waitForReadyCandidate (first);
     juce::AudioBuffer<float> silent (2, 256);
     juce::MidiBuffer none;
     first.processBlock (silent, none);
     CHECK(silent.getMagnitude (0, 0, 256) == 0.0F);
     CHECK(silent.getMagnitude (1, 0, 256) == 0.0F);
+    REQUIRE(first.queueLocalMidi (staleLocal));
+    first.setStateInformation (
+        state.getData(), static_cast<int> (state.getSize()));
+    solstice::plugin::PluginMidiEvent freshLocal;
+    freshLocal.bytes = {0x91, 67, 127};
+    freshLocal.size = 3;
+    freshLocal.local = true;
+    solstice::plugin::PluginMidiEvent audibleLocal;
+    audibleLocal.bytes = {0x91, 69, 127};
+    audibleLocal.size = 3;
+    audibleLocal.local = true;
+    REQUIRE(first.queueLocalMidi (freshLocal));
+    juce::AudioBuffer<float> postRestore (2, 256);
+    juce::MidiBuffer postRestoreMidi;
+    first.processBlock (postRestore, postRestoreMidi);
+    std::array<solstice::plugin::PluginMidiEvent, 8> played {};
+    bool overflow = false;
+    const auto playedCount =
+        first.readPlayedMidi (played.data(), played.size(), overflow);
+    CHECK_FALSE(overflow);
+    CHECK(playedCount == 1);
+    REQUIRE(playedCount == 1);
+    CHECK(played[0].local);
+    CHECK(played[0].bytes[1] == 67);
+    juce::AudioBuffer<float> settle (2, 256);
+    juce::MidiBuffer settleMidi;
+    first.processBlock (settle, settleMidi);
+    REQUIRE(first.queueLocalMidi (audibleLocal));
+    juce::AudioBuffer<float> freshSound (2, 256);
+    juce::MidiBuffer freshMidi;
+    first.processBlock (freshSound, freshMidi);
+    CHECK(rms (freshSound) > 0.000001F);
     Processor restored, separate;
     restored.setStateInformation (
         state.getData(), static_cast<int> (state.getSize()));
