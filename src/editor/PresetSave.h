@@ -4,6 +4,8 @@
 #include "PresetSession.h"
 
 #include <filesystem>
+#include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -28,5 +30,30 @@ ui::SaveAsModel saveAsModel(
     const std::filesystem::path& myPresets,
     const ui::SaveAsRequest& request,
     const std::optional<std::filesystem::path>& openFile = std::nullopt);
+
+/// A document that is not the open preset, for example a PRISM candidate, and
+/// its Save As request. The caller owns the values on the message thread.
+/// nameSuffix goes after the open preset name to make the first name.
+/// current returns false when the document is old, so the panel refuses the
+/// write. saved gets the new file after a successful write. Empty functions
+/// mean an always current document and no notice.
+struct CandidateSaveAs
+{
+    std::shared_ptr<const preset::PresetDocument> document;
+    std::string nameSuffix;
+    std::function<bool()> current;
+    std::function<void(const std::filesystem::path&)> saved;
+};
+
+/// Writes candidate as a new preset at file with a new UUID and metadata.
+/// The open session does not change. The message thread calls it. An existing
+/// file, a Factory Library target, a null or read-only candidate, or a write
+/// error returns a failure and writes nothing. log can be null.
+PresetSessionResult saveCandidateAs(
+    std::shared_ptr<const preset::PresetDocument> candidate,
+    const std::filesystem::path& factoryRoot,
+    const std::filesystem::path& file,
+    const PresetMetadata& metadata,
+    solstice::win::RuntimeLog* log = nullptr);
 
 } // namespace solstice::editor

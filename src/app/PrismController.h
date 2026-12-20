@@ -7,6 +7,7 @@
 #include "PrismNoteAnalysis.h"
 #include "PrismSeparation.h"
 #include "PrismYouTubeSearch.h"
+#include "PresetSave.h"
 
 #include "panels/PrismPanel.h"
 #include "shell/AppShell.h"
@@ -63,6 +64,14 @@ struct PrismStartingPreset
 using PrismPresetSource = std::function<PrismStartingPreset()>;
 
 /**
+ * Opens Save As for a candidate document. The controller calls it on the
+ * message thread when the user selects Save As in MATCH. The app gives the
+ * candidate Save As of the editor, which writes a new preset to My presets and
+ * leaves the editor preset unchanged. An empty function hides Save As.
+ */
+using PrismCandidateSaver = std::function<void(CandidateSaveAs)>;
+
+/**
  * Connects the PRISM panel to the local WAV importer, the YouTube source,
  * stem separation, note analysis, and the bounded match.
  *
@@ -87,6 +96,12 @@ using PrismPresetSource = std::function<PrismStartingPreset()>;
  * The timer keeps running while a result shows, to check the preset
  * generation. If the compiled preset cannot use the field, the match renders
  * nothing and the panel asks for a preset that uses it.
+ *
+ * Save As in MATCH sends the candidate of an Improved result to the saver.
+ * The controller checks that the editor preset generation and the selected
+ * stem are still those of the match when the user selects Save As and again
+ * before the write. An old candidate is not saved, and the panel shows the
+ * result as old. The editor preset and the candidate do not change.
  */
 class PrismController final : private juce::Timer
 {
@@ -101,12 +116,14 @@ public:
      * starts. An empty runner uses the safe Windows process wrapper. An empty
      * separator makes each marked clip show an error. An empty analyzer leaves
      * a selected stem unchanged. An empty preset source or renderer starts no
-     * match. The app gives the preset session and renderPrismNotes.
+     * match. The app gives the preset session and renderPrismNotes. An
+     * empty saver hides Save As in MATCH.
      */
     PrismController(ui::AppShell& shell, std::filesystem::path cacheRoot,
                     std::filesystem::path toolManifest = {}, PrismProcessRunner processRunner = {},
                     PrismSeparator separator = {}, PrismNoteAnalyzer analyzer = {},
-                    PrismPresetSource presetSource = {}, PrismCandidateRenderer renderer = {});
+                    PrismPresetSource presetSource = {}, PrismCandidateRenderer renderer = {},
+                    PrismCandidateSaver saver = {});
     ~PrismController() override;
 
     PrismController(const PrismController&) = delete;
@@ -163,6 +180,8 @@ private:
     void startNoteAnalysis();
     void startMatch();
     void clearMatch();
+    void saveCandidate();
+    bool candidateCurrent() const;
     void showMatch(const PrismStartingPreset& start);
     bool showsMatchResult() const noexcept;
     void showNotes(ui::PrismNotesState state);
@@ -191,6 +210,9 @@ private:
     PrismNoteAnalyzer analyzer_;
     PrismPresetSource presetSource_;
     PrismCandidateRenderer renderer_;
+    PrismCandidateSaver saver_;
+    // The saver callbacks hold a weak copy, so they do nothing after the controller goes away.
+    std::shared_ptr<char> life_ { std::make_shared<char>() };
     std::shared_ptr<Inbox> inbox_;
     std::uint64_t activeJob_ = 0;
     JobKind activeKind_ = JobKind::None;
@@ -208,6 +230,8 @@ private:
     PrismFieldMatchResult match_;
     // The preset snapshot of the running or last match.
     PrismStartingPreset matchStart_;
+    // The stem file of the running or last match.
+    std::filesystem::path matchStem_;
     // The match worker compares its revision with this value at each safe point. Any newer value makes it stale.
     std::shared_ptr<std::atomic<std::uint64_t>> matchRevision_ { std::make_shared<std::atomic<std::uint64_t>>(0) };
     ui::PrismPanelModel model_;

@@ -156,7 +156,8 @@ struct PrismController::Inbox
 PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cacheRoot,
                                  std::filesystem::path toolManifest, PrismProcessRunner processRunner,
                                  PrismSeparator separator, PrismNoteAnalyzer analyzer,
-                                 PrismPresetSource presetSource, PrismCandidateRenderer renderer)
+                                 PrismPresetSource presetSource, PrismCandidateRenderer renderer,
+                                 PrismCandidateSaver saver)
     : shell_(shell),
       cache_(std::move(cacheRoot)),
       runner_(static_cast<std::uint32_t>(juce::SystemStats::getNumCpus())),
@@ -167,6 +168,7 @@ PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cach
       analyzer_(std::move(analyzer)),
       presetSource_(std::move(presetSource)),
       renderer_(std::move(renderer)),
+      saver_(std::move(saver)),
       inbox_(std::make_shared<Inbox>())
 {
     panel_.setActionCallback([this](const ui::PrismAction& action) { act(action); });
@@ -275,6 +277,9 @@ void PrismController::act(const ui::PrismAction& action)
         return;
     case ui::PrismActionKind::SelectStem:
         selectStem(action.value);
+        return;
+    case ui::PrismActionKind::SaveCandidate:
+        saveCandidate();
         return;
     }
 }
@@ -530,7 +535,44 @@ void PrismController::clearMatch()
     matchRevision_->fetch_add(1);
     match_ = {};
     matchStart_ = {};
+    matchStem_.clear();
     model_.match = {};
+}
+
+bool PrismController::candidateCurrent() const
+{
+    return match_.status == PrismFieldMatchStatus::Improved && match_.candidateDocument != nullptr
+        && model_.match.state == ui::PrismMatchState::Improved && presetSource_
+        && presetSource_().generation == matchStart_.generation && !matchStem_.empty()
+        && selectedStemPath() == matchStem_;
+}
+
+void PrismController::saveCandidate()
+{
+    if (!saver_ || model_.match.state != ui::PrismMatchState::Improved)
+        return;
+    if (!candidateCurrent()) {
+        match_ = {};
+        model_.match = {};
+        model_.match.state = ui::PrismMatchState::Stale;
+        publish();
+        return;
+    }
+    const std::weak_ptr<char> alive = life_;
+    const auto document = match_.candidateDocument;
+    CandidateSaveAs request;
+    request.document = document;
+    request.nameSuffix = " PRISM";
+    request.current = [this, alive, document] {
+        return !alive.expired() && match_.candidateDocument == document && candidateCurrent();
+    };
+    request.saved = [this, alive, document](const std::filesystem::path& file) {
+        if (alive.expired() || match_.candidateDocument != document)
+            return;
+        model_.match.savedName = fromUtf8(file.stem().u8string());
+        publish();
+    };
+    saver_(std::move(request));
 }
 
 void PrismController::startMatch()
@@ -543,6 +585,7 @@ void PrismController::startMatch()
     if (stemPath.empty() || start.document == nullptr)
         return;
     matchStart_ = start;
+    matchStem_ = stemPath;
     const auto revision = matchRevision_->fetch_add(1) + 1;
     auto shared = matchRevision_;
     const auto renderer = renderer_;
@@ -607,6 +650,7 @@ void PrismController::showMatch(const PrismStartingPreset& start)
     match.before = fromUtf8(ui::formatDisplayValue(*start.document, *spec, match_.startValue));
     const auto& after = match_.candidateDocument != nullptr ? *match_.candidateDocument : *start.document;
     match.after = fromUtf8(ui::formatDisplayValue(after, *spec, match_.value));
+    match.canSave = saver_ && match_.candidateDocument != nullptr;
 }
 
 void PrismController::startNoteAnalysis()

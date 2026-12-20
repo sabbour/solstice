@@ -421,6 +421,19 @@ The image puts the PRISM panel of three gallery renders side by side. Each note 
 
 The image puts the PRISM panel of four gallery renders side by side. The score line reads like "Score 48 → 96" and the change line like "Filter 1 Cutoff 105 Hz → 1.5 kHz". Differences from mocks 32 and 33: one control, no stage row or progress bar, no A/B or audition actions, no **Changes** list with reasons, and no **Stop**, **Save As**, or **Discard**. The candidate stays out of the editor.
 
+<a id="prism-save-candidate"></a>
+## PRISM panel: save the candidate
+
+![PRISM panel: save the candidate](44-prism-save-candidate.png)
+
+- **Goal:** Let the user keep a better candidate as a new preset in **My presets** while the editor preset and its unsaved edits stay open.
+- **Issue:** #68
+- **Spec:** [PRISM.md](../../docs/specs/PRISM.md#delivery)
+- **Regions:** MATCH with the score line and **Save As** on one row, the change line, and the caption
+- **States:** better Filter 1 Cutoff found with **Save As**, and the same result after a save to **My presets**
+
+The image puts the PRISM panel of two gallery renders side by side. **Save As** is a secondary action button at the right of the score line. It opens the existing **SAVE AS** panel with the open preset name and " PRISM" after it. After a save, the caption reads like "Saved to My presets as Night Keys PRISM. The editor preset did not change." Differences from mock 33: one control, no A/B, **Stop**, or **Discard**, and the candidate stays out of the editor.
+
 <a id="prism-clips"></a>
 ## PRISM panel: mark clips
 

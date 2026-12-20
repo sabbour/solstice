@@ -386,6 +386,9 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
     addChildComponent(matchChange_);
     addChildComponent(matchCaption_);
     matchCaption_.setMaximumLines(2);
+    saveCandidate_.setTitle("Save the candidate as a new preset");
+    saveCandidate_.onClick = [this] { send({ PrismActionKind::SaveCandidate, {} }); };
+    addChildComponent(saveCandidate_);
     for (int index = 0; index < maximumRecentRows; ++index)
     {
         auto row = std::make_unique<ListRow>();
@@ -467,7 +470,7 @@ void PrismPanel::update()
     const auto stemSelected = std::any_of(model_.stems.begin(), model_.stems.end(),
                                           [this](const PrismStemRow& stem) { return stem.id == model_.selectedStem; });
     updateNotes(hasSource && stemSelected && model_.notesState != PrismNotesState::None);
-    updateMatch(hasSource && stemSelected && model_.match.state != PrismMatchState::None);
+    updateMatch(hasSource && stemSelected && model_.match.state != PrismMatchState::None, importing);
 
     for (std::size_t index = 0; index < recent_.size(); ++index)
     {
@@ -591,7 +594,7 @@ void PrismPanel::updateNotes(bool shown)
     }
 }
 
-void PrismPanel::updateMatch(bool shown)
+void PrismPanel::updateMatch(bool shown, bool busy)
 {
     const auto stem = std::find_if(model_.stems.begin(), model_.stems.end(),
                                    [this](const PrismStemRow& row) { return row.id == model_.selectedStem; });
@@ -607,7 +610,8 @@ void PrismPanel::updateMatch(bool shown)
     {
         score = "Score " + juce::String(match.beforeScore) + " " + arrow + " " + juce::String(match.afterScore);
         change = match.control + " " + match.before + " " + arrow + " " + match.after;
-        caption = "This is a candidate. " + kept;
+        caption = match.savedName.isNotEmpty() ? "Saved to My presets as " + match.savedName + ". " + kept
+                                               : "This is a candidate. " + kept;
     }
     else if (shown && match.state == PrismMatchState::NoImprovement)
     {
@@ -634,6 +638,8 @@ void PrismPanel::updateMatch(bool shown)
     matchChange_.setVisible(change.isNotEmpty());
     matchCaption_.setText(caption);
     matchCaption_.setVisible(caption.isNotEmpty());
+    saveCandidate_.setVisible(shown && match.state == PrismMatchState::Improved && match.canSave);
+    saveCandidate_.setEnabled(!busy);
 }
 
 juce::Rectangle<int> PrismPanel::footerArea() const
@@ -788,8 +794,18 @@ void PrismPanel::resized()
     if (matchCaption_.isVisible())
     {
         matchTitle_ = takeSection(area);
-        if (matchScore_.isVisible())
+        if (saveCandidate_.isVisible())
+        {
+            auto line = area.removeFromTop(juce::jmax(tokens::type::itemTitle.lineHeight, saveCandidate_.preferredHeight()));
+            const auto saveWidth = saveCandidate_.preferredWidth(tokens::space::lg);
+            saveCandidate_.setBounds(line.removeFromRight(saveWidth).withSizeKeepingCentre(saveWidth, saveCandidate_.preferredHeight()));
+            line.removeFromRight(tokens::space::sm);
+            matchScore_.setBounds(line.withSizeKeepingCentre(line.getWidth(), tokens::type::itemTitle.lineHeight));
+        }
+        else if (matchScore_.isVisible())
+        {
             matchScore_.setBounds(area.removeFromTop(tokens::type::itemTitle.lineHeight));
+        }
         if (matchChange_.isVisible())
             matchChange_.setBounds(area.removeFromTop(tokens::type::detail.lineHeight));
         matchCaption_.setBounds(area.removeFromTop(tokens::type::caption.lineHeight * 2));

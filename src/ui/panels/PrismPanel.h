@@ -150,7 +150,8 @@ enum class PrismMatchState
  * 100. control is the Equator2 control name, and before and after are its
  * display values, for example "1.0 kHz". owner names the part that must be on
  * for the control to change the sound, for example "Filter 1". The candidate
- * is not in the editor. A value type. Any thread can copy it. Copy can throw
+ * is not in the editor. canSave shows Save As with an Improved result.
+ * savedName is the name of the last saved copy in My presets, or empty. A value type. Any thread can copy it. Copy can throw
  * an allocation exception.
  */
 struct PrismMatchModel
@@ -162,6 +163,8 @@ struct PrismMatchModel
     juce::String before;
     juce::String after;
     juce::String owner;
+    bool canSave { false };
+    juce::String savedName;
 };
 
 /**
@@ -214,7 +217,8 @@ enum class PrismActionKind
     SetPermission,    // the permission checkbox. value is "1" or "0".
     ImportResult,     // Import of the selected result
     MarkClip,         // a clip commit on the waveform. value is "start-end" in source frames.
-    SelectStem        // a stem chip. value has the stem ID.
+    SelectStem,       // a stem chip. value has the stem ID.
+    SaveCandidate     // Save As in MATCH
 };
 
 /** One action and its value. A value type. Copy can throw an allocation exception. */
@@ -235,7 +239,8 @@ struct PrismAction
  * a screen reader reads them. The MATCH section shows the score of the
  * editor preset and of the best candidate, and the control that the
  * candidate changes, for example "Filter 1 Cutoff 1.0 kHz → 3.2 kHz". The
- * candidate stays out of the editor. The YouTube section shows the tool files to download and
+ * candidate stays out of the editor. Save As beside the score sends
+ * SaveCandidate, and it is disabled while a job runs. The YouTube section shows the tool files to download and
  * Choose tool folder, or the search, its results, the permission checkbox,
  * and Import. Recent rows that do not fit above the footer stay hidden.
  *
@@ -317,6 +322,8 @@ public:
     TextLine& matchChangeLine() noexcept { return matchChange_; }
     /** Returns the caption of the match. It shows with each match state except None. The panel owns it. */
     TextLine& matchCaption() noexcept { return matchCaption_; }
+    /** Returns Save As of the match. It shows with an Improved result that can be saved. The panel owns it. */
+    ActionButton& saveCandidateButton() noexcept { return saveCandidate_; }
 
     /** JUCE calls these methods on the message thread. */
     void paint(juce::Graphics&) override;
@@ -334,7 +341,7 @@ private:
     void update();
     void updateYouTube(bool busy);
     void updateNotes(bool shown);
-    void updateMatch(bool shown);
+    void updateMatch(bool shown, bool busy);
     juce::Rectangle<int> dropArea() const;
     juce::Rectangle<int> footerArea() const;
     void layoutYouTube(juce::Rectangle<int>& area);
@@ -362,6 +369,7 @@ private:
     TextLine matchScore_ { tokens::type::itemTitle };
     TextLine matchChange_ { tokens::type::detail };
     TextLine matchCaption_ { tokens::type::caption };
+    ActionButton saveCandidate_ { "Save As", ActionButton::Variant::Secondary };
     // Positions of the YouTube section text. resized() sets them for paint().
     juce::Rectangle<int> youtubeArea_;
     juce::Rectangle<int> youtubeCaption_;
