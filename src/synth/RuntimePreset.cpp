@@ -717,6 +717,38 @@ bool hasSend (const RuntimePreset& preset, std::size_t index, bool soloActive) n
     return false;
 }
 
+bool routeCanRaiseZero (const RuntimePreset& preset, const std::size_t target,
+                        const RuntimeModulationDestination destination) noexcept
+{
+    using Source = RuntimeModulationSource;
+    for (std::size_t i = 0; i < preset.modulationRouteCount; ++i)
+    {
+        const auto& route = preset.modulationRoutes[i];
+        if (route.target != target || route.destination != destination || route.weight == 0.0F)
+            continue;
+
+        const auto lane = route.sourceTarget;
+        const auto* notes = preset.noteSources.get();
+        if (route.source == Source::Keytracking && notes
+            && notes->keytracking[lane].mode == KeytrackingMode::Scale)
+            continue;
+        // Use the same polarity as SourceProcessor::noteSourceValue.
+        const bool bipolar = route.source == Source::Glide
+            || (route.source == Source::Slide && preset.mpeSlideRelative)
+            || (notes && ((route.source == Source::Lfo && notes->lfos[lane].bipolar)
+                || (route.source == Source::Randomise && notes->randomiseBipolar[lane])
+                || (route.source == Source::MultiMod && notes->multiMods[lane].bipolar)
+                || (route.source == Source::FlipFlop && notes->flipFlopBipolar)));
+        for (std::size_t point = 0; point < route.curve.pointCount; ++point)
+        {
+            const auto y = route.curve.points[point].y;
+            if (route.weight * (bipolar ? 2.0F * y - 1.0F : y) > 0.0F)
+                return true;
+        }
+    }
+    return false;
+}
+
 std::array<bool, 6> activeSourceSlots (
     const RuntimePreset& preset, const bool soloActive) noexcept
 {
@@ -758,12 +790,14 @@ std::array<bool, 6> activeSourceSlots (
         {
             if (! active[target])
                 continue;
-            const auto add = [&] (const std::size_t input)
+            const auto add = [&] (const std::size_t input, const bool fm = false)
             {
                 if (input < active.size() && ! active[input]
                     && preset.sources[input].enabled
                     && ! preset.sources[input].muted
-                    && preset.sources[input].config.level > 0.0F)
+                    && (preset.sources[input].config.level > 0.0F
+                        || (fm && routeCanRaiseZero (
+                            preset, input, RuntimeModulationDestination::SourceLevel))))
                 {
                     active[input] = true;
                     changed = true;
@@ -772,43 +806,15 @@ std::array<bool, 6> activeSourceSlots (
             const auto& config = preset.sources[target].config;
             for (std::size_t modulation = 0;
                  modulation < config.fmModulators.size(); ++modulation)
+            {
+                const auto destination = modulation == 0
+                    ? RuntimeModulationDestination::SourceFmAmount1
+                    : RuntimeModulationDestination::SourceFmAmount2;
                 if (config.fmModulators[modulation] != 0
-                        && (config.fmAmounts[modulation] != 0.0F
-                            || (preset.legacyFmConfigZero && std::any_of (
-                                preset.modulationRoutes.begin(),
-                                preset.modulationRoutes.begin() + preset.modulationRouteCount,
-                                [target, modulation] (const RuntimeModulationRoute& route)
-                                {
-                                    if (route.target != target
-                                        || route.destination
-                                            != (modulation == 0
-                                                ? RuntimeModulationDestination::SourceFmAmount1
-                                                : RuntimeModulationDestination::SourceFmAmount2))
-                                        return false;
-                                    const bool bipolarPossible =
-                                        route.source == RuntimeModulationSource::Glide
-                                        || route.source == RuntimeModulationSource::Slide
-                                        || route.source == RuntimeModulationSource::Lfo1
-                                        || route.source == RuntimeModulationSource::Randomise
-                                        || route.source == RuntimeModulationSource::MultiMod
-                                        || route.source == RuntimeModulationSource::FlipFlop
-                                        || route.source == RuntimeModulationSource::Lfo
-                                        || route.source == RuntimeModulationSource::Math;
-                                    if (route.weight > 0.0F)
-                                        return std::any_of (
-                                            route.curve.points.begin(),
-                                            route.curve.points.begin() + route.curve.pointCount,
-                                            [] (const ModulationCurveInput& point)
-                                            { return point.y > 0.0F; });
-                                    return bipolarPossible
-                                        && std::any_of (
-                                            route.curve.points.begin(),
-                                            route.curve.points.begin() + route.curve.pointCount,
-                                            [] (const ModulationCurveInput& point)
-                                            { return point.y != 0.5F; });
-                                }))))
-                    add (static_cast<std::size_t> (
-                        config.fmModulators[modulation] - 1));
+                    && (config.fmAmounts[modulation] > 0.0F
+                        || routeCanRaiseZero (preset, target, destination)))
+                    add (static_cast<std::size_t> (config.fmModulators[modulation] - 1), true);
+            }
             const auto ringAmountRouted = std::any_of (
                 preset.modulationRoutes.begin(),
                 preset.modulationRoutes.begin() + preset.modulationRouteCount,
@@ -2437,9 +2443,6 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
     for (const auto& instrument : document.samplerInstruments())
         if (instrument.source < runtime.sources.size())
             runtime.sources[instrument.source].instrumentId = instrument.uuid.value;
-    runtime.legacyFmConfigZero = legacy
-        && number (parameters, "Legacy FM Enabled") > 0.5
-        && number (parameters, "Legacy FM Configuration") == 0.0;
     if (legacy)
         for (std::size_t oscillator = 0; oscillator < 3; ++oscillator)
         {
@@ -2849,12 +2852,6 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         const auto routeInput = ampEnvelopeSource
             ? std::optional<IndexedSource> {{RuntimeModulationSource::AmpEnvelope, 0}}
             : ampInput ? ampInput : native;
-        const bool gestureInput = ampInput
-            && (connection.source.compare (0, 7, "Strike ") == 0
-                || connection.source.compare (0, 6, "Slide ") == 0
-                || connection.source.compare (0, 6, "Glide ") == 0
-                || connection.source.compare (0, 6, "Press ") == 0
-                || connection.source.compare (0, 5, "Lift ") == 0);
         const auto ampOutput = ampDestination (connection.destination);
         if (routeInput && connection.destination == "FX Routing Gain:0")
         {
@@ -3255,8 +3252,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                      || sourceRingModAmount
                      || noiseWidth || noiseDensity
                      || wavetableDetune
-                     || ((sourceFmAmount1 || sourceFmAmount2)
-                         && (legacy || gestureInput))
+                     || sourceFmAmount1 || sourceFmAmount2
                      || wavetable
                      || connection.destination == "Amp Envelope:4"
                      || (sharedFilter && sharedFilter->first < 2)

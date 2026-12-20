@@ -155,6 +155,10 @@ EXPECTED_MODULATION_398_WIDTH_CASE_IDS = (
     "modulation-398-slot-chorus-width-control",
     "modulation-398-slot-chorus-width-active",
 )
+EXPECTED_MODULATION_398_FM_CASE_IDS = (
+    "modulation-398-group-fm-zero-control",
+    "modulation-398-group-fm-zero-active",
+)
 EXPECTED_CHORUS_CASE_IDS = (
     "Chorus/slot-1/Effect 1 Type/4",
     "Chorus/slot-1/Effect 1 Chorus Depth/0",
@@ -804,6 +808,7 @@ def validate_campaign(campaign, filtered=False):
     allowed = (set(EXPECTED_CASE_IDS) | set(EXPECTED_ATTACK_SLOPE_CASE_IDS)
     | set(EXPECTED_MODULATION_274_CASE_IDS)
     | set(EXPECTED_MODULATION_398_WIDTH_CASE_IDS)
+    | set(EXPECTED_MODULATION_398_FM_CASE_IDS)
                | set(EXPECTED_CHORUS_CASE_IDS)
                | set(EXPECTED_ROOM_REVERB_CASE_IDS)
                | set(EXPECTED_MODEL_DISTORTION_CASE_IDS)
@@ -818,17 +823,22 @@ def validate_campaign(campaign, filtered=False):
         allowed.update(ids)
     if any(case_id not in allowed for case_id in ids):
         raise ValueError("The campaign has an unknown case ID.")
-    if (any(case_id in EXPECTED_MODULATION_398_WIDTH_CASE_IDS for case_id in ids)
-            and ids != list(EXPECTED_MODULATION_398_WIDTH_CASE_IDS)):
-        raise ValueError("The #398 Chorus Width campaign needs its control and active cases.")
-    if ids == list(EXPECTED_MODULATION_398_WIDTH_CASE_IDS):
+    for pair, name, expected_hash in (
+        (EXPECTED_MODULATION_398_WIDTH_CASE_IDS, "Chorus Width",
+         "C6EB9B3BE90F91C1AE6B245FD44C75695FC19282424EBADC502CE2562A9A6ADE"),
+        (EXPECTED_MODULATION_398_FM_CASE_IDS, "Macro FM",
+         "03B261DE60FB94CAC05FD38C92DBEEB550DD6DDA023DB39CCB823D0C3E6ACD19"),
+    ):
+        if not any(case_id in pair for case_id in ids):
+            continue
+        if ids != list(pair):
+            raise ValueError(f"The #398 {name} campaign needs its control and active cases.")
         if not filtered or campaign.get("caseCount") != 2:
-            raise ValueError("The #398 Chorus Width campaign needs two filtered cases.")
-        expected_hash = "C6EB9B3BE90F91C1AE6B245FD44C75695FC19282424EBADC502CE2562A9A6ADE"
+            raise ValueError(f"The #398 {name} campaign needs two filtered cases.")
         if any(case.get("preset", {}).get("sha256") != expected_hash for case in cases):
-            raise ValueError("The #398 Chorus Width preset hash changed.")
+            raise ValueError(f"The #398 {name} preset hash changed.")
         if cases[0].get("controlCaseId") or cases[1].get("controlCaseId") != ids[0]:
-            raise ValueError("The #398 Chorus Width control changed.")
+            raise ValueError(f"The #398 {name} control changed.")
     if chorus and not filtered:
         raise ValueError("The Chorus matrix is a filtered family run.")
     if any(case_id in EXPECTED_CHORUS_CASE_IDS for case_id in ids) and not chorus:

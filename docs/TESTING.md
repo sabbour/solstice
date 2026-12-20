@@ -222,6 +222,12 @@ python tools\differential\parity_run.py --filter modulation-274 --no-web-audio
 python tools\differential\modulation_close.py <run folder>
 ```
 
+Compare the same zero-depth FM preset at Macro 1 values 0 and 1. Source 2 modulates Source 1 without a direct send.
+
+```powershell
+python tools\differential\parity_run.py --filter modulation-398-group-fm-zero --no-web-audio
+```
+
 Run the isolated Flanger transfer proof and its end-to-end proof:
 
 ```powershell

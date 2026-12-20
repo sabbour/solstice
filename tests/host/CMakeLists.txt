@@ -42,6 +42,8 @@ add_test(NAME host_source_matrix COMMAND solstice_tests_host_differential
     "--test-case=source matrix fixtures")
 add_test(NAME host_route_398_width COMMAND solstice_tests_host_differential
     "--test-case=#398 Chorus Width fixtures preserve the retained inputs")
+add_test(NAME host_route_398_fm COMMAND solstice_tests_host_differential
+    "--test-case=#398 Macro FM fixtures preserve the retained inputs")
 add_test(NAME differential_modulation_close
     COMMAND "${Python3_EXECUTABLE}"
     "${PROJECT_SOURCE_DIR}/tools/differential/test_modulation_close.py")

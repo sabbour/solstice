@@ -724,7 +724,7 @@ ValueResult<BuiltPreset> buildPreset (const differential::DifferentialCase& defi
             *document, route.source, route.destination, route.weight), error)
             : addRoute (previous, route, error);
         if (! document && (definition.id.rfind ("modulation-274-", 0) == 0
-                           || definition.id.rfind ("modulation-398-slot-chorus-width-", 0) == 0))
+                           || definition.id.rfind ("modulation-398-", 0) == 0))
         {
             error.clear();
             document = addFixtureRoute (*previous, route, error);
@@ -742,7 +742,7 @@ ValueResult<BuiltPreset> buildPreset (const differential::DifferentialCase& defi
             "Amp Envelope:0", "Output Mixer Gain:2", "1"};
         document = addRoute (previous, output, error);
         if (! document && (definition.id.rfind ("modulation-274-", 0) == 0
-                           || definition.id.rfind ("modulation-398-slot-chorus-width-", 0) == 0))
+                           || definition.id.rfind ("modulation-398-", 0) == 0))
         {
             error.clear();
             document = addFixtureRoute (*previous, output, error);
@@ -2853,12 +2853,15 @@ ValueResult<BuiltPreset> buildPhaserPreset (
 ValueResult<BuiltPreset> buildCampaignPreset (
     const differential::DifferentialCase& definition)
 {
-    if (definition.id.rfind ("modulation-398-slot-chorus-width-", 0) == 0)
+    const bool fm = definition.id.rfind ("modulation-398-group-fm-zero-", 0) == 0;
+    if (fm || definition.id.rfind ("modulation-398-slot-chorus-width-", 0) == 0)
     {
         const auto built = buildPreset (definition);
-        if (built.ok() && built.value->hash
-            != "C6EB9B3BE90F91C1AE6B245FD44C75695FC19282424EBADC502CE2562A9A6ADE")
-            return {{}, "The #398 Chorus Width fixture hash changed."};
+        const auto* expected = fm
+            ? "03B261DE60FB94CAC05FD38C92DBEEB550DD6DDA023DB39CCB823D0C3E6ACD19"
+            : "C6EB9B3BE90F91C1AE6B245FD44C75695FC19282424EBADC502CE2562A9A6ADE";
+        if (built.ok() && built.value->hash != expected)
+            return {{}, "The #398 route fixture hash changed."};
         return built;
     }
     if (definition.effect == differential::CaseEffect::Chorus)
@@ -3624,9 +3627,9 @@ TEST_CASE("reference Granular Textures cold and primed readiness")
     CHECK(primedPeak > differential::silenceFloor);
 }
 
-TEST_CASE("#398 Chorus Width fixtures preserve the retained inputs")
+static void checkMacroPair (const char* filter)
 {
-    const auto cases = selectedManifest ("modulation-398-slot-chorus-width");
+    const auto cases = selectedManifest (filter);
     REQUIRE(cases.size() == 2);
     CHECK(cases[1].controlCaseId == cases[0].id);
     CHECK(cases[0].midi == cases[1].midi);
@@ -3640,6 +3643,16 @@ TEST_CASE("#398 Chorus Width fixtures preserve the retained inputs")
         const auto built = buildCampaignPreset (item);
         CHECK_MESSAGE(built.ok(), built.error);
     }
+}
+
+TEST_CASE("#398 Chorus Width fixtures preserve the retained inputs")
+{
+    checkMacroPair ("modulation-398-slot-chorus-width");
+}
+
+TEST_CASE("#398 Macro FM fixtures preserve the retained inputs")
+{
+    checkMacroPair ("modulation-398-group-fm-zero");
 }
 
 TEST_CASE("#398 Chorus Width native response")
@@ -6029,7 +6042,8 @@ TEST_CASE("run the cross-family differential campaign")
         presetEvidence->setProperty ("sha256", juce::String (built.value->hash));
         auto resolved = assetEvidence (*built.value->document, definition.source,
             definition.sourceFixture ? definition.sourceFixture->slot - 1 : 0);
-        if (definition.sourceFixture && definition.sourceFixture->slot == 1
+        if (((definition.sourceFixture && definition.sourceFixture->slot == 1)
+             || definition.id.rfind ("modulation-398-group-fm-zero-", 0) == 0)
             && std::find (definition.fieldIds.begin(), definition.fieldIds.end(),
                           "Source 2 Enabled") != definition.fieldIds.end())
         {

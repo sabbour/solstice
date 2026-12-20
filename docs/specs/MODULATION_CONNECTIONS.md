@@ -150,6 +150,8 @@ LFO Fade accepts live inputs and changes the fade time of its lane. Math Scale F
 
 `FX Routing Gain:0` accepts the supported modulation sources. It changes feedback live in routing modes 2 and 3. Modes 0 and 1 keep the stored value. Rack bypass also keeps the stored value.
 
+On a Wavetable source, `Source N:10` and `Source N:11` control FM amounts 1 and 2. Each note adds the route offsets to the stored amount and limits the result to 0 through 1. The selected modulator needs no direct send. If the amount or modulator level stays at zero, FM needs no asset for that input.
+
 The remaining effect controls accept live routes on Model Distortion, Big Reverb, Room Reverb, all five EQ bands, Filter, Flanger, Phaser, Noise Gate and Utility Pan and Width. Each active slot keeps its own settings and history. A route to a different effect type keeps its stored destination and adds no runtime write.
 
 `Ring Modulator Mixer Gain:0–4` accepts live routes to Filter 1, Filter 2, FX 1, FX 2 and Dry. Each voice applies its own send offsets to the Ring Modulator output before it joins the buses. The stored gain supplies the base.
