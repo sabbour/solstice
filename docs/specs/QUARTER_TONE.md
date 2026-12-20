@@ -20,13 +20,19 @@ With the switch on, MIDI CC 119 selects the offset for new notes on the same cha
 
 The nominal frequency is `440 × 2^((n − 69 + q/2)/12)` Hz. Here `n` is the unchanged MIDI note number from 0 to 127 and `q` is 0 or 1. MIDI note 69 stays at 440 Hz without the offset and is approximately 452.893 Hz with it. Both offsets work at notes 0 and 127.
 
-On a conventional controller, assign a button or pedal to CC 119. Send 127 before the notes that need +50 cents. Send 0 before the next ordinary notes. A keyboard without an assigned control still plays its usual notes. The Keytracking Piano and Seaboard Block on screen keep their usual notes and gestures.
+On a conventional controller, assign a button or pedal to CC 119. Send 127 before the notes that need +50 cents. Send 0 before the next ordinary notes. A keyboard without an assigned control still plays its usual notes.
 
 MIDI devices that share a channel in the desktop application also share its selection. Assign separate channels to control them independently.
 
 In a DAW, place the CC event before the note-on on the same MIDI channel. The DAW must deliver both events to the plug-in with their channels intact. Solstice VST3 applies CC 119 before a note-on at the same sample. To play the same key at both offsets together, use separate note channels. A repeat on the same channel and key replaces the prior strike.
 
 In MPE, send CC 119 on the member channel of the note, not on the master channel. Set its value before each strike if the controller reuses member channels. The offset adds to the pitch from the preset. Pitch bend, pressure, CC 74 and release velocity keep their current roles. For example, a centered Glide leaves a raised note at +50 cents.
+
+### Play quarter tones on screen
+
+When **Quarter tones** is on, the on-screen piano shows a second row labeled with the raised pitches. The existing keys retain their sizes and pitches. In **Seaboard**, a separate strip shows the raised pitches without taking space from the keywaves or glide ribbons. The strip moves with the octave buttons.
+
+Play an ordinary note and its raised neighbor together without a modifier. Each touch owns its own strike and release. Keyboard users can focus and play the raised notes with the same note controls as on the main surface. When **Quarter tones** is off, the extra row and strip are hidden.
 
 ### Change settings while notes play
 
@@ -58,6 +64,7 @@ The switch and CC 119 do not edit the open preset, add its `*` marker, or add an
 6. Play ordinary C and raised E on one channel with Triad in C Major. Check that their two G tones are 50 cents apart. Release C and check that the raised G keeps playing.
 7. Save and reopen a DAW project with two different instance settings. Check a desktop restart and an older project restore. Compare untouched preset bytes before and after each action.
 8. Switch the desktop to Studio Player and back. Check that Studio Player plays its usual notes and that Solstice restores the switch without a stale offset.
+9. In each native player, play an ordinary note and its raised neighbor together on the piano and Seaboard. Release each independently. Check keyboard focus, range changes, and the unchanged layout with the mode off.
 
 ## Delivery
 
