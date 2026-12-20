@@ -792,6 +792,85 @@ TEST_CASE("The PRISM panel shows the notes of the selected stem as readable stat
     CHECK_FALSE(panel.noteLine(0).isVisible());
 }
 
+TEST_CASE("The PRISM clip chips select a clip slot, Add clip adds one, and both wait while a job runs")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PrismPanel panel;
+    panel.setSize(tokens::canvas::sidePanelWidth, tokens::canvas::height);
+    std::vector<PrismAction> actions;
+    panel.setActionCallback([&actions](const PrismAction& action) { actions.push_back(action); });
+    PrismPanelModel model;
+    model.sourceId = "a1";
+    model.sourceName = "Lead.wav";
+    model.sampleRate = 44100.0;
+    model.frameCount = 48 * 44100;
+    model.waveform.assign(64, { -0.5f, 0.5f });
+    panel.setModel(model);
+    CHECK_FALSE(panel.clipChip(0).isVisible());
+    CHECK_FALSE(panel.addClipButton().isVisible());
+
+    // One empty slot shows its chip. Add clip shows only after the clip is marked.
+    model.clips = { PrismClipRow {} };
+    panel.setModel(model);
+    CHECK(panel.clipChip(0).isVisible());
+    CHECK_FALSE(panel.clipChip(1).isVisible());
+    CHECK_FALSE(panel.addClipButton().isVisible());
+    model.clips = { { 12 * 44100, 13 * 44100 } };
+    model.clipStart = model.clips[0].start;
+    model.clipEnd = model.clips[0].end;
+    panel.setModel(model);
+    CHECK(panel.clipChip(0).getButtonText() == "Clip 1");
+    CHECK(panel.clipChip(0).isSelected());
+    REQUIRE(panel.addClipButton().isVisible());
+    CHECK(panel.clipChip(0).getY() > panel.waveformView().getBottom());
+    click(panel.addClipButton());
+    REQUIRE(actions.size() == 1);
+    CHECK(actions[0].kind == PrismActionKind::AddClip);
+
+    // Two slots with the second selected. The waveform paints both clips and edits only the second.
+    actions.clear();
+    model.clips.push_back({ 20 * 44100, 21 * 44100 });
+    model.selectedClip = 1;
+    model.clipStart = model.clips[1].start;
+    model.clipEnd = model.clips[1].end;
+    model.stems = { { "other", "Other" } };
+    panel.setModel(model);
+    CHECK(panel.clipChip(1).isVisible());
+    CHECK(panel.clipChip(1).isSelected());
+    CHECK_FALSE(panel.clipChip(0).isSelected());
+    CHECK_FALSE(panel.addClipButton().isVisible());
+    CHECK(panel.stemChip(0).getY() > panel.clipChip(1).getBottom());
+    CHECK(panel.waveformView().getDescription().endsWith("Clip 2: 0:20.0 to 0:21.0, 1.0 s"));
+    juce::Image image(juce::Image::ARGB, panel.getWidth(), panel.getHeight(), true);
+    juce::Graphics graphics(image);
+    panel.paintEntireComponent(graphics, false);
+    click(panel.clipChip(0));
+    REQUIRE(actions.size() == 1);
+    CHECK(actions[0].kind == PrismActionKind::SelectClip);
+    CHECK(actions[0].value == "0");
+    CHECK(panel.waveformView().keyPressed(juce::KeyPress(juce::KeyPress::returnKey)));
+    REQUIRE(actions.size() == 2);
+    CHECK(actions[1].kind == PrismActionKind::MarkClip);
+    CHECK(actions[1].value == juce::String(20 * 44100) + "-" + juce::String(21 * 44100));
+
+    // An empty second slot asks for a mark with a gap.
+    model.clips[1] = {};
+    model.clipStart = model.clipEnd = 0;
+    panel.setModel(model);
+    CHECK(panel.waveformView().getDescription().endsWith("Drag across the waveform to mark clip 2. Leave a gap between the two clips."));
+
+    actions.clear();
+    model.clips = { { 12 * 44100, 13 * 44100 } };
+    model.selectedClip = 0;
+    model.state = PrismImportState::Importing;
+    panel.setModel(model);
+    CHECK_FALSE(panel.clipChip(0).isEnabled());
+    CHECK_FALSE(panel.addClipButton().isEnabled());
+    click(panel.clipChip(0));
+    click(panel.addClipButton());
+    CHECK(actions.empty());
+}
+
 TEST_CASE("The SAVE slot stays in a clean preset, so an edit moves no top bar control")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

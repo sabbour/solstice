@@ -1539,3 +1539,264 @@ TEST_CASE("PRISM asks for an active field and drops a shown result after a prese
     CHECK_FALSE(prism.panel().matchChangeLine().isVisible());
     CHECK(*flow.live->bytes() == flow.liveBytes);
 }
+
+namespace
+{
+// Two clips of one generated source. Clip 1 holds C4 and clip 2 holds G4, both rendered from the same target preset.
+// The fake separator publishes each stem below its own clip folder, and the analyzer reports the note of the clip.
+struct TwoClipFlow : MatchFlow
+{
+    std::vector<app::PrismNote> secondNotes { { 0.10, 0.80, 67, 391.9954, 0.95F } };
+    std::string secondStem;
+    std::mutex mutex;
+    std::vector<app::PrismSeparationClip> clips;
+    std::vector<app::PrismNoteAnalysisInput> inputs;
+    std::atomic<bool> holdSeparation { false };
+
+    TwoClipFlow()
+    {
+        const auto reference = app::renderPrismNotes(*filterPreset(0.62), { secondNotes, 0, 48000, frames }, {});
+        REQUIRE(reference.ok());
+        secondStem = wavBytes(reference);
+    }
+
+    app::PrismSeparator separator()
+    {
+        return [this](app::PrismCache& cache, std::string_view sourceId, app::PrismSeparationClip clip,
+                      const std::function<bool()>& cancelled) {
+            {
+                const std::lock_guard lock(mutex);
+                clips.push_back(clip);
+            }
+            app::PrismSeparationResult result;
+            while (holdSeparation && !cancelled())
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            if (cancelled()) {
+                result.status = app::PrismSeparationStatus::Cancelled;
+                return result;
+            }
+            result.status = app::PrismSeparationStatus::Ready;
+            const auto folder = std::filesystem::path("sources") / std::string(sourceId) / "clips"
+                / (std::to_string(clip.startFrame) + "-" + std::to_string(clip.endFrame));
+            const auto& bytes = clip.startFrame == 0 ? stem : secondStem;
+            for (std::size_t index = 0; index < result.stems.size(); ++index) {
+                const auto name = juce::String(std::string(app::prismStemNames[index])).toLowerCase().toStdString();
+                result.stems[index] = cache.publish(folder / (name + ".wav"), bytes).path;
+            }
+            return result;
+        };
+    }
+
+    app::PrismNoteAnalyzer analyzer()
+    {
+        return [this](app::PrismCache&, std::string_view, const app::PrismNoteAnalysisInput& input,
+                      const std::function<bool()>&) {
+            {
+                const std::lock_guard lock(mutex);
+                inputs.push_back(input);
+            }
+            app::PrismNoteAnalysisResult result;
+            result.status = app::PrismNoteAnalysisStatus::Ready;
+            result.notes = input.clipStartFrame == 0 ? notes : secondNotes;
+            return result;
+        };
+    }
+
+    std::size_t separations()
+    {
+        const std::lock_guard lock(mutex);
+        return clips.size();
+    }
+
+    std::size_t analysisCalls()
+    {
+        const std::lock_guard lock(mutex);
+        return inputs.size();
+    }
+};
+} // namespace
+
+TEST_CASE("PRISM keeps two nonadjacent clips with their own stems, notes, match, candidate, and audio")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, 144000);
+    TwoClipFlow flow;
+    solstice::host::LivePreviewStatus status;
+    int plays = 0;
+    int stops = 0;
+    app::PrismAuditionOutput output;
+    output.play = [&](const app::PrismRenderAudio&, std::size_t start) {
+        ++plays;
+        status = { true, start };
+        return std::string();
+    };
+    output.stop = [&] {
+        ++stops;
+        status = {};
+    };
+    output.status = [&] { return status; };
+    std::vector<app::CandidateSaveAs> saves;
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
+                               flow.presetSource(), flow.renderer(),
+                               [&saves](app::CandidateSaveAs request) { saves.push_back(std::move(request)); }, output);
+    importSource(prism, source);
+    const auto& model = prism.panel().model();
+    const auto idle = [&model] { return model.state != ui::PrismImportState::Importing; };
+
+    // Clip 1 runs the single-clip flow: separation, notes, and a match of C4.
+    CHECK(model.clips.empty());
+    prism.act({ ui::PrismActionKind::AddClip, {} });
+    CHECK(model.clips.empty());
+    prism.act({ ui::PrismActionKind::MarkClip, "0-57600" });
+    waitFor(prism, idle);
+    REQUIRE(model.clips.size() == 1);
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    waitForMatch(prism);
+    INFO(model.error);
+    REQUIRE(model.match.state == ui::PrismMatchState::Improved);
+    const auto firstStem = prism.selectedStemPath();
+    const auto firstStemBytes = fileBytes(firstStem);
+    const auto firstCandidate = prism.matchResult().candidateDocument;
+    REQUIRE(firstCandidate != nullptr);
+    REQUIRE(prism.matchResult().render.notes.size() == 1);
+    CHECK(prism.matchResult().render.notes.front().midiNote == 60);
+    REQUIRE(model.notes.size() == 1);
+    CHECK(model.notes.front().midiNote == 60);
+    const auto firstScore = model.match.afterScore;
+    prism.act({ ui::PrismActionKind::PlayCandidate, {} });
+    CHECK(model.match.playing == ui::PrismAuditionState::Candidate);
+
+    // Add clip stops the audio and selects an empty second slot. Clip 1 keeps its range.
+    prism.act({ ui::PrismActionKind::AddClip, {} });
+    CHECK(stops == 1);
+    REQUIRE(model.clips.size() == 2);
+    CHECK(model.selectedClip == 1);
+    CHECK(model.clips[0].start == 0);
+    CHECK(model.clips[0].end == 57600);
+    CHECK(model.clipStart == model.clipEnd);
+    CHECK(model.stems.empty());
+    CHECK(model.notesState == ui::PrismNotesState::None);
+    CHECK(model.match.state == ui::PrismMatchState::None);
+    CHECK(prism.matchResult().candidateDocument == nullptr);
+    prism.act({ ui::PrismActionKind::AddClip, {} });
+    CHECK(model.clips.size() == 2);
+
+    // A clip that overlaps or touches clip 1 starts no job, so two passages never form one input.
+    prism.act({ ui::PrismActionKind::MarkClip, "30000-80000" });
+    CHECK(model.state == ui::PrismImportState::Failed);
+    CHECK(model.error == "Clip 2 touches clip 1. Leave a gap between the clips, then mark it again.");
+    prism.act({ ui::PrismActionKind::MarkClip, "57600-100000" });
+    CHECK(model.state == ui::PrismImportState::Failed);
+    CHECK(flow.separations() == 1);
+    CHECK(model.clips[1].start == model.clips[1].end);
+
+    // A cancelled separation of clip 2 leaves clip 1 unchanged. A clip switch waits for an idle panel.
+    flow.holdSeparation = true;
+    prism.act({ ui::PrismActionKind::MarkClip, "72000-129600" });
+    CHECK(model.state == ui::PrismImportState::Importing);
+    prism.act({ ui::PrismActionKind::SelectClip, "0" });
+    CHECK(model.selectedClip == 1);
+    prism.act({ ui::PrismActionKind::Cancel, {} });
+    waitFor(prism, idle);
+    flow.holdSeparation = false;
+    CHECK(model.stems.empty());
+    CHECK(model.clips[1].start == 72000);
+    const auto analyses = flow.analysisCalls();
+    const auto renders = flow.renders.load();
+    prism.act({ ui::PrismActionKind::SelectClip, "0" });
+    CHECK(model.selectedClip == 0);
+    CHECK(model.clipStart == 0);
+    CHECK(model.clipEnd == 57600);
+    CHECK(model.stems.size() == 6);
+    CHECK(model.selectedStem == "bass");
+    CHECK(prism.selectedStemPath() == firstStem);
+    REQUIRE(model.notes.size() == 1);
+    CHECK(model.notes.front().midiNote == 60);
+    CHECK(model.match.state == ui::PrismMatchState::Improved);
+    CHECK(model.match.afterScore == firstScore);
+    CHECK(model.match.playing == ui::PrismAuditionState::None);
+    CHECK(prism.matchResult().candidateDocument == firstCandidate);
+
+    // Clip 2 runs its own separation, notes, and match of G4 from its own stem.
+    prism.act({ ui::PrismActionKind::SelectClip, "1" });
+    CHECK(model.clipStart == 72000);
+    CHECK(model.clipEnd == 129600);
+    CHECK(model.match.state == ui::PrismMatchState::None);
+    prism.act({ ui::PrismActionKind::MarkClip, "72000-129600" });
+    waitFor(prism, idle);
+    REQUIRE(model.stems.size() == 6);
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    waitForMatch(prism);
+    REQUIRE(model.match.state == ui::PrismMatchState::Improved);
+    const auto secondStem = prism.selectedStemPath();
+    CHECK(secondStem != firstStem);
+    CHECK(secondStem.parent_path().filename() == "72000-129600");
+    CHECK(flow.analysisCalls() == analyses + 1);
+    CHECK(flow.inputs.back().stemPath == secondStem);
+    CHECK(flow.inputs.back().clipStartFrame == 72000);
+    REQUIRE(model.notes.size() == 1);
+    CHECK(model.notes.front().midiNote == 67);
+    CHECK(model.notes.front().startSeconds == doctest::Approx(1.6));
+    const auto secondCandidate = prism.matchResult().candidateDocument;
+    REQUIRE(secondCandidate != nullptr);
+    CHECK(secondCandidate != firstCandidate);
+    REQUIRE(prism.matchResult().render.notes.size() == 1);
+    CHECK(prism.matchResult().render.notes.front().midiNote == 67);
+    CHECK(flow.renders.load() > renders);
+
+    // Save As belongs to the candidate of its clip. A switch makes the open Save As refuse the write.
+    prism.act({ ui::PrismActionKind::PlayReference, {} });
+    prism.act({ ui::PrismActionKind::SaveCandidate, {} });
+    REQUIRE(saves.size() == 1);
+    CHECK(saves[0].document == secondCandidate);
+    CHECK(saves[0].current());
+    prism.act({ ui::PrismActionKind::SelectClip, "0" });
+    CHECK_FALSE(saves[0].current());
+    CHECK(prism.matchResult().candidateDocument == firstCandidate);
+    saves[0].saved(directory.path() / "Lead PRISM.equatorpreset");
+    CHECK(model.match.savedName.isEmpty());
+    prism.act({ ui::PrismActionKind::SaveCandidate, {} });
+    REQUIRE(saves.size() == 2);
+    CHECK(saves[1].document == firstCandidate);
+    CHECK(saves[1].current());
+    prism.act({ ui::PrismActionKind::SelectClip, "1" });
+    CHECK(model.match.savedName == "Lead PRISM");
+    CHECK(prism.matchResult().candidateDocument == secondCandidate);
+
+    // Clip switches stop the audio of the old clip.
+    prism.act({ ui::PrismActionKind::PlayCandidate, {} });
+    CHECK(model.match.playing == ui::PrismAuditionState::Candidate);
+    const auto stopped = stops;
+    prism.act({ ui::PrismActionKind::SelectClip, "0" });
+    CHECK(stops == stopped + 1);
+    CHECK(model.match.playing == ui::PrismAuditionState::None);
+    prism.act({ ui::PrismActionKind::SelectClip, "1" });
+
+    // A preset edit makes the result of each clip old, also of the clip that is not selected.
+    ++flow.generation;
+    prism.drain();
+    CHECK(model.match.state == ui::PrismMatchState::Stale);
+    prism.act({ ui::PrismActionKind::SelectClip, "0" });
+    CHECK(model.match.state == ui::PrismMatchState::Stale);
+    CHECK(prism.matchResult().candidateDocument == nullptr);
+    CHECK(model.notes.size() == 1);
+
+    // The cache keeps one entry for each clip. A new mark of clip 1 reuses its stem files without a change.
+    prism.act({ ui::PrismActionKind::MarkClip, "0-57600" });
+    waitFor(prism, idle);
+    CHECK(flow.separations() == 4);
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    CHECK(prism.selectedStemPath() == firstStem);
+    CHECK(fileBytes(firstStem) == firstStemBytes);
+    waitForMatch(prism);
+    CHECK(model.match.state == ui::PrismMatchState::Improved);
+    CHECK(prism.matchResult().render.notes.front().midiNote == 60);
+    CHECK(fileBytes(secondStem) != firstStemBytes);
+    CHECK(model.clips.size() == 2);
+    CHECK(*flow.live->bytes() == flow.liveBytes);
+    CHECK(plays > 0);
+}

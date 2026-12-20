@@ -60,11 +60,22 @@ juce::String noteText(const PrismNoteRow& note)
            + " to " + hundredthsText(note.endSeconds);
 }
 
+bool clipMarked(const PrismPanelModel& model)
+{
+    return model.clipEnd > model.clipStart && model.sampleRate > 0.0;
+}
+
+// The selected clip. One slot keeps the short text. With more slots, the text starts with the clip number.
 juce::String clipText(const PrismPanelModel& model)
 {
+    const auto numbered = model.clips.size() > 1;
+    const auto number = juce::String(static_cast<int>(model.selectedClip) + 1);
+    if (!clipMarked(model))
+        return numbered ? "Drag across the waveform to mark clip " + number + ". Leave a gap between the two clips." : clipHint;
     const auto start = static_cast<double>(model.clipStart) / model.sampleRate;
     const auto end = static_cast<double>(model.clipEnd) / model.sampleRate;
-    return "Clip " + tenthsText(start) + " to " + tenthsText(end) + ", " + juce::String(end - start, 1) + " s";
+    return (numbered ? "Clip " + number + ": " : juce::String("Clip ")) + tenthsText(start) + " to " + tenthsText(end) + ", "
+           + juce::String(end - start, 1) + " s";
 }
 
 // The top of a section: its title and the space above it.
@@ -77,8 +88,9 @@ juce::Rectangle<int> takeSection(juce::Rectangle<int>& area)
 }
 } // namespace
 
-// Draws the waveform columns of the open source in a recessed well and the marked clip over them. A drag or a
-// keyboard edit changes a preview clip. Release or Return sends the preview to the commit callback.
+// Draws the waveform columns of the open source in a recessed well and the marked clips over them. The other
+// marked clips show as an outlined tint, and the selected clip has the focus edges. A drag or a keyboard edit
+// changes a preview of the selected clip. Release or Return sends the preview to the commit callback.
 class PrismPanel::Waveform final : public juce::Component
 {
 public:
@@ -114,6 +126,12 @@ public:
         }
         setWantsKeyboardFocus(enabled_);
         setInterceptsMouseClicks(enabled_, false);
+        repaint();
+    }
+
+    void setOtherClips(std::vector<PrismClipRow> clips)
+    {
+        others_ = std::move(clips);
         repaint();
     }
 
@@ -223,6 +241,21 @@ public:
             }
         }
 
+        if (frameCount_ > 0)
+        {
+            for (const auto& other : others_)
+            {
+                if (other.end <= other.start)
+                    continue;
+                const auto x0 = xAt(other.start);
+                const auto x1 = juce::jmax(x0 + tokens::size::hairline, xAt(other.end));
+                const juce::Rectangle<float> clip(x0, inner.getY(), x1 - x0, inner.getHeight());
+                graphics.setColour(colour(tokens::colour::clipFill));
+                graphics.fillRect(clip);
+                graphics.setColour(colour(tokens::colour::caption));
+                graphics.drawRect(clip, tokens::size::hairline);
+            }
+        }
         if (previewEnd_ > previewStart_ && frameCount_ > 0)
         {
             const auto x0 = xAt(previewStart_);
@@ -278,6 +311,7 @@ private:
     }
 
     std::vector<PrismWaveformPeak> peaks_;
+    std::vector<PrismClipRow> others_;
     double sampleRate_ { 0.0 };
     std::uint64_t frameCount_ { 0 };
     std::uint64_t clipStart_ { 0 };
@@ -360,6 +394,22 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
     {
         send({ PrismActionKind::MarkClip, juce::String(static_cast<juce::int64>(start)) + "-" + juce::String(static_cast<juce::int64>(end)) });
     };
+    for (int index = 0; index < maximumClips; ++index)
+    {
+        auto chip = std::make_unique<Chip>("Clip " + juce::String(index + 1));
+        chip->setTitle("Clip " + juce::String(index + 1));
+        chip->setSelectCallback([this, index](bool)
+        {
+            if (static_cast<std::size_t>(index) < model_.clips.size())
+                send({ PrismActionKind::SelectClip, juce::String(index) });
+        });
+        addChildComponent(*chip);
+        clipChips_.push_back(std::move(chip));
+    }
+    addClip_.setCompact(true);
+    addClip_.setTitle("Add a second clip of this source");
+    addClip_.onClick = [this] { send({ PrismActionKind::AddClip, {} }); };
+    addChildComponent(addClip_);
     for (int index = 0; index < stemCount; ++index)
     {
         auto chip = std::make_unique<Chip>(juce::String());
@@ -458,11 +508,25 @@ void PrismPanel::update()
     updateYouTube(importing);
 
     const auto hasSource = model_.sourceId.isNotEmpty();
-    const auto marked = model_.clipEnd > model_.clipStart && model_.sampleRate > 0.0;
-    waveform_->setPeaks(model_.waveform, model_.sourceName + ", " + clockText(model_.durationSeconds) + ". "
-                                             + (marked ? clipText(model_) : clipHint));
+    waveform_->setPeaks(model_.waveform, model_.sourceName + ", " + clockText(model_.durationSeconds) + ". " + clipText(model_));
     waveform_->setSource(model_.sampleRate, model_.frameCount, model_.clipStart, model_.clipEnd, hasSource && !importing);
+    std::vector<PrismClipRow> others;
+    for (std::size_t index = 0; index < model_.clips.size(); ++index)
+        if (index != model_.selectedClip)
+            others.push_back(model_.clips[index]);
+    waveform_->setOtherClips(std::move(others));
     waveform_->setVisible(hasSource);
+
+    for (std::size_t index = 0; index < clipChips_.size(); ++index)
+    {
+        auto& chip = *clipChips_[index];
+        chip.setSelected(index == model_.selectedClip);
+        chip.setEnabled(!importing);
+        chip.setVisible(hasSource && index < model_.clips.size());
+    }
+    const auto& clips = model_.clips;
+    addClip_.setVisible(hasSource && clips.size() == 1 && clips.front().end > clips.front().start);
+    addClip_.setEnabled(!importing);
 
     for (std::size_t index = 0; index < stems_.size(); ++index)
     {
@@ -777,6 +841,20 @@ void PrismPanel::resized()
         waveform_->setBounds(area.removeFromTop(waveformHeight));
         area.removeFromTop(tokens::type::caption.lineHeight);
         clipCaption_ = area.removeFromTop(tokens::type::caption.lineHeight);
+        if (clipChips_.front()->isVisible())
+        {
+            area.removeFromTop(tokens::space::sm);
+            auto line = area.removeFromTop(tokens::size::compactControlHeight);
+            for (auto& chip : clipChips_)
+            {
+                if (!chip->isVisible())
+                    continue;
+                chip->setBounds(line.removeFromLeft(chip->preferredWidth()));
+                line.removeFromLeft(tokens::space::xs);
+            }
+            if (addClip_.isVisible())
+                addClip_.setBounds(line.removeFromLeft(addClip_.preferredWidth(tokens::space::md)));
+        }
     }
     else
     {
@@ -926,9 +1004,8 @@ void PrismPanel::paint(juce::Graphics& graphics)
         const auto axis = flow.removeFromTop(tokens::type::caption.lineHeight);
         drawText(graphics, "0:00", axis, tokens::type::caption);
         drawText(graphics, clockText(model_.durationSeconds), axis, tokens::type::caption, juce::Justification::centredRight);
-        const auto marked = model_.clipEnd > model_.clipStart && model_.sampleRate > 0.0;
-        drawText(graphics, marked ? clipText(model_) : clipHint, clipCaption_, tokens::type::caption,
-                 colour(marked ? tokens::colour::secondaryInk : tokens::colour::caption));
+        drawText(graphics, clipText(model_), clipCaption_, tokens::type::caption,
+                 colour(clipMarked(model_) ? tokens::colour::secondaryInk : tokens::colour::caption));
     }
 
     if (!stemTitle_.isEmpty())

@@ -88,6 +88,17 @@ struct PrismYouTubeModel
 };
 
 /**
+ * One marked clip of the open source. start and end are a half-open range of
+ * source frames. Equal values mean a clip slot that the user has not marked
+ * yet. A value type. Any thread can copy it. It cannot fail.
+ */
+struct PrismClipRow
+{
+    std::uint64_t start { 0 };
+    std::uint64_t end { 0 };
+};
+
+/**
  * One stem of the marked clip in the PRISM cache. id is the lowercase stem
  * name, for example "bass". A value type. Any thread can copy it. Copy can
  * throw an allocation exception.
@@ -185,11 +196,15 @@ struct PrismMatchModel
  * The view model of the PRISM panel. activity names the job while state is
  * Importing. activityDetail replaces the default detail of the job row.
  * error has the reason while state is Failed. An empty sourceId shows no
- * waveform. sampleRate and frameCount describe the open source. clipStart
- * and clipEnd are a half-open range of source frames. Equal values mean no
- * clip. stems lists the cached stems of the clip, and selectedStem has the ID
- * of the selected stem. notesState and notes give the note result of the
- * selected stem. match gives the bounded match of those notes. A value type.
+ * waveform. sampleRate and frameCount describe the open source. clips lists
+ * the clip slots of the source in the order that the user added them, at most
+ * PrismPanel::maximumClips. selectedClip is the index of the selected slot in
+ * clips, and it is 0 without clips. clipStart and clipEnd are the half-open
+ * range of source frames of the selected clip. Equal values mean no marked
+ * clip. stems lists the cached stems of the selected clip, and selectedStem
+ * has the ID of the selected stem. notesState and notes give the note result
+ * of the selected stem. match gives the bounded match of those notes. The
+ * stems, notes, and match always belong to the selected clip. A value type.
  * Any thread can make and copy it. Copy can throw an allocation exception.
  */
 struct PrismPanelModel
@@ -205,6 +220,8 @@ struct PrismPanelModel
     double sampleRate { 0.0 };
     std::uint64_t frameCount { 0 };
     std::vector<PrismWaveformPeak> waveform;
+    std::vector<PrismClipRow> clips;
+    std::size_t selectedClip { 0 };
     std::uint64_t clipStart { 0 };
     std::uint64_t clipEnd { 0 };
     std::vector<PrismStemRow> stems;
@@ -230,7 +247,9 @@ enum class PrismActionKind
     SelectResult,     // a search result row. value has the video ID.
     SetPermission,    // the permission checkbox. value is "1" or "0".
     ImportResult,     // Import of the selected result
-    MarkClip,         // a clip commit on the waveform. value is "start-end" in source frames.
+    MarkClip,         // a clip commit on the waveform for the selected clip. value is "start-end" in source frames.
+    SelectClip,       // a clip chip. value has the clip index, for example "1".
+    AddClip,          // Add clip. It adds a second clip slot and selects it.
     SelectStem,       // a stem chip. value has the stem ID.
     SaveCandidate,    // Save As in MATCH
     PlayReference,    // Play Reference in MATCH
@@ -270,6 +289,15 @@ struct PrismAction
  * changes its end, and Return sends MarkClip. The waveform sends no action
  * while a job runs.
  *
+ * With clip slots in the model, a row below the clip caption shows one chip
+ * for each slot, for example "Clip 1", and the selected chip has the selected
+ * style. A chip click sends SelectClip with its index. Add clip shows beside
+ * the chip when the model has one marked slot, and it sends AddClip. The
+ * waveform shows the other marked clips with an outline and no edge
+ * indicators. Drags and keys change only the selected clip. With more than
+ * one slot, the clip caption starts with the number of the selected clip.
+ * The chips and Add clip send no action while a job runs.
+ *
  * The panel shows the model that the app sends and does not change it. It
  * does no file work and calls no service. A file drop over the panel sends
  * DropFile with the first file. The owner checks the file type.
@@ -288,6 +316,7 @@ public:
     static constexpr int maximumSearchRows { 4 };
     static constexpr int stemCount { 6 };
     static constexpr int maximumNoteRows { 6 };
+    static constexpr int maximumClips { 2 };
     static constexpr double maximumClipSeconds { 4.0 };
 
     /** Makes the panel with an empty model. */
@@ -330,6 +359,10 @@ public:
     ActionButton& importButton() noexcept { return import_; }
     /** Returns the stem chip at an index below stemCount. It shows only with stems. The panel owns it. */
     Chip& stemChip(std::size_t index) noexcept { return *stems_[index]; }
+    /** Returns the clip chip at an index below maximumClips. It shows only for a clip slot in the model. The panel owns it. */
+    Chip& clipChip(std::size_t index) noexcept { return *clipChips_[index]; }
+    /** Returns Add clip. It shows with one marked clip and no second slot. The panel owns it. */
+    ActionButton& addClipButton() noexcept { return addClip_; }
     /** Returns the note line at an index below maximumNoteRows. It shows only with notes. The panel owns it. */
     TextLine& noteLine(std::size_t index) noexcept { return *notes_[index]; }
     /** Returns the caption of the notes. It shows with notes and after a stopped analysis. The panel owns it. */
@@ -389,6 +422,8 @@ private:
     Checkbox permission_;
     ActionButton import_ { "Import", ActionButton::Variant::Primary };
     std::vector<std::unique_ptr<Chip>> stems_;
+    std::vector<std::unique_ptr<Chip>> clipChips_;
+    ActionButton addClip_ { "Add clip", ActionButton::Variant::Secondary };
     std::vector<std::unique_ptr<TextLine>> notes_;
     TextLine notesCaption_ { tokens::type::caption };
     MessageBanner noNotes_;

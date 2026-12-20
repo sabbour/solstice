@@ -447,6 +447,19 @@ The image puts the PRISM panel of two gallery renders side by side. **Save As** 
 
 The image puts the PRISM panel of two gallery renders side by side. The three compact action buttons sit on one row. The sound that plays has the primary style, and **Stop** is enabled only during playback. During playback, the caption reads like "Playing the candidate. Live sound is paused until it stops." Differences from mock 33: two buttons in place of the **Reference** and **Solstice** toggle, and no **Loop**, **Root**, **+3rd**, **+5th**, or **+Oct**.
 
+<a id="prism-two-clips"></a>
+## PRISM panel: two clips of one source
+
+![PRISM panel: two clips of one source](49-prism-two-clips.png)
+
+- **Goal:** Let the user mark a second clip of the same sound with a gap after the first, and select which clip the stems, notes, and match use.
+- **Issue:** #68
+- **Spec:** [PRISM.md](../../docs/specs/PRISM.md#delivery)
+- **Regions:** waveform with the selected clip and the outlined other clip, numbered clip caption, the **Clip 1** and **Clip 2** chips, and the STEMS, NOTES, and MATCH of the selected clip
+- **States:** two marked clips with clip 2 selected and an Improved match, and clip 1 marked with an empty clip 2 slot selected
+
+The image puts the PRISM panel of two gallery renders side by side. The selected clip has the tint and the focus edges. The other marked clip has the tint and a thin outline. The chip row below the caption shows one chip for each clip slot, and the selected chip has the selected style. With one marked clip, **Add clip** shows after the **Clip 1** chip. The caption starts with the clip number, for example "Clip 2: 0:27.0 to 0:28.5, 1.5 s." An empty slot asks the user to drag a clip and leave a gap between the two clips. Differences from mock 31: at most two clips, chips in place of the **CLIPS** list, no overview strip, playhead, scrub, or **Loop**, and no stage row.
+
 <a id="prism-clips"></a>
 ## PRISM panel: mark clips
 
