@@ -166,6 +166,37 @@ FetchContent_Declare(
 
 FetchContent_MakeAvailable(JUCE doctest)
 
+FetchContent_Declare(
+    onnxruntime
+    URL https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-win-x64-1.32.0.zip
+    URL_HASH SHA256=aaa1d04fcf86bd31e84b90bc0cbde80e632bd0720dcc5d8ba05c4fe45c09d127
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+FetchContent_GetProperties(onnxruntime)
+if (NOT onnxruntime_POPULATED)
+    FetchContent_Populate(onnxruntime)
+endif()
+
+set(SOLSTICE_ONNXRUNTIME_DIR "${onnxruntime_SOURCE_DIR}")
+add_library(solstice_onnxruntime SHARED IMPORTED GLOBAL)
+set_target_properties(solstice_onnxruntime PROPERTIES
+    IMPORTED_IMPLIB "${SOLSTICE_ONNXRUNTIME_DIR}/lib/onnxruntime.lib"
+    IMPORTED_LOCATION "${SOLSTICE_ONNXRUNTIME_DIR}/lib/onnxruntime.dll"
+    INTERFACE_INCLUDE_DIRECTORIES "${SOLSTICE_ONNXRUNTIME_DIR}/include")
+set(SOLSTICE_VC_RUNTIME_DIR
+    "$ENV{VCToolsRedistDir}x64/Microsoft.VC143.CRT")
+set(SOLSTICE_VC_RUNTIME_FILES
+    "${SOLSTICE_VC_RUNTIME_DIR}/msvcp140.dll"
+    "${SOLSTICE_VC_RUNTIME_DIR}/msvcp140_1.dll"
+    "${SOLSTICE_VC_RUNTIME_DIR}/vcruntime140.dll"
+    "${SOLSTICE_VC_RUNTIME_DIR}/vcruntime140_1.dll")
+foreach(runtime_file IN LISTS SOLSTICE_VC_RUNTIME_FILES)
+    if (NOT EXISTS "${runtime_file}")
+        message(FATAL_ERROR
+            "ONNX Runtime requires the Visual C++ redistributable: ${runtime_file}")
+    endif()
+endforeach()
+
 # Compile JUCE modules once. Host and UI libraries expose this object library
 # through their interface, so each final executable links the same JUCE objects.
 add_library(solstice_juce_headers INTERFACE)

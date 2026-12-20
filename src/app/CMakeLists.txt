@@ -13,6 +13,7 @@ add_library(solstice_app STATIC
     PrismJobRunner.cpp
     PrismLocalImport.cpp
     PrismSeparationInput.cpp
+    PrismSeparation.cpp
     PrismYouTubeImport.cpp
     PrismYouTubeSearch.cpp
     SetupService.cpp
@@ -29,7 +30,11 @@ target_link_libraries(solstice_app
         solstice_ui
         solstice_version
         solstice_win)
-target_link_libraries(solstice_app PRIVATE solstice_juce_headers winhttp)
+target_link_libraries(solstice_app
+    PRIVATE
+        solstice_juce_headers
+        solstice_onnxruntime
+        winhttp)
 
 # The default Soundpack covers stay private to app. DefaultCovers.h is their only interface.
 set(solstice_cover_dir ${PROJECT_SOURCE_DIR}/assets/soundpack-covers)
@@ -92,4 +97,13 @@ add_custom_command(TARGET Solstice POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:Solstice>/prism
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${PROJECT_SOURCE_DIR}/tools/prism/youtube-tools.json
-        $<TARGET_FILE_DIR:Solstice>/prism/youtube-tools.json)
+        $<TARGET_FILE_DIR:Solstice>/prism/youtube-tools.json
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${PROJECT_SOURCE_DIR}/tools/prism/separation-model.json
+        $<TARGET_FILE_DIR:Solstice>/prism/separation-model.json
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_FILE:solstice_onnxruntime>
+        $<TARGET_FILE_DIR:Solstice>/onnxruntime.dll
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${SOLSTICE_VC_RUNTIME_FILES}
+        $<TARGET_FILE_DIR:Solstice>)

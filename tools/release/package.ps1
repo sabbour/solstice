@@ -85,7 +85,7 @@ if (-not (Test-Path -LiteralPath $pluginBinaryPath -PathType Leaf)) {
     throw "The x64 VST3 binary was not found in the bundle: $pluginBinaryPath"
 }
 
-function Assert-X64Pe([string] $Path) {
+function Assert-X64Pe([string] $Path, [switch] $AllowVcRuntime) {
     $bytes = [IO.File]::ReadAllBytes($Path)
     if ($bytes.Length -lt 0x40 -or $bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) {
         throw "File is not a Windows executable: $Path"
@@ -130,7 +130,8 @@ function Assert-X64Pe([string] $Path) {
         $nameOffset = & $toOffset $nameRva
         $nameEnd = [Array]::IndexOf($bytes, [byte] 0, [int] $nameOffset)
         $name = [Text.Encoding]::ASCII.GetString($bytes, $nameOffset, $nameEnd - $nameOffset)
-        if ($name -match '^(msvcp|vcruntime|concrt|vcomp)\d') {
+        if (-not $AllowVcRuntime `
+                -and $name -match '^(msvcp|vcruntime|concrt|vcomp)\d') {
             throw "File needs the Visual C++ runtime ($name): $Path"
         }
     }
@@ -140,6 +141,24 @@ Assert-X64Pe $appPath
 Assert-X64Pe $helperPath
 Assert-X64Pe $crashHelperPath
 Assert-X64Pe $pluginBinaryPath
+$onnxRuntimePath = Join-Path (Split-Path -Parent $appPath) 'onnxruntime.dll'
+if (-not (Test-Path -LiteralPath $onnxRuntimePath -PathType Leaf)) {
+    throw "The ONNX Runtime DLL is not next to Solstice.exe: $onnxRuntimePath"
+}
+Assert-X64Pe $onnxRuntimePath -AllowVcRuntime
+$vcRuntimeNames = @(
+    'msvcp140.dll'
+    'msvcp140_1.dll'
+    'vcruntime140.dll'
+    'vcruntime140_1.dll'
+)
+foreach ($runtimeName in $vcRuntimeNames) {
+    $runtimePath = Join-Path (Split-Path -Parent $appPath) $runtimeName
+    if (-not (Test-Path -LiteralPath $runtimePath -PathType Leaf)) {
+        throw "A Visual C++ runtime DLL is not next to Solstice.exe: $runtimePath"
+    }
+    Assert-X64Pe $runtimePath -AllowVcRuntime
+}
 
 $stagePath = Join-Path $OutputDirectory '.binary-stage'
 New-Item -ItemType Directory -Path $stagePath | Out-Null
@@ -147,6 +166,11 @@ New-Item -ItemType Directory -Path $stagePath | Out-Null
 Copy-Item -LiteralPath $appPath -Destination (Join-Path $stagePath 'Solstice.exe')
 Copy-Item -LiteralPath $helperPath -Destination (Join-Path $stagePath 'solstice-setup-helper.exe')
 Copy-Item -LiteralPath $crashHelperPath -Destination (Join-Path $stagePath 'solstice-crash-helper.exe')
+Copy-Item -LiteralPath $onnxRuntimePath -Destination (Join-Path $stagePath 'onnxruntime.dll')
+foreach ($runtimeName in $vcRuntimeNames) {
+    Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $appPath) $runtimeName) `
+        -Destination (Join-Path $stagePath $runtimeName)
+}
 Copy-Item -LiteralPath $pluginBundlePath `
     -Destination (Join-Path $stagePath 'Solstice.vst3') -Recurse
 Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'LICENSE') `
@@ -158,6 +182,8 @@ $prismStagePath = Join-Path $stagePath 'prism'
 New-Item -ItemType Directory -Path $prismStagePath | Out-Null
 Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'tools\prism\youtube-tools.json') `
     -Destination (Join-Path $prismStagePath 'youtube-tools.json')
+Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'tools\prism\separation-model.json') `
+    -Destination (Join-Path $prismStagePath 'separation-model.json')
 
 $juceSourcePath = Join-Path $BuildDirectory '_deps\juce-src'
 $licensesPath = Join-Path $stagePath 'licenses'
@@ -175,6 +201,18 @@ $licenseCopies = @(
     @{
         Source = Join-Path $RepositoryRoot 'assets\fonts\RedHatDisplay\OFL.txt'
         Name = 'Red-Hat-Display-OFL.txt'
+    }
+    @{
+        Source = Join-Path $RepositoryRoot 'licenses\ONNX-RUNTIME-MIT.txt'
+        Name = 'ONNX-RUNTIME-MIT.txt'
+    }
+    @{
+        Source = Join-Path $RepositoryRoot 'licenses\HTDEMUCS-6S-MIT.txt'
+        Name = 'HTDEMUCS-6S-MIT.txt'
+    }
+    @{
+        Source = Join-Path $RepositoryRoot 'licenses\VISUAL-CPP-2022-REDIST.txt'
+        Name = 'VISUAL-CPP-2022-REDIST.txt'
     }
     @{
         Source = Join-Path $juceSourcePath 'LICENSE.md'
@@ -215,7 +253,8 @@ foreach ($licenseCopy in $licenseCopies) {
 
 $startGuide = @'
 Extract the files to one folder.
-Keep Solstice.exe, solstice-setup-helper.exe, solstice-crash-helper.exe, and the prism folder in the same folder.
+Keep Solstice.exe, both helper executables, the DLL files, and the prism folder
+in the same folder.
 To install the VST3 manually, copy the complete Solstice.vst3 bundle to the
 64-bit Common Files\VST3 folder.
 Start Solstice.exe.
@@ -237,6 +276,9 @@ $expectedFiles = @(
     'Solstice.exe'
     'START-HERE.txt'
     'THIRD_PARTY_NOTICES.md'
+    'licenses/HTDEMUCS-6S-MIT.txt'
+    'licenses/ONNX-RUNTIME-MIT.txt'
+    'licenses/VISUAL-CPP-2022-REDIST.txt'
     'licenses/AGPL-3.0.txt'
     'licenses/GPL-3.0.txt'
     'licenses/JUCE-HarfBuzz-COPYING.txt'
@@ -247,9 +289,15 @@ $expectedFiles = @(
     'licenses/JUCE-libpng-LICENSE.txt'
     'licenses/JUCE-zlib-LICENSE.txt'
     'licenses/Red-Hat-Display-OFL.txt'
+    'onnxruntime.dll'
+    'msvcp140.dll'
+    'msvcp140_1.dll'
+    'prism/separation-model.json'
     'prism/youtube-tools.json'
     'solstice-crash-helper.exe'
     'solstice-setup-helper.exe'
+    'vcruntime140.dll'
+    'vcruntime140_1.dll'
 ) + $pluginFiles
 $expectedFiles = @($expectedFiles | Sort-Object)
 $actualFiles = @((Get-ChildItem -LiteralPath $stagePath -Recurse -File |

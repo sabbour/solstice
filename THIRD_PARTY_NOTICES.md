@@ -23,6 +23,24 @@ This software is based in part on the work of the Independent JPEG Group.
 Solstice uses doctest 2.4.11 for tests. Doctest uses the MIT License.
 The source archive contains the pinned doctest source and its license.
 
+## ONNX Runtime 1.32.0
+
+Solstice includes the Windows x64 ONNX Runtime 1.32.0 binary for CPU inference.
+Microsoft provides ONNX Runtime under the MIT License.
+The release contains the full license in the `licenses` folder.
+
+## Visual C++ runtime
+
+The ONNX Runtime binary uses the Microsoft Visual C++ runtime.
+Solstice includes the redistributable Windows x64 runtime files for that binary.
+The Microsoft Visual Studio 2022 redistribution terms apply to those files.
+
+## HTDemucs 6s
+
+PRISM downloads the pinned `htdemucs_6s_fp16weights.onnx` model on first separation.
+The model uses the MIT License. The release and installer contain the full model license in the `licenses` folder.
+The model stays in the local Solstice cache. Solstice does not upload audio or stems.
+
 ## Red Hat Display
 
 The files under `assets/fonts/RedHatDisplay` use the SIL Open Font License version 1.1.
