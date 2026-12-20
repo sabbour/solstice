@@ -29,6 +29,8 @@ struct PresetDetailsModel
     std::string path;
     std::vector<std::string> tags;
     std::array<double, 5> macros {}; // Macro 1, 2, 3, X, and Y, 0 to 1
+    // The stored macro names of the loaded preset. An empty name shows the default label, for example "Macro X".
+    std::array<juce::String, 5> macroNames {};
     std::string voiceMode;
     std::string slideMode;
 };

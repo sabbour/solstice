@@ -1493,7 +1493,7 @@ void PresetBrowserPage::updateInfo()
     {
         ControlModel knob;
         knob.id = juce::String("browser.macro.") + juce::String(static_cast<int>(index) + 1);
-        knob.label = macroLabels[index];
+        knob.label = details.macroNames[index].isNotEmpty() ? details.macroNames[index] : juce::String(macroLabels[index]);
         knob.value = details.macros[index];
         knob.defaultValue = 0.0;
         knob.format = [](double value) { return juce::String(juce::roundToInt(value * 100.0)) + "%"; };

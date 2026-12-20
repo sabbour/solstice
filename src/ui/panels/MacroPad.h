@@ -43,6 +43,14 @@ juce::String liveMacroId(int macro);
 juce::String liveMacroLabel(int macro);
 
 /**
+ * Returns the name that descriptions stores for a live macro, for example
+ * "Rhythm Mod". A macro without a name, or with an empty name, gets its
+ * default label from liveMacroLabel. Any thread can call it. Allocation can
+ * throw an exception.
+ */
+juce::String liveMacroLabel(int macro, const std::vector<MacroDescription>& descriptions);
+
+/**
  * Live values of the five macros, 0 to 1. The app reads them from the plugin.
  * They are performance state, not preset data. If available is false, the
  * host cannot take live values, and the live controls show the disabled

@@ -203,6 +203,10 @@ void registerPresetBrowser(EditorParts& parts)
                 details.path = loaded->id;
                 details.tags = loaded->tags;
                 details.macros = parts.engine.liveMacros().values;
+                // The loaded row is the session preset, so its names are the names that the editor projected.
+                for (int macro = 0; macro < ui::liveMacroCount; ++macro)
+                    details.macroNames[static_cast<std::size_t>(macro)] =
+                        ui::liveMacroLabel(macro, parts.state.synth.macroDescriptions);
                 if (loaded->type)
                     details.voiceMode = *loaded->type == ui::PresetKind::Mpe ? "MPE" : "Standard";
                 model.details = std::move(details);

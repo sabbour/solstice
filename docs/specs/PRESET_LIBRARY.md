@@ -39,7 +39,7 @@ The folder icon at the top of the browser is **Open My presets folder**. You can
 
 ### Play a preset
 
-When you select a row, Solstice loads that preset into the audio engine and shows its values in the editor. Each control, source, and graph shows the loaded preset. No value or preview from the previous preset or from the layout sample stays. The top bar shows a loading state with the preset name. Solstice releases held notes and disables both audition pianos. MIDI input accepts no new note until the new engine is ready. The top bar then shows the ready state, and you can play the preset from a MIDI input or the [Keytracking piano](MPE_PIANO.md).
+When you select a row, Solstice loads that preset into the audio engine and shows its values in the editor. Each control, source, and graph shows the loaded preset. No value or preview from the previous preset or from the layout sample stays. The five `MACROS` knobs in `PRESET INFO` play the loaded preset, so they show the macro names that it stores, as SYNTH and PERFORM do. A macro without a stored name shows its default label, such as `Macro 1` or `Macro X`. The top bar shows a loading state with the preset name. Solstice releases held notes and disables both audition pianos. MIDI input accepts no new note until the new engine is ready. The top bar then shows the ready state, and you can play the preset from a MIDI input or the [Keytracking piano](MPE_PIANO.md).
 
 You can also audition presets from the keyboard while you play. With focus in the list, Up and Down load the previous or next preset in the filtered list, as in Equator2. The highlight always marks the loaded preset. Enter does nothing, and Escape closes the browser and keeps the loaded preset. The [preset browser](EDITOR_UI.md#preset-browser) rules give the full key behavior.
 
@@ -127,6 +127,7 @@ The library must meet these results with the Factory Library and a My presets fo
 18. Delete a playlist. Its file is in the Recycle Bin.
 19. Open a factory preset in format 2.0.9 and use **Save As**. The copy appears in My presets. The factory file keeps its SHA-256 and its favorite and playlist references.
 20. Open a preset in format 2.0.9, change the file in another app, then use **Save**. The file keeps the change from the other app, and the preset stays open in Solstice.
+21. Select a preset that names Macro 1 and then a preset without names. The first `MACROS` knob shows the stored name and then `Macro 1`. Each knob plays the same macro, and both files keep their bytes.
 
 ## Delivery
 

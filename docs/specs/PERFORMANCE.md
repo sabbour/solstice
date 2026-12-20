@@ -74,6 +74,8 @@ A tempo change keeps the elapsed fraction of the step. A change to timing, gate 
 
 The [macro dials, faders and X/Y pad](EDITOR_UI.md#lower-workspace) control five values from 0 to 1. X and Y control Macro 4 and Macro 5. A drag or [DAW automation](SOLSTICE_VST3.md#automate-performance-controls) changes the same value at the next audio block. The editor follows the current value. Master controls the final level separately.
 
+The three faders and the two pad axes show the macro names that the playing preset stores, as the [SYNTH macros](EDITOR_UI.md#lower-workspace) do. A preset that names Macro 1 `Rhythm Mod` shows `Rhythm Mod` on the first fader, so the same macro has the same name on each page. A macro without a stored name, or with an empty name, shows its default label, such as `Macro 1` or `Macro X`. A preset change replaces all five labels, so no name of the previous preset stays. The names change only the labels. The automation IDs `Synth Macro 1` to `Synth Macro 5`, the routes and the preset bytes stay the same.
+
 One macro can reach several destinations. Each [connection](MODULATION_CONNECTIONS.md#apply-the-curve-and-amount) uses the [transfer curve](EDITOR_UI.md#edit-a-transfer-curve) and signed amount from the shared editor. A positive amount raises the destination from its base. A negative amount lowers it. The destination combines the offsets before it limits the result to its range.
 
 Each voice combines the macro with its own gestures and note values. A shared destination receives the macro once for the whole instrument. The destination knob keeps its base mark and shows the movement span and current native value. A held note responds without another strike.
@@ -126,6 +128,7 @@ An invalid setting or unsupported edit identifies the affected control, route or
 11. With Basic Triplets at 48 kHz and 120 BPM, Layer 1 strikes every 8,000 samples. Layers 2 and 3 stay silent. Add hits to Layer 2. Both layers continue when you change tabs, collapse the view or close the editor. Hold keeps the pattern after release. Switching Hold off stops it.
 12. Hold Reverb in Multi. Select Filter in Single, move its pad and release. Filter stops and Reverb continues. Return to Multi and release Reverb. The twelve preset slots and saved bytes stay unchanged.
 13. In both editors, compare the expanded controls, ring, selected tab, four rows and dimmed state with the reference. Reach the same settings by keyboard. Check the spoken names of both Hold controls and each selected layer.
+14. Load a preset that names Macro 1 and Macro Y and leaves Macro 2 empty. The first fader and the vertical pad axis show the two names, and the other controls show their default labels. Load a preset without names. All five controls show `Macro 1`, `Macro 2`, `Macro 3`, `Macro X` and `Macro Y`. Both files keep their bytes.
 
 ## Delivery
 
@@ -134,6 +137,7 @@ An invalid setting or unsupported edit identifies the affected control, route or
 | Native performance | [#237](https://github.com/sabbour/solstice/issues/237) | [Performance layers](../design/performance-layers.md) | Shared note timing, live macro routes, stereo effects and comparison fixtures. |
 | Native note scheduling | [#379](https://github.com/sabbour/solstice/issues/379) | [Slice A](../design/performance-layers.md#slice-a-note-schedule) | Smart Chords and three independent arpeggiator clocks in the shared synth processor. |
 | Live macro routes | [#379](https://github.com/sabbour/solstice/issues/379) | [Slice B](../design/performance-layers.md#slice-b-macro-routes) | Compiled macro scope and ranges, held-note response, and shared effect routes without a host reload. |
+| Macro names | [#480](https://github.com/sabbour/solstice/issues/480) | [Show the stored macro names](../design/performance-layers.md#show-the-stored-macro-names) | The stored names of the playing preset on the PERFORM faders, the pad axes and the browser macro knobs. |
 | Stereo effect rack | [#379](https://github.com/sabbour/solstice/issues/379) | [Slice C](../design/performance-layers.md#slice-c-stereo-rack) | Independent stereo pad processing and live preset effect previews that keep matching rack histories. |
 | Combined replay | [#379](https://github.com/sabbour/solstice/issues/379) | [Slice D](../design/performance-layers.md#slice-d-combined-performance-and-reference-replay) | Held-chord and fixed-note comparison in both native players, and optional Studio Player reference replay. |
 

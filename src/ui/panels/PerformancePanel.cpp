@@ -803,7 +803,7 @@ void PerformancePanel::update()
 
     for (int macro = 0; macro < 3; ++macro)
     {
-        auto fader = valueModel(liveMacroId(macro), liveMacroLabel(macro), model_.live.values[static_cast<std::size_t>(macro)] * 100.0,
+        auto fader = valueModel(liveMacroId(macro), liveMacroLabel(macro, model_.macroDescriptions), model_.live.values[static_cast<std::size_t>(macro)] * 100.0,
                                 0.0, 100.0);
         fader.step = 0.0;
         fader.unit = "%";
@@ -812,9 +812,9 @@ void PerformancePanel::update()
     }
     XyPadModel macroPad;
     macroPad.id = "perform.macro.xy";
-    macroPad.label = "Macro X and Macro Y";
-    macroPad.xLabel = liveMacroLabel(macroX);
-    macroPad.yLabel = liveMacroLabel(macroY);
+    macroPad.xLabel = liveMacroLabel(macroX, model_.macroDescriptions);
+    macroPad.yLabel = liveMacroLabel(macroY, model_.macroDescriptions);
+    macroPad.label = macroPad.xLabel + " and " + macroPad.yLabel;
     macroPad.x = model_.live.values[static_cast<std::size_t>(macroX)];
     macroPad.y = model_.live.values[static_cast<std::size_t>(macroY)];
     macroPad.enabled = model_.live.available;
