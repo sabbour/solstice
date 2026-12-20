@@ -22,16 +22,19 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <complex>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <initializer_list>
 #include <iterator>
 #include <map>
 #include <sstream>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace
@@ -3041,4 +3044,193 @@ TEST_CASE("real host wires representative UI controls through PresetWiring")
         const auto actual = std::stod(read.values.at(key));
         CHECK(actual == doctest::Approx(item.value * spec->studioPlayerReadScale).epsilon(1e-5));
     }
+}
+
+TEST_CASE("real host matches the Equator 1 oscillator waveform codes")
+{
+    const auto path = factoryLibraryPath() / "Presets" / "equator1" / "BLOCKS"
+        / "Aegean Sea Dulcimera.equatorpreset";
+    if (! std::filesystem::is_regular_file (path) || ! std::filesystem::exists (pluginPath))
+    {
+        MESSAGE("The Studio Player waveform inputs are missing. This test case is skipped.");
+        return;
+    }
+    using Document = std::shared_ptr<const solstice::preset::PresetDocument>;
+    const auto set = [] (Document document, const std::string& id, const std::string& value)
+    {
+        const auto exists = std::any_of (
+            document->parameters().begin(), document->parameters().end(),
+            [&id] (const auto& parameter) { return parameter.id == id; });
+        const auto plan = exists
+            ? solstice::preset::planParamValue (*document, id, value)
+            : solstice::preset::planParamAdd (*document, id, value);
+        REQUIRE_MESSAGE(plan.valid(), id);
+        auto applied = solstice::preset::apply (*document, plan.plan);
+        REQUIRE(applied.document);
+        return Document (applied.document);
+    };
+
+    // Oscillator 1 plays alone to Dry at 220 Hz. Envelope 4 keeps its level connection
+    // because Equator 1 gates the oscillator level with it.
+    const auto sourceBytes = readFile (path);
+    const auto parsed = solstice::preset::parse (sourceBytes);
+    REQUIRE(parsed.document);
+    auto base = Document (parsed.document);
+    for (std::size_t route = 0; route < base->connections().size(); ++route)
+    {
+        const auto& connection = base->connections()[route];
+        if (connection.weight.value != "0"
+            && ! (connection.source == "Envelope 4:0"
+                  && connection.destination == "Oscillator Level:0"))
+        {
+            const auto plan = solstice::preset::planModMatrixWeight (*base, route, "0");
+            REQUIRE(plan.valid());
+            base = Document (solstice::preset::apply (*base, plan.plan).document);
+        }
+    }
+    for (const auto& [id, value] : std::initializer_list<std::pair<const char*, const char*>> {
+             {"OSC 2Enabled", "0"}, {"OSC 3Enabled", "0"}, {"Sampler 1Enabled", "0"},
+             {"Sampler 2Enabled", "0"}, {"NoiseEnabled", "0"}, {"RingModEnabled", "0"},
+             {"FMEnabled", "0"}, {"FM Depth A", "0"}, {"FM Depth B", "0"},
+             {"OSC 1Enabled", "1"}, {"OSC 1Level", "1"}, {"OSC 1Pan", "0"},
+             {"OSC 1Filter 1", "0"}, {"OSC 1Filter 2", "0"}, {"OSC 1FX", "0"},
+             {"OSC 1Reverb", "0"}, {"OSC 1Dry", "1"}, {"OSC 1Coarse", "0"}, {"OSC 1Fine", "0"},
+             {"OSC 1PulseWidth", "0.25"}, {"Output gain to Dry", "1"}, {"Octave Shift", "0"},
+             {"Transpose", "0"}, {"Fine Tune", "0"}, {"DelayEnabled", "0"},
+             {"ChorusEnabled", "0"}, {"ReverbEnabled", "0"}, {"EQEnabled", "0"},
+             {"BitcrusherEnabled", "0"}, {"DistortionEnabled", "0"},
+             {"Amp EnvelopeRepeatType", "0"}, {"Amp EnvelopeAttack", "0"},
+             {"Amp EnvelopeSustain", "1"}, {"Amp EnvelopeLevel", "1"},
+             {"Envelope 4RepeatType", "0"}, {"Envelope 4Attack", "0"},
+             {"Envelope 4Sustain", "1"}, {"Envelope 4Level", "1"}})
+        base = set (base, id, value);
+
+    constexpr int note = 57;
+    constexpr std::size_t release = 48000;
+    constexpr std::size_t frames = 60000;
+    constexpr std::size_t harmonics = 64;
+    using Spectrum = std::array<std::complex<double>, harmonics>;
+    // 24,000 frames hold exactly 110 cycles of 220 Hz, so each harmonic is one exact bin.
+    const auto spectrum = [] (const std::vector<float>& interleaved)
+    {
+        Spectrum result {};
+        constexpr std::size_t start = 12000;
+        constexpr std::size_t count = 24000;
+        constexpr double tau = 6.2831853071795864769;
+        for (std::size_t h = 0; h < harmonics; ++h)
+            for (std::size_t i = 0; i < count; ++i)
+                result[h] += static_cast<double> (interleaved[2 * (start + i)])
+                    * std::polar (1.0, -tau * static_cast<double> ((h + 1) * 220 * i) / 48000.0);
+        return result;
+    };
+    const auto norm = [] (const Spectrum& value)
+    {
+        double sum = 0.0;
+        for (const auto& bin : value)
+            sum += std::norm (bin);
+        return std::sqrt (sum);
+    };
+    // The best time shift aligns the two cycles. A different shape cannot reach 1.
+    const auto similarity = [&norm] (const Spectrum& first, const Spectrum& second)
+    {
+        constexpr double tau = 6.2831853071795864769;
+        double best = -1.0;
+        for (int step = 0; step < 4096; ++step)
+        {
+            double sum = 0.0;
+            for (std::size_t h = 0; h < harmonics; ++h)
+                sum += std::real (std::conj (first[h]) * second[h]
+                    * std::polar (1.0, tau * step * static_cast<double> (h + 1) / 4096.0));
+            best = std::max (best, sum);
+        }
+        return best / (norm (first) * norm (second));
+    };
+
+    juce::ScopedJuceInitialiser_GUI initializer;
+    const auto loaded = solstice::host::HostSession::load (pluginPath);
+    REQUIRE_MESSAGE(loaded.ok(), loaded.error);
+    const solstice::synth::LocalAssetResolver assets;
+    bool first = true;
+    const auto reference = [&] (const solstice::preset::PresetDocument& document, const std::string& code)
+    {
+        const auto reload = solstice::host::reloadBlocking (
+            *loaded.session, document,
+            first ? solstice::host::presetReloadFirstLoadSettlePolls : 0,
+            {{"PARAM.OSC 1Waveform.value", code, 1.0}});
+        first = false;
+        REQUIRE_MESSAGE(reload.ok(), reload.error);
+        const auto read = solstice::host::PresetStateAdapter::readLoadedPreset (reload.state);
+        REQUIRE_MESSAGE(read.error.empty(), read.error);
+        CHECK(read.engineNode == "Equator");
+        const auto audio = loaded.session->renderMidi (
+            {{0, juce::MidiMessage::noteOn (1, note, 100.0F)},
+             {release, juce::MidiMessage::noteOff (1, note)}}, frames);
+        REQUIRE_MESSAGE(audio.ok(), audio.error);
+        return audio.interleavedSamples;
+    };
+    const auto native = [&] (const solstice::preset::PresetDocument& document)
+    {
+        std::vector<float> samples;
+        const auto compiled = solstice::synth::compileRuntimePreset (document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (document));
+        solstice::synth::PresetProcessor processor (*compiled.preset, 48000.0);
+        solstice::synth::StereoBlock block;
+        const solstice::synth::MidiEvent on {solstice::synth::MidiEvent::Type::NoteOn, 0, note, 100, 1};
+        const solstice::synth::MidiEvent off {
+            solstice::synth::MidiEvent::Type::NoteOff, release % block.frames, note, 0, 1};
+        for (std::size_t start = 0; start < frames; start += block.frames)
+        {
+            const auto count = std::min (block.frames, frames - start);
+            const auto* event = start == 0 ? &on
+                : start <= release && release < start + count ? &off : nullptr;
+            processor.processBlock (block, event, event ? 1U : 0U, count);
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                samples.push_back (block.left[i]);
+                samples.push_back (block.right[i]);
+            }
+        }
+        return samples;
+    };
+
+    // Each row is an oscillator code and the pulse width of the render.
+    const std::vector<std::pair<std::string, std::string>> rows {
+        {"1", "0.25"}, {"0", "0.25"}, {"0", "0.5"}, {"2", "0.25"}, {"3", "0.25"}, {"4", "0.25"},
+        {"5", "0.25"}, {"7", "0.25"}, {"8", "0.25"}, {"9", "0.25"}, {"10", "0.25"},
+        {"11", "0.25"}, {"12", "0.25"}, {"13", "0.25"}, {"14", "0.25"}, {"23", "0.25"},
+        {"24", "0.25"}, {"25", "0.25"}, {"26", "0.25"}, {"27", "0.25"}, {"28", "0.25"},
+        {"29", "0.25"}, {"30", "0.25"}, {"31", "0.25"}, {"32", "0.25"}, {"33", "0.25"},
+        {"34", "0.25"}, {"35", "0.25"}, {"36", "0.25"}, {"37", "0.25"}, {"38", "0.25"},
+        {"39", "0.25"}};
+    double sineGain = 0.0;
+    for (const auto& [code, width] : rows)
+    {
+        CAPTURE(code);
+        CAPTURE(width);
+        const auto document = set (set (base, "OSC 1Waveform", code), "OSC 1PulseWidth", width);
+        const auto referenceSpectrum = spectrum (reference (*document, code));
+        const auto nativeSpectrum = spectrum (native (*document));
+        const auto shape = similarity (referenceSpectrum, nativeSpectrum);
+        const auto gain = norm (nativeSpectrum) / norm (referenceSpectrum);
+        if (sineGain == 0.0)
+            sineGain = gain;
+        std::cout << "equator1-waveform\tcode=" << code << "\twidth=" << width
+                  << "\tsimilarity=" << std::setprecision (7) << shape
+                  << "\tlevel=" << gain / sineGain << '\n';
+        CHECK(shape > (code == "0" ? 0.998 : 0.99999));
+        CHECK(gain / sineGain == doctest::Approx (1.0).epsilon (0.01));
+    }
+
+    // Studio Player plays these codes, but no exact local cycle is known for them yet.
+    for (const char* code : {"6", "15", "16", "17", "18", "19", "20", "21", "22",
+                             "40", "41", "42", "43", "44", "45", "46", "47", "48"})
+    {
+        CAPTURE(code);
+        const auto document = set (base, "OSC 1Waveform", code);
+        const auto compiled = solstice::synth::compileRuntimePreset (*document, assets);
+        CHECK_FALSE(compiled.preset);
+        CHECK(compiled.errorMessage (*document).find (std::string ("asset ") + code + ",")
+              != std::string::npos);
+    }
+    CHECK(readFile (path) == sourceBytes);
 }

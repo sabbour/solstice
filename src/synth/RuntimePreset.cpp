@@ -906,7 +906,7 @@ bool compileSource (RuntimeSource& source, const Parameters& parameters, std::si
         config.wavetablePulseWidth = unit ("Wavetable Pulse Width", 0.25);
         config.wavetablePulse = source.wavetableId == "pulse"
             || (raw ("Legacy Pulse Width") > 0.5
-                && source.wavetableId == "4");
+                && source.wavetableId == "0");
         config.wavetableMorph = raw ("Wavetable Morph", 1.0) > 0.5;
         config.wavetableSymmetry = static_cast<float> (std::clamp (raw ("Wavetable Symmetry"), -1.0, 1.0));
         config.normalizedUnison = unit ("Wavetable Unison");

@@ -8,6 +8,7 @@
 #include <cctype>
 #include <cmath>
 #include <fstream>
+#include <initializer_list>
 #include <iterator>
 #include <limits>
 #include <list>
@@ -17,6 +18,7 @@
 #include <string>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace solstice::synth
 {
@@ -182,17 +184,90 @@ const DecodedWavetable* builtInWavetable(std::string_view id)
             }
             result.emplace(table.id, std::move(table));
         }
-        constexpr std::array<std::pair<std::string_view, std::string_view>, 13> legacy {
-            {{"0", "sine"}, {"1", "sawtooth"}, {"2", "square"}, {"3", "triangle"},
-             {"4", "pulse"}, {"8", "digital_8"}, {"9", "digital_9"},
-             {"12", "digital_12"}, {"19", "digital_19"}, {"21", "digital_21"},
-             {"22", "digital_22"}, {"23", "digital_23"}, {"29", "digital_29"}}};
-        for (const auto& [code, source] : legacy)
+        // Studio Player renders of each Equator 1 oscillator code give these cycles and levels.
+        // Codes 0 to 4 play the basic shapes at half the level of the digital tables.
+        struct LegacyCopy
         {
-            auto copy = result.at (std::string (source));
-            copy.id = code;
+            std::string_view code;
+            std::string_view source;
+            float gain;
+        };
+        constexpr std::array<LegacyCopy, 14> legacyCopies {{
+            {"0", "pulse", 0.5F}, {"1", "sine", 0.5F}, {"2", "square", 0.5F},
+            {"3", "triangle", 0.5F}, {"4", "sawtooth", 0.5F}, {"7", "digital_3", 1.0F},
+            {"8", "digital_4", 1.0F}, {"12", "digital_8", 1.0F}, {"13", "digital_9", 1.0F},
+            {"23", "digital_19", 1.0F}, {"25", "digital_21", 1.0F},
+            {"26", "digital_22", 1.0F}, {"27", "digital_23", 1.0F},
+            {"33", "digital_29", 1.0F}}};
+        for (const auto& legacy : legacyCopies)
+        {
+            auto copy = result.at (std::string (legacy.source));
+            copy.id = legacy.code;
+            for (auto& sample : copy.samples)
+                sample *= legacy.gain;
             result.emplace (copy.id, std::move (copy));
         }
+
+        // The other measured codes are sums of harmonic sines or cosines.
+        // A zero gain scales the peak to 0.5, the same as the named digital tables.
+        struct Partial
+        {
+            int harmonic;
+            double amplitude;
+            bool cosine;
+        };
+        const auto additive = [&] (std::string_view code, std::vector<Partial> partials, double gain)
+        {
+            DecodedWavetable table;
+            table.id = code;
+            table.cycleLength = cycleLength;
+            table.samples.resize(cycleLength);
+            std::vector<double> cycle(cycleLength);
+            for (std::size_t index = 0; index < cycleLength; ++index)
+            {
+                const double phase = static_cast<double>(index) / cycleLength;
+                for (const auto& partial : partials)
+                {
+                    const auto angle = tau * partial.harmonic * phase;
+                    cycle[index] += partial.amplitude
+                        * (partial.cosine ? std::cos(angle) : std::sin(angle));
+                }
+            }
+            if (gain == 0.0)
+                gain = 0.5 / std::abs(*std::max_element(cycle.begin(), cycle.end(),
+                    [] (const double left, const double right)
+                    { return std::abs(left) < std::abs(right); }));
+            for (std::size_t index = 0; index < cycleLength; ++index)
+                table.samples[index] = static_cast<float>(gain * cycle[index]);
+            result.emplace(table.id, std::move(table));
+        };
+        const auto inverse = [] (std::initializer_list<int> harmonics)
+        {
+            std::vector<Partial> partials;
+            for (const auto harmonic : harmonics)
+                partials.push_back({harmonic, 1.0 / harmonic, false});
+            return partials;
+        };
+        additive("5", {{1, 1.0, false}, {14, 0.5, true}, {18, -0.5, true}}, 0.25);
+        additive("9", inverse({4, 5, 6, 7, 8}), 0.5);
+        additive("11", inverse({4, 5, 6, 7, 8}), 0.5);
+        additive("10", inverse({8, 9, 10, 11, 12, 13, 14, 15}), 0.0);
+        std::vector<Partial> evenCosines;
+        for (int harmonic = 2; harmonic <= 32; harmonic += 2)
+            evenCosines.push_back({harmonic, 1.0, true});
+        additive("14", evenCosines, 0.0);
+        additive("24", inverse({1, 2, 5}), 0.0);
+        additive("28", inverse({1, 5, 6}), 0.0);
+        additive("29", inverse({1, 7, 8}), 0.0);
+        additive("30", inverse({1, 32}), 0.0);
+        additive("31", inverse({2, 32}), 0.0);
+        additive("32", inverse({3, 32}), 0.0);
+        additive("34", inverse({4, 32}), 0.0);
+        additive("35", inverse({5, 32}), 0.0);
+        additive("36", inverse({6, 32}), 0.0);
+        additive("37", inverse({7, 32}), 0.0);
+        additive("38", inverse({12, 32}), 0.0);
+        additive("39", inverse({16, 32}), 0.0);
         return result;
     }();
     const auto found = tables.find(std::string(id));
