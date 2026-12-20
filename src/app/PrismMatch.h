@@ -146,6 +146,7 @@ inline constexpr const char* prismMatchFieldId = "Filter 1 Cutoff";
 enum class PrismFieldMatchStatus {
     Improved,
     NoImprovement,
+    FieldInactive,
     InvalidInput,
     RenderFailed,
     Cancelled,
@@ -190,7 +191,9 @@ inline constexpr std::size_t prismMaximumCandidateRenders = 8;
  * Otherwise, the step becomes half as large. The search stops after
  * prismMaximumCandidateRenders candidates. It never changes the input
  * document. The render length is the full reference, so the tail after the
- * last note fills the rest of the clip. A job worker can call it. A cancel
+ * last note fills the rest of the clip. A job worker can call it. A field of
+ * Filter 1 or Filter 2 that the compiled preset cannot use, because the filter
+ * is off, returns FieldInactive before any render. A cancel
  * or a stale input returns no candidate. A note end after the reference end
  * moves to the end. A missing field, no note inside the reference, and render
  * or score failures return an error and no candidate.

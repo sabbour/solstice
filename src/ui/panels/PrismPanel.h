@@ -128,15 +128,18 @@ enum class PrismNotesState
 /**
  * The match result of the selected stem. None shows no MATCH section.
  * Improved shows the better score and the changed control. NoImprovement
- * shows the score of the preset and the unchanged control. Stopped tells the
- * user that the match stopped. Stale tells the user that the preset changed
- * during the match. Any thread can read it. It cannot fail.
+ * shows the score of the preset and the unchanged control. FieldOff tells the
+ * user that the preset does not use the control, so no render ran. Stopped
+ * tells the user that the match stopped. Stale tells the user that the editor
+ * preset changed during or after the match, so the result is old. Any thread
+ * can read it. It cannot fail.
  */
 enum class PrismMatchState
 {
     None,
     Improved,
     NoImprovement,
+    FieldOff,
     Stopped,
     Stale
 };
@@ -145,9 +148,10 @@ enum class PrismMatchState
  * The bounded match of the selected stem. beforeScore is the score of the
  * editor preset and afterScore is the score of the candidate, both from 0 to
  * 100. control is the Equator2 control name, and before and after are its
- * display values, for example "1.0 kHz". The candidate is not in the editor.
- * A value type. Any thread can copy it. Copy can throw an allocation
- * exception.
+ * display values, for example "1.0 kHz". owner names the part that must be on
+ * for the control to change the sound, for example "Filter 1". The candidate
+ * is not in the editor. A value type. Any thread can copy it. Copy can throw
+ * an allocation exception.
  */
 struct PrismMatchModel
 {
@@ -157,6 +161,7 @@ struct PrismMatchModel
     juce::String control;
     juce::String before;
     juce::String after;
+    juce::String owner;
 };
 
 /**

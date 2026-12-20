@@ -2,6 +2,7 @@
 
 #include "LiveAudioEngine.h"
 #include "Preset.h"
+#include "RuntimePreset.h"
 #include "schema/ControlCatalog.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
@@ -430,6 +431,15 @@ PrismFieldMatchResult runPrismFieldMatch(
     }
     result.startValue = startValue;
     result.value = startValue;
+
+    for (std::size_t filter = 0; filter < 2; ++filter) {
+        const auto prefix = "Filter " + std::to_string(filter + 1) + " ";
+        if (request.fieldId.compare(0, prefix.size(), prefix) == 0
+            && ! synth::runtimeFilterEnabled(*request.document, filter)) {
+            result.status = PrismFieldMatchStatus::FieldInactive;
+            return result;
+        }
+    }
 
     // The last note can end at most one frame before the reference ends, so
     // the render has the same length as the reference.

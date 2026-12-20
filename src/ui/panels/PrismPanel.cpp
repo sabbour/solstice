@@ -615,13 +615,18 @@ void PrismPanel::updateMatch(bool shown)
         change = "No better " + match.control + " found. It stays at " + match.before + ".";
         caption = kept;
     }
+    else if (shown && match.state == PrismMatchState::FieldOff)
+    {
+        change = match.owner + " is off, so " + match.control + " has no effect.";
+        caption = "Choose a preset with " + match.owner + " on, then select " + name + " again.";
+    }
     else if (shown && match.state == PrismMatchState::Stopped)
     {
         caption = "Matching stopped. Select " + name + " again to match.";
     }
     else if (shown && match.state == PrismMatchState::Stale)
     {
-        caption = "The preset changed during the match. Select " + name + " again to match it.";
+        caption = "The editor preset changed, so the result is old. Select " + name + " again to match it.";
     }
     matchScore_.setText(score);
     matchScore_.setVisible(score.isNotEmpty());
