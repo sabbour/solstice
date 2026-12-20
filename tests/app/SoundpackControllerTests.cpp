@@ -226,6 +226,7 @@ struct Harness
     std::optional<std::uint32_t> coverSeed { 7 };
     sp::WorkspaceFaultHook storeFault;
     std::function<void()> activePlanStarted;
+    std::function<std::string(const path&)> openFolder = [](const path&) { return std::string(); };
     std::unique_ptr<app::SoundpackController> controller;
 
     Harness()
@@ -247,6 +248,7 @@ struct Harness
         options.openStore = [this] { return sp::DraftStore::open(workspace, [this](sp::WorkspaceFault point)
                                                                  { return storeFault && storeFault(point); }); };
         options.coverSeed = coverSeed;
+        options.openFolder = [this](const path& folder) { return openFolder(folder); };
         options.dispatch = [queue = queue](std::function<void()> result) { queue->push(std::move(result)); };
         options.installFault = [this](sp::InstallFault point) { return stopAt && *stopAt == point; };
         options.jobHook = [this](app::InstallJobPoint point, const sp::InstallSnapshot& snapshot)
@@ -1168,4 +1170,55 @@ TEST_CASE("a new pack installs with its default cover")
     CHECK(main.getHeight() == 1600);
     CHECK(std::filesystem::exists(pack / "CoverArt" / "Solstice Test Default Thumbnail.jpg"));
     CHECK(readText(pack / "Solstice Test Default.manifest").find("<CoverArt") != std::string::npos);
+}
+
+TEST_CASE("Open ROLI folder opens the parent of the Soundpacks root and changes no file")
+{
+    Harness harness;
+    const auto roli = harness.root.parent_path();
+    writeText(roli / "Equator2" / "kept.txt", "backup");
+    std::vector<path> opened;
+    harness.openFolder = [&opened](const path& folder)
+    {
+        opened.push_back(folder);
+        return std::string();
+    };
+    harness.open();
+    CHECK(harness.model().target.roliFolder == juce::String(roli.wstring().c_str()));
+    const auto before = names(roli);
+
+    harness.act(ui::InstallTargetEvent { ui::InstallAction::OpenRoliFolder, {}, {} });
+    REQUIRE(opened.size() == 1);
+    CHECK(opened[0] == roli);
+    CHECK(harness.messages.empty());
+    CHECK(readText(roli / "Equator2" / "kept.txt") == "backup");
+    CHECK(names(roli) == before);
+}
+
+TEST_CASE("Open ROLI folder makes only a missing ROLI folder and reports a failed open with the path")
+{
+    Harness harness;
+    const auto roli = harness.root.parent_path();
+    std::vector<path> opened;
+    harness.openFolder = [&opened](const path& folder)
+    {
+        opened.push_back(folder);
+        return std::string("Access is denied.");
+    };
+    harness.open();
+    std::filesystem::remove_all(roli);
+
+    harness.act(ui::InstallTargetEvent { ui::InstallAction::OpenRoliFolder, {}, {} });
+    CHECK(std::filesystem::is_directory(roli));
+    CHECK(names(roli).empty());
+    REQUIRE(opened.size() == 1);
+    REQUIRE(harness.messages.size() == 1);
+    CHECK(harness.messages[0] == "File Explorer did not open the ROLI folder " + roli.u8string() + ". Access is denied.");
+
+    std::filesystem::remove_all(roli);
+    writeText(roli, "not a folder");
+    harness.act(ui::InstallTargetEvent { ui::InstallAction::OpenRoliFolder, {}, {} });
+    REQUIRE(harness.messages.size() == 2);
+    CHECK(harness.messages[1] == "The ROLI path is not a folder: " + roli.u8string() + ".");
+    CHECK(opened.size() == 1);
 }

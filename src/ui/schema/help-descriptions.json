@@ -1908,6 +1908,12 @@
       "detail": "Inspect the files, prepare folders, or patch Studio Player. Solstice keeps the open preset and returns to this page."
     },
     {
+      "id": "install.target.open-roli-folder",
+      "title": "Open ROLI folder",
+      "summary": "Opens the ROLI folder in File Explorer.",
+      "detail": "Copy the contents of an extracted ROLI backup into this folder and keep the Equator2 and Soundpacks folders. If the folder is missing, Solstice makes the empty ROLI folder. Solstice copies and changes no backup file."
+    },
+    {
       "id": "dialog.cover-crop",
       "title": "Crop Cover Art",
       "summary": "Sets the part of the cover art that the pack cards show.",

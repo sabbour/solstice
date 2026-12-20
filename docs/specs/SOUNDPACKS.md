@@ -46,6 +46,16 @@ When you choose **Install Selected**, Solstice validates every selected pack. It
 
 After you approve the batch, Solstice freezes the draft revisions and file digests in an immutable snapshot. It validates that exact snapshot again before it changes installed files. If a draft, file, or target changed before approval, Solstice requires a new preview and approval. Edits after approval go into the next install. Solstice processes each pack independently and shows the progress and result for each one.
 
+### Restore a ROLI backup
+
+On a new computer, you restore a ROLI backup into the ROLI folder in Public Documents. Equator2 and ROLI Studio Player read their factory content and Soundpacks from this folder, so the backup must go there and not into My presets. The folder is not easy to find, because Windows shows Public Documents in a different location from your own Documents folder.
+
+`INSTALL` shows the folder under **ROLI FOLDER**. Solstice gets Public Documents from Windows and adds `ROLI`. On a standard Windows setup, the path is `C:\Users\Public\Documents\ROLI`. If Windows moves Public Documents, `INSTALL` shows the moved path. The text under the path tells you to copy the contents of the extracted backup into this folder and to keep the `Equator2` and `Soundpacks` folders. Thus `Equator2` and `Soundpacks` from the backup become `ROLI\Equator2` and `ROLI\Soundpacks`.
+
+**Open ROLI folder** opens the folder in File Explorer. If the folder does not exist yet, Solstice makes the empty `ROLI` folder first and then opens it. Solstice copies, extracts, installs, and changes no backup file. You copy the files in File Explorer. Your My presets folder and the Soundpacks install target stay the same. **Open My presets folder** in the preset browser still opens your personal presets.
+
+If Windows does not report Public Documents, `INSTALL` says so, and the button shows the same message. If Solstice cannot make the folder, the path is a file, or File Explorer does not open the folder, a message shows the path and the Windows error.
+
 ### Install or replace a pack
 
 Solstice builds each complete pack in a staging folder on the same volume as its destination. The staging folder and backups stay outside the Soundpacks root so ROLI Studio Player sees neither as installed packs. A same-volume rename publishes the complete new pack.

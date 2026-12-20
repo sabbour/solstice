@@ -120,6 +120,9 @@ struct SoundpackCallbacks
  * jobHook are install test hooks. activePlanStarted reports active-plan work
  * to tests. The related worker calls each hook. coverSeed fixes the random
  * default cover choice for tests. An empty value uses a random seed.
+ * openFolder opens a folder for Open ROLI folder on the message thread and
+ * returns an empty string or the error text. An empty function uses File
+ * Explorer.
  */
 struct SoundpackOptions
 {
@@ -129,6 +132,7 @@ struct SoundpackOptions
     InstallJobHook jobHook;
     std::function<void()> activePlanStarted;
     std::optional<std::uint32_t> coverSeed;
+    std::function<std::string(const std::filesystem::path&)> openFolder;
 };
 
 /**
