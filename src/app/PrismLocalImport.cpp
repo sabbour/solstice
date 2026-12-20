@@ -398,6 +398,19 @@ PrismLocalImportResult importPrismWavFile(
     return importSource(cache, source, std::move(displayName), cancellation);
 }
 
+PrismLocalImportResult readPrismCachedSource(
+    PrismCache& cache,
+    std::string_view sourceId,
+    const std::function<bool()>& cancellation)
+{
+    if (cancellation && cancellation())
+        return { 0, PrismLocalImportStatus::Cancelled, {}, {} };
+    auto result = readSourceRecord(cache, sourceId);
+    if (cancellation && cancellation())
+        return { 0, PrismLocalImportStatus::Cancelled, {}, {} };
+    return result;
+}
+
 struct PrismLocalImporter::State {
     State(PrismCache& cacheRef, PrismJobRunner& runnerRef)
         : cache(cacheRef), runner(runnerRef)
@@ -520,7 +533,9 @@ std::uint64_t PrismLocalImporter::reopen(std::string_view sourceId)
                     if (cancellation.requested())
                         result.status = PrismLocalImportStatus::Cancelled;
                     else
-                        result = readSourceRecord(state->cache, idText);
+                        result = readPrismCachedSource(
+                            state->cache, idText,
+                            [&] { return cancellation.requested(); });
                 } catch (const std::exception& exception) {
                     result.status = PrismLocalImportStatus::IoError;
                     result.error = exception.what();

@@ -60,6 +60,18 @@ struct PrismLocalImportResult {
     const std::function<bool()>& cancellation = {});
 
 /**
+ * Reads one completed source record from the PRISM cache.
+ *
+ * A worker can call this function with a cooperative cancellation function.
+ * The cache must outlive the call. The caller owns the result. Missing or
+ * invalid records return a failed result.
+ */
+[[nodiscard]] PrismLocalImportResult readPrismCachedSource(
+    PrismCache& cache,
+    std::string_view sourceId,
+    const std::function<bool()>& cancellation = {});
+
+/**
  * Imports local WAV files and reopens completed cache records.
  *
  * The app owns the importer, cache, and runner. The runner and cache must

@@ -1,6 +1,7 @@
 #include "PrismCache.h"
 #include "PrismJobRunner.h"
 #include "PrismLocalImport.h"
+#include "PrismSeparationInput.h"
 #include "Win.h"
 
 #include <doctest/doctest.h>
@@ -57,6 +58,38 @@ void writeWav(const std::filesystem::path& path)
     REQUIRE(writer != nullptr);
     const float* channels[] { left.data(), right.data() };
     REQUIRE(writer->writeFromFloatArrays(channels, 2, static_cast<int>(left.size())));
+}
+
+void writeConstantWav(
+    const std::filesystem::path& path,
+    double sampleRate,
+    int channelCount,
+    std::uint64_t frameCount)
+{
+    auto* output = new juce::FileOutputStream(
+        juce::File(juce::String::fromUTF8(path.u8string().c_str())));
+    REQUIRE(output->openedOk());
+    std::unique_ptr<juce::OutputStream> stream(output);
+    juce::AudioFormatWriterOptions options;
+    options = options.withSampleRate(sampleRate)
+        .withNumChannels(channelCount)
+        .withBitsPerSample(32);
+    std::unique_ptr<juce::AudioFormatWriter> writer(
+        juce::WavAudioFormat().createWriterFor(stream, options));
+    REQUIRE(writer != nullptr);
+    std::vector<std::vector<float>> values(
+        static_cast<std::size_t>(channelCount),
+        std::vector<float>(static_cast<std::size_t>(frameCount)));
+    for (std::uint64_t frame = 0; frame < frameCount; ++frame) {
+        values[0][static_cast<std::size_t>(frame)] = 0.25F;
+        if (channelCount == 2)
+            values[1][static_cast<std::size_t>(frame)] = -0.5F;
+    }
+    std::vector<const float*> channels;
+    for (const auto& channel : values)
+        channels.push_back(channel.data());
+    REQUIRE(writer->writeFromFloatArrays(
+        channels.data(), channelCount, static_cast<int>(frameCount)));
 }
 
 app::PrismLocalImportResult waitForResult(
@@ -135,6 +168,67 @@ TEST_CASE("PRISM rejects invalid local WAV input")
                                   / hash.sha256 / "audio" / "source.wav");
     CHECK_FALSE(audio.found);
     CHECK(cache.removeStagingFiles() == 0);
+}
+
+TEST_CASE("PRISM prepares bounded stereo separation input at 44.1 kHz")
+{
+    TestDirectory directory;
+    app::PrismCache cache(directory.path() / "cache");
+
+    const auto stereoPath = directory.path() / "stereo-48k.wav";
+    writeConstantWav(stereoPath, 48000.0, 2, 240000);
+    auto stereo = app::importPrismWavFile(cache, stereoPath, "stereo-48k.wav");
+    REQUIRE(stereo.status == app::PrismLocalImportStatus::Ready);
+    REQUIRE(stereo.source != nullptr);
+
+    auto start = app::preparePrismSeparationInput(
+        cache, stereo.source->sourceId, { 0, 4800 });
+    INFO(start.error);
+    REQUIRE(start.status == app::PrismSeparationInputStatus::Ready);
+    REQUIRE(start.input != nullptr);
+    CHECK(start.input->audio.getNumChannels() == 2);
+    CHECK(start.input->audio.getNumSamples() <= 250000);
+    CHECK(start.input->sourceReadStartFrame == 0);
+    CHECK(start.input->sourceReadEndFrame == 40800);
+    CHECK(start.input->sourceClipStartFrame == 0);
+    CHECK(start.input->sourceClipEndFrame == 4800);
+    CHECK(start.input->clipStartFrame == 0);
+    CHECK(start.input->clipEndFrame == 4410);
+
+    const auto tooLong = app::preparePrismSeparationInput(
+        cache, stereo.source->sourceId, { 0, 192001 });
+    CHECK(tooLong.status == app::PrismSeparationInputStatus::InvalidInput);
+    CHECK(tooLong.input == nullptr);
+
+    const auto monoPath = directory.path() / "mono-32k.wav";
+    writeConstantWav(monoPath, 32000.0, 1, 160000);
+    auto mono = app::importPrismWavFile(cache, monoPath, "mono-32k.wav");
+    REQUIRE(mono.status == app::PrismLocalImportStatus::Ready);
+    REQUIRE(mono.source != nullptr);
+
+    auto end = app::preparePrismSeparationInput(
+        cache, mono.source->sourceId, { 155000, 160000 });
+    INFO(end.error);
+    REQUIRE(end.status == app::PrismSeparationInputStatus::Ready);
+    REQUIRE(end.input != nullptr);
+    CHECK(end.input->sourceReadStartFrame == 131000);
+    CHECK(end.input->sourceReadEndFrame == 160000);
+    CHECK(end.input->clipStartFrame == 33075);
+    CHECK(end.input->clipEndFrame
+          == static_cast<std::uint64_t>(end.input->audio.getNumSamples()));
+    bool channelsMatch = true;
+    for (int sample = 0; sample < end.input->audio.getNumSamples(); ++sample)
+        channelsMatch =
+            channelsMatch
+            && end.input->audio.getSample(0, sample)
+                == end.input->audio.getSample(1, sample);
+    CHECK(channelsMatch);
+
+    const auto cancelled = app::preparePrismSeparationInput(
+        cache, mono.source->sourceId, { 0, 32000 },
+        [] { return true; });
+    CHECK(cancelled.status == app::PrismSeparationInputStatus::Cancelled);
+    CHECK(cancelled.input == nullptr);
 }
 
 TEST_CASE("PRISM cancels a queued local import")
