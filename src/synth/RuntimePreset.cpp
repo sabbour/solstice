@@ -4294,6 +4294,8 @@ MidiEvent PresetProcessor::captureTuningCents (
     auto captured = event;
     captured.localQuarterToneRequest = false;
     captured.tuningCents = 0;
+    captured.hasTuningTable = tuning.mode == TuningMode::Maqam;
+    captured.tuningCentsTable = tuning.cents;
     if (event.type == MidiEvent::Type::Reset
         || (event.type == MidiEvent::Type::MidiOverflow && ! event.local))
     {

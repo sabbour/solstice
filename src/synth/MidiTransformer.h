@@ -66,11 +66,20 @@ private:
         bool active = false, held = false, local = false;
         int channel = 0, note = 0, velocity = 0;
         int tuningCents = 0;
+        bool hasTuningTable = false;
+        std::array<std::int16_t, 12> tuningCentsTable {};
         std::uint8_t stream = 0;
         std::uint64_t serial = 0, frame = 0;
         std::array<int, 4> pitches {};
         std::size_t count = 0;
         Gesture gesture;
+
+        [[nodiscard]] int outputTuningCents (const int pitch) const noexcept
+        {
+            if (! hasTuningTable || pitch < 0 || pitch > 127)
+                return tuningCents;
+            return tuningCentsTable[static_cast<std::size_t> (pitch % 12)];
+        }
     };
     struct Tone
     {

@@ -57,7 +57,7 @@ TEST_CASE("plugin state preserves a framed unknown version")
     state.requestedPreset = "requested";
     state.acceptedPreset = "accepted";
     auto bytes = solstice::plugin::encodePluginState (state);
-    bytes[4] = 5;
+    bytes[4] = 6;
 
     const auto decoded =
         solstice::plugin::decodePluginState (
@@ -85,7 +85,7 @@ TEST_CASE("plugin state round trips the editor document")
         solstice::plugin::decodePluginState (bytes.data(), bytes.size());
 
     REQUIRE(decoded.valid());
-    CHECK(decoded.version == 4);
+    CHECK(decoded.version == 5);
     CHECK(decoded.state.document.path == state.document.path);
     CHECK(
         decoded.state.document.source
@@ -225,10 +225,10 @@ TEST_CASE("plugin state restores all performance settings without pad contacts")
     CHECK(solstice::synth::samePerformanceConfig (decoded.state.performanceConfig, saved));
     CHECK(solstice::plugin::encodePluginState (decoded.state) == bytes);
     auto bad = bytes;
-    bad.back() = 2;
+    bad.back() = 12;
     CHECK_FALSE(solstice::plugin::decodePluginState (bad.data(), bad.size()).valid());
     bad = bytes;
-    bad[bad.size() - 94] = 0;
+    bad[bad.size() - 96] = 0;
     CHECK_FALSE(solstice::plugin::decodePluginState (bad.data(), bad.size()).valid());
     bad = bytes;
     bad.pop_back();
@@ -243,45 +243,74 @@ TEST_CASE("plugin version 2 restores default performance settings")
     state.requestedPreset = "requested";
     state.acceptedPreset = "accepted";
     auto bytes = solstice::plugin::encodePluginState (state);
-    bytes.resize (bytes.size() - 94);
+    bytes.resize (bytes.size() - 96);
     bytes[4] = 2;
     const auto decoded = solstice::plugin::decodePluginState (bytes.data(), bytes.size());
     REQUIRE(decoded.valid());
     CHECK(decoded.version == 2);
     CHECK(solstice::synth::samePerformanceConfig (decoded.state.performanceConfig, {}));
 }
-TEST_CASE("plugin state stores Quarter tones and older versions restore it off")
+TEST_CASE("plugin state stores tuning and migrates version 4 Quarter tones")
 {
     solstice::plugin::PluginState state;
     state.requestedPreset = "<preset>requested\r\nopaque</preset>";
     state.acceptedPreset = "<preset>accepted</preset>";
     state.quarterTones = true;
     auto bytes = solstice::plugin::encodePluginState (state);
-    REQUIRE(bytes[4] == 4);
-    REQUIRE(bytes.back() == 1);
+    REQUIRE(bytes[4] == 5);
+    REQUIRE(bytes[bytes.size() - 3] == 1);
     const auto decoded = solstice::plugin::decodePluginState (bytes.data(), bytes.size());
     REQUIRE(decoded.valid());
-    CHECK(decoded.version == 4);
+    CHECK(decoded.version == 5);
     CHECK(decoded.state.quarterTones);
     CHECK(decoded.state.requestedPreset == state.requestedPreset);
     CHECK(decoded.state.acceptedPreset == state.acceptedPreset);
     CHECK(solstice::plugin::encodePluginState (decoded.state) == bytes);
 
-    // A version 3 frame ends after the performance block and has no switch byte.
+    // A version 4 frame stores one switch byte after the performance block.
     auto legacy = bytes;
-    legacy.pop_back();
-    legacy[4] = 3;
+    legacy.resize (legacy.size() - 3);
+    legacy.push_back (1);
+    legacy[4] = 4;
     const auto older = solstice::plugin::decodePluginState (legacy.data(), legacy.size());
     REQUIRE(older.valid());
-    CHECK(older.version == 3);
-    CHECK_FALSE(older.state.quarterTones);
+    CHECK(older.version == 4);
+    CHECK(older.state.quarterTones);
+    CHECK(older.state.tuningMode == solstice::synth::TuningMode::QuarterToneKeys);
     CHECK(older.state.requestedPreset == state.requestedPreset);
 
+    legacy.back() = 0;
+    const auto standard = solstice::plugin::decodePluginState (
+        legacy.data(), legacy.size());
+    REQUIRE(standard.valid());
+    CHECK_FALSE(standard.state.quarterTones);
+    CHECK(standard.state.tuningMode == solstice::synth::TuningMode::Standard);
+
     auto invalid = bytes;
-    invalid.back() = 2;
+    invalid.back() = 12;
     CHECK(solstice::plugin::decodePluginState (invalid.data(), invalid.size()).status
           == solstice::plugin::PluginStateDecode::Status::Corrupt);
     auto missing = bytes;
     missing.pop_back();
     CHECK_FALSE(solstice::plugin::decodePluginState (missing.data(), missing.size()).valid());
+}
+
+TEST_CASE("plugin state stores Bayati and tonic without changing preset bytes")
+{
+    solstice::plugin::PluginState state;
+    state.requestedPreset = "<opaque requested>\r\n";
+    state.acceptedPreset = "<opaque accepted>";
+    state.tuningMode = solstice::synth::TuningMode::Maqam;
+    state.maqamProfile = solstice::synth::MaqamProfile::BayatiNahawand;
+    state.maqamTonic = 11;
+    const auto bytes = solstice::plugin::encodePluginState (state);
+    const auto decoded =
+        solstice::plugin::decodePluginState (bytes.data(), bytes.size());
+    REQUIRE(decoded.valid());
+    CHECK(decoded.state.tuningMode == state.tuningMode);
+    CHECK(decoded.state.maqamProfile == state.maqamProfile);
+    CHECK(decoded.state.maqamTonic == state.maqamTonic);
+    CHECK(decoded.state.requestedPreset == state.requestedPreset);
+    CHECK(decoded.state.acceptedPreset == state.acceptedPreset);
+    CHECK(solstice::plugin::encodePluginState (decoded.state) == bytes);
 }

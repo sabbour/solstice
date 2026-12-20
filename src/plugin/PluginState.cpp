@@ -220,6 +220,12 @@ std::vector<std::uint8_t> encodePluginState (const PluginState& state)
             "The Solstice MPE layout is not valid.");
     if (! synth::validPerformanceConfig (state.performanceConfig))
         throw std::invalid_argument ("The Solstice performance settings are not valid.");
+    const auto tuningMode = state.tuningMode == synth::TuningMode::Standard
+        && state.quarterTones ? synth::TuningMode::QuarterToneKeys : state.tuningMode;
+    const auto tuning = synth::makeTuningSettings (
+        tuningMode, state.maqamProfile, state.maqamTonic);
+    if (! synth::validTuningSettings (tuning))
+        throw std::invalid_argument ("The Solstice tuning settings are not valid.");
     const auto& document = state.document;
     if (document.source > PluginDocumentSource::Factory
         || ! validDigest (document.savedDigest)
@@ -236,7 +242,7 @@ std::vector<std::uint8_t> encodePluginState (const PluginState& state)
     std::vector<std::uint8_t> bytes;
     bytes.reserve (
         fixedHeaderSize + requestedSize + acceptedSize + documentHeaderSize
-        + document.path.size() + document.savedDigest.size() + 3 + performanceSize);
+        + document.path.size() + document.savedDigest.size() + 5 + performanceSize);
     bytes.insert (bytes.end(), magic.begin(), magic.end());
     appendUint32 (bytes, stateFormatVersion);
     appendUint64 (bytes, requestedSize);
@@ -268,7 +274,9 @@ std::vector<std::uint8_t> encodePluginState (const PluginState& state)
         document.savedDigest.begin(), document.savedDigest.end());
     appendUint16 (bytes, performanceSize);
     appendPerformance (bytes, state.performanceConfig);
-    bytes.push_back (state.quarterTones ? 1 : 0);
+    bytes.push_back (static_cast<std::uint8_t> (tuning.mode));
+    bytes.push_back (static_cast<std::uint8_t> (state.maqamProfile));
+    bytes.push_back (static_cast<std::uint8_t> (state.maqamTonic));
     return bytes;
 }
 
@@ -345,17 +353,34 @@ PluginStateDecode decodePluginState (
         return corrupt ("The Solstice editor document is not valid.");
     if (version >= 3)
     {
-        // Version 4 adds one switch byte after the version 3 performance block.
-        const std::size_t tailSize = 2 + performanceSize + (version >= 4 ? 1 : 0);
+        // Version 4 stores Quarter tones. Version 5 stores explicit tuning fields.
+        const std::size_t tailSize = 2 + performanceSize
+            + (version >= 5 ? 3 : version == 4 ? 1 : 0);
         if (size - documentEnd != tailSize || readUint16 (bytes + documentEnd) != performanceSize
             || ! readPerformance (bytes + documentEnd + 2, state.performanceConfig))
             return corrupt ("The Solstice performance settings are not valid.");
-        if (version >= 4)
+        if (version == 4)
         {
             const auto quarterTones = bytes[documentEnd + 2 + performanceSize];
             if (quarterTones > 1)
                 return corrupt ("The Solstice Quarter tones setting is not valid.");
             state.quarterTones = quarterTones == 1;
+            state.tuningMode = state.quarterTones
+                ? synth::TuningMode::QuarterToneKeys
+                : synth::TuningMode::Standard;
+        }
+        else if (version == 5)
+        {
+            const auto* const tuning = bytes + documentEnd + 2 + performanceSize;
+            if (tuning[0] > static_cast<std::uint8_t> (synth::TuningMode::Maqam)
+                || tuning[1] > static_cast<std::uint8_t> (synth::MaqamProfile::BayatiNahawand)
+                || tuning[2] >= 12)
+                return corrupt ("The Solstice tuning settings are not valid.");
+            state.tuningMode = static_cast<synth::TuningMode> (tuning[0]);
+            state.maqamProfile = static_cast<synth::MaqamProfile> (tuning[1]);
+            state.maqamTonic = tuning[2];
+            state.quarterTones =
+                state.tuningMode == synth::TuningMode::QuarterToneKeys;
         }
     }
     const auto* const path = tail + documentHeaderSize;

@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cwctype>
 #include <exception>
@@ -84,6 +85,9 @@ constexpr const char* mpeEnabledKey = "midi.mpeEnabled";
 constexpr const char* mpeUpperZoneKey = "midi.mpeUpperZone";
 constexpr const char* mpeChannelsKey = "midi.mpeMemberChannels";
 constexpr const char* quarterTonesKey = "midi.quarterTones";
+constexpr const char* tuningModeKey = "midi.tuningMode";
+constexpr const char* maqamProfileKey = "midi.maqamProfile";
+constexpr const char* maqamTonicKey = "midi.maqamTonic";
 
 juce::PropertiesFile* userSettings(juce::ApplicationProperties& settings)
 {
@@ -905,18 +909,77 @@ host::HostResult HostService::setMpeLayout(const host::MpeLayout& layout)
 
 bool HostService::quarterTones() const
 {
-    auto* file = userSettings(settings_);
-    return file != nullptr && file->getBoolValue(quarterTonesKey, false);
+    return tuning().mode == synth::TuningMode::QuarterToneKeys;
 }
 
 void HostService::setQuarterTones(const bool enabled)
 {
+    auto settings = tuning();
+    settings.mode = enabled
+        ? synth::TuningMode::QuarterToneKeys
+        : synth::TuningMode::Standard;
+    (void) setTuning(settings);
     if (auto* file = userSettings(settings_))
     {
         file->setValue(quarterTonesKey, enabled);
         file->saveIfNeeded();
     }
-    liveAudio_->setQuarterTones(enabled);
+}
+
+synth::TuningSettings HostService::tuning() const
+{
+    auto* file = userSettings(settings_);
+    if (file == nullptr)
+        return {};
+    const auto read = [file] (const char* key, const int fallback,
+                              const int maximum, int& output)
+    {
+        if (! file->containsKey(key))
+        {
+            output = fallback;
+            return true;
+        }
+        const auto text = file->getValue(key).toStdString();
+        int value = fallback;
+        const auto parsed = std::from_chars (
+            text.data(), text.data() + text.size(), value);
+        if (parsed.ec != std::errc() || parsed.ptr != text.data() + text.size()
+            || value < 0 || value > maximum)
+            return false;
+        output = value;
+        return true;
+    };
+    int mode = 0, profile = 0, tonic = 0;
+    if (! read(tuningModeKey, 0, 2, mode)
+        || ! read(maqamProfileKey, 0, 1, profile)
+        || ! read(maqamTonicKey, 0, 11, tonic))
+        return {};
+    if (! file->containsKey(tuningModeKey) && file->containsKey(quarterTonesKey))
+    {
+        const auto legacy = file->getValue(quarterTonesKey).trim().toLowerCase();
+        if (legacy == "1" || legacy == "true")
+            mode = 1;
+        else if (legacy != "0" && legacy != "false")
+            return {};
+    }
+    return synth::makeTuningSettings (
+        static_cast<synth::TuningMode>(mode),
+        static_cast<synth::MaqamProfile>(profile), tonic);
+}
+
+bool HostService::setTuning(const synth::TuningSettings& settings)
+{
+    if (! synth::validTuningSettings(settings))
+        return false;
+    if (auto* file = userSettings(settings_))
+    {
+        file->setValue(tuningModeKey, static_cast<int>(settings.mode));
+        file->setValue(maqamProfileKey, static_cast<int>(settings.profile));
+        file->setValue(maqamTonicKey, settings.tonic);
+        file->removeValue(quarterTonesKey);
+        file->saveIfNeeded();
+    }
+    return liveAudio_->setTuning(settings);
 }
 
 host::HostResult HostService::applyMpeLayout()
@@ -953,6 +1016,7 @@ host::LiveAudioSettings HostService::audioSettings() const
     host::LiveAudioSettings result;
     result.mpe = mpeLayout();
     result.quarterTones = quarterTones();
+    result.tuning = tuning();
     if (auto* file = userSettings(settings_))
         result.deviceState = file->getValue(deviceStateKey);
     result.disabledMidiInputs = disabledInputs(settings_);
@@ -1001,10 +1065,13 @@ void HostService::resetAudioSettings()
         file->removeValue(mpeUpperZoneKey);
         file->removeValue(mpeChannelsKey);
         file->removeValue(quarterTonesKey);
+        file->removeValue(tuningModeKey);
+        file->removeValue(maqamProfileKey);
+        file->removeValue(maqamTonicKey);
         file->saveIfNeeded();
     }
     liveAudio_->setMpeLayout(mpeLayout());
-    liveAudio_->setQuarterTones(false);
+    (void) liveAudio_->setTuning({});
     if (performanceParameters_.has_value() && hasSession())
         static_cast<void>(applyMpeLayout());
     auto* devices = audioDevices();

@@ -10,7 +10,7 @@
 
 namespace solstice::plugin
 {
-inline constexpr std::uint32_t stateFormatVersion = 4;
+inline constexpr std::uint32_t stateFormatVersion = 5;
 
 inline constexpr std::array<const char*, 6> performanceParameterIds {
     "solstice.performance.macro1",
@@ -77,7 +77,10 @@ struct PluginState
     PluginMpeLayout mpe;
     PluginDocument document;
     synth::PerformanceConfig performanceConfig;
-    // The Quarter tones switch of this instance. Versions 1 to 3 decode it as off.
+    synth::TuningMode tuningMode = synth::TuningMode::Standard;
+    synth::MaqamProfile maqamProfile = synth::MaqamProfile::RastUpperRast;
+    int maqamTonic = 0;
+    // Compatibility for version 4. A newly written state stores tuningMode.
     bool quarterTones = false;
 };
 
@@ -92,7 +95,7 @@ struct PluginStateDecode
     };
 
     Status status = Status::Corrupt;
-    /** The frame version. Versions 1 and 2 use default performance settings. Versions 1 to 3 have Quarter tones off. */
+    /** The frame version. Versions before 4 use Standard tuning. */
     std::uint32_t version = 0;
     PluginState state;
     std::vector<std::uint8_t> opaque;
@@ -115,7 +118,7 @@ struct PluginStateDecode
 /**
  * Decodes an untrusted state. A corrupt value reports Corrupt. A document path
  * that is not valid UTF-8 or that contains a NUL byte is corrupt.
- * Versions 1 to 4 decode. A framed state with another version
+ * Versions 1 to 5 decode. A framed state with another version
  * reports UnsupportedVersion and keeps the exact input in opaque for a
  * byte-identical next save.
  */

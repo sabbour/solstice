@@ -33,6 +33,7 @@ struct LiveAudioSettings
     std::vector<juce::String> disabledMidiInputs;
     MpeLayout mpe;
     bool quarterTones = false;
+    synth::TuningSettings tuning;
 };
 /**
  * One live audio and MIDI connection. The instance owns its devices and player.
@@ -139,6 +140,11 @@ public:
     // Message thread. Stores the Quarter tones switch. Each audio block gives the latest value to the
     // active engine, so a later engine uses it too. The hosted engine ignores it. It cannot fail.
     void setQuarterTones (bool enabled) noexcept;
+    /**
+     * Message thread, one writer. Stores one coherent resolved pitch setting
+     * for the next native audio block. Invalid values leave the setting intact.
+     */
+    [[nodiscard]] bool setTuning (const synth::TuningSettings& settings) noexcept;
 
     // Message thread. Releases each local note, then sends All Notes Off and All Sound Off
     // on all 16 channels. A closed connection only clears the local notes.

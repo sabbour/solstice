@@ -320,7 +320,8 @@ struct SourceVoiceFrame
  * performanceSerial and performanceLayer scope scheduled releases and gestures to one strike.
  * NoteOn velocity zero acts as NoteOff for the same owner.
  * localQuarterToneRequest selects the local +50 cent target. capture resolves it
- * into tuningCents once. tuningCents applies to this strike when pitch keytracking is on.
+ * into tuningCents once. hasTuningTable preserves the strike's profile for generated
+ * notes. tuningCents applies to this strike when pitch keytracking is on.
  */
 struct MidiEvent
 {
@@ -352,6 +353,8 @@ struct MidiEvent
     std::int8_t performanceLayer = -1;
     bool localQuarterToneRequest = false;
     int tuningCents = 0;
+    bool hasTuningTable = false;
+    std::array<std::int16_t, 12> tuningCentsTable {};
 };
 
 /**

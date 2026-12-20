@@ -64,16 +64,12 @@ public:
             {
                 if (engine->nativeMidi())
                 {
-                    const auto switchState =
-                        owner.quarterTones.load (std::memory_order_acquire);
-                    const auto blockTuning = synth::makeTuningSettings (
-                        (switchState & 1U) != 0
-                            ? synth::TuningMode::QuarterToneKeys
-                            : synth::TuningMode::Standard,
-                        0, switchState >> 1U);
+                    synth::TuningSettings blockTuning;
+                    const auto haveTuning = owner.tuning.read (blockTuning);
                     const auto count = owner.readLocal (owner.localBlock.data(), owner.localBlock.size());
                     engine->processBlockWithLocal (
-                        buffer, midi, owner.localBlock.data(), count, &blockTuning);
+                        buffer, midi, owner.localBlock.data(), count,
+                        haveTuning ? &blockTuning : nullptr);
                     synth::PerformanceActivity activity;
                     engine->performanceActivity (activity);
                     owner.activity.publish (activity);
@@ -184,20 +180,20 @@ public:
     std::vector<juce::String> midiInputs;
     HostMidiRouter router;
     synth::MidiChannelLayout midiLayout {synth::MidiChannelMode::Lower, 15};
-    // Bit 0 is the Quarter tones switch, and the upper bits count its changes.
-    std::atomic<std::uint64_t> quarterTones {0};
+    synth::TuningSettings acceptedTuning;
+    synth::TuningSettingsBuffer tuning;
 
-    void storeQuarterTones (const bool enabled) noexcept
+    bool storeTuning (const synth::TuningSettings& settings) noexcept
     {
-        const auto current = quarterTones.load (std::memory_order_acquire);
-        if (((current & 1U) != 0) != enabled)
-        {
-            const auto next =
-                (((current >> 1U) + 1U) << 1U) | (enabled ? 1U : 0U);
-            quarterTones.store (next, std::memory_order_release);
-            if (auto* engine = handoff.active())
-                engine->setQuarterTones (enabled, next >> 1U);
-        }
+        if (! synth::validTuningSettings (settings))
+            return false;
+        auto accepted = settings;
+        if (accepted.mode != acceptedTuning.mode)
+            accepted.modeRevision = acceptedTuning.modeRevision + 1;
+        else
+            accepted.modeRevision = acceptedTuning.modeRevision;
+        acceptedTuning = accepted;
+        return tuning.publish (accepted);
     }
     juce::AbstractFifo localFifo {1024};
     std::array<synth::AdditionalMidiEvent, 1024> localEvents {};
@@ -505,11 +501,12 @@ HostResult LiveAudio::openEngine (
             impl->performanceMacros, impl->performanceMaster);
         engine->setPerformanceConfig (impl->performanceConfig);
         engine->setMidiLayout (impl->midiLayout);
-        impl->storeQuarterTones (settings.quarterTones);
-        const auto switchState =
-            impl->quarterTones.load (std::memory_order_acquire);
-        engine->setQuarterTones (
-            (switchState & 1U) != 0, switchState >> 1U);
+        auto restoredTuning = settings.tuning;
+        if (restoredTuning.mode == synth::TuningMode::Standard
+            && settings.quarterTones)
+            restoredTuning = synth::makeTuningSettings (
+                synth::TuningMode::QuarterToneKeys);
+        (void) impl->storeTuning (restoredTuning);
         if (session != nullptr)
             session->setLive (true);
         impl->handoff.start (std::move (engine), 1);
@@ -579,10 +576,6 @@ HostResult LiveAudio::publish (
                 impl->performanceMacros, impl->performanceMaster);
             engine->setPerformanceConfig (impl->performanceConfig);
             engine->setMidiLayout (impl->midiLayout);
-            const auto switchState =
-                impl->quarterTones.load (std::memory_order_acquire);
-            engine->setQuarterTones (
-                (switchState & 1U) != 0, switchState >> 1U);
             engine->prepare (
                 impl->currentSampleRate.load (std::memory_order_acquire),
                 impl->currentMaximumBlockSize.load (std::memory_order_acquire));
@@ -868,7 +861,16 @@ void LiveAudio::setMidiInputEnabled (const juce::String& identifier,
 
 void LiveAudio::setQuarterTones (const bool enabled) noexcept
 {
-    impl->storeQuarterTones (enabled);
+    auto settings = impl->acceptedTuning;
+    settings.mode = enabled
+        ? synth::TuningMode::QuarterToneKeys
+        : synth::TuningMode::Standard;
+    (void) impl->storeTuning (settings);
+}
+
+bool LiveAudio::setTuning (const synth::TuningSettings& settings) noexcept
+{
+    return impl->storeTuning (settings);
 }
 
 void LiveAudio::setMpeLayout (const MpeLayout& layout)

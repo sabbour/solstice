@@ -19,8 +19,8 @@ enum class PerformanceEffect { None, LowPass, Variverb, Fragments, Emulsion };
 
 /** Stable pitch modes for the native players. Any thread can copy these values without failure. */
 enum class TuningMode { Standard, QuarterToneKeys, Maqam };
-/** Stable Maqam profiles. Slice A supports the Rast profile only. */
-enum class MaqamProfile { RastUpperRast };
+/** Stable Maqam profiles. Any thread can copy them without failure. */
+enum class MaqamProfile { RastUpperRast, BayatiNahawand };
 
 /**
  * One resolved pitch setting. The owner provides the complete profile table.
@@ -38,6 +38,9 @@ struct TuningSettings
 /** Any thread. Returns a complete resolved setting for the current native pitch mode. */
 [[nodiscard]] TuningSettings makeTuningSettings (
     TuningMode mode, int tonic = 0, std::uint64_t modeRevision = 0) noexcept;
+[[nodiscard]] TuningSettings makeTuningSettings (
+    TuningMode mode, MaqamProfile profile, int tonic,
+    std::uint64_t modeRevision = 0) noexcept;
 /** Any thread. Returns true when the complete pitch setting is supported and coherent. */
 [[nodiscard]] bool validTuningSettings (const TuningSettings& settings) noexcept;
 /** Any thread. Returns true when the copied pitch settings are identical. */

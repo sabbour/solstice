@@ -125,6 +125,16 @@ MidiEvent raised (std::size_t at, int pitch, int velocity = 96, int channel = 2)
     return event;
 }
 
+MidiEvent maqam (std::size_t at, int pitch, const TuningSettings& tuning,
+                 int velocity = 96, int channel = 2)
+{
+    auto event = note (at, pitch, velocity, channel);
+    event.hasTuningTable = true;
+    event.tuningCentsTable = tuning.cents;
+    event.tuningCents = tuning.cents[static_cast<std::size_t> (pitch % 12)];
+    return event;
+}
+
 MidiEvent gesture (MidiEvent::Type type, int value, std::size_t at = 0, int channel = 2)
 {
     MidiEvent event;
@@ -743,6 +753,78 @@ TEST_CASE("Smart Chords keep equal base tones separate by quarter-tone offset")
     CHECK(std::any_of (result.begin() + 9, result.end(), [] (const Result& item) {
         return item.event.type == MidiEvent::Type::NoteOn && item.event.note == 64
             && item.event.tuningCents;
+    }));
+}
+
+TEST_CASE("Smart Chords resolve every output pitch from the held Maqam strike")
+{
+    Harness h;
+    h.config = chords();
+    h.begin();
+    const auto cRast = makeTuningSettings (TuningMode::Maqam, 0, 1);
+    h.input (maqam (0, 60, cRast));
+    const auto notes = h.notes();
+    REQUIRE(notes.size() == 3);
+    const std::array<int, 3> pitches {{60, 64, 67}};
+    const std::array<int, 3> cents {{0, -50, 0}};
+    for (std::size_t i = 0; i < notes.size(); ++i)
+    {
+        CHECK(notes[i].event.type == MidiEvent::Type::NoteOn);
+        CHECK(notes[i].event.note == pitches[i]);
+        CHECK(notes[i].event.tuningCents == cents[i]);
+    }
+    h.input (off (0, 60));
+    for (const auto& release : h.notes())
+        if (release.event.type == MidiEvent::Type::NoteOff)
+        {
+            const auto index = static_cast<std::size_t> (release.event.note - 60);
+            CHECK(release.event.tuningCents == (index == 4 ? -50 : 0));
+        }
+}
+
+TEST_CASE("Bayati Strum keeps the held profile for a pending tone")
+{
+    Harness h;
+    h.config = chords();
+    h.config.chords.strum = 100;
+    h.config.chords.subdivision = 0;
+    h.begin();
+    const auto bayati = makeTuningSettings (
+        TuningMode::Maqam, MaqamProfile::BayatiNahawand, 0, 1);
+    h.input (maqam (0, 62, bayati));
+    h.run (400);
+    const auto notes = h.notes();
+    REQUIRE(notes.size() == 3);
+    CHECK(notes[0].event.note == 62);
+    CHECK(notes[0].event.tuningCents == -50);
+    CHECK(notes[1].event.note == 65);
+    CHECK_FALSE(notes[1].event.tuningCents);
+    CHECK(notes[2].event.note == 69);
+    CHECK_FALSE(notes[2].event.tuningCents);
+}
+
+TEST_CASE("Maqam Arpeggiator Hold keeps independent cents owners on one pitch")
+{
+    Harness h;
+    h.config = chords (true);
+    h.config.chords.enabled = false;
+    h.config.hold = true;
+    h.begin();
+    const auto ordinary = makeTuningSettings (TuningMode::Maqam, 0, 1);
+    const auto altered = makeTuningSettings (TuningMode::Maqam, 8, 2);
+    h.input (maqam (0, 60, ordinary, 96, 2));
+    h.input (maqam (0, 60, altered, 96, 3));
+    h.input (off (0, 60, 80, 2));
+    h.input (off (0, 60, 80, 3));
+    h.run (12001);
+    const auto strikes = h.notes (0);
+    CHECK(std::any_of (strikes.begin(), strikes.end(), [] (const Result& item) {
+        return item.event.type == MidiEvent::Type::NoteOn
+            && item.event.note == 60 && item.event.tuningCents == 0;
+    }));
+    CHECK(std::any_of (strikes.begin(), strikes.end(), [] (const Result& item) {
+        return item.event.type == MidiEvent::Type::NoteOn
+            && item.event.note == 60 && item.event.tuningCents == -50;
     }));
 }
 
