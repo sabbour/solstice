@@ -5786,6 +5786,34 @@ TEST_CASE("a fast Lift ends a keytracked Strike-routed Amp Envelope immediately"
     CHECK(std::abs (fixedRender.left[256]) > 0.0F);
 }
 
+TEST_CASE("a fast Lift keeps the generated Sampler on its Release stage")
+{
+    const GeneratedAssets assets;
+    const auto base = graphDocument (0x08U, "0", "0", "0", {
+        {"Output to Dry Mixer Gain", "0"},
+        {"Source 4 Pitch Keytracking Enabled", "1"},
+        {"Source 4 to FX 2 Mixer Gain", "0"},
+        {"Source 4 to Dry Mixer Gain", "1"},
+        {"Amp Envelope Level", "0.25"},
+        {"Amp Envelope Sustain", "1"},
+        {"Amp Envelope Release", "0.2"},
+    });
+    auto bytes = withAmpEnvelopeRoute (*base->bytes(), 2, "1");
+    bytes.insert (bytes.find ("</MODMATRIX>"),
+        connection ("Strike 1:0", "Amp Envelope:4", "0.5"));
+    const auto document = preset::parse (std::move (bytes));
+    REQUIRE(document.valid());
+    const auto compiled = compileRuntimePreset (*document.document, assets);
+    REQUIRE(compiled.preset);
+    constexpr std::array<MidiEvent, 2> events {{
+        MidiEvent {MidiEvent::Type::NoteOn, 0, 60, 48},
+        MidiEvent {MidiEvent::Type::NoteOff, 128, 60, 64}
+    }};
+    const auto released = renderGraph (*compiled.preset, events.data(), events.size());
+    CHECK(std::abs (released.left[256]) > 0.0F);
+    CHECK(std::abs (released.left[384]) > 0.0F);
+}
+
 TEST_CASE("Strike reachability keeps a zero-base output source active")
 {
     const GeneratedAssets assets;
