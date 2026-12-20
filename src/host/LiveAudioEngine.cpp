@@ -331,6 +331,11 @@ public:
         processor->performanceActivity (out);
     }
 
+    void liveDestination (synth::LiveDestinationValue& out) const noexcept override
+    {
+        out = adapter->liveDestination();
+    }
+
     void processBlockWithLocal (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi,
         const synth::AdditionalMidiEvent* local, const std::size_t count) noexcept override
     {

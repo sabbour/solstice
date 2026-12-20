@@ -5092,6 +5092,8 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
             routingFeedbackRouted = true;
         if (modulation.source == RuntimeModulationSource::Envelope2)
             outputModulation.usesEnvelope2 = true;
+        if (modulation.destination == RuntimeModulationDestination::Filter1Cutoff)
+            filter1CutoffRouted = true;
         if (modulation.source == RuntimeModulationSource::AmpEnvelope
             && static_cast<std::size_t> (modulation.destination) < outputModulation.routed.size())
         {
@@ -5428,6 +5430,7 @@ void PresetProcessor::reset() noexcept
     feedbackHolds = {};
     effects->reset();
     noteModulation = {};
+    stagedDestination = {};
     channelSlide.fill (detail::defaultMpeSlide);
     channelGlide = {};
     channelPress = {};
@@ -6217,6 +6220,19 @@ void PresetProcessor::processBlock (
             }
         }
         advanceModulation (performance, noteValues, globalMacroOffsets);
+        if (frame + 1 == frameCount)
+        {
+            // The marker follows the newest voice that renders, so a released voice keeps it until it ends.
+            stagedDestination = {};
+            std::size_t newest = voices.size();
+            for (std::size_t voice = 0; voice < voices.size(); ++voice)
+                if (voices[voice].serial != 0
+                    && (newest == voices.size() || voices[voice].serial > voices[newest].serial))
+                    newest = voice;
+            if (filter1CutoffRouted && newest < voices.size() && filters[newest][0])
+                if (const auto position = filters[newest][0]->cutoffPosition())
+                    stagedDestination = {position, voices[newest].serial};
+        }
         std::array<bool, mpeVoiceCount> rendered {};
         for (std::size_t voice = 0; voice < voices.size(); ++voice)
             if (voices[voice].serial != 0)

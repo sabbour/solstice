@@ -2809,3 +2809,63 @@ TEST_CASE("the VST3 engine switch loads the configured bundle and Solstice cance
         CHECK(status.phase == app::AudioEnginePhase::Ready);
     }
 }
+
+TEST_CASE("the live destination stamp names only the native engine of the current document")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    int publishCount = 0;
+    bool accept = false;
+    bool fail = false;
+
+    app::HostService::TestHooks hooks;
+    hooks.hash = [](const std::filesystem::path&) { return std::string(); };
+    hooks.compileEngine = [&fail](const solstice::preset::PresetDocument&, double)
+    {
+        if (fail)
+            return solstice::host::LiveAudioEngineResult { nullptr, "The preset cannot compile." };
+        return solstice::host::LiveAudioEngineResult { std::make_unique<TestAudioEngine>(), {} };
+    };
+    hooks.openEngine = [](std::unique_ptr<solstice::host::LiveAudioEngine>) { return solstice::host::HostResult {}; };
+    hooks.publishEngine = [&publishCount](std::unique_ptr<solstice::host::LiveAudioEngine>, std::uint64_t)
+    {
+        ++publishCount;
+        return solstice::host::HostResult {};
+    };
+    hooks.acceptEngine = [&accept](std::uint64_t) { return accept; };
+    hooks.rejectEngine = [](std::uint64_t) { return false; };
+
+    app::PresetSession presetSession;
+    app::HostService service(testSettings.get(), std::move(hooks));
+    REQUIRE(service.setDocument(presetSession.document()).ok());
+    service.start("C:\\Missing.vst3");
+    pumpUntil([&service] { return service.audioEngineStatus().phase == app::AudioEnginePhase::Ready; },
+              "native engine start");
+    REQUIRE(service.destinationStamp().has_value());
+    CHECK(*service.destinationStamp() == solstice::synth::LiveDestinationStamp { 1, 0 });
+
+    const auto editLevel = [&](const char* value)
+    {
+        const auto edit = preset::planParamValue(*presetSession.document(), "Source 1 Level", value);
+        REQUIRE(presetSession.applyEdit(presetSession.revision(), edit).ok);
+        REQUIRE(service.reloadDocument(presetSession.document(), {}, true).ok());
+    };
+
+    // The old engine plays until the audio callback takes the candidate of the edit.
+    editLevel("0.25");
+    CHECK_FALSE(service.destinationStamp().has_value());
+    pumpUntil([&publishCount] { return publishCount == 1; }, "native edit publish");
+    CHECK_FALSE(service.destinationStamp().has_value());
+    accept = true;
+    pumpUntil([&service] { return service.audioEngineStatus().generation == 2; }, "native edit swap");
+    REQUIRE(service.destinationStamp().has_value());
+    CHECK(*service.destinationStamp() == solstice::synth::LiveDestinationStamp { 2, 0 });
+
+    // A rejected compile keeps the old sound, which does not match the edited document.
+    fail = true;
+    editLevel("0.5");
+    pumpUntil([&service] { return service.audioEngineStatus().phase == app::AudioEnginePhase::Error; },
+              "native edit failure");
+    CHECK(service.audioEngineStatus().generation == 2);
+    CHECK_FALSE(service.destinationStamp().has_value());
+}

@@ -419,6 +419,10 @@ editor::EngineFeedback PluginEditorEngine::feedback() const
         result.notes[result.noteCount++] = note;
     }
     released_.clear();
+    synth::LiveDestinationSnapshot destination;
+    if (processor_.readLiveDestination (destination))
+        result.destination.snapshot = destination;
+    result.destination.current = processor_.liveDestinationStamp();
     return result;
 }
 

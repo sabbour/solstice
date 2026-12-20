@@ -246,6 +246,14 @@ struct FilterProcessor::State
             tune (tunedNote);
     }
 
+    std::optional<float> cutoffPosition() const noexcept
+    {
+        if (cutoff == 0.0)
+            return std::nullopt;
+        const auto base = std::log (cutoff / 20.0) / std::log (750.0);
+        return static_cast<float> (std::clamp (base + tunedCutoffOffset, 0.0, 1.0));
+    }
+
     void modulateResonance (float offset) noexcept
     {
         if (cutoff == 0.0 || offset == resonanceOffset)
@@ -601,6 +609,11 @@ void FilterProcessor::modulateCutoff (float offset) noexcept
 {
     if (state)
         state->modulateCutoff (offset);
+}
+
+std::optional<float> FilterProcessor::cutoffPosition() const noexcept
+{
+    return state ? state->cutoffPosition() : std::nullopt;
 }
 
 void FilterProcessor::modulateResonance (float offset) noexcept

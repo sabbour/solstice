@@ -20,6 +20,8 @@ class EditorController;
 namespace solstice::synth
 {
 struct LiveOutputSnapshot;
+struct LiveDestinationSnapshot;
+struct LiveDestinationStamp;
 }
 
 namespace solstice::plugin
@@ -169,6 +171,18 @@ public:
         PluginMidiEvent* out, std::size_t capacity, bool& overflow) noexcept;
     /** Message thread. Copies the latest output. Returns false before the first block. */
     bool readOutput (synth::LiveOutputSnapshot& out) noexcept;
+    /**
+     * Message thread. Copies the latest live destination snapshot. Each
+     * nonempty block publishes one. Returns false before the first block.
+     */
+    bool readLiveDestination (synth::LiveDestinationSnapshot& out) noexcept;
+    /**
+     * Any thread. Returns the stamp that a snapshot has when the audio plays
+     * the latest requested preset after the latest reset. A waiting,
+     * rejected, or canceled compile gives a stamp that no snapshot has yet.
+     * It cannot fail.
+     */
+    [[nodiscard]] synth::LiveDestinationStamp liveDestinationStamp() const noexcept;
     /** Any thread. Returns what the native note tools played in the latest block. It cannot fail. */
     [[nodiscard]] synth::PerformanceActivity performanceActivity() const noexcept;
     /** Message thread. Stops all voices at the next block. It cannot fail. */

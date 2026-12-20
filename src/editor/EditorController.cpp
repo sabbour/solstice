@@ -7,6 +7,7 @@
 #include "PresetFolder.h"
 #include "WavetableCatalog.h"
 #include "Win.h"
+#include "components/Knob.h"
 #include "registrations/EditorRegistration.h"
 
 #include <utility>
@@ -212,6 +213,7 @@ void EditorController::attach(EditorView& view)
 void EditorController::detach() noexcept
 {
     stopTimer();
+    liveDestination_.restart();
     if (attachment_ == nullptr)
         return;
     // The top bar registration set the status callback with references to the parts.
@@ -473,6 +475,30 @@ void EditorController::timerCallback()
     {
         view.synth().setLiveOutput({});
     }
+    showLiveDestination(engineFeedback, view.shell().selectedTab() == ui::EditorTab::Synth && !performShown_);
+}
+
+void EditorController::showLiveDestination(const EngineFeedback& feedback, const bool synthShown)
+{
+    auto* knob = dynamic_cast<ui::Knob*>(attachment_->view.synth().filter(0).control("Filter 1 Cutoff"));
+    if (knob == nullptr)
+        return;
+    if (!synthShown)
+    {
+        liveDestination_.restart();
+        knob->setModulationCurrent(std::nullopt);
+        return;
+    }
+    const auto value = liveDestination_.filter1Cutoff(feedback.destination, juce::Time::getMillisecondCounterHiRes());
+    const auto& model = knob->model();
+    if (!value || model.maximum <= model.minimum)
+    {
+        knob->setModulationCurrent(std::nullopt);
+        return;
+    }
+    // The dial draws the marker as an offset from the base value, so the base of the knob comes off here.
+    const auto base = (model.value - model.minimum) / (model.maximum - model.minimum);
+    knob->setModulationCurrent(static_cast<double>(*value) - base);
 }
 
 void EditorController::reportSessionResult(const PresetSessionResult& result)

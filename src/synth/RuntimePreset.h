@@ -2,6 +2,7 @@
 
 #include "EffectRack.h"
 #include "FilterProcessor.h"
+#include "LiveOutput.h"
 #include "MidiTransformer.h"
 #include "Modulation.h"
 #include "SourceProcessor.h"
@@ -271,6 +272,9 @@ public:
     [[nodiscard]] bool performanceLimitReached() const noexcept;
     // Audio thread. Copies the layer steps and the scheduled pitches that sound now. It cannot fail or allocate.
     void performanceActivity (PerformanceActivity& out) const noexcept;
+    // Audio thread, after a block. Returns the destination value of the last frame of the latest
+    // nonempty block, from the newest voice that renders. reset clears it. It cannot fail or allocate.
+    [[nodiscard]] LiveDestinationValue liveDestination() const noexcept { return stagedDestination; }
 
 private:
     bool sourceActive (std::size_t source) const noexcept;
@@ -440,5 +444,7 @@ private:
     bool mpeSlideRelative = true;
     MidiTransformer midiTransformer;
     std::uint64_t performanceFrame = 0;
+    bool filter1CutoffRouted = false;
+    LiveDestinationValue stagedDestination;
 };
 } // namespace solstice::synth

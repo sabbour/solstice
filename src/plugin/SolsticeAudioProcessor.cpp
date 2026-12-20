@@ -188,6 +188,8 @@ public:
     std::unique_ptr<synth::PresetProcessorAdapter> adapter;
     std::string bytes;
     std::string uuid;
+    // The compile request of these bytes, or 0 for the first preset and for fallback bytes.
+    std::uint64_t compileRevision = 0;
 };
 
 std::unique_ptr<PreparedPreset> compilePreset (
@@ -469,6 +471,8 @@ public:
                 request.sampleRate,
                 true,
                 compileMessage);
+            if (candidate != nullptr)
+                candidate->compileRevision = request.revision;
             const auto requestedError = compileMessage;
             if (candidate == nullptr && ! request.fallback.empty())
             {
@@ -653,12 +657,20 @@ public:
             midi, local.data(), local.size());
         renderBlock (buffer, midi, parameters, local.data(), localCount, tempoBpm);
         synth::PerformanceActivity played;
+        synth::LiveDestinationValue destination;
+        synth::LiveDestinationStamp stamp;
         // The audio thread reads the engine through the same atomic pointer as renderBlock. The message thread owns
         // and frees the unique_ptr.
         if (auto* engine = activePointer.load (std::memory_order_acquire);
             engine != nullptr && engine->processor != nullptr)
+        {
             engine->processor->performanceActivity (played);
+            destination = engine->adapter->liveDestination();
+            stamp = {engine->compileRevision, appliedResetRevision_};
+        }
         activity.publish (played);
+        if (buffer.getNumSamples() > 0)
+            destinations.publish (destination, stamp);
         if (hostRate != captureRate_)
         {
             captureRate_ = hostRate;
@@ -1134,6 +1146,7 @@ public:
     synth::LiveOutputCapture capture;
     synth::PerformanceConfigBuffer performanceConfig;
     synth::PerformanceActivityBuffer activity;
+    synth::LiveDestinationExchange destinations;
     double captureRate_ = 0.0;
     std::atomic<std::uint64_t> restoreCount {0};
     std::unique_ptr<PreparedPreset> active;
@@ -1344,6 +1357,18 @@ bool SolsticeAudioProcessor::readOutput (
     synth::LiveOutputSnapshot& out) noexcept
 {
     return impl_->capture.read (out);
+}
+
+bool SolsticeAudioProcessor::readLiveDestination (
+    synth::LiveDestinationSnapshot& out) noexcept
+{
+    return impl_->destinations.read (out);
+}
+
+synth::LiveDestinationStamp SolsticeAudioProcessor::liveDestinationStamp() const noexcept
+{
+    return {impl_->requestedRevision_.load (std::memory_order_acquire),
+            impl_->resetRevision_.load (std::memory_order_acquire)};
 }
 
 void SolsticeAudioProcessor::stopNotes() noexcept

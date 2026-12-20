@@ -1,9 +1,11 @@
 #include "EditorController.h"
 #include "EditorView.h"
+#include "LiveCurveMarkers.h"
 #include "PerformanceSettings.h"
 #include "PresetFolder.h"
 #include "Win.h"
 #include "components/IconButton.h"
+#include "components/Knob.h"
 
 #include <doctest/doctest.h>
 
@@ -65,7 +67,13 @@ public:
     }
     bool pianoReady() const override { return ready; }
     void resetNotes() override {}
-    editor::EngineFeedback feedback() const override { return feedbackValue; }
+    editor::EngineFeedback feedback() const override
+    {
+        // A playing engine publishes a new destination snapshot for each audio block.
+        if (destinationAdvances)
+            ++feedbackValue.destination.snapshot.sequence;
+        return feedbackValue;
+    }
     solstice::synth::LiveOutputSnapshot output() const override { return {}; }
     editor::MpeLayout mpe() const override { return {}; }
     editor::CommitResult setMpe(
@@ -76,7 +84,8 @@ public:
     std::vector<std::vector<std::string>> fields;
     std::vector<bool> preserve;
     std::vector<ui::PianoGestureAction> gestures;
-    editor::EngineFeedback feedbackValue;
+    mutable editor::EngineFeedback feedbackValue;
+    bool destinationAdvances { false };
     solstice::synth::PerformanceConfig performance;
     solstice::synth::PerformanceActivity activity;
     int performanceWrites { 0 };
@@ -708,4 +717,155 @@ TEST_CASE("PERFORM draws the engine steps, the generated notes, and the held key
     CHECK(view.perform().playback().steps[0] == -1);
     CHECK(view.perform().playback().generated.none());
     controller.detach();
+}
+
+TEST_CASE("The live destination gate shows only a fresh value of the current engine")
+{
+    using solstice::synth::LiveDestinationStamp;
+    editor::LiveDestinationGate gate;
+    editor::LiveDestinationFeedback feedback;
+    feedback.current = LiveDestinationStamp { 3, 0 };
+    feedback.snapshot.stamp = { 3, 0 };
+    feedback.snapshot.value.filter1Cutoff = 0.6F;
+    const auto at = [&](std::uint64_t sequence, double ms)
+    {
+        feedback.snapshot.sequence = sequence;
+        return gate.filter1Cutoff(feedback, ms);
+    };
+
+    // The snapshot present when the gate starts is old, so only a newer one shows.
+    CHECK_FALSE(at(4, 0.0));
+    CHECK(at(5, 33.0) == 0.6F);
+    feedback.snapshot.value.filter1Cutoff = 0.0F;
+    CHECK(at(6, 66.0) == 0.0F);
+    feedback.snapshot.value.filter1Cutoff.reset();
+    CHECK_FALSE(at(7, 99.0));
+    feedback.snapshot.value.filter1Cutoff = 0.4F;
+    CHECK(at(8, 132.0) == 0.4F);
+
+    // An older candidate, a new reset epoch, and a missing current engine give no value.
+    feedback.snapshot.stamp = { 2, 0 };
+    CHECK_FALSE(at(9, 165.0));
+    feedback.current = LiveDestinationStamp { 2, 1 };
+    CHECK_FALSE(at(10, 198.0));
+    feedback.current.reset();
+    CHECK_FALSE(at(11, 231.0));
+    feedback.current = LiveDestinationStamp { 2, 0 };
+    CHECK(at(12, 264.0) == 0.4F);
+
+    // A sequence that stops for more than 150 ms counts as missing.
+    CHECK(at(12, 264.0 + editor::LiveDestinationGate::staleMs) == 0.4F);
+    CHECK_FALSE(at(12, 265.0 + editor::LiveDestinationGate::staleMs));
+    CHECK(at(13, 500.0) == 0.4F);
+
+    gate.restart();
+    CHECK_FALSE(at(13, 533.0));
+    CHECK_FALSE(at(13, 566.0));
+    CHECK(at(14, 599.0) == 0.4F);
+}
+
+TEST_CASE("The 30 Hz feedback timer moves only the live marker of the Filter 1 Cutoff knob")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    RecordingEngine engine;
+    editor::EditorController controller(engine, {});
+    auto bytes = *controller.session().document()->bytes();
+    const auto matrix = bytes.find("</MODMATRIX>");
+    REQUIRE(matrix != std::string::npos);
+    bytes.insert(matrix,
+        "    <CONNECTION source=\"Envelope 2:0\" dest=\"Filter 1:0\" weight=\"0.5\">\r\n"
+        "      <CURVE_STATE>\r\n"
+        "        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\r\n"
+        "        <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>\r\n"
+        "      </CURVE_STATE>\r\n"
+        "    </CONNECTION>\r\n");
+    const auto path = writePreset("cutoff-route.equatorpreset", bytes);
+    REQUIRE(controller.session().open(path).ok);
+    controller.documentReplaced();
+    engine.commits.clear();
+
+    editor::EditorView view;
+    controller.attach(view);
+    controller.showPage(ui::EditorTab::Synth);
+    auto* knob = dynamic_cast<ui::Knob*>(view.synth().filter(0).control("Filter 1 Cutoff"));
+    REQUIRE(knob != nullptr);
+    REQUIRE(knob->model().modulation.has_value());
+    const auto model = knob->model();
+    const auto base = (model.value - model.minimum) / (model.maximum - model.minimum);
+    const auto unchanged = [&]
+    {
+        CHECK(knob->model().value == model.value);
+        CHECK(knob->model().modulation == model.modulation);
+        CHECK(engine.commits.empty());
+    };
+
+    auto& destination = engine.feedbackValue.destination;
+    destination.current = solstice::synth::LiveDestinationStamp { 4, 0 };
+    destination.snapshot.stamp = { 4, 0 };
+    destination.snapshot.value.filter1Cutoff = 0.9F;
+    engine.destinationAdvances = true;
+    pumpMessages();
+    REQUIRE(knob->modulationCurrent().has_value());
+    CHECK(*knob->modulationCurrent() == doctest::Approx(0.9 - base).epsilon(0.0001));
+    unchanged();
+
+    // A value on the base gives a zero offset, and the marker stays.
+    destination.snapshot.value.filter1Cutoff = static_cast<float>(base);
+    pumpMessages();
+    REQUIRE(knob->modulationCurrent().has_value());
+    CHECK(*knob->modulationCurrent() == doctest::Approx(0.0).epsilon(0.0001));
+    pumpMessages();
+    REQUIRE(knob->modulationCurrent().has_value());
+    unchanged();
+
+    // No playing voice, an older candidate, and a reset each clear the marker. The span stays.
+    destination.snapshot.value.filter1Cutoff.reset();
+    pumpMessages();
+    CHECK_FALSE(knob->modulationCurrent().has_value());
+    destination.snapshot.value.filter1Cutoff = 0.9F;
+    destination.snapshot.stamp = { 3, 0 };
+    pumpMessages();
+    CHECK_FALSE(knob->modulationCurrent().has_value());
+    destination.snapshot.stamp = { 4, 0 };
+    destination.current = solstice::synth::LiveDestinationStamp { 4, 1 };
+    pumpMessages();
+    CHECK_FALSE(knob->modulationCurrent().has_value());
+    destination.current = solstice::synth::LiveDestinationStamp { 4, 0 };
+    pumpMessages();
+    CHECK(knob->modulationCurrent().has_value());
+
+    // A sequence that stops clears the marker.
+    engine.destinationAdvances = false;
+    pumpMessages();
+    pumpMessages();
+    CHECK_FALSE(knob->modulationCurrent().has_value());
+    engine.destinationAdvances = true;
+    pumpMessages();
+    CHECK(knob->modulationCurrent().has_value());
+
+    // Another page clears it. On return it waits for a new snapshot.
+    controller.showPage(ui::EditorTab::Routing);
+    pumpMessages();
+    CHECK_FALSE(knob->modulationCurrent().has_value());
+    engine.destinationAdvances = false;
+    controller.showPage(ui::EditorTab::Synth);
+    pumpMessages();
+    CHECK_FALSE(knob->modulationCurrent().has_value());
+    engine.destinationAdvances = true;
+    pumpMessages();
+    CHECK(knob->modulationCurrent().has_value());
+
+    // A hosted engine plays notes but gives no destination value, so the knob stays static.
+    auto& note = engine.feedbackValue.notes[0];
+    note.note = 60;
+    note.strikeVelocity = 100;
+    note.active = true;
+    engine.feedbackValue.noteCount = 1;
+    destination.current.reset();
+    destination.snapshot.value.filter1Cutoff.reset();
+    pumpMessages();
+    CHECK_FALSE(knob->modulationCurrent().has_value());
+    unchanged();
+    controller.detach();
+    std::filesystem::remove(path);
 }

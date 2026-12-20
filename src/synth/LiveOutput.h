@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 namespace solstice::synth
 {
@@ -79,6 +80,86 @@ private:
     std::atomic<unsigned> middle_ { 1 };
     std::atomic<double> sampleRate_ { 0.0 };
     std::atomic<std::uint64_t> available_ { 0 };
+};
+
+/**
+ * The live destination value of one native chunk. filter1Cutoff is the
+ * Filter 1 Cutoff position from 0 to 1 that the filter of voiceSerial last
+ * applied, before keytracking. It has no value when no voice renders, Filter 1
+ * has no cutoff, or no route goes to Filter 1 Cutoff. voiceSerial is 0 with
+ * no value. A fixed-size value type. Any thread can make and copy it. It
+ * cannot fail.
+ */
+struct LiveDestinationValue
+{
+    std::optional<float> filter1Cutoff;
+    std::uint64_t voiceSerial { 0 };
+};
+
+/**
+ * Identifies the native engine that made a destination value. candidate is
+ * the compile or state generation of the engine. epoch counts the resets that
+ * the product applies outside the candidate. Any thread can make and copy it.
+ */
+struct LiveDestinationStamp
+{
+    std::uint64_t candidate { 0 };
+    std::uint64_t epoch { 0 };
+};
+
+/** Returns true when two stamps name the same engine and reset. It cannot fail. */
+inline bool operator==(const LiveDestinationStamp& a, const LiveDestinationStamp& b) noexcept
+{
+    return a.candidate == b.candidate && a.epoch == b.epoch;
+}
+
+/** Returns true when two stamps differ. It cannot fail. */
+inline bool operator!=(const LiveDestinationStamp& a, const LiveDestinationStamp& b) noexcept
+{
+    return !(a == b);
+}
+
+/**
+ * The latest destination value of the audio callback with its engine stamp.
+ * sequence is 0 until the first publish and then grows with each publish.
+ * A fixed-size value type. Any thread can make and copy it. It cannot fail.
+ */
+struct LiveDestinationSnapshot
+{
+    LiveDestinationValue value;
+    LiveDestinationStamp stamp;
+    std::uint64_t sequence { 0 };
+};
+
+/**
+ * Sends the latest destination snapshot from the audio thread to the message
+ * thread without a lock or an allocation. It uses the triple buffer of
+ * LiveOutputCapture, so a read never mixes two publishes. The audio thread is
+ * the one writer and the message thread is the one reader. The owner keeps it
+ * alive while the audio callback runs. Its functions cannot fail.
+ */
+class LiveDestinationExchange
+{
+public:
+    /** Audio thread. Publishes one value and its stamp with the next sequence. */
+    void publish(const LiveDestinationValue& value, const LiveDestinationStamp& stamp) noexcept;
+
+    /**
+     * Message thread. Copies the latest snapshot into out. Returns false and
+     * leaves out unchanged before the first publish.
+     */
+    bool read(LiveDestinationSnapshot& out) noexcept;
+
+private:
+    static constexpr unsigned freshBit { 4U };
+    static constexpr unsigned indexMask { 3U };
+
+    // The audio thread owns back_ and published_. The message thread owns front_.
+    std::uint64_t published_ { 0 };
+    unsigned back_ { 0 };
+    unsigned front_ { 2 };
+    std::array<LiveDestinationSnapshot, 3> buffers_ {};
+    std::atomic<unsigned> middle_ { 1 };
 };
 } // namespace solstice::synth
 

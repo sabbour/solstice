@@ -471,6 +471,7 @@ host::HostResult HostService::requestAudioEngine(
         {
             engineSwapTimer_.cancel();
             engineSwapGeneration_ = 0;
+            pendingNativeDocument_.reset();
         }
         else if (acceptEngineStep_
             ? acceptEngineStep_(engineSwapGeneration_)
@@ -517,13 +518,13 @@ host::HostResult HostService::requestAudioEngine(
                 : host::compilePresetEngine(*document, sampleRate);
             juce::MessageManager::callAsync(
                 [this, weakLifetime, requestRevision, engine, documentRevision,
-                 result = std::move(result)]() mutable
+                 document, result = std::move(result)]() mutable
                 {
                     if (weakLifetime.expired())
                         return;
                     publishCompiledEngine(
                         requestRevision, engine, documentRevision,
-                        std::move(result));
+                        std::move(document), std::move(result));
                 });
         });
     return {};
@@ -539,6 +540,7 @@ void HostService::publishCompiledEngine(
     const std::uint64_t requestRevision,
     const AudioEngine engine,
     const std::uint64_t documentRevision,
+    std::shared_ptr<const solstice::preset::PresetDocument> document,
     host::LiveAudioEngineResult result)
 {
     if (requestRevision != engineRequestRevision_)
@@ -571,6 +573,7 @@ void HostService::publishCompiledEngine(
         }
         audioOpen_ = true;
         stateGeneration_ = generation;
+        nativeDocument_ = std::move(document);
         activeAudioEngine_ = engine;
         requestedAudioEngine_ = engine;
         audioEnginePhase_ = AudioEnginePhase::Ready;
@@ -594,6 +597,7 @@ void HostService::publishCompiledEngine(
     }
     engineSwapGeneration_ = generation;
     engineSwapTarget_ = engine;
+    pendingNativeDocument_ = std::move(document);
     requestedAudioEngine_ = engine;
     engineSwapTimer_.schedule();
 }
@@ -620,6 +624,7 @@ void HostService::completeEngineSwap()
     const auto adoptedEngine = engineSwapTarget_;
     const auto latestRequest = requestedAudioEngine_;
     activeAudioEngine_ = adoptedEngine;
+    nativeDocument_ = std::move(pendingNativeDocument_);
     if (adoptedEngine == AudioEngine::Solstice)
         static_cast<void>(applyOutputLevel());
     engineSwapGeneration_ = 0;
@@ -1124,6 +1129,22 @@ std::optional<host::LiveOutputSnapshot> HostService::outputSnapshot()
     if (! audioOpen_ || liveAudio_ == nullptr)
         return std::nullopt;
     return liveAudio_->outputSnapshot();
+}
+
+std::optional<synth::LiveDestinationSnapshot> HostService::destinationSnapshot()
+{
+    if (! audioOpen_ || liveAudio_ == nullptr)
+        return std::nullopt;
+    return liveAudio_->destinationSnapshot();
+}
+
+std::optional<synth::LiveDestinationStamp> HostService::destinationStamp() const noexcept
+{
+    // The sound matches the editor only after the native engine of the current document plays.
+    if (activeAudioEngine_ != AudioEngine::Solstice || engineSwapGeneration_ != 0
+        || document_ == nullptr || nativeDocument_ != document_)
+        return std::nullopt;
+    return synth::LiveDestinationStamp { stateGeneration_, 0 };
 }
 
 bool HostService::pianoReady() const noexcept

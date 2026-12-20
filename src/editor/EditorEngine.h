@@ -89,11 +89,25 @@ struct EngineFeedbackNote
     bool quarterTone { false }; // an editor note that started on the +50 cent row
 };
 
+/**
+ * The live destination feedback of one editor tick. snapshot is the latest
+ * audio publication, with sequence 0 before the first one. current is the
+ * stamp of the engine that plays the document on screen, or no value while
+ * no such engine plays, for example with a hosted engine or a waiting or
+ * rejected compile. A fixed-size value type. It cannot fail.
+ */
+struct LiveDestinationFeedback
+{
+    synth::LiveDestinationSnapshot snapshot;
+    std::optional<synth::LiveDestinationStamp> current;
+};
+
 /** One processor-independent feedback snapshot. */
 struct EngineFeedback
 {
     std::array<EngineFeedbackNote, engineFeedbackCapacity> notes {};
     std::size_t noteCount { 0 };
+    LiveDestinationFeedback destination;
 };
 
 /**

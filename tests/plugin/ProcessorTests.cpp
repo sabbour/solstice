@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "LiveOutput.h"
 #include "PluginState.h"
 #include "Preset.h"
 #include "SolsticeAudioProcessor.h"
@@ -1007,4 +1008,93 @@ TEST_CASE("plugin maps Master to the shared processor output")
     addMidi (midi, 0, 256);
     processor.processBlock (output, midi);
     CHECK(output.getMagnitude (0, 256) == 0.0F);
+}
+
+TEST_CASE("plugin publishes the Filter 1 Cutoff value of the adopted preset for the editor")
+{
+    Processor processor;
+    processor.prepareToPlay (48000.0, 512);
+    juce::MemoryBlock stateBytes;
+    processor.getStateInformation (stateBytes);
+    const auto state = solstice::plugin::decodePluginState (
+        stateBytes.getData(), stateBytes.getSize());
+    REQUIRE(state.valid());
+    auto document = solstice::preset::parse (state.state.requestedPreset).document;
+    REQUIRE(document != nullptr);
+    const auto edit = [&] (const solstice::preset::PlanResult& plan)
+    {
+        REQUIRE(plan.valid());
+        const auto result = solstice::preset::apply (*document, plan.plan);
+        REQUIRE(result.valid());
+        document = result.document;
+    };
+    edit (solstice::preset::planParamValue (*document, "Filter 1 Enabled", "1"));
+    edit (solstice::preset::planModMatrixAdd (*document, "Strike 1:0", "Filter 1:0"));
+    const auto routed = std::string (*document->bytes());
+    const auto other = std::string (*changedUuid (*document, "00000000000000000000000000000047")->bytes());
+
+    const auto play = [&] (const bool noteOn)
+    {
+        juce::AudioBuffer<float> output (2, 512);
+        juce::MidiBuffer midi;
+        if (noteOn)
+            midi.addEvent (juce::MidiMessage::noteOn (2, 60, 1.0F), 0);
+        processor.processBlock (output, midi);
+        solstice::synth::LiveDestinationSnapshot snapshot;
+        REQUIRE(processor.readLiveDestination (snapshot));
+        return snapshot;
+    };
+
+    REQUIRE(processor.loadPresetBytes (routed));
+    waitForCandidate (processor);
+    auto snapshot = play (true);
+    CHECK(snapshot.stamp == processor.liveDestinationStamp());
+    REQUIRE(snapshot.value.filter1Cutoff.has_value());
+    CHECK(snapshot.value.voiceSerial != 0);
+    const auto sequence = snapshot.sequence;
+    snapshot = play (false);
+    CHECK(snapshot.sequence > sequence);
+    CHECK(snapshot.value.filter1Cutoff.has_value());
+
+    // While the next candidate compiles, the old sound plays and its value has an old stamp.
+    std::mutex gateMutex;
+    std::condition_variable gate;
+    bool release = false;
+    bool entered = false;
+    processor.setCompilePublishHookForTesting ([&] (std::uint64_t)
+    {
+        std::unique_lock<std::mutex> lock (gateMutex);
+        entered = true;
+        gate.notify_all();
+        gate.wait (lock, [&] { return release; });
+    });
+    REQUIRE(processor.loadPresetBytes (other));
+    {
+        std::unique_lock<std::mutex> lock (gateMutex);
+        gate.wait_for (lock, std::chrono::seconds (2), [&] { return entered; });
+        REQUIRE(entered);
+    }
+    CHECK(play (false).stamp != processor.liveDestinationStamp());
+    {
+        std::lock_guard<std::mutex> lock (gateMutex);
+        release = true;
+    }
+    gate.notify_all();
+    waitForCandidate (processor);
+    processor.setCompilePublishHookForTesting ({});
+    CHECK(play (true).stamp == processor.liveDestinationStamp());
+
+    // A reset clears the voices and starts a new epoch.
+    processor.reset();
+    CHECK(snapshot.stamp != processor.liveDestinationStamp());
+    snapshot = play (false);
+    CHECK(snapshot.stamp == processor.liveDestinationStamp());
+    CHECK_FALSE(snapshot.value.filter1Cutoff.has_value());
+
+    // A rejected compile keeps the old sound, so its value never gets the new stamp.
+    edit (solstice::preset::planModMatrixAdd (*document, "Multi-mod 1:0", "Multi-mod 1:0"));
+    REQUIRE(processor.loadPresetBytes (std::string (*document->bytes())));
+    waitForCandidate (processor);
+    CHECK_FALSE(processor.editorState().error.empty());
+    CHECK(play (true).stamp != processor.liveDestinationStamp());
 }

@@ -127,6 +127,24 @@ void Knob::setModel(ControlModel model)
     resized();
 }
 
+void Knob::setModulationCurrent(const std::optional<double> offset)
+{
+    if (!control_.model().modulation || offset == modulationCurrent())
+        return;
+    auto& sliderProperties = slider_.getProperties();
+    if (offset)
+        sliderProperties.set(property::modulationCurrent, *offset);
+    else
+        sliderProperties.remove(property::modulationCurrent);
+    slider_.repaint();
+}
+
+std::optional<double> Knob::modulationCurrent() const
+{
+    const auto* value = slider_.getProperties().getVarPointer(property::modulationCurrent);
+    return value != nullptr ? std::optional<double>(static_cast<double>(*value)) : std::nullopt;
+}
+
 void Knob::showModulation()
 {
     auto& sliderProperties = slider_.getProperties();
