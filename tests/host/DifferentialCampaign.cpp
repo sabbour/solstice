@@ -4,10 +4,14 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <exception>
+#include <iomanip>
+#include <limits>
 #include <memory>
 #include <set>
+#include <sstream>
 #include <unordered_map>
 #include <utility>
 
@@ -421,6 +425,284 @@ bool validCaseEvidence (const juce::var& value)
     return failure != nullptr
         && hasProperty (*failure, "stage")
         && hasProperty (*failure, "message");
+}
+
+std::string inputFingerprint (const std::string& text)
+{
+    std::uint64_t hash = 1469598103934665603ULL;
+    for (const auto byte : text)
+    {
+        hash ^= static_cast<unsigned char> (byte);
+        hash *= 1099511628211ULL;
+    }
+    std::ostringstream output;
+    output << std::hex << std::setfill ('0') << std::setw (16) << hash;
+    return output.str();
+}
+
+juce::var valueEvidence (const Value& value)
+{
+    auto object = std::make_unique<juce::DynamicObject>();
+    object->setProperty ("value", value.value);
+    object->setProperty ("minimumTolerance", value.minimumTolerance);
+    return juce::var (object.release());
+}
+
+juce::var featuresEvidence (const Features& features)
+{
+    auto object = std::make_unique<juce::DynamicObject>();
+    object->setProperty ("silent", features.silent);
+    object->setProperty ("fingerprint", juce::String (std::to_string (features.fingerprint)));
+    object->setProperty ("peak", features.peak);
+    auto paired = std::make_unique<juce::DynamicObject>();
+    for (const auto& [name, value] : features.paired)
+        paired->setProperty (juce::String (name), valueEvidence (value));
+    object->setProperty ("paired", juce::var (paired.release()));
+    auto windows = std::make_unique<juce::DynamicObject>();
+    for (const auto& [name, values] : features.windows)
+    {
+        juce::Array<juce::var> items;
+        for (const auto& value : values)
+            items.add (valueEvidence (value));
+        windows->setProperty (juce::String (name), items);
+    }
+    object->setProperty ("windows", juce::var (windows.release()));
+    return juce::var (object.release());
+}
+
+juce::var measurementEvidence (const CaseMeasurement& measurement)
+{
+    auto object = std::make_unique<juce::DynamicObject>();
+    juce::Array<juce::var> equator2, solstice;
+    for (const auto& features : measurement.equator2)
+        equator2.add (featuresEvidence (features));
+    for (const auto& features : measurement.solstice)
+        solstice.add (featuresEvidence (features));
+    object->setProperty ("equator2", equator2);
+    object->setProperty ("solstice", solstice);
+    object->setProperty ("exactSolsticeRepeats", measurement.exactSolsticeRepeats);
+    object->setProperty ("stochastic", measurement.stochastic);
+    object->setProperty (
+        "independentStochasticRepeats", measurement.independentStochasticRepeats);
+    return juce::var (object.release());
+}
+
+juce::var resultEvidence (const CaseResult& result)
+{
+    auto object = std::make_unique<juce::DynamicObject>();
+    object->setProperty ("status", juce::String (statusName (result.status).data()));
+    object->setProperty ("firstFailureStage", juce::String (result.firstFailureStage));
+    object->setProperty ("firstFailure", juce::String (result.firstFailure));
+    object->setProperty ("evidence", result.evidence);
+    object->setProperty (
+        "measurement", result.measurement ? measurementEvidence (*result.measurement)
+                                          : juce::var {});
+    return juce::var (object.release());
+}
+
+juce::var judgementInput (
+    const juce::var& payload, std::string_view sourceFingerprint,
+    const juce::var& provenance)
+{
+    auto body = std::make_unique<juce::DynamicObject>();
+    body->setProperty ("sourceFingerprint",
+        juce::String (sourceFingerprint.data(), static_cast<int> (sourceFingerprint.size())));
+    body->setProperty ("provenance", provenance);
+    body->setProperty ("input", payload);
+    const auto text = juce::JSON::toString (juce::var (body.release())).toStdString();
+    auto object = std::make_unique<juce::DynamicObject>();
+    object->setProperty ("schema", "solstice.differential-judgement-input");
+    object->setProperty ("schemaVersion", 1);
+    object->setProperty ("payload", juce::String (text));
+    object->setProperty ("fingerprint", juce::String (inputFingerprint (text)));
+    return juce::var (object.release());
+}
+
+bool objectPayload (
+    const juce::var& input, std::string_view sourceFingerprint,
+    juce::var& payload, juce::var& provenance, std::string& error)
+{
+    const auto* object = input.getDynamicObject();
+    if (object == nullptr
+        || object->getProperty ("schema").toString()
+            != "solstice.differential-judgement-input"
+        || static_cast<int> (object->getProperty ("schemaVersion")) != 1)
+    {
+        error = "The judgement input schema is invalid.";
+        return false;
+    }
+    const auto text = object->getProperty ("payload").toString().toStdString();
+    if (text.empty()
+        || object->getProperty ("fingerprint").toString().toStdString()
+            != inputFingerprint (text))
+    {
+        error = "The judgement input fingerprint is invalid.";
+        return false;
+    }
+    const auto body = juce::JSON::parse (juce::String (text));
+    const auto* bodyObject = body.getDynamicObject();
+    if (bodyObject == nullptr)
+    {
+        error = "The judgement input payload is malformed.";
+        return false;
+    }
+    if (bodyObject->getProperty ("sourceFingerprint").toString().toStdString()
+        != sourceFingerprint)
+    {
+        error = "The judgement input source fingerprint is wrong.";
+        return false;
+    }
+    payload = bodyObject->getProperty ("input");
+    provenance = bodyObject->getProperty ("provenance");
+    if (! payload.isObject() || ! provenance.isObject())
+    {
+        error = "The judgement input or provenance is missing.";
+        return false;
+    }
+    return true;
+}
+
+bool finiteNumber (const juce::var& value)
+{
+    return (value.isInt() || value.isDouble() || value.isInt64())
+        && std::isfinite (static_cast<double> (value));
+}
+
+bool integerNumber (const juce::var& value)
+{
+    return value.isInt() || value.isInt64();
+}
+
+bool loadValue (const juce::var& input, Value& value)
+{
+    const auto* object = input.getDynamicObject();
+    if (object == nullptr
+        || ! finiteNumber (object->getProperty ("value"))
+        || ! finiteNumber (object->getProperty ("minimumTolerance")))
+        return false;
+    value.value = static_cast<double> (object->getProperty ("value"));
+    value.minimumTolerance =
+        static_cast<double> (object->getProperty ("minimumTolerance"));
+    return value.minimumTolerance >= 0.0;
+}
+
+bool loadFeatures (const juce::var& input, Features& features)
+{
+    const auto* object = input.getDynamicObject();
+    if (object == nullptr || ! object->getProperty ("silent").isBool()
+        || ! finiteNumber (object->getProperty ("peak")))
+        return false;
+    const auto fingerprint = object->getProperty ("fingerprint").toString().toStdString();
+    std::size_t consumed = 0;
+    try
+    {
+        features.fingerprint = std::stoull (fingerprint, &consumed);
+    }
+    catch (...)
+    {
+        return false;
+    }
+    if (consumed != fingerprint.size() || features.fingerprint == 0)
+        return false;
+    features.silent = static_cast<bool> (object->getProperty ("silent"));
+    features.peak = static_cast<double> (object->getProperty ("peak"));
+    if (features.peak < 0.0)
+        return false;
+    const auto* paired = object->getProperty ("paired").getDynamicObject();
+    const auto* windows = object->getProperty ("windows").getDynamicObject();
+    if (paired == nullptr || windows == nullptr)
+        return false;
+    for (const auto& property : paired->getProperties())
+    {
+        Value value;
+        if (property.name.toString().isEmpty() || ! loadValue (property.value, value))
+            return false;
+        features.paired[property.name.toString().toStdString()] = value;
+    }
+    for (const auto& property : windows->getProperties())
+    {
+        const auto* items = property.value.getArray();
+        if (property.name.toString().isEmpty() || items == nullptr || items->isEmpty())
+            return false;
+        std::vector<Value> values;
+        for (const auto& item : *items)
+        {
+            Value value;
+            if (! loadValue (item, value))
+                return false;
+            values.push_back (value);
+        }
+        features.windows[property.name.toString().toStdString()] = std::move (values);
+    }
+    return features.silent ? features.paired.empty() && features.windows.empty()
+                           : ! features.paired.empty() || ! features.windows.empty();
+}
+
+bool loadMeasurement (const juce::var& input, CaseMeasurement& measurement)
+{
+    const auto* object = input.getDynamicObject();
+    if (object == nullptr)
+        return false;
+    const auto* equator2 = object->getProperty ("equator2").getArray();
+    const auto* solstice = object->getProperty ("solstice").getArray();
+    if (equator2 == nullptr || solstice == nullptr
+        || ! object->getProperty ("exactSolsticeRepeats").isBool()
+        || ! object->getProperty ("stochastic").isBool()
+        || ! object->getProperty ("independentStochasticRepeats").isBool()
+        || equator2->isEmpty() || solstice->isEmpty()
+        || equator2->size() != solstice->size())
+        return false;
+    measurement.exactSolsticeRepeats =
+        static_cast<bool> (object->getProperty ("exactSolsticeRepeats"));
+    measurement.stochastic = static_cast<bool> (object->getProperty ("stochastic"));
+    measurement.independentStochasticRepeats =
+        static_cast<bool> (object->getProperty ("independentStochasticRepeats"));
+    for (const auto& item : *equator2)
+    {
+        Features features;
+        if (! loadFeatures (item, features))
+            return false;
+        measurement.equator2.push_back (std::move (features));
+    }
+    for (const auto& item : *solstice)
+    {
+        Features features;
+        if (! loadFeatures (item, features))
+            return false;
+        measurement.solstice.push_back (std::move (features));
+    }
+    return true;
+}
+
+bool loadResult (const juce::var& input, CaseResult& result)
+{
+    const auto* object = input.getDynamicObject();
+    if (object == nullptr || ! object->getProperty ("status").isString()
+        || ! object->getProperty ("firstFailureStage").isString()
+        || ! object->getProperty ("firstFailure").isString()
+        || ! object->getProperty ("evidence").isObject())
+        return false;
+    constexpr std::array statuses {
+        CaseStatus::SilencePass, CaseStatus::MetricPass, CaseStatus::AudiblePass,
+        CaseStatus::Mismatch, CaseStatus::Blocked
+    };
+    const auto status = object->getProperty ("status").toString().toStdString();
+    const auto found = std::find_if (
+        statuses.begin(), statuses.end(),
+        [&] (const auto candidate) { return statusName (candidate) == status; });
+    if (found == statuses.end())
+        return false;
+    result.status = *found;
+    result.firstFailureStage =
+        object->getProperty ("firstFailureStage").toString().toStdString();
+    result.firstFailure =
+        object->getProperty ("firstFailure").toString().toStdString();
+    result.evidence = object->getProperty ("evidence");
+    const auto& measurement = object->getProperty ("measurement");
+    if (measurement.isVoid())
+        return true;
+    result.measurement = CaseMeasurement {};
+    return loadMeasurement (measurement, *result.measurement);
 }
 } // namespace
 
@@ -846,7 +1128,7 @@ std::optional<PhaserAudibleDirection> phaserAudibleDirection (
         reference, solstice, referenceResidual, solsticeResidual};
 }
 
-void judgeBatch (BatchResult& batch)
+void judgeBatchInternal (BatchResult& batch)
 {
     const bool sourceClose = sourceCloseCampaign (batch);
     const bool routingFilterClose = routingFilterCloseCampaign (batch);
@@ -1057,6 +1339,95 @@ void judgeBatch (BatchResult& batch)
 }
 } // namespace
 
+juce::var caseJudgementInput (
+    const CompletedCase& completed, std::size_t position,
+    std::string_view sourceFingerprint, const juce::var& provenance)
+{
+    auto input = std::make_unique<juce::DynamicObject>();
+    input->setProperty ("kind", "case");
+    input->setProperty ("position", static_cast<std::int64_t> (position));
+    input->setProperty ("caseId", juce::String (completed.definition.id));
+    input->setProperty ("result", resultEvidence (completed.result));
+    return judgementInput (juce::var (input.release()), sourceFingerprint, provenance);
+}
+
+juce::var anchorJudgementInput (
+    const AnchorRun& anchor, std::size_t number,
+    std::string_view sourceFingerprint, const juce::var& provenance)
+{
+    auto input = std::make_unique<juce::DynamicObject>();
+    input->setProperty ("kind", "anchor");
+    input->setProperty ("number", static_cast<std::int64_t> (number));
+    input->setProperty ("position", static_cast<std::int64_t> (anchor.position));
+    input->setProperty ("result", resultEvidence (anchor.result));
+    return judgementInput (juce::var (input.release()), sourceFingerprint, provenance);
+}
+
+bool loadJudgementInput (
+    const juce::var& input, const DifferentialCase& expected,
+    std::string_view sourceFingerprint, std::size_t expectedPosition,
+    CompletedCase& completed, std::string& error)
+{
+    juce::var payload, provenance;
+    if (! objectPayload (input, sourceFingerprint, payload, provenance, error))
+        return false;
+    const auto* object = payload.getDynamicObject();
+    if (object == nullptr || object->getProperty ("kind").toString() != "case"
+        || ! integerNumber (object->getProperty ("position"))
+        || static_cast<std::int64_t> (object->getProperty ("position"))
+            != static_cast<std::int64_t> (expectedPosition)
+        || object->getProperty ("caseId").toString().toStdString() != expected.id)
+    {
+        error = "The judgement case is from the wrong shard or position.";
+        return false;
+    }
+    CaseResult result;
+    if (! loadResult (object->getProperty ("result"), result))
+    {
+        error = "The judgement case result is malformed.";
+        return false;
+    }
+    completed = {expected, std::move (result)};
+    completed.result.provenance = provenance;
+    return true;
+}
+
+bool loadAnchorJudgementInput (
+    const juce::var& input, std::string_view sourceFingerprint,
+    std::size_t expectedNumber, std::size_t expectedPosition,
+    AnchorRun& anchor, std::string& error)
+{
+    juce::var payload, provenance;
+    if (! objectPayload (input, sourceFingerprint, payload, provenance, error))
+        return false;
+    const auto* object = payload.getDynamicObject();
+    if (object == nullptr || object->getProperty ("kind").toString() != "anchor"
+        || ! integerNumber (object->getProperty ("number"))
+        || ! integerNumber (object->getProperty ("position"))
+        || static_cast<std::int64_t> (object->getProperty ("number"))
+            != static_cast<std::int64_t> (expectedNumber)
+        || static_cast<std::int64_t> (object->getProperty ("position"))
+            != static_cast<std::int64_t> (expectedPosition))
+    {
+        error = "The judgement anchor is missing or from the wrong position.";
+        return false;
+    }
+    CaseResult result;
+    if (! loadResult (object->getProperty ("result"), result))
+    {
+        error = "The judgement anchor result is malformed.";
+        return false;
+    }
+    anchor = {expectedPosition, std::move (result)};
+    anchor.result.provenance = provenance;
+    return true;
+}
+
+void judgeBatch (BatchResult& batch)
+{
+    judgeBatchInternal (batch);
+}
+
 BatchResult executeBatch (const std::vector<DifferentialCase>& manifest,
                           const CaseExecutor& executor,
                           const BatchObserver& observer)
@@ -1144,6 +1515,8 @@ juce::var campaignEvidence (const BatchResult& result)
         {
             evidence->setProperty ("firstFailure", juce::var {});
         }
+        if (completed.result.provenance.isObject())
+            evidence->setProperty ("provenance", completed.result.provenance);
         if (const auto* details = completed.result.evidence.getDynamicObject())
             for (const auto& property : details->getProperties())
                 if (! hasProperty (*evidence, property.name.toString().toStdString()))
@@ -1191,6 +1564,8 @@ juce::var campaignEvidence (const BatchResult& result)
             item->setProperty ("audioFiles", emptyAudioEvidence());
             item->setProperty ("status", "blocked");
         }
+        if (anchor.result.provenance.isObject())
+            item->setProperty ("provenance", anchor.result.provenance);
         anchors.add (juce::var (item.release()));
     }
     report->setProperty ("anchors", anchors);

@@ -1461,6 +1461,11 @@ void publishSourceProgress (
     const auto root = runDirectory / "completed";
     std::filesystem::create_directories (root / "cases");
     std::filesystem::create_directories (root / "anchors");
+    auto provenance = std::make_unique<juce::DynamicObject>();
+    provenance->setProperty (
+        "sourceRevision", juce::String (solstice::buildCommitFull));
+    provenance->setProperty ("runId", juce::String (runId));
+    const juce::var provenanceValue (provenance.release());
     while (publishedCases < completed.cases.size())
     {
         const auto position = publishedCases++;
@@ -1486,6 +1491,9 @@ void publishSourceProgress (
         checkpoint->setProperty ("caseId", juce::String (item.definition.id));
         checkpoint->setProperty ("result", juce::var (result.release()));
         checkpoint->setProperty ("runs", exportedRuns (exported, item.definition.id));
+        checkpoint->setProperty (
+            "judgementInput", differential::caseJudgementInput (
+                item, position, solstice::buildCommitFull, provenanceValue));
         std::ostringstream name;
         name << std::setw (4) << std::setfill ('0') << position + 1 << ".json";
         const auto path = root / "cases" / name.str();
@@ -1519,6 +1527,9 @@ void publishSourceProgress (
         checkpoint->setProperty ("caseId", juce::String (exportId));
         checkpoint->setProperty ("result", juce::var (result.release()));
         checkpoint->setProperty ("runs", exportedRuns (exported, exportId));
+        checkpoint->setProperty (
+            "judgementInput", differential::anchorJudgementInput (
+                item, number, solstice::buildCommitFull, provenanceValue));
         std::ostringstream name;
         name << std::setw (4) << std::setfill ('0') << item.position << ".json";
         const auto path = root / "anchors" / name.str();
@@ -4024,6 +4035,9 @@ TEST_CASE("source progress writes diagnostic evidence without a final result")
     CHECK(checkpoint["sourceRevision"].toString() == solstice::buildCommitFull);
     CHECK(checkpoint["result"]["state"].toString() == "rendered-unjudged");
     CHECK(checkpoint["result"]["evidence"]["preset"].toString() == "raw-evidence");
+    CHECK(checkpoint["judgementInput"]["schema"].toString()
+          == "solstice.differential-judgement-input");
+    CHECK(checkpoint["judgementInput"]["fingerprint"].toString().isNotEmpty());
     CHECK_FALSE(std::filesystem::exists (root / "campaign.json"));
     CHECK_FALSE(std::filesystem::exists (root / "index.json"));
     std::filesystem::remove_all (root);
