@@ -4,7 +4,7 @@ Read the [CHANGELOG](https://github.com/sabbour/solstice/blob/main/CHANGELOG.md)
 
 ## Public Dev build
 
-The [signed Windows x64 installer](https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-windows-x64-setup.exe) contains the 0.1.0 development preview from `b497951c`. The [Dev release](https://github.com/sabbour/solstice/releases/tag/dev) also has a portable ZIP, checksums, and source.
+The [signed Windows x64 installer](https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-windows-x64-setup.exe) contains the 0.1.0 development preview from `2807d862`. The [Dev release](https://github.com/sabbour/solstice/releases/tag/dev) also has a portable ZIP, checksums, and source.
 
 PRISM imports a WAV file or a permitted YouTube recording. Mark up to two clips in the same source. PRISM separates the stems, selects a stem, and finds its notes. Each clip keeps its own match. **Save As** writes the improved sound as a new preset.
 
@@ -17,6 +17,8 @@ The preview also includes Rast and Bayati tuning, five additional Smart Chord sh
 - **PRISM jobs:** While the PRISM panel is closed, the job tray shows the active job and the last result. Select **Cancel** to stop the active job.
 - **Edit a PRISM candidate:** **Open Candidate** opens the match as a draft. Save the draft as a new file or discard it to return to the previous preset and its edits.
 - **Arp start:** Start on the key press, or wait for the next step on the DAW grid in the VST3 when Sync is on and transport is running.
+- **LFO rate:** Edit the rate in beat divisions with **SYNC** on or in Hz with **SYNC** off.
+- **Sound:** Noise with an Amp Envelope output route no longer gets a second gain change from note velocity. Samplers keep their envelope tail after a fast key release.
 - **Equator 1:** Additional support for legacy Keytracking on oscillator level. More supported presets now play in the native engine.
 
 ## Core features
