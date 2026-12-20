@@ -27,7 +27,7 @@ The source archive contains the pinned doctest source and its license.
 
 Solstice includes the Windows x64 ONNX Runtime 1.32.0 binary for CPU inference.
 Microsoft provides ONNX Runtime under the MIT License.
-The release contains the full license in the `licenses` folder.
+The release contains the full license and the official third-party notices in the `licenses` folder.
 
 ## Visual C++ runtime
 

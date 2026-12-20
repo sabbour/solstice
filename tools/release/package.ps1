@@ -186,6 +186,7 @@ Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'tools\prism\separation-model.
     -Destination (Join-Path $prismStagePath 'separation-model.json')
 
 $juceSourcePath = Join-Path $BuildDirectory '_deps\juce-src'
+$onnxRuntimeSourcePath = Join-Path $BuildDirectory '_deps\onnxruntime-src'
 $licensesPath = Join-Path $stagePath 'licenses'
 New-Item -ItemType Directory -Path $licensesPath | Out-Null
 
@@ -205,6 +206,10 @@ $licenseCopies = @(
     @{
         Source = Join-Path $RepositoryRoot 'licenses\ONNX-RUNTIME-MIT.txt'
         Name = 'ONNX-RUNTIME-MIT.txt'
+    }
+    @{
+        Source = Join-Path $onnxRuntimeSourcePath 'ThirdPartyNotices.txt'
+        Name = 'ONNX-RUNTIME-ThirdPartyNotices.txt'
     }
     @{
         Source = Join-Path $RepositoryRoot 'licenses\HTDEMUCS-6S-MIT.txt'
@@ -278,6 +283,7 @@ $expectedFiles = @(
     'THIRD_PARTY_NOTICES.md'
     'licenses/HTDEMUCS-6S-MIT.txt'
     'licenses/ONNX-RUNTIME-MIT.txt'
+    'licenses/ONNX-RUNTIME-ThirdPartyNotices.txt'
     'licenses/VISUAL-CPP-2022-REDIST.txt'
     'licenses/AGPL-3.0.txt'
     'licenses/GPL-3.0.txt'
