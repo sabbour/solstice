@@ -382,6 +382,19 @@ This image is the gallery render of the first playable slice. The canvas grows b
 
 The image puts the PRISM panel of three gallery renders side by side. The search, tool install, and import use the same activity row and **Cancel** as a local import.
 
+<a id="prism-clip-stems"></a>
+## PRISM panel: one clip and its stems
+
+![PRISM panel: one clip and its stems](41-prism-clip-stems.png)
+
+- **Goal:** Mark one clip on the source waveform, separate it in the background with **Cancel**, and select one of its six cached stems.
+- **Issue:** #68
+- **Spec:** [PRISM.md](../../docs/specs/PRISM.md#delivery)
+- **Regions:** SOURCE WAVEFORM with the clip hint, the marked clip and its caption, separation row with Cancel, STEMS chips with the selected stem and its caption, RECENT SOURCES
+- **States:** no clip, separating, stems ready with Other selected
+
+The image puts the PRISM panel of three gallery renders side by side. Differences from mock 31: one clip, no clip numbers or **CLIPS** list, no playhead or **Loop**, no stage row or progress bar, no automatic stem choice, and no note chips. The stems show as chips below the waveform after the separation ends.
+
 <a id="prism-clips"></a>
 ## PRISM panel: mark clips
 

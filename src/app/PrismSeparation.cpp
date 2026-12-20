@@ -9,12 +9,16 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -360,6 +364,53 @@ PrismSeparationResult failure(
     return { status, std::move(error), {}, {} };
 }
 
+// Polls the job cancellation on a helper thread while one inference call runs.
+class TerminateOnCancel final
+{
+public:
+    TerminateOnCancel(Ort::RunOptions& run, const std::function<bool()>& cancellation)
+    {
+        if (! cancellation)
+            return;
+        thread_ = std::thread([this, &run, &cancellation] {
+            std::unique_lock lock(mutex_);
+            while (! done_) {
+                if (cancellation()) {
+                    run.SetTerminate();
+                    terminated_ = true;
+                    return;
+                }
+                wake_.wait_for(lock, std::chrono::milliseconds(10));
+            }
+        });
+    }
+
+    ~TerminateOnCancel() { stop(); }
+
+    TerminateOnCancel(const TerminateOnCancel&) = delete;
+    TerminateOnCancel& operator=(const TerminateOnCancel&) = delete;
+
+    // Ends the watcher. Returns true if the job was cancelled before the end.
+    bool stop()
+    {
+        {
+            const std::lock_guard lock(mutex_);
+            done_ = true;
+        }
+        wake_.notify_all();
+        if (thread_.joinable())
+            thread_.join();
+        return terminated_;
+    }
+
+private:
+    std::mutex mutex_;
+    std::condition_variable wake_;
+    bool done_ = false;
+    bool terminated_ = false;
+    std::thread thread_;
+};
+
 juce::AudioBuffer<float> restoreRate(
     const juce::AudioBuffer<float>& modelStem,
     double sourceSampleRate)
@@ -617,6 +668,8 @@ PrismSeparationResult separatePrismClip(
         options.DisableMemPattern();
         Ort::Session session(
             environment, model.modelPath.c_str(), options);
+        if (cancelled(cancellation))
+            return failure(PrismSeparationStatus::Cancelled);
         Ort::MemoryInfo memory = Ort::MemoryInfo::CreateCpu(
             OrtArenaAllocator, OrtMemTypeDefault);
         const std::array<std::int64_t, 3> dimensions {
@@ -627,10 +680,23 @@ PrismSeparationResult separatePrismClip(
             dimensions.data(), dimensions.size());
         std::array<const char*, 1> inputNames { pin->inputName.c_str() };
         std::array<const char*, 1> outputNames { pin->outputName.c_str() };
-        auto values = session.Run(
-            Ort::RunOptions { nullptr },
-            inputNames.data(), &tensor, 1,
-            outputNames.data(), 1);
+        Ort::RunOptions run;
+        std::vector<Ort::Value> values;
+        {
+            // One inference call takes seconds. A watcher asks ONNX Runtime to stop the call when the job is cancelled.
+            TerminateOnCancel watcher(run, cancellation);
+            try {
+                values = session.Run(
+                    run, inputNames.data(), &tensor, 1,
+                    outputNames.data(), 1);
+            } catch (const Ort::Exception&) {
+                if (watcher.stop())
+                    return failure(PrismSeparationStatus::Cancelled);
+                throw;
+            }
+            if (watcher.stop())
+                return failure(PrismSeparationStatus::Cancelled);
+        }
         if (values.size() != 1 || ! values.front().IsTensor())
             return failure(
                 PrismSeparationStatus::RuntimeError,
@@ -695,7 +761,7 @@ PrismSeparationResult separatePrismClip(
             && published.state != PrismCacheWrite::Existing)
             return failure(
                 PrismSeparationStatus::IoError,
-                "A separated PRISM stem cannot be published.");
+                "A separated PRISM stem cannot be published. " + published.error);
     }
     const auto metadata = outputMetadata(*pin, input, clip);
     const auto published = cache.publish(completed, metadata);

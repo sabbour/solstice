@@ -69,6 +69,17 @@ std::filesystem::path prismToolManifest()
     return std::filesystem::path(app.getChildFile("prism").getChildFile("youtube-tools.json").getFullPathName().toWideCharPointer());
 }
 
+// The build and the installer put the pinned separation model list next to the YouTube tool list. The model
+// itself downloads to the PRISM cache on first use.
+app::PrismSeparator prismSeparator()
+{
+    const auto manifest = prismToolManifest().parent_path() / "separation-model.json";
+    return [manifest](app::PrismCache& cache, std::string_view sourceId, app::PrismSeparationClip clip,
+                      const std::function<bool()>& cancelled) {
+        return app::separatePrismClip(cache, manifest, sourceId, clip, cancelled);
+    };
+}
+
 class MainWindowBoundsConstrainer final : public juce::ComponentBoundsConstrainer
 {
 public:
@@ -944,7 +955,7 @@ private:
     editor::PresetWiring& presetWiring_ { editorController_.wiring() };
     bool editorEntered_ { false };
     // The PRISM workers stop before the shell and the editor go away.
-    app::PrismController prism_ { shell_, prismCacheRoot(), prismToolManifest() };
+    app::PrismController prism_ { shell_, prismCacheRoot(), prismToolManifest(), {}, prismSeparator() };
     std::unique_ptr<juce::FileChooser> soundpackChooser_;
     bool updateCheckScheduled_ { false };
     // The worker cancels and joins a running check before the controller and the editor go away.

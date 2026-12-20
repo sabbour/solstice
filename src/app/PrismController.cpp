@@ -72,9 +72,38 @@ juce::String detailText(const PrismLocalSource& source)
         + juce::String(source.sampleRate / 1000.0, 1) + " kHz, " + channels;
 }
 
+// A position with tenths of a second, for example "1:02.4".
+juce::String tenthsText(double seconds)
+{
+    const auto tenths = std::max(0, static_cast<int>(std::lround(seconds * 10.0)));
+    return juce::String(tenths / 600) + ":" + juce::String((tenths / 10) % 60).paddedLeft('0', 2) + "." + juce::String(tenths % 10);
+}
+
+juce::String separationError(const PrismSeparationResult& result)
+{
+    switch (result.status) {
+    case PrismSeparationStatus::InvalidManifest:
+        return "PRISM cannot read its separation model list. Install Solstice again.";
+    case PrismSeparationStatus::ModelUnavailable:
+        return "The separation model did not download. Make sure that you are online, then mark the clip again.";
+    case PrismSeparationStatus::ModelHashMismatch:
+        return "The downloaded separation model is not the expected file. Mark the clip again to download it again.";
+    case PrismSeparationStatus::RuntimeError:
+        return ("Stem separation failed. " + fromUtf8(result.error)).trimEnd();
+    case PrismSeparationStatus::InvalidInput:
+        return result.error.empty() ? juce::String("PRISM cannot separate this clip. Mark a different clip.") : fromUtf8(result.error);
+    case PrismSeparationStatus::IoError:
+        return ("PRISM cannot write the stems to the Solstice data folder. " + fromUtf8(result.error)).trimEnd();
+    case PrismSeparationStatus::Ready:
+    case PrismSeparationStatus::Cancelled:
+        break;
+    }
+    return kJobStopped;
+}
+
 } // namespace
 
-// The worker result of one tool check, tool install, search, or YouTube import.
+// The worker result of one tool check, tool install, search, YouTube import, or clip separation.
 struct PrismController::Outcome
 {
     std::uint64_t token = 0;
@@ -85,6 +114,7 @@ struct PrismController::Outcome
     std::vector<ui::PrismToolFileRow> toolFiles;
     std::vector<PrismYouTubeSearchItem> items;
     std::unique_ptr<PrismLocalSource> source;
+    std::array<std::filesystem::path, 6> stems;
 };
 
 // Workers post outcomes here. The message thread drains them.
@@ -95,13 +125,15 @@ struct PrismController::Inbox
 };
 
 PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cacheRoot,
-                                 std::filesystem::path toolManifest, PrismProcessRunner processRunner)
+                                 std::filesystem::path toolManifest, PrismProcessRunner processRunner,
+                                 PrismSeparator separator)
     : shell_(shell),
       cache_(std::move(cacheRoot)),
       runner_(static_cast<std::uint32_t>(juce::SystemStats::getNumCpus())),
       importer_(cache_, runner_),
       manifest_(std::move(toolManifest)),
       process_(std::move(processRunner)),
+      separator_(std::move(separator)),
       inbox_(std::make_shared<Inbox>())
 {
     panel_.setActionCallback([this](const ui::PrismAction& action) { act(action); });
@@ -205,14 +237,21 @@ void PrismController::act(const ui::PrismAction& action)
     case ui::PrismActionKind::ImportResult:
         startYouTubeImport();
         return;
+    case ui::PrismActionKind::MarkClip:
+        startSeparation(action.value);
+        return;
+    case ui::PrismActionKind::SelectStem:
+        selectStem(action.value);
+        return;
     }
 }
 
-std::uint64_t PrismController::submit(JobKind kind, std::function<Outcome(const std::function<bool()>&)> work)
+std::uint64_t PrismController::submit(JobKind kind, std::function<Outcome(const std::function<bool()>&)> work,
+                                      PrismJobClass jobClass)
 {
     const auto token = ++nextToken_;
     auto inbox = inbox_;
-    const auto id = runner_.submit(PrismJobClass::Normal,
+    const auto id = runner_.submit(jobClass,
                                    [token, inbox, work = std::move(work)](const PrismJobCancellation& cancellation) {
                                        auto outcome = work([&cancellation] { return cancellation.requested(); });
                                        outcome.token = token;
@@ -377,6 +416,73 @@ void PrismController::startYouTubeImport()
         return outcome;
     });
     begin(JobKind::YouTube, "Importing " + fromUtf8(request.displayName), "Downloading the audio and converting it to WAV.");
+}
+
+void PrismController::startSeparation(const juce::String& range)
+{
+    if (busy() || model_.sourceId.isEmpty() || cache_.root().empty())
+        return;
+    const auto dash = range.indexOfChar('-');
+    if (dash <= 0)
+        return;
+    const auto start = static_cast<std::uint64_t>(range.substring(0, dash).getLargeIntValue());
+    const auto end = static_cast<std::uint64_t>(range.substring(dash + 1).getLargeIntValue());
+    const auto limit = static_cast<std::uint64_t>(model_.sampleRate * ui::PrismPanel::maximumClipSeconds);
+    if (start >= end || end > model_.frameCount || end - start > limit)
+        return;
+
+    model_.clipStart = start;
+    model_.clipEnd = end;
+    model_.stems.clear();
+    model_.selectedStem.clear();
+    stems_ = {};
+    if (!separator_) {
+        model_.state = ui::PrismImportState::Failed;
+        model_.error = "Stem separation is not available in this build of Solstice.";
+        publish();
+        return;
+    }
+
+    auto* cache = &cache_;
+    const auto separator = separator_;
+    const auto sourceId = model_.sourceId.toStdString();
+    const PrismSeparationClip clip { start, end };
+    submit(
+        JobKind::Separate,
+        [cache, separator, sourceId, clip](const std::function<bool()>& cancelled) {
+            Outcome outcome;
+            auto result = separator(*cache, sourceId, clip, cancelled);
+            outcome.cancelled = result.status == PrismSeparationStatus::Cancelled;
+            outcome.ready = result.status == PrismSeparationStatus::Ready
+                && std::none_of(result.stems.begin(), result.stems.end(), [](const auto& path) { return path.empty(); });
+            if (!outcome.ready && !outcome.cancelled)
+                outcome.error = result.status == PrismSeparationStatus::Ready ? kJobStopped : separationError(result);
+            outcome.stems = std::move(result.stems);
+            return outcome;
+        },
+        PrismJobClass::Heavy);
+    begin(JobKind::Separate,
+          "Separating " + tenthsText(static_cast<double>(start) / model_.sampleRate) + " to "
+              + tenthsText(static_cast<double>(end) / model_.sampleRate),
+          "The first separation downloads a 136 MB model.");
+}
+
+void PrismController::selectStem(const juce::String& id)
+{
+    if (busy())
+        return;
+    if (std::any_of(model_.stems.begin(), model_.stems.end(), [&id](const ui::PrismStemRow& stem) { return stem.id == id; })) {
+        model_.selectedStem = id;
+        publish();
+    }
+}
+
+std::filesystem::path PrismController::selectedStemPath() const
+{
+    for (std::size_t index = 0; index < model_.stems.size() && index < stems_.size(); ++index)
+        if (model_.stems[index].id == model_.selectedStem)
+            return stems_[index];
+    return {};
 }
 
 void PrismController::startImport(const std::filesystem::path& path)
@@ -546,6 +652,12 @@ void PrismController::applyOutcome(Outcome outcome)
         youtube.results.clear();
         youtube.selectedId.clear();
         youtube.permission = false;
+    } else if (outcome.ready && kind == JobKind::Separate) {
+        stems_ = std::move(outcome.stems);
+        for (const auto name : prismStemNames) {
+            const auto text = juce::String(std::string(name));
+            model_.stems.push_back({ text.toLowerCase(), text });
+        }
     }
     publish();
 }
@@ -610,6 +722,13 @@ void PrismController::show(const PrismLocalSource& source)
     model_.sourceName = fromUtf8(source.displayName);
     model_.sourceDetail = detailText(source);
     model_.durationSeconds = durationSeconds(source);
+    model_.sampleRate = source.sampleRate;
+    model_.frameCount = source.frameCount;
+    model_.clipStart = 0;
+    model_.clipEnd = 0;
+    model_.stems.clear();
+    model_.selectedStem.clear();
+    stems_ = {};
     model_.waveform.clear();
     model_.waveform.reserve(source.waveform.size());
     for (const auto& point : source.waveform)

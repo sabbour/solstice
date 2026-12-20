@@ -2,15 +2,16 @@
 
 #include "components/ActionButton.h"
 #include "components/Checkbox.h"
+#include "components/Chip.h"
 #include "components/IconButton.h"
 #include "components/LinkButton.h"
 #include "components/ListRow.h"
 #include "components/MessageBanner.h"
 #include "components/SearchField.h"
-#include "components/SearchField.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -86,11 +87,25 @@ struct PrismYouTubeModel
 };
 
 /**
+ * One stem of the marked clip in the PRISM cache. id is the lowercase stem
+ * name, for example "bass". A value type. Any thread can copy it. Copy can
+ * throw an allocation exception.
+ */
+struct PrismStemRow
+{
+    juce::String id;
+    juce::String name;
+};
+
+/**
  * The view model of the PRISM panel. activity names the job while state is
  * Importing. activityDetail replaces the default detail of the job row.
  * error has the reason while state is Failed. An empty sourceId shows no
- * waveform. A value type. Any thread can make and copy it. Copy can throw an
- * allocation exception.
+ * waveform. sampleRate and frameCount describe the open source. clipStart
+ * and clipEnd are a half-open range of source frames. Equal values mean no
+ * clip. stems lists the cached stems of the clip, and selectedStem has the ID
+ * of the selected stem. A value type. Any thread can make and copy it. Copy
+ * can throw an allocation exception.
  */
 struct PrismPanelModel
 {
@@ -102,7 +117,13 @@ struct PrismPanelModel
     juce::String sourceName;
     juce::String sourceDetail;
     double durationSeconds { 0.0 };
+    double sampleRate { 0.0 };
+    std::uint64_t frameCount { 0 };
     std::vector<PrismWaveformPeak> waveform;
+    std::uint64_t clipStart { 0 };
+    std::uint64_t clipEnd { 0 };
+    std::vector<PrismStemRow> stems;
+    juce::String selectedStem;
     std::vector<PrismSourceRow> recent;
     PrismYouTubeModel youtube;
 };
@@ -120,7 +141,9 @@ enum class PrismActionKind
     Search,           // Search or Return in the search field. value has the text.
     SelectResult,     // a search result row. value has the video ID.
     SetPermission,    // the permission checkbox. value is "1" or "0".
-    ImportResult      // Import of the selected result
+    ImportResult,     // Import of the selected result
+    MarkClip,         // a clip commit on the waveform. value is "start-end" in source frames.
+    SelectStem        // a stem chip. value has the stem ID.
 };
 
 /** One action and its value. A value type. Copy can throw an allocation exception. */
@@ -134,10 +157,16 @@ struct PrismAction
  * The PRISM panel at the right edge of the editor canvas. AppShell::setSidePanel
  * shows it. It has the title and close button, a drop target with Open
  * file, the job activity with Cancel, an error banner, the YouTube section,
- * the waveform of the open source, and the recent sources. The YouTube
- * section shows the tool files to download and Choose tool folder, or the
- * search, its results, the permission checkbox, and Import. Recent rows that
- * do not fit above the footer stay hidden.
+ * the waveform of the open source, the stems of the marked clip, and the
+ * recent sources. The YouTube section shows the tool files to download and
+ * Choose tool folder, or the search, its results, the permission checkbox,
+ * and Import. Recent rows that do not fit above the footer stay hidden.
+ *
+ * A drag across the waveform marks one clip of at most maximumClipSeconds.
+ * The waveform shows the clip during the drag and sends MarkClip on release.
+ * With keyboard focus, Left and Right move the clip, Shift with Left and Right
+ * changes its end, and Return sends MarkClip. The waveform sends no action
+ * while a job runs.
  *
  * The panel shows the model that the app sends and does not change it. It
  * does no file work and calls no service. A file drop over the panel sends
@@ -155,6 +184,8 @@ public:
     static constexpr int maximumRecentRows { 5 };
     static constexpr int maximumToolFiles { 3 };
     static constexpr int maximumSearchRows { 4 };
+    static constexpr int stemCount { 6 };
+    static constexpr double maximumClipSeconds { 4.0 };
 
     /** Makes the panel with an empty model. */
     PrismPanel();
@@ -194,6 +225,8 @@ public:
     Checkbox& permissionBox() noexcept { return permission_; }
     /** Returns the Import button. It shows only with search results. The panel owns it. */
     ActionButton& importButton() noexcept { return import_; }
+    /** Returns the stem chip at an index below stemCount. It shows only with stems. The panel owns it. */
+    Chip& stemChip(std::size_t index) noexcept { return *stems_[index]; }
 
     /** JUCE calls these methods on the message thread. */
     void paint(juce::Graphics&) override;
@@ -230,11 +263,17 @@ private:
     std::vector<std::unique_ptr<ListRow>> results_;
     Checkbox permission_;
     ActionButton import_ { "Import", ActionButton::Variant::Primary };
+    std::vector<std::unique_ptr<Chip>> stems_;
     // Positions of the YouTube section text. resized() sets them for paint().
     juce::Rectangle<int> youtubeArea_;
     juce::Rectangle<int> youtubeCaption_;
     std::vector<juce::Rectangle<int>> toolDetails_;
     juce::Rectangle<int> youtubeMessage_;
+    // Positions of the clip caption and the stem section. resized() sets them for paint().
+    juce::Rectangle<int> clipCaption_;
+    juce::Rectangle<int> stemTitle_;
+    juce::Rectangle<int> stemCaption_;
+    juce::Rectangle<int> recentTitle_;
     bool dragging_ { false };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PrismPanel)

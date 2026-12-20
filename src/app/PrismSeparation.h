@@ -29,7 +29,13 @@ struct PrismSeparationResult
     PrismSeparationStatus status = PrismSeparationStatus::IoError;
     std::string error;
     std::filesystem::path modelPath;
+    // The order is Drums, Bass, Other, Vocals, Guitar, and Piano, as in prismStemNames.
     std::array<std::filesystem::path, 6> stems;
+};
+
+/** The display names of the six stems in result order. Any thread can read them. */
+inline constexpr std::array<std::string_view, 6> prismStemNames {
+    "Drums", "Bass", "Other", "Vocals", "Guitar", "Piano"
 };
 
 /**
@@ -51,8 +57,12 @@ struct PrismSeparationResult
  * Worker code can call this function. The cache must outlive the call. The
  * input is prepared at 44.1 kHz and limited to one model window. Each output
  * uses the marked clip rate, channel count, and frame count. A completed
- * cache entry is reused. Model, runtime, cancellation, and publication errors
- * return a result without six output files marked as complete.
+ * cache entry is reused. The cancellation is also polled on a helper thread
+ * during the inference call, so it must be safe to call from any thread.
+ * ONNX Runtime then stops that call. A job that is
+ * cancelled before publication returns Cancelled and publishes no stem. Model,
+ * runtime, cancellation, and publication errors return a result without six
+ * output files marked as complete.
  */
 [[nodiscard]] PrismSeparationResult separatePrismClip(
     PrismCache& cache,
