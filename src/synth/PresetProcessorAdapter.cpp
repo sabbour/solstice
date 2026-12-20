@@ -312,4 +312,9 @@ void PresetProcessorAdapter::reset() noexcept
 {
     processor_.reset();
 }
+
+LiveDestinationValue PresetProcessorAdapter::liveDestination() const noexcept
+{
+    return processor_.liveDestination();
+}
 } // namespace solstice::synth

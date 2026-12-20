@@ -71,12 +71,19 @@ public:
                     synth::PerformanceActivity activity;
                     engine->performanceActivity (activity);
                     owner.activity.publish (activity);
+                    if (buffer.getNumSamples() > 0)
+                    {
+                        synth::LiveDestinationValue destination;
+                        engine->liveDestination (destination);
+                        owner.destinations.publish (destination, {owner.handoff.generation(), 0});
+                    }
                 }
                 else
                 {
                     (void) owner.readLocal (owner.localBlock.data(), owner.localBlock.size());
                     engine->processBlock (buffer, midi);
                     owner.activity.publish ({});
+                    owner.destinations.publish ({}, {owner.handoff.generation(), 0});
                 }
             }
             else
@@ -192,6 +199,7 @@ public:
     std::atomic<float> outputPeak {0.0F};
     LiveOutputCapture output;
     synth::PerformanceActivityBuffer activity;
+    synth::LiveDestinationExchange destinations;
     std::uint64_t replayAfterBlock = 0;
     std::uint64_t replayGeneration = 0;
     bool configurationQueued = false;
@@ -793,6 +801,14 @@ std::optional<LiveOutputSnapshot> LiveAudio::outputSnapshot()
 {
     LiveOutputSnapshot snapshot;
     if (! impl->output.read(snapshot))
+        return std::nullopt;
+    return snapshot;
+}
+
+std::optional<synth::LiveDestinationSnapshot> LiveAudio::destinationSnapshot()
+{
+    synth::LiveDestinationSnapshot snapshot;
+    if (! impl->destinations.read(snapshot))
         return std::nullopt;
     return snapshot;
 }

@@ -28,7 +28,7 @@ ROLI Setup uses the AppShell chrome without the editor tabs. The editor opens wi
 - **Regions:** top bar, sources 1-3, expanded source, sources 4-6 mirrored, FILTER 1, FILTER 2, MACROS, MOD PANELS, MOD MATRIX, 5D curves, MATH 1-4, RANDOM, AMP ENV, ENV 2-5, LFO 1-5, MULTI-MOD 1-2, info panel, KEYTRACKING piano
 - **States:** default, expanded source, powered off, hover value, edited, playing
 
-The top bar follows the order in the editor spec, from the wordmark to the menu icon. `INSTALL` and the VST3 status sit apart at the right. The preset name shows `*` because the preset has an edit, so `SAVE` shows. Source 1 is expanded in the center. Sources 2 to 6 are off and dim. The `FILTER 1` `Cut` knob shows its value `1.0 kHz` in place of its label during hover.
+The top bar follows the order in the editor spec, from the wordmark to the menu icon. `INSTALL` and the VST3 status sit apart at the right. The preset name shows `*` because the preset has an edit, so `SAVE` shows. Source 1 is expanded in the center. Sources 2 to 6 are off and dim. The `FILTER 1` `Cut` knob shows its value `1.0 kHz` in place of its label during hover. A route moves the cutoff, so the knob shows the base tick and the route span on the inner edge of the track. While a note plays on the native engine, a dot on the track shows the cutoff of the newest voice.
 
 The lower workspace is the same on `SYNTH`, `ROUTING`, and `EFFECTS`. The keytracking piano shows the [MPE gestures](../../docs/specs/MPE_PIANO.md) of each note that sounds. Two keys show Press as a cyan fill from the bottom, Strike as a red bar at the top, Glide as an orange line with a tick, and Slide as a green diamond. A third key shows Lift as a violet up arrow after its release.
 

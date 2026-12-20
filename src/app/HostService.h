@@ -418,6 +418,20 @@ public:
     /** Message thread. Returns the native note tool activity, or the idle value without live audio. */
     [[nodiscard]] synth::PerformanceActivity performanceActivity() const;
     /**
+     * Returns the latest live destination snapshot of the audio callback.
+     * Closed live audio, or open audio before its first block, gives no
+     * value. The message thread calls it. It cannot fail.
+     */
+    [[nodiscard]] std::optional<synth::LiveDestinationSnapshot> destinationSnapshot();
+    /**
+     * Returns the stamp of the native engine that plays the current
+     * document. It gives no value while the hosted engine plays, while a
+     * candidate waits, or when the active engine compiled another document,
+     * for example after a rejected compile. The message thread calls it. It
+     * cannot fail.
+     */
+    [[nodiscard]] std::optional<synth::LiveDestinationStamp> destinationStamp() const noexcept;
+    /**
      * Records synthetic external MIDI through the LiveAudio input path.
      * The call runs on the message thread. Allocation can throw an exception.
      */
@@ -472,6 +486,7 @@ private:
         std::uint64_t requestRevision,
         AudioEngine engine,
         std::uint64_t documentRevision,
+        std::shared_ptr<const solstice::preset::PresetDocument> document,
         host::LiveAudioEngineResult result);
     void pollEngineSwap();
     void completeEngineSwap();
@@ -569,6 +584,10 @@ private:
     std::optional<host::PerformanceParameters>
         candidatePerformanceParameters_;
     std::shared_ptr<const solstice::preset::PresetDocument> document_;
+    // The documents of the active and the waiting native engine. A live destination value is current
+    // only while the active one is document_.
+    std::shared_ptr<const solstice::preset::PresetDocument> nativeDocument_;
+    std::shared_ptr<const solstice::preset::PresetDocument> pendingNativeDocument_;
     std::vector<host::PresetReadbackField> activeExpectedFields_;
     std::vector<host::PresetReadbackField> pendingExpectedFields_;
     std::shared_ptr<const solstice::preset::PresetDocument> pendingDocument_;

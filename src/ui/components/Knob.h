@@ -91,6 +91,16 @@ public:
     void setRing(std::optional<double> amount, KnobRingCallback callback);
     /** Returns the ring amount that setRing gave. */
     std::optional<double> ringAmount() const noexcept { return ringAmount_; }
+    /**
+     * Shows the live marker at offset from the base value, in knob travel,
+     * or hides it for no value. The model, the span, and the edit state stay
+     * the same. A knob without a modulation span shows no marker. The knob
+     * repaints the dial only when the marker changes. A later setModel shows
+     * the marker of the new model.
+     */
+    void setModulationCurrent(std::optional<double> offset);
+    /** Returns the marker offset that the dial draws, or no value. */
+    std::optional<double> modulationCurrent() const;
     /** Returns the height for the current model. */
     int preferredHeight() const;
     /** Returns true if the text line shows the value in place of the label. */

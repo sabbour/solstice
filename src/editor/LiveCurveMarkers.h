@@ -42,4 +42,33 @@ namespace solstice::editor
 [[nodiscard]] std::optional<double> routeMarker(const std::array<std::optional<double>, 5>& expression,
                                                 const ui::ModulationModel& modulation,
                                                 const ui::ModulationSourceId& source);
+
+/**
+ * Decides on each editor tick if the live Filter 1 Cutoff value can show. A
+ * value shows only when its snapshot has the current engine stamp, its
+ * sequence advanced in the last staleMs, and it is newer than the snapshot
+ * at the latest restart. restart starts with no value, for example when the
+ * editor enters SYNTH or attaches. The editor owns one
+ * gate. Only the message thread uses it. It cannot fail.
+ */
+class LiveDestinationGate
+{
+public:
+    /** A sequence that does not advance for this time counts as missing. */
+    static constexpr double staleMs = 150.0;
+
+    /**
+     * Returns the absolute Filter 1 Cutoff position from 0 to 1, or no value.
+     * nowMs is a steady clock in milliseconds.
+     */
+    [[nodiscard]] std::optional<float> filter1Cutoff(const LiveDestinationFeedback& feedback, double nowMs) noexcept;
+    /** Shows no value until a snapshot newer than the next one arrives. */
+    void restart() noexcept { restart_ = true; }
+
+private:
+    bool restart_ { true };
+    std::uint64_t floor_ { 0 };
+    std::uint64_t sequence_ { 0 };
+    double advancedMs_ { 0.0 };
+};
 } // namespace solstice::editor

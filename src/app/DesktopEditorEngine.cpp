@@ -315,7 +315,10 @@ void DesktopEditorEngine::resetNotes()
 
 solstice::editor::EngineFeedback DesktopEditorEngine::feedback() const
 {
-    return toEditorFeedback(host_.feedback());
+    auto result = toEditorFeedback(host_.feedback());
+    result.destination = { host_.destinationSnapshot().value_or(synth::LiveDestinationSnapshot {}),
+                           host_.destinationStamp() };
+    return result;
 }
 
 synth::LiveOutputSnapshot DesktopEditorEngine::output() const

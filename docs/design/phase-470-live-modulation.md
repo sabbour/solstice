@@ -30,7 +30,7 @@ The processor owns one staged value that the audio thread can read through `Pres
 
 `LiveAudio` and `SolsticeAudioProcessor` each own one preallocated exchange. The audio thread publishes the result of the last chunk once per nonempty callback. The message thread copies the latest complete snapshot. The exchange keeps just the latest value and permits no partial read. The callback does not allocate, lock, parse, or call the UI.
 
-The engine stamp identifies the adopted native candidate and its reset epoch. The desktop maps the active `LiveAudio` generation to the document revision that it compiled. The plug-in uses the adopted compile request and its source document, not the editor restore count. The editor accepts a snapshot only for the current view state and reset epoch. This rule prevents old audio from moving a knob on a new or rejected preset.
+The engine stamp identifies the adopted native candidate and its reset epoch. The desktop maps the active `LiveAudio` generation to the document that it compiled. It compares the document object and not its revision, because each parsed preset starts again at revision zero. The plug-in uses the adopted compile request and its source document, not the editor restore count. The editor accepts a snapshot only for the current view state and reset epoch. This rule prevents old audio from moving a knob on a new or rejected preset.
 
 Reset clears the staged value. A known reset, preset replacement, route or base edit, or engine switch clears the dot before the next valid sample. A pending preview keeps the dot clear until the audio matches the base and routes on screen. A rejected compile keeps the prior sound but leaves the dot unset for the changed view.
 

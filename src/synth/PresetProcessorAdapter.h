@@ -74,6 +74,9 @@ public:
 
     // Control thread. The shared processor clears all voice and effect state.
     void reset() noexcept;
+    // Audio thread, after processBlock. Returns the destination value of the last chunk.
+    // It cannot fail or allocate.
+    [[nodiscard]] LiveDestinationValue liveDestination() const noexcept;
     // Test control. Returns counts from the latest audio call. The test must
     // read this after that call.
     [[nodiscard]] ProcessedMidiEventCounts

@@ -68,6 +68,10 @@ public:
     // Audio thread. Adds a normalized offset to the stored cutoff without a history reset.
     // Nonfinite offsets restore the base cutoff. It cannot fail or allocate.
     void modulateCutoff (float offset) noexcept;
+    // Audio thread. Returns the cutoff position from 0 to 1 that the filter last tuned: the base
+    // control plus the applied offset, before keytracking. A lane without a cutoff returns no value.
+    // It cannot fail or allocate.
+    [[nodiscard]] std::optional<float> cutoffPosition() const noexcept;
     // Audio thread. Adds a normalized offset to resonance and retunes the current note.
     // Nonfinite offsets restore the base resonance. It cannot fail or allocate.
     void modulateResonance (float offset) noexcept;

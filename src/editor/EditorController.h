@@ -2,6 +2,7 @@
 
 #include "EditorEngine.h"
 #include "EditorPlatform.h"
+#include "LiveCurveMarkers.h"
 #include "LiveOutputView.h"
 #include "PresetCollections.h"
 #include "PresetHistory.h"
@@ -131,6 +132,8 @@ private:
     void confirm(const std::string& message, std::function<void()> accept);
     void libraryChanged();
     void updateDocumentModel();
+    // Moves the live marker of the Filter 1 Cutoff knob on SYNTH. Other pages clear it.
+    void showLiveDestination(const EngineFeedback& feedback, bool synthShown);
 
     EditorEngine& engine_;
     EditorPlatform platform_;
@@ -141,6 +144,7 @@ private:
     PresetWiring wiring_;
     PianoFeedbackMapper pianoFeedback_;
     LiveOutputMapper liveOutput_;
+    LiveDestinationGate liveDestination_;
     std::unique_ptr<PresetCollections> collections_;
     bool libraryOpened_ { false };
     ui::EditorTab page_ { ui::EditorTab::Synth };

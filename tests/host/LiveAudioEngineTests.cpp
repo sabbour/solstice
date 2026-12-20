@@ -902,3 +902,37 @@ TEST_CASE("native settings edit changes a held note without a new note")
     // The note off from before the edit still releases the adopted voice.
     CHECK(buffer.getRMSLevel (0, 0, 512) < after * 0.1F);
 }
+
+TEST_CASE("native live engine reports the Filter 1 Cutoff value of the newest voice")
+{
+    const auto document = noiseDocument();
+    std::shared_ptr<const solstice::preset::PresetDocument> current = document;
+    const auto edit = [&current] (const solstice::preset::PlanResult& plan)
+    {
+        REQUIRE(plan.valid());
+        const auto edited = solstice::preset::apply (*current, plan.plan);
+        REQUIRE(edited.valid());
+        current = edited.document;
+    };
+    edit (solstice::preset::planParamValue (*current, "Filter 1 Enabled", "1"));
+    edit (solstice::preset::planModMatrixAdd (*current, "Strike 1:0", "Filter 1:0"));
+    auto compiled = solstice::host::compilePresetEngine (*current, 48000.0, {}, {});
+    REQUIRE(compiled.ok());
+    auto& engine = *compiled.engine;
+    engine.prepare (48000.0, 512);
+
+    solstice::synth::LiveDestinationValue value;
+    juce::AudioBuffer<float> buffer (2, 512);
+    juce::MidiBuffer midi;
+    engine.processBlock (buffer, midi);
+    engine.liveDestination (value);
+    CHECK_FALSE(value.filter1Cutoff.has_value());
+    midi.addEvent (juce::MidiMessage::noteOn (1, 60, 1.0F), 0);
+    engine.processBlock (buffer, midi);
+    engine.liveDestination (value);
+    CHECK(value.filter1Cutoff.has_value());
+    CHECK(value.voiceSerial != 0);
+    engine.reset();
+    engine.liveDestination (value);
+    CHECK_FALSE(value.filter1Cutoff.has_value());
+}

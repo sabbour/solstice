@@ -187,6 +187,10 @@ public:
     // published block. The audio callback captures the output without allocation or a lock.
     // A closed connection keeps its last snapshot. It cannot fail.
     [[nodiscard]] std::optional<LiveOutputSnapshot> outputSnapshot();
+    // Message thread. Returns the latest live destination snapshot, or no value before the first
+    // block with an engine. Each nonempty callback publishes one snapshot with the active state
+    // generation as its candidate. A hosted engine publishes snapshots without a value. It cannot fail.
+    [[nodiscard]] std::optional<synth::LiveDestinationSnapshot> destinationSnapshot();
     // Any thread. Returns what the native note tools played in the latest block. It cannot fail.
     [[nodiscard]] synth::PerformanceActivity performanceActivity() const;
 

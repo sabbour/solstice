@@ -66,6 +66,11 @@ public:
     virtual void setQuarterTones (bool, std::uint64_t) noexcept {}
     /** Audio thread, after a block. Copies what the native note tools play. A foreign engine reports nothing. */
     virtual void performanceActivity (synth::PerformanceActivity& out) const noexcept { out = {}; }
+    /**
+     * Audio thread, after a block. Copies the live destination value of the
+     * last rendered chunk. A foreign engine reports no value.
+     */
+    virtual void liveDestination (synth::LiveDestinationValue& out) const noexcept { out = {}; }
     /** Any thread. Returns true when the engine owns local MIDI separately. */
     virtual bool nativeMidi() const noexcept { return false; }
     /**

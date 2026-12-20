@@ -5580,6 +5580,154 @@ TEST_CASE("overlapping notes keep separate Envelope 2 and Filter 1 state")
         CHECK(mix.left[i] == doctest::Approx (released.left[i] + held.left[i]).epsilon (0.00001));
 }
 
+TEST_CASE("the Filter 1 Cutoff destination value follows the applied envelope offset through release")
+{
+    const GeneratedAssets assets;
+    const auto compile = [&] (const char* cutoff, const char* macroWeight)
+    {
+        auto bytes = *graphDocument (0x01U, "1", "1", "0", {
+            {"Filter 1 Enabled", "1"}, {"Filter 1 Cutoff", cutoff}, {"Source 1 Wavetable Morph", "1"},
+            {"Envelope 2 Level", "1"}, {"Envelope 2 Attack", "0.04"}, {"Envelope 2 Decay", "0.02"},
+            {"Envelope 2 Sustain", "0.6"}, {"Envelope 2 Release", "0.05"}, {"Amp Envelope Release", "0.2"}
+        })->bytes();
+        bytes.insert (bytes.find ("</MODMATRIX>"),
+            connection ("Envelope 2:0", "Filter 1:0", "0.5") + connection ("Macro:0", "Filter 1:0", macroWeight));
+        const auto parsed = preset::parse (std::move (bytes));
+        REQUIRE(parsed.valid());
+        auto compiled = compileRuntimePreset (*parsed.document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
+        return std::move (*compiled.preset);
+    };
+    PerformanceSnapshot performance;
+    performance.macro1 = 0.5F;
+    constexpr MidiEvent note {MidiEvent::Type::NoteOn, 0, 60, 100, 2};
+    constexpr MidiEvent off {MidiEvent::Type::NoteOff, 0, 60, 0, 2};
+    // Blocks 0 to 3 are in the attack, 10 to 19 are on the plateau, and the note-off comes before block 20.
+    const auto run = [&] (const solstice::synth::RuntimePreset& runtime, std::size_t blocks)
+    {
+        PresetProcessor processor (runtime, 48000.0);
+        PresetProcessor untapped (runtime, 48000.0);
+        std::vector<std::optional<float>> values;
+        for (std::size_t block = 0; block < blocks; ++block)
+        {
+            const auto* event = block == 0 ? &note : block == 20 ? &off : nullptr;
+            StereoBlock output, reference;
+            allocationCount = 0;
+            countAllocations = true;
+            processor.processBlock (output, event, event != nullptr ? 1 : 0, StereoBlock::frames, performance);
+            const auto value = processor.liveDestination();
+            countAllocations = false;
+            CHECK(allocationCount == 0);
+            untapped.processBlock (reference, event, event != nullptr ? 1 : 0, StereoBlock::frames, performance);
+            CHECK(output.left == reference.left);
+            values.push_back (value.filter1Cutoff);
+        }
+        return values;
+    };
+
+    // The base 0.3, the envelope route 0.5 at sustain 0.6, and the macro route -0.2 at 0.5 give 0.5.
+    const auto signed_ = run (compile ("0.3", "-0.2"), 30);
+    for (std::size_t block = 0; block < 4; ++block)
+    {
+        CAPTURE(block);
+        REQUIRE(signed_[block].has_value());
+        CHECK(*signed_[block] > 0.2F);
+        CHECK(*signed_[block] < 0.7F);
+        if (block > 0)
+            CHECK(*signed_[block] > *signed_[block - 1]);
+    }
+    for (std::size_t block = 10; block < 20; ++block)
+    {
+        CAPTURE(block);
+        REQUIRE(signed_[block].has_value());
+        CHECK(*signed_[block] == doctest::Approx (0.5).epsilon (0.002));
+    }
+    for (std::size_t block = 21; block < 24; ++block)
+    {
+        CAPTURE(block);
+        REQUIRE(signed_[block].has_value());
+        CHECK(*signed_[block] < *signed_[block - 1]);
+        CHECK(*signed_[block] >= doctest::Approx (0.2));
+    }
+
+    // The envelope route takes 0.8 above the top on its own. The macro route then gives 0.6, not 0.5.
+    const auto high = run (compile ("0.8", "-1"), 12);
+    REQUIRE(high[11].has_value());
+    CHECK(*high[11] == doctest::Approx (0.8 + 0.3 - 0.5).epsilon (0.002));
+    // Without the macro route, the value stops at the end of the dial.
+    performance.macro1 = 0.0F;
+    const auto clipped = run (compile ("0.8", "-1"), 12);
+    REQUIRE(clipped[11].has_value());
+    CHECK(*clipped[11] == 1.0F);
+}
+
+TEST_CASE("the Filter 1 Cutoff destination value follows the newest rendered voice")
+{
+    const GeneratedAssets assets;
+    auto bytes = *graphDocument (0x01U, "1", "1", "0", {
+        {"Filter 1 Enabled", "1"}, {"Filter 1 Cutoff", "0.3"}, {"Source 1 Wavetable Morph", "1"},
+        {"Amp Envelope Release", "0.05"}
+    })->bytes();
+    bytes.insert (bytes.find ("</MODMATRIX>"), connection ("Strike 1:0", "Filter 1:0", "0.5"));
+    const auto parsed = preset::parse (std::move (bytes));
+    REQUIRE(parsed.valid());
+    const auto compiled = compileRuntimePreset (*parsed.document, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
+    constexpr MidiEvent first {MidiEvent::Type::NoteOn, 0, 72, 127, 2};
+    constexpr MidiEvent second {MidiEvent::Type::NoteOn, 0, 60, 40, 3};
+    constexpr MidiEvent secondOff {MidiEvent::Type::NoteOff, 0, 60, 0, 3};
+    constexpr MidiEvent firstOff {MidiEvent::Type::NoteOff, 0, 72, 0, 2};
+    const auto alone = [&] (const MidiEvent& event)
+    {
+        PresetProcessor processor (*compiled.preset, 48000.0);
+        StereoBlock output;
+        processor.processBlock (output, &event, 1);
+        processor.processBlock (output, nullptr, 0);
+        return processor.liveDestination();
+    };
+    const auto high = alone (first);
+    const auto low = alone (second);
+    REQUIRE(high.filter1Cutoff.has_value());
+    REQUIRE(low.filter1Cutoff.has_value());
+    REQUIRE(*low.filter1Cutoff < *high.filter1Cutoff);
+
+    PresetProcessor processor (*compiled.preset, 48000.0);
+    StereoBlock output;
+    processor.processBlock (output, nullptr, 0);
+    CHECK_FALSE(processor.liveDestination().filter1Cutoff.has_value());
+    processor.processBlock (output, &first, 1);
+    const auto firstSerial = processor.liveDestination().voiceSerial;
+    CHECK(processor.liveDestination().filter1Cutoff == high.filter1Cutoff);
+    processor.processBlock (output, &second, 1);
+    const auto secondSerial = processor.liveDestination().voiceSerial;
+    CHECK(secondSerial > firstSerial);
+    CHECK(processor.liveDestination().filter1Cutoff == low.filter1Cutoff);
+
+    // The second note keeps the value through its release. Then the value returns to the first note.
+    processor.processBlock (output, &secondOff, 1);
+    std::size_t releaseBlocks = 0;
+    while (processor.liveDestination().voiceSerial == secondSerial && releaseBlocks < 400)
+    {
+        CHECK(processor.liveDestination().filter1Cutoff == low.filter1Cutoff);
+        processor.processBlock (output, nullptr, 0);
+        ++releaseBlocks;
+    }
+    CHECK(releaseBlocks > 1);
+    CHECK(processor.liveDestination().voiceSerial == firstSerial);
+    CHECK(processor.liveDestination().filter1Cutoff == high.filter1Cutoff);
+
+    processor.processBlock (output, &firstOff, 1);
+    for (std::size_t block = 0; block < 400 && processor.liveDestination().voiceSerial != 0; ++block)
+        processor.processBlock (output, nullptr, 0);
+    CHECK_FALSE(processor.liveDestination().filter1Cutoff.has_value());
+    CHECK(processor.liveDestination().voiceSerial == 0);
+
+    processor.processBlock (output, &first, 1);
+    REQUIRE(processor.liveDestination().filter1Cutoff.has_value());
+    processor.reset();
+    CHECK_FALSE(processor.liveDestination().filter1Cutoff.has_value());
+}
+
 TEST_CASE("Press lane routes change only the held note on their own channel")
 {
     const GeneratedAssets assets;
