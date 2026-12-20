@@ -201,6 +201,15 @@ struct PrismMatchModel
 };
 
 /**
+ * How PRISM chose the selected stem. Measured means that PRISM chose the stem
+ * because it has the most energy at the stable pitches of the clip. Estimate
+ * means that the clip has no stable pitch, so PRISM chose Other as an
+ * estimate. None means no automatic choice, or the user selected the stem with
+ * a chip. Any thread can read it. It cannot fail.
+ */
+enum class PrismStemChoiceState { None, Measured, Estimate };
+
+/**
  * The view model of the PRISM panel. activity names the job while state is
  * Importing. activityDetail replaces the default detail of the job row.
  * error has the reason while state is Failed. An empty sourceId shows no
@@ -210,7 +219,8 @@ struct PrismMatchModel
  * clips, and it is 0 without clips. clipStart and clipEnd are the half-open
  * range of source frames of the selected clip. Equal values mean no marked
  * clip. stems lists the cached stems of the selected clip, and selectedStem
- * has the ID of the selected stem. notesState and notes give the note result
+ * has the ID of the selected stem. stemChoice tells how PRISM chose that
+ * stem, and the stem caption shows it. notesState and notes give the note result
  * of the selected stem. match gives the bounded match of those notes. The
  * stems, notes, and match always belong to the selected clip. A value type.
  * Any thread can make and copy it. Copy can throw an allocation exception.
@@ -234,6 +244,7 @@ struct PrismPanelModel
     std::uint64_t clipEnd { 0 };
     std::vector<PrismStemRow> stems;
     juce::String selectedStem;
+    PrismStemChoiceState stemChoice = PrismStemChoiceState::None;
     PrismNotesState notesState { PrismNotesState::None };
     std::vector<PrismNoteRow> notes;
     PrismMatchModel match;

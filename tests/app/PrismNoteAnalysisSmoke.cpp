@@ -1,6 +1,8 @@
 #include "PrismNoteAnalysis.h"
 #include "PrismCache.h"
 #include "PrismController.h"
+#include "PrismLocalImport.h"
+#include "PrismStemChoice.h"
 
 #include <doctest/doctest.h>
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -330,4 +332,73 @@ TEST_CASE("PRISM shows real Basic Pitch notes for the selected stem in the panel
     settle();
     CHECK(prism.noteAnalysis().fromCache);
     CHECK(has(69));
+}
+
+namespace {
+
+void writeSamples(const std::filesystem::path& path, const std::vector<float>& samples)
+{
+    std::filesystem::create_directories(path.parent_path());
+    std::unique_ptr<juce::OutputStream> stream(new juce::FileOutputStream(juce::File(path.wstring().c_str())));
+    juce::AudioFormatWriterOptions options;
+    options = options.withSampleRate(44100.0).withNumChannels(1).withBitsPerSample(32).withSampleFormat(
+        juce::AudioFormatWriterOptions::SampleFormat::floatingPoint);
+    std::unique_ptr<juce::AudioFormatWriter> writer(juce::WavAudioFormat().createWriterFor(stream, options));
+    REQUIRE(writer != nullptr);
+    const float* channels[] { samples.data() };
+    REQUIRE(writer->writeFromFloatArrays(channels, 1, static_cast<int>(samples.size())));
+}
+
+} // namespace
+
+TEST_CASE("PRISM chooses the quiet on-pitch stem from real Basic Pitch notes of the source mix")
+{
+    SmokeDirectory directory;
+    constexpr std::size_t kFrames = 44100;
+    constexpr double kPi = 3.14159265358979323846;
+    // Piano holds a quiet A4. Drums has louder noise, and Guitar a louder glide from 150 Hz to 1.2 kHz with no
+    // stable pitch. Both distractors are louder, but only Piano has its energy at the stable pitch of the mix.
+    std::array<std::vector<float>, 6> stems;
+    for (auto& stem : stems)
+        stem.assign(kFrames, 0.0F);
+    std::uint32_t state = 7;
+    for (std::size_t frame = 0; frame < kFrames; ++frame) {
+        const auto time = static_cast<double>(frame) / 44100.0;
+        state = state * 1664525U + 1013904223U;
+        stems[0][frame] = 0.3F * (static_cast<float>(state >> 8) / 8388608.0F - 1.0F);
+        stems[4][frame] = static_cast<float>(0.3 * std::sin(2.0 * kPi * 150.0 * (std::pow(8.0, time) - 1.0) / std::log(8.0)));
+        stems[5][frame] = static_cast<float>(0.15 * std::sin(2.0 * kPi * 440.0 * time));
+    }
+    std::vector<float> mix(kFrames, 0.0F);
+    for (const auto& stem : stems)
+        for (std::size_t frame = 0; frame < kFrames; ++frame)
+            mix[frame] += stem[frame];
+    writeSamples(directory.path() / "mix.wav", mix);
+    app::PrismCache cache(directory.path() / "cache");
+    const auto imported = app::importPrismWavFile(cache, directory.path() / "mix.wav", "mix.wav");
+    REQUIRE(imported.status == app::PrismLocalImportStatus::Ready);
+    std::array<std::filesystem::path, 6> paths;
+    for (std::size_t index = 0; index < stems.size(); ++index) {
+        paths[index] = cache.root() / "sources" / imported.source->sourceId / "clips" / "0-44100"
+            / (std::string(app::prismStemNames[index]) + ".wav");
+        writeSamples(paths[index], stems[index]);
+    }
+
+    const auto manifest = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "note-model.json";
+    std::vector<app::PrismNote> mixNotes;
+    const auto analyze = [&manifest, &mixNotes](app::PrismCache& target, std::string_view sourceId,
+                                                const app::PrismNoteAnalysisInput& input,
+                                                const std::function<bool()>& cancelled) {
+        auto result = app::analyzePrismStem(target, manifest, sourceId, input, cancelled);
+        mixNotes = result.notes;
+        return result;
+    };
+    const auto choice = app::choosePrismStemForClip(cache, imported.source->sourceId, { 0, kFrames }, paths, analyze);
+    INFO(choice.error);
+    for (const auto& note : mixNotes)
+        MESSAGE("mix note " << note.midiNote << " " << note.startSeconds << " to " << note.endSeconds);
+    MESSAGE("energy drums " << choice.energy[0] << ", guitar " << choice.energy[4] << ", piano " << choice.energy[5]);
+    REQUIRE(noteNear(mixNotes, 69) != nullptr);
+    CHECK(choice.status == app::PrismStemChoiceStatus::Measured);
+    CHECK(choice.stem == 5);
 }

@@ -141,6 +141,7 @@ struct PrismController::Outcome
     std::vector<PrismYouTubeSearchItem> items;
     std::unique_ptr<PrismLocalSource> source;
     std::array<std::filesystem::path, 6> stems;
+    PrismStemChoice choice;
     PrismNoteAnalysisResult noteAnalysis;
     PrismFieldMatchResult match;
     std::shared_ptr<const PrismRenderAudio> referenceAudio;
@@ -159,7 +160,8 @@ PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cach
                                  std::filesystem::path toolManifest, PrismProcessRunner processRunner,
                                  PrismSeparator separator, PrismNoteAnalyzer analyzer,
                                  PrismPresetSource presetSource, PrismCandidateRenderer renderer,
-                                 PrismCandidateSaver saver, PrismAuditionOutput audition)
+                                 PrismCandidateSaver saver, PrismAuditionOutput audition,
+                                 PrismStemChooser chooser)
     : shell_(shell),
       cache_(std::move(cacheRoot)),
       runner_(static_cast<std::uint32_t>(juce::SystemStats::getNumCpus())),
@@ -172,6 +174,7 @@ PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cach
       renderer_(std::move(renderer)),
       saver_(std::move(saver)),
       audition_(std::move(audition)),
+      stemChooser_(std::move(chooser)),
       inbox_(std::make_shared<Inbox>())
 {
     panel_.setActionCallback([this](const ui::PrismAction& action) { act(action); });
@@ -518,6 +521,7 @@ void PrismController::startSeparation(const juce::String& range)
     model_.clipEnd = end;
     model_.stems.clear();
     model_.selectedStem.clear();
+    model_.stemChoice = ui::PrismStemChoiceState::None;
     stems_ = {};
     noteAnalysis_ = {};
     clearMatch();
@@ -553,6 +557,40 @@ void PrismController::startSeparation(const juce::String& range)
           "The first separation downloads a 136 MB model.");
 }
 
+void PrismController::startStemChoice()
+{
+    if (busy() || !stemChooser_ || model_.sourceId.isEmpty() || model_.stems.empty()
+        || std::any_of(stems_.begin(), stems_.end(), [](const auto& path) { return path.empty(); }))
+        return;
+    auto* cache = &cache_;
+    const auto chooser = stemChooser_;
+    const auto sourceId = model_.sourceId.toStdString();
+    const PrismSeparationClip clip { model_.clipStart, model_.clipEnd };
+    const auto stems = stems_;
+    submit(
+        JobKind::Choose,
+        [cache, chooser, sourceId, clip, stems](const std::function<bool()>& cancelled) {
+            Outcome outcome;
+            outcome.choice = chooser(*cache, sourceId, clip, stems, cancelled);
+            outcome.stems = stems;
+            // A cancel wins over a result that the chooser finished after the request.
+            outcome.cancelled = outcome.choice.status == PrismStemChoiceStatus::Cancelled || cancelled();
+            outcome.ready = !outcome.cancelled
+                && (outcome.choice.status == PrismStemChoiceStatus::Measured
+                    || outcome.choice.status == PrismStemChoiceStatus::Estimate);
+            if (outcome.ready && outcome.choice.stem >= prismStemNames.size()) {
+                outcome.ready = false;
+                outcome.choice.error.clear();
+            }
+            if (!outcome.ready && !outcome.cancelled)
+                outcome.error = ("PRISM cannot choose a stem. " + fromUtf8(outcome.choice.error)).trimEnd()
+                    + " Select the stem that holds the synth.";
+            return outcome;
+        },
+        PrismJobClass::Heavy);
+    begin(JobKind::Choose, "Choosing the stem", "PRISM compares the stems at the pitches of the clip.");
+}
+
 void PrismController::selectStem(const juce::String& id)
 {
     if (busy())
@@ -567,6 +605,7 @@ void PrismController::selectStem(const juce::String& id)
             return;
         }
         model_.selectedStem = id;
+        model_.stemChoice = ui::PrismStemChoiceState::None;
         noteAnalysis_ = {};
         clearMatch();
         showNotes(ui::PrismNotesState::None);
@@ -608,6 +647,7 @@ void PrismController::stash()
     auto& clip = clips_[selectedClip_];
     clip.stems = stems_;
     clip.selectedStem = model_.selectedStem;
+    clip.stemChoice = model_.stemChoice;
     clip.noteAnalysis = noteAnalysis_;
     clip.notesState = model_.notesState;
     clip.match = match_;
@@ -638,6 +678,7 @@ void PrismController::restore(std::size_t index)
             model_.stems.push_back({ text.toLowerCase(), text });
         }
     model_.selectedStem = clip.selectedStem;
+    model_.stemChoice = clip.stemChoice;
     noteAnalysis_ = clip.noteAnalysis;
     showNotes(clip.notesState);
     match_ = clip.match;
@@ -1154,8 +1195,18 @@ void PrismController::applyOutcome(Outcome outcome)
             const auto text = juce::String(std::string(name));
             model_.stems.push_back({ text.toLowerCase(), text });
         }
+    } else if (outcome.ready && kind == JobKind::Choose && outcome.stems == stems_ && model_.selectedStem.isEmpty()) {
+        model_.selectedStem = juce::String(std::string(prismStemNames[outcome.choice.stem])).toLowerCase();
+        model_.stemChoice = outcome.choice.status == PrismStemChoiceStatus::Measured
+            ? ui::PrismStemChoiceState::Measured
+            : ui::PrismStemChoiceState::Estimate;
     }
     publish();
+    if (kind == JobKind::Separate && outcome.ready)
+        startStemChoice();
+    // The chosen stem goes on to note analysis and the match, as a chip does.
+    if (kind == JobKind::Choose && model_.stemChoice != ui::PrismStemChoiceState::None)
+        startNoteAnalysis();
     // Matching starts as soon as the selected stem has notes.
     if (kind == JobKind::Analyze && outcome.ready)
         startMatch();
@@ -1229,6 +1280,7 @@ void PrismController::show(const PrismLocalSource& source)
     selectedClip_ = 0;
     model_.stems.clear();
     model_.selectedStem.clear();
+    model_.stemChoice = ui::PrismStemChoiceState::None;
     stems_ = {};
     noteAnalysis_ = {};
     clearMatch();

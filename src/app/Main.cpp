@@ -91,6 +91,17 @@ app::PrismNoteAnalyzer prismNoteAnalyzer()
     };
 }
 
+// The stem choice finds the pitches of the clip mix with the same note analyzer.
+app::PrismStemChooser prismStemChooser()
+{
+    return [analyze = prismNoteAnalyzer()](app::PrismCache& cache, std::string_view sourceId,
+                                           app::PrismSeparationClip clip,
+                                           const std::array<std::filesystem::path, 6>& stems,
+                                           const std::function<bool()>& cancelled) {
+        return app::choosePrismStemForClip(cache, sourceId, clip, stems, analyze, cancelled);
+    };
+}
+
 class MainWindowBoundsConstrainer final : public juce::ComponentBoundsConstrainer
 {
 public:
@@ -975,7 +986,8 @@ private:
             if (auto* parts = editorController_.parts(); parts != nullptr && parts->openCandidateSaveAs)
                 parts->openCandidateSaveAs(std::move(request));
         },
-        app::makePrismAuditionOutput(hostService_)
+        app::makePrismAuditionOutput(hostService_),
+        prismStemChooser()
     };
     std::unique_ptr<juce::FileChooser> soundpackChooser_;
     bool updateCheckScheduled_ { false };

@@ -19,6 +19,7 @@ add_library(solstice_app STATIC
     PrismSeparationInput.cpp
     PrismSeparation.cpp
     PrismSeparationOutput.cpp
+    PrismStemChoice.cpp
     PrismYouTubeImport.cpp
     PrismYouTubeSearch.cpp
     SetupService.cpp

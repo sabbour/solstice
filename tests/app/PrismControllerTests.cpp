@@ -1957,3 +1957,287 @@ TEST_CASE("PRISM keeps two nonadjacent clips with their own stems, notes, match,
     CHECK(*flow.live->bytes() == flow.liveBytes);
     CHECK(plays > 0);
 }
+
+namespace
+{
+constexpr std::size_t kChoiceFrames = 24000;
+
+std::vector<float> tone(double hz, float amplitude)
+{
+    std::vector<float> samples(kChoiceFrames);
+    for (std::size_t index = 0; index < samples.size(); ++index)
+        samples[index] = amplitude * static_cast<float>(std::sin(juce::MathConstants<double>::twoPi * hz * static_cast<double>(index) / 48000.0));
+    return samples;
+}
+
+std::vector<float> noise(float amplitude)
+{
+    std::vector<float> samples(kChoiceFrames);
+    std::uint32_t state = 12345;
+    for (auto& sample : samples) {
+        state = state * 1664525U + 1013904223U;
+        sample = amplitude * (static_cast<float>(state >> 8) / 8388608.0F - 1.0F);
+    }
+    return samples;
+}
+
+double rms(const std::vector<float>& samples)
+{
+    double sum = 0.0;
+    for (const auto sample : samples)
+        sum += static_cast<double>(sample) * sample;
+    return std::sqrt(sum / static_cast<double>(samples.size()));
+}
+
+std::string wavText(const std::vector<float>& samples)
+{
+    juce::MemoryBlock bytes;
+    std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::MemoryOutputStream>(bytes, false);
+    juce::AudioFormatWriterOptions options;
+    options = options.withSampleRate(48000.0).withNumChannels(1).withBitsPerSample(32).withSampleFormat(
+        juce::AudioFormatWriterOptions::SampleFormat::floatingPoint);
+    std::unique_ptr<juce::AudioFormatWriter> writer(juce::WavAudioFormat().createWriterFor(stream, options));
+    REQUIRE(writer != nullptr);
+    const float* channels[] { samples.data() };
+    REQUIRE(writer->writeFromFloatArrays(channels, 1, static_cast<int>(samples.size())));
+    writer.reset();
+    return { static_cast<const char*>(bytes.getData()), bytes.getSize() };
+}
+
+// Six stems of one clip. The target is a quiet A4 in Piano. Drums has loud noise and Guitar a loud Eb4, so both
+// distractors are louder than the target but have little energy at A4.
+std::array<std::vector<float>, 6> choiceStems()
+{
+    std::array<std::vector<float>, 6> stems;
+    for (auto& stem : stems)
+        stem.assign(kChoiceFrames, 0.0F);
+    stems[0] = noise(0.5F);
+    stems[4] = tone(311.13, 0.4F);
+    stems[5] = tone(440.0, 0.05F);
+    return stems;
+}
+
+std::array<std::filesystem::path, 6> writeChoiceStems(app::PrismCache& cache, const std::filesystem::path& folder)
+{
+    const auto stems = choiceStems();
+    std::array<std::filesystem::path, 6> paths;
+    for (std::size_t index = 0; index < stems.size(); ++index) {
+        const auto name = juce::String(std::string(app::prismStemNames[index])).toLowerCase().toStdString();
+        const auto written = cache.publish(folder / (name + ".wav"), wavText(stems[index]));
+        REQUIRE((written.state == app::PrismCacheWrite::Published || written.state == app::PrismCacheWrite::Existing));
+        paths[index] = written.path;
+    }
+    return paths;
+}
+
+const std::vector<app::PrismNote> kStableA4 { { 0.0, 0.5, 69, 440.0, 0.9F } };
+} // namespace
+
+TEST_CASE("PRISM chooses the stem with the most energy at the stable clip pitch, not the loudest stem")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    app::PrismCache cache(directory.path() / "cache");
+    const auto stems = writeChoiceStems(cache, "stems");
+    const auto signals = choiceStems();
+    REQUIRE(rms(signals[0]) > 5.0 * rms(signals[5]));
+    REQUIRE(rms(signals[4]) > 5.0 * rms(signals[5]));
+
+    const auto choice = app::choosePrismStem(stems, kStableA4);
+    INFO(choice.error);
+    CHECK(choice.status == app::PrismStemChoiceStatus::Measured);
+    CHECK(choice.stem == 5);
+    CHECK(choice.pitchFrames > 0);
+    CHECK(choice.energy[5] > 10.0 * choice.energy[0]);
+    CHECK(choice.energy[5] > 10.0 * choice.energy[4]);
+
+    // Without stable pitch evidence, Other is an estimate. A note shorter than the stable limit is not evidence.
+    for (const auto& pitches : { std::vector<app::PrismNote> {},
+                                 std::vector<app::PrismNote> { { 0.1, 0.13, 69, 440.0, 0.9F } } }) {
+        const auto weak = app::choosePrismStem(stems, pitches);
+        CHECK(weak.status == app::PrismStemChoiceStatus::Estimate);
+        CHECK(weak.stem == app::prismEstimateStem);
+        CHECK(weak.pitchFrames == 0);
+    }
+
+    CHECK(app::choosePrismStem(stems, kStableA4, [] { return true; }).status == app::PrismStemChoiceStatus::Cancelled);
+    auto missing = stems;
+    missing[3] = directory.path() / "missing.wav";
+    CHECK(app::choosePrismStem(missing, kStableA4).status == app::PrismStemChoiceStatus::Unavailable);
+}
+
+TEST_CASE("PRISM chooses a stem after separation, lets a chip replace it, and keeps a cancelled choice manual")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, 48000);
+
+    std::atomic<int> separations { 0 };
+    app::PrismSeparator separator = [&separations](app::PrismCache& cache, std::string_view sourceId,
+                                                   app::PrismSeparationClip clip, const std::function<bool()>&) {
+        ++separations;
+        app::PrismSeparationResult result;
+        result.status = app::PrismSeparationStatus::Ready;
+        // A second mark of the same clip finds the published stems, like a separation cache hit.
+        result.stems = writeChoiceStems(cache, std::filesystem::path("sources") / std::string(sourceId) / "clips"
+                                                   / (std::to_string(clip.startFrame) + "-" + std::to_string(clip.endFrame)));
+        return result;
+    };
+    // The mix analyzer of the chooser. It finds a stable A4, or nothing when weak is set.
+    std::mutex mutex;
+    std::vector<app::PrismNoteAnalysisInput> mixInputs;
+    std::atomic<bool> weak { false };
+    std::atomic<bool> hold { false };
+    std::atomic<bool> holding { false };
+    std::atomic<bool> fail { false };
+    auto mixAnalyzer = [&](app::PrismCache&, std::string_view, const app::PrismNoteAnalysisInput& input,
+                           const std::function<bool()>& cancelled) {
+        {
+            const std::lock_guard lock(mutex);
+            mixInputs.push_back(input);
+        }
+        holding = hold.load();
+        while (hold && !cancelled())
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        app::PrismNoteAnalysisResult result;
+        result.status = cancelled() ? app::PrismNoteAnalysisStatus::Cancelled
+            : fail                  ? app::PrismNoteAnalysisStatus::ModelUnavailable
+                                    : app::PrismNoteAnalysisStatus::Ready;
+        if (fail)
+            result.error = "The note model did not download.";
+        if (result.status == app::PrismNoteAnalysisStatus::Ready && !weak)
+            result.notes = kStableA4;
+        return result;
+    };
+    app::PrismStemChooser chooser = [mixAnalyzer](app::PrismCache& cache, std::string_view sourceId,
+                                                  app::PrismSeparationClip clip,
+                                                  const std::array<std::filesystem::path, 6>& stems,
+                                                  const std::function<bool()>& cancelled) {
+        return app::choosePrismStemForClip(cache, sourceId, clip, stems, mixAnalyzer, cancelled);
+    };
+    FakeAnalyzer analyzer;
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, separator, analyzer.analyzer(), {}, {}, {},
+                               {}, chooser);
+    importSource(prism, source);
+    const auto& model = prism.panel().model();
+    const auto idle = [&model] { return model.state != ui::PrismImportState::Importing; };
+
+    prism.act({ ui::PrismActionKind::MarkClip, "0-24000" });
+    waitFor(prism, [&analyzer] { return analyzer.calls() == 1; });
+    waitFor(prism, idle);
+    INFO(model.error);
+    CHECK(separations == 1);
+    CHECK(model.selectedStem == "piano");
+    CHECK(model.stemChoice == ui::PrismStemChoiceState::Measured);
+    CHECK(prism.panel().stemChip(5).isSelected());
+    CHECK(analyzer.inputs.front().stemPath == prism.selectedStemPath());
+    CHECK(model.notesState == ui::PrismNotesState::Ready);
+    {
+        // The chooser analyzes only the marked range of the source mix, from a WAV file in the clip cache.
+        const std::lock_guard lock(mutex);
+        REQUIRE(mixInputs.size() == 1);
+        CHECK(mixInputs.front().stemId == "mix");
+        CHECK(mixInputs.front().clipStartFrame == 0);
+        CHECK(mixInputs.front().clipEndFrame == 24000);
+        std::unique_ptr<juce::AudioFormatReader> reader(juce::WavAudioFormat().createReaderFor(
+            juce::File(mixInputs.front().stemPath.wstring().c_str()).createInputStream().release(), true));
+        REQUIRE(reader != nullptr);
+        CHECK(reader->lengthInSamples == static_cast<juce::int64>(std::llround(24000 * 44100.0 / 48000.0)));
+    }
+
+    // A chip replaces the automatic choice with the cached stems and no new separation.
+    prism.act({ ui::PrismActionKind::SelectStem, "guitar" });
+    CHECK(model.stemChoice == ui::PrismStemChoiceState::None);
+    waitFor(prism, idle);
+    CHECK(model.selectedStem == "guitar");
+    CHECK(analyzer.inputs.back().stemPath.filename() == "guitar.wav");
+    CHECK(separations == 1);
+
+    // A new mark of the same clip reuses the stems, and the choice runs again for it.
+    prism.act({ ui::PrismActionKind::MarkClip, "0-24000" });
+    CHECK(model.selectedStem.isEmpty());
+    waitFor(prism, [&analyzer] { return analyzer.calls() == 3; });
+    waitFor(prism, idle);
+    CHECK(model.selectedStem == "piano");
+    CHECK(model.stemChoice == ui::PrismStemChoiceState::Measured);
+
+    // Without a stable pitch, Other is an estimate.
+    weak = true;
+    prism.act({ ui::PrismActionKind::MarkClip, "24000-48000" });
+    waitFor(prism, [&analyzer] { return analyzer.calls() == 4; });
+    waitFor(prism, idle);
+    CHECK(model.selectedStem == "other");
+    CHECK(model.stemChoice == ui::PrismStemChoiceState::Estimate);
+
+    // A cancelled choice selects nothing. The stems stay, and a chip selects one.
+    weak = false;
+    hold = true;
+    prism.act({ ui::PrismActionKind::MarkClip, "0-24000" });
+    waitFor(prism, [&] { return holding.load(); });
+    CHECK(model.activity == "Choosing the stem");
+    prism.act({ ui::PrismActionKind::Cancel, {} });
+    waitFor(prism, idle);
+    hold = false;
+    CHECK(model.state == ui::PrismImportState::Idle);
+    CHECK(model.selectedStem.isEmpty());
+    CHECK(model.stemChoice == ui::PrismStemChoiceState::None);
+    CHECK(model.stems.size() == 6);
+    CHECK(analyzer.calls() == 4);
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    waitFor(prism, idle);
+    CHECK(model.selectedStem == "bass");
+    CHECK(analyzer.calls() == 5);
+
+    // A choice that cannot run shows its reason and keeps the selection manual.
+    fail = true;
+    prism.act({ ui::PrismActionKind::MarkClip, "0-24000" });
+    waitFor(prism, [&] { return model.state == ui::PrismImportState::Failed; });
+    CHECK(model.error == "PRISM cannot choose a stem. The note model did not download. Select the stem that holds the synth.");
+    CHECK(model.selectedStem.isEmpty());
+    CHECK(model.stems.size() == 6);
+    CHECK(analyzer.calls() == 5);
+    CHECK(separations == 5);
+}
+
+TEST_CASE("PRISM drops a stem choice that finishes after Cancel")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, 48000);
+    FakeSeparator separator;
+    FakeAnalyzer analyzer;
+    std::atomic<bool> running { false };
+    std::atomic<bool> release { false };
+    // This chooser ignores the cancel and returns a measured choice late, like a slow step without a safe point.
+    app::PrismStemChooser chooser = [&](app::PrismCache&, std::string_view, app::PrismSeparationClip,
+                                        const std::array<std::filesystem::path, 6>&, const std::function<bool()>&) {
+        running = true;
+        while (!release)
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        app::PrismStemChoice choice;
+        choice.status = app::PrismStemChoiceStatus::Measured;
+        choice.stem = 5;
+        return choice;
+    };
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, separator.separator(), analyzer.analyzer(),
+                               {}, {}, {}, {}, chooser);
+    importSource(prism, source);
+    const auto& model = prism.panel().model();
+    prism.act({ ui::PrismActionKind::MarkClip, "0-24000" });
+    waitFor(prism, [&] { return running.load(); });
+    prism.act({ ui::PrismActionKind::Cancel, {} });
+    CHECK(model.activity == "Cancelling");
+    release = true;
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    CHECK(model.state == ui::PrismImportState::Idle);
+    CHECK(model.selectedStem.isEmpty());
+    CHECK(model.stemChoice == ui::PrismStemChoiceState::None);
+    CHECK(model.stems.size() == 6);
+    CHECK(analyzer.calls() == 0);
+}
