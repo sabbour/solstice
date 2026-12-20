@@ -2,6 +2,8 @@
 
 #include "components/CurveGraph.h"
 
+#include <string_view>
+
 namespace solstice::ui
 {
 /**
@@ -38,6 +40,9 @@ struct EnvelopeModel
     EnvelopeAccess decayAccess { EnvelopeAccess::Editable };
     EnvelopeAccess sustainAccess { EnvelopeAccess::Editable };
     EnvelopeAccess releaseAccess { EnvelopeAccess::Editable };
+    EnvelopeAccess attackSlopeAccess { EnvelopeAccess::Editable };
+    EnvelopeAccess decaySlopeAccess { EnvelopeAccess::Editable };
+    EnvelopeAccess releaseSlopeAccess { EnvelopeAccess::Editable };
     bool complete { true };
     bool enabled { true };
     bool readOnly { false };
@@ -46,18 +51,24 @@ struct EnvelopeModel
 /** Node index of each envelope node in a NodeEvent. Any thread can read the values. Conversion cannot fail. */
 enum class EnvelopeNode
 {
-    Attack,  // the peak. It moves on X and sets the attack time.
+    Start,   // the note start at zero level. It does not move. Its segment bend is the attack slope.
+    Attack,  // the peak. It moves on X and sets the attack time. Its segment bend is the decay slope.
     Decay,   // the decay end. It moves on X and Y and sets the decay time and the sustain level.
-    Sustain, // the sustain end. It moves on Y and sets the sustain level.
+    Sustain, // the sustain end. It moves on Y and sets the sustain level. Its segment bend is the release slope.
     Release  // the release end. It moves on X and sets the release time.
 };
 
 /**
- * Makes the curve model of an envelope: the trace, the four nodes, and the
- * A, D, S, and R labels. A node moves only on the axis of an editable value.
- * The Decay node moves on X for decay and on Y for sustain. A node with no
- * editable value is read-only. An incomplete envelope has no trace and hides
- * each node. Any thread can call it. It cannot fail.
+ * Makes the curve model of an envelope: the five nodes with the stage slopes
+ * as segment bends, and the A, D, S, and R labels. The graph draws the line
+ * from the nodes. A node moves only on the axis of an editable value. The
+ * Decay node moves on X for decay and on Y for sustain. A node with no
+ * editable value is read-only. The Attack, Decay, and Release segments have a
+ * bend handle when their slope is editable and their time is not zero. The
+ * attack bend is the negative attack slope. Thus on each stage a positive
+ * slope puts the curve and its handle above the straight line, the same as
+ * the sound engine. An incomplete envelope hides each node, so it
+ * draws no line. Any thread can call it. It cannot fail.
  */
 CurveModel envelopeCurve(const EnvelopeModel& model);
 
@@ -70,8 +81,25 @@ CurveModel envelopeCurve(const EnvelopeModel& model);
 EnvelopeModel envelopeWithNode(EnvelopeModel model, int node, GraphPoint position);
 
 /**
+ * Returns the slope field that a bend of the segment from a node changes:
+ * "Attack Slope", "Decay Slope", or "Release Slope". Another node gives an
+ * empty view. Any thread can call it. It cannot fail.
+ */
+std::string_view envelopeSlopeField(int node) noexcept;
+
+/**
+ * Returns the envelope after the segment from a node gets a bend. Only the
+ * slope of that segment changes. The bend is limited to -1 through 1. An
+ * unknown node returns the model unchanged. Any thread can call it. It cannot
+ * fail.
+ */
+EnvelopeModel envelopeWithBend(EnvelopeModel model, int node, double bend);
+
+/**
  * ADSR envelope graph. It shows the envelope shape in a curve graph. The user
- * can drag the four nodes or move them with the keyboard. The node index in a
+ * can drag the four moving nodes or move them with the keyboard. The user can
+ * also drag the bend handle of the Attack, Decay, or Release segment, or move
+ * it with Up and Down, to change the slope of that stage. The node index in a
  * NodeEvent is an EnvelopeNode value. The other nodes follow a moved node.
  *
  * Its parent owns it. Construct, update, and use it on the JUCE message
