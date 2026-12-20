@@ -1033,6 +1033,93 @@ TEST_CASE("PRISM matches the notes of a selected stem and keeps the editor prese
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
 }
 
+TEST_CASE("PRISM saves a matched candidate as a new preset and keeps the editor preset unchanged")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, MatchFlow::frames);
+    MatchFlow flow;
+    std::vector<app::CandidateSaveAs> requests;
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
+                               flow.presetSource(), flow.renderer(),
+                               [&requests](app::CandidateSaveAs request) { requests.push_back(std::move(request)); });
+    importSource(prism, source);
+    prism.act({ ui::PrismActionKind::MarkClip, "0-57600" });
+    const auto& model = prism.panel().model();
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    waitForMatch(prism);
+    INFO(model.error);
+    REQUIRE(model.match.state == ui::PrismMatchState::Improved);
+    const auto candidate = prism.matchResult().candidateDocument;
+    REQUIRE(candidate != nullptr);
+    const auto candidateBytes = *candidate->bytes();
+    CHECK(candidateBytes != flow.liveBytes);
+    CHECK(prism.panel().saveCandidateButton().isVisible());
+    CHECK(prism.panel().saveCandidateButton().isEnabled());
+
+    // Save As sends the exact candidate with a check of the match generation and stem.
+    prism.act({ ui::PrismActionKind::SaveCandidate, {} });
+    REQUIRE(requests.size() == 1);
+    CHECK(requests[0].document == candidate);
+    CHECK(requests[0].nameSuffix == " PRISM");
+    REQUIRE(requests[0].current);
+    CHECK(requests[0].current());
+
+    // A closed dialog writes nothing. The candidate and the editor preset stay.
+    CHECK(prism.matchResult().candidateDocument == candidate);
+    CHECK(model.match.state == ui::PrismMatchState::Improved);
+
+    // The write gives a new valid file with a new UUID and the candidate values.
+    const auto target = directory.path() / "My presets" / "MPE" / "Lead PRISM.equatorpreset";
+    const auto saved = app::saveCandidateAs(requests[0].document, directory.path() / "Factory", target,
+                                            { candidate->tags().value, candidate->description().value });
+    INFO(saved.error);
+    REQUIRE(saved.ok);
+    const auto savedBytes = fileBytes(target);
+    const auto reopened = preset::parse(savedBytes);
+    REQUIRE(reopened.valid());
+    const auto newUuid = reopened.document->uuid().value;
+    CHECK(newUuid != candidate->uuid().value);
+    CHECK(newUuid != flow.live->uuid().value);
+    auto restored = savedBytes;
+    const auto at = restored.find(newUuid);
+    REQUIRE(at != std::string::npos);
+    restored.replace(at, newUuid.size(), candidate->uuid().value);
+    CHECK(restored == candidateBytes);
+    // A second write to the same name is refused and keeps the file.
+    CHECK_FALSE(app::saveCandidateAs(candidate, directory.path() / "Factory", target, {}).ok);
+    CHECK(fileBytes(target) == savedBytes);
+    requests[0].saved(target);
+    CHECK(prism.panel().matchCaption().getText()
+          == "Saved to My presets as Lead PRISM. The editor preset did not change.");
+    CHECK(*flow.live->bytes() == flow.liveBytes);
+    CHECK(*candidate->bytes() == candidateBytes);
+    CHECK(flow.generation.load() == 1);
+
+    // A preset edit makes the open request old before the next drain, and Save As then sends nothing.
+    ++flow.generation;
+    CHECK_FALSE(requests[0].current());
+    prism.act({ ui::PrismActionKind::SaveCandidate, {} });
+    CHECK(requests.size() == 1);
+    CHECK(model.match.state == ui::PrismMatchState::Stale);
+    CHECK_FALSE(prism.panel().saveCandidateButton().isVisible());
+
+    // A new match of another stem also makes an older request old.
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    waitForMatch(prism);
+    REQUIRE(model.match.state == ui::PrismMatchState::Improved);
+    prism.act({ ui::PrismActionKind::SaveCandidate, {} });
+    REQUIRE(requests.size() == 2);
+    CHECK(requests[1].current());
+    prism.act({ ui::PrismActionKind::SelectStem, "vocals" });
+    CHECK_FALSE(requests[1].current());
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+}
+
 TEST_CASE("PRISM stops a cancelled match, runs it again, and drops a match after a preset edit")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

@@ -155,4 +155,21 @@ ui::SaveAsModel saveAsModel(
     return model;
 }
 
+PresetSessionResult saveCandidateAs(
+    std::shared_ptr<const preset::PresetDocument> candidate,
+    const std::filesystem::path& factoryRoot,
+    const std::filesystem::path& file,
+    const PresetMetadata& metadata,
+    solstice::win::RuntimeLog* log)
+{
+    if (candidate == nullptr || presetAccess(*candidate) != PresetAccess::Editable)
+        return { false, "The candidate cannot be saved.", {}, {} };
+    // A separate session gives the candidate the Save As rules without a change to the open preset.
+    PresetSession copy(factoryRoot, log);
+    const auto loaded = copy.newFromTemplate(std::move(candidate));
+    if (!loaded.ok)
+        return loaded;
+    return copy.saveAs(file, false, metadata);
+}
+
 } // namespace solstice::editor

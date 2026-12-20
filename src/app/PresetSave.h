@@ -4,7 +4,9 @@
 
 namespace solstice::app
 {
+using solstice::editor::CandidateSaveAs;
 using solstice::editor::presetNameError;
+using solstice::editor::saveCandidateAs;
 using solstice::editor::saveAsMetadata;
 using solstice::editor::saveAsModel;
 } // namespace solstice::app

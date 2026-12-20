@@ -7,6 +7,7 @@
 #include "RuntimeLog.h"
 #include "PresetCollections.h"
 #include "PresetLibrary.h"
+#include "PresetSave.h"
 #include "PresetSession.h"
 #include "PresetWiring.h"
 
@@ -79,6 +80,9 @@ namespace solstice::editor
  * calls openSaveAs. The panel writes only after the user clicks `Save As`
  * or `Update`. A write error keeps the panel open with its values. The
  * optional continuation runs one time after a successful write.
+ * openCandidateSaveAs shows the same panel for a candidate document. It
+ * checks the candidate when it opens and again at the write, and writes a
+ * new file only. Cancel keeps the open preset and the candidate.
  *
  * The main window owns library and collections. RegisterPresetBrowser reads
  * their models on the message thread and sends file operations to them.
@@ -118,6 +122,9 @@ struct EditorParts
     ui::SaveAsPanel* saveAs { nullptr };
     std::function<std::filesystem::path()> userPresets;
     std::function<void(std::function<void()>)> openSaveAs;
+    // Shows the SAVE AS panel for a document that is not the open preset. registerSaveAs sets it. The write makes
+    // a new file with saveCandidateAs, so the open preset and its unsaved edits stay. An existing name is refused.
+    std::function<void(CandidateSaveAs)> openCandidateSaveAs;
     PresetLibrary* library { nullptr };
     PresetCollections* collections { nullptr };
     std::function<void()> updateBrowserModel;

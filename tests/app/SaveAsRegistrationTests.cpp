@@ -1,3 +1,4 @@
+#include "Preset.h"
 #include "PresetDocumentModel.h"
 #include "PresetHistory.h"
 #include "PresetSave.h"
@@ -589,4 +590,92 @@ TEST_CASE("Stale revision in Save As writes nothing when another preset opens")
     CHECK(fixture.session.path() == secondFile);
     CHECK(fixture.session.document()->uuid().value == secondUuid);
     CHECK_FALSE(std::filesystem::exists(fixture.folder / "Presets" / "MPE" / "First Old.equatorpreset"));
+}
+TEST_CASE("SAVE AS of a candidate writes a new preset and keeps the open preset with its edits")
+{
+    Fixture fixture;
+    const auto open = fixture.folder / "Presets" / "MPE" / "Night Keys.equatorpreset";
+    const auto openBytes = presetBytes("Keys,5D", "Warm pad");
+    write(open, openBytes);
+    REQUIRE(fixture.session.open(open).ok);
+    REQUIRE(fixture.session.applyEdit(fixture.session.revision(),
+                                      fixture.session.planParamValue(fixture.session.revision(), "Filter 1 Enabled", "1.0"))
+                .ok);
+    const auto edited = *fixture.session.document()->bytes();
+    const auto generation = fixture.session.documentGeneration();
+    const auto planned = preset::planParamValue(*fixture.session.document(), "Filter 1 Cutoff", "0.6");
+    REQUIRE(planned.valid());
+    const auto applied = preset::apply(*fixture.session.document(), planned.plan);
+    REQUIRE(applied.valid());
+    const auto candidate = applied.document;
+
+    bool current = true;
+    std::vector<std::filesystem::path> saved;
+    const auto openCandidate = [&] {
+        fixture.parts.openCandidateSaveAs({ candidate, " PRISM", [&current] { return current; },
+                                            [&saved](const std::filesystem::path& file) { saved.push_back(file); } });
+    };
+    const auto keepsOpenPreset = [&] {
+        CHECK(fixture.session.path() == open);
+        CHECK(fixture.session.unsaved());
+        CHECK(*fixture.session.document()->bytes() == edited);
+        CHECK(fixture.session.documentGeneration() == generation);
+        CHECK(read(open) == openBytes);
+        CHECK(fixture.refreshes == 0);
+        CHECK(fixture.reloads == 0);
+    };
+    const auto target = fixture.folder / "Presets" / "MPE" / "Night Keys PRISM.equatorpreset";
+
+    REQUIRE(fixture.parts.openCandidateSaveAs);
+    openCandidate();
+    REQUIRE(fixture.shell.modal() == &fixture.panel);
+    CHECK(fixture.panel.model().request.name == "Night Keys PRISM");
+    CHECK(fixture.panel.model().request.description == "Warm pad");
+    CHECK(fixture.panel.model().target == target);
+
+    // Cancel writes nothing.
+    fixture.panel.cancelButton().onClick();
+    CHECK(fixture.shell.modal() == nullptr);
+    CHECK_FALSE(std::filesystem::exists(target));
+    CHECK(saved.empty());
+    keepsOpenPreset();
+
+    // The name of the open preset is refused, so the candidate never replaces it.
+    openCandidate();
+    auto request = fixture.panel.model().request;
+    request.name = "Night Keys";
+    fixture.panel.setModel(app::saveAsModel(fixture.folder / "Presets", request, fixture.session.path()));
+    fixture.panel.saveButton().onClick();
+    CHECK(fixture.shell.modal() == &fixture.panel);
+    CHECK_FALSE(fixture.panel.model().available);
+    CHECK(fixture.panel.model().error == "A preset with this name exists. Type a new name.");
+    keepsOpenPreset();
+
+    // An old candidate is refused at the write.
+    request.name = "Night Keys PRISM";
+    fixture.request(request);
+    current = false;
+    fixture.panel.saveButton().onClick();
+    CHECK(fixture.shell.modal() == &fixture.panel);
+    CHECK(fixture.panel.model().error == "The candidate is old. Close and match again.");
+    CHECK_FALSE(std::filesystem::exists(target));
+
+    current = true;
+    fixture.request(request);
+    fixture.panel.saveButton().onClick();
+    CHECK(fixture.shell.modal() == nullptr);
+    CHECK(fixture.messages.empty());
+    CHECK(fixture.libraryRefreshes == 1);
+    REQUIRE(saved == std::vector<std::filesystem::path> { target });
+    const auto copy = preset::parse(read(target));
+    REQUIRE(copy.valid());
+    CHECK(copy.document->uuid().value != candidate->uuid().value);
+    CHECK(copy.document->uuid().value != fixture.session.document()->uuid().value);
+    keepsOpenPreset();
+
+    // An old candidate does not open the panel.
+    current = false;
+    openCandidate();
+    CHECK(fixture.shell.modal() == nullptr);
+    CHECK(fixture.messages == std::vector<std::string> { "The candidate is old. Match again to make a new candidate." });
 }

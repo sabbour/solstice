@@ -2,6 +2,7 @@
 
 #include "PresetSave.h"
 
+#include <memory>
 #include <sstream>
 #include <utility>
 #include <variant>
@@ -18,12 +19,12 @@ std::string trimmed(const std::string& text)
     return text.substr(first, text.find_last_not_of(' ') - first + 1);
 }
 
-// The first request: the name, the type, the tags, and the description of the current preset.
-ui::SaveAsRequest currentRequest(const PresetSession& session)
+// The first request: the name of the open preset and the type, the tags, and the description of document.
+ui::SaveAsRequest currentRequest(
+    const PresetSession& session, const std::shared_ptr<const preset::PresetDocument>& document)
 {
     ui::SaveAsRequest request;
     request.name = session.path() ? session.path()->stem().u8string() : std::string("init MPE");
-    const auto document = session.document();
     if (document == nullptr)
         return request;
 
@@ -60,41 +61,101 @@ void registerSaveAs(EditorParts& parts)
     if (parts.saveAs == nullptr)
         return;
 
-    const auto modelFor = [&parts](const ui::SaveAsRequest& request)
+    // The candidate of the open panel. An empty document means that the panel saves the open preset.
+    auto candidate = std::make_shared<CandidateSaveAs>();
+
+    const auto modelFor = [&parts, candidate](const ui::SaveAsRequest& request)
     {
         const auto folder = parts.userPresets ? parts.userPresets() : std::filesystem::path();
-        return saveAsModel(folder, request, parts.session.path());
+        auto model = saveAsModel(folder, request, parts.session.path());
+        // A candidate is always a new file. It never replaces the open preset or another preset.
+        if (candidate->document != nullptr && model.available && model.mode == ui::SaveAsMode::Update)
+        {
+            model.mode = ui::SaveAsMode::SaveAs;
+            model.available = false;
+            model.error = "A preset with this name exists. Type a new name.";
+        }
+        return model;
     };
 
     auto afterSave = std::make_shared<std::function<void()>>();
     auto openedRevision = std::make_shared<std::uint64_t>(0);
 
-    parts.openSaveAs = [&parts, modelFor, afterSave, openedRevision](std::function<void()> after)
+    parts.openSaveAs = [&parts, modelFor, afterSave, openedRevision, candidate](std::function<void()> after)
     {
         if (!parts.session.canSaveAs())
         {
             parts.showMessage("Save As is unavailable for this version.");
             return;
         }
+        *candidate = {};
         *afterSave = std::move(after);
         *openedRevision = parts.session.revision();
-        parts.saveAs->setModel(modelFor(currentRequest(parts.session)));
+        parts.saveAs->setModel(modelFor(currentRequest(parts.session, parts.session.document())));
+        parts.shell.showModal(parts.saveAs, &parts.shell.saveAsButton());
+    };
+
+    parts.openCandidateSaveAs = [&parts, modelFor, afterSave, candidate](CandidateSaveAs next)
+    {
+        if (next.document == nullptr || presetAccess(*next.document) != PresetAccess::Editable
+            || (next.current && !next.current()))
+        {
+            parts.showMessage("The candidate is old. Match again to make a new candidate.");
+            return;
+        }
+        *afterSave = {};
+        *candidate = std::move(next);
+        auto request = currentRequest(parts.session, candidate->document);
+        request.name += candidate->nameSuffix;
+        parts.saveAs->setModel(modelFor(request));
         parts.shell.showModal(parts.saveAs, &parts.shell.saveAsButton());
     };
 
     parts.saveAs->setActionCallback(
-        [&parts, modelFor, afterSave, openedRevision](const ui::SaveAsAction& action)
+        [&parts, modelFor, afterSave, openedRevision, candidate](const ui::SaveAsAction& action)
         {
             if (std::holds_alternative<ui::CancelSaveAs>(action))
             {
                 // Cancel writes nothing, so an existing file stays as it is.
                 *afterSave = {};
+                *candidate = {};
                 parts.shell.closeModal();
                 return;
             }
             if (const auto* edit = std::get_if<ui::EditSaveAs>(&action))
             {
                 parts.saveAs->setModel(modelFor(edit->request));
+                return;
+            }
+
+            if (candidate->document != nullptr)
+            {
+                const auto& submit = std::get<ui::SubmitSaveAs>(action);
+                auto model = modelFor(submit.request);
+                if (candidate->current && !candidate->current())
+                {
+                    model.available = false;
+                    model.error = "The candidate is old. Close and match again.";
+                }
+                if (!model.available)
+                {
+                    parts.saveAs->setModel(std::move(model));
+                    return;
+                }
+                const auto result = saveCandidateAs(candidate->document, parts.session.factoryRoot(), model.target,
+                                                    saveAsMetadata(submit.request), parts.log);
+                if (!result.ok)
+                {
+                    model.error = errorText(result);
+                    parts.saveAs->setModel(std::move(model));
+                    return;
+                }
+                const auto saved = std::exchange(*candidate, {});
+                if (parts.refreshLibrary)
+                    parts.refreshLibrary();
+                parts.shell.closeModal();
+                if (saved.saved)
+                    saved.saved(model.target);
                 return;
             }
 

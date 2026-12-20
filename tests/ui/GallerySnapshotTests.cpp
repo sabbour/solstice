@@ -578,7 +578,7 @@ TEST_CASE("The PRISM YouTube states match the committed snapshots on the full ca
 
 // One marked clip: separation runs with Cancel, then the six cached stems show with Other selected. Other then
 // shows its detected notes, Bass shows the warning for a stem with no notes, and a cancelled analysis shows its caption.
-// The last four states show the match of the notes of Other.
+// The last six states show the match of the notes of Other.
 TEST_CASE("The PRISM clip and stem states match the committed snapshots on the full canvas")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
@@ -616,6 +616,12 @@ TEST_CASE("The PRISM clip and stem states match the committed snapshots on the f
     auto matched = notes;
     matched.match = { ui::PrismMatchState::Improved, 48, 96, "Filter 1 Cutoff", "105 Hz", "1.5 kHz" };
 
+    // The same candidate with Save As, and after a save to My presets.
+    auto saveable = matched;
+    saveable.match.canSave = true;
+    auto saved = saveable;
+    saved.match.savedName = "Night Keys PRISM";
+
     auto unchanged = notes;
     unchanged.match = { ui::PrismMatchState::NoImprovement, 48, 48, "Filter 1 Cutoff", "1.0 kHz", "1.0 kHz" };
 
@@ -625,7 +631,7 @@ TEST_CASE("The PRISM clip and stem states match the committed snapshots on the f
     auto filterOff = notes;
     filterOff.match = { ui::PrismMatchState::FieldOff, 0, 0, "Filter 1 Cutoff", "1.0 kHz", "1.0 kHz", "Filter 1" };
 
-    const std::array<std::pair<const char*, const ui::PrismPanelModel*>, 9> states { {
+    const std::array<std::pair<const char*, const ui::PrismPanelModel*>, 11> states { {
         { "prism-clip-separating", &separating },
         { "prism-clip-stems", &stems },
         { "prism-notes", &notes },
@@ -635,6 +641,8 @@ TEST_CASE("The PRISM clip and stem states match the committed snapshots on the f
         { "prism-match-none", &unchanged },
         { "prism-match-filter-off", &filterOff },
         { "prism-match-stale", &stale },
+        { "prism-match-save", &saveable },
+        { "prism-match-saved", &saved },
     } };
     for (const auto& [name, model] : states)
     {
