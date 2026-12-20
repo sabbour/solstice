@@ -1656,6 +1656,8 @@ class ParityRunTests(unittest.TestCase):
                             "message": "timeout",
                         }), encoding="utf-8")
                     return parity_run.REFERENCE_RENDER_TIMEOUT_EXIT_CODE
+                self.assertFalse(
+                    (run_dir / "reference-timeout.json").exists())
                 self.assertEqual(
                     environment["SOLSTICE_DIFFERENTIAL_RESUME_SOURCE"], "1")
                 (run_dir / "campaign.json").write_text("{}")
@@ -1687,6 +1689,10 @@ class ParityRunTests(unittest.TestCase):
             self.assertEqual(worker.call_count, 2)
             self.assertEqual(bind.call_count, 1)
             self.assertTrue((root / "run" / "completed").is_dir())
+            self.assertTrue(
+                (root / "run" / "reference-timeout-initial.json").is_file())
+            self.assertFalse(
+                (root / "run" / "reference-timeout.json").exists())
 
     def test_finalized_resumed_mismatch_still_binds_and_reports(self):
         with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:
@@ -1756,11 +1762,64 @@ class ParityRunTests(unittest.TestCase):
             bind.assert_called_once()
             report.assert_called_once()
             self.assertTrue(
-                (root / "run" / "reference-timeout.json").is_file())
-            self.assertTrue(
                 (root / "run" / "reference-timeout-initial.json").is_file())
+            self.assertFalse(
+                (root / "run" / "reference-timeout.json").exists())
             self.assertTrue(
                 (root / "run" / "reference-stage.json").is_file())
+
+    def test_resumed_timeout_requires_a_new_blocker_marker(self):
+        with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:
+            root = Path(root_name)
+            executable = root / "runner.exe"
+            executable.write_bytes(b"runner")
+            attempts = 0
+            original = None
+
+            def run(_command, _environment, run_dir):
+                nonlocal attempts, original
+                attempts += 1
+                run_dir.mkdir(parents=True, exist_ok=True)
+                if attempts == 1:
+                    original = {
+                        "status": "blocked",
+                        "stage": "reference-load",
+                        "caseId": "source-matrix/wavetable/baseline",
+                        "run": 1,
+                        "timeoutMilliseconds": 120000,
+                        "message": "original timeout",
+                    }
+                    (run_dir / "reference-timeout.json").write_text(
+                        json.dumps(original), encoding="utf-8")
+                    return parity_run.REFERENCE_RENDER_TIMEOUT_EXIT_CODE
+                self.assertFalse(
+                    (run_dir / "reference-timeout.json").exists())
+                return parity_run.REFERENCE_RENDER_TIMEOUT_EXIT_CODE
+
+            error = io.StringIO()
+            with (
+                contextlib.redirect_stderr(error),
+                mock.patch.object(parity_run, "DEFAULT_EXE", executable),
+                mock.patch.object(parity_run, "run_id", return_value="run"),
+                mock.patch.object(parity_run, "build_runner"),
+                mock.patch.object(
+                    parity_run, "run_bounded_reference_process",
+                    side_effect=run),
+                mock.patch.object(
+                    parity_run.parity_report, "web_audio_encoder",
+                    return_value=fake_mp3),
+            ):
+                self.assertEqual(
+                    parity_run.main([
+                        "--root", str(root), "--filter", "source-matrix"]),
+                    1)
+            archived = root / "run" / "reference-timeout-initial.json"
+            self.assertEqual(
+                json.loads(archived.read_text(encoding="utf-8")), original)
+            self.assertFalse(
+                (root / "run" / "reference-timeout.json").exists())
+            self.assertIn(
+                "without a new blocker marker", error.getvalue())
 
     def test_reference_process_watchdog_handles_exit_and_message_hang(self):
         with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:

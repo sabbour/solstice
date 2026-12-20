@@ -2536,8 +2536,8 @@ def resume_source_timeout(executable, environment, run_dir):
     """Run one bounded fresh worker that resumes the same source run."""
     original_timeout = run_dir / "reference-timeout.json"
     if original_timeout.is_file():
-        shutil.copy2(
-            original_timeout, run_dir / "reference-timeout-initial.json")
+        original_timeout.replace(
+            run_dir / "reference-timeout-initial.json")
     stage = run_dir / "reference-stage.json"
     try:
         stage.unlink()
@@ -2651,14 +2651,19 @@ def main(argv=None):
                 print(f"The resumed reference timeout is incomplete: {error}",
                       file=sys.stderr)
                 return 1
-            if resumed_blocker is not None:
+            if resumed_blocker is None:
                 print(
-                    f"Blocked at {resumed_blocker['stage']}: "
-                    f"{resumed_blocker['caseId']} repeat "
-                    f"{resumed_blocker['run']} exceeded "
-                    f"{resumed_blocker['timeoutMilliseconds']} ms: "
-                    f"{resumed_blocker['message']}",
+                    "The resumed reference worker exited for a timeout "
+                    "without a new blocker marker.",
                     file=sys.stderr)
+                return 1
+            print(
+                f"Blocked at {resumed_blocker['stage']}: "
+                f"{resumed_blocker['caseId']} repeat "
+                f"{resumed_blocker['run']} exceeded "
+                f"{resumed_blocker['timeoutMilliseconds']} ms: "
+                f"{resumed_blocker['message']}",
+                file=sys.stderr)
             return 1
         if code != 0 and not (run_dir / "index.json").is_file():
             return code
