@@ -1568,14 +1568,22 @@ class ParityRunTests(unittest.TestCase):
                 "source-matrix/wavetable/Wavetable Symmetry/1 repeat 1",
                 error_output.getvalue())
 
-    def test_interrupted_source_run_keeps_only_diagnostic_progress(self):
+    def test_interrupted_source_run_attempts_one_bounded_resume(self):
         with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:
             root = Path(root_name)
             executable = root / "runner.exe"
             executable.write_bytes(b"runner")
 
-            def run(*_arguments, **_keywords):
+            attempts = 0
+
+            def run(_command, environment, _run_dir):
+                nonlocal attempts
+                attempts += 1
                 folder = root / "run"
+                if attempts == 2:
+                    self.assertEqual(
+                        environment["SOLSTICE_DIFFERENTIAL_RESUME_SOURCE"], "1")
+                    return 7
                 completed = folder / "completed" / "cases"
                 completed.mkdir(parents=True)
                 checkpoint = {
@@ -1616,14 +1624,69 @@ class ParityRunTests(unittest.TestCase):
                 self.assertEqual(
                     parity_run.main([
                         "--root", str(root), "--filter", "source-matrix"]),
-                    1)
+                    7)
             folder = root / "run"
-            worker.assert_called_once()
+            self.assertEqual(worker.call_count, 2)
             bind.assert_not_called()
             self.assertTrue((folder / "completed" / "cases" /
                              "0001.json").is_file())
             self.assertFalse((folder / "campaign.json").exists())
             self.assertFalse((folder / "index.json").exists())
+
+    def test_source_timeout_resume_uses_the_same_run_and_finalizers(self):
+        with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:
+            root = Path(root_name)
+            executable = root / "runner.exe"
+            executable.write_bytes(b"runner")
+            attempts = 0
+
+            def run(_command, environment, run_dir):
+                nonlocal attempts
+                attempts += 1
+                run_dir.mkdir(parents=True, exist_ok=True)
+                if attempts == 1:
+                    (run_dir / "completed").mkdir()
+                    (run_dir / "reference-timeout.json").write_text(
+                        json.dumps({
+                            "status": "blocked",
+                            "stage": "reference-load",
+                            "caseId": "source-matrix/wavetable/baseline",
+                            "run": 1,
+                            "timeoutMilliseconds": 120000,
+                            "message": "timeout",
+                        }), encoding="utf-8")
+                    return parity_run.REFERENCE_RENDER_TIMEOUT_EXIT_CODE
+                self.assertEqual(
+                    environment["SOLSTICE_DIFFERENTIAL_RESUME_SOURCE"], "1")
+                (run_dir / "campaign.json").write_text("{}")
+                (run_dir / "index.json").write_text("{}")
+                return 0
+
+            with (
+                contextlib.redirect_stderr(io.StringIO()),
+                mock.patch.object(parity_run, "DEFAULT_EXE", executable),
+                mock.patch.object(parity_run, "run_id", return_value="run"),
+                mock.patch.object(parity_run, "build_runner"),
+                mock.patch.object(
+                    parity_run, "run_bounded_reference_process",
+                    side_effect=run) as worker,
+                mock.patch.object(parity_run, "bind_campaign") as bind,
+                mock.patch.object(
+                    parity_run.parity_report, "write_report",
+                    return_value=(root / "report.html", None, {})),
+                mock.patch.object(
+                    parity_run.parity_report, "print_outputs"),
+                mock.patch.object(
+                    parity_run.parity_report, "web_audio_encoder",
+                    return_value=fake_mp3),
+            ):
+                self.assertEqual(
+                    parity_run.main([
+                        "--root", str(root), "--filter", "source-matrix"]),
+                    0)
+            self.assertEqual(worker.call_count, 2)
+            self.assertEqual(bind.call_count, 1)
+            self.assertTrue((root / "run" / "completed").is_dir())
 
     def test_reference_process_watchdog_handles_exit_and_message_hang(self):
         with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:

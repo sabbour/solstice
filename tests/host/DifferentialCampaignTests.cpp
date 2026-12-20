@@ -439,3 +439,56 @@ TEST_CASE("source matrix judgement inputs replay the same C++ batch after restar
         juce::var {}, fingerprint, 0, 0, first, error));
     CHECK(error.find ("schema") != std::string::npos);
 }
+
+TEST_CASE("source recovery skips an exact prefix and judges all history once")
+{
+    using namespace differential;
+    std::vector<DifferentialCase> manifest;
+    for (std::size_t index = 0; index < 11; ++index)
+        manifest.push_back ({
+            "resume-" + std::to_string (index), CaseFamily::Sources,
+            CaseSource::Wavetable, CaseEffect::None, MidiFixture::Velocity, {"Field"}});
+    auto provenance = juce::var (std::make_unique<juce::DynamicObject>().release());
+    const auto executorResult = [&] (const DifferentialCase& item)
+    {
+        if (item.id == anchorCase().id)
+            return replayResult (-12.0, -12.0, 1, provenance);
+        return replayResult (-12.0, -12.0, 10, provenance);
+    };
+    BatchResult completed;
+    completed.anchors.push_back ({0, executorResult (anchorCase())});
+    completed.cases.push_back ({manifest[0], executorResult (manifest[0])});
+    completed.cases.push_back ({manifest[1], executorResult (manifest[1])});
+    std::size_t rerenders = 0;
+    const auto resumed = executeRecoveredBatch (
+        manifest, completed, [&] (const DifferentialCase& item)
+        {
+            ++rerenders;
+            return executorResult (item);
+        });
+    CHECK(rerenders == 11);
+    CHECK(resumed.cases.size() == manifest.size());
+    CHECK(resumed.anchors.size() == 3);
+    CHECK(std::all_of (
+        resumed.cases.begin(), resumed.cases.end(),
+        [] (const CompletedCase& item)
+        {
+            return item.result.status == CaseStatus::MetricPass;
+        }));
+    const auto direct = executeBatch (manifest, executorResult);
+    CHECK(juce::JSON::toString (campaignEvidence (resumed), true)
+          == juce::JSON::toString (campaignEvidence (direct), true));
+
+    completed.anchors.front().result.measurement->equator2.front().silent = true;
+    completed.anchors.front().result.measurement->equator2.front().paired.clear();
+    completed.anchors.front().result.measurement->equator2.front().windows.clear();
+    const auto blocked = executeRecoveredBatch (
+        manifest, completed, executorResult);
+    CHECK(std::all_of (
+        blocked.cases.begin(), blocked.cases.end(),
+        [] (const CompletedCase& item)
+        {
+            return item.result.status == CaseStatus::Blocked
+                && item.result.firstFailureStage == "load-history";
+        }));
+}
