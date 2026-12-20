@@ -4716,6 +4716,35 @@ TEST_CASE("Equator 1 empty mode zero Keytracking uses the legacy linear default"
                     *modern.document, GeneratedAssets {}).preset);
 }
 
+TEST_CASE("Equator2 Filter 1 Comb keeps the dry input and moves the echo to the fixed delay")
+{
+    const GeneratedAssets assets;
+    const auto base = graphDocument (0x01U, "1", "0", "0", {
+        {"Filter 1 Enabled", "1"}, {"Filter 1 Type", "6"},
+        {"Filter 1 Comb Delay", "0.25"}, {"Filter 1 Comb Mix", "1"},
+        {"Filter 1 Comb Feedback", "0.35"}});
+    const auto impulse = [&] (const preset::PresetDocument& document, float offset)
+    {
+        const auto compiled = compileRuntimePreset (document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (document));
+        solstice::synth::FilterProcessor filter (compiled.preset->filters[0], 48000.0);
+        filter.modulateCombDelay (offset);
+        std::array<float, 800> left {}, right {};
+        left[0] = 1.0F;
+        filter.processBlock (left.data(), right.data(), left.size());
+        return left;
+    };
+    const auto low = impulse (*base, 0.0F);
+    const auto high = impulse (*base, 0.5F);
+    CHECK(low[0] == 1.0F);
+    CHECK(high[0] == 1.0F);
+    CHECK(std::all_of (low.begin() + 1, low.begin() + 248, [] (float x) { return x == 0; }));
+    CHECK(std::all_of (high.begin() + 1, high.begin() + 723, [] (float x) { return x == 0; }));
+    CHECK(low[248] == doctest::Approx (2.0 / 3.0));
+    CHECK(high[723] == doctest::Approx (3.0 / 7.0));
+    CHECK(high == impulse (*graphEdit (*base, "Filter 1 Comb Delay", "0.75"), 0.0F));
+}
+
 TEST_CASE("Filter 1 and Filter 2 controls modulate their own voice filters")
 {
     const GeneratedAssets assets;
@@ -4735,6 +4764,7 @@ TEST_CASE("Filter 1 and Filter 2 controls modulate their own voice filters")
             {"Source 1 to Filter 1 Mixer Gain", "0"}, {"Source 1 to Filter 2 Mixer Gain", "0"},
             {"Source 1 Wavetable Symmetry", "0"}, {"Source 1 Wavetable Unison", "1"},
             {"Filter 1 Enabled", "1"}, {"Filter 2 Enabled", "1"},
+            {"Filter 1 Comb Delay", "0.1"}, {"Filter 1 Comb Mix", "1"},
             {"Filter 1 Tone Enabled", "1"}, {"Filter 2 Tone Enabled", "1"},
             {"Filter 1 Cutoff", "0.75"}, {"Filter 2 Cutoff", "0.75"},
             {"Filter 1 Drive", "0.5"}, {"Filter 2 Drive", "0.5"}});
@@ -6741,14 +6771,21 @@ TEST_CASE("serial filters cascade on the first filter mixer path")
         {"Filter Routing Type", "0"}, {"Source 2 to Filter 1 Mixer Gain", "1"},
         {"Amp Envelope Attack", "0"}, {"Amp Envelope Sustain", "1"},
         {"Filter 1 Enabled", "1"}, {"Filter 1 Type", "6"}, {"Filter 1 Comb Mix", "1"},
+        {"Filter 1 Comb Delay", "0.1"},
         {"Filter 2 Enabled", "1"}, {"Filter 2 Type", "6"}, {"Filter 2 Comb Mix", "1"}
     });
     const auto compiled = compileRuntimePreset (*document, assets);
     REQUIRE(compiled.preset);
     const auto block = renderGraph (*compiled.preset);
     REQUIRE(hasAudio (block.left));
-    CHECK(std::all_of (block.left.begin(), block.left.begin() + 480,
+    auto secondOnly = *compiled.preset;
+    secondOnly.filters[0].enabled = false;
+    const auto dry = renderGraph (secondOnly);
+    // Filter 2 delays both the dry signal and the echo from Filter 1.
+    CHECK(std::all_of (block.left.begin(), block.left.begin() + 240,
                        [] (float value) { return value == 0.0F; }));
+    CHECK(std::equal (block.left.begin(), block.left.begin() + 345, dry.left.begin()));
+    CHECK(block.left != dry.left);
     auto gain = *compiled.preset;
     gain.filterSends[1] = {};
     gain.sources[1].sends[1] = 0.0F;

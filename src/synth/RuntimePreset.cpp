@@ -1750,6 +1750,7 @@ std::optional<EnvelopeSettings> compileEnvelope (
 }
 
 FilterConfig compileFilter (const Parameters& parameters, const std::string& prefix,
+                            bool additiveComb = false,
                             double defaultType = 0.0, double defaultCutoff = 55.0 / 93.0,
                             double defaultResonance = 0.1)
 {
@@ -1774,8 +1775,10 @@ FilterConfig compileFilter (const Parameters& parameters, const std::string& pre
     filter.resonance = unit ("Resonance", defaultResonance);
     filter.keytracking = std::clamp (raw ("Keytracking"), -1.0, 1.0);
     filter.drive = unit ("Drive");
-    // The native comb uses 0.5 to 50 ms. The preset format does not give a time conversion.
-    filter.combDelaySeconds = 0.0005 * std::pow (100.0, unit ("Comb Delay", 0.5));
+    filter.additiveComb = additiveComb;
+    const auto delay = unit ("Comb Delay", 0.5);
+    filter.combDelaySeconds = additiveComb
+        ? 0.0002 + 0.0198 * delay : 0.0005 * std::pow (100.0, delay);
     filter.combMix = std::clamp (raw ("Comb Mix"), -1.0, 1.0);
     filter.combFeedback = std::clamp (raw ("Comb Feedback"), -1.0, 1.0);
     filter.waveshaperBias = unit ("Waveshaper Bias");
@@ -1994,7 +1997,7 @@ void compileEffects (RuntimeEffectChain& effects, const Parameters& parameters,
                 if (typeValue < 0.0 || typeValue > 14.0 || typeValue != std::floor (typeValue))
                     rejected = "Filter Type";
                 slot.filter.filter = compileFilter (
-                    parameters, prefix + "Filter ", 7.0, 1.0, 0.0);
+                    parameters, prefix + "Filter ", false, 7.0, 1.0, 0.0);
                 slot.filter.filter.enabled = true;
                 slot.filter.filter.combDelaySeconds = 0.0002 + 0.0198 * unit ("Filter Comb Delay", 0.5);
                 const auto toneFrequency = [] (double value)
@@ -2458,7 +2461,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
     for (std::size_t i = 0; i < runtime.filterSends.size(); ++i)
     {
         runtime.filters[i] = compileFilter (
-            parameters, "Filter " + std::to_string (i + 1) + " ");
+            parameters, "Filter " + std::to_string (i + 1) + " ", ! legacy && i == 0);
         for (std::size_t output = 0; output < runtime.filterSends[i].size(); ++output)
         {
             runtime.filterSendValues[i][output] = static_cast<float> (std::clamp (
