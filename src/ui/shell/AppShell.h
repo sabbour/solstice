@@ -444,6 +444,25 @@ public:
     void setSidePanel(juce::Component* panel);
     /** Returns the side panel that shows now, or nullptr. The app owns it. */
     juce::Component* sidePanel() const noexcept { return sidePanel_.getComponent(); }
+    /**
+     * Shows a job tray below the top bar at the right edge of the editor area,
+     * or removes it with nullptr. The shell does not own the tray. It shows
+     * only while the PRISM button shows and no side panel shows. It stays
+     * above the page and below a modal and Help. The shell sets its position
+     * and width, tokens::canvas::sidePanelWidth, and keeps the height that the
+     * tray sets.
+     */
+    void setJobTray(juce::Component* tray);
+    /** Returns the job tray that the app set, or nullptr. The app owns it. */
+    juce::Component* jobTray() const noexcept { return jobTray_.getComponent(); }
+    /**
+     * Sets the number of running PRISM jobs. A number above zero shows a
+     * badge with the number, for example "1", beside the PRISM button while the
+     * button shows. Zero hides the badge.
+     */
+    void setPrismJobCount(int count);
+    /** Returns the badge of running PRISM jobs. The shell owns it. */
+    StatusBadge& prismJobBadge() noexcept { return prismJobs_; }
 
     /** Returns the wordmark button. It sends About. The shell owns it. */
     juce::Button& wordmarkButton() noexcept;
@@ -635,7 +654,10 @@ private:
     StatusBadge hostBadge_;
     ActionButton selectPlugin_ { "Select VST3", ActionButton::Variant::Secondary };
     ActionButton prism_ { "PRISM", ActionButton::Variant::Secondary };
+    StatusBadge prismJobs_;
+    int prismJobCount_ { 0 };
     juce::Component::SafePointer<juce::Component> sidePanel_;
+    juce::Component::SafePointer<juce::Component> jobTray_;
     std::function<void()> prismCallback_;
     std::unique_ptr<PresetBanner> banner_;
     std::unique_ptr<BannerStatus> bannerStatus_;

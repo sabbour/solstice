@@ -664,6 +664,58 @@ TEST_CASE("The PRISM panel widens the fixed canvas and keeps the editor page lay
     CHECK_FALSE(shell.prismButton().isVisible());
 }
 
+TEST_CASE("The PRISM job tray shows over the page only while no side panel shows, and the badge counts running jobs")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    Fixture fixture;
+    auto& shell = fixture.shell;
+    shell.setFixedCanvas(true);
+    shell.setPrismCallback([] {});
+    shell.setSize(tokens::canvas::width, tokens::canvas::height);
+    juce::Component page;
+    shell.setPage(&page, "SYNTH");
+
+    CHECK_FALSE(shell.prismJobBadge().isVisible());
+    shell.setHostStatus({ HostState::Ready, "VST3 Ready", {} });
+    shell.setPrismJobCount(1);
+    CHECK(shell.prismJobBadge().isVisible());
+    CHECK(shell.prismJobBadge().text() == "1");
+    CHECK(shell.prismJobBadge().getScreenBounds().getX() > shell.prismButton().getScreenBounds().getRight());
+    CHECK_FALSE(shell.prismJobBadge().getScreenBounds().intersects(shell.installButton().getScreenBounds()));
+    // Select VST3 takes room in the group. The badge never covers the menu or the PRISM button.
+    shell.setHostStatus({ HostState::Error, "VST3 Error", "The VST3 did not load." });
+    for (auto* control : { static_cast<juce::Component*>(&shell.menuButton()), static_cast<juce::Component*>(&shell.prismButton()) })
+        CHECK_FALSE(shell.prismJobBadge().getScreenBounds().intersects(control->getScreenBounds()));
+    shell.setHostStatus({ HostState::Ready, "VST3 Ready", {} });
+    CHECK_FALSE(shell.prismJobBadge().getBounds().isEmpty());
+
+    juce::Component tray;
+    tray.setSize(0, 120);
+    shell.setJobTray(&tray);
+    CHECK(tray.isVisible());
+    CHECK(tray.getHeight() == 120);
+    CHECK(tray.getWidth() == tokens::canvas::sidePanelWidth);
+    CHECK(tray.getRight() == shell.canvas().getWidth() - tokens::space::sm);
+    CHECK(tray.getY() > shell.pageBounds().getY());
+    CHECK(shell.canvas().getIndexOfChildComponent(&tray) > shell.canvas().getIndexOfChildComponent(&page));
+    // A new page stays below the tray.
+    juce::Component next;
+    shell.setPage(&next, "ROUTING");
+    CHECK(shell.canvas().getIndexOfChildComponent(&tray) > shell.canvas().getIndexOfChildComponent(&next));
+
+    juce::Component panel;
+    shell.setSidePanel(&panel);
+    CHECK_FALSE(tray.isVisible());
+    shell.setSidePanel(nullptr);
+    CHECK(tray.isVisible());
+
+    shell.setPrismJobCount(0);
+    CHECK_FALSE(shell.prismJobBadge().isVisible());
+    shell.setJobTray(nullptr);
+    CHECK(tray.getParentComponent() == nullptr);
+    shell.setPage(nullptr, {});
+}
+
 TEST_CASE("The PRISM YouTube section shows the tool files, then the search, and sends typed actions")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

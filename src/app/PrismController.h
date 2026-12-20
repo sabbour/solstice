@@ -11,6 +11,7 @@
 #include "PrismYouTubeSearch.h"
 #include "PresetSave.h"
 
+#include "panels/PrismJobTray.h"
 #include "panels/PrismPanel.h"
 #include "shell/AppShell.h"
 
@@ -153,6 +154,15 @@ using PrismCandidateSaver = std::function<void(CandidateSaveAs)>;
  * match, candidate, and audio. A switch needs an idle panel, stops the audio,
  * and shows the saved results of the selected slot without a new job. A
  * saved result that started from an older editor preset shows as old.
+ *
+ * While the panel is closed, the shell job tray shows the active job and the
+ * result of the last active job that ended, and the top bar badge counts the
+ * active job. Closing and opening the panel do not cancel a job, except a
+ * note render, which stops with the audio. Cancel in the tray sends the ID of
+ * its job, and the controller cancels only the job with that ID, so a late
+ * click never cancels a newer job. Only the outcome of the current job sets
+ * the last result. The tray close button hides the tray until the next job
+ * starts or ends. The last result stays in memory and is lost at exit.
  */
 class PrismController final : private juce::Timer
 {
@@ -198,6 +208,8 @@ public:
     PrismJobRunner& runner() noexcept { return runner_; }
     /** Returns the panel. The controller owns it. */
     ui::PrismPanel& panel() noexcept { return panel_; }
+    /** Returns the job tray. The controller owns it. The shell shows it while the panel is closed. */
+    ui::PrismJobTray& jobTray() noexcept { return tray_; }
     /** Returns the cached file of the selected stem, or an empty path. The path stays valid until the source is removed. */
     std::filesystem::path selectedStemPath() const;
     /** The controller owns the latest selected-stem note result. The message thread can read it. */
@@ -269,6 +281,8 @@ private:
     void showMatch(const PrismStartingPreset& start);
     bool showsMatchResult() const noexcept;
     void showNotes(ui::PrismNotesState state);
+    void finishJob(ui::PrismJobState state, const juce::String& detail);
+    void updateTray();
     std::uint64_t submit(JobKind kind, std::function<Outcome(const std::function<bool()>&)> work,
                          PrismJobClass jobClass = PrismJobClass::Normal);
     void begin(JobKind kind, const juce::String& activity, const juce::String& detail);
@@ -284,6 +298,7 @@ private:
 
     ui::AppShell& shell_;
     ui::PrismPanel panel_;
+    ui::PrismJobTray tray_;
     PrismCache cache_;
     PrismJobRunner runner_;
     PrismLocalImporter importer_;
@@ -334,6 +349,15 @@ private:
     std::shared_ptr<std::atomic<std::uint64_t>> matchRevision_ { std::make_shared<std::atomic<std::uint64_t>>(0) };
     ui::PrismPanelModel model_;
     bool listed_ = false;
+    // The title and detail of the active job for the job tray, and whether the user asked it to stop.
+    juce::String jobTitle_;
+    juce::String jobDetail_;
+    bool jobCancelling_ = false;
+    // The result of the last active job that ended. Only the outcome of the current token sets it.
+    std::optional<ui::PrismJobRow> lastJob_;
+    // The close button of the tray hides it until the next job starts or ends.
+    bool trayClosed_ = false;
+    std::uint64_t trayJob_ = 0;
 };
 
 } // namespace solstice::app

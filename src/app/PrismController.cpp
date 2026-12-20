@@ -20,6 +20,10 @@ constexpr int kDrainIntervalMs = 33;
 constexpr std::size_t kDrainLimit = 8;
 const juce::String kNoCacheError { "PRISM cannot find the LocalAppData folder, so it cannot store sources." };
 const juce::String kToolsChanged { "The YouTube tools are not installed or changed. Choose the tool folder again." };
+const juce::String kImportDetail { "Copying the file and reading the waveform." };
+const juce::String kJobDone { "Open PRISM to see the result." };
+const juce::String kJobCancelled { "The job stopped before it finished." };
+const juce::String kJobStale { "The editor preset changed. Open PRISM to match again." };
 constexpr int kMaximumTitleLength = 200;
 // Each drain reads at most this many runner updates. The runner posts at most four updates for each job.
 constexpr std::size_t kUpdateDrainLimit = 64;
@@ -181,6 +185,7 @@ PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cach
       inbox_(std::make_shared<Inbox>())
 {
     panel_.setActionCallback([this](const ui::PrismAction& action) { act(action); });
+    tray_.setActionCallback([this](const ui::PrismAction& action) { act(action); });
     shell_.setPrismCallback([this] { toggle(); });
 }
 
@@ -189,6 +194,8 @@ PrismController::~PrismController()
     stopTimer();
     stopAudition();
     shell_.setPrismCallback({});
+    shell_.setJobTray(nullptr);
+    shell_.setPrismJobCount(0);
     if (shell_.sidePanel() == &panel_)
         shell_.setSidePanel(nullptr);
 }
@@ -199,6 +206,7 @@ void PrismController::toggle()
         stopAudition();
         publish();
         shell_.setSidePanel(nullptr);
+        updateTray();
         return;
     }
     if (!listed_)
@@ -207,6 +215,7 @@ void PrismController::toggle()
         checkTools();
     }
     shell_.setSidePanel(&panel_);
+    updateTray();
 }
 
 void PrismController::act(const ui::PrismAction& action)
@@ -228,16 +237,22 @@ void PrismController::act(const ui::PrismAction& action)
         startImport(std::filesystem::u8path(action.value.toStdString()));
         return;
     case ui::PrismActionKind::Cancel:
-        if (activeJob_ != 0) {
+        // The job tray names its job, so a late click cannot cancel the job that started after it.
+        if (activeJob_ != 0 && (action.value.isEmpty() || action.value == juce::String(activeJob_))) {
             if (activeKind_ == JobKind::Note)
                 noteToken_ = 0;
             if (activeKind_ == JobKind::Local)
                 importer_.cancel(activeJob_);
             else
                 runner_.cancel(activeJob_);
+            jobCancelling_ = true;
             model_.activity = "Cancelling";
             publish();
         }
+        return;
+    case ui::PrismActionKind::CloseJobs:
+        trayClosed_ = true;
+        updateTray();
         return;
     case ui::PrismActionKind::SelectSource: {
         const auto found = std::find_if(recent_.begin(), recent_.end(), [&action](const PrismLocalSource& source) {
@@ -252,6 +267,7 @@ void PrismController::act(const ui::PrismAction& action)
             stopAudition();
             publish();
             shell_.setSidePanel(nullptr);
+            updateTray();
         }
         return;
     case ui::PrismActionKind::OpenLink: {
@@ -356,6 +372,9 @@ std::uint64_t PrismController::submit(JobKind kind, std::function<Outcome(const 
 
 void PrismController::begin(JobKind, const juce::String& activity, const juce::String& detail)
 {
+    jobTitle_ = activity;
+    jobDetail_ = detail;
+    jobCancelling_ = false;
     model_.state = ui::PrismImportState::Importing;
     model_.activity = activity;
     model_.activityDetail = detail;
@@ -732,6 +751,7 @@ void PrismController::stopAudition()
     abCursor_.reset();
     if (activeKind_ == JobKind::Note && noteToken_ != 0) {
         noteToken_ = 0;
+        jobCancelling_ = true;
         runner_.cancel(activeJob_);
     }
     if (model_.match.playing == ui::PrismAuditionState::None)
@@ -1056,6 +1076,9 @@ void PrismController::startImport(const std::filesystem::path& path)
     model_.activityDetail.clear();
     model_.state = ui::PrismImportState::Importing;
     model_.activity = "Importing " + juce::String(path.filename().wstring().c_str());
+    jobTitle_ = model_.activity;
+    jobDetail_ = kImportDetail;
+    jobCancelling_ = false;
     model_.error.clear();
     publish();
     startTimer(kDrainIntervalMs);
@@ -1070,6 +1093,9 @@ void PrismController::startReopen(const juce::String& sourceId, const juce::Stri
     model_.activityDetail.clear();
     model_.state = ui::PrismImportState::Importing;
     model_.activity = "Opening " + name;
+    jobTitle_ = model_.activity;
+    jobDetail_ = kImportDetail;
+    jobCancelling_ = false;
     model_.error.clear();
     publish();
     startTimer(kDrainIntervalMs);
@@ -1204,6 +1230,9 @@ void PrismController::applyOutcome(Outcome outcome)
         return;
 
     const auto kind = activeKind_;
+    const auto failure = !outcome.ready && !outcome.cancelled && !outcome.stale
+        ? (outcome.error.isNotEmpty() ? outcome.error : kJobStopped)
+        : juce::String();
     activeJob_ = 0;
     activeKind_ = JobKind::None;
     activeToken_ = 0;
@@ -1301,6 +1330,16 @@ void PrismController::applyOutcome(Outcome outcome)
             ? ui::PrismStemChoiceState::Measured
             : ui::PrismStemChoiceState::Estimate;
     }
+    if (outcome.toolsMissing)
+        finishJob(ui::PrismJobState::Failed, kToolsChanged);
+    else if (failure.isNotEmpty())
+        finishJob(ui::PrismJobState::Failed, failure);
+    else if (outcome.stale)
+        finishJob(ui::PrismJobState::Stopped, kJobStale);
+    else if (outcome.cancelled || !outcome.ready)
+        finishJob(ui::PrismJobState::Stopped, kJobCancelled);
+    else
+        finishJob(ui::PrismJobState::Done, kJobDone);
     publish();
     if (kind == JobKind::Separate && outcome.ready)
         startStemChoice();
@@ -1335,17 +1374,47 @@ void PrismController::apply(PrismLocalImportResult result)
             remember(*result.source, true);
             show(*result.source);
         }
+        finishJob(ui::PrismJobState::Done, kJobDone);
         break;
     case PrismLocalImportStatus::Cancelled:
         model_.state = ui::PrismImportState::Idle;
+        finishJob(ui::PrismJobState::Stopped, kJobCancelled);
         break;
     case PrismLocalImportStatus::InvalidInput:
     case PrismLocalImportStatus::IoError:
         model_.state = ui::PrismImportState::Failed;
         model_.error = fromUtf8(result.error);
+        finishJob(ui::PrismJobState::Failed, model_.error);
         break;
     }
     publish();
+}
+
+// Keeps the result of the job that just ended for the job tray, which shows it again if the user closed the tray.
+void PrismController::finishJob(ui::PrismJobState state, const juce::String& detail)
+{
+    lastJob_ = ui::PrismJobRow { {}, jobTitle_, detail, state };
+    jobCancelling_ = false;
+    trayClosed_ = false;
+}
+
+// The tray, its Cancel, and the top bar badge read the same active job as the panel activity row.
+void PrismController::updateTray()
+{
+    ui::PrismJobTrayModel tray;
+    if (activeJob_ != 0) {
+        tray.current = ui::PrismJobRow { juce::String(activeJob_), jobTitle_, jobDetail_,
+                                         jobCancelling_ ? ui::PrismJobState::Cancelling : ui::PrismJobState::Running };
+        if (activeJob_ != trayJob_) {
+            trayJob_ = activeJob_;
+            trayClosed_ = false;
+        }
+    }
+    tray.last = lastJob_;
+    const auto shows = shell_.sidePanel() != &panel_ && !trayClosed_ && (tray.current || tray.last);
+    tray_.setModel(std::move(tray));
+    shell_.setJobTray(shows ? &tray_ : nullptr);
+    shell_.setPrismJobCount(activeJob_ != 0 ? 1 : 0);
 }
 
 void PrismController::remember(const PrismLocalSource& source, bool front)
@@ -1415,6 +1484,7 @@ void PrismController::publish()
     for (const auto& source : recent_)
         model_.recent.push_back({ fromUtf8(source.sourceId), fromUtf8(source.displayName), detailText(source) + ", cached" });
     panel_.setModel(model_);
+    updateTray();
 }
 
 } // namespace solstice::app

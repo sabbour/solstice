@@ -172,6 +172,7 @@ add_library(solstice_ui STATIC
     panels/PianoKeytracking.cpp
     panels/PresetBrowserPage.cpp
     panels/PresetList.cpp
+    panels/PrismJobTray.cpp
     panels/PrismPanel.cpp
     panels/RoutingPage.cpp
     panels/SaveAsPanel.cpp
