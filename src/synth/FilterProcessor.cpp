@@ -149,17 +149,16 @@ struct FilterProcessor::State
         updateDrive (baseDrive);
         if (type == FilterType::Comb)
         {
-            const double samples = std::max (1.0, rate * bounded (config.combDelaySeconds, 0.0005, 0.05, 0.005));
-            delayFrames = static_cast<std::size_t> (samples);
-            delayFraction = samples - static_cast<double> (delayFrames);
-            delay.resize (static_cast<std::size_t> (std::ceil (rate * 0.05)) + 2);
-            baseCombDelay = std::clamp (
-                std::log (bounded (
-                    config.combDelaySeconds, 0.0005, 0.05, 0.005) / 0.0005)
-                    / std::log (100.0),
-                0.0, 1.0);
+            additiveComb = config.additiveComb;
+            const double seconds = additiveComb
+                ? bounded (config.combDelaySeconds, 0.0002, 0.02, 0.0101)
+                : bounded (config.combDelaySeconds, 0.0005, 0.05, 0.005);
+            delay.resize (static_cast<std::size_t> (std::ceil (rate * (additiveComb ? 0.02 : 0.05))) + 2);
+            baseCombDelay = additiveComb ? (seconds - 0.0002) / 0.0198
+                                         : std::log (seconds / 0.0005) / std::log (100.0);
+            setCombDelay (seconds);
             baseCombMix = bounded (config.combMix, -1.0, 1.0, 0.0);
-            combWet = 0.5 + 0.5 * baseCombMix;
+            combMix = baseCombMix;
             baseCombFeedback = bounded (
                 config.combFeedback, -0.99, 0.99, 0.0);
             feedback = baseCombFeedback;
@@ -304,18 +303,25 @@ struct FilterProcessor::State
             butterworth);
     }
 
+    void setCombDelay (double seconds) noexcept
+    {
+        const double samples = additiveComb ? 1.0 + sampleRate * seconds
+                                            : std::max (1.0, sampleRate * seconds);
+        delayFrames = static_cast<std::size_t> (samples);
+        delayFraction = samples - static_cast<double> (delayFrames);
+        if (additiveComb)
+            combAllpass = (1.0 - delayFraction) / (1.0 + delayFraction);
+    }
+
     void modulateCombDelay (float offset) noexcept
     {
         if (type != FilterType::Comb || offset == combDelayOffset)
             return;
         combDelayOffset = bounded (offset, -1.0, 1.0, 0.0);
-        const auto seconds = 0.0005 * std::pow (
-            100.0, std::clamp (
-                baseCombDelay + combDelayOffset, 0.0, 1.0));
-        const auto samples = std::max (1.0, sampleRate * seconds);
-        delayFrames = static_cast<std::size_t> (samples);
-        delayFraction = samples - static_cast<double> (delayFrames);
-        validFrames = std::min (validFrames, delayFrames);
+        const auto value = std::clamp (baseCombDelay + combDelayOffset, 0.0, 1.0);
+        setCombDelay (additiveComb ? 0.0002 + 0.0198 * value : 0.0005 * std::pow (100.0, value));
+        if (! additiveComb)
+            validFrames = std::min (validFrames, delayFrames);
     }
 
     void modulateCombMix (float offset) noexcept
@@ -323,8 +329,7 @@ struct FilterProcessor::State
         if (type != FilterType::Comb || offset == combMixOffset)
             return;
         combMixOffset = bounded (offset, -1.0, 1.0, 0.0);
-        combWet = 0.5 + 0.5 * std::clamp (
-            baseCombMix + combMixOffset, -1.0, 1.0);
+        combMix = std::clamp (baseCombMix + combMixOffset, -1.0, 1.0);
     }
 
     void modulateCombFeedback (float offset) noexcept
@@ -381,12 +386,23 @@ struct FilterProcessor::State
         if (type == FilterType::Comb)
         {
             const auto tap = write >= delayFrames ? write - delayFrames : write + delay.size() - delayFrames;
-            const auto older = tap == 0 ? delay.size() - 1 : tap - 1;
             const double past = validFrames >= delayFrames ? delay[tap][index] : 0.0;
-            const double earlier = validFrames > delayFrames ? delay[older][index] : 0.0;
-            const double delayed = past + delayFraction * (earlier - past);
-            delay[write][index] = clean (value + feedback * delayed);
-            value = combOutputGain * ((1.0 - combWet) * value + combWet * delayed);
+            if (additiveComb)
+            {
+                const double delayed = combAllpass * past + channel.combPrevious;
+                channel.combPrevious = past - combAllpass * delayed;
+                delay[write][index] = clean (value + feedback * delayed);
+                value += combMix * delayed;
+            }
+            else
+            {
+                const auto older = tap == 0 ? delay.size() - 1 : tap - 1;
+                const double earlier = validFrames > delayFrames ? delay[older][index] : 0.0;
+                const double delayed = past + delayFraction * (earlier - past);
+                delay[write][index] = clean (value + feedback * delayed);
+                const double combWet = 0.5 + 0.5 * combMix;
+                value = combOutputGain * ((1.0 - combWet) * value + combWet * delayed);
+            }
         }
         else if (type == FilterType::Saturation || type == FilterType::Wavefolder)
         {
@@ -431,7 +447,7 @@ struct FilterProcessor::State
             --startupFrames;
         if (delay.empty())
             return;
-        if (validFrames <= delayFrames)
+        if (additiveComb ? validFrames < delay.size() : validFrames <= delayFrames)
             ++validFrames;
         if (++write == delay.size())
             write = 0;
@@ -443,6 +459,7 @@ private:
         Biquad::History biquad;
         std::array<StateVariable::History, 2> sv;
         Ladder::History ladder {};
+        double combPrevious = 0.0;
         Biquad::History toneHighpass, toneLowpass, shaperHighpass, shaperLowpass;
     };
 
@@ -540,7 +557,8 @@ private:
     Response response = Response::Lowpass;
     bool stateVariable = false, cascade = false;
     double driveGain = 1.0, bias = 0.0, biasOutput = 0.0, level = 1.0;
-    double delayFraction = 0.0, combWet = 0.0, feedback = 0.0;
+    bool additiveComb = false;
+    double delayFraction = 0.0, combAllpass = 0.0, combMix = 0.0, feedback = 0.0;
     std::size_t delayFrames = 0, write = 0, validFrames = 0;
     std::size_t startupFrames = 0;
     std::vector<std::array<double, 2>> delay;

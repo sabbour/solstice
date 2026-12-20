@@ -74,7 +74,9 @@ Source Level and Pan apply before the source filter. Wavefolder Drive adds 0 to 
 
 Shared filters process the mix of source sends for each voice. When a filter is off, audio passes through it unchanged. In Serial, Filter 1 feeds Filter 2 and the result goes to Input 1. In Parallel, each filter feeds its own mixer input. In Summed, both filters feed Input 1. In Mixed, Filter 1 feeds Input 1 and adds its signal to Filter 2, which feeds Input 2.
 
-The shared filters accept all 15 types in the [filter table](FIELD_VALUES.md#filters-and-keytracking). Cutoff and Tone use the frequency ranges in that table. At full positive keytracking, each octave above MIDI note 60 doubles cutoff. Negative keytracking moves cutoff in the opposite direction. Tone applies its high-pass and low-pass filters before or after the main filter, as set by PRE or POST. Comb uses a delay of 0.5 to 50 ms.
+The shared filters accept all 15 types in the [filter table](FIELD_VALUES.md#filters-and-keytracking). Cutoff and Tone use the frequency ranges in that table. At full positive keytracking, each octave above MIDI note 60 doubles cutoff. Negative keytracking moves cutoff in the opposite direction. Tone applies its high-pass and low-pass filters before or after the main filter, as set by PRE or POST.
+
+Equator2 Filter 1 adds the Comb return to the dry signal. Comb Mix sets the signed return level. The delay increases linearly from 0.2 to 20 ms, plus one sample for the return path. At 48 kHz, a stored delay of 0.25 gives the first echo at frame 248. A Macro offset of 0.5 moves it to frame 723, as does a stored delay of 0.75. Filter 2, source filters and Equator 1 retain the 0.5 to 50 ms conversion.
 
 HP24 and LP24 use the measured gain curve for Drive. In a low-level wavetable test, HP24 at Drive `0.2012` increased RMS by a factor of `1.148`. LP24 at Drive `0.232` increased RMS by a factor of `1.244`. Each comparison uses the same filter at zero Drive.
 

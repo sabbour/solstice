@@ -25,6 +25,8 @@ struct FilterConfig
     double combDelaySeconds = 0.005;
     double combMix = 0.0;
     double combFeedback = 0.0;
+    // Equator2 Filter 1 uses a linear delay and adds the return to the input.
+    bool additiveComb = false;
     double waveshaperBias = 0.0;
     double waveshaperLevel = 1.0;
     // The runtime supplies the normalized preset control alongside its converted base gain.
