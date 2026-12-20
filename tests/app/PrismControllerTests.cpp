@@ -1352,26 +1352,41 @@ TEST_CASE("PRISM plays the reference and the candidate only on request and stops
     CHECK(panel.matchCaption().getText() == juce::String(playError));
     playError.clear();
 
+    // A refused switch during a loop stops the loop, so no sound keeps playing after the panel hides Stop.
+    prism.act({ ui::PrismActionKind::SetLoop, "1" });
+    CHECK(plays.size() == 6);
+    prism.act({ ui::PrismActionKind::PlayReference, {} });
+    REQUIRE(plays.size() == 7);
+    CHECK(plays[6].loop);
+    playError = "The audio output has not taken the last command. Try again.";
+    prism.act({ ui::PrismActionKind::PlayCandidate, {} });
+    CHECK(stops == 2);
+    CHECK_FALSE(status.playing);
+    CHECK(model.match.playing == ui::PrismAuditionState::None);
+    CHECK(panel.matchCaption().getText() == juce::String(playError));
+    playError.clear();
+    prism.act({ ui::PrismActionKind::SetLoop, "0" });
+
     // Save As, closing the panel, and a preset edit each stop the audio.
     prism.act({ ui::PrismActionKind::PlayReference, {} });
     prism.act({ ui::PrismActionKind::SaveCandidate, {} });
     CHECK(saves == 1);
-    CHECK(stops == 2);
+    CHECK(stops == 3);
     CHECK(model.match.playing == ui::PrismAuditionState::None);
     prism.act({ ui::PrismActionKind::PlayReference, {} });
     REQUIRE(shell.sidePanel() == &panel);
     prism.act({ ui::PrismActionKind::Close, {} });
-    CHECK(stops == 3);
+    CHECK(stops == 4);
     CHECK(model.match.playing == ui::PrismAuditionState::None);
     prism.toggle();
     prism.act({ ui::PrismActionKind::PlayCandidate, {} });
     ++flow.generation;
     prism.drain();
-    CHECK(stops == 4);
+    CHECK(stops == 5);
     CHECK(model.match.state == ui::PrismMatchState::Stale);
     CHECK_FALSE(panel.playCandidateButton().isVisible());
     prism.act({ ui::PrismActionKind::PlayCandidate, {} });
-    CHECK(plays.size() == 9);
+    CHECK(plays.size() == 10);
 
     // A stem change stops the audio of the old match. The editor preset never changed.
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
@@ -1379,7 +1394,7 @@ TEST_CASE("PRISM plays the reference and the candidate only on request and stops
     REQUIRE(model.match.state == ui::PrismMatchState::Improved);
     prism.act({ ui::PrismActionKind::PlayCandidate, {} });
     prism.act({ ui::PrismActionKind::SelectStem, "vocals" });
-    CHECK(stops == 5);
+    CHECK(stops == 6);
     CHECK(model.match.playing == ui::PrismAuditionState::None);
     CHECK(*flow.live->bytes() == flow.liveBytes);
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });

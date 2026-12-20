@@ -725,6 +725,9 @@ void PrismController::play(ui::PrismAuditionState which, bool restart)
     if (start >= audio.frames)
         start = 0;
     const auto error = audition_.play(audio, start, loop_);
+    // A refused play leaves the earlier sound playing, and a loop never ends, so stop it before the panel hides Stop.
+    if (!error.empty() && model_.match.playing != ui::PrismAuditionState::None)
+        audition_.stop();
     model_.match.playError = fromUtf8(error);
     model_.match.playing = error.empty() ? which : ui::PrismAuditionState::None;
     if (error.empty())
