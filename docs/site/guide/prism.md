@@ -28,8 +28,6 @@ If a stem contains no notes, select a different stem or mark another clip. If th
 
 Select **Add clip** for a second passage from the same source. Leave a gap between the clips. Each clip keeps its own stems, notes, and match.
 
-When both clips have notes, select **Match both clips** to find one Cutoff and Release candidate for both. Each clip needs at least 0.1 s after its last note. MATCH shows the candidate only when the combined score improves and neither clip gets worse, and it shows the score of each clip. A/B plays the selected clip, and **Save As** writes the candidate as a new preset. Select a clip to see its own result again.
-
 When you close the PRISM panel, the **JOBS** tray shows the active job and the last result. Select **Cancel** in the tray to stop the active job.
 
 ## Edit the candidate
