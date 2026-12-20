@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "htdemucs-6s-fp16weights",
+  "version": "49df9b6989cf2150840ea65b0bef77a2e471b678",
+  "fileName": "htdemucs_6s_fp16weights.onnx",
+  "url": "https://huggingface.co/StemSplitio/htdemucs-6s-onnx/resolve/49df9b6989cf2150840ea65b0bef77a2e471b678/htdemucs_6s_fp16weights.onnx",
+  "sha256": "7ce55792e2231c93fbf92de95f5fd5b3a5e6c89f7db690dfd693e8f1dce56869",
+  "sizeBytes": 136428532,
+  "license": "MIT",
+  "licenseUrl": "https://raw.githubusercontent.com/sabbour/mizan/main/licenses/model-htdemucs-6s.txt",
+  "sourceUrl": "https://huggingface.co/StemSplitio/htdemucs-6s-onnx/tree/49df9b6989cf2150840ea65b0bef77a2e471b678",
+  "inputName": "mix",
+  "outputName": "stems",
+  "sampleRate": 44100,
+  "samples": 343980,
+  "stems": [
+    "drums",
+    "bass",
+    "other",
+    "vocals",
+    "guitar",
+    "piano"
+  ]
+}

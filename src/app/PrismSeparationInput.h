@@ -39,6 +39,7 @@ struct PrismSeparationInput
 {
     juce::AudioBuffer<float> audio;
     double sourceSampleRate = 0.0;
+    std::uint32_t sourceChannelCount = 0;
     std::uint64_t sourceFrameCount = 0;
     std::uint64_t sourceReadStartFrame = 0;
     std::uint64_t sourceReadEndFrame = 0;
