@@ -44,6 +44,8 @@ public:
     ui::AppShell& shell() noexcept { return shell_; }
     /** Returns the production workspace. */
     ui::LowerWorkspace& workspace() noexcept { return workspace_; }
+    /** Sets stored control values without sending a preset edit or changing layout. */
+    void setValues(ui::ControlValues values);
     /** Returns the production SEABOARD page. */
     ui::SeaboardPage& seaboard() noexcept { return seaboard_; }
     /** Returns the shared state. */

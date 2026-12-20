@@ -702,6 +702,7 @@ public:
                         model.exactText = model.valueText;
                         model.unit.clear();
                         model.format = lfoDivision;
+                        model.step = 1.0 / static_cast<double>(performanceDivisionCount - 1);
                     }
                 }
             }

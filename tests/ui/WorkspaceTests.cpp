@@ -1356,7 +1356,7 @@ TEST_CASE("LFO Sync shows Hz off and beat divisions on, and edits the same store
     frequencyValue.dependenciesHold = true;
     model.values["LFO 1 Frequency"] = frequencyValue;
     model.values["LFO 1 BPM Sync Enabled"] = ui::FieldValue(0.0);
-    fixture->workspace().setModel(model);
+    fixture->setValues(model.values);
     CHECK(fixture->edits().empty());
     CHECK(fixture->presetWrites() == 0);
 
@@ -1368,29 +1368,32 @@ TEST_CASE("LFO Sync shows Hz off and beat divisions on, and edits the same store
 
     model.values["LFO 1 Frequency"] = frequencyValue;
     model.values["LFO 1 BPM Sync Enabled"] = ui::FieldValue(1.0);
-    fixture->workspace().setModel(model);
+    fixture->setValues(model.values);
 
     CHECK(frequency->model().enabled);
     CHECK(frequency->model().valueText == "1/16 beat");
+    CHECK(frequency->model().step == doctest::Approx(1.0 / 16.0));
     CHECK(fixture->edits().empty());
     CHECK(fixture->presetWrites() == 0);
 
-    const auto before = frequency->model().value;
     REQUIRE(frequency->keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
     REQUIRE(fixture->edits().size() == 1);
     const auto* event = std::get_if<ui::ControlEvent>(&fixture->edits().front());
     REQUIRE(event != nullptr);
     CHECK(event->id == "LFO 1 Frequency");
     CHECK(event->gesture == ui::ControlGesture::Commit);
-    CHECK(event->value != doctest::Approx(before));
+    CHECK(event->value == doctest::Approx(7.0 / 16.0));
     CHECK(fixture->presetWrites() == 1);
+    CHECK(frequency->model().value == doctest::Approx(7.0 / 16.0));
+    CHECK(frequency->model().valueText == "1/12 beat");
 
     frequencyValue.dependenciesHold = true;
     model.values["LFO 1 Frequency"] = frequencyValue;
     model.values["LFO 1 BPM Sync Enabled"] = ui::FieldValue(0.0);
-    fixture->workspace().setModel(model);
+    fixture->setValues(model.values);
     CHECK(frequency->model().enabled);
     CHECK(frequency->model().valueText.endsWith(" Hz"));
+    CHECK(frequency->model().step == doctest::Approx(0.0));
 }
 
 TEST_CASE("Synced envelope times show musical divisions and stay editable")
