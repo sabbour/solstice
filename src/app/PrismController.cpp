@@ -1230,9 +1230,8 @@ void PrismController::applyOutcome(Outcome outcome)
         return;
 
     const auto kind = activeKind_;
-    const auto failure = !outcome.ready && !outcome.cancelled && !outcome.stale
-        ? (outcome.error.isNotEmpty() ? outcome.error : kJobStopped)
-        : juce::String();
+    // The tray result uses the outcome after the stop rules below, so a dropped note shows as Stopped.
+    juce::String failure;
     activeJob_ = 0;
     activeKind_ = JobKind::None;
     activeToken_ = 0;
@@ -1273,6 +1272,7 @@ void PrismController::applyOutcome(Outcome outcome)
         noteToken_ = 0;
         if (!outcome.ready && !outcome.cancelled) {
             model_.match.playError = outcome.error;
+            failure = outcome.error.isNotEmpty() ? outcome.error : kJobStopped;
             outcome.cancelled = true;
         } else if (outcome.ready) {
             if (outcome.noteDocument != match_.candidateDocument || !candidateCurrent()) {
@@ -1330,6 +1330,8 @@ void PrismController::applyOutcome(Outcome outcome)
             ? ui::PrismStemChoiceState::Measured
             : ui::PrismStemChoiceState::Estimate;
     }
+    if (failure.isEmpty() && !outcome.ready && !outcome.cancelled && !outcome.stale)
+        failure = outcome.error.isNotEmpty() ? outcome.error : kJobStopped;
     if (outcome.toolsMissing)
         finishJob(ui::PrismJobState::Failed, kToolsChanged);
     else if (failure.isNotEmpty())

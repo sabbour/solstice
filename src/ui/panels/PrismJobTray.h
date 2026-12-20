@@ -53,7 +53,10 @@ struct PrismJobTrayModel
  * the PRISM panel is closed. It shows the title JOBS, the number of running
  * jobs, a close button, the current job with Cancel, and the result of the
  * last job. Cancel sends PrismActionKind::Cancel with the ID of the current
- * job, and it is disabled while the job cancels. The close button sends
+ * job, and it is disabled while the job cancels. A mouse click sends the ID
+ * of the job that showed when the button went down, so a job that ends while
+ * the button is held is never replaced by the next job. A key or an
+ * accessibility press sends the ID of the job that shows now. The close button sends
  * PrismActionKind::CloseJobs. The tray sets its own height to fit the rows
  * and keeps its position and width.
  *
@@ -97,7 +100,18 @@ public:
     void resized() override;
 
 private:
+    // Keeps the job ID of a mouse press on Cancel. The button sends its click before this listener sees mouse up.
+    struct CancelPress final : public juce::MouseListener
+    {
+        explicit CancelPress(PrismJobTray& owner) : owner_(owner) {}
+        void mouseDown(const juce::MouseEvent&) override;
+        void mouseUp(const juce::MouseEvent&) override;
+        PrismJobTray& owner_;
+        std::optional<juce::String> id;
+    };
+
     void send(PrismAction action);
+    void cancel();
 
     PrismJobTrayModel model_;
     std::function<void(const PrismAction&)> callback_;
@@ -107,6 +121,7 @@ private:
     ListRow current_;
     ActionButton cancel_ { "Cancel", ActionButton::Variant::Secondary };
     ListRow last_;
+    CancelPress press_ { *this };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PrismJobTray)
 };

@@ -60,11 +60,8 @@ PrismJobTray::PrismJobTray() : title_(tokens::type::sectionTitle), count_(tokens
     close_.setModel({ "prism.jobs.close", "Close PRISM jobs", Icon::Close, false });
     close_.setEventCallback([this](const ItemEvent&) { send({ PrismActionKind::CloseJobs, {} }); });
     cancel_.setCompact(true);
-    cancel_.onClick = [this]
-    {
-        if (model_.current)
-            send({ PrismActionKind::Cancel, model_.current->id });
-    };
+    cancel_.onClick = [this] { cancel(); };
+    cancel_.addMouseListener(&press_, false);
 
     addAndMakeVisible(title_);
     addAndMakeVisible(count_);
@@ -75,7 +72,28 @@ PrismJobTray::PrismJobTray() : title_(tokens::type::sectionTitle), count_(tokens
     setModel({});
 }
 
-PrismJobTray::~PrismJobTray() = default;
+PrismJobTray::~PrismJobTray()
+{
+    cancel_.removeMouseListener(&press_);
+}
+
+void PrismJobTray::CancelPress::mouseDown(const juce::MouseEvent&)
+{
+    id = owner_.model_.current ? owner_.model_.current->id : juce::String();
+}
+
+void PrismJobTray::CancelPress::mouseUp(const juce::MouseEvent&)
+{
+    id.reset();
+}
+
+void PrismJobTray::cancel()
+{
+    const auto id = press_.id ? *press_.id : model_.current ? model_.current->id : juce::String();
+    press_.id.reset();
+    if (id.isNotEmpty())
+        send({ PrismActionKind::Cancel, id });
+}
 
 void PrismJobTray::setModel(PrismJobTrayModel model)
 {
