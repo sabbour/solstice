@@ -2371,9 +2371,10 @@ def reference_timeout_blocker(run_dir):
 def reference_stage_marker(run_dir):
     """Return the active bounded reference stage, or None."""
     path = run_dir / "reference-stage.json"
-    if not path.is_file():
+    try:
+        marker = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
         return None
-    marker = json.loads(path.read_text(encoding="utf-8"))
     if (marker.get("status") != "running"
             or marker.get("stage") not in {"reference-load", "reference-state"}
             or not isinstance(marker.get("caseId"), str)
@@ -2408,42 +2409,41 @@ def stop_reference_process(process):
 def run_bounded_reference_process(command, environment, run_dir):
     """Run one reference worker and bound message-thread load and state calls."""
     process = subprocess.Popen(command, env=environment)
-    timeout = reference_stage_timeout(environment)
-    active = None
-    started = None
-    while True:
-        try:
-            return process.wait(timeout=0.05)
-        except subprocess.TimeoutExpired:
-            pass
-        try:
+    try:
+        timeout = reference_stage_timeout(environment)
+        active = None
+        started = None
+        while True:
+            try:
+                return process.wait(timeout=0.05)
+            except subprocess.TimeoutExpired:
+                pass
             marker = reference_stage_marker(run_dir)
-        except (OSError, ValueError, json.JSONDecodeError):
+            identity = None if marker is None else (
+                marker["stage"], marker["caseId"], marker["run"])
+            if identity != active:
+                active = identity
+                started = None if identity is None else time.monotonic()
+            if started is None or marker is None:
+                continue
+            if (time.monotonic() - started) * 1000 < timeout:
+                continue
             stop_reference_process(process)
-            raise
-        identity = None if marker is None else (
-            marker["stage"], marker["caseId"], marker["run"])
-        if identity != active:
-            active = identity
-            started = None if identity is None else time.monotonic()
-        if started is None or marker is None:
-            continue
-        if (time.monotonic() - started) * 1000 < timeout:
-            continue
+            blocker = {
+                "status": "blocked",
+                "stage": marker["stage"],
+                "caseId": marker["caseId"],
+                "run": marker["run"],
+                "timeoutMilliseconds": timeout,
+                "message": "The reference load or state stage exceeded its "
+                           "process-safe deadline.",
+            }
+            (run_dir / "reference-timeout.json").write_text(
+                json.dumps(blocker, separators=(",", ":")) + "\n",
+                encoding="utf-8")
+            return REFERENCE_RENDER_TIMEOUT_EXIT_CODE
+    finally:
         stop_reference_process(process)
-        blocker = {
-            "status": "blocked",
-            "stage": marker["stage"],
-            "caseId": marker["caseId"],
-            "run": marker["run"],
-            "timeoutMilliseconds": timeout,
-            "message": "The reference load or state stage exceeded its "
-                       "process-safe deadline.",
-        }
-        (run_dir / "reference-timeout.json").write_text(
-            json.dumps(blocker, separators=(",", ":")) + "\n",
-            encoding="utf-8")
-        return REFERENCE_RENDER_TIMEOUT_EXIT_CODE
 
 
 def repair_source_blocks(run_dir, executable):

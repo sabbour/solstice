@@ -1627,6 +1627,57 @@ class ParityRunTests(unittest.TestCase):
                     ValueError, "valid blocked reference timeout"):
                 parity_run.reference_timeout_blocker(run_dir)
 
+    def test_reference_stage_marker_tolerates_completion_race(self):
+        with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:
+            run_dir = Path(root_name)
+            with mock.patch.object(
+                    Path, "read_text", side_effect=FileNotFoundError):
+                self.assertIsNone(parity_run.reference_stage_marker(run_dir))
+
+            (run_dir / "reference-stage.json").write_text(
+                "{", encoding="utf-8")
+            with self.assertRaises(json.JSONDecodeError):
+                parity_run.reference_stage_marker(run_dir)
+
+    def test_reference_monitor_closes_only_its_child_on_monitor_error(self):
+        with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:
+            run_dir = Path(root_name)
+            for exit_code in (0, 7):
+                with self.subTest(exit_code=exit_code):
+                    process = mock.Mock()
+                    process.wait.return_value = exit_code
+                    process.poll.return_value = exit_code
+                    with mock.patch.object(
+                            parity_run.subprocess, "Popen",
+                            return_value=process):
+                        self.assertEqual(
+                            parity_run.run_bounded_reference_process(
+                                ["runner"], {}, run_dir),
+                            exit_code)
+                    process.terminate.assert_not_called()
+                    process.kill.assert_not_called()
+            for error in (ValueError("invalid marker"), KeyboardInterrupt()):
+                with self.subTest(error=type(error).__name__):
+                    process = mock.Mock()
+                    process.wait.side_effect = [
+                        parity_run.subprocess.TimeoutExpired("runner", 0.05),
+                        0,
+                    ]
+                    process.poll.return_value = None
+                    with (
+                        mock.patch.object(
+                            parity_run.subprocess, "Popen",
+                            return_value=process),
+                        mock.patch.object(
+                            parity_run, "reference_stage_marker",
+                            side_effect=error),
+                        self.assertRaises(type(error)),
+                    ):
+                        parity_run.run_bounded_reference_process(
+                            ["runner"], {}, run_dir)
+                    process.terminate.assert_called_once_with()
+                    process.kill.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
