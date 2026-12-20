@@ -20,14 +20,24 @@ bool restoreCandidate(EditorParts& parts)
 void registerUnsaved(EditorParts& parts)
 {
     auto pending = std::make_shared<std::function<void()>>();
+    // For a candidate prompt, true while the candidate of the prompt still owns the editor. Empty for other prompts.
+    auto current = std::make_shared<std::function<bool()>>();
 
     parts.unsaved.setChoiceCallback(
-        [&parts, pending](ui::UnsavedChoice choice)
+        [&parts, pending, current](ui::UnsavedChoice choice)
         {
             auto action = std::exchange(*pending, {});
+            const auto stillCurrent = std::exchange(*current, {});
             parts.shell.closeModal();
             if (! action)
                 return;
+            // A prompt for an older candidate must not save or restore a newer document.
+            if (stillCurrent && choice != ui::UnsavedChoice::Cancel && !stillCurrent())
+            {
+                if (parts.log != nullptr)
+                    parts.log->write("unsaved_preset", {{ "outcome", "stale-candidate" }});
+                return;
+            }
 
             switch (choice)
             {
@@ -50,19 +60,23 @@ void registerUnsaved(EditorParts& parts)
             }
         });
 
-    parts.continueAfterUnsaved = [&parts, pending](std::function<void()> action)
+    parts.continueAfterUnsaved = [&parts, pending, current](std::function<void()> action)
     {
         if (! action)
             return;
+        *current = {};
         if (parts.candidate != nullptr && parts.candidate->owns(parts.session))
         {
             // The candidate is a draft and goes first. Save and Discard restore the earlier preset, which then gets
             // its own unsaved check before the action runs.
             if (parts.log != nullptr)
                 parts.log->write("unsaved_preset", {{ "outcome", "prompt-candidate" }});
-            *pending = [&parts, action = std::move(action)]
+            const auto attachment = parts.candidate->attachment();
+            *current = [&parts, attachment] { return parts.candidate->owns(parts.session, attachment); };
+            // After a successful Save As, the earlier preset is already back, so only the unsaved check runs.
+            *pending = [&parts, attachment, action = std::move(action)]
             {
-                if (parts.candidate->owns(parts.session) && !restoreCandidate(parts))
+                if (parts.candidate->owns(parts.session, attachment) && !restoreCandidate(parts))
                     return;
                 parts.continueAfterUnsaved(action);
             };

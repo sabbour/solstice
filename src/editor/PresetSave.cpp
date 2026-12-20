@@ -177,16 +177,15 @@ PresetSessionResult PresetCandidate::open(
 {
     if (candidate == nullptr || presetAccess(*candidate) != PresetAccess::Editable)
         return { false, "The candidate cannot open in the editor.", {}, {} };
-    const bool keepEarlier = owns(session);
-    auto earlier = keepEarlier ? *earlier_ : session.snapshot();
+    // A second candidate would replace the first and its edits. The user saves or discards the first one before.
+    if (owns(session))
+        return { false, "A candidate is open in the editor. Save it with SAVE AS or discard it first.", {}, {} };
+    auto earlier = session.snapshot();
     const auto result = session.newFromTemplate(std::move(candidate));
     if (!result.ok)
         return result;
-    if (!keepEarlier)
-    {
-        name_ = (earlier.path() ? earlier.path()->stem().u8string() : std::string("init MPE")) + " PRISM";
-        earlier_ = std::move(earlier);
-    }
+    name_ = (earlier.path() ? earlier.path()->stem().u8string() : std::string("init MPE")) + " PRISM";
+    earlier_ = std::move(earlier);
     revision_ = session.revision();
     generation_ = session.documentGeneration();
     ++attachment_;

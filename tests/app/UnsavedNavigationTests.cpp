@@ -226,3 +226,35 @@ TEST_CASE("A navigation handles an open candidate first and then the earlier pre
     fixture.unsaved.choose(ui::UnsavedChoice::Discard);
     CHECK(fixture.log == std::vector<std::string> { "write", "navigate" });
 }
+
+TEST_CASE("A prompt for an older candidate saves and restores nothing after another candidate or preset opens")
+{
+    Fixture fixture;
+    solstice::editor::PresetCandidate candidate;
+    fixture.parts.candidate = &candidate;
+    fixture.makeEdits();
+    app::PresetSession other;
+    REQUIRE(candidate.open(fixture.session, other.document()).ok);
+
+    // The prompt belongs to the first candidate. A second candidate opens before the choice.
+    fixture.navigate();
+    REQUIRE(fixture.shell.modal() == &fixture.unsaved);
+    REQUIRE(candidate.restore(fixture.session).ok);
+    app::PresetSession second;
+    REQUIRE(candidate.open(fixture.session, second.document()).ok);
+    const auto newer = candidate.attachment();
+    fixture.unsaved.choose(ui::UnsavedChoice::Save);
+    CHECK(fixture.log.empty());
+    CHECK(candidate.owns(fixture.session, newer));
+    CHECK(fixture.session.document() == second.document());
+
+    // A prompt of that candidate, and then another preset opens before the choice.
+    fixture.navigate();
+    REQUIRE(fixture.shell.modal() == &fixture.unsaved);
+    REQUIRE(fixture.session.newDocument().ok);
+    const auto latest = fixture.session.document();
+    fixture.unsaved.choose(ui::UnsavedChoice::Discard);
+    CHECK(fixture.log.empty());
+    CHECK(fixture.session.document() == latest);
+    CHECK(fixture.shell.modal() == nullptr);
+}
