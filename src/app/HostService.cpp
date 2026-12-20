@@ -914,16 +914,12 @@ bool HostService::quarterTones() const
 
 void HostService::setQuarterTones(const bool enabled)
 {
-    auto settings = tuning();
-    settings.mode = enabled
-        ? synth::TuningMode::QuarterToneKeys
-        : synth::TuningMode::Standard;
+    const auto current = tuning();
+    const auto settings = synth::makeTuningSettings (
+        enabled ? synth::TuningMode::QuarterToneKeys
+                : synth::TuningMode::Standard,
+        current.profile, current.tonic);
     (void) setTuning(settings);
-    if (auto* file = userSettings(settings_))
-    {
-        file->setValue(quarterTonesKey, enabled);
-        file->saveIfNeeded();
-    }
 }
 
 synth::TuningSettings HostService::tuning() const

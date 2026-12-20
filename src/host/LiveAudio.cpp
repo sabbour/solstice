@@ -861,10 +861,10 @@ void LiveAudio::setMidiInputEnabled (const juce::String& identifier,
 
 void LiveAudio::setQuarterTones (const bool enabled) noexcept
 {
-    auto settings = impl->acceptedTuning;
-    settings.mode = enabled
-        ? synth::TuningMode::QuarterToneKeys
-        : synth::TuningMode::Standard;
+    const auto settings = synth::makeTuningSettings (
+        enabled ? synth::TuningMode::QuarterToneKeys
+                : synth::TuningMode::Standard,
+        impl->acceptedTuning.profile, impl->acceptedTuning.tonic);
     (void) impl->storeTuning (settings);
 }
 

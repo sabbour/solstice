@@ -653,17 +653,6 @@ public:
     {
         constexpr std::size_t maximumLocalEvents = 64;
         std::array<synth::AdditionalMidiEvent, maximumLocalEvents> local;
-        if (localMidiResetRevision_.load (std::memory_order_acquire)
-            != appliedLocalMidiResetRevision_)
-        {
-            localFifo.reset();
-            localReleaseFifo.reset();
-            localWritten_.store (0, std::memory_order_release);
-            localRead_ = 0;
-            pendingLocalRelease_ = false;
-            appliedLocalMidiResetRevision_ =
-                localMidiResetRevision_.load (std::memory_order_acquire);
-        }
         const auto localCount = collectLocalMidi (
             midi, local.data(), local.size());
         renderBlock (buffer, midi, parameters, local.data(), localCount, tempoBpm);
@@ -733,8 +722,12 @@ public:
             {
                 for (int index = start; index < start + size; ++index)
                 {
+                    const auto slot = static_cast<std::size_t> (index);
                     const auto& event =
-                        localEvents[static_cast<std::size_t> (index)];
+                        localEvents[slot];
+                    if (localEpochs[slot]
+                        != localMidiEpoch_.load (std::memory_order_acquire))
+                        continue;
                     output[count++] = {event.bytes, event.size, event.quarterToneOffset};
                     pushPlayed (event.bytes.data(), event.size, true, event.quarterToneOffset);
                 }
@@ -746,18 +739,28 @@ public:
         };
         const auto loadRelease = [&]
         {
-            if (pendingLocalRelease_ || localReleaseFifo.getNumReady() == 0)
+            if (pendingLocalRelease_
+                && pendingLocalReleaseEvent_.epoch
+                    != localMidiEpoch_.load (std::memory_order_acquire))
+                pendingLocalRelease_ = false;
+            while (! pendingLocalRelease_
+                   && localReleaseFifo.getNumReady() != 0)
+            {
+                const auto scope = localReleaseFifo.read (1);
+                if (scope.blockSize1 > 0)
+                    pendingLocalReleaseEvent_ =
+                        localReleases[static_cast<std::size_t> (
+                            scope.startIndex1)];
+                else
+                    pendingLocalReleaseEvent_ =
+                        localReleases[static_cast<std::size_t> (
+                            scope.startIndex2)];
+                pendingLocalRelease_ =
+                    pendingLocalReleaseEvent_.epoch
+                        == localMidiEpoch_.load (std::memory_order_acquire);
+            }
+            if (! pendingLocalRelease_)
                 return;
-            const auto scope = localReleaseFifo.read (1);
-            if (scope.blockSize1 > 0)
-                pendingLocalReleaseEvent_ =
-                    localReleases[static_cast<std::size_t> (
-                        scope.startIndex1)];
-            else
-                pendingLocalReleaseEvent_ =
-                    localReleases[static_cast<std::size_t> (
-                        scope.startIndex2)];
-            pendingLocalRelease_ = true;
         };
         const auto emitRelease = [&]
         {
@@ -984,7 +987,7 @@ public:
             ++documentRevision_;
         }
         resetRevision_.fetch_add (1, std::memory_order_acq_rel);
-        localMidiResetRevision_.fetch_add (1, std::memory_order_acq_rel);
+        localMidiEpoch_.fetch_add (1, std::memory_order_acq_rel);
         (void) performanceConfig.publish (restored.performanceConfig);
         updateMpeLayout (restored.mpe);
         restoreParameters (restored.performance, parameters);
@@ -1099,17 +1102,19 @@ public:
 
     void setQuarterTones (const bool enabled)
     {
-        auto settings = getTuning();
-        settings.mode = enabled
-            ? synth::TuningMode::QuarterToneKeys
-            : synth::TuningMode::Standard;
-        (void) setStoredTuning (settings);
+        std::lock_guard<std::mutex> lock (stateMutex_);
+        setStoredTuningLocked (synth::makeTuningSettings (
+            enabled ? synth::TuningMode::QuarterToneKeys
+                    : synth::TuningMode::Standard,
+            state.maqamProfile, state.maqamTonic));
     }
 
     bool setTuning (const synth::TuningSettings& settings) noexcept
     {
-        return synth::validTuningSettings (settings)
-            && tuning.publish (settings);
+        if (! synth::validTuningSettings (settings))
+            return false;
+        std::lock_guard<std::mutex> lock (stateMutex_);
+        return tuning.publish (settings);
     }
 
     bool setStoredTuning (const synth::TuningSettings& settings) noexcept
@@ -1117,6 +1122,12 @@ public:
         if (! synth::validTuningSettings (settings))
             return false;
         std::lock_guard<std::mutex> lock (stateMutex_);
+        setStoredTuningLocked (settings);
+        return true;
+    }
+
+    void setStoredTuningLocked (const synth::TuningSettings& settings) noexcept
+    {
         if (state.tuningMode != settings.mode)
             ++tuningModeRevision_;
         state.tuningMode = settings.mode;
@@ -1125,7 +1136,6 @@ public:
         state.quarterTones =
             settings.mode == synth::TuningMode::QuarterToneKeys;
         publishTuningLocked();
-        return true;
     }
 
     synth::TuningSettings getTuning() const
@@ -1169,14 +1179,15 @@ public:
     {
         PluginMidiEvent event;
         std::uint64_t after = 0;
+        std::uint64_t epoch = 0;
     };
     // The message thread writes local MIDI and the audio thread reads it.
     juce::AbstractFifo localFifo {localCapacity};
     std::array<PluginMidiEvent, localCapacity> localEvents {};
     std::atomic<std::uint64_t> localWritten_ {0};
     std::uint64_t localRead_ = 0;
-    std::atomic<std::uint64_t> localMidiResetRevision_ {0};
-    std::uint64_t appliedLocalMidiResetRevision_ = 0;
+    std::array<std::uint64_t, localCapacity> localEpochs {};
+    std::atomic<std::uint64_t> localMidiEpoch_ {0};
     // A release records the local write sequence of its queued note-on.
     juce::AbstractFifo localReleaseFifo {localReleaseCapacity};
     std::array<LocalRelease, localReleaseCapacity> localReleases {};
@@ -1344,8 +1355,11 @@ bool SolsticeAudioProcessor::queueLocalMidi (
     const auto scope = impl_->localFifo.write (1);
     if (scope.blockSize1 + scope.blockSize2 == 0)
         return false;
-    impl_->localEvents[static_cast<std::size_t> (
-        scope.blockSize1 > 0 ? scope.startIndex1 : scope.startIndex2)] = event;
+    const auto slot = static_cast<std::size_t> (
+        scope.blockSize1 > 0 ? scope.startIndex1 : scope.startIndex2);
+    impl_->localEvents[slot] = event;
+    impl_->localEpochs[slot] =
+        impl_->localMidiEpoch_.load (std::memory_order_acquire);
     impl_->localWritten_.fetch_add (1, std::memory_order_release);
     return true;
 }
@@ -1372,6 +1386,8 @@ void SolsticeAudioProcessor::stopLocalNote (
     release.event.local = true;
     release.after =
         impl_->localWritten_.load (std::memory_order_acquire);
+    release.epoch =
+        impl_->localMidiEpoch_.load (std::memory_order_acquire);
 }
 
 std::size_t SolsticeAudioProcessor::readPlayedMidi (

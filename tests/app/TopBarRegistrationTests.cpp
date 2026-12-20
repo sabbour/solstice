@@ -422,7 +422,8 @@ TEST_CASE("Audio and MIDI Settings stores Quarter tones in the app settings, and
     CHECK(fixture.hostService.quarterTones());
     auto* file = fixture.settings.get().getUserSettings();
     REQUIRE(file != nullptr);
-    CHECK(file->getBoolValue("midi.quarterTones", false));
+    CHECK(file->getIntValue("midi.tuningMode") == 1);
+    CHECK_FALSE(file->containsKey("midi.quarterTones"));
     // The switch is not preset data, so the preset bytes and the unsaved marker stay.
     CHECK(fixture.bytes() == before);
     CHECK_FALSE(fixture.session.unsaved());
@@ -453,6 +454,18 @@ TEST_CASE("desktop tuning stores Bayati and migrates legacy and malformed settin
     CHECK(file->getIntValue("midi.maqamTonic") == 11);
     CHECK(fixture.bytes() == before);
     CHECK_FALSE(fixture.session.unsaved());
+
+    fixture.hostService.setQuarterTones(true);
+    const auto quarter = fixture.hostService.tuning();
+    CHECK(quarter.mode == solstice::synth::TuningMode::QuarterToneKeys);
+    CHECK(quarter.profile == bayati.profile);
+    CHECK(quarter.tonic == bayati.tonic);
+    CHECK(solstice::synth::validTuningSettings (quarter));
+    CHECK_FALSE(file->containsKey("midi.quarterTones"));
+    fixture.hostService.setQuarterTones(false);
+    CHECK(fixture.hostService.tuning().mode
+          == solstice::synth::TuningMode::Standard);
+    REQUIRE(fixture.hostService.setTuning (bayati));
 
     app::HostService restarted { fixture.settings.get() };
     CHECK(solstice::synth::sameTuningSettings (restarted.tuning(), bayati));
