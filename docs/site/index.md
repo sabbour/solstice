@@ -1,11 +1,11 @@
 ---
 layout: home
 title: Solstice
-titleTemplate: MPE preset editor and Soundpack builder
+titleTemplate: Equator synth, MPE preset editor, and Soundpack builder
 
 hero:
-  text: MPE preset editor and Soundpack builder.
-  tagline: Edit Equator sounds, play them with MPE, and build Soundpacks on Windows. Use PRISM to match a synth sound from audio.
+  text: Edit, play, and match Equator sounds.
+  tagline: Solstice is a Windows synth and MPE preset editor. Use PRISM to match a synth sound from audio. Build Soundpacks from your presets.
   actions:
     - theme: brand
       text: Download Dev for Windows
@@ -130,7 +130,7 @@ Solstice runs on Windows 10 or 11 x64. The [Dev release](https://github.com/sabb
 </div>
 <dl class="sol-specs">
   <div class="sol-spec"><dt>Operating system</dt><dd>Windows 10 or 11, x64</dd></div>
-  <div class="sol-spec"><dt>Sound engine</dt><dd>Solstice engine. ROLI Studio Player 1.4.1 VST3 as the reference.</dd></div>
+  <div class="sol-spec"><dt>Sound engine</dt><dd>Solstice engine.</dd></div>
   <div class="sol-spec"><dt>Editable presets</dt><dd>Format 2.0.11. Formats 2.0.6 to 2.0.10 open as 2.0.11.</dd></div>
   <div class="sol-spec"><dt>Older presets</dt><dd>Play supported older presets with read-only controls.</dd></div>
   <div class="sol-spec"><dt>Sources</dt><dd>Switch each source among Wavetable, Sampler, Noise, and Granular.</dd></div>
