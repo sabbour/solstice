@@ -3,6 +3,7 @@
 #include "components/ActionButton.h"
 #include "DesktopTest.h"
 #include "panels/MidiSettingsPanel.h"
+#include "panels/PrismJobTray.h"
 #include "panels/PrismPanel.h"
 #include "shell/AppShell.h"
 
@@ -714,6 +715,76 @@ TEST_CASE("The PRISM job tray shows over the page only while no side panel shows
     shell.setJobTray(nullptr);
     CHECK(tray.getParentComponent() == nullptr);
     shell.setPage(nullptr, {});
+}
+
+// A tray with one running job. The tray records each action that it sends.
+struct TrayFixture
+{
+    PrismJobTray tray;
+    std::vector<PrismAction> actions;
+
+    TrayFixture()
+    {
+        tray.setSize(tokens::canvas::sidePanelWidth, 0);
+        tray.setActionCallback([this](const PrismAction& action) { actions.push_back(action); });
+        show("7");
+    }
+
+    void show(const juce::String& id)
+    {
+        PrismJobTrayModel model;
+        model.current = PrismJobRow { id, "Separating 0:00.0 to 0:00.1", {}, PrismJobState::Running };
+        tray.setModel(model);
+    }
+};
+
+TEST_CASE("The PRISM job tray Cancel sends the job that shows for a key or an accessibility press")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TrayFixture fixture;
+    auto& cancel = fixture.tray.cancelButton();
+    REQUIRE(cancel.isVisible());
+    REQUIRE(cancel.getWantsKeyboardFocus());
+    fixture.show("8");
+    // Return, Space, and the accessibility press all call the button click without a mouse press.
+    cancel.onClick();
+    REQUIRE(fixture.actions.size() == 1);
+    CHECK(fixture.actions[0].kind == PrismActionKind::Cancel);
+    CHECK(fixture.actions[0].value == "8");
+}
+
+TEST_CASE("The PRISM job tray Cancel keeps the job of the mouse press when the next job starts before release")
+{
+    if (!solstice::test::desktopTestsEnabled())
+        return;
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TrayFixture fixture;
+    auto& cancel = fixture.tray.cancelButton();
+    solstice::test::PointerHost host(fixture.tray, true);
+    const auto centre = cancel.getLocalBounds().getCentre().toFloat();
+
+    // The job ends and the next one starts while the button is held. The release cancels only the old job.
+    REQUIRE(host.send(cancel, centre, true));
+    fixture.show("8");
+    REQUIRE(host.send(cancel, centre, false));
+    REQUIRE(fixture.actions.size() == 1);
+    CHECK(fixture.actions[0].value == "7");
+
+    // A press that leaves the button sends nothing and leaves no old job for the next key press.
+    REQUIRE(host.send(cancel, centre, true));
+    REQUIRE(host.send(cancel, { -10.0f, -10.0f }, true));
+    REQUIRE(host.send(cancel, { -10.0f, -10.0f }, false));
+    CHECK(fixture.actions.size() == 1);
+    fixture.show("9");
+    cancel.onClick();
+    REQUIRE(fixture.actions.size() == 2);
+    CHECK(fixture.actions[1].value == "9");
+
+    // A plain click sends the job that shows.
+    REQUIRE(host.send(cancel, centre, true));
+    REQUIRE(host.send(cancel, centre, false));
+    REQUIRE(fixture.actions.size() == 3);
+    CHECK(fixture.actions[2].value == "9");
 }
 
 TEST_CASE("The PRISM YouTube section shows the tool files, then the search, and sends typed actions")

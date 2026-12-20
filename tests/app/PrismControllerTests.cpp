@@ -1692,14 +1692,41 @@ TEST_CASE("PRISM plays one candidate note above the root once and keeps the A/B 
     CHECK(model.error.isEmpty());
     CHECK(model.match.playError.isEmpty());
     CHECK(panel.matchCaption().getText() == "This is a candidate. The editor preset did not change.");
+    const auto& trayModel = prism.jobTray().model();
+    REQUIRE(trayModel.last.has_value());
+    CHECK(trayModel.last->title == "Rendering one note");
+    CHECK(trayModel.last->state == ui::PrismJobState::Stopped);
 
-    // A note failure that the user did not stop shows its reason in the caption.
+    // A queued note failure that Close stops is also Stopped in the tray, which shows while the panel is closed.
+    flow.failRender = true;
+    flow.renderFailed = false;
+    prism.act({ ui::PrismActionKind::PlayNote, "0" });
+    const auto closeDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!flow.renderFailed && std::chrono::steady_clock::now() < closeDeadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    REQUIRE(flow.renderFailed);
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    prism.act({ ui::PrismActionKind::Close, {} });
+    REQUIRE(trayModel.current.has_value());
+    CHECK(trayModel.current->state == ui::PrismJobState::Cancelling);
+    idle();
+    flow.failRender = false;
+    CHECK(shell.jobTray() == &prism.jobTray());
+    REQUIRE(trayModel.last.has_value());
+    CHECK(trayModel.last->state == ui::PrismJobState::Stopped);
+    CHECK(model.match.playError.isEmpty());
+    prism.toggle();
+
+    // A note failure that the user did not stop shows its reason in the caption and the tray.
     flow.failRender = true;
     prism.act({ ui::PrismActionKind::PlayNote, "0" });
     idle();
     flow.failRender = false;
     CHECK(model.state == ui::PrismImportState::Idle);
     CHECK(panel.matchCaption().getText() == "PRISM cannot play this note. The test renderer failed.");
+    REQUIRE(trayModel.last.has_value());
+    CHECK(trayModel.last->state == ui::PrismJobState::Failed);
+    CHECK(trayModel.last->detail == "PRISM cannot play this note. The test renderer failed.");
 
     // A preset edit during a note render makes the result old, so the note never plays.
     flow.hold = true;
