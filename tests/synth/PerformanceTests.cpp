@@ -118,6 +118,13 @@ MidiEvent off (std::size_t at, int pitch, int velocity = 80, int channel = 2)
     return event;
 }
 
+MidiEvent raised (std::size_t at, int pitch, int velocity = 96, int channel = 2)
+{
+    auto event = note (at, pitch, velocity, channel);
+    event.quarterToneOffset = true;
+    return event;
+}
+
 MidiEvent gesture (MidiEvent::Type type, int value, std::size_t at = 0, int channel = 2)
 {
     MidiEvent event;
@@ -697,6 +704,48 @@ TEST_CASE("Smart Chords share tones and preserve independent MPE channels")
     CHECK_FALSE(h.transformer.limitReached());
 }
 
+TEST_CASE("Smart Chords keep equal base tones separate by quarter-tone offset")
+{
+    Harness h;
+    h.config = chords();
+    h.begin();
+    h.input (note (0, 60));
+    h.input (raised (0, 64));
+    auto result = h.notes();
+    REQUIRE(result.size() == 6);
+    for (const auto pitch : {64, 67})
+    {
+        CHECK(std::count_if (result.begin(), result.end(), [pitch] (const Result& item) {
+            return item.event.type == MidiEvent::Type::NoteOn && item.event.note == pitch
+                && ! item.event.quarterToneOffset;
+        }) == 1);
+        CHECK(std::count_if (result.begin(), result.end(), [pitch] (const Result& item) {
+            return item.event.type == MidiEvent::Type::NoteOn && item.event.note == pitch
+                && item.event.quarterToneOffset;
+        }) == 1);
+    }
+
+    h.input (off (0, 60));
+    result = h.notes();
+    REQUIRE(result.size() == 9);
+    for (std::size_t i = 6; i < result.size(); ++i)
+    {
+        CHECK(result[i].event.type == MidiEvent::Type::NoteOff);
+        CHECK_FALSE(result[i].event.quarterToneOffset);
+    }
+    h.config = {};
+    h.begin (1);
+    result = h.notes();
+    const auto raisedReleases = std::count_if (result.begin() + 9, result.end(), [] (const Result& item) {
+        return item.event.type == MidiEvent::Type::NoteOff && item.event.quarterToneOffset;
+    });
+    CHECK(raisedReleases == 3);
+    CHECK(std::any_of (result.begin() + 9, result.end(), [] (const Result& item) {
+        return item.event.type == MidiEvent::Type::NoteOn && item.event.note == 64
+            && item.event.quarterToneOffset;
+    }));
+}
+
 TEST_CASE("Smart Chords use bass and exact full and reverse Strum")
 {
     for (const int strum : {-100, 0, 100})
@@ -731,6 +780,118 @@ TEST_CASE("Smart Chords use bass and exact full and reverse Strum")
     h.input (off (187, 60));
     h.run (400);
     CHECK(h.notes().size() == 2);
+}
+
+TEST_CASE("Strum keeps a raised note after block entry and a mode change")
+{
+    Harness h;
+    h.config = chords();
+    h.config.chords.strum = 100;
+    h.config.chords.subdivision = 0;
+    h.begin();
+    h.input (raised (0, 60));
+    h.run (100);
+    h.begin (100);
+    h.run (400);
+    const auto result = h.notes();
+    REQUIRE(result.size() == 3);
+    for (std::size_t i = 0; i < result.size(); ++i)
+    {
+        CHECK(result[i].event.type == MidiEvent::Type::NoteOn);
+        CHECK(result[i].event.quarterToneOffset);
+        CHECK(result[i].event.note == (i == 0 ? 60 : i == 1 ? 64 : 67));
+        CHECK(result[i].frame == (i == 0 ? 0 : i == 1 ? 188 : 375));
+    }
+}
+
+TEST_CASE("Strum mode changes preserve pending pitches and exact mode-off output")
+{
+    const auto runtime = runtimeFixture();
+    PresetProcessor baseline (*runtime, 48000.0), ignored (*runtime, 48000.0);
+    PresetProcessor steady (*runtime, 48000.0), toggled (*runtime, 48000.0);
+    PerformanceSnapshot performance;
+    performance.config = chords();
+    performance.config.chords.strum = 100;
+    performance.config.chords.subdivision = 4;
+    MidiEvent controller;
+    controller.type = MidiEvent::Type::ControlChange;
+    controller.controller = 119;
+    controller.value = 127;
+    controller.channel = 2;
+    const std::array<MidiEvent, 2> selected {controller, note (0, 60)};
+    const std::array<MidiEvent, 1> ordinary {note (0, 60)};
+    std::array<StereoBlock, 4> expected, ignoredOutput, steadyOutput, toggledOutput;
+    allocationCount = 0;
+    countAllocations = true;
+    for (std::size_t block = 0; block < expected.size(); ++block)
+    {
+        const auto count = block == 0 ? selected.size() : 0;
+        auto selectedPerformance = performance;
+        selectedPerformance.quarterTones = true;
+        baseline.processBlock (expected[block], block == 0 ? ordinary.data() : nullptr,
+            block == 0 ? ordinary.size() : 0, StereoBlock::frames, performance);
+        ignored.processBlock (ignoredOutput[block], block == 0 ? selected.data() : nullptr,
+            count, StereoBlock::frames, performance);
+        steady.processBlock (steadyOutput[block], block == 0 ? selected.data() : nullptr,
+            count, StereoBlock::frames, selectedPerformance);
+        toggled.processBlock (toggledOutput[block], block == 0 ? selected.data() : nullptr,
+            count, StereoBlock::frames,
+            block == 0 ? selectedPerformance : performance);
+    }
+    countAllocations = false;
+    CHECK(allocationCount == 0);
+    bool pitchChanged = false;
+    for (std::size_t block = 0; block < expected.size(); ++block)
+    {
+        CHECK(expected[block].left == ignoredOutput[block].left);
+        CHECK(expected[block].right == ignoredOutput[block].right);
+        CHECK(steadyOutput[block].left == toggledOutput[block].left);
+        CHECK(steadyOutput[block].right == toggledOutput[block].right);
+        pitchChanged = pitchChanged || expected[block].left != steadyOutput[block].left
+            || expected[block].right != steadyOutput[block].right;
+    }
+    CHECK(pitchChanged);
+}
+
+TEST_CASE("Arpeggiator Hold orders tuned pitches and carries offsets through octave shifts")
+{
+    Harness h;
+    h.config = chords (true);
+    h.config.chords.enabled = false;
+    h.config.hold = true;
+    h.config.layers[0].octaves = 2;
+    h.begin();
+    h.input (note (0, 60, 96, 2));
+    h.input (raised (0, 60, 96, 3));
+    h.input (off (0, 60, 80, 2));
+    h.input (off (0, 60, 80, 3));
+    h.run (36001);
+    const auto result = h.notes (0);
+    std::vector<Result> strikes;
+    for (const auto& item : result)
+        if (item.event.type == MidiEvent::Type::NoteOn)
+            strikes.push_back (item);
+    REQUIRE(strikes.size() == 4);
+    CHECK(strikes[0].event.note == 60);
+    CHECK_FALSE(strikes[0].event.quarterToneOffset);
+    CHECK(strikes[1].event.note == 60);
+    CHECK(strikes[1].event.quarterToneOffset);
+    CHECK(strikes[2].event.note == 72);
+    CHECK_FALSE(strikes[2].event.quarterToneOffset);
+    CHECK(strikes[3].event.note == 72);
+    CHECK(strikes[3].event.quarterToneOffset);
+    for (const auto& item : result)
+        if (item.event.type == MidiEvent::Type::NoteOff)
+        {
+            const auto strike = std::find_if (strikes.begin(), strikes.end(), [&] (const Result& candidate) {
+                return candidate.event.performanceSerial == item.event.performanceSerial;
+            });
+            REQUIRE(strike != strikes.end());
+            CHECK(item.event.quarterToneOffset == strike->event.quarterToneOffset);
+        }
+    h.input (gesture (MidiEvent::Type::Reset, 0));
+    h.run (48001);
+    CHECK(h.notes (0).size() == result.size());
 }
 
 TEST_CASE("Auto Invert selects the nearest upward voicing")

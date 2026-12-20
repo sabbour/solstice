@@ -34,6 +34,11 @@ std::uint8_t streamIndex (std::uint8_t stream)
 {
     return static_cast<std::uint8_t> (std::min<std::size_t> (stream, 31));
 }
+
+int tunedPitch (int pitch, bool quarterToneOffset) noexcept
+{
+    return 2 * pitch + static_cast<int> (quarterToneOffset);
+}
 }
 
 bool validPerformanceConfig (const PerformanceConfig& config) noexcept
@@ -193,6 +198,7 @@ void MidiTransformer::beginBlockImpl (double sampleRate, double newTempo, const 
                     off.channel = key.channel;
                     off.local = key.local;
                     off.stream = key.stream;
+                    off.quarterToneOffset = key.quarterToneOffset;
                     emit (off);
                 }
         for (auto& tone : tones)
@@ -370,6 +376,7 @@ void MidiTransformer::mirror (const MidiEvent& event) noexcept
     key.note = event.note;
     key.stream = streamIndex (event.stream);
     key.velocity = event.velocity;
+    key.quarterToneOffset = event.quarterToneOffset;
     key.frame = now;
     key.serial = ++nextKey;
     key.gesture = gestures[event.local ? 1 : 0][static_cast<std::size_t> (event.channel - 1)];
@@ -392,6 +399,7 @@ bool MidiTransformer::retainClock (Clock& clock, std::size_t excluded) noexcept
         for (std::size_t pitch = 0; pitch < key.count; ++pitch)
             for (int octave = 0; octave < config.layers[clock.layer].octaves; ++octave)
                 if (key.pitches[pitch] + 12 * octave == clock.pitch
+                    && key.quarterToneOffset == clock.quarterToneOffset
                     && (found == nullptr || key.serial < found->serial))
                     found = &key;
     }
@@ -513,13 +521,13 @@ void MidiTransformer::schedule (Tone& tone, const Key& key) noexcept
     std::size_t count = 0;
     for (std::size_t i = 0; i < key.count; ++i)
         if (key.pitches[i] >= 0 && key.pitches[i] <= 127)
-            sorted[count++] = key.pitches[i];
+            sorted[count++] = tunedPitch (key.pitches[i], key.quarterToneOffset);
     for (std::size_t i = 1; i < count; ++i)
         for (auto j = i; j > 0 && sorted[j] < sorted[j - 1]; --j)
             std::swap (sorted[j], sorted[j - 1]);
     std::size_t position = 0;
     for (std::size_t i = 0; i < count; ++i)
-        if (sorted[i] == tone.pitch)
+        if (sorted[i] == tunedPitch (tone.pitch, tone.quarterToneOffset))
             position = config.chords.strum < 0 ? count - 1 - i : i;
     const auto division = performanceDivisions[static_cast<std::size_t> (config.chords.subdivision)];
     const auto beat = config.sync ? 60.0L / tempo : static_cast<long double> (config.freeBeatMs) / 1000.0L;
@@ -567,6 +575,7 @@ void MidiTransformer::strike (Tone& tone, const Key& key, int layer, Emit emit) 
     event.stream = key.stream;
     event.performanceSerial = tone.serial;
     event.performanceLayer = static_cast<std::int8_t> (layer);
+    event.quarterToneOffset = key.quarterToneOffset;
     emit (event);
     emitGesture (key, tone.serial, layer, emit);
 }
@@ -584,6 +593,7 @@ void MidiTransformer::release (const Tone& tone, int velocity, Emit emit) noexce
     event.local = tone.local;
     event.stream = tone.stream;
     event.performanceSerial = tone.serial;
+    event.quarterToneOffset = tone.quarterToneOffset;
     emit (event);
 }
 
@@ -601,6 +611,7 @@ void MidiTransformer::releaseClock (Clock& clock, int velocity, Emit emit) noexc
     event.stream = clock.stream;
     event.performanceSerial = clock.serial;
     event.performanceLayer = clock.layer;
+    event.quarterToneOffset = clock.quarterToneOffset;
     emit (event);
     clock.gate = false;
 }
@@ -621,6 +632,7 @@ void MidiTransformer::rebuild (Emit emit) noexcept
                 event.channel = key.channel;
                 event.local = key.local;
                 event.stream = key.stream;
+                event.quarterToneOffset = key.quarterToneOffset;
                 emit (event);
             }
             else if (! config.arpeggiator)
@@ -631,7 +643,8 @@ void MidiTransformer::rebuild (Emit emit) noexcept
                     Tone* tone = nullptr;
                     for (auto& candidate : tones)
                         if (candidate.active && candidate.pitch == pitch && candidate.channel == key.channel
-                            && candidate.local == key.local && candidate.stream == key.stream)
+                            && candidate.local == key.local && candidate.stream == key.stream
+                            && candidate.quarterToneOffset == key.quarterToneOffset)
                         { tone = &candidate; break; }
                     if (tone == nullptr)
                         for (auto& candidate : tones)
@@ -646,6 +659,7 @@ void MidiTransformer::rebuild (Emit emit) noexcept
                         tone->channel = key.channel;
                         tone->local = key.local;
                         tone->stream = key.stream;
+                        tone->quarterToneOffset = key.quarterToneOffset;
                     }
                     const auto index = static_cast<std::size_t> (&key - keys.data());
                     tone->owners |= static_cast<std::uint16_t> (1U << index);
@@ -762,6 +776,7 @@ void MidiTransformer::keyEvent (const MidiEvent& event, Emit emit) noexcept
     key.note = event.note;
     key.stream = streamIndex (event.stream);
     key.velocity = event.velocity;
+    key.quarterToneOffset = event.quarterToneOffset;
     key.frame = now;
     key.serial = ++nextKey;
     key.gesture = gestures[event.local ? 1 : 0][static_cast<std::size_t> (event.channel - 1)];
@@ -773,7 +788,8 @@ void MidiTransformer::keyEvent (const MidiEvent& event, Emit emit) noexcept
             Tone* tone = nullptr;
             for (auto& candidate : tones)
                 if (candidate.active && candidate.pitch == key.pitches[i] && candidate.channel == key.channel
-                    && candidate.local == key.local && candidate.stream == key.stream)
+                    && candidate.local == key.local && candidate.stream == key.stream
+                    && candidate.quarterToneOffset == key.quarterToneOffset)
                 { tone = &candidate; break; }
             if (tone == nullptr)
                 for (auto& candidate : tones)
@@ -788,6 +804,7 @@ void MidiTransformer::keyEvent (const MidiEvent& event, Emit emit) noexcept
                 tone->channel = key.channel;
                 tone->local = key.local;
                 tone->stream = key.stream;
+                tone->quarterToneOffset = key.quarterToneOffset;
             }
             tone->owners |= static_cast<std::uint16_t> (1U << index);
             if (const auto* first = owner (*tone))
@@ -854,6 +871,7 @@ void MidiTransformer::clearChannel (const MidiEvent& event, Emit emit) noexcept
                         off.local = event.local;
                         off.stream = event.stream;
                         off.performanceSerial = clock.serial;
+                        off.quarterToneOffset = clock.quarterToneOffset;
                         off.sampleOffset = now - blockStart;
                         emit (off);
                         clock.gate = false;
@@ -878,6 +896,7 @@ void MidiTransformer::clearChannel (const MidiEvent& event, Emit emit) noexcept
                             off.local = event.local;
                             off.stream = event.stream;
                             off.performanceSerial = tone.serial;
+                            off.quarterToneOffset = tone.quarterToneOffset;
                             off.sampleOffset = now - blockStart;
                             emit (off);
                         }
@@ -923,7 +942,9 @@ std::size_t MidiTransformer::choices (std::size_t stream, std::array<Choice, ton
             const int pitch = key.pitches[p];
             bool found = false;
             for (std::size_t i = 0; i < count; ++i)
-                if (output[i].pitch == pitch && output[i].key->channel == key.channel
+                if (output[i].pitch == pitch
+                    && output[i].quarterToneOffset == key.quarterToneOffset
+                    && output[i].key->channel == key.channel
                     && output[i].key->local == key.local)
                 {
                     if (key.serial < output[i].key->serial)
@@ -932,7 +953,7 @@ std::size_t MidiTransformer::choices (std::size_t stream, std::array<Choice, ton
                     break;
                 }
             if (! found && count < output.size())
-                output[count++] = {&key, pitch};
+                output[count++] = {&key, pitch, key.quarterToneOffset};
         }
     }
     return count;
@@ -949,9 +970,11 @@ MidiTransformer::Choice MidiTransformer::choice (std::size_t stream, std::size_t
     {
         if (settings.order == ArpOrder::AsPlayed)
             return a.key->serial < b.key->serial;
-        if (a.pitch != b.pitch)
+        const auto aPitch = tunedPitch (a.pitch, a.quarterToneOffset);
+        const auto bPitch = tunedPitch (b.pitch, b.quarterToneOffset);
+        if (aPitch != bPitch)
             return settings.order == ArpOrder::Down || settings.order == ArpOrder::DownUp
-                || settings.order == ArpOrder::DownDownUp ? a.pitch > b.pitch : a.pitch < b.pitch;
+                || settings.order == ArpOrder::DownDownUp ? aPitch > bPitch : aPitch < bPitch;
         return a.key->channel < b.key->channel;
     };
     for (std::size_t i = 1; i < count; ++i)
@@ -962,7 +985,8 @@ MidiTransformer::Choice MidiTransformer::choice (std::size_t stream, std::size_t
     for (int octave = 0; octave < settings.octaves; ++octave)
         for (std::size_t i = 0; i < count; ++i)
             if (list[i].pitch + 12 * octave <= 127)
-                expanded[available++] = {list[i].key, list[i].pitch + 12 * octave};
+                expanded[available++] = {
+                    list[i].key, list[i].pitch + 12 * octave, list[i].quarterToneOffset};
     if (available == 0)
         return {};
     if (settings.order == ArpOrder::Random)
@@ -1058,12 +1082,14 @@ void MidiTransformer::advance (std::size_t stream, std::size_t layer, Emit emit)
     tone.channel = key.channel;
     tone.local = key.local;
     tone.stream = key.stream;
+    tone.quarterToneOffset = key.quarterToneOffset;
     strike (tone, key, static_cast<int> (layer), emit);
     clock.gate = true;
     clock.pitch = found.pitch;
     clock.channel = key.channel;
     clock.local = key.local;
     clock.stream = key.stream;
+    clock.quarterToneOffset = key.quarterToneOffset;
     clock.serial = tone.serial;
     clock.owner = key.serial;
     ++clock.cursor;
@@ -1112,12 +1138,14 @@ void MidiTransformer::frameImpl (std::uint64_t frameNumber, Emit emit) noexcept
                         tone.channel = found.key->channel;
                         tone.local = found.key->local;
                         tone.stream = found.key->stream;
+                        tone.quarterToneOffset = found.key->quarterToneOffset;
                         strike (tone, *found.key, static_cast<int> (layer), emit);
                         clock.gate = true;
                         clock.pitch = found.pitch;
                         clock.channel = found.key->channel;
                         clock.local = found.key->local;
                         clock.stream = found.key->stream;
+                        clock.quarterToneOffset = found.key->quarterToneOffset;
                         clock.serial = tone.serial;
                         clock.owner = found.key->serial;
                         ++clock.cursor;
