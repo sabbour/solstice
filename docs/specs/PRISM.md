@@ -40,6 +40,8 @@ Solstice starts from the current format 2.0.11 preset or `init MPE` if no preset
 
 The search first tries several starting combinations. Then it improves the best combinations by changing their controls together. After each round, the real **SYNTH**, **ROUTING**, and **EFFECTS** controls show the best completed candidate. The preset name shows `*` while PRISM changes the preset. When you edit a control during the match, a pin icon shows that PRISM keeps your value. Its help reads “You set this. PRISM keeps it.”
 
+The first bounded match compares active **Filter 1 Cutoff** with one active source **Level**. It skips an inactive field and shares one fixed render budget across the remaining trials. It keeps the one changed field with the best strict score improvement. The match, panel, and **Save As** use that exact field and value.
+
 The bottom of the panel shows the overall match score from 0 to 100. A higher score means a closer match to the full reference audio. Once the match reaches 90, PRISM favors fewer and smaller changes as long as the score stays in that range.
 
 While you play a candidate in A/B or audition, Solstice pauses live preview so it does not play over the candidate. The panel explains the pause. Live preview resumes when candidate playback stops.

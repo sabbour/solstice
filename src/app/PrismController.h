@@ -89,13 +89,15 @@ using PrismCandidateSaver = std::function<void(CandidateSaveAs)>;
  *
  * When the selected stem has notes, the controller starts one bounded match
  * of runPrismFieldMatch on a heavy worker. The match reads the stem and a
- * snapshot of the editor preset. It does not change the editor preset, the
- * stem, or the source. The panel shows the scores and the changed control of
- * the best candidate. An edit of the editor preset during the match, or while
- * the panel shows its result, makes the result stale, so the panel drops it.
- * The timer keeps running while a result shows, to check the preset
- * generation. If the compiled preset cannot use the field, the match renders
- * nothing and the panel asks for a preset that uses it.
+ * snapshot of the editor preset. It searches active Filter 1 Cutoff and one
+ * active Source Level, and it shares one candidate render budget. It does not
+ * change the editor preset, the stem, or the source. The panel shows the
+ * scores and the exact changed control of the best strict improvement. An edit
+ * of the editor preset during the match, or while the panel shows its result,
+ * makes the result stale, so the panel drops it. The timer keeps running while
+ * a result shows, to check the preset generation. If the compiled preset cannot
+ * use either field, the match renders nothing and the panel shows the inactive
+ * result.
  *
  * Save As in MATCH sends the candidate of an Improved result to the saver.
  * The controller checks that the editor preset generation and the selected

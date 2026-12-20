@@ -627,7 +627,7 @@ void PrismController::startMatch()
             return outcome;
         },
         PrismJobClass::Heavy);
-    begin(JobKind::Match, "Matching " + juce::String(prismMatchFieldId),
+    begin(JobKind::Match, "Matching active controls",
           "Solstice plays the notes offline. The editor preset does not change.");
 }
 
@@ -636,7 +636,7 @@ void PrismController::startMatch()
 void PrismController::showMatch(const PrismStartingPreset& start)
 {
     auto& match = model_.match;
-    const auto* spec = ui::findControl(prismMatchFieldId);
+    const auto* spec = ui::findControl(match_.fieldId);
     if (spec == nullptr || start.document == nullptr)
         return;
     match.state = match_.status == PrismFieldMatchStatus::Improved        ? ui::PrismMatchState::Improved
