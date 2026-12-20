@@ -7,8 +7,10 @@
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_audio_formats/juce_audio_formats.h>
+#include <juce_dsp/juce_dsp.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <iomanip>
@@ -21,6 +23,8 @@ namespace solstice::app {
 namespace {
 
 constexpr int kEnvelopeFrames = 512;
+constexpr std::array<int, 3> kSpectrumOrders {9, 10, 11};
+constexpr std::size_t kSpectralWindowsPerResolution = 4;
 constexpr double kMatchSampleRate = 48000.0;
 constexpr int kRenderBlockFrames = 512;
 // MIDI channel 2 is the first MPE member channel, so each note plays like a
@@ -55,6 +59,81 @@ PrismMatchStepResult failed(
     const PrismMatchStepStatus status, std::string error = {})
 {
     return {status, std::move(error), 0.0, {}, {}, {}};
+}
+
+double spectralLoss(
+    const PrismRenderAudio& reference,
+    const PrismRenderAudio& candidate)
+{
+    double resolutionLoss = 0.0;
+    for (const auto order : kSpectrumOrders) {
+        const int size = 1 << order;
+        const juce::dsp::FFT fft(order);
+        std::array<std::vector<float>, 2> buffers;
+        buffers[0].resize(static_cast<std::size_t>(size * 2));
+        buffers[1].resize(static_cast<std::size_t>(size * 2));
+        double windowLoss = 0.0;
+        std::size_t windows = 0;
+        const auto available = (reference.frames
+                                + static_cast<std::size_t>(size) - 1)
+            / static_cast<std::size_t>(size);
+        const auto measured =
+            std::min(available, kSpectralWindowsPerResolution);
+        for (std::size_t windowIndex = 0; windowIndex < measured;
+             ++windowIndex) {
+            const auto sampledIndex = measured == 1
+                ? 0
+                : windowIndex * (available - 1) / (measured - 1);
+            const auto start =
+                sampledIndex * static_cast<std::size_t>(size);
+            for (std::size_t channel = 0;
+                 channel < reference.channels;
+                 ++channel) {
+                for (int index = 0; index < size; ++index) {
+                    const auto frame = start + static_cast<std::size_t>(index);
+                    const auto offset = frame * reference.channels + channel;
+                    const auto hann = 0.5
+                        - 0.5 * std::cos(
+                            juce::MathConstants<double>::twoPi * index
+                            / static_cast<double>(size - 1));
+                    buffers[0][static_cast<std::size_t>(index)] =
+                        frame < reference.frames
+                            ? reference.samples[offset]
+                                * static_cast<float>(hann)
+                            : 0.0F;
+                    buffers[1][static_cast<std::size_t>(index)] =
+                        frame < candidate.frames
+                            ? candidate.samples[offset]
+                                * static_cast<float>(hann)
+                            : 0.0F;
+                }
+                fft.performFrequencyOnlyForwardTransform(
+                    buffers[0].data(), true);
+                fft.performFrequencyOnlyForwardTransform(
+                    buffers[1].data(), true);
+
+                double difference = 0.0;
+                double referencePower = 0.0;
+                double candidatePower = 0.0;
+                for (int bin = 0; bin <= size / 2; ++bin) {
+                    const auto expected = static_cast<double>(
+                        buffers[0][static_cast<std::size_t>(bin)]);
+                    const auto actual = static_cast<double>(
+                        buffers[1][static_cast<std::size_t>(bin)]);
+                    const auto delta = expected - actual;
+                    difference += delta * delta;
+                    referencePower += expected * expected;
+                    candidatePower += actual * actual;
+                }
+                const auto power = std::max(
+                    {referencePower, candidatePower, 1.0e-20});
+                windowLoss += std::sqrt(difference / power);
+                ++windows;
+            }
+        }
+        resolutionLoss += windows == 0 ? 0.0 : windowLoss / windows;
+    }
+    return resolutionLoss / kSpectrumOrders.size();
 }
 
 std::size_t renderFrames(const PrismMatchStepRequest& request)
@@ -151,21 +230,7 @@ PrismAudioScore scorePrismAudio(
         return invalidScore();
     }
 
-    double difference = 0.0;
-    double referencePower = 0.0;
-    for (std::size_t index = 0; index < reference.samples.size(); ++index) {
-        const auto expected =
-            static_cast<double>(reference.samples[index]);
-        const auto delta =
-            expected - static_cast<double>(candidate.samples[index]);
-        referencePower += expected * expected;
-        difference += delta * delta;
-    }
-    const auto sampleLoss = std::sqrt(
-        difference / std::max(referencePower, 1.0e-12));
-
     double envelopeDifference = 0.0;
-    double envelopeReference = 0.0;
     std::size_t windows = 0;
     for (std::size_t start = 0; start < reference.frames; start += kEnvelopeFrames) {
         const auto count = std::min(
@@ -188,16 +253,15 @@ PrismAudioScore scorePrismAudio(
         const auto divisor = static_cast<double>(count * reference.channels);
         const auto expectedRms = std::sqrt(expected / divisor);
         const auto actualRms = std::sqrt(actual / divisor);
-        envelopeReference += expectedRms * expectedRms;
-        const auto delta = expectedRms - actualRms;
-        envelopeDifference += delta * delta;
+        envelopeDifference += std::abs(expectedRms - actualRms)
+            / std::max({expectedRms, actualRms, 1.0e-8});
         ++windows;
     }
     const auto envelopeLoss = windows == 0
         ? 0.0
-        : std::sqrt(envelopeDifference
-                    / std::max(envelopeReference, 1.0e-12));
-    const auto loss = 0.75 * sampleLoss + 0.25 * envelopeLoss;
+        : envelopeDifference / static_cast<double>(windows);
+    const auto loss = 0.75 * spectralLoss(reference, candidate)
+        + 0.25 * envelopeLoss;
     if (! std::isfinite(loss) || loss < 0.0) {
         return invalidScore();
     }

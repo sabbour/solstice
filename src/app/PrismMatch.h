@@ -39,9 +39,10 @@ struct PrismAudioScore {
 };
 
 /**
- * Compares complete offline renders with normalized sample and 512-frame RMS
- * envelope error. Any thread can call. Invalid metadata or non-finite audio
- * returns an invalid score.
+ * Compares complete offline renders at up to four proportional positions with
+ * 512, 1024, and 2048-frame spectral magnitude error. It adds bounded
+ * 512-frame RMS envelope error. Any thread can call. Invalid metadata or
+ * non-finite audio returns an invalid score.
  */
 [[nodiscard]] PrismAudioScore scorePrismAudio(
     const PrismRenderAudio& reference,
