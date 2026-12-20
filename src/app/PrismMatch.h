@@ -162,7 +162,8 @@ struct PrismFieldMatchRequest {
     std::shared_ptr<const preset::PresetDocument> document;
     PrismRenderAudio reference;
     std::vector<PrismNote> notes;
-    std::string fieldId = prismMatchFieldId;
+    /** Empty starts the active-field search. A non-empty ID is validated strictly. */
+    std::string fieldId;
 };
 
 /**

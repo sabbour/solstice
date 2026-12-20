@@ -459,14 +459,17 @@ PrismFieldMatchResult runPrismFieldMatch(
     if (! current || ! current()) {
         return fail(PrismFieldMatchStatus::Stale);
     }
-    if (! request.document || ! renderer || request.fieldId.empty()
+    if (! request.document || ! renderer
         || ! request.reference.ok()
         || request.reference.sampleRate != kMatchSampleRate
         || request.reference.frames > prismMaximumMatchFrames) {
         return fail(PrismFieldMatchStatus::InvalidInput,
                     "The PRISM match inputs are invalid.");
     }
-    result.fieldId = request.fieldId;
+    const auto combinedSearch = request.fieldId.empty();
+    result.fieldId = combinedSearch
+        ? prismMatchFieldId
+        : request.fieldId;
 
     const auto& parameters = request.document->parameters();
     struct FieldSearch {
@@ -506,53 +509,75 @@ PrismFieldMatchResult runPrismFieldMatch(
         return true;
     };
     FieldSearch requestedSearch;
-    const auto* requestedSpec = ui::findControl(request.fieldId);
-    if (requestedSpec == nullptr || ! requestedSpec->rangeKnown
-        || requestedSpec->maximum <= requestedSpec->minimum) {
-        return fail(PrismFieldMatchStatus::InvalidInput,
-                    "The PRISM match inputs are invalid.");
-    }
-    if (! validField(request.fieldId, false, requestedSearch)) {
-        const auto stored = std::find_if(
-            parameters.begin(), parameters.end(),
-            [&](const auto& parameter) {
-                return parameter.id == request.fieldId;
-            });
-        return fail(
-            PrismFieldMatchStatus::InvalidInput,
-            stored == parameters.end()
-                ? "This preset does not store " + request.fieldId + "."
-                : "This preset has no number for " + request.fieldId + ".");
-    }
-    result.startValue = requestedSearch.start;
-    result.value = requestedSearch.start;
-
     std::vector<std::string> fieldIds;
-    bool requestedFilterActive = true;
-    for (std::size_t filter = 0; filter < 2; ++filter) {
-        const auto prefix = "Filter " + std::to_string(filter + 1) + " ";
-        if (request.fieldId.compare(0, prefix.size(), prefix) == 0) {
-            requestedFilterActive =
-                synth::runtimeFilterEnabled(*request.document, filter);
-            break;
+    if (combinedSearch) {
+        if (synth::runtimeFilterEnabled(*request.document, 0)) {
+            fieldIds.push_back(prismMatchFieldId);
         }
-    }
-    if (requestedFilterActive) {
-        fieldIds.push_back(request.fieldId);
-    }
-    if (request.fieldId == prismMatchFieldId) {
         const auto sourceField = activeSourceLevelField(*request.document);
         if (! sourceField.empty()) {
             fieldIds.push_back(sourceField);
+        }
+    } else {
+        const auto* requestedSpec = ui::findControl(request.fieldId);
+        if (requestedSpec == nullptr || ! requestedSpec->rangeKnown
+            || requestedSpec->maximum <= requestedSpec->minimum) {
+            return fail(PrismFieldMatchStatus::InvalidInput,
+                        "The PRISM match inputs are invalid.");
+        }
+        if (! validField(request.fieldId, false, requestedSearch)) {
+            const auto stored = std::find_if(
+                parameters.begin(), parameters.end(),
+                [&](const auto& parameter) {
+                    return parameter.id == request.fieldId;
+                });
+            return fail(
+                PrismFieldMatchStatus::InvalidInput,
+                stored == parameters.end()
+                    ? "This preset does not store " + request.fieldId + "."
+                    : "This preset has no number for "
+                        + request.fieldId + ".");
+        }
+        result.startValue = requestedSearch.start;
+        result.value = requestedSearch.start;
+        bool active = true;
+        for (std::size_t filter = 0; filter < 2; ++filter) {
+            const auto prefix =
+                "Filter " + std::to_string(filter + 1) + " ";
+            if (request.fieldId.compare(0, prefix.size(), prefix) == 0) {
+                active =
+                    synth::runtimeFilterEnabled(*request.document, filter);
+                break;
+            }
+        }
+        if (request.fieldId.compare(0, 7, "Source ") == 0
+            && activeSourceLevelField(*request.document)
+                != request.fieldId) {
+            active = false;
+        }
+        if (active) {
+            fieldIds.push_back(request.fieldId);
         }
     }
 
     std::vector<FieldSearch> searches;
     for (const auto& fieldId : fieldIds) {
         FieldSearch search;
-        if (fieldId == request.fieldId) {
+        if (! combinedSearch && fieldId == request.fieldId) {
             search = requestedSearch;
         } else if (! validField(fieldId, true, search)) {
+            if (combinedSearch && fieldId == prismMatchFieldId) {
+                const auto stored = std::find_if(
+                    parameters.begin(), parameters.end(),
+                    [&](const auto& parameter) {
+                        return parameter.id == fieldId;
+                    });
+                return fail(
+                    PrismFieldMatchStatus::InvalidInput,
+                    stored == parameters.end()
+                        ? "This preset does not store " + fieldId + "."
+                        : "This preset has no number for " + fieldId + ".");
+            }
             continue;
         }
         searches.push_back(std::move(search));
