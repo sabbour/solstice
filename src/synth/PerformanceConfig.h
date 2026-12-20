@@ -14,6 +14,8 @@ enum class PerformanceScale { Major, Minor };
 enum class ChordShape { Off, Fifth, Triad, Sus4, Sixth, Seventh, Ninth, Eleventh };
 enum class ArpFeel { Straight, Dotted, Triplet };
 enum class ArpOrder { AsPlayed, Up, Down, UpDown, DownUp, UpUpDown, DownDownUp, Random };
+/** Where a new pattern takes its first step. The IDs are stored in plug-in state. */
+enum class ArpStart { KeyPress, DawGrid };
 
 /** Stable native pad assignments in row order. Any thread can copy them without failure. */
 enum class PerformanceEffect { None, LowPass, Variverb, Fragments, Emulsion };
@@ -113,10 +115,21 @@ struct PerformanceConfig
     bool hold = false;
     bool sync = true;
     int freeBeatMs = 500;
+    ArpStart arpStart = ArpStart::KeyPress;
     bool audioEffects = false;
     std::array<PerformancePad, 4> pads {{
         {PerformanceEffect::LowPass}, {PerformanceEffect::Variverb},
         {PerformanceEffect::Fragments}, {PerformanceEffect::Emulsion}}};
+};
+
+/**
+ * The host transport at the first frame of one processor block. The caller owns it. Any thread can copy it without
+ * failure. ppq counts quarter-note beats from the start of the DAW timeline. The default is a stopped transport.
+ */
+struct PerformanceTransport
+{
+    bool playing = false;
+    double ppq = 0.0;
 };
 
 /** Audio thread. Invalid settings return false. The value is not changed. */

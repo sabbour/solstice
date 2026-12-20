@@ -286,7 +286,9 @@ TEST_CASE("plugin Quarter tones applies to new strikes and keeps held offsets")
 
     // An older project has no switch byte and restores it off.
     auto legacy = solstice::plugin::encodePluginState (decoded.state);
-    legacy.resize (legacy.size() - 3);
+    // Versions 3 to 5 store a 91-byte performance record without Arp start.
+    legacy.resize (legacy.size() - 4);
+    legacy[legacy.size() - 93] = 91;
     legacy[4] = 3;
     restored.setStateInformation (legacy.data(), static_cast<int> (legacy.size()));
     CHECK_FALSE(restored.quarterTones());
@@ -648,7 +650,7 @@ TEST_CASE("plugin preserves an unsupported state frame")
     processor.getStateInformation (state);
     REQUIRE(state.getSize() > 8);
     auto* bytes = static_cast<std::uint8_t*> (state.getData());
-    bytes[4] = 6;
+    bytes[4] = static_cast<std::uint8_t> (solstice::plugin::stateFormatVersion + 1);
     bytes[5] = 0;
     bytes[6] = 0;
     bytes[7] = 0;
@@ -1093,7 +1095,7 @@ TEST_CASE("plugin unsupported state discards a ready candidate")
 
     const auto unsupported = solstice::plugin::encodePluginState (state.state);
     auto changedVersion = unsupported;
-    changedVersion[4] = 5;
+    changedVersion[4] = static_cast<std::uint8_t> (solstice::plugin::stateFormatVersion + 1);
     processor.setStateInformation (
         changedVersion.data(), static_cast<int> (changedVersion.size()));
     CHECK(
@@ -1303,4 +1305,75 @@ TEST_CASE("plugin publishes the routed destination values of the adopted preset 
     waitForCandidate (processor);
     CHECK_FALSE(processor.editorState().error.empty());
     CHECK(play (true).stamp != processor.liveDestinationStamp());
+}
+
+namespace
+{
+// A running DAW transport at 120 BPM and 48 kHz. Beat 0 is frame 0.
+struct GridPlayHead final : juce::AudioPlayHead
+{
+    std::int64_t frame = 0;
+    bool playing = true;
+
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo info;
+        info.setBpm (120.0);
+        info.setIsPlaying (playing);
+        info.setTimeInSamples (frame);
+        info.setPpqPosition (static_cast<double> (frame) / 24000.0);
+        return info;
+    }
+};
+
+// Plays one held key at keyFrame in host blocks of blockSize frames and returns the first audible frame.
+int firstSound (const solstice::synth::ArpStart start, const int keyFrame, const int blockSize, const bool playing = true)
+{
+    Processor processor;
+    processor.prepareToPlay (48000.0, blockSize);
+    auto config = processor.performanceConfig();
+    config.arpeggiator = true;
+    config.arpStart = start;
+    config.layers[0] = {24, 0, 8, solstice::synth::ArpFeel::Straight, -1, 1, solstice::synth::ArpOrder::Up, 50};
+    REQUIRE(processor.setPerformanceConfig (config));
+    GridPlayHead playHead;
+    playHead.playing = playing;
+    processor.setPlayHead (&playHead);
+    int first = -1;
+    for (int position = 0; position < 30000 && first < 0; position += blockSize)
+    {
+        juce::AudioBuffer<float> block (2, blockSize);
+        juce::MidiBuffer midi;
+        if (keyFrame >= position && keyFrame < position + blockSize)
+            midi.addEvent (juce::MidiMessage::noteOn (2, 60, 100.0F), keyFrame - position);
+        playHead.frame = position;
+        processor.processBlock (block, midi);
+        for (int frame = 0; frame < blockSize && first < 0; ++frame)
+            if (block.getSample (0, frame) != 0.0F || block.getSample (1, frame) != 0.0F)
+                first = position + frame;
+    }
+    processor.setPlayHead (nullptr);
+    return first;
+}
+} // namespace
+
+TEST_CASE("plugin DAW grid uses the host beat of each 512-frame chunk")
+{
+    using solstice::synth::ArpStart;
+    for (const int blockSize : {700, 1024})
+    {
+        CAPTURE(blockSize);
+        const auto onLine = firstSound (ArpStart::DawGrid, 12000, blockSize);
+        CHECK(onLine >= 12000);
+        CHECK(onLine < 12016);
+        const auto next = firstSound (ArpStart::DawGrid, 12001, blockSize);
+        CHECK(next >= 24000);
+        CHECK(next < 24016);
+        const auto keyPress = firstSound (ArpStart::KeyPress, 12001, blockSize);
+        CHECK(keyPress >= 12001);
+        CHECK(keyPress < 12017);
+        const auto stopped = firstSound (ArpStart::DawGrid, 12001, blockSize, false);
+        CHECK(stopped >= 12001);
+        CHECK(stopped < 12017);
+    }
 }

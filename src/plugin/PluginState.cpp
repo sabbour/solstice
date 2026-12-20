@@ -15,7 +15,9 @@ constexpr std::array<std::uint8_t, 4> magic {'S', 'L', 'V', '3'};
 constexpr std::size_t fixedHeaderSize = 52;
 constexpr std::size_t documentHeaderSize = 12;
 constexpr std::size_t digestSize = 64;
-constexpr std::size_t performanceSize = 91;
+// Version 6 adds Arp start to the end of the 91-byte record of versions 3 to 5.
+constexpr std::size_t legacyPerformanceSize = 91;
+constexpr std::size_t performanceSize = 92;
 constexpr std::uint64_t maximumPresetBytes = 64ULL * 1024ULL * 1024ULL;
 constexpr std::uint32_t maximumPathBytes = 32U * 1024U;
 
@@ -122,9 +124,10 @@ void appendPerformance (std::vector<std::uint8_t>& bytes, const synth::Performan
         appendFloat (bytes, pad.y);
         bytes.push_back (pad.hold);
     }
+    bytes.push_back (static_cast<std::uint8_t> (config.arpStart));
 }
 
-bool readPerformance (const std::uint8_t* bytes, synth::PerformanceConfig& config)
+bool readPerformance (const std::uint8_t* bytes, const std::size_t size, synth::PerformanceConfig& config)
 {
     const auto flag = [&] (const auto value) { return value == 0 || value == 1; };
     auto& chords = config.chords;
@@ -156,6 +159,12 @@ bool readPerformance (const std::uint8_t* bytes, synth::PerformanceConfig& confi
         pad.x = readFloat (p + 1); pad.y = readFloat (p + 5); pad.hold = p[9];
         if (! flag (p[9]))
             return false;
+    }
+    if (size == performanceSize)
+    {
+        if (! flag (bytes[91]))
+            return false;
+        config.arpStart = static_cast<synth::ArpStart> (bytes[91]);
     }
     return flag (bytes[0]) && flag (bytes[15]) && flag (bytes[16]) && flag (bytes[19])
         && flag (bytes[46]) && flag (bytes[47]) && flag (bytes[50])
@@ -354,14 +363,15 @@ PluginStateDecode decodePluginState (
     if (version >= 3)
     {
         // Version 4 stores Quarter tones. Version 5 stores explicit tuning fields.
-        const std::size_t tailSize = 2 + performanceSize
+        const auto recordSize = version >= 6 ? performanceSize : legacyPerformanceSize;
+        const std::size_t tailSize = 2 + recordSize
             + (version >= 5 ? 3 : version == 4 ? 1 : 0);
-        if (size - documentEnd != tailSize || readUint16 (bytes + documentEnd) != performanceSize
-            || ! readPerformance (bytes + documentEnd + 2, state.performanceConfig))
+        if (size - documentEnd != tailSize || readUint16 (bytes + documentEnd) != recordSize
+            || ! readPerformance (bytes + documentEnd + 2, recordSize, state.performanceConfig))
             return corrupt ("The Solstice performance settings are not valid.");
         if (version == 4)
         {
-            const auto quarterTones = bytes[documentEnd + 2 + performanceSize];
+            const auto quarterTones = bytes[documentEnd + 2 + recordSize];
             if (quarterTones > 1)
                 return corrupt ("The Solstice Quarter tones setting is not valid.");
             state.quarterTones = quarterTones == 1;
@@ -369,9 +379,9 @@ PluginStateDecode decodePluginState (
                 ? synth::TuningMode::QuarterToneKeys
                 : synth::TuningMode::Standard;
         }
-        else if (version == 5)
+        else if (version >= 5)
         {
-            const auto* const tuning = bytes + documentEnd + 2 + performanceSize;
+            const auto* const tuning = bytes + documentEnd + 2 + recordSize;
             if (tuning[0] > static_cast<std::uint8_t> (synth::TuningMode::Maqam)
                 || tuning[1] > static_cast<std::uint8_t> (synth::MaqamProfile::BayatiNahawand)
                 || tuning[2] >= 12)

@@ -110,7 +110,8 @@ bool validPerformanceConfig (const PerformanceConfig& config) noexcept
         && chords.scale != PerformanceScale::Minor) || chords.strum < -100 || chords.strum > 100
         || chords.subdivision < 0 || chords.subdivision >= static_cast<int> (performanceDivisions.size())
         || config.patternId < 0 || config.patternId > 255
-        || config.swing < 0 || config.swing > 100 || config.freeBeatMs < 50 || config.freeBeatMs > 2000)
+        || config.swing < 0 || config.swing > 100 || config.freeBeatMs < 50 || config.freeBeatMs > 2000
+        || (config.arpStart != ArpStart::KeyPress && config.arpStart != ArpStart::DawGrid))
         return false;
     for (const auto shape : chords.shapes)
         if (shape < ChordShape::Off || shape > ChordShape::Eleventh)
@@ -158,7 +159,7 @@ bool samePerformanceConfig (const PerformanceConfig& a, const PerformanceConfig&
     if (x.enabled != y.enabled || x.root != y.root || x.scale != y.scale || x.shapes != y.shapes
         || x.bass != y.bass || x.invert != y.invert || x.strum != y.strum
         || x.subdivision != y.subdivision || a.arpeggiator != b.arpeggiator || a.patternId != b.patternId || a.swing != b.swing
-        || a.hold != b.hold || a.sync != b.sync || a.freeBeatMs != b.freeBeatMs
+        || a.hold != b.hold || a.sync != b.sync || a.freeBeatMs != b.freeBeatMs || a.arpStart != b.arpStart
         || a.audioEffects != b.audioEffects)
         return false;
     for (std::size_t i = 0; i < a.pads.size(); ++i)
@@ -225,12 +226,43 @@ void MidiTransformer::adoptFrom (const MidiTransformer& previous) noexcept
 void MidiTransformer::beginBlock (double sampleRate, double newTempo, const PerformanceConfig& value,
                                   std::uint64_t frameNumber) noexcept
 {
-    beginBlockImpl (sampleRate, newTempo, value, frameNumber, {+[] (void*, const MidiEvent&) {}, nullptr});
+    beginBlockImpl (sampleRate, newTempo, value, {}, frameNumber, {+[] (void*, const MidiEvent&) {}, nullptr});
+}
+
+bool MidiTransformer::gridStart() const noexcept
+{
+    return config.arpStart == ArpStart::DawGrid && config.sync && transport.playing && std::isfinite (transport.ppq);
+}
+
+void MidiTransformer::alignToGrid (Clock& clock) noexcept
+{
+    if (! gridStart())
+        return;
+    const auto division = performanceDivision (clock.settings);
+    const auto interval = static_cast<long double> (division.numerator) / division.denominator;
+    const auto perBeat = static_cast<long double> (rate) * 60.0L / tempo;
+    const auto beat = static_cast<long double> (transport.ppq)
+        + static_cast<long double> (now - blockStart) / perBeat;
+    clock.grid = true;
+    clock.gridBeat = std::ceil (beat / interval - 1.0e-9L) * interval;
+    placeOnGrid (clock);
+}
+
+void MidiTransformer::placeOnGrid (Clock& clock) noexcept
+{
+    // The host PPQ carries rounding, so a key on a line keeps that line.
+    const auto perBeat = static_cast<long double> (rate) * 60.0L / tempo;
+    const auto offset = std::ceil ((clock.gridBeat - static_cast<long double> (transport.ppq)) * perBeat - 1.0e-6L);
+    const auto planned = static_cast<std::int64_t> (blockStart) + static_cast<std::int64_t> (std::max (0.0L, offset));
+    clock.start = std::max (planned, static_cast<std::int64_t> (now));
+    clock.anchor = clock.start;
 }
 
 void MidiTransformer::beginBlockImpl (double sampleRate, double newTempo, const PerformanceConfig& value,
-                                      std::uint64_t frameNumber, Emit emit) noexcept
+                                      const PerformanceTransport& hostTransport, std::uint64_t frameNumber,
+                                      Emit emit) noexcept
 {
+    transport = hostTransport;
     const bool initialized = nextKey != 0 || now != 0 || blockStart != 0 || frameNumber != 0
         || active() || std::any_of (keys.begin(), keys.end(), [] (const Key& key) { return key.active; });
     if (sampleRate > 0.0 && sampleRate <= 384000.0 && std::isfinite (sampleRate))
@@ -318,6 +350,7 @@ void MidiTransformer::beginBlockImpl (double sampleRate, double newTempo, const 
             for (auto& clock : stream)
                 if (clock.running)
                 {
+                    const auto planned = clock.start;
                     const auto elapsed = std::max (0.0L, static_cast<long double> (static_cast<std::int64_t> (frameNumber) - clock.start));
                     const auto fraction = elapsed / clock.duration;
                     const auto oldTempo = tempo;
@@ -336,9 +369,34 @@ void MidiTransformer::beginBlockImpl (double sampleRate, double newTempo, const 
                     const auto division = performanceDivision (clock.settings);
                     const auto beat = config.sync ? 60.0L / targetTempo : static_cast<long double> (config.freeBeatMs) / 1000.0L;
                     clock.base = static_cast<long double> (rate) * beat * division.numerator / division.denominator;
+                    // A clock before its first strike keeps its planned start. The grid pass below moves it.
+                    if (! clock.started)
+                        clock.start = clock.anchor = planned;
                 }
     }
     tempo = targetTempo;
+    for (auto& stream : clocks)
+        for (auto& clock : stream)
+        {
+            if (! clock.running || clock.started || ! clock.grid)
+                continue;
+            if (! gridStart())
+            {
+                clock.grid = false;
+                clock.start = clock.anchor = static_cast<std::int64_t> (now);
+                continue;
+            }
+            if (clock.start <= static_cast<std::int64_t> (now))
+                continue;
+            const auto division = performanceDivision (clock.settings);
+            const auto interval = static_cast<long double> (division.numerator) / division.denominator;
+            const auto ppq = static_cast<long double> (transport.ppq);
+            const auto sample = tempo / (static_cast<long double> (rate) * 60.0L);
+            // A jump of the DAW position takes the next line after the new position.
+            if (ppq > clock.gridBeat + sample || clock.gridBeat - ppq > interval + 1.0e-9L)
+                clock.gridBeat = std::ceil (ppq / interval - 1.0e-9L) * interval;
+            placeOnGrid (clock);
+        }
 }
 
 void MidiTransformer::inputImpl (const MidiEvent& event, Emit emit) noexcept
@@ -754,6 +812,7 @@ void MidiTransformer::rebuild (Emit emit) noexcept
                         const auto beat = config.sync ? 60.0L / tempo : static_cast<long double> (config.freeBeatMs) / 1000.0L;
                         clock.base = static_cast<long double> (rate) * beat * division.numerator / division.denominator;
                         clock.random = 0x9E3779B9U ^ static_cast<std::uint32_t> ((key.stream + 1) * 97 + layer);
+                        alignToGrid (clock);
                     }
             }
         }
@@ -904,6 +963,7 @@ void MidiTransformer::keyEvent (const MidiEvent& event, Emit emit) noexcept
             const auto beat = config.sync ? 60.0L / tempo : static_cast<long double> (config.freeBeatMs) / 1000.0L;
             clock.base = static_cast<long double> (rate) * beat * division.numerator / division.denominator;
             clock.random = 0x9E3779B9U ^ static_cast<std::uint32_t> ((key.stream + 1) * 97 + layer);
+            alignToGrid (clock);
         }
 }
 
@@ -1194,7 +1254,10 @@ void MidiTransformer::frameImpl (std::uint64_t frameNumber, Emit emit) noexcept
             auto& clock = clocks[stream][layer];
             if (clock.running && ! clock.started)
             {
+                if (static_cast<std::int64_t> (now) < clock.start)
+                    continue;
                 clock.started = true;
+                clock.grid = false;
                 const auto& settings = config.layers[layer];
                 const auto pos = (24 - static_cast<std::uint64_t> (settings.offset)) % 24;
                 if (settings.hits > 0 && (pos * static_cast<std::uint64_t> (settings.hits)) % 24
@@ -1237,7 +1300,8 @@ void MidiTransformer::activity (PerformanceActivity& out) const noexcept
     {
         const Clock* newest = nullptr;
         for (const auto& stream : clocks)
-            if (stream[layer].running && (newest == nullptr || stream[layer].start > newest->start))
+            if (stream[layer].running && stream[layer].started
+                && (newest == nullptr || stream[layer].start > newest->start))
                 newest = &stream[layer];
         if (newest != nullptr && config.layers[layer].hits > 0)
             out.steps[layer] = static_cast<int> (newest->step % 24);

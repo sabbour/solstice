@@ -294,3 +294,32 @@ TEST_CASE("PERFORM keeps the full effect pad readout with Quarter tones on and t
         CHECK(panel.effectPad(row).getBounds() == off[static_cast<std::size_t>(row)]);
     CHECK(panel.piano().getBounds() == offPiano);
 }
+
+TEST_CASE("PERFORM Arp start chooses Key press or DAW grid and is off in Free")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    PerformancePanel panel;
+    panel.setBounds(0, 0, tokens::canvas::width, tokens::canvas::height - tokens::size::topBarHeight);
+    auto model = basicModel();
+    panel.setModel(model);
+    std::vector<PerformancePanelAction> actions;
+    panel.setActionCallback([&actions](const PerformancePanelAction& action) { actions.push_back(action); });
+
+    CHECK(panel.arpStart().model().label == "Arp start");
+    CHECK(panel.arpStart().model().value == 0.0);
+    CHECK(panel.arpStart().model().enabled);
+    CHECK(panel.arpStart().isVisible());
+    CHECK(panel.arpStart().keyPressed(key(juce::KeyPress::rightKey)));
+    REQUIRE(actions.size() == 1);
+    const auto* change = std::get_if<PerformanceSettingsChange>(&actions.front());
+    REQUIRE(change != nullptr);
+    CHECK(change->settings.gridStart);
+    CHECK(change->settings.sync);
+
+    model.settings.gridStart = true;
+    model.settings.sync = false;
+    panel.setModel(model);
+    CHECK(panel.arpStart().model().value == 1.0);
+    CHECK_FALSE(panel.arpStart().model().enabled);
+    CHECK(panel.arpStart().model().note.isNotEmpty());
+}

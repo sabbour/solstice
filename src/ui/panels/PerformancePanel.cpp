@@ -319,7 +319,7 @@ bool operator==(const PerformanceSettings& a, const PerformanceSettings& b) noex
     return a.chords == b.chords && a.root == b.root && a.scale == b.scale && a.shapes == b.shapes && a.bass == b.bass
         && a.invert == b.invert && a.strum == b.strum && a.subdivision == b.subdivision && a.arpeggiator == b.arpeggiator
         && a.patternId == b.patternId && a.layers == b.layers && a.swing == b.swing && a.hold == b.hold && a.sync == b.sync
-        && a.freeBeatMs == b.freeBeatMs && a.effects == b.effects && a.pads == b.pads;
+        && a.freeBeatMs == b.freeBeatMs && a.gridStart == b.gridStart && a.effects == b.effects && a.pads == b.pads;
 }
 
 const std::array<const char*, 19>& performanceScaleNames()
@@ -376,6 +376,7 @@ public:
     ComboBox scale;
     SegmentedSelector clock;
     Stepper beat;
+    SegmentedSelector arpStart;
 
     ModuleTile chords { moduleNames[0] };
     std::array<VerticalSlider, degreeCount> shapes;
@@ -503,7 +504,14 @@ PerformancePanel::PerformancePanel() : parts_(std::make_unique<Parts>())
         settings.freeBeatMs = juce::jlimit(50, 2000, juce::roundToInt(event.value));
         send(settings);
     });
-    for (auto* control : std::initializer_list<juce::Component*> { &p.root, &p.scale, &p.clock, &p.beat })
+    p.arpStart.setOptions({ "Key press", "DAW grid" });
+    p.arpStart.setEventCallback([this](const ControlEvent& event)
+    {
+        auto settings = model_.settings;
+        settings.gridStart = juce::roundToInt(event.value) == 1;
+        send(settings);
+    });
+    for (auto* control : std::initializer_list<juce::Component*> { &p.root, &p.scale, &p.clock, &p.beat, &p.arpStart })
         addAndMakeVisible(*control);
 
     // SMART CHORDS.
@@ -774,6 +782,7 @@ ComboBox& PerformancePanel::pattern() noexcept { return parts_->pattern; }
 Toggle& PerformancePanel::patternHold() noexcept { return parts_->hold; }
 IconButton& PerformancePanel::collapseButton() noexcept { return parts_->collapse; }
 SegmentedSelector& PerformancePanel::effectsView() noexcept { return parts_->effectsView; }
+SegmentedSelector& PerformancePanel::arpStart() noexcept { return parts_->arpStart; }
 XyPad& PerformancePanel::effectPad(int row) noexcept { return parts_->pads[static_cast<std::size_t>(juce::jlimit(0, 3, row))]; }
 XyPad& PerformancePanel::singlePad() noexcept { return parts_->singlePad; }
 XyPad& PerformancePanel::macroPad() noexcept { return parts_->macroPad; }
@@ -844,6 +853,11 @@ void PerformancePanel::update()
     if (s.sync)
         beat.note = "Sync follows the DAW tempo, or 120 BPM in the desktop app. Select Free to set the beat.";
     p.beat.setModel(beat);
+    auto arpStart = choiceModel("perform.arpStart", "Arp start", s.gridStart ? 1 : 0, 2);
+    arpStart.enabled = s.sync;
+    if (!s.sync)
+        arpStart.note = "Free starts the pattern on the key. Select Sync to start on the DAW grid.";
+    p.arpStart.setModel(arpStart);
 
     p.chords.setActive(s.chords);
     for (int degree = 0; degree < degreeCount; ++degree)
@@ -1089,6 +1103,8 @@ void PerformancePanel::resized()
     p.clock.setBounds(strip.removeFromLeft(tokens::size::controlColumn * 3 / 2));
     strip.removeFromLeft(tokens::space::md);
     p.beat.setBounds(strip.removeFromLeft(tokens::size::controlColumn * 3 / 2));
+    strip.removeFromLeft(tokens::space::md);
+    p.arpStart.setBounds(strip.removeFromLeft(tokens::size::controlColumn * 2));
 
     auto moduleHeight = headerHeight() + p.layerTabs.tabs[0].preferredHeight() + tokens::space::lg + tokens::size::xyPad * 3 / 2
                             + tokens::space::xl + tokens::space::md + p.feel.preferredHeight() + tokens::space::lg

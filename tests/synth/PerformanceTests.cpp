@@ -65,11 +65,45 @@ struct Harness
     std::uint64_t frame = 0;
     std::uint64_t block = 0;
     double tempo = 120.0;
+    // The DAW beat at frame 0. A playing transport reports ppqOrigin + frame * tempo / (60 * 48000).
+    bool playing = false;
+    double ppqOrigin = 0.0;
+    std::uint64_t entered = ~std::uint64_t {0};
 
     void begin (std::uint64_t at = 0)
     {
         block = at;
-        transformer.beginBlock (48000.0, tempo, config, at, [this] (const MidiEvent& event) { save (event); });
+        entered = at;
+        const PerformanceTransport transport {playing, ppqOrigin + static_cast<double> (at) * tempo / 2880000.0};
+        transformer.beginBlock (48000.0, tempo, config, transport, at, [this] (const MidiEvent& event) { save (event); });
+    }
+    // Runs whole host blocks of blockSize frames from frame 0, with a new block entry at each boundary.
+    void play (std::uint64_t until, std::uint64_t blockSize = 512)
+    {
+        while (frame < until)
+        {
+            if (frame % blockSize == 0 && entered != frame)
+                begin (frame);
+            transformer.frame (frame, [this] (const MidiEvent& event) { save (event); });
+            ++frame;
+        }
+    }
+    // Enters the block that holds at, if needed, and plays the key at its exact frame.
+    void key (const MidiEvent& event, std::uint64_t at, std::uint64_t blockSize = 512)
+    {
+        if (at % blockSize == 0 && entered != at)
+            begin (at);
+        auto value = event;
+        value.sampleOffset = static_cast<std::size_t> (at - block);
+        input (value);
+    }
+    std::vector<std::uint64_t> strikes() const
+    {
+        std::vector<std::uint64_t> result;
+        for (std::size_t i = 0; i < count; ++i)
+            if (output[i].event.type == MidiEvent::Type::NoteOn && output[i].event.velocity > 0)
+                result.push_back (output[i].frame);
+        return result;
     }
     void save (const MidiEvent& event)
     {
@@ -1486,4 +1520,128 @@ TEST_CASE("A local Arpeggiator keeps an ordinary key and its raised neighbor as 
             REQUIRE(strike != notes.end());
             CHECK(item.event.tuningCents == strike->event.tuningCents);
         }
+}
+
+namespace
+{
+// Layer 1 plays Rate 8 Straight on key 60 with DAW grid and a running transport at 120 BPM from beat 0.
+Harness gridHarness()
+{
+    Harness h;
+    h.config = chords (true);
+    h.config.chords.enabled = false;
+    h.config.arpStart = ArpStart::DawGrid;
+    h.playing = true;
+    return h;
+}
+} // namespace
+
+TEST_CASE("DAW grid starts on the current line or the next line and never before the key")
+{
+    for (const std::uint64_t blockSize : {512U, 700U, 1024U})
+    {
+        auto onLine = gridHarness();
+        onLine.play (12000, blockSize);
+        onLine.key (note (0, 60), 12000, blockSize);
+        onLine.play (40000, blockSize);
+        CHECK(onLine.strikes() == std::vector<std::uint64_t> {12000, 24000, 36000});
+
+        auto after = gridHarness();
+        after.play (12001, blockSize);
+        after.key (note (0, 60), 12001, blockSize);
+        after.play (40000, blockSize);
+        CHECK(after.strikes() == std::vector<std::uint64_t> {24000, 36000});
+        const auto notes = after.notes (0);
+        REQUIRE(notes.size() >= 2);
+        CHECK(notes[1].event.type == MidiEvent::Type::NoteOff);
+        CHECK(notes[1].frame == 30000);
+    }
+
+    // Each layer waits for a line of its own interval.
+    auto layers = gridHarness();
+    layers.config.layers[1] = layers.config.layers[0];
+    layers.config.layers[1].feel = ArpFeel::Triplet;
+    layers.play (12001);
+    layers.key (note (0, 60), 12001);
+    layers.play (25000);
+    const auto first = layers.notes (0);
+    const auto second = layers.notes (1);
+    REQUIRE_FALSE(first.empty());
+    REQUIRE_FALSE(second.empty());
+    CHECK(first[0].frame == 24000);
+    CHECK(second[0].frame == 16000);
+}
+
+TEST_CASE("DAW grid cancels a pending start on release and keeps it with Hold")
+{
+    auto released = gridHarness();
+    released.play (12001);
+    released.key (note (0, 60), 12001);
+    released.play (20000);
+    PerformanceActivity pending;
+    released.transformer.activity (pending);
+    CHECK(pending.steps[0] == -1);
+    released.key (off (0, 60), 20000);
+    released.play (60000);
+    CHECK(released.notes().empty());
+
+    auto held = gridHarness();
+    held.config.hold = true;
+    held.play (12001);
+    held.key (note (0, 60), 12001);
+    held.play (20000);
+    held.key (off (0, 60), 20000);
+    held.play (40000);
+    CHECK(held.strikes() == std::vector<std::uint64_t> {24000, 36000});
+}
+
+TEST_CASE("DAW grid plays as Key press with Free, a stopped transport or Key press")
+{
+    for (int variant = 0; variant < 3; ++variant)
+    {
+        auto h = gridHarness();
+        if (variant == 0)
+            h.config.arpStart = ArpStart::KeyPress;
+        else if (variant == 1)
+            h.config.sync = false;
+        else
+            h.playing = false;
+        h.play (12001);
+        h.key (note (0, 60), 12001);
+        h.play (40000);
+        const auto strikes = h.strikes();
+        REQUIRE_FALSE(strikes.empty());
+        CHECK(strikes[0] == 12001);
+        CHECK(strikes.size() == 3);
+    }
+}
+
+TEST_CASE("a pending DAW grid start follows tempo, transport stop and position jumps")
+{
+    auto stopped = gridHarness();
+    stopped.play (12001);
+    stopped.key (note (0, 60), 12001);
+    stopped.play (12288);
+    stopped.playing = false;
+    stopped.play (13000);
+    CHECK(stopped.strikes() == std::vector<std::uint64_t> {12288});
+
+    // The jump puts beat 10.1 at frame 12288. The next line is beat 10.5, 9,600 frames later.
+    auto jumped = gridHarness();
+    jumped.play (12001);
+    jumped.key (note (0, 60), 12001);
+    jumped.play (12288);
+    jumped.ppqOrigin = 10.1 - 12288.0 / 24000.0;
+    jumped.play (22000);
+    CHECK(jumped.strikes() == std::vector<std::uint64_t> {21888});
+
+    // At 60 BPM from frame 12288, beat 0.512 continues, and beat 1.0 falls 23,424 frames later.
+    auto slower = gridHarness();
+    slower.play (12001);
+    slower.key (note (0, 60), 12001);
+    slower.play (12288);
+    slower.tempo = 60.0;
+    slower.ppqOrigin = 0.512 - 12288.0 / 48000.0;
+    slower.play (36000);
+    CHECK(slower.strikes() == std::vector<std::uint64_t> {35712});
 }
