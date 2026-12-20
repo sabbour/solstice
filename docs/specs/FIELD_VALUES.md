@@ -127,8 +127,8 @@ The LFO table gives the fields repeated across the five LFO slots in the schema.
 | --- | --- | --- | --- | --- | --- |
 | `LFO N BPM Sync Enabled`, N = 1 to 5 | Toggle `0..1` | 1 | 0 | Off, On | — |
 | `LFO N Trigger`, N = 1 to 5 | Toggle `0..1` | 1 | 1 | Off, On | — |
-| `LFO 1 Frequency` | Float `0..1` | — | 0.09999999403953552 | `40 × v` Hz in free-running mode | [mpe-init-lfo-1](../../test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/) |
-| `LFO N Frequency`, N = 2 to 5 | Float `0..1` | — | 0.5 | `40 × v` Hz in free-running mode | — |
+| `LFO 1 Frequency` | Float `0..1` | — | 0.09999999403953552 | `40 × v` Hz when Sync is Off; a 17-step beat division when Sync is On | [mpe-init-lfo-1](../../test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/) |
+| `LFO N Frequency`, N = 2 to 5 | Float `0..1` | — | 0.5 | `40 × v` Hz when Sync is Off; a 17-step beat division when Sync is On | — |
 | `LFO N Fade`, N = 1 to 5 | Float `0..1` | — | 0 | `0.0001 + 4.9999 × v` s | — |
 | `LFO N Level`, N = 1 to 5 | Float `0..1` | — | 1 | Percent | — |
 | `LFO N Polarity`, N = 1 to 5 | Enum `0..1` | 1 | 0 | Unipolar, Bipolar | — |

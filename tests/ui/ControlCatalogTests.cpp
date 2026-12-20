@@ -441,7 +441,7 @@ TEST_CASE("integer display values do not print negative zero")
     CHECK(formatDisplayValue(*coarse, -0.001) == "0");
 }
 
-TEST_CASE("LFO frequency requires Sync off")
+TEST_CASE("LFO frequency stays editable with Sync on")
 {
     const auto parsed = solstice::preset::parse(
         readFile(std::filesystem::path(SOLSTICE_SOURCE_DIR)
@@ -459,8 +459,8 @@ TEST_CASE("LFO frequency requires Sync off")
     REQUIRE(synced.valid());
     CHECK(formatDisplayValue(
         *synced.document, *frequency, frequency->fixtureValue)
-        == frequency->fixtureText);
-    CHECK_FALSE(planControlRawValue(
+        == "4.00 Hz");
+    CHECK(planControlRawValue(
         *synced.document, *frequency, 0.5).valid());
 }
 

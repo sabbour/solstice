@@ -393,7 +393,7 @@ TEST_CASE("A field whose dependency does not hold shows its raw token in the dis
     REQUIRE(parsed.valid());
     const auto* frequency = findControl("LFO 1 Frequency");
     REQUIRE(frequency != nullptr);
-    REQUIRE_FALSE(frequency->dependencies.empty());
+    REQUIRE(frequency->dependencies.empty());
 
     Recorder recorder;
     SchemaControlGrid grid({ frequency }, recorder.callback());
@@ -405,22 +405,17 @@ TEST_CASE("A field whose dependency does not hold shows its raw token in the dis
     CHECK(controlModel(*control)->enabled);
     CHECK(controlModel(*control)->valueText == "4.00 Hz");
 
-    // Sync on: the frequency no longer applies, so the control is disabled and shows the stored token.
+    // Sync on keeps the same Frequency field editable.
     const auto sync = solstice::preset::planParamValue(*parsed.document, "LFO 1 BPM Sync Enabled", "1.0");
     REQUIRE(sync.valid());
     const auto synced = solstice::preset::apply(*parsed.document, sync.plan);
     REQUIRE(synced.valid());
     grid.setValues(documentControlValues(*synced.document), true);
     CHECK(control->isVisible());
-    CHECK_FALSE(controlModel(*control)->enabled);
-    // The editing child is disabled. The primitive keeps the focus for its help.
-    for (auto* child : control->getChildren())
-        CHECK_FALSE(child->isEnabled());
-    CHECK(control->getWantsKeyboardFocus());
-    CHECK(controlModel(*control)->exactText == text(frequency->fixtureText));
-    CHECK(controlModel(*control)->valueText == "0.1");
+    CHECK(controlModel(*control)->enabled);
+    CHECK(controlModel(*control)->valueText == "4.00 Hz");
     control->keyPressed(juce::KeyPress(juce::KeyPress::upKey));
-    CHECK(recorder.events.empty());
+    REQUIRE(recorder.events.size() == 1);
 }
 
 TEST_CASE("A rejected entry shows the invalid state with its error text")

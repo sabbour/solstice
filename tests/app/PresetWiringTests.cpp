@@ -1313,21 +1313,21 @@ TEST_CASE("a locked preset gives its lock reason and keeps the real dependency s
             [kind](const ui::HelpNotice& notice) { return notice.kind == kind; });
     };
 
-    // Sync on: the LFO frequency no longer applies. In the editable draft its help names the setting that turns it on.
+    // Sync on keeps LFO Frequency editable in the draft.
     REQUIRE(wiring.control({
         "LFO 1 BPM Sync Enabled",
         ui::ControlGesture::Commit,
         1.0
     }).changed);
-    const auto* blocked = ui::findControl("LFO 1 Frequency");
+    const auto* frequency = ui::findControl("LFO 1 Frequency");
     const auto* cutoff = ui::findControl("Filter 1 Cutoff");
-    REQUIRE(blocked != nullptr);
+    REQUIRE(frequency != nullptr);
     REQUIRE(cutoff != nullptr);
-    REQUIRE_FALSE(ui::fieldValue(editor.values, *blocked).dependenciesHold);
+    REQUIRE(ui::fieldValue(editor.values, *frequency).dependenciesHold);
     const auto draft = ui::makeControlModel(
-        *blocked, ui::fieldValue(editor.values, *blocked));
+        *frequency, ui::fieldValue(editor.values, *frequency));
     REQUIRE(draft.help.has_value());
-    CHECK(hasNotice(draft, ui::HelpNoticeKind::DisabledDependency));
+    CHECK_FALSE(hasNotice(draft, ui::HelpNoticeKind::DisabledDependency));
     CHECK(ui::makeControlModel(
         *cutoff, ui::fieldValue(editor.values, *cutoff)).enabled);
 
@@ -1357,7 +1357,7 @@ TEST_CASE("a locked preset gives its lock reason and keeps the real dependency s
     const auto checkLocked = [&](
         ui::HelpNoticeKind kind, const juce::String& nextAction)
     {
-        for (const auto* spec : { blocked, cutoff })
+        for (const auto* spec : { frequency, cutoff })
         {
             CAPTURE(spec->schemaId);
             const auto field = ui::fieldValue(editor.values, *spec);
@@ -1372,8 +1372,8 @@ TEST_CASE("a locked preset gives its lock reason and keeps the real dependency s
             CHECK(model.help->notices.front().nextAction == nextAction);
             CHECK_FALSE(hasNotice(model, ui::HelpNoticeKind::DisabledDependency));
         }
-        // The lock keeps the real dependency state of each field.
-        CHECK_FALSE(ui::fieldValue(editor.values, *blocked).dependenciesHold);
+        // The lock owns the disabled reason. Frequency has no Sync dependency.
+        CHECK(ui::fieldValue(editor.values, *frequency).dependenciesHold);
         CHECK(ui::fieldValue(editor.values, *cutoff).dependenciesHold);
     };
 

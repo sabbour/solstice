@@ -17,6 +17,7 @@
 #include "components/VerticalSlider.h"
 #include "components/XyPad.h"
 #include "panels/ControlFactory.h"
+#include "panels/PerformancePanel.h"
 #include "panels/SourceParts.h"
 #include "schema/ControlValue.h"
 #include "theme/SolsticeTheme.h"
@@ -605,6 +606,23 @@ juce::String envelopeDivision(double raw)
     return juce::String(labels[index]) + " beats";
 }
 
+bool lfoFrequencyField(juce::String id, juce::String& syncId)
+{
+    if (!id.startsWith("LFO ") || !id.endsWith(" Frequency"))
+        return false;
+    syncId = id.dropLastCharacters(
+        static_cast<int>(std::char_traits<char>::length(" Frequency")))
+        + " BPM Sync Enabled";
+    return true;
+}
+
+juce::String lfoDivision(double raw)
+{
+    const auto unit = std::isfinite(raw) ? juce::jlimit(0.0, 1.0, raw) : 0.0;
+    const auto index = juce::roundToInt(unit * static_cast<double>(performanceDivisionCount - 1));
+    return performanceDivisionText(index);
+}
+
 /**
  * Makes the schema controls of the workspace and owns them. Each control has
  * its schema ID as the component ID and sends its events to the callback.
@@ -669,6 +687,21 @@ public:
                         model.exactText = model.valueText;
                         model.unit.clear();
                         model.format = envelopeDivision;
+                    }
+                }
+            }
+            else if (lfoFrequencyField(specText(binding.spec->schemaId), syncId))
+            {
+                if (const auto* sync = catalogSpec(syncId))
+                {
+                    const auto value = fieldValue(values, *sync);
+                    if (value.present && value.raw >= 0.5 && fieldEditable(
+                            *binding.spec, fieldValue(values, *binding.spec)))
+                    {
+                        model.valueText = lfoDivision(model.value);
+                        model.exactText = model.valueText;
+                        model.unit.clear();
+                        model.format = lfoDivision;
                     }
                 }
             }
