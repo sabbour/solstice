@@ -548,7 +548,7 @@ TEST_CASE("INSTALL opens ROLI Setup while the install job is running")
     CHECK(recorder.events[0].action == InstallAction::OpenRoliSetup);
 }
 
-TEST_CASE("INSTALL shows the ROLI folder with the restore steps and opens it while installing")
+TEST_CASE("INSTALL shows the ROLI folder and opens it while installing")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     InstallTarget target;
@@ -565,12 +565,6 @@ TEST_CASE("INSTALL shows the ROLI folder with the restore steps and opens it whi
     CHECK(button.getButtonText() == "Open ROLI folder");
     CHECK(button.isEnabled());
     CHECK(target.getLocalBounds().contains(button.getBounds()));
-    bool steps = false;
-    for (auto* child : target.getChildren())
-        if (auto* line = dynamic_cast<TextLine*>(child))
-            steps = steps || (line->getText().contains("contents of the extracted backup")
-                              && line->getText().contains("Equator2 and Soundpacks"));
-    CHECK(steps);
 
     button.onClick();
     REQUIRE(recorder.events.size() == 1);

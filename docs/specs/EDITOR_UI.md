@@ -554,7 +554,7 @@ The **PACK DETAILS** and **INSTALL** groups use these controls:
 | INSTALL | `Open ROLI folder` | Button | Opens the ROLI folder in Public Documents in File Explorer. |
 | INSTALL | `ROLI Setup` | Button | Opens the optional ROLI file and folder setup page. |
 
-The page shows a package preview for the active pack and validation across the checked packs. Under **ROLI STUDIO PLAYER**, it shows the patch state of the Studio Player EXE and VST3 as read-only badges. Onboarding owns the patch. Under **ROLI FOLDER**, it shows the resolved ROLI folder in Public Documents and the steps to [restore a ROLI backup](SOUNDPACKS.md#restore-a-roli-backup). [Soundpack installation](SOUNDPACKS.md) defines how Solstice installs and restores packs.
+The page shows a package preview for the active pack and validation across the checked packs. Under **ROLI STUDIO PLAYER**, it shows the patch state of the Studio Player EXE and VST3 as read-only badges. Onboarding owns the patch. Under **ROLI FOLDER**, it shows the resolved [ROLI folder](SOUNDPACKS.md#open-the-roli-folder) in Public Documents. [Soundpack installation](SOUNDPACKS.md) defines how Solstice installs and restores packs.
 
 **Crop** opens the **Crop Cover Art** modal over `INSTALL`. The image well shows the full source image and a 13:20 portrait crop frame, the shape of the factory covers. Drag inside the frame to move it. The part outside the frame is dim.
 

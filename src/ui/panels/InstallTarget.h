@@ -23,8 +23,7 @@ namespace solstice::ui
  * active package plan and its errors, one progress row for each pack of the install job,
  * the Install Selected button with the reason text under it, and the
  * read-only ROLI Studio Player patch badges. The ROLI FOLDER group at the end
- * shows the resolved ROLI folder, the steps to restore a ROLI backup into it,
- * Open ROLI folder, and ROLI Setup.
+ * shows the resolved ROLI folder, Open ROLI folder, and ROLI Setup.
  * installReadiness gives the enabled state and the reason text. A row with a
  * result shows its detail, for example the path and the error that stopped a
  * recovery.
@@ -96,7 +95,6 @@ private:
     ActionButton install_ { "Install Selected", ActionButton::Variant::Primary };
     ActionButton roliSetup_ { "ROLI Setup", ActionButton::Variant::Secondary };
     TextLine roliPath_ { tokens::type::detail };
-    TextLine roliSteps_ { tokens::type::detail, juce::Justification::topLeft };
     ActionButton openRoliFolder_ { "Open ROLI folder", ActionButton::Variant::Secondary };
     juce::Rectangle<int> validationTitle_;
     juce::Rectangle<int> treeTitle_;
