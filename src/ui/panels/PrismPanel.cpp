@@ -382,6 +382,10 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
     }
     addChildComponent(notesCaption_);
     addChildComponent(noNotes_);
+    addChildComponent(matchScore_);
+    addChildComponent(matchChange_);
+    addChildComponent(matchCaption_);
+    matchCaption_.setMaximumLines(2);
     for (int index = 0; index < maximumRecentRows; ++index)
     {
         auto row = std::make_unique<ListRow>();
@@ -463,6 +467,7 @@ void PrismPanel::update()
     const auto stemSelected = std::any_of(model_.stems.begin(), model_.stems.end(),
                                           [this](const PrismStemRow& stem) { return stem.id == model_.selectedStem; });
     updateNotes(hasSource && stemSelected && model_.notesState != PrismNotesState::None);
+    updateMatch(hasSource && stemSelected && model_.match.state != PrismMatchState::None);
 
     for (std::size_t index = 0; index < recent_.size(); ++index)
     {
@@ -584,6 +589,46 @@ void PrismPanel::updateNotes(bool shown)
         line.setText(visible ? noteText(model_.notes[index]) : juce::String());
         line.setVisible(visible);
     }
+}
+
+void PrismPanel::updateMatch(bool shown)
+{
+    const auto stem = std::find_if(model_.stems.begin(), model_.stems.end(),
+                                   [this](const PrismStemRow& row) { return row.id == model_.selectedStem; });
+    const auto name = stem == model_.stems.end() ? juce::String() : stem->name;
+    const auto& match = model_.match;
+    const juce::String arrow { juce::CharPointer_UTF8("\xe2\x86\x92") };
+    const juce::String kept { "The editor preset did not change." };
+
+    juce::String score;
+    juce::String change;
+    juce::String caption;
+    if (shown && match.state == PrismMatchState::Improved)
+    {
+        score = "Score " + juce::String(match.beforeScore) + " " + arrow + " " + juce::String(match.afterScore);
+        change = match.control + " " + match.before + " " + arrow + " " + match.after;
+        caption = "This is a candidate. " + kept;
+    }
+    else if (shown && match.state == PrismMatchState::NoImprovement)
+    {
+        score = "Score " + juce::String(match.beforeScore);
+        change = "No better " + match.control + " found. It stays at " + match.before + ".";
+        caption = kept;
+    }
+    else if (shown && match.state == PrismMatchState::Stopped)
+    {
+        caption = "Matching stopped. Select " + name + " again to match.";
+    }
+    else if (shown && match.state == PrismMatchState::Stale)
+    {
+        caption = "The preset changed during the match. Select " + name + " again to match it.";
+    }
+    matchScore_.setText(score);
+    matchScore_.setVisible(score.isNotEmpty());
+    matchChange_.setText(change);
+    matchChange_.setVisible(change.isNotEmpty());
+    matchCaption_.setText(caption);
+    matchCaption_.setVisible(caption.isNotEmpty());
 }
 
 juce::Rectangle<int> PrismPanel::footerArea() const
@@ -734,6 +779,16 @@ void PrismPanel::resized()
             if (line->isVisible())
                 line->setBounds(area.removeFromTop(tokens::type::detail.lineHeight));
     }
+    matchTitle_ = {};
+    if (matchCaption_.isVisible())
+    {
+        matchTitle_ = takeSection(area);
+        if (matchScore_.isVisible())
+            matchScore_.setBounds(area.removeFromTop(tokens::type::itemTitle.lineHeight));
+        if (matchChange_.isVisible())
+            matchChange_.setBounds(area.removeFromTop(tokens::type::detail.lineHeight));
+        matchCaption_.setBounds(area.removeFromTop(tokens::type::caption.lineHeight * 2));
+    }
     recentTitle_ = takeSection(area);
     const auto limit = footerArea().getY() - tokens::space::md;
     for (std::size_t index = 0; index < recent_.size(); ++index)
@@ -826,6 +881,8 @@ void PrismPanel::paint(juce::Graphics& graphics)
 
     if (!notesTitle_.isEmpty())
         drawText(graphics, "NOTES", notesTitle_, tokens::type::sectionTitle);
+    if (!matchTitle_.isEmpty())
+        drawText(graphics, "MATCH", matchTitle_, tokens::type::sectionTitle);
 
     drawText(graphics, "RECENT SOURCES", recentTitle_, tokens::type::sectionTitle);
     flow = flow.withTop(recentTitle_.getBottom() + tokens::space::sm);

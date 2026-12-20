@@ -3,6 +3,7 @@
 #include "PrismCache.h"
 #include "PrismJobRunner.h"
 #include "PrismLocalImport.h"
+#include "PrismMatch.h"
 #include "PrismNoteAnalysis.h"
 #include "PrismSeparation.h"
 #include "PrismYouTubeSearch.h"
@@ -13,6 +14,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -43,8 +45,26 @@ using PrismNoteAnalyzer = std::function<PrismNoteAnalysisResult(
     const std::function<bool()>& cancelled)>;
 
 /**
+ * One snapshot of the editor preset. generation changes with each edit and
+ * each new document, so a match can find out that its starting preset is old.
+ * The snapshot shares the document and never changes it.
+ */
+struct PrismStartingPreset
+{
+    std::shared_ptr<const preset::PresetDocument> document;
+    std::uint64_t generation = 0;
+};
+
+/**
+ * Returns the current editor preset. The controller calls it on the message
+ * thread when a match starts and while it runs. The app gives the preset
+ * session. An empty function, or a null document, starts no match.
+ */
+using PrismPresetSource = std::function<PrismStartingPreset()>;
+
+/**
  * Connects the PRISM panel to the local WAV importer, the YouTube source,
- * stem separation, and note analysis.
+ * stem separation, note analysis, and the bounded match.
  *
  * The app owns the controller. The shell must outlive it. Construct, call,
  * and destroy it on the JUCE message thread. The controller sets the PRISM
@@ -57,6 +77,13 @@ using PrismNoteAnalyzer = std::function<PrismNoteAnalysisResult(
  * applies the results of that job. Errors show in the panel.
  * Destruction hides the panel, cancels pending work, and waits for the active
  * worker. A separation stops its inference call when it is cancelled.
+ *
+ * When the selected stem has notes, the controller starts one bounded match
+ * of runPrismFieldMatch on a heavy worker. The match reads the stem and a
+ * snapshot of the editor preset. It does not change the editor preset, the
+ * stem, or the source. The panel shows the scores and the changed control of
+ * the best candidate. An edit of the editor preset during the match makes the
+ * result stale, so the panel shows no candidate for it.
  */
 class PrismController final : private juce::Timer
 {
@@ -70,11 +97,13 @@ public:
      * cacheRoot/staging. Tests can give a process runner, so no real process
      * starts. An empty runner uses the safe Windows process wrapper. An empty
      * separator makes each marked clip show an error. An empty analyzer leaves
-     * a selected stem unchanged.
+     * a selected stem unchanged. An empty preset source or renderer starts no
+     * match. The app gives the preset session and renderPrismNotes.
      */
     PrismController(ui::AppShell& shell, std::filesystem::path cacheRoot,
                     std::filesystem::path toolManifest = {}, PrismProcessRunner processRunner = {},
-                    PrismSeparator separator = {}, PrismNoteAnalyzer analyzer = {});
+                    PrismSeparator separator = {}, PrismNoteAnalyzer analyzer = {},
+                    PrismPresetSource presetSource = {}, PrismCandidateRenderer renderer = {});
     ~PrismController() override;
 
     PrismController(const PrismController&) = delete;
@@ -99,6 +128,11 @@ public:
     std::filesystem::path selectedStemPath() const;
     /** The controller owns the latest selected-stem note result. The message thread can read it. */
     const PrismNoteAnalysisResult& noteAnalysis() const noexcept { return noteAnalysis_; }
+    /**
+     * The controller owns the latest match result of the selected stem. Its
+     * candidate document stays out of the editor. The message thread can read it.
+     */
+    const PrismFieldMatchResult& matchResult() const noexcept { return match_; }
 
 private:
     enum class JobKind
@@ -109,7 +143,8 @@ private:
         Search,
         YouTube,
         Separate,
-        Analyze
+        Analyze,
+        Match
     };
     struct Inbox;
     struct Outcome;
@@ -123,6 +158,9 @@ private:
     void startSeparation(const juce::String& range);
     void selectStem(const juce::String& id);
     void startNoteAnalysis();
+    void startMatch();
+    void clearMatch();
+    void showMatch(const PrismStartingPreset& start);
     void showNotes(ui::PrismNotesState state);
     std::uint64_t submit(JobKind kind, std::function<Outcome(const std::function<bool()>&)> work,
                          PrismJobClass jobClass = PrismJobClass::Normal);
@@ -147,6 +185,8 @@ private:
     PrismProcessRunner process_;
     PrismSeparator separator_;
     PrismNoteAnalyzer analyzer_;
+    PrismPresetSource presetSource_;
+    PrismCandidateRenderer renderer_;
     std::shared_ptr<Inbox> inbox_;
     std::uint64_t activeJob_ = 0;
     JobKind activeKind_ = JobKind::None;
@@ -161,6 +201,11 @@ private:
     // The cached stem files of the marked clip, in prismStemNames order. Empty paths mean no stems.
     std::array<std::filesystem::path, 6> stems_;
     PrismNoteAnalysisResult noteAnalysis_;
+    PrismFieldMatchResult match_;
+    // The preset snapshot of the running or last match.
+    PrismStartingPreset matchStart_;
+    // The match worker compares its revision with this value at each safe point. Any newer value makes it stale.
+    std::shared_ptr<std::atomic<std::uint64_t>> matchRevision_ { std::make_shared<std::atomic<std::uint64_t>>(0) };
     ui::PrismPanelModel model_;
     bool listed_ = false;
 };

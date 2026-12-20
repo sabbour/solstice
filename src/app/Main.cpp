@@ -968,7 +968,9 @@ private:
     // The PRISM workers stop before the shell and the editor go away.
     app::PrismController prism_ {
         shell_, prismCacheRoot(), prismToolManifest(), {}, prismSeparator(),
-        prismNoteAnalyzer()
+        prismNoteAnalyzer(),
+        [this] { return app::PrismStartingPreset { session_.document(), session_.documentGeneration() }; },
+        app::renderPrismNotes
     };
     std::unique_ptr<juce::FileChooser> soundpackChooser_;
     bool updateCheckScheduled_ { false };

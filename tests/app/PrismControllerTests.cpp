@@ -1,4 +1,5 @@
 #include "PrismController.h"
+#include "Preset.h"
 #include "Win.h"
 
 #include <doctest/doctest.h>
@@ -10,11 +11,13 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace
@@ -833,4 +836,253 @@ TEST_CASE("PRISM accepts a marked clip of four seconds and refuses a longer clip
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     CHECK(model.stems.size() == 6);
     CHECK(fake.calls() == 1);
+}
+namespace
+{
+namespace preset = solstice::preset;
+
+std::string fileBytes(const std::filesystem::path& path)
+{
+    std::ifstream input(path, std::ios::binary);
+    return { std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>() };
+}
+
+std::shared_ptr<const preset::PresetDocument> filterPreset(double cutoff)
+{
+    auto parsed = preset::parse(preset::emitInitMpe("00000000000000000000000000006801"));
+    REQUIRE(parsed.valid());
+    auto document = parsed.document;
+    for (const auto& [field, value] : { std::pair<std::string, std::string> { "Filter 1 Enabled", "1.0" },
+                                        std::pair<std::string, std::string> { "Filter 1 Cutoff", std::to_string(cutoff) } })
+    {
+        const auto planned = preset::planParamValue(*document, field, value);
+        REQUIRE(planned.valid());
+        const auto applied = preset::apply(*document, planned.plan);
+        REQUIRE(applied.valid());
+        document = applied.document;
+    }
+    return document;
+}
+
+// Encodes interleaved stereo audio as WAV bytes for a fake stem.
+std::string wavBytes(const app::PrismRenderAudio& audio)
+{
+    std::vector<float> left(audio.frames);
+    std::vector<float> right(audio.frames);
+    for (std::size_t frame = 0; frame < audio.frames; ++frame)
+    {
+        left[frame] = audio.samples[frame * 2];
+        right[frame] = audio.samples[frame * 2 + 1];
+    }
+    juce::MemoryBlock block;
+    {
+        std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::MemoryOutputStream>(block, false);
+        juce::AudioFormatWriterOptions options;
+        options = options.withSampleRate(audio.sampleRate).withNumChannels(2).withBitsPerSample(24);
+        std::unique_ptr<juce::AudioFormatWriter> writer(juce::WavAudioFormat().createWriterFor(stream, options));
+        REQUIRE(writer != nullptr);
+        const float* channels[] { left.data(), right.data() };
+        REQUIRE(writer->writeFromFloatArrays(channels, 2, static_cast<int>(audio.frames)));
+    }
+    return { static_cast<const char*>(block.getData()), block.getSize() };
+}
+
+// The synthetic end-to-end flow. The six stems hold one note rendered from a preset with Filter 1 Cutoff at 0.62.
+// The analyzer reports that note. The editor preset starts at 0.25.
+struct MatchFlow
+{
+    static constexpr std::size_t frames { 57600 };
+    std::vector<app::PrismNote> notes { { 0.10, 0.80, 60, 261.6256, 0.95F } };
+    std::string stem;
+    std::shared_ptr<const preset::PresetDocument> live { filterPreset(0.25) };
+    std::string liveBytes { *live->bytes() };
+    std::atomic<std::uint64_t> generation { 1 };
+    std::atomic<std::size_t> renders { 0 };
+    std::atomic<std::size_t> analyses { 0 };
+    std::atomic<bool> hold { false };
+    std::atomic<bool> editDuringRender { false };
+
+    MatchFlow()
+    {
+        const auto reference = app::renderPrismNotes(*filterPreset(0.62), { notes, 0, 48000, frames }, {});
+        REQUIRE(reference.ok());
+        stem = wavBytes(reference);
+    }
+
+    app::PrismSeparator separator()
+    {
+        return [this](app::PrismCache& cache, std::string_view sourceId, app::PrismSeparationClip clip,
+                      const std::function<bool()>&) {
+            app::PrismSeparationResult result;
+            result.status = app::PrismSeparationStatus::Ready;
+            const auto folder = std::filesystem::path("sources") / std::string(sourceId) / "clips"
+                / (std::to_string(clip.startFrame) + "-" + std::to_string(clip.endFrame));
+            for (std::size_t index = 0; index < result.stems.size(); ++index)
+            {
+                const auto name = juce::String(std::string(app::prismStemNames[index])).toLowerCase().toStdString();
+                result.stems[index] = cache.publish(folder / (name + ".wav"), stem).path;
+            }
+            return result;
+        };
+    }
+
+    app::PrismNoteAnalyzer analyzer()
+    {
+        return [this](app::PrismCache&, std::string_view, const app::PrismNoteAnalysisInput&,
+                      const std::function<bool()>&) {
+            ++analyses;
+            app::PrismNoteAnalysisResult result;
+            result.status = app::PrismNoteAnalysisStatus::Ready;
+            result.notes = notes;
+            return result;
+        };
+    }
+
+    app::PrismPresetSource presetSource()
+    {
+        return [this] { return app::PrismStartingPreset { live, generation.load() }; };
+    }
+
+    app::PrismCandidateRenderer renderer()
+    {
+        return [this](const preset::PresetDocument& document, const app::PrismRenderRequest& request,
+                      const std::function<bool()>& cancelled) {
+            ++renders;
+            while (hold && !cancelled())
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            // The user edits the editor preset while the first render runs.
+            if (editDuringRender.exchange(false))
+                ++generation;
+            return app::renderPrismNotes(document, request, cancelled);
+        };
+    }
+};
+
+void waitForMatch(app::PrismController& prism)
+{
+    const auto& model = prism.panel().model();
+    waitFor(prism, [&model] {
+        return model.state != ui::PrismImportState::Importing && model.match.state != ui::PrismMatchState::None;
+    });
+}
+} // namespace
+
+TEST_CASE("PRISM matches the notes of a selected stem and keeps the editor preset and the audio unchanged")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, MatchFlow::frames);
+    MatchFlow flow;
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
+                               flow.presetSource(), flow.renderer());
+    importSource(prism, source);
+    prism.act({ ui::PrismActionKind::MarkClip, "0-57600" });
+    const auto& model = prism.panel().model();
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    REQUIRE(model.stems.size() == 6);
+    const auto sourceBytes = fileBytes(source);
+
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    const auto stemBytes = fileBytes(prism.selectedStemPath());
+    waitForMatch(prism);
+    INFO(model.error);
+    REQUIRE(model.match.state == ui::PrismMatchState::Improved);
+    const auto& result = prism.matchResult();
+    REQUIRE(result.status == app::PrismFieldMatchStatus::Improved);
+    MESSAGE("Filter 1 Cutoff 0.25 to " << result.value << ", score " << model.match.beforeScore << " to "
+                                       << model.match.afterScore << " in " << result.renders << " renders, "
+                                       << model.match.before.toStdString() << " to " << model.match.after.toStdString());
+    CHECK(flow.renders.load() == result.renders);
+    CHECK(result.renders <= app::prismMaximumCandidateRenders + 1);
+    CHECK(model.match.afterScore > model.match.beforeScore);
+    CHECK(std::abs(result.value - 0.62) < std::abs(0.25 - 0.62));
+    CHECK(model.match.control == "Filter 1 Cutoff");
+    CHECK(model.match.before.isNotEmpty());
+    CHECK(model.match.after != model.match.before);
+    const juce::String arrow { juce::CharPointer_UTF8("\xe2\x86\x92") };
+    CHECK(prism.panel().matchScoreLine().getText()
+          == "Score " + juce::String(model.match.beforeScore) + " " + arrow + " " + juce::String(model.match.afterScore));
+    CHECK(prism.panel().matchChangeLine().getText()
+          == "Filter 1 Cutoff " + model.match.before + " " + arrow + " " + model.match.after);
+    CHECK(prism.panel().matchCaption().getText() == "This is a candidate. The editor preset did not change.");
+    CHECK(prism.panel().matchScoreLine().isVisible());
+
+    // The candidate is a separate document. The editor preset, the stem, and the source keep their bytes.
+    REQUIRE(result.candidateDocument != nullptr);
+    CHECK(result.candidateDocument != flow.live);
+    CHECK(*result.candidateDocument->bytes() != flow.liveBytes);
+    CHECK(*flow.live->bytes() == flow.liveBytes);
+    CHECK(flow.generation.load() == 1);
+    CHECK(fileBytes(prism.selectedStemPath()) == stemBytes);
+    CHECK(fileBytes(source) == sourceBytes);
+
+    // A new clip clears the match.
+    prism.act({ ui::PrismActionKind::MarkClip, "0-48000" });
+    CHECK(model.match.state == ui::PrismMatchState::None);
+    CHECK(prism.matchResult().candidateDocument == nullptr);
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+}
+
+TEST_CASE("PRISM stops a cancelled match, runs it again, and drops a match after a preset edit")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, MatchFlow::frames);
+    MatchFlow flow;
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
+                               flow.presetSource(), flow.renderer());
+    importSource(prism, source);
+    prism.act({ ui::PrismActionKind::MarkClip, "0-57600" });
+    const auto& model = prism.panel().model();
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+
+    flow.hold = true;
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    waitFor(prism, [&flow] { return flow.renders.load() > 0; });
+    CHECK(model.activity == "Matching Filter 1 Cutoff");
+    CHECK(prism.panel().cancelButton().isVisible());
+    prism.act({ ui::PrismActionKind::Cancel, {} });
+    waitForMatch(prism);
+    CHECK(model.match.state == ui::PrismMatchState::Stopped);
+    CHECK(model.state == ui::PrismImportState::Idle);
+    CHECK(prism.matchResult().candidateDocument == nullptr);
+    CHECK(prism.panel().matchCaption().getText() == "Matching stopped. Select Bass again to match.");
+    CHECK_FALSE(prism.panel().matchScoreLine().isVisible());
+
+    // The same stem runs the match again with its notes and no new analysis.
+    flow.hold = false;
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    CHECK(model.match.state == ui::PrismMatchState::None);
+    waitForMatch(prism);
+    CHECK(model.match.state == ui::PrismMatchState::Improved);
+    CHECK(flow.analyses.load() == 1);
+
+    // An edit of the editor preset during the match makes its result stale.
+    flow.editDuringRender = true;
+    prism.act({ ui::PrismActionKind::SelectStem, "vocals" });
+    waitForMatch(prism);
+    CHECK(model.match.state == ui::PrismMatchState::Stale);
+    CHECK(model.state == ui::PrismImportState::Idle);
+    CHECK(model.error.isEmpty());
+    CHECK(prism.matchResult().candidateDocument == nullptr);
+    CHECK(prism.panel().matchCaption().getText() == "The preset changed during the match. Select Vocals again to match it.");
+    CHECK(*flow.live->bytes() == flow.liveBytes);
+
+    // Without a preset source or renderer, notes start no match.
+    ui::AppShell other;
+    prepare(other);
+    app::PrismController plain(other, directory.path() / "plain", {}, {}, flow.separator(), flow.analyzer());
+    importSource(plain, source);
+    plain.act({ ui::PrismActionKind::MarkClip, "0-57600" });
+    waitFor(plain, [&plain] { return plain.panel().model().state != ui::PrismImportState::Importing; });
+    plain.act({ ui::PrismActionKind::SelectStem, "bass" });
+    waitFor(plain, [&plain] { return plain.panel().model().notesState == ui::PrismNotesState::Ready; });
+    CHECK(plain.panel().model().state == ui::PrismImportState::Idle);
+    CHECK(plain.panel().model().match.state == ui::PrismMatchState::None);
 }

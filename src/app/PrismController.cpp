@@ -1,6 +1,8 @@
 #include "PrismController.h"
 
 #include "PrismYouTubeImport.h"
+#include "schema/ControlCatalog.h"
+#include "schema/ControlValue.h"
 
 #include <algorithm>
 #include <cmath>
@@ -140,6 +142,8 @@ struct PrismController::Outcome
     std::unique_ptr<PrismLocalSource> source;
     std::array<std::filesystem::path, 6> stems;
     PrismNoteAnalysisResult noteAnalysis;
+    PrismFieldMatchResult match;
+    bool stale = false;
 };
 
 // Workers post outcomes here. The message thread drains them.
@@ -151,7 +155,8 @@ struct PrismController::Inbox
 
 PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cacheRoot,
                                  std::filesystem::path toolManifest, PrismProcessRunner processRunner,
-                                 PrismSeparator separator, PrismNoteAnalyzer analyzer)
+                                 PrismSeparator separator, PrismNoteAnalyzer analyzer,
+                                 PrismPresetSource presetSource, PrismCandidateRenderer renderer)
     : shell_(shell),
       cache_(std::move(cacheRoot)),
       runner_(static_cast<std::uint32_t>(juce::SystemStats::getNumCpus())),
@@ -160,6 +165,8 @@ PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cach
       process_(std::move(processRunner)),
       separator_(std::move(separator)),
       analyzer_(std::move(analyzer)),
+      presetSource_(std::move(presetSource)),
+      renderer_(std::move(renderer)),
       inbox_(std::make_shared<Inbox>())
 {
     panel_.setActionCallback([this](const ui::PrismAction& action) { act(action); });
@@ -463,6 +470,7 @@ void PrismController::startSeparation(const juce::String& range)
     model_.selectedStem.clear();
     stems_ = {};
     noteAnalysis_ = {};
+    clearMatch();
     showNotes(ui::PrismNotesState::None);
     if (!separator_) {
         model_.state = ui::PrismImportState::Failed;
@@ -500,14 +508,101 @@ void PrismController::selectStem(const juce::String& id)
     if (busy())
         return;
     if (std::any_of(model_.stems.begin(), model_.stems.end(), [&id](const ui::PrismStemRow& stem) { return stem.id == id; })) {
-        if (model_.selectedStem == id && noteAnalysis_.status == PrismNoteAnalysisStatus::Ready)
+        if (model_.selectedStem == id && noteAnalysis_.status == PrismNoteAnalysisStatus::Ready) {
+            // The same stem runs a stopped or stale match again with its notes.
+            if (model_.match.state == ui::PrismMatchState::Stopped || model_.match.state == ui::PrismMatchState::Stale) {
+                clearMatch();
+                startMatch();
+            }
             return;
+        }
         model_.selectedStem = id;
         noteAnalysis_ = {};
+        clearMatch();
         showNotes(ui::PrismNotesState::None);
         publish();
         startNoteAnalysis();
     }
+}
+
+void PrismController::clearMatch()
+{
+    matchRevision_->fetch_add(1);
+    match_ = {};
+    matchStart_ = {};
+    model_.match = {};
+}
+
+void PrismController::startMatch()
+{
+    if (busy() || !presetSource_ || !renderer_ || noteAnalysis_.status != PrismNoteAnalysisStatus::Ready
+        || noteAnalysis_.notes.empty())
+        return;
+    const auto stemPath = selectedStemPath();
+    auto start = presetSource_();
+    if (stemPath.empty() || start.document == nullptr)
+        return;
+    matchStart_ = start;
+    const auto revision = matchRevision_->fetch_add(1) + 1;
+    auto shared = matchRevision_;
+    const auto renderer = renderer_;
+    PrismFieldMatchRequest request;
+    request.document = start.document;
+    request.notes = noteAnalysis_.notes;
+    submit(
+        JobKind::Match,
+        [stemPath, renderer, request = std::move(request), shared, revision](const std::function<bool()>& cancelled) mutable {
+            Outcome outcome;
+            const auto current = [shared, revision] { return shared->load() == revision; };
+            request.reference = readPrismReference(stemPath, cancelled);
+            if (cancelled()) {
+                outcome.cancelled = true;
+                return outcome;
+            }
+            if (!request.reference.ok()) {
+                outcome.error = fromUtf8(request.reference.error);
+                return outcome;
+            }
+            outcome.match = runPrismFieldMatch(request, renderer, current, cancelled);
+            switch (outcome.match.status) {
+            case PrismFieldMatchStatus::Improved:
+            case PrismFieldMatchStatus::NoImprovement:
+                outcome.ready = true;
+                break;
+            case PrismFieldMatchStatus::Cancelled:
+                outcome.cancelled = true;
+                break;
+            case PrismFieldMatchStatus::Stale:
+                outcome.stale = true;
+                break;
+            case PrismFieldMatchStatus::InvalidInput:
+            case PrismFieldMatchStatus::RenderFailed:
+                outcome.error = ("PRISM cannot match this stem. " + fromUtf8(outcome.match.error)).trimEnd();
+                break;
+            }
+            return outcome;
+        },
+        PrismJobClass::Heavy);
+    begin(JobKind::Match, "Matching " + juce::String(prismMatchFieldId),
+          "Solstice plays the notes offline. The editor preset does not change.");
+}
+
+// Fills the panel from match_. The before value comes from the starting preset, and the after value from the
+// candidate.
+void PrismController::showMatch(const PrismStartingPreset& start)
+{
+    auto& match = model_.match;
+    const auto* spec = ui::findControl(prismMatchFieldId);
+    if (spec == nullptr || start.document == nullptr)
+        return;
+    match.state = match_.status == PrismFieldMatchStatus::Improved ? ui::PrismMatchState::Improved
+                                                                    : ui::PrismMatchState::NoImprovement;
+    match.beforeScore = static_cast<int>(match_.before.score);
+    match.afterScore = static_cast<int>(match_.after.score);
+    match.control = fromUtf8(std::string(spec->schemaId));
+    match.before = fromUtf8(ui::formatDisplayValue(*start.document, *spec, match_.startValue));
+    const auto& after = match_.candidateDocument != nullptr ? *match_.candidateDocument : *start.document;
+    match.after = fromUtf8(ui::formatDisplayValue(after, *spec, match_.value));
 }
 
 void PrismController::startNoteAnalysis()
@@ -627,6 +722,9 @@ void PrismController::timerCallback()
 
 void PrismController::drain()
 {
+    // An edit of the editor preset makes the running match stale. The worker sees it at its next safe point.
+    if (activeKind_ == JobKind::Match && presetSource_ && presetSource_().generation != matchStart_.generation)
+        matchRevision_->fetch_add(1);
     for (auto& result : importer_.drainResults(kDrainLimit))
         apply(std::move(result));
     std::vector<Outcome> outcomes;
@@ -705,11 +803,27 @@ void PrismController::applyOutcome(Outcome outcome)
         showNotes(outcome.ready ? ui::PrismNotesState::Ready
                                 : outcome.cancelled ? ui::PrismNotesState::Stopped : ui::PrismNotesState::None);
     }
+    if (kind == JobKind::Match) {
+        const auto start = matchStart_;
+        // A late edit can come after the worker made its last check, so the message thread checks again.
+        if (outcome.stale || (outcome.ready && presetSource_ && presetSource_().generation != start.generation)) {
+            outcome.ready = false;
+            outcome.stale = true;
+            model_.match = {};
+            model_.match.state = ui::PrismMatchState::Stale;
+        } else if (outcome.cancelled) {
+            model_.match = {};
+            model_.match.state = ui::PrismMatchState::Stopped;
+        } else if (outcome.ready) {
+            match_ = std::move(outcome.match);
+            showMatch(start);
+        }
+    }
     if (outcome.toolsMissing) {
         youtube.state = ui::PrismYouTubeState::NeedsTools;
         model_.state = ui::PrismImportState::Failed;
         model_.error = kToolsChanged;
-    } else if (!outcome.ready && !outcome.cancelled) {
+    } else if (!outcome.ready && !outcome.cancelled && !outcome.stale) {
         model_.state = ui::PrismImportState::Failed;
         model_.error = outcome.error;
     } else if (outcome.ready && kind == JobKind::Tools) {
@@ -738,6 +852,9 @@ void PrismController::applyOutcome(Outcome outcome)
         }
     }
     publish();
+    // Matching starts as soon as the selected stem has notes.
+    if (kind == JobKind::Analyze && outcome.ready)
+        startMatch();
 }
 
 void PrismController::apply(PrismLocalImportResult result)
@@ -808,6 +925,7 @@ void PrismController::show(const PrismLocalSource& source)
     model_.selectedStem.clear();
     stems_ = {};
     noteAnalysis_ = {};
+    clearMatch();
     showNotes(ui::PrismNotesState::None);
     model_.waveform.clear();
     model_.waveform.reserve(source.waveform.size());

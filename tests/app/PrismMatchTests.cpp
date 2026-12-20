@@ -1,4 +1,3 @@
-#include "LiveAudioEngine.h"
 #include "Preset.h"
 #include "PrismJobRunner.h"
 #include "PrismMatch.h"
@@ -6,11 +5,13 @@
 #include <doctest/doctest.h>
 
 #include <juce_audio_basics/juce_audio_basics.h>
+#include <juce_audio_formats/juce_audio_formats.h>
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -22,7 +23,6 @@
 
 namespace {
 namespace app = solstice::app;
-namespace host = solstice::host;
 namespace preset = solstice::preset;
 
 std::shared_ptr<const preset::PresetDocument> parseFixture()
@@ -71,56 +71,7 @@ app::PrismRenderAudio renderNative(
     const app::PrismRenderRequest& request,
     const std::function<bool()>& cancelled)
 {
-    auto compiled = host::compilePresetEngine(
-        document, request.sampleRate, {}, {});
-    if (! compiled.ok()) {
-        return {{}, {}, {}, {}, compiled.error};
-    }
-    constexpr int blockFrames = 512;
-    compiled.engine->prepare(request.sampleRate, blockFrames);
-    juce::AudioBuffer<float> buffer(2, blockFrames);
-    app::PrismRenderAudio result;
-    result.sampleRate = request.sampleRate;
-    result.channels = 2;
-    result.frames = request.frames;
-    result.samples.resize(request.frames * 2);
-    const auto velocity = static_cast<juce::uint8>(
-        64 + request.seed % 40U);
-    for (std::size_t start = 0; start < request.frames; start += blockFrames) {
-        if (cancelled && cancelled()) {
-            compiled.engine->release();
-            return {{}, {}, {}, {}, "cancelled"};
-        }
-        const auto count = std::min(
-            static_cast<std::size_t>(blockFrames), request.frames - start);
-        buffer.clear();
-        juce::MidiBuffer midi;
-        for (const auto& note : request.notes) {
-            const auto on = static_cast<std::size_t>(
-                std::llround(note.startSeconds * request.sampleRate));
-            const auto off = static_cast<std::size_t>(
-                std::llround(note.endSeconds * request.sampleRate));
-            if (on >= start && on < start + count) {
-                midi.addEvent(
-                    juce::MidiMessage::noteOn(2, note.midiNote, velocity),
-                    static_cast<int>(on - start));
-            }
-            if (off >= start && off < start + count) {
-                midi.addEvent(
-                    juce::MidiMessage::noteOff(2, note.midiNote),
-                    static_cast<int>(off - start));
-            }
-        }
-        compiled.engine->processBlock(buffer, midi);
-        for (std::size_t frame = 0; frame < count; ++frame) {
-            result.samples[(start + frame) * 2] =
-                buffer.getSample(0, static_cast<int>(frame));
-            result.samples[(start + frame) * 2 + 1] =
-                buffer.getSample(1, static_cast<int>(frame));
-        }
-    }
-    compiled.engine->release();
-    return result;
+    return app::renderPrismNotes(document, request, cancelled);
 }
 
 app::PrismMatchStepRequest requestFor(
@@ -332,4 +283,158 @@ TEST_CASE("PRISM match proof keeps no stale or cancelled candidate")
         CHECK(stopped.status == app::PrismMatchStepStatus::Cancelled);
         CHECK(stopped.candidateDocument == nullptr);
     }
+}
+
+TEST_CASE("PRISM field match moves Filter 1 Cutoff toward a rendered reference within its bound")
+{
+    const auto starting = proofDocument(0.25);
+    const auto startingBytes = std::string(*starting->bytes());
+    const auto target = proofDocument(0.62);
+    // The reference is a whole 1.2 s clip, so the tail after the note fills the rest of it.
+    const std::vector<app::PrismNote> notes {
+        {0.10, 0.80, 60, 261.6256, 0.95F}
+    };
+    const auto reference = renderNative(
+        *target, {notes, 0, 48000, 57600}, {});
+    REQUIRE_MESSAGE(reference.ok(), reference.error);
+
+    std::size_t renders = 0;
+    const auto result = app::runPrismFieldMatch(
+        {starting, reference, notes},
+        [&](const preset::PresetDocument& document,
+            const app::PrismRenderRequest& request,
+            const std::function<bool()>& cancelled) {
+            ++renders;
+            CHECK(request.frames == reference.frames);
+            return renderNative(document, request, cancelled);
+        },
+        [] { return true; });
+    REQUIRE_MESSAGE(result.status == app::PrismFieldMatchStatus::Improved,
+                    result.error);
+    MESSAGE("cutoff 0.25 to " << result.value << ", score "
+            << result.before.score << " to " << result.after.score
+            << " in " << result.renders << " renders");
+    CHECK(result.renders == renders);
+    CHECK(renders <= app::prismMaximumCandidateRenders + 1);
+    CHECK(result.startValue == doctest::Approx(0.25));
+    CHECK(std::abs(result.value - 0.62) < std::abs(0.25 - 0.62));
+    CHECK(result.after.loss < result.before.loss);
+    CHECK(result.after.score >= result.before.score);
+    REQUIRE(result.candidateDocument != nullptr);
+    CHECK(std::stod(value(*result.candidateDocument, "Filter 1 Cutoff"))
+          == doctest::Approx(result.value).epsilon(1.0e-12));
+    CHECK(*starting->bytes() == startingBytes);
+
+    // The best candidate gets the same score again from a new render.
+    const auto again = renderNative(
+        *result.candidateDocument, {notes, 0, 48000, 57600}, {});
+    REQUIRE(again.ok());
+    CHECK(app::scorePrismAudio(reference, again).loss
+          == doctest::Approx(result.after.loss).epsilon(1.0e-12));
+}
+
+TEST_CASE("PRISM field match reports no improvement for an inactive filter")
+{
+    // In init MPE, Filter 1 is off, so its cutoff cannot change the sound.
+    const auto starting = parseFixture();
+    REQUIRE(value(*starting, "Filter 1 Enabled") != "1.0");
+    const auto target = proofDocument(0.65);
+    const std::vector<app::PrismNote> notes {
+        {0.05, 0.40, 64, 329.6276, 0.9F}
+    };
+    const auto reference = renderNative(
+        *target, {notes, 0, 48000, 33600}, {});
+    REQUIRE(reference.ok());
+
+    const auto result = app::runPrismFieldMatch(
+        {starting, reference, notes}, renderNative, [] { return true; });
+    REQUIRE_MESSAGE(result.status == app::PrismFieldMatchStatus::NoImprovement,
+                    result.error);
+    CHECK(result.before.valid);
+    CHECK(result.after.loss == result.before.loss);
+    CHECK(result.value == result.startValue);
+    CHECK(result.candidateDocument == nullptr);
+    CHECK(result.renders <= app::prismMaximumCandidateRenders + 1);
+}
+
+TEST_CASE("PRISM field match keeps no candidate after a cancel or a stale input")
+{
+    const auto starting = proofDocument(0.25);
+    const auto target = proofDocument(0.65);
+    const std::vector<app::PrismNote> notes {
+        {0.10, 0.50, 60, 261.6256, 0.95F}
+    };
+    const auto reference = renderNative(
+        *target, {notes, 0, 48000, 38400}, {});
+    REQUIRE(reference.ok());
+
+    std::size_t renders = 0;
+    bool stopped = false;
+    const auto cancelled = app::runPrismFieldMatch(
+        {starting, reference, notes},
+        [&](const preset::PresetDocument& document,
+            const app::PrismRenderRequest& request,
+            const std::function<bool()>& cancel) {
+            stopped = ++renders == 3;
+            return renderNative(document, request, cancel);
+        },
+        [] { return true; },
+        [&] { return stopped; });
+    CHECK(cancelled.status == app::PrismFieldMatchStatus::Cancelled);
+    CHECK(cancelled.candidateDocument == nullptr);
+    CHECK(renders == 3);
+
+    bool current = true;
+    renders = 0;
+    const auto stale = app::runPrismFieldMatch(
+        {starting, reference, notes},
+        [&](const preset::PresetDocument& document,
+            const app::PrismRenderRequest& request,
+            const std::function<bool()>& cancel) {
+            current = ++renders < 2;
+            return renderNative(document, request, cancel);
+        },
+        [&] { return current; });
+    CHECK(stale.status == app::PrismFieldMatchStatus::Stale);
+    CHECK(stale.candidateDocument == nullptr);
+}
+
+TEST_CASE("PRISM reads a cached stem as a 48 kHz stereo reference")
+{
+    const auto folder = std::filesystem::current_path() / "prism-match-reference";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    const auto write = [&](const std::filesystem::path& path, double rate, int frames) {
+        std::vector<float> samples(static_cast<std::size_t>(frames));
+        for (int index = 0; index < frames; ++index)
+            samples[static_cast<std::size_t>(index)] =
+                0.5F * static_cast<float>(std::sin(index * 2.0 * 3.14159265358979 * 440.0 / rate));
+        auto* output = new juce::FileOutputStream(juce::File(path.wstring().c_str()));
+        REQUIRE(output->openedOk());
+        std::unique_ptr<juce::OutputStream> stream(output);
+        juce::AudioFormatWriterOptions options;
+        options = options.withSampleRate(rate).withNumChannels(1).withBitsPerSample(24);
+        std::unique_ptr<juce::AudioFormatWriter> writer(
+            juce::WavAudioFormat().createWriterFor(stream, options));
+        REQUIRE(writer != nullptr);
+        const float* channels[] { samples.data() };
+        REQUIRE(writer->writeFromFloatArrays(channels, 1, frames));
+    };
+    write(folder / "clip.wav", 44100.0, 22050);
+    write(folder / "long.wav", 44100.0, 44100 * 5);
+
+    const auto reference = app::readPrismReference(folder / "clip.wav");
+    REQUIRE_MESSAGE(reference.ok(), reference.error);
+    CHECK(reference.sampleRate == 48000);
+    CHECK(reference.channels == 2);
+    CHECK(reference.frames == 24000);
+    float peak = 0.0F;
+    for (std::size_t frame = 0; frame < reference.frames; ++frame) {
+        CHECK(reference.samples[frame * 2] == reference.samples[frame * 2 + 1]);
+        peak = std::max(peak, std::abs(reference.samples[frame * 2]));
+    }
+    CHECK(peak == doctest::Approx(0.5F).epsilon(0.01));
+    CHECK_FALSE(app::readPrismReference(folder / "long.wav").ok());
+    CHECK_FALSE(app::readPrismReference(folder / "missing.wav").ok());
+    std::filesystem::remove_all(folder);
 }

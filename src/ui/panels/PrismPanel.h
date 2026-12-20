@@ -126,6 +126,40 @@ enum class PrismNotesState
 };
 
 /**
+ * The match result of the selected stem. None shows no MATCH section.
+ * Improved shows the better score and the changed control. NoImprovement
+ * shows the score of the preset and the unchanged control. Stopped tells the
+ * user that the match stopped. Stale tells the user that the preset changed
+ * during the match. Any thread can read it. It cannot fail.
+ */
+enum class PrismMatchState
+{
+    None,
+    Improved,
+    NoImprovement,
+    Stopped,
+    Stale
+};
+
+/**
+ * The bounded match of the selected stem. beforeScore is the score of the
+ * editor preset and afterScore is the score of the candidate, both from 0 to
+ * 100. control is the Equator2 control name, and before and after are its
+ * display values, for example "1.0 kHz". The candidate is not in the editor.
+ * A value type. Any thread can copy it. Copy can throw an allocation
+ * exception.
+ */
+struct PrismMatchModel
+{
+    PrismMatchState state { PrismMatchState::None };
+    int beforeScore { 0 };
+    int afterScore { 0 };
+    juce::String control;
+    juce::String before;
+    juce::String after;
+};
+
+/**
  * The view model of the PRISM panel. activity names the job while state is
  * Importing. activityDetail replaces the default detail of the job row.
  * error has the reason while state is Failed. An empty sourceId shows no
@@ -133,8 +167,8 @@ enum class PrismNotesState
  * and clipEnd are a half-open range of source frames. Equal values mean no
  * clip. stems lists the cached stems of the clip, and selectedStem has the ID
  * of the selected stem. notesState and notes give the note result of the
- * selected stem. A value type. Any thread can make and copy it. Copy
- * can throw an allocation exception.
+ * selected stem. match gives the bounded match of those notes. A value type.
+ * Any thread can make and copy it. Copy can throw an allocation exception.
  */
 struct PrismPanelModel
 {
@@ -155,6 +189,7 @@ struct PrismPanelModel
     juce::String selectedStem;
     PrismNotesState notesState { PrismNotesState::None };
     std::vector<PrismNoteRow> notes;
+    PrismMatchModel match;
     std::vector<PrismSourceRow> recent;
     PrismYouTubeModel youtube;
 };
@@ -192,7 +227,10 @@ struct PrismAction
  * of the selected stem, and the recent sources. Each note line shows the
  * pitch, the frequency in Hz, and the start and end in the source, for
  * example "A4, 440.0 Hz, 0:12.10 to 0:12.90". The lines are static text, so
- * a screen reader reads them. The YouTube section shows the tool files to download and
+ * a screen reader reads them. The MATCH section shows the score of the
+ * editor preset and of the best candidate, and the control that the
+ * candidate changes, for example "Filter 1 Cutoff 1.0 kHz → 3.2 kHz". The
+ * candidate stays out of the editor. The YouTube section shows the tool files to download and
  * Choose tool folder, or the search, its results, the permission checkbox,
  * and Import. Recent rows that do not fit above the footer stay hidden.
  *
@@ -268,6 +306,12 @@ public:
     TextLine& notesCaption() noexcept { return notesCaption_; }
     /** Returns the warning that the selected stem has no notes. The panel owns it. */
     MessageBanner& noNotesBanner() noexcept { return noNotes_; }
+    /** Returns the score line of the match. It shows with a match result. The panel owns it. */
+    TextLine& matchScoreLine() noexcept { return matchScore_; }
+    /** Returns the changed-control line of the match. It shows with a match result. The panel owns it. */
+    TextLine& matchChangeLine() noexcept { return matchChange_; }
+    /** Returns the caption of the match. It shows with each match state except None. The panel owns it. */
+    TextLine& matchCaption() noexcept { return matchCaption_; }
 
     /** JUCE calls these methods on the message thread. */
     void paint(juce::Graphics&) override;
@@ -285,6 +329,7 @@ private:
     void update();
     void updateYouTube(bool busy);
     void updateNotes(bool shown);
+    void updateMatch(bool shown);
     juce::Rectangle<int> dropArea() const;
     juce::Rectangle<int> footerArea() const;
     void layoutYouTube(juce::Rectangle<int>& area);
@@ -309,6 +354,9 @@ private:
     std::vector<std::unique_ptr<TextLine>> notes_;
     TextLine notesCaption_ { tokens::type::caption };
     MessageBanner noNotes_;
+    TextLine matchScore_ { tokens::type::itemTitle };
+    TextLine matchChange_ { tokens::type::detail };
+    TextLine matchCaption_ { tokens::type::caption };
     // Positions of the YouTube section text. resized() sets them for paint().
     juce::Rectangle<int> youtubeArea_;
     juce::Rectangle<int> youtubeCaption_;
@@ -319,6 +367,7 @@ private:
     juce::Rectangle<int> stemTitle_;
     juce::Rectangle<int> stemCaption_;
     juce::Rectangle<int> notesTitle_;
+    juce::Rectangle<int> matchTitle_;
     juce::Rectangle<int> recentTitle_;
     bool dragging_ { false };
 
