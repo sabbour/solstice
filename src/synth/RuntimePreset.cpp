@@ -180,6 +180,29 @@ void copyLegacy (
         parameters[target] = *fallback;
 }
 
+// One measured Equator 1 FM path: the carrier slot (one-based), its FM amount number and the modulator slot.
+struct LegacyFmPath
+{
+    std::size_t carrier;
+    std::size_t amount;
+    int modulator;
+};
+
+// Studio Player measurements give FM Depth A first and FM Depth B second.
+// Another configuration has no measured paths.
+std::optional<std::array<LegacyFmPath, 2>> legacyFmPaths (double configuration)
+{
+    if (configuration == 0.0)
+        return std::array<LegacyFmPath, 2> {{{2, 1, 1}, {3, 1, 2}}};
+    if (configuration == 1.0)
+        return std::array<LegacyFmPath, 2> {{{1, 1, 2}, {3, 1, 1}}};
+    if (configuration == 2.0)
+        return std::array<LegacyFmPath, 2> {{{3, 1, 1}, {3, 2, 2}}};
+    if (configuration == 3.0)
+        return std::array<LegacyFmPath, 2> {{{2, 1, 1}, {3, 1, 1}}};
+    return std::nullopt;
+}
+
 Parameters legacyParameters (const preset::PresetDocument& document)
 {
     Parameters legacy;
@@ -262,14 +285,20 @@ Parameters legacyParameters (const preset::PresetDocument& document)
         }
         parameters[target + "Pitch Keytracking Enabled"] = "1";
     }
-    if (number (parameters, "Legacy FM Enabled") > 0.5
-        && number (parameters, "Legacy FM Configuration") == 0.0)
-    {
-        parameters["Source 2 FM Modulator 1"] = "1";
-        copy ("Source 2 FM Source Amount 1", "FM Depth A", "0");
-        parameters["Source 3 FM Modulator 1"] = "2";
-        copy ("Source 3 FM Source Amount 1", "FM Depth B", "0");
-    }
+    if (number (parameters, "Legacy FM Enabled") > 0.5)
+        if (const auto paths = legacyFmPaths (
+                number (parameters, "Legacy FM Configuration")))
+            for (std::size_t depth = 0; depth < paths->size(); ++depth)
+            {
+                const auto& path = (*paths)[depth];
+                const auto prefix = "Source " + std::to_string (path.carrier)
+                    + " FM ";
+                const auto amount = std::to_string (path.amount);
+                parameters[prefix + "Modulator " + amount] =
+                    std::to_string (path.modulator);
+                copy (prefix + "Source Amount " + amount,
+                      depth == 0 ? "FM Depth A" : "FM Depth B", "0");
+            }
 
     for (std::size_t filter = 0; filter < 2; ++filter)
     {
@@ -420,7 +449,7 @@ Parameters legacyParameters (const preset::PresetDocument& document)
     return parameters;
 }
 
-std::string legacyRouteDestination (std::string_view destination)
+std::string legacyRouteDestination (std::string_view destination, double fmConfiguration)
 {
     if (destination == "No Modulation:0")
         return std::string (destination);
@@ -506,10 +535,14 @@ std::string legacyRouteDestination (std::string_view destination)
     if (unchanged ("Amp Envelope") || unchanged ("Envelope ")
         || unchanged ("LFO "))
         return std::string (destination);
-    if (name == "FM Depth A")
-        return "Source 2:10";
-    if (name == "FM Depth B")
-        return "Source 3:10";
+    if (name == "FM Depth A" || name == "FM Depth B")
+    {
+        // An unmeasured configuration keeps the configuration zero target. The compiler rejects its active routes.
+        const auto paths = legacyFmPaths (fmConfiguration).value_or (*legacyFmPaths (0.0));
+        const auto& path = paths[name == "FM Depth A" ? 0 : 1];
+        return "Source " + std::to_string (path.carrier)
+            + (path.amount == 1 ? ":10" : ":11");
+    }
 
     static constexpr std::array<std::pair<std::string_view, std::size_t>, 6> bitcrusher {{
         {"Bitcrusher Drive", 0}, {"Bitcrusher Crush", 1}, {"Bitcrusher Reduce", 2},
@@ -2493,7 +2526,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
     }
     if (legacy
         && number (parameters, "Legacy FM Enabled") > 0.5
-        && number (parameters, "Legacy FM Configuration") != 0.0
+        && ! legacyFmPaths (number (parameters, "Legacy FM Configuration"))
         && (number (parameters, "Legacy FM Depth A") != 0.0
             || number (parameters, "Legacy FM Depth B") != 0.0))
         result.diagnostics.push_back ({
@@ -2616,7 +2649,9 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             if (connection.source == "No Modulation:0"
                 || connection.destination == "No Modulation:0")
                 continue;
-            connection.destination = legacyRouteDestination (connection.destination);
+            connection.destination = legacyRouteDestination (
+                connection.destination,
+                number (parameters, "Legacy FM Configuration"));
             if (connection.destination.empty())
             {
                 result.diagnostics.push_back ({
@@ -3424,7 +3459,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                         && runtime.sources[target].config.fmModulators[amount] == 0);
                 if (legacy
                     && number (parameters, "Legacy FM Enabled") > 0.5
-                    && number (parameters, "Legacy FM Configuration") != 0.0)
+                    && ! legacyFmPaths (number (parameters, "Legacy FM Configuration")))
                 {
                     result.diagnostics.push_back ({
                         RuntimePresetError::UnsupportedRoute, 0, {}, 0, route + 1,
