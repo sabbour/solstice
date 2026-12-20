@@ -83,16 +83,17 @@ private:
 };
 
 /**
- * The live destination value of one native chunk. filter1Cutoff is the
- * Filter 1 Cutoff position from 0 to 1 that the filter of voiceSerial last
- * applied, before keytracking. It has no value when no voice renders, Filter 1
- * has no cutoff, or no route goes to Filter 1 Cutoff. voiceSerial is 0 with
- * no value. A fixed-size value type. Any thread can make and copy it. It
- * cannot fail.
+ * The live cutoff destination values of one native chunk. Each value is the
+ * position from 0 to 1 that the filter of voiceSerial last applied, before
+ * keytracking. A value is empty when its filter or route is unavailable.
+ * voiceSerial is 0 with no values. A fixed-size value type. Any thread can
+ * make and copy it. It cannot fail.
  */
 struct LiveDestinationValue
 {
     std::optional<float> filter1Cutoff;
+    std::optional<float> filter2Cutoff;
+    std::array<std::optional<float>, 6> sourceFilterCutoffs {};
     std::uint64_t voiceSerial { 0 };
 };
 

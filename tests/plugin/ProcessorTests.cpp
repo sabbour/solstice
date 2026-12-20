@@ -1103,7 +1103,7 @@ TEST_CASE("plugin maps Master to the shared processor output")
     CHECK(output.getMagnitude (0, 256) == 0.0F);
 }
 
-TEST_CASE("plugin publishes the Filter 1 Cutoff value of the adopted preset for the editor")
+TEST_CASE("plugin publishes the routed cutoff values of the adopted preset for the editor")
 {
     Processor processor;
     processor.prepareToPlay (48000.0, 512);
@@ -1122,7 +1122,11 @@ TEST_CASE("plugin publishes the Filter 1 Cutoff value of the adopted preset for 
         document = result.document;
     };
     edit (solstice::preset::planParamValue (*document, "Filter 1 Enabled", "1"));
+    edit (solstice::preset::planParamValue (*document, "Filter 2 Enabled", "1"));
+    edit (solstice::preset::planParamValue (*document, "Source 1 Filter Enabled", "1"));
     edit (solstice::preset::planModMatrixAdd (*document, "Strike 1:0", "Filter 1:0"));
+    edit (solstice::preset::planModMatrixAdd (*document, "Strike 1:0", "Filter 2:0"));
+    edit (solstice::preset::planModMatrixAdd (*document, "Strike 1:0", "Source 1 Filter:0"));
     const auto routed = std::string (*document->bytes());
     const auto other = std::string (*changedUuid (*document, "00000000000000000000000000000047")->bytes());
 
@@ -1143,11 +1147,15 @@ TEST_CASE("plugin publishes the Filter 1 Cutoff value of the adopted preset for 
     auto snapshot = play (true);
     CHECK(snapshot.stamp == processor.liveDestinationStamp());
     REQUIRE(snapshot.value.filter1Cutoff.has_value());
+    REQUIRE(snapshot.value.filter2Cutoff.has_value());
+    REQUIRE(snapshot.value.sourceFilterCutoffs[0].has_value());
     CHECK(snapshot.value.voiceSerial != 0);
     const auto sequence = snapshot.sequence;
     snapshot = play (false);
     CHECK(snapshot.sequence > sequence);
     CHECK(snapshot.value.filter1Cutoff.has_value());
+    CHECK(snapshot.value.filter2Cutoff.has_value());
+    CHECK(snapshot.value.sourceFilterCutoffs[0].has_value());
 
     // While the next candidate compiles, the old sound plays and its value has an old stamp.
     std::mutex gateMutex;

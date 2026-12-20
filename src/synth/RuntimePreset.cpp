@@ -5099,7 +5099,12 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
         if (modulation.source == RuntimeModulationSource::Envelope2)
             outputModulation.usesEnvelope2 = true;
         if (modulation.destination == RuntimeModulationDestination::Filter1Cutoff)
-            filter1CutoffRouted = true;
+            filterCutoffRouted[0] = true;
+        else if (modulation.destination == RuntimeModulationDestination::Filter2Cutoff)
+            filterCutoffRouted[1] = true;
+        else if (modulation.destination == RuntimeModulationDestination::SourceFilterCutoff
+                 && modulation.target < sourceFilterCutoffRouted.size())
+            sourceFilterCutoffRouted[modulation.target] = true;
         if (modulation.source == RuntimeModulationSource::AmpEnvelope
             && static_cast<std::size_t> (modulation.destination) < outputModulation.routed.size())
         {
@@ -5391,6 +5396,7 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
             sources[i].configure (config);
             sources[i].prepare (sampleRate);
             configuredSources[i] = true;
+            sourceFilterCutoffEnabled[i] = config.filter.enabled;
             sourceSends[i] = source.sends;
             sourceSendValues[i] = source.sendValues;
             sourceFmModulators[i] = config.fmModulators;
@@ -5437,6 +5443,7 @@ void PresetProcessor::reset() noexcept
     effects->reset();
     noteModulation = {};
     stagedDestination = {};
+    liveSourceCutoffReads_ = 0;
     channelSlide.fill (detail::defaultMpeSlide);
     channelGlide = {};
     channelPress = {};
@@ -6237,9 +6244,30 @@ void PresetProcessor::processBlock (
                 if (voices[voice].serial != 0
                     && (newest == voices.size() || voices[voice].serial > voices[newest].serial))
                     newest = voice;
-            if (filter1CutoffRouted && newest < voices.size() && filters[newest][0])
-                if (const auto position = filters[newest][0]->cutoffPosition())
-                    stagedDestination = {position, voices[newest].serial};
+            if (newest < voices.size())
+            {
+                if (filterCutoffRouted[0] && filters[newest][0])
+                    stagedDestination.filter1Cutoff = filters[newest][0]->cutoffPosition();
+                if (filterCutoffRouted[1] && filters[newest][1])
+                    stagedDestination.filter2Cutoff = filters[newest][1]->cutoffPosition();
+                for (std::size_t source = 0;
+                     source < sourceFilterCutoffRouted.size(); ++source)
+                    if (sourceFilterCutoffRouted[source] && sourceActive (source)
+                        && sourceFilterCutoffEnabled[source]
+                        && sourceFrames[source][newest].sourceRendered
+                        && sourceFrames[source][newest].serial == voices[newest].serial)
+                    {
+                        ++liveSourceCutoffReads_;
+                        stagedDestination.sourceFilterCutoffs[source]
+                            = sources[source].presetFilterCutoff (newest);
+                    }
+                if (stagedDestination.filter1Cutoff || stagedDestination.filter2Cutoff
+                    || std::any_of (
+                        stagedDestination.sourceFilterCutoffs.begin(),
+                        stagedDestination.sourceFilterCutoffs.end(),
+                        [] (const std::optional<float>& value) { return value.has_value(); }))
+                    stagedDestination.voiceSerial = voices[newest].serial;
+            }
         }
         std::array<bool, mpeVoiceCount> rendered {};
         for (std::size_t voice = 0; voice < voices.size(); ++voice)

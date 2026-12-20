@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 
 namespace solstice::synth
 {
@@ -300,6 +301,7 @@ struct SourceVoiceFrame
     float cutoffOffset = 0.0F;
     std::array<std::array<float, 10>, 2> filterOffsets {};
     std::array<float, 2> cutoffOffsets {};
+    bool sourceRendered = false;
     float slide = 0.0F;
     std::array<float, 3> outputGains {};
     float ringModAmount = 0.0F;
@@ -436,6 +438,12 @@ private:
 
     // Audio thread. Returns the last Amp Envelope output of a preset voice, or zero for an inactive voice.
     [[nodiscard]] float presetAmpEnvelope (std::size_t voice) const noexcept;
+
+    // Audio thread. Returns the cutoff position last applied by this source
+    // filter to one voice. No value means that the voice has no enabled filter.
+    // It cannot fail or allocate.
+    [[nodiscard]] std::optional<float> presetFilterCutoff (
+        std::size_t voice) const noexcept;
 
     // Audio thread. Fills the fixed voice slots from the current note-owned modulation values.
     // Preset sources keep the same note slots even when a sample ends or has no region.

@@ -14,6 +14,40 @@
 
 namespace solstice::editor
 {
+namespace
+{
+constexpr std::array<const char*, 6> sourceFilterCutoffIds {
+    "Source 1 Filter Cutoff", "Source 2 Filter Cutoff", "Source 3 Filter Cutoff",
+    "Source 4 Filter Cutoff", "Source 5 Filter Cutoff", "Source 6 Filter Cutoff"};
+
+std::array<ui::Knob*, 8> liveCutoffKnobs(ui::SynthPage& synth)
+{
+    std::array<ui::Knob*, 8> knobs {
+        dynamic_cast<ui::Knob*>(synth.filter(0).control("Filter 1 Cutoff")),
+        dynamic_cast<ui::Knob*>(synth.filter(1).control("Filter 2 Cutoff"))};
+    for (std::size_t source = 0; source < sourceFilterCutoffIds.size(); ++source)
+        knobs[source + 2] = dynamic_cast<ui::Knob*>(
+            synth.expanded(static_cast<int>(source)).filter().control(
+                sourceFilterCutoffIds[source]));
+    return knobs;
+}
+
+void setLiveCutoff(ui::Knob* knob, const std::optional<float> value)
+{
+    if (knob == nullptr)
+        return;
+    const auto& model = knob->model();
+    if (!value || model.maximum <= model.minimum)
+    {
+        knob->setModulationCurrent(std::nullopt);
+        return;
+    }
+    // The dial draws the marker as an offset from the base value.
+    const auto base = (model.value - model.minimum) / (model.maximum - model.minimum);
+    knob->setModulationCurrent(static_cast<double>(*value) - base);
+}
+} // namespace
+
 struct EditorController::Attachment
 {
     Attachment(EditorController& owner, EditorView& source)
@@ -489,25 +523,21 @@ void EditorController::clearLiveDestination()
 {
     // The marker waits for a snapshot newer than the one present when SYNTH shows again.
     liveDestination_.restart();
-    if (auto* knob = dynamic_cast<ui::Knob*>(attachment_->view.synth().filter(0).control("Filter 1 Cutoff")))
-        knob->setModulationCurrent(std::nullopt);
+    for (auto* knob : liveCutoffKnobs(attachment_->view.synth()))
+        if (knob != nullptr)
+            knob->setModulationCurrent(std::nullopt);
 }
 
 void EditorController::showLiveDestination(const EngineFeedback& feedback)
 {
-    auto* knob = dynamic_cast<ui::Knob*>(attachment_->view.synth().filter(0).control("Filter 1 Cutoff"));
-    if (knob == nullptr)
-        return;
-    const auto value = liveDestination_.filter1Cutoff(feedback.destination, juce::Time::getMillisecondCounterHiRes());
-    const auto& model = knob->model();
-    if (!value || model.maximum <= model.minimum)
-    {
-        knob->setModulationCurrent(std::nullopt);
-        return;
-    }
-    // The dial draws the marker as an offset from the base value, so the base of the knob comes off here.
-    const auto base = (model.value - model.minimum) / (model.maximum - model.minimum);
-    knob->setModulationCurrent(static_cast<double>(*value) - base);
+    const auto value = liveDestination_.value(
+        feedback.destination, juce::Time::getMillisecondCounterHiRes());
+    const auto knobs = liveCutoffKnobs(attachment_->view.synth());
+    setLiveCutoff(knobs[0], value ? value->filter1Cutoff : std::nullopt);
+    setLiveCutoff(knobs[1], value ? value->filter2Cutoff : std::nullopt);
+    for (std::size_t source = 0; source < sourceFilterCutoffIds.size(); ++source)
+        setLiveCutoff(knobs[source + 2],
+            value ? value->sourceFilterCutoffs[source] : std::nullopt);
 }
 
 void EditorController::reportSessionResult(const PresetSessionResult& result)
