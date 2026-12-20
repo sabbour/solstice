@@ -879,9 +879,15 @@ TEST_CASE("The 30 Hz feedback timer moves only the live destination markers")
     auto bytes = *controller.session().document()->bytes();
     const auto matrix = bytes.find("</MODMATRIX>");
     REQUIRE(matrix != std::string::npos);
-    const std::array<const char*, 20> destinationIds {
-        "Filter 1:0", "Filter 2:0", "Source 1 Filter:0", "Source 2 Filter:0",
-        "Source 3 Filter:0", "Source 4 Filter:0", "Source 5 Filter:0", "Source 6 Filter:0",
+    const std::array<const char*, 36> destinationIds {
+        "Filter 1:0", "Filter 2:0", "Filter 1:1", "Filter 2:1",
+        "Filter 1:2", "Filter 2:2",
+        "Source 1 Filter:0", "Source 2 Filter:0", "Source 3 Filter:0",
+        "Source 4 Filter:0", "Source 5 Filter:0", "Source 6 Filter:0",
+        "Source 1 Filter:1", "Source 2 Filter:1", "Source 3 Filter:1",
+        "Source 4 Filter:1", "Source 5 Filter:1", "Source 6 Filter:1",
+        "Source 1 Filter:2", "Source 2 Filter:2", "Source 3 Filter:2",
+        "Source 4 Filter:2", "Source 5 Filter:2", "Source 6 Filter:2",
         "Source 1:0", "Source 2:0", "Source 3:0", "Source 4:0", "Source 5:0", "Source 6:0",
         "Source 1:3", "Source 2:3", "Source 3:3", "Source 4:3", "Source 5:3", "Source 6:3"};
     std::string routes;
@@ -905,22 +911,32 @@ TEST_CASE("The 30 Hz feedback timer moves only the live destination markers")
     const std::array<const char*, 6> sourceIds {
         "Source 1 Filter Cutoff", "Source 2 Filter Cutoff", "Source 3 Filter Cutoff",
         "Source 4 Filter Cutoff", "Source 5 Filter Cutoff", "Source 6 Filter Cutoff"};
-    std::array<ui::Knob*, 20> knobs {
+    std::array<ui::Knob*, 36> knobs {
         dynamic_cast<ui::Knob*>(view.synth().filter(0).control("Filter 1 Cutoff")),
-        dynamic_cast<ui::Knob*>(view.synth().filter(1).control("Filter 2 Cutoff"))};
+        dynamic_cast<ui::Knob*>(view.synth().filter(1).control("Filter 2 Cutoff")),
+        dynamic_cast<ui::Knob*>(view.synth().filter(0).control("Filter 1 Resonance")),
+        dynamic_cast<ui::Knob*>(view.synth().filter(1).control("Filter 2 Resonance")),
+        dynamic_cast<ui::Knob*>(view.synth().filter(0).control("Filter 1 Drive")),
+        dynamic_cast<ui::Knob*>(view.synth().filter(1).control("Filter 2 Drive"))};
     for (std::size_t source = 0; source < sourceIds.size(); ++source)
     {
-        knobs[source + 2] = dynamic_cast<ui::Knob*>(
+        knobs[source + 6] = dynamic_cast<ui::Knob*>(
             view.synth().expanded(static_cast<int>(source)).filter().control(sourceIds[source]));
-        knobs[source + 8] = dynamic_cast<ui::Knob*>(
+        knobs[source + 12] = dynamic_cast<ui::Knob*>(
+            view.synth().expanded(static_cast<int>(source)).filter().control(
+                "Source " + juce::String(source + 1) + " Filter Resonance"));
+        knobs[source + 18] = dynamic_cast<ui::Knob*>(
+            view.synth().expanded(static_cast<int>(source)).filter().control(
+                "Source " + juce::String(source + 1) + " Filter Drive"));
+        knobs[source + 24] = dynamic_cast<ui::Knob*>(
             view.synth().source(static_cast<int>(source)).control(
                 "Source " + juce::String(source + 1) + " Level"));
-        knobs[source + 14] = dynamic_cast<ui::Knob*>(
+        knobs[source + 30] = dynamic_cast<ui::Knob*>(
             view.synth().source(static_cast<int>(source)).control(
                 "Source " + juce::String(source + 1) + " Pan"));
     }
-    std::array<double, 20> bases {}, values {}, minimums {}, maximums {};
-    std::array<double, 20> modulationMinimums {}, modulationMaximums {};
+    std::array<double, 36> bases {}, values {}, minimums {}, maximums {};
+    std::array<double, 36> modulationMinimums {}, modulationMaximums {};
     for (std::size_t index = 0; index < knobs.size(); ++index)
     {
         REQUIRE(knobs[index] != nullptr);
@@ -951,7 +967,15 @@ TEST_CASE("The 30 Hz feedback timer moves only the live destination markers")
     {
         value.filter1Cutoff.reset();
         value.filter2Cutoff.reset();
+        value.filter1Resonance.reset();
+        value.filter2Resonance.reset();
+        value.filter1Drive.reset();
+        value.filter2Drive.reset();
         for (auto& source : value.sourceFilterCutoffs)
+            source.reset();
+        for (auto& source : value.sourceFilterResonances)
+            source.reset();
+        for (auto& source : value.sourceFilterDrives)
             source.reset();
         for (auto& source : value.sourceLevels)
             source.reset();
@@ -964,11 +988,17 @@ TEST_CASE("The 30 Hz feedback timer moves only the live destination markers")
     destination.snapshot.stamp = { 4, 0 };
     destination.snapshot.value.filter1Cutoff = 0.9F;
     destination.snapshot.value.filter2Cutoff = 0.85F;
+    destination.snapshot.value.filter1Resonance = 0.8F;
+    destination.snapshot.value.filter2Resonance = 0.75F;
+    destination.snapshot.value.filter1Drive = 0.7F;
+    destination.snapshot.value.filter2Drive = 0.65F;
     for (std::size_t source = 0; source < sourceIds.size(); ++source)
     {
         destination.snapshot.value.sourceFilterCutoffs[source] = 0.8F - 0.05F * source;
-        destination.snapshot.value.sourceLevels[source] = 0.7F - 0.03F * source;
-        destination.snapshot.value.sourcePans[source] = 0.65F + 0.02F * source;
+        destination.snapshot.value.sourceFilterResonances[source] = 0.75F - 0.04F * source;
+        destination.snapshot.value.sourceFilterDrives[source] = 0.7F - 0.03F * source;
+        destination.snapshot.value.sourceLevels[source] = 0.65F - 0.02F * source;
+        destination.snapshot.value.sourcePans[source] = 0.6F + 0.02F * source;
     }
     engine.destinationAdvances = true;
     pumpMessages();
@@ -978,9 +1008,15 @@ TEST_CASE("The 30 Hz feedback timer moves only the live destination markers")
         REQUIRE(knobs[index]->modulationCurrent().has_value());
         const auto current = index == 0 ? 0.9
             : index == 1 ? 0.85
-            : index < 8 ? 0.8 - 0.05 * (index - 2)
-            : index < 14 ? 0.7 - 0.03 * (index - 8)
-            : 0.65 + 0.02 * (index - 14);
+            : index == 2 ? 0.8
+            : index == 3 ? 0.75
+            : index == 4 ? 0.7
+            : index == 5 ? 0.65
+            : index < 12 ? 0.8 - 0.05 * (index - 6)
+            : index < 18 ? 0.75 - 0.04 * (index - 12)
+            : index < 24 ? 0.7 - 0.03 * (index - 18)
+            : index < 30 ? 0.65 - 0.02 * (index - 24)
+            : 0.6 + 0.02 * (index - 30);
         CHECK(*knobs[index]->modulationCurrent() == doctest::Approx(current - bases[index]).epsilon(0.0001));
     }
     unchanged();

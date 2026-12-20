@@ -5104,9 +5104,23 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
             filterCutoffRouted[0] = true;
         else if (modulation.destination == RuntimeModulationDestination::Filter2Cutoff)
             filterCutoffRouted[1] = true;
+        else if (modulation.destination == RuntimeModulationDestination::Filter1Resonance)
+            filterResonanceRouted[0] = true;
+        else if (modulation.destination == RuntimeModulationDestination::Filter2Resonance)
+            filterResonanceRouted[1] = true;
+        else if (modulation.destination == RuntimeModulationDestination::Filter1Drive)
+            filterDriveRouted[0] = true;
+        else if (modulation.destination == RuntimeModulationDestination::Filter2Drive)
+            filterDriveRouted[1] = true;
         else if (modulation.destination == RuntimeModulationDestination::SourceFilterCutoff
                  && modulation.target < sourceFilterCutoffRouted.size())
             sourceFilterCutoffRouted[modulation.target] = true;
+        else if (modulation.destination == RuntimeModulationDestination::SourceFilterResonance
+                 && modulation.target < sourceFilterResonanceRouted.size())
+            sourceFilterResonanceRouted[modulation.target] = true;
+        else if (modulation.destination == RuntimeModulationDestination::SourceFilterDrive
+                 && modulation.target < sourceFilterDriveRouted.size())
+            sourceFilterDriveRouted[modulation.target] = true;
         else if (modulation.destination == RuntimeModulationDestination::SourceLevel
                  && modulation.target < sourceLevelRouted.size())
             sourceLevelRouted[modulation.target] = true;
@@ -5452,6 +5466,8 @@ void PresetProcessor::reset() noexcept
     noteModulation = {};
     stagedDestination = {};
     liveSourceCutoffReads_ = 0;
+    liveSourceResonanceReads_ = 0;
+    liveSourceDriveReads_ = 0;
     liveSourceLevelReads_ = 0;
     liveSourcePanReads_ = 0;
     channelSlide.fill (detail::defaultMpeSlide);
@@ -6260,6 +6276,14 @@ void PresetProcessor::processBlock (
                     stagedDestination.filter1Cutoff = filters[newest][0]->cutoffPosition();
                 if (filterCutoffRouted[1] && filters[newest][1])
                     stagedDestination.filter2Cutoff = filters[newest][1]->cutoffPosition();
+                if (filterResonanceRouted[0] && filters[newest][0])
+                    stagedDestination.filter1Resonance = filters[newest][0]->resonancePosition();
+                if (filterResonanceRouted[1] && filters[newest][1])
+                    stagedDestination.filter2Resonance = filters[newest][1]->resonancePosition();
+                if (filterDriveRouted[0] && filters[newest][0])
+                    stagedDestination.filter1Drive = filters[newest][0]->drivePosition();
+                if (filterDriveRouted[1] && filters[newest][1])
+                    stagedDestination.filter2Drive = filters[newest][1]->drivePosition();
                 for (std::size_t source = 0; source < sources.size(); ++source)
                 {
                     const auto& frame = sourceFrames[source][newest];
@@ -6271,6 +6295,18 @@ void PresetProcessor::processBlock (
                         ++liveSourceCutoffReads_;
                         stagedDestination.sourceFilterCutoffs[source]
                             = sources[source].presetFilterCutoff (newest);
+                    }
+                    if (sourceFilterResonanceRouted[source] && sourceFilterCutoffEnabled[source])
+                    {
+                        ++liveSourceResonanceReads_;
+                        stagedDestination.sourceFilterResonances[source]
+                            = sources[source].presetFilterResonance (newest);
+                    }
+                    if (sourceFilterDriveRouted[source] && sourceFilterCutoffEnabled[source])
+                    {
+                        ++liveSourceDriveReads_;
+                        stagedDestination.sourceFilterDrives[source]
+                            = sources[source].presetFilterDrive (newest);
                     }
                     if (sourceLevelRouted[source])
                     {
@@ -6286,9 +6322,19 @@ void PresetProcessor::processBlock (
                     }
                 }
                 if (stagedDestination.filter1Cutoff || stagedDestination.filter2Cutoff
+                    || stagedDestination.filter1Resonance || stagedDestination.filter2Resonance
+                    || stagedDestination.filter1Drive || stagedDestination.filter2Drive
                     || std::any_of (
                         stagedDestination.sourceFilterCutoffs.begin(),
                         stagedDestination.sourceFilterCutoffs.end(),
+                        [] (const std::optional<float>& value) { return value.has_value(); })
+                    || std::any_of (
+                        stagedDestination.sourceFilterResonances.begin(),
+                        stagedDestination.sourceFilterResonances.end(),
+                        [] (const std::optional<float>& value) { return value.has_value(); })
+                    || std::any_of (
+                        stagedDestination.sourceFilterDrives.begin(),
+                        stagedDestination.sourceFilterDrives.end(),
                         [] (const std::optional<float>& value) { return value.has_value(); })
                     || std::any_of (
                         stagedDestination.sourceLevels.begin(),

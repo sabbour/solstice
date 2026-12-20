@@ -1205,7 +1205,19 @@ TEST_CASE("plugin publishes the routed cutoff values of the adopted preset for t
     edit (solstice::preset::planModMatrixAdd (*document, "Strike 1:0", "Source 1 Filter:0"));
     edit (solstice::preset::planModMatrixAdd (*document, "Strike 1:0", "Source 1:0"));
     edit (solstice::preset::planModMatrixAdd (*document, "Strike 1:0", "Source 1:3"));
-    const auto routed = std::string (*document->bytes());
+    auto routed = std::string (*document->bytes());
+    std::string routes;
+    for (const auto* destination : {
+             "Filter 1:1", "Filter 1:2", "Filter 2:1", "Filter 2:2",
+             "Source 1 Filter:1", "Source 1 Filter:2"})
+        routes += "    <CONNECTION source=\"Strike 1:0\" dest=\"" + std::string(destination)
+            + "\" weight=\"0.5\">\r\n"
+              "      <CURVE_STATE>\r\n"
+              "        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\r\n"
+              "        <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>\r\n"
+              "      </CURVE_STATE>\r\n"
+              "    </CONNECTION>\r\n";
+    routed.insert(routed.find("</MODMATRIX>"), routes);
     const auto other = std::string (*changedUuid (*document, "00000000000000000000000000000047")->bytes());
 
     const auto play = [&] (const bool noteOn)
@@ -1226,7 +1238,13 @@ TEST_CASE("plugin publishes the routed cutoff values of the adopted preset for t
     CHECK(snapshot.stamp == processor.liveDestinationStamp());
     REQUIRE(snapshot.value.filter1Cutoff.has_value());
     REQUIRE(snapshot.value.filter2Cutoff.has_value());
+    REQUIRE(snapshot.value.filter1Resonance.has_value());
+    REQUIRE(snapshot.value.filter2Resonance.has_value());
+    REQUIRE(snapshot.value.filter1Drive.has_value());
+    REQUIRE(snapshot.value.filter2Drive.has_value());
     REQUIRE(snapshot.value.sourceFilterCutoffs[0].has_value());
+    REQUIRE(snapshot.value.sourceFilterResonances[0].has_value());
+    REQUIRE(snapshot.value.sourceFilterDrives[0].has_value());
     REQUIRE(snapshot.value.sourceLevels[0].has_value());
     REQUIRE(snapshot.value.sourcePans[0].has_value());
     CHECK(snapshot.value.voiceSerial != 0);
@@ -1235,7 +1253,13 @@ TEST_CASE("plugin publishes the routed cutoff values of the adopted preset for t
     CHECK(snapshot.sequence > sequence);
     CHECK(snapshot.value.filter1Cutoff.has_value());
     CHECK(snapshot.value.filter2Cutoff.has_value());
+    CHECK(snapshot.value.filter1Resonance.has_value());
+    CHECK(snapshot.value.filter2Resonance.has_value());
+    CHECK(snapshot.value.filter1Drive.has_value());
+    CHECK(snapshot.value.filter2Drive.has_value());
     CHECK(snapshot.value.sourceFilterCutoffs[0].has_value());
+    CHECK(snapshot.value.sourceFilterResonances[0].has_value());
+    CHECK(snapshot.value.sourceFilterDrives[0].has_value());
     CHECK(snapshot.value.sourceLevels[0].has_value());
     CHECK(snapshot.value.sourcePans[0].has_value());
 
@@ -1273,6 +1297,8 @@ TEST_CASE("plugin publishes the routed cutoff values of the adopted preset for t
     snapshot = play (false);
     CHECK(snapshot.stamp == processor.liveDestinationStamp());
     CHECK_FALSE(snapshot.value.filter1Cutoff.has_value());
+    CHECK_FALSE(snapshot.value.filter1Resonance.has_value());
+    CHECK_FALSE(snapshot.value.filter1Drive.has_value());
     CHECK_FALSE(snapshot.value.sourceLevels[0].has_value());
     CHECK_FALSE(snapshot.value.sourcePans[0].has_value());
 

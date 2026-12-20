@@ -5948,6 +5948,139 @@ TEST_CASE("cutoff destinations publish the applied envelope and macro coordinate
     CHECK_FALSE(disabledProcessor.liveDestination().sourceFilterCutoffs[5].has_value());
 }
 
+TEST_CASE("filter Resonance and Drive publish displayed applied positions without allocations")
+{
+    const GeneratedAssets assets;
+    const std::array<const char*, 16> routeDestinations {
+        "Filter 1:1", "Filter 1:2", "Filter 2:1", "Filter 2:2",
+        "Source 1 Filter:1", "Source 1 Filter:2",
+        "Source 2 Filter:1", "Source 2 Filter:2",
+        "Source 3 Filter:1", "Source 3 Filter:2",
+        "Source 4 Filter:1", "Source 4 Filter:2",
+        "Source 5 Filter:1", "Source 5 Filter:2",
+        "Source 6 Filter:1", "Source 6 Filter:2"};
+    std::vector<std::pair<std::string, std::string>> settings {
+        {"Filter 1 Enabled", "1"}, {"Filter 1 Resonance", "0.3"}, {"Filter 1 Drive", "0.3"},
+        {"Filter 2 Enabled", "1"}, {"Filter 2 Type", "0"},
+        {"Filter 2 Resonance", "0.3"}, {"Filter 2 Drive", "0.3"},
+        {"Source 1 Wavetable Morph", "1"}, {"Envelope 2 Level", "1"},
+        {"Envelope 2 Attack", "0.04"}, {"Envelope 2 Decay", "0.02"},
+        {"Envelope 2 Sustain", "0.6"}, {"Envelope 2 Release", "0.05"},
+        {"Amp Envelope Release", "0.2"}};
+    for (std::size_t source = 0; source < 6; ++source)
+    {
+        const auto prefix = "Source " + std::to_string(source + 1) + " Filter ";
+        settings.emplace_back(prefix + "Enabled", "1");
+        settings.emplace_back(prefix + "Type", "0");
+        settings.emplace_back(prefix + "Resonance", "0.3");
+        settings.emplace_back(prefix + "Drive", "0.3");
+    }
+    auto document = graphDocument(0x3FU, "1", "1", "0");
+    for (const auto& [id, value] : settings)
+        document = graphEdit(*document, id, value);
+    auto bytes = *document->bytes();
+    std::string routes;
+    for (const auto* destination : routeDestinations)
+        routes += connection("Envelope 2:0", destination, "0.5");
+    bytes.insert(bytes.find("</MODMATRIX>"), routes);
+    const auto parsed = preset::parse(std::move(bytes));
+    REQUIRE(parsed.valid());
+    const auto compiled = compileRuntimePreset(*parsed.document, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage(*parsed.document));
+
+    constexpr MidiEvent note {MidiEvent::Type::NoteOn, 0, 60, 100, 2};
+    constexpr MidiEvent off {MidiEvent::Type::NoteOff, 0, 60, 0, 2};
+    PresetProcessor processor(*compiled.preset, 48000.0);
+    PresetProcessor reference(*compiled.preset, 48000.0);
+    std::array<std::optional<float>, 16> held {}, released {};
+    std::size_t sourceResonanceReads = 0;
+    std::size_t sourceDriveReads = 0;
+    for (std::size_t block = 0; block < 26; ++block)
+    {
+        const MidiEvent* event = block == 0 ? &note : block == 20 ? &off : nullptr;
+        StereoBlock output, untapped;
+        allocationCount = 0;
+        countAllocations = true;
+        processor.processBlock(output, event, event != nullptr ? 1 : 0);
+        const auto destination = processor.liveDestination();
+        countAllocations = false;
+        CHECK(allocationCount == 0);
+        reference.processBlock(untapped, event, event != nullptr ? 1 : 0);
+        CHECK(output.left == untapped.left);
+        const std::array values {
+            destination.filter1Resonance, destination.filter1Drive,
+            destination.filter2Resonance, destination.filter2Drive,
+            destination.sourceFilterResonances[0], destination.sourceFilterDrives[0],
+            destination.sourceFilterResonances[1], destination.sourceFilterDrives[1],
+            destination.sourceFilterResonances[2], destination.sourceFilterDrives[2],
+            destination.sourceFilterResonances[3], destination.sourceFilterDrives[3],
+            destination.sourceFilterResonances[4], destination.sourceFilterDrives[4],
+            destination.sourceFilterResonances[5], destination.sourceFilterDrives[5]};
+        CHECK(destination.voiceSerial != 0);
+        std::size_t publishedSources = 0;
+        for (std::size_t index = 0; index < values.size(); ++index)
+        {
+            CAPTURE(index);
+            CAPTURE(block);
+            if (block < 6)
+                REQUIRE(values[index].has_value());
+            if (index >= 4 && values[index] && index % 2 == 0)
+                ++publishedSources;
+            if (block == 19)
+                held[index] = values[index];
+            if (block == 23)
+                released[index] = values[index];
+        }
+        CHECK(processor.liveSourceResonanceReadsForTesting()
+              == sourceResonanceReads + publishedSources);
+        CHECK(processor.liveSourceDriveReadsForTesting()
+              == sourceDriveReads + publishedSources);
+        sourceResonanceReads += publishedSources;
+        sourceDriveReads += publishedSources;
+    }
+    for (std::size_t index = 0; index < held.size(); ++index)
+    {
+        CAPTURE(index);
+        if (index < 4)
+        {
+            REQUIRE(held[index].has_value());
+            REQUIRE(released[index].has_value());
+        }
+        if (held[index] && released[index])
+        {
+            CHECK(*held[index] == doctest::Approx(0.6).epsilon(0.002));
+            CHECK(*released[index] < *held[index]);
+        }
+    }
+
+    document = graphEdit(*document, "Source 6 Filter Enabled", "0");
+    bytes = *document->bytes();
+    bytes.insert(bytes.find("</MODMATRIX>"), routes);
+    const auto disabledParsed = preset::parse(std::move(bytes));
+    REQUIRE(disabledParsed.valid());
+    const auto disabled = compileRuntimePreset(*disabledParsed.document, assets);
+    REQUIRE_MESSAGE(disabled.preset, disabled.errorMessage(*disabledParsed.document));
+    PresetProcessor disabledProcessor(*disabled.preset, 48000.0);
+    StereoBlock disabledOutput;
+    disabledProcessor.processBlock(disabledOutput, &note, 1);
+    CHECK(disabledProcessor.liveSourceResonanceReadsForTesting() == 5);
+    CHECK(disabledProcessor.liveSourceDriveReadsForTesting() == 5);
+    CHECK_FALSE(disabledProcessor.liveDestination().sourceFilterResonances[5].has_value());
+    CHECK_FALSE(disabledProcessor.liveDestination().sourceFilterDrives[5].has_value());
+
+    const auto unroutedParsed = preset::parse(std::move(*document->bytes()));
+    REQUIRE(unroutedParsed.valid());
+    const auto unrouted = compileRuntimePreset(*unroutedParsed.document, assets);
+    REQUIRE_MESSAGE(unrouted.preset, unrouted.errorMessage(*unroutedParsed.document));
+    PresetProcessor unroutedProcessor(*unrouted.preset, 48000.0);
+    StereoBlock unroutedOutput;
+    unroutedProcessor.processBlock(unroutedOutput, &note, 1);
+    CHECK(unroutedProcessor.liveSourceResonanceReadsForTesting() == 0);
+    CHECK(unroutedProcessor.liveSourceDriveReadsForTesting() == 0);
+    CHECK_FALSE(unroutedProcessor.liveDestination().filter1Resonance.has_value());
+    CHECK_FALSE(unroutedProcessor.liveDestination().sourceFilterDrives[0].has_value());
+}
+
 TEST_CASE("source Level and Pan publish their resolved envelope and macro positions without allocations")
 {
     const GeneratedAssets assets;
@@ -6072,8 +6205,14 @@ TEST_CASE("source destination values follow the newest rendered voice")
     })->bytes();
     bytes.insert (bytes.find ("</MODMATRIX>"),
         connection ("Strike 1:0", "Filter 1:0", "0.5")
+        + connection ("Strike 1:0", "Filter 1:1", "0.5")
+        + connection ("Strike 1:0", "Filter 1:2", "0.5")
         + connection ("Strike 1:0", "Filter 2:0", "0.5")
+        + connection ("Strike 1:0", "Filter 2:1", "0.5")
+        + connection ("Strike 1:0", "Filter 2:2", "0.5")
         + connection ("Strike 1:0", "Source 1 Filter:0", "0.5")
+        + connection ("Strike 1:0", "Source 1 Filter:1", "0.5")
+        + connection ("Strike 1:0", "Source 1 Filter:2", "0.5")
         + connection ("Strike 1:0", "Source 1:0", "0.5")
         + connection ("Strike 1:0", "Source 1:3", "0.5"));
     const auto parsed = preset::parse (std::move (bytes));
@@ -6095,9 +6234,12 @@ TEST_CASE("source destination values follow the newest rendered voice")
     };
     const auto values = [] (const solstice::synth::LiveDestinationValue& destination)
     {
-        return std::array<std::optional<float>, 5> {
+        return std::array<std::optional<float>, 11> {
             destination.filter1Cutoff, destination.filter2Cutoff,
-            destination.sourceFilterCutoffs[0], destination.sourceLevels[0],
+            destination.filter1Resonance, destination.filter2Resonance,
+            destination.filter1Drive, destination.filter2Drive,
+            destination.sourceFilterCutoffs[0], destination.sourceFilterResonances[0],
+            destination.sourceFilterDrives[0], destination.sourceLevels[0],
             destination.sourcePans[0]};
     };
     const auto alone = [&] (const MidiEvent& event)
@@ -6127,6 +6269,8 @@ TEST_CASE("source destination values follow the newest rendered voice")
     const auto firstSerial = processor.liveDestination().voiceSerial;
     CHECK(values(processor.liveDestination()) == highValues);
     CHECK(processor.liveSourceCutoffReadsForTesting() == 1);
+    CHECK(processor.liveSourceResonanceReadsForTesting() == 1);
+    CHECK(processor.liveSourceDriveReadsForTesting() == 1);
     CHECK(processor.liveSourceLevelReadsForTesting() == 1);
     CHECK(processor.liveSourcePanReadsForTesting() == 1);
     process (processor, output, &second, 1);
@@ -6134,6 +6278,8 @@ TEST_CASE("source destination values follow the newest rendered voice")
     CHECK(secondSerial > firstSerial);
     CHECK(values(processor.liveDestination()) == lowValues);
     CHECK(processor.liveSourceCutoffReadsForTesting() == 2);
+    CHECK(processor.liveSourceResonanceReadsForTesting() == 2);
+    CHECK(processor.liveSourceDriveReadsForTesting() == 2);
     CHECK(processor.liveSourceLevelReadsForTesting() == 2);
     CHECK(processor.liveSourcePanReadsForTesting() == 2);
 
@@ -6161,6 +6307,8 @@ TEST_CASE("source destination values follow the newest rendered voice")
     REQUIRE(processor.liveDestination().filter1Cutoff.has_value());
     processor.reset();
     CHECK(processor.liveSourceCutoffReadsForTesting() == 0);
+    CHECK(processor.liveSourceResonanceReadsForTesting() == 0);
+    CHECK(processor.liveSourceDriveReadsForTesting() == 0);
     CHECK(processor.liveSourceLevelReadsForTesting() == 0);
     CHECK(processor.liveSourcePanReadsForTesting() == 0);
     for (const auto value : values(processor.liveDestination()))

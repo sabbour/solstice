@@ -776,6 +776,24 @@ public:
         return filter ? filter->cutoffPosition() : std::nullopt;
     }
 
+    [[nodiscard]] std::optional<float> presetFilterResonance (
+        const std::size_t voice) const noexcept
+    {
+        if (!filters || voice >= filters->size())
+            return std::nullopt;
+        const auto& filter = (*filters)[voice];
+        return filter ? filter->resonancePosition() : std::nullopt;
+    }
+
+    [[nodiscard]] std::optional<float> presetFilterDrive (
+        const std::size_t voice) const noexcept
+    {
+        if (!filters || voice >= filters->size())
+            return std::nullopt;
+        const auto& filter = (*filters)[voice];
+        return filter ? filter->drivePosition() : std::nullopt;
+    }
+
     [[nodiscard]] std::optional<float> presetLevelPosition (
         const std::size_t index) const noexcept
     {
@@ -3309,6 +3327,18 @@ std::optional<float> SourceProcessor::presetFilterCutoff (
     const std::size_t voice) const noexcept
 {
     return impl->presetFilterCutoff (voice);
+}
+
+std::optional<float> SourceProcessor::presetFilterResonance (
+    const std::size_t voice) const noexcept
+{
+    return impl->presetFilterResonance (voice);
+}
+
+std::optional<float> SourceProcessor::presetFilterDrive (
+    const std::size_t voice) const noexcept
+{
+    return impl->presetFilterDrive (voice);
 }
 
 std::optional<float> SourceProcessor::presetLevelPosition (

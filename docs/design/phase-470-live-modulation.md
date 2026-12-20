@@ -4,7 +4,7 @@ Issue: [#470](https://github.com/sabbour/solstice/issues/470). Spec: [Live desti
 
 ## What this slice delivers
 
-Filter 1 Cutoff, Filter 2 Cutoff, each source filter cutoff, and Source 1 to Source 6 Level and Pan show the native modulation value while a note plays and releases. Each dial keeps its base tick and route range. The slice connects the existing markers to played values in the standalone and Solstice VST3 editors.
+Filter 1 and Filter 2 Cutoff, Resonance, and Drive show the native modulation value while a note plays and releases. Source 1 to Source 6 filter Cutoff, Resonance, and Drive show the same values when the filter displays and consumes the control. Source 1 to Source 6 Level and Pan use the same path. Each dial keeps its base tick and route range. The slice connects the existing markers to played values in the standalone and Solstice VST3 editors.
 
 ## Starting point
 
@@ -20,7 +20,9 @@ Filter 1 Cutoff, Filter 2 Cutoff, each source filter cutoff, and Source 1 to Sou
 
 `modulateCutoff()` bounds the combined offset to `[-1, 1]` and retunes at the existing control threshold. At a retune, `tune()` uses `clamp(baseHz × 750^offset, 20, 15000)` before the filter applies note keytracking. The schema maps raw cutoff `x` to `20 × 750^x` Hz. Thus the dial value is `clamp(baseRaw + tunedCutoffOffset, 0, 1)`. It represents the route-controlled cutoff before keytracking and sample-rate limits. The read uses the offset that the filter last applied, not the requested offset that still waits for a retune.
 
-On the last rendered frame of each native chunk, `PresetProcessor` takes the applied cutoff values for one voice. It selects the greatest nonzero `VoiceMix::serial` once among rendered voices. That serial comes from native note allocation and stays with the voice through release. A stolen or finished voice stops supplying a frame. A cutoff has no value when its filter has no cutoff consumer or no active compiled route reaches that filter. A routed zero offset is a valid value.
+On the last rendered frame of each native chunk, `PresetProcessor` takes the applied filter values for one voice. It selects the greatest nonzero `VoiceMix::serial` once among rendered voices. That serial comes from native note allocation and stays with the voice through release. A stolen or finished voice stops supplying a frame. A filter control has no value when its filter has no displayed consumer or no active compiled route reaches that control. A routed zero offset is a valid value.
+
+The filter keeps the normalized Resonance and Drive values after each consumer update. `FilterProcessor` returns no Resonance value for a Comb or waveshaper type because its UI hides Resonance. It returns no Drive value for a Comb type because its UI hides Drive. These rules keep the feedback marker on displayed controls that change the filter sound.
 
 The source processor keeps the normalized Level and raw Pan positions that its gain stage consumes for each voice. Level routes store an offset from the normalized Level base. The gain stage combines and limits that value before it converts the normalized position to linear gain. Pan routes store the raw value from -1 to 1 that the stereo pan gains consume. The feedback path converts Pan to dial coordinates once per block. It does not recover Level from the Amp Envelope, converted gain, stereo channel, or post-fader output.
 
@@ -28,7 +30,7 @@ The tap does not evaluate curves again or change filter coefficients. Shared eff
 
 ## Publish one bounded value
 
-The processor owns one staged value that the audio thread can read through `PresetProcessorAdapter`. It replaces the staged value after every nonempty chunk, including a chunk that ends without a rendered voice. The fixed snapshot has the two shared filter cutoff values and the cutoff, Level, and Pan values for six sources. It also has the selected voice serial, an engine stamp, and a sequence. The processor reads each source destination only on the final rendered frame, only for a routed and active source, and only when that source rendered the selected voice on the frame. The supported destination identities are fixed, so the snapshot needs no strings or route array.
+The processor owns one staged value that the audio thread can read through `PresetProcessorAdapter`. It replaces the staged value after every nonempty chunk, including a chunk that ends without a rendered voice. The fixed snapshot has Filter 1 and Filter 2 Cutoff, Resonance, and Drive. It also has Cutoff, Resonance, Drive, Level, and Pan for six sources. It includes the selected voice serial, an engine stamp, and a sequence. The processor reads each source destination only on the final rendered frame, only for an explicitly routed and active source, and only when that source rendered the selected voice on the frame. The supported destination identities are fixed, so the snapshot needs no strings or route array.
 
 `LiveAudio` and `SolsticeAudioProcessor` each own one preallocated exchange. The audio thread publishes the result of the last chunk once per nonempty callback. The message thread copies the latest complete snapshot. The exchange keeps just the latest value and permits no partial read. The callback does not allocate, lock, parse, or call the UI.
 
@@ -67,6 +69,12 @@ The synth test routes Envelope 2 and Macro to all eight cutoffs. It checks the a
 Add Source 1 to Source 6 Level and Pan to the same fixed snapshot. The source processor reports the normalized Level and Pan positions that its gain stage consumes. It does not report envelope amplitude, converted mixer gain, or post-fader volume. The preset processor reads one selected source serial on the final rendered frame and leaves unavailable split sources empty.
 
 The synth test routes Envelope 2 and Macro to both controls on all six sources. It checks the consumer positions through release, sample equality, and zero allocation. Read counters make sure that one 512-frame block reads each available route once. The split-zone test leaves one source static, and the two-voice test keeps the newest held or released voice. The editor test sends all 12 values through the 30 Hz path and keeps the base values and route ranges unchanged.
+
+### Slice D: shared and source filter Resonance and Drive
+
+Add Filter 1 and Filter 2 Resonance and Drive to the fixed snapshot. Add the same two source-filter controls for Source 1 to Source 6. The filter processor reports the normalized value passed to its displayed consumer. A source value stays empty when the route was not compiled, the source did not render the selected voice, the filter is off, or the current filter type hides that control.
+
+The synth test routes Envelope 2 to all 16 controls. It checks the applied coordinates through release, sample equality, disabled and unrouted states, one read per active routed source, and zero allocation. The two-voice test checks these controls with the newest held or released voice. The editor test routes all 16 controls and moves only the existing markers. The plug-in test proves the shared controls and the Source 1 equivalents through its real render path.
 
 ## Not in this slice
 
