@@ -75,6 +75,63 @@ constexpr differential::FrameRange soft {8192, 20480}, loud {57344, 69632};
 static_assert (HostSession::sampleRate == renderRate && HostSession::blockSize == blockSize);
 static_assert (sizeof (float) == 4);
 
+std::filesystem::path referenceRunFile (std::string_view name)
+{
+    const auto* root = std::getenv ("SOLSTICE_DIFFERENTIAL_EXPORT_ROOT");
+    const auto* runId = std::getenv ("SOLSTICE_DIFFERENTIAL_RUN_ID");
+    if (root != nullptr && *root != '\0' && runId != nullptr && *runId != '\0')
+        return std::filesystem::path (root) / runId / name;
+    const auto* artifactRoot =
+        std::getenv ("SOLSTICE_DIFFERENTIAL_ARTIFACT_ROOT");
+    return artifactRoot != nullptr && *artifactRoot != '\0'
+        ? std::filesystem::path (artifactRoot) / name : std::filesystem::path {};
+}
+
+void writeReferenceRunFile (
+    const std::filesystem::path& path, const juce::var& evidence)
+{
+    if (path.empty())
+        return;
+    const auto temporary = std::filesystem::path (path).replace_extension (".tmp");
+    std::ofstream output (temporary);
+    if (! output)
+        return;
+    output << juce::JSON::toString (evidence, true) << '\n';
+    output.flush();
+    output.close();
+    std::error_code error;
+    std::filesystem::remove (path, error);
+    std::filesystem::rename (temporary, path, error);
+    if (error)
+        std::filesystem::remove (temporary, error);
+}
+
+void updateReferenceStageWatchdog (
+    std::string_view caseId, std::size_t run, std::string_view stage,
+    std::string_view state)
+{
+    if (stage != "load" && stage != "state")
+        return;
+    const auto path = referenceRunFile ("reference-stage.json");
+    if (state == "complete" || state == "blocked")
+    {
+        std::error_code error;
+        std::filesystem::remove (path, error);
+        return;
+    }
+    if (state != "start")
+        return;
+    auto evidence = std::make_unique<juce::DynamicObject>();
+    evidence->setProperty ("status", "running");
+    evidence->setProperty (
+        "stage", juce::String ("reference-") + juce::String (stage.data(),
+            static_cast<int> (stage.size())));
+    evidence->setProperty (
+        "caseId", juce::String (caseId.data(), static_cast<int> (caseId.size())));
+    evidence->setProperty ("run", static_cast<int> (run));
+    writeReferenceRunFile (path, juce::var (evidence.release()));
+}
+
 void referenceStage (
     std::string_view caseId, std::size_t run, std::string_view stage,
     std::string_view state, std::string_view detail = {})
@@ -84,6 +141,7 @@ void referenceStage (
     if (! detail.empty())
         std::cerr << " " << detail;
     std::cerr << std::endl;
+    updateReferenceStageWatchdog (caseId, run, stage, state);
 }
 
 class ReferenceTeardown
@@ -141,20 +199,13 @@ std::optional<T> awaitReferenceFuture (
 }
 
 void writeReferenceTimeout (
-    std::string_view caseId, std::size_t run, std::chrono::milliseconds timeout)
+    std::string_view caseId, std::size_t run, std::string_view stage,
+    std::chrono::milliseconds timeout)
 {
-    auto* root = std::getenv ("SOLSTICE_DIFFERENTIAL_EXPORT_ROOT");
-    auto* runId = std::getenv ("SOLSTICE_DIFFERENTIAL_RUN_ID");
-    if (root == nullptr || *root == '\0' || runId == nullptr || *runId == '\0')
-        return;
-    const auto path = std::filesystem::path (root) / runId
-        / "reference-timeout.json";
-    std::ofstream output (path);
-    if (! output)
-        return;
     auto evidence = std::make_unique<juce::DynamicObject>();
     evidence->setProperty ("status", "blocked");
-    evidence->setProperty ("stage", "reference-render");
+    evidence->setProperty (
+        "stage", juce::String (stage.data(), static_cast<int> (stage.size())));
     evidence->setProperty (
         "caseId", juce::String (caseId.data(), static_cast<int> (caseId.size())));
     evidence->setProperty ("run", static_cast<int> (run));
@@ -162,9 +213,9 @@ void writeReferenceTimeout (
         "timeoutMilliseconds", static_cast<double> (timeout.count()));
     evidence->setProperty (
         "message", "The reference render exceeded its process-safe deadline.");
-    output << juce::JSON::toString (juce::var (evidence.release()), true) << '\n';
-    output.flush();
-    output.close();
+    writeReferenceRunFile (
+        referenceRunFile ("reference-timeout.json"),
+        juce::var (evidence.release()));
 }
 
 RenderResult renderReferenceTimeline (
@@ -185,7 +236,7 @@ RenderResult renderReferenceTimeline (
         referenceStage (
             caseId, run, stage, "blocked",
             "timeout " + std::to_string (timeout.count()) + " ms");
-        writeReferenceTimeout (caseId, run, timeout);
+        writeReferenceTimeout (caseId, run, "reference-render", timeout);
         std::_Exit (referenceRenderTimeoutExitCode);
     }
     referenceStage (caseId, run, stage, "complete");
@@ -1893,10 +1944,10 @@ RenderBatch renderReferenceBatch (
         const bool chorusNoise = definition.effect == differential::CaseEffect::Chorus
             && definition.source == differential::CaseSource::PinkNoise;
         const bool primeSource = referenceSourceNeedsPrime (definition.source) || chorusNoise;
+        referenceStage (definition.id, repeatNumber, "state", "start");
         if (primeSource)
             solstice::host::makeHostSessionEngine (*loaded.session)->reset();
         const auto slot = definition.sourceFixture ? definition.sourceFixture->slot : 1;
-        referenceStage (definition.id, repeatNumber, "state", "start");
         auto readback = plugin.studioPlayer
             ? applyStudioPlayerPreset (*loaded.session, document)
             : applyReferencePreset (*loaded.session, document, slot);
@@ -1924,6 +1975,8 @@ RenderBatch renderReferenceBatch (
         referenceStage (definition.id, repeatNumber, "state", "complete");
         if (primeSource)
         {
+            referenceStage (
+                definition.id, repeatNumber, "state", "start", "prime");
             const auto preroll = loaded.session->renderMidi ({}, blockSize);
             if (! preroll.ok())
             {
@@ -1957,6 +2010,8 @@ RenderBatch renderReferenceBatch (
             }
             readback = primed;
             appliedPerformance = primedPerformance;
+            referenceStage (
+                definition.id, repeatNumber, "state", "complete", "prime");
         }
         referenceStage (definition.id, repeatNumber, "readback", "start");
         const auto failure = readbackFailure (
@@ -2033,11 +2088,16 @@ RenderBatch renderReferenceBatch (
                 referenceStage (
                     definition.id, repeatNumber, "sample-readiness",
                     "poll", "attempt " + std::to_string (++attempt));
+                referenceStage (
+                    definition.id, repeatNumber, "state", "start", "readiness-retry");
                 solstice::host::makeHostSessionEngine (*loaded.session)->reset();
                 const auto firstBlock = loaded.session->renderMidi ({}, blockSize);
                 if (! firstBlock.ok())
                 {
                     readinessError = firstBlock.error;
+                    referenceStage (
+                        definition.id, repeatNumber, "state", "blocked",
+                        readinessError);
                     break;
                 }
                 readback = plugin.studioPlayer
@@ -2046,6 +2106,9 @@ RenderBatch renderReferenceBatch (
                 if (! readback.ok())
                 {
                     readinessError = readback.error;
+                    referenceStage (
+                        definition.id, repeatNumber, "state", "blocked",
+                        readinessError);
                     break;
                 }
                 appliedPerformance = applyPerformance (
@@ -2054,8 +2117,14 @@ RenderBatch renderReferenceBatch (
                 if (! appliedPerformance.ok())
                 {
                     readinessError = appliedPerformance.error;
+                    referenceStage (
+                        definition.id, repeatNumber, "state", "blocked",
+                        readinessError);
                     break;
                 }
+                referenceStage (
+                    definition.id, repeatNumber, "state",
+                    "complete", "readiness-retry");
             } while (std::chrono::steady_clock::now() < deadline);
             if (! audible)
             {

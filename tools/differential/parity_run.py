@@ -32,6 +32,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import parity_report
@@ -1663,10 +1664,10 @@ def run_flanger_isolated_shards(executable, run_dir):
             environment["SOLSTICE_DIFFERENTIAL_ARTIFACT_ROOT"] = str(shard)
             environment["SOLSTICE_DIFFERENTIAL_FILTER"] = case_id
             environment["SOLSTICE_DIFFERENTIAL_EXACT_FILTER"] = "1"
-            code = subprocess.run([
+            code = run_bounded_reference_process([
                 str(executable),
                 "--test-case=run isolated Flanger transfer campaign",
-            ], env=environment, check=False).returncode
+            ], environment, shard)
             if code == 0:
                 break
             print(f"Retry {attempt}/3 after host exit {code}.", flush=True)
@@ -1726,9 +1727,9 @@ def run_flanger_end_to_end_shards(executable, run_dir):
             environment = campaign_environment(
                 os.environ, shard, identifier, case_id)
             environment["SOLSTICE_DIFFERENTIAL_EXACT_FILTER"] = "1"
-            code = subprocess.run([
-                str(executable), CAMPAIGN_TEST,
-            ], env=environment, check=False).returncode
+            code = run_bounded_reference_process(
+                [str(executable), CAMPAIGN_TEST],
+                environment, shard / identifier)
             if code == 0:
                 break
             print(f"Retry {attempt}/3 after host exit {code}.", flush=True)
@@ -2352,10 +2353,97 @@ def reference_timeout_blocker(run_dir):
         return None
     blocker = json.loads(path.read_text(encoding="utf-8"))
     if (blocker.get("status") != "blocked"
-            or blocker.get("stage") != "reference-render"
-            or not blocker.get("caseId")):
+            or blocker.get("stage") not in {
+                "reference-load", "reference-state", "reference-render"}
+            or not isinstance(blocker.get("caseId"), str)
+            or not blocker["caseId"]
+            or type(blocker.get("run")) is not int
+            or blocker["run"] <= 0
+            or type(blocker.get("timeoutMilliseconds")) not in (int, float)
+            or not math.isfinite(blocker["timeoutMilliseconds"])
+            or blocker["timeoutMilliseconds"] <= 0
+            or not isinstance(blocker.get("message"), str)
+            or not blocker["message"]):
         raise ValueError(f"{path} does not contain a valid blocked reference timeout.")
     return blocker
+
+
+def reference_stage_marker(run_dir):
+    """Return the active bounded reference stage, or None."""
+    path = run_dir / "reference-stage.json"
+    if not path.is_file():
+        return None
+    marker = json.loads(path.read_text(encoding="utf-8"))
+    if (marker.get("status") != "running"
+            or marker.get("stage") not in {"reference-load", "reference-state"}
+            or not isinstance(marker.get("caseId"), str)
+            or not marker["caseId"]
+            or type(marker.get("run")) is not int
+            or marker["run"] <= 0):
+        raise ValueError(f"{path} does not contain a valid running reference stage.")
+    return marker
+
+
+def reference_stage_timeout(environment):
+    """Return the render and process stage timeout in milliseconds."""
+    try:
+        timeout = int(environment.get(
+            "SOLSTICE_REFERENCE_RENDER_TIMEOUT_MS", "120000"))
+    except (TypeError, ValueError):
+        return 120000
+    return timeout if timeout > 0 else 120000
+
+
+def stop_reference_process(process):
+    if process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=5)
+
+
+def run_bounded_reference_process(command, environment, run_dir):
+    """Run one reference worker and bound message-thread load and state calls."""
+    process = subprocess.Popen(command, env=environment)
+    timeout = reference_stage_timeout(environment)
+    active = None
+    started = None
+    while True:
+        try:
+            return process.wait(timeout=0.05)
+        except subprocess.TimeoutExpired:
+            pass
+        try:
+            marker = reference_stage_marker(run_dir)
+        except (OSError, ValueError, json.JSONDecodeError):
+            stop_reference_process(process)
+            raise
+        identity = None if marker is None else (
+            marker["stage"], marker["caseId"], marker["run"])
+        if identity != active:
+            active = identity
+            started = None if identity is None else time.monotonic()
+        if started is None or marker is None:
+            continue
+        if (time.monotonic() - started) * 1000 < timeout:
+            continue
+        stop_reference_process(process)
+        blocker = {
+            "status": "blocked",
+            "stage": marker["stage"],
+            "caseId": marker["caseId"],
+            "run": marker["run"],
+            "timeoutMilliseconds": timeout,
+            "message": "The reference load or state stage exceeded its "
+                       "process-safe deadline.",
+        }
+        (run_dir / "reference-timeout.json").write_text(
+            json.dumps(blocker, separators=(",", ":")) + "\n",
+            encoding="utf-8")
+        return REFERENCE_RENDER_TIMEOUT_EXIT_CODE
 
 
 def repair_source_blocks(run_dir, executable):
@@ -2380,9 +2468,9 @@ def repair_source_blocks(run_dir, executable):
             environment = campaign_environment(
                 os.environ, shard_root, identifier, case_id)
             environment["SOLSTICE_DIFFERENTIAL_EXACT_FILTER"] = "1"
-            subprocess.run(
+            run_bounded_reference_process(
                 [str(executable), CAMPAIGN_TEST],
-                env=environment, check=False)
+                environment, shard_root / identifier)
             shard = shard_root / identifier
             try:
                 shard_campaign = json.loads(
@@ -2493,8 +2581,13 @@ def main(argv=None):
             f"{campaign['audibleControlCount']}/8 audible controls.")
         return 0
     environment = campaign_environment(os.environ, root, identifier, arguments.filter)
-    code = subprocess.run([str(executable), CAMPAIGN_TEST], env=environment,
-                          check=False).returncode
+    try:
+        code = run_bounded_reference_process(
+            [str(executable), CAMPAIGN_TEST], environment, run_dir)
+    except (OSError, ValueError, json.JSONDecodeError) as error:
+        print(f"The reference process watchdog is incomplete: {error}",
+              file=sys.stderr)
+        return 1
     blocker = None
     if code == REFERENCE_RENDER_TIMEOUT_EXIT_CODE:
         try:
