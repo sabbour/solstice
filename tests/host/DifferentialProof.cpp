@@ -19,6 +19,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cctype>
 #include <ctime>
@@ -184,18 +185,14 @@ std::chrono::milliseconds referenceRenderTimeout()
     }
 }
 
+// Do not run the message loop while the reference renders. A pending Equator2
+// message-thread callback cuts the playing voices at the next block boundary.
 template <class T>
 std::optional<T> awaitReferenceFuture (
     std::future<T>& future, std::chrono::milliseconds timeout)
 {
-    const auto deadline = std::chrono::steady_clock::now() + timeout;
-    while (future.wait_for (std::chrono::milliseconds (0))
-           != std::future_status::ready)
-    {
-        if (std::chrono::steady_clock::now() >= deadline)
-            return std::nullopt;
-        solstice::host::pumpMessages (5);
-    }
+    if (future.wait_for (timeout) != std::future_status::ready)
+        return std::nullopt;
     return future.get();
 }
 
@@ -4010,8 +4007,32 @@ TEST_CASE("reference future wait completes and times out")
 
     std::promise<int> blocked;
     auto blockedFuture = blocked.get_future();
-    CHECK_FALSE(awaitReferenceFuture (
-        blockedFuture, std::chrono::milliseconds (5)));
+    constexpr auto timeout = std::chrono::milliseconds (40);
+    const auto start = std::chrono::steady_clock::now();
+    CHECK_FALSE(awaitReferenceFuture (blockedFuture, timeout));
+    CHECK(std::chrono::steady_clock::now() - start >= timeout);
+}
+
+TEST_CASE("reference future wait does not run queued messages")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    std::atomic<bool> delivered {false};
+    juce::MessageManager::callAsync ([&delivered] { delivered = true; });
+    std::promise<int> complete;
+    auto completeFuture = complete.get_future();
+    auto producer = std::thread ([&] {
+        std::this_thread::sleep_for (std::chrono::milliseconds (50));
+        complete.set_value (42);
+    });
+    const auto value = awaitReferenceFuture (
+        completeFuture, std::chrono::milliseconds (5000));
+    producer.join();
+    REQUIRE(value);
+    CHECK(*value == 42);
+    CHECK_FALSE(delivered.load());
+
+    solstice::host::pumpMessages (50);
+    CHECK(delivered.load());
 }
 
 TEST_CASE("reference Granular Textures cold and primed readiness")
