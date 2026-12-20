@@ -31,6 +31,8 @@ Two executables are not CTest entries. `solstice_tests_ui_gallery` compares UI s
 
 ## Frozen preset fixtures
 
+The synth audit plays all 121 presets saved by Equator2 with generated assets. The four generated route-index files are separate parser inputs. The audit plays MIDI note 60 at velocity 100 for 8,192 frames, then renders 4,096 release frames at 48 kHz. Only the Source 1 off and minimum level presets must be silent. For `r03-slot2-chorus-to-empty`, the audit sets the inactive `LFO 1:0` to `Effect 2:13` route weight to zero. Both channels must match the original samples exactly.
+
 A comparison means nothing if its input can change after the result. Thus every differential case starts from a frozen fixture. The fixture records the preset UUID and SHA-256, the slot order, power, routing, setting values, MIDI, and render format.
 
 The [effect manifest](../test-data/equator2-2.0.11/evidence/equator2-differential-effects/equator2-effect-fixtures.jsonl) holds 556 cases: 477 family cases and 79 rack cases across 146 settings. Each effect case uses the built-in Pink Noise source and no asset file. The `host_effect_matrix` CTest entry rebuilds all 556 presets from their recipes and compares each hash with the manifest. A recipe change that alters one byte fails CI.

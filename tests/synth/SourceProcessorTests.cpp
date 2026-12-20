@@ -2519,7 +2519,7 @@ TEST_CASE("live remaining effect controls and Ring sends allocate nothing on the
     CHECK(allocationCount == 0);
 }
 
-TEST_CASE("Equator2 saved 2.0.11 fixtures compile without fixture route failures")
+TEST_CASE("Equator2 saved 2.0.11 fixtures compile and play with generated assets")
 {
     const FixtureAssets assets;
     const auto root = std::filesystem::path (SOLSTICE_SOURCE_DIR) / "test-data/equator2-2.0.11";
@@ -2537,6 +2537,15 @@ TEST_CASE("Equator2 saved 2.0.11 fixtures compile without fixture route failures
     std::sort (files.begin(), files.end());
     // The four route-index inputs were generated, not saved by Equator2.
     REQUIRE(files.size() == 121);
+    const std::vector<MidiEvent> notes {
+        {MidiEvent::Type::NoteOn, 0, 60, 100, 1},
+        {MidiEvent::Type::NoteOff, 8192, 60, 0, 1}};
+    const auto play = [&] (const preset::PresetDocument& document)
+    {
+        const auto compiled = compileRuntimePreset (document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (document));
+        return routeTimeline (*compiled.preset, 12288, notes);
+    };
     for (const auto& path : files)
     {
         CAPTURE(path.filename().string());
@@ -2545,8 +2554,32 @@ TEST_CASE("Equator2 saved 2.0.11 fixtures compile without fixture route failures
         const std::string bytes (std::istreambuf_iterator<char> (file), {});
         const auto parsed = preset::parse (bytes);
         REQUIRE(parsed.valid());
-        const auto compiled = compileRuntimePreset (*parsed.document, assets);
-        CHECK_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
+        const auto audio = play (*parsed.document);
+        const auto level = std::hypot (rms (audio.left), rms (audio.right)) / std::sqrt (2.0);
+        REQUIRE(std::isfinite (level));
+        if (path.filename() == "02-source-1-enabled-off.equatorpreset"
+            || path.filename() == "04-source-1-level-min.equatorpreset")
+            CHECK(level == 0.0);
+        else
+            CHECK(level > 1.0 / 32768.0);
+
+        if (path.filename() == "r03-slot2-chorus-to-empty.equatorpreset")
+        {
+            const auto& routes = parsed.document->connections();
+            const auto route = std::find_if (routes.begin(), routes.end(), [] (const auto& item)
+            {
+                return item.source == "LFO 1:0" && item.destination == "Effect 2:13";
+            });
+            REQUIRE(route != routes.end());
+            REQUIRE(route->weight.value == "1.0");
+            const auto plan = preset::planModMatrixWeight (*parsed.document, route - routes.begin(), "0");
+            REQUIRE(plan.valid());
+            const auto zero = preset::apply (*parsed.document, plan.plan);
+            REQUIRE(zero.valid());
+            const auto control = play (*zero.document);
+            CHECK(audio.left == control.left);
+            CHECK(audio.right == control.right);
+        }
     }
 }
 
