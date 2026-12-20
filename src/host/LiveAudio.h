@@ -227,6 +227,15 @@ public:
     /** Message thread. Returns whether a preview clip plays and its next frame. */
     [[nodiscard]] LivePreviewStatus previewStatus() noexcept;
 
+    /**
+     * Message thread. Sets the normalized master level that preview clips
+     * use, so a clip follows the user output level as live sound does. A
+     * playing clip uses the new level at the next block. The live output does
+     * not get this gain again. The level stays across close and open. It
+     * cannot fail.
+     */
+    void setPreviewLevel (float level) noexcept;
+
 private:
     class Impl;
     [[nodiscard]] HostResult openEngine (

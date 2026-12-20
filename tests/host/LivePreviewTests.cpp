@@ -1,3 +1,4 @@
+#include "LiveAudioEngine.h"
 #include "LivePreview.h"
 
 #include <doctest/doctest.h>
@@ -101,4 +102,51 @@ TEST_CASE("The live preview stops, refuses bad clips and other rates, and limits
     CHECK_FALSE(player.status().playing);
     Block cleared(2);
     CHECK_FALSE(player.render(cleared.pointers.data(), 2, 2, 48000.0));
+}
+
+TEST_CASE("The live preview follows the master level, and zero master is silent")
+{
+    CHECK(host::liveMasterGain(0.0F) == 0.0F);
+    CHECK(host::liveMasterGain(host::nativeUnityMaster) == doctest::Approx(1.0F).epsilon(0.001));
+    CHECK(host::liveMasterGain(1.0F) > 1.0F);
+
+    host::LivePreviewPlayer player;
+    player.setGain(host::liveMasterGain(0.0F));
+    REQUIRE(player.play(ramp(12), 0).empty());
+    Block muted(4);
+    CHECK(player.render(muted.pointers.data(), 2, 4, 48000.0));
+    CHECK(muted.channels[0] == std::vector<float>(4, 0.0F));
+    CHECK(muted.channels[1] == std::vector<float>(4, 0.0F));
+
+    // A level change while the clip plays applies at the next block.
+    player.setGain(host::liveMasterGain(host::nativeUnityMaster));
+    Block unity(4);
+    CHECK(player.render(unity.pointers.data(), 2, 4, 48000.0));
+    CHECK(unity.channels[0][0] == doctest::Approx(5.0F).epsilon(0.001));
+    player.setGain(0.5F);
+    Block half(4);
+    CHECK(player.render(half.pointers.data(), 2, 4, 48000.0));
+    CHECK(half.channels[0] == std::vector<float> { 4.5F, 5.0F, 5.5F, 6.0F });
+    CHECK(half.channels[1] == std::vector<float> { -4.5F, -5.0F, -5.5F, -6.0F });
+    player.setGain(-1.0F);
+    REQUIRE(player.play(ramp(4), 0).empty());
+    Block negative(2);
+    CHECK(player.render(negative.pointers.data(), 2, 2, 48000.0));
+    CHECK(negative.channels[0] == std::vector<float>(2, 0.0F));
+}
+
+TEST_CASE("The live preview reports the start frame of a new clip as soon as the callback takes it")
+{
+    host::LivePreviewPlayer player;
+    REQUIRE(player.play(ramp(16), 0).empty());
+    Block first(8);
+    CHECK(player.render(first.pointers.data(), 2, 8, 48000.0));
+    CHECK(player.status().frame == 8);
+
+    // The callback takes the switch in a block with no frames. The status gives the new start, not frame 8.
+    REQUIRE(player.play(ramp(16), 3).empty());
+    Block empty(1);
+    CHECK_FALSE(player.render(empty.pointers.data(), 2, 0, 48000.0));
+    CHECK(player.status().playing);
+    CHECK(player.status().frame == 3);
 }

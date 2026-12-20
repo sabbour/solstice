@@ -705,6 +705,11 @@ LivePreviewStatus LiveAudio::previewStatus() noexcept
     return impl->preview.status();
 }
 
+void LiveAudio::setPreviewLevel (const float level) noexcept
+{
+    impl->preview.setGain (liveMasterGain (level));
+}
+
 void LiveAudio::close()
 {
     {

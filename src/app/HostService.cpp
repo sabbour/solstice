@@ -773,6 +773,7 @@ host::HostResult HostService::setOutputLevel(const double value)
     }
     outputLevel_ = value;
     updateNativePerformance();
+    syncPreviewLevel();
     if (auto* file = userSettings(settings_))
     {
         file->setValue(outputLevelKey, value);
@@ -1223,6 +1224,7 @@ host::HostResult HostService::playPreview(
 {
     if (! audioOpen_ || liveAudio_ == nullptr)
         return {"Audio output is off. Choose an output device in Audio settings."};
+    syncPreviewLevel();
     return liveAudio_->playPreview(std::move(clip), startFrame);
 }
 
@@ -1232,11 +1234,19 @@ void HostService::stopPreview() noexcept
         liveAudio_->stopPreview();
 }
 
-host::LivePreviewStatus HostService::previewStatus() noexcept
+host::LivePreviewStatus HostService::previewStatus()
 {
     if (! audioOpen_ || liveAudio_ == nullptr)
         return {};
+    // The controller polls during playback, so a level from an engine change or reload reaches the clip too.
+    syncPreviewLevel();
     return liveAudio_->previewStatus();
+}
+
+void HostService::syncPreviewLevel()
+{
+    if (liveAudio_ != nullptr)
+        liveAudio_->setPreviewLevel(static_cast<float>(outputLevel().value_or(host::nativeUnityMaster)));
 }
 
 std::optional<synth::LiveDestinationStamp> HostService::destinationStamp() const noexcept
