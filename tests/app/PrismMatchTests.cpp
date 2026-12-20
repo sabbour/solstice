@@ -1,6 +1,5 @@
 #include "LiveAudioEngine.h"
 #include "Preset.h"
-#include "PrismCache.h"
 #include "PrismJobRunner.h"
 #include "PrismMatch.h"
 
@@ -13,7 +12,6 @@
 #include <chrono>
 #include <cmath>
 #include <functional>
-#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -26,31 +24,6 @@ namespace {
 namespace app = solstice::app;
 namespace host = solstice::host;
 namespace preset = solstice::preset;
-
-class TestDirectory final
-{
-public:
-    TestDirectory()
-        : path_(std::filesystem::current_path() / "prism-match-tests")
-    {
-        std::filesystem::remove_all(path_);
-        std::filesystem::create_directories(path_);
-    }
-
-    ~TestDirectory()
-    {
-        std::error_code error;
-        std::filesystem::remove_all(path_, error);
-    }
-
-    [[nodiscard]] const std::filesystem::path& path() const noexcept
-    {
-        return path_;
-    }
-
-private:
-    std::filesystem::path path_;
-};
 
 std::shared_ptr<const preset::PresetDocument> parseFixture()
 {
@@ -153,8 +126,7 @@ app::PrismRenderAudio renderNative(
 app::PrismMatchStepRequest requestFor(
     const std::shared_ptr<const preset::PresetDocument>& starting,
     const app::PrismRenderAudio& reference,
-    const double beforeLoss,
-    std::filesystem::path cachePath)
+    const double beforeLoss)
 {
     return {
         7,
@@ -168,8 +140,7 @@ app::PrismMatchStepRequest requestFor(
         beforeLoss,
         0x68U,
         12000,
-        96000,
-        std::move(cachePath)
+        96000
     };
 }
 
@@ -186,10 +157,8 @@ void waitUntil(Predicate predicate)
 
 } // namespace
 
-TEST_CASE("PRISM match proof renders and caches one bounded improvement")
+TEST_CASE("PRISM match proof renders one bounded improvement")
 {
-    TestDirectory directory;
-    app::PrismCache cache(directory.path() / "cache");
     const auto starting = proofDocument(0.25);
     const auto target = proofDocument(0.65);
     const auto notes = std::vector<app::PrismNote> {
@@ -205,9 +174,7 @@ TEST_CASE("PRISM match proof renders and caches one bounded improvement")
     const auto before = app::scorePrismAudio(reference, first);
     REQUIRE(before.valid);
 
-    auto request = requestFor(
-        starting, reference, before.loss,
-        "sources/proof/matches/cutoff-step-01.json");
+    auto request = requestFor(starting, reference, before.loss);
     std::atomic<std::uint64_t> revision {request.revision};
     std::optional<app::PrismMatchStepResult> result;
     std::mutex resultMutex;
@@ -216,7 +183,6 @@ TEST_CASE("PRISM match proof renders and caches one bounded improvement")
         app::PrismJobClass::Heavy,
         [&](const app::PrismJobCancellation& cancellation) {
             auto completed = app::runPrismMatchStep(
-                cache,
                 request,
                 renderNative,
                 [&] { return revision.load() == request.revision; },
@@ -254,28 +220,70 @@ TEST_CASE("PRISM match proof renders and caches one bounded improvement")
     CHECK(std::stod(value(
               *result->candidateDocument, "Filter 1 Cutoff"))
           == doctest::Approx(0.45).epsilon(1.0e-12));
-    CHECK(cache.read(request.cachePath).found);
+}
 
-    bool renderedAgain = false;
-    const auto reused = app::runPrismMatchStep(
-        cache,
-        request,
-        [&](const preset::PresetDocument& document,
-            const app::PrismRenderRequest& render,
-            const std::function<bool()>& cancel) {
-            renderedAgain = true;
-            return renderNative(document, render, cancel);
-        },
-        [&] { return revision.load() == request.revision; });
-    CHECK(reused.status == app::PrismMatchStepStatus::Ready);
-    CHECK(reused.fromCache);
-    CHECK_FALSE(renderedAgain);
+TEST_CASE("PRISM match proof never reuses another render")
+{
+    auto starting = proofDocument(0.25);
+    auto target = proofDocument(0.65);
+    const app::PrismRenderRequest firstRender {
+        {{0.10, 0.80, 60, 261.6256, 0.95F}},
+        0x68U,
+        48000,
+        50400
+    };
+    const auto firstReference = renderNative(
+        *target, firstRender, {});
+    REQUIRE(firstReference.ok());
+    auto firstRequest = requestFor(
+        starting, firstReference, 4.0);
+
+    starting = setValue(
+        starting, "Amp Envelope Release", "0.5");
+    target = setValue(
+        target, "Amp Envelope Release", "0.5");
+    const app::PrismRenderRequest secondRender {
+        {{0.20, 0.80, 60, 261.6256, 0.95F}},
+        0x68U,
+        48000,
+        50400
+    };
+    const auto secondReference = renderNative(
+        *target, secondRender, {});
+    REQUIRE(secondReference.ok());
+    auto secondRequest = requestFor(
+        starting, secondReference, 4.0);
+    secondRequest.notes = secondRender.notes;
+
+    std::size_t renders = 0;
+    const auto render = [&](const preset::PresetDocument& document,
+                            const app::PrismRenderRequest& input,
+                            const std::function<bool()>& cancelled) {
+        ++renders;
+        return renderNative(document, input, cancelled);
+    };
+    const auto first = app::runPrismMatchStep(
+        firstRequest, render, [] { return true; });
+    const auto second = app::runPrismMatchStep(
+        secondRequest, render, [] { return true; });
+    REQUIRE(first.status == app::PrismMatchStepStatus::Ready);
+    REQUIRE(second.status == app::PrismMatchStepStatus::Ready);
+    CHECK(renders == 2);
+
+    const auto secondCandidate = renderNative(
+        *second.candidateDocument, secondRender, {});
+    REQUIRE(secondCandidate.ok());
+    const auto expected = app::scorePrismAudio(
+        secondReference, secondCandidate);
+    REQUIRE(expected.valid);
+    CHECK(second.after.loss
+          == doctest::Approx(expected.loss).epsilon(1.0e-12));
+    CHECK(value(*second.candidateDocument, "Amp Envelope Release")
+          == value(*starting, "Amp Envelope Release"));
 }
 
 TEST_CASE("PRISM match proof keeps no stale or cancelled candidate")
 {
-    TestDirectory directory;
-    app::PrismCache cache(directory.path() / "cache");
     const auto starting = proofDocument(0.25);
     const auto target = proofDocument(0.65);
     const std::vector<app::PrismNote> notes {
@@ -292,12 +300,9 @@ TEST_CASE("PRISM match proof keeps no stale or cancelled candidate")
     REQUIRE(before.valid);
 
     {
-        auto request = requestFor(
-            starting, reference, before.loss,
-            "sources/proof/matches/stale.json");
+        auto request = requestFor(starting, reference, before.loss);
         std::atomic<std::uint64_t> revision {request.revision};
         const auto stale = app::runPrismMatchStep(
-            cache,
             request,
             [&](const preset::PresetDocument& document,
                 const app::PrismRenderRequest& render,
@@ -309,15 +314,11 @@ TEST_CASE("PRISM match proof keeps no stale or cancelled candidate")
             [&] { return revision.load() == request.revision; });
         CHECK(stale.status == app::PrismMatchStepStatus::Stale);
         CHECK(stale.candidateDocument == nullptr);
-        CHECK_FALSE(cache.read(request.cachePath).found);
     }
     {
-        auto request = requestFor(
-            starting, reference, before.loss,
-            "sources/proof/matches/cancelled.json");
+        auto request = requestFor(starting, reference, before.loss);
         bool cancelled = false;
         const auto stopped = app::runPrismMatchStep(
-            cache,
             request,
             [&](const preset::PresetDocument& document,
                 const app::PrismRenderRequest& render,
@@ -330,6 +331,5 @@ TEST_CASE("PRISM match proof keeps no stale or cancelled candidate")
             [&] { return cancelled; });
         CHECK(stopped.status == app::PrismMatchStepStatus::Cancelled);
         CHECK(stopped.candidateDocument == nullptr);
-        CHECK_FALSE(cache.read(request.cachePath).found);
     }
 }

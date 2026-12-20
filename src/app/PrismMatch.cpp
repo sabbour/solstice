@@ -2,12 +2,9 @@
 
 #include "Preset.h"
 
-#include <juce_core/juce_core.h>
-
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
-#include <optional>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -43,88 +40,7 @@ PrismAudioScore invalidScore()
 PrismMatchStepResult failed(
     const PrismMatchStepStatus status, std::string error = {})
 {
-    return {status, std::move(error), 0.0, {}, {}, {}, {}, false};
-}
-
-struct CachedStep {
-    std::string fieldId;
-    std::string raw;
-    double beforeLoss = 0.0;
-    double afterLoss = 0.0;
-};
-
-std::string jsonText(const juce::var& value, const char* name)
-{
-    const auto child = value[name];
-    return child.isString() ? child.toString().toStdString() : std::string {};
-}
-
-double jsonNumber(const juce::var& value, const char* name)
-{
-    return static_cast<double>(value[name]);
-}
-
-bool sameNumber(const double left, const double right)
-{
-    return left == right || std::abs(left - right)
-        <= 1.0e-12 * std::max(1.0, std::max(std::abs(left), std::abs(right)));
-}
-
-std::optional<CachedStep> readCachedStep(
-    const PrismCache& cache,
-    const std::filesystem::path& path,
-    const PrismMatchStepRequest& request,
-    const std::string& expectedRaw)
-{
-    const auto read = cache.read(path);
-    if (read.error) {
-        return std::nullopt;
-    }
-    if (! read.found) {
-        return std::nullopt;
-    }
-    std::string bytes;
-    bytes.assign(reinterpret_cast<const char*>(read.bytes.data()), read.bytes.size());
-    const auto value = juce::JSON::parse(juce::String::fromUTF8(
-        bytes.data(), static_cast<int>(bytes.size())));
-    if (value.getDynamicObject() == nullptr
-        || static_cast<int>(value["schemaVersion"]) != 1
-        || jsonText(value, "scoreVersion") != "v1"
-        || static_cast<std::uint64_t>(
-               static_cast<juce::int64>(value["revision"])) != request.revision
-        || static_cast<std::uint32_t>(
-               static_cast<juce::int64>(value["seed"])) != request.seed
-        || jsonText(value, "fieldId") != request.fieldId
-        || jsonText(value, "value") != expectedRaw) {
-        return std::nullopt;
-    }
-    const auto beforeLoss = jsonNumber(value, "beforeLoss");
-    const auto afterLoss = jsonNumber(value, "afterLoss");
-    if (! std::isfinite(beforeLoss) || ! std::isfinite(afterLoss)
-        || beforeLoss < 0.0 || afterLoss >= beforeLoss) {
-        return std::nullopt;
-    }
-    return CachedStep {
-        request.fieldId, expectedRaw, beforeLoss, afterLoss
-    };
-}
-
-std::string cacheJson(
-    const PrismMatchStepRequest& request,
-    const std::string& value,
-    const PrismAudioScore& after)
-{
-    juce::DynamicObject::Ptr output = new juce::DynamicObject();
-    output->setProperty("schemaVersion", 1);
-    output->setProperty("scoreVersion", "v1");
-    output->setProperty(
-        "revision", static_cast<juce::int64>(request.revision));
-    output->setProperty("seed", static_cast<juce::int64>(request.seed));
-    output->setProperty("fieldId", juce::String(request.fieldId));
-    output->setProperty("value", juce::String(value));
-    output->setProperty("beforeLoss", request.beforeLoss);
-    output->setProperty("afterLoss", after.loss);
-    return juce::JSON::toString(juce::var(output.get()), true).toStdString();
+    return {status, std::move(error), 0.0, {}, {}, {}};
 }
 
 std::size_t renderFrames(const PrismMatchStepRequest& request)
@@ -222,7 +138,6 @@ PrismAudioScore scorePrismAudio(
 }
 
 PrismMatchStepResult runPrismMatchStep(
-    PrismCache& cache,
     const PrismMatchStepRequest& request,
     const PrismCandidateRenderer& renderer,
     const std::function<bool()>& current,
@@ -245,8 +160,6 @@ PrismMatchStepResult runPrismMatchStep(
         || ! std::isfinite(request.candidateValue)
         || ! std::isfinite(request.beforeLoss)
         || request.beforeLoss < 0.0
-        || request.cachePath.empty()
-        || cache.root().empty()
         || ! renderer) {
         return failed(
             PrismMatchStepStatus::InvalidInput,
@@ -266,34 +179,6 @@ PrismMatchStepResult runPrismMatchStep(
         return failed(
             PrismMatchStepStatus::InvalidInput,
             "The PRISM match candidate cannot be applied.");
-    }
-
-    const auto cached =
-        readCachedStep(cache, request.cachePath, request, raw);
-    if (cached) {
-        if (stopped(cancelled)) {
-            return failed(PrismMatchStepStatus::Cancelled);
-        }
-        if (! current()) {
-            return failed(PrismMatchStepStatus::Stale);
-        }
-        if (! sameNumber(cached->beforeLoss, request.beforeLoss)) {
-            return failed(
-                PrismMatchStepStatus::CacheFailed,
-                "The cached PRISM match score has different inputs.");
-        }
-        return {
-            PrismMatchStepStatus::Ready,
-            {},
-            request.candidateValue,
-            {true, cached->beforeLoss,
-             std::floor(100.0 / (1.0 + cached->beforeLoss))},
-            {true, cached->afterLoss,
-             std::floor(100.0 / (1.0 + cached->afterLoss))},
-            applied.document,
-            cache.root() / request.cachePath,
-            true
-        };
     }
 
     const PrismRenderRequest render {
@@ -331,9 +216,7 @@ PrismMatchStepResult runPrismMatchStep(
             request.candidateValue,
             before,
             after,
-            {},
-            {},
-            false
+            {}
         };
     }
     if (stopped(cancelled)) {
@@ -343,23 +226,6 @@ PrismMatchStepResult runPrismMatchStep(
         return failed(PrismMatchStepStatus::Stale);
     }
 
-    const auto written = cache.publish(
-        request.cachePath,
-        cacheJson(request, raw, after),
-        [&] {
-            return stopped(cancelled) || ! current();
-        });
-    if (written.state == PrismCacheWrite::Cancelled) {
-        return failed(
-            stopped(cancelled)
-                ? PrismMatchStepStatus::Cancelled
-                : PrismMatchStepStatus::Stale);
-    }
-    if (written.state != PrismCacheWrite::Published
-        && written.state != PrismCacheWrite::Existing) {
-        return failed(
-            PrismMatchStepStatus::CacheFailed, written.error);
-    }
     if (stopped(cancelled)) {
         return failed(PrismMatchStepStatus::Cancelled);
     }
@@ -372,9 +238,7 @@ PrismMatchStepResult runPrismMatchStep(
         request.candidateValue,
         before,
         after,
-        applied.document,
-        written.path,
-        false
+        applied.document
     };
 }
 
