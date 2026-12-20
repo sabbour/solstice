@@ -64,8 +64,16 @@ public:
             {
                 if (engine->nativeMidi())
                 {
+                    const auto switchState =
+                        owner.quarterTones.load (std::memory_order_acquire);
+                    const auto blockTuning = synth::makeTuningSettings (
+                        (switchState & 1U) != 0
+                            ? synth::TuningMode::QuarterToneKeys
+                            : synth::TuningMode::Standard,
+                        0, switchState >> 1U);
                     const auto count = owner.readLocal (owner.localBlock.data(), owner.localBlock.size());
-                    engine->processBlockWithLocal (buffer, midi, owner.localBlock.data(), count);
+                    engine->processBlockWithLocal (
+                        buffer, midi, owner.localBlock.data(), count, &blockTuning);
                     synth::PerformanceActivity activity;
                     engine->performanceActivity (activity);
                     owner.activity.publish (activity);

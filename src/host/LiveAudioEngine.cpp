@@ -43,7 +43,7 @@ void LiveAudioEngine::setQuarterTones (
 }
 
 void LiveAudioEngine::processBlockWithLocal (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi,
-    const synth::AdditionalMidiEvent*, std::size_t) noexcept
+    const synth::AdditionalMidiEvent*, std::size_t, const synth::TuningSettings*) noexcept
 {
     processBlock (buffer, midi);
 }
@@ -334,7 +334,7 @@ public:
         juce::AudioBuffer<float>& buffer,
         juce::MidiBuffer& midi) noexcept override
     {
-        processBlockWithLocal (buffer, midi, nullptr, 0);
+        processBlockWithLocal (buffer, midi, nullptr, 0, nullptr);
     }
 
     bool nativeMidi() const noexcept override { return true; }
@@ -350,7 +350,8 @@ public:
     }
 
     void processBlockWithLocal (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi,
-        const synth::AdditionalMidiEvent* local, const std::size_t count) noexcept override
+        const synth::AdditionalMidiEvent* local, const std::size_t count,
+        const synth::TuningSettings* blockTuning) noexcept override
     {
         synth::PerformanceSnapshot performance {
             macros[0].load (std::memory_order_acquire),
@@ -361,6 +362,11 @@ public:
             master.load (std::memory_order_acquire), true};
         (void) performanceConfig.read (performance.config);
         performance.hasTuning = tuning.read (performance.tuning);
+        if (blockTuning != nullptr)
+        {
+            performance.tuning = *blockTuning;
+            performance.hasTuning = true;
+        }
         const auto packed = layout.load (std::memory_order_acquire);
         adapter->processBlock (buffer, midi, performance,
             {static_cast<synth::MidiChannelMode> (packed / 16), packed % 16}, local, count);
