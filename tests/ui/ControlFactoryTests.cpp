@@ -11,6 +11,8 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <set>
+#include <string>
 #include <vector>
 
 namespace
@@ -226,7 +228,43 @@ TEST_CASE("A document field gets the editable, read-only, or absent control stat
     const auto parsed = solstice::preset::parse(withoutField(initMpe(), "Amp Envelope Attack"));
     REQUIRE(parsed.valid());
     const auto values = documentControlValues(*parsed.document);
-    CHECK(values.size() == controlCatalog().size());
+    const auto& catalog = controlCatalog();
+    CHECK(values.size() == catalog.size() + 8);
+
+    std::set<std::string> catalogIds;
+    for (const auto& spec : catalog)
+    {
+        CAPTURE(text(spec.schemaId));
+        catalogIds.insert(std::string(spec.schemaId));
+        CHECK(values.count(specText(spec.schemaId)) == 1);
+    }
+
+    std::set<std::string> projections;
+    for (const auto& [id, field] : values)
+    {
+        (void) field;
+        const auto idText = id.toStdString();
+        if (catalogIds.find(idText) == catalogIds.end())
+            projections.insert(idText);
+    }
+    const std::set<std::string> intended {
+        "Source 3 Wavetable Position",
+        "Source 3 Wavetable Symmetry",
+        "Source 4 Wavetable Position",
+        "Source 4 Wavetable Symmetry",
+        "Source 5 Wavetable Position",
+        "Source 5 Wavetable Symmetry",
+        "Source 6 Wavetable Position",
+        "Source 6 Wavetable Symmetry",
+    };
+    CHECK(projections == intended);
+    for (const auto& id : intended)
+    {
+        const auto* spec = findSourceControl(id);
+        REQUIRE(spec != nullptr);
+        CHECK(spec->editability == Editability::ReadOnly);
+        CHECK(storedSourceControl(*spec));
+    }
 
     const auto* cutoff = findControl("Filter 1 Cutoff");
     const auto* level = findControl("Source 3 Granular Grain Size");
