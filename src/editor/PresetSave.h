@@ -71,9 +71,10 @@ PresetSessionResult saveCandidateAs(
 class PresetCandidate
 {
 public:
-    /// Opens candidate as an unsaved pathless draft. When a candidate owns the
-    /// editor, the earlier state and name stay. Otherwise the current state
-    /// becomes the earlier state. A null or read-only candidate fails.
+    /// Opens candidate as an unsaved pathless draft. The current state becomes
+    /// the earlier state. A null or read-only candidate fails. While a
+    /// candidate owns the editor, a second open fails and changes nothing, so
+    /// the edits of the first candidate stay.
     PresetSessionResult open(PresetSession& session, std::shared_ptr<const preset::PresetDocument> candidate);
     /// Returns true while the candidate owns the editor.
     bool owns(const PresetSession& session) const noexcept;

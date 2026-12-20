@@ -759,6 +759,43 @@ TEST_CASE("Save As of an edited candidate writes a new file and a failed write k
     CHECK(session.unsaved());
 }
 
+TEST_CASE("A second candidate is refused while an edited candidate owns the editor")
+{
+    TempDirectory directory("candidate-second");
+    const auto path = fixtureFile(directory, "Earlier.equatorpreset");
+    app::PresetSession session(directory.path() / "Factory");
+    REQUIRE(session.open(path).ok);
+    editLevel(session, "0.2");
+    const auto earlier = *session.document()->bytes();
+
+    solstice::editor::PresetCandidate candidate;
+    REQUIRE(candidate.open(session, candidateDocument()).ok);
+    const auto first = candidate.attachment();
+    editLevel(session, "0.3");
+    const auto draft = session.document();
+    const auto revision = session.revision();
+    const auto generation = session.documentGeneration();
+
+    // A match of another clip offers a new candidate. It must not replace the edited draft.
+    const auto refused = candidate.open(session, candidateDocument());
+    CHECK_FALSE(refused.ok);
+    CHECK(refused.error == "A candidate is open in the editor. Save it with SAVE AS or discard it first.");
+    CHECK(session.document() == draft);
+    CHECK(session.revision() == revision);
+    CHECK(session.documentGeneration() == generation);
+    CHECK(candidate.attachment() == first);
+    CHECK(candidate.owns(session, first));
+    CHECK(candidate.edited(session));
+
+    // The earlier preset is still the one from before the first candidate.
+    REQUIRE(candidate.restore(session).ok);
+    CHECK(session.path() == path);
+    CHECK(*session.document()->bytes() == earlier);
+
+    // After the first candidate is gone, a new one opens.
+    REQUIRE(candidate.open(session, candidateDocument()).ok);
+    CHECK(candidate.attachment() != first);
+}
 TEST_CASE("A candidate gives back an unedited older preset exactly, and a newer document stays untouched")
 {
     TempDirectory directory("candidate-older");
@@ -771,11 +808,6 @@ TEST_CASE("A candidate gives back an unedited older preset exactly, and a newer 
 
     solstice::editor::PresetCandidate candidate;
     REQUIRE(candidate.open(session, candidateDocument()).ok);
-    const auto first = candidate.attachment();
-    // A second candidate while the first owns the editor keeps the preset from before the first.
-    REQUIRE(candidate.open(session, candidateDocument()).ok);
-    CHECK_FALSE(candidate.owns(session, first));
-    REQUIRE(candidate.owns(session, candidate.attachment()));
     REQUIRE(candidate.restore(session).ok);
     CHECK(session.path() == path);
     CHECK(session.upgradedFrom() == "2.0.9");
