@@ -90,7 +90,9 @@ Disabled sources keep their index. The compiler starts with all six sources off 
 
 `FMEnabled`, `FM Configuration`, `FM Depth A` and `FM Depth B` describe an oscillator network. The four observed configurations need carrier and modulator measurements. `RingModEnabled` controls a separate product with `RingModFilter 1`, `RingModFilter 2`, `RingModFX`, `RingModReverb` and `RingModDry` sends. This signal must not displace Noise. The compiler needs a measured mix rule for each active network.
 
-The measured configuration zero is serial. Source 1 modulates Source 2 at `FM Depth A`. Source 2 then modulates Source 3 at `FM Depth B`. Each stored depth and route offset uses the native normalized FM amount. The compiler rejects another enabled configuration with an active FM depth or route. The four configurations do not inherit this map.
+The measured configuration zero is serial. Source 1 modulates Source 2 at `FM Depth A`. Source 2 then modulates Source 3 at `FM Depth B`. Each stored depth and route offset uses the native normalized FM amount.
+
+The same Studio Player measurement isolates one carrier at a time. It removes the mixer sends of the other two oscillators and changes the pitch of each possible modulator. In configuration one, Source 2 modulates Source 1 at `FM Depth A` and Source 1 modulates Source 3 at `FM Depth B`. In configuration two, Source 1 and Source 2 both modulate Source 3, at `FM Depth A` and `FM Depth B` respectively. In configuration three, Source 1 modulates Source 2 at `FM Depth A` and Source 3 at `FM Depth B`. The compiler puts each path on the native FM modulator and amount of its carrier and moves the `FM Depth` routes with it. The depths use the same native normalized FM amount as configuration zero. The compiler rejects another configuration number with an active FM depth or route.
 
 Pulse width also needs a dedicated control where it changes the wave. Wavetable position and symmetry have different meanings.
 

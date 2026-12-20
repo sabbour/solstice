@@ -13,6 +13,8 @@
 #include "PresetWiring.h"
 #include "Win.h"
 #include "EditorEngine.h"
+#include "LocalAssetResolver.h"
+#include "RuntimePreset.h"
 #include "schema/ControlCatalog.h"
 
 #include <juce_events/juce_events.h>
@@ -580,6 +582,301 @@ TEST_CASE("real host proves bounded Equator 1 FM Depth config zero routes")
                   << "\tzero-rms=" << std::setprecision (9) << rms (zeroAudio)
                   << "\tcontrol-rms=" << controlRms
                   << "\tresponse-rms=" << responseRms << '\n';
+    }
+}
+
+TEST_CASE("real host proves the Equator 1 FM configuration networks")
+{
+    struct Case
+    {
+        const char* folder;
+        const char* name;
+        const char* configuration;
+        // One-based carrier and modulator for FM Depth A, then for FM Depth B.
+        std::array<std::array<std::size_t, 2>, 2> paths;
+    };
+    const std::array<Case, 4> cases {{
+        {"BLOCKS", "8-Bit Octaves", "0", {{{2, 1}, {3, 2}}}},
+        {"BLOCKS", "Buzzy Synth Pick", "1", {{{1, 2}, {3, 1}}}},
+        {"RISE", "DX Pad", "2", {{{3, 1}, {3, 2}}}},
+        {"BLOCKS", "Heart Of The Machine", "3", {{{2, 1}, {3, 1}}}}}};
+    const auto presetsRoot = factoryLibraryPath() / "Presets" / "equator1";
+    if (! std::filesystem::is_directory (presetsRoot)
+        || ! std::filesystem::exists (pluginPath))
+    {
+        MESSAGE("The Studio Player FM topology inputs are missing. This test case is skipped.");
+        return;
+    }
+
+    juce::ScopedJuceInitialiser_GUI initializer;
+    const auto loaded = solstice::host::HostSession::load (pluginPath);
+    REQUIRE_MESSAGE(loaded.ok(), loaded.error);
+    const solstice::synth::LocalAssetResolver assets;
+
+    using Document = std::shared_ptr<const solstice::preset::PresetDocument>;
+    const auto set = [] (Document document, const std::string& id,
+                         const std::string& value)
+    {
+        const auto exists = std::any_of (
+            document->parameters().begin(), document->parameters().end(),
+            [&id] (const auto& parameter) { return parameter.id == id; });
+        const auto plan = exists
+            ? solstice::preset::planParamValue (*document, id, value)
+            : solstice::preset::planParamAdd (*document, id, value);
+        REQUIRE_MESSAGE(plan.valid(), id);
+        auto applied = solstice::preset::apply (*document, plan.plan);
+        REQUIRE(applied.document);
+        return Document (applied.document);
+    };
+    struct Render
+    {
+        std::vector<float> samples;
+        bool ok = false;
+        std::string error;
+    };
+    const auto difference = [] (const Render& first, const Render& second)
+    {
+        double sum = 0.0;
+        const auto count = std::min (first.samples.size(), second.samples.size());
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            const double delta = static_cast<double> (first.samples[i]) - second.samples[i];
+            sum += delta * delta;
+        }
+        return count == 0 ? 0.0 : std::sqrt (sum / static_cast<double> (count));
+    };
+    const auto level = [] (const Render& render)
+    {
+        double sum = 0.0;
+        for (const auto sample : render.samples)
+            sum += static_cast<double> (sample) * sample;
+        return render.samples.empty()
+            ? 0.0 : std::sqrt (sum / static_cast<double> (render.samples.size()));
+    };
+    constexpr int note = 48;
+    // A response counts when it is audible and four times larger than the repeat difference.
+    const auto responds = [] (double response, double control)
+    {
+        return response > 1.0e-4 && response > 4.0 * control;
+    };
+    const auto reference = [&] (const solstice::preset::PresetDocument& document,
+                                const std::string& depthA, const std::string& depthB)
+    {
+        const auto reload = solstice::host::reloadBlocking (
+            *loaded.session, document,
+            solstice::host::presetReloadFirstLoadSettlePolls,
+            {{"PARAM.FM Depth A.value", depthA, 1.0},
+             {"PARAM.FM Depth B.value", depthB, 1.0}});
+        REQUIRE_MESSAGE(reload.ok(), reload.error);
+        const auto read =
+            solstice::host::PresetStateAdapter::readLoadedPreset (reload.state);
+        REQUIRE_MESSAGE(read.error.empty(), read.error);
+        CHECK(read.engineNode == "Equator");
+        const std::vector<solstice::host::MidiRenderEvent> events {
+            {0, juce::MidiMessage::noteOn (1, note, 100.0F)},
+            {48000, juce::MidiMessage::noteOff (1, note)}};
+        const auto audio = loaded.session->renderMidi (events);
+        REQUIRE_MESSAGE(audio.ok(), audio.error);
+        return Render {audio.interleavedSamples, true, {}};
+    };
+    const auto native = [&] (const solstice::preset::PresetDocument& document)
+    {
+        const auto compiled = solstice::synth::compileRuntimePreset (document, assets);
+        if (! compiled.preset)
+            return Render {{}, false, compiled.errorMessage (document)};
+        solstice::synth::PresetProcessor processor (*compiled.preset, 48000.0);
+        solstice::synth::StereoBlock block;
+        constexpr std::size_t release = 48000;
+        constexpr std::size_t frames = 2 * release;
+        const solstice::synth::MidiEvent on {
+            solstice::synth::MidiEvent::Type::NoteOn, 0, note, 100, 1};
+        const solstice::synth::MidiEvent off {
+            solstice::synth::MidiEvent::Type::NoteOff,
+            release % block.frames, note, 0, 1};
+        Render result {{}, true, {}};
+        result.samples.reserve (2 * frames);
+        for (std::size_t start = 0; start < frames; start += block.frames)
+        {
+            const auto count = std::min (block.frames, frames - start);
+            const auto* event = start == 0 ? &on
+                : start <= release && release < start + count ? &off : nullptr;
+            processor.processBlock (block, event, event ? 1U : 0U, count);
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                result.samples.push_back (block.left[i]);
+                result.samples.push_back (block.right[i]);
+            }
+        }
+        return result;
+    };
+
+    static constexpr std::array<const char*, 3> oscillators {"OSC 1", "OSC 2", "OSC 3"};
+    static constexpr std::array<const char*, 5> sends {"Filter 1", "Filter 2", "FX", "Reverb", "Dry"};
+    for (const auto& entry : cases)
+    {
+        CAPTURE(entry.name);
+        const auto path = presetsRoot / entry.folder
+            / (std::string (entry.name) + ".equatorpreset");
+        const auto sourceBytes = readFile (path);
+        REQUIRE_FALSE(sourceBytes.empty());
+        const auto parsed = solstice::preset::parse (sourceBytes);
+        REQUIRE(parsed.document);
+        REQUIRE(parameterValue (*parsed.document, "FMEnabled") == "1");
+        REQUIRE(parameterValue (*parsed.document, "FM Configuration") == entry.configuration);
+
+        auto base = Document (parsed.document);
+        for (std::size_t route = 0; route < base->connections().size(); ++route)
+        {
+            const auto& connection = base->connections()[route];
+            if ((connection.destination.rfind ("FM Depth", 0) == 0
+                 || connection.destination.find ("Mixer Gain") != std::string::npos)
+                && connection.weight.value != "0")
+            {
+                const auto plan = solstice::preset::planModMatrixWeight (*base, route, "0");
+                REQUIRE(plan.valid());
+                base = Document (solstice::preset::apply (*base, plan.plan).document);
+                REQUIRE(base);
+            }
+        }
+        for (const auto* id : {"Sampler 1Enabled", "Sampler 2Enabled", "NoiseEnabled", "RingModEnabled"})
+            if (! parameterValue (*base, id).empty())
+                base = set (base, id, "0");
+        for (const auto* oscillator : oscillators)
+            if (! parameterValue (*base, std::string (oscillator) + "Enabled").empty())
+                base = set (base, std::string (oscillator) + "Enabled", "1");
+        // The carrier takes the loudest original send to each bus so it uses an audible path of the preset.
+        std::array<std::string, 5> carrierSends;
+        for (std::size_t bus = 0; bus < sends.size(); ++bus)
+        {
+            double loudest = 0.0;
+            for (const auto* oscillator : oscillators)
+            {
+                const auto value = parameterValue (*base, std::string (oscillator) + sends[bus]);
+                if (! value.empty() && std::stod (value) >= loudest)
+                {
+                    loudest = std::stod (value);
+                    carrierSends[bus] = value;
+                }
+            }
+            if (carrierSends[bus].empty())
+                carrierSends[bus] = "0";
+        }
+
+        for (std::size_t carrier = 0; carrier < 3; ++carrier)
+        {
+            auto isolated = base;
+            for (std::size_t source = 0; source < 3; ++source)
+                for (std::size_t bus = 0; bus < sends.size(); ++bus)
+                    isolated = set (isolated, std::string (oscillators[source]) + sends[bus],
+                                    source == carrier ? carrierSends[bus] : "0");
+            const auto withDepth = [&] (const char* a, const char* b)
+            {
+                return set (set (isolated, "FM Depth A", a), "FM Depth B", b);
+            };
+            const auto zero = withDepth ("0", "0");
+            const auto zeroReference = reference (*zero, "0", "0");
+            const auto controlReference = difference (zeroReference, reference (*zero, "0", "0"));
+            const auto zeroNative = native (*zero);
+            const auto controlNative = zeroNative.ok ? difference (zeroNative, native (*zero)) : 0.0;
+            for (const auto depth : {'A', 'B'})
+            {
+                const auto active = depth == 'A' ? withDepth ("0.5", "0") : withDepth ("0", "0.5");
+                const auto activeReference = depth == 'A'
+                    ? reference (*active, "0.5", "0") : reference (*active, "0", "0.5");
+                const auto activeNative = native (*active);
+                const auto responseReference = difference (zeroReference, activeReference);
+                const auto responseNative = activeNative.ok && zeroNative.ok
+                    ? difference (zeroNative, activeNative) : -1.0;
+                std::cout << "equator1-fm-topology\t" << entry.name
+                          << "\tconfig=" << entry.configuration
+                          << "\tcarrier=" << carrier + 1
+                          << "\tdepth=" << depth
+                          << "\treference-level=" << std::setprecision (6) << level (zeroReference)
+                          << "\treference-control=" << controlReference
+                          << "\treference-response=" << responseReference
+                          << "\tnative-level=" << level (zeroNative)
+                          << "\tnative-control=" << controlNative
+                          << "\tnative-response=" << responseNative
+                          << "\tnative-error=" << activeNative.error
+                          << "\tnative-zero-error=" << zeroNative.error << '\n';
+                const auto& expected = entry.paths[depth == 'A' ? 0 : 1];
+                REQUIRE_MESSAGE(zeroNative.ok, zeroNative.error);
+                REQUIRE_MESSAGE(activeNative.ok, activeNative.error);
+                CHECK(responds (responseReference, controlReference) == (carrier + 1 == expected[0]));
+                CHECK(responds (responseNative, controlNative) == (carrier + 1 == expected[0]));
+                if (! responds (responseReference, controlReference))
+                    continue;
+                for (std::size_t modulator = 0; modulator < 3; ++modulator)
+                {
+                    if (modulator == carrier)
+                        continue;
+                    const auto coarseId = std::string (oscillators[modulator]) + "Coarse";
+                    const auto coarse = std::stod (
+                        parameterValue (*active, coarseId).empty()
+                            ? "0" : parameterValue (*active, coarseId));
+                    std::ostringstream shifted;
+                    shifted << std::setprecision (9) << (coarse > 0.5 ? coarse - 0.0625 : coarse + 0.0625);
+                    const auto moved = set (active, coarseId, shifted.str());
+                    const auto movedReference = depth == 'A'
+                        ? reference (*moved, "0.5", "0") : reference (*moved, "0", "0.5");
+                    const auto movedNative = native (*moved);
+                    REQUIRE_MESSAGE(movedNative.ok, movedNative.error);
+                    const auto movedResponseReference = difference (activeReference, movedReference);
+                    const auto movedResponseNative = difference (activeNative, movedNative);
+                    std::cout << "equator1-fm-modulator\t" << entry.name
+                              << "\tconfig=" << entry.configuration
+                              << "\tcarrier=" << carrier + 1
+                              << "\tdepth=" << depth
+                              << "\tmoved=" << modulator + 1
+                              << "\treference-response=" << std::setprecision (6)
+                              << movedResponseReference
+                              << "\treference-control=" << controlReference
+                              << "\tnative-response=" << movedResponseNative
+                              << "\tnative-control=" << controlNative << '\n';
+                    CHECK(responds (movedResponseReference, controlReference)
+                          == (modulator + 1 == expected[1]));
+                    CHECK(responds (movedResponseNative, controlNative)
+                          == (modulator + 1 == expected[1]));
+                }
+            }
+        }
+        CHECK(readFile (path) == sourceBytes);
+    }
+
+    for (const auto& entry : {Case {"BLOCKS", "Cloud Drifting", "2"}, Case {"RISE", "DX Pad", "2"}})
+    {
+        CAPTURE(entry.name);
+        const auto path = presetsRoot / entry.folder
+            / (std::string (entry.name) + ".equatorpreset");
+        const auto sourceBytes = readFile (path);
+        const auto parsed = solstice::preset::parse (sourceBytes);
+        REQUIRE(parsed.document);
+        const auto original = Document (parsed.document);
+        const auto depthA = parameterValue (*original, "FM Depth A");
+        const auto depthB = parameterValue (*original, "FM Depth B");
+        const auto zero = set (original, "FM Depth A", "0");
+        const auto unchanged = reference (*original, depthA, depthB);
+        const auto repeat = reference (*original, depthA, depthB);
+        const auto zeroReference = reference (*zero, "0", depthB);
+        const auto nativeOriginal = native (*original);
+        const auto nativeZero = native (*zero);
+        std::cout << "equator1-fm-depth-a\t" << entry.name
+                  << "\tconfig=" << entry.configuration
+                  << "\tdepth-a=" << depthA << "\tdepth-b=" << depthB
+                  << "\treference-level=" << std::setprecision (6) << level (unchanged)
+                  << "\treference-control=" << difference (unchanged, repeat)
+                  << "\treference-response=" << difference (unchanged, zeroReference)
+                  << "\tnative-level=" << level (nativeOriginal)
+                  << "\tnative-response="
+                  << (nativeOriginal.ok && nativeZero.ok ? difference (nativeOriginal, nativeZero) : -1.0)
+                  << "\tnative-error=" << nativeOriginal.error
+                  << "\tnative-zero-error=" << nativeZero.error << '\n';
+        CHECK(responds (difference (unchanged, zeroReference), difference (unchanged, repeat)));
+        REQUIRE_MESSAGE(nativeOriginal.ok, nativeOriginal.error);
+        REQUIRE_MESSAGE(nativeZero.ok, nativeZero.error);
+        CHECK(responds (difference (nativeOriginal, nativeZero),
+                        difference (nativeOriginal, native (*original))));
+        CHECK(readFile (path) == sourceBytes);
     }
 }
 
