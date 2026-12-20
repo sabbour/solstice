@@ -477,7 +477,6 @@ bool MidiTransformer::retainClock (Clock& clock, std::size_t excluded) noexcept
 void MidiTransformer::pitches (Key& key) noexcept
 {
     key.count = 0;
-    key.bass = false;
     const auto add = [&] (int pitch)
     {
         if (pitch >= 0 && pitch <= 127 && key.count < key.pitches.size())
@@ -500,19 +499,16 @@ void MidiTransformer::pitches (Key& key) noexcept
     }
     const auto shape = config.chords.shapes[static_cast<std::size_t> (index)];
     const auto& steps = shapeSteps[static_cast<std::size_t> (shape)];
-    if (config.chords.bass && key.note >= 12)
-    {
+    if (config.chords.bass)
         add (key.note - 12);
-        key.bass = true;
-    }
     add (key.note);
     for (std::size_t step = 0; step < steps.count; ++step)
         add (key.note + scalePitch (index + steps.steps[step], config.chords) - scalePitch (index, config.chords));
-    if (config.chords.invert && steps.count > 1)
+    // Auto Invert keeps its Triad scope. The live evidence covers only root-position voicings of the other shapes.
+    if (config.chords.invert && shape == ChordShape::Triad)
     {
-        std::size_t best = 0;
-        int distance = 10000;
-        const auto start = key.bass ? 1U : 0U;
+        int best = 0, distance = 10000;
+        const auto start = config.chords.bass && key.note >= 12 ? 1U : 0U;
         const auto base = key.pitches;
         const auto count = key.count;
         const Key* preceding = nullptr;
@@ -531,11 +527,10 @@ void MidiTransformer::pitches (Key& key) noexcept
             for (std::size_t i = 1; i < preceding->count; ++i)
                 for (auto j = i; j > 0 && previous[j] < previous[j - 1]; --j)
                     std::swap (previous[j], previous[j - 1]);
-            const auto skip = preceding->bass ? 1U : 0U;
-            for (std::size_t inversion = 0; inversion < count - start; ++inversion)
+            for (int inversion = 0; inversion < 3; ++inversion)
             {
                 int sum = 0;
-                decltype (key.pitches) candidate {};
+                std::array<int, 4> candidate {};
                 std::size_t available = 0;
                 for (std::size_t tone = start; tone < count; ++tone)
                 {
@@ -549,9 +544,9 @@ void MidiTransformer::pitches (Key& key) noexcept
                 for (std::size_t i = 1; i < available; ++i)
                     for (auto j = i; j > 0 && candidate[j] < candidate[j - 1]; --j)
                         std::swap (candidate[j], candidate[j - 1]);
-                const auto matches = std::min (available, preceding->count - skip);
+                const auto matches = std::min (available, preceding->count - (preceding->count > 3 ? 1U : 0U));
                 for (std::size_t tone = 0; tone < matches; ++tone)
-                    sum += std::abs (candidate[tone] - previous[tone + skip]);
+                    sum += std::abs (candidate[tone] - previous[tone + (preceding->count > 3 ? 1U : 0U)]);
                 if (sum < distance) { distance = sum; best = inversion; }
             }
         }
