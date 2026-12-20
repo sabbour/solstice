@@ -2368,13 +2368,27 @@ def reference_timeout_blocker(run_dir):
     return blocker
 
 
+REFERENCE_STAGE_READ_ATTEMPTS = 20
+REFERENCE_STAGE_READ_RETRY_SECONDS = 0.01
+
+
 def reference_stage_marker(run_dir):
     """Return the active bounded reference stage, or None."""
     path = run_dir / "reference-stage.json"
-    try:
-        marker = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return None
+    for attempt in range(REFERENCE_STAGE_READ_ATTEMPTS):
+        try:
+            text = path.read_text(encoding="utf-8")
+            break
+        except FileNotFoundError:
+            return None
+        except PermissionError as error:
+            if attempt + 1 == REFERENCE_STAGE_READ_ATTEMPTS:
+                raise RuntimeError(
+                    f"Cannot read reference stage marker {path} after "
+                    f"{REFERENCE_STAGE_READ_ATTEMPTS} permission failures: "
+                    f"{error}") from error
+            time.sleep(REFERENCE_STAGE_READ_RETRY_SECONDS)
+    marker = json.loads(text)
     if (marker.get("status") != "running"
             or marker.get("stage") not in {"reference-load", "reference-state"}
             or not isinstance(marker.get("caseId"), str)
