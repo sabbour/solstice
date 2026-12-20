@@ -249,6 +249,7 @@ struct MpeVoiceSnapshot
     int channel = 0;
     int note = 0;
     MpeVoiceValues values;
+    bool quarterToneOffset = false;
 };
 
 /**
@@ -316,6 +317,7 @@ struct SourceVoiceFrame
  * presetVoice and presetSerial are preset-processor annotations for a new strike.
  * performanceSerial and performanceLayer scope scheduled releases and gestures to one strike.
  * NoteOn velocity zero acts as NoteOff for the same owner.
+ * quarterToneOffset applies 50 cents to this strike when pitch keytracking is on.
  */
 struct MidiEvent
 {
@@ -345,6 +347,7 @@ struct MidiEvent
     std::uint64_t presetSerial = 0;
     std::uint64_t performanceSerial = 0;
     std::int8_t performanceLayer = -1;
+    bool quarterToneOffset = false;
 };
 
 /**

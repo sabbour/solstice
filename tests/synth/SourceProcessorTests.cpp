@@ -4,6 +4,7 @@
 #include "Biquad.h"
 #include "LocalAssetResolver.h"
 #include "Preset.h"
+#include "PresetProcessorAdapter.h"
 #include "RuntimePreset.h"
 #include "SourceProcessor.h"
 
@@ -106,6 +107,38 @@ std::size_t positiveCrossings (
     return result;
 }
 
+double frequency (const std::vector<float>& samples, const double sampleRate)
+{
+    std::array<double, 2> firstLast {};
+    std::size_t count = 0;
+    for (std::size_t index = 1; index < samples.size(); ++index)
+    {
+        if (samples[index - 1] > 0.0F || samples[index] <= 0.0F)
+            continue;
+        const auto fraction = static_cast<double> (samples[index - 1])
+            / static_cast<double> (samples[index - 1] - samples[index]);
+        const auto crossing =
+            static_cast<double> (index - 1) + fraction;
+        if (count == 0)
+            firstLast[0] = crossing;
+        firstLast[1] = crossing;
+        ++count;
+    }
+    return count < 2
+        ? 0.0
+        : static_cast<double> (count - 1) * sampleRate
+            / (firstLast[1] - firstLast[0]);
+}
+
+double frequency (
+    const float* samples,
+    const std::size_t sampleCount,
+    const double sampleRate)
+{
+    return frequency (
+        std::vector<float> (samples, samples + sampleCount), sampleRate);
+}
+
 Render render (
     const SourceProcessorConfig& config,
     const std::vector<MidiEvent>& events,
@@ -203,6 +236,211 @@ DecodedWavetable twoCycleTable()
     return table;
 }
 } // namespace
+
+TEST_CASE("adapter captures CC119 per channel across native chunks")
+{
+    using namespace solstice::synth;
+    RuntimePreset runtime;
+    auto& source = runtime.sources[0];
+    source.enabled = true;
+    source.config.source = SourceType::Sine;
+    source.config.level = 1.0F;
+    source.config.envelopeLevel = 1.0F;
+    source.sends[4] = 1.0F;
+    runtime.outputGains[2] = 1.0F;
+
+    const auto render = [&] (const auto add, const bool enabled = false) {
+        auto processor = std::make_unique<PresetProcessor> (runtime, 48000.0);
+        auto adapter = std::make_unique<PresetProcessorAdapter> (*processor);
+        juce::AudioBuffer<float> output (2, 8192);
+        juce::MidiBuffer midi;
+        add (midi);
+        countAllocations = true;
+        allocationCount = 0;
+        PerformanceSnapshot performance;
+        performance.quarterTones = enabled;
+        adapter->processBlock (output, midi, performance);
+        countAllocations = false;
+        CHECK(allocationCount == 0);
+        std::vector<float> samples (8192);
+        std::copy (
+            output.getReadPointer (0),
+            output.getReadPointer (0) + 8192,
+            samples.begin());
+        return samples;
+    };
+    const auto noteFrequency = [&] (
+        const int channel, const int controllerValue, const int start = 0,
+        const bool enabled = true)
+    {
+        const auto samples = render ([&] (auto& midi) {
+            midi.addEvent (
+                juce::MidiMessage::controllerEvent (channel, 119, controllerValue),
+                start);
+            midi.addEvent (
+                juce::MidiMessage::noteOn (channel, 69, 1.0F),
+                start);
+        }, enabled);
+        return frequency (
+            samples.data() + start, samples.size() - start, 48000.0);
+    };
+
+    const auto plain = render ([] (auto& midi) {
+        midi.addEvent (juce::MidiMessage::noteOn (2, 69, 1.0F), 0);
+    });
+    const auto ignored = render ([] (auto& midi) {
+        midi.addEvent (
+            juce::MidiMessage::controllerEvent (2, 119, 127), 0);
+        midi.addEvent (juce::MidiMessage::noteOn (2, 69, 1.0F), 0);
+    });
+    CHECK(ignored == plain);
+
+    CHECK(noteFrequency (2, 63) == doctest::Approx (440.0).epsilon (0.0002));
+    CHECK(noteFrequency (2, 64) == doctest::Approx (452.892984).epsilon (0.0002));
+    CHECK(noteFrequency (2, 127, 500)
+          == doctest::Approx (452.892984).epsilon (0.0002));
+
+    const auto independent = render ([] (auto& midi) {
+        midi.addEvent (
+            juce::MidiMessage::controllerEvent (2, 119, 127), 0);
+        midi.addEvent (juce::MidiMessage::noteOn (3, 69, 1.0F), 0);
+    }, true);
+    CHECK(frequency (independent, 48000.0)
+          == doctest::Approx (440.0).epsilon (0.0002));
+
+    const auto zeroVelocity = render ([] (auto& midi) {
+        midi.addEvent (
+            juce::MidiMessage::controllerEvent (2, 119, 127), 0);
+        midi.addEvent (juce::MidiMessage::noteOn (2, 69, 0.0F), 0);
+        midi.addEvent (juce::MidiMessage::noteOn (2, 69, 1.0F), 512);
+    }, true);
+    CHECK(frequency (
+              zeroVelocity.data() + 512, zeroVelocity.size() - 512, 48000.0)
+          == doctest::Approx (452.892984).epsilon (0.0002));
+
+    const auto reset = render ([] (auto& midi) {
+        midi.addEvent (
+            juce::MidiMessage::controllerEvent (2, 119, 127), 0);
+        midi.addEvent (juce::MidiMessage (0xFF), 500);
+        midi.addEvent (juce::MidiMessage::noteOn (2, 69, 1.0F), 512);
+    }, true);
+    CHECK(frequency (reset.data() + 512, reset.size() - 512, 48000.0)
+          == doctest::Approx (440.0).epsilon (0.0002));
+
+    for (const auto clearAll : {
+             juce::MidiMessage::allNotesOff (2),
+             juce::MidiMessage::allSoundOff (2)})
+    {
+        CAPTURE(clearAll.getRawData()[1]);
+        const auto cleared = render ([clearAll] (auto& midi) {
+            midi.addEvent (
+                juce::MidiMessage::controllerEvent (2, 119, 127), 0);
+            midi.addEvent (clearAll, 500);
+            midi.addEvent (juce::MidiMessage::noteOn (2, 69, 1.0F), 512);
+        }, true);
+        CHECK(frequency (
+                  cleared.data() + 512, cleared.size() - 512, 48000.0)
+              == doctest::Approx (440.0).epsilon (0.0002));
+    }
+
+    auto processor = std::make_unique<PresetProcessor> (runtime, 48000.0);
+    auto adapter = std::make_unique<PresetProcessorAdapter> (*processor);
+    juce::AudioBuffer<float> held (2, 8192), changed (2, 8192), fresh (2, 8192);
+    juce::MidiBuffer onMidi, noMidi, freshMidi;
+    onMidi.addEvent (juce::MidiMessage::controllerEvent (2, 119, 127), 0);
+    onMidi.addEvent (juce::MidiMessage::noteOn (2, 69, 1.0F), 0);
+    PerformanceSnapshot on;
+    on.quarterTones = true;
+    adapter->processBlock (held, onMidi, on);
+    adapter->processBlock (changed, noMidi);
+    freshMidi.addEvent (juce::MidiMessage::noteOn (2, 69, 1.0F), 0);
+    adapter->processBlock (fresh, freshMidi, on);
+    CHECK(frequency (changed.getReadPointer (0), 8192, 48000.0)
+          == doctest::Approx (452.892984).epsilon (0.0002));
+    CHECK(frequency (fresh.getReadPointer (0), 8192, 48000.0)
+          == doctest::Approx (440.0).epsilon (0.0002));
+}
+
+TEST_CASE("quarter-tone strike adds 50 cents only with pitch keytracking")
+{
+    SourceProcessorConfig config;
+    config.source = SourceType::Sine;
+    config.level = 1.0F;
+    config.envelopeLevel = 1.0F;
+    auto ordinary = MidiEvent {};
+    ordinary.type = MidiEvent::Type::NoteOn;
+    ordinary.note = 69;
+    ordinary.velocity = 127;
+    const auto nominal = render (config, {ordinary}, 48000);
+    auto raised = ordinary;
+    raised.quarterToneOffset = true;
+    const auto offset = render (config, {raised}, 48000);
+
+    CHECK(frequency (nominal.left, 48000.0) == doctest::Approx (440.0).epsilon (0.0002));
+    CHECK(frequency (offset.left, 48000.0)
+          == doctest::Approx (452.892984).epsilon (0.0002));
+    CHECK(nominal.left != offset.left);
+
+    auto explicitOrdinary = ordinary;
+    explicitOrdinary.quarterToneOffset = false;
+    CHECK(render (config, {explicitOrdinary}, 48000).left == nominal.left);
+
+    config.pitchKeytracking = false;
+    CHECK(render (config, {raised}, 48000).left
+          == render (config, {ordinary}, 48000).left);
+}
+
+TEST_CASE("quarter-tone offset and Glide keep separate channel voice state")
+{
+    SourceProcessor processor;
+    processor.prepare (48000.0);
+    SourceProcessorConfig config;
+    config.source = SourceType::Sine;
+    processor.configure (config);
+
+    MidiEvent raised;
+    raised.note = 69;
+    raised.channel = 2;
+    raised.quarterToneOffset = true;
+    MidiEvent ordinary;
+    ordinary.note = 69;
+    ordinary.channel = 3;
+    MidiEvent bend;
+    bend.type = MidiEvent::Type::PitchBend;
+    bend.channel = 3;
+    bend.value = 16383;
+    bend.sampleOffset = 1;
+    const std::array<MidiEvent, 3> events {{raised, ordinary, bend}};
+    std::array<float, 8> left {}, right {};
+    processor.processBlock (
+        left.data(), right.data(), left.size(), events.data(), events.size());
+
+    bool foundRaised = false;
+    bool foundOrdinary = false;
+    for (std::size_t index = 0;
+         index < solstice::synth::mpeVoiceCount;
+         ++index)
+    {
+        MpeVoiceSnapshot voice;
+        REQUIRE(processor.voiceSnapshot (index, voice));
+        if (! voice.active)
+            continue;
+        if (voice.channel == 2)
+        {
+            foundRaised = true;
+            CHECK(voice.quarterToneOffset);
+            CHECK(voice.values.glide == 0.0F);
+        }
+        if (voice.channel == 3)
+        {
+            foundOrdinary = true;
+            CHECK_FALSE(voice.quarterToneOffset);
+            CHECK(voice.values.glide == 8191.0F / 8192.0F);
+        }
+    }
+    CHECK(foundRaised);
+    CHECK(foundOrdinary);
+}
 
 TEST_CASE("each source starts on a MIDI note-on")
 {

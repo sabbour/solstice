@@ -117,10 +117,11 @@ void PresetProcessorAdapter::processBlock (
         {
             if (size != 3)
                 return;
-            if ((bytes[1] & 0x7F) == 74)
+            if ((bytes[1] & 0x7F) == 74
+                || (bytes[1] & 0x7F) == 119)
             {
                 mapped.type = MidiEvent::Type::ControlChange;
-                mapped.controller = 74;
+                mapped.controller = bytes[1] & 0x7F;
                 mapped.value = bytes[2] & 0x7F;
             }
             else if ((bytes[1] & 0x7F) == 123)

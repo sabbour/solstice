@@ -4055,6 +4055,7 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
                 voice = {};
         return annotated;
     }
+
     if (event.type == MidiEvent::Type::Reset)
     {
         noteModulation = {};
@@ -4251,6 +4252,42 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
     annotated.presetVoice = static_cast<std::int8_t> (selected - noteModulation.begin());
     annotated.presetSerial = selected->serial;
     return annotated;
+}
+
+MidiEvent PresetProcessor::captureQuarterToneOffset (
+    const MidiEvent& event) noexcept
+{
+    auto captured = event;
+    captured.quarterToneOffset = false;
+    if (event.type == MidiEvent::Type::Reset
+        || (event.type == MidiEvent::Type::MidiOverflow && ! event.local))
+    {
+        channelQuarterTone = {};
+        return captured;
+    }
+    if (event.channel < 1 || event.channel > 16)
+        return captured;
+    if (event.type == MidiEvent::Type::AllNotesOff
+        && ! event.local)
+    {
+        channelQuarterTone[static_cast<std::size_t> (event.channel - 1)] = false;
+    }
+    else if (event.type == MidiEvent::Type::AllSoundOff && ! event.local)
+        channelQuarterTone[static_cast<std::size_t> (event.channel - 1)] = false;
+    else if (event.type == MidiEvent::Type::ControlChange
+             && event.controller == 119 && ! event.local
+             && quarterTones)
+    {
+        if (event.value >= 0 && event.value <= 127)
+            channelQuarterTone[static_cast<std::size_t> (event.channel - 1)] =
+                event.value >= 64;
+    }
+    else if (event.type == MidiEvent::Type::NoteOn && event.velocity > 0)
+    {
+        captured.quarterToneOffset = quarterTones && ! event.local
+            && channelQuarterTone[static_cast<std::size_t> (event.channel - 1)];
+    }
+    return captured;
 }
 
 float PresetProcessor::modulationSourceValue (
@@ -4804,6 +4841,8 @@ void PresetProcessor::adoptVoicesFrom (PresetProcessor& previous) noexcept
         return;
     midiTransformer.adoptFrom (previous.midiTransformer);
     performanceFrame = previous.performanceFrame;
+    channelQuarterTone = previous.channelQuarterTone;
+    quarterTones = previous.quarterTones;
     std::array<const SourceProcessor*, 6> peers {};
     for (std::size_t i = 0; i < sources.size(); ++i)
         if (previous.sourceActive (i))
@@ -5355,6 +5394,7 @@ void PresetProcessor::reset() noexcept
     channelSlide.fill (detail::defaultMpeSlide);
     channelGlide = {};
     channelPress = {};
+    channelQuarterTone = {};
     freeMultiMod = {};
     for (std::size_t lane = 0; lane < freeLfos.size(); ++lane)
         freeLfos[lane] = {
@@ -5393,6 +5433,11 @@ void PresetProcessor::processBlock (
     const PerformanceSnapshot& performance) noexcept
 {
     frameCount = std::min (frameCount, StereoBlock::frames);
+    if (quarterTones != performance.quarterTones)
+    {
+        channelQuarterTone = {};
+        quarterTones = performance.quarterTones;
+    }
     effects->setPerformance (performance.config);
     for (const auto& preview : performance.previews)
         if (preview.type != EffectType::Empty)
@@ -5683,7 +5728,8 @@ void PresetProcessor::processBlock (
         controlEvent = false;
         while (events != nullptr && eventIndex < eventCount && events[eventIndex].sampleOffset <= frame)
         {
-            midiTransformer.input (events[eventIndex], processMidi);
+            midiTransformer.input (
+                captureQuarterToneOffset (events[eventIndex]), processMidi);
             ++eventIndex;
         }
         midiTransformer.frame (performanceFrame + frame, processMidi);

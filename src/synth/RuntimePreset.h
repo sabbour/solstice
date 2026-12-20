@@ -147,6 +147,7 @@ struct PerformanceSnapshot
     PerformanceConfig config;
     // Active previews replace their bases at block entry. The audio thread ignores stale or invalid updates.
     std::array<EffectSlotPreview, 12> previews {};
+    bool quarterTones = false;
 };
 
 /** Identifies a compile error. Any thread can copy this value without failure. */
@@ -326,6 +327,7 @@ private:
     };
 
     [[nodiscard]] MidiEvent annotateModulationEvent (const MidiEvent& event) noexcept;
+    [[nodiscard]] MidiEvent captureQuarterToneOffset (const MidiEvent& event) noexcept;
     void releaseModulationChannel (int channel, bool allSoundOff) noexcept;
     [[nodiscard]] float modulationSourceValue (
         const RuntimeModulationRoute& route, const NoteModulationState* voice,
@@ -424,6 +426,8 @@ private:
     std::array<int, 16> channelSlide {};
     std::array<float, 16> channelGlide {};
     std::array<float, 16> channelPress {};
+    std::array<bool, 16> channelQuarterTone {};
+    bool quarterTones = false;
     std::array<NoteModulationState, mpeVoiceCount> noteModulation;
     std::unique_ptr<std::array<MpeCache, mpeVoiceCount>> mpeCache;
     std::array<MultiModPlayhead, 2> freeMultiMod;

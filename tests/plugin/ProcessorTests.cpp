@@ -47,6 +47,32 @@ float channelMagnitude (
     return buffer.getMagnitude (channel, 0, buffer.getNumSamples());
 }
 
+double frequency (const float* samples, const int sampleCount)
+{
+    double first = 0.0;
+    double last = 0.0;
+    std::size_t crossings = 0;
+    for (int index = 1; index < sampleCount; ++index)
+    {
+        if (samples[index - 1] > 0.0F || samples[index] <= 0.0F)
+            continue;
+        const auto crossing = static_cast<double> (index - 1)
+            + static_cast<double> (samples[index - 1])
+                / static_cast<double> (samples[index - 1] - samples[index]);
+        if (crossings == 0)
+            first = crossing;
+        last = crossing;
+        ++crossings;
+    }
+    return crossings < 2 ? 0.0
+        : static_cast<double> (crossings - 1) * 48000.0 / (last - first);
+}
+
+double frequency (const juce::AudioBuffer<float>& buffer)
+{
+    return frequency (buffer.getReadPointer (0), buffer.getNumSamples());
+}
+
 void addMidi (
     juce::MidiBuffer& midi,
     const int start,
@@ -122,6 +148,54 @@ std::shared_ptr<const solstice::preset::PresetDocument> changedUuid (
     return result.document;
 }
 } // namespace
+
+TEST_CASE("plugin ignores quarter-tone controller while mode is off")
+{
+    Processor processor;
+    processor.prepareToPlay (48000.0, 8192);
+    juce::MemoryBlock stateBytes;
+    processor.getStateInformation (stateBytes);
+    const auto state = solstice::plugin::decodePluginState (
+        stateBytes.getData(), stateBytes.getSize());
+    REQUIRE(state.valid());
+    const auto parsed = solstice::preset::parse (state.state.requestedPreset);
+    REQUIRE(parsed.valid());
+    const auto plan = solstice::preset::planParamValue (
+        *parsed.document, "Source 1 Type", "0");
+    REQUIRE(plan.valid());
+    const auto edited = solstice::preset::apply (*parsed.document, plan.plan);
+    REQUIRE(edited.valid());
+    const auto sine = std::string (*edited.document->bytes());
+    REQUIRE(processor.loadPresetBytes (sine));
+    waitForReadyCandidate (processor);
+    {
+        juce::AudioBuffer<float> output (2, 1);
+        juce::MidiBuffer midi;
+        processor.processBlock (output, midi);
+    }
+
+    const auto render = [&] (const bool withController)
+    {
+        juce::AudioBuffer<float> output (2, 8192);
+        juce::MidiBuffer midi;
+        if (withController)
+            midi.addEvent (
+                juce::MidiMessage::controllerEvent (2, 119, 127), 0);
+        midi.addEvent (juce::MidiMessage::noteOn (2, 69, 1.0F), 0);
+        processor.processBlock (output, midi);
+        std::vector<float> samples (
+            output.getReadPointer (0),
+            output.getReadPointer (0) + output.getNumSamples());
+        return samples;
+    };
+
+    const auto nominal = render (false);
+    CHECK(frequency (nominal.data(), static_cast<int> (nominal.size()))
+          == doctest::Approx (440.0).epsilon (0.0002));
+    processor.reset();
+    CHECK(render (true) == nominal);
+    CHECK(processor.requestedPresetBytes() == sine);
+}
 
 TEST_CASE("plugin accepts native performance settings without a preset reload")
 {
