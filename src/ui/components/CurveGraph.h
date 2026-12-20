@@ -46,6 +46,7 @@ struct CurveNode
     bool readOnly { false };
     bool hidden { false };
     double bend { 0.0 };     // bend of the segment from this node to the next shown node, from -1 to 1
+    bool fixedBend { false }; // true gives the segment from this node no bend handle
 };
 
 /**
@@ -83,6 +84,7 @@ struct CurveModel
     // accepts input shows one bend handle at the middle of each segment with a positive width.
     bool bends { false };
     bool expression { false }; // Expression bends change output height. Route bends change progress.
+    bool envelope { false };   // Envelope bends use the envelope stage curve of envelopeSegment.
 };
 
 /**
@@ -135,6 +137,15 @@ GraphPoint limitNode(const CurveNode& node, GraphPoint position);
 double bendSegment(double from, double to, double fraction, double bend) noexcept;
 
 /**
+ * Returns the value of one envelope stage at a fraction from 0 to 1 of its
+ * width. It uses the stage curve of the sound engine:
+ * expm1(10 × bend × fraction) / expm1(10 × bend). Zero bend gives a straight
+ * line. A positive bend delays the change and a negative bend advances it.
+ * Any thread can call it. It cannot fail.
+ */
+double envelopeSegment(double from, double to, double fraction, double bend) noexcept;
+
+/**
  * Point curve in a recessed display well with a quarter grid. The user can drag a
  * node, or select a node and move it with the arrow keys.
  *
@@ -151,7 +162,8 @@ double bendSegment(double from, double to, double fraction, double bend) noexcep
  * selected node, if that node accepts input.
  *
  * If the model sets bends, Tab also visits the bend handle after each node
- * that starts a segment with a positive width. A vertical drag of a handle
+ * that starts a segment with a positive width, unless the node sets
+ * fixedBend. A vertical drag of a handle
  * sends Bend Preview events and one Bend Commit on release. Up and Down move
  * the selected handle up or down by a bend step of 0.05, and Shift gives 0.01.
  * Home or a double click on the handle sets the bend to zero. Escape during a

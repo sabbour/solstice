@@ -441,7 +441,7 @@ TEST_CASE("An envelope node moves its stage values and the next nodes follow")
     model.release = 0.5;
 
     const auto curve = envelopeCurve(model);
-    REQUIRE(curve.nodes.size() == 4);
+    REQUIRE(curve.nodes.size() == 5);
     const auto decay = curve.nodes[static_cast<std::size_t>(EnvelopeNode::Decay)].position;
     CHECK(near(decay, { 0.2, 0.6 }));
 
@@ -452,12 +452,13 @@ TEST_CASE("An envelope node moves its stage values and the next nodes follow")
     const auto next = envelopeCurve(moved);
     CHECK(next.nodes[static_cast<std::size_t>(EnvelopeNode::Sustain)].position.y == doctest::Approx(0.2));
 
+    // The attack bend is the negative slope, so slope -1 starts slowly and slope 1 rises fast.
     model.attackSlope = -1.0;
-    const auto slow = envelopeCurve(model);
-    CHECK(slow.trace[8].y == doctest::Approx (0.01).epsilon (0.01));
+    const auto slow = envelopeCurve(model).nodes[static_cast<std::size_t>(EnvelopeNode::Start)].bend;
+    CHECK(envelopeSegment(0.0, 1.0, 0.5, slow) == doctest::Approx(0.01).epsilon(0.01));
     model.attackSlope = 1.0;
-    const auto fast = envelopeCurve(model);
-    CHECK(fast.trace[8].y == doctest::Approx (0.99).epsilon (0.01));
+    const auto fast = envelopeCurve(model).nodes[static_cast<std::size_t>(EnvelopeNode::Start)].bend;
+    CHECK(envelopeSegment(0.0, 1.0, 0.5, fast) == doctest::Approx(0.99).epsilon(0.01));
 
     EnvelopeGraph graph;
     Recorder recorder;
@@ -473,6 +474,94 @@ TEST_CASE("An envelope node moves its stage values and the next nodes follow")
     CHECK(recorder.events[0].id == "Amp Envelope");
     CHECK(envelopeWithNode(model, recorder.events[0].node, recorder.events[0].position).attack
           == doctest::Approx(0.09 / 0.25));
+}
+
+TEST_CASE("An envelope bend handle changes only its slope, and reset and cancel restore it")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    EnvelopeModel model;
+    model.id = "Amp Envelope";
+    model.attack = 0.4;
+    model.decay = 0.4;
+    model.sustain = 0.6;
+    model.release = 0.5;
+    model.decaySlope = 0.3;
+    EnvelopeGraph graph;
+    Recorder recorder;
+    graph.setModel(model);
+    graph.setEventCallback(recorder.callback());
+    graph.setSize(400, graph.preferredHeight());
+    auto& curve = graph.graph();
+
+    const auto start = static_cast<int>(EnvelopeNode::Start);
+    const auto peak = static_cast<int>(EnvelopeNode::Attack);
+    const auto sustainEnd = static_cast<int>(EnvelopeNode::Sustain);
+    CHECK(curve.hasBendHandle(start));
+    CHECK(curve.hasBendHandle(peak));
+    CHECK(curve.hasBendHandle(sustainEnd));
+    // The sustain plateau and the release end have no slope.
+    CHECK_FALSE(curve.hasBendHandle(static_cast<int>(EnvelopeNode::Decay)));
+    CHECK_FALSE(curve.hasBendHandle(static_cast<int>(EnvelopeNode::Release)));
+    CHECK(envelopeSlopeField(start) == "Attack Slope");
+    CHECK(envelopeSlopeField(peak) == "Decay Slope");
+    CHECK(envelopeSlopeField(sustainEnd) == "Release Slope");
+    CHECK(envelopeSlopeField(static_cast<int>(EnvelopeNode::Decay)).empty());
+
+    // A drag of the attack handle above the straight line gives a fast rise: a positive Attack Slope.
+    const auto handle = curve.bendHandlePosition(start);
+    const auto target = curve.toLocal({ 0.05, 0.9 });
+    curve.mouseDown(mouseEvent(curve, handle, handle));
+    curve.mouseDrag(mouseEvent(curve, { handle.x, target.y }, handle));
+    curve.mouseUp(mouseEvent(curve, { handle.x, target.y }, handle));
+    REQUIRE(recorder.events.size() == 2);
+    CHECK(recorder.events[1].change == NodeChange::Bend);
+    CHECK(recorder.events[1].gesture == ControlGesture::Commit);
+    const auto bent = envelopeWithBend(model, recorder.events[1].node, recorder.events[1].bend);
+    CHECK(bent.attackSlope > 0.3);
+    // The bend changes no other value of the envelope.
+    CHECK(bent.attack == model.attack);
+    CHECK(bent.decay == model.decay);
+    CHECK(bent.sustain == model.sustain);
+    CHECK(bent.release == model.release);
+    CHECK(bent.decaySlope == model.decaySlope);
+    CHECK(bent.releaseSlope == model.releaseSlope);
+    graph.setModel(bent);
+    CHECK(curve.bendHandlePosition(start).y < handle.y);
+
+    // Escape during a drag sends Cancel with the stored decay bend.
+    recorder.events.clear();
+    curve.beginBendDrag(peak);
+    curve.bendTo(-0.8);
+    CHECK(curve.keyPressed(key(juce::KeyPress::escapeKey)));
+    curve.endDrag();
+    REQUIRE(recorder.events.size() == 2);
+    CHECK(recorder.events[1].gesture == ControlGesture::Cancel);
+    CHECK(envelopeWithBend(bent, peak, recorder.events[1].bend).decaySlope == doctest::Approx(0.3));
+
+    // Home on the selected release handle resets only the release slope.
+    recorder.events.clear();
+    auto curved = bent;
+    curved.releaseSlope = -0.4;
+    graph.setModel(curved);
+    curve.selectBend(sustainEnd);
+    CHECK(curve.keyPressed(key(juce::KeyPress::homeKey)));
+    REQUIRE(recorder.events.size() == 1);
+    const auto reset = envelopeWithBend(curved, recorder.events[0].node, recorder.events[0].bend);
+    CHECK(reset.releaseSlope == 0.0);
+    CHECK(reset.attackSlope == curved.attackSlope);
+    CHECK(reset.decaySlope == curved.decaySlope);
+
+    // A read-only slope and a zero-time stage give no handle.
+    curved.attackSlopeAccess = EnvelopeAccess::ReadOnly;
+    curved.decay = 0.0;
+    graph.setModel(curved);
+    CHECK_FALSE(curve.hasBendHandle(start));
+    CHECK_FALSE(curve.hasBendHandle(peak));
+    CHECK(curve.hasBendHandle(sustainEnd));
+    // An incomplete envelope has no handle.
+    curved.complete = false;
+    graph.setModel(curved);
+    CHECK_FALSE(curve.hasBendHandle(sustainEnd));
 }
 
 TEST_CASE("An LFO preview shows two cycles with the Equator2 start phase")

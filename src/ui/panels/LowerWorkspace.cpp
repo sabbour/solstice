@@ -787,7 +787,7 @@ public:
         attachHelp(dot_, workspaceHelp("workspace.envelope.dot"));
         graph_.setComponentID("workspace.envelope.graph." + juce::String(index));
         graph_.getProperties().set(controlKey, "Editable graph");
-        // The graph draws the three slopes. Equator2 shows no knob for them.
+        // The graph draws the three slopes and edits them with its bend handles. Equator2 shows no knob for them.
         graph_.getProperties().set(fieldsKey, fieldList({ section_ + " Attack Slope", section_ + " Decay Slope",
                                                           section_ + " Release Slope" }));
         graph_.setEventCallback([this](const NodeEvent& event) { moveNode(event); });
@@ -858,6 +858,9 @@ public:
         envelope.decayAccess = access("Decay");
         envelope.sustainAccess = access("Sustain");
         envelope.releaseAccess = access("Release");
+        envelope.attackSlopeAccess = access("Attack Slope");
+        envelope.decaySlopeAccess = access("Decay Slope");
+        envelope.releaseSlopeAccess = access("Release Slope");
         graph_.setModel(std::move(envelope));
         graph_.setTitle("Envelope graph");
         juce::StringArray ids;
@@ -922,7 +925,8 @@ private:
     // A node has no schema field. The view sends the new value of each field that the node changes.
     void moveNode(const NodeEvent& event)
     {
-        static const std::array<std::vector<const char*>, 4> nodeFields { {
+        static const std::array<std::vector<const char*>, 5> nodeFields { {
+            {},
             { "Attack" },
             { "Decay", "Sustain" },
             { "Sustain" },
@@ -930,6 +934,19 @@ private:
         } };
         if (event.node < 0 || event.node >= static_cast<int>(nodeFields.size()))
             return;
+
+        if (event.change == NodeChange::Bend)
+        {
+            // A bend changes only the slope field of its stage.
+            const auto label = juce::String(std::string(envelopeSlopeField(event.node)));
+            if (label.isEmpty() || !editable(label))
+                return;
+            const auto next = envelopeWithBend(graph_.model(), event.node, event.bend);
+            const auto found = std::find_if(fields().begin(), fields().end(),
+                                            [&label](const Field& field) { return juce::String(field.label) == label; });
+            send_(ControlEvent { section_ + " " + label, event.gesture, next.*(found->member) });
+            return;
+        }
 
         const auto next = envelopeWithNode(graph_.model(), event.node, event.position);
         // A node can change a read-only field, for example the Decay node and Sustain. Only editable fields get an event.

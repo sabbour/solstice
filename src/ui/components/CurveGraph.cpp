@@ -39,6 +39,8 @@ int nextShown(const CurveModel& model, int from, int direction)
 double segment(const CurveModel& model, const CurveNode& from, double to, double fraction)
 {
     const auto bend = model.bends ? from.bend : 0.0;
+    if (model.envelope)
+        return envelopeSegment(from.position.y, to, fraction, bend);
     return model.expression ? preset::expressionSegment(from.position.y, to, fraction, bend)
                             : bendSegment(from.position.y, to, fraction, bend);
 }
@@ -52,7 +54,7 @@ std::optional<GraphPoint> handlePoint(const CurveModel& model, int node)
     const auto& from = model.nodes[static_cast<std::size_t>(node)];
     const auto next = nextShown(model, node, 1);
 
-    if (from.hidden || next < 0)
+    if (from.hidden || from.fixedBend || next < 0)
         return std::nullopt;
 
     const auto& to = model.nodes[static_cast<std::size_t>(next)].position;
@@ -160,6 +162,14 @@ double bendSegment(double from, double to, double fraction, double bend) noexcep
     const auto at = std::clamp(fraction, 0.0, 1.0);
     // The sound engine uses the same power: pow(fraction, 2 ^ (2 * bend)).
     return from + std::pow(at, std::exp2(2.0 * std::clamp(bend, -1.0, 1.0))) * (to - from);
+}
+
+double envelopeSegment(double from, double to, double fraction, double bend) noexcept
+{
+    const auto at = std::clamp(fraction, 0.0, 1.0);
+    const auto rate = 10.0 * std::clamp(bend, -1.0, 1.0);
+    const auto progress = std::abs(rate) <= 1.0e-12 ? at : std::expm1(rate * at) / std::expm1(rate);
+    return from + progress * (to - from);
 }
 
 CurveGraph::CurveGraph()
@@ -802,8 +812,16 @@ void CurveGraph::mouseDrag(const juce::MouseEvent& event)
         return;
     }
 
-    // Find the bend that puts the middle of the segment at the pointer: 0.5 ^ (2 ^ (2 * bend)) = fraction.
     const auto fraction = juce::jlimit(1.0e-4, 1.0 - 1.0e-4, (y - from) / (to - from));
+
+    if (model_.envelope)
+    {
+        // The middle of an envelope stage is at 1 / (exp(5 * bend) + 1) of the change.
+        bendTo(std::log(1.0 / fraction - 1.0) / 5.0);
+        return;
+    }
+
+    // Find the bend that puts the middle of the segment at the pointer: 0.5 ^ (2 ^ (2 * bend)) = fraction.
     bendTo(std::log2(std::log(fraction) / std::log(0.5)) * 0.5);
 }
 

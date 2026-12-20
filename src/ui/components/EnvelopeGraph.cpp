@@ -10,30 +10,15 @@ namespace
 // The sustain segment has a fixed width, so the sustain node stays visible at zero times.
 constexpr double stageWidth { 0.25 };
 constexpr double sustainWidth { 0.25 };
-// Each slope segment uses this count of straight parts. More parts give no visible change at the graph size.
-constexpr int segmentParts { 16 };
 
 double unit(double value)
 {
     return juce::jlimit(0.0, 1.0, value);
 }
 
-// Bends the progress of a segment with the same curve as the audio engine.
-double bend(double t, double slope)
+double slope(double value)
 {
-    const auto rate = 10.0 * juce::jlimit(-1.0, 1.0, slope);
-    return std::abs(rate) <= 1.0e-12
-        ? t
-        : std::expm1(rate * t) / std::expm1(rate);
-}
-
-void addSegment(std::vector<GraphPoint>& trace, GraphPoint from, GraphPoint to, double slope)
-{
-    for (int part = 1; part <= segmentParts; ++part)
-    {
-        const auto t = static_cast<double>(part) / segmentParts;
-        trace.push_back({ from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * bend(t, slope) });
-    }
+    return juce::jlimit(-1.0, 1.0, value);
 }
 
 struct Corners
@@ -71,12 +56,8 @@ CurveModel envelopeCurve(const EnvelopeModel& model)
     curve.enabled = model.enabled;
     curve.readOnly = model.readOnly;
     curve.fillUnderTrace = true;
-
-    curve.trace.push_back({ 0.0, 0.0 });
-    addSegment(curve.trace, { 0.0, 0.0 }, c.peak, -model.attackSlope);
-    addSegment(curve.trace, c.peak, c.decayEnd, model.decaySlope);
-    curve.trace.push_back(c.sustainEnd);
-    addSegment(curve.trace, c.sustainEnd, c.releaseEnd, model.releaseSlope);
+    curve.bends = true;
+    curve.envelope = true;
 
     const auto editable = [](EnvelopeAccess access) { return access == EnvelopeAccess::Editable; };
     const auto attack = editable(model.attackAccess);
@@ -86,21 +67,34 @@ CurveModel envelopeCurve(const EnvelopeModel& model)
 
     // Each node can move only inside its own stage, so the stages keep their order.
     curve.nodes = {
+        node("Start", { 0.0, 0.0 }, { 0.0, 0.0 }, { 0.0, 0.0 }, false, false),
         node("Attack", c.peak, { 0.0, 1.0 }, { stageWidth, 1.0 }, true, false),
         node("Decay", c.decayEnd, { c.peak.x, 0.0 }, { c.peak.x + stageWidth, 1.0 }, decay, sustain),
         node("Sustain", c.sustainEnd, { c.sustainEnd.x, 0.0 }, { c.sustainEnd.x, 1.0 }, false, true),
         node("Release", c.releaseEnd, { c.sustainEnd.x, 0.0 }, { c.sustainEnd.x + stageWidth, 0.0 }, true, false),
     };
-    curve.nodes[static_cast<std::size_t>(EnvelopeNode::Attack)].readOnly = !attack;
-    curve.nodes[static_cast<std::size_t>(EnvelopeNode::Decay)].readOnly = !decay && !sustain;
-    curve.nodes[static_cast<std::size_t>(EnvelopeNode::Sustain)].readOnly = !sustain;
+    auto& start = curve.nodes[static_cast<std::size_t>(EnvelopeNode::Start)];
+    auto& peak = curve.nodes[static_cast<std::size_t>(EnvelopeNode::Attack)];
+    auto& decayEnd = curve.nodes[static_cast<std::size_t>(EnvelopeNode::Decay)];
+    auto& sustainEnd = curve.nodes[static_cast<std::size_t>(EnvelopeNode::Sustain)];
+    start.readOnly = true;
+    peak.readOnly = !attack;
+    decayEnd.readOnly = !decay && !sustain;
+    sustainEnd.readOnly = !sustain;
     curve.nodes[static_cast<std::size_t>(EnvelopeNode::Release)].readOnly = !release;
+
+    // A rise bends the other way from a fall, so the attack bend is the negative slope.
+    start.bend = -slope(model.attackSlope);
+    peak.bend = slope(model.decaySlope);
+    sustainEnd.bend = slope(model.releaseSlope);
+    start.fixedBend = !editable(model.attackSlopeAccess);
+    peak.fixedBend = !editable(model.decaySlopeAccess);
+    decayEnd.fixedBend = true; // the sustain segment is flat and has no slope field
+    sustainEnd.fixedBend = !editable(model.releaseSlopeAccess);
 
     if (!model.complete)
     {
         // Each node position depends on the earlier stages, so a missing value leaves no true shape to draw.
-        curve.trace.clear();
-        curve.xLabels.clear();
         for (auto& item : curve.nodes)
             item.hidden = true;
     }
@@ -131,6 +125,41 @@ EnvelopeModel envelopeWithNode(EnvelopeModel model, int node, GraphPoint positio
             break;
         case static_cast<int>(EnvelopeNode::Release):
             model.release = unit((position.x - c.sustainEnd.x) / stageWidth);
+            break;
+        default:
+            break;
+    }
+
+    return model;
+}
+
+std::string_view envelopeSlopeField(int node) noexcept
+{
+    switch (node)
+    {
+        case static_cast<int>(EnvelopeNode::Start):
+            return "Attack Slope";
+        case static_cast<int>(EnvelopeNode::Attack):
+            return "Decay Slope";
+        case static_cast<int>(EnvelopeNode::Sustain):
+            return "Release Slope";
+        default:
+            return {};
+    }
+}
+
+EnvelopeModel envelopeWithBend(EnvelopeModel model, int node, double bend)
+{
+    switch (node)
+    {
+        case static_cast<int>(EnvelopeNode::Start):
+            model.attackSlope = -slope(bend);
+            break;
+        case static_cast<int>(EnvelopeNode::Attack):
+            model.decaySlope = slope(bend);
+            break;
+        case static_cast<int>(EnvelopeNode::Sustain):
+            model.releaseSlope = slope(bend);
             break;
         default:
             break;

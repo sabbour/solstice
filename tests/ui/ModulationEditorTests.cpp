@@ -258,14 +258,25 @@ TEST_CASE("Envelope controls and graph nodes send events with the schema ID")
     actions.clear();
     editor.selectInstance(1);
     CHECK(graph.getComponentID() == "Envelope 2");
-    for (const auto& node : graph.model().nodes)
-        CHECK_FALSE(node.readOnly);
+    // The Start node never moves, so it is read-only.
+    for (std::size_t node = static_cast<std::size_t>(EnvelopeNode::Attack); node < graph.model().nodes.size(); ++node)
+        CHECK_FALSE(graph.model().nodes[node].readOnly);
     graph.selectNode(static_cast<int>(EnvelopeNode::Decay));
     CHECK(graph.moveSelected(0.0, -0.1));
     events = controlEvents(actions);
     REQUIRE(events.size() == 2);
     CHECK(events[0].id == "Envelope 2 Decay");
     CHECK(events[1].id == "Envelope 2 Sustain");
+
+    // A bend handle sends only the slope field of its stage.
+    actions.clear();
+    graph.selectBend(static_cast<int>(EnvelopeNode::Attack));
+    CHECK(graph.keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    events = controlEvents(actions);
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].id == "Envelope 2 Decay Slope");
+    CHECK(events[0].gesture == ControlGesture::Commit);
+    CHECK(events[0].value > 0.0);
 }
 
 TEST_CASE("An envelope node moves only on the axis of an editable field and hides when a field is missing")

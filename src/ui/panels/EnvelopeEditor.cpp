@@ -26,7 +26,8 @@ constexpr std::array<Field, 7> fields { {
 } };
 
 // The schema fields that each EnvelopeNode changes, in the order of the EnvelopeNode values.
-const std::array<std::vector<std::string_view>, 4> nodeFields { {
+const std::array<std::vector<std::string_view>, 5> nodeFields { {
+    {},
     { "Attack" },
     { "Decay", "Sustain" },
     { "Sustain" },
@@ -108,6 +109,9 @@ void EnvelopeEditor::syncGraph()
     envelope.decayAccess = access("Decay");
     envelope.sustainAccess = access("Sustain");
     envelope.releaseAccess = access("Release");
+    envelope.attackSlopeAccess = access("Attack Slope");
+    envelope.decaySlopeAccess = access("Decay Slope");
+    envelope.releaseSlopeAccess = access("Release Slope");
 
     graph_->setModel(std::move(envelope));
 }
@@ -119,8 +123,20 @@ void EnvelopeEditor::moveNode(const NodeEvent& event)
     if (!callback_ || event.node < 0 || event.node >= static_cast<int>(nodeFields.size()))
         return;
 
-    const auto next = envelopeWithNode(graph_->model(), event.node, event.position);
     const auto instance = editor_.selectedInstance();
+
+    if (event.change == NodeChange::Bend)
+    {
+        // A bend changes only the slope field of its stage.
+        const auto label = envelopeSlopeField(event.node);
+        const auto next = envelopeWithBend(graph_->model(), event.node, event.bend);
+        if (const auto* spec = label.empty() ? nullptr : editor_.findSpec(instance, label);
+            spec != nullptr && fieldEditable(*spec, fieldValue(editor_.model().values, *spec)))
+            callback_(ControlEvent { specText(spec->schemaId), event.gesture, next.*memberOf(label) });
+        return;
+    }
+
+    const auto next = envelopeWithNode(graph_->model(), event.node, event.position);
 
     // A node can change a read-only field, for example the Decay node and Sustain. Only editable fields get an event.
     for (const auto label : nodeFields[static_cast<std::size_t>(event.node)])
