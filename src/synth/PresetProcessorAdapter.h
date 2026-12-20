@@ -32,11 +32,17 @@ struct MidiChannelLayout
     [[nodiscard]] int lastMemberChannel() const noexcept;
 };
 
-/** One short MIDI event from the editor. The audio thread owns it for one call. */
+/**
+ * One short MIDI event from the editor. The audio thread owns it for one call.
+ * quarterToneOffset asks for +50 cents on a note-on with a positive velocity.
+ * The engine applies it only while Quarter tones is on. Other events ignore it,
+ * and it does not change the CC 119 selection of the channel.
+ */
 struct AdditionalMidiEvent
 {
     std::array<std::uint8_t, 3> bytes {};
     std::uint8_t size = 0;
+    bool quarterToneOffset = false;
 };
 
 struct ProcessedMidiEventCounts

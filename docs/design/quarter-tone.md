@@ -81,6 +81,10 @@ Branch `ui/quarter-tone-keys`. Use the existing native piano and Seaboard gestur
 
 Update the Piano, Seaboard, and Perform mocks for the visible and hidden states. Test independent note release, keyboard focus, octave changes and the switch during a held note. Render an ordinary and raised pitch together through the shared native path. Verify that hiding the raised controls does not leave a held local note.
 
+One `QuarterToneRow` component in `src/ui/components` draws the raised targets for both instruments. The owner gives it one cell for each base note, so the piano puts each cell between two key centres and the SEABOARD page puts its 25 cells between the keywave centres. The piano keeps the row as a child above its keytracking bar, so the PERFORM layout grows by one row and the keys keep their size. The page puts the strip at `tokens::canvas::seaboard::quarterTones` under the body. The Keytracking strip and the audition piano have measured canvas bounds and no free space, so they show no row. A click on the row does not take the keyboard focus, because the piano and the Seaboard surface end each gesture on focus loss. Tab still reaches the row.
+
+`PianoGestureAction::quarterTone` carries the bit. The desktop router stores it on the local voice and `LiveAudio` sets `AdditionalMidiEvent::quarterToneOffset` on each note-on of that voice, also for a replay. The plug-in sets the same field through `PluginMidiEvent`. `PresetProcessor::captureQuarterToneOffset` reads the field for local notes and the CC 119 table only for external notes. Each touch gets its own member channel, so two touches on one base key have separate owners. The editor controller shows the targets only while the engine has Quarter tones on and plays natively, and its timer shows a change from the settings card.
+
 ## Not in this phase
 
 - Full-keyboard remaps, alternate reference pitches and imported tuning maps.

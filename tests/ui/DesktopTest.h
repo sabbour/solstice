@@ -153,6 +153,19 @@ public:
         return true;
     }
 
+    /** Sends one event of a touch source at a point of the target. Returns false if the host has no peer. */
+    bool touch(juce::Component& target, juce::Point<float> point, bool down, int index)
+    {
+        auto* peer = getPeer();
+        if (peer == nullptr)
+            return false;
+        time_ += 10;
+        peer->handleMouseEvent(juce::MouseInputSource::InputSourceType::touch, getLocalPoint(&target, point),
+                               down ? juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier) : juce::ModifierKeys(),
+                               0.5f, juce::MouseInputSource::defaultOrientation, time_, {}, index);
+        return true;
+    }
+
 private:
     juce::Component& content_;
     bool focused_;

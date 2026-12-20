@@ -163,6 +163,12 @@ inline constexpr int compactXyPad { 88 };
 inline constexpr int pianoKeyHeight { 64 };
 inline constexpr int compactPianoKeyHeight { 40 };
 /**
+ * The +50 cent row of the piano. It sits above the keytracking bar while Quarter tones is on, so the keys keep their
+ * size. The row of a compact piano is shorter.
+ */
+inline constexpr int quarterToneRowHeight { 24 };
+inline constexpr int compactQuarterToneRowHeight { 16 };
+/**
  * Seaboard Block. Each glide ribbon has this height at the top and bottom of the playing surface. The keywaves,
  * the ridges, and the light lines come from assets/seaboard/seaboard-block.svg, which tools/ui/seaboard_art.py
  * writes from the same ribbon height and the surface bounds. The Slide light, the largest Press circle, the Strike
@@ -630,6 +636,12 @@ inline constexpr Bounds surface { 130, 189, 1200, 588 };
 inline constexpr Bounds octaveDown { 102, 205, 24, 24 };
 inline constexpr Bounds octaveUp { 1334, 205, 24, 24 };
 inline constexpr Bounds presets { 562, 121, 336, size::compactControlHeight };
+/**
+ * The +50 cent strip under the body while Quarter tones is on. It has the body width, so its 25 cells sit between
+ * the keywave centres above them and the "+50¢" label sits under the left bezel. The body and the surface keep their
+ * bounds.
+ */
+inline constexpr Bounds quarterTones { 98, 833, 1264, 56 };
 /**
  * The Seaboard and Perform switch. The SEABOARD page and the PERFORM view put it at the same place, so one click
  * moves between the instrument and its performance settings. It is the temporary link between the two views.

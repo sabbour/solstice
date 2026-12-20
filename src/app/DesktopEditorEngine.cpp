@@ -195,7 +195,7 @@ solstice::editor::EngineFeedback toEditorFeedback(
         result.notes[index] = {
             note.sourceId, note.voiceId, note.channel, note.note,
             note.strikeVelocity, note.pressure, note.pitchBend, note.slide,
-            note.liftVelocity, note.active, note.local
+            note.liftVelocity, note.active, note.local, note.quarterTone
         };
     }
     return result;
@@ -361,6 +361,11 @@ bool DesktopEditorEngine::pianoReady() const
 int DesktopEditorEngine::pitchBendRange() const
 {
     return host::HostMidiRouter::pitchBendRange();
+}
+
+bool DesktopEditorEngine::quarterTones() const
+{
+    return host_.quarterTones();
 }
 
 bool DesktopEditorEngine::nativeAudio() const

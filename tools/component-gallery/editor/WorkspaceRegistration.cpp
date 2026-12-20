@@ -333,6 +333,19 @@ const std::vector<WorkspaceState>& seaboardStates()
               fixture.shell().setDocument({ "Warm Pad" });
               fixture.seaboard().presetSelector().showMenu();
           } },
+        { "seaboard-quarter-tones",
+          [](WorkspaceFixture& fixture)
+          {
+              // Quarter tones is on. The ordinary C3 and its +50 cent neighbour sound together from two touches.
+              showSeaboard(fixture);
+              auto model = fixture.seaboard().model();
+              model.quarterTones = true;
+              fixture.seaboard().setModel(model);
+              auto raised = seaboardNote(60, ui::PianoInput::Local, 5, 100, 80, 0.0, 64);
+              raised.quarterTone = true;
+              fixture.seaboard().setPianoFeedback({ seaboardNote(60, ui::PianoInput::Local, 2, 100, 90, 0.0, 100),
+                                                     raised });
+          } },
     };
     return states;
 }

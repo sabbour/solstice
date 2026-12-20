@@ -710,7 +710,7 @@ public:
                 {
                     const auto& event =
                         localEvents[static_cast<std::size_t> (index)];
-                    output[count++] = {event.bytes, event.size};
+                    output[count++] = {event.bytes, event.size, event.quarterToneOffset};
                     pushPlayed (event.bytes.data(), event.size, true);
                 }
             };

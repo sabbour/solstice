@@ -285,6 +285,7 @@ HostMidiCommandResult HostMidiRouter::send (
         feedback.slide = command.startSlide;
         feedback.active = true;
         feedback.local = true;
+        feedback.quarterTone = command.quarterTone;
         impl->removeReleased();
         const auto existing = impl->findLocal (command.voiceId);
         if (existing != impl->notes.data() + impl->noteCount)
@@ -504,6 +505,23 @@ HostMidiFeedbackSnapshot HostMidiRouter::feedbackSnapshot() const
                  impl->noteCount,
                  snapshot.notes.begin());
     return snapshot;
+}
+
+bool HostMidiRouter::isLocalQuarterTone (const int channel) const
+{
+    if (channel < 1 || channel > 16)
+        return false;
+    const std::lock_guard<std::mutex> guard (impl->lock);
+    const auto voice = impl->localVoices[static_cast<std::size_t> (channel)];
+    if (voice == 0)
+        return false;
+    for (std::size_t index = 0; index < impl->noteCount; ++index)
+    {
+        const auto& note = impl->notes[index];
+        if (note.local && note.active && note.voiceId == voice)
+            return note.quarterTone;
+    }
+    return false;
 }
 
 juce::MidiBuffer HostMidiRouter::releaseLocalNotes()

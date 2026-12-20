@@ -828,6 +828,7 @@ Equator2 has no Seaboard Block page, so these rows are Solstice targets. The bod
 | Seaboard | Instrument body | `(98, 177, 1264, 632)` | Bounds of the Solstice target |
 | Seaboard | Playing surface | `(130, 189, 1200, 588)` | Bounds of the Solstice target |
 | Seaboard | Octave chevrons | `(102, 205, 24, 24)`, `(1334, 205, 24, 24)` | Bounds of the Solstice target |
+| Seaboard, Quarter tones on | `+50¢` strip | `(98, 833, 1264, 56)` | Bounds of the Solstice target. It sits under the body, so the body and the surface keep their bounds. |
 
 ## Layout contract
 

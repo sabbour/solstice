@@ -52,6 +52,7 @@ struct PianoKeyboardModel
     bool enabled { true }; // a disabled keyboard starts no gesture
     bool compact { false };
     juce::String statusCaption; // short status shown over the dimmed keys when disabled
+    bool quarterTones { false }; // shows the +50 cent row above the keys. Off keeps the keys and the size as before.
 };
 
 /** Phase of a PianoGestureAction. */
@@ -82,6 +83,7 @@ struct PianoGestureAction
     double glide { 0.0 }; // semitones from the note, -bendRange to +bendRange
     int slide { 64 };     // 0 to 127. The top of the key gives 127.
     int lift { 64 };      // note-off velocity, 0 to 127. It is set for End.
+    bool quarterTone { false }; // the gesture started on the +50 cent row. The note plays 50 cents above note.
 };
 
 /** Receives each gesture action from a PianoKeyboard. */
@@ -113,6 +115,7 @@ struct PianoNoteFeedback
     int lift { 0 };         // note-off velocity, 0 to 127. It is set when released is true.
     int releaseAgeMs { 0 }; // time since release. The piano hides the note at pianoLiftDisplayMs.
     bool attack { false };  // true on the first display frame after the note-on, also for a tap that ended between frames
+    bool quarterTone { false }; // a local note from the +50 cent row. Only that row shows it.
 };
 
 /** Returns true when all fields are equal. It cannot fail. */
@@ -120,7 +123,7 @@ inline bool operator==(const PianoNoteFeedback& a, const PianoNoteFeedback& b) n
 {
     return a.note == b.note && a.input == b.input && a.voice == b.voice && a.strike == b.strike
         && a.press == b.press && a.glide == b.glide && a.slide == b.slide && a.released == b.released
-        && a.lift == b.lift && a.releaseAgeMs == b.releaseAgeMs && a.attack == b.attack;
+        && a.lift == b.lift && a.releaseAgeMs == b.releaseAgeMs && a.attack == b.attack && a.quarterTone == b.quarterTone;
 }
 
 /** Returns true when a field is different. It cannot fail. */

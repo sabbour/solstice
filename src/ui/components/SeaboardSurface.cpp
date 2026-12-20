@@ -269,7 +269,7 @@ void SeaboardSurface::timerCallback()
 
 bool SeaboardSurface::isVisibleFeedback(const PianoNoteFeedback& note) const noexcept
 {
-    return !note.released || note.releaseAgeMs < pianoLiftDisplayMs;
+    return !note.quarterTone && (!note.released || note.releaseAgeMs < pianoLiftDisplayMs);
 }
 
 SeaboardSurface::Lane SeaboardSurface::laneOf(std::size_t index) const

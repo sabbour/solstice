@@ -675,8 +675,15 @@ PerformancePanel::~PerformancePanel() = default;
 
 void PerformancePanel::setModel(PerformancePanelModel model)
 {
+    // The +50 cent row makes the piano taller, so the modules above it move up.
+    const auto relayout = model.quarterTones != model_.quarterTones;
     model_ = std::move(model);
     update();
+    if (relayout)
+    {
+        resized();
+        repaint();
+    }
 }
 
 void PerformancePanel::setActionCallback(PerformancePanelCallback callback)
@@ -757,6 +764,7 @@ void PerformancePanel::selectEffect(int row)
 }
 
 SegmentedSelector& PerformancePanel::viewSwitch() noexcept { return parts_->viewSwitch; }
+PianoKeyboard& PerformancePanel::piano() noexcept { return parts_->piano; }
 TabButton& PerformancePanel::layerTab(int layer) noexcept { return parts_->layerTabs.tabs[static_cast<std::size_t>(juce::jlimit(0, 2, layer))]; }
 Knob& PerformancePanel::hits() noexcept { return parts_->hits; }
 ComboBox& PerformancePanel::pattern() noexcept { return parts_->pattern; }
@@ -944,6 +952,7 @@ void PerformancePanel::update()
     piano.label = "Piano";
     piano.enabled = model_.pianoEnabled;
     piano.statusCaption = model_.pianoStatus;
+    piano.quarterTones = model_.quarterTones;
     // The piano marks the notes that the engine generates, so a strum or a step lights its note when it sounds.
     for (int note = 0; note < 128; ++note)
         if (playback_.generated.test(static_cast<std::size_t>(note)))

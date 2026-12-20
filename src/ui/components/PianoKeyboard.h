@@ -1,6 +1,7 @@
 #pragma once
 
 #include "components/PianoGestureTracker.h"
+#include "components/QuarterToneRow.h"
 #include "theme/SolsticeTheme.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -34,6 +35,14 @@ namespace solstice::ui
  *   one octave.
  * - Space starts a gesture on the selected key with Strike 100, Glide 0, and
  *   Slide 64. Press increases over 250 ms. The Space release ends it with Lift 64.
+ *
+ * Quarter tones. A model with quarterTones true shows a QuarterToneRow above
+ * the keytracking bar. Its cells sit between the centres of two adjacent keys,
+ * so each target plays its lower key 50 cents higher. The keys keep their size
+ * and move down by the row height. The row is a child with its own focus stop
+ * after the keys, and a click on it keeps the focus on the keys. A feedback note
+ * with quarterTone true shows only on the row. With quarterTones false, the
+ * keyboard has the same size and pixels as before.
  *
  * Display. For each feedback note, the key shows Strike as a bar at the top,
  * Press as a fill from the bottom, Glide as a signed horizontal line, and
@@ -130,6 +139,10 @@ public:
 
     /** Returns the height for the current model. The width is free. */
     int preferredHeight() const;
+    /** Returns the +50 cent row. The keyboard owns it. It is visible only while the model has quarterTones true. */
+    QuarterToneRow& raisedRow() noexcept { return raised_; }
+    /** Places the +50 cent row. JUCE calls it on the message thread. */
+    void resized() override;
 
     /** JUCE calls this method on the message thread for painting. It cannot fail. */
     void paint(juce::Graphics&) override;
@@ -169,6 +182,8 @@ private:
     bool hasVisibleFeedback(int note) const;
     Lane laneOf(std::size_t index) const;
     juce::Rectangle<float> keysArea() const;
+    int raisedHeight() const noexcept;
+    void updateRaisedRow();
     void startGesture(int pointer, int note, juce::Point<float> position, juce::int64 time, float pressure);
     void moveGesture(int pointer, juce::Point<float> position, juce::int64 time, float pressure);
     void endGesture(int pointer, juce::Point<float> position, juce::int64 time);
@@ -184,6 +199,7 @@ private:
     std::vector<PianoNoteFeedback> feedback_;
     int selected_ { 60 };
     int hovered_ { -1 };
+    QuarterToneRow raised_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PianoKeyboard)
 };

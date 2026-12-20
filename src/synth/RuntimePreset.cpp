@@ -4283,8 +4283,10 @@ MidiEvent PresetProcessor::captureQuarterToneOffset (
     }
     else if (event.type == MidiEvent::Type::NoteOn && event.velocity > 0)
     {
-        captured.quarterToneOffset = quarterTones && ! event.local
-            && channelQuarterTone[static_cast<std::size_t> (event.channel - 1)];
+        // An editor note brings its own offset, so a CC 119 from a controller cannot tune it.
+        captured.quarterToneOffset = quarterTones
+            && (event.local ? event.quarterToneOffset
+                            : channelQuarterTone[static_cast<std::size_t> (event.channel - 1)]);
     }
     return captured;
 }

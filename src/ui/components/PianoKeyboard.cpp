@@ -103,6 +103,12 @@ PianoKeyboard::PianoKeyboard()
         if (callback_)
             callback_(action);
     });
+    raised_.setGestureCallback([this](const PianoGestureAction& action)
+    {
+        if (callback_)
+            callback_(action);
+    });
+    addChildComponent(raised_);
     setModel({});
 }
 
@@ -121,7 +127,47 @@ void PianoKeyboard::setModel(PianoKeyboardModel model)
         releaseGestures();
     }
 
+    updateRaisedRow();
+    raised_.setVisible(model_.quarterTones);
     repaint();
+}
+
+int PianoKeyboard::raisedHeight() const noexcept
+{
+    if (!model_.quarterTones)
+        return 0;
+    return (model_.compact ? tokens::size::compactQuarterToneRowHeight : tokens::size::quarterToneRowHeight)
+         + tokens::space::xs;
+}
+
+void PianoKeyboard::updateRaisedRow()
+{
+    const auto rowHeight = static_cast<float>(juce::jmax(0, raisedHeight() - tokens::space::xs));
+    raised_.setBounds(0, 0, getWidth(), static_cast<int>(rowHeight));
+    QuarterToneRowModel row;
+    row.id = model_.id + ".quarterTones";
+    row.label = model_.label + " +50 cents";
+    row.enabled = model_.enabled;
+    row.bendRange = model_.bendRange;
+    const auto white = static_cast<float>(getWidth()) / static_cast<float>(whiteKeyCount);
+    row.semitoneWidth = white * whiteKeysPerOctave / notesPerOctave;
+    if (model_.quarterTones && getWidth() > 0)
+    {
+        // Each cell spans from the centre of its key to the centre of the next key, so it sits between the two pitches.
+        for (int note = pianoLowestNote; note <= pianoHighestNote; ++note)
+        {
+            const auto left = keyBounds(note).getCentreX();
+            const auto right = note < pianoHighestNote ? keyBounds(note + 1).getCentreX() : static_cast<float>(getWidth());
+            row.cells.push_back({ note, { left, 0.0f, right - left, rowHeight } });
+        }
+        row.captionBounds = { 0.0f, 0.0f, white * 2.0f, rowHeight };
+    }
+    raised_.setModel(std::move(row));
+}
+
+void PianoKeyboard::resized()
+{
+    updateRaisedRow();
 }
 
 void PianoKeyboard::setGestureCallback(PianoGestureCallback callback)
@@ -133,6 +179,7 @@ void PianoKeyboard::releaseGestures()
 {
     repaint();
     tracker_.releaseAll();
+    raised_.releaseGestures();
 }
 
 void PianoKeyboard::setFeedback(std::vector<PianoNoteFeedback> feedback)
@@ -140,13 +187,14 @@ void PianoKeyboard::setFeedback(std::vector<PianoNoteFeedback> feedback)
     if (feedback == feedback_)
         return;
 
+    raised_.setFeedback(feedback);
     feedback_ = std::move(feedback);
     repaint();
 }
 
 bool PianoKeyboard::isFeedbackVisible(const PianoNoteFeedback& note) const noexcept
 {
-    return inRange(note.note) && (!note.released || note.releaseAgeMs < pianoLiftDisplayMs);
+    return !note.quarterTone && inRange(note.note) && (!note.released || note.releaseAgeMs < pianoLiftDisplayMs);
 }
 
 bool PianoKeyboard::hasVisibleFeedback(int note) const
@@ -255,7 +303,7 @@ bool PianoKeyboard::isHighlighted(int note) const
 juce::Rectangle<float> PianoKeyboard::keysArea() const
 {
     // The keytracking bar and a gap of the same height sit above the keys.
-    return { 0.0f, static_cast<float>(tokens::space::xs * 2), static_cast<float>(getWidth()),
+    return { 0.0f, static_cast<float>(raisedHeight() + tokens::space::xs * 2), static_cast<float>(getWidth()),
              static_cast<float>(keyHeight(model_.compact)) };
 }
 
@@ -296,7 +344,7 @@ int PianoKeyboard::noteAt(juce::Point<float> position) const
 
 int PianoKeyboard::preferredHeight() const
 {
-    return tokens::space::xs * 2 + keyHeight(model_.compact) + (model_.compact ? 0 : tokens::type::caption.lineHeight);
+    return raisedHeight() + tokens::space::xs * 2 + keyHeight(model_.compact) + (model_.compact ? 0 : tokens::type::caption.lineHeight);
 }
 
 int pianoPointerId(const juce::MouseInputSource& source) noexcept
@@ -482,7 +530,8 @@ void PianoKeyboard::drawMarks(juce::Graphics& graphics, std::size_t index) const
 void PianoKeyboard::paint(juce::Graphics& graphics)
 {
     const auto keys = keysArea();
-    const auto bar = juce::Rectangle<float>(keys.getX(), 0.0f, keys.getWidth(), static_cast<float>(tokens::space::xs));
+    const auto bar = juce::Rectangle<float>(keys.getX(), static_cast<float>(raisedHeight()), keys.getWidth(),
+                                            static_cast<float>(tokens::space::xs));
     const auto low = keyBounds(juce::jlimit(pianoLowestNote, pianoHighestNote, juce::jmin(model_.rangeLow, model_.rangeHigh)));
     const auto high = keyBounds(juce::jlimit(pianoLowestNote, pianoHighestNote, juce::jmax(model_.rangeLow, model_.rangeHigh)));
 

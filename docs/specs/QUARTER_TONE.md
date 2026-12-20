@@ -30,9 +30,13 @@ In MPE, send CC 119 on the member channel of the note, not on the master channel
 
 ### Play quarter tones on screen
 
-When **Quarter tones** is on, the on-screen piano shows a second row labeled with the raised pitches. The existing keys retain their sizes and pitches. In **Seaboard**, a separate strip shows the raised pitches without taking space from the keywaves or glide ribbons. The strip moves with the octave buttons.
+When **Quarter tones** is on and the Solstice engine plays, the piano of the PERFORM view shows a `+50¢` row above its keys. Each cell of the row starts at the centre of one key and ends at the centre of the next key, so it sits between the two pitches and plays the lower key 50 cents higher. The keys keep their sizes and pitches, and the modules above the piano move up by the height of the row. The Keytracking piano and the audition piano of the preset browser keep their measured layout and show no row.
 
-Play an ordinary note and its raised neighbor together without a modifier. Each touch owns its own strike and release. Keyboard users can focus and play the raised notes with the same note controls as on the main surface. When **Quarter tones** is off, the extra row and strip are hidden.
+On the SEABOARD page, a `+50¢` strip under the body shows the raised pitches without taking space from the keywaves or glide ribbons. Its 25 cells start at the keywave centres. The strip moves with the octave buttons, and an octave change ends each held note on the strip, as it does on the surface.
+
+Play an ordinary note and its raised neighbor together without a modifier. Each touch owns its own strike and release, also when both touches use the same base key. A touch on the row or the strip keeps the keyboard focus where it is, so a held key continues. Keyboard users press Tab to move from the keys to the row, or from Octave up to the strip. Left, Right, Up, Down, Space and Escape then work as on the main surface.
+
+The editor sends the offset with the note itself. It does not send CC 119 and does not change the CC 119 selection of a channel. A raised editor note keeps its offset when the desktop engine replays held notes. When **Quarter tones** is off, or when hosted Studio Player plays, the extra row and strip are hidden. Hiding them ends each note that they hold.
 
 ### Change settings while notes play
 

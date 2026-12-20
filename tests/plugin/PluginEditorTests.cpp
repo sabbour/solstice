@@ -1038,3 +1038,131 @@ TEST_CASE ("The VST3 PERFORM view turns Smart Chords on, and the SEABOARD surfac
     window.reset();
     processor.releaseResources();
 }
+
+TEST_CASE ("The VST3 piano and Seaboard play a +50 cent note beside its ordinary neighbour and hide it safely")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    Processor processor;
+    processor.prepareToPlay (48000.0, 256);
+    const auto parsed = solstice::preset::parse (processor.requestedPresetBytes());
+    REQUIRE (parsed.valid());
+    const auto plan = solstice::preset::planParamValue (*parsed.document, "Source 1 Type", "0");
+    REQUIRE (plan.valid());
+    const auto sine = solstice::preset::apply (*parsed.document, plan.plan);
+    REQUIRE (sine.valid());
+    REQUIRE (processor.loadPresetBytes (std::string (*sine.document->bytes())));
+    juce::AudioBuffer<float> output (2, 256);
+    juce::MidiBuffer midi;
+    for (int attempt = 0; attempt < 5000 && ! processor.candidateReadyForTesting(); ++attempt)
+        juce::Thread::sleep (2);
+    REQUIRE (processor.candidateReadyForTesting());
+    processor.processBlock (output, midi);
+
+    auto window = openWindow (processor);
+    auto& controller = processor.editorController();
+    auto* parts = controller.parts();
+    REQUIRE (parts != nullptr);
+    REQUIRE (parts->seaboard != nullptr);
+    REQUIRE (parts->perform != nullptr);
+    auto& engine = parts->engine;
+    // The SEABOARD page gets its size when it shows, so the strip has cells.
+    controller.showPage (solstice::ui::EditorTab::Seaboard);
+    auto& strip = parts->seaboard->quarterToneStrip();
+    auto& piano = parts->perform->piano();
+    const auto baseKey = piano.keyBounds (69);
+    const auto baseHeight = piano.preferredHeight();
+    CHECK_FALSE (strip.isVisible());
+    CHECK_FALSE (piano.raisedRow().isVisible());
+
+    REQUIRE (engine.setQuarterTones (true).ok());
+    controller.refresh();
+    CHECK (strip.isVisible());
+    CHECK (piano.raisedRow().isVisible());
+    CHECK (piano.preferredHeight() > baseHeight);
+    CHECK (piano.keyBounds (69).getWidth() == baseKey.getWidth());
+    CHECK (piano.keyBounds (69).getHeight() == baseKey.getHeight());
+
+    // Returns the power of each frequency over the next 8192 samples of the left channel.
+    const auto listen = [&] (std::initializer_list<double> frequencies)
+    {
+        std::vector<float> samples;
+        while (samples.size() < 8192)
+        {
+            output.clear();
+            processor.processBlock (output, midi);
+            samples.insert (samples.end(), output.getReadPointer (0), output.getReadPointer (0) + output.getNumSamples());
+        }
+        std::vector<double> powers;
+        for (const auto frequency : frequencies)
+        {
+            const auto coefficient = 2.0 * std::cos (2.0 * juce::MathConstants<double>::pi * frequency / 48000.0);
+            double previous = 0.0;
+            double older = 0.0;
+            for (std::size_t index = 0; index < samples.size(); ++index)
+            {
+                const auto window = 0.5 - 0.5 * std::cos (2.0 * juce::MathConstants<double>::pi * index / 8191.0);
+                const auto next = window * samples[index] + coefficient * previous - older;
+                older = previous;
+                previous = next;
+            }
+            powers.push_back (previous * previous + older * older - coefficient * previous * older);
+        }
+        return powers;
+    };
+    const auto touch = [] (int pointer, solstice::ui::PianoGesturePhase phase, bool raised)
+    {
+        solstice::ui::PianoGestureAction action;
+        action.phase = phase;
+        action.pointer = pointer;
+        action.note = 69;
+        action.strike = 100;
+        action.quarterTone = raised;
+        return action;
+    };
+    using Phase = solstice::ui::PianoGesturePhase;
+
+    // Two touches on the same base key: the raised strip cell and the ordinary keywave.
+    REQUIRE (engine.pianoGesture (touch (201, Phase::Start, true)).ok());
+    REQUIRE (engine.pianoGesture (touch (200, Phase::Start, false)).ok());
+    auto power = listen ({440.0, 452.893, 480.0});
+    CHECK (power[0] > power[2] * 20.0);
+    CHECK (power[1] > power[2] * 20.0);
+    auto feedback = engine.feedback();
+    REQUIRE (feedback.noteCount == 2);
+    CHECK (feedback.notes[0].channel != feedback.notes[1].channel);
+    CHECK (feedback.notes[0].quarterTone != feedback.notes[1].quarterTone);
+
+    // The ordinary touch ends alone. The raised note keeps sounding.
+    REQUIRE (engine.pianoGesture (touch (200, Phase::End, false)).ok());
+    for (int block = 0; block < 4; ++block)
+        (void) listen ({});
+    power = listen ({440.0, 452.893});
+    CHECK (power[1] > power[0] * 4.0);
+    feedback = engine.feedback();
+    REQUIRE (feedback.noteCount >= 1);
+    CHECK (feedback.notes[0].active);
+    CHECK (feedback.notes[0].quarterTone);
+    REQUIRE (engine.pianoGesture (touch (201, Phase::End, true)).ok());
+    processor.processBlock (output, midi);
+    (void) engine.feedback();
+
+    // The strip plays from the keyboard. Quarter tones off hides it and releases its held note.
+    REQUIRE (strip.keyPressed (juce::KeyPress (juce::KeyPress::spaceKey)));
+    CHECK (strip.gestureCount() == 1);
+    processor.processBlock (output, midi);
+    feedback = engine.feedback();
+    REQUIRE (feedback.noteCount == 1);
+    CHECK (feedback.notes[0].quarterTone);
+    REQUIRE (engine.setQuarterTones (false).ok());
+    controller.refresh();
+    CHECK_FALSE (strip.isVisible());
+    CHECK (strip.gestureCount() == 0);
+    processor.processBlock (output, midi);
+    feedback = engine.feedback();
+    for (std::size_t index = 0; index < feedback.noteCount; ++index)
+        CHECK_FALSE (feedback.notes[index].active);
+    CHECK (piano.preferredHeight() == baseHeight);
+    CHECK (piano.keyBounds (69) == baseKey);
+    window.reset();
+    processor.releaseResources();
+}

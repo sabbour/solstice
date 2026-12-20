@@ -86,6 +86,7 @@ struct EngineFeedbackNote
     int liftVelocity { 0 };
     bool active { false };
     bool local { false };
+    bool quarterTone { false }; // an editor note that started on the +50 cent row
 };
 
 /** One processor-independent feedback snapshot. */

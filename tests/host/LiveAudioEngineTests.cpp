@@ -660,6 +660,85 @@ TEST_CASE("native live engine applies Quarter tones at block entry and keeps hel
     CHECK(block (127) == doctest::Approx (440.0).epsilon (0.0003));
 }
 
+TEST_CASE("native live engine plays a local +50 cent note beside its ordinary neighbour without CC 119")
+{
+    const auto document = noiseDocument();
+    const auto type = solstice::preset::planParamValue (*document, "Source 1 Type", "0");
+    REQUIRE(type.valid());
+    const auto typed = solstice::preset::apply (*document, type.plan);
+    REQUIRE(typed.valid());
+    const auto choice = solstice::preset::planWavetableChoice (*typed.document, 1, "sine", "");
+    REQUIRE(choice.valid());
+    const auto edited = solstice::preset::apply (*typed.document, choice.plan);
+    REQUIRE(edited.valid());
+    auto compiled = solstice::host::compilePresetEngine (*edited.document, 48000.0, {}, {});
+    REQUIRE(compiled.ok());
+    auto& engine = *compiled.engine;
+    engine.prepare (48000.0, 8192);
+    REQUIRE(engine.nativeMidi());
+
+    const auto local = [] (const juce::MidiMessage& message, const bool raised)
+    {
+        solstice::synth::AdditionalMidiEvent event;
+        event.size = static_cast<std::uint8_t> (message.getRawDataSize());
+        std::copy_n (message.getRawData(), event.size, event.bytes.begin());
+        event.quarterToneOffset = raised;
+        return event;
+    };
+    // Returns the signal power at each frequency over one Hann-windowed block.
+    const auto render = [&engine] (juce::MidiBuffer midi, std::vector<solstice::synth::AdditionalMidiEvent> events,
+                                   std::initializer_list<double> frequencies)
+    {
+        juce::AudioBuffer<float> buffer (2, 8192);
+        engine.processBlockWithLocal (buffer, midi, events.data(), events.size());
+        std::vector<double> powers;
+        for (const auto frequency : frequencies)
+        {
+            const auto coefficient = 2.0 * std::cos (2.0 * juce::MathConstants<double>::pi * frequency / 48000.0);
+            double previous = 0.0;
+            double older = 0.0;
+            for (int index = 0; index < buffer.getNumSamples(); ++index)
+            {
+                const auto window = 0.5 - 0.5 * std::cos (2.0 * juce::MathConstants<double>::pi * index / 8191.0);
+                const auto next = window * buffer.getSample (0, index) + coefficient * previous - older;
+                older = previous;
+                previous = next;
+            }
+            powers.push_back (previous * previous + older * older - coefficient * previous * older);
+        }
+        return powers;
+    };
+    constexpr double ordinary = 440.0;
+    constexpr double raised = 452.893;
+    constexpr double away = 480.0;
+
+    // The switch is off, so the typed offset plays the ordinary pitch.
+    auto power = render ({}, {local (juce::MidiMessage::noteOn (2, 69, 1.0F), true)}, {ordinary, raised});
+    CHECK(power[0] > power[1] * 4.0);
+    engine.reset();
+
+    engine.setQuarterTones (true, 1);
+    // A controller CC 119 of 0 on the same channel cannot lower the editor note. A CC 119 of 127 cannot raise the
+    // ordinary editor note on its channel.
+    juce::MidiBuffer controllers;
+    controllers.addEvent (juce::MidiMessage::controllerEvent (2, 119, 0), 0);
+    controllers.addEvent (juce::MidiMessage::controllerEvent (3, 119, 127), 0);
+    power = render (controllers,
+                    {local (juce::MidiMessage::noteOn (2, 69, 1.0F), true),
+                     local (juce::MidiMessage::noteOn (3, 69, 1.0F), false)},
+                    {ordinary, raised, away});
+    CHECK(power[0] > power[2] * 20.0);
+    CHECK(power[1] > power[2] * 20.0);
+
+    // Each strike owns its release. The ordinary note stops and the raised note continues.
+    (void) render ({}, {local (juce::MidiMessage::noteOff (3, 69, 0.5F), false)}, {});
+    for (int index = 0; index < 12; ++index)
+        (void) render ({}, {}, {});
+    power = render ({}, {}, {ordinary, raised});
+    CHECK(power[1] > power[0] * 4.0);
+    (void) render ({}, {local (juce::MidiMessage::noteOff (2, 69, 0.5F), false)}, {});
+}
+
 TEST_CASE("native compile reports a missing active asset")
 {
     const auto plan = solstice::preset::planParamValue (

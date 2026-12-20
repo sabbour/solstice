@@ -54,7 +54,9 @@ namespace solstice::ui
  * surface shows the keyboard cue: after Tab moves the focus to it, or after
  * a surface key. A touch or a click hides the cue. The surface draws its own
  * cue, so the shell draws no focus ring around it. A surface that refuses
- * input shows the status at its centre.
+ * input shows the status at its centre. A feedback note with quarterTone true
+ * belongs to the +50 cent strip of the SEABOARD page, so the surface does not
+ * show it.
  *
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. A model that refuses input, a new first note, focus loss, a hidden

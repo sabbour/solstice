@@ -1048,6 +1048,7 @@ host::HostMidiCommandResult HostService::pianoGesture(
             host::HostMidiCommand::Kind::NoteStart,
             voiceId, action.note, action.strike};
         command.startPressure = std::clamp(action.press, 0, 127);
+        command.quarterTone = action.quarterTone;
         command.startPitchBend = pitchBendValue(
             action.glide, liveAudio_->pitchBendRange());
         command.startSlide = std::clamp(action.slide, 0, 127);

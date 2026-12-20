@@ -2,6 +2,7 @@
 
 #include "components/ComboBox.h"
 #include "components/IconButton.h"
+#include "components/QuarterToneRow.h"
 #include "components/SegmentedSelector.h"
 #include "components/SeaboardSurface.h"
 #include "panels/PresetBrowserModel.h"
@@ -26,6 +27,7 @@ struct SeaboardPageModel
     juce::String pianoStatus;
     std::vector<HelpNotice> pianoNotices; // the reasons why the surface plays no note, for its help
     bool reducedMotion { false };         // fixed marks replace the fading Strike bloom and Lift ripple
+    bool quarterTones { false };          // shows the +50 cent strip under the body
 };
 
 /**
@@ -81,6 +83,14 @@ struct SeaboardPresetsModel
  * surface draws only the marks over the layer. All bounds come from
  * tokens::canvas::seaboard, relative to the page area.
  *
+ * Quarter tones. A model with quarterTones true shows a QuarterToneRow under
+ * the body at tokens::canvas::seaboard::quarterTones. Its 25 cells start at the
+ * keywave centres, so each cell sits between a keywave and the next one and plays
+ * that keywave 50 cents higher. The strip follows the range of the surface. The
+ * body, the surface, and the ribbons keep their bounds. The strip has the next
+ * focus stop after Octave up. A click on it keeps the focus on the surface, so a
+ * held keywave continues.
+ *
  * The page sends each gesture to its callback, as the surface does. A page
  * that leaves its parent ends each local gesture, because a page change does
  * not always move the keyboard focus. Hardware notes stay in the feedback.
@@ -129,6 +139,8 @@ public:
     SeaboardSurface& surface() noexcept { return surface_; }
     /** Returns the Octave down chevron. The page owns it. */
     IconButton& octaveDown() noexcept { return octaveDown_; }
+    /** Returns the +50 cent strip. The page owns it. */
+    QuarterToneRow& quarterToneStrip() noexcept { return strip_; }
     /** Returns the Octave up chevron. The page owns it. */
     IconButton& octaveUp() noexcept { return octaveUp_; }
     /** Returns the preset selector. The page owns it. */
@@ -151,6 +163,7 @@ private:
     void update();
     void choosePreset(const ControlEvent& event);
     void showViewSwitch();
+    void updateStrip();
 
     SeaboardPageModel model_;
     SeaboardPresetsModel presets_;
@@ -162,6 +175,7 @@ private:
     ComboBox& presetSelector_;
     IconButton octaveDown_;
     IconButton octaveUp_;
+    QuarterToneRow strip_;
     SegmentedSelector viewSwitch_;
     std::function<void()> performCallback_;
 
