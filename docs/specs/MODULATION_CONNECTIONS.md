@@ -80,6 +80,14 @@ The [matrix inspector](EDITOR_UI.md#inspect-routes-in-mod-matrix), `MOD PANELS` 
 
 During an amount or curve drag, each view shows the same preview for that pair. The native player applies the preview at the next audio block to held notes. Release commits one change. Keep the preview until the accepted revision replaces it. Cancel restores the previous value. A rejected preview names the pair and restores the accepted sound. A later response for an older revision cannot replace a newer edit.
 
+### Read a live destination
+
+The destination knob keeps its base tick and the static range from the stored routes. A separate dot shows the current native value on supported knobs. The dot can sit on the base tick when the live offset is zero. It can reach either end of the dial. It does not move the base tick or change the preset.
+
+For a per-note destination, the dot follows the most recent voice that still renders, including its release. When that voice ends, the dot follows the next most recent voice that still renders. The dot does not average notes. A shared destination uses the value that the shared processor applies, not the per-note selection rule.
+
+If the preset changes, the engine resets, or current feedback is missing, the dot disappears. The base tick and static range remain. Hosted ROLI Studio Player supplies no live destination values, so its knobs stay static. The [live destination design](../design/phase-470-live-modulation.md) starts with Filter 1 Cutoff in the standalone and Solstice VST3 editors.
+
 ### Apply the curve and amount
 
 Every stored connection counts toward the limit of 256. The engine rejects a duplicate ordered pair, including a second empty slot with the same IDs. The signed `weight` must fit a finite runtime float. The [import grammar](PRESET_FORMAT.md#stored-numbers) permits an exponent on a weight. Nodes and replacement values use decimal text. The coefficient range does not restrict the amount.
