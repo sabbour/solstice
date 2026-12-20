@@ -1,14 +1,17 @@
 #include "PrismCache.h"
 #include "PrismJobRunner.h"
+#include "PrismSeparationOutput.h"
 
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <condition_variable>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -173,4 +176,48 @@ TEST_CASE("PRISM cache publishes completed entries and removes staging files")
     CHECK_FALSE(std::filesystem::exists(staging));
     CHECK(cache.publish("..\\outside.bin", "bad").state
           == app::PrismCacheWrite::InvalidPath);
+}
+
+TEST_CASE("PRISM separation output stops at a cancel between stems and before the completion marker")
+{
+    TestDirectory directory;
+    app::PrismCache cache(directory.path());
+    std::array<std::filesystem::path, 6> stems;
+    for (std::size_t index = 0; index < stems.size(); ++index)
+        stems[index] = std::filesystem::path("clip") / ("stem" + std::to_string(index) + ".wav");
+    const auto marker = std::filesystem::path("clip") / "complete.json";
+    std::size_t encoded = 0;
+    const auto encode = [&encoded](std::size_t index) {
+        ++encoded;
+        return "stem " + std::to_string(index);
+    };
+
+    // A cancel after the second stem publishes no more stems and no marker.
+    auto result = app::publishPrismSeparationOutput(cache, stems, marker, "{}", encode, [&encoded] { return encoded >= 2; });
+    CHECK(result.status == app::PrismSeparationOutputStatus::Cancelled);
+    CHECK(encoded == 2);
+    CHECK(cache.read(stems[1]).found);
+    CHECK_FALSE(cache.read(stems[2]).found);
+    CHECK_FALSE(cache.read(marker).found);
+
+    // A cancel after the last stem still publishes no marker.
+    encoded = 0;
+    result = app::publishPrismSeparationOutput(cache, stems, marker, "{}", encode, [&encoded] { return encoded >= 6; });
+    CHECK(result.status == app::PrismSeparationOutputStatus::Cancelled);
+    CHECK(cache.read(stems[5]).found);
+    CHECK_FALSE(cache.read(marker).found);
+
+    // A retry reuses the stems that exist and completes the clip.
+    result = app::publishPrismSeparationOutput(cache, stems, marker, "{\"done\":1}", encode);
+    CHECK(result.status == app::PrismSeparationOutputStatus::Ready);
+    REQUIRE(cache.read(marker).found);
+
+    // A later cancelled run leaves the complete entry unchanged.
+    encoded = 0;
+    result = app::publishPrismSeparationOutput(cache, stems, marker, "{}", encode, [] { return true; });
+    CHECK(result.status == app::PrismSeparationOutputStatus::Cancelled);
+    CHECK(encoded == 0);
+    const auto kept = cache.read(marker);
+    CHECK(std::string(reinterpret_cast<const char*>(kept.bytes.data()), kept.bytes.size()) == "{\"done\":1}");
+    CHECK(cache.read(stems[0]).found);
 }

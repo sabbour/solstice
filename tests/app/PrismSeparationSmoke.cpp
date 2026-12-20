@@ -9,23 +9,27 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <future>
-#include <thread>
 #include <cmath>
 #include <filesystem>
+#include <future>
 #include <memory>
+#include <process.h>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
 
 namespace app = solstice::app;
 
+// A short root below the user Temp folder. The cache paths are deep, so a root below a deep build folder can pass
+// MAX_PATH. The process ID keeps two runs apart.
 class SmokeDirectory final
 {
 public:
     SmokeDirectory()
-        : path_(std::filesystem::current_path() / "prism-separation-smoke")
+        : path_(std::filesystem::temp_directory_path()
+                / ("sps-" + std::to_string(_getpid())))
     {
         std::filesystem::remove_all(path_);
         std::filesystem::create_directories(path_);
@@ -216,4 +220,3 @@ TEST_CASE("PRISM runs pinned HTDemucs CPU separation on a synthetic clip")
             CHECK(entry.path().string().find("11025-33075-") == std::string::npos);
     }
 }
-

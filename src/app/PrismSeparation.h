@@ -60,7 +60,9 @@ inline constexpr std::array<std::string_view, 6> prismStemNames {
  * cache entry is reused. The cancellation is also polled on a helper thread
  * during the inference call, so it must be safe to call from any thread.
  * ONNX Runtime then stops that call. A job that is
- * cancelled before publication returns Cancelled and publishes no stem. Model,
+ * cancelled before its completion marker returns Cancelled. The output step
+ * checks the cancellation before each stem and before the marker, so readers
+ * ignore the clip, and an earlier complete entry stays unchanged. Model,
  * runtime, cancellation, and publication errors return a result without six
  * output files marked as complete.
  */
