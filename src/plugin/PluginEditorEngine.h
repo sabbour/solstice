@@ -114,8 +114,8 @@ private:
     std::array<bool, 6> gestureActive_ {};
     // Key: gesture pointer. Value: the 1-based MIDI channel and the note.
     std::map<int, std::pair<int, int>> pianoVoices_;
-    // True for each channel whose last editor note started on the +50 cent row. Index: channel - 1.
-    std::array<bool, 16> raisedChannels_ {};
+    // True for each channel whose last played editor note-on started on the +50 cent row. Index: channel - 1.
+    mutable std::array<bool, 16> raisedChannels_ {};
     // Message-thread copy of the MIDI that the audio thread played.
     // The first table is DAW-owned MIDI, and the second is editor-owned MIDI.
     mutable std::array<

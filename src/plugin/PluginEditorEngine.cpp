@@ -286,7 +286,6 @@ editor::CommitResult PluginEditorEngine::pianoGesture (
                          action.quarterTone))
             return {false, "The piano note did not start."};
         pianoVoices_[action.pointer] = {channel, action.note};
-        raisedChannels_[static_cast<std::size_t> (channel - 1)] = action.quarterTone;
     }
     return sent ? editor::CommitResult {}
                 : editor::CommitResult {false, "The piano gesture did not play."};
@@ -346,6 +345,9 @@ void PluginEditorEngine::drainMidi() const
             if (kind == noteOn && data2 > 0 && event.size == 3)
             {
                 velocity_[owner][channel][data1] = data2;
+                // The played note-on carries its own offset, so a release that the audio thread played first keeps the old one.
+                if (event.local)
+                    raisedChannels_[channel] = event.quarterToneOffset;
             }
             else if ((kind == noteOff || kind == noteOn) && event.size == 3)
             {
