@@ -913,6 +913,24 @@ std::shared_ptr<const preset::PresetDocument> noActiveFields()
     return document;
 }
 
+std::shared_ptr<const preset::PresetDocument> withoutLevel(
+    const std::shared_ptr<const preset::PresetDocument>& document)
+{
+    const auto bytes = *document->bytes();
+    const auto field = bytes.find(
+        "<PARAM id=\"Source 1 Level\"");
+    REQUIRE(field != std::string::npos);
+    auto start = bytes.rfind('\n', field);
+    start = start == std::string::npos ? 0 : start + 1;
+    const auto end = bytes.find('\n', field);
+    REQUIRE(end != std::string::npos);
+    auto partial = bytes;
+    partial.erase(start, end - start + 1);
+    const auto parsed = preset::parse(std::move(partial));
+    REQUIRE(parsed.document != nullptr);
+    return parsed.document;
+}
+
 // Encodes interleaved stereo audio as WAV bytes for a fake stem.
 std::string wavBytes(const app::PrismRenderAudio& audio)
 {
@@ -1019,6 +1037,14 @@ struct LevelMatchFlow : MatchFlow
         : MatchFlow(levelPreset(0.25), levelPreset(0.62)) {}
 };
 
+struct MissingLevelMatchFlow : MatchFlow
+{
+    MissingLevelMatchFlow()
+        : MatchFlow(
+              withoutLevel(filterPreset(0.25)),
+              withoutLevel(filterPreset(0.62))) {}
+};
+
 void waitForMatch(app::PrismController& prism)
 {
     const auto& model = prism.panel().model();
@@ -1094,7 +1120,7 @@ TEST_CASE("PRISM saves a matched candidate as a new preset and keeps the editor 
     TestDirectory directory;
     const auto source = directory.path() / "lead.wav";
     writeWav(source, MatchFlow::frames);
-    MatchFlow flow;
+    MissingLevelMatchFlow flow;
     std::vector<app::CandidateSaveAs> requests;
     ui::AppShell shell;
     prepare(shell);
@@ -1111,6 +1137,8 @@ TEST_CASE("PRISM saves a matched candidate as a new preset and keeps the editor 
     REQUIRE(model.match.state == ui::PrismMatchState::Improved);
     const auto candidate = prism.matchResult().candidateDocument;
     REQUIRE(candidate != nullptr);
+    CHECK(prism.matchResult().fieldId == "Filter 1 Cutoff");
+    CHECK(presetValue(*candidate, "Source 1 Level").empty());
     const auto candidateBytes = *candidate->bytes();
     CHECK(candidateBytes != flow.liveBytes);
     CHECK(prism.panel().saveCandidateButton().isVisible());

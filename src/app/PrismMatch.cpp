@@ -469,69 +469,97 @@ PrismFieldMatchResult runPrismFieldMatch(
     result.fieldId = request.fieldId;
 
     const auto& parameters = request.document->parameters();
-    std::vector<std::string> fieldIds;
-    if (request.fieldId == prismMatchFieldId) {
-        if (synth::runtimeFilterEnabled(*request.document, 0)) {
-            fieldIds.push_back(request.fieldId);
-        }
-        const auto sourceField = activeSourceLevelField(*request.document);
-        if (! sourceField.empty()) {
-            fieldIds.push_back(sourceField);
-        }
-    } else if (request.fieldId.compare(0, 9, "Filter 1 ") == 0) {
-        if (synth::runtimeFilterEnabled(*request.document, 0)) {
-            fieldIds.push_back(request.fieldId);
-        }
-    } else if (request.fieldId.compare(0, 7, "Source ") == 0) {
-        const auto selected = activeSourceLevelField(*request.document);
-        if (selected == request.fieldId) {
-            fieldIds.push_back(request.fieldId);
-        }
-    }
-    if (fieldIds.empty()) {
-        const auto stored = std::find_if(
-            parameters.begin(), parameters.end(),
-            [&](const auto& parameter) {
-                return parameter.id == request.fieldId;
-            });
-        if (stored != parameters.end()) {
-            const auto value = parameterNumber(
-                *request.document, request.fieldId);
-            result.startValue = value;
-            result.value = value;
-        }
-        result.status = PrismFieldMatchStatus::FieldInactive;
-        return result;
-    }
-
     struct FieldSearch {
         std::string id;
         const ui::ControlSpec* spec = nullptr;
         double start = 0.0;
     };
-    std::vector<FieldSearch> searches;
-    for (const auto& fieldId : fieldIds) {
+    const auto validField = [&](const std::string& fieldId,
+                                const bool editableOnly,
+                                FieldSearch& search) {
         const auto* spec = ui::findControl(fieldId);
         if (spec == nullptr || ! spec->rangeKnown
-            || spec->maximum <= spec->minimum) {
-            return fail(PrismFieldMatchStatus::InvalidInput,
-                        "The PRISM match inputs are invalid.");
+            || spec->maximum <= spec->minimum
+            || (editableOnly
+                && spec->editability != ui::Editability::Editable)) {
+            return false;
         }
         const auto stored = std::find_if(
             parameters.begin(), parameters.end(),
             [&](const auto& parameter) { return parameter.id == fieldId; });
         if (stored == parameters.end()) {
-            return fail(PrismFieldMatchStatus::InvalidInput,
-                        "This preset does not store " + fieldId + ".");
+            return false;
+        }
+        if (editableOnly
+            && ! preset::planParamValue(
+                    *request.document, fieldId, stored->value.value)
+                    .valid()) {
+            return false;
         }
         char* end = nullptr;
         const auto value = std::strtod(stored->value.value.c_str(), &end);
         if (end == stored->value.value.c_str() || *end != '\0'
             || ! std::isfinite(value)) {
-            return fail(PrismFieldMatchStatus::InvalidInput,
-                        "This preset has no number for " + fieldId + ".");
+            return false;
         }
-        searches.push_back({fieldId, spec, value});
+        search = {fieldId, spec, value};
+        return true;
+    };
+    FieldSearch requestedSearch;
+    const auto* requestedSpec = ui::findControl(request.fieldId);
+    if (requestedSpec == nullptr || ! requestedSpec->rangeKnown
+        || requestedSpec->maximum <= requestedSpec->minimum) {
+        return fail(PrismFieldMatchStatus::InvalidInput,
+                    "The PRISM match inputs are invalid.");
+    }
+    if (! validField(request.fieldId, false, requestedSearch)) {
+        const auto stored = std::find_if(
+            parameters.begin(), parameters.end(),
+            [&](const auto& parameter) {
+                return parameter.id == request.fieldId;
+            });
+        return fail(
+            PrismFieldMatchStatus::InvalidInput,
+            stored == parameters.end()
+                ? "This preset does not store " + request.fieldId + "."
+                : "This preset has no number for " + request.fieldId + ".");
+    }
+    result.startValue = requestedSearch.start;
+    result.value = requestedSearch.start;
+
+    std::vector<std::string> fieldIds;
+    bool requestedFilterActive = true;
+    for (std::size_t filter = 0; filter < 2; ++filter) {
+        const auto prefix = "Filter " + std::to_string(filter + 1) + " ";
+        if (request.fieldId.compare(0, prefix.size(), prefix) == 0) {
+            requestedFilterActive =
+                synth::runtimeFilterEnabled(*request.document, filter);
+            break;
+        }
+    }
+    if (requestedFilterActive) {
+        fieldIds.push_back(request.fieldId);
+    }
+    if (request.fieldId == prismMatchFieldId) {
+        const auto sourceField = activeSourceLevelField(*request.document);
+        if (! sourceField.empty()) {
+            fieldIds.push_back(sourceField);
+        }
+    }
+
+    std::vector<FieldSearch> searches;
+    for (const auto& fieldId : fieldIds) {
+        FieldSearch search;
+        if (fieldId == request.fieldId) {
+            search = requestedSearch;
+        } else if (! validField(fieldId, true, search)) {
+            continue;
+        }
+        searches.push_back(std::move(search));
+    }
+    if (searches.empty()) {
+        result.status = PrismFieldMatchStatus::FieldInactive;
+        return result;
     }
 
     // The last note can end at most one frame before the reference ends, so
