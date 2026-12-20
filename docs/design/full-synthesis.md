@@ -212,6 +212,8 @@ The host proof requires the target and dry renders to report the same latency. I
 
 Branch `ui/source-feedback`. Add dimmed disabled panels, animated source waveforms, and knob modulation spans. Update the visual contract and snapshots.
 
+The [live destination design](phase-470-live-modulation.md) defines the handoff from the native engine to the existing knob marker.
+
 ## Not in this phase
 
 PRISM sound matching stays in its own 0.2.0 feature. User-supplied effect or source plug-ins stay outside this engine. Sample editing, time stretching, and a new proprietary asset format stay outside this phase. The first independent engine release does not claim sample-for-sample identity with Equator2.
