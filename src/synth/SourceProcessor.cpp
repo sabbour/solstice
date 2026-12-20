@@ -1212,15 +1212,18 @@ private:
                     return route.destination
                         == RuntimeModulationDestination::WavetablePosition;
                 });
-        const bool pulse = table->id == "pulse";
+        // Equator 1 code 0 is the same pulse at the height of its built-in table.
+        const bool pulse = table->id == "pulse"
+            || (config.wavetablePulse && table->id == "0");
         if (pulse)
         {
+            const auto height = std::abs (table->samples.front());
             pulseCycle.resize (cycleLength);
             for (std::size_t index = 0; index < cycleLength; ++index)
                 pulseCycle[index] =
                     static_cast<double> (index) / static_cast<double> (cycleLength)
                         < config.wavetablePulseWidth
-                    ? 1.0F : -1.0F;
+                    ? height : -height;
         }
         cycles = selectCycles (
             pulse ? pulseCycle.data() : table->samples.data(),

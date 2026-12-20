@@ -10,8 +10,10 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace
@@ -263,18 +265,27 @@ TEST_CASE("all named built-in tables have stable distinct cycles without a catal
     CHECK(resolver.resolveWavetable("Square") == nullptr);
     CHECK(resolver.resolveWavetable("pulse ") == nullptr);
     CHECK(resolver.resolveWavetable("digital_13") == nullptr);
-    CHECK(resolver.resolveWavetable("0")->samples
-        == resolver.resolveWavetable("sine")->samples);
-    CHECK(resolver.resolveWavetable("1")->samples
-        == resolver.resolveWavetable("sawtooth")->samples);
-    CHECK(resolver.resolveWavetable("2")->samples
-        == resolver.resolveWavetable("square")->samples);
-    CHECK(resolver.resolveWavetable("3")->samples
-        == resolver.resolveWavetable("triangle")->samples);
-    CHECK(resolver.resolveWavetable("4")->samples
-        == resolver.resolveWavetable("pulse")->samples);
-    CHECK(resolver.resolveWavetable("12") != nullptr);
-    CHECK(resolver.resolveWavetable("5") == nullptr);
+    for (const auto& [code, id] : std::initializer_list<std::pair<const char*, const char*>> {
+             {"0", "pulse"}, {"1", "sine"}, {"2", "square"}, {"3", "triangle"}, {"4", "sawtooth"}})
+    {
+        INFO(code);
+        const auto& legacy = resolver.resolveWavetable(code)->samples;
+        const auto& named = resolver.resolveWavetable(id)->samples;
+        REQUIRE(legacy.size() == named.size());
+        for (std::size_t index = 0; index < legacy.size(); ++index)
+            CHECK(legacy[index] == doctest::Approx(0.5F * named[index]));
+    }
+    for (const auto& [code, id] : std::initializer_list<std::pair<const char*, const char*>> {
+             {"7", "digital_3"}, {"8", "digital_4"}, {"12", "digital_8"}, {"13", "digital_9"},
+             {"23", "digital_19"}, {"25", "digital_21"}, {"26", "digital_22"},
+             {"27", "digital_23"}, {"33", "digital_29"}})
+    {
+        INFO(code);
+        CHECK(resolver.resolveWavetable(code)->samples == resolver.resolveWavetable(id)->samples);
+    }
+    for (const char* code : {"6", "15", "16", "17", "18", "19", "20", "21", "22",
+                             "40", "41", "42", "43", "44", "45", "46", "47", "48"})
+        CHECK(resolver.resolveWavetable(code) == nullptr);
     for (const char* id : {"Analog - Pro-1 Hard Sync", "Cyberentix", "Hard-to-Comb"})
     {
         const auto* silent = resolver.resolveWavetable(id);
@@ -309,10 +320,64 @@ TEST_CASE("the last named digital tables keep their measured compatibility cycle
     });
     checkCycle("digital_23", 0.4305, {1, 4, 9});
     checkCycle("digital_29", 1.344, {4, 6, 16});
-    CHECK(resolver.resolveWavetable("23")->samples
-        == resolver.resolveWavetable("digital_23")->samples);
-    CHECK(resolver.resolveWavetable("29")->samples
-        == resolver.resolveWavetable("digital_29")->samples);
+}
+
+TEST_CASE("Equator 1 oscillator codes select the cycles that Studio Player plays")
+{
+    synth::LocalAssetResolver resolver({}, {});
+    constexpr auto tau = 6.2831853071795864769;
+    struct Partial
+    {
+        int harmonic;
+        double amplitude;
+        bool cosine;
+    };
+    const auto check = [&](const char* code, std::vector<Partial> partials, double gain)
+    {
+        INFO(code);
+        const auto* table = resolver.resolveWavetable(code);
+        REQUIRE(table != nullptr);
+        std::vector<double> cycle(table->cycleLength);
+        for (std::size_t index = 0; index < cycle.size(); ++index)
+            for (const auto& partial : partials)
+            {
+                const auto angle = tau * partial.harmonic * index / table->cycleLength;
+                cycle[index] += partial.amplitude * (partial.cosine ? std::cos(angle) : std::sin(angle));
+            }
+        if (gain == 0.0)
+        {
+            double peak = 0.0;
+            for (const auto sample : cycle)
+                peak = std::max(peak, std::abs(sample));
+            gain = 0.5 / peak;
+        }
+        for (const auto index : {19U, 257U, 1024U, 1701U})
+            CHECK(table->samples.at(index) == doctest::Approx(gain * cycle[index]).epsilon(0.000001));
+    };
+    const auto inverse = [](std::initializer_list<int> harmonics)
+    {
+        std::vector<Partial> partials;
+        for (const auto harmonic : harmonics)
+            partials.push_back({harmonic, 1.0 / harmonic, false});
+        return partials;
+    };
+
+    check("5", {{1, 1.0, false}, {14, 0.5, true}, {18, -0.5, true}}, 0.25);
+    check("9", inverse({4, 5, 6, 7, 8}), 0.5);
+    check("11", inverse({4, 5, 6, 7, 8}), 0.5);
+    check("10", inverse({8, 9, 10, 11, 12, 13, 14, 15}), 0.0);
+    std::vector<Partial> evenCosines;
+    for (int harmonic = 2; harmonic <= 32; harmonic += 2)
+        evenCosines.push_back({harmonic, 1.0, true});
+    check("14", evenCosines, 0.0);
+    check("24", inverse({1, 2, 5}), 0.0);
+    check("28", inverse({1, 5, 6}), 0.0);
+    check("29", inverse({1, 7, 8}), 0.0);
+    check("38", inverse({12, 32}), 0.0);
+    check("39", inverse({16, 32}), 0.0);
+    for (const auto& [code, harmonic] : std::initializer_list<std::pair<const char*, int>> {
+             {"30", 1}, {"31", 2}, {"32", 3}, {"34", 4}, {"35", 5}, {"36", 6}, {"37", 7}})
+        check(code, inverse({harmonic, 32}), 0.0);
 }
 
 TEST_CASE("a region that extends past its sample stops at the last decoded frame")
