@@ -1,4 +1,5 @@
 #include "PrismSeparation.h"
+#include "PrismSeparationOutput.h"
 
 #include "Win.h"
 
@@ -746,30 +747,20 @@ PrismSeparationResult separatePrismClip(
         input.sourceClipEndFrame - input.sourceClipStartFrame;
     const auto sourceOffset =
         input.sourceClipStartFrame - input.sourceReadStartFrame;
-    for (std::size_t stem = 0; stem < stemBuffers.size(); ++stem) {
-        const auto restored = restoreRate(
-            stemBuffers[stem], input.sourceSampleRate);
-        const auto wav = wavBytes(
-            restored, input.sourceSampleRate, input.sourceChannelCount,
-            sourceOffset, expectedFrames);
-        if (wav.empty())
-            return failure(
-                PrismSeparationStatus::IoError,
-                "A separated PRISM clip cannot be encoded as WAV.");
-        const auto published = cache.publish(outputs[stem], wav);
-        if (published.state != PrismCacheWrite::Published
-            && published.state != PrismCacheWrite::Existing)
-            return failure(
-                PrismSeparationStatus::IoError,
-                "A separated PRISM stem cannot be published. " + published.error);
-    }
-    const auto metadata = outputMetadata(*pin, input, clip);
-    const auto published = cache.publish(completed, metadata);
-    if (published.state != PrismCacheWrite::Published
-        && published.state != PrismCacheWrite::Existing)
-        return failure(
-            PrismSeparationStatus::IoError,
-            "The separated PRISM clip cannot be marked complete.");
+    const auto output = publishPrismSeparationOutput(
+        cache, outputs, completed, outputMetadata(*pin, input, clip),
+        [&](std::size_t stem) {
+            const auto restored = restoreRate(
+                stemBuffers[stem], input.sourceSampleRate);
+            return wavBytes(
+                restored, input.sourceSampleRate, input.sourceChannelCount,
+                sourceOffset, expectedFrames);
+        },
+        cancellation);
+    if (output.status == PrismSeparationOutputStatus::Cancelled)
+        return failure(PrismSeparationStatus::Cancelled);
+    if (output.status != PrismSeparationOutputStatus::Ready)
+        return failure(PrismSeparationStatus::IoError, output.error);
     return { PrismSeparationStatus::Ready, {}, model.modelPath,
              absolutePaths(cache, outputs) };
 }
