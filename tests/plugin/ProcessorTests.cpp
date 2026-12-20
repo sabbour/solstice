@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "AssetFreeSine.h"
 #include "LiveOutput.h"
 #include "PluginState.h"
 #include "Preset.h"
@@ -134,7 +135,8 @@ void waitForReadyCandidate (Processor& processor)
             return;
         std::this_thread::sleep_for (std::chrono::milliseconds (2));
     }
-    FAIL("The plugin candidate did not become ready.");
+    FAIL("The plugin candidate did not become ready: "
+         << processor.editorState().error);
 }
 
 std::shared_ptr<const solstice::preset::PresetDocument> changedUuid (
@@ -160,14 +162,7 @@ TEST_CASE("plugin ignores quarter-tone controller while mode is off")
     const auto state = solstice::plugin::decodePluginState (
         stateBytes.getData(), stateBytes.getSize());
     REQUIRE(state.valid());
-    const auto parsed = solstice::preset::parse (state.state.requestedPreset);
-    REQUIRE(parsed.valid());
-    const auto plan = solstice::preset::planParamValue (
-        *parsed.document, "Source 1 Type", "0");
-    REQUIRE(plan.valid());
-    const auto edited = solstice::preset::apply (*parsed.document, plan.plan);
-    REQUIRE(edited.valid());
-    const auto sine = std::string (*edited.document->bytes());
+    const auto sine = solstice::plugin::test::assetFreeSinePreset (state.state.requestedPreset);
     REQUIRE(processor.loadPresetBytes (sine));
     waitForReadyCandidate (processor);
     {
@@ -203,14 +198,7 @@ TEST_CASE("plugin Quarter tones applies to new strikes and keeps held offsets")
 {
     Processor processor;
     processor.prepareToPlay (48000.0, 8192);
-    const auto parsed = solstice::preset::parse (processor.requestedPresetBytes());
-    REQUIRE(parsed.valid());
-    const auto plan = solstice::preset::planParamValue (
-        *parsed.document, "Source 1 Type", "0");
-    REQUIRE(plan.valid());
-    const auto edited = solstice::preset::apply (*parsed.document, plan.plan);
-    REQUIRE(edited.valid());
-    const auto sine = std::string (*edited.document->bytes());
+    const auto sine = solstice::plugin::test::assetFreeSinePreset (processor.requestedPresetBytes());
     REQUIRE(processor.loadPresetBytes (sine));
     waitForReadyCandidate (processor);
     {
@@ -313,13 +301,8 @@ TEST_CASE("plugin project restore with the same Quarter tones setting clears CC 
     bool release = false;
     Processor processor;
     processor.prepareToPlay (48000.0, 8192);
-    const auto parsed = solstice::preset::parse (processor.requestedPresetBytes());
-    REQUIRE(parsed.valid());
-    const auto plan = solstice::preset::planParamValue (*parsed.document, "Source 1 Type", "0");
-    REQUIRE(plan.valid());
-    const auto edited = solstice::preset::apply (*parsed.document, plan.plan);
-    REQUIRE(edited.valid());
-    REQUIRE(processor.loadPresetBytes (std::string (*edited.document->bytes())));
+    REQUIRE(processor.loadPresetBytes (
+        solstice::plugin::test::assetFreeSinePreset (processor.requestedPresetBytes())));
     waitForReadyCandidate (processor);
     const auto block = [&processor] (const bool withController, const bool strike)
     {
@@ -444,14 +427,7 @@ TEST_CASE("plugin resolves C and transposed Rast without changing project state"
 {
     Processor processor;
     processor.prepareToPlay (48000.0, 8192);
-    const auto parsed = solstice::preset::parse (processor.requestedPresetBytes());
-    REQUIRE(parsed.valid());
-    const auto plan = solstice::preset::planParamValue (
-        *parsed.document, "Source 1 Type", "0");
-    REQUIRE(plan.valid());
-    const auto edited = solstice::preset::apply (*parsed.document, plan.plan);
-    REQUIRE(edited.valid());
-    const auto sine = std::string (*edited.document->bytes());
+    const auto sine = solstice::plugin::test::assetFreeSinePreset (processor.requestedPresetBytes());
     REQUIRE(processor.loadPresetBytes (sine));
     waitForReadyCandidate (processor);
     {
