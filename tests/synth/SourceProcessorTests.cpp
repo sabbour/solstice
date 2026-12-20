@@ -6716,23 +6716,34 @@ TEST_CASE("pitch keytracking changes pitch but not sample region selection")
 TEST_CASE("wavetable symmetry reshapes a cycle")
 {
     DecodedWavetable table;
-    table.cycleLength = 4;
-    table.samples = {1.0F, 1.0F, -1.0F, -1.0F};
+    table.cycleLength = 64;
+    table.samples.resize (table.cycleLength);
+    for (std::size_t index = 0; index < table.cycleLength; ++index)
+        table.samples[index] = static_cast<float> (index) / table.cycleLength;
     SourceProcessorConfig config;
     config.source = SourceType::WavetableAsset;
     config.wavetable = &table;
     config.pan = -1.0F;
     config.level = 1.0F;
     const std::vector<MidiEvent> note {{MidiEvent::Type::NoteOn, 0, 69, 127}};
-    const auto neutral = render (config, note, 8, 3520.0);
-    REQUIRE(neutral.left[4] < 0.0F);
-
-    config.wavetableSymmetry = -1.0F;
-    const auto shifted = render (config, note, 8, 3520.0);
-    CHECK(shifted.left[4] == doctest::Approx (0.488393F));
+    const auto neutral = render (config, note, 2, 880.0);
+    REQUIRE(neutral.left[1] != 0.0F);
+    const std::array<std::pair<float, double>, 4> measured {{
+        {-1.0F, 0.875},
+        {-0.5F, 0.73076923},
+        {0.5F, 0.26923077},
+        {1.0F, 0.125}}};
+    for (const auto& [symmetry, address] : measured)
+    {
+        CAPTURE(symmetry);
+        config.wavetableSymmetry = symmetry;
+        const auto shifted = render (config, note, 2, 880.0);
+        CHECK(static_cast<double> (shifted.left[1]) / neutral.left[1]
+            == doctest::Approx (0.998691932 * address / 0.5).epsilon (0.0001));
+    }
 }
 
-TEST_CASE("cached wavetable symmetry matches the live power curve")
+TEST_CASE("fixed and moving wavetable symmetry use the same phase law")
 {
     const auto table = twoCycleTable();
     SourceProcessorConfig config;

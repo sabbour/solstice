@@ -160,7 +160,7 @@ Branch `synth/source-engine`. Add the engine boundary, runtime compiler, determi
 
 The standalone source processor borrows immutable decoded data from its caller. Configuration prepares the sample regions before the audio callback. Sampler and Granular both select the first valid region that matches the MIDI note and velocity.
 
-The Wavetable source interpolates within cycles and between adjacent cycles. Symmetry warps the phase within the cycle. Pulse Width leaves stored cycles unchanged. Unison starts up to ten oscillators in phase. The old Oscillator control used one to five voices. The upgrade scales its value by `4/9` to keep that count on the current control. Detune moves the outer oscillators up to 45 cents from the center pitch. Stereo Spread pans them across the two channels with equal power.
+The Wavetable source interpolates within cycles and between adjacent cycles. Symmetry maps the cycle phase through two lines with a knee at `(0.5 + 0.3s, 0.5 - 0.3s)` for Symmetry `s`. Pulse Width leaves stored cycles unchanged. Unison starts up to ten oscillators in phase. The old Oscillator control used one to five voices. The upgrade scales its value by `4/9` to keep that count on the current control. Detune moves the outer oscillators up to 45 cents from the center pitch. Stereo Spread pans them across the two channels with equal power.
 
 The Sampler plays from a region-relative offset at a rate set by the root note, pitch, and decoded sample rate. It interpolates across the loop boundary while the voice plays.
 
