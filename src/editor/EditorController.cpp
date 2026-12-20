@@ -36,9 +36,19 @@ constexpr std::array<const char*, 6> sourcePanIds {
     "Source 1 Pan", "Source 2 Pan", "Source 3 Pan",
     "Source 4 Pan", "Source 5 Pan", "Source 6 Pan"};
 
-std::array<ui::Knob*, 36> liveDestinationKnobs(ui::SynthPage& synth)
+constexpr std::array<const char*, 6> sourceWavetablePositionIds {
+    "Source 1 Wavetable Position", "Source 2 Wavetable Position",
+    "Source 3 Wavetable Position", "Source 4 Wavetable Position",
+    "Source 5 Wavetable Position", "Source 6 Wavetable Position"};
+
+constexpr std::array<const char*, 6> sourceWavetableSymmetryIds {
+    "Source 1 Wavetable Symmetry", "Source 2 Wavetable Symmetry",
+    "Source 3 Wavetable Symmetry", "Source 4 Wavetable Symmetry",
+    "Source 5 Wavetable Symmetry", "Source 6 Wavetable Symmetry"};
+
+std::array<ui::Knob*, 48> liveDestinationKnobs(ui::SynthPage& synth)
 {
-    std::array<ui::Knob*, 36> knobs {
+    std::array<ui::Knob*, 48> knobs {
         dynamic_cast<ui::Knob*>(synth.filter(0).control("Filter 1 Cutoff")),
         dynamic_cast<ui::Knob*>(synth.filter(1).control("Filter 2 Cutoff")),
         dynamic_cast<ui::Knob*>(synth.filter(0).control("Filter 1 Resonance")),
@@ -60,6 +70,15 @@ std::array<ui::Knob*, 36> liveDestinationKnobs(ui::SynthPage& synth)
             synth.source(static_cast<int>(source)).control(sourceLevelIds[source]));
         knobs[source + 30] = dynamic_cast<ui::Knob*>(
             synth.source(static_cast<int>(source)).control(sourcePanIds[source]));
+    }
+    for (std::size_t source = 0; source < sourceWavetablePositionIds.size(); ++source)
+    {
+        knobs[source + 36] = dynamic_cast<ui::Knob*>(
+            synth.expanded(static_cast<int>(source)).control(
+                sourceWavetablePositionIds[source]));
+        knobs[source + 42] = dynamic_cast<ui::Knob*>(
+            synth.expanded(static_cast<int>(source)).control(
+                sourceWavetableSymmetryIds[source]));
     }
     return knobs;
 }
@@ -597,6 +616,13 @@ void EditorController::showLiveDestination(const EngineFeedback& feedback)
             value ? value->sourceLevels[source] : std::nullopt);
         setLiveDestination(knobs[source + 30],
             value ? value->sourcePans[source] : std::nullopt);
+    }
+    for (std::size_t source = 0; source < sourceWavetablePositionIds.size(); ++source)
+    {
+        setLiveDestination(knobs[source + 36],
+            value ? value->sourceWavetablePositions[source] : std::nullopt);
+        setLiveDestination(knobs[source + 42],
+            value ? value->sourceWavetableSymmetries[source] : std::nullopt);
     }
 }
 

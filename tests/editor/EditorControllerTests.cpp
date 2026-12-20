@@ -877,9 +877,23 @@ TEST_CASE("The 30 Hz feedback timer moves only the live destination markers")
     RecordingEngine engine;
     editor::EditorController controller(engine, {});
     auto bytes = *controller.session().document()->bytes();
+    const auto baseline = solstice::preset::parse(bytes);
+    REQUIRE(baseline.valid());
+    const auto source6 = solstice::preset::planSourceType(
+        *baseline.document, 6, solstice::preset::SourceType::Wavetable);
+    REQUIRE(source6.valid());
+    const auto source6Changed = solstice::preset::apply(*baseline.document, source6.plan);
+    REQUIRE(source6Changed.valid());
+    const auto source6Enabled = solstice::preset::planParamValue(
+        *source6Changed.document, "Source 6 Enabled", "1");
+    REQUIRE(source6Enabled.valid());
+    const auto enabled = solstice::preset::apply(
+        *source6Changed.document, source6Enabled.plan);
+    REQUIRE(enabled.valid());
+    bytes = *enabled.document->bytes();
     const auto matrix = bytes.find("</MODMATRIX>");
     REQUIRE(matrix != std::string::npos);
-    const std::array<const char*, 36> destinationIds {
+    const std::array<const char*, 48> destinationIds {
         "Filter 1:0", "Filter 2:0", "Filter 1:1", "Filter 2:1",
         "Filter 1:2", "Filter 2:2",
         "Source 1 Filter:0", "Source 2 Filter:0", "Source 3 Filter:0",
@@ -889,7 +903,9 @@ TEST_CASE("The 30 Hz feedback timer moves only the live destination markers")
         "Source 1 Filter:2", "Source 2 Filter:2", "Source 3 Filter:2",
         "Source 4 Filter:2", "Source 5 Filter:2", "Source 6 Filter:2",
         "Source 1:0", "Source 2:0", "Source 3:0", "Source 4:0", "Source 5:0", "Source 6:0",
-        "Source 1:3", "Source 2:3", "Source 3:3", "Source 4:3", "Source 5:3", "Source 6:3"};
+        "Source 1:3", "Source 2:3", "Source 3:3", "Source 4:3", "Source 5:3", "Source 6:3",
+        "Source 1:4", "Source 2:4", "Source 3:4", "Source 4:4", "Source 5:4", "Source 6:4",
+        "Source 1:6", "Source 2:6", "Source 3:6", "Source 4:6", "Source 5:6", "Source 6:6"};
     std::string routes;
     for (const auto* destination : destinationIds)
         routes += "    <CONNECTION source=\"Envelope 2:0\" dest=\"" + std::string(destination)
@@ -908,10 +924,22 @@ TEST_CASE("The 30 Hz feedback timer moves only the live destination markers")
     editor::EditorView view;
     controller.attach(view);
     controller.showPage(ui::EditorTab::Synth);
+    for (const auto* id : {
+             "Source 6 Wavetable Position", "Source 6 Wavetable Symmetry"})
+    {
+        const auto* knob = dynamic_cast<ui::Knob*>(
+            view.synth().expanded(5).control(id));
+        REQUIRE(knob != nullptr);
+        CHECK(knob->model().readOnly);
+    }
+    for (const auto* id : {
+             "Source 6 Wavetable Detune", "Source 6 Wavetable Unison",
+             "Source 6 Wavetable Morph", "Source 6 Wavetable Stereo Spread"})
+        CHECK(view.synth().expanded(5).control(id) == nullptr);
     const std::array<const char*, 6> sourceIds {
         "Source 1 Filter Cutoff", "Source 2 Filter Cutoff", "Source 3 Filter Cutoff",
         "Source 4 Filter Cutoff", "Source 5 Filter Cutoff", "Source 6 Filter Cutoff"};
-    std::array<ui::Knob*, 36> knobs {
+    std::array<ui::Knob*, 48> knobs {
         dynamic_cast<ui::Knob*>(view.synth().filter(0).control("Filter 1 Cutoff")),
         dynamic_cast<ui::Knob*>(view.synth().filter(1).control("Filter 2 Cutoff")),
         dynamic_cast<ui::Knob*>(view.synth().filter(0).control("Filter 1 Resonance")),
@@ -935,18 +963,32 @@ TEST_CASE("The 30 Hz feedback timer moves only the live destination markers")
             view.synth().source(static_cast<int>(source)).control(
                 "Source " + juce::String(source + 1) + " Pan"));
     }
-    std::array<double, 36> bases {}, values {}, minimums {}, maximums {};
-    std::array<double, 36> modulationMinimums {}, modulationMaximums {};
+    for (std::size_t source = 0; source < sourceIds.size(); ++source)
+    {
+        knobs[source + 36] = dynamic_cast<ui::Knob*>(
+            view.synth().expanded(static_cast<int>(source)).control(
+                "Source " + juce::String(source + 1) + " Wavetable Position"));
+        knobs[source + 42] = dynamic_cast<ui::Knob*>(
+            view.synth().expanded(static_cast<int>(source)).control(
+                "Source " + juce::String(source + 1) + " Wavetable Symmetry"));
+    }
+    std::array<double, 48> bases {}, values {}, minimums {}, maximums {};
+    std::array<double, 48> modulationMinimums {}, modulationMaximums {};
+    std::array<bool, 48> modulationPresent {};
     for (std::size_t index = 0; index < knobs.size(); ++index)
     {
+        CAPTURE(index);
         REQUIRE(knobs[index] != nullptr);
         const auto& model = knobs[index]->model();
-        REQUIRE(model.modulation.has_value());
         values[index] = model.value;
         minimums[index] = model.minimum;
         maximums[index] = model.maximum;
-        modulationMinimums[index] = model.modulation->minimum;
-        modulationMaximums[index] = model.modulation->maximum;
+        modulationPresent[index] = model.modulation.has_value();
+        if (model.modulation)
+        {
+            modulationMinimums[index] = model.modulation->minimum;
+            modulationMaximums[index] = model.modulation->maximum;
+        }
         bases[index] = (model.value - model.minimum) / (model.maximum - model.minimum);
     }
     const auto unchanged = [&]
@@ -957,9 +999,12 @@ TEST_CASE("The 30 Hz feedback timer moves only the live destination markers")
             CHECK(model.value == values[index]);
             CHECK(model.minimum == minimums[index]);
             CHECK(model.maximum == maximums[index]);
-            CHECK(model.modulation.has_value());
-            CHECK(model.modulation->minimum == modulationMinimums[index]);
-            CHECK(model.modulation->maximum == modulationMaximums[index]);
+            CHECK(model.modulation.has_value() == modulationPresent[index]);
+            if (model.modulation)
+            {
+                CHECK(model.modulation->minimum == modulationMinimums[index]);
+                CHECK(model.modulation->maximum == modulationMaximums[index]);
+            }
         }
         CHECK(engine.commits.empty());
     };
@@ -981,6 +1026,10 @@ TEST_CASE("The 30 Hz feedback timer moves only the live destination markers")
             source.reset();
         for (auto& source : value.sourcePans)
             source.reset();
+        for (auto& source : value.sourceWavetablePositions)
+            source.reset();
+        for (auto& source : value.sourceWavetableSymmetries)
+            source.reset();
     };
 
     auto& destination = engine.feedbackValue.destination;
@@ -1000,11 +1049,23 @@ TEST_CASE("The 30 Hz feedback timer moves only the live destination markers")
         destination.snapshot.value.sourceLevels[source] = 0.65F - 0.02F * source;
         destination.snapshot.value.sourcePans[source] = 0.6F + 0.02F * source;
     }
+    for (const std::size_t source : {0U, 1U, 5U})
+    {
+        destination.snapshot.value.sourceWavetablePositions[source] = 0.55F + 0.03F * source;
+        destination.snapshot.value.sourceWavetableSymmetries[source] = 0.5F - 0.025F * source;
+    }
     engine.destinationAdvances = true;
     pumpMessages();
     for (std::size_t index = 0; index < knobs.size(); ++index)
     {
         CAPTURE(index);
+        const auto unavailableWavetable = (index >= 38 && index <= 40)
+            || (index >= 44 && index <= 46);
+        if (unavailableWavetable)
+        {
+            CHECK_FALSE(knobs[index]->modulationCurrent().has_value());
+            continue;
+        }
         REQUIRE(knobs[index]->modulationCurrent().has_value());
         const auto current = index == 0 ? 0.9
             : index == 1 ? 0.85
@@ -1016,16 +1077,29 @@ TEST_CASE("The 30 Hz feedback timer moves only the live destination markers")
             : index < 18 ? 0.75 - 0.04 * (index - 12)
             : index < 24 ? 0.7 - 0.03 * (index - 18)
             : index < 30 ? 0.65 - 0.02 * (index - 24)
-            : 0.6 + 0.02 * (index - 30);
+            : index < 36 ? 0.6 + 0.02 * (index - 30)
+            : index < 42 ? 0.55 + 0.03 * (index - 36)
+            : 0.5 - 0.025 * (index - 42);
         CHECK(*knobs[index]->modulationCurrent() == doctest::Approx(current - bases[index]).epsilon(0.0001));
     }
     unchanged();
+    view.synth().source(5).badge().onClick();
+    CHECK(view.synth().selectedSource() == 5);
+    CHECK(view.synth().expanded(5).isVisible());
+    pumpMessages();
+    REQUIRE(knobs[41]->modulationCurrent().has_value());
+    REQUIRE(knobs[47]->modulationCurrent().has_value());
 
     // A value on the base gives a zero offset, and the marker stays.
     destination.snapshot.value.filter1Cutoff = static_cast<float>(bases[0]);
     pumpMessages();
     REQUIRE(knobs[0]->modulationCurrent().has_value());
     CHECK(*knobs[0]->modulationCurrent() == doctest::Approx(0.0).epsilon(0.0001));
+    destination.snapshot.value.sourceWavetablePositions[5] =
+        static_cast<float>(bases[41]);
+    pumpMessages();
+    REQUIRE(knobs[41]->modulationCurrent().has_value());
+    CHECK(*knobs[41]->modulationCurrent() == doctest::Approx(0.0).epsilon(0.0001));
     pumpMessages();
     REQUIRE(knobs[0]->modulationCurrent().has_value());
     unchanged();

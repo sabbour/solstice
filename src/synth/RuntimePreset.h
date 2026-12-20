@@ -305,6 +305,16 @@ public:
     {
         return liveSourcePanReads_;
     }
+    // Audio thread. Returns the number of source Wavetable Position and
+    // Symmetry values read for live feedback since reset. It cannot fail.
+    [[nodiscard]] std::size_t liveSourceWavetablePositionReadsForTesting() const noexcept
+    {
+        return liveSourceWavetablePositionReads_;
+    }
+    [[nodiscard]] std::size_t liveSourceWavetableSymmetryReadsForTesting() const noexcept
+    {
+        return liveSourceWavetableSymmetryReads_;
+    }
 
 private:
     bool sourceActive (std::size_t source) const noexcept;
@@ -377,6 +387,7 @@ private:
 
     std::array<SourceProcessor, 6> sources;
     std::array<bool, 6> configuredSources {};
+    std::array<bool, 6> sourceWavetableAvailable {};
     std::array<bool, 6> sourceFilterCutoffEnabled {};
     double rate = 48000.0;
     std::uint64_t presetIdentity = 0;
@@ -482,11 +493,15 @@ private:
     std::array<bool, 6> sourceFilterDriveRouted {};
     std::array<bool, 6> sourceLevelRouted {};
     std::array<bool, 6> sourcePanRouted {};
+    std::array<bool, 6> sourceWavetablePositionRouted {};
+    std::array<bool, 6> sourceWavetableSymmetryRouted {};
     std::size_t liveSourceCutoffReads_ { 0 };
     std::size_t liveSourceResonanceReads_ { 0 };
     std::size_t liveSourceDriveReads_ { 0 };
     std::size_t liveSourceLevelReads_ { 0 };
     std::size_t liveSourcePanReads_ { 0 };
+    std::size_t liveSourceWavetablePositionReads_ { 0 };
+    std::size_t liveSourceWavetableSymmetryReads_ { 0 };
     LiveDestinationValue stagedDestination;
 };
 } // namespace solstice::synth

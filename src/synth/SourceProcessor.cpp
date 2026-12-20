@@ -812,6 +812,26 @@ public:
         return (std::clamp (voices[index].pan, -1.0F, 1.0F) + 1.0F) * 0.5F;
     }
 
+    [[nodiscard]] std::optional<float> presetWavetablePosition (
+        const std::size_t index) const noexcept
+    {
+        if (config.source != SourceType::WavetableAsset
+            || index >= voices.size() || ! voices[index].active)
+            return std::nullopt;
+        return std::clamp (
+            config.wavetablePosition + voices[index].sourceOffset,
+            0.0F, 1.0F);
+    }
+
+    [[nodiscard]] std::optional<float> presetWavetableSymmetry (
+        const std::size_t index) const noexcept
+    {
+        if (config.source != SourceType::WavetableAsset
+            || index >= voices.size() || ! voices[index].active)
+            return std::nullopt;
+        return (std::clamp (voices[index].symmetry, -1.0F, 1.0F) + 1.0F) * 0.5F;
+    }
+
     std::array<SourceVoiceFrame, mpeVoiceCount> renderPresetFrame (
         const SourceOutputModulation& modulation, bool hasRoutes,
         const std::array<VoiceModulationFrame, mpeVoiceCount>& noteValues,
@@ -3351,6 +3371,18 @@ std::optional<float> SourceProcessor::presetPanPosition (
     const std::size_t voice) const noexcept
 {
     return impl->presetPanPosition (voice);
+}
+
+std::optional<float> SourceProcessor::presetWavetablePosition (
+    const std::size_t voice) const noexcept
+{
+    return impl->presetWavetablePosition (voice);
+}
+
+std::optional<float> SourceProcessor::presetWavetableSymmetry (
+    const std::size_t voice) const noexcept
+{
+    return impl->presetWavetableSymmetry (voice);
 }
 
 void SourceProcessor::adoptPresetVoices (

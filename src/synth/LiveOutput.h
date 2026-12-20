@@ -102,6 +102,8 @@ struct LiveDestinationValue
     std::array<std::optional<float>, 6> sourceFilterDrives {};
     std::array<std::optional<float>, 6> sourceLevels {};
     std::array<std::optional<float>, 6> sourcePans {};
+    std::array<std::optional<float>, 6> sourceWavetablePositions {};
+    std::array<std::optional<float>, 6> sourceWavetableSymmetries {};
     std::uint64_t voiceSerial { 0 };
 };
 

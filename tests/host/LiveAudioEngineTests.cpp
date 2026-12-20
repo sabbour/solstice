@@ -1094,6 +1094,13 @@ TEST_CASE("native live engine reports the routed destination values of the newes
         REQUIRE(edited.valid());
         current = edited.document;
     };
+    constexpr std::string_view wavetableId =
+        "deadc0de000000000000000000000001";
+    InstalledRetryWavetable installed;
+    writeRetryWavetable (installed.path, wavetableId);
+    edit (solstice::preset::planParamValue (*current, "Source 1 Type", "0"));
+    edit (solstice::preset::planWavetableChoice (
+        *current, 1, std::string (wavetableId), "Synthetic"));
     edit (solstice::preset::planParamValue (*current, "Filter 1 Enabled", "1"));
     edit (solstice::preset::planParamValue (*current, "Filter 2 Enabled", "1"));
     edit (solstice::preset::planParamValue (*current, "Source 1 Filter Enabled", "1"));
@@ -1102,6 +1109,8 @@ TEST_CASE("native live engine reports the routed destination values of the newes
     edit (solstice::preset::planModMatrixAdd (*current, "Strike 1:0", "Source 1 Filter:0"));
     edit (solstice::preset::planModMatrixAdd (*current, "Strike 1:0", "Source 1:0"));
     edit (solstice::preset::planModMatrixAdd (*current, "Strike 1:0", "Source 1:3"));
+    edit (solstice::preset::planModMatrixAdd (*current, "Strike 1:0", "Source 1:4"));
+    edit (solstice::preset::planModMatrixAdd (*current, "Strike 1:0", "Source 1:6"));
     auto bytes = std::string (*current->bytes());
     std::string routes;
     for (const auto* destination : {
@@ -1118,7 +1127,7 @@ TEST_CASE("native live engine reports the routed destination values of the newes
     const auto parsed = solstice::preset::parse(std::move(bytes));
     REQUIRE(parsed.valid());
     current = parsed.document;
-    auto compiled = solstice::host::compilePresetEngine (*current, 48000.0, {}, {});
+    auto compiled = solstice::host::compilePresetEngine (*current, 48000.0);
     REQUIRE(compiled.ok());
     auto& engine = *compiled.engine;
     engine.prepare (48000.0, 512);
@@ -1143,6 +1152,8 @@ TEST_CASE("native live engine reports the routed destination values of the newes
     CHECK(value.sourceFilterDrives[0].has_value());
     CHECK(value.sourceLevels[0].has_value());
     CHECK(value.sourcePans[0].has_value());
+    CHECK(value.sourceWavetablePositions[0].has_value());
+    CHECK(value.sourceWavetableSymmetries[0].has_value());
     CHECK(value.voiceSerial != 0);
     engine.reset();
     engine.liveDestination (value);
@@ -1157,4 +1168,6 @@ TEST_CASE("native live engine reports the routed destination values of the newes
     CHECK_FALSE(value.sourceFilterDrives[0].has_value());
     CHECK_FALSE(value.sourceLevels[0].has_value());
     CHECK_FALSE(value.sourcePans[0].has_value());
+    CHECK_FALSE(value.sourceWavetablePositions[0].has_value());
+    CHECK_FALSE(value.sourceWavetableSymmetries[0].has_value());
 }

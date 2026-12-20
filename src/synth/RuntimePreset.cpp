@@ -5127,6 +5127,12 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
         else if (modulation.destination == RuntimeModulationDestination::SourcePan
                  && modulation.target < sourcePanRouted.size())
             sourcePanRouted[modulation.target] = true;
+        else if (modulation.destination == RuntimeModulationDestination::WavetablePosition
+                 && modulation.target < sourceWavetablePositionRouted.size())
+            sourceWavetablePositionRouted[modulation.target] = true;
+        else if (modulation.destination == RuntimeModulationDestination::WavetableSymmetry
+                 && modulation.target < sourceWavetableSymmetryRouted.size())
+            sourceWavetableSymmetryRouted[modulation.target] = true;
         if (modulation.source == RuntimeModulationSource::AmpEnvelope
             && static_cast<std::size_t> (modulation.destination) < outputModulation.routed.size())
         {
@@ -5418,6 +5424,7 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
             sources[i].configure (config);
             sources[i].prepare (sampleRate);
             configuredSources[i] = true;
+            sourceWavetableAvailable[i] = config.source == SourceType::WavetableAsset;
             sourceFilterCutoffEnabled[i] = config.filter.enabled;
             sourceSends[i] = source.sends;
             sourceSendValues[i] = source.sendValues;
@@ -5470,6 +5477,8 @@ void PresetProcessor::reset() noexcept
     liveSourceDriveReads_ = 0;
     liveSourceLevelReads_ = 0;
     liveSourcePanReads_ = 0;
+    liveSourceWavetablePositionReads_ = 0;
+    liveSourceWavetableSymmetryReads_ = 0;
     channelSlide.fill (detail::defaultMpeSlide);
     channelGlide = {};
     channelPress = {};
@@ -6320,6 +6329,20 @@ void PresetProcessor::processBlock (
                         stagedDestination.sourcePans[source]
                             = sources[source].presetPanPosition (newest);
                     }
+                    if (sourceWavetablePositionRouted[source]
+                        && sourceWavetableAvailable[source])
+                    {
+                        ++liveSourceWavetablePositionReads_;
+                        stagedDestination.sourceWavetablePositions[source]
+                            = sources[source].presetWavetablePosition (newest);
+                    }
+                    if (sourceWavetableSymmetryRouted[source]
+                        && sourceWavetableAvailable[source])
+                    {
+                        ++liveSourceWavetableSymmetryReads_;
+                        stagedDestination.sourceWavetableSymmetries[source]
+                            = sources[source].presetWavetableSymmetry (newest);
+                    }
                 }
                 if (stagedDestination.filter1Cutoff || stagedDestination.filter2Cutoff
                     || stagedDestination.filter1Resonance || stagedDestination.filter2Resonance
@@ -6343,6 +6366,14 @@ void PresetProcessor::processBlock (
                     || std::any_of (
                         stagedDestination.sourcePans.begin(),
                         stagedDestination.sourcePans.end(),
+                        [] (const std::optional<float>& value) { return value.has_value(); })
+                    || std::any_of (
+                        stagedDestination.sourceWavetablePositions.begin(),
+                        stagedDestination.sourceWavetablePositions.end(),
+                        [] (const std::optional<float>& value) { return value.has_value(); })
+                    || std::any_of (
+                        stagedDestination.sourceWavetableSymmetries.begin(),
+                        stagedDestination.sourceWavetableSymmetries.end(),
                         [] (const std::optional<float>& value) { return value.has_value(); }))
                     stagedDestination.voiceSerial = voices[newest].serial;
             }
