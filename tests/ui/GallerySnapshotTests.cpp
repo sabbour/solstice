@@ -627,6 +627,7 @@ TEST_CASE("The PRISM clip and stem states match the committed snapshots on the f
     audition.match.canPlay = true;
     auto playing = audition;
     playing.match.playing = ui::PrismAuditionState::Candidate;
+    playing.match.loop = true;
 
     auto unchanged = notes;
     unchanged.match = { ui::PrismMatchState::NoImprovement, 48, 48, "Filter 1 Cutoff", "1.0 kHz", "1.0 kHz" };

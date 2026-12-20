@@ -89,7 +89,7 @@ PrismAuditionOutput makePrismAuditionOutput(HostService& host)
     // The ratio from device frames to render frames of the last play, for status.
     auto ratio = std::make_shared<double>(1.0);
     PrismAuditionOutput output;
-    output.play = [&host, ratio](const PrismRenderAudio& audio, std::size_t startFrame) -> std::string {
+    output.play = [&host, ratio](const PrismRenderAudio& audio, std::size_t startFrame, bool loop) -> std::string {
         const auto rate = host.previewSampleRate();
         if (!rate)
             return "Audio output is off. Choose an output device in Audio settings.";
@@ -99,7 +99,7 @@ PrismAuditionOutput makePrismAuditionOutput(HostService& host)
         const auto scaleToDevice = *rate / static_cast<double>(audio.sampleRate);
         const auto start = std::min(clip->left.size() - 1,
                                     static_cast<std::size_t>(std::floor(static_cast<double>(startFrame) * scaleToDevice)));
-        const auto result = host.playPreview(std::move(clip), start);
+        const auto result = host.playPreview(std::move(clip), start, loop);
         if (result.ok())
             *ratio = 1.0 / scaleToDevice;
         return result.error;

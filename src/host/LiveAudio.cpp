@@ -686,13 +686,13 @@ HostResult LiveAudio::reset (const std::uint64_t stateGeneration)
 }
 
 HostResult LiveAudio::playPreview (
-    std::unique_ptr<const LivePreviewClip> clip, const std::size_t startFrame)
+    std::unique_ptr<const LivePreviewClip> clip, const std::size_t startFrame, const bool loop)
 {
     if (impl->handoff.generation() == 0)
         return {"Live audio is not open."};
     if (clip != nullptr && clip->sampleRate != sampleRate())
         return {"The preview sample rate is not the audio device rate."};
-    return {impl->preview.play (std::move (clip), startFrame)};
+    return {impl->preview.play (std::move (clip), startFrame, loop)};
 }
 
 void LiveAudio::stopPreview() noexcept

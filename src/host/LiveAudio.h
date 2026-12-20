@@ -216,10 +216,11 @@ public:
      * from startFrame. The live engine keeps processing, so held notes and
      * MIDI stay with it, and the live sound comes back when the clip stops.
      * Closed live audio, a clip rate that is not the device rate, an invalid
-     * clip, or a busy player returns an error and changes nothing.
+     * clip, or a busy player returns an error and changes nothing. With loop,
+     * the clip repeats until stop.
      */
     [[nodiscard]] HostResult playPreview (
-        std::unique_ptr<const LivePreviewClip> clip, std::size_t startFrame = 0);
+        std::unique_ptr<const LivePreviewClip> clip, std::size_t startFrame = 0, bool loop = false);
 
     /** Message thread. Stops the preview clip at the next audio block. It cannot fail. */
     void stopPreview() noexcept;

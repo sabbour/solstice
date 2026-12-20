@@ -110,7 +110,9 @@ using PrismCandidateSaver = std::function<void(CandidateSaveAs)>;
  * sets it and the reference stem to the same level. Play Reference and Play
  * Candidate send that audio to the audition output in place of the live
  * output. Nothing plays until the user selects one. A switch between them
- * keeps the playback position. Stop, a clip or stem change, a new source, a
+ * keeps the playback position. Loop makes the audio repeat the clip until
+ * Stop. A change of Loop during playback keeps the sound and its position.
+ * Stop, a clip or stem change, a new source, a
  * stale result, Save As, closing the panel, and destruction stop the audio.
  * When the output cannot play, the panel shows the reason and plays nothing.
  *
@@ -222,7 +224,8 @@ private:
     void startMatch();
     void clearMatch();
     void saveCandidate();
-    void play(ui::PrismAuditionState which);
+    void setLoop(bool on);
+    void play(ui::PrismAuditionState which, bool restart = false);
     void stopAudition();
     void dropStaleMatch();
     bool candidateCurrent() const;
@@ -259,6 +262,8 @@ private:
     // The leveled 48 kHz audio of the shown Improved match. Both are null without a playable result.
     std::shared_ptr<const PrismRenderAudio> referenceAudio_;
     std::shared_ptr<const PrismRenderAudio> candidateAudio_;
+    // Loop stays on for every result and clip until the user turns it off.
+    bool loop_ = false;
     // The saver callbacks hold a weak copy, so they do nothing after the controller goes away.
     std::shared_ptr<char> life_ { std::make_shared<char>() };
     std::shared_ptr<Inbox> inbox_;

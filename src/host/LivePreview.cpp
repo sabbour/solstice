@@ -12,7 +12,7 @@ float liveMasterGain (const float level) noexcept
     return std::isfinite (level) ? 2.0F * synth::mixerGain (std::clamp (level, 0.0F, 1.0F)) : 0.0F;
 }
 
-std::string LivePreviewPlayer::play (std::unique_ptr<const LivePreviewClip> clip, const std::size_t startFrame)
+std::string LivePreviewPlayer::play (std::unique_ptr<const LivePreviewClip> clip, const std::size_t startFrame, const bool loop)
 {
     collect();
     if (clip == nullptr || ! clip->valid())
@@ -25,6 +25,7 @@ std::string LivePreviewPlayer::play (std::unique_ptr<const LivePreviewClip> clip
     const auto slot = static_cast<std::size_t> (free - owners_.begin());
     clips_[slot] = clip.get();
     starts_[slot] = startFrame;
+    loops_[slot] = loop;
     *free = std::move (clip);
     request_.store ((++nextCommand_ << 2) | slot, std::memory_order_release);
     return {};
@@ -93,6 +94,7 @@ bool LivePreviewPlayer::render (float* const* output, const int channels, const 
         const auto slot = request & 3;
         playing_ = slot == noSlot ? nullptr : clips_[slot];
         position_ = slot == noSlot ? 0 : starts_[slot];
+        loop_ = slot != noSlot && loops_[slot];
         // status reads frame_ once seen_ names this command, so the start frame goes out first.
         frame_.store (position_, std::memory_order_release);
         seen_.store (request, std::memory_order_release);
@@ -116,13 +118,15 @@ bool LivePreviewPlayer::render (float* const* output, const int channels, const 
         const auto* source = channel == 0 ? playing_->left.data()
             : channel == 1                ? playing_->right.data()
                                           : nullptr;
-        for (std::size_t index = 0; index < count; ++index)
+        auto frame = position_;
+        for (std::size_t index = 0; index < count; ++index, ++frame)
         {
-            const auto frame = position_ + index;
+            if (loop_ && frame >= size)
+                frame = 0;
             target[index] = source != nullptr && frame < size ? gain * source[frame] : 0.0F;
         }
     }
-    position_ = std::min (size, position_ + count);
+    position_ = loop_ ? (position_ + count) % size : std::min (size, position_ + count);
     frame_.store (position_, std::memory_order_release);
     if (position_ >= size)
     {

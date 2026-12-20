@@ -32,13 +32,14 @@ void levelPrismAudition(PrismRenderAudio& reference, PrismRenderAudio& candidate
 
 /**
  * The output that plays PRISM audio for A/B. play starts audio at a frame of
- * the 48 kHz render and returns an error text, or an empty text. stop stops
+ * the 48 kHz render and returns an error text, or an empty text. With loop,
+ * the audio repeats from its first frame until stop. stop stops
  * it. status gives whether it plays and its frame in the 48 kHz render. The
  * PRISM controller calls the functions on the message thread. Tests give
  * fakes. Empty functions disable A/B.
  */
 struct PrismAuditionOutput {
-    std::function<std::string(const PrismRenderAudio&, std::size_t startFrame)> play;
+    std::function<std::string(const PrismRenderAudio&, std::size_t startFrame, bool loop)> play;
     std::function<void()> stop;
     std::function<host::LivePreviewStatus()> status;
 

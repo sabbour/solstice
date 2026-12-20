@@ -450,6 +450,12 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
         button->setCompact(true);
         addChildComponent(*button);
     }
+    loop_.setEventCallback([this](const ControlEvent& event)
+    {
+        if (event.gesture == ControlGesture::Commit || event.gesture == ControlGesture::Reset)
+            send({ PrismActionKind::SetLoop, event.value >= 0.5 ? "1" : "0" });
+    });
+    addChildComponent(loop_);
     for (int index = 0; index < maximumRecentRows; ++index)
     {
         auto row = std::make_unique<ListRow>();
@@ -690,9 +696,11 @@ void PrismPanel::updateMatch(bool shown, bool busy)
         if (match.playError.isNotEmpty())
             caption = match.playError;
         else if (match.playing == PrismAuditionState::Reference)
-            caption = "Playing the reference. Live sound is paused until it stops.";
+            caption = match.loop ? "Looping the reference. Live sound is paused until you select Stop."
+                                 : "Playing the reference. Live sound is paused until it stops.";
         else if (match.playing == PrismAuditionState::Candidate)
-            caption = "Playing the candidate. Live sound is paused until it stops.";
+            caption = match.loop ? "Looping the candidate. Live sound is paused until you select Stop."
+                                 : "Playing the candidate. Live sound is paused until it stops.";
     }
     else if (shown && match.state == PrismMatchState::NoImprovement)
     {
@@ -732,6 +740,15 @@ void PrismPanel::updateMatch(bool shown, bool busy)
     stopPlayback_.setEnabled(match.playing != PrismAuditionState::None);
     for (auto* button : { &playReference_, &playCandidate_, &stopPlayback_ })
         button->setVisible(playable);
+    ControlModel loop;
+    loop.id = "prism.match.loop";
+    loop.label = "Loop";
+    loop.value = match.loop ? 1.0 : 0.0;
+    loop.maximum = 1.0;
+    loop.compact = true;
+    loop.enabled = !busy;
+    loop_.setModel(loop);
+    loop_.setVisible(playable);
 }
 
 juce::Rectangle<int> PrismPanel::footerArea() const
@@ -917,13 +934,15 @@ void PrismPanel::resized()
         if (playReference_.isVisible())
         {
             area.removeFromTop(tokens::space::xs);
-            auto line = area.removeFromTop(playReference_.preferredHeight());
+            auto line = area.removeFromTop(juce::jmax(playReference_.preferredHeight(), loop_.preferredHeight()));
             for (auto* button : { &playReference_, &playCandidate_, &stopPlayback_ })
             {
                 const auto width = button->preferredWidth(tokens::space::md);
-                button->setBounds(line.removeFromLeft(width));
+                button->setBounds(line.removeFromLeft(width).withSizeKeepingCentre(width, button->preferredHeight()));
                 line.removeFromLeft(tokens::space::xs);
             }
+            line.removeFromLeft(tokens::space::sm);
+            loop_.setBounds(line.withSizeKeepingCentre(line.getWidth(), loop_.preferredHeight()));
             area.removeFromTop(tokens::space::xs);
         }
         matchCaption_.setBounds(area.removeFromTop(tokens::type::caption.lineHeight * 2));

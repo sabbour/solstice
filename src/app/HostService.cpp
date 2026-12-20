@@ -1220,12 +1220,12 @@ std::optional<double> HostService::previewSampleRate() const noexcept
 }
 
 host::HostResult HostService::playPreview(
-    std::unique_ptr<const host::LivePreviewClip> clip, const std::size_t startFrame)
+    std::unique_ptr<const host::LivePreviewClip> clip, const std::size_t startFrame, const bool loop)
 {
     if (! audioOpen_ || liveAudio_ == nullptr)
         return {"Audio output is off. Choose an output device in Audio settings."};
     syncPreviewLevel();
-    return liveAudio_->playPreview(std::move(clip), startFrame);
+    return liveAudio_->playPreview(std::move(clip), startFrame, loop);
 }
 
 void HostService::stopPreview() noexcept
