@@ -23,7 +23,7 @@ A full keyboard remap gives a quarter tone on each adjacent key. It also turns a
 
 Keep the MIDI key and add a bit for the intermediate pitch. CC 119 gives a regular MIDI 1.0 controller a switch without taking a note key or member channel. A pitch bend cannot do the same job. It uses the existing Glide route and moves notes that already sound on the channel.
 
-Accept CC 119 in the native adapter with the same channel validation as CC 74. Consume it in `PresetProcessor` just before `midiTransformer.input`, so it never becomes a modulation event. Store selection in a fixed table by channel. The desktop collector merges physical inputs, so physical inputs that share a channel also share its selection. The plug-in has one external MIDI stream after the DAW routes it. Editor commands keep a separate origin and get zero offset.
+Accept CC 119 in the native adapter with the same channel validation as CC 74. Consume it in `PresetProcessor` just before `midiTransformer.input`, so it never becomes a modulation event. Store selection in a fixed table by channel. The desktop collector merges physical inputs, so physical inputs that share a channel also share its selection. The plug-in has one external MIDI stream after the DAW routes it. Editor commands keep a separate origin and do not read the CC 119 selection.
 
 Apply the mode and clear selections at block entry before events. Apply CC 119 and note-on in delivered order before the relevant sample. Capture the bit only for positive-velocity note-on. Do not look up the current bit to release a note. Preserve the existing identity of `(origin, stream, channel, key)` and the scheduled voice serial. A velocity-zero note-on follows the release path.
 
@@ -54,7 +54,7 @@ Do not store selectors, voices or the bit from a held note in project state. The
 ## Build order
 
 ```text
-A: MIDI offset and voice pitch → B: Performance notes → C: Settings and host proof
+A: MIDI offset and voice pitch → B: Performance notes → C: Settings and host proof → D: On-screen notes
 ```
 
 ### Slice A: Native MIDI and source pitch
@@ -75,9 +75,14 @@ Branch `editor/quarter-tone-settings`. Update the two linked MIDI settings mocks
 
 Tests: Extend `tests/plugin/PluginStateTests.cpp` and `tests/host/LiveAudioEngineTests.cpp`. Exercise version 3 restore, version 4 round trip, malformed state, native-to-hosted switching and a desktop restart. Compare requested and accepted preset bytes before and after the state round trip. Extend `tests/plugin/HostLoadTests.cpp` to exercise CC 119 in the built VST3. In a DAW that routes CC 119 and MPE, record and replay the notes in the [acceptance cases](../specs/QUARTER_TONE.md#acceptance). Save the project, reopen it with the editor closed and measure the resulting pitch.
 
+### Slice D: On-screen notes
+
+Branch `ui/quarter-tone-keys`. Use the existing native piano and Seaboard gestures for the raised note targets. Their typed note-on action carries the offset bit. The audio path captures it on the local voice without changing a channel's CC 119 selection. Each touch keeps its own note identity, including when two touches share the same base key. The normal row and the glide ribbons stay where they are.
+
+Update the Piano, Seaboard, and Perform mocks for the visible and hidden states. Test independent note release, keyboard focus, octave changes and the switch during a held note. Render an ordinary and raised pitch together through the shared native path. Verify that hiding the raised controls does not leave a held local note.
+
 ## Not in this phase
 
 - Full-keyboard remaps, alternate reference pitches and imported tuning maps.
-- A quarter-tone layout or modifier on the Piano or Seaboard Block page.
 - VST3 Note Expression, MIDI Tuning Standard and MIDI 2.0 pitch input.
 - Quarter-tone tuning in hosted Studio Player.
