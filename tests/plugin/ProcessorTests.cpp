@@ -1127,6 +1127,8 @@ TEST_CASE("plugin publishes the routed cutoff values of the adopted preset for t
     edit (solstice::preset::planModMatrixAdd (*document, "Strike 1:0", "Filter 1:0"));
     edit (solstice::preset::planModMatrixAdd (*document, "Strike 1:0", "Filter 2:0"));
     edit (solstice::preset::planModMatrixAdd (*document, "Strike 1:0", "Source 1 Filter:0"));
+    edit (solstice::preset::planModMatrixAdd (*document, "Strike 1:0", "Source 1:0"));
+    edit (solstice::preset::planModMatrixAdd (*document, "Strike 1:0", "Source 1:3"));
     const auto routed = std::string (*document->bytes());
     const auto other = std::string (*changedUuid (*document, "00000000000000000000000000000047")->bytes());
 
@@ -1149,6 +1151,8 @@ TEST_CASE("plugin publishes the routed cutoff values of the adopted preset for t
     REQUIRE(snapshot.value.filter1Cutoff.has_value());
     REQUIRE(snapshot.value.filter2Cutoff.has_value());
     REQUIRE(snapshot.value.sourceFilterCutoffs[0].has_value());
+    REQUIRE(snapshot.value.sourceLevels[0].has_value());
+    REQUIRE(snapshot.value.sourcePans[0].has_value());
     CHECK(snapshot.value.voiceSerial != 0);
     const auto sequence = snapshot.sequence;
     snapshot = play (false);
@@ -1156,6 +1160,8 @@ TEST_CASE("plugin publishes the routed cutoff values of the adopted preset for t
     CHECK(snapshot.value.filter1Cutoff.has_value());
     CHECK(snapshot.value.filter2Cutoff.has_value());
     CHECK(snapshot.value.sourceFilterCutoffs[0].has_value());
+    CHECK(snapshot.value.sourceLevels[0].has_value());
+    CHECK(snapshot.value.sourcePans[0].has_value());
 
     // While the next candidate compiles, the old sound plays and its value has an old stamp.
     std::mutex gateMutex;
@@ -1191,6 +1197,8 @@ TEST_CASE("plugin publishes the routed cutoff values of the adopted preset for t
     snapshot = play (false);
     CHECK(snapshot.stamp == processor.liveDestinationStamp());
     CHECK_FALSE(snapshot.value.filter1Cutoff.has_value());
+    CHECK_FALSE(snapshot.value.sourceLevels[0].has_value());
+    CHECK_FALSE(snapshot.value.sourcePans[0].has_value());
 
     // A rejected compile keeps the old sound, so its value never gets the new stamp.
     edit (solstice::preset::planModMatrixAdd (*document, "Multi-mod 1:0", "Multi-mod 1:0"));

@@ -20,19 +20,33 @@ constexpr std::array<const char*, 6> sourceFilterCutoffIds {
     "Source 1 Filter Cutoff", "Source 2 Filter Cutoff", "Source 3 Filter Cutoff",
     "Source 4 Filter Cutoff", "Source 5 Filter Cutoff", "Source 6 Filter Cutoff"};
 
-std::array<ui::Knob*, 8> liveCutoffKnobs(ui::SynthPage& synth)
+constexpr std::array<const char*, 6> sourceLevelIds {
+    "Source 1 Level", "Source 2 Level", "Source 3 Level",
+    "Source 4 Level", "Source 5 Level", "Source 6 Level"};
+
+constexpr std::array<const char*, 6> sourcePanIds {
+    "Source 1 Pan", "Source 2 Pan", "Source 3 Pan",
+    "Source 4 Pan", "Source 5 Pan", "Source 6 Pan"};
+
+std::array<ui::Knob*, 20> liveDestinationKnobs(ui::SynthPage& synth)
 {
-    std::array<ui::Knob*, 8> knobs {
+    std::array<ui::Knob*, 20> knobs {
         dynamic_cast<ui::Knob*>(synth.filter(0).control("Filter 1 Cutoff")),
         dynamic_cast<ui::Knob*>(synth.filter(1).control("Filter 2 Cutoff"))};
     for (std::size_t source = 0; source < sourceFilterCutoffIds.size(); ++source)
+    {
         knobs[source + 2] = dynamic_cast<ui::Knob*>(
             synth.expanded(static_cast<int>(source)).filter().control(
                 sourceFilterCutoffIds[source]));
+        knobs[source + 8] = dynamic_cast<ui::Knob*>(
+            synth.source(static_cast<int>(source)).control(sourceLevelIds[source]));
+        knobs[source + 14] = dynamic_cast<ui::Knob*>(
+            synth.source(static_cast<int>(source)).control(sourcePanIds[source]));
+    }
     return knobs;
 }
 
-void setLiveCutoff(ui::Knob* knob, const std::optional<float> value)
+void setLiveDestination(ui::Knob* knob, const std::optional<float> value)
 {
     if (knob == nullptr)
         return;
@@ -523,7 +537,7 @@ void EditorController::clearLiveDestination()
 {
     // The marker waits for a snapshot newer than the one present when SYNTH shows again.
     liveDestination_.restart();
-    for (auto* knob : liveCutoffKnobs(attachment_->view.synth()))
+    for (auto* knob : liveDestinationKnobs(attachment_->view.synth()))
         if (knob != nullptr)
             knob->setModulationCurrent(std::nullopt);
 }
@@ -532,12 +546,18 @@ void EditorController::showLiveDestination(const EngineFeedback& feedback)
 {
     const auto value = liveDestination_.value(
         feedback.destination, juce::Time::getMillisecondCounterHiRes());
-    const auto knobs = liveCutoffKnobs(attachment_->view.synth());
-    setLiveCutoff(knobs[0], value ? value->filter1Cutoff : std::nullopt);
-    setLiveCutoff(knobs[1], value ? value->filter2Cutoff : std::nullopt);
+    const auto knobs = liveDestinationKnobs(attachment_->view.synth());
+    setLiveDestination(knobs[0], value ? value->filter1Cutoff : std::nullopt);
+    setLiveDestination(knobs[1], value ? value->filter2Cutoff : std::nullopt);
     for (std::size_t source = 0; source < sourceFilterCutoffIds.size(); ++source)
-        setLiveCutoff(knobs[source + 2],
+    {
+        setLiveDestination(knobs[source + 2],
             value ? value->sourceFilterCutoffs[source] : std::nullopt);
+        setLiveDestination(knobs[source + 8],
+            value ? value->sourceLevels[source] : std::nullopt);
+        setLiveDestination(knobs[source + 14],
+            value ? value->sourcePans[source] : std::nullopt);
+    }
 }
 
 void EditorController::reportSessionResult(const PresetSessionResult& result)

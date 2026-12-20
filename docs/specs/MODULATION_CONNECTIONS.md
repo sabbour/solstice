@@ -86,7 +86,7 @@ The destination knob keeps its base tick and the static range from the stored ro
 
 For a per-note destination, the dot follows the most recent voice that still renders, including its release. When that voice ends, the dot follows the next most recent voice that still renders. The dot does not average notes. A shared destination uses the value that the shared processor applies, not the per-note selection rule.
 
-If the preset changes, the engine resets, or current feedback is missing, the dot disappears. The base tick and static range remain. Hosted ROLI Studio Player supplies no live destination values, so its knobs stay static. The [live destination design](../design/phase-470-live-modulation.md) covers Filter 1 Cutoff, Filter 2 Cutoff, and the Source 1 to Source 6 filter cutoffs in the standalone and Solstice VST3 editors.
+If the preset changes, the engine resets, or current feedback is missing, the dot disappears. The base tick and static range remain. Hosted ROLI Studio Player supplies no live destination values, so its knobs stay static. The [live destination design](../design/phase-470-live-modulation.md) covers Filter 1 Cutoff, Filter 2 Cutoff, the Source 1 to Source 6 filter cutoffs, and Source 1 to Source 6 Level and Pan in the standalone and Solstice VST3 editors. Source Level uses the normalized value before gain conversion. Source Pan uses the raw value before stereo gain conversion. The dots do not show envelope amplitude or post-fader volume.
 
 ### Apply the curve and amount
 

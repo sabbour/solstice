@@ -445,6 +445,14 @@ private:
     [[nodiscard]] std::optional<float> presetFilterCutoff (
         std::size_t voice) const noexcept;
 
+    // Audio thread. Returns the normalized source Level and Pan positions last
+    // applied by one voice. No value means that the voice is inactive.
+    // It cannot fail or allocate.
+    [[nodiscard]] std::optional<float> presetLevelPosition (
+        std::size_t voice) const noexcept;
+    [[nodiscard]] std::optional<float> presetPanPosition (
+        std::size_t voice) const noexcept;
+
     // Audio thread. Fills the fixed voice slots from the current note-owned modulation values.
     // Preset sources keep the same note slots even when a sample ends or has no region.
     // The result owns its values. This call cannot allocate or fail.

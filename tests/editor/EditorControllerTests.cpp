@@ -871,7 +871,7 @@ TEST_CASE("The live destination gate shows only a fresh value of the current eng
     CHECK(at(14, 599.0) == 0.4F);
 }
 
-TEST_CASE("The 30 Hz feedback timer moves only the live markers of the cutoff knobs")
+TEST_CASE("The 30 Hz feedback timer moves only the live destination markers")
 {
     const juce::ScopedJuceInitialiser_GUI juce;
     RecordingEngine engine;
@@ -879,9 +879,11 @@ TEST_CASE("The 30 Hz feedback timer moves only the live markers of the cutoff kn
     auto bytes = *controller.session().document()->bytes();
     const auto matrix = bytes.find("</MODMATRIX>");
     REQUIRE(matrix != std::string::npos);
-    const std::array<const char*, 8> destinationIds {
+    const std::array<const char*, 20> destinationIds {
         "Filter 1:0", "Filter 2:0", "Source 1 Filter:0", "Source 2 Filter:0",
-        "Source 3 Filter:0", "Source 4 Filter:0", "Source 5 Filter:0", "Source 6 Filter:0"};
+        "Source 3 Filter:0", "Source 4 Filter:0", "Source 5 Filter:0", "Source 6 Filter:0",
+        "Source 1:0", "Source 2:0", "Source 3:0", "Source 4:0", "Source 5:0", "Source 6:0",
+        "Source 1:3", "Source 2:3", "Source 3:3", "Source 4:3", "Source 5:3", "Source 6:3"};
     std::string routes;
     for (const auto* destination : destinationIds)
         routes += "    <CONNECTION source=\"Envelope 2:0\" dest=\"" + std::string(destination)
@@ -903,14 +905,22 @@ TEST_CASE("The 30 Hz feedback timer moves only the live markers of the cutoff kn
     const std::array<const char*, 6> sourceIds {
         "Source 1 Filter Cutoff", "Source 2 Filter Cutoff", "Source 3 Filter Cutoff",
         "Source 4 Filter Cutoff", "Source 5 Filter Cutoff", "Source 6 Filter Cutoff"};
-    std::array<ui::Knob*, 8> knobs {
+    std::array<ui::Knob*, 20> knobs {
         dynamic_cast<ui::Knob*>(view.synth().filter(0).control("Filter 1 Cutoff")),
         dynamic_cast<ui::Knob*>(view.synth().filter(1).control("Filter 2 Cutoff"))};
     for (std::size_t source = 0; source < sourceIds.size(); ++source)
+    {
         knobs[source + 2] = dynamic_cast<ui::Knob*>(
             view.synth().expanded(static_cast<int>(source)).filter().control(sourceIds[source]));
-    std::array<double, 8> bases {}, values {}, minimums {}, maximums {};
-    std::array<double, 8> modulationMinimums {}, modulationMaximums {};
+        knobs[source + 8] = dynamic_cast<ui::Knob*>(
+            view.synth().source(static_cast<int>(source)).control(
+                "Source " + juce::String(source + 1) + " Level"));
+        knobs[source + 14] = dynamic_cast<ui::Knob*>(
+            view.synth().source(static_cast<int>(source)).control(
+                "Source " + juce::String(source + 1) + " Pan"));
+    }
+    std::array<double, 20> bases {}, values {}, minimums {}, maximums {};
+    std::array<double, 20> modulationMinimums {}, modulationMaximums {};
     for (std::size_t index = 0; index < knobs.size(); ++index)
     {
         REQUIRE(knobs[index] != nullptr);
@@ -943,6 +953,10 @@ TEST_CASE("The 30 Hz feedback timer moves only the live markers of the cutoff kn
         value.filter2Cutoff.reset();
         for (auto& source : value.sourceFilterCutoffs)
             source.reset();
+        for (auto& source : value.sourceLevels)
+            source.reset();
+        for (auto& source : value.sourcePans)
+            source.reset();
     };
 
     auto& destination = engine.feedbackValue.destination;
@@ -951,14 +965,22 @@ TEST_CASE("The 30 Hz feedback timer moves only the live markers of the cutoff kn
     destination.snapshot.value.filter1Cutoff = 0.9F;
     destination.snapshot.value.filter2Cutoff = 0.85F;
     for (std::size_t source = 0; source < sourceIds.size(); ++source)
+    {
         destination.snapshot.value.sourceFilterCutoffs[source] = 0.8F - 0.05F * source;
+        destination.snapshot.value.sourceLevels[source] = 0.7F - 0.03F * source;
+        destination.snapshot.value.sourcePans[source] = 0.65F + 0.02F * source;
+    }
     engine.destinationAdvances = true;
     pumpMessages();
     for (std::size_t index = 0; index < knobs.size(); ++index)
     {
         CAPTURE(index);
         REQUIRE(knobs[index]->modulationCurrent().has_value());
-        const auto current = index == 0 ? 0.9 : index == 1 ? 0.85 : 0.8 - 0.05 * (index - 2);
+        const auto current = index == 0 ? 0.9
+            : index == 1 ? 0.85
+            : index < 8 ? 0.8 - 0.05 * (index - 2)
+            : index < 14 ? 0.7 - 0.03 * (index - 8)
+            : 0.65 + 0.02 * (index - 14);
         CHECK(*knobs[index]->modulationCurrent() == doctest::Approx(current - bases[index]).epsilon(0.0001));
     }
     unchanged();
