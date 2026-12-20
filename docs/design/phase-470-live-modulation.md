@@ -4,7 +4,7 @@ Issue: [#470](https://github.com/sabbour/solstice/issues/470). Spec: [Live desti
 
 ## What this slice delivers
 
-Filter 1 Cutoff shows the native modulation value while a note plays and releases. The same dial keeps its base tick and route range. The slice connects the existing marker to a played value in the standalone and Solstice VST3 editors.
+Filter 1 Cutoff, Filter 2 Cutoff, and each source filter cutoff show the native modulation value while a note plays and releases. Each dial keeps its base tick and route range. The slice connects the existing markers to played values in the standalone and Solstice VST3 editors.
 
 ## Starting point
 
@@ -16,17 +16,17 @@ Filter 1 Cutoff shows the native modulation value while a note plays and release
 
 ## Take the cutoff from the audio path
 
-`PresetProcessor::modulationFrames()` advances note-owned lanes in dependency order and supplies their values to the voice. For Filter 1 Cutoff, `SourceProcessor::renderPresetFrame()` uses `routedValue()` for the general routes. That function applies source polarity, curve, weight, and Keytracking rules. It skips the inputs that use the dedicated path. The dedicated path adds Strike 1, Slide 1, and Envelope 2 from `SourceOutputModulation`. That path advances a separate Envelope 2 state with the source voice gate. The voice mix passes the combined offset to `FilterProcessor::modulateCutoff()`.
+`PresetProcessor::modulationFrames()` advances note-owned lanes in dependency order and supplies their values to the voice. For the shared filter cutoffs and the source filter cutoffs, `SourceProcessor::renderPresetFrame()` uses `routedValue()` for the general routes. That function applies source polarity, curve, weight, and Keytracking rules. It skips the inputs that use the dedicated path. The dedicated Filter 1 path adds Strike 1, Slide 1, and Envelope 2 from `SourceOutputModulation`. That path advances a separate Envelope 2 state with the source voice gate. The voice mix passes each combined offset to `FilterProcessor::modulateCutoff()`.
 
 `modulateCutoff()` bounds the combined offset to `[-1, 1]` and retunes at the existing control threshold. At a retune, `tune()` uses `clamp(baseHz × 750^offset, 20, 15000)` before the filter applies note keytracking. The schema maps raw cutoff `x` to `20 × 750^x` Hz. Thus the dial value is `clamp(baseRaw + tunedCutoffOffset, 0, 1)`. It represents the route-controlled cutoff before keytracking and sample-rate limits. The read uses the offset that the filter last applied, not the requested offset that still waits for a retune.
 
-On the last rendered frame of each native chunk, `PresetProcessor` takes the value from the existing Filter 1 lane for one voice. It uses the greatest nonzero `VoiceMix::serial` among rendered voices. That serial comes from native note allocation and stays with the voice through release. A stolen or finished voice stops supplying a frame. There is no marker when Filter 1 has no cutoff consumer or no active compiled route to `Filter1Cutoff`. A routed zero offset is a valid value.
+On the last rendered frame of each native chunk, `PresetProcessor` takes the applied cutoff values for one voice. It selects the greatest nonzero `VoiceMix::serial` once among rendered voices. That serial comes from native note allocation and stays with the voice through release. A stolen or finished voice stops supplying a frame. A cutoff has no value when its filter has no cutoff consumer or no active compiled route reaches that filter. A routed zero offset is a valid value.
 
 The tap does not evaluate curves again or change filter coefficients. Shared effects use their own `effectValue()` selection and release hold. A later effect marker must use the value that the shared effect receives.
 
 ## Publish one bounded value
 
-The processor owns one staged value that the audio thread can read through `PresetProcessorAdapter`. It replaces the staged value after every nonempty chunk, including a chunk that ends without a rendered voice. For the first destination, the snapshot has one optional value for `Filter 1 Cutoff`, the selected voice serial, an engine stamp, and a sequence. The destination identity is fixed, so the snapshot needs no strings or route array.
+The processor owns one staged value that the audio thread can read through `PresetProcessorAdapter`. It replaces the staged value after every nonempty chunk, including a chunk that ends without a rendered voice. The fixed snapshot has the two shared filter cutoff values, the six source filter cutoff values, the selected voice serial, an engine stamp, and a sequence. The processor reads each source cutoff only on the final rendered frame, only for a routed and enabled source, and only when that source rendered the selected voice on the frame. The supported destination identities are fixed, so the snapshot needs no strings or route array.
 
 `LiveAudio` and `SolsticeAudioProcessor` each own one preallocated exchange. The audio thread publishes the result of the last chunk once per nonempty callback. The message thread copies the latest complete snapshot. The exchange keeps just the latest value and permits no partial read. The callback does not allocate, lock, parse, or call the UI.
 
@@ -38,7 +38,7 @@ Hosted, empty, and missing snapshots clear the dot. If the sequence does not adv
 
 ## Update the existing dial
 
-The desktop and plug-in include the destination snapshot in the existing `EditorEngine::feedback()` result. `EditorController` reads it on the existing 30 Hz timer. On `SYNTH`, it reaches the cutoff knob through `SynthPage::filter(0)` and `FilterCard::control("Filter 1 Cutoff")`. A narrow knob setter updates the existing `modulationCurrent` property. It repaints that dial when its marker changes and does nothing for an equal value.
+The desktop and plug-in include the destination snapshot in the existing `EditorEngine::feedback()` result. `EditorController` reads it once on the existing 30 Hz timer. On `SYNTH`, it reaches the shared cutoff knobs through `SynthPage::filter()` and the source filter knobs through each expanded `SourcePanel`. A narrow knob setter updates the existing `modulationCurrent` property. It repaints each dial when its marker changes and does nothing for an equal value.
 
 The controller subtracts the knob's current normalized base from the reported absolute value. The theme adds the base back and limits the result to the dial endpoints. The dot follows the full dial and does not clamp to the static span. This path keeps the scalar control, static span, accessibility range, and edit state unchanged. A feedback tick does not rebuild a model, run layout, or send an edit action.
 
@@ -54,6 +54,12 @@ Start a higher-offset, higher-pitch note first and a lower-offset, lower-pitch n
 
 In `solstice_tests_editor`, feed fixed snapshots into the 30 Hz update path. Check a changed value, a valid zero offset, and a repeated value. Check that idle, stale sequence, reset, and an older candidate clear the marker without a change to the base or arc. A hosted engine with note gestures and no destination value keeps both static. The update must touch the target knob instead of refreshing the page. Use a generated preset and the existing gallery for the dial proof.
 
+### Slice B: shared and source filter cutoffs
+
+Add Filter 2 Cutoff and Source 1 to Source 6 Filter Cutoff to the same fixed snapshot. The source processor reports the cutoff position after its filter applies the route. The preset processor reads all supported cutoffs from the one selected voice and reports an unsupported or inactive destination as empty.
+
+The synth test routes Envelope 2 and Macro to all eight cutoffs. It checks the applied coordinates through release, sample equality, and no allocation. It also counts source cutoff reads to prove that one 512-frame block performs one read per available routed and enabled source and no read for a disabled or unavailable source. A split-zone case leaves one source marker empty while its peer shows. The two-voice test checks the shared and source filter values against the newest voice through release and no allocation. The editor test sends all eight values through the existing 30 Hz path and checks the base values and static ranges remain unchanged.
+
 ## Not in this slice
 
-Other destination read points, shared effect markers, source playback phase, and route coverage stay with their own slices. The dial uses the existing art and layout.
+Other destination read points, shared effect markers, source playback phase, and route coverage stay with their own slices. The dials use the existing art and layout.

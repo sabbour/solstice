@@ -767,6 +767,15 @@ public:
         return voice.active ? static_cast<float> (voice.envelope * ampEnvelopeLevel (voice)) : 0.0F;
     }
 
+    [[nodiscard]] std::optional<float> presetFilterCutoff (
+        const std::size_t voice) const noexcept
+    {
+        if (!filters || voice >= filters->size())
+            return std::nullopt;
+        const auto& filter = (*filters)[voice];
+        return filter ? filter->cutoffPosition() : std::nullopt;
+    }
+
     std::array<SourceVoiceFrame, mpeVoiceCount> renderPresetFrame (
         const SourceOutputModulation& modulation, bool hasRoutes,
         const std::array<VoiceModulationFrame, mpeVoiceCount>& noteValues,
@@ -992,6 +1001,8 @@ public:
                 ? 1.0F : voice.velocityGain;
             auto& out = output[i];
             out.serial = voice.serial;
+            out.sourceRendered = !usesSampleRegions (config.source)
+                || (voice.sample != nullptr && !voice.sampleEnded);
             out.note = voice.note;
             out.slide = voice.slideValue;
             out.cutoffOffsets[0] = routedValue (
@@ -3274,6 +3285,12 @@ bool SourceProcessor::voiceSnapshot (
 float SourceProcessor::presetAmpEnvelope (const std::size_t voice) const noexcept
 {
     return impl->presetAmpEnvelope (voice);
+}
+
+std::optional<float> SourceProcessor::presetFilterCutoff (
+    const std::size_t voice) const noexcept
+{
+    return impl->presetFilterCutoff (voice);
 }
 
 void SourceProcessor::adoptPresetVoices (

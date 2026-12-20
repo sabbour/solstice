@@ -87,7 +87,8 @@ std::optional<double> routeMarker(const std::array<std::optional<double>, 5>& ex
     return std::clamp(*output, 0.0, 1.0);
 }
 
-std::optional<float> LiveDestinationGate::filter1Cutoff(const LiveDestinationFeedback& feedback, const double nowMs) noexcept
+std::optional<synth::LiveDestinationValue> LiveDestinationGate::value(
+    const LiveDestinationFeedback& feedback, const double nowMs) noexcept
 {
     const auto sequence = feedback.snapshot.sequence;
     if (sequence != sequence_)
@@ -104,6 +105,6 @@ std::optional<float> LiveDestinationGate::filter1Cutoff(const LiveDestinationFee
     if (sequence <= floor_ || nowMs - advancedMs_ > staleMs || !feedback.current
         || feedback.snapshot.stamp != *feedback.current)
         return std::nullopt;
-    return feedback.snapshot.value.filter1Cutoff;
+    return feedback.snapshot.value;
 }
 } // namespace solstice::editor

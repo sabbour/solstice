@@ -275,6 +275,12 @@ public:
     // Audio thread, after a block. Returns the destination value of the last frame of the latest
     // nonempty block, from the newest voice that renders. reset clears it. It cannot fail or allocate.
     [[nodiscard]] LiveDestinationValue liveDestination() const noexcept { return stagedDestination; }
+    // Audio thread. Returns the number of source cutoff values read for live
+    // destination feedback since reset. It cannot fail or allocate.
+    [[nodiscard]] std::size_t liveSourceCutoffReadsForTesting() const noexcept
+    {
+        return liveSourceCutoffReads_;
+    }
 
 private:
     bool sourceActive (std::size_t source) const noexcept;
@@ -347,6 +353,7 @@ private:
 
     std::array<SourceProcessor, 6> sources;
     std::array<bool, 6> configuredSources {};
+    std::array<bool, 6> sourceFilterCutoffEnabled {};
     double rate = 48000.0;
     std::uint64_t presetIdentity = 0;
     std::uint64_t effectsIdentity = 0;
@@ -443,7 +450,9 @@ private:
     bool mpeSlideRelative = true;
     MidiTransformer midiTransformer;
     std::uint64_t performanceFrame = 0;
-    bool filter1CutoffRouted = false;
+    std::array<bool, 2> filterCutoffRouted {};
+    std::array<bool, 6> sourceFilterCutoffRouted {};
+    std::size_t liveSourceCutoffReads_ { 0 };
     LiveDestinationValue stagedDestination;
 };
 } // namespace solstice::synth

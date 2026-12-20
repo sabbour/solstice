@@ -833,10 +833,11 @@ TEST_CASE("The live destination gate shows only a fresh value of the current eng
     feedback.current = LiveDestinationStamp { 3, 0 };
     feedback.snapshot.stamp = { 3, 0 };
     feedback.snapshot.value.filter1Cutoff = 0.6F;
-    const auto at = [&](std::uint64_t sequence, double ms)
+    const auto at = [&](std::uint64_t sequence, double ms) -> std::optional<float>
     {
         feedback.snapshot.sequence = sequence;
-        return gate.filter1Cutoff(feedback, ms);
+        const auto value = gate.value(feedback, ms);
+        return value ? value->filter1Cutoff : std::nullopt;
     };
 
     // The snapshot present when the gate starts is old, so only a newer one shows.
@@ -870,7 +871,7 @@ TEST_CASE("The live destination gate shows only a fresh value of the current eng
     CHECK(at(14, 599.0) == 0.4F);
 }
 
-TEST_CASE("The 30 Hz feedback timer moves only the live marker of the Filter 1 Cutoff knob")
+TEST_CASE("The 30 Hz feedback timer moves only the live markers of the cutoff knobs")
 {
     const juce::ScopedJuceInitialiser_GUI juce;
     RecordingEngine engine;
@@ -878,13 +879,19 @@ TEST_CASE("The 30 Hz feedback timer moves only the live marker of the Filter 1 C
     auto bytes = *controller.session().document()->bytes();
     const auto matrix = bytes.find("</MODMATRIX>");
     REQUIRE(matrix != std::string::npos);
-    bytes.insert(matrix,
-        "    <CONNECTION source=\"Envelope 2:0\" dest=\"Filter 1:0\" weight=\"0.5\">\r\n"
-        "      <CURVE_STATE>\r\n"
-        "        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\r\n"
-        "        <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>\r\n"
-        "      </CURVE_STATE>\r\n"
-        "    </CONNECTION>\r\n");
+    const std::array<const char*, 8> destinationIds {
+        "Filter 1:0", "Filter 2:0", "Source 1 Filter:0", "Source 2 Filter:0",
+        "Source 3 Filter:0", "Source 4 Filter:0", "Source 5 Filter:0", "Source 6 Filter:0"};
+    std::string routes;
+    for (const auto* destination : destinationIds)
+        routes += "    <CONNECTION source=\"Envelope 2:0\" dest=\"" + std::string(destination)
+            + "\" weight=\"0.5\">\r\n"
+              "      <CURVE_STATE>\r\n"
+              "        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\r\n"
+              "        <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>\r\n"
+              "      </CURVE_STATE>\r\n"
+              "    </CONNECTION>\r\n";
+    bytes.insert(matrix, routes);
     const auto path = writePreset("cutoff-route.equatorpreset", bytes);
     REQUIRE(controller.session().open(path).ok);
     controller.documentReplaced();
@@ -893,73 +900,120 @@ TEST_CASE("The 30 Hz feedback timer moves only the live marker of the Filter 1 C
     editor::EditorView view;
     controller.attach(view);
     controller.showPage(ui::EditorTab::Synth);
-    auto* knob = dynamic_cast<ui::Knob*>(view.synth().filter(0).control("Filter 1 Cutoff"));
-    REQUIRE(knob != nullptr);
-    REQUIRE(knob->model().modulation.has_value());
-    const auto model = knob->model();
-    const auto base = (model.value - model.minimum) / (model.maximum - model.minimum);
+    const std::array<const char*, 6> sourceIds {
+        "Source 1 Filter Cutoff", "Source 2 Filter Cutoff", "Source 3 Filter Cutoff",
+        "Source 4 Filter Cutoff", "Source 5 Filter Cutoff", "Source 6 Filter Cutoff"};
+    std::array<ui::Knob*, 8> knobs {
+        dynamic_cast<ui::Knob*>(view.synth().filter(0).control("Filter 1 Cutoff")),
+        dynamic_cast<ui::Knob*>(view.synth().filter(1).control("Filter 2 Cutoff"))};
+    for (std::size_t source = 0; source < sourceIds.size(); ++source)
+        knobs[source + 2] = dynamic_cast<ui::Knob*>(
+            view.synth().expanded(static_cast<int>(source)).filter().control(sourceIds[source]));
+    std::array<double, 8> bases {}, values {}, minimums {}, maximums {};
+    std::array<double, 8> modulationMinimums {}, modulationMaximums {};
+    for (std::size_t index = 0; index < knobs.size(); ++index)
+    {
+        REQUIRE(knobs[index] != nullptr);
+        const auto& model = knobs[index]->model();
+        REQUIRE(model.modulation.has_value());
+        values[index] = model.value;
+        minimums[index] = model.minimum;
+        maximums[index] = model.maximum;
+        modulationMinimums[index] = model.modulation->minimum;
+        modulationMaximums[index] = model.modulation->maximum;
+        bases[index] = (model.value - model.minimum) / (model.maximum - model.minimum);
+    }
     const auto unchanged = [&]
     {
-        CHECK(knob->model().value == model.value);
-        CHECK(knob->model().modulation == model.modulation);
+        for (std::size_t index = 0; index < knobs.size(); ++index)
+        {
+            const auto& model = knobs[index]->model();
+            CHECK(model.value == values[index]);
+            CHECK(model.minimum == minimums[index]);
+            CHECK(model.maximum == maximums[index]);
+            CHECK(model.modulation.has_value());
+            CHECK(model.modulation->minimum == modulationMinimums[index]);
+            CHECK(model.modulation->maximum == modulationMaximums[index]);
+        }
         CHECK(engine.commits.empty());
+    };
+    const auto clearValues = [](solstice::synth::LiveDestinationValue& value)
+    {
+        value.filter1Cutoff.reset();
+        value.filter2Cutoff.reset();
+        for (auto& source : value.sourceFilterCutoffs)
+            source.reset();
     };
 
     auto& destination = engine.feedbackValue.destination;
     destination.current = solstice::synth::LiveDestinationStamp { 4, 0 };
     destination.snapshot.stamp = { 4, 0 };
     destination.snapshot.value.filter1Cutoff = 0.9F;
+    destination.snapshot.value.filter2Cutoff = 0.85F;
+    for (std::size_t source = 0; source < sourceIds.size(); ++source)
+        destination.snapshot.value.sourceFilterCutoffs[source] = 0.8F - 0.05F * source;
     engine.destinationAdvances = true;
     pumpMessages();
-    REQUIRE(knob->modulationCurrent().has_value());
-    CHECK(*knob->modulationCurrent() == doctest::Approx(0.9 - base).epsilon(0.0001));
+    for (std::size_t index = 0; index < knobs.size(); ++index)
+    {
+        CAPTURE(index);
+        REQUIRE(knobs[index]->modulationCurrent().has_value());
+        const auto current = index == 0 ? 0.9 : index == 1 ? 0.85 : 0.8 - 0.05 * (index - 2);
+        CHECK(*knobs[index]->modulationCurrent() == doctest::Approx(current - bases[index]).epsilon(0.0001));
+    }
     unchanged();
 
     // A value on the base gives a zero offset, and the marker stays.
-    destination.snapshot.value.filter1Cutoff = static_cast<float>(base);
+    destination.snapshot.value.filter1Cutoff = static_cast<float>(bases[0]);
     pumpMessages();
-    REQUIRE(knob->modulationCurrent().has_value());
-    CHECK(*knob->modulationCurrent() == doctest::Approx(0.0).epsilon(0.0001));
+    REQUIRE(knobs[0]->modulationCurrent().has_value());
+    CHECK(*knobs[0]->modulationCurrent() == doctest::Approx(0.0).epsilon(0.0001));
     pumpMessages();
-    REQUIRE(knob->modulationCurrent().has_value());
+    REQUIRE(knobs[0]->modulationCurrent().has_value());
     unchanged();
 
     // No playing voice, an older candidate, and a reset each clear the marker. The span stays.
-    destination.snapshot.value.filter1Cutoff.reset();
+    clearValues(destination.snapshot.value);
     pumpMessages();
-    CHECK_FALSE(knob->modulationCurrent().has_value());
+    for (auto* knob : knobs)
+        CHECK_FALSE(knob->modulationCurrent().has_value());
     destination.snapshot.value.filter1Cutoff = 0.9F;
     destination.snapshot.stamp = { 3, 0 };
     pumpMessages();
-    CHECK_FALSE(knob->modulationCurrent().has_value());
+    for (auto* knob : knobs)
+        CHECK_FALSE(knob->modulationCurrent().has_value());
     destination.snapshot.stamp = { 4, 0 };
     destination.current = solstice::synth::LiveDestinationStamp { 4, 1 };
     pumpMessages();
-    CHECK_FALSE(knob->modulationCurrent().has_value());
+    for (auto* knob : knobs)
+        CHECK_FALSE(knob->modulationCurrent().has_value());
     destination.current = solstice::synth::LiveDestinationStamp { 4, 0 };
     pumpMessages();
-    CHECK(knob->modulationCurrent().has_value());
+    CHECK(knobs[0]->modulationCurrent().has_value());
 
     // A sequence that stops clears the marker.
     engine.destinationAdvances = false;
     pumpMessages();
     pumpMessages();
-    CHECK_FALSE(knob->modulationCurrent().has_value());
+    for (auto* knob : knobs)
+        CHECK_FALSE(knob->modulationCurrent().has_value());
     engine.destinationAdvances = true;
     pumpMessages();
-    CHECK(knob->modulationCurrent().has_value());
+    CHECK(knobs[0]->modulationCurrent().has_value());
 
     // Another page clears it. On return it waits for a new snapshot.
     controller.showPage(ui::EditorTab::Routing);
     pumpMessages();
-    CHECK_FALSE(knob->modulationCurrent().has_value());
+    for (auto* knob : knobs)
+        CHECK_FALSE(knob->modulationCurrent().has_value());
     engine.destinationAdvances = false;
     controller.showPage(ui::EditorTab::Synth);
     pumpMessages();
-    CHECK_FALSE(knob->modulationCurrent().has_value());
+    for (auto* knob : knobs)
+        CHECK_FALSE(knob->modulationCurrent().has_value());
     engine.destinationAdvances = true;
     pumpMessages();
-    CHECK(knob->modulationCurrent().has_value());
+    CHECK(knobs[0]->modulationCurrent().has_value());
 
     // Hidden navigation and INSTALL clear the marker. SYNTH then waits for a newer snapshot.
     for (const auto install : { false, true })
@@ -967,13 +1021,14 @@ TEST_CASE("The 30 Hz feedback timer moves only the live marker of the Filter 1 C
         CAPTURE(install);
         engine.destinationAdvances = true;
         pumpMessages();
-        REQUIRE(knob->modulationCurrent().has_value());
+        REQUIRE(knobs[0]->modulationCurrent().has_value());
         if (install)
             view.shell().setSelectedTab(ui::EditorTab::Install);
         else
             view.shell().setNavigationVisible(false);
         pumpMessages();
-        CHECK_FALSE(knob->modulationCurrent().has_value());
+        for (auto* knob : knobs)
+            CHECK_FALSE(knob->modulationCurrent().has_value());
         engine.destinationAdvances = false;
         if (install)
             view.shell().setSelectedTab(ui::EditorTab::Synth);
@@ -981,10 +1036,11 @@ TEST_CASE("The 30 Hz feedback timer moves only the live marker of the Filter 1 C
             view.shell().setNavigationVisible(true);
         engine.feedbackValue.destination.snapshot.sequence += 1;
         pumpMessages();
-        CHECK_FALSE(knob->modulationCurrent().has_value());
+        for (auto* knob : knobs)
+            CHECK_FALSE(knob->modulationCurrent().has_value());
         engine.destinationAdvances = true;
         pumpMessages();
-        CHECK(knob->modulationCurrent().has_value());
+        CHECK(knobs[0]->modulationCurrent().has_value());
     }
 
     // A hosted engine plays notes but gives no destination value, so the knob stays static.
@@ -994,9 +1050,10 @@ TEST_CASE("The 30 Hz feedback timer moves only the live marker of the Filter 1 C
     note.active = true;
     engine.feedbackValue.noteCount = 1;
     destination.current.reset();
-    destination.snapshot.value.filter1Cutoff.reset();
+    clearValues(destination.snapshot.value);
     pumpMessages();
-    CHECK_FALSE(knob->modulationCurrent().has_value());
+    for (auto* knob : knobs)
+        CHECK_FALSE(knob->modulationCurrent().has_value());
     unchanged();
     controller.detach();
     std::filesystem::remove(path);
