@@ -217,6 +217,11 @@ public:
      */
     void setDocumentCommitHookForTesting (
         std::function<void (std::uint64_t)> hook);
+    /**
+     * Test thread. Runs once after local MIDI collection and before a block reset.
+     * The callback must not throw. Production processors never set it.
+     */
+    void setAfterLocalCollectionHookForTesting (std::function<void()> hook);
     /** Test control. Returns true after the worker publishes a ready candidate. */
     [[nodiscard]] bool candidateReadyForTesting() const noexcept;
     /** Test control. Returns DAW events after layout expansion in the last block. */
