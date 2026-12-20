@@ -95,7 +95,7 @@ The DAW state stores each performance value. A parameter change and preset load 
 
 The [performance layers](PERFORMANCE.md#rules) add Smart Chords, all three Arpeggiator layers and four Audio Effects pad settings to project state. Older projects open with all three modules off. A restore starts with no held keys, pending steps or pad contacts.
 
-State version 3 stores the complete native performance settings. Versions 1 and 2 restore their defaults. State version 4 adds the `Quarter tones` switch after the performance settings, and versions 1 to 3 restore it off. A project keeps each pad Hold switch and its coordinates, but not a transient contact.
+State version 3 stores the complete native performance settings. Versions 1 and 2 restore their defaults. State version 4 adds the `Quarter tones` switch after the performance settings, and versions 1 to 3 restore it off. State version 6 adds [`Arp start`](PERFORMANCE.md#start-the-pattern-on-the-daw-grid) to the end of the performance settings, and versions 1 to 5 restore `Key press`. A project keeps each pad Hold switch and its coordinates, but not a transient contact.
 
 The versioned plug-in state stores the exact requested and accepted preset bytes, the six performance values, the MPE layout, and the tuning mode, Maqam profile, and tonic. It also stores the open document, the editor scale, and the state format version. The open document is the file path of the preset, its source, and the SHA-256 of its last saved bytes. The requested bytes are the preset that the editor shows, with its unsaved edits. The state does not store decoded assets, voice state, undo history, or the accepted processor.
 
