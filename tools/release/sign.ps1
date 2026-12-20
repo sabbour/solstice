@@ -9,7 +9,9 @@ param(
 
     [string] $AzureCertificateProfileName = 'followcursor-cert',
 
-    [string] $DlibPath = ''
+    [string] $DlibPath = '',
+
+    [switch] $VerifyOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -122,6 +124,33 @@ $resolvedTargets = foreach ($item in $Path) {
     (Resolve-Path -LiteralPath $item).Path
 }
 
+function Assert-Signature {
+    param(
+        [Parameter(Mandatory)]
+        [string] $SignTool,
+
+        [Parameter(Mandatory)]
+        [string] $Target
+    )
+
+    $output = @(& $SignTool verify /pa /v /tw $Target 2>&1)
+    $exitCode = $LASTEXITCODE
+    $text = $output -join "`n"
+    if ($exitCode -ne 0 `
+            -or $text -notmatch 'Successfully verified:' `
+            -or $text -notmatch 'Number of warnings:\s*0') {
+        throw "SignTool verification failed for $Target."
+    }
+}
+
+if ($VerifyOnly) {
+    $signTool = Find-WindowsSdkSignTool
+    foreach ($target in $resolvedTargets) {
+        Assert-Signature -SignTool $signTool -Target $target
+    }
+    return
+}
+
 if (-not (Get-Command az -ErrorAction SilentlyContinue)) {
     throw "Azure CLI was not found. Install it and run 'az login'."
 }
@@ -152,10 +181,7 @@ try {
         if ($LASTEXITCODE -ne 0) {
             throw "Azure Trusted Signing failed for $target."
         }
-        & $signTool verify /pa /v $target
-        if ($LASTEXITCODE -ne 0) {
-            throw "SignTool verification failed for $target."
-        }
+        Assert-Signature -SignTool $signTool -Target $target
     }
 } finally {
     Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue

@@ -17,11 +17,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish-dev:
+  build-dev:
     if: github.ref == 'refs/heads/main'
     runs-on: windows-2022
-    permissions:
-      contents: write
     steps:
       - name: Check out source
         uses: actions/checkout@v5
@@ -55,8 +53,18 @@ jobs:
           SOLSTICE_BUILD_CHANNEL: Dev
         run: ./tools/dev.ps1 all -Preset x64-release
 
-      - name: Package and publish dev
+      - name: Package dev
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: ./tools/release/publish-dev.ps1 -SkipBuild
+        run: |
+          ./tools/release/test-package.ps1 `
+            -BuildDirectory build/x64-release `
+            -ReleaseTag dev `
+            -DevBuild `
+            -OutputDirectory release
+
+      - name: Upload staged dev artifacts
+        uses: actions/upload-artifact@v5
+        with:
+          name: solstice-dev
+          path: release
+          if-no-files-found: error

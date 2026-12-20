@@ -302,8 +302,11 @@ DevRead readDev(UpdateApi& api)
     const auto assetId = integer(installer["assetId"]);
     const auto size = integer(installer["size"]);
     const auto digest = text(installer["digest"]);
-    if (schema != 1 || !version || !parseVersion(*version, true) || !commit || !isCommit(*commit) || name != devInstaller
+    if (schema != 1 || !version || !parseVersion(*version, true) || !commit || !isCommit(*commit)
         || !assetId || !size || !digest || text(release["target_commitish"]) != *commit)
+        return { std::nullopt, false, incomplete };
+    const auto commitInstaller = "Solstice-dev-windows-x64-setup-" + *commit + ".exe";
+    if (name != devInstaller && name != commitInstaller)
         return { std::nullopt, false, incomplete };
 
     // The tag must point at the commit of the record, so a moved tag with the old assets gives no offer.
@@ -314,7 +317,7 @@ DevRead readDev(UpdateApi& api)
     if (text(object["type"]) != std::string("commit") || text(object["sha"]) != *commit)
         return { std::nullopt, false, incomplete };
 
-    auto offer = installerAsset(release, devInstaller);
+    auto offer = installerAsset(release, *name);
     if (!offer || offer->assetId != *assetId || offer->size != *size || offer->digest != *digest)
         return { std::nullopt, false, incomplete };
     offer->channel = UpdateChannel::Dev;

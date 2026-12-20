@@ -10,9 +10,9 @@ Standalone Solstice checks for updates and offers a direct path to the release p
 
 `CMakeLists.txt` reads the Changesets version and generates `SolsticeVersion.h`. `cmake/WriteCommit.cmake` already writes `buildCommitFull` as well as the short About commit. [Versioning](../VERSIONING.md) owns the version and release names.
 
-The Stable workflow calls `test-package.ps1`. The Dev workflow calls `publish-dev.ps1 -SkipBuild`. Neither path passes `-Sign` to `package.ps1`. That opt-in switch calls Azure Trusted Signing through `sign.ps1` before the SHA-256 checksum.
+The release workflows build, test, and stage unsigned artifacts for inspection. Local publisher scripts pass `-Sign` to `package.ps1`. The sign step calls Azure Trusted Signing through authenticated Azure CLI and verifies every native binary before it writes the checksums.
 
-The published Dev installer, asset `906588174`, matched its GitHub API SHA-256 digest. Windows Authenticode reported `NotSigned`. No Stable installer was published during this check. The Stable workflow has no signing step.
+The published Dev installer, asset `906588174`, matched its GitHub API SHA-256 digest. Windows Authenticode reported `NotSigned`. No Stable installer existed at that time. Neither release workflow had a signing step.
 
 ## Pin the channel and compare builds
 
@@ -24,7 +24,7 @@ Dev reads `/releases/tags/dev` and requires a published prerelease. It first ski
 
 ## Bind the rolling release to one installer
 
-`publish-dev.ps1` currently moves the tag, edits the release notes, then replaces assets in place. During publication, new notes and old assets can coexist. Instead, the publisher writes a final record in the release body after upload. The record contains the packaged version, full commit, installer asset ID, and SHA-256 digest. The publisher compares that digest with the local installer hash. The first Dev publication stays a draft until the record is ready.
+`publish-dev.ps1` uploads a commit-qualified installer and checksum beside the current assets. It does not use `--clobber` for staged assets. A retry reuses staged assets that match the local size and SHA-256 digest. The publisher renames the old assets to permanent backups, restores the canonical names, updates the tag, and writes one final record that names the canonical installer. The updater accepts the legacy fixed installer name and the commit-qualified name for the record commit. The first Dev publication stays a draft until the record is ready. A Stable release also starts as a draft. Signing and signature verification finish before the publisher creates either draft.
 
 The client requires the record, the resolved Dev tag commit, and the uploaded asset to agree. A legacy release, missing asset, duplicate exact name, missing digest, or mismatched record gives no offer. A new tag with old assets, or new assets with an old record, cannot produce a candidate. The client reads the Dev tag and asset tuple again before it offers a result.
 
@@ -34,7 +34,7 @@ On **View Release**, the app runs a fresh check and compares the tag, release ID
 
 The client uses anonymous HTTPS to `api.github.com` for `sabbour/solstice`. It uses Windows certificate and hostname validation. Requests use no GitHub credentials, follow no redirects, and share a 15-second deadline per check. Metadata reads stop at 8 MiB per response. Timeouts, rate limits, invalid JSON, and unexpected redirects yield a check error. Requests revalidate metadata and do not use a persisted offer.
 
-The exact installer name is `Solstice-<version>-windows-x64-setup.exe` on Stable and `Solstice-dev-windows-x64-setup.exe` on Dev. The app accepts one uploaded match with a positive size and a valid `sha256:` API digest. It does not substitute a ZIP, a source archive, or a URL from the release body. The packager also emits `<installer>.sha256`. The first slice uses the API digest and has no checksum fallback.
+The exact installer name is `Solstice-<version>-windows-x64-setup.exe` on Stable. Dev accepts the legacy `Solstice-dev-windows-x64-setup.exe` name and `Solstice-dev-windows-x64-setup-<commit>.exe`. The app accepts one uploaded match named by the Dev record with a positive size and a valid `sha256:` API digest. It does not substitute a ZIP, a source archive, or a URL from the release body. The packager also emits `<installer>.sha256`. The first slice uses the API digest and has no checksum fallback.
 
 The handoff constructs a URL on `https://github.com/sabbour/solstice/releases/tag/` from the accepted tag. It never passes an asset URL or executable to the shell. The browser handles its own network requests. The rolling page can change after handoff. The user compares `Get-FileHash -Algorithm SHA256` for the downloaded installer with the digest shown in Solstice. If the digest differs, the user must not run that download.
 

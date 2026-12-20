@@ -77,16 +77,23 @@ git tag -a v<major>.<minor>.<patch> -m "Solstice <major>.<minor>.<patch>"
 git push origin v<major>.<minor>.<patch>
 ```
 
-The release workflow stops when the tag, package version, changelog, or ZIP contents do not match.
-The workflow publishes the artifacts after all release checks pass.
+The release workflow stops when the tag, package version, changelog, or ZIP contents do not match. The workflow stages the artifacts for a local publisher.
+
+Authenticate Azure CLI and GitHub CLI on the release computer. Publish the signed release from the tagged checkout:
+
+```powershell
+./tools/release/publish-release.ps1 -ReleaseTag v<major>.<minor>.<patch>
+```
+
+The local publisher signs the app, helpers, VST3 binary, and installer. It verifies the signatures and creates checksums from the signed files before it creates a draft release.
 
 ## Rolling dev prerelease
 
 The GitHub `dev` prerelease tracks the latest commit on `main`. The dev workflow builds `x64-release` and runs its tests before publication. It runs on code and workflow changes on `main` and supports manual runs from `main`. It skips Markdown and `docs/` changes.
 
-The release contains `Solstice-dev-windows-x64-setup.exe`, `Solstice-dev-windows-x64.zip`, their `.sha256` files, and `Solstice-dev-source.zip`. The installer stays outside the ZIP. The release notes name the packaged commit. The package and app keep their version from `package.json`. Dev builds use commit-based notes instead of a changelog section.
+The release contains `Solstice-dev-windows-x64-setup.exe`, `Solstice-dev-windows-x64.zip`, their `.sha256` files, and `Solstice-dev-source.zip`. Earlier installer assets remain under commit-qualified and backup names. The installer stays outside the ZIP. The release notes name the packaged commit. The package and app keep their version from `package.json`. Dev builds use commit-based notes instead of a changelog section.
 
-To build and publish the same artifacts locally, install Inno Setup 6 and authenticate with `gh auth login`. Run from the latest `main` checkout:
+To build and publish the same artifacts locally, install Inno Setup 6. Authenticate Azure CLI and GitHub CLI. Run from the latest `main` checkout:
 
 ```powershell
 ./tools/release/publish-dev.ps1
@@ -96,7 +103,9 @@ Use `-SkipBuild` to reuse an existing `x64-release` build. The script moves the 
 
 Release builds stamp the standalone executable with `Stable`, `Dev`, or `Local`, its full version, and its full commit. Packaging checks the executable in the staged package, including when publication uses `-SkipBuild`.
 
-The first Dev release stays a draft while the publisher uploads the assets. Later releases stay visible during replacement. After upload, the publisher reads the exact installer asset and verifies its commit, numeric asset ID, byte size, and SHA-256 digest. The final release record stores those values. The publisher then publishes the release or replaces the existing record.
+The publisher signs and verifies the app, helpers, VST3 binary, and installer before it reads the remote release. The checksums use the final signed ZIP and installer bytes.
+
+The first Dev release stays a draft while the publisher uploads the assets. Later releases keep the current installer and upload a new commit-qualified installer and checksum beside it. A retry reuses exact matching staged assets. After verification, the publisher moves the old installer and checksum to permanent backup names, restores the canonical names, updates the tag, and writes the final release record once. The old asset IDs and bytes remain available.
 
 ## Prerelease versions
 

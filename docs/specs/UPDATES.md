@@ -26,6 +26,10 @@ Solstice does not download or run the installer. Save your work and close Solsti
 
 The Solstice VST3 does not check for updates. Leave the optional VST3 task off to update only the standalone app. If you choose to update the VST3, close the DAW before you run the installer.
 
+Release publication signs the app, both helpers, the VST3 binary, and the installer. The publisher verifies each signature before upload. It calculates the release checksums from the final signed files.
+
+Dev uploads a commit-qualified installer and checksum beside the current assets. A retry reuses matching staged bytes. The publisher then keeps the old installer and checksum under backup names, restores the canonical names, and writes one final release record.
+
 ## Acceptance
 
 1. Stable offers `0.3.10` over `0.3.9`, but ignores equal or older versions and Dev releases.
