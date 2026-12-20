@@ -1568,6 +1568,63 @@ class ParityRunTests(unittest.TestCase):
                 "source-matrix/wavetable/Wavetable Symmetry/1 repeat 1",
                 error_output.getvalue())
 
+    def test_interrupted_source_run_keeps_only_diagnostic_progress(self):
+        with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:
+            root = Path(root_name)
+            executable = root / "runner.exe"
+            executable.write_bytes(b"runner")
+
+            def run(*_arguments, **_keywords):
+                folder = root / "run"
+                completed = folder / "completed" / "cases"
+                completed.mkdir(parents=True)
+                checkpoint = {
+                    "schema": "solstice.differential-diagnostic-case",
+                    "schemaVersion": 1,
+                    "diagnostic": True,
+                    "canonical": False,
+                    "position": 0,
+                    "caseId": "source-matrix/wavetable/baseline",
+                    "result": {"state": "rendered-unjudged"},
+                    "runs": [],
+                }
+                (completed / "0001.json").write_text(
+                    json.dumps(checkpoint), encoding="utf-8")
+                (folder / "reference-timeout.json").write_text(json.dumps({
+                    "status": "blocked",
+                    "stage": "reference-render",
+                    "caseId": "source-matrix/wavetable/Wavetable Position/0",
+                    "run": 1,
+                    "timeoutMilliseconds": 120000,
+                    "message": "timeout",
+                }), encoding="utf-8")
+                return parity_run.REFERENCE_RENDER_TIMEOUT_EXIT_CODE
+
+            with (
+                contextlib.redirect_stderr(io.StringIO()),
+                mock.patch.object(parity_run, "DEFAULT_EXE", executable),
+                mock.patch.object(parity_run, "run_id", return_value="run"),
+                mock.patch.object(parity_run, "build_runner"),
+                mock.patch.object(
+                    parity_run, "run_bounded_reference_process",
+                    side_effect=run) as worker,
+                mock.patch.object(parity_run, "bind_campaign") as bind,
+                mock.patch.object(
+                    parity_run.parity_report, "web_audio_encoder",
+                    return_value=fake_mp3),
+            ):
+                self.assertEqual(
+                    parity_run.main([
+                        "--root", str(root), "--filter", "source-matrix"]),
+                    1)
+            folder = root / "run"
+            worker.assert_called_once()
+            bind.assert_not_called()
+            self.assertTrue((folder / "completed" / "cases" /
+                             "0001.json").is_file())
+            self.assertFalse((folder / "campaign.json").exists())
+            self.assertFalse((folder / "index.json").exists())
+
     def test_reference_process_watchdog_handles_exit_and_message_hang(self):
         with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:
             run_dir = Path(root_name)
@@ -1639,6 +1696,9 @@ class ParityRunTests(unittest.TestCase):
 
             (run_dir / "reference-stage.json").write_text(
                 "{", encoding="utf-8")
+            with self.assertRaises(json.JSONDecodeError):
+                parity_run.reference_stage_marker(run_dir)
+            (run_dir / "reference-stage.json").write_text("", encoding="utf-8")
             with self.assertRaises(json.JSONDecodeError):
                 parity_run.reference_stage_marker(run_dir)
 

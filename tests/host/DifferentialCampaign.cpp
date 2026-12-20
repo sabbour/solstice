@@ -1058,7 +1058,8 @@ void judgeBatch (BatchResult& batch)
 } // namespace
 
 BatchResult executeBatch (const std::vector<DifferentialCase>& manifest,
-                          const CaseExecutor& executor)
+                          const CaseExecutor& executor,
+                          const BatchObserver& observer)
 {
     BatchResult batch;
     batch.cases.reserve (manifest.size());
@@ -1067,6 +1068,8 @@ BatchResult executeBatch (const std::vector<DifferentialCase>& manifest,
         manifest.begin(), manifest.end(),
         [] (const auto& item) { return item.id == "global-master-level"; });
     batch.anchors.push_back ({0, runCase (anchorCase(), executor)});
+    if (observer)
+        observer (batch);
     if (master != manifest.end())
         masterResult = runCase (*master, executor);
     for (const auto& definition : manifest)
@@ -1076,10 +1079,18 @@ BatchResult executeBatch (const std::vector<DifferentialCase>& manifest,
             masterResult && definition.id == "global-master-level"
                 ? std::move (*masterResult)
                 : runCase (definition, executor)});
+        if (observer)
+            observer (batch);
         if (batch.cases.size() % anchorInterval == 0 && batch.cases.size() < manifest.size())
+        {
             batch.anchors.push_back ({batch.cases.size(), runCase (anchorCase(), executor)});
+            if (observer)
+                observer (batch);
+        }
     }
     batch.anchors.push_back ({batch.cases.size(), runCase (anchorCase(), executor)});
+    if (observer)
+        observer (batch);
     judgeBatch (batch);
     return batch;
 }

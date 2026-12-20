@@ -185,6 +185,28 @@ TEST_CASE("differential batch records every execution status")
         CHECK(counts->hasProperty (name));
 }
 
+TEST_CASE("differential batch publishes completed cases and anchors")
+{
+    using namespace differential;
+    std::vector<DifferentialCase> manifest {
+        {"first", CaseFamily::Sources, CaseSource::PinkNoise},
+        {"second", CaseFamily::Sources, CaseSource::PinkNoise},
+        {"third", CaseFamily::Sources, CaseSource::PinkNoise}
+    };
+    std::vector<std::size_t> caseCounts, anchorCounts;
+    const auto batch = executeBatch (
+        manifest,
+        [] (const auto&) { return completeEvidence (CaseStatus::SilencePass); },
+        [&] (const BatchResult& completed)
+        {
+            caseCounts.push_back (completed.cases.size());
+            anchorCounts.push_back (completed.anchors.size());
+        });
+    CHECK(caseCounts == std::vector<std::size_t> {0, 1, 2, 3, 3});
+    CHECK(anchorCounts == std::vector<std::size_t> {1, 1, 1, 1, 2});
+    CHECK(batch.cases.size() == manifest.size());
+}
+
 TEST_CASE("differential batch renders Studio Player after the first Equator2 anchor")
 {
     using namespace differential;

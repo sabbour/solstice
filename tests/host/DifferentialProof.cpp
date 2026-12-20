@@ -38,6 +38,7 @@
 #include <numeric>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -1450,6 +1451,80 @@ juce::var listeningIndex (const juce::var& campaign, const ExportedCases& export
         }
     index->setProperty ("cases", entries);
     return juce::var (index.release());
+}
+
+void publishSourceProgress (
+    const std::filesystem::path& runDirectory, const std::string& runId,
+    const differential::BatchResult& completed, const ExportedCases& exported,
+    std::size_t& publishedCases, std::size_t& publishedAnchors)
+{
+    const auto root = runDirectory / "completed";
+    std::filesystem::create_directories (root / "cases");
+    std::filesystem::create_directories (root / "anchors");
+    while (publishedCases < completed.cases.size())
+    {
+        const auto position = publishedCases++;
+        const auto& item = completed.cases[position];
+        auto result = std::make_unique<juce::DynamicObject>();
+        result->setProperty (
+            "state", item.result.measurement ? "rendered-unjudged" : "blocked");
+        result->setProperty ("firstFailureStage",
+            juce::String (item.result.firstFailureStage));
+        result->setProperty (
+            "firstFailure", juce::String (item.result.firstFailure));
+        result->setProperty ("evidence", item.result.evidence);
+        auto checkpoint = std::make_unique<juce::DynamicObject>();
+        checkpoint->setProperty (
+            "schema", "solstice.differential-diagnostic-case");
+        checkpoint->setProperty ("schemaVersion", 1);
+        checkpoint->setProperty ("diagnostic", true);
+        checkpoint->setProperty ("canonical", false);
+        checkpoint->setProperty (
+            "sourceRevision", juce::String (solstice::buildCommitFull));
+        checkpoint->setProperty ("position", static_cast<int> (position));
+        checkpoint->setProperty ("runId", juce::String (runId));
+        checkpoint->setProperty ("caseId", juce::String (item.definition.id));
+        checkpoint->setProperty ("result", juce::var (result.release()));
+        checkpoint->setProperty ("runs", exportedRuns (exported, item.definition.id));
+        std::ostringstream name;
+        name << std::setw (4) << std::setfill ('0') << position + 1 << ".json";
+        const auto path = root / "cases" / name.str();
+        writeReferenceRunFile (path, juce::var (checkpoint.release()));
+        REQUIRE(std::filesystem::is_regular_file (path));
+    }
+    while (publishedAnchors < completed.anchors.size())
+    {
+        const auto number = publishedAnchors++;
+        const auto& item = completed.anchors[number];
+        const auto exportId = "anchor-wavetable-default-" + std::to_string (number + 1);
+        auto result = std::make_unique<juce::DynamicObject>();
+        result->setProperty (
+            "state", item.result.measurement ? "rendered-unjudged" : "blocked");
+        result->setProperty ("firstFailureStage",
+            juce::String (item.result.firstFailureStage));
+        result->setProperty (
+            "firstFailure", juce::String (item.result.firstFailure));
+        result->setProperty ("evidence", item.result.evidence);
+        auto checkpoint = std::make_unique<juce::DynamicObject>();
+        checkpoint->setProperty (
+            "schema", "solstice.differential-diagnostic-anchor");
+        checkpoint->setProperty ("schemaVersion", 1);
+        checkpoint->setProperty ("diagnostic", true);
+        checkpoint->setProperty ("canonical", false);
+        checkpoint->setProperty (
+            "sourceRevision", juce::String (solstice::buildCommitFull));
+        checkpoint->setProperty ("number", static_cast<int> (number));
+        checkpoint->setProperty ("position", static_cast<int> (item.position));
+        checkpoint->setProperty ("runId", juce::String (runId));
+        checkpoint->setProperty ("caseId", juce::String (exportId));
+        checkpoint->setProperty ("result", juce::var (result.release()));
+        checkpoint->setProperty ("runs", exportedRuns (exported, exportId));
+        std::ostringstream name;
+        name << std::setw (4) << std::setfill ('0') << item.position << ".json";
+        const auto path = root / "anchors" / name.str();
+        writeReferenceRunFile (path, juce::var (checkpoint.release()));
+        REQUIRE(std::filesystem::is_regular_file (path));
+    }
 }
 
 void writeCapturedRender (const std::filesystem::path& root, std::string name,
@@ -3912,6 +3987,48 @@ TEST_CASE("aligned WAV export keeps completed pairs after a later repeat fails")
     std::filesystem::remove_all (root);
 }
 
+TEST_CASE("source progress writes diagnostic evidence without a final result")
+{
+    const auto root = std::filesystem::path (SOLSTICE_SOURCE_DIR)
+        / "build" / "x64-release" / "diagnostic-progress-test";
+    std::filesystem::remove_all (root);
+    differential::BatchResult batch;
+    differential::DifferentialCase definition;
+    definition.id = "source-matrix/wavetable/baseline";
+    const auto caseId = definition.id;
+    auto evidence = std::make_unique<juce::DynamicObject>();
+    evidence->setProperty ("preset", "raw-evidence");
+    differential::CaseResult rendered {
+        differential::CaseStatus::Blocked, {}, {}, juce::var (evidence.release())};
+    rendered.measurement.emplace();
+    batch.cases.push_back ({std::move (definition), std::move (rendered)});
+    batch.anchors.push_back ({0, differential::CaseResult {}});
+    const ExportedCases exported {
+        {caseId, {{1, "case/run-1-equator2-a.wav",
+                   "case/run-1-solstice-b.wav"}}}};
+    std::size_t cases = 0, anchors = 0;
+    publishSourceProgress (root, "run", batch, exported, cases, anchors);
+
+    CHECK(cases == 1);
+    CHECK(anchors == 1);
+    const auto casePath = root / "completed" / "cases" / "0001.json";
+    const auto anchorPath = root / "completed" / "anchors" / "0000.json";
+    REQUIRE(std::filesystem::is_regular_file (casePath));
+    REQUIRE(std::filesystem::is_regular_file (anchorPath));
+    const auto checkpoint = juce::JSON::parse (
+        juce::File (juce::String (casePath.wstring().c_str())).loadFileAsString());
+    CHECK(checkpoint["schema"].toString()
+          == "solstice.differential-diagnostic-case");
+    CHECK(static_cast<bool> (checkpoint["diagnostic"]));
+    CHECK_FALSE(static_cast<bool> (checkpoint["canonical"]));
+    CHECK(checkpoint["sourceRevision"].toString() == solstice::buildCommitFull);
+    CHECK(checkpoint["result"]["state"].toString() == "rendered-unjudged");
+    CHECK(checkpoint["result"]["evidence"]["preset"].toString() == "raw-evidence");
+    CHECK_FALSE(std::filesystem::exists (root / "campaign.json"));
+    CHECK_FALSE(std::filesystem::exists (root / "index.json"));
+    std::filesystem::remove_all (root);
+}
+
 TEST_CASE("each listening run gets a new folder")
 {
     const auto root = std::filesystem::path (SOLSTICE_SOURCE_DIR)
@@ -6077,6 +6194,17 @@ TEST_CASE("run the cross-family differential campaign")
     std::optional<RenderResult> utilitySourceIdentityInput;
     std::map<std::string, UtilityReferenceSummary> utilityReferences;
 
+    std::size_t publishedCases = 0, publishedAnchors = 0;
+    const bool publishSourceProgress =
+        filter.equalsIgnoreCase ("source-matrix");
+    differential::BatchObserver progressObserver;
+    if (publishSourceProgress)
+        progressObserver = [&] (const differential::BatchResult& completed)
+        {
+            ::publishSourceProgress (
+                *runDirectory, runId, completed, exported,
+                publishedCases, publishedAnchors);
+        };
     auto batch = executeBatch (manifest, [&] (const DifferentialCase& definition)
     {
         std::cerr << "Rendering " << definition.id << '\n';
@@ -6548,7 +6676,7 @@ TEST_CASE("run the cross-family differential campaign")
                 "strictPass", selfControl ? selfControlPass : parityPass);
         }
         return CaseResult {CaseStatus::Blocked, {}, {}, evidence, std::move (measurement)};
-    });
+    }, progressObserver);
 
     std::size_t roomParityCount = 0, roomParityPassCount = 0;
     std::size_t roomSelfControlCount = 0, roomSelfControlPassCount = 0;
