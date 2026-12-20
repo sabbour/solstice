@@ -620,6 +620,7 @@ PrismFieldMatchResult runPrismFieldMatch(
     const PrismRenderRequest render {
         notes, 0, static_cast<std::uint32_t>(kMatchSampleRate), frames
     };
+    result.render = render;
     const auto first = renderer(*request.document, render, cancelled);
     ++result.renders;
     if (stopped(cancelled)) {

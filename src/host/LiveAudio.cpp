@@ -133,6 +133,9 @@ public:
                 numOutputChannels,
                 numSamples,
                 context);
+            // The engine processed this block first, so its held notes stay current while a preview replaces the output.
+            (void) owner.preview.render (outputChannelData, numOutputChannels, numSamples,
+                owner.currentSampleRate.load (std::memory_order_acquire));
             owner.audioBlocks.fetch_add(1, std::memory_order_release);
             auto peak = 0.0F;
             for (int channel = 0; channel < numOutputChannels; ++channel)
@@ -171,6 +174,7 @@ public:
     EngineProcessor engineProcessor {*this};
     PlayerCallback playerCallback {*this};
     LiveAudioEngineHandoff handoff;
+    LivePreviewPlayer preview;
     std::array<float, 5> performanceMacros {};
     float performanceMaster = nativeUnityMaster;
     synth::PerformanceConfig performanceConfig;
@@ -681,6 +685,26 @@ HostResult LiveAudio::reset (const std::uint64_t stateGeneration)
     return {};
 }
 
+HostResult LiveAudio::playPreview (
+    std::unique_ptr<const LivePreviewClip> clip, const std::size_t startFrame)
+{
+    if (impl->handoff.generation() == 0)
+        return {"Live audio is not open."};
+    if (clip != nullptr && clip->sampleRate != sampleRate())
+        return {"The preview sample rate is not the audio device rate."};
+    return {impl->preview.play (std::move (clip), startFrame)};
+}
+
+void LiveAudio::stopPreview() noexcept
+{
+    impl->preview.stop();
+}
+
+LivePreviewStatus LiveAudio::previewStatus() noexcept
+{
+    return impl->preview.status();
+}
+
 void LiveAudio::close()
 {
     {
@@ -699,6 +723,7 @@ void LiveAudio::close()
 
     auto releases = impl->router.releaseLocalNotes();
     impl->deviceManager.removeAudioCallback (&impl->playerCallback);
+    impl->preview.clear();
     if (impl->handoff.generation() != 0 && ! releases.isEmpty())
     {
         juce::AudioBuffer<float> buffer (2, HostSession::blockSize);

@@ -389,6 +389,17 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
     saveCandidate_.setTitle("Save the candidate as a new preset");
     saveCandidate_.onClick = [this] { send({ PrismActionKind::SaveCandidate, {} }); };
     addChildComponent(saveCandidate_);
+    playReference_.setTitle("Play the reference stem");
+    playReference_.onClick = [this] { send({ PrismActionKind::PlayReference, {} }); };
+    playCandidate_.setTitle("Play the candidate preset");
+    playCandidate_.onClick = [this] { send({ PrismActionKind::PlayCandidate, {} }); };
+    stopPlayback_.setTitle("Stop playback");
+    stopPlayback_.onClick = [this] { send({ PrismActionKind::StopPlayback, {} }); };
+    for (auto* button : { &playReference_, &playCandidate_, &stopPlayback_ })
+    {
+        button->setCompact(true);
+        addChildComponent(*button);
+    }
     for (int index = 0; index < maximumRecentRows; ++index)
     {
         auto row = std::make_unique<ListRow>();
@@ -612,6 +623,12 @@ void PrismPanel::updateMatch(bool shown, bool busy)
         change = match.control + " " + match.before + " " + arrow + " " + match.after;
         caption = match.savedName.isNotEmpty() ? "Saved to My presets as " + match.savedName + ". " + kept
                                                : "This is a candidate. " + kept;
+        if (match.playError.isNotEmpty())
+            caption = match.playError;
+        else if (match.playing == PrismAuditionState::Reference)
+            caption = "Playing the reference. Live sound is paused until it stops.";
+        else if (match.playing == PrismAuditionState::Candidate)
+            caption = "Playing the candidate. Live sound is paused until it stops.";
     }
     else if (shown && match.state == PrismMatchState::NoImprovement)
     {
@@ -640,6 +657,17 @@ void PrismPanel::updateMatch(bool shown, bool busy)
     matchCaption_.setVisible(caption.isNotEmpty());
     saveCandidate_.setVisible(shown && match.state == PrismMatchState::Improved && match.canSave);
     saveCandidate_.setEnabled(!busy);
+    const auto playable = shown && match.state == PrismMatchState::Improved && match.canPlay;
+    const auto style = [&match](PrismAuditionState state) {
+        return match.playing == state ? ActionButton::Variant::Primary : ActionButton::Variant::Secondary;
+    };
+    playReference_.setVariant(style(PrismAuditionState::Reference));
+    playCandidate_.setVariant(style(PrismAuditionState::Candidate));
+    playReference_.setEnabled(!busy);
+    playCandidate_.setEnabled(!busy);
+    stopPlayback_.setEnabled(match.playing != PrismAuditionState::None);
+    for (auto* button : { &playReference_, &playCandidate_, &stopPlayback_ })
+        button->setVisible(playable);
 }
 
 juce::Rectangle<int> PrismPanel::footerArea() const
@@ -808,6 +836,18 @@ void PrismPanel::resized()
         }
         if (matchChange_.isVisible())
             matchChange_.setBounds(area.removeFromTop(tokens::type::detail.lineHeight));
+        if (playReference_.isVisible())
+        {
+            area.removeFromTop(tokens::space::xs);
+            auto line = area.removeFromTop(playReference_.preferredHeight());
+            for (auto* button : { &playReference_, &playCandidate_, &stopPlayback_ })
+            {
+                const auto width = button->preferredWidth(tokens::space::md);
+                button->setBounds(line.removeFromLeft(width));
+                line.removeFromLeft(tokens::space::xs);
+            }
+            area.removeFromTop(tokens::space::xs);
+        }
         matchCaption_.setBounds(area.removeFromTop(tokens::type::caption.lineHeight * 2));
     }
     recentTitle_ = takeSection(area);

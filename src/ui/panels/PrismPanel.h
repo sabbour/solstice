@@ -144,6 +144,14 @@ enum class PrismMatchState
     Stale
 };
 
+/** The audio that MATCH plays. None plays nothing. Any thread can read it. It cannot fail. */
+enum class PrismAuditionState
+{
+    None,
+    Reference,
+    Candidate
+};
+
 /**
  * The bounded match of the selected stem. beforeScore is the score of the
  * editor preset and afterScore is the score of the candidate, both from 0 to
@@ -151,7 +159,10 @@ enum class PrismMatchState
  * display values, for example "1.0 kHz". owner names the part that must be on
  * for the control to change the sound, for example "Filter 1". The candidate
  * is not in the editor. canSave shows Save As with an Improved result.
- * savedName is the name of the last saved copy in My presets, or empty. A value type. Any thread can copy it. Copy can throw
+ * savedName is the name of the last saved copy in My presets, or empty.
+ * canPlay shows Play Reference, Play Candidate, and Stop with an Improved
+ * result. playing tells which audio plays, and playError has the reason that
+ * the last play failed, or is empty. A value type. Any thread can copy it. Copy can throw
  * an allocation exception.
  */
 struct PrismMatchModel
@@ -165,6 +176,9 @@ struct PrismMatchModel
     juce::String owner;
     bool canSave { false };
     juce::String savedName;
+    bool canPlay { false };
+    PrismAuditionState playing { PrismAuditionState::None };
+    juce::String playError;
 };
 
 /**
@@ -218,7 +232,10 @@ enum class PrismActionKind
     ImportResult,     // Import of the selected result
     MarkClip,         // a clip commit on the waveform. value is "start-end" in source frames.
     SelectStem,       // a stem chip. value has the stem ID.
-    SaveCandidate     // Save As in MATCH
+    SaveCandidate,    // Save As in MATCH
+    PlayReference,    // Play Reference in MATCH
+    PlayCandidate,    // Play Candidate in MATCH
+    StopPlayback      // Stop in MATCH
 };
 
 /** One action and its value. A value type. Copy can throw an allocation exception. */
@@ -240,7 +257,10 @@ struct PrismAction
  * editor preset and of the best candidate, and the control that the
  * candidate changes, for example "Filter 1 Cutoff 1.0 kHz → 3.2 kHz". The
  * candidate stays out of the editor. Save As beside the score sends
- * SaveCandidate, and it is disabled while a job runs. The YouTube section shows the tool files to download and
+ * SaveCandidate, and it is disabled while a job runs. With a result that can
+ * play, Play Reference, Play Candidate, and Stop show below the change line.
+ * The audio that plays has the primary style, and Stop is enabled only while
+ * audio plays. The panel never starts audio itself. The YouTube section shows the tool files to download and
  * Choose tool folder, or the search, its results, the permission checkbox,
  * and Import. Recent rows that do not fit above the footer stay hidden.
  *
@@ -324,6 +344,12 @@ public:
     TextLine& matchCaption() noexcept { return matchCaption_; }
     /** Returns Save As of the match. It shows with an Improved result that can be saved. The panel owns it. */
     ActionButton& saveCandidateButton() noexcept { return saveCandidate_; }
+    /** Returns Play Reference of the match. It shows with an Improved result that can play. The panel owns it. */
+    ActionButton& playReferenceButton() noexcept { return playReference_; }
+    /** Returns Play Candidate of the match. It shows with an Improved result that can play. The panel owns it. */
+    ActionButton& playCandidateButton() noexcept { return playCandidate_; }
+    /** Returns Stop of the match. It shows with Play Reference and is enabled while audio plays. The panel owns it. */
+    ActionButton& stopPlaybackButton() noexcept { return stopPlayback_; }
 
     /** JUCE calls these methods on the message thread. */
     void paint(juce::Graphics&) override;
@@ -370,6 +396,9 @@ private:
     TextLine matchChange_ { tokens::type::detail };
     TextLine matchCaption_ { tokens::type::caption };
     ActionButton saveCandidate_ { "Save As", ActionButton::Variant::Secondary };
+    ActionButton playReference_ { "Play Reference", ActionButton::Variant::Secondary };
+    ActionButton playCandidate_ { "Play Candidate", ActionButton::Variant::Secondary };
+    ActionButton stopPlayback_ { "Stop", ActionButton::Variant::Secondary };
     // Positions of the YouTube section text. resized() sets them for paint().
     juce::Rectangle<int> youtubeArea_;
     juce::Rectangle<int> youtubeCaption_;
