@@ -772,7 +772,7 @@ The recommended navigation pairs two views on the SEABOARD tab. The instrument s
 
 ![PERFORM in Multi](62-perform-multi.png)
 
-All three modules are on. Layer 1 of Basic Triplets is selected, and Audio Effects is in Multi with Reverb Hold on. Each pad shows its row number and family, and each row puts its preset, axes and Hold on one line. The ring shows all three layers: Layer 1 is the outer ring, the selected layer has large primary-ink hits, and a silent layer shows only its track.
+All three modules are on. Layer 1 of Basic Triplets is selected, and Audio Effects is in Multi with Reverb Hold on. Each pad shows its row number and family, and each row puts its preset, axes and Hold on one line. The preset names Macro 1 `Swell` and Macro X `Tilt`, so the first fader and the pad X axis show those names. The other macros keep their default labels. The ring shows all three layers: Layer 1 is the outer ring, the selected layer has large primary-ink hits, and a silent layer shows only its track.
 
 ![PERFORM in Single](63-perform-single.png)
 

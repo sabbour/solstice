@@ -6,6 +6,8 @@
 #include "Win.h"
 #include "components/IconButton.h"
 #include "components/Knob.h"
+#include "components/VerticalSlider.h"
+#include "panels/ControlFactory.h"
 
 #include <doctest/doctest.h>
 
@@ -17,6 +19,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -438,6 +441,109 @@ juce::Component* findById(juce::Component& root, const juce::String& id)
     return nullptr;
 }
 } // namespace
+
+TEST_CASE("PERFORM and the preset browser show the macro names of the preset that their macros play")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    RecordingEngine engine;
+    engine.ready = true;
+    const auto folder = tempRoot() / ("solstice-macro-names-" + std::to_string(juce::Time::currentTimeMillis()));
+    editor::EditorPlatform platform;
+    platform.paths.factoryPresets = folder / "Factory";
+    platform.paths.myPresets = folder / "User";
+    REQUIRE(std::filesystem::create_directories(platform.paths.factoryPresets / "Presets"));
+    REQUIRE(std::filesystem::create_directories(platform.paths.myPresets));
+    auto controller = std::make_unique<editor::EditorController>(engine, platform);
+    const auto bytes = *controller->session().document()->bytes();
+    const auto start = bytes.find("<MacroDescriptions>");
+    const std::string closeTag = "</MacroDescriptions>";
+    const auto stop = bytes.find(closeTag, start);
+    REQUIRE(start != std::string::npos);
+    REQUIRE(stop != std::string::npos);
+    const auto write = [&](const std::string& name, const std::string& block)
+    {
+        const auto path = platform.paths.myPresets / (name + ".equatorpreset");
+        const auto text = bytes.substr(0, start) + block + bytes.substr(stop + closeTag.size());
+        std::ofstream stream(path, std::ios::binary);
+        stream.write(text.data(), static_cast<std::streamsize>(text.size()));
+        REQUIRE(stream.good());
+        return path;
+    };
+    // Macro 2 has an empty name and Macro 3 has no name, so both keep their default labels.
+    const auto named = write("A Named", "<MacroDescriptions>\r\n"
+                                        "    <MacroDescription:0 Value=\"Rhythm Mod\"/>\r\n"
+                                        "    <MacroDescription:1 Value=\"\"/>\r\n"
+                                        "    <MacroDescription:3 Value=\"Tilt\"/>\r\n"
+                                        "    <MacroDescription:4 Value=\"Cutoff &amp; Down\"/>\r\n"
+                                        "  </MacroDescriptions>");
+    const auto plain = write("B Plain", "<MacroDescriptions/>");
+    std::ifstream namedInput(named, std::ios::binary);
+    const std::string namedBytes { std::istreambuf_iterator<char>(namedInput), std::istreambuf_iterator<char>() };
+    REQUIRE(controller->session().open(named).ok);
+
+    editor::EditorView view;
+    view.shell().setBounds(0, 0, ui::tokens::canvas::width, ui::tokens::canvas::height);
+    controller->attach(view);
+    // The product opened the file directly, as after a host state restore.
+    controller->documentReplaced();
+    controller->showPage(ui::EditorTab::Seaboard);
+    auto& seaboard = view.seaboard();
+    for (auto wait = 0; wait < 50 && (seaboard.presets().rows.size() < 2 || !view.browser().model().details); ++wait)
+        pumpMessages();
+    REQUIRE(seaboard.presets().rows.size() == 2);
+
+    const auto labels = [&view]
+    {
+        std::vector<juce::String> perform;
+        for (const auto* id : { "Synth Macro 1", "Synth Macro 2", "Synth Macro 3" })
+        {
+            auto* fader = dynamic_cast<ui::VerticalSlider*>(findById(view.perform(), id));
+            REQUIRE(fader != nullptr);
+            CHECK(fader->model().id == juce::String(id));
+            perform.push_back(fader->model().label);
+        }
+        perform.push_back(view.perform().macroPad().model().xLabel);
+        perform.push_back(view.perform().macroPad().model().yLabel);
+        std::vector<juce::String> browser;
+        for (const auto* id : { "browser.macro.1", "browser.macro.2", "browser.macro.3", "browser.macro.4",
+                                "browser.macro.5" })
+        {
+            auto* knob = findById(view.browser(), id);
+            REQUIRE(knob != nullptr);
+            const auto* model = ui::controlModel(*knob);
+            REQUIRE(model != nullptr);
+            browser.push_back(model->label);
+        }
+        return std::make_pair(perform, browser);
+    };
+
+    const std::vector<juce::String> names { "Rhythm Mod", "Macro 2", "Macro 3", "Tilt", "Cutoff & Down" };
+    REQUIRE(view.browser().model().details.has_value());
+    auto shown = labels();
+    CHECK(shown.first == names);
+    CHECK(shown.second == names);
+    CHECK(view.perform().macroPad().model().label == "Tilt and Cutoff & Down");
+
+    // The next preset has no names. No label of the first preset stays.
+    CHECK(seaboard.presetSelector().keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+    REQUIRE(controller->session().path() == plain);
+    for (auto wait = 0; wait < 10 && view.browser().model().details && view.browser().model().details->path != plain.lexically_normal().u8string(); ++wait)
+        pumpMessages();
+    const std::vector<juce::String> defaults { "Macro 1", "Macro 2", "Macro 3", "Macro X", "Macro Y" };
+    shown = labels();
+    CHECK(shown.first == defaults);
+    CHECK(shown.second == defaults);
+    CHECK(view.perform().macroPad().model().label == "Macro X and Macro Y");
+
+    // Reading the names changes no file byte.
+    std::ifstream namedAfter(named, std::ios::binary);
+    CHECK(std::string { std::istreambuf_iterator<char>(namedAfter), std::istreambuf_iterator<char>() } == namedBytes);
+
+    controller->detach();
+    controller.reset();
+    std::error_code error;
+    std::filesystem::remove_all(folder, error);
+}
 
 TEST_CASE("Open My presets folder makes a missing custom folder after a key press, opens it, and scans it")
 {

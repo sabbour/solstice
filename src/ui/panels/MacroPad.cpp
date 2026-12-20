@@ -65,6 +65,15 @@ juce::String liveMacroLabel(int macro)
     return "Macro " + juce::String(macro + 1);
 }
 
+juce::String liveMacroLabel(int macro, const std::vector<MacroDescription>& descriptions)
+{
+    const auto schemaId = "Macro " + juce::String(macro + 1);
+    for (const auto& description : descriptions)
+        if (description.schemaId == schemaId && description.text.isNotEmpty())
+            return description.text;
+    return liveMacroLabel(macro);
+}
+
 // The descriptions are one list, not notes under the knobs, so a long description does not widen a knob column.
 class MacroPad::Descriptions final : public juce::Component
 {

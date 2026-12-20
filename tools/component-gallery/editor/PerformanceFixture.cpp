@@ -19,6 +19,9 @@ ui::PerformancePanelModel fixtureModel(PerformanceView view)
     model.playableScales[0] = true;
     model.playableScales[1] = true;
     model.live.values = { 0.0, 0.0, 0.0, 0.5, 0.5 };
+    // Multi shows the stored names of a preset that names Macro 1 and Macro X. The other views keep the defaults.
+    if (view == PerformanceView::Multi)
+        model.macroDescriptions = { { "Macro 1", "Swell" }, { "Macro 4", "Tilt" } };
 
     model.quarterTones = view == PerformanceView::QuarterTones;
     auto& settings = model.settings;

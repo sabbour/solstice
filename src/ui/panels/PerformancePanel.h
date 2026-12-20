@@ -110,6 +110,8 @@ struct PerformancePanelModel
     /** Scale indices that the engine plays. Other scales show disabled with a reason. */
     std::array<bool, 19> playableScales {};
     LiveMacros live;
+    /** The stored macro names of the preset that the macros play. A macro without a name shows its default label. */
+    std::vector<MacroDescription> macroDescriptions;
     bool pianoEnabled { true };
     juce::String pianoStatus;
     bool quarterTones { false }; // the piano shows its +50 cent row

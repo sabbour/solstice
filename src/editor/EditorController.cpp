@@ -331,6 +331,7 @@ void EditorController::refresh()
     view.seaboard().setModel(std::move(seaboard));
     auto perform = performanceModel(engine_.performanceConfig(), live, pianoReady, pianoStatus);
     perform.quarterTones = quarterToneKeys_;
+    perform.macroDescriptions = state_.synth.macroDescriptions;
     view.perform().setModel(std::move(perform));
     view.routing().setModel({ state_.values, true });
     view.effects().setModel({ state_.values, true, session_.editable() });
