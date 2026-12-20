@@ -1525,8 +1525,17 @@ void PrismController::applyOutcome(Outcome outcome)
     model_.activityDetail.clear();
     model_.state = ui::PrismImportState::Idle;
     if (kind == JobKind::Pair) {
+        // A Cancel that came after the worker posted its result still wins, so a late pair result never shows.
+        if (jobCancelling_ && !outcome.cancelled) {
+            outcome.ready = false;
+            outcome.stale = false;
+            outcome.cancelled = true;
+            outcome.error.clear();
+        }
         // A late change can come after the worker made its last check, so the message thread checks the pair again.
-        if (outcome.stale || (outcome.ready && !pairCurrent())) {
+        if (outcome.cancelled) {
+            outcome.ready = false;
+        } else if (outcome.stale || (outcome.ready && !pairCurrent())) {
             outcome.ready = false;
             outcome.stale = true;
         } else if (outcome.ready) {

@@ -2507,6 +2507,31 @@ TEST_CASE("PRISM matches both clips with one candidate and keeps the result of e
     CHECK(prism.matchResult().candidateDocument == secondCandidate);
     CHECK(prism.pairMatchResult().candidateDocument == nullptr);
 
+    // A Cancel after the runner completed the job, but before the controller drains its result, also wins.
+    prism.act({ ui::PrismActionKind::MatchBothClips, {} });
+    REQUIRE(model.state == ui::PrismImportState::Importing);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    bool completed = false;
+    while (!completed && std::chrono::steady_clock::now() < deadline) {
+        for (const auto& update : prism.runner().drainUpdates(64))
+            completed = completed || update.status == app::PrismJobStatus::Completed;
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    REQUIRE(completed);
+    CHECK(model.state == ui::PrismImportState::Importing);
+    prism.act({ ui::PrismActionKind::Cancel, {} });
+    waitFor(prism, idle);
+    CHECK_FALSE(model.match.pair);
+    CHECK(model.match.state == ui::PrismMatchState::Improved);
+    CHECK(prism.matchResult().candidateDocument == secondCandidate);
+    CHECK(prism.pairMatchResult().candidateDocument == nullptr);
+    REQUIRE(prism.jobTray().model().last.has_value());
+    CHECK(prism.jobTray().model().last->state == ui::PrismJobState::Stopped);
+    prism.act({ ui::PrismActionKind::SelectClip, "0" });
+    CHECK(prism.matchResult().candidateDocument == firstCandidate);
+    prism.act({ ui::PrismActionKind::SelectClip, "1" });
+    CHECK(prism.matchResult().candidateDocument == secondCandidate);
+
     // A preset edit during the pair match makes it stale. The late result never shows.
     flow.editDuringRender = true;
     prism.act({ ui::PrismActionKind::MatchBothClips, {} });
