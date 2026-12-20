@@ -931,6 +931,24 @@ std::shared_ptr<const preset::PresetDocument> withoutLevel(
     return parsed.document;
 }
 
+std::shared_ptr<const preset::PresetDocument> withoutCutoff(
+    const std::shared_ptr<const preset::PresetDocument>& document)
+{
+    const auto bytes = *document->bytes();
+    const auto field = bytes.find(
+        "<PARAM id=\"Filter 1 Cutoff\"");
+    REQUIRE(field != std::string::npos);
+    auto start = bytes.rfind('\n', field);
+    start = start == std::string::npos ? 0 : start + 1;
+    const auto end = bytes.find('\n', field);
+    REQUIRE(end != std::string::npos);
+    auto partial = bytes;
+    partial.erase(start, end - start + 1);
+    const auto parsed = preset::parse(std::move(partial));
+    REQUIRE(parsed.document != nullptr);
+    return parsed.document;
+}
+
 // Encodes interleaved stereo audio as WAV bytes for a fake stem.
 std::string wavBytes(const app::PrismRenderAudio& audio)
 {
@@ -1034,7 +1052,9 @@ struct MatchFlow
 struct LevelMatchFlow : MatchFlow
 {
     LevelMatchFlow()
-        : MatchFlow(levelPreset(0.25), levelPreset(0.62)) {}
+        : MatchFlow(
+              withoutCutoff(levelPreset(0.25)),
+              withoutCutoff(levelPreset(0.62))) {}
 };
 
 struct MissingLevelMatchFlow : MatchFlow
@@ -1259,7 +1279,7 @@ TEST_CASE("PRISM stops and retries an active Source Level match and saves that e
               *result.candidateDocument, "Source 1 Level"))
           == doctest::Approx(result.value).epsilon(1.0e-12));
     CHECK(presetValue(*result.candidateDocument, "Filter 1 Cutoff")
-          == presetValue(*flow.live, "Filter 1 Cutoff"));
+          .empty());
     CHECK(flow.analyses.load() == 1);
 
     const auto candidate = result.candidateDocument;
