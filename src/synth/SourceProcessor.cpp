@@ -776,6 +776,24 @@ public:
         return filter ? filter->cutoffPosition() : std::nullopt;
     }
 
+    [[nodiscard]] std::optional<float> presetLevelPosition (
+        const std::size_t index) const noexcept
+    {
+        if (index >= voices.size() || ! voices[index].active)
+            return std::nullopt;
+        const auto& voice = voices[index];
+        return std::clamp (
+            normalizedLevel + voice.normalizedLevelOffset, 0.0F, 1.0F);
+    }
+
+    [[nodiscard]] std::optional<float> presetPanPosition (
+        const std::size_t index) const noexcept
+    {
+        if (index >= voices.size() || ! voices[index].active)
+            return std::nullopt;
+        return (std::clamp (voices[index].pan, -1.0F, 1.0F) + 1.0F) * 0.5F;
+    }
+
     std::array<SourceVoiceFrame, mpeVoiceCount> renderPresetFrame (
         const SourceOutputModulation& modulation, bool hasRoutes,
         const std::array<VoiceModulationFrame, mpeVoiceCount>& noteValues,
@@ -3291,6 +3309,18 @@ std::optional<float> SourceProcessor::presetFilterCutoff (
     const std::size_t voice) const noexcept
 {
     return impl->presetFilterCutoff (voice);
+}
+
+std::optional<float> SourceProcessor::presetLevelPosition (
+    const std::size_t voice) const noexcept
+{
+    return impl->presetLevelPosition (voice);
+}
+
+std::optional<float> SourceProcessor::presetPanPosition (
+    const std::size_t voice) const noexcept
+{
+    return impl->presetPanPosition (voice);
 }
 
 void SourceProcessor::adoptPresetVoices (

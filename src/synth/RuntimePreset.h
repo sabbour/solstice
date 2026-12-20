@@ -281,6 +281,18 @@ public:
     {
         return liveSourceCutoffReads_;
     }
+    // Audio thread. Returns the number of source Level values read for live
+    // destination feedback since reset. It cannot fail or allocate.
+    [[nodiscard]] std::size_t liveSourceLevelReadsForTesting() const noexcept
+    {
+        return liveSourceLevelReads_;
+    }
+    // Audio thread. Returns the number of source Pan values read for live
+    // destination feedback since reset. It cannot fail or allocate.
+    [[nodiscard]] std::size_t liveSourcePanReadsForTesting() const noexcept
+    {
+        return liveSourcePanReads_;
+    }
 
 private:
     bool sourceActive (std::size_t source) const noexcept;
@@ -452,7 +464,11 @@ private:
     std::uint64_t performanceFrame = 0;
     std::array<bool, 2> filterCutoffRouted {};
     std::array<bool, 6> sourceFilterCutoffRouted {};
+    std::array<bool, 6> sourceLevelRouted {};
+    std::array<bool, 6> sourcePanRouted {};
     std::size_t liveSourceCutoffReads_ { 0 };
+    std::size_t liveSourceLevelReads_ { 0 };
+    std::size_t liveSourcePanReads_ { 0 };
     LiveDestinationValue stagedDestination;
 };
 } // namespace solstice::synth

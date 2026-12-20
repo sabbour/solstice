@@ -5105,6 +5105,12 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
         else if (modulation.destination == RuntimeModulationDestination::SourceFilterCutoff
                  && modulation.target < sourceFilterCutoffRouted.size())
             sourceFilterCutoffRouted[modulation.target] = true;
+        else if (modulation.destination == RuntimeModulationDestination::SourceLevel
+                 && modulation.target < sourceLevelRouted.size())
+            sourceLevelRouted[modulation.target] = true;
+        else if (modulation.destination == RuntimeModulationDestination::SourcePan
+                 && modulation.target < sourcePanRouted.size())
+            sourcePanRouted[modulation.target] = true;
         if (modulation.source == RuntimeModulationSource::AmpEnvelope
             && static_cast<std::size_t> (modulation.destination) < outputModulation.routed.size())
         {
@@ -5444,6 +5450,8 @@ void PresetProcessor::reset() noexcept
     noteModulation = {};
     stagedDestination = {};
     liveSourceCutoffReads_ = 0;
+    liveSourceLevelReads_ = 0;
+    liveSourcePanReads_ = 0;
     channelSlide.fill (detail::defaultMpeSlide);
     channelGlide = {};
     channelPress = {};
@@ -6250,21 +6258,43 @@ void PresetProcessor::processBlock (
                     stagedDestination.filter1Cutoff = filters[newest][0]->cutoffPosition();
                 if (filterCutoffRouted[1] && filters[newest][1])
                     stagedDestination.filter2Cutoff = filters[newest][1]->cutoffPosition();
-                for (std::size_t source = 0;
-                     source < sourceFilterCutoffRouted.size(); ++source)
-                    if (sourceFilterCutoffRouted[source] && sourceActive (source)
-                        && sourceFilterCutoffEnabled[source]
-                        && sourceFrames[source][newest].sourceRendered
-                        && sourceFrames[source][newest].serial == voices[newest].serial)
+                for (std::size_t source = 0; source < sources.size(); ++source)
+                {
+                    const auto& frame = sourceFrames[source][newest];
+                    if (! sourceActive (source) || ! frame.sourceRendered
+                        || frame.serial != voices[newest].serial)
+                        continue;
+                    if (sourceFilterCutoffRouted[source] && sourceFilterCutoffEnabled[source])
                     {
                         ++liveSourceCutoffReads_;
                         stagedDestination.sourceFilterCutoffs[source]
                             = sources[source].presetFilterCutoff (newest);
                     }
+                    if (sourceLevelRouted[source])
+                    {
+                        ++liveSourceLevelReads_;
+                        stagedDestination.sourceLevels[source]
+                            = sources[source].presetLevelPosition (newest);
+                    }
+                    if (sourcePanRouted[source])
+                    {
+                        ++liveSourcePanReads_;
+                        stagedDestination.sourcePans[source]
+                            = sources[source].presetPanPosition (newest);
+                    }
+                }
                 if (stagedDestination.filter1Cutoff || stagedDestination.filter2Cutoff
                     || std::any_of (
                         stagedDestination.sourceFilterCutoffs.begin(),
                         stagedDestination.sourceFilterCutoffs.end(),
+                        [] (const std::optional<float>& value) { return value.has_value(); })
+                    || std::any_of (
+                        stagedDestination.sourceLevels.begin(),
+                        stagedDestination.sourceLevels.end(),
+                        [] (const std::optional<float>& value) { return value.has_value(); })
+                    || std::any_of (
+                        stagedDestination.sourcePans.begin(),
+                        stagedDestination.sourcePans.end(),
                         [] (const std::optional<float>& value) { return value.has_value(); }))
                     stagedDestination.voiceSerial = voices[newest].serial;
             }

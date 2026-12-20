@@ -5948,20 +5948,134 @@ TEST_CASE("cutoff destinations publish the applied envelope and macro coordinate
     CHECK_FALSE(disabledProcessor.liveDestination().sourceFilterCutoffs[5].has_value());
 }
 
-TEST_CASE("cutoff destination values follow the newest rendered voice")
+TEST_CASE("source Level and Pan publish their resolved envelope and macro positions without allocations")
+{
+    const GeneratedAssets assets;
+    std::vector<std::pair<std::string, std::string>> settings {
+        {"Envelope 2 Level", "1"}, {"Envelope 2 Attack", "0.04"},
+        {"Envelope 2 Decay", "0.02"}, {"Envelope 2 Sustain", "0.6"},
+        {"Envelope 2 Release", "0.05"}, {"Amp Envelope Release", "0.2"},
+        {"Source 1 Wavetable Morph", "1"}};
+    std::string routes;
+    for (std::size_t source = 0; source < 6; ++source)
+    {
+        const auto prefix = "Source " + std::to_string(source + 1);
+        settings.emplace_back(prefix + " Level", "0.3");
+        settings.emplace_back(prefix + " Pan", "0");
+        routes += connection("Envelope 2:0", prefix + ":0", "0.5")
+            + connection("Macro:0", prefix + ":0", "-0.2")
+            + connection("Envelope 2:0", prefix + ":3", "0.5")
+            + connection("Macro:0", prefix + ":3", "-0.2");
+    }
+    auto document = graphDocument(0x3FU, "1", "1", "0");
+    for (const auto& [id, value] : settings)
+        document = graphEdit(*document, id, value);
+    for (std::size_t source = 2; source <= 6; ++source)
+    {
+        const auto type = preset::planSourceType(
+            *document, source, preset::SourceType::Wavetable);
+        REQUIRE(type.valid());
+        const auto typed = preset::apply(*document, type.plan);
+        REQUIRE(typed.valid());
+        document = typed.document;
+        const auto choice = preset::planWavetableChoice(
+            *document, source, "graph-wt", "Generated");
+        REQUIRE(choice.valid());
+        const auto changed = preset::apply(*document, choice.plan);
+        REQUIRE(changed.valid());
+        document = changed.document;
+    }
+    auto bytes = *document->bytes();
+    bytes.insert(bytes.find("</MODMATRIX>"), routes);
+    const auto parsed = preset::parse(std::move(bytes));
+    REQUIRE(parsed.valid());
+    const auto compiled = compileRuntimePreset(*parsed.document, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage(*parsed.document));
+
+    constexpr MidiEvent note {MidiEvent::Type::NoteOn, 0, 60, 100, 2};
+    constexpr MidiEvent off {MidiEvent::Type::NoteOff, 0, 60, 0, 2};
+    PerformanceSnapshot performance;
+    performance.macro1 = 0.5F;
+    PresetProcessor processor(*compiled.preset, 48000.0);
+    PresetProcessor reference(*compiled.preset, 48000.0);
+    CHECK(processor.liveSourceLevelReadsForTesting() == 0);
+    CHECK(processor.liveSourcePanReadsForTesting() == 0);
+    std::array<std::optional<float>, 6> heldLevels {}, heldPans {};
+    std::array<std::optional<float>, 6> releasedLevels {}, releasedPans {};
+    for (std::size_t block = 0; block < 26; ++block)
+    {
+        const MidiEvent* event = block == 0 ? &note : block == 20 ? &off : nullptr;
+        StereoBlock output, untapped;
+        allocationCount = 0;
+        countAllocations = true;
+        processor.processBlock(output, event, event != nullptr ? 1 : 0,
+                               StereoBlock::frames, performance);
+        const auto destination = processor.liveDestination();
+        countAllocations = false;
+        CHECK(allocationCount == 0);
+        reference.processBlock(untapped, event, event != nullptr ? 1 : 0,
+                               StereoBlock::frames, performance);
+        CHECK(output.left == untapped.left);
+        CHECK(destination.voiceSerial != 0);
+        CHECK(processor.liveSourceLevelReadsForTesting() == (block + 1) * 6);
+        CHECK(processor.liveSourcePanReadsForTesting() == (block + 1) * 6);
+        for (std::size_t source = 0; source < 6; ++source)
+        {
+            CAPTURE(source);
+            CAPTURE(block);
+            REQUIRE(destination.sourceLevels[source].has_value());
+            REQUIRE(destination.sourcePans[source].has_value());
+            if (block == 19)
+            {
+                heldLevels[source] = destination.sourceLevels[source];
+                heldPans[source] = destination.sourcePans[source];
+            }
+            if (block == 23)
+            {
+                releasedLevels[source] = destination.sourceLevels[source];
+                releasedPans[source] = destination.sourcePans[source];
+            }
+        }
+    }
+    for (std::size_t source = 0; source < 6; ++source)
+    {
+        CAPTURE(source);
+        REQUIRE(heldLevels[source].has_value());
+        REQUIRE(heldPans[source].has_value());
+        REQUIRE(releasedLevels[source].has_value());
+        REQUIRE(releasedPans[source].has_value());
+        CHECK(*heldLevels[source] == doctest::Approx(0.5).epsilon(0.002));
+        CHECK(*heldPans[source] == doctest::Approx(0.65).epsilon(0.002));
+        CHECK(*releasedLevels[source] < *heldLevels[source]);
+        CHECK(*releasedPans[source] < *heldPans[source]);
+    }
+    processor.reset();
+    CHECK(processor.liveSourceLevelReadsForTesting() == 0);
+    CHECK(processor.liveSourcePanReadsForTesting() == 0);
+    for (std::size_t source = 0; source < 6; ++source)
+    {
+        CHECK_FALSE(processor.liveDestination().sourceLevels[source].has_value());
+        CHECK_FALSE(processor.liveDestination().sourcePans[source].has_value());
+    }
+}
+
+TEST_CASE("source destination values follow the newest rendered voice")
 {
     const GeneratedAssets assets;
     auto bytes = *graphDocument (0x01U, "1", "1", "0", {
         {"Filter 1 Enabled", "1"}, {"Filter 1 Cutoff", "0.3"},
         {"Filter 2 Enabled", "1"}, {"Filter 2 Cutoff", "0.4"}, {"Filter 2 Type", "0"},
         {"Source 1 Filter Enabled", "1"}, {"Source 1 Filter Type", "0"},
-        {"Source 1 Filter Cutoff", "0.5"}, {"Source 1 Wavetable Morph", "1"},
+        {"Source 1 Filter Cutoff", "0.5"}, {"Source 1 Level", "0.2"},
+        {"Source 1 Pan", "-0.5"}, {"Source 1 Wavetable Morph", "1"},
         {"Amp Envelope Release", "0.05"}
     })->bytes();
     bytes.insert (bytes.find ("</MODMATRIX>"),
         connection ("Strike 1:0", "Filter 1:0", "0.5")
         + connection ("Strike 1:0", "Filter 2:0", "0.5")
-        + connection ("Strike 1:0", "Source 1 Filter:0", "0.5"));
+        + connection ("Strike 1:0", "Source 1 Filter:0", "0.5")
+        + connection ("Strike 1:0", "Source 1:0", "0.5")
+        + connection ("Strike 1:0", "Source 1:3", "0.5"));
     const auto parsed = preset::parse (std::move (bytes));
     REQUIRE(parsed.valid());
     const auto compiled = compileRuntimePreset (*parsed.document, assets);
@@ -5981,9 +6095,10 @@ TEST_CASE("cutoff destination values follow the newest rendered voice")
     };
     const auto values = [] (const solstice::synth::LiveDestinationValue& destination)
     {
-        return std::array<std::optional<float>, 3> {
+        return std::array<std::optional<float>, 5> {
             destination.filter1Cutoff, destination.filter2Cutoff,
-            destination.sourceFilterCutoffs[0]};
+            destination.sourceFilterCutoffs[0], destination.sourceLevels[0],
+            destination.sourcePans[0]};
     };
     const auto alone = [&] (const MidiEvent& event)
     {
@@ -6012,11 +6127,15 @@ TEST_CASE("cutoff destination values follow the newest rendered voice")
     const auto firstSerial = processor.liveDestination().voiceSerial;
     CHECK(values(processor.liveDestination()) == highValues);
     CHECK(processor.liveSourceCutoffReadsForTesting() == 1);
+    CHECK(processor.liveSourceLevelReadsForTesting() == 1);
+    CHECK(processor.liveSourcePanReadsForTesting() == 1);
     process (processor, output, &second, 1);
     const auto secondSerial = processor.liveDestination().voiceSerial;
     CHECK(secondSerial > firstSerial);
     CHECK(values(processor.liveDestination()) == lowValues);
     CHECK(processor.liveSourceCutoffReadsForTesting() == 2);
+    CHECK(processor.liveSourceLevelReadsForTesting() == 2);
+    CHECK(processor.liveSourcePanReadsForTesting() == 2);
 
     // The second note keeps the value through its release. Then the value returns to the first note.
     process (processor, output, &secondOff, 1);
@@ -6042,21 +6161,29 @@ TEST_CASE("cutoff destination values follow the newest rendered voice")
     REQUIRE(processor.liveDestination().filter1Cutoff.has_value());
     processor.reset();
     CHECK(processor.liveSourceCutoffReadsForTesting() == 0);
+    CHECK(processor.liveSourceLevelReadsForTesting() == 0);
+    CHECK(processor.liveSourcePanReadsForTesting() == 0);
     for (const auto value : values(processor.liveDestination()))
         CHECK_FALSE(value.has_value());
 }
 
-TEST_CASE("source cutoff feedback ignores a selected voice outside a source sample zone")
+TEST_CASE("source destination feedback ignores a selected voice outside a source sample zone")
 {
     const GeneratedAssets assets;
     auto bytes = *graphDocument (0x05U, "1", "1", "0", {
         {"Source 1 Filter Enabled", "1"}, {"Source 1 Filter Cutoff", "0.4"},
         {"Source 3 Filter Enabled", "1"}, {"Source 3 Filter Cutoff", "0.5"},
+        {"Source 1 Level", "0.3"}, {"Source 3 Level", "0.4"},
+        {"Source 1 Pan", "-0.2"}, {"Source 3 Pan", "0.2"},
         {"Source 1 Wavetable Morph", "1"}
     })->bytes();
     bytes.insert(bytes.find("</MODMATRIX>"),
         connection("Strike 1:0", "Source 1 Filter:0", "0.25")
-        + connection("Strike 1:0", "Source 3 Filter:0", "0.25"));
+        + connection("Strike 1:0", "Source 3 Filter:0", "0.25")
+        + connection("Strike 1:0", "Source 1:0", "0.25")
+        + connection("Strike 1:0", "Source 3:0", "0.25")
+        + connection("Strike 1:0", "Source 1:3", "0.25")
+        + connection("Strike 1:0", "Source 3:3", "0.25"));
     const auto parsed = preset::parse(std::move(bytes));
     REQUIRE(parsed.valid());
     const auto compiled = compileRuntimePreset(*parsed.document, assets);
@@ -6073,8 +6200,14 @@ TEST_CASE("source cutoff feedback ignores a selected voice outside a source samp
     const auto value = processor.liveDestination();
     REQUIRE(value.sourceFilterCutoffs[0].has_value());
     CHECK_FALSE(value.sourceFilterCutoffs[2].has_value());
+    REQUIRE(value.sourceLevels[0].has_value());
+    CHECK_FALSE(value.sourceLevels[2].has_value());
+    REQUIRE(value.sourcePans[0].has_value());
+    CHECK_FALSE(value.sourcePans[2].has_value());
     CHECK(value.voiceSerial != 0);
     CHECK(processor.liveSourceCutoffReadsForTesting() == 1);
+    CHECK(processor.liveSourceLevelReadsForTesting() == 1);
+    CHECK(processor.liveSourcePanReadsForTesting() == 1);
 }
 
 TEST_CASE("Press lane routes change only the held note on their own channel")

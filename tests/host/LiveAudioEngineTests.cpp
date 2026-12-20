@@ -1075,7 +1075,7 @@ TEST_CASE("native settings edit changes a held note without a new note")
     CHECK(buffer.getRMSLevel (0, 0, 512) < after * 0.1F);
 }
 
-TEST_CASE("native live engine reports the routed cutoff values of the newest voice")
+TEST_CASE("native live engine reports the routed destination values of the newest voice")
 {
     const auto document = noiseDocument();
     std::shared_ptr<const solstice::preset::PresetDocument> current = document;
@@ -1092,6 +1092,8 @@ TEST_CASE("native live engine reports the routed cutoff values of the newest voi
     edit (solstice::preset::planModMatrixAdd (*current, "Strike 1:0", "Filter 1:0"));
     edit (solstice::preset::planModMatrixAdd (*current, "Strike 1:0", "Filter 2:0"));
     edit (solstice::preset::planModMatrixAdd (*current, "Strike 1:0", "Source 1 Filter:0"));
+    edit (solstice::preset::planModMatrixAdd (*current, "Strike 1:0", "Source 1:0"));
+    edit (solstice::preset::planModMatrixAdd (*current, "Strike 1:0", "Source 1:3"));
     auto compiled = solstice::host::compilePresetEngine (*current, 48000.0, {}, {});
     REQUIRE(compiled.ok());
     auto& engine = *compiled.engine;
@@ -1109,10 +1111,14 @@ TEST_CASE("native live engine reports the routed cutoff values of the newest voi
     CHECK(value.filter1Cutoff.has_value());
     CHECK(value.filter2Cutoff.has_value());
     CHECK(value.sourceFilterCutoffs[0].has_value());
+    CHECK(value.sourceLevels[0].has_value());
+    CHECK(value.sourcePans[0].has_value());
     CHECK(value.voiceSerial != 0);
     engine.reset();
     engine.liveDestination (value);
     CHECK_FALSE(value.filter1Cutoff.has_value());
     CHECK_FALSE(value.filter2Cutoff.has_value());
     CHECK_FALSE(value.sourceFilterCutoffs[0].has_value());
+    CHECK_FALSE(value.sourceLevels[0].has_value());
+    CHECK_FALSE(value.sourcePans[0].has_value());
 }
