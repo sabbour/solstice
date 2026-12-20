@@ -29,3 +29,11 @@ If a stem contains no notes, select a different stem or mark another clip. If th
 Select **Add clip** for a second passage from the same source. Leave a gap between the clips. Each clip keeps its own stems, notes, and match.
 
 When you close the PRISM panel, the **JOBS** tray shows the active job and the last result. Select **Cancel** in the tray to stop the active job.
+
+## Edit the candidate
+
+Select **Open Candidate** in **MATCH** to edit the suggested sound. Solstice opens it as a draft and keeps the previous preset and its unsaved edits.
+
+Select **Save As** to save the edited draft under a new name. Solstice then restores the previous preset. If the save fails, the draft stays open.
+
+Select **Discard** to return to the previous preset without saving the draft. If you edited the draft, Solstice asks before it discards your changes.
