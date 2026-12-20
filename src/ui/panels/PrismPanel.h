@@ -8,6 +8,7 @@
 #include "components/ListRow.h"
 #include "components/MessageBanner.h"
 #include "components/SearchField.h"
+#include "components/TextLine.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -98,13 +99,41 @@ struct PrismStemRow
 };
 
 /**
+ * One detected note of the selected stem. midiNote is the MIDI note number,
+ * frequencyHz is the detected frequency, and startSeconds and endSeconds are
+ * positions in the source. A value type. Any thread can copy it. It cannot
+ * fail.
+ */
+struct PrismNoteRow
+{
+    int midiNote { 0 };
+    double frequencyHz { 0.0 };
+    double startSeconds { 0.0 };
+    double endSeconds { 0.0 };
+};
+
+/**
+ * The note result of the selected stem. None shows no NOTES section. Ready
+ * shows the notes, or a warning if the stem has no notes. Stopped tells the
+ * user that the analysis stopped before it finished. Any thread can read it.
+ * It cannot fail.
+ */
+enum class PrismNotesState
+{
+    None,
+    Ready,
+    Stopped
+};
+
+/**
  * The view model of the PRISM panel. activity names the job while state is
  * Importing. activityDetail replaces the default detail of the job row.
  * error has the reason while state is Failed. An empty sourceId shows no
  * waveform. sampleRate and frameCount describe the open source. clipStart
  * and clipEnd are a half-open range of source frames. Equal values mean no
  * clip. stems lists the cached stems of the clip, and selectedStem has the ID
- * of the selected stem. A value type. Any thread can make and copy it. Copy
+ * of the selected stem. notesState and notes give the note result of the
+ * selected stem. A value type. Any thread can make and copy it. Copy
  * can throw an allocation exception.
  */
 struct PrismPanelModel
@@ -124,6 +153,8 @@ struct PrismPanelModel
     std::uint64_t clipEnd { 0 };
     std::vector<PrismStemRow> stems;
     juce::String selectedStem;
+    PrismNotesState notesState { PrismNotesState::None };
+    std::vector<PrismNoteRow> notes;
     std::vector<PrismSourceRow> recent;
     PrismYouTubeModel youtube;
 };
@@ -157,8 +188,11 @@ struct PrismAction
  * The PRISM panel at the right edge of the editor canvas. AppShell::setSidePanel
  * shows it. It has the title and close button, a drop target with Open
  * file, the job activity with Cancel, an error banner, the YouTube section,
- * the waveform of the open source, the stems of the marked clip, and the
- * recent sources. The YouTube section shows the tool files to download and
+ * the waveform of the open source, the stems of the marked clip, the notes
+ * of the selected stem, and the recent sources. Each note line shows the
+ * pitch, the frequency in Hz, and the start and end in the source, for
+ * example "A4, 440.0 Hz, 0:12.10 to 0:12.90". The lines are static text, so
+ * a screen reader reads them. The YouTube section shows the tool files to download and
  * Choose tool folder, or the search, its results, the permission checkbox,
  * and Import. Recent rows that do not fit above the footer stay hidden.
  *
@@ -185,6 +219,7 @@ public:
     static constexpr int maximumToolFiles { 3 };
     static constexpr int maximumSearchRows { 4 };
     static constexpr int stemCount { 6 };
+    static constexpr int maximumNoteRows { 6 };
     static constexpr double maximumClipSeconds { 4.0 };
 
     /** Makes the panel with an empty model. */
@@ -227,6 +262,12 @@ public:
     ActionButton& importButton() noexcept { return import_; }
     /** Returns the stem chip at an index below stemCount. It shows only with stems. The panel owns it. */
     Chip& stemChip(std::size_t index) noexcept { return *stems_[index]; }
+    /** Returns the note line at an index below maximumNoteRows. It shows only with notes. The panel owns it. */
+    TextLine& noteLine(std::size_t index) noexcept { return *notes_[index]; }
+    /** Returns the caption of the notes. It shows with notes and after a stopped analysis. The panel owns it. */
+    TextLine& notesCaption() noexcept { return notesCaption_; }
+    /** Returns the warning that the selected stem has no notes. The panel owns it. */
+    MessageBanner& noNotesBanner() noexcept { return noNotes_; }
 
     /** JUCE calls these methods on the message thread. */
     void paint(juce::Graphics&) override;
@@ -243,6 +284,7 @@ private:
     void send(PrismAction action);
     void update();
     void updateYouTube(bool busy);
+    void updateNotes(bool shown);
     juce::Rectangle<int> dropArea() const;
     juce::Rectangle<int> footerArea() const;
     void layoutYouTube(juce::Rectangle<int>& area);
@@ -264,6 +306,9 @@ private:
     Checkbox permission_;
     ActionButton import_ { "Import", ActionButton::Variant::Primary };
     std::vector<std::unique_ptr<Chip>> stems_;
+    std::vector<std::unique_ptr<TextLine>> notes_;
+    TextLine notesCaption_ { tokens::type::caption };
+    MessageBanner noNotes_;
     // Positions of the YouTube section text. resized() sets them for paint().
     juce::Rectangle<int> youtubeArea_;
     juce::Rectangle<int> youtubeCaption_;
@@ -273,6 +318,7 @@ private:
     juce::Rectangle<int> clipCaption_;
     juce::Rectangle<int> stemTitle_;
     juce::Rectangle<int> stemCaption_;
+    juce::Rectangle<int> notesTitle_;
     juce::Rectangle<int> recentTitle_;
     bool dragging_ { false };
 

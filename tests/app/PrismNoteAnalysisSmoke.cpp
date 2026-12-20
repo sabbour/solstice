@@ -1,5 +1,6 @@
 #include "PrismNoteAnalysis.h"
 #include "PrismCache.h"
+#include "PrismController.h"
 
 #include <doctest/doctest.h>
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -63,9 +64,12 @@ void writeTone(
         double sample = 0.0;
         for (const auto frequency : frequencies)
             sample += std::sin(2.0 * kPi * frequency * time);
-        samples[static_cast<std::size_t>(frame)] = static_cast<float>(
-            0.6 * attack * release * sample
-            / static_cast<double>(frequencies.size()));
+        // No frequencies writes silence.
+        samples[static_cast<std::size_t>(frame)] = frequencies.empty()
+            ? 0.0F
+            : static_cast<float>(
+                0.6 * attack * release * sample
+                / static_cast<double>(frequencies.size()));
     }
 
     std::unique_ptr<juce::OutputStream> stream(
@@ -243,4 +247,87 @@ TEST_CASE("PRISM accepts Cancel at the serialized note cache boundary")
     CHECK(serializedBeforeCancel);
     CHECK(result.state == app::PrismCacheWrite::Cancelled);
     CHECK_FALSE(std::filesystem::exists(cache.root() / path));
+}
+
+TEST_CASE("PRISM shows real Basic Pitch notes for the selected stem in the panel")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    namespace ui = solstice::ui;
+    SmokeDirectory directory;
+    const auto song = directory.path() / "song.wav";
+    writeTone(song, { 440.0 }, 2.0);
+    const auto manifest = std::filesystem::path(SOLSTICE_SOURCE_DIR)
+        / "tools" / "prism" / "note-model.json";
+    // The separator writes known stems: Other holds A4 and E5, and the other stems are silent.
+    app::PrismSeparator separator = [](app::PrismCache& cache, std::string_view sourceId,
+                                       app::PrismSeparationClip clip, const std::function<bool()>&) {
+        app::PrismSeparationResult result;
+        result.status = app::PrismSeparationStatus::Ready;
+        const auto seconds = static_cast<double>(clip.endFrame - clip.startFrame) / 22050.0;
+        for (std::size_t index = 0; index < result.stems.size(); ++index) {
+            const auto name = juce::String(std::string(app::prismStemNames[index])).toLowerCase().toStdString();
+            result.stems[index] = cache.root() / "sources" / std::string(sourceId) / "clips"
+                / (std::to_string(clip.startFrame) + "-" + std::to_string(clip.endFrame)) / (name + ".wav");
+            writeTone(result.stems[index],
+                      name == "other" ? std::vector<double> { 440.0, 659.255 } : std::vector<double> {}, seconds);
+        }
+        return result;
+    };
+    app::PrismNoteAnalyzer analyzer = [manifest](app::PrismCache& cache, std::string_view sourceId,
+                                                 const app::PrismNoteAnalysisInput& input,
+                                                 const std::function<bool()>& cancelled) {
+        return app::analyzePrismStem(cache, manifest, sourceId, input, cancelled);
+    };
+    ui::AppShell shell;
+    shell.setFixedCanvas(true);
+    shell.setNavigationVisible(true);
+    shell.setSize(1200, 800);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, separator, analyzer);
+    const auto& model = prism.panel().model();
+    const auto settle = [&prism, &model] {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(120);
+        do {
+            prism.drain();
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        } while (model.state == ui::PrismImportState::Importing && std::chrono::steady_clock::now() < deadline);
+        INFO(model.error);
+        REQUIRE(model.state == ui::PrismImportState::Idle);
+    };
+
+    prism.toggle();
+    prism.act({ ui::PrismActionKind::DropFile, juce::String(song.wstring().c_str()) });
+    settle();
+    prism.act({ ui::PrismActionKind::MarkClip, "11025-33075" });
+    settle();
+    REQUIRE(model.stems.size() == 6);
+
+    prism.act({ ui::PrismActionKind::SelectStem, "other" });
+    settle();
+    REQUIRE(model.notesState == ui::PrismNotesState::Ready);
+    const auto has = [&model](int midi) {
+        return std::any_of(model.notes.begin(), model.notes.end(),
+                           [midi](const ui::PrismNoteRow& note) { return note.midiNote == midi; });
+    };
+    CHECK(has(69));
+    CHECK(has(76));
+    for (const auto& note : model.notes) {
+        CHECK(note.startSeconds >= 0.5);
+        CHECK(note.endSeconds <= 1.6);
+    }
+    REQUIRE(prism.panel().noteLine(0).isVisible());
+    MESSAGE("Panel note: " << prism.panel().noteLine(0).getText());
+    CHECK(prism.panel().noteLine(0).getText().contains(" Hz, 0:00."));
+
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    CHECK(model.notes.empty());
+    settle();
+    CHECK(model.notesState == ui::PrismNotesState::Ready);
+    CHECK(model.notes.empty());
+    CHECK(prism.panel().noNotesBanner().isVisible());
+    CHECK_FALSE(prism.panel().noteLine(0).isVisible());
+
+    prism.act({ ui::PrismActionKind::SelectStem, "other" });
+    settle();
+    CHECK(prism.noteAnalysis().fromCache);
+    CHECK(has(69));
 }

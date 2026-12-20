@@ -395,6 +395,19 @@ The image puts the PRISM panel of three gallery renders side by side. The search
 
 The image puts the PRISM panel of three gallery renders side by side. Differences from mock 31: one clip, no clip numbers or **CLIPS** list, no playhead or **Loop**, no stage row or progress bar, no automatic stem choice, and no note chips. The stems show as chips below the waveform after the separation ends.
 
+<a id="prism-notes"></a>
+## PRISM panel: notes of the selected stem
+
+![PRISM panel: notes of the selected stem](42-prism-notes.png)
+
+- **Goal:** Show the notes that Basic Pitch finds in the selected stem, with the pitch, the frequency in Hz, and the start and end in the source.
+- **Issue:** #68
+- **Spec:** [PRISM.md](../../docs/specs/PRISM.md#delivery)
+- **Regions:** STEMS chips with the selected stem, NOTES with the note count and one line for each note, amber no-notes message, stopped-analysis caption, RECENT SOURCES
+- **States:** notes found in Other, no notes in Bass, note analysis stopped
+
+The image puts the PRISM panel of three gallery renders side by side. Each note line reads like "A4, 440.0 Hz, 0:12.05 to 0:12.62". The times use the source clock, like the clip caption. The panel shows the first six notes and gives the total in the caption. Differences from mocks 31 and 35: one clip, note lines instead of note chips, no stage row, and no **Change clip** or **Change stem** buttons. The stem chips stay above the message.
+
 <a id="prism-clips"></a>
 ## PRISM panel: mark clips
 

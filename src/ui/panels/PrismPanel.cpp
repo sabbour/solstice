@@ -38,6 +38,28 @@ juce::String tenthsText(double seconds)
     return juce::String(tenths / 600) + ":" + juce::String((tenths / 10) % 60).paddedLeft('0', 2) + "." + juce::String(tenths % 10);
 }
 
+// A position with hundredths of a second, for example "0:12.10".
+juce::String hundredthsText(double seconds)
+{
+    const auto hundredths = juce::jmax(0, static_cast<int>(std::lround(seconds * 100.0)));
+    return juce::String(hundredths / 6000) + ":" + juce::String((hundredths / 100) % 60).paddedLeft('0', 2) + "."
+           + juce::String(hundredths % 100).paddedLeft('0', 2);
+}
+
+// The pitch name with sharps and the octave of MIDI note 60 as 4, for example "A4" or "C#3".
+juce::String pitchText(int midiNote)
+{
+    static const char* const names[] { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    const auto note = juce::jlimit(0, 127, midiNote);
+    return juce::String(names[note % 12]) + juce::String(note / 12 - 1);
+}
+
+juce::String noteText(const PrismNoteRow& note)
+{
+    return pitchText(note.midiNote) + ", " + juce::String(note.frequencyHz, 1) + " Hz, " + hundredthsText(note.startSeconds)
+           + " to " + hundredthsText(note.endSeconds);
+}
+
 juce::String clipText(const PrismPanelModel& model)
 {
     const auto start = static_cast<double>(model.clipStart) / model.sampleRate;
@@ -352,6 +374,14 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
         addChildComponent(*chip);
         stems_.push_back(std::move(chip));
     }
+    for (int index = 0; index < maximumNoteRows; ++index)
+    {
+        auto line = std::make_unique<TextLine>(tokens::type::detail);
+        addChildComponent(*line);
+        notes_.push_back(std::move(line));
+    }
+    addChildComponent(notesCaption_);
+    addChildComponent(noNotes_);
     for (int index = 0; index < maximumRecentRows; ++index)
     {
         auto row = std::make_unique<ListRow>();
@@ -430,6 +460,9 @@ void PrismPanel::update()
         chip.setEnabled(!importing);
         chip.setVisible(shown);
     }
+    const auto stemSelected = std::any_of(model_.stems.begin(), model_.stems.end(),
+                                          [this](const PrismStemRow& stem) { return stem.id == model_.selectedStem; });
+    updateNotes(hasSource && stemSelected && model_.notesState != PrismNotesState::None);
 
     for (std::size_t index = 0; index < recent_.size(); ++index)
     {
@@ -519,6 +552,38 @@ void PrismPanel::updateYouTube(bool busy)
     permission_.setVisible(chosen);
     import_.setVisible(chosen);
     import_.setEnabled(!busy && youtube.permission && youtube.selectedId.isNotEmpty());
+}
+
+void PrismPanel::updateNotes(bool shown)
+{
+    const auto stem = std::find_if(model_.stems.begin(), model_.stems.end(),
+                                   [this](const PrismStemRow& row) { return row.id == model_.selectedStem; });
+    const auto name = stem == model_.stems.end() ? juce::String() : stem->name;
+    const auto ready = shown && model_.notesState == PrismNotesState::Ready;
+    const auto count = model_.notes.size();
+
+    noNotes_.setMessage("No notes found in " + name + ". Mark another clip or select another stem.", StatusTone::Warning);
+    noNotes_.setVisible(ready && count == 0);
+
+    juce::String caption;
+    if (shown && model_.notesState == PrismNotesState::Stopped)
+        caption = "Note analysis stopped. Select " + name + " again to find the notes.";
+    else if (ready && count > 0)
+    {
+        caption = juce::String(static_cast<int>(count)) + (count == 1 ? " note in " : " notes in ") + name + ".";
+        if (count > notes_.size())
+            caption << " The first " << static_cast<int>(notes_.size()) << " show here.";
+    }
+    notesCaption_.setText(caption);
+    notesCaption_.setVisible(caption.isNotEmpty());
+
+    for (std::size_t index = 0; index < notes_.size(); ++index)
+    {
+        auto& line = *notes_[index];
+        const auto visible = ready && index < count;
+        line.setText(visible ? noteText(model_.notes[index]) : juce::String());
+        line.setVisible(visible);
+    }
 }
 
 juce::Rectangle<int> PrismPanel::footerArea() const
@@ -655,6 +720,20 @@ void PrismPanel::resized()
         area.removeFromTop(tokens::space::xs);
         stemCaption_ = area.removeFromTop(tokens::type::caption.lineHeight);
     }
+    notesTitle_ = {};
+    if (noNotes_.isVisible() || notesCaption_.isVisible())
+    {
+        notesTitle_ = takeSection(area);
+        if (noNotes_.isVisible())
+            noNotes_.setBounds(area.removeFromTop(bannerHeight));
+        if (notesCaption_.isVisible())
+            notesCaption_.setBounds(area.removeFromTop(tokens::type::caption.lineHeight));
+        if (notes_.front()->isVisible())
+            area.removeFromTop(tokens::space::xs);
+        for (auto& line : notes_)
+            if (line->isVisible())
+                line->setBounds(area.removeFromTop(tokens::type::detail.lineHeight));
+    }
     recentTitle_ = takeSection(area);
     const auto limit = footerArea().getY() - tokens::space::md;
     for (std::size_t index = 0; index < recent_.size(); ++index)
@@ -744,6 +823,9 @@ void PrismPanel::paint(juce::Graphics& graphics)
         drawText(graphics, selected == model_.stems.end() ? stemHint : selected->name + " is selected. All six stems stay cached for this clip.",
                  stemCaption_, tokens::type::caption);
     }
+
+    if (!notesTitle_.isEmpty())
+        drawText(graphics, "NOTES", notesTitle_, tokens::type::sectionTitle);
 
     drawText(graphics, "RECENT SOURCES", recentTitle_, tokens::type::sectionTitle);
     flow = flow.withTop(recentTitle_.getBottom() + tokens::space::sm);
