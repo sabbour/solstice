@@ -12,6 +12,7 @@
 #include "components/HorizontalSlider.h"
 #include "components/IconButton.h"
 #include "components/Knob.h"
+#include "components/LfoGraph.h"
 #include "components/PianoKeyboard.h"
 #include "components/SegmentedSelector.h"
 #include "components/Stepper.h"
@@ -203,6 +204,38 @@ TEST_CASE("CP05 an LFO tab shows that LFO and a Multi-mod tab shows its own cont
         CHECK(canvasBounds(*fixture, control(*fixture, "workspace.multimod.graph.0")).getRight() <= 1457);
         CHECK(canvasBounds(*fixture, fixture->workspace().panel(ui::WorkspacePanel::Envelopes)) == envelopes);
         CHECK(fixture->presetWrites() == 0);
+    }
+}
+
+TEST_CASE("The shipped LowerWorkspace maps each known LFO shape to two deterministic cycles")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    auto fixture = makeFixture();
+    auto model = fixture->workspace().model();
+
+    const std::array<std::tuple<double, juce::String, ui::LfoShape>, 5> shapes {
+        std::tuple<double, juce::String, ui::LfoShape> { 0.0, "Square", ui::LfoShape::Square },
+        std::tuple<double, juce::String, ui::LfoShape> { 1.0, "Rising Sawtooth", ui::LfoShape::RampUp },
+        std::tuple<double, juce::String, ui::LfoShape> { 2.0, "Falling Sawtooth", ui::LfoShape::RampDown },
+        std::tuple<double, juce::String, ui::LfoShape> { 3.0, "Sine", ui::LfoShape::Sine },
+        std::tuple<double, juce::String, ui::LfoShape> { 4.0, "Triangle", ui::LfoShape::Triangle },
+    };
+
+    for (const auto& [raw, label, shape] : shapes)
+    {
+        CAPTURE(label);
+        model.values["LFO 1 Wave Shape"] = ui::FieldValue(raw);
+        fixture->workspace().setModel(model);
+
+        auto* graph = dynamic_cast<ui::CurveGraph*>(
+            &control(*fixture, "workspace.lfo.waveform.0"));
+        REQUIRE(graph != nullptr);
+
+        ui::LfoModel expected;
+        expected.shape = shape;
+        const auto curve = ui::lfoCurve(expected);
+        CHECK(graph->model().trace == curve.trace);
+        CHECK(graph->model().nodes.empty());
     }
 }
 
@@ -1312,6 +1345,51 @@ TEST_CASE("C-workspace unavailable workspace controls give the reason and the ne
     model.liveMacros.available = true;
     fixture->workspace().setModel(model);
     CHECK(workspaceHelpAt(fixture->workspace().macroPad())->notices.empty());
+}
+
+TEST_CASE("LFO Sync off keeps the Hz control enabled and Sync on disables it with the dependency reason")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    auto fixture = makeFixture();
+    auto model = fixture->workspace().model();
+    ui::FieldValue frequencyValue(0.3823529183864594);
+    model.values["LFO 1 Frequency"] = frequencyValue;
+    frequencyValue.dependenciesHold = true;
+    model.values["LFO 1 Frequency"] = frequencyValue;
+    model.values["LFO 1 BPM Sync Enabled"] = ui::FieldValue(0.0);
+    fixture->workspace().setModel(model);
+
+    auto* frequency = dynamic_cast<ui::Knob*>(
+        &control(*fixture, "LFO 1 Frequency"));
+    REQUIRE(frequency != nullptr);
+    CHECK(frequency->model().enabled);
+    CHECK(frequency->model().valueText.endsWith(" Hz"));
+
+    frequencyValue.dependenciesHold = false;
+    model.values["LFO 1 Frequency"] = frequencyValue;
+    model.values["LFO 1 BPM Sync Enabled"] = ui::FieldValue(1.0);
+    fixture->workspace().setModel(model);
+
+    CHECK_FALSE(frequency->model().enabled);
+    for (auto* child : frequency->getChildren())
+        CHECK_FALSE(child->isEnabled());
+    REQUIRE(frequency->model().help.has_value());
+    CHECK(std::any_of(
+        frequency->model().help->notices.begin(),
+        frequency->model().help->notices.end(),
+        [](const ui::HelpNotice& notice)
+        {
+            return notice.kind == ui::HelpNoticeKind::DisabledDependency
+                && notice.reason.contains("SYNC")
+                && notice.reason.contains("Off");
+        }));
+
+    frequencyValue.dependenciesHold = true;
+    model.values["LFO 1 Frequency"] = frequencyValue;
+    model.values["LFO 1 BPM Sync Enabled"] = ui::FieldValue(0.0);
+    fixture->workspace().setModel(model);
+    CHECK(frequency->model().enabled);
+    CHECK(frequency->model().valueText.endsWith(" Hz"));
 }
 
 TEST_CASE("Synced envelope times show musical divisions and stay editable")
