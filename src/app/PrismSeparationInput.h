@@ -31,7 +31,9 @@ struct PrismSeparationClip
  * Owns one bounded 44.1 kHz stereo separation input.
  *
  * A worker can read the buffer and mapping until this value is destroyed.
- * Source ranges use source frames. Converted ranges use output frames.
+ * Source ranges use source frames. Converted clip ranges are half-open.
+ * Conversion rounds the start down and the end up, then bounds both values to
+ * the output buffer. A positive source clip remains positive after conversion.
  */
 struct PrismSeparationInput
 {

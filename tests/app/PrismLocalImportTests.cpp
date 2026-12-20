@@ -231,6 +231,28 @@ TEST_CASE("PRISM prepares bounded stereo separation input at 44.1 kHz")
     CHECK(cancelled.input == nullptr);
 }
 
+TEST_CASE("PRISM preserves a positive sub-frame clip after rate conversion")
+{
+    TestDirectory directory;
+    app::PrismCache cache(directory.path() / "cache");
+
+    const auto sourcePath = directory.path() / "one-frame-384k.wav";
+    writeConstantWav(sourcePath, 384000.0, 1, 576001);
+    auto source = app::importPrismWavFile(
+        cache, sourcePath, "one-frame-384k.wav");
+    REQUIRE(source.status == app::PrismLocalImportStatus::Ready);
+    REQUIRE(source.source != nullptr);
+
+    auto result = app::preparePrismSeparationInput(
+        cache, source.source->sourceId, { 288000, 288001 });
+    INFO(result.error);
+    REQUIRE(result.status == app::PrismSeparationInputStatus::Ready);
+    REQUIRE(result.input != nullptr);
+    CHECK(result.input->clipStartFrame == 33075);
+    CHECK(result.input->clipEndFrame == 33076);
+    CHECK(result.input->clipEndFrame > result.input->clipStartFrame);
+}
+
 TEST_CASE("PRISM cancels a queued local import")
 {
     TestDirectory directory;
