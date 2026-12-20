@@ -1,5 +1,6 @@
 #include "PrismController.h"
 #include "Preset.h"
+#include "RuntimePreset.h"
 #include "Win.h"
 
 #include <doctest/doctest.h>
@@ -847,6 +848,20 @@ std::string fileBytes(const std::filesystem::path& path)
     return { std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>() };
 }
 
+std::string presetValue(
+    const preset::PresetDocument& document,
+    const std::string& field)
+{
+    const auto& parameters = document.parameters();
+    const auto found = std::find_if(
+        parameters.begin(),
+        parameters.end(),
+        [&](const auto& parameter) { return parameter.id == field; });
+    return found == parameters.end()
+        ? std::string()
+        : found->value.value;
+}
+
 std::shared_ptr<const preset::PresetDocument> initPreset()
 {
     auto parsed = preset::parse(preset::emitInitMpe("00000000000000000000000000006801"));
@@ -863,6 +878,33 @@ std::shared_ptr<const preset::PresetDocument> filterPreset(double cutoff)
                                         std::pair<std::string, std::string> { "Filter 1 Cutoff", std::to_string(cutoff) } })
     {
         const auto planned = preset::planParamValue(*document, field, value);
+        REQUIRE(planned.valid());
+        const auto applied = preset::apply(*document, planned.plan);
+        REQUIRE(applied.valid());
+        document = applied.document;
+    }
+    return document;
+}
+
+std::shared_ptr<const preset::PresetDocument> levelPreset(double level)
+{
+    auto document = initPreset();
+    const auto planned = preset::planParamValue(
+        *document, "Source 1 Level", std::to_string(level));
+    REQUIRE(planned.valid());
+    const auto applied = preset::apply(*document, planned.plan);
+    REQUIRE(applied.valid());
+    return applied.document;
+}
+
+std::shared_ptr<const preset::PresetDocument> noActiveFields()
+{
+    auto document = initPreset();
+    for (std::size_t index = 1; index <= 6; ++index) {
+        const auto planned = preset::planParamValue(
+            *document,
+            "Source " + std::to_string(index) + " Enabled",
+            "0.0");
         REQUIRE(planned.valid());
         const auto applied = preset::apply(*document, planned.plan);
         REQUIRE(applied.valid());
@@ -901,17 +943,23 @@ struct MatchFlow
     static constexpr std::size_t frames { 57600 };
     std::vector<app::PrismNote> notes { { 0.10, 0.80, 60, 261.6256, 0.95F } };
     std::string stem;
-    std::shared_ptr<const preset::PresetDocument> live { filterPreset(0.25) };
-    std::string liveBytes { *live->bytes() };
+    std::shared_ptr<const preset::PresetDocument> live;
+    std::string liveBytes;
     std::atomic<std::uint64_t> generation { 1 };
     std::atomic<std::size_t> renders { 0 };
     std::atomic<std::size_t> analyses { 0 };
     std::atomic<bool> hold { false };
     std::atomic<bool> editDuringRender { false };
 
-    MatchFlow()
+    MatchFlow() : MatchFlow(filterPreset(0.25), filterPreset(0.62)) {}
+
+    MatchFlow(
+        std::shared_ptr<const preset::PresetDocument> starting,
+        const std::shared_ptr<const preset::PresetDocument>& target)
+        : live(std::move(starting)), liveBytes(*live->bytes())
     {
-        const auto reference = app::renderPrismNotes(*filterPreset(0.62), { notes, 0, 48000, frames }, {});
+        const auto reference = app::renderPrismNotes(
+            *target, {notes, 0, 48000, frames}, {});
         REQUIRE(reference.ok());
         stem = wavBytes(reference);
     }
@@ -965,6 +1013,12 @@ struct MatchFlow
     }
 };
 
+struct LevelMatchFlow : MatchFlow
+{
+    LevelMatchFlow()
+        : MatchFlow(levelPreset(0.25), levelPreset(0.62)) {}
+};
+
 void waitForMatch(app::PrismController& prism)
 {
     const auto& model = prism.panel().model();
@@ -1003,7 +1057,8 @@ TEST_CASE("PRISM matches the notes of a selected stem and keeps the editor prese
                                        << model.match.afterScore << " in " << result.renders << " renders, "
                                        << model.match.before.toStdString() << " to " << model.match.after.toStdString());
     CHECK(flow.renders.load() == result.renders);
-    CHECK(result.renders <= app::prismMaximumCandidateRenders + 1);
+    CHECK(result.renders == app::prismMaximumCandidateRenders + 1);
+    CHECK(result.after.loss < result.before.loss);
     CHECK(model.match.afterScore > model.match.beforeScore);
     CHECK(std::abs(result.value - 0.62) < std::abs(0.25 - 0.62));
     CHECK(model.match.control == "Filter 1 Cutoff");
@@ -1120,6 +1175,73 @@ TEST_CASE("PRISM saves a matched candidate as a new preset and keeps the editor 
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
 }
 
+TEST_CASE("PRISM stops and retries an active Source Level match and saves that exact control")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, MatchFlow::frames);
+    LevelMatchFlow flow;
+    std::vector<app::CandidateSaveAs> requests;
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(
+        shell,
+        directory.path() / "cache",
+        {},
+        {},
+        flow.separator(),
+        flow.analyzer(),
+        flow.presetSource(),
+        flow.renderer(),
+        [&requests](app::CandidateSaveAs request) {
+            requests.push_back(std::move(request));
+        });
+    importSource(prism, source);
+    prism.act({ui::PrismActionKind::MarkClip, "0-57600"});
+    const auto& model = prism.panel().model();
+    waitFor(prism, [&model] {
+        return model.state != ui::PrismImportState::Importing;
+    });
+    REQUIRE(model.stems.size() == 6);
+    CHECK_FALSE(solstice::synth::runtimeFilterEnabled(*flow.live, 0));
+
+    flow.hold = true;
+    prism.act({ui::PrismActionKind::SelectStem, "bass"});
+    waitFor(prism, [&flow] { return flow.renders.load() > 0; });
+    CHECK(model.activity == "Matching active controls");
+    prism.act({ui::PrismActionKind::Cancel, {}});
+    waitForMatch(prism);
+    CHECK(model.match.state == ui::PrismMatchState::Stopped);
+    CHECK(prism.matchResult().candidateDocument == nullptr);
+
+    flow.hold = false;
+    prism.act({ui::PrismActionKind::SelectStem, "bass"});
+    waitForMatch(prism);
+    REQUIRE(model.match.state == ui::PrismMatchState::Improved);
+    const auto& result = prism.matchResult();
+    REQUIRE(result.candidateDocument != nullptr);
+    CHECK(result.fieldId == "Source 1 Level");
+    CHECK(result.renders == app::prismMaximumCandidateRenders + 1);
+    CHECK(result.after.loss < result.before.loss);
+    CHECK(model.match.control == "Source 1 Level");
+    CHECK(model.match.owner == "Source 1");
+    CHECK(model.match.after != model.match.before);
+    CHECK(std::stod(presetValue(
+              *result.candidateDocument, "Source 1 Level"))
+          == doctest::Approx(result.value).epsilon(1.0e-12));
+    CHECK(presetValue(*result.candidateDocument, "Filter 1 Cutoff")
+          == presetValue(*flow.live, "Filter 1 Cutoff"));
+    CHECK(flow.analyses.load() == 1);
+
+    const auto candidate = result.candidateDocument;
+    prism.act({ui::PrismActionKind::SaveCandidate, {}});
+    REQUIRE(requests.size() == 1);
+    CHECK(requests[0].document == candidate);
+    REQUIRE(requests[0].current);
+    CHECK(requests[0].current());
+}
+
 TEST_CASE("PRISM stops a cancelled match, runs it again, and drops a match after a preset edit")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
@@ -1139,7 +1261,7 @@ TEST_CASE("PRISM stops a cancelled match, runs it again, and drops a match after
     flow.hold = true;
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
     waitFor(prism, [&flow] { return flow.renders.load() > 0; });
-    CHECK(model.activity == "Matching Filter 1 Cutoff");
+    CHECK(model.activity == "Matching active controls");
     CHECK(prism.panel().cancelButton().isVisible());
     prism.act({ ui::PrismActionKind::Cancel, {} });
     waitForMatch(prism);
@@ -1181,15 +1303,14 @@ TEST_CASE("PRISM stops a cancelled match, runs it again, and drops a match after
     CHECK(plain.panel().model().match.state == ui::PrismMatchState::None);
 }
 
-TEST_CASE("PRISM asks for Filter 1 with the default preset and drops a shown result after a preset edit")
+TEST_CASE("PRISM asks for an active field and drops a shown result after a preset edit")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     TestDirectory directory;
     const auto source = directory.path() / "lead.wav";
     writeWav(source, MatchFlow::frames);
     MatchFlow flow;
-    // A first-time user has the default init MPE preset, with Filter 1 off.
-    flow.live = initPreset();
+    flow.live = noActiveFields();
     flow.liveBytes = *flow.live->bytes();
     ui::AppShell shell;
     prepare(shell);
@@ -1212,7 +1333,7 @@ TEST_CASE("PRISM asks for Filter 1 with the default preset and drops a shown res
     CHECK(prism.panel().matchCaption().getText() == "Choose a preset with Filter 1 on, then select Bass again.");
     CHECK(*flow.live->bytes() == flow.liveBytes);
 
-    // The user opens a preset with Filter 1 on. The shown result is old at the next drain.
+    // The user opens a preset with Filter 1 and a source on. The shown result is old at the next drain.
     flow.live = filterPreset(0.25);
     flow.liveBytes = *flow.live->bytes();
     ++flow.generation;

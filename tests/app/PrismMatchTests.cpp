@@ -67,6 +67,24 @@ std::shared_ptr<const preset::PresetDocument> proofDocument(double cutoff)
         document, "Filter 1 Cutoff", std::to_string(cutoff));
 }
 
+std::shared_ptr<const preset::PresetDocument> levelDocument(double level)
+{
+    auto document = parseFixture();
+    return setValue(document, "Source 1 Level", std::to_string(level));
+}
+
+std::shared_ptr<const preset::PresetDocument> withoutSources()
+{
+    auto document = parseFixture();
+    for (std::size_t index = 1; index <= 6; ++index) {
+        document = setValue(
+            document,
+            "Source " + std::to_string(index) + " Enabled",
+            "0.0");
+    }
+    return document;
+}
+
 app::PrismRenderAudio renderNative(
     const preset::PresetDocument& document,
     const app::PrismRenderRequest& request,
@@ -316,7 +334,8 @@ TEST_CASE("PRISM field match moves Filter 1 Cutoff toward a rendered reference w
             << result.before.score << " to " << result.after.score
             << " in " << result.renders << " renders");
     CHECK(result.renders == renders);
-    CHECK(renders <= app::prismMaximumCandidateRenders + 1);
+    CHECK(renders == app::prismMaximumCandidateRenders + 1);
+    CHECK(result.fieldId == "Filter 1 Cutoff");
     CHECK(result.startValue == doctest::Approx(0.25));
     CHECK(std::abs(result.value - 0.62) < std::abs(0.25 - 0.62));
     CHECK(result.after.loss < result.before.loss);
@@ -334,10 +353,45 @@ TEST_CASE("PRISM field match moves Filter 1 Cutoff toward a rendered reference w
           == doctest::Approx(result.after.loss).epsilon(1.0e-12));
 }
 
-TEST_CASE("PRISM field match renders nothing for the default preset with Filter 1 off")
+TEST_CASE("PRISM field match moves an active Source Level while Filter 1 is off")
 {
-    // In init MPE, Filter 1 is off, so the compiled preset has no Filter 1 and its cutoff cannot change the sound.
-    const auto starting = parseFixture();
+    const auto starting = levelDocument(0.25);
+    const auto target = levelDocument(0.62);
+    const std::vector<app::PrismNote> notes {
+        {0.10, 0.80, 60, 261.6256, 0.95F}
+    };
+    const auto reference = renderNative(
+        *target, {notes, 0, 48000, 57600}, {});
+    REQUIRE_MESSAGE(reference.ok(), reference.error);
+    CHECK_FALSE(solstice::synth::runtimeFilterEnabled(*starting, 0));
+
+    std::size_t renders = 0;
+    const auto result = app::runPrismFieldMatch(
+        {starting, reference, notes},
+        [&](const preset::PresetDocument& document,
+            const app::PrismRenderRequest& request,
+            const std::function<bool()>& cancelled) {
+            ++renders;
+            return renderNative(document, request, cancelled);
+        },
+        [] { return true; });
+    REQUIRE_MESSAGE(result.status == app::PrismFieldMatchStatus::Improved,
+                    result.error);
+    CHECK(result.fieldId == "Source 1 Level");
+    CHECK(result.startValue == doctest::Approx(0.25));
+    CHECK(std::abs(result.value - 0.62) < std::abs(0.25 - 0.62));
+    CHECK(renders == app::prismMaximumCandidateRenders + 1);
+    REQUIRE(result.candidateDocument != nullptr);
+    CHECK(result.after.loss < result.before.loss);
+    CHECK(std::stod(value(*result.candidateDocument, "Source 1 Level"))
+          == doctest::Approx(result.value).epsilon(1.0e-12));
+    CHECK(value(*result.candidateDocument, "Filter 1 Cutoff")
+          == value(*starting, "Filter 1 Cutoff"));
+}
+
+TEST_CASE("PRISM field match renders nothing when Filter 1 and all sources are off")
+{
+    const auto starting = withoutSources();
     CHECK_FALSE(solstice::synth::runtimeFilterEnabled(*starting, 0));
     CHECK(solstice::synth::runtimeFilterEnabled(*proofDocument(0.25), 0));
     const auto target = proofDocument(0.65);
@@ -363,6 +417,7 @@ TEST_CASE("PRISM field match renders nothing for the default preset with Filter 
     CHECK(result.renders == 0);
     CHECK_FALSE(result.before.valid);
     CHECK(result.value == result.startValue);
+    CHECK(result.fieldId == "Filter 1 Cutoff");
     CHECK(result.candidateDocument == nullptr);
 }
 

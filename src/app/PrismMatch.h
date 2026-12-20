@@ -140,7 +140,7 @@ inline constexpr std::size_t prismMaximumMatchFrames = 4 * 48000 + 1;
     const PrismRenderRequest& request,
     const std::function<bool()>& cancelled);
 
-/** The field that the bounded match changes. */
+/** The first field that the bounded match considers. */
 inline constexpr const char* prismMatchFieldId = "Filter 1 Cutoff";
 
 enum class PrismFieldMatchStatus {
@@ -154,8 +154,9 @@ enum class PrismFieldMatchStatus {
 };
 
 /**
- * Inputs for one bounded match of one field. The notes use seconds from the
- * start of the reference. The caller owns all values through the call.
+ * Inputs for one bounded match. The default request searches active Filter 1
+ * Cutoff and one active Source Level. The notes use seconds from the start of
+ * the reference. The caller owns all values through the call.
  */
 struct PrismFieldMatchRequest {
     std::shared_ptr<const preset::PresetDocument> document;
@@ -165,14 +166,16 @@ struct PrismFieldMatchRequest {
 };
 
 /**
- * The result of one bounded field match. Only an Improved result owns a
+ * The result of one bounded match. Only an Improved result owns a
  * candidate document. before is the score of the starting document. after is
- * the best score. startValue and value are raw field values. renders counts
- * the offline renders, including the render of the starting document.
+ * the best score. fieldId identifies the one control reported by the result.
+ * startValue and value are raw field values. renders counts the offline
+ * renders, including the render of the starting document.
  */
 struct PrismFieldMatchResult {
     PrismFieldMatchStatus status = PrismFieldMatchStatus::InvalidInput;
     std::string error;
+    std::string fieldId;
     double startValue = 0.0;
     double value = 0.0;
     PrismAudioScore before;
@@ -181,22 +184,22 @@ struct PrismFieldMatchResult {
     std::shared_ptr<const preset::PresetDocument> candidateDocument;
 };
 
-/** The most candidate renders of one field match, after the starting render. */
+/** The most candidate renders of one match, after the starting render. */
 inline constexpr std::size_t prismMaximumCandidateRenders = 8;
 
 /**
- * Renders the starting document once, then moves one field up and down in
- * steps of 20, 10, and 5 percent of its schema range. Each candidate goes
- * through runPrismMatchStep. A step that lowers the loss moves the field.
- * Otherwise, the step becomes half as large. The search stops after
- * prismMaximumCandidateRenders candidates. It never changes the input
- * document. The render length is the full reference, so the tail after the
- * last note fills the rest of the clip. A job worker can call it. A field of
- * Filter 1 or Filter 2 that the compiled preset cannot use, because the filter
- * is off, returns FieldInactive before any render. A cancel
- * or a stale input returns no candidate. A note end after the reference end
- * moves to the end. A missing field, no note inside the reference, and render
- * or score failures return an error and no candidate.
+ * Renders the starting document once. The default request then searches active
+ * Filter 1 Cutoff and one active Source Level. It skips inactive fields and
+ * keeps the one field with the lowest strict improvement. It shares
+ * prismMaximumCandidateRenders across the fields. Each field moves up and down
+ * in steps of 20, 10, and 5 percent of its schema range. Each candidate goes
+ * through runPrismMatchStep. It never changes the input document. The render
+ * length is the full reference, so the tail after the last note fills the rest
+ * of the clip. A job worker can call it. A request with no active field returns
+ * FieldInactive before any render. A cancel or a stale input returns no
+ * candidate. A note end after the reference end moves to the end. A missing
+ * field, no note inside the reference, and render or score failures return an
+ * error and no candidate.
  */
 [[nodiscard]] PrismFieldMatchResult runPrismFieldMatch(
     const PrismFieldMatchRequest& request,
