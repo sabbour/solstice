@@ -5668,7 +5668,8 @@ void PresetProcessor::processBlock (
             if (sourceActive (i))
                 sources[i].processPresetEvent (annotated, hasRoutes, routedAttack);
     };
-    midiTransformer.beginBlock (rate, performance.tempoBpm, performance.config, performanceFrame, processMidi);
+    midiTransformer.beginBlock (rate, performance.tempoBpm, performance.config, performance.transport,
+                                performanceFrame, processMidi);
     const std::array<float, 5> performanceValues {
         std::isfinite (performance.macro1)
             ? std::clamp (performance.macro1, 0.0F, 1.0F) : 0.0F,

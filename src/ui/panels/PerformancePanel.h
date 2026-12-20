@@ -77,6 +77,7 @@ struct PerformanceSettings
     bool hold { false };
     bool sync { true };
     int freeBeatMs { 500 };
+    bool gridStart { false }; // Arp start: false is Key press, true is DAW grid
 
     bool effects { false };
     std::array<PerformancePadSettings, performancePadCount> pads {};
@@ -150,7 +151,7 @@ using PerformancePanelCallback = std::function<void(const PerformancePanelAction
 juce::String performanceLayerAnnouncement(const PerformanceSettings& settings, int layer);
 
 /**
- * The PERFORM view: MACROS, Key, Scale, Clock, SMART CHORDS, the Multi-Layer ARPEGGIATOR with its three-layer ring,
+ * The PERFORM view: MACROS, Key, Scale, Clock, Free beat, Arp start, SMART CHORDS, the Multi-Layer ARPEGGIATOR with its three-layer ring,
  * AUDIO EFFECTS in Single or Multi, and the piano.
  *
  * The panel is service-free. It shows a PerformancePanelModel and sends a PerformancePanelAction for each user edit.
@@ -199,6 +200,7 @@ public:
     Toggle& patternHold() noexcept;
     IconButton& collapseButton() noexcept;
     SegmentedSelector& effectsView() noexcept;
+    SegmentedSelector& arpStart() noexcept;
     XyPad& effectPad(int row) noexcept;
     XyPad& singlePad() noexcept;
     XyPad& macroPad() noexcept;

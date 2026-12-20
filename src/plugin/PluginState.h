@@ -10,7 +10,7 @@
 
 namespace solstice::plugin
 {
-inline constexpr std::uint32_t stateFormatVersion = 5;
+inline constexpr std::uint32_t stateFormatVersion = 6;
 
 inline constexpr std::array<const char*, 6> performanceParameterIds {
     "solstice.performance.macro1",

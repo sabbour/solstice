@@ -144,6 +144,8 @@ struct PerformanceSnapshot
     float master = 1.0F;
     bool masterEnabled = false;
     double tempoBpm = 120.0;
+    // The DAW transport at the first frame of this processor block. The desktop application keeps the stopped default.
+    PerformanceTransport transport;
     PerformanceConfig config;
     // Active previews replace their bases at block entry. The audio thread ignores stale or invalid updates.
     std::array<EffectSlotPreview, 12> previews {};
@@ -278,6 +280,8 @@ public:
     // A different sample rate takes nothing. It cannot fail or allocate.
     void adoptVoicesFrom (PresetProcessor& previous) noexcept;
 
+    // Any thread. Returns the prepared sample rate. It cannot fail.
+    [[nodiscard]] double sampleRate() const noexcept { return rate; }
     // Audio thread. Reports a refused key or MIDI batch since reset. It cannot fail.
     [[nodiscard]] bool performanceLimitReached() const noexcept;
     // Audio thread. Copies the layer steps and the scheduled pitches that sound now. It cannot fail or allocate.

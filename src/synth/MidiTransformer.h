@@ -28,7 +28,14 @@ public:
     template <typename Emit> void beginBlock (double sampleRate, double tempo, const PerformanceConfig& config,
                                               std::uint64_t frameNumber, Emit emit) noexcept
     {
-        beginBlockImpl (sampleRate, tempo, config, frameNumber, {+[] (void* context, const MidiEvent& value) {
+        beginBlock (sampleRate, tempo, config, PerformanceTransport {}, frameNumber, emit);
+    }
+    // Audio thread. As above, with the host transport at this block's first frame. DAW grid starts use it.
+    template <typename Emit> void beginBlock (double sampleRate, double tempo, const PerformanceConfig& config,
+                                              const PerformanceTransport& hostTransport, std::uint64_t frameNumber,
+                                              Emit emit) noexcept
+    {
+        beginBlockImpl (sampleRate, tempo, config, hostTransport, frameNumber, {+[] (void* context, const MidiEvent& value) {
             (*static_cast<Emit*> (context)) (value);
         }, &emit});
     }
@@ -105,6 +112,9 @@ private:
         bool local = false;
         bool boundary = false;
         bool started = false;
+        // A DAW grid start waits for gridBeat. Until the first strike, start is the planned strike sample.
+        bool grid = false;
+        long double gridBeat = 0.0L;
         long double duration = 1.0L;
         long double base = 1.0L;
         ArpLayer settings;
@@ -132,7 +142,10 @@ private:
     [[nodiscard]] bool retainClock (Clock& clock, std::size_t excluded = keyCapacity) noexcept;
     void mirror (const MidiEvent& event) noexcept;
     void beginBlockImpl (double sampleRate, double tempo, const PerformanceConfig& config,
-                         std::uint64_t frameNumber, Emit emit) noexcept;
+                         const PerformanceTransport& hostTransport, std::uint64_t frameNumber, Emit emit) noexcept;
+    [[nodiscard]] bool gridStart() const noexcept;
+    void alignToGrid (Clock& clock) noexcept;
+    void placeOnGrid (Clock& clock) noexcept;
     void inputImpl (const MidiEvent& event, Emit emit) noexcept;
     void frameImpl (std::uint64_t frameNumber, Emit emit) noexcept;
     void keyEvent (const MidiEvent& event, Emit emit) noexcept;
@@ -154,6 +167,7 @@ private:
     [[nodiscard]] static std::int64_t deadline (std::int64_t start, long double duration) noexcept;
 
     PerformanceConfig config;
+    PerformanceTransport transport;
     double rate = 48000.0, tempo = 120.0;
     std::uint64_t now = 0, blockStart = 0, nextKey = 0, nextStrike = 0;
     std::array<Key, keyCapacity> keys {};

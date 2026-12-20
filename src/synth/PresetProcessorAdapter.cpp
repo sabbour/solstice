@@ -282,8 +282,17 @@ void PresetProcessorAdapter::processBlock (
             }
             chunkEvents_[count - 1].sampleOffset -= position;
         }
+        const auto* chunkPerformance = &performance;
+        if (position > 0 && performance.transport.playing)
+        {
+            // Each chunk reports the DAW beat of its own first frame.
+            chunkPerformance_ = performance;
+            chunkPerformance_.transport.ppq += static_cast<double> (position) * performance.tempoBpm
+                / (60.0 * processor_.sampleRate());
+            chunkPerformance = &chunkPerformance_;
+        }
         processor_.processBlock (
-            block_, chunkEvents_.data(), count, frames, performance);
+            block_, chunkEvents_.data(), count, frames, *chunkPerformance);
         const auto copied = static_cast<int> (frames);
         if (channels > 0)
             buffer.copyFrom (

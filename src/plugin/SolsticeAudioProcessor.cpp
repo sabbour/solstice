@@ -649,7 +649,8 @@ public:
         juce::AudioBuffer<float>& buffer,
         juce::MidiBuffer& midi,
         const std::array<juce::AudioParameterFloat*, 6>& parameters,
-        const double hostRate, const double tempoBpm) noexcept
+        const double hostRate, const double tempoBpm,
+        const synth::PerformanceTransport& transport = {}) noexcept
     {
         constexpr std::size_t maximumLocalEvents = 64;
         std::array<synth::AdditionalMidiEvent, maximumLocalEvents> local;
@@ -663,7 +664,7 @@ public:
         }
         renderBlock (
             buffer, midi, parameters, local.data(), localEpochs.data(),
-            localCount, tempoBpm);
+            localCount, tempoBpm, transport);
         synth::PerformanceActivity played;
         synth::LiveDestinationValue destination;
         synth::LiveDestinationStamp stamp;
@@ -809,7 +810,8 @@ public:
         const std::array<juce::AudioParameterFloat*, 6>& parameters,
         const synth::AdditionalMidiEvent* additional,
         const std::uint64_t* additionalEpochs,
-        const std::size_t additionalCount, const double tempoBpm) noexcept
+        const std::size_t additionalCount, const double tempoBpm,
+        const synth::PerformanceTransport& transport) noexcept
     {
         if (auto* ready =
                 readyPointer_.exchange (
@@ -856,6 +858,7 @@ public:
             parameters[5]->get(),
             true,
             tempoBpm};
+        performance.transport = transport;
         (void) performanceConfig.read (performance.config);
         performance.hasTuning = tuning.read (performance.tuning);
         if (auto* engine =
@@ -1632,11 +1635,20 @@ void SolsticeAudioProcessor::processBlock (
         parameters[index] = static_cast<juce::AudioParameterFloat*> (
             getParameters()[static_cast<int> (index)]);
     auto tempoBpm = 120.0;
+    synth::PerformanceTransport transport;
     if (const auto* clock = getPlayHead())
         if (const auto position = clock->getPosition())
-            if (const auto bpm = position->getBpm())
+        {
+            const auto bpm = position->getBpm();
+            if (bpm)
                 tempoBpm = *bpm;
-    impl_->processBlock (buffer, midi, parameters, getSampleRate(), tempoBpm);
+            // A DAW grid start needs a running transport, its beat position and a valid tempo.
+            if (const auto ppq = position->getPpqPosition())
+                transport = {position->getIsPlaying() && bpm && std::isfinite (*bpm) && *bpm > 0.0
+                                 && std::isfinite (*ppq),
+                             *ppq};
+        }
+    impl_->processBlock (buffer, midi, parameters, getSampleRate(), tempoBpm, transport);
 }
 
 bool SolsticeAudioProcessor::hasEditor() const

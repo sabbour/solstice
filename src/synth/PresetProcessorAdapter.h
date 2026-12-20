@@ -95,6 +95,8 @@ private:
     std::array<MidiEvent, maximumExpandedMidiEvents> dawEvents_ {};
     std::array<MidiEvent, maximumExpandedMidiEvents> localEvents_ {};
     std::array<MidiEvent, maximumChunkMidiEvents> chunkEvents_ {};
+    // A copy for chunks after the first, with the transport moved to the chunk start.
+    PerformanceSnapshot chunkPerformance_ {};
     ProcessedMidiEventCounts eventCounts_ {};
 };
 } // namespace solstice::synth

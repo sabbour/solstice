@@ -47,6 +47,7 @@ ui::PerformanceSettings performanceSettings(const synth::PerformanceConfig& conf
     result.hold = config.hold;
     result.sync = config.sync;
     result.freeBeatMs = config.freeBeatMs;
+    result.gridStart = config.arpStart == synth::ArpStart::DawGrid;
 
     result.effects = config.audioEffects;
     for (std::size_t index = 0; index < config.pads.size(); ++index)
@@ -80,6 +81,7 @@ synth::PerformanceConfig performanceConfig(const ui::PerformanceSettings& settin
     result.hold = settings.hold;
     result.sync = settings.sync;
     result.freeBeatMs = settings.freeBeatMs;
+    result.arpStart = settings.gridStart ? synth::ArpStart::DawGrid : synth::ArpStart::KeyPress;
 
     result.audioEffects = settings.effects;
     for (std::size_t index = 0; index < result.pads.size(); ++index)

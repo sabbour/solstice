@@ -789,7 +789,7 @@ TEST_CASE ("A version 2 state set before the first window opens shows its docume
     state.document.source = solstice::plugin::PluginDocumentSource::UserFile;
     state.document.editorScale = 0.9F;
     auto bytes = solstice::plugin::encodePluginState (state);
-    bytes.resize (bytes.size() - 96);
+    bytes.resize (bytes.size() - 97);
     bytes[4] = 2;
 
     Processor restored;
