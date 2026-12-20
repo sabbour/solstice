@@ -18,7 +18,7 @@ Solstice implements PRISM in C++. It uses JUCE audio formats to decode files, JU
 
 The [root CMake file](../../CMakeLists.txt) pins JUCE and doctest with `FetchContent`. The PRISM target follows that pattern for source dependencies. CMake fetches versioned Windows x64 ONNX Runtime archives with SHA-256 checks and packages their runtime files. CMake does not fetch model weights. Model and runtime versions are separate so a runtime update does not force a new model download.
 
-PRISM ships the [Basic Pitch ONNX model](https://github.com/spotify/basic-pitch/tree/v0.4.0/basic_pitch/saved_models/icassp_2022), which is about 230 kB. The separation model stays a separate first-use download. That keeps the larger download off the installer and out of the editor startup. The model manifest pins the URL, revision, hash, tensor contract, and license. The job validates the hash before it publishes the model file. Later jobs can use both models without a network connection.
+PRISM ships manifests for the [Basic Pitch ONNX model](https://github.com/spotify/basic-pitch/tree/v0.4.0/basic_pitch/saved_models/icassp_2022) and the separation model. Both models download on first use. Each manifest pins the URL, revision, hash, tensor contract, and license. The job validates the hash before it publishes the model file. Later jobs can use both models without a network connection.
 
 HTDemucs remains the development baseline. [DeFormer](https://huggingface.co/facebook/DeFormer) is an optional evaluation candidate for Solstice because Solstice is a noncommercial project. Its small and medium PyTorch checkpoints contain 46 million and 152.5 million parameters. The model separates 12 stems, including piano and other keys. Its model card gives the weights the CC BY-NC 4.0 license. A separate local weight download would need the model-card attribution and terms. A benchmark-superiority claim requires measured results from the separator evaluation.
 
@@ -143,7 +143,7 @@ PRISM shows one stem choice for the clip set. A change to the stem chip replaces
 
 Note analysis takes an isolated stem and clip range. V1 uses a small YIN or pYIN implementation in the repository with onset detection, confidence filtering, and simple pitch-track smoothing for single notes. This implementation keeps Solstice code permissive and the single-note path small.
 
-If the stem has overlapping pitch tracks or an unstable single-note track, PRISM uses the full Basic Pitch ONNX graph. It ports the [note decoding](https://github.com/spotify/basic-pitch/blob/v0.4.0/basic_pitch/note_creation.py). [NeuralNote v1.1.0](https://github.com/DamRsn/NeuralNote/tree/v1.1.0) provides a C++ reference for windowing and postprocessing. The warm target is less than one second for a four-second clip on the reference Windows machine.
+PRISM uses the full Basic Pitch ONNX graph for the first note-analysis slice. It ports the [note decoding](https://github.com/spotify/basic-pitch/blob/v0.4.0/basic_pitch/note_creation.py). [NeuralNote v1.1.0](https://github.com/DamRsn/NeuralNote/tree/v1.1.0) provides a C++ reference for windowing and postprocessing. The warm target is less than one second for a four-second clip on the reference Windows machine.
 
 A light spectral gate reduces quiet bleed. It uses a soft, smoothed mask based on a quiet section of the stem. If the clip lacks a quiet section, analysis uses the original stem. Tail measurements always use the original stem.
 
@@ -304,6 +304,13 @@ Tests: One-window and overlap boundaries, output alignment on a licensed clip, p
 Branch `prism/audio-analysis`. Depends on C for ONNX integration. Add automatic stem choice, note analysis, the gate, and the reference measurements.
 
 Tests: Target pitch energy selects the right stem even when another stem is louder. Add synthetic pitches, onsets, Basic Pitch chords, and cases with weak evidence. Check that the gate preserves the ungated tail.
+
+The first local slice runs one selected cached stem through the pinned Basic
+Pitch CPU model. The result stores start and end times, MIDI pitch, frequency,
+confidence, and exact stem and model hashes. The cache path uses both hashes and
+the analysis version. Cancellation stops the active ONNX call at the next graph
+node. A real smoke test checks a synthetic A4 stem and cache identity. The
+automatic stem choice, gate, and reference measurements stay in later slices.
 
 ### Slice E: Offline host workers
 

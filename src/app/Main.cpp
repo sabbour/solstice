@@ -80,6 +80,17 @@ app::PrismSeparator prismSeparator()
     };
 }
 
+app::PrismNoteAnalyzer prismNoteAnalyzer()
+{
+    const auto manifest = prismToolManifest().parent_path() / "note-model.json";
+    return [manifest](app::PrismCache& cache, std::string_view sourceId,
+                      const app::PrismNoteAnalysisInput& input,
+                      const std::function<bool()>& cancelled) {
+        return app::analyzePrismStem(
+            cache, manifest, sourceId, input, cancelled);
+    };
+}
+
 class MainWindowBoundsConstrainer final : public juce::ComponentBoundsConstrainer
 {
 public:
@@ -955,7 +966,10 @@ private:
     editor::PresetWiring& presetWiring_ { editorController_.wiring() };
     bool editorEntered_ { false };
     // The PRISM workers stop before the shell and the editor go away.
-    app::PrismController prism_ { shell_, prismCacheRoot(), prismToolManifest(), {}, prismSeparator() };
+    app::PrismController prism_ {
+        shell_, prismCacheRoot(), prismToolManifest(), {}, prismSeparator(),
+        prismNoteAnalyzer()
+    };
     std::unique_ptr<juce::FileChooser> soundpackChooser_;
     bool updateCheckScheduled_ { false };
     // The worker cancels and joins a running check before the controller and the editor go away.

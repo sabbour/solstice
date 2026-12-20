@@ -22,6 +22,22 @@ add_custom_command(TARGET solstice_tests_prism_separation_smoke POST_BUILD
         ${SOLSTICE_VC_RUNTIME_FILES}
         $<TARGET_FILE_DIR:solstice_tests_prism_separation_smoke>)
 
+solstice_add_test(
+    app
+    NAME prism_note_analysis_smoke
+    SOURCES PrismNoteAnalysisSmoke.cpp
+    NO_CTEST)
+target_link_libraries(solstice_tests_prism_note_analysis_smoke PRIVATE solstice_juce)
+target_compile_definitions(solstice_tests_prism_note_analysis_smoke PRIVATE
+    SOLSTICE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+add_custom_command(TARGET solstice_tests_prism_note_analysis_smoke POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_FILE:solstice_onnxruntime>
+        $<TARGET_FILE_DIR:solstice_tests_prism_note_analysis_smoke>/onnxruntime.dll
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${SOLSTICE_VC_RUNTIME_FILES}
+        $<TARGET_FILE_DIR:solstice_tests_prism_note_analysis_smoke>)
+
 add_executable(solstice_app_exception_probe WIN32 JuceExceptionProbe.cpp)
 target_link_libraries(solstice_app_exception_probe PRIVATE solstice_app solstice_juce)
 add_dependencies(solstice_tests_app solstice_app_exception_probe)
