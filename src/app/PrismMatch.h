@@ -1,11 +1,9 @@
 #pragma once
 
-#include "PrismCache.h"
 #include "PrismNoteAnalysis.h"
 
 #include <cstddef>
 #include <cstdint>
-#include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
@@ -53,16 +51,11 @@ enum class PrismMatchStepStatus {
     NoImprovement,
     InvalidInput,
     RenderFailed,
-    CacheFailed,
     Cancelled,
     Stale
 };
 
-/**
- * Inputs for one bounded edit. The caller owns all values through the call.
- * cachePath must identify the starting bytes, notes, seed, field bounds,
- * candidate value, renderer identity, and score version.
- */
+/** Inputs for one bounded edit. The caller owns all values through the call. */
 struct PrismMatchStepRequest {
     std::uint64_t revision = 0;
     std::shared_ptr<const preset::PresetDocument> document;
@@ -76,7 +69,6 @@ struct PrismMatchStepRequest {
     std::uint32_t seed = 0;
     std::size_t tailFrames = 24000;
     std::size_t maximumFrames = 96000;
-    std::filesystem::path cachePath;
 };
 
 /** The inputs that turn detected notes into one timed offline render. */
@@ -108,19 +100,15 @@ struct PrismMatchStepResult {
     PrismAudioScore before;
     PrismAudioScore after;
     std::shared_ptr<const preset::PresetDocument> candidateDocument;
-    std::filesystem::path cachePath;
-    bool fromCache = false;
 };
 
 /**
  * Applies one bounded field step, renders the detected notes, scores the full
  * audio, and commits only a current improvement. A job worker can call this
- * function. The cache must outlive the call. Cancellation, stale revisions,
- * render failures, invalid edits, score failures, and cache failures return no
- * candidate.
+ * function. Cancellation, stale revisions, render failures, invalid edits, and
+ * score failures return no candidate. Each call renders its own inputs.
  */
 [[nodiscard]] PrismMatchStepResult runPrismMatchStep(
-    PrismCache& cache,
     const PrismMatchStepRequest& request,
     const PrismCandidateRenderer& renderer,
     const std::function<bool()>& current,
