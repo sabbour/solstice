@@ -1053,7 +1053,9 @@ public:
             }
             const auto frame = renderFilteredVoice (
                 voice, audible, level, phaseModulation);
+            // The reference plays Noise at unity velocity when an output route sets its level.
             const auto velocity = config.mpe.strikeAmpEnvelopeRouted
+                    || (hasRoutes && config.source == SourceType::Noise)
                 ? 1.0F : voice.velocityGain;
             auto& out = output[i];
             out.serial = voice.serial;

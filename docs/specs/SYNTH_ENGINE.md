@@ -241,7 +241,7 @@ The resulting value `v` controls one part of the note:
 
 When a duration changes, the engine keeps the slope, fractional progress and any remaining hold or delay. It emits the current level before the next increment. A tempo change affects synced Attack and Decay from the first frame of the block. The [output timing rules](#route-and-modulate-sound) apply after conversion. An input alone never adds a minimum ramp, onset hold or release grid.
 
-An output route uses its own curve instead of a second envelope gain. On the direct path, a live Strike to Level route replaces the default velocity multiplier. Installed Wavetable assets and the Sine source use unity note-on velocity. Saw and the other sources use velocity directly. Strike to Attack alone keeps that multiplier. A zero base Level still needs the source assets because a route can raise it.
+An output route uses its own curve instead of a second envelope gain. On the direct path, a live Strike to Level route replaces the default velocity multiplier. Installed Wavetable assets and the Sine source use unity note-on velocity. A Noise source with an Amp Envelope output route also uses unity velocity. Saw and the other sources use velocity directly. Strike to Attack alone keeps that multiplier. A zero base Level still needs the source assets because a route can raise it.
 
 #### Which note changes
 
