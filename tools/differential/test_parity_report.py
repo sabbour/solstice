@@ -2,11 +2,15 @@
 """Tests for the local differential listening report."""
 
 import array
+import contextlib
 import copy
+import io
 import json
 import math
+import os
 import shutil
 import struct
+import sys
 import tempfile
 import unittest
 import urllib.parse
@@ -488,12 +492,12 @@ class ParityRunTests(unittest.TestCase):
             (run_dir / "index.json").write_text(
                 json.dumps(original_index), encoding="utf-8")
 
-            def run(*_arguments, **keywords):
-                environment = keywords["env"]
+            def run(_command, environment, run_dir):
                 self.assertEqual(
                     environment["SOLSTICE_DIFFERENTIAL_EXACT_FILTER"], "1")
                 shard = Path(environment["SOLSTICE_DIFFERENTIAL_EXPORT_ROOT"]) / environment[
                     "SOLSTICE_DIFFERENTIAL_RUN_ID"]
+                self.assertEqual(run_dir, shard)
                 shard.mkdir(parents=True)
                 relative = [
                     Path("repaired") / "run-1-equator2-a.wav",
@@ -518,10 +522,11 @@ class ParityRunTests(unittest.TestCase):
                     json.dumps({"cases": [case]}), encoding="utf-8")
                 (shard / "index.json").write_text(
                     json.dumps({"cases": [entry]}), encoding="utf-8")
-                return mock.Mock(returncode=0)
+                return 0
 
             with mock.patch.object(
-                    parity_run.subprocess, "run", side_effect=run) as process:
+                    parity_run, "run_bounded_reference_process",
+                    side_effect=run) as process:
                 self.assertEqual(
                     parity_run.repair_source_blocks(
                         run_dir, Path("runner.exe")), 1)
@@ -1495,13 +1500,14 @@ class ParityRunTests(unittest.TestCase):
                 folder = root / "run"
                 folder.mkdir()
                 (folder / "index.json").write_text("{}", encoding="utf-8")
-                return mock.Mock(returncode=1)
+                return 1
 
             with (
                 mock.patch.object(parity_run, "DEFAULT_EXE", executable),
                 mock.patch.object(parity_run, "run_id", return_value="run"),
                 mock.patch.object(parity_run, "build_runner") as build_runner,
-                mock.patch.object(parity_run.subprocess, "run", side_effect=run),
+                mock.patch.object(
+                    parity_run, "run_bounded_reference_process", side_effect=run),
                 mock.patch.object(
                     parity_run, "bind_campaign",
                     side_effect=ValueError("status counts changed")),
@@ -1539,18 +1545,87 @@ class ParityRunTests(unittest.TestCase):
                 }
                 (folder / "reference-timeout.json").write_text(
                     json.dumps(blocker), encoding="utf-8")
-                return mock.Mock(returncode=70)
+                return 70
 
+            error_output = io.StringIO()
             with (
+                contextlib.redirect_stderr(error_output),
                 mock.patch.object(parity_run, "DEFAULT_EXE", executable),
                 mock.patch.object(parity_run, "run_id", return_value="run"),
                 mock.patch.object(parity_run, "build_runner"),
-                mock.patch.object(parity_run.subprocess, "run", side_effect=run),
+                mock.patch.object(
+                    parity_run, "run_bounded_reference_process", side_effect=run),
                 mock.patch.object(
                     parity_run.parity_report, "web_audio_encoder",
                     return_value=fake_mp3),
             ):
                 self.assertEqual(parity_run.main(["--root", str(root)]), 1)
+            self.assertIn("Blocked at reference-render", error_output.getvalue())
+            self.assertIn(
+                "source-matrix/wavetable/Wavetable Symmetry/1 repeat 1",
+                error_output.getvalue())
+
+    def test_reference_process_watchdog_handles_exit_and_message_hang(self):
+        with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:
+            run_dir = Path(root_name)
+            environment = dict(os.environ)
+            environment["SOLSTICE_REFERENCE_RENDER_TIMEOUT_MS"] = "80"
+            self.assertEqual(
+                parity_run.run_bounded_reference_process(
+                    [sys.executable, "-c", "raise SystemExit(0)"],
+                    environment, run_dir),
+                0)
+            self.assertEqual(
+                parity_run.run_bounded_reference_process(
+                    [sys.executable, "-c", "raise SystemExit(7)"],
+                    environment, run_dir),
+                7)
+
+            completed = run_dir / "index.json"
+            marker = run_dir / "reference-stage.json"
+            script = (
+                "import json,sys,time;"
+                "from pathlib import Path;"
+                "Path(sys.argv[2]).write_text("
+                "json.dumps({'cases':[{'caseId':'completed-row'}]}));"
+                "Path(sys.argv[1]).write_text(json.dumps({"
+                "'status':'running','stage':'reference-load',"
+                "'caseId':'Enabled/1','run':1}));"
+                "print('Reference stage: Enabled/1 repeat 1 load start',"
+                " file=sys.stderr, flush=True);"
+                "time.sleep(60)"
+            )
+            self.assertEqual(
+                parity_run.run_bounded_reference_process(
+                    [sys.executable, "-c", script, str(marker), str(completed)],
+                    environment, run_dir),
+                parity_run.REFERENCE_RENDER_TIMEOUT_EXIT_CODE)
+            self.assertEqual(
+                json.loads(completed.read_text(encoding="utf-8")),
+                {"cases": [{"caseId": "completed-row"}]})
+            blocker = parity_run.reference_timeout_blocker(run_dir)
+            self.assertEqual(blocker["stage"], "reference-load")
+            self.assertEqual(blocker["caseId"], "Enabled/1")
+            self.assertEqual(blocker["run"], 1)
+
+    def test_reference_stage_marker_rejects_invalid_json_shape(self):
+        with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:
+            run_dir = Path(root_name)
+            (run_dir / "reference-stage.json").write_text(
+                '{"status":"running","stage":"reference-load",'
+                '"caseId":"Enabled/1","run":"one"}',
+                encoding="utf-8")
+            with self.assertRaisesRegex(
+                    ValueError, "valid running reference stage"):
+                parity_run.reference_stage_marker(run_dir)
+            (run_dir / "reference-timeout.json").write_text(
+                '{"status":"blocked","stage":"reference-state",'
+                '"caseId":"Enabled/1","run":1,'
+                '"timeoutMilliseconds":"late","message":"timeout"}',
+                encoding="utf-8")
+            with self.assertRaisesRegex(
+                    ValueError, "valid blocked reference timeout"):
+                parity_run.reference_timeout_blocker(run_dir)
 
 
 if __name__ == "__main__":
