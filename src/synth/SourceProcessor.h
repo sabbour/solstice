@@ -447,6 +447,12 @@ private:
     // It cannot fail or allocate.
     [[nodiscard]] std::optional<float> presetFilterCutoff (
         std::size_t voice) const noexcept;
+    // Audio thread. Returns the normalized Resonance and Drive last applied by this
+    // source filter. A hidden control gives no value. It cannot fail or allocate.
+    [[nodiscard]] std::optional<float> presetFilterResonance (
+        std::size_t voice) const noexcept;
+    [[nodiscard]] std::optional<float> presetFilterDrive (
+        std::size_t voice) const noexcept;
 
     // Audio thread. Returns the normalized source Level and Pan positions last
     // applied by one voice. No value means that the voice is inactive.

@@ -93,7 +93,13 @@ struct LiveDestinationValue
 {
     std::optional<float> filter1Cutoff;
     std::optional<float> filter2Cutoff;
+    std::optional<float> filter1Resonance;
+    std::optional<float> filter2Resonance;
+    std::optional<float> filter1Drive;
+    std::optional<float> filter2Drive;
     std::array<std::optional<float>, 6> sourceFilterCutoffs {};
+    std::array<std::optional<float>, 6> sourceFilterResonances {};
+    std::array<std::optional<float>, 6> sourceFilterDrives {};
     std::array<std::optional<float>, 6> sourceLevels {};
     std::array<std::optional<float>, 6> sourcePans {};
     std::uint64_t voiceSerial { 0 };

@@ -20,6 +20,14 @@ constexpr std::array<const char*, 6> sourceFilterCutoffIds {
     "Source 1 Filter Cutoff", "Source 2 Filter Cutoff", "Source 3 Filter Cutoff",
     "Source 4 Filter Cutoff", "Source 5 Filter Cutoff", "Source 6 Filter Cutoff"};
 
+constexpr std::array<const char*, 6> sourceFilterResonanceIds {
+    "Source 1 Filter Resonance", "Source 2 Filter Resonance", "Source 3 Filter Resonance",
+    "Source 4 Filter Resonance", "Source 5 Filter Resonance", "Source 6 Filter Resonance"};
+
+constexpr std::array<const char*, 6> sourceFilterDriveIds {
+    "Source 1 Filter Drive", "Source 2 Filter Drive", "Source 3 Filter Drive",
+    "Source 4 Filter Drive", "Source 5 Filter Drive", "Source 6 Filter Drive"};
+
 constexpr std::array<const char*, 6> sourceLevelIds {
     "Source 1 Level", "Source 2 Level", "Source 3 Level",
     "Source 4 Level", "Source 5 Level", "Source 6 Level"};
@@ -28,19 +36,29 @@ constexpr std::array<const char*, 6> sourcePanIds {
     "Source 1 Pan", "Source 2 Pan", "Source 3 Pan",
     "Source 4 Pan", "Source 5 Pan", "Source 6 Pan"};
 
-std::array<ui::Knob*, 20> liveDestinationKnobs(ui::SynthPage& synth)
+std::array<ui::Knob*, 36> liveDestinationKnobs(ui::SynthPage& synth)
 {
-    std::array<ui::Knob*, 20> knobs {
+    std::array<ui::Knob*, 36> knobs {
         dynamic_cast<ui::Knob*>(synth.filter(0).control("Filter 1 Cutoff")),
-        dynamic_cast<ui::Knob*>(synth.filter(1).control("Filter 2 Cutoff"))};
+        dynamic_cast<ui::Knob*>(synth.filter(1).control("Filter 2 Cutoff")),
+        dynamic_cast<ui::Knob*>(synth.filter(0).control("Filter 1 Resonance")),
+        dynamic_cast<ui::Knob*>(synth.filter(1).control("Filter 2 Resonance")),
+        dynamic_cast<ui::Knob*>(synth.filter(0).control("Filter 1 Drive")),
+        dynamic_cast<ui::Knob*>(synth.filter(1).control("Filter 2 Drive"))};
     for (std::size_t source = 0; source < sourceFilterCutoffIds.size(); ++source)
     {
-        knobs[source + 2] = dynamic_cast<ui::Knob*>(
+        knobs[source + 6] = dynamic_cast<ui::Knob*>(
             synth.expanded(static_cast<int>(source)).filter().control(
                 sourceFilterCutoffIds[source]));
-        knobs[source + 8] = dynamic_cast<ui::Knob*>(
+        knobs[source + 12] = dynamic_cast<ui::Knob*>(
+            synth.expanded(static_cast<int>(source)).filter().control(
+                sourceFilterResonanceIds[source]));
+        knobs[source + 18] = dynamic_cast<ui::Knob*>(
+            synth.expanded(static_cast<int>(source)).filter().control(
+                sourceFilterDriveIds[source]));
+        knobs[source + 24] = dynamic_cast<ui::Knob*>(
             synth.source(static_cast<int>(source)).control(sourceLevelIds[source]));
-        knobs[source + 14] = dynamic_cast<ui::Knob*>(
+        knobs[source + 30] = dynamic_cast<ui::Knob*>(
             synth.source(static_cast<int>(source)).control(sourcePanIds[source]));
     }
     return knobs;
@@ -563,13 +581,21 @@ void EditorController::showLiveDestination(const EngineFeedback& feedback)
     const auto knobs = liveDestinationKnobs(attachment_->view.synth());
     setLiveDestination(knobs[0], value ? value->filter1Cutoff : std::nullopt);
     setLiveDestination(knobs[1], value ? value->filter2Cutoff : std::nullopt);
+    setLiveDestination(knobs[2], value ? value->filter1Resonance : std::nullopt);
+    setLiveDestination(knobs[3], value ? value->filter2Resonance : std::nullopt);
+    setLiveDestination(knobs[4], value ? value->filter1Drive : std::nullopt);
+    setLiveDestination(knobs[5], value ? value->filter2Drive : std::nullopt);
     for (std::size_t source = 0; source < sourceFilterCutoffIds.size(); ++source)
     {
-        setLiveDestination(knobs[source + 2],
+        setLiveDestination(knobs[source + 6],
             value ? value->sourceFilterCutoffs[source] : std::nullopt);
-        setLiveDestination(knobs[source + 8],
+        setLiveDestination(knobs[source + 12],
+            value ? value->sourceFilterResonances[source] : std::nullopt);
+        setLiveDestination(knobs[source + 18],
+            value ? value->sourceFilterDrives[source] : std::nullopt);
+        setLiveDestination(knobs[source + 24],
             value ? value->sourceLevels[source] : std::nullopt);
-        setLiveDestination(knobs[source + 14],
+        setLiveDestination(knobs[source + 30],
             value ? value->sourcePans[source] : std::nullopt);
     }
 }

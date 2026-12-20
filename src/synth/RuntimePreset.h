@@ -281,6 +281,18 @@ public:
     {
         return liveSourceCutoffReads_;
     }
+    // Audio thread. Returns the number of source Resonance values read for live
+    // destination feedback since reset. It cannot fail or allocate.
+    [[nodiscard]] std::size_t liveSourceResonanceReadsForTesting() const noexcept
+    {
+        return liveSourceResonanceReads_;
+    }
+    // Audio thread. Returns the number of source Drive values read for live
+    // destination feedback since reset. It cannot fail or allocate.
+    [[nodiscard]] std::size_t liveSourceDriveReadsForTesting() const noexcept
+    {
+        return liveSourceDriveReads_;
+    }
     // Audio thread. Returns the number of source Level values read for live
     // destination feedback since reset. It cannot fail or allocate.
     [[nodiscard]] std::size_t liveSourceLevelReadsForTesting() const noexcept
@@ -463,10 +475,16 @@ private:
     MidiTransformer midiTransformer;
     std::uint64_t performanceFrame = 0;
     std::array<bool, 2> filterCutoffRouted {};
+    std::array<bool, 2> filterResonanceRouted {};
+    std::array<bool, 2> filterDriveRouted {};
     std::array<bool, 6> sourceFilterCutoffRouted {};
+    std::array<bool, 6> sourceFilterResonanceRouted {};
+    std::array<bool, 6> sourceFilterDriveRouted {};
     std::array<bool, 6> sourceLevelRouted {};
     std::array<bool, 6> sourcePanRouted {};
     std::size_t liveSourceCutoffReads_ { 0 };
+    std::size_t liveSourceResonanceReads_ { 0 };
+    std::size_t liveSourceDriveReads_ { 0 };
     std::size_t liveSourceLevelReads_ { 0 };
     std::size_t liveSourcePanReads_ { 0 };
     LiveDestinationValue stagedDestination;

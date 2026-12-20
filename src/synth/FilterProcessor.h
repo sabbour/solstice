@@ -75,9 +75,15 @@ public:
     // Audio thread. Adds a normalized offset to resonance and retunes the current note.
     // Nonfinite offsets restore the base resonance. It cannot fail or allocate.
     void modulateResonance (float offset) noexcept;
+    // Audio thread. Returns the normalized resonance last used by a filter that displays it.
+    // A Comb or waveshaper lane returns no value. It cannot fail or allocate.
+    [[nodiscard]] std::optional<float> resonancePosition() const noexcept;
     // Audio thread. Adds a normalized offset to Drive and retunes the distortion.
     // It cannot fail or allocate.
     void modulateDrive (float offset) noexcept;
+    // Audio thread. Returns the normalized Drive last used by a filter that displays it.
+    // A Comb lane returns no value. It cannot fail or allocate.
+    [[nodiscard]] std::optional<float> drivePosition() const noexcept;
     // Audio thread. Adds normalized offsets to the Tone shelf frequencies.
     // The calls cannot fail or allocate.
     void modulateToneHighpass (float offset) noexcept;

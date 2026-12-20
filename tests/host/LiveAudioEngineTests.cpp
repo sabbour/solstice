@@ -1102,6 +1102,22 @@ TEST_CASE("native live engine reports the routed destination values of the newes
     edit (solstice::preset::planModMatrixAdd (*current, "Strike 1:0", "Source 1 Filter:0"));
     edit (solstice::preset::planModMatrixAdd (*current, "Strike 1:0", "Source 1:0"));
     edit (solstice::preset::planModMatrixAdd (*current, "Strike 1:0", "Source 1:3"));
+    auto bytes = std::string (*current->bytes());
+    std::string routes;
+    for (const auto* destination : {
+             "Filter 1:1", "Filter 1:2", "Filter 2:1", "Filter 2:2",
+             "Source 1 Filter:1", "Source 1 Filter:2"})
+        routes += "    <CONNECTION source=\"Strike 1:0\" dest=\"" + std::string(destination)
+            + "\" weight=\"0.5\">\r\n"
+              "      <CURVE_STATE>\r\n"
+              "        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\r\n"
+              "        <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>\r\n"
+              "      </CURVE_STATE>\r\n"
+              "    </CONNECTION>\r\n";
+    bytes.insert(bytes.find("</MODMATRIX>"), routes);
+    const auto parsed = solstice::preset::parse(std::move(bytes));
+    REQUIRE(parsed.valid());
+    current = parsed.document;
     auto compiled = solstice::host::compilePresetEngine (*current, 48000.0, {}, {});
     REQUIRE(compiled.ok());
     auto& engine = *compiled.engine;
@@ -1118,7 +1134,13 @@ TEST_CASE("native live engine reports the routed destination values of the newes
     engine.liveDestination (value);
     CHECK(value.filter1Cutoff.has_value());
     CHECK(value.filter2Cutoff.has_value());
+    CHECK(value.filter1Resonance.has_value());
+    CHECK(value.filter2Resonance.has_value());
+    CHECK(value.filter1Drive.has_value());
+    CHECK(value.filter2Drive.has_value());
     CHECK(value.sourceFilterCutoffs[0].has_value());
+    CHECK(value.sourceFilterResonances[0].has_value());
+    CHECK(value.sourceFilterDrives[0].has_value());
     CHECK(value.sourceLevels[0].has_value());
     CHECK(value.sourcePans[0].has_value());
     CHECK(value.voiceSerial != 0);
@@ -1126,7 +1148,13 @@ TEST_CASE("native live engine reports the routed destination values of the newes
     engine.liveDestination (value);
     CHECK_FALSE(value.filter1Cutoff.has_value());
     CHECK_FALSE(value.filter2Cutoff.has_value());
+    CHECK_FALSE(value.filter1Resonance.has_value());
+    CHECK_FALSE(value.filter2Resonance.has_value());
+    CHECK_FALSE(value.filter1Drive.has_value());
+    CHECK_FALSE(value.filter2Drive.has_value());
     CHECK_FALSE(value.sourceFilterCutoffs[0].has_value());
+    CHECK_FALSE(value.sourceFilterResonances[0].has_value());
+    CHECK_FALSE(value.sourceFilterDrives[0].has_value());
     CHECK_FALSE(value.sourceLevels[0].has_value());
     CHECK_FALSE(value.sourcePans[0].has_value());
 }

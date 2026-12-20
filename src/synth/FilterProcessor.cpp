@@ -268,6 +268,13 @@ struct FilterProcessor::State
         tune (tunedNote);
     }
 
+    std::optional<float> resonancePosition() const noexcept
+    {
+        if (cutoff == 0.0)
+            return std::nullopt;
+        return static_cast<float> (appliedResonance);
+    }
+
     void modulateDrive (float offset) noexcept
     {
         if (offset == driveOffset)
@@ -275,6 +282,13 @@ struct FilterProcessor::State
         driveOffset = bounded (offset, -1.0, 1.0, 0.0);
         updateDrive (std::clamp (
             baseDrive + driveOffset, 0.0, 1.0));
+    }
+
+    std::optional<float> drivePosition() const noexcept
+    {
+        if (type == FilterType::Comb)
+            return std::nullopt;
+        return static_cast<float> (appliedDrive);
     }
 
     void modulateToneHighpass (float offset) noexcept
@@ -510,6 +524,7 @@ private:
 
     void updateResonance (double resonance) noexcept
     {
+        appliedResonance = resonance;
         responseGain = 1.0;
         ladder.feedback = 0.0;
         if (type == FilterType::Notch)
@@ -540,6 +555,7 @@ private:
 
     void updateDrive (double drive) noexcept
     {
+        appliedDrive = drive;
         if (type == FilterType::Saturation)
             driveGain = 1.0 + 15.0 * drive;
         else if (type == FilterType::Wavefolder)
@@ -555,6 +571,7 @@ private:
     double sampleRate, cutoff = 0.0, q = butterworth, keytracking = 0.0;
     double baseResonance = 0.1, resonanceOffset = 0.0;
     double baseDrive = 0.0, driveOffset = 0.0;
+    double appliedResonance = 0.1, appliedDrive = 0.0;
     double baseToneHighpass = 0.0, baseToneLowpass = 1.0;
     double toneHighpassOffset = 0.0, toneLowpassOffset = 0.0;
     double baseCombDelay = 0.5, combDelayOffset = 0.0;
@@ -622,10 +639,20 @@ void FilterProcessor::modulateResonance (float offset) noexcept
         state->modulateResonance (offset);
 }
 
+std::optional<float> FilterProcessor::resonancePosition() const noexcept
+{
+    return state ? state->resonancePosition() : std::nullopt;
+}
+
 void FilterProcessor::modulateDrive (float offset) noexcept
 {
     if (state)
         state->modulateDrive (offset);
+}
+
+std::optional<float> FilterProcessor::drivePosition() const noexcept
+{
+    return state ? state->drivePosition() : std::nullopt;
 }
 
 void FilterProcessor::modulateToneHighpass (float offset) noexcept

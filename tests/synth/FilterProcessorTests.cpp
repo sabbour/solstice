@@ -67,6 +67,34 @@ TEST_CASE("filter cutoff coefficients ignore tiny movement and keep large change
     CHECK(base == render (0.0F));
 }
 
+TEST_CASE("filter feedback positions equal the values applied by displayed consumers")
+{
+    auto config = enabled (FilterType::LP12);
+    config.resonance = 0.2;
+    config.drive = 0.3;
+    FilterProcessor filter (config, sampleRate);
+    REQUIRE(filter.resonancePosition().has_value());
+    REQUIRE(filter.drivePosition().has_value());
+    CHECK(*filter.resonancePosition() == doctest::Approx (0.2));
+    CHECK(*filter.drivePosition() == doctest::Approx (0.3));
+
+    filter.modulateResonance (0.9F);
+    filter.modulateDrive (0.9F);
+    CHECK(*filter.resonancePosition() == 1.0F);
+    CHECK(*filter.drivePosition() == 1.0F);
+    filter.modulateResonance (-0.5F);
+    filter.modulateDrive (-0.5F);
+    CHECK(*filter.resonancePosition() == 0.0F);
+    CHECK(*filter.drivePosition() == 0.0F);
+
+    const FilterProcessor comb (enabled (FilterType::Comb), sampleRate);
+    CHECK_FALSE(comb.resonancePosition().has_value());
+    CHECK_FALSE(comb.drivePosition().has_value());
+    const FilterProcessor waveshaper (enabled (FilterType::Saturation), sampleRate);
+    CHECK_FALSE(waveshaper.resonancePosition().has_value());
+    CHECK(waveshaper.drivePosition().has_value());
+}
+
 TEST_CASE("linear filter types have the expected pass bands and slopes")
 {
     enum class Band { Low, Middle, High, Notch };
