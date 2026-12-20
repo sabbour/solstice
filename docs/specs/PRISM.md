@@ -42,6 +42,8 @@ The search first tries several starting combinations. Then it improves the best 
 
 The first bounded match compares active **Filter 1 Cutoff** with one active source **Level**. It skips an inactive field and shares one fixed render budget across the remaining trials. It keeps the one changed field with the best strict score improvement. The match, panel, and **Save As** use that exact field and value.
 
+The prototype score compares up to four proportional positions with 512, 1024, and 2048-frame spectral magnitudes from Hann-windowed renders. The positions include the start and end. It also compares bounded 512-frame RMS envelope changes across the full render. The spectral error ignores polarity and constant phase reversal, so those differences do not dominate a same-timbre score. The envelope still measures level and loudness shape. A fixed score version uses this objective for every trial.
+
 The bottom of the panel shows the overall match score from 0 to 100. A higher score means a closer match to the full reference audio. Once the match reaches 90, PRISM favors fewer and smaller changes as long as the score stays in that range.
 
 While you play a candidate in A/B or audition, Solstice pauses live preview so it does not play over the candidate. The panel explains the pause. Live preview resumes when candidate playback stops.

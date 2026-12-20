@@ -10,6 +10,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -167,6 +168,75 @@ void waitUntil(Predicate predicate)
 }
 
 } // namespace
+
+TEST_CASE("PRISM score ignores fixed same-timbre phase inversion")
+{
+    const auto target = proofDocument(0.62);
+    const std::vector<app::PrismNote> notes {
+        {0.10, 0.80, 60, 261.6256, 0.95F}
+    };
+    auto reference = renderNative(
+        *target, {notes, 0x68U, 48000, 50400}, {});
+    REQUIRE_MESSAGE(reference.ok(), reference.error);
+    app::PrismRenderAudio inverted = reference;
+    for (auto& sample : inverted.samples) {
+        sample = -sample;
+    }
+
+    const auto exact = app::scorePrismAudio(reference, reference);
+    const auto opposite = app::scorePrismAudio(reference, inverted);
+    REQUIRE(exact.valid);
+    REQUIRE(opposite.valid);
+    CHECK(exact.loss == doctest::Approx(0.0));
+    CHECK(opposite.loss == doctest::Approx(0.0).epsilon(1.0e-6));
+    CHECK(opposite.score == exact.score);
+}
+
+TEST_CASE("PRISM score finds same-level timbre changes outside the center")
+{
+    constexpr std::size_t frames = 4 * 48000;
+    constexpr std::size_t changedFrames = 8192;
+    app::PrismRenderAudio reference {
+        48000, 2, frames, std::vector<float>(frames * 2), {}
+    };
+    auto candidate = reference;
+    for (std::size_t frame = 0; frame < frames; ++frame) {
+        const auto position =
+            frame < changedFrames
+                ? 0
+                : frame >= frames - changedFrames ? 2 : 1;
+        constexpr std::array<double, 3> referenceHz {
+            750.0, 1875.0, 3000.0
+        };
+        constexpr std::array<double, 3> candidateHz {
+            1500.0, 1875.0, 3750.0
+        };
+        const auto phase =
+            juce::MathConstants<double>::twoPi * static_cast<double>(frame)
+            / 48000.0;
+        for (std::size_t channel = 0; channel < reference.channels;
+             ++channel) {
+            const auto offset = frame * reference.channels + channel;
+            reference.samples[offset] =
+                static_cast<float>(0.25 * std::sin(referenceHz[position] * phase));
+            candidate.samples[offset] =
+                static_cast<float>(0.25 * std::sin(candidateHz[position] * phase));
+        }
+    }
+    const auto rms = [](const app::PrismRenderAudio& audio) {
+        double power = 0.0;
+        for (const auto sample : audio.samples)
+            power += static_cast<double>(sample) * sample;
+        return std::sqrt(
+            power / static_cast<double>(audio.samples.size()));
+    };
+    CHECK(rms(candidate) == doctest::Approx(rms(reference)).epsilon(1.0e-5));
+
+    const auto score = app::scorePrismAudio(reference, candidate);
+    REQUIRE(score.valid);
+    CHECK(score.loss > 0.01);
+    CHECK(score.score < 100.0);
+}
 
 TEST_CASE("PRISM match proof renders one bounded improvement")
 {
@@ -380,7 +450,7 @@ TEST_CASE("PRISM field match moves Filter 1 Cutoff toward a rendered reference w
     CHECK(result.startValue == doctest::Approx(0.25));
     CHECK(std::abs(result.value - 0.62) < std::abs(0.25 - 0.62));
     CHECK(result.after.loss < result.before.loss);
-    CHECK(result.after.score >= result.before.score);
+    CHECK(result.after.score > result.before.score);
     REQUIRE(result.candidateDocument != nullptr);
     CHECK(std::stod(value(*result.candidateDocument, "Filter 1 Cutoff"))
           == doctest::Approx(result.value).epsilon(1.0e-12));
@@ -470,6 +540,7 @@ TEST_CASE("PRISM field match moves an active Source Level while Filter 1 is off"
     CHECK(renders == app::prismMaximumCandidateRenders + 1);
     REQUIRE(result.candidateDocument != nullptr);
     CHECK(result.after.loss < result.before.loss);
+    CHECK(result.after.score > result.before.score);
     CHECK(std::stod(value(*result.candidateDocument, "Source 1 Level"))
           == doctest::Approx(result.value).epsilon(1.0e-12));
     CHECK(value(*result.candidateDocument, "Filter 1 Cutoff")
