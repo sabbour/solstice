@@ -829,6 +829,7 @@ TEST_CASE("Strum mode changes preserve pending pitches and exact mode-off output
         auto selectedPerformance = performance;
         selectedPerformance.tuning =
             makeTuningSettings (TuningMode::QuarterToneKeys, 0, 1);
+        selectedPerformance.hasTuning = true;
         baseline.processBlock (expected[block], block == 0 ? ordinary.data() : nullptr,
             block == 0 ? ordinary.size() : 0, StereoBlock::frames, performance);
         ignored.processBlock (ignoredOutput[block], block == 0 ? selected.data() : nullptr,
@@ -1231,6 +1232,7 @@ TEST_CASE("Local Smart Chords use the typed offset, ignore CC 119, and release e
     PerformanceSnapshot performance;
     performance.config = chords();
     performance.tuning = makeTuningSettings (TuningMode::QuarterToneKeys, 0, 1);
+    performance.hasTuning = true;
     auto modeOff = performance;
     modeOff.tuning = makeTuningSettings (TuningMode::Standard, 0, 2);
 

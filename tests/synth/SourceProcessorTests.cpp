@@ -266,6 +266,7 @@ TEST_CASE("adapter captures CC119 per channel across native chunks")
         PerformanceSnapshot performance;
         performance.tuning = makeTuningSettings (
             enabled ? TuningMode::QuarterToneKeys : TuningMode::Standard, 0, 1);
+        performance.hasTuning = true;
         adapter->processBlock (output, midi, performance);
         countAllocations = false;
         CHECK(allocationCount == 0);
@@ -358,10 +359,15 @@ TEST_CASE("adapter captures CC119 per channel across native chunks")
     onMidi.addEvent (juce::MidiMessage::noteOn (2, 69, 1.0F), 0);
     PerformanceSnapshot on;
     on.tuning = makeTuningSettings (TuningMode::QuarterToneKeys, 0, 1);
+    on.hasTuning = true;
+    PerformanceSnapshot off = on;
+    off.tuning = makeTuningSettings (TuningMode::Standard, 0, 2);
     adapter->processBlock (held, onMidi, on);
-    adapter->processBlock (changed, noMidi);
+    adapter->processBlock (changed, noMidi, off);
     freshMidi.addEvent (juce::MidiMessage::noteOn (2, 69, 1.0F), 0);
-    adapter->processBlock (fresh, freshMidi, on);
+    auto onAgain = on;
+    onAgain.tuning.modeRevision = 3;
+    adapter->processBlock (fresh, freshMidi, onAgain);
     CHECK(frequency (changed.getReadPointer (0), 8192, 48000.0)
           == doctest::Approx (452.892984).epsilon (0.0002));
     CHECK(frequency (fresh.getReadPointer (0), 8192, 48000.0)
@@ -392,6 +398,7 @@ TEST_CASE("adapter resolves C and transposed Rast at each positive strike")
         juce::AudioBuffer<float> output (2, 8192);
         PerformanceSnapshot performance;
         performance.tuning = tuning;
+        performance.hasTuning = true;
         adapter->processBlock (output, midi, performance, {}, local, localCount);
         return frequency (
             output.getReadPointer (0), output.getNumSamples(), 48000.0);
@@ -451,6 +458,7 @@ TEST_CASE("adapter resolves C and transposed Rast at each positive strike")
     juce::AudioBuffer<float> silent (2, 512);
     PerformanceSnapshot performance;
     performance.tuning = cRast;
+    performance.hasTuning = true;
     adapter->processBlock (silent, zeroVelocity, performance);
     CHECK(silent.getMagnitude (0, 512) == 0.0F);
 }

@@ -5479,12 +5479,15 @@ void PresetProcessor::processBlock (
     const PerformanceSnapshot& performance) noexcept
 {
     frameCount = std::min (frameCount, StereoBlock::frames);
-    if (tuning.mode != performance.tuning.mode
-        || tuning.modeRevision != performance.tuning.modeRevision)
+    if (performance.hasTuning)
     {
-        channelQuarterTone = {};
+        const auto next = validTuningSettings (performance.tuning)
+            ? performance.tuning : TuningSettings {};
+        if (tuning.mode != next.mode
+            || tuning.modeRevision != next.modeRevision)
+            channelQuarterTone = {};
+        tuning = next;
     }
-    tuning = validTuningSettings (performance.tuning) ? performance.tuning : TuningSettings {};
     effects->setPerformance (performance.config);
     for (const auto& preview : performance.previews)
         if (preview.type != EffectType::Empty)

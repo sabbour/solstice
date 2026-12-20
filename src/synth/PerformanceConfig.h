@@ -219,7 +219,7 @@ private:
 };
 
 /**
- * Fixed pitch snapshots for one control writer and one audio reader. The owner keeps it alive through callbacks.
+ * Fixed pitch snapshots for exactly one control writer and one audio reader. The owner keeps it alive through callbacks.
  * Both calls copy without allocation or locks. Invalid writes leave the accepted value unchanged.
  */
 class TuningSettingsBuffer

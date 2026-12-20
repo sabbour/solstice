@@ -64,8 +64,6 @@ public:
             {
                 if (engine->nativeMidi())
                 {
-                    const auto switchState = owner.quarterTones.load (std::memory_order_acquire);
-                    engine->setQuarterTones ((switchState & 1U) != 0, switchState >> 1U);
                     const auto count = owner.readLocal (owner.localBlock.data(), owner.localBlock.size());
                     engine->processBlockWithLocal (buffer, midi, owner.localBlock.data(), count);
                     synth::PerformanceActivity activity;
@@ -185,8 +183,13 @@ public:
     {
         const auto current = quarterTones.load (std::memory_order_acquire);
         if (((current & 1U) != 0) != enabled)
-            quarterTones.store ((((current >> 1U) + 1U) << 1U) | (enabled ? 1U : 0U),
-                std::memory_order_release);
+        {
+            const auto next =
+                (((current >> 1U) + 1U) << 1U) | (enabled ? 1U : 0U);
+            quarterTones.store (next, std::memory_order_release);
+            if (auto* engine = handoff.active())
+                engine->setQuarterTones (enabled, next >> 1U);
+        }
     }
     juce::AbstractFifo localFifo {1024};
     std::array<synth::AdditionalMidiEvent, 1024> localEvents {};
@@ -495,6 +498,10 @@ HostResult LiveAudio::openEngine (
         engine->setPerformanceConfig (impl->performanceConfig);
         engine->setMidiLayout (impl->midiLayout);
         impl->storeQuarterTones (settings.quarterTones);
+        const auto switchState =
+            impl->quarterTones.load (std::memory_order_acquire);
+        engine->setQuarterTones (
+            (switchState & 1U) != 0, switchState >> 1U);
         if (session != nullptr)
             session->setLive (true);
         impl->handoff.start (std::move (engine), 1);
@@ -564,6 +571,10 @@ HostResult LiveAudio::publish (
                 impl->performanceMacros, impl->performanceMaster);
             engine->setPerformanceConfig (impl->performanceConfig);
             engine->setMidiLayout (impl->midiLayout);
+            const auto switchState =
+                impl->quarterTones.load (std::memory_order_acquire);
+            engine->setQuarterTones (
+                (switchState & 1U) != 0, switchState >> 1U);
             engine->prepare (
                 impl->currentSampleRate.load (std::memory_order_acquire),
                 impl->currentMaximumBlockSize.load (std::memory_order_acquire));

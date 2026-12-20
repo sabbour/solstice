@@ -748,6 +748,27 @@ TEST_CASE("native live engine resolves C and transposed Rast at block entry")
           == doctest::Approx (329.6276).epsilon (0.0003));
     engine.reset();
 
+    auto adopted = solstice::host::compilePresetEngine (
+        *edited.document, 48000.0, {}, {});
+    REQUIRE(adopted.ok());
+    adopted.engine->prepare (48000.0, 8192);
+    REQUIRE(engine.setTuning (cRast));
+    CHECK(block (strike (64))
+          == doctest::Approx (320.2437).epsilon (0.0003));
+    adopted.engine->inheritFrom (engine);
+    juce::AudioBuffer<float> held (2, 8192), fresh (2, 8192);
+    juce::MidiBuffer none, adoptedStrike;
+    adopted.engine->processBlock (held, none);
+    CHECK(frequency (held)
+          == doctest::Approx (320.2437).epsilon (0.0003));
+    adopted.engine->reset();
+    adoptedStrike.addEvent (
+        juce::MidiMessage::noteOn (2, 64, 1.0F), 0);
+    adopted.engine->processBlock (fresh, adoptedStrike);
+    CHECK(frequency (fresh)
+          == doctest::Approx (320.2437).epsilon (0.0003));
+    engine.reset();
+
     juce::MidiBuffer zeroVelocity;
     zeroVelocity.addEvent (juce::MidiMessage::noteOn (2, 64, 0.0F), 0);
     juce::AudioBuffer<float> silent (2, 512);

@@ -360,7 +360,7 @@ public:
             macros[4].load (std::memory_order_acquire),
             master.load (std::memory_order_acquire), true};
         (void) performanceConfig.read (performance.config);
-        (void) tuning.read (performance.tuning);
+        performance.hasTuning = tuning.read (performance.tuning);
         const auto packed = layout.load (std::memory_order_acquire);
         adapter->processBlock (buffer, midi, performance,
             {static_cast<synth::MidiChannelMode> (packed / 16), packed % 16}, local, count);
@@ -392,9 +392,6 @@ public:
             synth::PerformanceConfig config;
             if (native->performanceConfig.read (config))
                 (void) performanceConfig.publish (config);
-            synth::TuningSettings settings;
-            if (native->tuning.read (settings))
-                (void) tuning.publish (settings);
             processor->adoptVoicesFrom (*native->processor);
         }
     }
