@@ -1347,17 +1347,18 @@ TEST_CASE("C-workspace unavailable workspace controls give the reason and the ne
     CHECK(workspaceHelpAt(fixture->workspace().macroPad())->notices.empty());
 }
 
-TEST_CASE("LFO Sync off keeps the Hz control enabled and Sync on disables it with the dependency reason")
+TEST_CASE("LFO Sync shows Hz off and beat divisions on, and edits the same stored Frequency field")
 {
     juce::ScopedJuceInitialiser_GUI initialiser;
     auto fixture = makeFixture();
     auto model = fixture->workspace().model();
     ui::FieldValue frequencyValue(0.3823529183864594);
-    model.values["LFO 1 Frequency"] = frequencyValue;
     frequencyValue.dependenciesHold = true;
     model.values["LFO 1 Frequency"] = frequencyValue;
     model.values["LFO 1 BPM Sync Enabled"] = ui::FieldValue(0.0);
     fixture->workspace().setModel(model);
+    CHECK(fixture->edits().empty());
+    CHECK(fixture->presetWrites() == 0);
 
     auto* frequency = dynamic_cast<ui::Knob*>(
         &control(*fixture, "LFO 1 Frequency"));
@@ -1365,24 +1366,24 @@ TEST_CASE("LFO Sync off keeps the Hz control enabled and Sync on disables it wit
     CHECK(frequency->model().enabled);
     CHECK(frequency->model().valueText.endsWith(" Hz"));
 
-    frequencyValue.dependenciesHold = false;
     model.values["LFO 1 Frequency"] = frequencyValue;
     model.values["LFO 1 BPM Sync Enabled"] = ui::FieldValue(1.0);
     fixture->workspace().setModel(model);
 
-    CHECK_FALSE(frequency->model().enabled);
-    for (auto* child : frequency->getChildren())
-        CHECK_FALSE(child->isEnabled());
-    REQUIRE(frequency->model().help.has_value());
-    CHECK(std::any_of(
-        frequency->model().help->notices.begin(),
-        frequency->model().help->notices.end(),
-        [](const ui::HelpNotice& notice)
-        {
-            return notice.kind == ui::HelpNoticeKind::DisabledDependency
-                && notice.reason.contains("SYNC")
-                && notice.reason.contains("Off");
-        }));
+    CHECK(frequency->model().enabled);
+    CHECK(frequency->model().valueText == "1/16 beat");
+    CHECK(fixture->edits().empty());
+    CHECK(fixture->presetWrites() == 0);
+
+    const auto before = frequency->model().value;
+    REQUIRE(frequency->keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    REQUIRE(fixture->edits().size() == 1);
+    const auto* event = std::get_if<ui::ControlEvent>(&fixture->edits().front());
+    REQUIRE(event != nullptr);
+    CHECK(event->id == "LFO 1 Frequency");
+    CHECK(event->gesture == ui::ControlGesture::Commit);
+    CHECK(event->value != doctest::Approx(before));
+    CHECK(fixture->presetWrites() == 1);
 
     frequencyValue.dependenciesHold = true;
     model.values["LFO 1 Frequency"] = frequencyValue;

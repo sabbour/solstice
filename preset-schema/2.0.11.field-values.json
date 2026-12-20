@@ -2174,9 +2174,7 @@
       "enum": null,
       "unit": "Hz",
       "display": "Hz = 40*v; decimals: 2 when Hz >= 0.01, 3 when 0.001 <= Hz < 0.01, 4 below; suffix \" Hz\"",
-      "dependsOn": [
-        "LFO 1 BPM Sync Enabled"
-      ]
+      "dependsOn": []
     },
     {
       "id": "LFO 1 Trigger",
@@ -2262,9 +2260,7 @@
       "enum": null,
       "unit": "Hz",
       "display": "Hz = 40*v; decimals: 2 when Hz >= 0.01, 3 when 0.001 <= Hz < 0.01, 4 below; suffix \" Hz\"",
-      "dependsOn": [
-        "LFO 2 BPM Sync Enabled"
-      ]
+      "dependsOn": []
     },
     {
       "id": "LFO 2 Trigger",
@@ -3100,9 +3096,7 @@
       "enum": null,
       "unit": "Hz",
       "display": "Hz = 40*v; decimals: 2 when Hz >= 0.01, 3 when 0.001 <= Hz < 0.01, 4 below; suffix \" Hz\"",
-      "dependsOn": [
-        "LFO 3 BPM Sync Enabled"
-      ]
+      "dependsOn": []
     },
     {
       "id": "LFO 3 Wave Shape",
@@ -3134,9 +3128,7 @@
       "enum": null,
       "unit": "Hz",
       "display": "Hz = 40*v; decimals: 2 when Hz >= 0.01, 3 when 0.001 <= Hz < 0.01, 4 below; suffix \" Hz\"",
-      "dependsOn": [
-        "LFO 4 BPM Sync Enabled"
-      ]
+      "dependsOn": []
     },
     {
       "id": "LFO 4 Wave Shape",
@@ -3168,9 +3160,7 @@
       "enum": null,
       "unit": "Hz",
       "display": "Hz = 40*v; decimals: 2 when Hz >= 0.01, 3 when 0.001 <= Hz < 0.01, 4 below; suffix \" Hz\"",
-      "dependsOn": [
-        "LFO 5 BPM Sync Enabled"
-      ]
+      "dependsOn": []
     },
     {
       "id": "LFO 5 Wave Shape",

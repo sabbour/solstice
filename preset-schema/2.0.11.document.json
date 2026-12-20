@@ -6388,12 +6388,7 @@
           "scale": 40.0
         }
       },
-      "dependencies": [
-        {
-          "fieldId": "LFO 1 BPM Sync Enabled",
-          "raw": "0.0"
-        }
-      ],
+      "dependencies": [],
       "writer": "replace-param-value",
       "hostEvidence": {
         "equator2": true,
@@ -6624,12 +6619,7 @@
           "scale": 40.0
         }
       },
-      "dependencies": [
-        {
-          "fieldId": "LFO 2 BPM Sync Enabled",
-          "raw": "0.0"
-        }
-      ],
+      "dependencies": [],
       "writer": "replace-param-value",
       "hostEvidence": {
         "equator2": false,
@@ -8978,12 +8968,7 @@
           "scale": 40.0
         }
       },
-      "dependencies": [
-        {
-          "fieldId": "LFO 3 BPM Sync Enabled",
-          "raw": "0.0"
-        }
-      ],
+      "dependencies": [],
       "writer": "replace-param-value",
       "hostEvidence": {
         "equator2": false,
@@ -9073,12 +9058,7 @@
           "scale": 40.0
         }
       },
-      "dependencies": [
-        {
-          "fieldId": "LFO 4 BPM Sync Enabled",
-          "raw": "0.0"
-        }
-      ],
+      "dependencies": [],
       "writer": "replace-param-value",
       "hostEvidence": {
         "equator2": false,
@@ -9168,12 +9148,7 @@
           "scale": 40.0
         }
       },
-      "dependencies": [
-        {
-          "fieldId": "LFO 5 BPM Sync Enabled",
-          "raw": "0.0"
-        }
-      ],
+      "dependencies": [],
       "writer": "replace-param-value",
       "hostEvidence": {
         "equator2": false,
