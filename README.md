@@ -5,7 +5,7 @@
 
 Solstice is a Windows desktop MPE preset editor and Soundpack builder. It plays presets with its own synth engine. The patched `ROLI Studio Player.vst3` stays available as the compatibility reference for Equator2 behavior.
 
-Download the [signed Windows x64 Dev installer](https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-windows-x64-setup.exe). The [user guide](https://sabbour.me/solstice/guide/) covers setup and sound design. The [release notes](https://sabbour.me/solstice/release-notes) distinguish the Dev download from changes on `main`.
+Download the [signed Windows x64 Dev installer](https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-windows-x64-setup.exe). The [user guide](https://sabbour.me/solstice/guide/) covers setup and sound design. The [release notes](https://sabbour.me/solstice/release-notes) describe the Dev download.
 
 ## What Solstice does
 
@@ -14,7 +14,7 @@ Download the [signed Windows x64 Dev installer](https://github.com/sabbour/solst
 - **Solstice engine:** Plays six sources, both filters, routing, envelopes, note modulation, and MPE expression. The rack has 16 effect types, including chorus, distortion, delay, reverb, and dynamics. If the engine cannot play a preset, `Solstice Error` shows the reason. `Select VST3` plays the preset through ROLI Studio Player. The [differential status table](test-data/equator2-2.0.11/evidence/equator2-differential-effects/README.md#active-workstream) records the match with Equator2.
 - **Live MPE audition:** Plays notes from the on-screen Keytracking piano or external MIDI and MPE controllers. A control edit changes the sound of held notes while you drag. A preset change holds new notes until the new sound is ready, and then swaps the sound in one step.
 - **Performance and tuning:** Plays Smart Chords and arpeggios in `PERFORM`. The degree faders include Sus4, 6th, 7th, 9th, and 11th. The piano plays Rast and Bayati tuning.
-- **PRISM:** Separates a marked passage into stems, detects notes, and matches a new preset to the selected stem. `main` adds two clips, automatic stem selection, Cutoff and Release matching, A/B playback, looping, and note audition.
+- **PRISM:** Separates up to two clips into stems, selects a stem, detects notes, and matches a preset. Compare each clip with the candidate, loop playback, audition notes, and save the candidate as a new preset.
 - **Preset library:** Browses factory presets and **My presets**, filters by location, type, and tags, and marks each row with an MPE or Standard type icon. Manages favorites and `.rolicollection` playlists, edits factory presets in place or as copies with `SAVE AS`, and plays presets before format 2.0.6 with read-only controls.
 - **Soundpack builder:** Organizes presets and original or custom 13:20 cover art into saved drafts, validates manifests and UUIDs, and installs packs atomically to `%PUBLIC%\Documents\ROLI\Soundpacks` with per-pack backup and recovery.
 - **Context help and diagnostics:** Shows tooltips and the `F1` Info panel for controls and pages, and records isolated session logs and crash dumps under `%LOCALAPPDATA%\Solstice\`.

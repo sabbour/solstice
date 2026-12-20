@@ -23,7 +23,7 @@ hero:
 </div>
 
 ::: info Development preview
-The signed Dev installer runs on Windows 10 or 11 x64. See [what is in the download](/release-notes#public-dev-build) and [what is on main](/release-notes#changes-on-main).
+The signed Dev installer runs on Windows 10 or 11 x64. See [what is in the download](/release-notes#public-dev-build).
 :::
 
 <figure class="sol-hero-stage">
@@ -114,13 +114,13 @@ The piano labels show the offset on each tuned key, so you can see the maqam whi
 
 ## Match a synth sound with PRISM
 
-Open a WAV file or import a YouTube recording that you have permission to use. Mark a short passage, select a stem, and let PRISM find notes and match the sound. Save the result as a new preset.
+Open a WAV file or import a YouTube recording that you have permission to use. Mark a short passage and let PRISM choose a stem, find notes, and match the sound. Compare the candidate with the clip and save it as a new preset.
 
 [Match audio with PRISM](/guide/prism)
 </div>
 <figure class="sol-frame sol-frame-narrow">
   <img src="/images/prism-candidate.webp" width="390" height="640" loading="lazy" alt="The PRISM panel with a marked waveform, stem choices, detected notes, a Cutoff and Release match, and playback controls">
-  <figcaption>PRISM on main, with a matched preset and playback controls.</figcaption>
+  <figcaption>PRISM with a matched preset and playback controls.</figcaption>
 </figure>
 </section>
 

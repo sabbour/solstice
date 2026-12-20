@@ -57,6 +57,8 @@ Open **PERFORM**. In **Smart Chords**, choose a scale and set the chord shape on
 
 Use the **Arpeggiator** to play held notes as a pattern. Set the rate, gate, and order for the layer that you want to hear.
 
+With **Arp start** set to **Key press**, the pattern starts with the first key press. In the VST3, select **DAW grid** to start on the next grid step at or after that key press. Turn **Sync** on and start the DAW transport to use the grid. Free mode, stopped transport, and standalone playback use key-press timing.
+
 ## Use the macros
 
 The five macros move the sound live. The preset file keeps its bytes. **PERFORM** and the preset browser show the macro names stored in the preset. `MASTER` sets the output level. The MIDI reset button stops all sounding notes.
