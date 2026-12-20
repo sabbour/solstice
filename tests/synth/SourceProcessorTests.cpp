@@ -4169,10 +4169,9 @@ TEST_CASE("all MPE curves compile empty curves and repeated X coordinates")
     CHECK_FALSE(compileRuntimePreset (*invalidDocument.document, assets).preset);
 }
 
-TEST_CASE("every independent source drives all four live Amp Envelope controls")
+constexpr auto independentModulationSources()
 {
-    const GeneratedAssets assets;
-    constexpr std::array sources {
+    return std::array {
         "Macro:0", "Macro:1", "Macro:2", "Macro:3", "Macro:4",
         "Press 1:0", "Press 2:0", "Press 3:0", "Press 4:0",
         "Strike 1:0", "Strike 2:0", "Strike 3:0", "Strike 4:0",
@@ -4186,6 +4185,12 @@ TEST_CASE("every independent source drives all four live Amp Envelope controls")
         "Envelope 2:0", "Envelope 3:0", "Envelope 4:0", "Envelope 5:0",
         "LFO 1:0", "LFO 2:0", "LFO 3:0", "LFO 4:0", "LFO 5:0",
         "Math 1:0", "Math 2:0", "Math 3:0", "Math 4:0"};
+}
+
+TEST_CASE("every independent source drives all four live Amp Envelope controls")
+{
+    const GeneratedAssets assets;
+    constexpr auto sources = independentModulationSources();
     constexpr std::array destinations {
         "Amp Envelope:0", "Amp Envelope:3",
         "Amp Envelope:2", "Amp Envelope:4"};
@@ -7860,48 +7865,126 @@ TEST_CASE("an inactive negative legacy FM route keeps a missing modulator inacti
     CHECK(active.diagnostics.front().source == 1);
 }
 
-TEST_CASE("modern FM routes keep the existing gesture gate and asset reachability")
+TEST_CASE("all 51 modulation inputs compile to both Equator2 FM amounts")
 {
-    auto base = graphDocument (0x01U, "1", "0", "0", {
-        {"Source 1 FM Modulator 1", "2"},
-        {"Source 1 FM Source Amount 1", "0"},
-        {"Source 2 Enabled", "1"},
-        {"Source 2 to Filter 1 Mixer Gain", "0"},
-        {"Source 2 to Filter 2 Mixer Gain", "0"},
-        {"Source 2 to FX 1 Mixer Gain", "0"},
-        {"Source 2 to FX 2 Mixer Gain", "0"},
-        {"Source 2 to Dry Mixer Gain", "0"}});
-    const auto macro = withRoute (*base, "Macro:0", "Source 1:10");
     const GeneratedAssets assets;
-    const auto rejected = compileRuntimePreset (*macro, assets);
-    REQUIRE_FALSE(rejected.preset);
-    REQUIRE(rejected.diagnostics.size() == 1);
-    CHECK(rejected.diagnostics.front().error
-          == RuntimePresetError::UnsupportedRoute);
+    const auto base = graphDocument (0x03U, "1", "0", "0", {
+        {"Source 1 FM Modulator 1", "2"}, {"Source 1 FM Modulator 2", "2"},
+        {"Source 2 to Filter 2 Mixer Gain", "0"}});
+    const auto check = [&] (const char* source)
+    {
+        CAPTURE(source);
+        for (const auto* destination : {"Source 1:10", "Source 1:11"})
+        {
+            CAPTURE(destination);
+            const auto document = withRoute (*base, source, destination, "0.5");
+            const auto compiled = compileRuntimePreset (*document, assets);
+            REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+            REQUIRE(compiled.preset->modulationRouteCount == 1);
+            const auto& route = compiled.preset->modulationRoutes[0];
+            CHECK(route.target == 0);
+            CHECK(route.destination == (std::string_view (destination) == "Source 1:10"
+                ? RuntimeModulationDestination::SourceFmAmount1
+                : RuntimeModulationDestination::SourceFmAmount2));
+        }
+    };
+    for (const auto* source : independentModulationSources())
+        check (source);
+    check ("Amp Envelope:0");
+}
 
+TEST_CASE("Macro and Strike match the stored FM amount without a direct modulator send")
+{
+    const GeneratedAssets assets;
+    const auto base = graphDocument (0x03U, "1", "0", "0", {
+        {"Source 2 to Filter 2 Mixer Gain", "0"},
+        {"Source 1 FM Modulator 1", "2"}, {"Source 1 FM Modulator 2", "2"},
+        {"Source 1 FM Source Amount 1", "0"}, {"Source 1 FM Source Amount 2", "0"}});
+    const auto renderPreset = [&] (const preset::PresetDocument& document, float macro)
+    {
+        const auto compiled = compileRuntimePreset (document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (document));
+        return renderGraph (*compiled.preset, PerformanceSnapshot {macro});
+    };
+    const auto dry = renderPreset (*base, 0);
+    for (const auto* destination : {"Source 1:10", "Source 1:11"})
+    {
+        CAPTURE(destination);
+        const auto* field = std::string_view (destination) == "Source 1:10"
+            ? "Source 1 FM Source Amount 1" : "Source 1 FM Source Amount 2";
+        const auto fixed = renderPreset (*graphEdit (*base, field, "0.5"), 0);
+        REQUIRE(fixed.left != dry.left);
+        const auto routed = withRoute (*base, "Macro:0", destination, "0.5");
+        CHECK(renderPreset (*routed, 0).left == dry.left);
+        const auto active = renderPreset (*routed, 1);
+        CHECK(active.left == fixed.left);
+        CHECK(active.right == fixed.right);
+        CHECK(renderPreset (*withRoute (*base, "Strike 1:0", destination, "0.5"), 0).left
+              == fixed.left);
+        const auto silent = graphEdit (*routed, "Source 2 Level", "0");
+        CHECK(renderPreset (*silent, 1).left == dry.left);
+        CHECK(renderPreset (*withRoute (*silent, "Macro:0", "Source 2:0"), 1).left
+              == fixed.left);
+    }
+}
+
+TEST_CASE("only reachable FM inputs require a missing sample")
+{
+    const auto base = graphDocument (0x09U, "1", "0", "0", {
+        {"Source 1 FM Modulator 1", "4"},
+        {"Source 1 FM Source Amount 1", "0"},
+        {"Source 4 to FX 2 Mixer Gain", "0"}});
     struct OneAsset final : AssetResolver
     {
         const DecodedWavetable* resolveWavetable (std::string_view) const override
         {
             return requests++ == 0 ? &table : nullptr;
         }
-        ResolvedSample resolveSample (std::string_view) const override { return {}; }
+        ResolvedSample resolveSample (std::string_view) const override { ++requests; return {}; }
         DecodedWavetable table = twoCycleTable();
         mutable std::size_t requests = 0;
     } oneAsset;
-    const auto gesture = withRoute (*base, "Strike 1:0", "Source 1:10");
-    const auto accepted = compileRuntimePreset (*gesture, oneAsset);
-    REQUIRE_MESSAGE(accepted.preset, accepted.errorMessage (*gesture));
-    REQUIRE(accepted.preset->modulationRouteCount == 1);
-    CHECK(oneAsset.requests == 1);
-
+    const auto check = [&] (const preset::PresetDocument& document, bool reachable)
+    {
+        oneAsset.requests = 0;
+        const auto compiled = compileRuntimePreset (document, oneAsset);
+        if (reachable)
+        {
+            REQUIRE_FALSE(compiled.preset);
+            REQUIRE(compiled.diagnostics.size() == 1);
+            CHECK(compiled.diagnostics.front().error == RuntimePresetError::MissingAsset);
+            CHECK(oneAsset.requests == 2);
+        }
+        else
+        {
+            REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (document));
+            CHECK(oneAsset.requests == 1);
+        }
+    };
+    check (*withRoute (*base, "Macro:0", "Source 1:10", "0"), false);
+    check (*withRoute (*base, "Macro:0", "Source 1:10", "-0.5"), false);
+    check (*withRoute (*base, "Glide 1:0", "Source 1:10", "-0.5"), true);
+    const auto macro = withRoute (*base, "Macro:0", "Source 1:10");
+    check (*macro, true);
+    auto flat = *macro->bytes();
+    const auto node = flat.find ("x=\"1.0\" y=\"1.0\"", flat.find ("<MODMATRIX>"));
+    REQUIRE(node != std::string::npos);
+    flat.replace (node, std::string_view {"x=\"1.0\" y=\"1.0\""}.size(), "x=\"1.0\" y=\"0.0\"");
+    const auto zeroCurve = preset::parse (std::move (flat));
+    REQUIRE(zeroCurve.valid());
+    check (*zeroCurve.document, false);
+    auto scaled = *withRoute (*base, "Keytracking 1:0", "Source 1:10")->bytes();
+    const auto mode = scaled.find ("<KEYTRACKING1 mode=\"");
+    REQUIRE(mode != std::string::npos);
+    scaled[mode + std::string_view {"<KEYTRACKING1 mode=\""}.size()] = '1';
+    const auto scaleOnly = preset::parse (std::move (scaled));
+    REQUIRE(scaleOnly.valid());
+    check (*scaleOnly.document, false);
+    const auto silent = graphEdit (*macro, "Source 4 Level", "0");
+    check (*withRoute (*silent, "Macro:0", "Source 4:0", "-1"), false);
+    check (*withRoute (*silent, "Macro:0", "Source 4:0", "1"), true);
     const auto noModulator = graphEdit (*base, "Source 1 FM Modulator 1", "0");
-    const auto pending = withRoute (*noModulator, "Strike 1:0", "Source 1:10");
-    oneAsset.requests = 0;
-    const auto unchanged = compileRuntimePreset (*pending, oneAsset);
-    REQUIRE_MESSAGE(unchanged.preset, unchanged.errorMessage (*pending));
-    REQUIRE(unchanged.preset->modulationRouteCount == 1);
-    CHECK(oneAsset.requests == 1);
+    check (*withRoute (*noModulator, "Strike 1:0", "Source 1:10"), false);
 }
 
 TEST_CASE("the compiler models the measured Model Delay length load state")

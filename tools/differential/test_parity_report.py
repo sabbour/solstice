@@ -744,15 +744,23 @@ class ParityRunTests(unittest.TestCase):
             parity_run.validate_campaign(reversed_rows, filtered=True)
 
     def test_chorus_width_route_requires_its_frozen_pair(self):
+        self.check_frozen_pair(
+            parity_run.EXPECTED_MODULATION_398_WIDTH_CASE_IDS,
+            "C6EB9B3BE90F91C1AE6B245FD44C75695FC19282424EBADC502CE2562A9A6ADE")
+
+    def test_macro_fm_route_requires_its_frozen_pair(self):
+        self.check_frozen_pair(
+            parity_run.EXPECTED_MODULATION_398_FM_CASE_IDS,
+            "03B261DE60FB94CAC05FD38C92DBEEB550DD6DDA023DB39CCB823D0C3E6ACD19")
+
+    def check_frozen_pair(self, pair, preset_hash):
         source = json.loads(CAMPAIGN_42.read_text(encoding="utf-8"))
         campaign = copy.deepcopy(source)
         case = copy.deepcopy(source["cases"][0])
         campaign["cases"] = [copy.deepcopy(case), copy.deepcopy(case)]
-        for item, case_id in zip(
-                campaign["cases"], parity_run.EXPECTED_MODULATION_398_WIDTH_CASE_IDS):
+        for item, case_id in zip(campaign["cases"], pair):
             item["id"] = case_id
-            item["preset"]["sha256"] = (
-                "C6EB9B3BE90F91C1AE6B245FD44C75695FC19282424EBADC502CE2562A9A6ADE")
+            item["preset"]["sha256"] = preset_hash
         campaign["cases"][0]["controlCaseId"] = ""
         campaign["cases"][1]["controlCaseId"] = campaign["cases"][0]["id"]
         campaign["caseCount"] = 2

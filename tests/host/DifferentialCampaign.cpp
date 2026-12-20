@@ -352,6 +352,14 @@ std::vector<DifferentialCase> makeManifest()
         MidiFixture::Velocity, PerformanceFixture {1, 0, 0, 0, 0});
     cases[cases.size() - 2].effect = cases.back().effect = CaseEffect::Chorus;
 
+    closePair (
+        "modulation-398-group-fm-zero",
+        {"Source 2 Enabled", "Source 1 FM Source Amount 1"},
+        {{"Source 2 Enabled", "1"}, {"Source 2 to Dry Mixer Gain", "0"},
+         {"Source 1 FM Modulator 1", "2"}, {"Source 1 FM Source Amount 1", "0"}},
+        {{"Macro:0", "Source 1:10", "0.5"}},
+        MidiFixture::Velocity, PerformanceFixture {1, 0, 0, 0, 0});
+
     {
         auto item = base ("global-preset-level", CaseFamily::Global,
                           {"Preset Level"});
