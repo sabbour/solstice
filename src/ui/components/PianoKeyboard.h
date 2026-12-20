@@ -37,7 +37,8 @@ namespace solstice::ui
  *   Slide 64. Press increases over 250 ms. The Space release ends it with Lift 64.
  *
  * Quarter tones. A model with quarterTones true shows a QuarterToneRow above
- * the keytracking bar. Its cells sit between the centres of two adjacent keys,
+ * the keytracking bar. The "+50¢" label has its own line over the cells, so it
+ * covers no target. The cells sit between the centres of two adjacent keys,
  * so each target plays its lower key 50 cents higher. The keys keep their size
  * and move down by the row height. The row is a child with its own focus stop
  * after the keys, and a click on it keeps the focus on the keys. A feedback note
