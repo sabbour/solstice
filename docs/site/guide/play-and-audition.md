@@ -45,6 +45,18 @@ Read [Modulation and expression](/guide/modulation) to see how MPE gestures, exp
 3. Play the test tone to check the output.
 4. Turn on your MIDI inputs and set the MPE layout.
 
+## Play with Maqam tuning
+
+In **Audio and MIDI Settings**, set **Tuning mode** to **Maqam**. Select a **Maqam profile** and **Tonic**. Solstice offers **Rast (Upper Rast)** and **Bayati (Nahawand)** in a 50-cent approximation. The piano labels show the tuned keys.
+
+Select **Quarter-tone keys** to play the quarter-tone layout on screen. Select **Standard** to return to standard keyboard tuning.
+
+## Play Smart Chords and arpeggios
+
+Open **PERFORM**. In **Smart Chords**, choose a scale and set the chord shape on each degree fader. **Off** plays the held key unchanged. **5th**, **Triad**, **Sus4**, **6th**, **7th**, **9th**, and **11th** add notes from the scale. **Auto Invert** changes Triad voicings. The other shapes keep their root-position voicings.
+
+Use the **Arpeggiator** to play held notes as a pattern. Set the rate, gate, and order for the layer that you want to hear.
+
 ## Use the macros
 
-The five macros move the sound live. The preset file keeps its bytes. `MASTER` sets the output level. The MIDI reset button stops all sounding notes.
+The five macros move the sound live. The preset file keeps its bytes. **PERFORM** and the preset browser show the macro names stored in the preset. `MASTER` sets the output level. The MIDI reset button stops all sounding notes.

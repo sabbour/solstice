@@ -1,10 +1,24 @@
 # Release notes
 
-All Solstice releases appear on this page. Read the full [CHANGELOG](https://github.com/sabbour/solstice/blob/main/CHANGELOG.md) on GitHub for commit-level details.
+Read the [CHANGELOG](https://github.com/sabbour/solstice/blob/main/CHANGELOG.md) on GitHub for commit-level details.
 
-## 0.1.0
+## Public Dev build
 
-Solstice 0.1.0 is the first release. It edits MPE presets, plays them with the Solstice synth engine, and installs Soundpacks.
+The [signed Windows x64 installer](https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-windows-x64-setup.exe) contains the 0.1.0 development preview from `2c337d83`. The [Dev release](https://github.com/sabbour/solstice/releases/tag/dev) also has a portable ZIP, checksums, and source.
+
+PRISM imports a WAV file or a permitted YouTube recording. Mark one clip, separate its stems, and select a stem. PRISM finds notes and matches Filter 1 Cutoff or an active source Level. **Save As** writes the improved sound as a new preset.
+
+The preview also includes Rast and Bayati tuning, five additional Smart Chord shapes, live modulation markers, and stored macro names in **PERFORM** and the preset browser. **INSTALL** can open the ROLI folder. The native engine plays more Equator 1 oscillator shapes and FM configurations. Read the [0.1.0 preview overview](/release-0.1.0) for the core features.
+
+## Changes on main
+
+These changes are on GitHub `main` and are not in the current Dev installer:
+
+- **PRISM:** Two independent clips, automatic stem selection, and a match for Filter 1 Cutoff and Amp Envelope Release. The match compares spectrum and loudness over time. Source Level still competes as a separate match.
+- **PRISM playback:** Reference and Candidate playback at the same position and level, clip looping, and four note audition buttons.
+- **Equator 1:** Additional support for legacy Keytracking on oscillator level. More supported presets now play in the native engine.
+
+## Core features
 
 ### Setup
 

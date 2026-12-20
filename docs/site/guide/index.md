@@ -6,6 +6,7 @@ Solstice is a Windows editor for MPE presets and Soundpacks. It plays each sound
 - [Find and save presets](/guide/find-and-save-presets): browse the library, keep favorites, and save your copies.
 - [Edit sounds](/guide/edit-sounds): use the `SYNTH`, `ROUTING`, `EFFECTS`, and `GLOBAL` controls.
 - [Play and audition](/guide/play-and-audition): hear each edit with the on-screen piano or an MPE controller.
+- [Match audio with PRISM](/guide/prism): separate a clip into stems and match a new preset to one stem.
 - [Manage Soundpacks](/guide/manage-soundpacks): build, import, and install packs.
 - [Troubleshoot](/guide/troubleshoot): fix setup, sound, and install problems.
-- [Release 0.1.0](/release-0.1.0): read what the first release contains.
+- [Release notes](/release-notes): see what the Dev download contains and what is on main.

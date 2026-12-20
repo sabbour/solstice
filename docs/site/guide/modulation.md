@@ -74,13 +74,17 @@ Each expression curve maps a raw gesture value on the horizontal axis to a modul
 
 In MPE, the global channel carries messages that apply to the whole zone. `NUMBER OF CHANNELS` describes the channel allotment for the zone. `PER NOTE PITCHBEND RANGE` sets the span of an individual bend in semitones. `GLOBAL PITCHBEND RANGE` sets the span for a bend that affects the whole zone.
 
+## See modulation on a knob
+
+While a note sounds through the native engine, the live marker shows the applied value on supported knobs. The knob still shows the stored value. Markers include filter Cutoff, Resonance, and Drive, source Level and Pan, Wavetable Position and Symmetry, and effect Mix. The hosted VST3 path shows the stored value without a live marker.
+
 ## Control access in 0.1.0
 
 Route amounts are **Editable** in `MOD MATRIX` and the destination pop-up. Envelope time, level, slope, mode, and sync controls are **Editable**, as are the LFO controls. Math mode, input amounts, `Scale Factor`, and `Lag Amount` are **Editable**. Random polarity and supported Multi-mod playback controls, including `Sustain` and `Loop End`, are also **Editable**.
 
 Route sources, destinations, and curves are **Read-only**. Math `Quantise Resolution`, `FLIP FLOP` polarity, Multi-mod `Loop Start` and nodes, and `KEYTRACKING` curves are also **Read-only**. Route creation, route deletion, and the selectors in `NOTE CONFIGURATION` are **Disabled**.
 
-The points of the `STRIKE`, `GLIDE`, `SLIDE`, `PRESS`, and `LIFT` curves are **Editable** in an editable preset. Drag an inner point to move it. Double-click the graph to add a point, and press Delete to remove the selected inner point. The first and last points stay in place. A factory preset shows its curves as **Read-only**. Use `SAVE AS` to make an editable copy.
+The points of the `STRIKE`, `GLIDE`, `SLIDE`, `PRESS`, and `LIFT` curves are editable in an editable preset. Drag an inner point to move it. Double-click the graph to add a point. Press Delete to remove the selected inner point. The first and last points stay in place. To keep the original factory file, select `SAVE AS`.
 
 Macros and the [Keytracking piano](/guide/play-and-audition) are **Live**. They affect playback and leave the preset file unchanged. A piano click sends a fixed Strike, a mouse hold increases Press, and pointer speed at release sets Lift.
 
