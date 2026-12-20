@@ -653,9 +653,17 @@ public:
     {
         constexpr std::size_t maximumLocalEvents = 64;
         std::array<synth::AdditionalMidiEvent, maximumLocalEvents> local;
+        std::array<std::uint64_t, maximumLocalEvents> localEpochs {};
         const auto localCount = collectLocalMidi (
-            midi, local.data(), local.size());
-        renderBlock (buffer, midi, parameters, local.data(), localCount, tempoBpm);
+            midi, local.data(), localEpochs.data(), local.size());
+        if (afterLocalCollectionHookForTesting_)
+        {
+            auto hook = std::move (afterLocalCollectionHookForTesting_);
+            hook();
+        }
+        renderBlock (
+            buffer, midi, parameters, local.data(), localEpochs.data(),
+            localCount, tempoBpm);
         synth::PerformanceActivity played;
         synth::LiveDestinationValue destination;
         synth::LiveDestinationStamp stamp;
@@ -706,6 +714,7 @@ public:
     std::size_t collectLocalMidi (
         juce::MidiBuffer& midi,
         synth::AdditionalMidiEvent* output,
+        std::uint64_t* outputEpochs,
         const std::size_t capacity) noexcept
     {
         for (const auto metadata : midi)
@@ -725,11 +734,8 @@ public:
                     const auto slot = static_cast<std::size_t> (index);
                     const auto& event =
                         localEvents[slot];
-                    if (localEpochs[slot]
-                        != localMidiEpoch_.load (std::memory_order_acquire))
-                        continue;
-                    output[count++] = {event.bytes, event.size, event.quarterToneOffset};
-                    pushPlayed (event.bytes.data(), event.size, true, event.quarterToneOffset);
+                    output[count] = {event.bytes, event.size, event.quarterToneOffset};
+                    outputEpochs[count++] = localEpochs[slot];
                 }
             };
             copy (scope.startIndex1, scope.blockSize1);
@@ -741,7 +747,7 @@ public:
         {
             if (pendingLocalRelease_
                 && pendingLocalReleaseEvent_.epoch
-                    != localMidiEpoch_.load (std::memory_order_acquire))
+                    != resetRevision_.load (std::memory_order_acquire))
                 pendingLocalRelease_ = false;
             while (! pendingLocalRelease_
                    && localReleaseFifo.getNumReady() != 0)
@@ -757,7 +763,7 @@ public:
                             scope.startIndex2)];
                 pendingLocalRelease_ =
                     pendingLocalReleaseEvent_.epoch
-                        == localMidiEpoch_.load (std::memory_order_acquire);
+                        == resetRevision_.load (std::memory_order_acquire);
             }
             if (! pendingLocalRelease_)
                 return;
@@ -765,8 +771,8 @@ public:
         const auto emitRelease = [&]
         {
             const auto& event = pendingLocalReleaseEvent_.event;
-            output[count++] = {event.bytes, event.size};
-            pushPlayed (event.bytes.data(), event.size, true);
+            output[count] = {event.bytes, event.size};
+            outputEpochs[count++] = pendingLocalReleaseEvent_.epoch;
             pendingLocalRelease_ = false;
         };
 
@@ -802,6 +808,7 @@ public:
         juce::MidiBuffer& midi,
         const std::array<juce::AudioParameterFloat*, 6>& parameters,
         const synth::AdditionalMidiEvent* additional,
+        const std::uint64_t* additionalEpochs,
         const std::size_t additionalCount, const double tempoBpm) noexcept
     {
         if (auto* ready =
@@ -856,6 +863,17 @@ public:
         {
             const auto resetRevision =
                 resetRevision_.load (std::memory_order_acquire);
+            std::array<synth::AdditionalMidiEvent, 64> current {};
+            std::size_t currentCount = 0;
+            for (std::size_t index = 0; index < additionalCount; ++index)
+                if (additionalEpochs[index] == resetRevision)
+                {
+                    current[currentCount++] = additional[index];
+                    pushPlayed (
+                        additional[index].bytes.data(),
+                        additional[index].size, true,
+                        additional[index].quarterToneOffset);
+                }
             if (resetRevision != appliedResetRevision_)
             {
                 static_cast<PreparedPreset*> (engine)->reset();
@@ -870,8 +888,8 @@ public:
                         mpeMode.load (std::memory_order_acquire)),
                     mpeMembers.load (std::memory_order_acquire)
                 },
-                additional,
-                additionalCount);
+                current.data(),
+                currentCount);
             const auto counts =
                 static_cast<PreparedPreset*> (engine)
                     ->adapter->eventCountsForTesting();
@@ -987,7 +1005,6 @@ public:
             ++documentRevision_;
         }
         resetRevision_.fetch_add (1, std::memory_order_acq_rel);
-        localMidiEpoch_.fetch_add (1, std::memory_order_acq_rel);
         (void) performanceConfig.publish (restored.performanceConfig);
         updateMpeLayout (restored.mpe);
         restoreParameters (restored.performance, parameters);
@@ -1187,7 +1204,6 @@ public:
     std::atomic<std::uint64_t> localWritten_ {0};
     std::uint64_t localRead_ = 0;
     std::array<std::uint64_t, localCapacity> localEpochs {};
-    std::atomic<std::uint64_t> localMidiEpoch_ {0};
     // A release records the local write sequence of its queued note-on.
     juce::AbstractFifo localReleaseFifo {localReleaseCapacity};
     std::array<LocalRelease, localReleaseCapacity> localReleases {};
@@ -1229,6 +1245,7 @@ public:
     std::uint64_t requestedRevisionValue_ = 0;
     std::function<void (std::uint64_t)> beforePublishForTesting_;
     std::function<void (std::uint64_t)> afterDocumentCommitForTesting_;
+    std::function<void()> afterLocalCollectionHookForTesting_;
     std::thread worker_;
 };
 
@@ -1352,14 +1369,15 @@ bool SolsticeAudioProcessor::queueLocalMidi (
 {
     if (event.size == 0 || event.size > 3)
         return false;
+    const auto epoch =
+        impl_->resetRevision_.load (std::memory_order_acquire);
     const auto scope = impl_->localFifo.write (1);
     if (scope.blockSize1 + scope.blockSize2 == 0)
         return false;
     const auto slot = static_cast<std::size_t> (
         scope.blockSize1 > 0 ? scope.startIndex1 : scope.startIndex2);
     impl_->localEvents[slot] = event;
-    impl_->localEpochs[slot] =
-        impl_->localMidiEpoch_.load (std::memory_order_acquire);
+    impl_->localEpochs[slot] = epoch;
     impl_->localWritten_.fetch_add (1, std::memory_order_release);
     return true;
 }
@@ -1372,6 +1390,8 @@ void SolsticeAudioProcessor::stopLocalNote (
     if (channel < 1 || channel > 16 || note < 0 || note > 127
         || velocity < 0 || velocity > 127)
         return;
+    const auto epoch =
+        impl_->resetRevision_.load (std::memory_order_acquire);
     const auto scope = impl_->localReleaseFifo.write (1);
     if (scope.blockSize1 + scope.blockSize2 == 0)
         return;
@@ -1386,8 +1406,7 @@ void SolsticeAudioProcessor::stopLocalNote (
     release.event.local = true;
     release.after =
         impl_->localWritten_.load (std::memory_order_acquire);
-    release.epoch =
-        impl_->localMidiEpoch_.load (std::memory_order_acquire);
+    release.epoch = epoch;
 }
 
 std::size_t SolsticeAudioProcessor::readPlayedMidi (
@@ -1534,6 +1553,12 @@ void SolsticeAudioProcessor::setDocumentCommitHookForTesting (
     std::function<void (std::uint64_t)> hook)
 {
     impl_->setDocumentCommitHookForTesting (std::move (hook));
+}
+
+void SolsticeAudioProcessor::setAfterLocalCollectionHookForTesting (
+    std::function<void()> hook)
+{
+    impl_->afterLocalCollectionHookForTesting_ = std::move (hook);
 }
 
 bool SolsticeAudioProcessor::candidateReadyForTesting() const noexcept

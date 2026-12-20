@@ -397,47 +397,40 @@ TEST_CASE("plugin restores Bayati per instance without changing preset bytes")
     staleLocal.bytes = {0x91, 64, 127};
     staleLocal.size = 3;
     staleLocal.local = true;
+    solstice::plugin::PluginMidiEvent postRestoreLocal;
+    postRestoreLocal.bytes = {0x91, 67, 127};
+    postRestoreLocal.size = 3;
+    postRestoreLocal.local = true;
     REQUIRE(first.queueLocalMidi (staleLocal));
-    first.setStateInformation (
-        state.getData(), static_cast<int> (state.getSize()));
-    waitForReadyCandidate (first);
-    juce::AudioBuffer<float> silent (2, 256);
-    juce::MidiBuffer none;
-    first.processBlock (silent, none);
-    CHECK(silent.getMagnitude (0, 0, 256) == 0.0F);
-    CHECK(silent.getMagnitude (1, 0, 256) == 0.0F);
-    REQUIRE(first.queueLocalMidi (staleLocal));
-    first.setStateInformation (
-        state.getData(), static_cast<int> (state.getSize()));
-    solstice::plugin::PluginMidiEvent freshLocal;
-    freshLocal.bytes = {0x91, 67, 127};
-    freshLocal.size = 3;
-    freshLocal.local = true;
-    solstice::plugin::PluginMidiEvent audibleLocal;
-    audibleLocal.bytes = {0x91, 69, 127};
-    audibleLocal.size = 3;
-    audibleLocal.local = true;
-    REQUIRE(first.queueLocalMidi (freshLocal));
-    juce::AudioBuffer<float> postRestore (2, 256);
-    juce::MidiBuffer postRestoreMidi;
-    first.processBlock (postRestore, postRestoreMidi);
+    first.setAfterLocalCollectionHookForTesting ([&]
+    {
+        first.setStateInformation (
+            state.getData(), static_cast<int> (state.getSize()));
+        REQUIRE(first.queueLocalMidi (postRestoreLocal));
+    });
+    juce::AudioBuffer<float> restoreBlock (2, 256);
+    juce::MidiBuffer restoreMidi;
+    first.processBlock (restoreBlock, restoreMidi);
+    CHECK(restoreBlock.getMagnitude (0, 0, 256) == 0.0F);
+    CHECK(restoreBlock.getMagnitude (1, 0, 256) == 0.0F);
     std::array<solstice::plugin::PluginMidiEvent, 8> played {};
     bool overflow = false;
     const auto playedCount =
         first.readPlayedMidi (played.data(), played.size(), overflow);
     CHECK_FALSE(overflow);
-    CHECK(playedCount == 1);
-    REQUIRE(playedCount == 1);
+    CHECK(playedCount == 0);
+    waitForReadyCandidate (first);
+    juce::AudioBuffer<float> postRestore (2, 256);
+    juce::MidiBuffer postRestoreMidi;
+    first.processBlock (postRestore, postRestoreMidi);
+    CHECK(rms (postRestore) > 0.000001F);
+    const auto restoredCount =
+        first.readPlayedMidi (played.data(), played.size(), overflow);
+    CHECK_FALSE(overflow);
+    CHECK(restoredCount == 1);
+    REQUIRE(restoredCount == 1);
     CHECK(played[0].local);
     CHECK(played[0].bytes[1] == 67);
-    juce::AudioBuffer<float> settle (2, 256);
-    juce::MidiBuffer settleMidi;
-    first.processBlock (settle, settleMidi);
-    REQUIRE(first.queueLocalMidi (audibleLocal));
-    juce::AudioBuffer<float> freshSound (2, 256);
-    juce::MidiBuffer freshMidi;
-    first.processBlock (freshSound, freshMidi);
-    CHECK(rms (freshSound) > 0.000001F);
     Processor restored, separate;
     restored.setStateInformation (
         state.getData(), static_cast<int> (state.getSize()));
