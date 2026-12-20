@@ -999,6 +999,8 @@ struct MatchFlow
     std::atomic<std::size_t> analyses { 0 };
     std::atomic<bool> hold { false };
     std::atomic<bool> editDuringRender { false };
+    std::atomic<bool> failRender { false };
+    std::atomic<bool> renderFailed { false };
     std::mutex renderedMutex;
     std::string lastRendered;
     const preset::PresetDocument* lastDocument = nullptr;
@@ -1067,6 +1069,10 @@ struct MatchFlow
                 lastRendered = *document.bytes();
                 lastDocument = &document;
                 lastRequest = request;
+            }
+            if (failRender) {
+                renderFailed = true;
+                return app::PrismRenderAudio { {}, {}, {}, {}, "The test renderer failed." };
             }
             return app::renderPrismNotes(document, request, cancelled);
         };
@@ -1572,6 +1578,30 @@ TEST_CASE("PRISM plays one candidate note above the root once and keeps the A/B 
     CHECK(model.match.playing == ui::PrismAuditionState::None);
     CHECK(panel.matchCaption().getText() == juce::String(playError));
     playError.clear();
+
+    // A note failure that waits in the inbox when the user selects Stop does not replace the caption.
+    flow.failRender = true;
+    prism.act({ ui::PrismActionKind::PlayNote, "0" });
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!flow.renderFailed && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    REQUIRE(flow.renderFailed);
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    prism.act({ ui::PrismActionKind::StopPlayback, {} });
+    idle();
+    flow.failRender = false;
+    CHECK(model.state == ui::PrismImportState::Idle);
+    CHECK(model.error.isEmpty());
+    CHECK(model.match.playError.isEmpty());
+    CHECK(panel.matchCaption().getText() == "This is a candidate. The editor preset did not change.");
+
+    // A note failure that the user did not stop shows its reason in the caption.
+    flow.failRender = true;
+    prism.act({ ui::PrismActionKind::PlayNote, "0" });
+    idle();
+    flow.failRender = false;
+    CHECK(model.state == ui::PrismImportState::Idle);
+    CHECK(panel.matchCaption().getText() == "PRISM cannot play this note. The test renderer failed.");
 
     // A preset edit during a note render makes the result old, so the note never plays.
     flow.hold = true;

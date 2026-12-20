@@ -1236,12 +1236,16 @@ void PrismController::applyOutcome(Outcome outcome)
         }
     }
     if (kind == JobKind::Note) {
-        const auto wanted = outcome.token == noteToken_;
+        // A note that the user stopped is dropped, also when its result was already waiting in the inbox.
+        if (outcome.token != noteToken_) {
+            outcome.ready = false;
+            outcome.cancelled = true;
+        }
         noteToken_ = 0;
         if (!outcome.ready && !outcome.cancelled) {
             model_.match.playError = outcome.error;
             outcome.cancelled = true;
-        } else if (outcome.ready && wanted) {
+        } else if (outcome.ready) {
             if (outcome.noteDocument != match_.candidateDocument || !candidateCurrent()) {
                 dropStaleMatch();
             } else {
