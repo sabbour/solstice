@@ -17,6 +17,33 @@ enum class ArpOrder { AsPlayed, Up, Down, UpDown, DownUp, UpUpDown, DownDownUp, 
 /** Stable native pad assignments in row order. Any thread can copy them without failure. */
 enum class PerformanceEffect { None, LowPass, Variverb, Fragments, Emulsion };
 
+/** Stable pitch modes for the native players. Any thread can copy these values without failure. */
+enum class TuningMode { Standard, QuarterToneKeys, Maqam };
+/** Stable Maqam profiles. Slice A supports the Rast profile only. */
+enum class MaqamProfile { RastUpperRast };
+
+/**
+ * One resolved pitch setting. The owner provides the complete profile table.
+ * Any thread can copy it without allocation. Invalid values are rejected by TuningSettingsBuffer.
+ */
+struct TuningSettings
+{
+    TuningMode mode = TuningMode::Standard;
+    MaqamProfile profile = MaqamProfile::RastUpperRast;
+    int tonic = 0;
+    std::uint64_t modeRevision = 0;
+    std::array<std::int16_t, 12> cents {};
+};
+
+/** Any thread. Returns a complete resolved setting for the current native pitch mode. */
+[[nodiscard]] TuningSettings makeTuningSettings (
+    TuningMode mode, int tonic = 0, std::uint64_t modeRevision = 0) noexcept;
+/** Any thread. Returns true when the complete pitch setting is supported and coherent. */
+[[nodiscard]] bool validTuningSettings (const TuningSettings& settings) noexcept;
+/** Any thread. Returns true when the copied pitch settings are identical. */
+[[nodiscard]] bool sameTuningSettings (
+    const TuningSettings& a, const TuningSettings& b) noexcept;
+
 /** One pad. The caller owns it. Any thread can copy it without failure. */
 struct PerformancePad
 {
@@ -186,6 +213,48 @@ public:
 private:
     static constexpr unsigned freshBit = 4, indexMask = 3;
     std::array<PerformanceConfig, 3> values_ {};
+    unsigned write_ = 0, read_ = 2;
+    std::atomic<unsigned> middle_ {1};
+    bool have_ = false;
+};
+
+/**
+ * Fixed pitch snapshots for one control writer and one audio reader. The owner keeps it alive through callbacks.
+ * Both calls copy without allocation or locks. Invalid writes leave the accepted value unchanged.
+ */
+class TuningSettingsBuffer
+{
+public:
+    /** Control thread. Returns false for invalid settings and keeps the last value. */
+    [[nodiscard]] bool publish (const TuningSettings& settings) noexcept
+    {
+        if (! validTuningSettings (settings))
+            return false;
+        values_[write_] = settings;
+        const auto index = middle_.exchange (write_ | freshBit, std::memory_order_acq_rel);
+        write_ = index & indexMask;
+        return true;
+    }
+
+    /** Audio thread. Copies the latest value, or returns false before the first publish. */
+    [[nodiscard]] bool read (TuningSettings& out) noexcept
+    {
+        const auto current = middle_.load (std::memory_order_acquire);
+        if ((current & freshBit) != 0)
+        {
+            const auto index = middle_.exchange (read_, std::memory_order_acq_rel);
+            read_ = index & indexMask;
+            have_ = true;
+        }
+        if (! have_)
+            return false;
+        out = values_[read_];
+        return true;
+    }
+
+private:
+    static constexpr unsigned freshBit = 4, indexMask = 3;
+    std::array<TuningSettings, 3> values_ {};
     unsigned write_ = 0, read_ = 2;
     std::atomic<unsigned> middle_ {1};
     bool have_ = false;

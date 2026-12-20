@@ -445,7 +445,7 @@ public:
         double pitchBend = 0.0;
         int pitchNote = 0;
         bool pitchValid = false;
-        bool quarterToneOffset = false;
+        int tuningCents = 0;
         double envelope = 0.0;
         bool routedEnvelope = false;
         double envelopeStepPosition = 0.0;
@@ -1062,7 +1062,7 @@ public:
             voice.channel,
             voice.note,
             voice.mpe,
-            voice.quarterToneOffset
+            voice.tuningCents
         };
         return true;
     }
@@ -1133,7 +1133,7 @@ public:
                 continue;
             startVoice (voice, held->serial, held->channel, held->note, velocity, held->local,
                         held->inPreset, held->routedEnvelope, held->routedAttack, sample,
-                        held->quarterToneOffset);
+                        held->tuningCents);
             voice.strikeInput = held->strikeInput;
             voice.envelope2 = held->envelope2;
             voice.mpe = held->mpe;
@@ -1391,8 +1391,9 @@ private:
                 + key + pitchBend) / 12.0);
         voice.phaseStep =
             noteFrequencies[static_cast<std::size_t> (note)] * pitch / sampleRate;
-        if (config.pitchKeytracking && voice.quarterToneOffset)
-            voice.phaseStep *= std::exp2 (0.5 / 12.0);
+        if (config.pitchKeytracking && voice.tuningCents)
+            voice.phaseStep *= std::exp2 (
+                static_cast<double> (voice.tuningCents) / 1200.0);
         if (! wavetableBands.empty())
         {
             for (int i = 0; i < voice.unison; ++i)
@@ -1409,8 +1410,9 @@ private:
                 + key
                 + voice.sample->pitchSemitones + pitchBend;
             voice.sampleStep = (voice.sample->sampleRate / sampleRate) * std::exp2 (semitones / 12.0);
-            if (config.pitchKeytracking && voice.quarterToneOffset)
-                voice.sampleStep *= std::exp2 (0.5 / 12.0);
+            if (config.pitchKeytracking && voice.tuningCents)
+                voice.sampleStep *= std::exp2 (
+                    static_cast<double> (voice.tuningCents) / 1200.0);
         }
     }
 
@@ -1604,7 +1606,7 @@ private:
             noteOn (
                 event.channel, event.note, event.velocity, event.local, inPreset,
                 routedEnvelope, routedAttack, event.presetVoice, event.presetSerial,
-                event.quarterToneOffset);
+                event.tuningCents);
             return;
         case MidiEvent::Type::PitchBend:
             if (event.value >= 0 && event.value <= 16383)
@@ -1667,7 +1669,7 @@ private:
         const int velocity,
         const bool local, const bool inPreset, const bool routedEnvelope,
         const bool routedAttack, const std::int8_t presetVoice,
-        const std::uint64_t presetSerial, const bool quarterToneOffset) noexcept
+        const std::uint64_t presetSerial, const int tuningCents) noexcept
     {
         const PreparedRegion* sample = nullptr;
         if (! matchRegion (note, velocity, inPreset, sample))
@@ -1712,7 +1714,7 @@ private:
         const auto serial = presetSerial != 0 ? presetSerial : ++nextVoiceSerial;
         nextVoiceSerial = std::max (nextVoiceSerial, serial);
         startVoice (*selected, serial, channel, note, velocity, local, inPreset,
-                    routedEnvelope, routedAttack, sample, quarterToneOffset);
+                    routedEnvelope, routedAttack, sample, tuningCents);
     }
 
     bool matchRegion (const int note, const int velocity, const bool inPreset,
@@ -1742,7 +1744,7 @@ private:
         Voice& voice, const std::uint64_t serial, const int channel, const int note,
         const int velocity, const bool local, const bool inPreset, const bool routedEnvelope,
         const bool routedAttack, const PreparedRegion* sample,
-        const bool quarterToneOffset = false) noexcept
+        const int tuningCents = 0) noexcept
     {
         auto* selected = &voice;
         *selected = {};
@@ -1756,7 +1758,7 @@ private:
         selected->note = note;
         selected->channel = channel;
         selected->local = local;
-        selected->quarterToneOffset = quarterToneOffset;
+        selected->tuningCents = tuningCents;
         selected->velocity = static_cast<float> (velocity) / 127.0F;
         selected->velocityGain =
             config.source == SourceType::Sine

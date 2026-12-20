@@ -209,7 +209,7 @@ void PresetProcessorAdapter::processBlock (
                 0, true, localEvents_.data(), localEventCount);
             if (event.quarterToneOffset && localEventCount == before + 1
                 && localEvents_[before].type == MidiEvent::Type::NoteOn)
-                localEvents_[before].quarterToneOffset = true;
+                localEvents_[before].localQuarterToneRequest = true;
         }
     }
     const bool dawOverflow = rawDawEventCount > maximumRawMidiEvents;

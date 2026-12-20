@@ -29,6 +29,19 @@ void LiveAudioEngine::setMidiLayout (const synth::MidiChannelLayout&) noexcept
 {
 }
 
+bool LiveAudioEngine::setTuning (const synth::TuningSettings&) noexcept
+{
+    return false;
+}
+
+void LiveAudioEngine::setQuarterTones (
+    const bool enabled, const std::uint64_t modeRevision) noexcept
+{
+    (void) setTuning (synth::makeTuningSettings (
+        enabled ? synth::TuningMode::QuarterToneKeys : synth::TuningMode::Standard,
+        0, modeRevision));
+}
+
 void LiveAudioEngine::processBlockWithLocal (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi,
     const synth::AdditionalMidiEvent*, std::size_t) noexcept
 {
@@ -347,9 +360,7 @@ public:
             macros[4].load (std::memory_order_acquire),
             master.load (std::memory_order_acquire), true};
         (void) performanceConfig.read (performance.config);
-        const auto switchState = quarterTones.load (std::memory_order_acquire);
-        performance.quarterTones = (switchState & 1U) != 0;
-        performance.quarterToneRevision = switchState >> 1U;
+        (void) tuning.read (performance.tuning);
         const auto packed = layout.load (std::memory_order_acquire);
         adapter->processBlock (buffer, midi, performance,
             {static_cast<synth::MidiChannelMode> (packed / 16), packed % 16}, local, count);
@@ -360,9 +371,9 @@ public:
         layout.store (static_cast<int> (value.mode) * 16 + value.members(), std::memory_order_release);
     }
 
-    void setQuarterTones (const bool enabled, const std::uint64_t revision) noexcept override
+    bool setTuning (const synth::TuningSettings& settings) noexcept override
     {
-        quarterTones.store ((revision << 1U) | (enabled ? 1U : 0U), std::memory_order_release);
+        return tuning.publish (settings);
     }
 
     void reset() noexcept override
@@ -381,6 +392,9 @@ public:
             synth::PerformanceConfig config;
             if (native->performanceConfig.read (config))
                 (void) performanceConfig.publish (config);
+            synth::TuningSettings settings;
+            if (native->tuning.read (settings))
+                (void) tuning.publish (settings);
             processor->adoptVoicesFrom (*native->processor);
         }
     }
@@ -416,8 +430,7 @@ private:
         0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
     std::atomic<float> master {nativeUnityMaster};
     synth::PerformanceConfigBuffer performanceConfig;
-    // Bit 0 is the switch, and the upper bits are its change revision.
-    std::atomic<std::uint64_t> quarterTones {0};
+    synth::TuningSettingsBuffer tuning;
     std::atomic<int> layout {static_cast<int> (synth::MidiChannelMode::Standard) * 16 + 15};
 };
 

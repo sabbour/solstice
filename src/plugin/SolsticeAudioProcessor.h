@@ -132,6 +132,11 @@ public:
     void setQuarterTones (bool enabled);
     /** Any thread. Copies the stored Quarter tones switch under the state lock. */
     [[nodiscard]] bool quarterTones() const;
+    /**
+     * Control thread, one writer. Publishes a complete resolved pitch table for
+     * new strikes. Invalid values return false. Project state and preset bytes stay unchanged.
+     */
+    [[nodiscard]] bool setTuning (const synth::TuningSettings& settings) noexcept;
     /** Any thread. Copies the exact requested preset bytes under the state lock. */
     [[nodiscard]] std::string requestedPresetBytes() const;
     /**

@@ -15,6 +15,7 @@
 #include <new>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace
@@ -658,6 +659,100 @@ TEST_CASE("native live engine applies Quarter tones at block entry and keeps hel
     CHECK(block (0) == doctest::Approx (452.893).epsilon (0.0003));
     engine.reset();
     CHECK(block (127) == doctest::Approx (440.0).epsilon (0.0003));
+}
+
+TEST_CASE("native live engine resolves C and transposed Rast at block entry")
+{
+    const auto document = noiseDocument();
+    const auto type = solstice::preset::planParamValue (*document, "Source 1 Type", "0");
+    REQUIRE(type.valid());
+    const auto typed = solstice::preset::apply (*document, type.plan);
+    REQUIRE(typed.valid());
+    const auto choice = solstice::preset::planWavetableChoice (*typed.document, 1, "sine", "");
+    REQUIRE(choice.valid());
+    const auto edited = solstice::preset::apply (*typed.document, choice.plan);
+    REQUIRE(edited.valid());
+    auto compiled = solstice::host::compilePresetEngine (*edited.document, 48000.0, {}, {});
+    REQUIRE(compiled.ok());
+    auto& engine = *compiled.engine;
+    engine.prepare (48000.0, 8192);
+
+    const auto frequency = [] (const juce::AudioBuffer<float>& buffer)
+    {
+        const auto* samples = buffer.getReadPointer (0);
+        double first = 0.0, last = 0.0;
+        int crossings = 0;
+        for (int index = 1; index < buffer.getNumSamples(); ++index)
+        {
+            if (samples[index - 1] > 0.0F || samples[index] <= 0.0F)
+                continue;
+            const auto crossing = index - 1
+                + samples[index - 1] / (samples[index - 1] - samples[index]);
+            if (crossings++ == 0)
+                first = crossing;
+            last = crossing;
+        }
+        return crossings < 2 ? 0.0
+            : (crossings - 1) * 48000.0 / (last - first);
+    };
+    const auto block = [&] (
+        juce::MidiBuffer midi,
+        const solstice::synth::AdditionalMidiEvent* local = nullptr,
+        std::size_t localCount = 0)
+    {
+        juce::AudioBuffer<float> output (2, 8192);
+        engine.processBlockWithLocal (output, midi, local, localCount);
+        return frequency (output);
+    };
+    const auto strike = [] (int note)
+    {
+        juce::MidiBuffer midi;
+        midi.addEvent (juce::MidiMessage::noteOn (2, note, 1.0F), 0);
+        return midi;
+    };
+    const auto cRast = solstice::synth::makeTuningSettings (
+        solstice::synth::TuningMode::Maqam, 0, 1);
+    const auto dRast = solstice::synth::makeTuningSettings (
+        solstice::synth::TuningMode::Maqam, 2, 1);
+
+    REQUIRE(engine.setTuning (cRast));
+    juce::MidiBuffer external;
+    external.addEvent (
+        juce::MidiMessage::controllerEvent (2, 119, 127), 0);
+    external.addEvent (juce::MidiMessage::noteOn (2, 64, 1.0F), 0);
+    CHECK(block (std::move (external))
+          == doctest::Approx (320.2437).epsilon (0.0003));
+    engine.reset();
+
+    solstice::synth::AdditionalMidiEvent local;
+    const auto message = juce::MidiMessage::noteOn (2, 64, 1.0F);
+    local.size = static_cast<std::uint8_t> (message.getRawDataSize());
+    std::copy_n (message.getRawData(), local.size, local.bytes.begin());
+    local.quarterToneOffset = true;
+    CHECK(block ({}, &local, 1)
+          == doctest::Approx (320.2437).epsilon (0.0003));
+    engine.reset();
+
+    CHECK(block (strike (60))
+          == doctest::Approx (261.6256).epsilon (0.0003));
+    engine.reset();
+    CHECK(block (strike (61))
+          == doctest::Approx (277.1826).epsilon (0.0003));
+    engine.reset();
+
+    CHECK(block (strike (64))
+          == doctest::Approx (320.2437).epsilon (0.0003));
+    REQUIRE(engine.setTuning (dRast));
+    CHECK(block ({}) == doctest::Approx (320.2437).epsilon (0.0003));
+    CHECK(block (strike (64))
+          == doctest::Approx (329.6276).epsilon (0.0003));
+    engine.reset();
+
+    juce::MidiBuffer zeroVelocity;
+    zeroVelocity.addEvent (juce::MidiMessage::noteOn (2, 64, 0.0F), 0);
+    juce::AudioBuffer<float> silent (2, 512);
+    engine.processBlock (silent, zeroVelocity);
+    CHECK(silent.getMagnitude (0, 512) == 0.0F);
 }
 
 TEST_CASE("native live engine plays a local +50 cent note beside its ordinary neighbour without CC 119")

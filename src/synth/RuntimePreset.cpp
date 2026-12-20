@@ -4288,11 +4288,12 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
     return annotated;
 }
 
-MidiEvent PresetProcessor::captureQuarterToneOffset (
+MidiEvent PresetProcessor::captureTuningCents (
     const MidiEvent& event) noexcept
 {
     auto captured = event;
-    captured.quarterToneOffset = false;
+    captured.localQuarterToneRequest = false;
+    captured.tuningCents = 0;
     if (event.type == MidiEvent::Type::Reset
         || (event.type == MidiEvent::Type::MidiOverflow && ! event.local))
     {
@@ -4310,7 +4311,7 @@ MidiEvent PresetProcessor::captureQuarterToneOffset (
         channelQuarterTone[static_cast<std::size_t> (event.channel - 1)] = false;
     else if (event.type == MidiEvent::Type::ControlChange
              && event.controller == 119 && ! event.local
-             && quarterTones)
+             && tuning.mode == TuningMode::QuarterToneKeys)
     {
         if (event.value >= 0 && event.value <= 127)
             channelQuarterTone[static_cast<std::size_t> (event.channel - 1)] =
@@ -4318,10 +4319,16 @@ MidiEvent PresetProcessor::captureQuarterToneOffset (
     }
     else if (event.type == MidiEvent::Type::NoteOn && event.velocity > 0)
     {
-        // An editor note brings its own offset, so a CC 119 from a controller cannot tune it.
-        captured.quarterToneOffset = quarterTones
-            && (event.local ? event.quarterToneOffset
-                            : channelQuarterTone[static_cast<std::size_t> (event.channel - 1)]);
+        if (event.note < 0 || event.note > 127)
+            return captured;
+        if (tuning.mode == TuningMode::QuarterToneKeys)
+        {
+            // A local target and the controller select one branch. A controller cannot tune a local target.
+            captured.tuningCents = (event.local ? event.localQuarterToneRequest
+                : channelQuarterTone[static_cast<std::size_t> (event.channel - 1)]) ? 50 : 0;
+        }
+        else if (tuning.mode == TuningMode::Maqam)
+            captured.tuningCents = tuning.cents[static_cast<std::size_t> (event.note % 12)];
     }
     return captured;
 }
@@ -4878,8 +4885,7 @@ void PresetProcessor::adoptVoicesFrom (PresetProcessor& previous) noexcept
     midiTransformer.adoptFrom (previous.midiTransformer);
     performanceFrame = previous.performanceFrame;
     channelQuarterTone = previous.channelQuarterTone;
-    quarterTones = previous.quarterTones;
-    quarterToneRevision = previous.quarterToneRevision;
+    tuning = previous.tuning;
     std::array<const SourceProcessor*, 6> peers {};
     for (std::size_t i = 0; i < sources.size(); ++i)
         if (previous.sourceActive (i))
@@ -5473,13 +5479,12 @@ void PresetProcessor::processBlock (
     const PerformanceSnapshot& performance) noexcept
 {
     frameCount = std::min (frameCount, StereoBlock::frames);
-    if (quarterTones != performance.quarterTones
-        || quarterToneRevision != performance.quarterToneRevision)
+    if (tuning.mode != performance.tuning.mode
+        || tuning.modeRevision != performance.tuning.modeRevision)
     {
         channelQuarterTone = {};
-        quarterTones = performance.quarterTones;
-        quarterToneRevision = performance.quarterToneRevision;
     }
+    tuning = validTuningSettings (performance.tuning) ? performance.tuning : TuningSettings {};
     effects->setPerformance (performance.config);
     for (const auto& preview : performance.previews)
         if (preview.type != EffectType::Empty)
@@ -5771,7 +5776,7 @@ void PresetProcessor::processBlock (
         while (events != nullptr && eventIndex < eventCount && events[eventIndex].sampleOffset <= frame)
         {
             midiTransformer.input (
-                captureQuarterToneOffset (events[eventIndex]), processMidi);
+                captureTuningCents (events[eventIndex]), processMidi);
             ++eventIndex;
         }
         midiTransformer.frame (performanceFrame + frame, processMidi);
