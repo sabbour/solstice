@@ -366,9 +366,9 @@ int DesktopEditorEngine::pitchBendRange() const
     return host::HostMidiRouter::pitchBendRange();
 }
 
-bool DesktopEditorEngine::quarterTones() const
+solstice::synth::TuningSettings DesktopEditorEngine::tuning() const
 {
-    return host_.quarterTones();
+    return host_.tuning();
 }
 
 bool DesktopEditorEngine::nativeAudio() const

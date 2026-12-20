@@ -22,7 +22,8 @@ enum class PerformanceView
     Single,    // Layer 2 edited and selected, Audio Effects in Single with Filter selected and Reverb still held
     Collapsed, // Arpeggiator collapsed and playing, Smart Chords and Audio Effects off and dimmed
     Compact,   // preview: the instrument with one compact performance strip under the body
-    QuarterTones // Multi with Quarter tones on: the piano shows its +50 cent row, and A3 sounds with its raised neighbour
+    QuarterTones, // Multi with Quarter tones on: the piano shows its +50 cent row, and A3 sounds with its raised neighbour
+    Maqam         // Multi with Maqam, Rast (Upper Rast), and C: E and B show -50 cents, and A2, A3, and E4 sound
 };
 
 /** One snapshot stem and its view. */

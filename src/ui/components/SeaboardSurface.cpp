@@ -321,8 +321,10 @@ void SeaboardSurface::setSelectedNote(int note)
 juce::String SeaboardSurface::announcement() const
 {
     auto text = model_.keyboard.label + ", " + PianoKeyboard::noteName(firstNote()) + " to "
-              + PianoKeyboard::noteName(lastNote()) + ". " + PianoKeyboard::noteName(selected_) + ", note "
-              + juce::String(selected_);
+              + PianoKeyboard::noteName(lastNote()) + ". " + PianoKeyboard::noteName(selected_);
+    if (const auto cents = PianoKeyboard::keyCentsOf(model_.keyboard.keyCents, selected_); cents != 0)
+        text << ", " << PianoKeyboard::centsSpoken(cents);
+    text << ", note " << juce::String(selected_);
 
     if (!model_.keyboard.enabled && model_.keyboard.statusCaption.isNotEmpty())
         text << ", " << model_.keyboard.statusCaption;
@@ -718,6 +720,19 @@ void SeaboardSurface::drawFade(juce::Graphics& graphics, const Fade& fade, doubl
 
 void SeaboardSurface::paint(juce::Graphics& graphics)
 {
+    // The tuning labels lie under all marks at the top of the keywave field, clear of the glide ribbons.
+    if (PianoKeyboard::hasKeyCents(model_.keyboard.keyCents))
+    {
+        const auto ink = colour(model_.keyboard.enabled ? tokens::colour::secondaryInk : tokens::colour::disabledInk);
+        const auto top = fieldBounds().getY() + tokens::size::trackWidth + static_cast<float>(tokens::space::xs);
+        for (auto note = firstNote(); note <= lastNote(); ++note)
+            if (const auto cents = PianoKeyboard::keyCentsOf(model_.keyboard.keyCents, note); cents != 0)
+                drawText(graphics, PianoKeyboard::centsLabel(cents),
+                         cellBounds(note).withY(top).withHeight(static_cast<float>(tokens::type::caption.lineHeight))
+                             .getSmallestIntegerContainer(),
+                         tokens::type::caption, ink, juce::Justification::centred);
+    }
+
     // The fading marks lie under the live marks, so a new touch always shows on top.
     const auto now = displayNow();
     for (const auto& fade : fades_)

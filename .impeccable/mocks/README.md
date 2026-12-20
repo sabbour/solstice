@@ -309,12 +309,12 @@ A Stable or Dev release build of the desktop app adds `Check for Updates` after 
 ![Audio and MIDI settings](22-audio-midi-settings.png)
 
 - **Goal:** Choose the audio output, sample rate, and buffer size, test the output, and enable MIDI inputs with their MPE state.
-- **Issue:** #5, for #66, and #428
+- **Issue:** #5, for #66, #428, and #488
 - **Specs:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#top-bar), [VST3_HOST.md](../../docs/specs/VST3_HOST.md)
-- **Regions:** AUDIO OUTPUT, Driver type, Output device, Sample rate, Buffer size, Test tone, MIDI INPUTS, MPE, Zone, Member channels, Quarter tones, Reset to Defaults, Done
-- **States:** modal open, input enabled, input disabled, meter active, Quarter tones off
+- **Regions:** AUDIO OUTPUT, Driver type, Output device, Sample rate, Buffer size, Test tone, MIDI INPUTS, MPE, Zone, Member channels, Tuning mode, Reset to Defaults, Done
+- **States:** modal open, input enabled, input disabled, meter active, Standard tuning
 
-The modal opens over the current page with a scrim. `Play Test Tone` sends a short tone to the selected output, and the meter shows its level. `MPE`, `Zone`, and `Member channels` set one MPE layout for all inputs. `Quarter tones` sits on its own line under them, because it applies in Standard and MPE modes. It is off by default. While the hosted Studio Player plays, the switch is disabled and `Quarter tones require the Solstice engine` shows at its right. Each MIDI input has a check box. A green dot shows an input that sends notes now.
+The modal opens over the current page with a scrim. `Play Test Tone` sends a short tone to the selected output, and the meter shows its level. `MPE`, `Zone`, and `Member channels` set one MPE layout for all inputs. `Tuning mode` sits on its own line under them, because it applies with and without MPE. It starts in `Standard`. While the hosted Studio Player plays, the selector is disabled and `Tuning modes require the Solstice engine` shows at its right. [Maqam tuning](#maqam-tuning) shows the Maqam state. Each MIDI input has a check box. A green dot shows an input that sends notes now.
 
 <a id="new-preset"></a>
 ## New preset
@@ -762,13 +762,13 @@ The main canvas shows the `SYNTH` page in the plug-in window. The top bar ends w
 
 ![VST3 plug-in MIDI settings](61-plugin-midi-settings.png)
 
-- **Goal:** Set the MPE layout and Quarter tones of the plug-in instance. The DAW routes MIDI to the instance.
-- **Issue:** #262, #428
+- **Goal:** Set the MPE layout and the tuning mode of the plug-in instance. The DAW routes MIDI to the instance.
+- **Issue:** #262, #428, #488
 - **Specs:** [SOLSTICE_VST3.md](../../docs/specs/SOLSTICE_VST3.md#what-the-daw-owns), [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#shell-and-shell-overlays)
-- **Regions:** top bar, MIDI SETTINGS, MPE, Zone, Member channels, Quarter tones, Reset to Defaults, Done
-- **States:** modal open, MPE on, Lower zone, 15 member channels, Quarter tones off
+- **Regions:** top bar, MIDI SETTINGS, MPE, Zone, Member channels, Tuning mode, Reset to Defaults, Done
+- **States:** modal open, MPE on, Lower zone, 15 member channels, Standard tuning
 
-`MIDI Settings…` in the plug-in app menu opens this modal over the dimmed editor. It takes the place of the audio and MIDI settings of the application. The DAW selects the audio device, sample rate, buffer size, and MIDI inputs, so the modal has no selector for them. The `MPE` toggle is on, `Zone` is `Lower`, `Member channels` is `15`, and `Quarter tones` is off, which are the defaults. `Quarter tones` sits on its own line under the MPE layout. `Reset to Defaults` sets these values again. `Done` closes the modal.
+`MIDI Settings…` in the plug-in app menu opens this modal over the dimmed editor. It takes the place of the audio and MIDI settings of the application. The DAW selects the audio device, sample rate, buffer size, and MIDI inputs, so the modal has no selector for them. The `MPE` toggle is on, `Zone` is `Lower`, `Member channels` is `15`, and `Tuning mode` is `Standard`, which are the defaults. `Tuning mode` sits on its own line under the MPE layout. `Reset to Defaults` sets these values again. `Done` closes the modal.
 
 <a id="perform-preview"></a>
 ## SEABOARD tab: PERFORM view
@@ -821,3 +821,27 @@ The SEABOARD page shows a `+50¢` strip under the body. Its 25 cells start at th
 ![C Rast shows minus 50 cents on the existing E and B targets on both surfaces](70-maqam-tuning.svg)
 
 This diagram shows the label state for **Rast (Upper Rast)** in C. The [Maqam design](../../docs/design/maqam-tuning.md#keep-the-existing-keys) uses the current piano and Seaboard layouts. The signed label belongs to the existing target. There is no extra row or strip.
+
+![Audio and MIDI settings in Maqam](71-audio-midi-maqam.png)
+
+![VST3 plug-in MIDI settings in Maqam](72-plugin-midi-settings-maqam.png)
+
+- **Goal:** Select a Maqam profile and tonic in either native player.
+- **Issue:** #488
+- **Specs:** [MAQAM_TUNING.md](../../docs/specs/MAQAM_TUNING.md#select-a-tuning-mode)
+- **Regions:** Tuning mode, Maqam profile, Tonic, 50-cent approximation
+- **States:** Maqam, Rast (Upper Rast), Tonic C
+
+In Maqam, `Maqam profile` and `Tonic` show under `Tuning mode`, and `50-cent approximation` sits at their right. The card grows by one selector row. Tab visits `Tuning mode`, `Maqam profile`, and `Tonic` in that order. In Standard and Quarter-tone keys, the row hides, and the cards are the same as [the desktop settings](#audio-midi-settings) and [the plug-in settings](#plugin-midi-settings).
+
+![PERFORM piano with C Rast labels](73-perform-maqam.png)
+
+![Seaboard Block with C Rast labels](74-seaboard-maqam.png)
+
+- **Goal:** See which existing keys play 50 cents lower.
+- **Issue:** #488
+- **Specs:** [MAQAM_TUNING.md](../../docs/specs/MAQAM_TUNING.md#play-a-profile)
+- **Regions:** tuning label line, piano, Seaboard keywave labels
+- **States:** Maqam, Rast (Upper Rast), C, held notes
+
+The piano shows `−50¢` over each E and B in one caption line above the keys. The keys keep their size and move down by the line height. The line is not a target. Each Seaboard E and B keywave shows `−50¢` at the top of its field, under the gesture marks and clear of the glide ribbons. In Standard, every PERFORM and SEABOARD snapshot stays the same. The [Quarter-tone mocks](#quarter-tones-on-screen) show Quarter-tone keys.

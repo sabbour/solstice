@@ -52,26 +52,76 @@ struct MpeSettingsModel
     int memberChannels { 15 };
 };
 
-/**
- * The Quarter tones switch. It is off by default. While available is false,
- * the switch is disabled and unavailableText shows beside it and in its help.
- * A value type. Any thread can make and copy it. Copy can throw an allocation
- * exception.
- */
-struct QuarterToneModel
+/** The tuning modes in selector order. Any thread can copy them. */
+enum class TuningModeChoice
 {
-    bool enabled { false };
+    Standard,
+    QuarterToneKeys,
+    Maqam
+};
+
+/**
+ * The tuning selectors. Standard is the default. Profile is the index in
+ * maqamProfileNames and tonic is the pitch class from 0 (C) to 11 (B). The
+ * profile and tonic selectors show only in Maqam. While available is false,
+ * the mode selector is disabled and unavailableText shows beside it and in its
+ * help. A value type. Any thread can make and copy it. Copy can throw an
+ * allocation exception.
+ */
+struct TuningModel
+{
+    TuningModeChoice mode { TuningModeChoice::Standard };
+    int profile { 0 };
+    int tonic { 0 };
     bool available { true };
     juce::String unavailableText;
 };
 
+/** Returns the option texts of the tuning mode selector, in TuningModeChoice order. Any thread. Allocation can throw. */
+juce::StringArray tuningModeNames();
+/** Returns the option texts of the Maqam profile selector. Any thread. Allocation can throw. */
+juce::StringArray maqamProfileNames();
+/** Returns the option texts of the Tonic selector, C to B. Any thread. Allocation can throw. */
+juce::StringArray tonicNames();
+
 /**
- * Returns the control model of the Quarter tones switch with the ID
- * midi.quarterTones and its catalog help. An unavailable switch is disabled,
- * and its help gives unavailableText as the reason. Any thread can call it.
- * Allocation can throw an exception.
+ * Returns the control models of the tuning selectors with the IDs
+ * midi.tuningMode, midi.maqamProfile, and midi.maqamTonic and their catalog
+ * help. An unavailable mode selector is disabled, and its help gives
+ * unavailableText as the reason. Any thread can call them. Allocation can
+ * throw an exception.
  */
-ControlModel quarterToneControl(const QuarterToneModel& model);
+ControlModel tuningModeControl(const TuningModel& model);
+ControlModel maqamProfileControl(const TuningModel& model);
+ControlModel maqamTonicControl(const TuningModel& model);
+
+struct AudioMidiAction;
+
+/**
+ * Shared wiring of the three tuning selectors for the settings panels. The
+ * caller owns the selectors. Message thread only.
+ * connectTuningSelectors sets the options and sends TuningMode, MaqamProfile,
+ * or MaqamTonic with the option index for each commit.
+ * showTuningSelectors sets the models and shows the profile and tonic only in
+ * Maqam. If a hidden selector had the focus, the mode selector gets it.
+ */
+void connectTuningSelectors(ComboBox& mode, ComboBox& profile, ComboBox& tonic,
+                            std::function<void(const AudioMidiAction&)> send);
+void showTuningSelectors(ComboBox& mode, ComboBox& profile, ComboBox& tonic, const TuningModel& model);
+/**
+ * Places the mode selector at the top of area and, while the profile is
+ * visible, the profile and tonic in the next row. Each takes columnWidth. It
+ * removes the used height from area. Message thread only.
+ */
+void layoutTuningSelectors(juce::Rectangle<int>& area, int columnWidth, ComboBox& mode, ComboBox& profile,
+                           ComboBox& tonic);
+/**
+ * Draws unavailableText beside the mode selector and, in Maqam, the text
+ * "50-cent approximation" beside the tonic. Right is the right edge of the
+ * text area. Message thread only.
+ */
+void drawTuningNotes(juce::Graphics& graphics, const TuningModel& model, const ComboBox& mode, const ComboBox& tonic,
+                     int right);
 
 /**
  * View model of Audio and MIDI Settings. While available is false, the audio
@@ -92,14 +142,15 @@ struct AudioMidiModel
     juce::String unavailableAction;
     double level { 0.0 };
     MpeSettingsModel mpe;
-    QuarterToneModel quarterTones;
+    TuningModel tuning;
     std::vector<MidiInputModel> inputs;
 };
 
 /**
  * One action from Audio and MIDI Settings. A selector action carries the
- * option index: 0 for the lower zone and 1 for the upper zone, or the member
- * channel count minus 1. MpeEnabled and QuarterTones carry the new state in enabled. A MIDI
+ * option index: 0 for the lower zone and 1 for the upper zone, the member
+ * channel count minus 1, the TuningModeChoice, the Maqam profile, or the tonic
+ * pitch class. MpeEnabled carries the new state in enabled. A MIDI
  * input action carries the device ID and the new enabled state. Any thread can
  * copy it.
  */
@@ -115,7 +166,9 @@ struct AudioMidiAction
         MpeEnabled,
         MpeZone,
         MpeChannels,
-        QuarterTones,
+        TuningMode,
+        MaqamProfile,
+        MaqamTonic,
         MidiInput,
         ResetDefaults,
         Done
@@ -133,9 +186,12 @@ struct AudioMidiAction
  * the AUDIO OUTPUT group with the driver type, output device, sample rate,
  * and buffer size selectors, Play Test Tone, and the output level meter. The
  * MIDI INPUTS group has the MPE switch, the zone and member channel selectors
- * for all inputs, the Quarter tones switch under them, and one row for each
+ * for all inputs, the Tuning mode selector under them, and one row for each
  * input with a checkbox and a dot for incoming notes. The selectors are
- * disabled while MPE is off. Quarter tones does not depend on MPE. Reset to
+ * disabled while MPE is off. Tuning mode does not depend on MPE. In Maqam,
+ * the Maqam profile and Tonic selectors and the text "50-cent approximation"
+ * show under Tuning mode, and the card grows by their row. If a hidden
+ * selector had the focus, the focus moves to Tuning mode. Reset to
  * Defaults and Done
  * end the card. AppShell::showModal shows the panel. The panel is a keyboard
  * focus container, so Tab stays in the card.
@@ -190,8 +246,12 @@ public:
     ComboBox& zoneSelector() noexcept { return zone_; }
     /** Returns the member channel selector: index 0 is one channel. The panel owns it. */
     ComboBox& channelSelector() noexcept { return channels_; }
-    /** Returns the Quarter tones switch. The panel owns it. */
-    Toggle& quarterTonesToggle() noexcept { return quarterTones_; }
+    /** Returns the Tuning mode selector. The panel owns it. */
+    ComboBox& tuningModeSelector() noexcept { return tuningMode_; }
+    /** Returns the Maqam profile selector. It is visible only in Maqam. The panel owns it. */
+    ComboBox& maqamProfileSelector() noexcept { return maqamProfile_; }
+    /** Returns the Tonic selector. It is visible only in Maqam. The panel owns it. */
+    ComboBox& maqamTonicSelector() noexcept { return maqamTonic_; }
     /** Returns the checkbox of one MIDI input row. The panel owns it. */
     Checkbox& inputCheckbox(std::size_t index) noexcept;
     /** Returns Reset to Defaults. The panel owns it. */
@@ -221,7 +281,9 @@ private:
     Toggle mpe_;
     ComboBox zone_;
     ComboBox channels_;
-    Toggle quarterTones_;
+    ComboBox tuningMode_;
+    ComboBox maqamProfile_;
+    ComboBox maqamTonic_;
     std::vector<std::unique_ptr<InputRow>> inputs_;
     ActionButton reset_ { "Reset to Defaults", ActionButton::Variant::Secondary };
     ActionButton done_ { "Done", ActionButton::Variant::Primary };

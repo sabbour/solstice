@@ -45,6 +45,14 @@ namespace solstice::ui
  * with quarterTone true shows only on the row. With quarterTones false, the
  * keyboard has the same size and pixels as before.
  *
+ * Tuning labels. A model with a non-zero keyCents entry shows a caption line
+ * directly above the keys. Each key with a non-zero offset in that pitch class
+ * shows its signed label, such as "−50¢", centred over the key. The line is
+ * not a hit region and has no focus stop, so the keys keep their size, input,
+ * and focus. The selected key says the offset in its accessible name, such as
+ * "E3, minus 50 cents". With all entries zero, the keyboard has the same size
+ * and pixels as before.
+ *
  * Display. For each feedback note, the key shows Strike as a bar at the top,
  * Press as a fill from the bottom, Glide as a signed horizontal line, and
  * Slide as a diamond at its height. A released note shows only Lift as an
@@ -68,6 +76,14 @@ public:
     static bool isBlackKey(int note) noexcept;
     /** Returns the name of a note, for example "C#3" for note 61. Any thread can call it. It cannot fail. */
     static juce::String noteName(int note);
+    /** Returns the offset of a note in keyCents. Any thread can call it. It cannot fail. */
+    static int keyCentsOf(const std::array<int, 12>& keyCents, int note) noexcept;
+    /** Returns true if one entry of keyCents is not zero. Any thread can call it. It cannot fail. */
+    static bool hasKeyCents(const std::array<int, 12>& keyCents) noexcept;
+    /** Returns the label of an offset, for example "−50¢". Any thread. Allocation can throw. */
+    static juce::String centsLabel(int cents);
+    /** Returns the spoken offset, for example "minus 50 cents". Any thread. Allocation can throw. */
+    static juce::String centsSpoken(int cents);
 
     /** Construction cannot fail. */
     PianoKeyboard();
@@ -184,6 +200,8 @@ private:
     Lane laneOf(std::size_t index) const;
     juce::Rectangle<float> keysArea() const;
     int raisedHeight() const noexcept;
+    int tuningLabelHeight() const noexcept;
+    void drawTuningLabels(juce::Graphics& graphics) const;
     void updateRaisedRow();
     void startGesture(int pointer, int note, juce::Point<float> position, juce::int64 time, float pressure);
     void moveGesture(int pointer, juce::Point<float> position, juce::int64 time, float pressure);

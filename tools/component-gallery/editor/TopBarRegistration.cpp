@@ -28,6 +28,8 @@ const std::vector<TopBarViewEntry>& topBarViews()
         { "dialog-audio-midi", TopBarView::AudioMidi }, { "dialog-new-preset", TopBarView::NewPreset },
         { "shell-vst3-tooltip", TopBarView::HostErrorTooltip }, { "shell-plugin", TopBarView::PluginShell },
         { "dialog-midi-settings", TopBarView::MidiSettings },
+        { "dialog-audio-midi-maqam", TopBarView::AudioMidiMaqam },
+        { "dialog-midi-settings-maqam", TopBarView::MidiSettingsMaqam },
     };
     return views;
 }
@@ -58,7 +60,8 @@ ui::NewPresetModel newPresetFixture()
 TopBarFixture::TopBarFixture(TopBarView view, double scale, ui::ShellProfile profile)
 {
     const auto pluginView = view == TopBarView::PluginShell || view == TopBarView::PluginShellLoading
-        || view == TopBarView::PluginShellError || view == TopBarView::PluginAppMenu || view == TopBarView::MidiSettings;
+        || view == TopBarView::PluginShellError || view == TopBarView::PluginAppMenu || view == TopBarView::MidiSettings
+        || view == TopBarView::MidiSettingsMaqam;
     if (pluginView)
         profile = ui::ShellProfile::Plugin;
     const auto plugin = profile == ui::ShellProfile::Plugin;
@@ -92,9 +95,17 @@ TopBarFixture::TopBarFixture(TopBarView view, double scale, ui::ShellProfile pro
     if (view == TopBarView::UpdateAppMenu)
         menu.updates = { true, false, "0.3.10", "Stable 0.3.10. Installer Solstice-0.3.10-windows-x64-setup.exe." };
     menu_.setModel(menu);
-    audio_.setModel(audioMidiFixture());
+    // The Maqam states select Rast (Upper Rast) on C, the first Maqam choice.
+    const ui::TuningModel maqam { ui::TuningModeChoice::Maqam, 0, 0 };
+    auto audio = audioMidiFixture();
+    if (view == TopBarView::AudioMidiMaqam)
+        audio.tuning = maqam;
+    audio_.setModel(audio);
     newPreset_.setModel(newPresetFixture());
-    midiSettings_.setModel({});
+    ui::MidiSettingsModel midi;
+    if (view == TopBarView::MidiSettingsMaqam)
+        midi.tuning = maqam;
+    midiSettings_.setModel(midi);
 
     switch (view)
     {
@@ -118,12 +129,14 @@ TopBarFixture::TopBarFixture(TopBarView view, double scale, ui::ShellProfile pro
             shell_.showModal(&menu_, &shell_.menuButton());
             break;
         case TopBarView::AudioMidi:
+        case TopBarView::AudioMidiMaqam:
             shell_.showModal(&audio_, &shell_.menuButton());
             break;
         case TopBarView::NewPreset:
             shell_.showModal(&newPreset_, &shell_.newButton());
             break;
         case TopBarView::MidiSettings:
+        case TopBarView::MidiSettingsMaqam:
             shell_.showModal(&midiSettings_, &shell_.menuButton());
             break;
     }

@@ -151,7 +151,18 @@ private:
     bool libraryOpened_ { false };
     ui::EditorTab page_ { ui::EditorTab::Synth };
     bool performShown_ { false };
-    bool quarterToneKeys_ { false }; // the piano and the Seaboard Block show their +50 cent targets
+    // What the piano and the Seaboard Block show for the native tuning: the +50 cent targets or the Maqam key labels.
+    struct KeyTuning
+    {
+        bool quarterToneKeys { false };
+        std::array<int, 12> keyCents {};
+        bool operator!=(const KeyTuning& other) const noexcept
+        {
+            return quarterToneKeys != other.quarterToneKeys || keyCents != other.keyCents;
+        }
+    };
+    KeyTuning keyTuning() const;
+    KeyTuning keyTuning_;
     std::unique_ptr<Attachment> attachment_;
     // File chooser results hold a weak reference. The destructor resets it before it destroys the chooser.
     std::shared_ptr<bool> alive_ { std::make_shared<bool>(true) };

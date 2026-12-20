@@ -404,7 +404,7 @@ TEST_CASE("Audio and MIDI Settings sets one MPE layout for all inputs")
     CHECK(layout.memberChannels == 14);
 }
 
-TEST_CASE("Audio and MIDI Settings stores Quarter tones in the app settings, and Reset to Defaults turns it off")
+TEST_CASE("Audio and MIDI Settings stores the tuning in the app settings, and Reset to Defaults restores Standard")
 {
     Fixture fixture;
     const auto before = fixture.bytes();
@@ -414,27 +414,82 @@ TEST_CASE("Audio and MIDI Settings stores Quarter tones in the app settings, and
     menu->row(ui::AppMenuCommand::AudioMidiSettings).onClick();
     auto* settings = dynamic_cast<ui::AudioMidiSettings*>(fixture.shell.modal());
     REQUIRE(settings != nullptr);
+    // The panel gets each new model after the control callback returns. The test shows it at once.
+    const auto showTuning = [settings](ui::TuningModeChoice mode, int profile, int tonic)
+    {
+        auto model = settings->model();
+        model.tuning.mode = mode;
+        model.tuning.profile = profile;
+        model.tuning.tonic = tonic;
+        settings->setModel(model);
+    };
 
-    // The desktop starts the Solstice engine, so the switch is available and starts off.
-    CHECK_FALSE(settings->model().quarterTones.enabled);
-    CHECK(settings->model().quarterTones.available);
-    CHECK(settings->quarterTonesToggle().keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
-    CHECK(fixture.hostService.quarterTones());
+    // The desktop starts the Solstice engine, so the selector is available and starts in Standard.
+    CHECK(settings->model().tuning.mode == ui::TuningModeChoice::Standard);
+    CHECK(settings->model().tuning.available);
+    CHECK(settings->tuningModeSelector().keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+    CHECK(fixture.hostService.tuning().mode == solstice::synth::TuningMode::QuarterToneKeys);
     auto* file = fixture.settings.get().getUserSettings();
     REQUIRE(file != nullptr);
     CHECK(file->getIntValue("midi.tuningMode") == 1);
     CHECK_FALSE(file->containsKey("midi.quarterTones"));
-    // The switch is not preset data, so the preset bytes and the unsaved marker stay.
+
+    // Maqam starts with Rast (Upper Rast) on C, so E and B play 50 cents lower.
+    showTuning(ui::TuningModeChoice::QuarterToneKeys, 0, 0);
+    CHECK(settings->tuningModeSelector().keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+    auto tuning = fixture.hostService.tuning();
+    CHECK(tuning.mode == solstice::synth::TuningMode::Maqam);
+    CHECK(tuning.profile == solstice::synth::MaqamProfile::RastUpperRast);
+    CHECK(tuning.tonic == 0);
+    CHECK(tuning.cents[4] == -50);
+    CHECK(tuning.cents[11] == -50);
+    CHECK(tuning.cents[1] == 0);
+
+    // The profile and the tonic change one value each and keep the mode.
+    showTuning(ui::TuningModeChoice::Maqam, 0, 0);
+    CHECK(settings->maqamProfileSelector().isVisible());
+    CHECK(settings->maqamProfileSelector().keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+    showTuning(ui::TuningModeChoice::Maqam, 1, 0);
+    CHECK(settings->maqamTonicSelector().keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+    tuning = fixture.hostService.tuning();
+    CHECK(tuning.mode == solstice::synth::TuningMode::Maqam);
+    CHECK(tuning.profile == solstice::synth::MaqamProfile::BayatiNahawand);
+    CHECK(tuning.tonic == 1);
+    CHECK(tuning.cents[3] == -50);
+    CHECK(file->getIntValue("midi.maqamProfile") == 1);
+    CHECK(file->getIntValue("midi.maqamTonic") == 1);
+
+    // Standard keeps the last profile and tonic for the next Maqam selection.
+    showTuning(ui::TuningModeChoice::Maqam, 1, 1);
+    CHECK(settings->tuningModeSelector().keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    showTuning(ui::TuningModeChoice::QuarterToneKeys, 1, 1);
+    CHECK(settings->tuningModeSelector().keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    CHECK(fixture.hostService.tuning().mode == solstice::synth::TuningMode::Standard);
+    CHECK(fixture.hostService.tuning().profile == solstice::synth::MaqamProfile::BayatiNahawand);
+    CHECK(fixture.hostService.tuning().tonic == 1);
+    showTuning(ui::TuningModeChoice::Standard, 1, 1);
+    CHECK(settings->tuningModeSelector().keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+    showTuning(ui::TuningModeChoice::QuarterToneKeys, 1, 1);
+    CHECK(settings->tuningModeSelector().keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+    CHECK(fixture.hostService.tuning().mode == solstice::synth::TuningMode::Maqam);
+    CHECK(fixture.hostService.tuning().tonic == 1);
+
+    // The tuning is not preset data, so the preset bytes and the unsaved marker stay.
     CHECK(fixture.bytes() == before);
     CHECK_FALSE(fixture.session.unsaved());
 
-    // A restart reads the stored switch.
+    // A restart reads the stored tuning.
     app::HostService restarted { fixture.settings.get() };
-    CHECK(restarted.quarterTones());
+    CHECK(solstice::synth::sameTuningSettings(restarted.tuning(), fixture.hostService.tuning()));
 
     settings->resetButton().onClick();
-    CHECK_FALSE(fixture.hostService.quarterTones());
+    tuning = fixture.hostService.tuning();
+    CHECK(tuning.mode == solstice::synth::TuningMode::Standard);
+    CHECK(tuning.profile == solstice::synth::MaqamProfile::RastUpperRast);
+    CHECK(tuning.tonic == 0);
+    CHECK_FALSE(file->containsKey("midi.tuningMode"));
     CHECK_FALSE(file->containsKey("midi.quarterTones"));
+    CHECK(fixture.bytes() == before);
 }
 
 TEST_CASE("desktop tuning stores Bayati and migrates legacy and malformed settings")

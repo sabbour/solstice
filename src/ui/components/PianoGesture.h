@@ -2,6 +2,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <array>
 #include <functional>
 #include <vector>
 
@@ -53,6 +54,9 @@ struct PianoKeyboardModel
     bool compact { false };
     juce::String statusCaption; // short status shown over the dimmed keys when disabled
     bool quarterTones { false }; // shows the +50 cent row above the keys. Off keeps the keys and the size as before.
+    // Signed tuning cents of each pitch class from C. A key with a non-zero value shows a label such as "−50¢" and
+    // says the offset in its accessible name. All zero keeps the keys and the size as before.
+    std::array<int, 12> keyCents {};
 };
 
 /** Phase of a PianoGestureAction. */

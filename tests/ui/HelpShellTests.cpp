@@ -1337,7 +1337,17 @@ TEST_CASE("C-top-bar: each dialog and menu control gives its catalog topic and t
     std::set<juce::String> midiIds;
     for (auto* control : midi.midiSettings().controls())
         midiIds.insert(pointerTopic(midi.shell(), *control)->id);
-    CHECK(midiIds == std::set<juce::String> { "midi.mpe", "midi.mpeZone", "midi.mpeMemberChannels", "midi.quarterTones", "midi-settings.reset", "midi-settings.done" });
+    CHECK(midiIds == std::set<juce::String> { "midi.mpe", "midi.mpeZone", "midi.mpeMemberChannels", "midi.tuningMode", "midi-settings.reset", "midi-settings.done" });
+
+    TopBarFixture maqam(TopBarView::MidiSettingsMaqam, 1.0);
+    std::set<juce::String> maqamIds;
+    for (auto* control : maqam.midiSettings().controls())
+        maqamIds.insert(pointerTopic(maqam.shell(), *control)->id);
+    CHECK(maqamIds == std::set<juce::String> { "midi.mpe", "midi.mpeZone", "midi.mpeMemberChannels", "midi.tuningMode",
+                                               "midi.maqamProfile", "midi.maqamTonic", "midi-settings.reset",
+                                               "midi-settings.done" });
+    const auto profile = pointerTopic(maqam.shell(), maqam.midiSettings().maqamProfileSelector());
+    CHECK(profile->value == juce::String("Rast (Upper Rast)"));
 
     TopBarFixture audio(TopBarView::AudioMidi, 1.0);
     auto& settings = audio.audioMidi();
@@ -1345,7 +1355,7 @@ TEST_CASE("C-top-bar: each dialog and menu control gives its catalog topic and t
     for (auto* control : settings.controls())
         audioIds.insert(pointerTopic(audio.shell(), *control)->id);
     for (const auto* id : { "audio.driver", "audio.device", "audio.sampleRate", "audio.bufferSize", "audio.test-tone",
-                            "audio.meter", "midi.mpe", "midi.mpeZone", "midi.mpeMemberChannels", "midi.quarterTones", "midi.input",
+                            "audio.meter", "midi.mpe", "midi.mpeZone", "midi.mpeMemberChannels", "midi.tuningMode", "midi.input",
                             "audio.reset", "audio.done" })
     {
         CAPTURE(id);

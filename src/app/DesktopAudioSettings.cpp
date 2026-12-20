@@ -1,5 +1,7 @@
 #include "DesktopAudioSettings.h"
 
+#include "TuningView.h"
+
 #include <utility>
 #include <vector>
 
@@ -9,7 +11,7 @@ namespace
 {
 const juce::String audioClosedText { "Audio output opens when the VST3 plugin is ready." };
 const juce::String audioClosedAction { "Close this dialog and wait for VST3 Ready." };
-const juce::String quarterTonesUnavailableText { "Quarter tones require the Solstice engine" };
+const juce::String tuningUnavailableText { "Tuning modes require the Solstice engine" };
 
 juce::String sampleRateText(double rate)
 {
@@ -121,11 +123,11 @@ ui::AudioMidiModel DesktopAudioSettings::audioModel()
     }
     const auto layout = host_.mpeLayout();
     model.mpe = { layout.enabled, layout.upperZone, layout.memberChannels };
-    // Studio Player keeps its own pitch, so the stored switch shows but cannot change until Solstice plays again.
-    model.quarterTones.enabled = host_.quarterTones();
-    model.quarterTones.available = solsticeSelected(host_.audioEngineStatus());
-    if (!model.quarterTones.available)
-        model.quarterTones.unavailableText = quarterTonesUnavailableText;
+    // Studio Player keeps its own pitch, so the stored tuning shows but cannot change until Solstice plays again.
+    model.tuning = editor::tuningModel(host_.tuning());
+    model.tuning.available = solsticeSelected(host_.audioEngineStatus());
+    if (!model.tuning.available)
+        model.tuning.unavailableText = tuningUnavailableText;
     model.level = level();
     return model;
 }
@@ -217,9 +219,13 @@ void DesktopAudioSettings::audioAction(const ui::AudioMidiAction& action)
                 showMessage_(result.error);
             break;
         }
-        case ui::AudioMidiAction::Kind::QuarterTones:
+        case ui::AudioMidiAction::Kind::TuningMode:
+        case ui::AudioMidiAction::Kind::MaqamProfile:
+        case ui::AudioMidiAction::Kind::MaqamTonic:
             if (solsticeSelected(host_.audioEngineStatus()))
-                host_.setQuarterTones(action.enabled);
+                if (const auto tuning = editor::applyTuningAction(host_.tuning(), action); tuning.has_value())
+                    if (!host_.setTuning(*tuning) && showMessage_)
+                        showMessage_("The tuning setting is not valid.");
             break;
         case ui::AudioMidiAction::Kind::MidiInput:
             host_.setMidiInputEnabled(action.id, action.enabled);

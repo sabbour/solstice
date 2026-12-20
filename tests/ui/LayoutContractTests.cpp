@@ -920,17 +920,26 @@ TEST_CASE("The plug-in app menu and MIDI Settings match the layout contract at b
             auto& settings = fixture.midiSettings();
             CHECK(shell.modal() == &settings);
             checkOverlay("MIDI settings", {}, settings.controls());
-            checkArea(shell, settings, settings.cardBounds(), canvasRectangle(490, 394, 480, 184));
+            checkArea(shell, settings, settings.cardBounds(), canvasRectangle(490, 384, 480, 204));
             auto* toggleSwitch = settings.mpeToggle().getChildComponent(0);
             REQUIRE(toggleSwitch != nullptr);
-            checkComponent(shell, *toggleSwitch, canvasRectangle(506, 460, 36, 20));
-            checkSelectorBox(shell, settings.zoneSelector(), canvasRectangle(659, 458, 141, 24));
-            checkSelectorBox(shell, settings.channelSelector(), canvasRectangle(812, 458, 142, 24));
-            auto* quarterSwitch = settings.quarterTonesToggle().getChildComponent(0);
-            REQUIRE(quarterSwitch != nullptr);
-            checkComponent(shell, *quarterSwitch, canvasRectangle(506, 492, 36, 20));
-            checkComponent(shell, settings.resetButton(), canvasRectangle(506, 538, 103, 24));
-            checkComponent(shell, settings.doneButton(), canvasRectangle(858, 538, 96, 24));
+            checkComponent(shell, *toggleSwitch, canvasRectangle(506, 450, 36, 20));
+            checkSelectorBox(shell, settings.zoneSelector(), canvasRectangle(659, 448, 141, 24));
+            checkSelectorBox(shell, settings.channelSelector(), canvasRectangle(812, 448, 142, 24));
+            checkSelectorBox(shell, settings.tuningModeSelector(), canvasRectangle(506, 500, 141, 24));
+            checkComponent(shell, settings.resetButton(), canvasRectangle(506, 548, 103, 24));
+            checkComponent(shell, settings.doneButton(), canvasRectangle(858, 548, 96, 24));
+        }
+        {
+            gallery::editor::TopBarFixture fixture(gallery::editor::TopBarView::MidiSettingsMaqam, scale);
+            auto& shell = fixture.shell();
+            auto& settings = fixture.midiSettings();
+            checkOverlay("MIDI settings", { "Maqam" }, settings.controls());
+            checkArea(shell, settings, settings.cardBounds(), canvasRectangle(490, 358, 480, 256));
+            checkSelectorBox(shell, settings.tuningModeSelector(), canvasRectangle(506, 474, 141, 24));
+            checkSelectorBox(shell, settings.maqamProfileSelector(), canvasRectangle(506, 526, 141, 24));
+            checkSelectorBox(shell, settings.maqamTonicSelector(), canvasRectangle(659, 526, 141, 24));
+            checkComponent(shell, settings.resetButton(), canvasRectangle(506, 574, 103, 24));
         }
     }
 }
@@ -1012,6 +1021,13 @@ TEST_CASE("About, the app menu, Audio and MIDI Settings, and New preset match th
             for (const auto& input : gallery::editor::audioMidiFixture().inputs)
                 inputs.push_back(input.name.toStdString());
             checkOverlay("Audio and MIDI settings", {}, fixture.audioMidi().controls(), inputs);
+        }
+        {
+            gallery::editor::TopBarFixture fixture(gallery::editor::TopBarView::AudioMidiMaqam, scale);
+            std::vector<std::string> inputs;
+            for (const auto& input : gallery::editor::audioMidiFixture().inputs)
+                inputs.push_back(input.name.toStdString());
+            checkOverlay("Audio and MIDI settings", { "Maqam" }, fixture.audioMidi().controls(), inputs);
         }
         {
             gallery::editor::TopBarFixture fixture(gallery::editor::TopBarView::NewPreset, scale);

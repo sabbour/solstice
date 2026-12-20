@@ -368,9 +368,10 @@ void EditorController::refresh()
     auto seaboard = view.seaboard().model();
     seaboard.pianoEnabled = pianoReady;
     seaboard.pianoStatus = pianoStatus;
-    // Only the native engine plays the +50 cent notes. Hosted Studio Player keeps its usual notes.
-    quarterToneKeys_ = engine_.quarterTones() && engine_.nativeAudio();
-    seaboard.quarterTones = quarterToneKeys_;
+    // Only the native engine plays tuning offsets. Hosted Studio Player keeps its usual notes.
+    keyTuning_ = keyTuning();
+    seaboard.quarterTones = keyTuning_.quarterToneKeys;
+    seaboard.keyCents = keyTuning_.keyCents;
     seaboard.pianoNotices.clear();
     if (!pianoReady)
         seaboard.pianoNotices.push_back({ ui::HelpNoticeKind::DisabledDependency,
@@ -378,7 +379,8 @@ void EditorController::refresh()
                                           "Wait for VST3 Ready, or use Select VST3." });
     view.seaboard().setModel(std::move(seaboard));
     auto perform = performanceModel(engine_.performanceConfig(), live, pianoReady, pianoStatus);
-    perform.quarterTones = quarterToneKeys_;
+    perform.quarterTones = keyTuning_.quarterToneKeys;
+    perform.keyCents = keyTuning_.keyCents;
     perform.macroDescriptions = state_.synth.macroDescriptions;
     view.perform().setModel(std::move(perform));
     view.routing().setModel({ state_.values, true });
@@ -387,6 +389,18 @@ void EditorController::refresh()
     updateDocumentModel();
     for (const auto& update : attachment_->parts.modelUpdates)
         update();
+}
+
+EditorController::KeyTuning EditorController::keyTuning() const
+{
+    KeyTuning result;
+    if (!engine_.nativeAudio())
+        return result;
+    const auto tuning = engine_.tuning();
+    result.quarterToneKeys = tuning.mode == synth::TuningMode::QuarterToneKeys;
+    if (tuning.mode == synth::TuningMode::Maqam)
+        std::copy(tuning.cents.begin(), tuning.cents.end(), result.keyCents.begin());
+    return result;
 }
 
 void EditorController::updateDocumentModel()
@@ -483,8 +497,8 @@ void EditorController::timerCallback()
         clearLiveDestination();
         return;
     }
-    // The settings card changes Quarter tones and the engine choice outside the editor, so the tick shows the change.
-    if (quarterToneKeys_ != (engine_.quarterTones() && engine_.nativeAudio()))
+    // The settings card changes the tuning and the engine choice outside the editor, so the tick shows the change.
+    if (keyTuning_ != keyTuning())
         refresh();
     // Each setter returns at once when the value did not change, so an idle tick does no UI work.
     // The workspace piano, the browser audition piano, and the Seaboard Block play one engine, so all show the same notes.

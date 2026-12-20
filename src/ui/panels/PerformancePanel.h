@@ -115,6 +115,7 @@ struct PerformancePanelModel
     bool pianoEnabled { true };
     juce::String pianoStatus;
     bool quarterTones { false }; // the piano shows its +50 cent row
+    std::array<int, 12> keyCents {}; // the signed tuning label of each pitch class. All zero shows no label.
 };
 
 /** A complete new setting. The owner sends it to the engine and then sends the accepted model back. */

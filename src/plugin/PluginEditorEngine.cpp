@@ -458,14 +458,15 @@ editor::CommitResult PluginEditorEngine::setMpe (
     return {};
 }
 
-bool PluginEditorEngine::quarterTones() const
+synth::TuningSettings PluginEditorEngine::tuning() const
 {
-    return processor_.quarterTones();
+    return processor_.tuning();
 }
 
-editor::CommitResult PluginEditorEngine::setQuarterTones (const bool enabled)
+editor::CommitResult PluginEditorEngine::setTuning (const synth::TuningSettings& settings)
 {
-    processor_.setQuarterTones (enabled);
+    if (! processor_.setStoredTuning (settings))
+        return { false, "The tuning setting is not valid." };
     return {};
 }
 
