@@ -804,6 +804,14 @@ TEST_CASE("native live engine resolves C and transposed Rast at block entry")
           == doctest::Approx (329.6276).epsilon (0.0003));
     engine.reset();
 
+    const auto bayati = solstice::synth::makeTuningSettings (
+        solstice::synth::TuningMode::Maqam,
+        solstice::synth::MaqamProfile::BayatiNahawand, 0, 2);
+    REQUIRE(engine.setTuning (bayati));
+    CHECK(block (strike (62))
+          == doctest::Approx (285.3047).epsilon (0.0003));
+    engine.reset();
+
     auto adopted = solstice::host::compilePresetEngine (
         *edited.document, 48000.0, {}, {});
     REQUIRE(adopted.ok());

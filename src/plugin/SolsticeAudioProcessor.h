@@ -137,6 +137,13 @@ public:
      * new strikes. Invalid values return false. Project state and preset bytes stay unchanged.
      */
     [[nodiscard]] bool setTuning (const synth::TuningSettings& settings) noexcept;
+    /**
+     * Control thread, one writer. Stores a resolved pitch table in project state
+     * and publishes it for new strikes. Invalid values return false.
+     */
+    [[nodiscard]] bool setStoredTuning (const synth::TuningSettings& settings) noexcept;
+    /** Any thread. Copies the stored resolved pitch table under the state lock. */
+    [[nodiscard]] synth::TuningSettings tuning() const;
     /** Any thread. Copies the exact requested preset bytes under the state lock. */
     [[nodiscard]] std::string requestedPresetBytes() const;
     /**

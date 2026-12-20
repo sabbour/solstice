@@ -653,6 +653,17 @@ public:
     {
         constexpr std::size_t maximumLocalEvents = 64;
         std::array<synth::AdditionalMidiEvent, maximumLocalEvents> local;
+        if (localMidiResetRevision_.load (std::memory_order_acquire)
+            != appliedLocalMidiResetRevision_)
+        {
+            localFifo.reset();
+            localReleaseFifo.reset();
+            localWritten_.store (0, std::memory_order_release);
+            localRead_ = 0;
+            pendingLocalRelease_ = false;
+            appliedLocalMidiResetRevision_ =
+                localMidiResetRevision_.load (std::memory_order_acquire);
+        }
         const auto localCount = collectLocalMidi (
             midi, local.data(), local.size());
         renderBlock (buffer, midi, parameters, local.data(), localCount, tempoBpm);
@@ -963,13 +974,17 @@ public:
             state.mpe = restored.mpe;
             state.document = restored.document;
             state.performanceConfig = restored.performanceConfig;
+            state.tuningMode = restored.tuningMode;
+            state.maqamProfile = restored.maqamProfile;
+            state.maqamTonic = restored.maqamTonic;
             state.quarterTones = restored.quarterTones;
-            // A restore always starts a new revision, so the next block clears CC 119 selections before the
-            // restored preset is adopted, also when the switch value stays the same.
-            publishQuarterTones (restored.quarterTones, true);
+            ++tuningModeRevision_;
+            publishTuningLocked();
             opaqueState.clear();
             ++documentRevision_;
         }
+        resetRevision_.fetch_add (1, std::memory_order_acq_rel);
+        localMidiResetRevision_.fetch_add (1, std::memory_order_acq_rel);
         (void) performanceConfig.publish (restored.performanceConfig);
         updateMpeLayout (restored.mpe);
         restoreParameters (restored.performance, parameters);
@@ -1079,37 +1094,56 @@ public:
     bool getQuarterTones() const
     {
         std::lock_guard<std::mutex> lock (stateMutex_);
-        return state.quarterTones;
+        return state.tuningMode == synth::TuningMode::QuarterToneKeys;
     }
 
     void setQuarterTones (const bool enabled)
     {
-        std::lock_guard<std::mutex> lock (stateMutex_);
-        state.quarterTones = enabled;
-        publishQuarterTones (enabled, false);
+        auto settings = getTuning();
+        settings.mode = enabled
+            ? synth::TuningMode::QuarterToneKeys
+            : synth::TuningMode::Standard;
+        (void) setStoredTuning (settings);
     }
 
     bool setTuning (const synth::TuningSettings& settings) noexcept
     {
-        std::lock_guard<std::mutex> lock (stateMutex_);
-        return tuning.publish (settings);
+        return synth::validTuningSettings (settings)
+            && tuning.publish (settings);
     }
 
-    // The caller holds stateMutex_, so the stored switch and the audio value change together.
-    void publishQuarterTones (const bool enabled, const bool newRevision) noexcept
+    bool setStoredTuning (const synth::TuningSettings& settings) noexcept
     {
-        const auto current = quarterTones.load (std::memory_order_acquire);
-        auto modeRevision = current >> 1U;
-        if (newRevision || ((current & 1U) != 0) != enabled)
-        {
-            ++modeRevision;
-            quarterTones.store (
-                (modeRevision << 1U) | (enabled ? 1U : 0U),
-                std::memory_order_release);
-        }
-        (void) tuning.publish (synth::makeTuningSettings (
-            enabled ? synth::TuningMode::QuarterToneKeys : synth::TuningMode::Standard,
-            0, modeRevision));
+        if (! synth::validTuningSettings (settings))
+            return false;
+        std::lock_guard<std::mutex> lock (stateMutex_);
+        if (state.tuningMode != settings.mode)
+            ++tuningModeRevision_;
+        state.tuningMode = settings.mode;
+        state.maqamProfile = settings.profile;
+        state.maqamTonic = settings.tonic;
+        state.quarterTones =
+            settings.mode == synth::TuningMode::QuarterToneKeys;
+        publishTuningLocked();
+        return true;
+    }
+
+    synth::TuningSettings getTuning() const
+    {
+        std::lock_guard<std::mutex> lock (stateMutex_);
+        return storedTuningLocked();
+    }
+
+    synth::TuningSettings storedTuningLocked() const noexcept
+    {
+        return synth::makeTuningSettings (
+            state.tuningMode, state.maqamProfile, state.maqamTonic,
+            tuningModeRevision_);
+    }
+
+    void publishTuningLocked() noexcept
+    {
+        (void) tuning.publish (storedTuningLocked());
     }
 
     void setMpe (const PluginMpeLayout& layout)
@@ -1124,8 +1158,7 @@ public:
     // The state lock keeps the bytes, the document facts, and the revision of one commit together.
     mutable std::mutex stateMutex_;
     PluginState state;
-    // Bit 0 is the switch, and the upper bits count its changes. The audio thread reads it once at each block entry.
-    std::atomic<std::uint64_t> quarterTones {0};
+    std::uint64_t tuningModeRevision_ = 0;
     std::vector<std::uint8_t> opaqueState;
     std::uint64_t documentRevision_ = 1;
     std::string error;
@@ -1142,6 +1175,8 @@ public:
     std::array<PluginMidiEvent, localCapacity> localEvents {};
     std::atomic<std::uint64_t> localWritten_ {0};
     std::uint64_t localRead_ = 0;
+    std::atomic<std::uint64_t> localMidiResetRevision_ {0};
+    std::uint64_t appliedLocalMidiResetRevision_ = 0;
     // A release records the local write sequence of its queued note-on.
     juce::AbstractFifo localReleaseFifo {localReleaseCapacity};
     std::array<LocalRelease, localReleaseCapacity> localReleases {};
@@ -1460,6 +1495,17 @@ bool SolsticeAudioProcessor::setTuning (
     const synth::TuningSettings& settings) noexcept
 {
     return impl_->setTuning (settings);
+}
+
+bool SolsticeAudioProcessor::setStoredTuning (
+    const synth::TuningSettings& settings) noexcept
+{
+    return impl_->setStoredTuning (settings);
+}
+
+synth::TuningSettings SolsticeAudioProcessor::tuning() const
+{
+    return impl_->getTuning();
 }
 
 void SolsticeAudioProcessor::setCompilePublishHookForTesting (

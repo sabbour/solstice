@@ -44,16 +44,28 @@ int tunedPitch (const int pitch, const int tuningCents) noexcept
 TuningSettings makeTuningSettings (
     const TuningMode mode, const int tonic, const std::uint64_t modeRevision) noexcept
 {
+    return makeTuningSettings (
+        mode, MaqamProfile::RastUpperRast, tonic, modeRevision);
+}
+
+TuningSettings makeTuningSettings (
+    const TuningMode mode, const MaqamProfile profile, const int tonic,
+    const std::uint64_t modeRevision) noexcept
+{
     TuningSettings settings;
     settings.mode = mode;
+    settings.profile = profile;
     settings.tonic = tonic;
     settings.modeRevision = modeRevision;
-    if (mode == TuningMode::Maqam && tonic >= 0 && tonic < 12
-        && settings.profile == MaqamProfile::RastUpperRast)
+    if (mode != TuningMode::Maqam || tonic < 0 || tonic >= 12)
+        return settings;
+    if (profile == MaqamProfile::RastUpperRast)
     {
         settings.cents[static_cast<std::size_t> ((tonic + 4) % 12)] = -50;
         settings.cents[static_cast<std::size_t> ((tonic + 11) % 12)] = -50;
     }
+    else if (profile == MaqamProfile::BayatiNahawand)
+        settings.cents[static_cast<std::size_t> ((tonic + 2) % 12)] = -50;
     return settings;
 }
 
@@ -63,11 +75,13 @@ bool validTuningSettings (const TuningSettings& settings) noexcept
         && settings.mode != TuningMode::QuarterToneKeys
         && settings.mode != TuningMode::Maqam)
         return false;
-    if (settings.profile != MaqamProfile::RastUpperRast
+    if ((settings.profile != MaqamProfile::RastUpperRast
+         && settings.profile != MaqamProfile::BayatiNahawand)
         || settings.tonic < 0 || settings.tonic >= 12)
         return false;
     return settings.cents == makeTuningSettings (
-        settings.mode, settings.tonic, settings.modeRevision).cents;
+        settings.mode, settings.profile, settings.tonic,
+        settings.modeRevision).cents;
 }
 
 bool sameTuningSettings (
@@ -235,7 +249,7 @@ void MidiTransformer::beginBlockImpl (double sampleRate, double newTempo, const 
                     off.channel = key.channel;
                     off.local = key.local;
                     off.stream = key.stream;
-                    off.tuningCents = key.tuningCents;
+                    off.tuningCents = key.outputTuningCents (key.note);
                     emit (off);
                 }
         for (auto& tone : tones)
@@ -414,6 +428,8 @@ void MidiTransformer::mirror (const MidiEvent& event) noexcept
     key.stream = streamIndex (event.stream);
     key.velocity = event.velocity;
     key.tuningCents = event.tuningCents;
+    key.hasTuningTable = event.hasTuningTable;
+    key.tuningCentsTable = event.tuningCentsTable;
     key.frame = now;
     key.serial = ++nextKey;
     key.gesture = gestures[event.local ? 1 : 0][static_cast<std::size_t> (event.channel - 1)];
@@ -436,7 +452,8 @@ bool MidiTransformer::retainClock (Clock& clock, std::size_t excluded) noexcept
         for (std::size_t pitch = 0; pitch < key.count; ++pitch)
             for (int octave = 0; octave < config.layers[clock.layer].octaves; ++octave)
                 if (key.pitches[pitch] + 12 * octave == clock.pitch
-                    && key.tuningCents == clock.tuningCents
+                    && key.outputTuningCents (key.pitches[pitch] + 12 * octave)
+                        == clock.tuningCents
                     && (found == nullptr || key.serial < found->serial))
                     found = &key;
     }
@@ -558,7 +575,8 @@ void MidiTransformer::schedule (Tone& tone, const Key& key) noexcept
     std::size_t count = 0;
     for (std::size_t i = 0; i < key.count; ++i)
         if (key.pitches[i] >= 0 && key.pitches[i] <= 127)
-            sorted[count++] = tunedPitch (key.pitches[i], key.tuningCents);
+            sorted[count++] = tunedPitch (
+                key.pitches[i], key.outputTuningCents (key.pitches[i]));
     for (std::size_t i = 1; i < count; ++i)
         for (auto j = i; j > 0 && sorted[j] < sorted[j - 1]; --j)
             std::swap (sorted[j], sorted[j - 1]);
@@ -612,7 +630,8 @@ void MidiTransformer::strike (Tone& tone, const Key& key, int layer, Emit emit) 
     event.stream = key.stream;
     event.performanceSerial = tone.serial;
     event.performanceLayer = static_cast<std::int8_t> (layer);
-    event.tuningCents = key.tuningCents;
+    tone.tuningCents = key.outputTuningCents (tone.pitch);
+    event.tuningCents = tone.tuningCents;
     emit (event);
     emitGesture (key, tone.serial, layer, emit);
 }
@@ -669,7 +688,7 @@ void MidiTransformer::rebuild (Emit emit) noexcept
                 event.channel = key.channel;
                 event.local = key.local;
                 event.stream = key.stream;
-                event.tuningCents = key.tuningCents;
+                event.tuningCents = key.outputTuningCents (key.note);
                 emit (event);
             }
             else if (! config.arpeggiator)
@@ -681,7 +700,7 @@ void MidiTransformer::rebuild (Emit emit) noexcept
                     for (auto& candidate : tones)
                         if (candidate.active && candidate.pitch == pitch && candidate.channel == key.channel
                             && candidate.local == key.local && candidate.stream == key.stream
-                            && candidate.tuningCents == key.tuningCents)
+                            && candidate.tuningCents == key.outputTuningCents (pitch))
                         { tone = &candidate; break; }
                     if (tone == nullptr)
                         for (auto& candidate : tones)
@@ -696,7 +715,7 @@ void MidiTransformer::rebuild (Emit emit) noexcept
                         tone->channel = key.channel;
                         tone->local = key.local;
                         tone->stream = key.stream;
-                        tone->tuningCents = key.tuningCents;
+                        tone->tuningCents = key.outputTuningCents (pitch);
                     }
                     const auto index = static_cast<std::size_t> (&key - keys.data());
                     tone->owners |= static_cast<std::uint16_t> (1U << index);
@@ -814,6 +833,8 @@ void MidiTransformer::keyEvent (const MidiEvent& event, Emit emit) noexcept
     key.stream = streamIndex (event.stream);
     key.velocity = event.velocity;
     key.tuningCents = event.tuningCents;
+    key.hasTuningTable = event.hasTuningTable;
+    key.tuningCentsTable = event.tuningCentsTable;
     key.frame = now;
     key.serial = ++nextKey;
     key.gesture = gestures[event.local ? 1 : 0][static_cast<std::size_t> (event.channel - 1)];
@@ -826,7 +847,7 @@ void MidiTransformer::keyEvent (const MidiEvent& event, Emit emit) noexcept
             for (auto& candidate : tones)
                 if (candidate.active && candidate.pitch == key.pitches[i] && candidate.channel == key.channel
                     && candidate.local == key.local && candidate.stream == key.stream
-                    && candidate.tuningCents == key.tuningCents)
+                    && candidate.tuningCents == key.outputTuningCents (key.pitches[i]))
                 { tone = &candidate; break; }
             if (tone == nullptr)
                 for (auto& candidate : tones)
@@ -841,7 +862,7 @@ void MidiTransformer::keyEvent (const MidiEvent& event, Emit emit) noexcept
                 tone->channel = key.channel;
                 tone->local = key.local;
                 tone->stream = key.stream;
-                tone->tuningCents = key.tuningCents;
+                tone->tuningCents = key.outputTuningCents (key.pitches[i]);
             }
             tone->owners |= static_cast<std::uint16_t> (1U << index);
             if (const auto* first = owner (*tone))
@@ -980,7 +1001,7 @@ std::size_t MidiTransformer::choices (std::size_t stream, std::array<Choice, ton
             bool found = false;
             for (std::size_t i = 0; i < count; ++i)
                 if (output[i].pitch == pitch
-                    && output[i].tuningCents == key.tuningCents
+                    && output[i].tuningCents == key.outputTuningCents (pitch)
                     && output[i].key->channel == key.channel
                     && output[i].key->local == key.local)
                 {
@@ -990,7 +1011,8 @@ std::size_t MidiTransformer::choices (std::size_t stream, std::array<Choice, ton
                     break;
                 }
             if (! found && count < output.size())
-                output[count++] = {&key, pitch, key.tuningCents};
+                output[count++] = {
+                    &key, pitch, key.outputTuningCents (pitch)};
         }
     }
     return count;
@@ -1119,14 +1141,14 @@ void MidiTransformer::advance (std::size_t stream, std::size_t layer, Emit emit)
     tone.channel = key.channel;
     tone.local = key.local;
     tone.stream = key.stream;
-    tone.tuningCents = key.tuningCents;
+    tone.tuningCents = found.tuningCents;
     strike (tone, key, static_cast<int> (layer), emit);
     clock.gate = true;
     clock.pitch = found.pitch;
     clock.channel = key.channel;
     clock.local = key.local;
     clock.stream = key.stream;
-    clock.tuningCents = key.tuningCents;
+    clock.tuningCents = found.tuningCents;
     clock.serial = tone.serial;
     clock.owner = key.serial;
     ++clock.cursor;
@@ -1175,14 +1197,14 @@ void MidiTransformer::frameImpl (std::uint64_t frameNumber, Emit emit) noexcept
                         tone.channel = found.key->channel;
                         tone.local = found.key->local;
                         tone.stream = found.key->stream;
-                        tone.tuningCents = found.key->tuningCents;
+                        tone.tuningCents = found.tuningCents;
                         strike (tone, *found.key, static_cast<int> (layer), emit);
                         clock.gate = true;
                         clock.pitch = found.pitch;
                         clock.channel = found.key->channel;
                         clock.local = found.key->local;
                         clock.stream = found.key->stream;
-                        clock.tuningCents = found.key->tuningCents;
+                        clock.tuningCents = found.tuningCents;
                         clock.serial = tone.serial;
                         clock.owner = found.key->serial;
                         ++clock.cursor;

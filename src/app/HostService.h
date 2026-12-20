@@ -396,6 +396,13 @@ public:
      * Player ignores it and keeps the stored value. The message thread calls it.
      */
     void setQuarterTones(bool enabled);
+    /** Returns the stored validated native tuning, or Standard defaults. The message thread calls it. */
+    [[nodiscard]] synth::TuningSettings tuning() const;
+    /**
+     * Stores native tuning for the next start and audio block. Invalid values
+     * return false and leave the accepted setting unchanged.
+     */
+    [[nodiscard]] bool setTuning(const synth::TuningSettings& settings);
     /** Stores the current audio device state for the next start. The message thread calls it. */
     void saveAudioSettings();
     /**

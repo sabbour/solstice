@@ -289,7 +289,7 @@ TEST_CASE("plugin Quarter tones applies to new strikes and keeps held offsets")
 
     // An older project has no switch byte and restores it off.
     auto legacy = solstice::plugin::encodePluginState (decoded.state);
-    legacy.pop_back();
+    legacy.resize (legacy.size() - 3);
     legacy[4] = 3;
     restored.setStateInformation (legacy.data(), static_cast<int> (legacy.size()));
     CHECK_FALSE(restored.quarterTones());
@@ -362,6 +362,43 @@ TEST_CASE("plugin project restore with the same Quarter tones setting clears CC 
     open();
     waitForCandidate (processor);
     processor.setCompilePublishHookForTesting ({});
+}
+
+TEST_CASE("plugin restores Bayati per instance without changing preset bytes")
+{
+    Processor first;
+    first.prepareToPlay (48000.0, 256);
+    const auto requested = first.requestedPresetBytes();
+    const auto bayati = solstice::synth::makeTuningSettings (
+        solstice::synth::TuningMode::Maqam,
+        solstice::synth::MaqamProfile::BayatiNahawand, 11, 1);
+    REQUIRE(first.setStoredTuning (bayati));
+    juce::AudioBuffer<float> sounding (2, 256);
+    juce::MidiBuffer strike;
+    addMidi (strike, 0, 256);
+    first.processBlock (sounding, strike);
+    REQUIRE(rms (sounding) > 0.000001F);
+    juce::MemoryBlock state;
+    first.getStateInformation (state);
+    solstice::plugin::PluginMidiEvent staleLocal;
+    staleLocal.bytes = {0x90, 64, 127};
+    staleLocal.size = 3;
+    staleLocal.local = true;
+    REQUIRE(first.queueLocalMidi (staleLocal));
+    first.setStateInformation (
+        state.getData(), static_cast<int> (state.getSize()));
+    juce::AudioBuffer<float> silent (2, 256);
+    juce::MidiBuffer none;
+    first.processBlock (silent, none);
+    CHECK(silent.getMagnitude (0, 0, 256) == 0.0F);
+    CHECK(silent.getMagnitude (1, 0, 256) == 0.0F);
+    Processor restored, separate;
+    restored.setStateInformation (
+        state.getData(), static_cast<int> (state.getSize()));
+    CHECK(solstice::synth::sameTuningSettings (restored.tuning(), bayati));
+    CHECK(restored.requestedPresetBytes() == requested);
+    CHECK(separate.tuning().mode == solstice::synth::TuningMode::Standard);
+    CHECK(separate.requestedPresetBytes() == requested);
 }
 
 TEST_CASE("plugin resolves C and transposed Rast without changing project state")
@@ -596,7 +633,7 @@ TEST_CASE("plugin preserves an unsupported state frame")
     processor.getStateInformation (state);
     REQUIRE(state.getSize() > 8);
     auto* bytes = static_cast<std::uint8_t*> (state.getData());
-    bytes[4] = 5;
+    bytes[4] = 6;
     bytes[5] = 0;
     bytes[6] = 0;
     bytes[7] = 0;

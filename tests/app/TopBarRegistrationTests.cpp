@@ -436,6 +436,41 @@ TEST_CASE("Audio and MIDI Settings stores Quarter tones in the app settings, and
     CHECK_FALSE(file->containsKey("midi.quarterTones"));
 }
 
+TEST_CASE("desktop tuning stores Bayati and migrates legacy and malformed settings")
+{
+    Fixture fixture;
+    const auto before = fixture.bytes();
+    auto* file = fixture.settings.get().getUserSettings();
+    REQUIRE(file != nullptr);
+    const auto bayati = solstice::synth::makeTuningSettings (
+        solstice::synth::TuningMode::Maqam,
+        solstice::synth::MaqamProfile::BayatiNahawand, 11);
+    REQUIRE(fixture.hostService.setTuning (bayati));
+    CHECK(solstice::synth::sameTuningSettings (
+              fixture.hostService.tuning(), bayati));
+    CHECK(file->getIntValue("midi.tuningMode") == 2);
+    CHECK(file->getIntValue("midi.maqamProfile") == 1);
+    CHECK(file->getIntValue("midi.maqamTonic") == 11);
+    CHECK(fixture.bytes() == before);
+    CHECK_FALSE(fixture.session.unsaved());
+
+    app::HostService restarted { fixture.settings.get() };
+    CHECK(solstice::synth::sameTuningSettings (restarted.tuning(), bayati));
+
+    file->removeValue("midi.tuningMode");
+    file->removeValue("midi.maqamProfile");
+    file->removeValue("midi.maqamTonic");
+    file->setValue("midi.quarterTones", true);
+    CHECK(restarted.tuning().mode
+          == solstice::synth::TuningMode::QuarterToneKeys);
+    file->setValue("midi.quarterTones", false);
+    CHECK(restarted.tuning().mode == solstice::synth::TuningMode::Standard);
+    file->setValue("midi.quarterTones", "invalid");
+    CHECK(restarted.tuning().mode == solstice::synth::TuningMode::Standard);
+    file->setValue("midi.tuningMode", "invalid");
+    CHECK(restarted.tuning().mode == solstice::synth::TuningMode::Standard);
+}
+
 TEST_CASE("The app menu marks the engine that plays and opens About Solstice")
 {
     Fixture fixture;
