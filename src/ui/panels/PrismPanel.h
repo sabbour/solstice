@@ -273,7 +273,7 @@ enum class PrismActionKind
 {
     OpenFile,         // Open file
     DropFile,         // a file drop. value has the full path.
-    Cancel,           // Cancel of the running job
+    Cancel,           // Cancel of the running job. An empty value cancels it. The job tray sends the job ID, and another ID does nothing.
     SelectSource,     // a recent source row. value has the source ID.
     Close,            // the close button or Escape
     OpenLink,         // a tool file link. value has the URL.
@@ -291,7 +291,8 @@ enum class PrismActionKind
     PlayCandidate,    // Play Candidate in MATCH
     StopPlayback,     // Stop in MATCH
     SetLoop,          // the Loop switch in MATCH. value is "1" or "0".
-    PlayNote          // Root, +3rd, +5th, or +Oct in MATCH. value has the semitones, for example "7".
+    PlayNote,         // Root, +3rd, +5th, or +Oct in MATCH. value has the semitones, for example "7".
+    CloseJobs         // the close button of the job tray
 };
 
 /** One action and its value. A value type. Copy can throw an allocation exception. */

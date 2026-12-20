@@ -714,7 +714,7 @@ AppShell::AppShell()
         if (prismCallback_)
             prismCallback_();
     };
-    addRegion(TopBarSide::Right, ownedRegion("PRISM"), { &prism_ });
+    addRegion(TopBarSide::Right, ownedRegion("PRISM"), { &prism_, &prismJobs_ });
 
     // The preset banner is one region under the top bar: the status, then the banner Save As.
     banner_->setExplicitFocusOrder(bannerFocusOrder);
@@ -749,7 +749,8 @@ AppShell::~AppShell()
     canvas_->removeMouseListener(helpPointer_.get());
     juce::Desktop::getInstance().removeFocusChangeListener(this);
 
-    for (auto* owned : { modal_.getComponent(), page_.getComponent(), workspace_.getComponent(), sidePanel_.getComponent() })
+    for (auto* owned : { modal_.getComponent(), page_.getComponent(), workspace_.getComponent(), sidePanel_.getComponent(),
+                         jobTray_.getComponent() })
         if (owned != nullptr)
             canvas_->removeChildComponent(owned);
 
@@ -794,7 +795,9 @@ void AppShell::setPage(juce::Component* page, juce::String pageName, juce::Compo
         canvas_->addAndMakeVisible(workspace);
     }
 
-    // The modal stays above a new page.
+    // The job tray and the modal stay above a new page.
+    if (jobTray_ != nullptr)
+        jobTray_->toFront(false);
     if (modal_ != nullptr)
         modal_->toFront(false);
     raiseHelp();
@@ -864,10 +867,50 @@ void AppShell::setSidePanel(juce::Component* panel)
         moveFocus(prism_);
 }
 
+void AppShell::setJobTray(juce::Component* tray)
+{
+    if (jobTray_.getComponent() == tray)
+        return;
+
+    const auto focusLeaves = jobTray_ != nullptr && jobTray_->hasKeyboardFocus(true);
+    if (jobTray_ != nullptr)
+        canvas_->removeChildComponent(jobTray_.getComponent());
+    jobTray_ = tray;
+    if (tray != nullptr)
+    {
+        tray->setExplicitFocusOrder(rightGroupFocusOrder + 1);
+        canvas_->addChildComponent(tray);
+        tray->toFront(false);
+    }
+    if (modal_ != nullptr)
+        modal_->toFront(false);
+    raiseHelp();
+    updatePrism();
+    layoutCanvas();
+    repaint();
+    if (focusLeaves && prism_.isVisible())
+        moveFocus(prism_);
+}
+
+void AppShell::setPrismJobCount(int count)
+{
+    count = juce::jmax(0, count);
+    if (prismJobCount_ == count)
+        return;
+    prismJobCount_ = count;
+    prismJobs_.setStatus(juce::String(count), StatusTone::Information);
+    prismJobs_.setTooltip(juce::String(count) + (count == 1 ? " PRISM job is running" : " PRISM jobs are running"));
+    updatePrism();
+    resized();
+}
+
 void AppShell::updatePrism()
 {
     prism_.setVisible(prismCallback_ != nullptr && navigationVisible_ && profile_ == ShellProfile::Desktop);
     prism_.setVariant(sidePanel_ != nullptr ? ActionButton::Variant::Primary : ActionButton::Variant::Secondary);
+    prismJobs_.setVisible(prism_.isVisible() && prismJobCount_ > 0);
+    if (jobTray_ != nullptr)
+        jobTray_->setVisible(prism_.isVisible() && sidePanel_ == nullptr);
 }
 
 int AppShell::topBarHeight(int width) const
@@ -1661,6 +1704,15 @@ void AppShell::layoutCanvas()
     if (modal_ != nullptr)
         modal_->setBounds(canvas_->getLocalBounds());
 
+    // The job tray sits under the top bar and the preset banner at the right edge of the editor area. It keeps the
+    // height that it sets for its rows.
+    if (jobTray_ != nullptr)
+    {
+        const auto width = juce::jmin(tokens::canvas::sidePanelWidth, area.getWidth() - 2 * tokens::space::sm);
+        jobTray_->setBounds(area.getRight() - tokens::space::sm - width, pageBounds().getY() + tokens::space::sm, width,
+                            jobTray_->getHeight());
+    }
+
     // The fixed canvas and a flow shell below the narrow breakpoint use compact top bar buttons.
     const auto compact = isCompactBar(area.getWidth());
     if (compact != compactBar_)
@@ -1784,7 +1836,22 @@ void AppShell::layoutFixedBar()
     if (prism_.isVisible())
     {
         right.removeFromRight(tokens::space::xs);
-        place(*regions_[9], { { &prism_, row(right, prism_.preferredWidth(fixedPadding), true) } });
+        std::vector<Placement> prism;
+        const auto prismWidth = prism_.preferredWidth(fixedPadding);
+        const auto jobsWidth = prismJobs_.preferredWidth();
+        // With Select VST3, the group can lack room for the badge. The badge then gets no area, and the tray keeps
+        // the count.
+        if (prismJobs_.isVisible() && right.getWidth() >= jobsWidth + tokens::space::xs + prismWidth)
+        {
+            prism.emplace_back(&prismJobs_, right.removeFromRight(jobsWidth).withSizeKeepingCentre(jobsWidth, tokens::type::detail.lineHeight));
+            right.removeFromRight(tokens::space::xs);
+        }
+        else if (prismJobs_.isVisible())
+        {
+            prismJobs_.setBounds({});
+        }
+        prism.emplace(prism.begin(), &prism_, row(right, prismWidth, true));
+        place(*regions_[9], prism);
     }
 }
 
@@ -1821,8 +1888,17 @@ void AppShell::layoutFlowBar()
     bar.removeFromRight(tokens::space::sm);
     if (prism_.isVisible())
     {
+        std::vector<Placement> prism;
+        if (prismJobs_.isVisible())
+        {
+            const auto jobsWidth = prismJobs_.preferredWidth();
+            prism.emplace_back(&prismJobs_, bar.removeFromRight(jobsWidth).withSizeKeepingCentre(jobsWidth, tokens::type::detail.lineHeight)
+                                                .withY((rowHeight - tokens::type::detail.lineHeight) / 2));
+            bar.removeFromRight(tokens::space::xs);
+        }
         const auto prismWidth = prism_.preferredWidth(padding);
-        place(*regions_[9], { { &prism_, { bar.removeFromRight(prismWidth).getX(), controlTop, prismWidth, height } } });
+        prism.emplace(prism.begin(), &prism_, juce::Rectangle<int> { bar.removeFromRight(prismWidth).getX(), controlTop, prismWidth, height });
+        place(*regions_[9], prism);
         bar.removeFromRight(tokens::space::sm);
     }
     const auto menuSize = menu_.preferredSize();

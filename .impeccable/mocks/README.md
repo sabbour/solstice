@@ -545,6 +545,19 @@ Separation is done, but note detection found no notes in clip 3. The **Notes** s
 
 The PRISM panel is closed, and the **SYNTH** page uses the full width. The **PRISM** entry in the top bar shows a badge with the number of running jobs. The **JOBS** tray opens from the badge. **RUNNING** shows a match and a separation, each with its progress, time left, and **Cancel**. **FINISHED** keeps the outcome of each job: done notes and downloads, a failed download with **Retry**, and a cancelled separation with **Retry**. **Retry** runs the job again from its recorded inputs. **Clear finished** removes the finished rows.
 
+<a id="prism-job-tray-slice"></a>
+## Shell job tray: the active job and the last result
+
+![Shell job tray: the active job and the last result](75-prism-job-tray-slice.png)
+
+- **Goal:** Show the active PRISM job with **Cancel** and the result of the last job while the PRISM panel is closed.
+- **Issue:** #68
+- **Spec:** [PRISM.md](../../docs/specs/PRISM.md#delivery)
+- **Regions:** top bar PRISM entry with the running-job badge 1, **JOBS** tray header with the running count and close, current job row with **Cancel**, last result row
+- **States:** separation running with an import done, match cancelling with a note analysis failed
+
+The image puts the top right of two gallery renders side by side. The tray sits below the top bar at the right edge of the canvas, over the editor page. The current row has the busy dot, the job title and detail, the **Running** or **Cancelling** status, and **Cancel**. **Cancel** is disabled while the job cancels. The last row shows **Done**, **Stopped**, or **Failed** and the reason. Differences from mock 36: one running job and one result, no progress bar, time left, **Retry**, **Clear finished**, or footer note, and the tray shows without a click on the badge.
+
 <a id="prism-job-interrupted"></a>
 ## Shell job tray: interrupted job after restart
 

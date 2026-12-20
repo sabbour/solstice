@@ -821,6 +821,104 @@ TEST_CASE("PRISM shows an error for a marked clip when separation is not availab
     CHECK(model.stems.empty());
 }
 
+TEST_CASE("PRISM shows the active job and the last result in the shell tray while the panel is closed")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source);
+    FakeSeparator fake;
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, fake.separator());
+    importSource(prism, source);
+    const auto& model = prism.panel().model();
+    auto& tray = prism.jobTray();
+    const auto& trayModel = tray.model();
+    // The panel shows the import, so the tray stays out of the shell.
+    CHECK(shell.jobTray() == nullptr);
+    REQUIRE(trayModel.last.has_value());
+    CHECK(trayModel.last->title == "Importing lead.wav");
+    CHECK(trayModel.last->state == ui::PrismJobState::Done);
+
+    fake.hold = true;
+    prism.act({ ui::PrismActionKind::MarkClip, "1200-3600" });
+    waitFor(prism, [&fake] { return fake.running.load(); });
+    CHECK(shell.prismJobBadge().isVisible());
+    CHECK(shell.prismJobBadge().text() == "1");
+
+    // Close and reopen keep the job. The tray shows only while the panel is closed.
+    prism.toggle();
+    CHECK(shell.sidePanel() == nullptr);
+    REQUIRE(shell.jobTray() == &tray);
+    CHECK(tray.isVisible());
+    CHECK(tray.getY() >= shell.topBarHeight(shell.canvas().getWidth()));
+    REQUIRE(trayModel.current.has_value());
+    const auto firstJob = trayModel.current->id;
+    CHECK(trayModel.current->title == "Separating 0:00.0 to 0:00.1");
+    CHECK(trayModel.current->state == ui::PrismJobState::Running);
+    CHECK(tray.cancelButton().isVisible());
+    CHECK(tray.cancelButton().isEnabled());
+    prism.toggle();
+    CHECK(shell.jobTray() == nullptr);
+    CHECK(model.state == ui::PrismImportState::Importing);
+    prism.toggle();
+    CHECK(shell.jobTray() == &tray);
+    prism.drain();
+    CHECK(fake.running);
+    CHECK_FALSE(fake.sawCancel);
+
+    // A Cancel for another job ID does nothing. The tray Cancel stops its own job through the panel action.
+    prism.act({ ui::PrismActionKind::Cancel, firstJob + "0" });
+    prism.drain();
+    CHECK_FALSE(fake.sawCancel);
+    CHECK(trayModel.current->state == ui::PrismJobState::Running);
+    tray.cancelButton().onClick();
+    CHECK(trayModel.current.has_value());
+    CHECK(trayModel.current->state == ui::PrismJobState::Cancelling);
+    CHECK_FALSE(tray.cancelButton().isEnabled());
+    CHECK(model.activity == "Cancelling");
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    CHECK(fake.sawCancel);
+    CHECK_FALSE(trayModel.current.has_value());
+    CHECK_FALSE(shell.prismJobBadge().isVisible());
+    REQUIRE(trayModel.last.has_value());
+    CHECK(trayModel.last->title == "Separating 0:00.0 to 0:00.1");
+    CHECK(trayModel.last->state == ui::PrismJobState::Stopped);
+    CHECK(shell.jobTray() == &tray);
+    CHECK(tray.lastRow().isVisible());
+
+    // A job that ends while the panel is closed shows its result. A late Cancel of the old job does not stop
+    // the new one, and the close button hides the tray until the next job starts.
+    fake.sawCancel = false;
+    prism.act({ ui::PrismActionKind::MarkClip, "1200-3600" });
+    waitFor(prism, [&fake] { return fake.running.load(); });
+    REQUIRE(trayModel.current.has_value());
+    CHECK(trayModel.current->id != firstJob);
+    prism.act({ ui::PrismActionKind::Cancel, firstJob });
+    prism.act({ ui::PrismActionKind::CloseJobs, {} });
+    CHECK(shell.jobTray() == nullptr);
+    CHECK(shell.prismJobBadge().isVisible());
+    fake.hold = false;
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    CHECK_FALSE(fake.sawCancel);
+    CHECK(model.stems.size() == 6);
+    CHECK(shell.sidePanel() == nullptr);
+    REQUIRE(shell.jobTray() == &tray);
+    REQUIRE(trayModel.last.has_value());
+    CHECK(trayModel.last->state == ui::PrismJobState::Done);
+    CHECK(trayModel.last->detail == "Open PRISM to see the result.");
+    CHECK_FALSE(shell.prismJobBadge().isVisible());
+
+    // A failure shows its reason in the tray.
+    fake.failure = app::PrismSeparationStatus::ModelUnavailable;
+    prism.act({ ui::PrismActionKind::MarkClip, "0-2400" });
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    REQUIRE(trayModel.last.has_value());
+    CHECK(trayModel.last->state == ui::PrismJobState::Failed);
+    CHECK(trayModel.last->detail == model.error);
+}
+
 TEST_CASE("PRISM accepts a marked clip of four seconds and refuses a longer clip")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

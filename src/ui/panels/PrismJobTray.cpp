@@ -1,0 +1,162 @@
+#include "panels/PrismJobTray.h"
+
+#include "components/Icons.h"
+#include "theme/SolsticeTheme.h"
+#include "theme/Tokens.h"
+
+namespace solstice::ui
+{
+namespace
+{
+constexpr int padding { tokens::space::md };
+
+juce::String statusText(PrismJobState state)
+{
+    switch (state)
+    {
+    case PrismJobState::Running: return "Running";
+    case PrismJobState::Cancelling: return "Cancelling";
+    case PrismJobState::Done: return "Done";
+    case PrismJobState::Stopped: return "Stopped";
+    case PrismJobState::Failed: return "Failed";
+    }
+    return {};
+}
+
+StatusTone statusTone(PrismJobState state)
+{
+    switch (state)
+    {
+    case PrismJobState::Running: return StatusTone::Information;
+    case PrismJobState::Done: return StatusTone::Success;
+    case PrismJobState::Failed: return StatusTone::Error;
+    case PrismJobState::Cancelling:
+    case PrismJobState::Stopped: return StatusTone::Caption;
+    }
+    return StatusTone::Caption;
+}
+
+ListRowModel rowModel(const juce::String& id, const PrismJobRow& row, bool busy, int trailingWidth)
+{
+    ListRowModel model;
+    model.id = id;
+    model.title = row.title;
+    model.detail = row.detail;
+    model.statusText = statusText(row.state);
+    model.statusTone = statusTone(row.state);
+    model.busy = busy;
+    model.trailingWidth = trailingWidth;
+    return model;
+}
+} // namespace
+
+PrismJobTray::PrismJobTray() : title_(tokens::type::sectionTitle), count_(tokens::type::caption, juce::Justification::centredRight)
+{
+    setTitle("PRISM jobs");
+    setFocusContainerType(FocusContainerType::focusContainer);
+    setWantsKeyboardFocus(false);
+
+    title_.setText(titleText);
+    close_.setModel({ "prism.jobs.close", "Close PRISM jobs", Icon::Close, false });
+    close_.setEventCallback([this](const ItemEvent&) { send({ PrismActionKind::CloseJobs, {} }); });
+    cancel_.setCompact(true);
+    cancel_.onClick = [this]
+    {
+        if (model_.current)
+            send({ PrismActionKind::Cancel, model_.current->id });
+    };
+
+    addAndMakeVisible(title_);
+    addAndMakeVisible(count_);
+    addAndMakeVisible(close_);
+    addChildComponent(current_);
+    addChildComponent(cancel_);
+    addChildComponent(last_);
+    setModel({});
+}
+
+PrismJobTray::~PrismJobTray() = default;
+
+void PrismJobTray::setModel(PrismJobTrayModel model)
+{
+    model_ = std::move(model);
+    count_.setText(juce::String(model_.current ? 1 : 0) + " running");
+
+    const auto current = model_.current.has_value();
+    if (current)
+        current_.setModel(rowModel("prism.jobs.current", *model_.current, true,
+                                   cancel_.preferredWidth(tokens::space::md) + tokens::space::md));
+    current_.setVisible(current);
+    cancel_.setVisible(current);
+    cancel_.setEnabled(current && model_.current->state == PrismJobState::Running);
+
+    if (model_.last)
+    {
+        last_.setModel(rowModel("prism.jobs.last", *model_.last, false, 0));
+        last_.setTooltip(model_.last->detail);
+    }
+    last_.setVisible(model_.last.has_value());
+
+    setSize(getWidth(), preferredHeight());
+    resized();
+    repaint();
+}
+
+void PrismJobTray::setActionCallback(std::function<void(const PrismAction&)> callback)
+{
+    callback_ = std::move(callback);
+}
+
+int PrismJobTray::preferredHeight() const
+{
+    auto height = padding * 2 + close_.preferredSize();
+    if (model_.current)
+        height += tokens::space::sm + current_.preferredHeight();
+    if (model_.last)
+        height += tokens::space::sm + last_.preferredHeight();
+    return height;
+}
+
+void PrismJobTray::send(PrismAction action)
+{
+    if (callback_)
+        callback_(action);
+}
+
+void PrismJobTray::paint(juce::Graphics& graphics)
+{
+    const auto bounds = getLocalBounds().toFloat().reduced(tokens::size::hairline / 2.0f);
+    graphics.setColour(colour(tokens::colour::panel));
+    graphics.fillRoundedRectangle(bounds, tokens::size::controlRadius);
+    graphics.setColour(colour(tokens::colour::activeTrack));
+    graphics.drawRoundedRectangle(bounds, tokens::size::controlRadius, tokens::size::hairline);
+}
+
+void PrismJobTray::resized()
+{
+    auto area = getLocalBounds().reduced(padding);
+    auto header = area.removeFromTop(close_.preferredSize());
+    close_.setBounds(header.removeFromRight(close_.preferredSize()));
+    header.removeFromRight(tokens::space::sm);
+    const auto lineHeight = tokens::type::sectionTitle.lineHeight;
+    const auto titleWidth = header.getWidth() / 2;
+    title_.setBounds(header.removeFromLeft(titleWidth).withSizeKeepingCentre(titleWidth, lineHeight));
+    count_.setBounds(header.withSizeKeepingCentre(header.getWidth(), lineHeight));
+
+    if (current_.isVisible())
+    {
+        area.removeFromTop(tokens::space::sm);
+        const auto row = area.removeFromTop(current_.preferredHeight());
+        current_.setBounds(row);
+        const auto cancelWidth = cancel_.preferredWidth(tokens::space::md);
+        cancel_.setBounds(row.withTrimmedRight(tokens::space::md)
+                              .removeFromRight(cancelWidth)
+                              .withSizeKeepingCentre(cancelWidth, cancel_.preferredHeight()));
+    }
+    if (last_.isVisible())
+    {
+        area.removeFromTop(tokens::space::sm);
+        last_.setBounds(area.removeFromTop(last_.preferredHeight()));
+    }
+}
+} // namespace solstice::ui

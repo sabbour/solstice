@@ -17,6 +17,7 @@
 #include "panels/LowerWorkspace.h"
 #include "panels/ModulationPopup.h"
 #include "panels/OnboardingView.h"
+#include "panels/PrismJobTray.h"
 #include "panels/PrismPanel.h"
 #include "panels/RoutingPage.h"
 #include "panels/SaveAsPanel.h"
@@ -693,6 +694,53 @@ TEST_CASE("The PRISM clip and stem states match the committed snapshots on the f
         shell.setSize(ui::tokens::canvas::width + ui::tokens::canvas::sidePanelWidth, ui::tokens::canvas::height);
         checkSnapshot(shell, juce::String(name) + "-canvas", update);
         shell.setSidePanel(nullptr);
+        shell.setPage(nullptr, {});
+    }
+}
+
+// The PRISM panel is closed. The job tray under the top bar shows a running separation with Cancel and the last
+// result, and the top bar badge counts the running job. The second state shows a cancel and a failed result.
+TEST_CASE("The PRISM job tray matches the committed snapshots on the full canvas")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto update = updateSnapshots();
+    const ui::HostStatusModel readyStatus { ui::HostState::Ready, "VST3 Ready", {} };
+
+    ui::PrismJobTrayModel running;
+    running.current = ui::PrismJobRow { "7", "Separating 0:12.0 to 0:13.8", "The first separation downloads a 136 MB model.",
+                                        ui::PrismJobState::Running };
+    running.last = ui::PrismJobRow { "", "Importing Night Drive stem.wav", "Open PRISM to see the result.", ui::PrismJobState::Done };
+
+    ui::PrismJobTrayModel cancelling;
+    cancelling.current = ui::PrismJobRow { "9", "Matching active controls", "Solstice plays the notes offline.",
+                                           ui::PrismJobState::Cancelling };
+    cancelling.last = ui::PrismJobRow { "", "Finding notes in OTHER",
+                                        "The note model did not download. Make sure that you are online, then select the stem again.",
+                                        ui::PrismJobState::Failed };
+
+    const std::array<std::pair<const char*, const ui::PrismJobTrayModel*>, 2> states { {
+        { "prism-job-tray", &running },
+        { "prism-job-tray-cancelling", &cancelling },
+    } };
+    for (const auto& [name, model] : states)
+    {
+        ui::SynthPage synth;
+        gallery::editor::applySynthFixture(synth, gallery::editor::SynthState::ExpandedWavetable);
+        ui::LowerWorkspace lower;
+        ui::PrismJobTray tray;
+        tray.setModel(*model);
+        ui::AppShell shell;
+        shell.setFixedCanvas(true);
+        shell.setNavigationVisible(true);
+        shell.setHostStatus(readyStatus);
+        shell.setPrismCallback([] {});
+        shell.setSelectedTab(ui::EditorTab::Synth);
+        shell.setPage(&synth, "SYNTH", &lower);
+        shell.setPrismJobCount(1);
+        shell.setJobTray(&tray);
+        shell.setSize(ui::tokens::canvas::width, ui::tokens::canvas::height);
+        checkSnapshot(shell, juce::String(name) + "-canvas", update);
+        shell.setJobTray(nullptr);
         shell.setPage(nullptr, {});
     }
 }
