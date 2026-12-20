@@ -56,7 +56,7 @@ Rate sets the note duration. Rate 8 means eighth notes and Rate 16 means sixteen
 
 Each layer independently plays the held notes of each [note stream](MODULATION_SOURCES.md#start-and-release-a-note). Smart Chords supplies the full chord immediately instead of a second Strum schedule. `As played` follows strike order. `Up` on a C Major triad plays C, E, G, then C again. Each hit uses the strike velocity and current gestures of its key. Two layers can strike the same pitch together. Ending one layer leaves the other sounding.
 
-The first key starts all three clocks at position zero at that sample. Other keys join at the next hit. Swing delays alternate positions across all layers without moving the next pair. Hold keeps released keys in the pattern. Switch Hold off to remove released keys while physically held notes continue. Without Hold, the last release stops the pattern. The next key starts a new pattern.
+With the default [`Arp start`](#start-the-pattern-on-the-daw-grid), the first key starts all three clocks at position zero at that sample. Other keys join at the next hit. Swing delays alternate positions across all layers without moving the next pair. Hold keeps released keys in the pattern. Switch Hold off to remove released keys while physically held notes continue. Without Hold, the last release stops the pattern. The next key starts a new pattern.
 
 The gate sets the part of each step that sounds, from 1% to 100%. At 100%, the old note ends before the next strike at the same sample. A gate that ends before key release uses zero Lift. The envelope and effects can still produce a tail.
 
@@ -69,6 +69,16 @@ Strum and each layer use the same 17 exact [beat divisions](../design/performanc
 With Sync on, the desktop application uses 120 BPM. Solstice VST3 follows the DAW tempo and uses 120 BPM without a valid tempo. With Sync off, you set the beat duration from 50 to 2,000 milliseconds. A DAW tempo change then has no effect. Both modes place each event at the first sample at or after its deadline. Short steps retain fractional samples, so the pattern stays in time.
 
 A tempo change keeps the elapsed fraction of the step. A change to timing, gate or order starts at the next interval. Zero Hits releases that layer immediately at the next block. Changing an active chord shape or switching either note tool releases the old outputs. The held keys start again at the next audio block.
+
+### Start the pattern on the DAW grid
+
+`Arp start` sits beside Clock and sets where the first step of a new pattern falls. `Key press` is the default and starts the three layer clocks at the sample of the first key, as described above. `DAW grid` lets a pattern that you play during DAW playback land on the beat grid of the song, so it lines up with the recorded parts.
+
+With `DAW grid`, Sync on and a running DAW transport, each layer plays its first step on the first line of its own subdivision at or after the first key. The lines are whole multiples of the layer interval, counted from beat 0 of the DAW timeline. A key exactly on a line starts at once. A key after a line waits for the next line, so the first step is never before the key. For example, at 48 kHz and 120 BPM, Rate 8 Straight has a line every 12,000 samples. A key at beat 0.25 starts the pattern at beat 0.5, 6,000 samples later. A layer with another rate follows its own lines, so two layers can start at different samples. The lines ignore Swing, and the first step is the long half of a swing pair. After the first step, each layer steps, gates, holds and joins new keys as with `Key press`. Sync still sets the tempo.
+
+If you release the key before the first step and Hold is off, the pattern ends and plays no note. With Hold on, the pattern starts on the line. A setting change that starts the pattern again for held keys, such as Arpeggiator power, waits for the next line in the same way. If the DAW position jumps before the first step, the start moves to the next line after the new position. If the transport stops before the first step, the pattern starts at once.
+
+With Free, a stopped transport, a DAW that reports no position or the desktop application, `DAW grid` plays as `Key press`. Studio Player can play its first step a few samples before the key in the same host block. Solstice never plays a step before its key.
 
 ### Shape the sound with macros
 
@@ -107,7 +117,7 @@ The reference receives the same preset and performance inputs for a comparison. 
 
 ## Rules
 
-The performance settings belong to the instrument instance. They survive a preset change, but the old keys and pattern end. A DAW project restores the settings with no held notes or fingers on pads. Older projects start with all three modules off, so their notes play as recorded.
+The performance settings belong to the instrument instance. They survive a preset change, but the old keys and pattern end. A DAW project restores the settings with no held notes or fingers on pads. Older projects start with all three modules off, so their notes play as recorded. A project saved before `Arp start` opens with `Key press`, so its patterns start as before.
 
 Playing notes, changing the performance settings and moving a macro leave the preset and its unsaved marker unchanged. Route and preset effect edits use the [preset edit rules](PRESET_EDITING.md). A save without edits preserves every byte, including unknown data.
 
@@ -130,6 +140,7 @@ An invalid setting or unsupported edit identifies the affected control, route or
 13. In both editors, compare the expanded controls, ring, selected tab, four rows and dimmed state with the reference. Reach the same settings by keyboard. Check the spoken names of both Hold controls and each selected layer.
 14. Load a preset that names Macro 1 and Macro Y and leaves Macro 2 empty. The first fader and the vertical pad axis show the two names, and the other controls show their default labels. Load a preset without names. All five controls show `Macro 1`, `Macro 2`, `Macro 3`, `Macro X` and `Macro Y`. Both files keep their bytes.
 15. Hold each of the seven degrees of C Major and A Minor with each shape from `5th` to `11th`. Every one of the 98 chords plays the notes that Studio Player gave. On key 60 in C Major, the 9th plays 60, 64, 67 and 74 in both native players, with no seventh. A project saved with `Triad` restores `Triad`.
+16. In Solstice VST3 at 48 kHz and 120 BPM, play Rate 8 Straight with the transport running and `DAW grid` selected. A key exactly on beat 0.5 strikes at that sample. A key 1 sample after it strikes 11,999 samples later, on beat 1.0. Both results stay the same across 512-sample chunks and any host block size. A key released before the line plays no note. With `Key press`, Free or a stopped transport, the first strike is on the key. A project saved without `Arp start` restores `Key press`, and a project saved with `DAW grid` restores `DAW grid`.
 
 ## Delivery
 
