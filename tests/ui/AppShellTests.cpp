@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "components/ActionButton.h"
+#include "DesktopTest.h"
 #include "panels/MidiSettingsPanel.h"
 #include "panels/PrismPanel.h"
 #include "shell/AppShell.h"
@@ -807,21 +808,85 @@ TEST_CASE("MIDI Settings sends one typed action for each edit and Escape sends D
     panel.channelSelector().keyPressed(juce::KeyPress(juce::KeyPress::upKey));
     CHECK(actions.empty());
 
-    // Quarter tones starts off, does not depend on MPE, and sits under the MPE row inside the card.
-    CHECK_FALSE(panel.quarterTonesToggle().isOn());
-    CHECK(panel.quarterTonesToggle().model().enabled);
-    CHECK(panel.quarterTonesToggle().model().label == "Quarter tones");
-    CHECK(panel.quarterTonesToggle().keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    // Tuning mode starts in Standard, does not depend on MPE, and sits under the MPE row inside the card.
+    auto& mode = panel.tuningModeSelector();
+    CHECK(mode.model().value == 0.0);
+    CHECK(mode.model().enabled);
+    CHECK(mode.model().label == "Tuning mode");
+    CHECK(mode.choices().size() == 3);
+    CHECK_FALSE(panel.maqamProfileSelector().isVisible());
+    CHECK_FALSE(panel.maqamTonicSelector().isVisible());
+    CHECK(mode.keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
     REQUIRE(actions.size() == 1);
-    CHECK((actions[0].kind == Kind::QuarterTones && actions[0].enabled));
-    CHECK(panel.quarterTonesToggle().getY() >= panel.zoneSelector().getBottom());
-    CHECK(panel.resetButton().getY() > panel.quarterTonesToggle().getBottom());
-    CHECK(panel.cardBounds().contains(panel.quarterTonesToggle().getBounds()));
-    panel.setModel({ {}, { true } });
-    CHECK(panel.quarterTonesToggle().isOn());
+    CHECK((actions[0].kind == Kind::TuningMode && actions[0].index == 1));
+    CHECK(mode.getY() >= panel.zoneSelector().getBottom());
+    CHECK(panel.resetButton().getY() > mode.getBottom());
+    CHECK(panel.cardBounds().contains(mode.getBounds()));
+    CHECK(panel.controls().size() == 6);
+
+    // Quarter-tone keys keeps the card. Maqam shows the profile and the tonic under the mode and grows the card.
+    const auto standardCard = panel.cardBounds();
+    MidiSettingsModel quarter;
+    quarter.tuning.mode = TuningModeChoice::QuarterToneKeys;
+    panel.setModel(quarter);
+    CHECK(mode.model().value == 1.0);
+    CHECK(panel.cardBounds() == standardCard);
+    CHECK_FALSE(panel.maqamProfileSelector().isVisible());
+
+    MidiSettingsModel maqam;
+    maqam.tuning = { TuningModeChoice::Maqam, 1, 2 };
+    panel.setModel(maqam);
+    auto& profile = panel.maqamProfileSelector();
+    auto& tonic = panel.maqamTonicSelector();
+    CHECK(profile.isVisible());
+    CHECK(tonic.isVisible());
+    CHECK(profile.model().label == "Maqam profile");
+    CHECK(profile.selectedIndex() == 1);
+    CHECK(profile.choices().size() == 2);
+    CHECK(tonic.model().label == "Tonic");
+    CHECK(tonic.selectedIndex() == 2);
+    CHECK(tonic.choices().size() == 12);
+    CHECK(panel.cardBounds().getHeight() > standardCard.getHeight());
+    CHECK(profile.getY() >= mode.getBottom());
+    CHECK(tonic.getY() == profile.getY());
+    CHECK(panel.resetButton().getY() > tonic.getBottom());
+    CHECK(panel.cardBounds().contains(tonic.getBounds()));
+    const std::vector<juce::Component*> order { &panel.mpeToggle(), &panel.zoneSelector(), &panel.channelSelector(),
+                                                &mode, &profile, &tonic, &panel.resetButton(), &panel.doneButton() };
+    CHECK(panel.controls() == order);
+    actions.clear();
+    CHECK(profile.keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    CHECK(tonic.keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+    REQUIRE(actions.size() == 2);
+    CHECK((actions[0].kind == Kind::MaqamProfile && actions[0].index == 0));
+    CHECK((actions[1].kind == Kind::MaqamTonic && actions[1].index == 3));
+
+    // Standard hides the Maqam selectors again and keeps the card of the first model.
+    panel.setModel({});
+    CHECK_FALSE(profile.isVisible());
+    CHECK(panel.cardBounds() == standardCard);
 }
 
-TEST_CASE("Audio and MIDI Settings disables Quarter tones while Studio Player plays")
+TEST_CASE("Tuning mode returns the focus from a hidden Maqam selector")
+{
+    if (!solstice::test::desktopTestsEnabled())
+        return;
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    MidiSettingsPanel panel;
+    panel.setSize(1461, 972);
+    MidiSettingsModel maqam;
+    maqam.tuning.mode = TuningModeChoice::Maqam;
+    panel.setModel(maqam);
+    solstice::test::PointerHost host(panel, true);
+    solstice::test::focus(panel.maqamTonicSelector());
+    REQUIRE(panel.maqamTonicSelector().hasKeyboardFocus(true));
+
+    panel.setModel({});
+    CHECK_FALSE(panel.maqamTonicSelector().isVisible());
+    CHECK(panel.tuningModeSelector().hasKeyboardFocus(true));
+}
+
+TEST_CASE("Audio and MIDI Settings disables Tuning mode while Studio Player plays")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     AudioMidiSettings panel;
@@ -832,25 +897,34 @@ TEST_CASE("Audio and MIDI Settings disables Quarter tones while Studio Player pl
     AudioMidiModel model;
     model.inputs.push_back({ "seaboard", "Seaboard RISE 2", true, false });
     panel.setModel(model);
-    auto& toggle = panel.quarterTonesToggle();
-    CHECK_FALSE(toggle.isOn());
-    CHECK(toggle.model().enabled);
-    CHECK(toggle.getY() >= panel.channelSelector().getBottom());
-    CHECK(panel.inputCheckbox(0).getY() >= toggle.getBottom());
+    auto& mode = panel.tuningModeSelector();
+    CHECK(mode.model().value == 0.0);
+    CHECK(mode.model().enabled);
+    CHECK(mode.getY() >= panel.channelSelector().getBottom());
+    CHECK(panel.inputCheckbox(0).getY() >= mode.getBottom());
     CHECK(panel.cardBounds().contains(panel.inputCheckbox(0).getBounds()));
-    CHECK(toggle.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    CHECK(mode.keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
     REQUIRE(actions.size() == 1);
-    CHECK((actions[0].kind == AudioMidiAction::Kind::QuarterTones && actions[0].enabled));
+    CHECK((actions[0].kind == AudioMidiAction::Kind::TuningMode && actions[0].index == 1));
 
-    // The stored value still shows, but the switch sends nothing and its help names the reason.
-    model.quarterTones = { true, false, "Quarter tones require the Solstice engine" };
+    // Maqam shows its selectors above the inputs, and the inputs move down inside the card.
+    model.tuning.mode = TuningModeChoice::Maqam;
+    panel.setModel(model);
+    CHECK(panel.maqamProfileSelector().isVisible());
+    CHECK(panel.inputCheckbox(0).getY() >= panel.maqamTonicSelector().getBottom());
+    CHECK(panel.cardBounds().contains(panel.inputCheckbox(0).getBounds()));
+
+    // The stored value still shows, but the selectors send nothing and the help names the reason.
+    model.tuning = { TuningModeChoice::Maqam, 0, 0, false, "Tuning modes require the Solstice engine" };
     panel.setModel(model);
     actions.clear();
-    CHECK(toggle.isOn());
-    CHECK_FALSE(toggle.model().enabled);
-    toggle.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey));
+    CHECK(mode.model().value == 2.0);
+    CHECK_FALSE(mode.model().enabled);
+    CHECK_FALSE(panel.maqamTonicSelector().model().enabled);
+    mode.keyPressed(juce::KeyPress(juce::KeyPress::upKey));
+    panel.maqamTonicSelector().keyPressed(juce::KeyPress(juce::KeyPress::downKey));
     CHECK(actions.empty());
-    REQUIRE(toggle.model().help.has_value());
-    REQUIRE(toggle.model().help->notices.size() == 1);
-    CHECK(toggle.model().help->notices[0].reason == juce::String("Quarter tones require the Solstice engine"));
+    REQUIRE(mode.model().help.has_value());
+    REQUIRE(mode.model().help->notices.size() == 1);
+    CHECK(mode.model().help->notices[0].reason == juce::String("Tuning modes require the Solstice engine"));
 }

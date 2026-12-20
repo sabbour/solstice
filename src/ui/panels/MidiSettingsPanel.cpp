@@ -56,11 +56,7 @@ MidiSettingsPanel::MidiSettingsPanel()
         if (event.gesture == ControlGesture::Commit)
             send({ AudioMidiAction::Kind::MpeChannels, juce::roundToInt(event.value), {}, false });
     });
-    quarterTones_.setEventCallback([this](const ControlEvent& event)
-    {
-        if (event.gesture == ControlGesture::Commit)
-            send({ AudioMidiAction::Kind::QuarterTones, 0, {}, event.value >= 0.5 });
-    });
+    connectTuningSelectors(tuningMode_, maqamProfile_, maqamTonic_, [this](const AudioMidiAction& action) { send(action); });
     reset_.onClick = [this] { send({ AudioMidiAction::Kind::ResetDefaults, 0, {}, false }); };
     done_.onClick = [this] { send({ AudioMidiAction::Kind::Done, 0, {}, false }); };
     for (auto* button : { &reset_, &done_ })
@@ -69,7 +65,9 @@ MidiSettingsPanel::MidiSettingsPanel()
     attachHelp(done_, catalogHelp("midi-settings.done"));
 
     auto order = 1;
-    for (auto* control : controls())
+    // The profile and tonic follow the mode in the Tab order. setModel shows them only in Maqam.
+    for (auto* control : std::initializer_list<juce::Component*> { &mpe_, &zone_, &channels_, &tuningMode_, &maqamProfile_,
+                                                                    &maqamTonic_, &reset_, &done_ })
     {
         control->setExplicitFocusOrder(order++);
         addAndMakeVisible(control);
@@ -86,6 +84,7 @@ std::optional<HelpModel> MidiSettingsPanel::helpModel() const
 
 void MidiSettingsPanel::setModel(const MidiSettingsModel& settings)
 {
+    const auto relayout = (settings.tuning.mode == TuningModeChoice::Maqam) != (model_.tuning.mode == TuningModeChoice::Maqam);
     model_ = settings;
     const auto& model = model_.mpe;
 
@@ -122,7 +121,9 @@ void MidiSettingsPanel::setModel(const MidiSettingsModel& settings)
     channels.enabled = model.enabled;
     channels.help = selectorHelp("midi.mpeMemberChannels", channelCounts(), juce::roundToInt(channels.value), mpeOff);
     channels_.setModel(channels);
-    quarterTones_.setModel(quarterToneControl(model_.quarterTones));
+    showTuningSelectors(tuningMode_, maqamProfile_, maqamTonic_, model_.tuning);
+    if (relayout)
+        resized();
     repaint();
 }
 
@@ -139,13 +140,23 @@ void MidiSettingsPanel::send(AudioMidiAction action)
 
 std::vector<juce::Component*> MidiSettingsPanel::controls()
 {
-    return { &mpe_, &zone_, &channels_, &quarterTones_, &reset_, &done_ };
+    std::vector<juce::Component*> result { &mpe_, &zone_, &channels_, &tuningMode_ };
+    if (model_.tuning.mode == TuningModeChoice::Maqam)
+    {
+        result.push_back(&maqamProfile_);
+        result.push_back(&maqamTonic_);
+    }
+    result.push_back(&reset_);
+    result.push_back(&done_);
+    return result;
 }
 
 int MidiSettingsPanel::cardHeight() const
 {
-    return padding + tokens::type::sectionTitle.lineHeight + tokens::space::md + zone_.preferredHeight()
-         + tokens::space::sm + rowHeight + tokens::space::md * 2 + rowHeight + padding;
+    const auto selectorRow = zone_.preferredHeight();
+    const auto tuningRows = model_.tuning.mode == TuningModeChoice::Maqam ? selectorRow * 2 + tokens::space::sm : selectorRow;
+    return padding + tokens::type::sectionTitle.lineHeight + tokens::space::md + selectorRow
+         + tokens::space::sm + tuningRows + tokens::space::md * 2 + rowHeight + padding;
 }
 
 juce::Rectangle<int> MidiSettingsPanel::cardBounds() const
@@ -161,6 +172,7 @@ void MidiSettingsPanel::paint(juce::Graphics& graphics)
 
     auto area = card.reduced(padding);
     drawText(graphics, titleText, area.removeFromTop(tokens::type::sectionTitle.lineHeight), tokens::type::sectionTitle);
+    drawTuningNotes(graphics, model_.tuning, tuningMode_, maqamTonic_, area.getRight());
 
     graphics.setColour(colour(tokens::colour::hairline));
     graphics.fillRect(juce::Rectangle<float>(static_cast<float>(area.getX()),
@@ -183,8 +195,8 @@ void MidiSettingsPanel::resized()
     layout.removeFromLeft(tokens::space::md);
     channels_.setBounds(layout);
     area.removeFromTop(tokens::space::sm);
-    // Quarter tones applies in Standard and MPE modes, so it has its own line under the MPE layout.
-    quarterTones_.setBounds(area.removeFromTop(rowHeight).withWidth(third));
+    // Tuning applies in Standard and MPE modes, so it has its own line under the MPE layout.
+    layoutTuningSelectors(area, third, tuningMode_, maqamProfile_, maqamTonic_);
 
     auto buttons = cardBounds().reduced(padding).removeFromBottom(rowHeight);
     reset_.setBounds(buttons.removeFromLeft(reset_.preferredWidth(tokens::space::md)));

@@ -95,6 +95,27 @@ juce::String PianoKeyboard::noteName(int note)
     return juce::String(pitchNames[static_cast<std::size_t>(pitch)]) + juce::String(octave);
 }
 
+int PianoKeyboard::keyCentsOf(const std::array<int, 12>& keyCents, int note) noexcept
+{
+    return keyCents[static_cast<std::size_t>(((note % notesPerOctave) + notesPerOctave) % notesPerOctave)];
+}
+
+bool PianoKeyboard::hasKeyCents(const std::array<int, 12>& keyCents) noexcept
+{
+    return std::any_of(keyCents.begin(), keyCents.end(), [](int cents) { return cents != 0; });
+}
+
+juce::String PianoKeyboard::centsLabel(int cents)
+{
+    const auto sign = cents < 0 ? juce::String(juce::CharPointer_UTF8("\xe2\x88\x92")) : juce::String("+");
+    return sign + juce::String(std::abs(cents)) + juce::String(juce::CharPointer_UTF8("\xc2\xa2"));
+}
+
+juce::String PianoKeyboard::centsSpoken(int cents)
+{
+    return juce::String(cents < 0 ? "minus " : "plus ") + juce::String(std::abs(cents)) + " cents";
+}
+
 PianoKeyboard::PianoKeyboard()
 {
     setWantsKeyboardFocus(true);
@@ -140,6 +161,11 @@ int PianoKeyboard::raisedHeight() const noexcept
     return tokens::type::status.lineHeight
          + (model_.compact ? tokens::size::compactQuarterToneRowHeight : tokens::size::quarterToneRowHeight)
          + tokens::space::xs;
+}
+
+int PianoKeyboard::tuningLabelHeight() const noexcept
+{
+    return hasKeyCents(model_.keyCents) ? tokens::type::caption.lineHeight : 0;
 }
 
 void PianoKeyboard::updateRaisedRow()
@@ -265,7 +291,10 @@ bool PianoKeyboard::isNoteDown(int note) const noexcept
 
 juce::String PianoKeyboard::announcement() const
 {
-    auto text = noteName(selected_) + ", note " + juce::String(selected_);
+    auto text = noteName(selected_);
+    if (const auto cents = keyCentsOf(model_.keyCents, selected_); cents != 0)
+        text << ", " << centsSpoken(cents);
+    text << ", note " << juce::String(selected_);
 
     if (!model_.enabled && model_.statusCaption.isNotEmpty())
         text << ", " << model_.statusCaption;
@@ -305,8 +334,8 @@ bool PianoKeyboard::isHighlighted(int note) const
 
 juce::Rectangle<float> PianoKeyboard::keysArea() const
 {
-    // The keytracking bar and a gap of the same height sit above the keys.
-    return { 0.0f, static_cast<float>(raisedHeight() + tokens::space::xs * 2), static_cast<float>(getWidth()),
+    // The keytracking bar, a gap of the same height, and the tuning label line sit above the keys.
+    return { 0.0f, static_cast<float>(raisedHeight() + tokens::space::xs * 2 + tuningLabelHeight()), static_cast<float>(getWidth()),
              static_cast<float>(keyHeight(model_.compact)) };
 }
 
@@ -347,7 +376,8 @@ int PianoKeyboard::noteAt(juce::Point<float> position) const
 
 int PianoKeyboard::preferredHeight() const
 {
-    return raisedHeight() + tokens::space::xs * 2 + keyHeight(model_.compact) + (model_.compact ? 0 : tokens::type::caption.lineHeight);
+    return raisedHeight() + tokens::space::xs * 2 + tuningLabelHeight() + keyHeight(model_.compact)
+         + (model_.compact ? 0 : tokens::type::caption.lineHeight);
 }
 
 int pianoPointerId(const juce::MouseInputSource& source) noexcept
@@ -567,6 +597,8 @@ void PianoKeyboard::paint(juce::Graphics& graphics)
     for (std::size_t index = 0; index < feedback_.size(); ++index)
         drawMarks(graphics, index);
 
+    drawTuningLabels(graphics);
+
     if (!model_.enabled && model_.statusCaption.isNotEmpty())
     {
         const auto badgeWidth = juce::jmin(keys.getWidth() - static_cast<float>(tokens::space::md),
@@ -597,6 +629,29 @@ void PianoKeyboard::paint(juce::Graphics& graphics)
                  juce::Rectangle<float>(x, keys.getBottom(), width, static_cast<float>(tokens::type::caption.lineHeight))
                      .getSmallestIntegerContainer(),
                  tokens::type::caption, labelInk, juce::Justification::centredLeft);
+    }
+}
+
+void PianoKeyboard::drawTuningLabels(juce::Graphics& graphics) const
+{
+    const auto height = tuningLabelHeight();
+    if (height == 0)
+        return;
+    const auto keys = keysArea();
+    const auto ink = colour(model_.enabled ? tokens::colour::secondaryInk : tokens::colour::disabledInk);
+    for (int note = pianoLowestNote; note <= pianoHighestNote; ++note)
+    {
+        const auto cents = keyCentsOf(model_.keyCents, note);
+        if (cents == 0)
+            continue;
+        const auto text = centsLabel(cents);
+        const auto width = std::ceil(textWidth(text, tokens::type::caption));
+        // The label is wider than a key, so it centres over the key and stays inside the keyboard at both ends.
+        const auto x = juce::jlimit(keys.getX(), keys.getRight() - width, keyBounds(note).getCentreX() - width * 0.5f);
+        drawText(graphics, text,
+                 juce::Rectangle<float>(x, keys.getY() - static_cast<float>(height), width, static_cast<float>(height))
+                     .getSmallestIntegerContainer(),
+                 tokens::type::caption, ink, juce::Justification::centred);
     }
 }
 
@@ -700,7 +755,10 @@ juce::String PianoKeyboard::getTooltip()
 {
     if (!model_.enabled && model_.statusCaption.isNotEmpty())
         return model_.statusCaption;
-    return hovered_ >= 0 ? noteName(hovered_) : model_.label;
+    if (hovered_ < 0)
+        return model_.label;
+    const auto cents = keyCentsOf(model_.keyCents, hovered_);
+    return cents != 0 ? noteName(hovered_) + " " + centsLabel(cents) : noteName(hovered_);
 }
 
 std::unique_ptr<juce::AccessibilityHandler> PianoKeyboard::createAccessibilityHandler()

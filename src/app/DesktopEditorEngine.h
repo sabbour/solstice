@@ -54,8 +54,8 @@ public:
     bool pianoReady() const override;
     int pitchBendRange() const override;
     /** True while the Solstice engine plays or loads. */
-    /** Returns the stored Quarter tones switch. The Audio and MIDI Settings card changes it. */
-    bool quarterTones() const override;
+    /** Returns the stored native tuning. The Audio and MIDI Settings card changes it. */
+    solstice::synth::TuningSettings tuning() const override;
     bool nativeAudio() const override;
     /** True while the Solstice engine plays or loads, because it applies each edit to the held notes. */
     bool livePreview() const override;

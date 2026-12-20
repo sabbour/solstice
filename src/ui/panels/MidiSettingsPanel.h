@@ -14,22 +14,25 @@
 namespace solstice::ui
 {
 /**
- * View model of the plug-in MIDI Settings: the MPE layout and the Quarter
- * tones switch. A value type. Any thread can make and copy it. Copy can throw
+ * View model of the plug-in MIDI Settings: the MPE layout and the tuning
+ * selectors. A value type. Any thread can make and copy it. Copy can throw
  * an allocation exception.
  */
 struct MidiSettingsModel
 {
     MpeSettingsModel mpe;
-    QuarterToneModel quarterTones;
+    TuningModel tuning;
 };
 
 /**
  * MIDI Settings of the Solstice VST3 plug-in. It covers the whole canvas with
  * the scrim and shows one card of tokens::canvas::dialogWidth at the centre.
  * The card has the title MIDI SETTINGS, one row with the MPE switch and the
- * Zone and Member channels selectors, the Quarter tones switch, and Reset to
- * Defaults and Done. The DAW
+ * Zone and Member channels selectors, the Tuning mode selector, and Reset to
+ * Defaults and Done. In Maqam, the Maqam profile and Tonic selectors and the
+ * text "50-cent approximation" show under Tuning mode, and the card grows by
+ * their row. If a hidden selector had the focus, the focus moves to Tuning
+ * mode. The DAW
  * owns the audio device and the MIDI routing, so the card has no device
  * selector, test tone, meter, or input row. Zone and Member channels are
  * disabled while MPE is off. AppShell::showModal shows the panel. The panel
@@ -37,8 +40,9 @@ struct MidiSettingsModel
  *
  * Each control sends one AudioMidiAction: MpeEnabled with the new state in
  * enabled, MpeZone with 0 for the lower zone and 1 for the upper zone,
- * MpeChannels with the member channel count minus 1, QuarterTones with the
- * new state in enabled, ResetDefaults, and Done.
+ * MpeChannels with the member channel count minus 1, TuningMode with the
+ * TuningModeChoice index, MaqamProfile with the profile index, MaqamTonic with
+ * the pitch class, ResetDefaults, and Done.
  * Escape and Done send Done. The panel does not store a value and does not
  * remove itself. The owner applies each action, sends a new model, and
  * closes the modal.
@@ -79,8 +83,12 @@ public:
     ComboBox& zoneSelector() noexcept { return zone_; }
     /** Returns the member channel selector: index 0 is one channel. The panel owns it. */
     ComboBox& channelSelector() noexcept { return channels_; }
-    /** Returns the Quarter tones switch. The panel owns it. */
-    Toggle& quarterTonesToggle() noexcept { return quarterTones_; }
+    /** Returns the Tuning mode selector. The panel owns it. */
+    ComboBox& tuningModeSelector() noexcept { return tuningMode_; }
+    /** Returns the Maqam profile selector. It is visible only in Maqam. The panel owns it. */
+    ComboBox& maqamProfileSelector() noexcept { return maqamProfile_; }
+    /** Returns the Tonic selector. It is visible only in Maqam. The panel owns it. */
+    ComboBox& maqamTonicSelector() noexcept { return maqamTonic_; }
     /** Returns Reset to Defaults. The panel owns it. */
     juce::Button& resetButton() noexcept { return reset_; }
     /** Returns Done. The panel owns it. */
@@ -101,7 +109,9 @@ private:
     Toggle mpe_;
     ComboBox zone_;
     ComboBox channels_;
-    Toggle quarterTones_;
+    ComboBox tuningMode_;
+    ComboBox maqamProfile_;
+    ComboBox maqamTonic_;
     ActionButton reset_ { "Reset to Defaults", ActionButton::Variant::Secondary };
     ActionButton done_ { "Done", ActionButton::Variant::Primary };
     std::function<void(const AudioMidiAction&)> callback_;

@@ -346,6 +346,16 @@ const std::vector<WorkspaceState>& seaboardStates()
               fixture.seaboard().setPianoFeedback({ seaboardNote(60, ui::PianoInput::Local, 2, 100, 90, 0.0, 100),
                                                      raised });
           } },
+        { "seaboard-maqam",
+          [](WorkspaceFixture& fixture)
+          {
+              // Maqam with Rast (Upper Rast) on C: each E and B keywave shows its label, and E3 sounds.
+              showSeaboard(fixture);
+              auto model = fixture.seaboard().model();
+              model.keyCents = { 0, 0, 0, 0, -50, 0, 0, 0, 0, 0, 0, -50 };
+              fixture.seaboard().setModel(model);
+              fixture.seaboard().setPianoFeedback({ seaboardNote(64, ui::PianoInput::Local, 2, 100, 90, 0.0, 100) });
+          } },
     };
     return states;
 }

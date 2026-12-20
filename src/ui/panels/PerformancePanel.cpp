@@ -675,8 +675,9 @@ PerformancePanel::~PerformancePanel() = default;
 
 void PerformancePanel::setModel(PerformancePanelModel model)
 {
-    // The +50 cent row makes the piano taller, so the modules above it move up.
-    const auto relayout = model.quarterTones != model_.quarterTones;
+    // The +50 cent row and the tuning label line make the piano taller, so the modules above it move up.
+    const auto relayout = model.quarterTones != model_.quarterTones
+                       || PianoKeyboard::hasKeyCents(model.keyCents) != PianoKeyboard::hasKeyCents(model_.keyCents);
     model_ = std::move(model);
     update();
     if (relayout)
@@ -953,6 +954,7 @@ void PerformancePanel::update()
     piano.enabled = model_.pianoEnabled;
     piano.statusCaption = model_.pianoStatus;
     piano.quarterTones = model_.quarterTones;
+    piano.keyCents = model_.keyCents;
     // The piano marks the notes that the engine generates, so a strum or a step lights its note when it sounds.
     for (int note = 0; note < 128; ++note)
         if (playback_.generated.test(static_cast<std::size_t>(note)))
@@ -1089,9 +1091,9 @@ void PerformancePanel::resized()
     auto moduleHeight = headerHeight() + p.layerTabs.tabs[0].preferredHeight() + tokens::space::lg + tokens::size::xyPad * 3 / 2
                             + tokens::space::xl + tokens::space::md + p.feel.preferredHeight() + tokens::space::lg
                             + p.gate.preferredHeight() + tokens::space::tilePaddingY;
-    if (model_.quarterTones)
+    if (model_.quarterTones || PianoKeyboard::hasKeyCents(model_.keyCents))
     {
-        // The +50 cent row makes the piano taller. The effect pads take their side from the height, so the modules
+        // The +50 cent row or the tuning label line makes the piano taller. The effect pads take their side from the height, so the modules
         // above give back only the height that each pad needs for its full X and Y readout.
         const auto effectsBody = area.getHeight() - moduleHeight - gap - headerHeight() - tokens::space::tilePaddingY;
         const auto needed = 2 * p.pads[0].minimumFillHeight() + gap;

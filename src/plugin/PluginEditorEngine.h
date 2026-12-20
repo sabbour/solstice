@@ -65,8 +65,8 @@ public:
     synth::LiveOutputSnapshot output() const override;
     editor::MpeLayout mpe() const override;
     editor::CommitResult setMpe (const editor::MpeLayout& layout) override;
-    bool quarterTones() const override;
-    editor::CommitResult setQuarterTones (bool enabled) override;
+    synth::TuningSettings tuning() const override;
+    editor::CommitResult setTuning (const synth::TuningSettings& settings) override;
     std::uint64_t generation() const noexcept override;
     std::optional<double> masterLevel() const override;
     bool pianoReady() const override;

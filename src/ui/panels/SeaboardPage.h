@@ -28,6 +28,7 @@ struct SeaboardPageModel
     std::vector<HelpNotice> pianoNotices; // the reasons why the surface plays no note, for its help
     bool reducedMotion { false };         // fixed marks replace the fading Strike bloom and Lift ripple
     bool quarterTones { false };          // shows the +50 cent strip under the body
+    std::array<int, 12> keyCents {};      // the signed tuning label of each pitch class. All zero shows no label.
 };
 
 /**

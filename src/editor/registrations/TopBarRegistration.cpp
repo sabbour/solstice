@@ -4,6 +4,7 @@
 #include "PresetHistory.h"
 #include "SolsticeCommit.h"
 #include "SolsticeVersion.h"
+#include "TuningView.h"
 
 #include "panels/AboutPanel.h"
 #include "panels/AppMenu.h"
@@ -379,14 +380,15 @@ private:
         const auto layout = parts_.engine.mpe();
         ui::MidiSettingsModel model;
         model.mpe = { layout.enabled, layout.upperZone, layout.memberChannels };
-        model.quarterTones.enabled = parts_.engine.quarterTones();
+        model.tuning = tuningModel(parts_.engine.tuning());
         return model;
     }
 
     void midiAction(const ui::AudioMidiAction& action)
     {
         auto layout = parts_.engine.mpe();
-        std::optional<bool> quarterTones;
+        auto tuning = applyTuningAction(parts_.engine.tuning(), action);
+        auto layoutChanged = true;
         switch (action.kind)
         {
             case ui::AudioMidiAction::Kind::MpeEnabled:
@@ -398,12 +400,14 @@ private:
             case ui::AudioMidiAction::Kind::MpeChannels:
                 layout.memberChannels = juce::jlimit(1, 15, action.index + 1);
                 break;
-            case ui::AudioMidiAction::Kind::QuarterTones:
-                quarterTones = action.enabled;
+            case ui::AudioMidiAction::Kind::TuningMode:
+            case ui::AudioMidiAction::Kind::MaqamProfile:
+            case ui::AudioMidiAction::Kind::MaqamTonic:
+                layoutChanged = false;
                 break;
             case ui::AudioMidiAction::Kind::ResetDefaults:
                 layout = MpeLayout {};
-                quarterTones = false;
+                tuning = synth::TuningSettings {};
                 break;
             case ui::AudioMidiAction::Kind::Done:
                 parts_.shell.closeModal();
@@ -412,11 +416,11 @@ private:
                 return;
         }
         // One layout applies to the host MIDI input and the piano strip.
-        if (action.kind != ui::AudioMidiAction::Kind::QuarterTones)
+        if (layoutChanged)
             if (const auto result = parts_.engine.setMpe(layout); !result.ok() && parts_.showMessage)
                 parts_.showMessage(result.error);
-        if (quarterTones.has_value())
-            if (const auto result = parts_.engine.setQuarterTones(*quarterTones); !result.ok() && parts_.showMessage)
+        if (tuning.has_value())
+            if (const auto result = parts_.engine.setTuning(*tuning); !result.ok() && parts_.showMessage)
                 parts_.showMessage(result.error);
         // The control that sent the action is still in its callback, so the panel gets the model after it returns.
         const juce::Component::SafePointer<ui::MidiSettingsPanel> safe { &midi_ };

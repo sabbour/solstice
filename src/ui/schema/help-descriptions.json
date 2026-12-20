@@ -1302,10 +1302,22 @@
       "detail": "Set the same count as your MPE controller. Solstice sends the layout to the plugin."
     },
     {
-      "id": "midi.quarterTones",
-      "title": "Quarter tones",
-      "summary": "Lets MIDI CC 119 raise new notes by 50 cents in the Solstice engine.",
-      "detail": "With the switch on, CC 119 values from 64 to 127 raise the next notes on the same channel by 50 cents. Values from 0 to 63 select the usual pitch. Each note keeps the pitch of its strike. The switch is off by default."
+      "id": "midi.tuningMode",
+      "title": "Tuning mode",
+      "summary": "Selects Standard, Quarter-tone keys, or Maqam pitch in the Solstice engine.",
+      "detail": "Standard plays the usual pitch. Quarter-tone keys adds the +50 cent targets, and CC 119 values from 64 to 127 raise the next notes on the same channel by 50 cents. Maqam changes the pitch of selected existing keys from the profile and tonic. Each note keeps the pitch of its strike. Standard is the default."
+    },
+    {
+      "id": "midi.maqamProfile",
+      "title": "Maqam profile",
+      "summary": "Selects the keys that Maqam plays 50 cents lower.",
+      "detail": "Rast (Upper Rast) lowers degrees 3 and 7. Bayati (Nahawand) lowers degree 2. These are fixed 50-cent approximations. Other keys play at their usual pitch."
+    },
+    {
+      "id": "midi.maqamTonic",
+      "title": "Tonic",
+      "summary": "Selects the key of degree one of the Maqam profile.",
+      "detail": "The pattern moves with the tonic in each octave. It is independent of the Smart Chords Key and Scale."
     },
     {
       "id": "midi.input",
@@ -1316,7 +1328,7 @@
     {
       "id": "audio.reset",
       "title": "Reset to Defaults",
-      "summary": "Opens the default devices with each MIDI input on, the default MPE layout, and Quarter tones off.",
+      "summary": "Opens the default devices with each MIDI input on, the default MPE layout, and Standard tuning.",
       "detail": "The reset clears the stored audio and MIDI choices."
     },
     {
@@ -1328,13 +1340,13 @@
     {
       "id": "dialog.midi-settings",
       "title": "MIDI Settings",
-      "summary": "Sets the MPE layout and Quarter tones of this plug-in.",
+      "summary": "Sets the MPE layout and the tuning of this plug-in.",
       "detail": "Each change applies at once, and the plug-in state keeps it. The DAW owns the audio device and the MIDI routing."
     },
     {
       "id": "midi-settings.reset",
       "title": "Reset to Defaults",
-      "summary": "Sets the default MPE layout: MPE on, the lower zone, and 15 member channels. Quarter tones turn off.",
+      "summary": "Sets the default MPE layout: MPE on, the lower zone, and 15 member channels, and Standard tuning.",
       "detail": "The reset changes only the MIDI settings of this plug-in."
     },
     {

@@ -30,7 +30,8 @@ const juce::String noInputsText { "No MIDI inputs are connected." };
 const juce::String mpeNoteText { "Each input and the piano strip use this MPE layout." };
 
 const juce::String mpeOffReason { "MPE is off, so each input channel plays." };
-const juce::String quarterTonesAction { "Select the Solstice engine in the app menu." };
+const juce::String tuningAction { "Select the Solstice engine in the app menu." };
+const juce::String approximationText { "50-cent approximation" };
 const juce::String mpeOffAction { "Turn on MPE to set the zone and the member channels." };
 
 constexpr int meterSegments { 30 };
@@ -56,20 +57,124 @@ std::optional<HelpModel> selectorHelp(std::string_view id, const juce::StringArr
 }
 } // namespace
 
-ControlModel quarterToneControl(const QuarterToneModel& model)
+juce::StringArray tuningModeNames()
+{
+    return { "Standard", "Quarter-tone keys", "Maqam" };
+}
+
+juce::StringArray maqamProfileNames()
+{
+    return { "Rast (Upper Rast)", "Bayati (Nahawand)" };
+}
+
+juce::StringArray tonicNames()
+{
+    return { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+}
+
+namespace
+{
+ControlModel tuningSelector(const char* id, const char* label, const juce::StringArray& options, int selected,
+                            std::vector<HelpNotice> notices)
 {
     ControlModel control;
-    control.id = "midi.quarterTones";
-    control.label = "Quarter tones";
-    control.value = model.enabled ? 1.0 : 0.0;
+    control.id = id;
+    control.label = label;
+    control.maximum = options.size() - 1;
     control.step = 1.0;
+    control.value = juce::jlimit(0, options.size() - 1, selected);
     control.compact = true;
-    control.enabled = model.available;
+    control.help = selectorHelp(id, options, juce::roundToInt(control.value), std::move(notices));
+    return control;
+}
+} // namespace
+
+ControlModel tuningModeControl(const TuningModel& model)
+{
     std::vector<HelpNotice> notices;
     if (!model.available && model.unavailableText.isNotEmpty())
-        notices.push_back({ HelpNoticeKind::DisabledDependency, model.unavailableText, quarterTonesAction });
-    control.help = catalogHelp("midi.quarterTones", onOff(model.enabled), std::move(notices));
+        notices.push_back({ HelpNoticeKind::DisabledDependency, model.unavailableText, tuningAction });
+    auto control = tuningSelector("midi.tuningMode", "Tuning mode", tuningModeNames(), static_cast<int>(model.mode),
+                                  std::move(notices));
+    control.enabled = model.available;
     return control;
+}
+
+ControlModel maqamProfileControl(const TuningModel& model)
+{
+    auto control = tuningSelector("midi.maqamProfile", "Maqam profile", maqamProfileNames(), model.profile, {});
+    control.enabled = model.available;
+    return control;
+}
+
+ControlModel maqamTonicControl(const TuningModel& model)
+{
+    auto control = tuningSelector("midi.maqamTonic", "Tonic", tonicNames(), model.tonic, {});
+    control.enabled = model.available;
+    return control;
+}
+
+void connectTuningSelectors(ComboBox& mode, ComboBox& profile, ComboBox& tonic,
+                            std::function<void(const AudioMidiAction&)> send)
+{
+    const std::array<std::pair<ComboBox*, AudioMidiAction::Kind>, 3> selectors { {
+        { &mode, AudioMidiAction::Kind::TuningMode },
+        { &profile, AudioMidiAction::Kind::MaqamProfile },
+        { &tonic, AudioMidiAction::Kind::MaqamTonic },
+    } };
+    mode.setOptions(tuningModeNames());
+    profile.setOptions(maqamProfileNames());
+    tonic.setOptions(tonicNames());
+    for (const auto& [selector, kind] : selectors)
+        selector->setEventCallback([send, kind = kind](const ControlEvent& event)
+        {
+            if (event.gesture == ControlGesture::Commit && send)
+                send({ kind, juce::roundToInt(event.value), {}, false });
+        });
+}
+
+void showTuningSelectors(ComboBox& mode, ComboBox& profile, ComboBox& tonic, const TuningModel& model)
+{
+    mode.setModel(tuningModeControl(model));
+    profile.setModel(maqamProfileControl(model));
+    tonic.setModel(maqamTonicControl(model));
+    const auto maqam = model.mode == TuningModeChoice::Maqam;
+    const auto hiddenFocus = !maqam && (profile.hasKeyboardFocus(true) || tonic.hasKeyboardFocus(true));
+    profile.setVisible(maqam);
+    tonic.setVisible(maqam);
+    if (hiddenFocus && mode.isShowing())
+        mode.grabKeyboardFocus();
+}
+
+void layoutTuningSelectors(juce::Rectangle<int>& area, int columnWidth, ComboBox& mode, ComboBox& profile,
+                           ComboBox& tonic)
+{
+    mode.setBounds(area.removeFromTop(mode.preferredHeight()).withWidth(columnWidth));
+    if (!profile.isVisible())
+        return;
+    area.removeFromTop(tokens::space::sm);
+    auto row = area.removeFromTop(profile.preferredHeight());
+    profile.setBounds(row.removeFromLeft(columnWidth));
+    row.removeFromLeft(tokens::space::md);
+    tonic.setBounds(row.removeFromLeft(columnWidth));
+}
+
+void drawTuningNotes(juce::Graphics& graphics, const TuningModel& model, const ComboBox& mode, const ComboBox& tonic,
+                     int right)
+{
+    // Each note sits on the line of the selector box beside it, under the label line.
+    const auto boxTop = [](const ComboBox& box) { return box.getY() + tokens::type::controlLabel.lineHeight + tokens::space::xs; };
+    const auto boxHeight = mode.getBottom() - boxTop(mode);
+    if (!model.available)
+        drawText(graphics, model.unavailableText,
+                 juce::Rectangle<int>(mode.getRight() + tokens::space::md, boxTop(mode),
+                                      right - mode.getRight() - tokens::space::md, boxHeight),
+                 tokens::type::caption, colour(tokens::colour::warning));
+    if (model.mode == TuningModeChoice::Maqam && tonic.isVisible())
+        drawText(graphics, approximationText,
+                 juce::Rectangle<int>(tonic.getRight() + tokens::space::md, boxTop(tonic),
+                                      right - tonic.getRight() - tokens::space::md, boxHeight),
+                 tokens::type::caption);
 }
 
 // The meter draws the level of the test tone and the plugin output in lit segments.
@@ -156,11 +261,7 @@ AudioMidiSettings::AudioMidiSettings() : meter_(std::make_unique<Meter>())
         if (event.gesture == ControlGesture::Commit)
             send({ AudioMidiAction::Kind::MpeChannels, juce::roundToInt(event.value), {}, false });
     });
-    quarterTones_.setEventCallback([this](const ControlEvent& event)
-    {
-        if (event.gesture == ControlGesture::Commit)
-            send({ AudioMidiAction::Kind::QuarterTones, 0, {}, event.value >= 0.5 });
-    });
+    connectTuningSelectors(tuningMode_, maqamProfile_, maqamTonic_, [this](const AudioMidiAction& action) { send(action); });
     reset_.onClick = [this] { send({ AudioMidiAction::Kind::ResetDefaults, 0, {}, false }); };
     done_.onClick = [this] { send({ AudioMidiAction::Kind::Done, 0, {}, false }); };
     for (auto* button : { &testTone_, &reset_, &done_ })
@@ -175,7 +276,9 @@ AudioMidiSettings::AudioMidiSettings() : meter_(std::make_unique<Meter>())
     addAndMakeVisible(mpe_);
     addAndMakeVisible(zone_);
     addAndMakeVisible(channels_);
-    addAndMakeVisible(quarterTones_);
+    addAndMakeVisible(tuningMode_);
+    addChildComponent(maqamProfile_);
+    addChildComponent(maqamTonic_);
     addAndMakeVisible(reset_);
     addAndMakeVisible(done_);
     setModel({});
@@ -190,7 +293,8 @@ std::optional<HelpModel> AudioMidiSettings::helpModel() const
 
 void AudioMidiSettings::setModel(AudioMidiModel model)
 {
-    const auto relayout = model.inputs.size() != model_.inputs.size();
+    const auto relayout = model.inputs.size() != model_.inputs.size()
+                       || (model.tuning.mode == TuningModeChoice::Maqam) != (model_.tuning.mode == TuningModeChoice::Maqam);
     model_ = std::move(model);
 
     const std::array<const AudioChoice*, 4> choices { &model_.driver, &model_.device, &model_.sampleRate, &model_.bufferSize };
@@ -252,7 +356,7 @@ void AudioMidiSettings::setModel(AudioMidiModel model)
         counts.add(juce::String(count));
     channels.help = selectorHelp("midi.mpeMemberChannels", counts, juce::roundToInt(channels.value), mpeOff);
     channels_.setModel(channels);
-    quarterTones_.setModel(quarterToneControl(model_.quarterTones));
+    showTuningSelectors(tuningMode_, maqamProfile_, maqamTonic_, model_.tuning);
 
     updateInputs();
     meter_->setLevel(model_.level);
@@ -332,7 +436,12 @@ void AudioMidiSettings::send(AudioMidiAction action)
 std::vector<juce::Component*> AudioMidiSettings::controls()
 {
     std::vector<juce::Component*> result { &selectors_[0], &selectors_[1], &selectors_[2], &selectors_[3], &testTone_,
-                                           meter_.get(), &mpe_, &zone_, &channels_, &quarterTones_ };
+                                           meter_.get(), &mpe_, &zone_, &channels_, &tuningMode_ };
+    if (model_.tuning.mode == TuningModeChoice::Maqam)
+    {
+        result.push_back(&maqamProfile_);
+        result.push_back(&maqamTonic_);
+    }
     for (auto& row : inputs_)
         result.push_back(&row->checkbox);
     result.push_back(&reset_);
@@ -362,9 +471,10 @@ int AudioMidiSettings::cardHeight() const
     const auto line = tokens::type::detail.lineHeight;
     const auto selectorRow = selectors_[0].preferredHeight();
     const auto inputRows = juce::jmax<int>(1, static_cast<int>(inputs_.size())) * rowHeight;
+    const auto tuningRows = model_.tuning.mode == TuningModeChoice::Maqam ? selectorRow * 2 + tokens::space::sm : selectorRow;
     return padding + title + tokens::space::xs + line + tokens::space::md + title + tokens::space::xs + selectorRow * 2
          + tokens::space::sm + rowHeight + tokens::space::md + title + tokens::space::xs + selectorRow + tokens::space::sm
-         + rowHeight + tokens::space::sm + inputRows + tokens::space::xs + line
+         + tuningRows + tokens::space::sm + inputRows + tokens::space::xs + line
          + tokens::space::md * 2 + rowHeight + padding;
 }
 
@@ -394,11 +504,9 @@ void AudioMidiSettings::paint(juce::Graphics& graphics)
     // The MIDI title and the MPE note sit around the input rows.
     const auto midiTop = selectors_[0].getY() + selectors_[0].getHeight() * 2 + tokens::space::sm + rowHeight + tokens::space::md;
     drawText(graphics, midiTitle, area.withY(midiTop).withHeight(title), tokens::type::sectionTitle);
-    const auto rowsTop = quarterTones_.getBottom() + tokens::space::sm;
-    if (!model_.quarterTones.available)
-        drawText(graphics, model_.quarterTones.unavailableText,
-                 area.withX(zone_.getX()).withRight(area.getRight()).withY(quarterTones_.getY()).withHeight(rowHeight),
-                 tokens::type::caption, colour(tokens::colour::warning));
+    const auto& lastTuning = maqamTonic_.isVisible() ? maqamTonic_ : tuningMode_;
+    const auto rowsTop = lastTuning.getBottom() + tokens::space::sm;
+    drawTuningNotes(graphics, model_.tuning, tuningMode_, maqamTonic_, area.getRight());
     if (inputs_.empty())
         drawText(graphics, noInputsText, area.withY(rowsTop).withHeight(rowHeight), tokens::type::detail);
 
@@ -455,8 +563,8 @@ void AudioMidiSettings::resized()
     channels_.setBounds(layout);
     area.removeFromTop(tokens::space::sm);
 
-    // Quarter tones applies in Standard and MPE modes, so it has its own line under the MPE layout.
-    quarterTones_.setBounds(area.removeFromTop(rowHeight).withWidth(third));
+    // Tuning applies in Standard and MPE modes, so it has its own line under the MPE layout.
+    layoutTuningSelectors(area, third, tuningMode_, maqamProfile_, maqamTonic_);
     area.removeFromTop(tokens::space::sm);
 
     auto rows = area.removeFromTop(juce::jmax<int>(1, static_cast<int>(inputs_.size())) * rowHeight);

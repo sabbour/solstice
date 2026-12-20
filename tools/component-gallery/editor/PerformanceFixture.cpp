@@ -24,6 +24,8 @@ ui::PerformancePanelModel fixtureModel(PerformanceView view)
         model.macroDescriptions = { { "Macro 1", "Swell" }, { "Macro 4", "Tilt" } };
 
     model.quarterTones = view == PerformanceView::QuarterTones;
+    if (view == PerformanceView::Maqam)
+        model.keyCents = { 0, 0, 0, 0, -50, 0, 0, 0, 0, 0, 0, -50 };
     auto& settings = model.settings;
     const auto collapsed = view == PerformanceView::Collapsed;
     settings.chords = !collapsed;
@@ -114,7 +116,8 @@ const std::vector<PerformanceViewEntry>& performanceViews()
                                                            { "perform-single", PerformanceView::Single },
                                                            { "perform-collapsed", PerformanceView::Collapsed },
                                                            { "perform-compact", PerformanceView::Compact },
-                                                           { "perform-quarter-tones", PerformanceView::QuarterTones } };
+                                                           { "perform-quarter-tones", PerformanceView::QuarterTones },
+                                                           { "perform-maqam", PerformanceView::Maqam } };
     return views;
 }
 

@@ -10,9 +10,9 @@ A piano divides each octave into 12 equal steps of 100 cents. Quarter-tone mode 
 
 ### Enable quarter-tone mode
 
-Turn on **Quarter tones** under **Audio and MIDI Settings** in the desktop application or **MIDI Settings** in Solstice VST3. The switch starts off. **Reset to Defaults** turns it off in either native player.
+Select **Quarter-tone keys** in **Tuning mode** under **Audio and MIDI Settings** in the desktop application or **MIDI Settings** in Solstice VST3. The mode starts in **Standard**. **Reset to Defaults** selects **Standard** in either native player.
 
-Quarter-tone mode works in both native players. If you select the [hosted ROLI Studio Player](VST3_HOST.md#change-the-engine), the setting becomes unavailable and shows **Quarter tones require the Solstice engine**. Studio Player receives the usual MIDI and keeps its normal pitch and bend behavior. If you switch back, the Solstice engine uses your saved setting.
+Quarter-tone mode works in both native players. If you select the [hosted ROLI Studio Player](VST3_HOST.md#change-the-engine), the setting becomes unavailable and shows **Tuning modes require the Solstice engine**. Studio Player receives the usual MIDI and keeps its normal pitch and bend behavior. If you switch back, the Solstice engine uses your saved setting.
 
 ### Play the notes between the keys
 
@@ -30,17 +30,17 @@ In MPE, send CC 119 on the member channel of the note, not on the master channel
 
 ### Play quarter tones on screen
 
-When **Quarter tones** is on and the Solstice engine plays, the piano of the PERFORM view shows a `+50¢` row above its keys. Each cell of the row starts at the centre of one key and ends at the centre of the next key, so it sits between the two pitches and plays the lower key 50 cents higher. The keys keep their sizes and pitches, and the modules above the piano move up by the height of the row. The Keytracking piano and the audition piano of the preset browser keep their measured layout and show no row.
+When **Quarter-tone keys** is selected and the Solstice engine plays, the piano of the PERFORM view shows a `+50¢` row above its keys. Each cell of the row starts at the centre of one key and ends at the centre of the next key, so it sits between the two pitches and plays the lower key 50 cents higher. The keys keep their sizes and pitches, and the modules above the piano move up by the height of the row. The Keytracking piano and the audition piano of the preset browser keep their measured layout and show no row.
 
 On the SEABOARD page, a `+50¢` strip under the body shows the raised pitches without taking space from the keywaves or glide ribbons. Its 25 cells start at the keywave centres. The strip moves with the octave buttons, and an octave change ends each held note on the strip, as it does on the surface.
 
 Play an ordinary note and its raised neighbor together without a modifier. Each touch owns its own strike and release, also when both touches use the same base key. A touch on the row or the strip keeps the keyboard focus where it is, so a held key continues. Keyboard users press Tab to move from the keys to the row, or from Octave up to the strip. Left, Right, Up, Down, Space and Escape then work as on the main surface.
 
-The editor sends the offset with the note itself. It does not send CC 119 and does not change the CC 119 selection of a channel. A raised editor note keeps its offset when the desktop engine replays held notes. When **Quarter tones** is off, or when hosted Studio Player plays, the extra row and strip are hidden. Hiding them ends each note that they hold.
+The editor sends the offset with the note itself. It sends no CC 119, and the CC 119 selection of each channel stays the same. A raised editor note keeps its offset when the desktop engine replays held notes. When another tuning mode is selected, or when hosted Studio Player plays, the extra row and strip are hidden. Hiding them ends each note that they hold.
 
 ### Change settings while notes play
 
-When you change **Quarter tones**, each sounding note and each note already held by the performance layers keeps its offset. The new setting applies to new strikes from the next audio block. A fresh strike after either switch change starts at 0 cents until it receives a new CC 119 value.
+When you change **Tuning mode**, each sounding note and each note already held by the performance layers keeps its offset. The new setting applies to new strikes from the next audio block. A fresh strike after a mode change starts at 0 cents until it receives a new CC 119 value.
 
 All Notes Off and All Sound Off clear the offset selection on each affected channel as they release or stop notes. A MIDI reset, MPE layout change, preset replacement, engine change, or project restore also clears the selection. The notes stop or release by the existing rules for that action.
 

@@ -1637,6 +1637,84 @@ TEST_CASE("The SEABOARD preset selector shows the open preset and ends the local
     CHECK(loads == std::vector<std::string> { "c", "a" });
 }
 
+TEST_CASE("Maqam labels show on the existing piano keys and Seaboard keywaves without new targets")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const std::array<int, 12> cRast { 0, 0, 0, 0, -50, 0, 0, 0, 0, 0, 0, -50 };
+    CHECK(PianoKeyboard::centsLabel(-50) == juce::String(juce::CharPointer_UTF8("\xe2\x88\x92" "50\xc2\xa2")));
+    CHECK(PianoKeyboard::centsSpoken(-50) == "minus 50 cents");
+    CHECK(PianoKeyboard::keyCentsOf(cRast, 64) == -50);
+    CHECK(PianoKeyboard::keyCentsOf(cRast, 59) == -50);
+    CHECK(PianoKeyboard::keyCentsOf(cRast, 61) == 0);
+
+    PianoKeyboard piano;
+    std::vector<PianoGestureAction> actions;
+    piano.setGestureCallback([&actions](const PianoGestureAction& action) { actions.push_back(action); });
+    PianoKeyboardModel model;
+    model.id = "piano";
+    model.label = "Piano";
+    piano.setModel(model);
+    piano.setSize(1420, piano.preferredHeight());
+    piano.setVisible(true);
+    const auto offHeight = piano.preferredHeight();
+    const auto offKey = piano.keyBounds(64);
+    const auto offPixels = piano.createComponentSnapshot(piano.getLocalBounds());
+
+    // The label line sits above the keys. The keys keep their size, and the line is not a target.
+    model.keyCents = cRast;
+    piano.setModel(model);
+    piano.setSize(1420, piano.preferredHeight());
+    const auto line = tokens::type::caption.lineHeight;
+    CHECK(piano.preferredHeight() == offHeight + line);
+    CHECK(piano.keyBounds(64) == offKey.translated(0.0f, static_cast<float>(line)));
+    CHECK_FALSE(piano.raisedRow().isVisible());
+    CHECK(piano.getNumChildComponents() == 1);
+    const juce::Point<float> label { piano.keyBounds(64).getCentreX(), piano.keyBounds(64).getY() - line * 0.5f };
+    CHECK(piano.noteAt(label) == -1);
+    piano.mouseDown(mouseEvent(piano, label, label));
+    CHECK(actions.empty());
+
+    // The key says its offset. A key outside the profile keeps its usual name.
+    piano.setSelectedNote(64);
+    CHECK(piano.announcement() == "E3, minus 50 cents, note 64");
+    piano.setSelectedNote(61);
+    CHECK(piano.announcement() == "C#3, note 61");
+    piano.setSelectedNote(59);
+    CHECK(piano.announcement() == "B2, minus 50 cents, note 59");
+
+    // All zero gives the same size and pixels as before.
+    model.keyCents = {};
+    piano.setModel(model);
+    piano.setSize(1420, piano.preferredHeight());
+    piano.setSelectedNote(60);
+    CHECK(piano.preferredHeight() == offHeight);
+    CHECK(piano.keyBounds(64) == offKey);
+    const auto again = piano.createComponentSnapshot(piano.getLocalBounds());
+    juce::Image::BitmapData before(offPixels, juce::Image::BitmapData::readOnly);
+    juce::Image::BitmapData after(again, juce::Image::BitmapData::readOnly);
+    auto same = offPixels.getBounds() == again.getBounds();
+    for (int y = 0; same && y < offPixels.getHeight(); ++y)
+        for (int x = 0; same && x < offPixels.getWidth(); ++x)
+            same = before.getPixelColour(x, y) == after.getPixelColour(x, y);
+    CHECK(same);
+
+    // The Seaboard keywaves keep their cells and say the offset of the selected keywave.
+    SeaboardSurface surface;
+    surface.setSize(1200, 588);
+    MpePianoModel seaboard;
+    seaboard.keyboard.label = "Seaboard Block";
+    surface.setModel(seaboard);
+    const auto cell = surface.cellBounds(64);
+    seaboard.keyboard.keyCents = cRast;
+    surface.setModel(seaboard);
+    CHECK(surface.cellBounds(64) == cell);
+    CHECK(surface.getNumChildComponents() == 0);
+    surface.setSelectedNote(64);
+    CHECK(surface.announcement().contains("E3, minus 50 cents, note 64"));
+    surface.setSelectedNote(65);
+    CHECK(surface.announcement().contains("F3, note 65"));
+}
+
 TEST_CASE("The piano +50 cent row keeps the keys and plays a raised note beside its ordinary key")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

@@ -54,7 +54,11 @@ namespace solstice::ui
  * surface shows the keyboard cue: after Tab moves the focus to it, or after
  * a surface key. A touch or a click hides the cue. The surface draws its own
  * cue, so the shell draws no focus ring around it. A surface that refuses
- * input shows the status at its centre. A feedback note with quarterTone true
+ * input shows the status at its centre. Each keywave with a non-zero keyCents
+ * offset in the keyboard model shows its signed label, such as "−50¢", at the
+ * top of the keywave field under all marks. The label is part of the keywave:
+ * it is not a hit region or a focus stop. The announcement of the selected
+ * keywave says the offset, such as "E3, minus 50 cents". A feedback note with quarterTone true
  * belongs to the +50 cent strip of the SEABOARD page, so the surface does not
  * show it.
  *

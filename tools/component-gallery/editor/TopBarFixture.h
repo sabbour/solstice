@@ -24,12 +24,14 @@ enum class TopBarView
     TouchAppMenu, // the app menu with Touch Settings on a computer with a touch screen
     UpdateAppMenu, // the desktop app menu of a release build with an update offer
     AudioMidi, // Audio and MIDI Settings over SYNTH, as in mock 22
+    AudioMidiMaqam, // Audio and MIDI Settings with Maqam, Rast (Upper Rast), and C
     NewPreset, // the New preset chooser over an edited preset, as in mock 23
     PluginShell,        // the plug-in profile with Engine Ready, as in mock 60
     PluginShellLoading, // the plug-in profile with Engine Loading, as in mock 60
     PluginShellError,   // the plug-in profile with Engine Error and Retry, as in mock 60
     PluginAppMenu,      // the plug-in app menu with MIDI Settings…
-    MidiSettings        // MIDI Settings over the plug-in shell, as in mock 61
+    MidiSettings,       // MIDI Settings over the plug-in shell, as in mock 61
+    MidiSettingsMaqam   // MIDI Settings with Maqam, Rast (Upper Rast), and C
 };
 
 /** One snapshot stem and its view. */

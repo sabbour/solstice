@@ -175,10 +175,13 @@ public:
     virtual MpeLayout mpe() const = 0;
     /** Stores one MPE layout and returns an engine failure. */
     virtual CommitResult setMpe(const MpeLayout& layout) = 0;
-    /** Returns the Quarter tones switch. An engine without the switch returns false. It cannot fail. */
-    virtual bool quarterTones() const { return false; }
-    /** Stores the Quarter tones switch and returns an engine failure. An engine without the switch ignores it. */
-    virtual CommitResult setQuarterTones(bool) { return {}; }
+    /** Returns the stored native tuning with its resolved cents. An engine without tuning returns Standard. It cannot fail. */
+    virtual synth::TuningSettings tuning() const { return {}; }
+    /**
+     * Stores the native tuning for new strikes and returns an engine failure.
+     * Invalid values fail and keep the stored tuning. An engine without tuning ignores it.
+     */
+    virtual CommitResult setTuning(const synth::TuningSettings&) { return {}; }
     /** Returns the current engine generation. It cannot fail. */
     virtual std::uint64_t generation() const noexcept = 0;
     /** Returns the master level from 0 to 1, or no value while the engine has no master control. */

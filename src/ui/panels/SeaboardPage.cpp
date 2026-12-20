@@ -304,10 +304,12 @@ void SeaboardPage::update()
     surface.keyboard.enabled = model_.pianoEnabled;
     surface.keyboard.statusCaption = model_.pianoEnabled ? juce::String() : model_.pianoStatus;
     surface.reducedMotion = model_.reducedMotion;
+    surface.keyboard.keyCents = model_.keyCents;
     stage_->setDimmed(!model_.pianoEnabled);
     const auto& shown = surface_.model();
     if (shown.keyboard.id != surface.keyboard.id || shown.keyboard.enabled != surface.keyboard.enabled
-        || shown.keyboard.statusCaption != surface.keyboard.statusCaption || shown.reducedMotion != surface.reducedMotion)
+        || shown.keyboard.statusCaption != surface.keyboard.statusCaption || shown.reducedMotion != surface.reducedMotion
+        || shown.keyboard.keyCents != surface.keyboard.keyCents)
         surface_.setModel(surface);
 
     auto help = catalogHelp("seaboard.surface", std::nullopt, model_.pianoEnabled ? std::vector<HelpNotice>() : model_.pianoNotices);

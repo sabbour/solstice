@@ -9,6 +9,8 @@
 #include "SolsticeAudioProcessor.h"
 #include "SolsticeAudioProcessorEditor.h"
 #include "Win.h"
+#include "panels/AppMenu.h"
+#include "panels/MidiSettingsPanel.h"
 #include "theme/Tokens.h"
 
 #include <juce_data_structures/juce_data_structures.h>
@@ -1074,7 +1076,7 @@ TEST_CASE ("The VST3 piano and Seaboard play a +50 cent note beside its ordinary
     CHECK_FALSE (strip.isVisible());
     CHECK_FALSE (piano.raisedRow().isVisible());
 
-    REQUIRE (engine.setQuarterTones (true).ok());
+    REQUIRE (engine.setTuning (solstice::synth::makeTuningSettings (solstice::synth::TuningMode::QuarterToneKeys)).ok());
     controller.refresh();
     CHECK (strip.isVisible());
     CHECK (piano.raisedRow().isVisible());
@@ -1153,7 +1155,7 @@ TEST_CASE ("The VST3 piano and Seaboard play a +50 cent note beside its ordinary
     feedback = engine.feedback();
     REQUIRE (feedback.noteCount == 1);
     CHECK (feedback.notes[0].quarterTone);
-    REQUIRE (engine.setQuarterTones (false).ok());
+    REQUIRE (engine.setTuning (solstice::synth::makeTuningSettings (solstice::synth::TuningMode::Standard)).ok());
     controller.refresh();
     CHECK_FALSE (strip.isVisible());
     CHECK (strip.gestureCount() == 0);
@@ -1163,6 +1165,156 @@ TEST_CASE ("The VST3 piano and Seaboard play a +50 cent note beside its ordinary
         CHECK_FALSE (feedback.notes[index].active);
     CHECK (piano.preferredHeight() == baseHeight);
     CHECK (piano.keyBounds (69) == baseKey);
+    window.reset();
+    processor.releaseResources();
+}
+
+TEST_CASE ("VST3 MIDI Settings selects Maqam, labels the existing keys, and keeps held notes and preset bytes")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    Processor processor;
+    processor.prepareToPlay (48000.0, 256);
+    const auto parsed = solstice::preset::parse (processor.requestedPresetBytes());
+    REQUIRE (parsed.valid());
+    const auto plan = solstice::preset::planParamValue (*parsed.document, "Source 1 Type", "0");
+    REQUIRE (plan.valid());
+    const auto sine = solstice::preset::apply (*parsed.document, plan.plan);
+    REQUIRE (sine.valid());
+    REQUIRE (processor.loadPresetBytes (std::string (*sine.document->bytes())));
+    juce::AudioBuffer<float> output (2, 256);
+    juce::MidiBuffer midi;
+    for (int attempt = 0; attempt < 5000 && ! processor.candidateReadyForTesting(); ++attempt)
+        juce::Thread::sleep (2);
+    REQUIRE (processor.candidateReadyForTesting());
+    processor.processBlock (output, midi);
+    const auto requested = processor.requestedPresetBytes();
+
+    auto window = openWindow (processor);
+    auto& controller = processor.editorController();
+    auto* parts = controller.parts();
+    REQUIRE (parts != nullptr);
+    REQUIRE (parts->seaboard != nullptr);
+    REQUIRE (parts->perform != nullptr);
+    auto& engine = parts->engine;
+    controller.showPage (solstice::ui::EditorTab::Seaboard);
+    auto& piano = parts->perform->piano();
+    auto& surface = parts->seaboard->surface();
+    const auto baseHeight = piano.preferredHeight();
+    const auto baseKey = piano.keyBounds (64);
+
+    auto& shell = window->view().shell();
+    const auto presetName = shell.presetNameText();
+    shell.menuButton().press();
+    auto* menu = dynamic_cast<solstice::ui::AppMenu*> (shell.modal());
+    REQUIRE (menu != nullptr);
+    menu->row (solstice::ui::AppMenuCommand::AudioMidiSettings).onClick();
+    auto* settings = dynamic_cast<solstice::ui::MidiSettingsPanel*> (shell.modal());
+    REQUIRE (settings != nullptr);
+    CHECK (settings->model().tuning.mode == solstice::ui::TuningModeChoice::Standard);
+    // The panel gets each new model after the control callback returns. The test shows it at once.
+    const auto showTuning = [settings] (solstice::ui::TuningModeChoice mode, int tonic)
+    {
+        solstice::ui::MidiSettingsModel model = settings->model();
+        model.tuning = { mode, 0, tonic };
+        settings->setModel (model);
+    };
+    REQUIRE (settings->tuningModeSelector().keyPressed (juce::KeyPress (juce::KeyPress::downKey)));
+    showTuning (solstice::ui::TuningModeChoice::QuarterToneKeys, 0);
+    REQUIRE (settings->tuningModeSelector().keyPressed (juce::KeyPress (juce::KeyPress::downKey)));
+    auto tuning = processor.tuning();
+    CHECK (tuning.mode == solstice::synth::TuningMode::Maqam);
+    CHECK (tuning.profile == solstice::synth::MaqamProfile::RastUpperRast);
+    CHECK (tuning.tonic == 0);
+
+    // C Rast labels E and B on the same keys. Maqam shows no +50 cent row or strip.
+    controller.refresh();
+    CHECK (piano.model().keyCents[4] == -50);
+    CHECK (piano.model().keyCents[11] == -50);
+    CHECK (piano.model().keyCents[1] == 0);
+    CHECK (surface.model().keyboard.keyCents == piano.model().keyCents);
+    CHECK_FALSE (piano.raisedRow().isVisible());
+    CHECK_FALSE (parts->seaboard->quarterToneStrip().isVisible());
+    CHECK (piano.preferredHeight() > baseHeight);
+    CHECK (piano.keyBounds (64).getWidth() == baseKey.getWidth());
+    CHECK (piano.keyBounds (64).getHeight() == baseKey.getHeight());
+    piano.setSelectedNote (64);
+    CHECK (piano.announcement().startsWith ("E3, minus 50 cents"));
+    piano.setSelectedNote (61);
+    CHECK (piano.announcement().startsWith ("C#3, note 61"));
+    surface.setSelectedNote (64);
+    CHECK (surface.announcement().contains ("E3, minus 50 cents, note 64"));
+
+    // Returns the power of each frequency over the next 8192 samples of the left channel.
+    const auto listen = [&] (std::initializer_list<double> frequencies)
+    {
+        std::vector<float> samples;
+        while (samples.size() < 8192)
+        {
+            output.clear();
+            processor.processBlock (output, midi);
+            samples.insert (samples.end(), output.getReadPointer (0), output.getReadPointer (0) + output.getNumSamples());
+        }
+        std::vector<double> powers;
+        for (const auto frequency : frequencies)
+        {
+            const auto coefficient = 2.0 * std::cos (2.0 * juce::MathConstants<double>::pi * frequency / 48000.0);
+            double previous = 0.0;
+            double older = 0.0;
+            for (std::size_t index = 0; index < samples.size(); ++index)
+            {
+                const auto window = 0.5 - 0.5 * std::cos (2.0 * juce::MathConstants<double>::pi * index / 8191.0);
+                const auto next = window * samples[index] + coefficient * previous - older;
+                older = previous;
+                previous = next;
+            }
+            powers.push_back (previous * previous + older * older - coefficient * previous * older);
+        }
+        return powers;
+    };
+    const auto touch = [] (int pointer, solstice::ui::PianoGesturePhase phase)
+    {
+        solstice::ui::PianoGestureAction action;
+        action.phase = phase;
+        action.pointer = pointer;
+        action.note = 64;
+        action.strike = 100;
+        return action;
+    };
+    using Phase = solstice::ui::PianoGesturePhase;
+    constexpr auto lowered = 320.244;
+    constexpr auto natural = 329.628;
+
+    REQUIRE (engine.pianoGesture (touch (1, Phase::Start)).ok());
+    auto power = listen ({lowered, natural});
+    CHECK (power[0] > power[1] * 20.0);
+
+    // D Rast leaves E at its usual pitch. The held E keeps its strike pitch, and a new E strike uses D Rast.
+    showTuning (solstice::ui::TuningModeChoice::Maqam, 1);
+    REQUIRE (settings->maqamTonicSelector().keyPressed (juce::KeyPress (juce::KeyPress::downKey)));
+    CHECK (processor.tuning().tonic == 2);
+    controller.refresh();
+    CHECK (piano.model().keyCents[4] == 0);
+    CHECK (piano.model().keyCents[6] == -50);
+    power = listen ({lowered, natural});
+    CHECK (power[0] > power[1] * 20.0);
+    REQUIRE (engine.pianoGesture (touch (2, Phase::Start)).ok());
+    power = listen ({lowered, natural});
+    CHECK (power[0] > power[1] * 0.05);
+    CHECK (power[1] > power[0] * 0.05);
+    REQUIRE (engine.pianoGesture (touch (1, Phase::End)).ok());
+    REQUIRE (engine.pianoGesture (touch (2, Phase::End)).ok());
+
+    // Reset to Defaults restores Standard and the keys. The preset bytes never change.
+    settings->resetButton().onClick();
+    tuning = processor.tuning();
+    CHECK (tuning.mode == solstice::synth::TuningMode::Standard);
+    CHECK (tuning.profile == solstice::synth::MaqamProfile::RastUpperRast);
+    CHECK (tuning.tonic == 0);
+    controller.refresh();
+    CHECK_FALSE (solstice::ui::PianoKeyboard::hasKeyCents (piano.model().keyCents));
+    CHECK (piano.preferredHeight() == baseHeight);
+    CHECK (processor.requestedPresetBytes() == requested);
+    CHECK (shell.presetNameText() == presetName);
     window.reset();
     processor.releaseResources();
 }
