@@ -1033,7 +1033,7 @@ TEST_CASE("Smart Chords play the 98 measured reference shapes in C Major and A M
     CHECK(passed[0].event.note == 60);
 }
 
-TEST_CASE("Smart Chords add bass under four-tone shapes and Auto Invert them")
+TEST_CASE("Smart Chords keep measured four-tone voicings with bass when Auto Invert is on")
 {
     Harness h;
     h.config = chords();
@@ -1046,9 +1046,26 @@ TEST_CASE("Smart Chords add bass under four-tone shapes and Auto Invert them")
     std::vector<int> actual;
     for (const auto& entry : h.notes())
         actual.push_back (entry.event.note);
-    // G7 sounds with its bass. C7 moves to its nearest inversion and shares G and B with G7.
-    CHECK(actual == std::vector<int> {55, 67, 71, 74, 77, 48, 72, 76});
+    // G7 and C7 both sound in root position over their bass. C7 shares G and B with G7.
+    CHECK(actual == std::vector<int> {55, 67, 71, 74, 77, 48, 60, 64});
     CHECK_FALSE(h.transformer.limitReached());
+}
+
+TEST_CASE("Auto Invert keeps the earlier Triad choice after a 5th with bass")
+{
+    Harness h;
+    h.config = chords();
+    h.config.chords.shapes[4] = ChordShape::Fifth;
+    h.config.chords.bass = true;
+    h.config.chords.invert = true;
+    h.begin();
+    h.input (note (0, 67));
+    h.input (note (0, 60));
+    std::vector<int> actual;
+    for (const auto& entry : h.notes())
+        actual.push_back (entry.event.note);
+    // The 5th has three pitches, so the comparison includes its bass and selects the first inversion.
+    CHECK(actual == std::vector<int> {55, 67, 74, 48, 64, 72});
 }
 
 TEST_CASE("Auto Invert selects the nearest upward voicing")

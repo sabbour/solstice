@@ -72,7 +72,6 @@ private:
         std::uint64_t serial = 0, frame = 0;
         std::array<int, 5> pitches {};
         std::size_t count = 0;
-        bool bass = false;
         Gesture gesture;
 
         [[nodiscard]] int outputTuningCents (const int pitch) const noexcept
