@@ -422,6 +422,17 @@ std::vector<DifferentialCase> makeManifest()
         active.performance = macro1;
         active.controlCaseId = "modulation-398-lfo-fade-control";
         cases.push_back (std::move (active));
+
+        auto weightControl = base (
+            "modulation-398-lfo-fade-weight-control", CaseFamily::Modulation,
+            {"LFO 1 Fade", "Source 1 Level"});
+        weightControl.source = CaseSource::Sine;
+        weightControl.parameters = settings;
+        weightControl.routes = output;
+        weightControl.routes.push_back ({"Macro:0", "LFO 1:2", "1"});
+        weightControl.performance = PerformanceFixture {0.08F, 0, 0, 0, 0};
+        weightControl.controlCaseId = "modulation-398-lfo-fade-control";
+        cases.push_back (std::move (weightControl));
     }
 
     {

@@ -71,12 +71,12 @@ TEST_CASE("differential manifest covers every implemented sound family")
 {
     using namespace differential;
     const auto& manifest = differentialManifest();
-    CHECK(manifest.size() == 76);
+    CHECK(manifest.size() == 77);
     CHECK(familyCount (CaseFamily::Sources) == 6);
     CHECK(familyCount (CaseFamily::Filters) == 15);
     CHECK(familyCount (CaseFamily::Routing) == 6);
     CHECK(familyCount (CaseFamily::Effects) == 5);
-    CHECK(familyCount (CaseFamily::Modulation) == 40);
+    CHECK(familyCount (CaseFamily::Modulation) == 41);
     CHECK(familyCount (CaseFamily::Mpe) == 2);
     CHECK(familyCount (CaseFamily::Global) == 2);
     std::set<std::string> ids;
@@ -222,13 +222,15 @@ TEST_CASE("#398 LFO Fade probe keeps one portable control set")
         {
             return item.id.rfind ("modulation-398-lfo-fade-", 0) == 0;
         });
-    REQUIRE(probe.size() == 3);
+    REQUIRE(probe.size() == 4);
     const auto& control = probe[0];
     const auto& anchor = probe[1];
     const auto& active = probe[2];
+    const auto& weightControl = probe[3];
     CHECK(control.id == "modulation-398-lfo-fade-control");
     CHECK(anchor.id == "modulation-398-lfo-fade-static");
     CHECK(active.id == "modulation-398-lfo-fade-active");
+    CHECK(weightControl.id == "modulation-398-lfo-fade-weight-control");
     for (const auto& item : probe)
     {
         CHECK(item.source == CaseSource::Sine);
@@ -243,6 +245,10 @@ TEST_CASE("#398 LFO Fade probe keeps one portable control set")
     CHECK(active.routes.back().destination == "LFO 1:2");
     CHECK(active.controlCaseId == control.id);
     CHECK(anchor.controlCaseId == control.id);
+    CHECK(weightControl.controlCaseId == control.id);
+    CHECK(weightControl.routes.back().weight == "1");
+    REQUIRE(weightControl.performance);
+    CHECK(weightControl.performance->macro1 == 0.08F);
 }
 
 TEST_CASE("differential batch records every execution status")

@@ -4474,7 +4474,7 @@ TEST_CASE("#398 LFO Fade portable native anchors")
     CHECK(anchorPeak > differential::silenceFloor);
 
     const auto cases = selectedManifest ("modulation-398-lfo-fade-");
-    REQUIRE(cases.size() == 3);
+    REQUIRE(cases.size() == 4);
     std::vector<RenderResult> renders;
     for (const auto& item : cases)
     {
@@ -4501,6 +4501,7 @@ TEST_CASE("#398 LFO Fade portable native anchors")
     }
     CHECK_FALSE(exactRender (renders[0], renders[1]));
     CHECK(exactRender (renders[1], renders[2]));
+    CHECK(exactRender (renders[1], renders[3]));
 }
 
 TEST_CASE("#398 Chorus Width native response")

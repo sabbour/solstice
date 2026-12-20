@@ -176,6 +176,7 @@ EXPECTED_MODULATION_398_LFO_FADE_CASE_IDS = (
     "modulation-398-lfo-fade-control",
     "modulation-398-lfo-fade-static",
     "modulation-398-lfo-fade-active",
+    "modulation-398-lfo-fade-weight-control",
 )
 EXPECTED_CHORUS_CASE_IDS = (
     "Chorus/slot-1/Effect 1 Type/4",
@@ -941,8 +942,8 @@ def validate_campaign(campaign, filtered=False):
         if ids != list(EXPECTED_MODULATION_398_LFO_FADE_CASE_IDS):
             raise ValueError(
                 "The #398 LFO Fade campaign needs control, static, and active cases.")
-        if not filtered or campaign.get("caseCount") != 3:
-            raise ValueError("The #398 LFO Fade campaign needs three filtered cases.")
+        if not filtered or campaign.get("caseCount") != 4:
+            raise ValueError("The #398 LFO Fade campaign needs four filtered cases.")
         if any(case.get("controlCaseId") != ids[0] for case in cases[1:]):
             raise ValueError("The #398 LFO Fade reference control changed.")
         if cases[0].get("controlCaseId"):
@@ -953,7 +954,7 @@ def validate_campaign(campaign, filtered=False):
             (anchor.get("id"), anchor.get("position")) for anchor in anchors]
         if probe_anchors != [
                 ("anchor-wavetable-default", 0),
-                ("anchor-wavetable-default", 3)]:
+                ("anchor-wavetable-default", 4)]:
             raise ValueError("The #398 LFO Fade campaign needs its two audible anchors.")
         destinations = [
             case.get("requested", {}).get("routes", []) for case in cases]
@@ -965,7 +966,7 @@ def validate_campaign(campaign, filtered=False):
         if not any(
                 route.get("source") == "Macro:0"
                 and route.get("destination") == "LFO 1:2"
-                for route in destinations[2]):
+                for route in destinations[2] + destinations[3]):
             raise ValueError("The #398 LFO Fade active case must route into Fade.")
     if chorus and not filtered:
         raise ValueError("The Chorus matrix is a filtered family run.")
