@@ -391,9 +391,9 @@ The image puts the PRISM panel of three gallery renders side by side. The search
 - **Issue:** #68
 - **Spec:** [PRISM.md](../../docs/specs/PRISM.md#delivery)
 - **Regions:** SOURCE WAVEFORM with the clip hint, the marked clip and its caption, separation row with Cancel, STEMS chips with the selected stem and its caption, RECENT SOURCES
-- **States:** no clip, separating, stems ready with Other selected
+- **States:** no clip, separating, stems ready with the automatic choice selected and its caption
 
-The image puts the PRISM panel of three gallery renders side by side. Differences from mock 31: one clip, no clip numbers or **CLIPS** list, no playhead or **Loop**, no stage row or progress bar, no automatic stem choice, and no note chips. The stems show as chips below the waveform after the separation ends.
+The image puts the PRISM panel of three gallery renders side by side. Differences from mock 31: one clip, no clip numbers or **CLIPS** list, no playhead or **Loop**, no stage row or progress bar, and no note chips. The stems show as chips below the waveform after the separation ends. The third render shows the automatic choice: the chosen chip is selected, and the caption says that PRISM chose it by its energy at the clip pitches.
 
 <a id="prism-notes"></a>
 ## PRISM panel: notes of the selected stem

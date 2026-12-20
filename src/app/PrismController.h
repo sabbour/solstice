@@ -7,6 +7,7 @@
 #include "PrismMatch.h"
 #include "PrismNoteAnalysis.h"
 #include "PrismSeparation.h"
+#include "PrismStemChoice.h"
 #include "PrismYouTubeSearch.h"
 #include "PresetSave.h"
 
@@ -44,6 +45,16 @@ using PrismSeparator = std::function<PrismSeparationResult(
  */
 using PrismNoteAnalyzer = std::function<PrismNoteAnalysisResult(
     PrismCache&, std::string_view sourceId, const PrismNoteAnalysisInput&,
+    const std::function<bool()>& cancelled)>;
+
+/**
+ * Chooses the stem of one separated clip. A job worker calls it with the
+ * controller cache, the clip, its six stems in prismStemNames order, and the
+ * job cancellation. Tests can give a fake. The app gives
+ * choosePrismStemForClip with the note analyzer.
+ */
+using PrismStemChooser = std::function<PrismStemChoice(
+    PrismCache&, std::string_view sourceId, PrismSeparationClip, const std::array<std::filesystem::path, 6>& stems,
     const std::function<bool()>& cancelled)>;
 
 /**
@@ -87,6 +98,14 @@ using PrismCandidateSaver = std::function<void(CandidateSaveAs)>;
  * applies the results of that job. Errors show in the panel.
  * Destruction hides the panel, cancels pending work, and waits for the active
  * worker. A separation stops its inference call when it is cancelled.
+ *
+ * After a separation, the controller runs the stem chooser on a heavy worker
+ * with the same activity row, token, and Cancel. It selects the chosen stem,
+ * shows the choice as measured or as an estimate, and starts the note
+ * analysis. A chip selects another stem from the same cached stems, and that
+ * choice replaces the automatic one. If the chooser is missing, fails, or is
+ * cancelled, no stem is selected and the user selects one. A failure shows
+ * its reason. Each clip slot keeps its own choice.
  *
  * When the selected stem has notes, the controller starts one bounded match
  * of runPrismFieldMatch on a heavy worker. The match reads the stem and a
@@ -140,13 +159,15 @@ public:
      * a selected stem unchanged. An empty preset source or renderer starts no
      * match. The app gives the preset session and renderPrismNotes. An
      * empty saver hides Save As in MATCH. An audition output that is not
-     * ready hides Play Reference and Play Candidate.
+     * ready hides Play Reference and Play Candidate. An empty chooser selects
+     * no stem after a separation.
      */
     PrismController(ui::AppShell& shell, std::filesystem::path cacheRoot,
                     std::filesystem::path toolManifest = {}, PrismProcessRunner processRunner = {},
                     PrismSeparator separator = {}, PrismNoteAnalyzer analyzer = {},
                     PrismPresetSource presetSource = {}, PrismCandidateRenderer renderer = {},
-                    PrismCandidateSaver saver = {}, PrismAuditionOutput audition = {});
+                    PrismCandidateSaver saver = {}, PrismAuditionOutput audition = {},
+                    PrismStemChooser chooser = {});
     ~PrismController() override;
 
     PrismController(const PrismController&) = delete;
@@ -186,6 +207,7 @@ private:
         Search,
         YouTube,
         Separate,
+        Choose,
         Analyze,
         Match
     };
@@ -199,6 +221,7 @@ private:
         std::uint64_t end = 0;
         std::array<std::filesystem::path, 6> stems;
         juce::String selectedStem;
+        ui::PrismStemChoiceState stemChoice = ui::PrismStemChoiceState::None;
         PrismNoteAnalysisResult noteAnalysis;
         ui::PrismNotesState notesState = ui::PrismNotesState::None;
         PrismFieldMatchResult match;
@@ -220,6 +243,7 @@ private:
     void startSearch(const juce::String& query);
     void startYouTubeImport();
     void startSeparation(const juce::String& range);
+    void startStemChoice();
     void selectStem(const juce::String& id);
     void startNoteAnalysis();
     void startMatch();
@@ -260,6 +284,7 @@ private:
     PrismCandidateRenderer renderer_;
     PrismCandidateSaver saver_;
     PrismAuditionOutput audition_;
+    PrismStemChooser stemChooser_;
     // The leveled 48 kHz audio of the shown Improved match. Both are null without a playable result.
     std::shared_ptr<const PrismRenderAudio> referenceAudio_;
     std::shared_ptr<const PrismRenderAudio> candidateAudio_;

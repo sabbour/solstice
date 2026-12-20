@@ -1,0 +1,164 @@
+#include "PrismStemChoice.h"
+
+#include "PrismMatch.h"
+
+#include <juce_audio_formats/juce_audio_formats.h>
+#include <juce_dsp/juce_dsp.h>
+
+#include <algorithm>
+#include <cmath>
+#include <memory>
+
+namespace solstice::app {
+namespace {
+
+constexpr int kFftOrder = 12;
+constexpr std::size_t kWindowFrames = std::size_t { 1 } << kFftOrder;
+constexpr std::size_t kHopFrames = kWindowFrames / 4;
+// A quarter tone on each side of the pitch.
+const double kBandRatio = std::pow(2.0, 0.5 / 12.0);
+
+bool stopped(const std::function<bool()>& cancelled)
+{
+    return cancelled && cancelled();
+}
+
+PrismStemChoice result(PrismStemChoiceStatus status, std::string error = {})
+{
+    PrismStemChoice choice;
+    choice.status = status;
+    choice.error = std::move(error);
+    return choice;
+}
+
+// The stable pitches in Hz that sound at one time in clip seconds.
+std::vector<double> pitchesAt(const std::vector<PrismNote>& notes, double seconds)
+{
+    std::vector<double> active;
+    for (const auto& note : notes)
+        if (note.endSeconds - note.startSeconds >= prismMinimumStableNoteSeconds && note.frequencyHz > 0.0
+            && seconds >= note.startSeconds && seconds < note.endSeconds)
+            active.push_back(note.frequencyHz);
+    return active;
+}
+
+} // namespace
+
+PrismStemChoice choosePrismStem(
+    const std::array<std::filesystem::path, 6>& stems,
+    const std::vector<PrismNote>& pitches,
+    const std::function<bool()>& cancelled)
+{
+    std::array<PrismRenderAudio, 6> audio;
+    for (std::size_t index = 0; index < stems.size(); ++index) {
+        audio[index] = readPrismReference(stems[index], cancelled);
+        if (stopped(cancelled))
+            return result(PrismStemChoiceStatus::Cancelled);
+        if (!audio[index].ok())
+            return result(PrismStemChoiceStatus::Unavailable, audio[index].error);
+    }
+    const auto rate = static_cast<double>(audio.front().sampleRate);
+    const auto frames = audio.front().frames;
+
+    const juce::dsp::FFT fft(kFftOrder);
+    std::vector<float> buffer(kWindowFrames * 2);
+    PrismStemChoice choice;
+    for (std::size_t start = 0; start < frames; start += kHopFrames) {
+        const auto length = std::min(kWindowFrames, frames - start);
+        const auto active = pitchesAt(pitches, (static_cast<double>(start) + static_cast<double>(length) / 2.0) / rate);
+        if (active.empty())
+            continue;
+        ++choice.pitchFrames;
+        for (std::size_t index = 0; index < audio.size(); ++index) {
+            if (stopped(cancelled))
+                return result(PrismStemChoiceStatus::Cancelled);
+            const auto& stem = audio[index];
+            std::fill(buffer.begin(), buffer.end(), 0.0F);
+            for (std::size_t offset = 0; offset < length && start + offset < stem.frames; ++offset) {
+                const auto hann = 0.5 - 0.5 * std::cos(juce::MathConstants<double>::twoPi * static_cast<double>(offset)
+                                                       / static_cast<double>(kWindowFrames - 1));
+                float sum = 0.0F;
+                for (std::size_t channel = 0; channel < stem.channels; ++channel)
+                    sum += stem.samples[(start + offset) * stem.channels + channel];
+                buffer[offset] = static_cast<float>(hann * sum / static_cast<double>(stem.channels));
+            }
+            fft.performFrequencyOnlyForwardTransform(buffer.data(), true);
+            const auto binHz = rate / static_cast<double>(kWindowFrames);
+            double energy = 0.0;
+            for (const auto pitch : active) {
+                // The nearest bin always counts, so a low pitch with a band narrower than one bin still counts.
+                const auto nearest = static_cast<std::size_t>(std::lround(pitch / binHz));
+                const auto low = std::min(nearest, static_cast<std::size_t>(std::ceil(pitch / kBandRatio / binHz)));
+                const auto high = std::max(nearest, static_cast<std::size_t>(std::floor(pitch * kBandRatio / binHz)));
+                for (auto bin = std::max<std::size_t>(low, 1); bin <= high && bin < kWindowFrames / 2; ++bin)
+                    energy += static_cast<double>(buffer[bin]) * static_cast<double>(buffer[bin]);
+            }
+            choice.energy[index] += energy;
+        }
+    }
+    if (choice.pitchFrames != 0)
+        for (auto& energy : choice.energy)
+            energy /= static_cast<double>(choice.pitchFrames);
+
+    const auto best = std::max_element(choice.energy.begin(), choice.energy.end());
+    if (choice.pitchFrames == 0 || !(*best > 0.0)) {
+        choice.status = PrismStemChoiceStatus::Estimate;
+        choice.stem = prismEstimateStem;
+        return choice;
+    }
+    choice.status = PrismStemChoiceStatus::Measured;
+    choice.stem = static_cast<std::size_t>(best - choice.energy.begin());
+    return choice;
+}
+
+PrismStemChoice choosePrismStemForClip(
+    PrismCache& cache,
+    std::string_view sourceId,
+    PrismSeparationClip clip,
+    const std::array<std::filesystem::path, 6>& stems,
+    const std::function<PrismNoteAnalysisResult(PrismCache&, std::string_view, const PrismNoteAnalysisInput&,
+                                                const std::function<bool()>&)>& analyze,
+    const std::function<bool()>& cancelled)
+{
+    if (!analyze)
+        return result(PrismStemChoiceStatus::Unavailable, "Note analysis is not available.");
+    auto prepared = preparePrismSeparationInput(cache, sourceId, clip, cancelled);
+    if (prepared.status == PrismSeparationInputStatus::Cancelled || stopped(cancelled))
+        return result(PrismStemChoiceStatus::Cancelled);
+    if (prepared.status != PrismSeparationInputStatus::Ready || !prepared.input)
+        return result(PrismStemChoiceStatus::Unavailable, prepared.error);
+    const auto& input = *prepared.input;
+
+    // Only the marked range goes to the note analyzer. The context is for separation.
+    const auto first = static_cast<int>(input.clipStartFrame);
+    const auto count = static_cast<int>(input.clipEndFrame - input.clipStartFrame);
+    // The writer owns and deletes the stream, so the bytes go to a block that outlives it.
+    juce::MemoryBlock bytes;
+    std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::MemoryOutputStream>(bytes, false);
+    juce::AudioFormatWriterOptions options;
+    options = options.withSampleRate(44100.0)
+                  .withNumChannels(input.audio.getNumChannels())
+                  .withBitsPerSample(32)
+                  .withSampleFormat(juce::AudioFormatWriterOptions::SampleFormat::floatingPoint);
+    std::unique_ptr<juce::AudioFormatWriter> writer(juce::WavAudioFormat().createWriterFor(stream, options));
+    if (writer == nullptr || !writer->writeFromAudioSampleBuffer(input.audio, first, count))
+        return result(PrismStemChoiceStatus::Unavailable, "The clip mix cannot be encoded.");
+    writer.reset();
+    const auto relative = std::filesystem::path("sources") / std::string(sourceId) / "clips"
+        / (std::to_string(clip.startFrame) + "-" + std::to_string(clip.endFrame) + "-mix-v1") / "mix.wav";
+    const auto written = cache.publish(
+        relative, std::string_view(static_cast<const char*>(bytes.getData()), bytes.getSize()), cancelled);
+    if (written.state == PrismCacheWrite::Cancelled)
+        return result(PrismStemChoiceStatus::Cancelled);
+    if (written.state != PrismCacheWrite::Published && written.state != PrismCacheWrite::Existing)
+        return result(PrismStemChoiceStatus::Unavailable, written.error);
+
+    const auto notes = analyze(cache, sourceId, { cache.root() / relative, "mix", clip.startFrame, clip.endFrame }, cancelled);
+    if (notes.status == PrismNoteAnalysisStatus::Cancelled || stopped(cancelled))
+        return result(PrismStemChoiceStatus::Cancelled);
+    if (notes.status != PrismNoteAnalysisStatus::Ready)
+        return result(PrismStemChoiceStatus::Unavailable, notes.error);
+    return choosePrismStem(stems, notes.notes, cancelled);
+}
+
+} // namespace solstice::app

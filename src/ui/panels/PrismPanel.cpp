@@ -78,6 +78,21 @@ juce::String clipText(const PrismPanelModel& model)
            + juce::String(end - start, 1) + " s";
 }
 
+juce::String stemText(const PrismPanelModel& model)
+{
+    const auto selected = std::find_if(model.stems.begin(), model.stems.end(),
+                                       [&model](const PrismStemRow& stem) { return stem.id == model.selectedStem; });
+    if (selected == model.stems.end())
+        return stemHint;
+    switch (model.stemChoice)
+    {
+        case PrismStemChoiceState::Measured: return "PRISM chose " + selected->name + ". It has the most energy at the clip pitches.";
+        case PrismStemChoiceState::Estimate: return "PRISM chose " + selected->name + " as an estimate. The clip has no stable pitch.";
+        case PrismStemChoiceState::None: break;
+    }
+    return selected->name + " is selected. All six stems stay cached for this clip.";
+}
+
 // The top of a section: its title and the space above it.
 juce::Rectangle<int> takeSection(juce::Rectangle<int>& area)
 {
@@ -1038,10 +1053,7 @@ void PrismPanel::paint(juce::Graphics& graphics)
     if (!stemTitle_.isEmpty())
     {
         drawText(graphics, "STEMS", stemTitle_, tokens::type::sectionTitle);
-        const auto selected = std::find_if(model_.stems.begin(), model_.stems.end(),
-                                           [this](const PrismStemRow& stem) { return stem.id == model_.selectedStem; });
-        drawText(graphics, selected == model_.stems.end() ? stemHint : selected->name + " is selected. All six stems stay cached for this clip.",
-                 stemCaption_, tokens::type::caption);
+        drawText(graphics, stemText(model_), stemCaption_, tokens::type::caption);
     }
 
     if (!notesTitle_.isEmpty())

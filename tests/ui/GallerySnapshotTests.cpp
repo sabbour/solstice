@@ -578,7 +578,7 @@ TEST_CASE("The PRISM YouTube states match the committed snapshots on the full ca
 
 // One marked clip: separation runs with Cancel, then the six cached stems show with Other selected. Other then
 // shows its detected notes, Bass shows the warning for a stem with no notes, and a cancelled analysis shows its caption.
-// The last six states show the match of the notes of Other.
+// Two states show the automatic choice of Other. The last six states show the match of the notes of Other.
 TEST_CASE("The PRISM clip and stem states match the committed snapshots on the full canvas")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
@@ -600,6 +600,12 @@ TEST_CASE("The PRISM clip and stem states match the committed snapshots on the f
     for (const auto* name : { "Drums", "Bass", "Other", "Vocals", "Guitar", "Piano" })
         stems.stems.push_back({ juce::String(name).toLowerCase(), name });
     stems.selectedStem = "other";
+
+    // PRISM chose Other after the separation: by the energy at the clip pitches, and as an estimate without a stable pitch.
+    auto stemChoice = stems;
+    stemChoice.stemChoice = ui::PrismStemChoiceState::Measured;
+    auto stemEstimate = stems;
+    stemEstimate.stemChoice = ui::PrismStemChoiceState::Estimate;
 
     auto notes = stems;
     notes.notesState = ui::PrismNotesState::Ready;
@@ -646,9 +652,11 @@ TEST_CASE("The PRISM clip and stem states match the committed snapshots on the f
     auto filterOff = notes;
     filterOff.match = { ui::PrismMatchState::FieldOff, 0, 0, "Filter 1 Cutoff", "1.0 kHz", "1.0 kHz", "Filter 1" };
 
-    const std::array<std::pair<const char*, const ui::PrismPanelModel*>, 14> states { {
+    const std::array<std::pair<const char*, const ui::PrismPanelModel*>, 16> states { {
         { "prism-clip-separating", &separating },
         { "prism-clip-stems", &stems },
+        { "prism-stem-choice", &stemChoice },
+        { "prism-stem-estimate", &stemEstimate },
         { "prism-notes", &notes },
         { "prism-no-notes", &noNotes },
         { "prism-notes-stopped", &stopped },
