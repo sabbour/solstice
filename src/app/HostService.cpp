@@ -244,6 +244,7 @@ HostService::HostService(
       acceptEngineStep_(std::move(hooks.acceptEngine)),
       openEngineStep_(std::move(hooks.openEngine)),
       rejectEngineStep_(std::move(hooks.rejectEngine)),
+      resetEngineStep_(std::move(hooks.resetEngine)),
       nativePerformanceStep_(std::move(hooks.nativePerformance)),
       reload_(std::make_unique<host::PresetReload>()),
       liveAudio_(std::make_unique<host::LiveAudio>())
@@ -853,6 +854,15 @@ void HostService::resetMidi()
         activePianoVoices_.begin(),
         activePianoVoices_.end());
     activePianoVoices_.clear();
+    // The native engine resets at the next audio block under a new generation, so a live destination value
+    // from before the reset stops matching at once.
+    if (activeAudioEngine_ == AudioEngine::Solstice && engineSwapGeneration_ == 0 && ! roliSwapPending_)
+    {
+        const auto generation = stateGeneration_ + 1;
+        const auto reset = resetEngineStep_ ? resetEngineStep_(generation) : liveAudio_->reset(generation);
+        if (reset.ok())
+            stateGeneration_ = generation;
+    }
     liveAudio_->resetMidi();
 }
 

@@ -430,7 +430,10 @@ void EditorController::timerCallback()
     auto& view = attachment_->view;
     // Onboarding and the INSTALL page of the desktop app show no lower workspace.
     if (!view.shell().isNavigationVisible() || view.shell().selectedTab() == ui::EditorTab::Install)
+    {
+        clearLiveDestination();
         return;
+    }
     // The settings card changes Quarter tones and the engine choice outside the editor, so the tick shows the change.
     if (quarterToneKeys_ != (engine_.quarterTones() && engine_.nativeAudio()))
         refresh();
@@ -475,20 +478,25 @@ void EditorController::timerCallback()
     {
         view.synth().setLiveOutput({});
     }
-    showLiveDestination(engineFeedback, view.shell().selectedTab() == ui::EditorTab::Synth && !performShown_);
+    if (view.shell().selectedTab() == ui::EditorTab::Synth && !performShown_)
+        showLiveDestination(engineFeedback);
+    else
+        clearLiveDestination();
 }
 
-void EditorController::showLiveDestination(const EngineFeedback& feedback, const bool synthShown)
+void EditorController::clearLiveDestination()
+{
+    // The marker waits for a snapshot newer than the one present when SYNTH shows again.
+    liveDestination_.restart();
+    if (auto* knob = dynamic_cast<ui::Knob*>(attachment_->view.synth().filter(0).control("Filter 1 Cutoff")))
+        knob->setModulationCurrent(std::nullopt);
+}
+
+void EditorController::showLiveDestination(const EngineFeedback& feedback)
 {
     auto* knob = dynamic_cast<ui::Knob*>(attachment_->view.synth().filter(0).control("Filter 1 Cutoff"));
     if (knob == nullptr)
         return;
-    if (!synthShown)
-    {
-        liveDestination_.restart();
-        knob->setModulationCurrent(std::nullopt);
-        return;
-    }
     const auto value = liveDestination_.filter1Cutoff(feedback.destination, juce::Time::getMillisecondCounterHiRes());
     const auto& model = knob->model();
     if (!value || model.maximum <= model.minimum)

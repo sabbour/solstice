@@ -2869,3 +2869,42 @@ TEST_CASE("the live destination stamp names only the native engine of the curren
     CHECK(service.audioEngineStatus().generation == 2);
     CHECK_FALSE(service.destinationStamp().has_value());
 }
+
+TEST_CASE("a MIDI reset changes the live destination stamp before the next audio block")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    std::vector<std::uint64_t> resets;
+
+    app::HostService::TestHooks hooks;
+    hooks.hash = [](const std::filesystem::path&) { return std::string(); };
+    hooks.compileEngine = [](const solstice::preset::PresetDocument&, double)
+    {
+        return solstice::host::LiveAudioEngineResult { std::make_unique<TestAudioEngine>(), {} };
+    };
+    hooks.openEngine = [](std::unique_ptr<solstice::host::LiveAudioEngine>) { return solstice::host::HostResult {}; };
+    hooks.resetEngine = [&resets](std::uint64_t generation)
+    {
+        resets.push_back(generation);
+        return solstice::host::HostResult {};
+    };
+
+    app::PresetSession presetSession;
+    app::HostService service(testSettings.get(), std::move(hooks));
+    REQUIRE(service.setDocument(presetSession.document()).ok());
+    service.start("C:\\Missing.vst3");
+    pumpUntil([&service] { return service.audioEngineStatus().phase == app::AudioEnginePhase::Ready; },
+              "native engine start");
+    REQUIRE(service.destinationStamp().has_value());
+    const auto before = *service.destinationStamp();
+
+    // The audio thread still tags its values with the old generation until the reset reaches the render.
+    service.resetMidi();
+    REQUIRE(resets.size() == 1);
+    REQUIRE(service.destinationStamp().has_value());
+    CHECK(resets.front() == before.candidate + 1);
+    CHECK(*service.destinationStamp() == solstice::synth::LiveDestinationStamp { before.candidate + 1, 0 });
+    CHECK(*service.destinationStamp() != before);
+    service.resetMidi();
+    CHECK(resets == std::vector<std::uint64_t> { before.candidate + 1, before.candidate + 2 });
+}
