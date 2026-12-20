@@ -4997,7 +4997,8 @@ TEST_CASE("Equator 1 empty mode zero Keytracking uses the legacy linear default"
 
 TEST_CASE("Equator 1 mode one above-unity Keytracking scales additive level routes")
 {
-    constexpr auto maximum = "1.0064934492111206055";
+    constexpr auto previousMaximum = "1.0064934492111206055";
+    constexpr auto maximum = "1.0116279125213623047";
     const std::string bytes =
         "<EQUATOR_PRESET version=\"1.9.6\" uuid=\"00000000000000000000000000000048\" tags=\"fixture\">\n"
         "  <MODMATRIX>\n"
@@ -5053,14 +5054,14 @@ TEST_CASE("Equator 1 mode one above-unity Keytracking scales additive level rout
     };
 
     auto full = compile (bytes);
-    auto clamped = compile (replaceAll (
-        bytes, maximum, "1"));
+    auto old = compile (replaceAll (
+        bytes, maximum, previousMaximum));
     auto zero = compile (replaceOnce (
         bytes, "weight=\"1\" mapping=\"0\"/>", "weight=\"0\" mapping=\"0\"/>"));
     REQUIRE_MESSAGE(full.second->preset,
                     full.second->errorMessage (*full.first));
-    REQUIRE_MESSAGE(clamped.second->preset,
-                    clamped.second->errorMessage (*clamped.first));
+    REQUIRE_MESSAGE(old.second->preset,
+                    old.second->errorMessage (*old.first));
     REQUIRE_MESSAGE(zero.second->preset,
                     zero.second->errorMessage (*zero.first));
     CHECK(*full.first->bytes() == bytes);
@@ -5073,7 +5074,7 @@ TEST_CASE("Equator 1 mode one above-unity Keytracking scales additive level rout
           == RuntimeModulationSource::Keytracking);
     CHECK(evaluateModulationCurve (
               full.second->preset->modulationRoutes[0].curve,
-              1.00649345F) > 1.0F);
+              1.0116279F) > 1.0F);
     CHECK(evaluateModulationRoute (
               full.second->preset->modulationRoutes[0].curve,
               full.second->preset->modulationRoutes[0].weight,
@@ -5083,35 +5084,35 @@ TEST_CASE("Equator 1 mode one above-unity Keytracking scales additive level rout
     for (const int note : {36, 81, 82, 84})
     {
         const auto fullAudio = render (*full.second->preset, note);
-        const auto clampedAudio = render (*clamped.second->preset, note);
+        const auto oldAudio = render (*old.second->preset, note);
         const auto zeroAudio = render (*zero.second->preset, note);
         const auto fullLevel = rms (fullAudio.left);
-        const auto clampedLevel = rms (clampedAudio.left);
+        const auto oldLevel = rms (oldAudio.left);
         std::vector<float> difference (fullAudio.left.size());
         for (std::size_t sample = 0; sample < difference.size(); ++sample)
             difference[sample] =
-                fullAudio.left[sample] - clampedAudio.left[sample];
+                fullAudio.left[sample] - oldAudio.left[sample];
         std::cout << "equator1-keytracking-native\t"
                   << "note=" << note
                   << "\tfull-rms=" << std::setprecision (9) << fullLevel
-                  << "\tclamp-rms=" << clampedLevel
+                  << "\told-rms=" << oldLevel
                   << "\tzero-rms=" << rms (zeroAudio.left)
-                  << "\tfull-clamp=" << rms (difference) << '\n';
+                  << "\tfull-old=" << rms (difference) << '\n';
         REQUIRE(fullLevel > 0.0);
         if (note == 36)
         {
-            CHECK(fullAudio.left == clampedAudio.left);
+            CHECK(fullAudio.left == oldAudio.left);
             CHECK(fullAudio.left == zeroAudio.left);
         }
         else
         {
-            CHECK(fullLevel > clampedLevel);
-            CHECK(clampedAudio.left == zeroAudio.left);
+            CHECK(fullLevel > oldLevel);
+            CHECK(oldLevel > rms (zeroAudio.left));
         }
     }
 
     const auto above = compile (replaceOnce (
-        bytes, maximum, "1.006493449211121"));
+        bytes, maximum, "1.011627912521363"));
     CHECK_FALSE(above.second->preset);
     const auto nonIdentity = compile (replaceOnce (
         bytes, "mapping=\"0\"/>", "mapping=\"0.25\"/>"));

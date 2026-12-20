@@ -25,7 +25,7 @@ constexpr std::array<double, 17> multiModSyncBeats {
     1.0 / 24.0, 1.0 / 16.0, 1.0 / 12.0, 1.0 / 8.0, 1.0 / 6.0,
     1.0 / 4.0, 1.0 / 3.0, 1.0 / 2.0, 2.0 / 3.0, 1.0, 1.5, 2.0};
 constexpr double legacyModeOneKeytrackingMaximum =
-    1.0064934492111206055;
+    1.0116279125213623047;
 
 using Parameters = std::unordered_map<std::string, std::string>;
 
