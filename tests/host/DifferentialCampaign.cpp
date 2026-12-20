@@ -386,6 +386,45 @@ std::vector<DifferentialCase> makeManifest()
         MidiFixture::Press, PerformanceFixture {1, 0, 0, 0, 0});
 
     {
+        const PerformanceFixture macro1 {1, 0, 0, 0, 0};
+        const std::vector<ParameterEdit> settings {
+            {"LFO 1 Fade", "0"}, {"LFO 1 Frequency", "0.1"},
+            {"LFO 1 Level", "1"}, {"LFO 1 Wave Shape", "4"},
+            {"LFO 1 Polarity", "1"}, {"LFO 1 Trigger", "1"},
+            {"LFO 1 BPM Sync Enabled", "0"}, {"Source 1 Level", "0.25"}};
+        const std::vector<RouteEdit> output {
+            {"LFO 1:0", "Source 1:0", "0.5"}};
+        auto control = base (
+            "modulation-398-lfo-fade-control", CaseFamily::Modulation,
+            {"LFO 1 Fade", "Source 1 Level"});
+        control.source = CaseSource::Sine;
+        control.parameters = settings;
+        control.routes = output;
+        cases.push_back (std::move (control));
+
+        auto anchor = base (
+            "modulation-398-lfo-fade-static", CaseFamily::Modulation,
+            {"LFO 1 Fade", "Source 1 Level"});
+        anchor.source = CaseSource::Sine;
+        anchor.parameters = settings;
+        anchor.parameters.front().value = "0.08";
+        anchor.routes = output;
+        anchor.controlCaseId = "modulation-398-lfo-fade-control";
+        cases.push_back (std::move (anchor));
+
+        auto active = base (
+            "modulation-398-lfo-fade-active", CaseFamily::Modulation,
+            {"LFO 1 Fade", "Source 1 Level"});
+        active.source = CaseSource::Sine;
+        active.parameters = settings;
+        active.routes = output;
+        active.routes.push_back ({"Macro:0", "LFO 1:2", "0.08"});
+        active.performance = macro1;
+        active.controlCaseId = "modulation-398-lfo-fade-control";
+        cases.push_back (std::move (active));
+    }
+
+    {
         auto item = base ("global-preset-level", CaseFamily::Global,
                           {"Preset Level"});
         item.parameters = {{"Preset Level", "0.5"}};
@@ -869,6 +908,7 @@ std::string_view sourceName (CaseSource source) noexcept
 {
     switch (source)
     {
+        case CaseSource::Sine: return "sine";
         case CaseSource::Wavetable: return "wavetable";
         case CaseSource::Sampler: return "sampler";
         case CaseSource::WhiteNoise: return "white-noise";
@@ -890,7 +930,7 @@ std::string manifestFingerprint (const std::vector<DifferentialCase>& manifest)
 const DifferentialCase& anchorCase()
 {
     static const DifferentialCase anchor {
-        "anchor-wavetable-default", CaseFamily::Sources, CaseSource::Wavetable,
+        "anchor-wavetable-default", CaseFamily::Sources, CaseSource::Sine,
         CaseEffect::None, MidiFixture::Velocity, {"Source 1 Type"}, {}, {}, {}, {}
     };
     return anchor;
@@ -898,7 +938,8 @@ const DifferentialCase& anchorCase()
 
 bool stochasticSource (CaseSource source) noexcept
 {
-    return source != CaseSource::Wavetable && source != CaseSource::Sampler;
+    return source != CaseSource::Sine
+        && source != CaseSource::Wavetable && source != CaseSource::Sampler;
 }
 
 std::vector<solstice::host::MidiRenderEvent> fixedMidi (MidiFixture fixture)

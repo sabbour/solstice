@@ -172,6 +172,11 @@ EXPECTED_MODULATION_398_MATH_QUANTISE_CASE_IDS = (
     "modulation-398-group-math-quantise-control",
     "modulation-398-group-math-quantise-active",
 )
+EXPECTED_MODULATION_398_LFO_FADE_CASE_IDS = (
+    "modulation-398-lfo-fade-control",
+    "modulation-398-lfo-fade-static",
+    "modulation-398-lfo-fade-active",
+)
 EXPECTED_CHORUS_CASE_IDS = (
     "Chorus/slot-1/Effect 1 Type/4",
     "Chorus/slot-1/Effect 1 Chorus Depth/0",
@@ -893,6 +898,7 @@ def validate_campaign(campaign, filtered=False):
     | set(EXPECTED_MODULATION_398_WIDTH_CASE_IDS)
     | set(EXPECTED_MODULATION_398_FM_CASE_IDS)
     | set(EXPECTED_MODULATION_398_MATH_QUANTISE_CASE_IDS)
+    | set(EXPECTED_MODULATION_398_LFO_FADE_CASE_IDS)
                | set(EXPECTED_CHORUS_CASE_IDS)
                | set(EXPECTED_ROOM_REVERB_CASE_IDS)
                | set(EXPECTED_MODEL_DISTORTION_CASE_IDS)
@@ -931,6 +937,36 @@ def validate_campaign(campaign, filtered=False):
             raise ValueError(f"The #398 {name} preset hash changed.")
         if cases[0].get("controlCaseId") or cases[1].get("controlCaseId") != ids[0]:
             raise ValueError(f"The #398 {name} control changed.")
+    if any(case_id in EXPECTED_MODULATION_398_LFO_FADE_CASE_IDS for case_id in ids):
+        if ids != list(EXPECTED_MODULATION_398_LFO_FADE_CASE_IDS):
+            raise ValueError(
+                "The #398 LFO Fade campaign needs control, static, and active cases.")
+        if not filtered or campaign.get("caseCount") != 3:
+            raise ValueError("The #398 LFO Fade campaign needs three filtered cases.")
+        if any(case.get("controlCaseId") != ids[0] for case in cases[1:]):
+            raise ValueError("The #398 LFO Fade reference control changed.")
+        if cases[0].get("controlCaseId"):
+            raise ValueError("The #398 LFO Fade reference control changed.")
+        if any(case.get("assets") for case in cases):
+            raise ValueError("The #398 LFO Fade campaign must not use assets.")
+        probe_anchors = [
+            (anchor.get("id"), anchor.get("position")) for anchor in anchors]
+        if probe_anchors != [
+                ("anchor-wavetable-default", 0),
+                ("anchor-wavetable-default", 3)]:
+            raise ValueError("The #398 LFO Fade campaign needs its two audible anchors.")
+        destinations = [
+            case.get("requested", {}).get("routes", []) for case in cases]
+        if any(
+                route.get("source") == "Macro:0"
+                and route.get("destination") == "LFO 1:2"
+                for route in destinations[0] + destinations[1]):
+            raise ValueError("The #398 LFO Fade controls must not route into Fade.")
+        if not any(
+                route.get("source") == "Macro:0"
+                and route.get("destination") == "LFO 1:2"
+                for route in destinations[2]):
+            raise ValueError("The #398 LFO Fade active case must route into Fade.")
     if chorus and not filtered:
         raise ValueError("The Chorus matrix is a filtered family run.")
     if any(case_id in EXPECTED_CHORUS_CASE_IDS for case_id in ids) and not chorus:
