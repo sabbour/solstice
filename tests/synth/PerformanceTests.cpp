@@ -121,7 +121,7 @@ MidiEvent off (std::size_t at, int pitch, int velocity = 80, int channel = 2)
 MidiEvent raised (std::size_t at, int pitch, int velocity = 96, int channel = 2)
 {
     auto event = note (at, pitch, velocity, channel);
-    event.quarterToneOffset = true;
+    event.tuningCents = 50;
     return event;
 }
 
@@ -717,11 +717,11 @@ TEST_CASE("Smart Chords keep equal base tones separate by quarter-tone offset")
     {
         CHECK(std::count_if (result.begin(), result.end(), [pitch] (const Result& item) {
             return item.event.type == MidiEvent::Type::NoteOn && item.event.note == pitch
-                && ! item.event.quarterToneOffset;
+                && ! item.event.tuningCents;
         }) == 1);
         CHECK(std::count_if (result.begin(), result.end(), [pitch] (const Result& item) {
             return item.event.type == MidiEvent::Type::NoteOn && item.event.note == pitch
-                && item.event.quarterToneOffset;
+                && item.event.tuningCents;
         }) == 1);
     }
 
@@ -731,18 +731,18 @@ TEST_CASE("Smart Chords keep equal base tones separate by quarter-tone offset")
     for (std::size_t i = 6; i < result.size(); ++i)
     {
         CHECK(result[i].event.type == MidiEvent::Type::NoteOff);
-        CHECK_FALSE(result[i].event.quarterToneOffset);
+        CHECK_FALSE(result[i].event.tuningCents);
     }
     h.config = {};
     h.begin (1);
     result = h.notes();
     const auto raisedReleases = std::count_if (result.begin() + 9, result.end(), [] (const Result& item) {
-        return item.event.type == MidiEvent::Type::NoteOff && item.event.quarterToneOffset;
+        return item.event.type == MidiEvent::Type::NoteOff && item.event.tuningCents;
     });
     CHECK(raisedReleases == 3);
     CHECK(std::any_of (result.begin() + 9, result.end(), [] (const Result& item) {
         return item.event.type == MidiEvent::Type::NoteOn && item.event.note == 64
-            && item.event.quarterToneOffset;
+            && item.event.tuningCents;
     }));
 }
 
@@ -798,7 +798,7 @@ TEST_CASE("Strum keeps a raised note after block entry and a mode change")
     for (std::size_t i = 0; i < result.size(); ++i)
     {
         CHECK(result[i].event.type == MidiEvent::Type::NoteOn);
-        CHECK(result[i].event.quarterToneOffset);
+        CHECK(result[i].event.tuningCents);
         CHECK(result[i].event.note == (i == 0 ? 60 : i == 1 ? 64 : 67));
         CHECK(result[i].frame == (i == 0 ? 0 : i == 1 ? 188 : 375));
     }
@@ -827,7 +827,8 @@ TEST_CASE("Strum mode changes preserve pending pitches and exact mode-off output
     {
         const auto count = block == 0 ? selected.size() : 0;
         auto selectedPerformance = performance;
-        selectedPerformance.quarterTones = true;
+        selectedPerformance.tuning =
+            makeTuningSettings (TuningMode::QuarterToneKeys, 0, 1);
         baseline.processBlock (expected[block], block == 0 ? ordinary.data() : nullptr,
             block == 0 ? ordinary.size() : 0, StereoBlock::frames, performance);
         ignored.processBlock (ignoredOutput[block], block == 0 ? selected.data() : nullptr,
@@ -873,13 +874,13 @@ TEST_CASE("Arpeggiator Hold orders tuned pitches and carries offsets through oct
             strikes.push_back (item);
     REQUIRE(strikes.size() == 4);
     CHECK(strikes[0].event.note == 60);
-    CHECK_FALSE(strikes[0].event.quarterToneOffset);
+    CHECK_FALSE(strikes[0].event.tuningCents);
     CHECK(strikes[1].event.note == 60);
-    CHECK(strikes[1].event.quarterToneOffset);
+    CHECK(strikes[1].event.tuningCents);
     CHECK(strikes[2].event.note == 72);
-    CHECK_FALSE(strikes[2].event.quarterToneOffset);
+    CHECK_FALSE(strikes[2].event.tuningCents);
     CHECK(strikes[3].event.note == 72);
-    CHECK(strikes[3].event.quarterToneOffset);
+    CHECK(strikes[3].event.tuningCents);
     for (const auto& item : result)
         if (item.event.type == MidiEvent::Type::NoteOff)
         {
@@ -887,7 +888,7 @@ TEST_CASE("Arpeggiator Hold orders tuned pitches and carries offsets through oct
                 return candidate.event.performanceSerial == item.event.performanceSerial;
             });
             REQUIRE(strike != strikes.end());
-            CHECK(item.event.quarterToneOffset == strike->event.quarterToneOffset);
+            CHECK(item.event.tuningCents == strike->event.tuningCents);
         }
     h.input (gesture (MidiEvent::Type::Reset, 0));
     h.run (48001);
@@ -1206,7 +1207,8 @@ MidiEvent localNote (std::size_t at, int pitch, int channel, bool raisedOffset, 
     event.type = type;
     event.local = true;
     event.stream = 16;
-    event.quarterToneOffset = raisedOffset && type == MidiEvent::Type::NoteOn;
+    event.localQuarterToneRequest = raisedOffset && type == MidiEvent::Type::NoteOn;
+    event.tuningCents = event.localQuarterToneRequest ? 50 : 0;
     return event;
 }
 
@@ -1228,9 +1230,9 @@ TEST_CASE("Local Smart Chords use the typed offset, ignore CC 119, and release e
         ordinary (*runtime, 48000.0);
     PerformanceSnapshot performance;
     performance.config = chords();
-    performance.quarterTones = true;
+    performance.tuning = makeTuningSettings (TuningMode::QuarterToneKeys, 0, 1);
     auto modeOff = performance;
-    modeOff.quarterTones = false;
+    modeOff.tuning = makeTuningSettings (TuningMode::Standard, 0, 2);
 
     // The local side asks the opposite of each CC 119. The external side gets the same offsets from CC 119 alone.
     const std::array<MidiEvent, 4> localStrikes {
@@ -1285,8 +1287,8 @@ TEST_CASE("A local Arpeggiator keeps an ordinary key and its raised neighbor as 
     };
     const auto both = strikes (0);
     REQUIRE(both.size() >= 2);
-    CHECK(std::any_of (both.begin(), both.end(), [] (const Result& item) { return item.event.quarterToneOffset; }));
-    CHECK(std::any_of (both.begin(), both.end(), [] (const Result& item) { return ! item.event.quarterToneOffset; }));
+    CHECK(std::any_of (both.begin(), both.end(), [] (const Result& item) { return item.event.tuningCents; }));
+    CHECK(std::any_of (both.begin(), both.end(), [] (const Result& item) { return ! item.event.tuningCents; }));
     for (const auto& item : both)
         CHECK(item.event.local);
 
@@ -1297,7 +1299,7 @@ TEST_CASE("A local Arpeggiator keeps an ordinary key and its raised neighbor as 
     const auto after = strikes (releasedAt);
     REQUIRE_FALSE(after.empty());
     for (const auto& item : after)
-        CHECK_FALSE(item.event.quarterToneOffset);
+        CHECK_FALSE(item.event.tuningCents);
     // Each release that the pattern sends keeps the offset of its own strike.
     const auto notes = h.notes (0);
     for (const auto& item : notes)
@@ -1308,6 +1310,6 @@ TEST_CASE("A local Arpeggiator keeps an ordinary key and its raised neighbor as 
                     && candidate.event.performanceSerial == item.event.performanceSerial;
             });
             REQUIRE(strike != notes.end());
-            CHECK(item.event.quarterToneOffset == strike->event.quarterToneOffset);
+            CHECK(item.event.tuningCents == strike->event.tuningCents);
         }
 }

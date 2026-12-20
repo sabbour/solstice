@@ -63,8 +63,9 @@ private:
     };
     struct Key
     {
-        bool active = false, held = false, local = false, quarterToneOffset = false;
+        bool active = false, held = false, local = false;
         int channel = 0, note = 0, velocity = 0;
+        int tuningCents = 0;
         std::uint8_t stream = 0;
         std::uint64_t serial = 0, frame = 0;
         std::array<int, 4> pitches {};
@@ -74,8 +75,9 @@ private:
     struct Tone
     {
         bool active = false, pending = false;
-        bool local = false, quarterToneOffset = false;
+        bool local = false;
         int channel = 0, pitch = 0;
+        int tuningCents = 0;
         std::uint8_t stream = 0;
         std::uint16_t owners = 0;
         std::uint64_t serial = 0, deadline = 0;
@@ -87,7 +89,7 @@ private:
         std::uint64_t step = 0, cursor = 0, serial = 0, owner = 0;
         std::uint64_t anchorStep = 0;
         int pitch = 0, channel = 0;
-        bool quarterToneOffset = false;
+        int tuningCents = 0;
         std::uint8_t stream = 0;
         std::int8_t layer = -1;
         int swing = 0;
@@ -103,7 +105,7 @@ private:
     {
         const Key* key = nullptr;
         int pitch = 0;
-        bool quarterToneOffset = false;
+        int tuningCents = 0;
     };
     struct Emit
     {

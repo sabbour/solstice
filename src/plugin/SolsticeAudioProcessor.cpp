@@ -836,9 +836,7 @@ public:
             true,
             tempoBpm};
         (void) performanceConfig.read (performance.config);
-        const auto switchState = quarterTones.load (std::memory_order_acquire);
-        performance.quarterTones = (switchState & 1U) != 0;
-        performance.quarterToneRevision = switchState >> 1U;
+        (void) tuning.read (performance.tuning);
         if (auto* engine =
                 activePointer.load (std::memory_order_acquire))
         {
@@ -1091,14 +1089,26 @@ public:
         publishQuarterTones (enabled, false);
     }
 
+    bool setTuning (const synth::TuningSettings& settings) noexcept
+    {
+        return tuning.publish (settings);
+    }
+
     // The caller holds stateMutex_, so the stored switch and the audio value change together.
     void publishQuarterTones (const bool enabled, const bool newRevision) noexcept
     {
         const auto current = quarterTones.load (std::memory_order_acquire);
+        auto modeRevision = current >> 1U;
         if (newRevision || ((current & 1U) != 0) != enabled)
+        {
+            ++modeRevision;
             quarterTones.store (
-                (((current >> 1U) + 1U) << 1U) | (enabled ? 1U : 0U),
+                (modeRevision << 1U) | (enabled ? 1U : 0U),
                 std::memory_order_release);
+        }
+        (void) tuning.publish (synth::makeTuningSettings (
+            enabled ? synth::TuningMode::QuarterToneKeys : synth::TuningMode::Standard,
+            0, modeRevision));
     }
 
     void setMpe (const PluginMpeLayout& layout)
@@ -1145,6 +1155,7 @@ public:
     std::atomic<bool> mergedDawBeforeLocalAtEqualOffset_ {false};
     synth::LiveOutputCapture capture;
     synth::PerformanceConfigBuffer performanceConfig;
+    synth::TuningSettingsBuffer tuning;
     synth::PerformanceActivityBuffer activity;
     synth::LiveDestinationExchange destinations;
     double captureRate_ = 0.0;
@@ -1442,6 +1453,12 @@ void SolsticeAudioProcessor::setQuarterTones (const bool enabled)
 bool SolsticeAudioProcessor::quarterTones() const
 {
     return impl_->getQuarterTones();
+}
+
+bool SolsticeAudioProcessor::setTuning (
+    const synth::TuningSettings& settings) noexcept
+{
+    return impl_->setTuning (settings);
 }
 
 void SolsticeAudioProcessor::setCompilePublishHookForTesting (

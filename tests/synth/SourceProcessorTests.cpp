@@ -80,6 +80,12 @@ using solstice::synth::SampleRegion;
 using solstice::synth::SourceProcessor;
 using solstice::synth::SourceProcessorConfig;
 using solstice::synth::SourceType;
+using solstice::synth::TuningMode;
+using solstice::synth::TuningSettings;
+using solstice::synth::TuningSettingsBuffer;
+using solstice::synth::makeTuningSettings;
+using solstice::synth::sameTuningSettings;
+using solstice::synth::validTuningSettings;
 
 struct Render
 {
@@ -258,7 +264,8 @@ TEST_CASE("adapter captures CC119 per channel across native chunks")
         countAllocations = true;
         allocationCount = 0;
         PerformanceSnapshot performance;
-        performance.quarterTones = enabled;
+        performance.tuning = makeTuningSettings (
+            enabled ? TuningMode::QuarterToneKeys : TuningMode::Standard, 0, 1);
         adapter->processBlock (output, midi, performance);
         countAllocations = false;
         CHECK(allocationCount == 0);
@@ -350,7 +357,7 @@ TEST_CASE("adapter captures CC119 per channel across native chunks")
     onMidi.addEvent (juce::MidiMessage::controllerEvent (2, 119, 127), 0);
     onMidi.addEvent (juce::MidiMessage::noteOn (2, 69, 1.0F), 0);
     PerformanceSnapshot on;
-    on.quarterTones = true;
+    on.tuning = makeTuningSettings (TuningMode::QuarterToneKeys, 0, 1);
     adapter->processBlock (held, onMidi, on);
     adapter->processBlock (changed, noMidi);
     freshMidi.addEvent (juce::MidiMessage::noteOn (2, 69, 1.0F), 0);
@@ -359,6 +366,93 @@ TEST_CASE("adapter captures CC119 per channel across native chunks")
           == doctest::Approx (452.892984).epsilon (0.0002));
     CHECK(frequency (fresh.getReadPointer (0), 8192, 48000.0)
           == doctest::Approx (440.0).epsilon (0.0002));
+}
+
+TEST_CASE("adapter resolves C and transposed Rast at each positive strike")
+{
+    using namespace solstice::synth;
+    RuntimePreset runtime;
+    auto& source = runtime.sources[0];
+    source.enabled = true;
+    source.config.source = SourceType::Sine;
+    source.config.level = 1.0F;
+    source.config.envelopeLevel = 1.0F;
+    source.sends[4] = 1.0F;
+    runtime.outputGains[2] = 1.0F;
+    auto processor = std::make_unique<PresetProcessor> (runtime, 48000.0);
+    auto adapter = std::make_unique<PresetProcessorAdapter> (*processor);
+
+    const auto cRast = makeTuningSettings (TuningMode::Maqam, 0, 1);
+    const auto dRast = makeTuningSettings (TuningMode::Maqam, 2, 1);
+    const auto render = [&] (
+        juce::MidiBuffer midi, const TuningSettings& tuning,
+        const AdditionalMidiEvent* local = nullptr,
+        std::size_t localCount = 0)
+    {
+        juce::AudioBuffer<float> output (2, 8192);
+        PerformanceSnapshot performance;
+        performance.tuning = tuning;
+        adapter->processBlock (output, midi, performance, {}, local, localCount);
+        return frequency (
+            output.getReadPointer (0), output.getNumSamples(), 48000.0);
+    };
+
+    juce::MidiBuffer external;
+    external.addEvent (juce::MidiMessage::controllerEvent (2, 119, 127), 0);
+    external.addEvent (juce::MidiMessage::noteOn (2, 64, 1.0F), 0);
+    CHECK(render (external, cRast)
+          == doctest::Approx (320.2437).epsilon (0.0002));
+    adapter->reset();
+
+    AdditionalMidiEvent local;
+    local.bytes = {0x91, 64, 127};
+    local.size = 3;
+    local.quarterToneOffset = true;
+    CHECK(render ({}, cRast, &local, 1)
+          == doctest::Approx (320.2437).epsilon (0.0002));
+    adapter->reset();
+
+    juce::MidiBuffer ignoredSelection;
+    ignoredSelection.addEvent (
+        juce::MidiMessage::controllerEvent (2, 119, 127), 0);
+    (void) render (ignoredSelection, cRast);
+    const auto quarterTones = makeTuningSettings (
+        TuningMode::QuarterToneKeys, 0, 2);
+    juce::MidiBuffer quarterStrike;
+    quarterStrike.addEvent (juce::MidiMessage::noteOn (2, 69, 1.0F), 0);
+    CHECK(render (quarterStrike, quarterTones)
+          == doctest::Approx (440.0).epsilon (0.0002));
+    adapter->reset();
+
+    for (const auto [note, expected] : std::array {
+             std::pair {60, 261.6256}, std::pair {61, 277.1826}})
+    {
+        juce::MidiBuffer midi;
+        midi.addEvent (juce::MidiMessage::noteOn (2, note, 1.0F), 0);
+        CHECK(render (midi, cRast)
+              == doctest::Approx (expected).epsilon (0.0002));
+        adapter->reset();
+    }
+
+    juce::MidiBuffer strike;
+    strike.addEvent (juce::MidiMessage::noteOn (2, 64, 1.0F), 0);
+    CHECK(render (strike, cRast)
+          == doctest::Approx (320.2437).epsilon (0.0002));
+    CHECK(render ({}, dRast)
+          == doctest::Approx (320.2437).epsilon (0.0002));
+    strike = {};
+    strike.addEvent (juce::MidiMessage::noteOn (2, 64, 1.0F), 0);
+    CHECK(render (strike, dRast)
+          == doctest::Approx (329.6276).epsilon (0.0002));
+    adapter->reset();
+
+    juce::MidiBuffer zeroVelocity;
+    zeroVelocity.addEvent (juce::MidiMessage::noteOn (2, 64, 0.0F), 0);
+    juce::AudioBuffer<float> silent (2, 512);
+    PerformanceSnapshot performance;
+    performance.tuning = cRast;
+    adapter->processBlock (silent, zeroVelocity, performance);
+    CHECK(silent.getMagnitude (0, 512) == 0.0F);
 }
 
 TEST_CASE("quarter-tone strike adds 50 cents only with pitch keytracking")
@@ -373,7 +467,7 @@ TEST_CASE("quarter-tone strike adds 50 cents only with pitch keytracking")
     ordinary.velocity = 127;
     const auto nominal = render (config, {ordinary}, 48000);
     auto raised = ordinary;
-    raised.quarterToneOffset = true;
+    raised.tuningCents = 50;
     const auto offset = render (config, {raised}, 48000);
 
     CHECK(frequency (nominal.left, 48000.0) == doctest::Approx (440.0).epsilon (0.0002));
@@ -382,12 +476,86 @@ TEST_CASE("quarter-tone strike adds 50 cents only with pitch keytracking")
     CHECK(nominal.left != offset.left);
 
     auto explicitOrdinary = ordinary;
-    explicitOrdinary.quarterToneOffset = false;
+    explicitOrdinary.tuningCents = 0;
     CHECK(render (config, {explicitOrdinary}, 48000).left == nominal.left);
 
     config.pitchKeytracking = false;
     CHECK(render (config, {raised}, 48000).left
           == render (config, {ordinary}, 48000).left);
+}
+
+TEST_CASE("Rast settings publish one signed resolved cents table")
+{
+    const auto cRast = makeTuningSettings (TuningMode::Maqam, 0, 1);
+    const auto dRast = makeTuningSettings (TuningMode::Maqam, 2, 1);
+
+    REQUIRE(validTuningSettings (cRast));
+    REQUIRE(validTuningSettings (dRast));
+    CHECK(cRast.cents[4] == -50);
+    CHECK(cRast.cents[11] == -50);
+    CHECK(cRast.cents[0] == 0);
+    CHECK(dRast.cents[6] == -50);
+    CHECK(dRast.cents[1] == -50);
+    CHECK(dRast.cents[4] == 0);
+
+    TuningSettingsBuffer buffer;
+    REQUIRE(buffer.publish (cRast));
+    auto invalid = cRast;
+    invalid.cents[4] = 50;
+    CHECK_FALSE(buffer.publish (invalid));
+    TuningSettings read;
+    REQUIRE(buffer.read (read));
+    CHECK(sameTuningSettings (read, cRast));
+}
+
+TEST_CASE("signed Maqam cents survive Glide in one native voice snapshot")
+{
+    SourceProcessorConfig config;
+    config.source = SourceType::Sine;
+    config.level = 1.0F;
+    config.envelopeLevel = 1.0F;
+    const std::array<solstice::synth::ModulationCurveInput, 2> points {{
+        {0.0F, 0.0F, 0.0F}, {1.0F, 1.0F, 0.0F}}};
+    const std::array<solstice::synth::ModulationCurveInput, 2> bipolar {{
+        {-1.0F, -1.0F, 0.0F}, {1.0F, 1.0F, 0.0F}}};
+    const auto route = solstice::synth::compileModulationCurve (
+        points.data(), points.size());
+    const auto glide = solstice::synth::compileModulationCurve (
+        bipolar.data(), bipolar.size(), -1.0F, 1.0F);
+    REQUIRE(route.valid());
+    REQUIRE(glide.valid());
+    config.mpePitchBendRange = 2;
+    config.mpe.curves.glide[0] = glide.curve;
+    config.mpe.glidePitch = route.curve;
+    config.mpe.glidePitchRouted = true;
+    config.mpe.glidePitchWeight = 1.0F;
+
+    auto note = MidiEvent {};
+    note.note = 64;
+    note.channel = 2;
+    note.tuningCents = -50;
+    const auto lowered = render (config, {note}, 48000);
+    CHECK(frequency (lowered.left, 48000.0)
+          == doctest::Approx (320.2437).epsilon (0.0002));
+
+    MidiEvent bend;
+    bend.type = MidiEvent::Type::PitchBend;
+    bend.channel = 2;
+    bend.value = 16383;
+    bend.sampleOffset = 1;
+    SourceProcessor processor;
+    processor.prepare (48000.0);
+    processor.configure (config);
+    const std::array<MidiEvent, 2> events {{note, bend}};
+    std::array<float, 8> left {}, right {};
+    processor.processBlock (
+        left.data(), right.data(), left.size(), events.data(), events.size());
+
+    MpeVoiceSnapshot voice;
+    REQUIRE(processor.voiceSnapshot (0, voice));
+    REQUIRE(voice.active);
+    CHECK(voice.tuningCents == -50);
+    CHECK(voice.values.glide == doctest::Approx (8191.0 / 8192.0));
 }
 
 TEST_CASE("quarter-tone offset and Glide keep separate channel voice state")
@@ -401,7 +569,7 @@ TEST_CASE("quarter-tone offset and Glide keep separate channel voice state")
     MidiEvent raised;
     raised.note = 69;
     raised.channel = 2;
-    raised.quarterToneOffset = true;
+    raised.tuningCents = 50;
     MidiEvent ordinary;
     ordinary.note = 69;
     ordinary.channel = 3;
@@ -428,13 +596,13 @@ TEST_CASE("quarter-tone offset and Glide keep separate channel voice state")
         if (voice.channel == 2)
         {
             foundRaised = true;
-            CHECK(voice.quarterToneOffset);
+            CHECK(voice.tuningCents);
             CHECK(voice.values.glide == 0.0F);
         }
         if (voice.channel == 3)
         {
             foundOrdinary = true;
-            CHECK_FALSE(voice.quarterToneOffset);
+            CHECK_FALSE(voice.tuningCents);
             CHECK(voice.values.glide == 8191.0F / 8192.0F);
         }
     }

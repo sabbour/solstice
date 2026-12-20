@@ -17,6 +17,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 
 namespace
 {
@@ -361,6 +362,98 @@ TEST_CASE("plugin project restore with the same Quarter tones setting clears CC 
     open();
     waitForCandidate (processor);
     processor.setCompilePublishHookForTesting ({});
+}
+
+TEST_CASE("plugin resolves C and transposed Rast without changing project state")
+{
+    Processor processor;
+    processor.prepareToPlay (48000.0, 8192);
+    const auto parsed = solstice::preset::parse (processor.requestedPresetBytes());
+    REQUIRE(parsed.valid());
+    const auto plan = solstice::preset::planParamValue (
+        *parsed.document, "Source 1 Type", "0");
+    REQUIRE(plan.valid());
+    const auto edited = solstice::preset::apply (*parsed.document, plan.plan);
+    REQUIRE(edited.valid());
+    const auto sine = std::string (*edited.document->bytes());
+    REQUIRE(processor.loadPresetBytes (sine));
+    waitForReadyCandidate (processor);
+    {
+        juce::AudioBuffer<float> output (2, 1);
+        juce::MidiBuffer midi;
+        processor.processBlock (output, midi);
+    }
+
+    const auto cRast = solstice::synth::makeTuningSettings (
+        solstice::synth::TuningMode::Maqam, 0, 1);
+    const auto dRast = solstice::synth::makeTuningSettings (
+        solstice::synth::TuningMode::Maqam, 2, 1);
+    juce::MemoryBlock before;
+    processor.getStateInformation (before);
+    REQUIRE(processor.setTuning (cRast));
+    juce::MemoryBlock after;
+    processor.getStateInformation (after);
+    CHECK(after.getSize() == before.getSize());
+    CHECK(std::memcmp (
+              after.getData(), before.getData(), before.getSize()) == 0);
+    CHECK(processor.requestedPresetBytes() == sine);
+
+    const auto block = [&] (
+        juce::MidiBuffer midi, const bool withLocalQuarterTarget = false)
+    {
+        if (withLocalQuarterTarget)
+        {
+            solstice::plugin::PluginMidiEvent local;
+            local.bytes = {0x91, 64, 127};
+            local.size = 3;
+            local.local = true;
+            local.quarterToneOffset = true;
+            REQUIRE(processor.queueLocalMidi (local));
+        }
+        juce::AudioBuffer<float> output (2, 8192);
+        processor.processBlock (output, midi);
+        return frequency (output);
+    };
+    juce::MidiBuffer external;
+    external.addEvent (
+        juce::MidiMessage::controllerEvent (2, 119, 127), 0);
+    external.addEvent (juce::MidiMessage::noteOn (2, 64, 1.0F), 0);
+    CHECK(block (std::move (external))
+          == doctest::Approx (320.2437).epsilon (0.0003));
+    processor.reset();
+    CHECK(block ({}, true)
+          == doctest::Approx (320.2437).epsilon (0.0003));
+    processor.reset();
+
+    for (const auto [note, expected] : std::array {
+             std::pair {60, 261.6256}, std::pair {61, 277.1826}})
+    {
+        juce::MidiBuffer midi;
+        midi.addEvent (juce::MidiMessage::noteOn (2, note, 1.0F), 0);
+        CHECK(block (std::move (midi))
+              == doctest::Approx (expected).epsilon (0.0003));
+        processor.reset();
+    }
+
+    juce::MidiBuffer heldStrike;
+    heldStrike.addEvent (juce::MidiMessage::noteOn (2, 64, 1.0F), 0);
+    CHECK(block (std::move (heldStrike))
+          == doctest::Approx (320.2437).epsilon (0.0003));
+    REQUIRE(processor.setTuning (dRast));
+    CHECK(block ({}) == doctest::Approx (320.2437).epsilon (0.0003));
+    juce::MidiBuffer freshStrike;
+    freshStrike.addEvent (juce::MidiMessage::noteOn (2, 64, 1.0F), 0);
+    CHECK(block (std::move (freshStrike))
+          == doctest::Approx (329.6276).epsilon (0.0003));
+    processor.reset();
+
+    juce::MidiBuffer zeroVelocity;
+    zeroVelocity.addEvent (
+        juce::MidiMessage::noteOn (2, 64, 0.0F), 0);
+    juce::AudioBuffer<float> silent (2, 512);
+    processor.processBlock (silent, zeroVelocity);
+    CHECK(silent.getMagnitude (0, 512) == 0.0F);
+    CHECK(processor.requestedPresetBytes() == sine);
 }
 
 TEST_CASE("plugin accepts native performance settings without a preset reload")
