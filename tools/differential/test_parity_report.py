@@ -4,6 +4,7 @@
 import array
 import contextlib
 import copy
+import ctypes
 import io
 import json
 import math
@@ -12,6 +13,8 @@ import shutil
 import struct
 import sys
 import tempfile
+import threading
+import time
 import unittest
 import urllib.parse
 from pathlib import Path
@@ -1638,6 +1641,122 @@ class ParityRunTests(unittest.TestCase):
                 "{", encoding="utf-8")
             with self.assertRaises(json.JSONDecodeError):
                 parity_run.reference_stage_marker(run_dir)
+
+    def test_reference_stage_marker_retries_permission_then_reads_or_cleans_up(self):
+        marker = {
+            "status": "running",
+            "stage": "reference-load",
+            "caseId": "Enabled/1",
+            "run": 1,
+        }
+        with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:
+            run_dir = Path(root_name)
+            with mock.patch.object(
+                    Path, "read_text",
+                    side_effect=[PermissionError("sharing"), json.dumps(marker)]):
+                with mock.patch.object(parity_run.time, "sleep"):
+                    self.assertEqual(
+                        parity_run.reference_stage_marker(run_dir), marker)
+            with mock.patch.object(
+                    Path, "read_text",
+                    side_effect=[PermissionError("sharing"), FileNotFoundError]):
+                with mock.patch.object(parity_run.time, "sleep"):
+                    self.assertIsNone(parity_run.reference_stage_marker(run_dir))
+
+            process = mock.Mock()
+            process.wait.side_effect = [
+                parity_run.subprocess.TimeoutExpired("runner", 0.05),
+                0,
+            ]
+            process.poll.return_value = None
+            with (
+                mock.patch.object(
+                    parity_run.subprocess, "Popen", return_value=process),
+                mock.patch.object(
+                    Path, "read_text",
+                    side_effect=PermissionError("access is denied")),
+                mock.patch.object(parity_run.time, "sleep"),
+                self.assertRaisesRegex(
+                    RuntimeError,
+                    r"Cannot read reference stage marker .* after 20 "
+                    r"permission failures: access is denied"),
+            ):
+                parity_run.run_bounded_reference_process(
+                    ["runner"], {}, run_dir)
+            process.terminate.assert_called_once_with()
+            process.kill.assert_not_called()
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows sharing lock test")
+    def test_reference_stage_marker_retries_real_windows_share_lock(self):
+        with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:
+            marker_path = Path(root_name) / "reference-stage.json"
+            expected = {
+                "status": "running",
+                "stage": "reference-load",
+                "caseId": "FM Modulator 2/2",
+                "run": 2,
+            }
+            marker_path.write_text(json.dumps(expected), encoding="utf-8")
+            kernel32 = ctypes.windll.kernel32
+            kernel32.CreateFileW.restype = ctypes.c_void_p
+            kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+            handle = kernel32.CreateFileW(
+                str(marker_path), 0x80000000, 0, None, 3, 0x80, None)
+            if handle == ctypes.c_void_p(-1).value:
+                raise ctypes.WinError()
+            release = threading.Thread(
+                target=lambda: (
+                    time.sleep(
+                        parity_run.REFERENCE_STAGE_READ_RETRY_SECONDS * 3),
+                    kernel32.CloseHandle(handle)))
+            release.start()
+            try:
+                self.assertEqual(
+                    parity_run.reference_stage_marker(Path(root_name)),
+                    expected)
+            finally:
+                release.join()
+
+    def test_reference_permission_retry_keeps_stage_deadline(self):
+        with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:
+            run_dir = Path(root_name)
+            marker = json.dumps({
+                "status": "running",
+                "stage": "reference-state",
+                "caseId": "FM Modulator 2/2",
+                "run": 2,
+            })
+            process = mock.Mock()
+            process.wait.side_effect = [
+                parity_run.subprocess.TimeoutExpired("runner", 0.05),
+                parity_run.subprocess.TimeoutExpired("runner", 0.05),
+                parity_run.subprocess.TimeoutExpired("runner", 0.05),
+                0,
+            ]
+            process.poll.return_value = None
+            with (
+                mock.patch.object(
+                    parity_run.subprocess, "Popen", return_value=process),
+                mock.patch.object(
+                    Path, "read_text",
+                    side_effect=[
+                        marker, PermissionError("sharing"), marker, marker]),
+                mock.patch.object(
+                    parity_run.time, "monotonic",
+                    side_effect=[1.0, 1.04, 1.08, 1.081]),
+                mock.patch.object(parity_run.time, "sleep"),
+                mock.patch.object(parity_run, "stop_reference_process") as stop,
+            ):
+                self.assertEqual(
+                    parity_run.run_bounded_reference_process(
+                        ["runner"],
+                        {"SOLSTICE_REFERENCE_RENDER_TIMEOUT_MS": "80"},
+                        run_dir),
+                    parity_run.REFERENCE_RENDER_TIMEOUT_EXIT_CODE)
+            self.assertEqual(
+                parity_run.reference_timeout_blocker(run_dir)["caseId"],
+                "FM Modulator 2/2")
+            self.assertGreaterEqual(stop.call_count, 1)
 
     def test_reference_monitor_closes_only_its_child_on_monitor_error(self):
         with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:
