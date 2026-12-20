@@ -56,6 +56,11 @@ MidiSettingsPanel::MidiSettingsPanel()
         if (event.gesture == ControlGesture::Commit)
             send({ AudioMidiAction::Kind::MpeChannels, juce::roundToInt(event.value), {}, false });
     });
+    quarterTones_.setEventCallback([this](const ControlEvent& event)
+    {
+        if (event.gesture == ControlGesture::Commit)
+            send({ AudioMidiAction::Kind::QuarterTones, 0, {}, event.value >= 0.5 });
+    });
     reset_.onClick = [this] { send({ AudioMidiAction::Kind::ResetDefaults, 0, {}, false }); };
     done_.onClick = [this] { send({ AudioMidiAction::Kind::Done, 0, {}, false }); };
     for (auto* button : { &reset_, &done_ })
@@ -79,20 +84,21 @@ std::optional<HelpModel> MidiSettingsPanel::helpModel() const
     return catalogHelp("dialog.midi-settings");
 }
 
-void MidiSettingsPanel::setModel(const MpeSettingsModel& model)
+void MidiSettingsPanel::setModel(const MidiSettingsModel& settings)
 {
-    model_ = model;
+    model_ = settings;
+    const auto& model = model_.mpe;
 
     ControlModel mpe;
     mpe.id = "midi.mpe";
     mpe.label = "MPE";
-    mpe.value = model_.enabled ? 1.0 : 0.0;
+    mpe.value = model.enabled ? 1.0 : 0.0;
     mpe.step = 1.0;
     mpe.compact = true;
-    mpe.help = catalogHelp("midi.mpe", juce::String(model_.enabled ? "On" : "Off"));
+    mpe.help = catalogHelp("midi.mpe", juce::String(model.enabled ? "On" : "Off"));
     mpe_.setModel(mpe);
     std::vector<HelpNotice> mpeOff;
-    if (!model_.enabled)
+    if (!model.enabled)
         mpeOff.push_back({ HelpNoticeKind::DisabledDependency, mpeOffReason, mpeOffAction });
 
     ControlModel zone;
@@ -100,10 +106,10 @@ void MidiSettingsPanel::setModel(const MpeSettingsModel& model)
     zone.label = "Zone";
     zone.maximum = 1.0;
     zone.step = 1.0;
-    zone.value = model_.upperZone ? 1.0 : 0.0;
+    zone.value = model.upperZone ? 1.0 : 0.0;
     zone.compact = true;
-    zone.enabled = model_.enabled;
-    zone.help = selectorHelp("midi.mpeZone", { zoneOptions[0], zoneOptions[1] }, model_.upperZone ? 1 : 0, mpeOff);
+    zone.enabled = model.enabled;
+    zone.help = selectorHelp("midi.mpeZone", { zoneOptions[0], zoneOptions[1] }, model.upperZone ? 1 : 0, mpeOff);
     zone_.setModel(zone);
 
     ControlModel channels;
@@ -111,11 +117,12 @@ void MidiSettingsPanel::setModel(const MpeSettingsModel& model)
     channels.label = "Member channels";
     channels.maximum = 14.0;
     channels.step = 1.0;
-    channels.value = juce::jlimit(1, 15, model_.memberChannels) - 1;
+    channels.value = juce::jlimit(1, 15, model.memberChannels) - 1;
     channels.compact = true;
-    channels.enabled = model_.enabled;
+    channels.enabled = model.enabled;
     channels.help = selectorHelp("midi.mpeMemberChannels", channelCounts(), juce::roundToInt(channels.value), mpeOff);
     channels_.setModel(channels);
+    quarterTones_.setModel(quarterToneControl(model_.quarterTones));
     repaint();
 }
 
@@ -132,13 +139,13 @@ void MidiSettingsPanel::send(AudioMidiAction action)
 
 std::vector<juce::Component*> MidiSettingsPanel::controls()
 {
-    return { &mpe_, &zone_, &channels_, &reset_, &done_ };
+    return { &mpe_, &zone_, &channels_, &quarterTones_, &reset_, &done_ };
 }
 
 int MidiSettingsPanel::cardHeight() const
 {
     return padding + tokens::type::sectionTitle.lineHeight + tokens::space::md + zone_.preferredHeight()
-         + tokens::space::md * 2 + rowHeight + padding;
+         + tokens::space::sm + rowHeight + tokens::space::md * 2 + rowHeight + padding;
 }
 
 juce::Rectangle<int> MidiSettingsPanel::cardBounds() const
@@ -175,6 +182,9 @@ void MidiSettingsPanel::resized()
     zone_.setBounds(layout.removeFromLeft(third));
     layout.removeFromLeft(tokens::space::md);
     channels_.setBounds(layout);
+    area.removeFromTop(tokens::space::sm);
+    // Quarter tones applies in Standard and MPE modes, so it has its own line under the MPE layout.
+    quarterTones_.setBounds(area.removeFromTop(rowHeight).withWidth(third));
 
     auto buttons = cardBounds().reduced(padding).removeFromBottom(rowHeight);
     reset_.setBounds(buttons.removeFromLeft(reset_.preferredWidth(tokens::space::md)));

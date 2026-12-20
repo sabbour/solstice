@@ -30,6 +30,7 @@ const juce::String noInputsText { "No MIDI inputs are connected." };
 const juce::String mpeNoteText { "Each input and the piano strip use this MPE layout." };
 
 const juce::String mpeOffReason { "MPE is off, so each input channel plays." };
+const juce::String quarterTonesAction { "Select the Solstice engine in the app menu." };
 const juce::String mpeOffAction { "Turn on MPE to set the zone and the member channels." };
 
 constexpr int meterSegments { 30 };
@@ -54,6 +55,22 @@ std::optional<HelpModel> selectorHelp(std::string_view id, const juce::StringArr
     return help;
 }
 } // namespace
+
+ControlModel quarterToneControl(const QuarterToneModel& model)
+{
+    ControlModel control;
+    control.id = "midi.quarterTones";
+    control.label = "Quarter tones";
+    control.value = model.enabled ? 1.0 : 0.0;
+    control.step = 1.0;
+    control.compact = true;
+    control.enabled = model.available;
+    std::vector<HelpNotice> notices;
+    if (!model.available && model.unavailableText.isNotEmpty())
+        notices.push_back({ HelpNoticeKind::DisabledDependency, model.unavailableText, quarterTonesAction });
+    control.help = catalogHelp("midi.quarterTones", onOff(model.enabled), std::move(notices));
+    return control;
+}
 
 // The meter draws the level of the test tone and the plugin output in lit segments.
 class AudioMidiSettings::Meter final : public juce::Component, public SettableHelpTarget
@@ -139,6 +156,11 @@ AudioMidiSettings::AudioMidiSettings() : meter_(std::make_unique<Meter>())
         if (event.gesture == ControlGesture::Commit)
             send({ AudioMidiAction::Kind::MpeChannels, juce::roundToInt(event.value), {}, false });
     });
+    quarterTones_.setEventCallback([this](const ControlEvent& event)
+    {
+        if (event.gesture == ControlGesture::Commit)
+            send({ AudioMidiAction::Kind::QuarterTones, 0, {}, event.value >= 0.5 });
+    });
     reset_.onClick = [this] { send({ AudioMidiAction::Kind::ResetDefaults, 0, {}, false }); };
     done_.onClick = [this] { send({ AudioMidiAction::Kind::Done, 0, {}, false }); };
     for (auto* button : { &testTone_, &reset_, &done_ })
@@ -153,6 +175,7 @@ AudioMidiSettings::AudioMidiSettings() : meter_(std::make_unique<Meter>())
     addAndMakeVisible(mpe_);
     addAndMakeVisible(zone_);
     addAndMakeVisible(channels_);
+    addAndMakeVisible(quarterTones_);
     addAndMakeVisible(reset_);
     addAndMakeVisible(done_);
     setModel({});
@@ -229,6 +252,7 @@ void AudioMidiSettings::setModel(AudioMidiModel model)
         counts.add(juce::String(count));
     channels.help = selectorHelp("midi.mpeMemberChannels", counts, juce::roundToInt(channels.value), mpeOff);
     channels_.setModel(channels);
+    quarterTones_.setModel(quarterToneControl(model_.quarterTones));
 
     updateInputs();
     meter_->setLevel(model_.level);
@@ -308,7 +332,7 @@ void AudioMidiSettings::send(AudioMidiAction action)
 std::vector<juce::Component*> AudioMidiSettings::controls()
 {
     std::vector<juce::Component*> result { &selectors_[0], &selectors_[1], &selectors_[2], &selectors_[3], &testTone_,
-                                           meter_.get(), &mpe_, &zone_, &channels_ };
+                                           meter_.get(), &mpe_, &zone_, &channels_, &quarterTones_ };
     for (auto& row : inputs_)
         result.push_back(&row->checkbox);
     result.push_back(&reset_);
@@ -340,7 +364,7 @@ int AudioMidiSettings::cardHeight() const
     const auto inputRows = juce::jmax<int>(1, static_cast<int>(inputs_.size())) * rowHeight;
     return padding + title + tokens::space::xs + line + tokens::space::md + title + tokens::space::xs + selectorRow * 2
          + tokens::space::sm + rowHeight + tokens::space::md + title + tokens::space::xs + selectorRow + tokens::space::sm
-         + inputRows + tokens::space::xs + line
+         + rowHeight + tokens::space::sm + inputRows + tokens::space::xs + line
          + tokens::space::md * 2 + rowHeight + padding;
 }
 
@@ -370,7 +394,11 @@ void AudioMidiSettings::paint(juce::Graphics& graphics)
     // The MIDI title and the MPE note sit around the input rows.
     const auto midiTop = selectors_[0].getY() + selectors_[0].getHeight() * 2 + tokens::space::sm + rowHeight + tokens::space::md;
     drawText(graphics, midiTitle, area.withY(midiTop).withHeight(title), tokens::type::sectionTitle);
-    const auto rowsTop = midiTop + title + tokens::space::xs + selectors_[0].getHeight() + tokens::space::sm;
+    const auto rowsTop = quarterTones_.getBottom() + tokens::space::sm;
+    if (!model_.quarterTones.available)
+        drawText(graphics, model_.quarterTones.unavailableText,
+                 area.withX(zone_.getX()).withRight(area.getRight()).withY(quarterTones_.getY()).withHeight(rowHeight),
+                 tokens::type::caption, colour(tokens::colour::warning));
     if (inputs_.empty())
         drawText(graphics, noInputsText, area.withY(rowsTop).withHeight(rowHeight), tokens::type::detail);
 
@@ -425,6 +453,10 @@ void AudioMidiSettings::resized()
     zone_.setBounds(layout.removeFromLeft(third));
     layout.removeFromLeft(tokens::space::md);
     channels_.setBounds(layout);
+    area.removeFromTop(tokens::space::sm);
+
+    // Quarter tones applies in Standard and MPE modes, so it has its own line under the MPE layout.
+    quarterTones_.setBounds(area.removeFromTop(rowHeight).withWidth(third));
     area.removeFromTop(tokens::space::sm);
 
     auto rows = area.removeFromTop(juce::jmax<int>(1, static_cast<int>(inputs_.size())) * rowHeight);

@@ -51,7 +51,7 @@ The plug-in shows only the controls that act on the instance. The DAW owns the d
 | `MASTER` | `MASTER` | The knob sets the `Master` automation parameter of the instance. |
 | MIDI reset | MIDI reset | The button releases the held notes and clears the effect tails of the instance. |
 
-`MIDI Settings…` opens a modal with `MPE`, `Zone`, `Member channels`, `Reset to Defaults`, and `Done`. It sets the MPE layout of the instance, as [Play MIDI and MPE](#play-midi-and-mpe) describes. It has no device selector, test tone, meter, or input checkbox, because the DAW routes MIDI to the instance. [60-plugin-shell.png](../../.impeccable/mocks/60-plugin-shell.png) shows the plug-in top bar in its three engine states, and [61-plugin-midi-settings.png](../../.impeccable/mocks/61-plugin-midi-settings.png) shows `MIDI Settings…`.
+`MIDI Settings…` opens a modal with `MPE`, `Zone`, `Member channels`, `Quarter tones`, `Reset to Defaults`, and `Done`. It sets the MPE layout of the instance, as [Play MIDI and MPE](#play-midi-and-mpe) describes. `Quarter tones` turns on [quarter-tone mode](QUARTER_TONE.md) for the instance. It has no device selector, test tone, meter, or input checkbox, because the DAW routes MIDI to the instance. [60-plugin-shell.png](../../.impeccable/mocks/60-plugin-shell.png) shows the plug-in top bar in its three engine states, and [61-plugin-midi-settings.png](../../.impeccable/mocks/61-plugin-midi-settings.png) shows `MIDI Settings…`.
 
 The plug-in shows no onboarding, ROLI Studio Player patch state, or Soundpack workspace. It still reads the installed Soundpacks. The wavetable browser lists their wavetables, and the sample browser lists their instruments. The engine resolves their assets by ID. The plug-in reads the My presets folder that the application uses. If the user chose another preset folder in onboarding, the plug-in uses that folder. Otherwise, the plug-in uses `ROLI\Equator2\Presets` in the Documents folder of the user. The plug-in never changes the settings of the application.
 
@@ -95,9 +95,9 @@ The DAW state stores each performance value. A parameter change and preset load 
 
 The [performance layers](PERFORMANCE.md#rules) add Smart Chords, all three Arpeggiator layers and four Audio Effects pad settings to project state. Older projects open with all three modules off. A restore starts with no held keys, pending steps or pad contacts.
 
-State version 3 stores the complete native performance settings. Versions 1 and 2 restore their defaults. A project keeps each pad Hold switch and its coordinates, but not a transient contact.
+State version 3 stores the complete native performance settings. Versions 1 and 2 restore their defaults. State version 4 adds the `Quarter tones` switch after the performance settings, and versions 1 to 3 restore it off. A project keeps each pad Hold switch and its coordinates, but not a transient contact.
 
-The versioned plug-in state stores the exact requested and accepted preset bytes, the six performance values, and the MPE layout. It also stores the open document, the editor scale, and the state format version. The open document is the file path of the preset, its source, and the SHA-256 of its last saved bytes. The requested bytes are the preset that the editor shows, with its unsaved edits. The state does not store decoded assets, voice state, undo history, or the accepted processor.
+The versioned plug-in state stores the exact requested and accepted preset bytes, the six performance values, the MPE layout, and the `Quarter tones` switch. It also stores the open document, the editor scale, and the state format version. The open document is the file path of the preset, its source, and the SHA-256 of its last saved bytes. The requested bytes are the preset that the editor shows, with its unsaved edits. The state does not store decoded assets, voice state, undo history, or the accepted processor.
 
 Solstice adds no resolved asset path to state. The preset file path is the **Save** target only, and asset resolution never reads it. Imported opaque bytes can contain a path, and the plug-in preserves those bytes.
 

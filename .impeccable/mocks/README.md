@@ -309,12 +309,12 @@ A Stable or Dev release build of the desktop app adds `Check for Updates` after 
 ![Audio and MIDI settings](22-audio-midi-settings.png)
 
 - **Goal:** Choose the audio output, sample rate, and buffer size, test the output, and enable MIDI inputs with their MPE state.
-- **Issue:** #5, for #66
+- **Issue:** #5, for #66, and #428
 - **Specs:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#top-bar), [VST3_HOST.md](../../docs/specs/VST3_HOST.md)
-- **Regions:** AUDIO OUTPUT, Driver type, Output device, Sample rate, Buffer size, Test tone, MIDI INPUTS, MPE badge, Reset to Defaults, Done
-- **States:** modal open, input enabled, input disabled, MPE input, Standard input, meter active
+- **Regions:** AUDIO OUTPUT, Driver type, Output device, Sample rate, Buffer size, Test tone, MIDI INPUTS, MPE, Zone, Member channels, Quarter tones, Reset to Defaults, Done
+- **States:** modal open, input enabled, input disabled, meter active, Quarter tones off
 
-The modal opens over the current page with a scrim. `Play Test Tone` sends a short tone to the selected output, and the meter shows its level. Each MIDI input has a check box and a badge. `MPE` marks an input that sends per-note gestures. `Standard` marks an input that does not. A green dot shows an input that sends notes now.
+The modal opens over the current page with a scrim. `Play Test Tone` sends a short tone to the selected output, and the meter shows its level. `MPE`, `Zone`, and `Member channels` set one MPE layout for all inputs. `Quarter tones` sits on its own line under them, because it applies in Standard and MPE modes. It is off by default. While the hosted Studio Player plays, the switch is disabled and `Quarter tones require the Solstice engine` shows at its right. Each MIDI input has a check box. A green dot shows an input that sends notes now.
 
 <a id="new-preset"></a>
 ## New preset
@@ -749,13 +749,13 @@ The main canvas shows the `SYNTH` page in the plug-in window. The top bar ends w
 
 ![VST3 plug-in MIDI settings](61-plugin-midi-settings.png)
 
-- **Goal:** Set the MPE layout of the plug-in instance. The DAW routes MIDI to the instance.
-- **Issue:** #262
+- **Goal:** Set the MPE layout and Quarter tones of the plug-in instance. The DAW routes MIDI to the instance.
+- **Issue:** #262, #428
 - **Specs:** [SOLSTICE_VST3.md](../../docs/specs/SOLSTICE_VST3.md#what-the-daw-owns), [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#shell-and-shell-overlays)
-- **Regions:** top bar, MIDI SETTINGS, MPE, Zone, Member channels, Reset to Defaults, Done
-- **States:** modal open, MPE on, Lower zone, 15 member channels
+- **Regions:** top bar, MIDI SETTINGS, MPE, Zone, Member channels, Quarter tones, Reset to Defaults, Done
+- **States:** modal open, MPE on, Lower zone, 15 member channels, Quarter tones off
 
-`MIDI Settings…` in the plug-in app menu opens this modal over the dimmed editor. It takes the place of the audio and MIDI settings of the application. The DAW selects the audio device, sample rate, buffer size, and MIDI inputs, so the modal has no selector for them. The `MPE` toggle is on, `Zone` is `Lower`, and `Member channels` is `15`, which are the defaults. `Reset to Defaults` sets these values again. `Done` closes the modal.
+`MIDI Settings…` in the plug-in app menu opens this modal over the dimmed editor. It takes the place of the audio and MIDI settings of the application. The DAW selects the audio device, sample rate, buffer size, and MIDI inputs, so the modal has no selector for them. The `MPE` toggle is on, `Zone` is `Lower`, `Member channels` is `15`, and `Quarter tones` is off, which are the defaults. `Quarter tones` sits on its own line under the MPE layout. `Reset to Defaults` sets these values again. `Done` closes the modal.
 
 <a id="perform-preview"></a>
 ## SEABOARD tab: PERFORM view

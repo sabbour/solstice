@@ -376,15 +376,19 @@ private:
         parts_.shell.showModal(&midi_, &parts_.shell.menuButton());
     }
 
-    ui::MpeSettingsModel midiModel() const
+    ui::MidiSettingsModel midiModel() const
     {
         const auto layout = parts_.engine.mpe();
-        return { layout.enabled, layout.upperZone, layout.memberChannels };
+        ui::MidiSettingsModel model;
+        model.mpe = { layout.enabled, layout.upperZone, layout.memberChannels };
+        model.quarterTones.enabled = parts_.engine.quarterTones();
+        return model;
     }
 
     void midiAction(const ui::AudioMidiAction& action)
     {
         auto layout = parts_.engine.mpe();
+        std::optional<bool> quarterTones;
         switch (action.kind)
         {
             case ui::AudioMidiAction::Kind::MpeEnabled:
@@ -396,8 +400,12 @@ private:
             case ui::AudioMidiAction::Kind::MpeChannels:
                 layout.memberChannels = juce::jlimit(1, 15, action.index + 1);
                 break;
+            case ui::AudioMidiAction::Kind::QuarterTones:
+                quarterTones = action.enabled;
+                break;
             case ui::AudioMidiAction::Kind::ResetDefaults:
                 layout = MpeLayout {};
+                quarterTones = false;
                 break;
             case ui::AudioMidiAction::Kind::Done:
                 parts_.shell.closeModal();
@@ -406,8 +414,12 @@ private:
                 return;
         }
         // One layout applies to the host MIDI input and the piano strip.
-        if (const auto result = parts_.engine.setMpe(layout); !result.ok() && parts_.showMessage)
-            parts_.showMessage(result.error);
+        if (action.kind != ui::AudioMidiAction::Kind::QuarterTones)
+            if (const auto result = parts_.engine.setMpe(layout); !result.ok() && parts_.showMessage)
+                parts_.showMessage(result.error);
+        if (quarterTones.has_value())
+            if (const auto result = parts_.engine.setQuarterTones(*quarterTones); !result.ok() && parts_.showMessage)
+                parts_.showMessage(result.error);
         // The control that sent the action is still in its callback, so the panel gets the model after it returns.
         const juce::Component::SafePointer<ui::MidiSettingsPanel> safe { &midi_ };
         juce::MessageManager::callAsync([this, safe]

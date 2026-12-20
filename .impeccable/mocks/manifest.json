@@ -1210,7 +1210,8 @@
       "file": "22-audio-midi-settings.png",
       "issue": 5,
       "relatedIssues": [
-        66
+        66,
+        428
       ],
       "mode": "operate",
       "goal": "Choose the audio output, sample rate, and buffer size, test the output, and enable MIDI inputs with their MPE state.",
@@ -1222,7 +1223,10 @@
         "Buffer size",
         "Test tone",
         "MIDI INPUTS",
-        "MPE badge",
+        "MPE",
+        "Zone",
+        "Member channels",
+        "Quarter tones",
         "Reset to Defaults",
         "Done"
       ],
@@ -1230,9 +1234,8 @@
         "modal open",
         "input enabled",
         "input disabled",
-        "MPE input",
-        "Standard input",
-        "meter active"
+        "meter active",
+        "Quarter tones off"
       ],
       "sharedHeader": [
         "SOLSTICE",
@@ -2739,13 +2742,14 @@
       "file": "61-plugin-midi-settings.png",
       "issue": 262,
       "mode": "operate",
-      "goal": "Set the MPE layout of the plug-in instance. The DAW routes MIDI to the instance.",
+      "goal": "Set the MPE layout and Quarter tones of the plug-in instance. The DAW routes MIDI to the instance.",
       "regions": [
         "top bar",
         "MIDI SETTINGS",
         "MPE",
         "Zone",
         "Member channels",
+        "Quarter tones",
         "Reset to Defaults",
         "Done"
       ],
@@ -2753,7 +2757,8 @@
         "modal open",
         "MPE on",
         "Lower zone",
-        "15 member channels"
+        "15 member channels",
+        "Quarter tones off"
       ],
       "sharedHeader": [
         "SOLSTICE",
@@ -2778,7 +2783,10 @@
         "../../docs/specs/SOLSTICE_VST3.md#what-the-daw-owns",
         "../../docs/specs/EDITOR_UI.md#shell-and-shell-overlays"
       ],
-      "spec": "../../docs/specs/SOLSTICE_VST3.md#what-the-daw-owns"
+      "spec": "../../docs/specs/SOLSTICE_VST3.md#what-the-daw-owns",
+      "relatedIssues": [
+        428
+      ]
     },
     {
       "id": "perform-multi",

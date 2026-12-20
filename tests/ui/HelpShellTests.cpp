@@ -1337,7 +1337,7 @@ TEST_CASE("C-top-bar: each dialog and menu control gives its catalog topic and t
     std::set<juce::String> midiIds;
     for (auto* control : midi.midiSettings().controls())
         midiIds.insert(pointerTopic(midi.shell(), *control)->id);
-    CHECK(midiIds == std::set<juce::String> { "midi.mpe", "midi.mpeZone", "midi.mpeMemberChannels", "midi-settings.reset", "midi-settings.done" });
+    CHECK(midiIds == std::set<juce::String> { "midi.mpe", "midi.mpeZone", "midi.mpeMemberChannels", "midi.quarterTones", "midi-settings.reset", "midi-settings.done" });
 
     TopBarFixture audio(TopBarView::AudioMidi, 1.0);
     auto& settings = audio.audioMidi();
@@ -1345,7 +1345,7 @@ TEST_CASE("C-top-bar: each dialog and menu control gives its catalog topic and t
     for (auto* control : settings.controls())
         audioIds.insert(pointerTopic(audio.shell(), *control)->id);
     for (const auto* id : { "audio.driver", "audio.device", "audio.sampleRate", "audio.bufferSize", "audio.test-tone",
-                            "audio.meter", "midi.mpe", "midi.mpeZone", "midi.mpeMemberChannels", "midi.input",
+                            "audio.meter", "midi.mpe", "midi.mpeZone", "midi.mpeMemberChannels", "midi.quarterTones", "midi.input",
                             "audio.reset", "audio.done" })
     {
         CAPTURE(id);

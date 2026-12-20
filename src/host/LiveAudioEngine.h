@@ -57,6 +57,13 @@ public:
 
     /** Control thread. Stores the native MIDI layout. Foreign engines ignore it. */
     virtual void setMidiLayout (const synth::MidiChannelLayout& layout) noexcept;
+    /**
+     * Any thread. Stores the Quarter tones switch and its change revision for
+     * the next block. The native engine applies it to new strikes, and held
+     * notes keep their offsets. A new revision clears the CC 119 selections.
+     * A foreign engine ignores it. It cannot fail or allocate.
+     */
+    virtual void setQuarterTones (bool, std::uint64_t) noexcept {}
     /** Audio thread, after a block. Copies what the native note tools play. A foreign engine reports nothing. */
     virtual void performanceActivity (synth::PerformanceActivity& out) const noexcept { out = {}; }
     /** Any thread. Returns true when the engine owns local MIDI separately. */
