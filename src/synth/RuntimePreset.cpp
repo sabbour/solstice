@@ -116,7 +116,8 @@ enum class CurveConversion
 template <typename StoredPoints>
 ModulationCurveResult compileStoredCurve (
     const StoredPoints& stored, const float minimum, const float maximum,
-    const CurveConversion conversion = CurveConversion::None) noexcept
+    const CurveConversion conversion = CurveConversion::None,
+    const bool storedNumbers = false) noexcept
 {
     if (stored.size() > maxCurvePoints)
         return {{}, ModulationCurveError::TooManyPoints};
@@ -125,10 +126,16 @@ ModulationCurveResult compileStoredCurve (
     for (std::size_t point = 0; point < stored.size(); ++point)
     {
         const auto& node = stored[point];
-        auto x = parsedNumber (node.x.value);
-        auto y = parsedNumber (node.y.value);
+        auto x = storedNumbers
+            ? preset::parseStoredNumber (node.x.value)
+            : parsedNumber (node.x.value);
+        auto y = storedNumbers
+            ? preset::parseStoredNumber (node.y.value)
+            : parsedNumber (node.y.value);
         const auto coefficient = node.coef
-            ? parsedNumber (node.coef->value)
+            ? (storedNumbers
+                ? preset::parseStoredNumber (node.coef->value)
+                : parsedNumber (node.coef->value))
             : std::optional<double> {0.0};
         if (! x || ! y || ! coefficient)
             return {{}, ModulationCurveError::InvalidCoordinate};
@@ -1392,6 +1399,8 @@ void compileMpeCurves (
         {"PRESS", &runtime.mpeCurves.press, 0.0F, 1.0F},
         {"LIFT", &runtime.mpeCurves.lift, 0.0F, 1.0F},
     }};
+    const bool legacyStoredNumbers =
+        preset::isEquator1Version (document.version().value);
 
     for (const auto& expression : document.expressionCurves())
     {
@@ -1434,7 +1443,9 @@ void compileMpeCurves (
         auto conversion = CurveConversion::None;
         if (family->prefix == "SLIDE")
         {
-            const auto first = parsedNumber (expression.points.front().x.value);
+            const auto first = legacyStoredNumbers
+                ? preset::parseStoredNumber (expression.points.front().x.value)
+                : parsedNumber (expression.points.front().x.value);
             if (! first)
                 parsed = false;
             else if (runtime.mpeSlideRelative && *first == 0.0)
@@ -1446,7 +1457,8 @@ void compileMpeCurves (
         }
         const auto curve = parsed
             ? compileStoredCurve (
-                expression.points, family->minimum, family->maximum, conversion)
+                expression.points, family->minimum, family->maximum,
+                conversion, legacyStoredNumbers)
             : ModulationCurveResult { {}, ModulationCurveError::InvalidCoordinate};
         if (! curve.valid())
         {

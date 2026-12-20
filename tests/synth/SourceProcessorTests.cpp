@@ -4995,6 +4995,102 @@ TEST_CASE("Equator 1 empty mode zero Keytracking uses the legacy linear default"
                     *modern.document, GeneratedAssets {}).preset);
 }
 
+TEST_CASE("Equator 1 legacy Expression curves accept stored-number exponents")
+{
+    const auto legacyDocument = [] (const std::string& version,
+                                    const std::string& strike,
+                                    const std::string& slide)
+    {
+        return std::string {
+            "<EQUATOR_PRESET version=\"" + version
+            + "\" uuid=\"00000000000000000000000000000049\" tags=\"fixture\">\n"
+              "  <MODMATRIX/>\n"
+              "  <STRIKE0>\n"
+              "    <Point X=\"0\" Y=\"0\"/>\n"
+              + strike
+              + "    <Point X=\"1\" Y=\"1\"/>\n"
+                "  </STRIKE0>\n"
+                "  <SLIDE0>\n"
+                + slide
+                + "    <Point X=\"1\" Y=\"1\"/>\n"
+                "  </SLIDE0>\n"
+                "  <PARAM id=\"OSC 1Enabled\" value=\"1\"/>\n"
+                "  <PARAM id=\"OSC 1Waveform\" value=\"7\"/>\n"
+                "  <PARAM id=\"OSC 1Level\" value=\"0.7\"/>\n"
+                "  <PARAM id=\"OSC 1Dry\" value=\"1\"/>\n"
+                "  <PARAM id=\"Amp EnvelopeAttack\" value=\"0\"/>\n"
+                "  <PARAM id=\"Amp EnvelopeDecay\" value=\"0\"/>\n"
+                "  <PARAM id=\"Amp EnvelopeSustain\" value=\"1\"/>\n"
+                "  <PARAM id=\"Amp EnvelopeRelease\" value=\"0\"/>\n"
+                "  <PARAM id=\"PresetLevel\" value=\"0.8\"/>\n"
+                "  <PARAM id=\"Slide Absolute To Relative Mode Enabled\" value=\"1\"/>\n"
+                "</EQUATOR_PRESET>\n"};
+    };
+    const std::string decimalStrike =
+        "    <Point X=\"0.0001\" Y=\"0.25\" "
+        "Coefficient=\"-0.000000059604644775390625\"/>\n";
+    const std::string exponentStrike =
+        "    <Point X=\"1e-4\" Y=\"2.5e-1\" "
+        "Coefficient=\"-5.9604644775390625e-08\"/>\n";
+    const std::string decimalSlide =
+        "    <Point X=\"-1\" Y=\"-1\" Coefficient=\"0\"/>\n";
+    const std::string exponentSlide =
+        "    <Point X=\"-1e0\" Y=\"-1e0\" Coefficient=\"0e0\"/>\n";
+    const auto decimalBytes =
+        legacyDocument ("1.9.6", decimalStrike, decimalSlide);
+    const auto exponentBytes =
+        legacyDocument ("1.9.6", exponentStrike, exponentSlide);
+    const auto decimal = preset::parse (decimalBytes);
+    const auto exponent = preset::parse (exponentBytes);
+    REQUIRE(decimal.document);
+    REQUIRE(preset::playable (*decimal.document));
+    REQUIRE(preset::playable (*exponent.document));
+    Equator1Assets assets;
+    const auto decimalCompiled =
+        compileRuntimePreset (*decimal.document, assets);
+    const auto exponentCompiled =
+        compileRuntimePreset (*exponent.document, assets);
+    REQUIRE_MESSAGE(
+        decimalCompiled.preset, decimalCompiled.errorMessage (*decimal.document));
+    REQUIRE_MESSAGE(
+        exponentCompiled.preset, exponentCompiled.errorMessage (*exponent.document));
+    CHECK(*decimal.document->bytes() == decimalBytes);
+    CHECK(*exponent.document->bytes() == exponentBytes);
+    for (const float input : {0.0F, 0.0001F, 0.5F, 1.0F})
+    {
+        CHECK(evaluateModulationCurve (
+                  exponentCompiled.preset->mpeCurves.strike[0], input)
+              == evaluateModulationCurve (
+                  decimalCompiled.preset->mpeCurves.strike[0], input));
+    }
+    for (const float input : {-1.0F, -0.5F, 0.0F, 0.5F, 1.0F})
+    {
+        CHECK(evaluateModulationCurve (
+                  exponentCompiled.preset->mpeCurves.slide[0], input)
+              == evaluateModulationCurve (
+                  decimalCompiled.preset->mpeCurves.slide[0], input));
+    }
+
+    const auto outOfRange = preset::parse (legacyDocument (
+        "1.9.6",
+        "    <Point X=\"0.25\" Y=\"1.1e0\"/>\n",
+        decimalSlide));
+    REQUIRE(preset::playable (*outOfRange.document));
+    CHECK_FALSE(compileRuntimePreset (*outOfRange.document, assets).preset);
+
+    const auto malformed = preset::parse (legacyDocument (
+        "1.9.6",
+        "    <Point X=\"1e\" Y=\"0.25\"/>\n",
+        decimalSlide));
+    REQUIRE(malformed.document);
+    CHECK_FALSE(compileRuntimePreset (*malformed.document, assets).preset);
+
+    const auto modern = preset::parse (
+        legacyDocument ("2.0.11", exponentStrike, exponentSlide));
+    REQUIRE(modern.document);
+    CHECK_FALSE(compileRuntimePreset (*modern.document, assets).preset);
+}
+
 TEST_CASE("Equator 1 mode one above-unity Keytracking scales additive level routes")
 {
     constexpr auto previousMaximum = "1.0064934492111206055";
