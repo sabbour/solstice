@@ -432,7 +432,7 @@ The image puts the PRISM panel of five gallery renders side by side. The score l
 - **Regions:** MATCH with the score line and **Save As** on one row, the change line, and the caption
 - **States:** better Filter 1 Cutoff found with **Save As**, and the same result after a save to **My presets**
 
-The image puts the PRISM panel of two gallery renders side by side. **Save As** is a secondary action button at the right of the score line. It opens the existing **SAVE AS** panel with the open preset name and " PRISM" after it. After a save, the caption reads like "Saved to My presets as Night Keys PRISM. The editor preset did not change." Differences from mock 33: one control, no A/B, **Stop**, or **Discard**, and the candidate stays out of the editor.
+The image puts the PRISM panel of three gallery renders side by side. **Save As** is a secondary action button at the right of the score line. It opens the existing **SAVE AS** panel with the open preset name and " PRISM" after it. After a save, the caption reads like "Saved to My presets as Night Keys PRISM. The editor preset did not change." Differences from mock 33: one control, no A/B, **Stop**, or **Discard**, and the candidate stays out of the editor.
 
 <a id="prism-audition"></a>
 ## PRISM panel: play the reference and the candidate
@@ -442,10 +442,10 @@ The image puts the PRISM panel of two gallery renders side by side. **Save As** 
 - **Goal:** Let the user hear the selected stem and the candidate at the same level before a save, while live preview pauses.
 - **Issue:** #68
 - **Spec:** [PRISM.md](../../docs/specs/PRISM.md#delivery)
-- **Regions:** MATCH with **Play Reference**, **Play Candidate**, **Stop**, and the **Loop** switch below the change line, and the caption
-- **States:** a better candidate with nothing playing, and the same result while the candidate plays with **Loop** on
+- **Regions:** MATCH with **Play Reference**, **Play Candidate**, **Stop**, and the **Loop** switch below the change line, **Root**, **+3rd**, **+5th**, and **+Oct** below them, and the caption
+- **States:** a better candidate with nothing playing, the same result while the candidate plays with **Loop** on, and the same result while **+5th** plays
 
-The image puts the PRISM panel of two gallery renders side by side. The three compact action buttons sit on one row. The sound that plays has the primary style, and **Stop** is enabled only during playback. The **Loop** switch follows **Stop** on the same row. During a loop, the caption reads like "Looping the candidate. Live sound is paused until you select Stop." Without **Loop**, it reads like "Playing the candidate. Live sound is paused until it stops." Differences from mock 33: two buttons in place of the **Reference** and **Solstice** toggle, **Loop** is a switch, and no **Root**, **+3rd**, **+5th**, or **+Oct**.
+The image puts the PRISM panel of two gallery renders side by side. The three compact action buttons sit on one row. The sound that plays has the primary style, and **Stop** is enabled only during playback. The **Loop** switch follows **Stop** on the same row. During a loop, the caption reads like "Looping the candidate. Live sound is paused until you select Stop." Without **Loop**, it reads like "Playing the candidate. Live sound is paused until it stops." The four note actions are compact action buttons on the next row. The note that plays has the primary style, and the caption names it and its pitch, for example "Playing +5th, E5, on the candidate. Live sound is paused until it stops." A note above MIDI note 127 is disabled. Differences from mock 33: two buttons in place of the **Reference** and **Solstice** toggle, **Loop** is a switch, and the note actions are action buttons on their own row.
 
 <a id="prism-two-clips"></a>
 ## PRISM panel: two clips of one source

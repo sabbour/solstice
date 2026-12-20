@@ -94,6 +94,24 @@ TEST_CASE("A looped live preview repeats from its first frame until stop")
     CHECK_FALSE(player.status().playing);
 }
 
+TEST_CASE("A one-shot clip replaces a looped clip from its start, and live sound comes back after it")
+{
+    host::LivePreviewPlayer player;
+    REQUIRE(player.play(ramp(3), 2, true).empty());
+    Block loop(4);
+    CHECK(player.render(loop.pointers.data(), 3, 4, 48000.0));
+
+    // A PRISM note plays once from frame 0 in place of the looped A/B audio.
+    REQUIRE(player.play(ramp(2), 0).empty());
+    Block note(4);
+    CHECK(player.render(note.pointers.data(), 3, 4, 48000.0));
+    CHECK(note.channels[0] == std::vector<float> { 1.0F, 2.0F, 0.0F, 0.0F });
+    CHECK_FALSE(player.status().playing);
+    Block live(4);
+    CHECK_FALSE(player.render(live.pointers.data(), 3, 4, 48000.0));
+    CHECK(live.channels[0] == std::vector<float>(4, 0.5F));
+}
+
 TEST_CASE("The live preview stops, refuses bad clips and other rates, and limits waiting clips")
 {
     host::LivePreviewPlayer player;

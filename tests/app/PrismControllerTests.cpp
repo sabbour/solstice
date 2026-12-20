@@ -1001,6 +1001,8 @@ struct MatchFlow
     std::atomic<bool> editDuringRender { false };
     std::mutex renderedMutex;
     std::string lastRendered;
+    const preset::PresetDocument* lastDocument = nullptr;
+    app::PrismRenderRequest lastRequest;
 
     MatchFlow() : MatchFlow(filterPreset(0.25), filterPreset(0.62)) {}
 
@@ -1063,6 +1065,8 @@ struct MatchFlow
             {
                 const std::scoped_lock lock(renderedMutex);
                 lastRendered = *document.bytes();
+                lastDocument = &document;
+                lastRequest = request;
             }
             return app::renderPrismNotes(document, request, cancelled);
         };
@@ -1428,6 +1432,158 @@ TEST_CASE("PRISM plays the reference and the candidate only on request and stops
     CHECK(model.match.playing == ui::PrismAuditionState::None);
     CHECK(*flow.live->bytes() == flow.liveBytes);
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+}
+
+TEST_CASE("PRISM plays one candidate note above the root once and keeps the A/B position")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, MatchFlow::frames);
+    MissingLevelMatchFlow flow;
+    struct Play
+    {
+        std::vector<float> samples;
+        std::size_t start = 0;
+        bool loop = false;
+    };
+    std::vector<Play> plays;
+    int stops = 0;
+    solstice::host::LivePreviewStatus status;
+    std::string playError;
+    app::PrismAuditionOutput output;
+    output.play = [&](const app::PrismRenderAudio& audio, std::size_t start, bool loop) {
+        if (!playError.empty())
+            return playError;
+        plays.push_back({ audio.samples, start, loop });
+        status = { true, start };
+        return std::string();
+    };
+    output.stop = [&] {
+        ++stops;
+        status = {};
+    };
+    output.status = [&] { return status; };
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
+                               flow.presetSource(), flow.renderer(), {}, output);
+    importSource(prism, source);
+    prism.act({ ui::PrismActionKind::MarkClip, "0-57600" });
+    const auto& model = prism.panel().model();
+    const auto idle = [&prism, &model] {
+        waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    };
+    idle();
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    waitForMatch(prism);
+    REQUIRE(model.match.state == ui::PrismMatchState::Improved);
+    auto& panel = prism.panel();
+    CHECK(model.match.rootNote == 60);
+    CHECK(panel.noteButton(2).isVisible());
+
+    // The candidate plays A/B. +5th renders G4 from the exact candidate document and plays it once from its start.
+    prism.act({ ui::PrismActionKind::PlayCandidate, {} });
+    REQUIRE(plays.size() == 1);
+    const auto candidateSamples = plays[0].samples;
+    status.frame = 24000;
+    prism.act({ ui::PrismActionKind::SetLoop, "1" });
+    REQUIRE(plays.size() == 2);
+    status.frame = 24000;
+    const auto renders = flow.renders.load();
+    prism.act({ ui::PrismActionKind::PlayNote, "7" });
+    CHECK(model.state == ui::PrismImportState::Importing);
+    idle();
+    CHECK(flow.renders.load() == renders + 1);
+    {
+        const std::scoped_lock lock(flow.renderedMutex);
+        CHECK(flow.lastDocument == prism.matchResult().candidateDocument.get());
+        REQUIRE(flow.lastRequest.notes.size() == 1);
+        CHECK(flow.lastRequest.notes[0].midiNote == 67);
+        CHECK(flow.lastRequest.notes[0].frequencyHz == doctest::Approx(391.995).epsilon(0.0001));
+        CHECK(flow.lastRequest.notes[0].startSeconds == 0.0);
+        CHECK(flow.lastRequest.notes[0].endSeconds == doctest::Approx(0.70));
+        CHECK(flow.lastRequest.frames == 81600);
+    }
+    REQUIRE(plays.size() == 3);
+    CHECK(plays[2].start == 0);
+    CHECK_FALSE(plays[2].loop);
+    CHECK(plays[2].samples.size() == 81600 * 2);
+    CHECK(stops == 0);
+    CHECK(model.match.playing == ui::PrismAuditionState::Note);
+    CHECK(model.match.playingOffset == 7);
+    CHECK(panel.matchCaption().getText() == "Playing +5th, G4, on the candidate. Live sound is paused until it stops.");
+    // Loop does not repeat the note.
+    prism.act({ ui::PrismActionKind::SetLoop, "0" });
+    prism.act({ ui::PrismActionKind::SetLoop, "1" });
+    CHECK(plays.size() == 3);
+
+    // The note ends and live sound comes back. The candidate then continues at the A/B position with Loop.
+    status = {};
+    prism.drain();
+    CHECK(model.match.playing == ui::PrismAuditionState::None);
+    prism.act({ ui::PrismActionKind::PlayCandidate, {} });
+    REQUIRE(plays.size() == 4);
+    CHECK(plays[3].start == 24000);
+    CHECK(plays[3].loop);
+    CHECK(plays[3].samples == candidateSamples);
+
+    // Stop during a note render drops the note, and a stem chip waits for the render.
+    flow.hold = true;
+    prism.act({ ui::PrismActionKind::PlayNote, "0" });
+    prism.act({ ui::PrismActionKind::SelectStem, "vocals" });
+    CHECK(model.selectedStem == "bass");
+    prism.act({ ui::PrismActionKind::StopPlayback, {} });
+    CHECK(stops == 1);
+    flow.hold = false;
+    idle();
+    CHECK(plays.size() == 4);
+    CHECK(model.match.playing == ui::PrismAuditionState::None);
+
+    // Closing the panel and Cancel also drop a note that is still rendering.
+    flow.hold = true;
+    prism.act({ ui::PrismActionKind::PlayNote, "4" });
+    REQUIRE(shell.sidePanel() == &panel);
+    prism.act({ ui::PrismActionKind::Close, {} });
+    CHECK(shell.sidePanel() == nullptr);
+    flow.hold = false;
+    idle();
+    CHECK(plays.size() == 4);
+    prism.toggle();
+    flow.hold = true;
+    prism.act({ ui::PrismActionKind::PlayNote, "4" });
+    prism.act({ ui::PrismActionKind::Cancel, {} });
+    flow.hold = false;
+    idle();
+    CHECK(plays.size() == 4);
+    CHECK(model.match.state == ui::PrismMatchState::Improved);
+
+    // Only Root, +3rd, +5th, and +Oct play.
+    prism.act({ ui::PrismActionKind::PlayNote, "5" });
+    prism.act({ ui::PrismActionKind::PlayNote, "-12" });
+    CHECK(model.state != ui::PrismImportState::Importing);
+
+    // An output that is off shows its reason and plays nothing.
+    playError = "Audio output is off. Choose an output device in Audio settings.";
+    prism.act({ ui::PrismActionKind::PlayNote, "12" });
+    idle();
+    CHECK(flow.lastRequest.notes[0].midiNote == 72);
+    CHECK(plays.size() == 4);
+    CHECK(model.match.playing == ui::PrismAuditionState::None);
+    CHECK(panel.matchCaption().getText() == juce::String(playError));
+    playError.clear();
+
+    // A preset edit during a note render makes the result old, so the note never plays.
+    flow.hold = true;
+    prism.act({ ui::PrismActionKind::PlayNote, "0" });
+    ++flow.generation;
+    prism.drain();
+    CHECK(model.match.state == ui::PrismMatchState::Stale);
+    flow.hold = false;
+    idle();
+    CHECK(plays.size() == 4);
+    CHECK_FALSE(panel.noteButton(0).isVisible());
+    CHECK(*flow.live->bytes() == flow.liveBytes);
 }
 
 TEST_CASE("PRISM shows a Cut and R candidate and binds A/B and Save As to that document")

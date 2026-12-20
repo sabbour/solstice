@@ -54,6 +54,11 @@ juce::String pitchText(int midiNote)
     return juce::String(names[note % 12]) + juce::String(note / 12 - 1);
 }
 
+juce::String noteActionName(int offset)
+{
+    return offset == 4 ? "+3rd" : offset == 7 ? "+5th" : offset == 12 ? "+Oct" : "Root";
+}
+
 juce::String noteText(const PrismNoteRow& note)
 {
     return pitchText(note.midiNote) + ", " + juce::String(note.frequencyHz, 1) + " Hz, " + hundredthsText(note.startSeconds)
@@ -472,6 +477,18 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
             send({ PrismActionKind::SetLoop, event.value >= 0.5 ? "1" : "0" });
     });
     addChildComponent(loop_);
+    static const char* const noteTitles[] { "Play the candidate at the root note",
+                                            "Play the candidate four semitones above the root note",
+                                            "Play the candidate seven semitones above the root note",
+                                            "Play the candidate one octave above the root note" };
+    for (std::size_t index = 0; index < noteButtons_.size(); ++index)
+    {
+        auto& button = noteButtons_[index];
+        button.setTitle(noteTitles[index]);
+        button.setCompact(true);
+        button.onClick = [this, index] { send({ PrismActionKind::PlayNote, juce::String(prismNoteOffsets[index]) }); };
+        addChildComponent(button);
+    }
     for (int index = 0; index < maximumRecentRows; ++index)
     {
         auto row = std::make_unique<ListRow>();
@@ -720,6 +737,9 @@ void PrismPanel::updateMatch(bool shown, bool busy)
         else if (match.playing == PrismAuditionState::Candidate)
             caption = match.loop ? "Looping the candidate. Live sound is paused until you select Stop."
                                  : "Playing the candidate. Live sound is paused until it stops.";
+        else if (match.playing == PrismAuditionState::Note)
+            caption = "Playing " + noteActionName(match.playingOffset) + ", " + pitchText(match.rootNote + match.playingOffset)
+                + ", on the candidate. Live sound is paused until it stops.";
     }
     else if (shown && match.state == PrismMatchState::NoImprovement)
     {
@@ -770,6 +790,15 @@ void PrismPanel::updateMatch(bool shown, bool busy)
     loop.enabled = !busy;
     loop_.setModel(loop);
     loop_.setVisible(playable);
+    for (std::size_t index = 0; index < noteButtons_.size(); ++index)
+    {
+        auto& button = noteButtons_[index];
+        const auto offset = prismNoteOffsets[index];
+        const auto playing = match.playing == PrismAuditionState::Note && match.playingOffset == offset;
+        button.setVariant(playing ? ActionButton::Variant::Primary : ActionButton::Variant::Secondary);
+        button.setEnabled(!busy && match.rootNote >= 0 && match.rootNote + offset <= prismHighestNote);
+        button.setVisible(playable && match.rootNote >= 0);
+    }
 }
 
 juce::Rectangle<int> PrismPanel::footerArea() const
@@ -966,6 +995,17 @@ void PrismPanel::resized()
             }
             line.removeFromLeft(tokens::space::sm);
             loop_.setBounds(line.withSizeKeepingCentre(line.getWidth(), loop_.preferredHeight()));
+            area.removeFromTop(tokens::space::xs);
+        }
+        if (noteButtons_.front().isVisible())
+        {
+            auto line = area.removeFromTop(noteButtons_.front().preferredHeight());
+            for (auto& button : noteButtons_)
+            {
+                const auto width = button.preferredWidth(tokens::space::md);
+                button.setBounds(line.removeFromLeft(width));
+                line.removeFromLeft(tokens::space::xs);
+            }
             area.removeFromTop(tokens::space::xs);
         }
         matchCaption_.setBounds(area.removeFromTop(tokens::type::caption.lineHeight * 2));

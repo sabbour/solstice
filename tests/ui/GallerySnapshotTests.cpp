@@ -628,12 +628,16 @@ TEST_CASE("The PRISM clip and stem states match the committed snapshots on the f
     auto saved = saveable;
     saved.match.savedName = "Night Keys PRISM";
 
-    // The same candidate with A/B ready, and while the candidate plays.
+    // The same candidate with A/B and the note actions from A4 ready, while the candidate plays, and during +5th.
     auto audition = saveable;
     audition.match.canPlay = true;
+    audition.match.rootNote = 69;
     auto playing = audition;
     playing.match.playing = ui::PrismAuditionState::Candidate;
     playing.match.loop = true;
+    auto note = audition;
+    note.match.playing = ui::PrismAuditionState::Note;
+    note.match.playingOffset = 7;
 
     // A candidate that changes Filter 1 Cutoff and Amp Envelope Release shows one line for each control.
     auto release = audition;
@@ -652,7 +656,7 @@ TEST_CASE("The PRISM clip and stem states match the committed snapshots on the f
     auto filterOff = notes;
     filterOff.match = { ui::PrismMatchState::FieldOff, 0, 0, "Filter 1 Cutoff", "1.0 kHz", "1.0 kHz", "Filter 1" };
 
-    const std::array<std::pair<const char*, const ui::PrismPanelModel*>, 16> states { {
+    const std::array<std::pair<const char*, const ui::PrismPanelModel*>, 17> states { {
         { "prism-clip-separating", &separating },
         { "prism-clip-stems", &stems },
         { "prism-stem-choice", &stemChoice },
@@ -668,6 +672,7 @@ TEST_CASE("The PRISM clip and stem states match the committed snapshots on the f
         { "prism-match-saved", &saved },
         { "prism-match-audition", &audition },
         { "prism-match-playing", &playing },
+        { "prism-match-note", &note },
         { "prism-match-release", &release },
     } };
     for (const auto& [name, model] : states)

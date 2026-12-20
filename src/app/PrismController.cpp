@@ -146,6 +146,9 @@ struct PrismController::Outcome
     PrismFieldMatchResult match;
     std::shared_ptr<const PrismRenderAudio> referenceAudio;
     std::shared_ptr<const PrismRenderAudio> candidateAudio;
+    std::shared_ptr<const PrismRenderAudio> noteAudio;
+    std::shared_ptr<const preset::PresetDocument> noteDocument;
+    int noteOffset = 0;
     bool stale = false;
 };
 
@@ -226,6 +229,8 @@ void PrismController::act(const ui::PrismAction& action)
         return;
     case ui::PrismActionKind::Cancel:
         if (activeJob_ != 0) {
+            if (activeKind_ == JobKind::Note)
+                noteToken_ = 0;
             if (activeKind_ == JobKind::Local)
                 importer_.cancel(activeJob_);
             else
@@ -311,6 +316,9 @@ void PrismController::act(const ui::PrismAction& action)
         return;
     case ui::PrismActionKind::SetLoop:
         setLoop(action.value == "1");
+        return;
+    case ui::PrismActionKind::PlayNote:
+        playNote(action.value);
         return;
     }
 }
@@ -721,6 +729,11 @@ void PrismController::dropStaleMatch()
 
 void PrismController::stopAudition()
 {
+    abCursor_.reset();
+    if (activeKind_ == JobKind::Note && noteToken_ != 0) {
+        noteToken_ = 0;
+        runner_.cancel(activeJob_);
+    }
     if (model_.match.playing == ui::PrismAuditionState::None)
         return;
     if (audition_.ready())
@@ -733,8 +746,10 @@ void PrismController::setLoop(bool on)
     if (loop_ == on)
         return;
     loop_ = on;
-    // The audio that plays starts again at its position with the new mode, so the user hears no jump.
-    if (model_.match.playing != ui::PrismAuditionState::None)
+    // The audio that plays starts again at its position with the new mode, so the user hears no jump. A note
+    // always plays once.
+    if (model_.match.playing == ui::PrismAuditionState::Reference
+        || model_.match.playing == ui::PrismAuditionState::Candidate)
         play(model_.match.playing, true);
     else
         publish();
@@ -752,7 +767,12 @@ void PrismController::play(ui::PrismAuditionState which, bool restart)
     }
     // A switch keeps the playback position, so the user hears the same note in both sounds.
     std::size_t start = 0;
-    if (model_.match.playing != ui::PrismAuditionState::None) {
+    if (model_.match.playing == ui::PrismAuditionState::Note
+        || (model_.match.playing == ui::PrismAuditionState::None && abCursor_)) {
+        // A note does not move the A/B position.
+        start = abCursor_.value_or(0);
+        abCursor_.reset();
+    } else if (model_.match.playing != ui::PrismAuditionState::None) {
         const auto status = audition_.status();
         if (status.playing) {
             start = status.frame;
@@ -774,6 +794,56 @@ void PrismController::play(ui::PrismAuditionState which, bool restart)
     if (error.empty())
         startTimer(kDrainIntervalMs);
     publish();
+}
+
+void PrismController::playNote(const juce::String& semitones)
+{
+    const auto offset = semitones.getIntValue();
+    const auto& offsets = ui::prismNoteOffsets;
+    if (busy() || semitones.isEmpty() || !semitones.containsOnly("0123456789")
+        || std::find(offsets.begin(), offsets.end(), offset) == offsets.end() || !model_.match.canPlay
+        || model_.match.rootNote < 0 || model_.match.rootNote + offset > ui::prismHighestNote || !renderer_
+        || !audition_.ready())
+        return;
+    if (!candidateCurrent()) {
+        dropStaleMatch();
+        publish();
+        return;
+    }
+    const auto request = makePrismNoteRequest(match_.render, offset);
+    if (request.frames == 0)
+        return;
+    const auto document = match_.candidateDocument;
+    const auto renderer = renderer_;
+    model_.match.playError.clear();
+    noteToken_ = submit(
+        JobKind::Note,
+        [document, renderer, request, offset](const std::function<bool()>& cancelled) {
+            Outcome outcome;
+            auto audio = renderer(*document, request, cancelled);
+            if (cancelled()) {
+                outcome.cancelled = true;
+                return outcome;
+            }
+            if (!audio.ok()) {
+                outcome.error = ("PRISM cannot play this note. " + fromUtf8(audio.error)).trimEnd();
+                return outcome;
+            }
+            auto loudest = 0.0F;
+            for (const auto sample : audio.samples)
+                loudest = std::max(loudest, std::abs(sample));
+            if (loudest > 0.98F)
+                for (auto& sample : audio.samples)
+                    sample *= 0.98F / loudest;
+            outcome.ready = true;
+            outcome.noteAudio = std::make_shared<const PrismRenderAudio>(std::move(audio));
+            outcome.noteDocument = document;
+            outcome.noteOffset = offset;
+            return outcome;
+        },
+        PrismJobClass::Heavy);
+    begin(JobKind::Note, "Rendering one note",
+          "Solstice plays the note offline with the candidate. The editor preset does not change.");
 }
 
 bool PrismController::candidateCurrent() const
@@ -928,6 +998,7 @@ void PrismController::showMatch(const PrismStartingPreset& start)
     match.canSave = saver_ && match_.candidateDocument != nullptr;
     match.canPlay = audition_.ready() && match_.candidateDocument != nullptr && referenceAudio_ != nullptr
         && candidateAudio_ != nullptr;
+    match.rootNote = match.canPlay && renderer_ ? prismRootNote(match_.render) : -1;
 }
 
 void PrismController::startNoteAnalysis()
@@ -1162,6 +1233,31 @@ void PrismController::applyOutcome(Outcome outcome)
             referenceAudio_ = std::move(outcome.referenceAudio);
             candidateAudio_ = std::move(outcome.candidateAudio);
             showMatch(start);
+        }
+    }
+    if (kind == JobKind::Note) {
+        const auto wanted = outcome.token == noteToken_;
+        noteToken_ = 0;
+        if (!outcome.ready && !outcome.cancelled) {
+            model_.match.playError = outcome.error;
+            outcome.cancelled = true;
+        } else if (outcome.ready && wanted) {
+            if (outcome.noteDocument != match_.candidateDocument || !candidateCurrent()) {
+                dropStaleMatch();
+            } else {
+                const auto playing = model_.match.playing;
+                if (playing == ui::PrismAuditionState::Reference || playing == ui::PrismAuditionState::Candidate) {
+                    const auto status = audition_.status();
+                    if (status.playing)
+                        abCursor_ = status.frame;
+                }
+                const auto error = audition_.play(*outcome.noteAudio, 0, false);
+                if (!error.empty() && playing != ui::PrismAuditionState::None)
+                    audition_.stop();
+                model_.match.playError = fromUtf8(error);
+                model_.match.playing = error.empty() ? ui::PrismAuditionState::Note : ui::PrismAuditionState::None;
+                model_.match.playingOffset = outcome.noteOffset;
+            }
         }
     }
     if (outcome.toolsMissing) {

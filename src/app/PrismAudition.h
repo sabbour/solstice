@@ -31,6 +31,31 @@ void levelPrismAudition(PrismRenderAudio& reference, PrismRenderAudio& candidate
     const PrismRenderAudio& audio, double deviceRate);
 
 /**
+ * Returns the MIDI note of the first detected note of a match render, by start
+ * time, or -1 without notes. Any thread can call it. It cannot fail.
+ */
+[[nodiscard]] int prismRootNote(const PrismRenderRequest& render) noexcept;
+
+/** The longest note of a note audition: 2 seconds. A shorter first note keeps its length. */
+inline constexpr double prismNoteAuditionMaximumSeconds = 2.0;
+/** The shortest note of a note audition: 0.25 seconds. */
+inline constexpr double prismNoteAuditionMinimumSeconds = 0.25;
+/** The release time after the note of a note audition: 1 second. */
+inline constexpr double prismNoteAuditionTailSeconds = 1.0;
+
+/**
+ * Makes the render request of one note audition from the render of a match.
+ * The note starts at frame 0, semitones above the first detected note, and
+ * keeps the length of that note between prismNoteAuditionMinimumSeconds and
+ * prismNoteAuditionMaximumSeconds. The render adds
+ * prismNoteAuditionTailSeconds for the release. The rate and seed are those of
+ * the match. Without notes, with an invalid rate, or with a note outside MIDI
+ * 0 to 127, the request has no frames. Any thread can call it. Allocation can
+ * throw.
+ */
+[[nodiscard]] PrismRenderRequest makePrismNoteRequest(const PrismRenderRequest& render, int semitones);
+
+/**
  * The output that plays PRISM audio for A/B. play starts audio at a frame of
  * the 48 kHz render and returns an error text, or an empty text. With loop,
  * the audio repeats from its first frame until stop. stop stops

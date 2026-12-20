@@ -1021,3 +1021,23 @@ TEST_CASE("PRISM A/B audio has one level and plays at the device rate")
     CHECK(app::makePrismPreviewClip(reference, 0.0) == nullptr);
     CHECK(app::makePrismPreviewClip(app::PrismRenderAudio {}, 48000.0) == nullptr);
 }
+TEST_CASE("A PRISM note audition starts at the first note, keeps a bounded length, and refuses notes above MIDI 127")
+{
+    app::PrismRenderRequest match;
+    match.seed = 7;
+    match.frames = 96000;
+    match.notes = { { 0.90, 1.00, 64, 329.63, 0.9F }, { 0.10, 3.90, 116, 6644.88, 0.9F } };
+    CHECK(app::prismRootNote(match) == 116);
+    const auto fifth = app::makePrismNoteRequest(match, 7);
+    REQUIRE(fifth.notes.size() == 1);
+    CHECK(fifth.notes[0].midiNote == 123);
+    CHECK(fifth.notes[0].startSeconds == 0.0);
+    CHECK(fifth.notes[0].endSeconds == app::prismNoteAuditionMaximumSeconds);
+    CHECK(fifth.frames == 144000);
+    CHECK(fifth.seed == 7);
+    const auto octave = app::makePrismNoteRequest(match, 12);
+    CHECK(octave.notes.empty());
+    CHECK(octave.frames == 0);
+    CHECK(app::prismRootNote({}) == -1);
+    CHECK(app::makePrismNoteRequest({}, 0).frames == 0);
+}
