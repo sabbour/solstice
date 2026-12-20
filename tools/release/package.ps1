@@ -187,8 +187,11 @@ Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'tools\prism\separation-model.
 Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'tools\prism\note-model.json') `
     -Destination (Join-Path $prismStagePath 'note-model.json')
 
-$juceSourcePath = Join-Path $BuildDirectory '_deps\juce-src'
-$onnxRuntimeSourcePath = Join-Path $BuildDirectory '_deps\onnxruntime-src'
+$sourcePathResolver = Join-Path $PSScriptRoot 'resolve-source-path.ps1'
+$juceSourcePath = & $sourcePathResolver `
+    -BuildDirectory $BuildDirectory -Dependency JUCE
+$onnxRuntimeSourcePath = & $sourcePathResolver `
+    -BuildDirectory $BuildDirectory -Dependency ONNXRUNTIME
 $licensesPath = Join-Path $stagePath 'licenses'
 New-Item -ItemType Directory -Path $licensesPath | Out-Null
 
@@ -491,7 +494,8 @@ function Add-GitSource([string] $SourcePath, [string] $DestinationPath) {
     return [string] $commit
 }
 
-$doctestSourcePath = Join-Path $BuildDirectory '_deps\doctest-src'
+$doctestSourcePath = & $sourcePathResolver `
+    -BuildDirectory $BuildDirectory -Dependency DOCTEST
 $juceCommit = Add-GitSource $juceSourcePath `
     (Join-Path $sourceStagePath '_deps\juce-src')
 $doctestCommit = Add-GitSource $doctestSourcePath `
