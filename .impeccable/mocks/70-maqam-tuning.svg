@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 220" role="img" aria-labelledby="title desc">
+  <title id="title">C Rast tuning on the existing note targets</title>
+  <desc id="desc">Maqam, Rast (Upper Rast), and C form a 50-cent approximation. On both the PERFORM piano and Seaboard, E and B show minus 50 cents. The other notes in the diagram keep their usual pitch.</desc>
+  <rect width="640" height="220" fill="#131315"/>
+  <g font-family="Red Hat Display, sans-serif" fill="#f2f2ef">
+    <text x="24" y="33" font-size="22" font-weight="600">Maqam tuning</text>
+    <text x="24" y="57" font-size="12" fill="#b8b8b4">Maqam · Rast (Upper Rast) · Tonic C · 50-cent approximation</text>
+    <g font-size="11" fill="#b8b8b4">
+      <text x="24" y="106">PERFORM piano</text>
+      <text x="24" y="170">Seaboard keywaves</text>
+    </g>
+    <g fill="#232327">
+      <rect x="152" y="76" width="464" height="48" rx="4"/>
+      <rect x="152" y="140" width="464" height="48" rx="4"/>
+    </g>
+    <path d="M218 76v48m66-48v48m66-48v48m66-48v48m66-48v48m66-48v48M218 140v48m66-48v48m66-48v48m66-48v48m66-48v48m66-48v48"
+          fill="none" stroke="#8c8c88"/>
+    <g font-size="12" text-anchor="middle">
+      <text y="95"><tspan x="185">C</tspan><tspan x="251">D</tspan><tspan x="317">E</tspan><tspan x="383">F</tspan><tspan x="449">G</tspan><tspan x="515">A</tspan><tspan x="582">B</tspan></text>
+      <text y="159"><tspan x="185">C</tspan><tspan x="251">D</tspan><tspan x="317">E</tspan><tspan x="383">F</tspan><tspan x="449">G</tspan><tspan x="515">A</tspan><tspan x="582">B</tspan></text>
+    </g>
+    <g font-size="10" fill="#b8b8b4" text-anchor="middle">
+      <text x="317" y="111">−50¢</text><text x="582" y="111">−50¢</text>
+      <text x="317" y="175">−50¢</text><text x="582" y="175">−50¢</text>
+    </g>
+    <text x="152" y="207" font-size="10" fill="#b8b8b4">Natural-note detail. All chromatic keys stay in place and playable.</text>
+  </g>
+</svg>

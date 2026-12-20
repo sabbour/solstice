@@ -802,3 +802,9 @@ This is the alternative navigation, as a preview only. A strip under the instrum
 ![Seaboard Block with the +50 cent strip](69-seaboard-quarter-tones.png)
 
 The SEABOARD page shows a `+50¢` strip under the body. Its 25 cells start at the keywave centres and move with the octave chevrons. C3 and C3 +50 cents sound together. The body, the keywaves and the glide ribbons keep their places. With **Quarter tones** off, the piano and the page are the same as in [PERFORM in Multi](62-perform-multi.png) and [the Seaboard Block](seaboard-block.png).
+
+## Maqam tuning
+
+![C Rast shows minus 50 cents on the existing E and B targets on both surfaces](70-maqam-tuning.svg)
+
+This diagram shows the label state for **Rast (Upper Rast)** in C. The [Maqam design](../../docs/design/maqam-tuning.md#keep-the-existing-keys) uses the current piano and Seaboard layouts. The signed label belongs to the existing target. There is no extra row or strip.
