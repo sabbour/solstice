@@ -5693,9 +5693,15 @@ TEST_CASE("Strike replaces the default velocity gain")
         {"Amp Envelope Level", "0.25"},
         {"Amp Envelope Sustain", "1"},
     });
-    const auto renderAt = [&] (int velocity, const bool strike)
+    const auto unrouted = graphDocument (0x02U, "0", "0", "1", {
+        {"Output to Dry Mixer Gain", "1"},
+        {"Amp Envelope Level", "0.25"},
+        {"Amp Envelope Sustain", "1"},
+    });
+    const auto renderAt = [&] (int velocity, const bool strike, const bool routed = true)
     {
-        auto bytes = withAmpEnvelopeRoute (*base->bytes(), 2, "1");
+        auto bytes = routed ? withAmpEnvelopeRoute (*base->bytes(), 2, "1")
+                            : std::string (*unrouted->bytes());
         if (strike)
             bytes.insert (bytes.find ("</MODMATRIX>"),
                 connection ("Strike 1:0", "Amp Envelope:4", "0.5"));
@@ -5710,14 +5716,19 @@ TEST_CASE("Strike replaces the default velocity gain")
     };
     const auto fullVelocity = renderAt (127, false);
     REQUIRE(fullVelocity > 0.0);
-    CHECK(renderAt (48, false) / fullVelocity
-          == doctest::Approx (48.0 / 127.0).epsilon (0.00001));
-    CHECK(renderAt (112, false) / fullVelocity
-          == doctest::Approx (112.0 / 127.0).epsilon (0.00001));
+    CHECK(renderAt (48, false) / fullVelocity == doctest::Approx (1.0).epsilon (0.00001));
+    CHECK(renderAt (112, false) / fullVelocity == doctest::Approx (1.0).epsilon (0.00001));
     CHECK(renderAt (48, true) / fullVelocity == doctest::Approx (1.7500458).epsilon (0.000001));
     CHECK(renderAt (64, true) / fullVelocity == doctest::Approx (2.0000610).epsilon (0.000001));
     CHECK(renderAt (112, true) / fullVelocity == doctest::Approx (2.7618263).epsilon (0.000001));
     CHECK(renderAt (127, true) / fullVelocity == doctest::Approx (3.0).epsilon (0.000001));
+
+    const auto unroutedFull = renderAt (127, false, false);
+    REQUIRE(unroutedFull > 0.0);
+    CHECK(renderAt (48, false, false) / unroutedFull
+          == doctest::Approx (48.0 / 127.0).epsilon (0.00001));
+    CHECK(renderAt (112, false, false) / unroutedFull
+          == doctest::Approx (112.0 / 127.0).epsilon (0.00001));
 }
 
 TEST_CASE("Wavetable velocity is unity without changing Saw or other sources")
