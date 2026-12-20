@@ -457,8 +457,6 @@ if (-not $SkipInstaller) {
     }
 }
 
-Remove-Item -LiteralPath $stagePath -Recurse -Force
-
 $sourceStagePath = Join-Path $OutputDirectory '.source-stage'
 New-Item -ItemType Directory -Path $sourceStagePath | Out-Null
 
@@ -556,6 +554,12 @@ Commit: $solsticeCommit
 $releaseNotesPath = Join-Path $OutputDirectory `
     "Solstice-$version-release-notes.md"
 Set-Content -LiteralPath $releaseNotesPath -Value $releaseNotes -Encoding utf8
+
+try {
+    Remove-Item -LiteralPath $stagePath -Recurse -Force
+} catch {
+    Write-Warning "Windows could not remove the binary staging folder '$stagePath': $($_.Exception.Message)"
+}
 
 Write-Output $binaryArchiveName
 Write-Output (Split-Path -Leaf $checksumPath)
