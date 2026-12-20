@@ -362,6 +362,13 @@
   border-radius: var(--sol-radius-control);
 }
 
+/* Keep a narrow screenshot near its native width. */
+.sol-frame-narrow {
+  justify-self: center;
+  width: 100%;
+  max-width: 406px;
+}
+
 .sol-frame figcaption {
   margin-top: 8px;
   color: var(--sol-caption);
