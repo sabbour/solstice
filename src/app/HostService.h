@@ -446,10 +446,10 @@ public:
      * The live engine keeps its notes. The clip gets the gain of the current
      * output level, and a later level change applies while it plays. Closed
      * live audio and the errors of LiveAudio::playPreview return an error
-     * and play nothing.
+     * and play nothing. With loop, the clip repeats until stop.
      */
     [[nodiscard]] host::HostResult playPreview(
-        std::unique_ptr<const host::LivePreviewClip> clip, std::size_t startFrame);
+        std::unique_ptr<const host::LivePreviewClip> clip, std::size_t startFrame, bool loop = false);
     /** Message thread. Stops the preview clip. Closed live audio does nothing. It cannot fail. */
     void stopPreview() noexcept;
     /** Message thread. Returns the preview state. Closed live audio gives the stopped state. */

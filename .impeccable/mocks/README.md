@@ -442,10 +442,10 @@ The image puts the PRISM panel of two gallery renders side by side. **Save As** 
 - **Goal:** Let the user hear the selected stem and the candidate at the same level before a save, while live preview pauses.
 - **Issue:** #68
 - **Spec:** [PRISM.md](../../docs/specs/PRISM.md#delivery)
-- **Regions:** MATCH with **Play Reference**, **Play Candidate**, and **Stop** below the change line, and the caption
-- **States:** a better candidate with nothing playing, and the same result while the candidate plays
+- **Regions:** MATCH with **Play Reference**, **Play Candidate**, **Stop**, and the **Loop** switch below the change line, and the caption
+- **States:** a better candidate with nothing playing, and the same result while the candidate plays with **Loop** on
 
-The image puts the PRISM panel of two gallery renders side by side. The three compact action buttons sit on one row. The sound that plays has the primary style, and **Stop** is enabled only during playback. During playback, the caption reads like "Playing the candidate. Live sound is paused until it stops." Differences from mock 33: two buttons in place of the **Reference** and **Solstice** toggle, and no **Loop**, **Root**, **+3rd**, **+5th**, or **+Oct**.
+The image puts the PRISM panel of two gallery renders side by side. The three compact action buttons sit on one row. The sound that plays has the primary style, and **Stop** is enabled only during playback. The **Loop** switch follows **Stop** on the same row. During a loop, the caption reads like "Looping the candidate. Live sound is paused until you select Stop." Without **Loop**, it reads like "Playing the candidate. Live sound is paused until it stops." Differences from mock 33: two buttons in place of the **Reference** and **Solstice** toggle, **Loop** is a switch, and no **Root**, **+3rd**, **+5th**, or **+Oct**.
 
 <a id="prism-two-clips"></a>
 ## PRISM panel: two clips of one source

@@ -67,6 +67,33 @@ TEST_CASE("The live preview replaces the output from its start frame and stops a
     CHECK(after.channels[0] == std::vector<float>(4, 0.5F));
 }
 
+TEST_CASE("A looped live preview repeats from its first frame until stop")
+{
+    host::LivePreviewPlayer player;
+    REQUIRE(player.play(ramp(3), 1, true).empty());
+
+    // One block longer than the clip wraps more than once.
+    Block wrap(8);
+    CHECK(player.render(wrap.pointers.data(), 3, 8, 48000.0));
+    CHECK(wrap.channels[0] == std::vector<float> { 2.0F, 3.0F, 1.0F, 2.0F, 3.0F, 1.0F, 2.0F, 3.0F });
+    CHECK(wrap.channels[1][2] == -1.0F);
+    CHECK(player.status().playing);
+    CHECK(player.status().frame == 0);
+
+    // A play without loop from the current frame plays once to the end.
+    REQUIRE(player.play(ramp(3), player.status().frame).empty());
+    Block once(4);
+    CHECK(player.render(once.pointers.data(), 3, 4, 48000.0));
+    CHECK(once.channels[0] == std::vector<float> { 1.0F, 2.0F, 3.0F, 0.0F });
+    CHECK_FALSE(player.status().playing);
+
+    REQUIRE(player.play(ramp(3), 0, true).empty());
+    player.stop();
+    Block stopped(2);
+    CHECK_FALSE(player.render(stopped.pointers.data(), 3, 2, 48000.0));
+    CHECK_FALSE(player.status().playing);
+}
+
 TEST_CASE("The live preview stops, refuses bad clips and other rates, and limits waiting clips")
 {
     host::LivePreviewPlayer player;

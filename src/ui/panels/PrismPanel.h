@@ -9,6 +9,7 @@
 #include "components/MessageBanner.h"
 #include "components/SearchField.h"
 #include "components/TextLine.h"
+#include "components/Toggle.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -171,8 +172,9 @@ enum class PrismAuditionState
  * for the control to change the sound, for example "Filter 1". The candidate
  * is not in the editor. canSave shows Save As with an Improved result.
  * savedName is the name of the last saved copy in My presets, or empty.
- * canPlay shows Play Reference, Play Candidate, and Stop with an Improved
- * result. playing tells which audio plays, and playError has the reason that
+ * canPlay shows Play Reference, Play Candidate, Stop, and Loop with an
+ * Improved result. loop is true when playback repeats the clip. playing
+ * tells which audio plays, and playError has the reason that
  * the last play failed, or is empty. A value type. Any thread can copy it. Copy can throw
  * an allocation exception.
  */
@@ -189,6 +191,7 @@ struct PrismMatchModel
     juce::String savedName;
     bool canPlay { false };
     PrismAuditionState playing { PrismAuditionState::None };
+    bool loop { false };
     juce::String playError;
 };
 
@@ -254,7 +257,8 @@ enum class PrismActionKind
     SaveCandidate,    // Save As in MATCH
     PlayReference,    // Play Reference in MATCH
     PlayCandidate,    // Play Candidate in MATCH
-    StopPlayback      // Stop in MATCH
+    StopPlayback,     // Stop in MATCH
+    SetLoop           // the Loop switch in MATCH. value is "1" or "0".
 };
 
 /** One action and its value. A value type. Copy can throw an allocation exception. */
@@ -383,6 +387,8 @@ public:
     ActionButton& playCandidateButton() noexcept { return playCandidate_; }
     /** Returns Stop of the match. It shows with Play Reference and is enabled while audio plays. The panel owns it. */
     ActionButton& stopPlaybackButton() noexcept { return stopPlayback_; }
+    /** Returns the Loop switch of the match. It shows with Play Reference. The panel owns it. */
+    Toggle& loopSwitch() noexcept { return loop_; }
 
     /** JUCE calls these methods on the message thread. */
     void paint(juce::Graphics&) override;
@@ -434,6 +440,7 @@ private:
     ActionButton playReference_ { "Play Reference", ActionButton::Variant::Secondary };
     ActionButton playCandidate_ { "Play Candidate", ActionButton::Variant::Secondary };
     ActionButton stopPlayback_ { "Stop", ActionButton::Variant::Secondary };
+    Toggle loop_;
     // Positions of the YouTube section text. resized() sets them for paint().
     juce::Rectangle<int> youtubeArea_;
     juce::Rectangle<int> youtubeCaption_;

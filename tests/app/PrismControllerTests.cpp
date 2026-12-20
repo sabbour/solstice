@@ -1235,16 +1235,17 @@ TEST_CASE("PRISM plays the reference and the candidate only on request and stops
     {
         std::vector<float> samples;
         std::size_t start = 0;
+        bool loop = false;
     };
     std::vector<Play> plays;
     int stops = 0;
     solstice::host::LivePreviewStatus status;
     std::string playError;
     app::PrismAuditionOutput output;
-    output.play = [&](const app::PrismRenderAudio& audio, std::size_t start) {
+    output.play = [&](const app::PrismRenderAudio& audio, std::size_t start, bool loop) {
         if (!playError.empty())
             return playError;
-        plays.push_back({ audio.samples, start });
+        plays.push_back({ audio.samples, start, loop });
         status = { true, start };
         return std::string();
     };
@@ -1303,6 +1304,34 @@ TEST_CASE("PRISM plays the reference and the candidate only on request and stops
     };
     CHECK(rms(plays[1].samples) == doctest::Approx(rms(plays[0].samples)).epsilon(0.01));
     CHECK(model.match.playing == ui::PrismAuditionState::Candidate);
+    CHECK_FALSE(plays[1].loop);
+
+    // Loop starts the same sound again at its position and repeats it. A switch keeps the loop and the position.
+    CHECK(panel.loopSwitch().isVisible());
+    CHECK_FALSE(model.match.loop);
+    status.frame = 12000;
+    prism.act({ ui::PrismActionKind::SetLoop, "1" });
+    REQUIRE(plays.size() == 3);
+    CHECK(plays[2].loop);
+    CHECK(plays[2].start == 12000);
+    CHECK(plays[2].samples == plays[1].samples);
+    CHECK(model.match.loop);
+    CHECK(panel.loopSwitch().isOn());
+    CHECK(model.match.playing == ui::PrismAuditionState::Candidate);
+    CHECK(panel.matchCaption().getText() == "Looping the candidate. Live sound is paused until you select Stop.");
+    status.frame = 6000;
+    prism.act({ ui::PrismActionKind::PlayReference, {} });
+    REQUIRE(plays.size() == 4);
+    CHECK(plays[3].loop);
+    CHECK(plays[3].start == 6000);
+    CHECK(plays[3].samples == plays[0].samples);
+    // Loop off continues the same sound once to the end.
+    prism.act({ ui::PrismActionKind::SetLoop, "0" });
+    REQUIRE(plays.size() == 5);
+    CHECK_FALSE(plays[4].loop);
+    CHECK(plays[4].start == 6000);
+    CHECK(model.match.playing == ui::PrismAuditionState::Reference);
+    CHECK(stops == 0);
 
     prism.act({ ui::PrismActionKind::StopPlayback, {} });
     CHECK(stops == 1);
@@ -1318,7 +1347,7 @@ TEST_CASE("PRISM plays the reference and the candidate only on request and stops
     // An output that cannot play shows its reason and plays nothing.
     playError = "Audio output is off. Choose an output device in Audio settings.";
     prism.act({ ui::PrismActionKind::PlayReference, {} });
-    CHECK(plays.size() == 3);
+    CHECK(plays.size() == 6);
     CHECK(model.match.playing == ui::PrismAuditionState::None);
     CHECK(panel.matchCaption().getText() == juce::String(playError));
     playError.clear();
@@ -1342,7 +1371,7 @@ TEST_CASE("PRISM plays the reference and the candidate only on request and stops
     CHECK(model.match.state == ui::PrismMatchState::Stale);
     CHECK_FALSE(panel.playCandidateButton().isVisible());
     prism.act({ ui::PrismActionKind::PlayCandidate, {} });
-    CHECK(plays.size() == 6);
+    CHECK(plays.size() == 9);
 
     // A stem change stops the audio of the old match. The editor preset never changed.
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
@@ -1627,7 +1656,7 @@ TEST_CASE("PRISM keeps two nonadjacent clips with their own stems, notes, match,
     int plays = 0;
     int stops = 0;
     app::PrismAuditionOutput output;
-    output.play = [&](const app::PrismRenderAudio&, std::size_t start) {
+    output.play = [&](const app::PrismRenderAudio&, std::size_t start, bool) {
         ++plays;
         status = { true, start };
         return std::string();

@@ -46,8 +46,9 @@ struct LivePreviewStatus
  * Plays one clip in place of the live output, without allocation on the audio
  * thread. The live engine keeps processing each block, so it keeps its held
  * notes. The preview only replaces what the device receives. A clip plays
- * once and then stops. A clip stops at once when the device rate is not the
- * clip rate.
+ * once and then stops, or it repeats from its first frame until stop when the
+ * play command asks for a loop. A clip stops at once when the device rate is
+ * not the clip rate.
  *
  * The control thread calls play, stop, status, and clear. The audio callback
  * calls render. The player owns each clip and frees it on the control thread
@@ -63,10 +64,11 @@ public:
 
     /**
      * Control thread. Plays clip from startFrame at the next audio block and
-     * replaces the clip that plays. An invalid clip, a start at or after the
+     * replaces the clip that plays. With loop, the clip repeats from its first
+     * frame after its end until stop. An invalid clip, a start at or after the
      * end, or a full player returns an error and changes nothing.
      */
-    [[nodiscard]] std::string play (std::unique_ptr<const LivePreviewClip> clip, std::size_t startFrame);
+    [[nodiscard]] std::string play (std::unique_ptr<const LivePreviewClip> clip, std::size_t startFrame, bool loop = false);
 
     /** Control thread. Stops the clip at the next audio block. It cannot fail. */
     void stop() noexcept;
@@ -74,6 +76,7 @@ public:
     /**
      * Control thread. Returns the current state. playing stays true from play
      * until the audio callback reaches the end, the rate check fails, or stop.
+     * A loop never reaches the end, and its frame goes back to 0 after the end.
      */
     [[nodiscard]] LivePreviewStatus status() noexcept;
 
@@ -101,6 +104,7 @@ private:
     std::array<std::unique_ptr<const LivePreviewClip>, 3> owners_;
     std::array<const LivePreviewClip*, 3> clips_ {};
     std::array<std::size_t, 3> starts_ {};
+    std::array<bool, 3> loops_ {};
     std::uint64_t nextCommand_ = 0;
     // Each command is (id << 2) | slot. Slot 3 means stop.
     std::atomic<std::uint64_t> request_ {noSlot};
@@ -111,6 +115,7 @@ private:
     // Audio thread only.
     std::uint64_t current_ = noSlot;
     const LivePreviewClip* playing_ = nullptr;
+    bool loop_ = false;
     std::size_t position_ = 0;
 };
 } // namespace solstice::host

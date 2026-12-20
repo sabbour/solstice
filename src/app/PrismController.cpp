@@ -306,6 +306,9 @@ void PrismController::act(const ui::PrismAction& action)
         stopAudition();
         publish();
         return;
+    case ui::PrismActionKind::SetLoop:
+        setLoop(action.value == "1");
+        return;
     }
 }
 
@@ -684,9 +687,21 @@ void PrismController::stopAudition()
     model_.match.playing = ui::PrismAuditionState::None;
 }
 
-void PrismController::play(ui::PrismAuditionState which)
+void PrismController::setLoop(bool on)
 {
-    if (busy() || !model_.match.canPlay || model_.match.playing == which || referenceAudio_ == nullptr
+    if (loop_ == on)
+        return;
+    loop_ = on;
+    // The audio that plays starts again at its position with the new mode, so the user hears no jump.
+    if (model_.match.playing != ui::PrismAuditionState::None)
+        play(model_.match.playing, true);
+    else
+        publish();
+}
+
+void PrismController::play(ui::PrismAuditionState which, bool restart)
+{
+    if (busy() || !model_.match.canPlay || (model_.match.playing == which && !restart) || referenceAudio_ == nullptr
         || candidateAudio_ == nullptr || !audition_.ready())
         return;
     if (!candidateCurrent()) {
@@ -698,13 +713,18 @@ void PrismController::play(ui::PrismAuditionState which)
     std::size_t start = 0;
     if (model_.match.playing != ui::PrismAuditionState::None) {
         const auto status = audition_.status();
-        if (status.playing)
+        if (status.playing) {
             start = status.frame;
+        } else if (restart) {
+            model_.match.playing = ui::PrismAuditionState::None;
+            publish();
+            return;
+        }
     }
     const auto& audio = which == ui::PrismAuditionState::Reference ? *referenceAudio_ : *candidateAudio_;
     if (start >= audio.frames)
         start = 0;
-    const auto error = audition_.play(audio, start);
+    const auto error = audition_.play(audio, start, loop_);
     model_.match.playError = fromUtf8(error);
     model_.match.playing = error.empty() ? which : ui::PrismAuditionState::None;
     if (error.empty())
@@ -1225,6 +1245,7 @@ void PrismController::publish()
     for (const auto& clip : clips_)
         model_.clips.push_back({ clip.start, clip.end });
     model_.selectedClip = selectedClip_;
+    model_.match.loop = loop_;
     model_.recent.clear();
     for (const auto& source : recent_)
         model_.recent.push_back({ fromUtf8(source.sourceId), fromUtf8(source.displayName), detailText(source) + ", cached" });
