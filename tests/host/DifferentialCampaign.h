@@ -173,6 +173,8 @@ struct Judgement
 };
 
 using CaseExecutor = std::function<CaseResult (const DifferentialCase&)>;
+// Called on the test thread after each completed case or anchor.
+using BatchObserver = std::function<void (const BatchResult&)>;
 
 inline constexpr std::size_t anchorInterval = 10;
 inline constexpr std::size_t preRollFrames = 4096;
@@ -197,7 +199,8 @@ static_assert (preRollFrames >= 2048 && preRollFrames % solstice::host::HostSess
 // judges every measured case with the anchor load history and upgrades a
 // metric pass to an audible pass when the Equator2 control differs.
 [[nodiscard]] BatchResult executeBatch (const std::vector<DifferentialCase>& manifest,
-                                         const CaseExecutor& executor);
+                                         const CaseExecutor& executor,
+                                         const BatchObserver& observer = {});
 [[nodiscard]] Judgement judgeCase (const CaseMeasurement& measurement,
                                    const History& equator2History,
                                    const History& solsticeHistory);
