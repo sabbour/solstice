@@ -81,9 +81,11 @@ public:
     /**
      * Audio thread. A native engine consumes local MIDI at offset zero. The default
      * processes only the host buffer, because foreign engines use the MIDI collector.
+     * blockTuning is a complete setting for this call. The caller keeps it alive through the call.
      */
     virtual void processBlockWithLocal (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi,
-        const synth::AdditionalMidiEvent* local, std::size_t count) noexcept;
+        const synth::AdditionalMidiEvent* local, std::size_t count,
+        const synth::TuningSettings* blockTuning = nullptr) noexcept;
 
     /** Control thread. Releases prepared audio resources after callbacks stop. */
     virtual void release() = 0;

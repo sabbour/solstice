@@ -661,6 +661,62 @@ TEST_CASE("native live engine applies Quarter tones at block entry and keeps hel
     CHECK(block (127) == doctest::Approx (440.0).epsilon (0.0003));
 }
 
+TEST_CASE("queued native engine adopts the latest Quarter tones block setting")
+{
+    const auto document = noiseDocument();
+    const auto type = solstice::preset::planParamValue (*document, "Source 1 Type", "0");
+    REQUIRE(type.valid());
+    const auto typed = solstice::preset::apply (*document, type.plan);
+    REQUIRE(typed.valid());
+    const auto choice = solstice::preset::planWavetableChoice (*typed.document, 1, "sine", "");
+    REQUIRE(choice.valid());
+    const auto edited = solstice::preset::apply (*typed.document, choice.plan);
+    REQUIRE(edited.valid());
+    auto active = solstice::host::compilePresetEngine (*edited.document, 48000.0, {}, {});
+    auto candidate = solstice::host::compilePresetEngine (*edited.document, 48000.0, {}, {});
+    REQUIRE(active.ok());
+    REQUIRE(candidate.ok());
+    active.engine->prepare (48000.0, 8192);
+    candidate.engine->prepare (48000.0, 8192);
+    active.engine->setQuarterTones (false, 0);
+    candidate.engine->setQuarterTones (false, 0);
+
+    solstice::host::LiveAudioEngineHandoff handoff;
+    handoff.start (std::move (active.engine), 1);
+    REQUIRE(handoff.publish (std::move (candidate.engine), 2).empty());
+    const auto latest = solstice::synth::makeTuningSettings (
+        solstice::synth::TuningMode::QuarterToneKeys, 0, 1);
+
+    auto* adopted = handoff.blockEntry();
+    REQUIRE(adopted != nullptr);
+    juce::AudioBuffer<float> output (2, 8192);
+    juce::MidiBuffer midi;
+    midi.addEvent (
+        juce::MidiMessage::controllerEvent (1, 119, 127), 0);
+    midi.addEvent (
+        juce::MidiMessage::noteOn (1, 69, 1.0F), 0);
+    adopted->processBlockWithLocal (
+        output, midi, nullptr, 0, &latest);
+    REQUIRE(handoff.accept (2));
+
+    const auto* samples = output.getReadPointer (0);
+    double first = 0.0, last = 0.0;
+    int crossings = 0;
+    for (int index = 1; index < output.getNumSamples(); ++index)
+    {
+        if (samples[index - 1] > 0.0F || samples[index] <= 0.0F)
+            continue;
+        const auto crossing = index - 1
+            + samples[index - 1] / (samples[index - 1] - samples[index]);
+        if (crossings++ == 0)
+            first = crossing;
+        last = crossing;
+    }
+    const auto measured = crossings < 2 ? 0.0
+        : (crossings - 1) * 48000.0 / (last - first);
+    CHECK(measured == doctest::Approx (452.893).epsilon (0.0003));
+}
+
 TEST_CASE("native live engine resolves C and transposed Rast at block entry")
 {
     const auto document = noiseDocument();
