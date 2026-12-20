@@ -1688,6 +1688,80 @@ class ParityRunTests(unittest.TestCase):
             self.assertEqual(bind.call_count, 1)
             self.assertTrue((root / "run" / "completed").is_dir())
 
+    def test_finalized_resumed_mismatch_still_binds_and_reports(self):
+        with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:
+            root = Path(root_name)
+            executable = root / "runner.exe"
+            executable.write_bytes(b"runner")
+            attempts = 0
+
+            def run(_command, _environment, run_dir):
+                nonlocal attempts
+                attempts += 1
+                run_dir.mkdir(parents=True, exist_ok=True)
+                if attempts == 1:
+                    (run_dir / "reference-stage.json").write_text(
+                        json.dumps({
+                            "status": "running",
+                            "stage": "reference-load",
+                            "caseId": "original",
+                            "run": 1,
+                        }), encoding="utf-8")
+                    (run_dir / "reference-timeout.json").write_text(
+                        json.dumps({
+                            "status": "blocked",
+                            "stage": "reference-load",
+                            "caseId": "source-matrix/wavetable/baseline",
+                            "run": 1,
+                            "timeoutMilliseconds": 120000,
+                            "message": "timeout",
+                        }), encoding="utf-8")
+                    return parity_run.REFERENCE_RENDER_TIMEOUT_EXIT_CODE
+                self.assertFalse(
+                    (run_dir / "reference-stage.json").exists())
+                (run_dir / "reference-stage.json").write_text(
+                    json.dumps({
+                        "status": "running",
+                        "stage": "reference-load",
+                        "caseId": "stale",
+                        "run": 1,
+                    }), encoding="utf-8")
+                (run_dir / "campaign.json").write_text("{}")
+                (run_dir / "index.json").write_text("{}")
+                return 7
+
+            with (
+                contextlib.redirect_stderr(io.StringIO()),
+                mock.patch.object(parity_run, "DEFAULT_EXE", executable),
+                mock.patch.object(parity_run, "run_id", return_value="run"),
+                mock.patch.object(parity_run, "build_runner"),
+                mock.patch.object(
+                    parity_run, "run_bounded_reference_process",
+                    side_effect=run),
+                mock.patch.object(
+                    parity_run, "bind_campaign") as bind,
+                mock.patch.object(
+                    parity_run.parity_report, "write_report",
+                    return_value=(root / "report.html", None, {})) as report,
+                mock.patch.object(
+                    parity_run.parity_report, "print_outputs"),
+                mock.patch.object(
+                    parity_run.parity_report, "web_audio_encoder",
+                    return_value=fake_mp3),
+            ):
+                self.assertEqual(
+                    parity_run.main([
+                        "--root", str(root), "--filter", "source-matrix"]),
+                    7)
+            bind.assert_called_once()
+            report.assert_called_once()
+            self.assertTrue(
+                (root / "run" / "reference-timeout.json").is_file())
+            self.assertTrue(
+                (root / "run" / "reference-timeout-initial.json").is_file())
+            self.assertTrue(
+                (root / "run" / "reference-stage.json").is_file())
+
     def test_reference_process_watchdog_handles_exit_and_message_hang(self):
         with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:
             run_dir = Path(root_name)

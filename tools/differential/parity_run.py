@@ -2534,6 +2534,15 @@ def repair_source_blocks(run_dir, executable):
 
 def resume_source_timeout(executable, environment, run_dir):
     """Run one bounded fresh worker that resumes the same source run."""
+    original_timeout = run_dir / "reference-timeout.json"
+    if original_timeout.is_file():
+        shutil.copy2(
+            original_timeout, run_dir / "reference-timeout-initial.json")
+    stage = run_dir / "reference-stage.json"
+    try:
+        stage.unlink()
+    except FileNotFoundError:
+        pass
     resumed = dict(environment)
     resumed["SOLSTICE_DIFFERENTIAL_RESUME_SOURCE"] = "1"
     return run_bounded_reference_process(
@@ -2651,7 +2660,7 @@ def main(argv=None):
                     f"{resumed_blocker['message']}",
                     file=sys.stderr)
             return 1
-        if code != 0:
+        if code != 0 and not (run_dir / "index.json").is_file():
             return code
     blocker = None
     if not (run_dir / "index.json").is_file():

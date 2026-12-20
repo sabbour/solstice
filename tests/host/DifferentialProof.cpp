@@ -4408,8 +4408,10 @@ TEST_CASE("source recovery reloads one pinned synthetic prefix and WAV pair")
         {}, renderRate, 2, renderFrames, std::vector<float> (renderFrames * 2)});
     host.latency.push_back (0);
     RenderBatch native = host;
-    const ExportedCases exported {{
-        definition.id, exportPairs (*runDirectory, definition.id, host, native)}};
+    const ExportedCases exported {
+        {definition.id, exportPairs (*runDirectory, definition.id, host, native)},
+        {"anchor-wavetable-default-1",
+         exportPairs (*runDirectory, "anchor-wavetable-default-1", host, native)}};
     std::size_t cases = 0, anchors = 0;
     publishSourceProgress (
         *runDirectory, runId, batch, exported, cases, anchors,
@@ -4421,6 +4423,51 @@ TEST_CASE("source recovery reloads one pinned synthetic prefix and WAV pair")
     CHECK(recovered.anchors == 1);
     CHECK(recovered.batch.cases.front().definition.id == definition.id);
     CHECK(recovered.exported.at (definition.id).size() == 1);
+    const std::string restoredAnchorId = "anchor-wavetable-default-1";
+    REQUIRE(recovered.exported.find (restoredAnchorId)
+            != recovered.exported.end());
+    REQUIRE(recovered.exported.at (restoredAnchorId).size() == 1);
+    const auto restoredAnchorCheckpoint =
+        *runDirectory / "completed" / "anchors" / "0000.json";
+    const auto restoredCheckpoint = juce::JSON::parse (
+        juce::File (juce::String (
+            restoredAnchorCheckpoint.wstring().c_str())).loadFileAsString());
+    CHECK(restoredCheckpoint["runs"][0]["equator2A"].toString()
+          == juce::String (restoredAnchorId
+                           + "/run-1-equator2-a.wav"));
+    CHECK(restoredCheckpoint["runs"][0]["solsticeB"].toString()
+          == juce::String (restoredAnchorId
+                           + "/run-1-solstice-b.wav"));
+
+    differential::BatchResult extended = recovered.batch;
+    differential::CaseResult nextAnchor {
+        differential::CaseStatus::Blocked, "synthetic-interrupt",
+        "The next case stopped.", anchorEvidence};
+    extended.anchors.push_back ({10, std::move (nextAnchor)});
+    const std::string newAnchorId = "anchor-wavetable-default-2";
+    auto newAnchorHost = host;
+    auto newAnchorNative = native;
+    ExportedCases extendedExports = recovered.exported;
+    extendedExports[newAnchorId] =
+        exportPairs (*runDirectory, newAnchorId, newAnchorHost, newAnchorNative);
+    cases = recovered.cases;
+    anchors = recovered.anchors;
+    publishSourceProgress (
+        *runDirectory, runId, extended, extendedExports, cases, anchors,
+        runnerHash, manifestHash);
+    const auto newAnchorCheckpoint =
+        *runDirectory / "completed" / "anchors" / "0010.json";
+    REQUIRE(std::filesystem::is_regular_file (newAnchorCheckpoint));
+    const auto nextCheckpoint = juce::JSON::parse (
+        juce::File (juce::String (
+            newAnchorCheckpoint.wstring().c_str())).loadFileAsString());
+    CHECK(nextCheckpoint["caseId"].toString()
+          == juce::String (newAnchorId));
+    REQUIRE(nextCheckpoint["runs"].getArray()->size() == 1);
+    CHECK(nextCheckpoint["runs"][0]["equator2A"].toString()
+          == juce::String (newAnchorId + "/run-1-equator2-a.wav"));
+    CHECK(nextCheckpoint["runs"][0]["solsticeB"].toString()
+          == juce::String (newAnchorId + "/run-1-solstice-b.wav"));
 
     const auto casePath = *runDirectory / "completed" / "cases" / "0001.json";
     const auto original = juce::File (juce::String (casePath.wstring().c_str()))
@@ -6628,7 +6675,7 @@ TEST_CASE("run the cross-family differential campaign")
         recovered = loadRecoveredSourceProgress (
             *runDirectory, runId, manifest, reference, runnerSha256, manifestHash);
     ExportedCases exported = recovered ? recovered->exported : ExportedCases {};
-    std::size_t anchorRuns = 0;
+    std::size_t anchorRuns = recovered ? recovered->anchors : 0;
     const bool chorusCampaign =
         manifest.front().family == CaseFamily::Effects
         && manifest.front().effect == differential::CaseEffect::Chorus;
