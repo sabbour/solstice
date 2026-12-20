@@ -184,7 +184,7 @@ TEST_CASE("plugin state restores all performance settings without pad contacts")
     config.chords.root = 11;
     config.chords.scale = solstice::synth::PerformanceScale::Major;
     for (std::size_t i = 0; i < config.chords.shapes.size(); ++i)
-        config.chords.shapes[i] = static_cast<solstice::synth::ChordShape> (i % 3);
+        config.chords.shapes[i] = static_cast<solstice::synth::ChordShape> (i % 8);
     config.chords.bass = false;
     config.chords.invert = true;
     config.chords.strum = -100;
@@ -233,6 +233,9 @@ TEST_CASE("plugin state restores all performance settings without pad contacts")
     bad = bytes;
     bad.pop_back();
     CHECK_FALSE(solstice::plugin::decodePluginState (bad.data(), bad.size()).valid());
+    config.chords.shapes[11] = static_cast<solstice::synth::ChordShape> (8);
+    CHECK_THROWS(static_cast<void> (solstice::plugin::encodePluginState (state)));
+    config.chords.shapes[11] = solstice::synth::ChordShape::Off;
     config.chords.strum = 101;
     CHECK_THROWS(static_cast<void> (solstice::plugin::encodePluginState (state)));
 }

@@ -978,6 +978,79 @@ TEST_CASE("Arpeggiator Hold orders tuned pitches and carries offsets through oct
     CHECK(h.notes (0).size() == result.size());
 }
 
+TEST_CASE("Smart Chords play the 98 measured reference shapes in C Major and A Minor")
+{
+    // Studio Player notes for the 5th, Triad, Sus4, 6th, 7th, 9th and 11th of each degree. Zero ends a chord.
+    constexpr std::array<std::array<std::array<int, 4>, 7>, 14> measured {{
+        {{{60, 67, 0, 0}, {62, 69, 0, 0}, {64, 71, 0, 0}, {65, 72, 0, 0}, {67, 74, 0, 0}, {69, 76, 0, 0}, {71, 77, 0, 0}}},
+        {{{60, 64, 67, 0}, {62, 65, 69, 0}, {64, 67, 71, 0}, {65, 69, 72, 0}, {67, 71, 74, 0}, {69, 72, 76, 0}, {71, 74, 77, 0}}},
+        {{{60, 65, 67, 0}, {62, 67, 69, 0}, {64, 69, 71, 0}, {65, 71, 72, 0}, {67, 72, 74, 0}, {69, 74, 76, 0}, {71, 76, 77, 0}}},
+        {{{60, 64, 67, 69}, {62, 65, 69, 71}, {64, 67, 71, 72}, {65, 69, 72, 74}, {67, 71, 74, 76}, {69, 72, 76, 77}, {71, 74, 77, 79}}},
+        {{{60, 64, 67, 71}, {62, 65, 69, 72}, {64, 67, 71, 74}, {65, 69, 72, 76}, {67, 71, 74, 77}, {69, 72, 76, 79}, {71, 74, 77, 81}}},
+        {{{60, 64, 67, 74}, {62, 65, 69, 76}, {64, 67, 71, 77}, {65, 69, 72, 79}, {67, 71, 74, 81}, {69, 72, 76, 83}, {71, 74, 77, 84}}},
+        {{{60, 64, 67, 77}, {62, 65, 69, 79}, {64, 67, 71, 81}, {65, 69, 72, 83}, {67, 71, 74, 84}, {69, 72, 76, 86}, {71, 74, 77, 88}}},
+        {{{57, 64, 0, 0}, {59, 65, 0, 0}, {60, 67, 0, 0}, {62, 69, 0, 0}, {64, 71, 0, 0}, {65, 72, 0, 0}, {67, 74, 0, 0}}},
+        {{{57, 60, 64, 0}, {59, 62, 65, 0}, {60, 64, 67, 0}, {62, 65, 69, 0}, {64, 67, 71, 0}, {65, 69, 72, 0}, {67, 71, 74, 0}}},
+        {{{57, 62, 64, 0}, {59, 64, 65, 0}, {60, 65, 67, 0}, {62, 67, 69, 0}, {64, 69, 71, 0}, {65, 71, 72, 0}, {67, 72, 74, 0}}},
+        {{{57, 60, 64, 65}, {59, 62, 65, 67}, {60, 64, 67, 69}, {62, 65, 69, 71}, {64, 67, 71, 72}, {65, 69, 72, 74}, {67, 71, 74, 76}}},
+        {{{57, 60, 64, 67}, {59, 62, 65, 69}, {60, 64, 67, 71}, {62, 65, 69, 72}, {64, 67, 71, 74}, {65, 69, 72, 76}, {67, 71, 74, 77}}},
+        {{{57, 60, 64, 71}, {59, 62, 65, 72}, {60, 64, 67, 74}, {62, 65, 69, 76}, {64, 67, 71, 77}, {65, 69, 72, 79}, {67, 71, 74, 81}}},
+        {{{57, 60, 64, 74}, {59, 62, 65, 76}, {60, 64, 67, 77}, {62, 65, 69, 79}, {64, 67, 71, 81}, {65, 69, 72, 83}, {67, 71, 74, 84}}},
+    }};
+    constexpr std::array<ChordShape, 7> order {{ChordShape::Fifth, ChordShape::Triad, ChordShape::Sus4,
+        ChordShape::Sixth, ChordShape::Seventh, ChordShape::Ninth, ChordShape::Eleventh}};
+    for (std::size_t row = 0; row < measured.size(); ++row)
+        for (std::size_t degree = 0; degree < 7; ++degree)
+        {
+            const bool minorScale = row >= order.size();
+            Harness h;
+            h.config = chords();
+            h.config.chords.root = minorScale ? 9 : 0;
+            h.config.chords.scale = minorScale ? PerformanceScale::Minor : PerformanceScale::Major;
+            h.config.chords.shapes.fill (order[row % order.size()]);
+            h.begin();
+            const auto& expected = measured[row][degree];
+            h.input (note (0, expected[0]));
+            std::vector<int> actual;
+            for (const auto& entry : h.notes())
+                if (entry.event.type == MidiEvent::Type::NoteOn)
+                    actual.push_back (entry.event.note);
+            std::vector<int> wanted;
+            for (const auto pitch : expected)
+                if (pitch != 0)
+                    wanted.push_back (pitch);
+            INFO("row " << row << " degree " << degree + 1);
+            CHECK(actual == wanted);
+        }
+
+    Harness off;
+    off.config = chords();
+    off.config.chords.shapes[0] = ChordShape::Off;
+    off.begin();
+    off.input (note (0, 60));
+    const auto passed = off.notes();
+    REQUIRE(passed.size() == 1);
+    CHECK(passed[0].event.note == 60);
+}
+
+TEST_CASE("Smart Chords add bass under four-tone shapes and Auto Invert them")
+{
+    Harness h;
+    h.config = chords();
+    h.config.chords.shapes.fill (ChordShape::Seventh);
+    h.config.chords.bass = true;
+    h.config.chords.invert = true;
+    h.begin();
+    h.input (note (0, 67));
+    h.input (note (0, 60));
+    std::vector<int> actual;
+    for (const auto& entry : h.notes())
+        actual.push_back (entry.event.note);
+    // G7 sounds with its bass. C7 moves to its nearest inversion and shares G and B with G7.
+    CHECK(actual == std::vector<int> {55, 67, 71, 74, 77, 48, 72, 76});
+    CHECK_FALSE(h.transformer.limitReached());
+}
+
 TEST_CASE("Auto Invert selects the nearest upward voicing")
 {
     Harness h;
