@@ -23,6 +23,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string_view>
 #include <vector>
@@ -134,6 +135,15 @@ using PrismCandidateSaver = std::function<void(CandidateSaveAs)>;
  * Stop. A change of Loop during playback keeps the sound and its position.
  * Stop, a clip or stem change, a new source, a
  * stale result, Save As, closing the panel, and destruction stop the audio.
+ *
+ * Root, +3rd, +5th, and +Oct render one note of the candidate on a heavy
+ * worker with the same activity row, token, and Cancel. The note is 0, 4, 7,
+ * or 12 semitones above the first detected note of the match, and a note above
+ * MIDI 127 is unavailable. The render uses the candidate document of the
+ * shown result. The note plays once from its start, also with Loop on. A note
+ * that interrupts A/B keeps the A/B position, and the next Play Reference or
+ * Play Candidate continues there. Stop, Cancel, and each rule that stops the
+ * audio also drop a note that is still rendering, so it never plays late.
  * When the output cannot play, the panel shows the reason and plays nothing.
  *
  * One source can keep two clip slots. Add clip adds the second slot after the
@@ -209,7 +219,8 @@ private:
         Separate,
         Choose,
         Analyze,
-        Match
+        Match,
+        Note
     };
     struct Inbox;
     struct Outcome;
@@ -251,6 +262,7 @@ private:
     void saveCandidate();
     void setLoop(bool on);
     void play(ui::PrismAuditionState which, bool restart = false);
+    void playNote(const juce::String& semitones);
     void stopAudition();
     void dropStaleMatch();
     bool candidateCurrent() const;
@@ -290,6 +302,10 @@ private:
     std::shared_ptr<const PrismRenderAudio> candidateAudio_;
     // Loop stays on for every result and clip until the user turns it off.
     bool loop_ = false;
+    // The token of the note render that plays when it finishes. Zero means that no note waits to play.
+    std::uint64_t noteToken_ = 0;
+    // The A/B frame that a note interrupted. The next Play Reference or Play Candidate continues there.
+    std::optional<std::size_t> abCursor_;
     // The saver callbacks hold a weak copy, so they do nothing after the controller goes away.
     std::shared_ptr<char> life_ { std::make_shared<char>() };
     std::shared_ptr<Inbox> inbox_;

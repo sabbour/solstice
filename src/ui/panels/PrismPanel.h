@@ -13,6 +13,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -156,13 +157,23 @@ enum class PrismMatchState
     Stale
 };
 
-/** The audio that MATCH plays. None plays nothing. Any thread can read it. It cannot fail. */
+/**
+ * The audio that MATCH plays. None plays nothing. Note plays one note of the
+ * candidate. Any thread can read it. It cannot fail.
+ */
 enum class PrismAuditionState
 {
     None,
     Reference,
-    Candidate
+    Candidate,
+    Note
 };
+
+/** The semitones above the root note of Root, +3rd, +5th, and +Oct, in that order. */
+inline constexpr std::array<int, 4> prismNoteOffsets { 0, 4, 7, 12 };
+
+/** The highest MIDI note that a note action can play. A note above it is unavailable. */
+inline constexpr int prismHighestNote = 127;
 
 /**
  * The bounded match of the selected stem. beforeScore is the score of the
@@ -175,9 +186,12 @@ enum class PrismAuditionState
  * canSave shows Save As with an Improved result.
  * savedName is the name of the last saved copy in My presets, or empty.
  * canPlay shows Play Reference, Play Candidate, Stop, and Loop with an
- * Improved result. loop is true when playback repeats the clip. playing
- * tells which audio plays, and playError has the reason that
- * the last play failed, or is empty. A value type. Any thread can copy it. Copy can throw
+ * Improved result. loop is true when playback repeats the clip. rootNote is
+ * the MIDI note of the first detected note of the clip, or -1. With canPlay
+ * and a root note, Root, +3rd, +5th, and +Oct show, and a note above
+ * prismHighestNote is unavailable. playing tells which audio plays.
+ * playingOffset gives the semitones of the note while playing is Note.
+ * playError has the reason that the last play failed, or is empty. A value type. Any thread can copy it. Copy can throw
  * an allocation exception.
  */
 struct PrismMatchModel
@@ -197,6 +211,8 @@ struct PrismMatchModel
     bool canPlay { false };
     PrismAuditionState playing { PrismAuditionState::None };
     bool loop { false };
+    int rootNote { -1 };
+    int playingOffset { 0 };
     juce::String playError;
 };
 
@@ -274,7 +290,8 @@ enum class PrismActionKind
     PlayReference,    // Play Reference in MATCH
     PlayCandidate,    // Play Candidate in MATCH
     StopPlayback,     // Stop in MATCH
-    SetLoop           // the Loop switch in MATCH. value is "1" or "0".
+    SetLoop,          // the Loop switch in MATCH. value is "1" or "0".
+    PlayNote          // Root, +3rd, +5th, or +Oct in MATCH. value has the semitones, for example "7".
 };
 
 /** One action and its value. A value type. Copy can throw an allocation exception. */
@@ -406,6 +423,12 @@ public:
     ActionButton& stopPlaybackButton() noexcept { return stopPlayback_; }
     /** Returns the Loop switch of the match. It shows with Play Reference. The panel owns it. */
     Toggle& loopSwitch() noexcept { return loop_; }
+    /**
+     * Returns Root, +3rd, +5th, or +Oct of the match, in prismNoteOffsets
+     * order. index must be less than 4. They show with Play Reference when the
+     * match has a root note. The panel owns them.
+     */
+    ActionButton& noteButton(std::size_t index) noexcept { return noteButtons_.at(index); }
 
     /** JUCE calls these methods on the message thread. */
     void paint(juce::Graphics&) override;
@@ -459,6 +482,10 @@ private:
     ActionButton playCandidate_ { "Play Candidate", ActionButton::Variant::Secondary };
     ActionButton stopPlayback_ { "Stop", ActionButton::Variant::Secondary };
     Toggle loop_;
+    std::array<ActionButton, 4> noteButtons_ { ActionButton { "Root", ActionButton::Variant::Secondary },
+                                               ActionButton { "+3rd", ActionButton::Variant::Secondary },
+                                               ActionButton { "+5th", ActionButton::Variant::Secondary },
+                                               ActionButton { "+Oct", ActionButton::Variant::Secondary } };
     // Positions of the YouTube section text. resized() sets them for paint().
     juce::Rectangle<int> youtubeArea_;
     juce::Rectangle<int> youtubeCaption_;

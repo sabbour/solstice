@@ -871,6 +871,65 @@ TEST_CASE("The PRISM clip chips select a clip slot, Add clip adds one, and both 
     CHECK(actions.empty());
 }
 
+TEST_CASE("The PRISM note actions send their semitones, and a note above MIDI 127 is unavailable")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PrismPanel panel;
+    panel.setSize(tokens::canvas::sidePanelWidth, tokens::canvas::height);
+    std::vector<PrismAction> actions;
+    panel.setActionCallback([&actions](const PrismAction& action) { actions.push_back(action); });
+    PrismPanelModel model;
+    model.sourceId = "a1";
+    model.sourceName = "Lead.wav";
+    model.sampleRate = 44100.0;
+    model.frameCount = 48 * 44100;
+    model.clipStart = 12 * 44100;
+    model.clipEnd = model.clipStart + 44100;
+    model.waveform.assign(64, { -0.5f, 0.5f });
+    model.stems = { { "other", "Other" } };
+    model.selectedStem = "other";
+    model.match = { PrismMatchState::Improved, 48, 96, "Filter 1 Cutoff", "105 Hz", "1.5 kHz", "Filter 1" };
+    model.match.canPlay = true;
+    panel.setModel(model);
+    // Without a root note, the note actions stay hidden.
+    CHECK(panel.playCandidateButton().isVisible());
+    CHECK_FALSE(panel.noteButton(0).isVisible());
+
+    model.match.rootNote = 60;
+    panel.setModel(model);
+    for (std::size_t index = 0; index < prismNoteOffsets.size(); ++index)
+    {
+        REQUIRE(panel.noteButton(index).isVisible());
+        CHECK(panel.noteButton(index).isEnabled());
+        click(panel.noteButton(index));
+    }
+    REQUIRE(actions.size() == 4);
+    CHECK(actions[2].kind == PrismActionKind::PlayNote);
+    CHECK(actions[2].value == "7");
+    CHECK(actions[3].value == "12");
+    CHECK(panel.noteButton(0).getY() > panel.playCandidateButton().getBottom());
+    CHECK(panel.matchCaption().getY() > panel.noteButton(0).getBottom());
+
+    model.match.playing = PrismAuditionState::Note;
+    model.match.playingOffset = 7;
+    panel.setModel(model);
+    CHECK(panel.matchCaption().getText() == "Playing +5th, G4, on the candidate. Live sound is paused until it stops.");
+    CHECK(panel.stopPlaybackButton().isEnabled());
+
+    // +Oct of G#8, MIDI 116, is MIDI 128, so it is unavailable. A running job disables every note.
+    actions.clear();
+    model.match.playing = PrismAuditionState::None;
+    model.match.rootNote = 116;
+    panel.setModel(model);
+    CHECK(panel.noteButton(2).isEnabled());
+    CHECK_FALSE(panel.noteButton(3).isEnabled());
+    click(panel.noteButton(3));
+    CHECK(actions.empty());
+    model.state = PrismImportState::Importing;
+    panel.setModel(model);
+    CHECK_FALSE(panel.noteButton(0).isEnabled());
+}
+
 TEST_CASE("The SAVE slot stays in a clean preset, so an edit moves no top bar control")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

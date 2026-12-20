@@ -84,6 +84,37 @@ std::unique_ptr<host::LivePreviewClip> makePrismPreviewClip(const PrismRenderAud
     return clip;
 }
 
+int prismRootNote(const PrismRenderRequest& render) noexcept
+{
+    const auto first = std::min_element(render.notes.begin(), render.notes.end(),
+                                        [](const PrismNote& a, const PrismNote& b) { return a.startSeconds < b.startSeconds; });
+    return first == render.notes.end() ? -1 : first->midiNote;
+}
+
+PrismRenderRequest makePrismNoteRequest(const PrismRenderRequest& render, int semitones)
+{
+    PrismRenderRequest request;
+    request.seed = render.seed;
+    request.sampleRate = render.sampleRate;
+    const auto first = std::min_element(render.notes.begin(), render.notes.end(),
+                                        [](const PrismNote& a, const PrismNote& b) { return a.startSeconds < b.startSeconds; });
+    if (first == render.notes.end() || render.sampleRate == 0)
+        return request;
+    const auto midi = first->midiNote + semitones;
+    if (first->midiNote < 0 || midi < 0 || midi > 127)
+        return request;
+    const auto length = std::clamp(first->endSeconds - first->startSeconds, prismNoteAuditionMinimumSeconds,
+                                   prismNoteAuditionMaximumSeconds);
+    PrismNote note;
+    note.midiNote = midi;
+    note.frequencyHz = 440.0 * std::pow(2.0, (midi - 69) / 12.0);
+    note.endSeconds = length;
+    note.confidence = first->confidence;
+    request.notes.push_back(note);
+    request.frames = static_cast<std::size_t>(std::llround((length + prismNoteAuditionTailSeconds) * render.sampleRate));
+    return request;
+}
+
 PrismAuditionOutput makePrismAuditionOutput(HostService& host)
 {
     // The ratio from device frames to render frames of the last play, for status.
