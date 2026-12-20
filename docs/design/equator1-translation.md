@@ -166,6 +166,8 @@ Each live route produces a `RuntimeModulationRoute` with source, source index, d
 
 Expression comes before the route transfer. The compiler preserves signed `Point` coordinates, point order and optional `Coefficient`. `Slide Absolute To Relative Mode Enabled` selects the slide domain.
 
+The installed audit found 24 paths that stored valid legacy `Point` numbers in scientific notation. Twenty paths failed at `STRIKE0`, two at `PRESS0`, and two at `LIFT0`. The preset parser accepts these tokens through the stored-number grammar, but the runtime fixed-decimal parser rejected them as invalid coordinates. The Equator 1 Expression compiler now uses `parseStoredNumber` for `X`, `Y`, `Coefficient`, and the first SLIDE endpoint. Current-format `NODE` attributes keep their decimal grammar. Both paths keep the same finite, domain, coefficient, and point-order checks. Exact preset bytes remain unchanged.
+
 The legacy families `Pressure Mapping Coef`, `Strike Mapping Coef`, `Pitch Bend Mapping Coef`, `Lift Mapping Coef` and `Slide Mapping Coef` use an unnumbered first lane. Later lanes append ` 2`, ` 3` or ` 4`. `Pitch Bend Mapping Unipolar` and `Slide Mapping Unipolar` follow the same rule. The reference sweep distinguishes an empty curve from a stored curve and tests coefficient precedence to prevent a double transform.
 
 `KEYTRACKING` supplies lane 1. The other three blocks keep their numbers. The survey includes absent modes, modes 0 through 3 and amounts outside 0 to 1. The current lane compiler accepts modes 0 through 2. A comparison must establish the extra mode and range before use.

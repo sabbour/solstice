@@ -28,6 +28,8 @@ The Equator 1 Noise Width destination translates to `Source 6:13`. `Source 6:12`
 
 Solstice uses the installed samples and waveforms that the sound requires. A disabled sampler can retain a reference to a missing instrument. A sampler with zero initial level can still need its instrument because a gesture can raise the level.
 
+Legacy MPE Expression curves accept finite scientific notation in `X`, `Y`, and `Coefficient`. Solstice preserves the original tokens and applies the same curve range, order, and coefficient limits.
+
 When the sound is ready, Solstice changes processors at an audio block boundary and shows `Solstice Ready`. Native playback uses the [Solstice engine](SYNTH_ENGINE.md) without a Studio Player session.
 
 ### Recover from a load error
