@@ -19,7 +19,7 @@ class MidiTransformer
 {
 public:
     static constexpr std::size_t keyCapacity = 16;
-    static constexpr std::size_t toneCapacity = 64;
+    static constexpr std::size_t toneCapacity = 80;
 
     // Audio thread. Starts a host block. Use the callback form when held keys need releases.
     void beginBlock (double sampleRate, double tempo, const PerformanceConfig& config,
@@ -70,8 +70,9 @@ private:
         std::array<std::int16_t, 12> tuningCentsTable {};
         std::uint8_t stream = 0;
         std::uint64_t serial = 0, frame = 0;
-        std::array<int, 4> pitches {};
+        std::array<int, 5> pitches {};
         std::size_t count = 0;
+        bool bass = false;
         Gesture gesture;
 
         [[nodiscard]] int outputTuningCents (const int pitch) const noexcept

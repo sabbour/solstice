@@ -64,7 +64,7 @@ struct PerformanceSettings
     bool chords { false };
     int root { 9 };  // pitch class, 0 is C
     int scale { 1 }; // index into performanceScaleNames
-    std::array<int, performanceShapeCount> shapes { 1, 1, 1, 1, 1, 1, 1 }; // Off, 5th, Triad
+    std::array<int, performanceShapeCount> shapes { 1, 1, 1, 1, 1, 1, 1 }; // ChordShape IDs: Off, 5th, Triad, Sus4, 6th, 7th, 9th, 11th
     bool bass { true };
     bool invert { false };
     int strum { 0 };        // -100 to 100 percent

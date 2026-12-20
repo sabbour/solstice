@@ -36,6 +36,14 @@ ui::PerformancePanelModel fixtureModel(PerformanceView view)
     settings.pads[1] = { true, 0.7f, 0.55f, true, false };
     settings.pads[2].x = settings.pads[2].y = 0.5f;
     settings.pads[3].x = settings.pads[3].y = 0.5f;
+    if (view == PerformanceView::Multi)
+    {
+        // Degrees that no key holds show the added shapes: C Sus4, E 7th, F 11th and G 9th.
+        settings.shapes[2] = 3;
+        settings.shapes[4] = 5;
+        settings.shapes[5] = 7;
+        settings.shapes[6] = 6;
+    }
     if (view == PerformanceView::Single)
     {
         // The Layer 2 edit from the spec. A plays a Triad, so key 57 gives 45, 57, 60, and 64.

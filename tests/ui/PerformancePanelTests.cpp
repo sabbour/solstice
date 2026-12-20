@@ -214,6 +214,39 @@ TEST_CASE("PERFORM ends a pad contact when a press releases without a move")
     CHECK_FALSE(panel.model().settings.pads[0].contact);
 }
 
+TEST_CASE("PERFORM degree faders step through every chord shape in stored ID order")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    PerformancePanel panel;
+    panel.setBounds(0, 0, tokens::canvas::width, tokens::canvas::height - tokens::size::topBarHeight);
+    auto model = basicModel();
+    model.settings.chords = true;
+    model.settings.shapes[2] = 0;
+    panel.setModel(model);
+    std::vector<int> sent;
+    panel.setActionCallback([&sent](const PerformancePanelAction& action)
+    {
+        if (const auto* change = std::get_if<PerformanceSettingsChange>(&action))
+            sent.push_back(change->settings.shapes[2]);
+    });
+
+    auto& fader = panel.shape(2);
+    CHECK(fader.model().maximum == 7.0);
+    const std::vector<juce::String> names { "Off", "5th", "Triad", "Sus4", "6th", "7th", "9th", "11th" };
+    CHECK(fader.model().valueText == names[0]);
+    for (int shape = 1; shape <= 7; ++shape)
+    {
+        CHECK(fader.keyPressed(key(juce::KeyPress::upKey)));
+        REQUIRE(sent.size() == static_cast<std::size_t>(shape));
+        CHECK(sent.back() == shape);
+        CHECK(fader.model().valueText == names[static_cast<std::size_t>(shape)]);
+    }
+    // 11th is the top of the fader. The other degrees keep their shapes.
+    fader.keyPressed(key(juce::KeyPress::upKey));
+    CHECK(panel.model().settings.shapes[2] == 7);
+    CHECK(panel.model().settings.shapes[1] == 1);
+}
+
 TEST_CASE("PERFORM keeps the generated-note marks when another value changes")
 {
     const juce::ScopedJuceInitialiser_GUI juce;

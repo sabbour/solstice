@@ -158,6 +158,39 @@ TEST_CASE("combined held triad and fixed replay agree in the standalone and VST3
     CHECK(plugin.performanceParameter (4).get() == doctest::Approx (0.5F));
 }
 
+TEST_CASE("combined 9th and 11th shapes sound their measured notes in the standalone and VST3")
+{
+    // Studio Player plays C, E, G, D for the C Major tonic 9th and C, E, G, F for the 11th, with no seventh.
+    for (const auto& [shape, added] : {std::pair {synth::ChordShape::Ninth, 74},
+                                       std::pair {synth::ChordShape::Eleventh, 77}})
+    {
+        auto config = configuration();
+        config.chords.shapes.fill (shape);
+        auto desktopEngine = standalone();
+        REQUIRE(desktopEngine);
+        desktopEngine->prepare (48000.0, 512);
+        desktopEngine->setPerformanceConfig (config);
+        SolsticeAudioProcessor plugin;
+        preparePlugin (plugin);
+        REQUIRE(plugin.setPerformanceConfig (config));
+        const std::vector<Note> held {{0, true, 60, 96, midiChannel}, {releaseFrame, false, 60, 80, midiChannel}};
+        const auto a = desktop (*desktopEngine, held);
+        const auto b = native (plugin, held);
+        INFO("added " << added);
+        CHECK(audioDifference (a, b).empty());
+
+        std::vector<Note> replayed;
+        for (const auto on : {true, false})
+            for (const auto pitch : {60, 64, 67, added})
+                replayed.push_back ({on ? 0 : releaseFrame, on, pitch, on ? 96 : 80, midiChannel});
+        auto replay = standalone();
+        replay->prepare (48000.0, 512);
+        const auto c = desktop (*replay, replayed);
+        CHECK(audioDifference (a, c).empty());
+        CHECK(scalars (a).peak > 0);
+    }
+}
+
 TEST_CASE("combined performance keeps accepted sound when the standalone and VST3 reject candidates")
 {
     auto accepted = standalone();

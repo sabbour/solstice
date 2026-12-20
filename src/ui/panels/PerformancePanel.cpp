@@ -15,7 +15,9 @@ constexpr int macroX { 3 };
 constexpr int macroY { 4 };
 constexpr int degreeCount { 7 };
 constexpr std::array<const char*, 3> moduleNames { "Smart Chords", "Arpeggiator", "Audio Effects" };
-constexpr std::array<const char*, 3> shapeNames { "Off", "5th", "Triad" };
+// Fader order matches the stable ChordShape IDs.
+constexpr std::array<const char*, 8> shapeNames { "Off", "5th", "Triad", "Sus4", "6th", "7th", "9th", "11th" };
+constexpr int lastShape { static_cast<int>(shapeNames.size()) - 1 };
 constexpr std::array<const char*, 12> noteNames { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
 constexpr std::array<const char*, 3> feelNames { "Straight", "Dotted", "Triplet" };
 constexpr std::array<const char*, 8> orderNames { "As played", "Up", "Down", "Up Down", "Down Up", "Up Up Down",
@@ -518,7 +520,7 @@ PerformancePanel::PerformancePanel() : parts_(std::make_unique<Parts>())
         shape.setEventCallback([this, degree](const ControlEvent& event)
         {
             auto settings = model_.settings;
-            settings.shapes[static_cast<std::size_t>(degree)] = juce::jlimit(0, 2, juce::roundToInt(event.value));
+            settings.shapes[static_cast<std::size_t>(degree)] = juce::jlimit(0, lastShape, juce::roundToInt(event.value));
             send(settings);
         });
         p.chords.addAndMakeVisible(shape);
@@ -848,8 +850,8 @@ void PerformancePanel::update()
     {
         const auto shape = s.shapes[static_cast<std::size_t>(degree)];
         p.shapes[static_cast<std::size_t>(degree)].setModel(
-            valueModel("perform.shape." + juce::String(degree + 1), degreeName(s, degree), shape, 0.0, 2.0,
-                       shapeNames[static_cast<std::size_t>(juce::jlimit(0, 2, shape))]));
+            valueModel("perform.shape." + juce::String(degree + 1), degreeName(s, degree), shape, 0.0, lastShape,
+                       shapeNames[static_cast<std::size_t>(juce::jlimit(0, lastShape, shape))]));
     }
     p.bass.setModel(switchModel("perform.bass", "Add Bass", s.bass));
     p.invert.setModel(switchModel("perform.invert", "Auto Invert", s.invert));

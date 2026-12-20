@@ -11,6 +11,17 @@ namespace
 constexpr std::array<int, 7> major {{0, 2, 4, 5, 7, 9, 11}};
 constexpr std::array<int, 7> minor {{0, 2, 3, 5, 7, 8, 10}};
 
+// Scale steps above the held degree, in ChordShape order. A 9th or 11th adds one tone to the triad.
+struct ShapeSteps
+{
+    std::size_t count;
+    std::array<int, 3> steps;
+};
+constexpr std::array<ShapeSteps, 8> shapeSteps {{
+    {0, {}}, {1, {{4}}}, {2, {{2, 4}}}, {2, {{3, 4}}},
+    {3, {{2, 4, 5}}}, {3, {{2, 4, 6}}}, {3, {{2, 4, 8}}}, {3, {{2, 4, 10}}}
+}};
+
 int scalePitch (int index, const SmartChordConfig& config)
 {
     const auto& intervals = config.scale == PerformanceScale::Major ? major : minor;
@@ -102,7 +113,7 @@ bool validPerformanceConfig (const PerformanceConfig& config) noexcept
         || config.swing < 0 || config.swing > 100 || config.freeBeatMs < 50 || config.freeBeatMs > 2000)
         return false;
     for (const auto shape : chords.shapes)
-        if (shape != ChordShape::Off && shape != ChordShape::Fifth && shape != ChordShape::Triad)
+        if (shape < ChordShape::Off || shape > ChordShape::Eleventh)
             return false;
     for (const auto& layer : config.layers)
     {
@@ -466,6 +477,7 @@ bool MidiTransformer::retainClock (Clock& clock, std::size_t excluded) noexcept
 void MidiTransformer::pitches (Key& key) noexcept
 {
     key.count = 0;
+    key.bass = false;
     const auto add = [&] (int pitch)
     {
         if (pitch >= 0 && pitch <= 127 && key.count < key.pitches.size())
@@ -487,16 +499,20 @@ void MidiTransformer::pitches (Key& key) noexcept
         return;
     }
     const auto shape = config.chords.shapes[static_cast<std::size_t> (index)];
-    if (config.chords.bass)
-        add (key.note - 12);
-    add (key.note);
-    if (shape == ChordShape::Triad)
-        add (key.note + scalePitch (index + 2, config.chords) - scalePitch (index, config.chords));
-    add (key.note + scalePitch (index + 4, config.chords) - scalePitch (index, config.chords));
-    if (config.chords.invert && shape == ChordShape::Triad)
+    const auto& steps = shapeSteps[static_cast<std::size_t> (shape)];
+    if (config.chords.bass && key.note >= 12)
     {
-        int best = 0, distance = 10000;
-        const auto start = config.chords.bass && key.note >= 12 ? 1U : 0U;
+        add (key.note - 12);
+        key.bass = true;
+    }
+    add (key.note);
+    for (std::size_t step = 0; step < steps.count; ++step)
+        add (key.note + scalePitch (index + steps.steps[step], config.chords) - scalePitch (index, config.chords));
+    if (config.chords.invert && steps.count > 1)
+    {
+        std::size_t best = 0;
+        int distance = 10000;
+        const auto start = key.bass ? 1U : 0U;
         const auto base = key.pitches;
         const auto count = key.count;
         const Key* preceding = nullptr;
@@ -515,10 +531,11 @@ void MidiTransformer::pitches (Key& key) noexcept
             for (std::size_t i = 1; i < preceding->count; ++i)
                 for (auto j = i; j > 0 && previous[j] < previous[j - 1]; --j)
                     std::swap (previous[j], previous[j - 1]);
-            for (int inversion = 0; inversion < 3; ++inversion)
+            const auto skip = preceding->bass ? 1U : 0U;
+            for (std::size_t inversion = 0; inversion < count - start; ++inversion)
             {
                 int sum = 0;
-                std::array<int, 4> candidate {};
+                decltype (key.pitches) candidate {};
                 std::size_t available = 0;
                 for (std::size_t tone = start; tone < count; ++tone)
                 {
@@ -532,9 +549,9 @@ void MidiTransformer::pitches (Key& key) noexcept
                 for (std::size_t i = 1; i < available; ++i)
                     for (auto j = i; j > 0 && candidate[j] < candidate[j - 1]; --j)
                         std::swap (candidate[j], candidate[j - 1]);
-                const auto matches = std::min (available, preceding->count - (preceding->count > 3 ? 1U : 0U));
+                const auto matches = std::min (available, preceding->count - skip);
                 for (std::size_t tone = 0; tone < matches; ++tone)
-                    sum += std::abs (candidate[tone] - previous[tone + (preceding->count > 3 ? 1U : 0U)]);
+                    sum += std::abs (candidate[tone] - previous[tone + skip]);
                 if (sum < distance) { distance = sum; best = inversion; }
             }
         }
