@@ -88,6 +88,12 @@ void WorkspaceFixture::send(const ui::EditorPanelAction& action)
     update();
 }
 
+void WorkspaceFixture::setValues(ui::ControlValues values)
+{
+    model_.values = std::move(values);
+    workspace_.setModel(model_);
+}
+
 void WorkspaceFixture::showBrowser()
 {
     shell_.setPage(browser_.get(), "PRESET BROWSER");
