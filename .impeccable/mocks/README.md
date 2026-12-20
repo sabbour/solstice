@@ -460,6 +460,19 @@ The image puts the PRISM panel of two gallery renders side by side. The three co
 
 The image puts the PRISM panel of two gallery renders side by side. The selected clip has the tint and the focus edges. The other marked clip has the tint and a thin outline. The chip row below the caption shows one chip for each clip slot, and the selected chip has the selected style. With one marked clip, **Add clip** shows after the **Clip 1** chip. The caption starts with the clip number, for example "Clip 2: 0:27.0 to 0:28.5, 1.5 s." An empty slot asks the user to drag a clip and leave a gap between the two clips. Differences from mock 31: at most two clips, chips in place of the **CLIPS** list, no overview strip, playhead, scrub, or **Loop**, and no stage row.
 
+<a id="prism-match-both"></a>
+## PRISM panel: match both clips
+
+![PRISM panel: match both clips](50-prism-match-both.png)
+
+- **Goal:** Find one candidate that fits both clips of a source, and show that neither clip gets worse.
+- **Issue:** #68
+- **Spec:** [PRISM.md](../../docs/specs/PRISM.md#delivery)
+- **Regions:** the clip chips with **Match both clips**, MATCH with the combined score line, the score line of each clip, the Cut and R change lines, **Save As**, and A/B of the selected clip
+- **States:** one Improved candidate for both clips with clip 2 selected
+
+The image shows the PRISM panel of one gallery render. **Match both clips** shows after the **Clip 2** chip when both clips have a selected stem and notes. The score line reads like "Score 47 → 100". The line below it gives the score of each clip, for example "Clip 1 46 → 100, Clip 2 48 → 100", and uses the style of the change lines. The caption says that A/B plays the selected clip. Differences from mock 43: a second score line, no **Open Candidate**, and no **Root**, **+3rd**, **+5th**, or **+Oct** for the pair candidate. A result that is not better for both clips uses the no-improvement text of mock 43 and names the clip that got worse.
+
 <a id="prism-clips"></a>
 ## PRISM panel: mark clips
 

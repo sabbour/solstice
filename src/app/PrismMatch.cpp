@@ -503,6 +503,425 @@ PrismRenderAudio renderPrismNotes(
     return result;
 }
 
+namespace {
+
+struct FieldSearch {
+    std::string id;
+    const ui::ControlSpec* spec = nullptr;
+    double start = 0.0;
+};
+
+const preset::ParameterRecord* storedField(
+    const preset::PresetDocument& document, const std::string& fieldId)
+{
+    const auto& parameters = document.parameters();
+    const auto found = std::find_if(
+        parameters.begin(), parameters.end(),
+        [&](const auto& parameter) { return parameter.id == fieldId; });
+    return found == parameters.end() ? nullptr : &*found;
+}
+
+std::string missingFieldError(
+    const preset::PresetDocument& document, const std::string& fieldId)
+{
+    return storedField(document, fieldId) == nullptr
+        ? "This preset does not store " + fieldId + "."
+        : "This preset has no number for " + fieldId + ".";
+}
+
+bool findField(const preset::PresetDocument& document,
+               const std::string& fieldId,
+               const bool editableOnly,
+               FieldSearch& search)
+{
+    const auto* spec = ui::findControl(fieldId);
+    if (spec == nullptr || ! spec->rangeKnown
+        || spec->maximum <= spec->minimum
+        || (editableOnly
+            && spec->editability != ui::Editability::Editable)) {
+        return false;
+    }
+    const auto* stored = storedField(document, fieldId);
+    if (stored == nullptr) {
+        return false;
+    }
+    if (editableOnly
+        && ! preset::planParamValue(document, fieldId, stored->value.value)
+                 .valid()) {
+        return false;
+    }
+    char* end = nullptr;
+    const auto value = std::strtod(stored->value.value.c_str(), &end);
+    if (end == stored->value.value.c_str() || *end != '\0'
+        || ! std::isfinite(value)) {
+        return false;
+    }
+    search = {fieldId, spec, value};
+    return true;
+}
+
+// One clip of a match: its reference audio and the timed render of its notes.
+struct MatchClip {
+    const PrismRenderAudio* reference = nullptr;
+    PrismRenderRequest render;
+    std::size_t beforeTail = 0;
+};
+
+// Moves each note end inside the reference and drops invalid notes. The last
+// note can end at most one frame before the reference ends, so the render has
+// the same length as the reference. Returns false without a note inside.
+bool prepareClip(const PrismRenderAudio& reference,
+                 const std::vector<PrismNote>& input,
+                 MatchClip& clip)
+{
+    const auto frames = reference.frames;
+    const auto lastTime = static_cast<double>(frames - 1) / kMatchSampleRate;
+    std::vector<PrismNote> notes;
+    double endSeconds = 0.0;
+    for (auto note : input) {
+        note.endSeconds = std::min(note.endSeconds, lastTime);
+        if (note.midiNote < 0 || note.midiNote > 127
+            || ! std::isfinite(note.startSeconds)
+            || ! std::isfinite(note.endSeconds)
+            || note.startSeconds < 0.0
+            || note.endSeconds <= note.startSeconds) {
+            continue;
+        }
+        endSeconds = std::max(endSeconds, note.endSeconds);
+        notes.push_back(note);
+    }
+    if (notes.empty()) {
+        return false;
+    }
+    const auto beforeTail = static_cast<std::size_t>(
+        std::ceil(endSeconds * kMatchSampleRate));
+    if (beforeTail > frames) {
+        return false;
+    }
+    clip.reference = &reference;
+    clip.render = {
+        std::move(notes), 0, static_cast<std::uint32_t>(kMatchSampleRate),
+        frames
+    };
+    clip.beforeTail = beforeTail;
+    return true;
+}
+
+PrismAudioScore meanScore(const std::vector<PrismAudioScore>& clips)
+{
+    double loss = 0.0;
+    for (const auto& clip : clips) {
+        loss += clip.loss;
+    }
+    loss /= static_cast<double>(clips.size());
+    return {true, loss, std::floor(100.0 / (1.0 + loss))};
+}
+
+// One document of a search with its value of the searched field, its mean
+// score, and the score of each clip.
+struct SweepPoint {
+    std::shared_ptr<const preset::PresetDocument> document;
+    double value = 0.0;
+    PrismAudioScore score;
+    std::vector<PrismAudioScore> clips;
+};
+
+// The bounded pattern search over one or more clips. Each trial renders every
+// clip separately from the same candidate document, and the loss of a trial
+// is the mean loss of the clips, so each clip has equal weight. The first
+// failure stops the search and stays in failure.
+class Searcher {
+public:
+    Searcher(std::vector<MatchClip> clips,
+             const PrismCandidateRenderer& renderer,
+             const std::function<bool()>& current,
+             const std::function<bool()>& cancelled)
+        : clips_(std::move(clips)),
+          renderer_(renderer),
+          current_(current),
+          cancelled_(cancelled)
+    {
+    }
+
+    std::size_t renders = 0;
+    std::optional<std::pair<PrismFieldMatchStatus, std::string>> failure;
+
+    // Renders and scores the starting document once for each clip.
+    bool baseline(std::shared_ptr<const preset::PresetDocument> document,
+                  SweepPoint& point)
+    {
+        point.document = std::move(document);
+        point.clips.clear();
+        for (const auto& clip : clips_) {
+            const auto audio =
+                renderer_(*point.document, clip.render, cancelled_);
+            ++renders;
+            if (stopped(cancelled_)) {
+                return fail(PrismFieldMatchStatus::Cancelled);
+            }
+            if (! current_()) {
+                return fail(PrismFieldMatchStatus::Stale);
+            }
+            if (! audio.ok()) {
+                return fail(PrismFieldMatchStatus::RenderFailed,
+                            audio.error.empty()
+                                ? "The PRISM render of the preset is invalid."
+                                : audio.error);
+            }
+            const auto score = scorePrismAudio(*clip.reference, audio);
+            if (! score.valid) {
+                return fail(PrismFieldMatchStatus::RenderFailed,
+                            "The PRISM score of the preset is invalid.");
+            }
+            point.clips.push_back(score);
+        }
+        point.score = meanScore(point.clips);
+        return true;
+    }
+
+    // One pattern search of one field from a document. It moves the field up
+    // and down by 20, 10, and 5 percent of its range and keeps only strict
+    // improvements of the mean loss.
+    SweepPoint sweep(const FieldSearch& search,
+                     SweepPoint from,
+                     const std::size_t budget)
+    {
+        auto best = std::move(from);
+        auto step = 0.2;
+        std::size_t candidates = 0;
+        while (step >= 0.05 && candidates < budget) {
+            std::optional<SweepPoint> chosen;
+            for (const auto direction : {1.0, -1.0}) {
+                if (candidates >= budget) {
+                    break;
+                }
+                const auto range = search.spec->maximum - search.spec->minimum;
+                const auto value = std::clamp(
+                    best.value + direction * step * range,
+                    search.spec->minimum, search.spec->maximum);
+                if (value == best.value) {
+                    continue;
+                }
+                ++candidates;
+                SweepPoint tried;
+                const auto improved =
+                    trial(*best.document, search.id, value,
+                          best.score.loss, tried);
+                if (failure) {
+                    return {};
+                }
+                if (improved
+                    && (! chosen || tried.score.loss < chosen->score.loss)) {
+                    chosen = std::move(tried);
+                }
+            }
+            if (chosen) {
+                best = std::move(*chosen);
+            } else {
+                step /= 2.0;
+            }
+        }
+        return best;
+    }
+
+private:
+    bool fail(const PrismFieldMatchStatus status, std::string error = {})
+    {
+        failure.emplace(status, std::move(error));
+        return false;
+    }
+
+    // Applies one value, renders each clip, and returns true only for a
+    // strictly lower mean loss than beforeLoss.
+    bool trial(const preset::PresetDocument& document,
+               const std::string& fieldId,
+               const double value,
+               const double beforeLoss,
+               SweepPoint& point)
+    {
+        if (stopped(cancelled_)) {
+            return fail(PrismFieldMatchStatus::Cancelled);
+        }
+        if (! current_()) {
+            return fail(PrismFieldMatchStatus::Stale);
+        }
+        const auto planned =
+            preset::planParamValue(document, fieldId, rawValue(value));
+        if (! planned.valid()) {
+            return fail(PrismFieldMatchStatus::InvalidInput,
+                        "The PRISM match field cannot be edited.");
+        }
+        const auto applied = preset::apply(document, planned.plan);
+        if (! applied.valid()) {
+            return fail(PrismFieldMatchStatus::InvalidInput,
+                        "The PRISM match candidate cannot be applied.");
+        }
+        point.document = applied.document;
+        point.value = value;
+        for (const auto& clip : clips_) {
+            const auto audio =
+                renderer_(*point.document, clip.render, cancelled_);
+            ++renders;
+            if (stopped(cancelled_)) {
+                return fail(PrismFieldMatchStatus::Cancelled);
+            }
+            if (! current_()) {
+                return fail(PrismFieldMatchStatus::Stale);
+            }
+            if (! audio.ok()) {
+                return fail(PrismFieldMatchStatus::RenderFailed,
+                            audio.error.empty()
+                                ? "The PRISM candidate render is invalid."
+                                : audio.error);
+            }
+            const auto score = scorePrismAudio(*clip.reference, audio);
+            if (! score.valid) {
+                return fail(PrismFieldMatchStatus::RenderFailed,
+                            "The PRISM candidate score is invalid.");
+            }
+            point.clips.push_back(score);
+        }
+        point.score = meanScore(point.clips);
+        if (point.score.loss >= beforeLoss) {
+            return false;
+        }
+        if (stopped(cancelled_)) {
+            return fail(PrismFieldMatchStatus::Cancelled);
+        }
+        if (! current_()) {
+            return fail(PrismFieldMatchStatus::Stale);
+        }
+        return true;
+    }
+
+    std::vector<MatchClip> clips_;
+    const PrismCandidateRenderer& renderer_;
+    const std::function<bool()>& current_;
+    const std::function<bool()>& cancelled_;
+};
+
+// The best candidate of a Cut and R match. changes is empty without a
+// candidate. worseClip is the first clip that the lowest-loss candidate makes
+// worse when no candidate passes, or -1.
+struct CutReleaseOutcome {
+    SweepPoint point;
+    std::vector<PrismFieldChange> changes;
+    int worseClip = -1;
+};
+
+// Searches Cut, then R from the best Cut, and then Cut again only if R
+// improved. The Cut and R candidate never changes Source Level. A reference
+// that differs only in level needs the single-field Level search, so an
+// active Level competes from the starting document with half of the budget.
+// A candidate passes only with a strictly lower mean loss and no clip with a
+// higher loss than the starting document. The passing candidate with the
+// lowest mean loss wins, and the Cut and R candidate wins a tie.
+CutReleaseOutcome searchCutRelease(Searcher& searcher,
+                                   const SweepPoint& starting,
+                                   const FieldSearch& cutSearch,
+                                   const FieldSearch& releaseSearch,
+                                   const FieldSearch* levelSearch,
+                                   const std::size_t levelBudget)
+{
+    CutReleaseOutcome outcome;
+    auto from = starting;
+    from.value = cutSearch.start;
+    auto cut = searcher.sweep(cutSearch, from, prismMaximumCandidateRenders);
+    if (searcher.failure) {
+        return outcome;
+    }
+    from = cut;
+    from.value = releaseSearch.start;
+    auto release =
+        searcher.sweep(releaseSearch, from, prismMaximumCandidateRenders);
+    if (searcher.failure) {
+        return outcome;
+    }
+    auto last = release;
+    auto cutValue = cut.value;
+    // The best Cut depends on R, because a longer release adds filtered tail
+    // energy. Search Cut again only when R changed.
+    if (release.score.loss < cut.score.loss) {
+        from = release;
+        from.value = cut.value;
+        last = searcher.sweep(cutSearch, from, prismMaximumCandidateRenders);
+        if (searcher.failure) {
+            return outcome;
+        }
+        cutValue = last.value;
+    }
+    std::vector<PrismFieldChange> changes;
+    if (cutValue != cutSearch.start) {
+        changes.push_back({cutSearch.id, cutSearch.start, cutValue});
+    }
+    if (release.value != releaseSearch.start) {
+        changes.push_back(
+            {releaseSearch.id, releaseSearch.start, release.value});
+    }
+
+    struct Candidate {
+        SweepPoint point;
+        std::vector<PrismFieldChange> changes;
+    };
+    std::vector<Candidate> candidates;
+    // A renderer that gives a lower loss for the same values gives no edit to
+    // report, so that candidate counts as the starting document.
+    if (! changes.empty()) {
+        candidates.push_back({last, std::move(changes)});
+    }
+    if (levelSearch != nullptr) {
+        auto levelFrom = starting;
+        levelFrom.value = levelSearch->start;
+        auto level = searcher.sweep(*levelSearch, levelFrom, levelBudget);
+        if (searcher.failure) {
+            return outcome;
+        }
+        if (level.value != levelSearch->start) {
+            const PrismFieldChange change {
+                levelSearch->id, levelSearch->start, level.value
+            };
+            candidates.push_back({std::move(level), {change}});
+        }
+    }
+
+    const Candidate* best = nullptr;
+    const Candidate* lowest = nullptr;
+    for (const auto& candidate : candidates) {
+        if (candidate.point.score.loss >= starting.score.loss) {
+            continue;
+        }
+        if (lowest == nullptr
+            || candidate.point.score.loss < lowest->point.score.loss) {
+            lowest = &candidate;
+        }
+        bool worse = false;
+        for (std::size_t index = 0; index < starting.clips.size(); ++index) {
+            worse = worse
+                || candidate.point.clips[index].loss
+                    > starting.clips[index].loss;
+        }
+        if (! worse
+            && (best == nullptr
+                || candidate.point.score.loss < best->point.score.loss)) {
+            best = &candidate;
+        }
+    }
+    if (best != nullptr) {
+        outcome.point = best->point;
+        outcome.changes = best->changes;
+    } else if (lowest != nullptr) {
+        for (std::size_t index = 0; index < starting.clips.size(); ++index) {
+            if (lowest->point.clips[index].loss > starting.clips[index].loss) {
+                outcome.worseClip = static_cast<int>(index);
+                break;
+            }
+        }
+    }
+    return outcome;
+}
+
+} // namespace
+
 PrismFieldMatchResult runPrismFieldMatch(
     const PrismFieldMatchRequest& request,
     const PrismCandidateRenderer& renderer,
@@ -530,55 +949,19 @@ PrismFieldMatchResult runPrismFieldMatch(
         return fail(PrismFieldMatchStatus::InvalidInput,
                     "The PRISM match inputs are invalid.");
     }
+    const auto& document = *request.document;
     const auto combinedSearch = request.fieldId.empty();
     result.fieldId = combinedSearch
         ? prismMatchFieldId
         : request.fieldId;
 
-    const auto& parameters = request.document->parameters();
-    struct FieldSearch {
-        std::string id;
-        const ui::ControlSpec* spec = nullptr;
-        double start = 0.0;
-    };
-    const auto validField = [&](const std::string& fieldId,
-                                const bool editableOnly,
-                                FieldSearch& search) {
-        const auto* spec = ui::findControl(fieldId);
-        if (spec == nullptr || ! spec->rangeKnown
-            || spec->maximum <= spec->minimum
-            || (editableOnly
-                && spec->editability != ui::Editability::Editable)) {
-            return false;
-        }
-        const auto stored = std::find_if(
-            parameters.begin(), parameters.end(),
-            [&](const auto& parameter) { return parameter.id == fieldId; });
-        if (stored == parameters.end()) {
-            return false;
-        }
-        if (editableOnly
-            && ! preset::planParamValue(
-                    *request.document, fieldId, stored->value.value)
-                    .valid()) {
-            return false;
-        }
-        char* end = nullptr;
-        const auto value = std::strtod(stored->value.value.c_str(), &end);
-        if (end == stored->value.value.c_str() || *end != '\0'
-            || ! std::isfinite(value)) {
-            return false;
-        }
-        search = {fieldId, spec, value};
-        return true;
-    };
     FieldSearch requestedSearch;
     std::vector<std::string> fieldIds;
     if (combinedSearch) {
-        if (synth::runtimeFilterEnabled(*request.document, 0)) {
+        if (synth::runtimeFilterEnabled(document, 0)) {
             fieldIds.push_back(prismMatchFieldId);
         }
-        const auto sourceField = activeSourceLevelField(*request.document);
+        const auto sourceField = activeSourceLevelField(document);
         if (! sourceField.empty()) {
             fieldIds.push_back(sourceField);
         }
@@ -589,18 +972,9 @@ PrismFieldMatchResult runPrismFieldMatch(
             return fail(PrismFieldMatchStatus::InvalidInput,
                         "The PRISM match inputs are invalid.");
         }
-        if (! validField(request.fieldId, false, requestedSearch)) {
-            const auto stored = std::find_if(
-                parameters.begin(), parameters.end(),
-                [&](const auto& parameter) {
-                    return parameter.id == request.fieldId;
-                });
-            return fail(
-                PrismFieldMatchStatus::InvalidInput,
-                stored == parameters.end()
-                    ? "This preset does not store " + request.fieldId + "."
-                    : "This preset has no number for "
-                        + request.fieldId + ".");
+        if (! findField(document, request.fieldId, false, requestedSearch)) {
+            return fail(PrismFieldMatchStatus::InvalidInput,
+                        missingFieldError(document, request.fieldId));
         }
         result.startValue = requestedSearch.start;
         result.value = requestedSearch.start;
@@ -609,14 +983,12 @@ PrismFieldMatchResult runPrismFieldMatch(
             const auto prefix =
                 "Filter " + std::to_string(filter + 1) + " ";
             if (request.fieldId.compare(0, prefix.size(), prefix) == 0) {
-                active =
-                    synth::runtimeFilterEnabled(*request.document, filter);
+                active = synth::runtimeFilterEnabled(document, filter);
                 break;
             }
         }
         if (request.fieldId.compare(0, 7, "Source ") == 0
-            && activeSourceLevelField(*request.document)
-                != request.fieldId) {
+            && activeSourceLevelField(document) != request.fieldId) {
             active = false;
         }
         if (active) {
@@ -629,18 +1001,10 @@ PrismFieldMatchResult runPrismFieldMatch(
         FieldSearch search;
         if (! combinedSearch && fieldId == request.fieldId) {
             search = requestedSearch;
-        } else if (! validField(fieldId, true, search)) {
+        } else if (! findField(document, fieldId, true, search)) {
             if (combinedSearch && fieldId == prismMatchFieldId) {
-                const auto stored = std::find_if(
-                    parameters.begin(), parameters.end(),
-                    [&](const auto& parameter) {
-                        return parameter.id == fieldId;
-                    });
-                return fail(
-                    PrismFieldMatchStatus::InvalidInput,
-                    stored == parameters.end()
-                        ? "This preset does not store " + fieldId + "."
-                        : "This preset has no number for " + fieldId + ".");
+                return fail(PrismFieldMatchStatus::InvalidInput,
+                            missingFieldError(document, fieldId));
             }
             continue;
         }
@@ -651,143 +1015,26 @@ PrismFieldMatchResult runPrismFieldMatch(
         return result;
     }
 
-    // The last note can end at most one frame before the reference ends, so
-    // the render has the same length as the reference.
+    MatchClip clip;
+    if (! prepareClip(request.reference, request.notes, clip)) {
+        return fail(PrismFieldMatchStatus::InvalidInput,
+                    "No detected note is inside the clip.");
+    }
     const auto frames = request.reference.frames;
-    const auto lastTime =
-        static_cast<double>(frames - 1) / kMatchSampleRate;
-    std::vector<PrismNote> notes;
-    double endSeconds = 0.0;
-    for (auto note : request.notes) {
-        note.endSeconds = std::min(note.endSeconds, lastTime);
-        if (note.midiNote < 0 || note.midiNote > 127
-            || ! std::isfinite(note.startSeconds)
-            || ! std::isfinite(note.endSeconds)
-            || note.startSeconds < 0.0
-            || note.endSeconds <= note.startSeconds) {
-            continue;
-        }
-        endSeconds = std::max(endSeconds, note.endSeconds);
-        notes.push_back(note);
-    }
-    if (notes.empty()) {
-        return fail(PrismFieldMatchStatus::InvalidInput,
-                    "No detected note is inside the clip.");
-    }
-    const auto beforeTail = static_cast<std::size_t>(
-        std::ceil(endSeconds * kMatchSampleRate));
-    if (beforeTail > frames) {
-        return fail(PrismFieldMatchStatus::InvalidInput,
-                    "No detected note is inside the clip.");
-    }
-
-    const PrismRenderRequest render {
-        notes, 0, static_cast<std::uint32_t>(kMatchSampleRate), frames
+    const auto beforeTail = clip.beforeTail;
+    result.render = clip.render;
+    Searcher searcher({clip}, renderer, current, cancelled);
+    const auto failed = [&] {
+        result.renders = searcher.renders;
+        return fail(searcher.failure->first, searcher.failure->second);
     };
-    result.render = render;
-    const auto first = renderer(*request.document, render, cancelled);
-    ++result.renders;
-    if (stopped(cancelled)) {
-        return fail(PrismFieldMatchStatus::Cancelled);
+    SweepPoint starting;
+    if (! searcher.baseline(request.document, starting)) {
+        return failed();
     }
-    if (! current()) {
-        return fail(PrismFieldMatchStatus::Stale);
-    }
-    if (! first.ok()) {
-        return fail(PrismFieldMatchStatus::RenderFailed,
-                    first.error.empty()
-                        ? "The PRISM render of the preset is invalid."
-                        : first.error);
-    }
-    result.before = scorePrismAudio(request.reference, first);
-    if (! result.before.valid) {
-        return fail(PrismFieldMatchStatus::RenderFailed,
-                    "The PRISM score of the preset is invalid.");
-    }
+    result.renders = searcher.renders;
+    result.before = starting.score;
     result.after = result.before;
-
-    // One pattern search of one field from a document. It moves the field up
-    // and down by 20, 10, and 5 percent of its range and keeps only strict
-    // improvements. A failed trial sets failure and ends the search.
-    struct FieldSweep {
-        std::shared_ptr<const preset::PresetDocument> document;
-        double value = 0.0;
-        PrismAudioScore score;
-    };
-    std::optional<PrismFieldMatchResult> failure;
-    const auto sweep = [&](const FieldSearch& search,
-                           FieldSweep from,
-                           const std::size_t fieldBudget) {
-        auto fieldBest = from.document;
-        auto fieldValue = from.value;
-        auto fieldScore = from.score;
-        auto step = 0.2;
-        std::size_t candidates = 0;
-        while (step >= 0.05 && candidates < fieldBudget) {
-            std::optional<PrismMatchStepResult> chosen;
-            for (const auto direction : {1.0, -1.0}) {
-                if (candidates >= fieldBudget) {
-                    break;
-                }
-                const auto range = search.spec->maximum
-                    - search.spec->minimum;
-                const auto value = std::clamp(
-                    fieldValue + direction * step * range,
-                    search.spec->minimum, search.spec->maximum);
-                if (value == fieldValue) {
-                    continue;
-                }
-                PrismMatchStepRequest trial;
-                trial.document = fieldBest;
-                trial.reference = request.reference;
-                trial.notes = notes;
-                trial.fieldId = search.id;
-                trial.candidateValue = value;
-                trial.minimumValue = search.spec->minimum;
-                trial.maximumValue = search.spec->maximum;
-                trial.beforeLoss = fieldScore.loss;
-                trial.tailFrames = frames - beforeTail;
-                trial.maximumFrames = frames;
-                auto tried = runPrismMatchStep(
-                    trial, renderer, current, cancelled);
-                ++candidates;
-                ++result.renders;
-                switch (tried.status) {
-                case PrismMatchStepStatus::Cancelled:
-                    failure = fail(PrismFieldMatchStatus::Cancelled);
-                    return FieldSweep {};
-                case PrismMatchStepStatus::Stale:
-                    failure = fail(PrismFieldMatchStatus::Stale);
-                    return FieldSweep {};
-                case PrismMatchStepStatus::InvalidInput:
-                    failure = fail(
-                        PrismFieldMatchStatus::InvalidInput, tried.error);
-                    return FieldSweep {};
-                case PrismMatchStepStatus::RenderFailed:
-                    failure = fail(
-                        PrismFieldMatchStatus::RenderFailed, tried.error);
-                    return FieldSweep {};
-                case PrismMatchStepStatus::NoImprovement:
-                    break;
-                case PrismMatchStepStatus::Ready:
-                    if (! chosen
-                        || tried.after.loss < chosen->after.loss) {
-                        chosen = std::move(tried);
-                    }
-                    break;
-                }
-            }
-            if (chosen) {
-                fieldBest = chosen->candidateDocument;
-                fieldValue = chosen->candidateValue;
-                fieldScore = chosen->after;
-            } else {
-                step /= 2.0;
-            }
-        }
-        return FieldSweep {fieldBest, fieldValue, fieldScore};
-    };
-    const FieldSweep starting {request.document, 0.0, result.before};
 
     // A release changes only the sound after note-off. Without enough clip
     // after the last note, the reference has no evidence for R, so the match
@@ -796,84 +1043,31 @@ PrismFieldMatchResult runPrismFieldMatch(
     const auto releasePath = combinedSearch
         && searches.front().id == prismMatchFieldId
         && frames - beforeTail >= prismMinimumReleaseTailFrames
-        && validField(prismReleaseFieldId, true, releaseSearch);
+        && findField(document, prismReleaseFieldId, true, releaseSearch);
     if (releasePath) {
         const auto& cutSearch = searches.front();
-        auto from = starting;
-        from.value = cutSearch.start;
-        auto cut = sweep(cutSearch, from, prismMaximumCandidateRenders);
-        if (failure) {
-            return *failure;
+        const auto* levelSearch = searches.size() > 1 ? &searches[1] : nullptr;
+        auto outcome = searchCutRelease(
+            searcher, starting, cutSearch, releaseSearch, levelSearch,
+            prismMaximumCandidateRenders / searches.size());
+        if (searcher.failure) {
+            return failed();
         }
-        from = cut;
-        from.value = releaseSearch.start;
-        auto release =
-            sweep(releaseSearch, from, prismMaximumCandidateRenders);
-        if (failure) {
-            return *failure;
-        }
-        auto last = release;
-        auto cutValue = cut.value;
-        // The best Cut depends on R, because a longer release adds filtered
-        // tail energy. Search Cut again only when R changed.
-        if (release.score.loss < cut.score.loss) {
-            from = release;
-            from.value = cut.value;
-            auto refined =
-                sweep(cutSearch, from, prismMaximumCandidateRenders);
-            if (failure) {
-                return *failure;
-            }
-            last = refined;
-            cutValue = refined.value;
-        }
-        std::vector<PrismFieldChange> changes;
-        if (cutValue != cutSearch.start) {
-            changes.push_back({cutSearch.id, cutSearch.start, cutValue});
-        }
-        if (release.value != releaseSearch.start) {
-            changes.push_back(
-                {releaseSearch.id, releaseSearch.start, release.value});
-        }
-        // The Cut and R candidate never changes Source Level. A reference
-        // that differs only in level needs the single-field Level search, so
-        // it competes from the starting document with its old budget.
-        auto bestChanges = std::move(changes);
-        // A renderer that gives a lower loss for the same values gives no
-        // edit to report, so that candidate counts as the starting document.
-        auto bestSweep = bestChanges.empty() ? starting : last;
-        if (searches.size() > 1) {
-            const auto& levelSearch = searches[1];
-            auto levelFrom = starting;
-            levelFrom.value = levelSearch.start;
-            const auto level = sweep(
-                levelSearch, levelFrom,
-                prismMaximumCandidateRenders / searches.size());
-            if (failure) {
-                return *failure;
-            }
-            if (level.score.loss < bestSweep.score.loss
-                && level.value != levelSearch.start) {
-                bestSweep = level;
-                bestChanges = {
-                    {levelSearch.id, levelSearch.start, level.value}};
-            }
-        }
-        if (bestSweep.score.loss >= result.before.loss
-            || bestChanges.empty()) {
+        result.renders = searcher.renders;
+        if (outcome.changes.empty()) {
             result.fieldId = cutSearch.id;
             result.startValue = cutSearch.start;
             result.value = cutSearch.start;
             result.status = PrismFieldMatchStatus::NoImprovement;
             return result;
         }
-        result.changes = std::move(bestChanges);
+        result.changes = std::move(outcome.changes);
         result.fieldId = result.changes.front().fieldId;
         result.startValue = result.changes.front().startValue;
         result.value = result.changes.front().value;
-        result.after = bestSweep.score;
+        result.after = outcome.point.score;
         result.status = PrismFieldMatchStatus::Improved;
-        result.candidateDocument = bestSweep.document;
+        result.candidateDocument = outcome.point.document;
         return result;
     }
 
@@ -890,9 +1084,9 @@ PrismFieldMatchResult runPrismFieldMatch(
                : 0U);
         auto from = starting;
         from.value = search.start;
-        const auto searched = sweep(search, from, fieldBudget);
-        if (failure) {
-            return *failure;
+        const auto searched = searcher.sweep(search, from, fieldBudget);
+        if (searcher.failure) {
+            return failed();
         }
         if (searched.score.loss < bestLoss
             && searched.value != search.start) {
@@ -904,6 +1098,7 @@ PrismFieldMatchResult runPrismFieldMatch(
             result.after = searched.score;
         }
     }
+    result.renders = searcher.renders;
     if (! best) {
         const auto& firstField = searches.front();
         result.fieldId = firstField.id;
@@ -915,6 +1110,126 @@ PrismFieldMatchResult runPrismFieldMatch(
     result.changes.push_back({result.fieldId, result.startValue, result.value});
     result.status = PrismFieldMatchStatus::Improved;
     result.candidateDocument = best;
+    return result;
+}
+
+PrismPairMatchResult runPrismPairMatch(
+    const PrismPairMatchRequest& request,
+    const PrismCandidateRenderer& renderer,
+    const std::function<bool()>& current,
+    const std::function<bool()>& cancelled)
+{
+    PrismPairMatchResult result;
+    result.fieldId = prismMatchFieldId;
+    const auto fail = [&result](PrismFieldMatchStatus status,
+                                std::string error = {}) {
+        result.status = status;
+        result.error = std::move(error);
+        result.changes.clear();
+        result.candidateDocument = nullptr;
+        return result;
+    };
+    if (stopped(cancelled)) {
+        return fail(PrismFieldMatchStatus::Cancelled);
+    }
+    if (! current || ! current()) {
+        return fail(PrismFieldMatchStatus::Stale);
+    }
+    if (! request.document || ! renderer) {
+        return fail(PrismFieldMatchStatus::InvalidInput,
+                    "The PRISM match inputs are invalid.");
+    }
+    for (const auto& clip : request.clips) {
+        if (! clip.reference.ok()
+            || clip.reference.sampleRate != kMatchSampleRate
+            || clip.reference.frames > prismMaximumMatchFrames) {
+            return fail(PrismFieldMatchStatus::InvalidInput,
+                        "The PRISM match inputs are invalid.");
+        }
+    }
+    const auto& document = *request.document;
+    if (! synth::runtimeFilterEnabled(document, 0)) {
+        result.status = PrismFieldMatchStatus::FieldInactive;
+        return result;
+    }
+    FieldSearch cutSearch;
+    if (! findField(document, prismMatchFieldId, true, cutSearch)) {
+        return fail(PrismFieldMatchStatus::InvalidInput,
+                    missingFieldError(document, prismMatchFieldId));
+    }
+    FieldSearch releaseSearch;
+    if (! findField(document, prismReleaseFieldId, true, releaseSearch)) {
+        return fail(PrismFieldMatchStatus::InvalidInput,
+                    missingFieldError(document, prismReleaseFieldId));
+    }
+    result.startValue = cutSearch.start;
+    result.value = cutSearch.start;
+
+    std::vector<MatchClip> clips;
+    for (std::size_t index = 0; index < request.clips.size(); ++index) {
+        const auto& input = request.clips[index];
+        const auto name = "Clip " + std::to_string(index + 1);
+        MatchClip clip;
+        if (! prepareClip(input.reference, input.notes, clip)) {
+            return fail(PrismFieldMatchStatus::InvalidInput,
+                        "No detected note is inside " + name + ".");
+        }
+        // Both clips need release evidence, because the pair searches Cut
+        // and R together.
+        if (input.reference.frames - clip.beforeTail
+            < prismMinimumReleaseTailFrames) {
+            return fail(PrismFieldMatchStatus::InvalidInput,
+                        name + " ends less than 0.1 s after its last note. "
+                        "Mark each clip with at least 0.1 s after the last "
+                        "note, then match both clips again.");
+        }
+        result.render[index] = clip.render;
+        clips.push_back(std::move(clip));
+    }
+
+    FieldSearch levelSearch;
+    const auto levelField = activeSourceLevelField(document);
+    const auto hasLevel = ! levelField.empty()
+        && findField(document, levelField, true, levelSearch);
+
+    Searcher searcher(std::move(clips), renderer, current, cancelled);
+    const auto failed = [&] {
+        result.renders = searcher.renders;
+        return fail(searcher.failure->first, searcher.failure->second);
+    };
+    SweepPoint starting;
+    if (! searcher.baseline(request.document, starting)) {
+        return failed();
+    }
+    result.before = starting.score;
+    result.after = starting.score;
+    for (std::size_t index = 0; index < result.clipBefore.size(); ++index) {
+        result.clipBefore[index] = starting.clips[index];
+        result.clipAfter[index] = starting.clips[index];
+    }
+    auto outcome = searchCutRelease(
+        searcher, starting, cutSearch, releaseSearch,
+        hasLevel ? &levelSearch : nullptr,
+        prismMaximumCandidateRenders / 2);
+    if (searcher.failure) {
+        return failed();
+    }
+    result.renders = searcher.renders;
+    if (outcome.changes.empty()) {
+        result.worseClip = outcome.worseClip;
+        result.status = PrismFieldMatchStatus::NoImprovement;
+        return result;
+    }
+    result.changes = std::move(outcome.changes);
+    result.fieldId = result.changes.front().fieldId;
+    result.startValue = result.changes.front().startValue;
+    result.value = result.changes.front().value;
+    result.after = outcome.point.score;
+    for (std::size_t index = 0; index < result.clipAfter.size(); ++index) {
+        result.clipAfter[index] = outcome.point.clips[index];
+    }
+    result.status = PrismFieldMatchStatus::Improved;
+    result.candidateDocument = outcome.point.document;
     return result;
 }
 

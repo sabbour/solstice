@@ -2,6 +2,7 @@
 
 #include "PrismNoteAnalysis.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -231,7 +232,8 @@ inline constexpr std::size_t prismMaximumCutReleaseCandidateRenders =
  * requested field. It skips inactive fields and keeps the one field with the
  * lowest strict improvement. It shares prismMaximumCandidateRenders across the
  * fields. Each field moves up and down in steps of 20, 10, and 5 percent of
- * its schema range. Each candidate goes through runPrismMatchStep. It never
+ * its schema range. Each candidate checks cancel and current at the points of
+ * runPrismMatchStep. It never
  * changes the input document. The render length is the full reference, so the
  * tail after the last note fills the rest of the clip. A job worker can call
  * it. A request with no active field returns FieldInactive before any render.
@@ -241,6 +243,70 @@ inline constexpr std::size_t prismMaximumCutReleaseCandidateRenders =
  */
 [[nodiscard]] PrismFieldMatchResult runPrismFieldMatch(
     const PrismFieldMatchRequest& request,
+    const PrismCandidateRenderer& renderer,
+    const std::function<bool()>& current,
+    const std::function<bool()>& cancelled = {});
+
+/** One clip of a pair match: its reference stem and its notes in seconds from the clip start. */
+struct PrismPairMatchClip {
+    PrismRenderAudio reference;
+    std::vector<PrismNote> notes;
+};
+
+/** Inputs for one pair match. The caller owns all values through the call. */
+struct PrismPairMatchRequest {
+    std::shared_ptr<const preset::PresetDocument> document;
+    std::array<PrismPairMatchClip, 2> clips;
+};
+
+/** The most renders of a pair match: the start and each Cut and R candidate, once for each clip. */
+inline constexpr std::size_t prismMaximumPairRenders =
+    2 * (prismMaximumCutReleaseCandidateRenders + 1);
+
+/**
+ * The result of one pair match. Only an Improved result owns a candidate
+ * document. before and after are the scores of the mean loss of the two
+ * clips. clipBefore and clipAfter are the scores of each clip, in request
+ * order. fieldId, startValue, value, and changes have the meaning of
+ * PrismFieldMatchResult. worseClip is the index of the clip that the best
+ * mean candidate makes worse when the result is NoImprovement for that
+ * reason, or -1. render has the render request of each clip. renders counts
+ * the offline renders, at most prismMaximumPairRenders.
+ */
+struct PrismPairMatchResult {
+    PrismFieldMatchStatus status = PrismFieldMatchStatus::InvalidInput;
+    std::string error;
+    std::string fieldId;
+    double startValue = 0.0;
+    double value = 0.0;
+    std::vector<PrismFieldChange> changes;
+    PrismAudioScore before;
+    PrismAudioScore after;
+    std::array<PrismAudioScore, 2> clipBefore;
+    std::array<PrismAudioScore, 2> clipAfter;
+    int worseClip = -1;
+    std::size_t renders = 0;
+    std::shared_ptr<const preset::PresetDocument> candidateDocument;
+    std::array<PrismRenderRequest, 2> render;
+};
+
+/**
+ * Runs the Cut and R search of runPrismFieldMatch over two clips of one
+ * source with one starting document. Each trial renders each clip separately
+ * from the same candidate document, and never joins their audio or notes. The
+ * trial loss is the mean of the two clip losses, so both clips have equal
+ * weight. The search uses the same steps and budgets as the single-clip Cut and
+ * R match, and an active Source Level competes alone from the starting
+ * document. A candidate is Improved only when its mean loss is strictly lower
+ * than the start and no clip has a higher loss than the start. A job worker can
+ * call it. It never changes the input document. Filter 1 off returns
+ * FieldInactive before any render. A clip without a note or with less than
+ * prismMinimumReleaseTailFrames after its last note returns InvalidInput with
+ * the clip number before any render. A cancel or a stale input returns no
+ * candidate.
+ */
+[[nodiscard]] PrismPairMatchResult runPrismPairMatch(
+    const PrismPairMatchRequest& request,
     const PrismCandidateRenderer& renderer,
     const std::function<bool()>& current,
     const std::function<bool()>& cancelled = {});

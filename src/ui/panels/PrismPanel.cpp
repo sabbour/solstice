@@ -430,6 +430,10 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
     addClip_.setTitle("Add a second clip of this source");
     addClip_.onClick = [this] { send({ PrismActionKind::AddClip, {} }); };
     addChildComponent(addClip_);
+    matchBoth_.setCompact(true);
+    matchBoth_.setTitle("Match one candidate to both clips");
+    matchBoth_.onClick = [this] { send({ PrismActionKind::MatchBothClips, {} }); };
+    addChildComponent(matchBoth_);
     for (int index = 0; index < stemCount; ++index)
     {
         auto chip = std::make_unique<Chip>(juce::String());
@@ -455,6 +459,7 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
     addChildComponent(matchScore_);
     addChildComponent(matchChange_);
     addChildComponent(matchSecondChange_);
+    addChildComponent(matchClipScores_);
     addChildComponent(matchCaption_);
     matchCaption_.setMaximumLines(2);
     saveCandidate_.setTitle("Save the candidate as a new preset");
@@ -572,6 +577,8 @@ void PrismPanel::update()
     const auto& clips = model_.clips;
     addClip_.setVisible(hasSource && clips.size() == 1 && clips.front().end > clips.front().start);
     addClip_.setEnabled(!importing);
+    matchBoth_.setVisible(hasSource && clips.size() == 2 && model_.canMatchBoth);
+    matchBoth_.setEnabled(!importing);
 
     for (std::size_t index = 0; index < stems_.size(); ++index)
     {
@@ -774,6 +781,34 @@ void PrismPanel::updateMatch(bool shown, bool busy)
             secondChange = match.secondControl + " " + match.secondBefore + " " + arrow + " " + match.secondAfter;
         caption = "The candidate is open in the editor. SAVE AS keeps it as a new preset. Discard opens the earlier preset again.";
     }
+    juce::String clipScores;
+    if (shown && match.pair)
+    {
+        const auto clip = "Clip " + juce::String(static_cast<int>(model_.selectedClip + 1));
+        const auto both = juce::String("Match both clips");
+        if (match.state == PrismMatchState::Improved)
+        {
+            clipScores = "Clip 1 " + juce::String(match.clipBefore[0]) + " " + arrow + " " + juce::String(match.clipAfter[0])
+                + ", Clip 2 " + juce::String(match.clipBefore[1]) + " " + arrow + " " + juce::String(match.clipAfter[1]);
+            if (match.playError.isEmpty() && match.playing == PrismAuditionState::None)
+                caption = match.savedName.isNotEmpty() ? "Saved to My presets as " + match.savedName + ". " + kept
+                                                       : "One candidate for both clips. A/B plays " + clip + ". " + kept;
+        }
+        else if (match.state == PrismMatchState::NoImprovement)
+        {
+            clipScores = "Clip 1 " + juce::String(match.clipBefore[0]) + ", Clip 2 " + juce::String(match.clipBefore[1]);
+            change = match.worseClip >= 0
+                ? "The best candidate makes Clip " + juce::String(match.worseClip + 1) + " worse."
+                : juce::String("No candidate improves both clips.");
+            caption = "Each clip keeps its own result. " + kept;
+        }
+        else if (match.state == PrismMatchState::FieldOff)
+        {
+            caption = "Choose a preset with " + match.owner + " on, then select " + both + " again.";
+        }
+    }
+    matchClipScores_.setText(clipScores);
+    matchClipScores_.setVisible(clipScores.isNotEmpty());
     matchScore_.setText(score);
     matchScore_.setVisible(score.isNotEmpty());
     matchChange_.setText(change);
@@ -938,6 +973,8 @@ void PrismPanel::resized()
             }
             if (addClip_.isVisible())
                 addClip_.setBounds(line.removeFromLeft(addClip_.preferredWidth(tokens::space::md)));
+            if (matchBoth_.isVisible())
+                matchBoth_.setBounds(line.removeFromLeft(matchBoth_.preferredWidth(tokens::space::md)));
         }
     }
     else
@@ -1003,6 +1040,8 @@ void PrismPanel::resized()
         {
             matchScore_.setBounds(area.removeFromTop(tokens::type::itemTitle.lineHeight));
         }
+        if (matchClipScores_.isVisible())
+            matchClipScores_.setBounds(area.removeFromTop(tokens::type::detail.lineHeight));
         if (matchChange_.isVisible())
             matchChange_.setBounds(area.removeFromTop(tokens::type::detail.lineHeight));
         if (matchSecondChange_.isVisible())

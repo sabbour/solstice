@@ -179,6 +179,17 @@ struct PrismCandidateEditor
  * and shows the saved results of the selected slot without a new job. A
  * saved result that started from an older editor preset shows as old.
  *
+ * Match both clips runs runPrismPairMatch on a heavy worker with the same activity row, token, and Cancel. It needs
+ * two marked clips of the open source that each have a selected stem, notes, and at least 0.1 s after the last note.
+ * It reads both stems and one snapshot of the editor preset, and it never joins their audio or notes. The automatic
+ * match of each clip and its saved result stay as they are. The pair result keeps the source, the preset generation,
+ * and the revision, range, and stem of each clip. A clip revision changes with each mark, stem, and note result. A
+ * change of any of them makes a running pair match stale, and a shown pair result goes away. An Improved pair result
+ * shows in MATCH with the score of each clip. A/B plays the clip that was selected when the match started, and Save
+ * As checks the pair again before the write. The pair result has no Open Candidate and no note buttons. A clip
+ * switch, a mark, a stem change, and a new source show the result of the selected clip again. Cancel, a stale
+ * pair match, or a pair result that is not better for both clips leaves the result of each clip in place.
+ *
  * While the panel is closed, the shell job tray shows the active job and the
  * result of the last active job that ended, and the top bar badge counts the
  * active job. Closing and opening the panel do not cancel a job, except a
@@ -244,6 +255,8 @@ public:
      * candidate document stays out of the editor. The message thread can read it.
      */
     const PrismFieldMatchResult& matchResult() const noexcept { return match_; }
+    /** The controller owns the last pair result that the panel shows. The message thread can read it. */
+    const PrismPairMatchResult& pairMatchResult() const noexcept { return pair_; }
 
 private:
     enum class JobKind
@@ -257,6 +270,7 @@ private:
         Choose,
         Analyze,
         Match,
+        Pair,
         Note
     };
     struct Inbox;
@@ -279,6 +293,23 @@ private:
         std::shared_ptr<const PrismRenderAudio> candidateAudio;
         ui::PrismMatchModel matchModel;
         std::uint64_t opened = 0;
+        // Changes with each mark, stem, and note result of the clip. The selected slot keeps it current too.
+        std::uint64_t revision = 0;
+    };
+    // The identity of one pair match: the source, the preset, each clip, and the clip that was selected at its start.
+    struct PairClip
+    {
+        std::uint64_t revision = 0;
+        std::uint64_t start = 0;
+        std::uint64_t end = 0;
+        std::filesystem::path stem;
+    };
+    struct PairStart
+    {
+        juce::String sourceId;
+        PrismStartingPreset preset;
+        std::array<PairClip, 2> clips;
+        std::size_t launch = 0;
     };
 
     void timerCallback() override;
@@ -296,6 +327,16 @@ private:
     void selectStem(const juce::String& id);
     void startNoteAnalysis();
     void startMatch();
+    void startPairMatch();
+    bool canMatchBoth() const;
+    PairStart pairSnapshot() const;
+    bool pairCurrent() const;
+    void showPair(PrismPairMatchResult result, std::shared_ptr<const PrismRenderAudio> reference,
+                  std::shared_ptr<const PrismRenderAudio> candidate);
+    void leavePair();
+    void touchClip();
+    std::filesystem::path stemPathOf(std::size_t index) const;
+    const PrismNoteAnalysisResult& notesOf(std::size_t index) const;
     void clearMatch();
     void saveCandidate();
     void openCandidate();
@@ -377,6 +418,15 @@ private:
     std::filesystem::path matchStem_;
     // The match worker compares its revision with this value at each safe point. Any newer value makes it stale.
     std::shared_ptr<std::atomic<std::uint64_t>> matchRevision_ { std::make_shared<std::atomic<std::uint64_t>>(0) };
+    // The pair result that the panel shows in place of the result of the selected clip, and its identity. While
+    // pairShown_ is true, match_, matchStart_, matchStem_, and the A/B audio hold the pair result, and the slot of the
+    // selected clip holds its own result.
+    PrismPairMatchResult pair_;
+    PairStart pairStart_;
+    bool pairShown_ = false;
+    std::uint64_t clipRevision_ = 0;
+    // The pair worker compares its revision with this value at each safe point.
+    std::shared_ptr<std::atomic<std::uint64_t>> pairRevision_ { std::make_shared<std::atomic<std::uint64_t>>(0) };
     ui::PrismPanelModel model_;
     bool listed_ = false;
     // The title and detail of the active job for the job tray, and whether the user asked it to stop.
