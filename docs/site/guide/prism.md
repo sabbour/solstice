@@ -32,6 +32,8 @@ When both clips have notes and at least 0.1 s after the last note, select **Matc
 
 When you close the PRISM panel, the **JOBS** tray shows the active job and the last result. Select **Cancel** in the tray to stop the active job.
 
+If Solstice closes during clip separation, **JOBS** shows **Interrupted** when you reopen Solstice. Completed stems stay available. Mark the clip again to start a new separation, or close the **Interrupted** row to dismiss it.
+
 ## Edit the candidate
 
 Select **Open Candidate** in a single-clip **MATCH** to edit the suggested sound. Solstice opens it as a draft and keeps the previous preset and its unsaved edits.
