@@ -4,7 +4,7 @@ Read the [CHANGELOG](https://github.com/sabbour/solstice/blob/main/CHANGELOG.md)
 
 ## Public Dev build
 
-The [signed Windows x64 installer](https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-windows-x64-setup.exe) contains the 0.1.0 development preview from `d8fe99fa`. The [Dev release](https://github.com/sabbour/solstice/releases/tag/dev) also has a portable ZIP, checksums, and source.
+The [signed Windows x64 installer](https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-windows-x64-setup.exe) contains the 0.1.0 development preview from `f291b6e2`. The [Dev release](https://github.com/sabbour/solstice/releases/tag/dev) also has a portable ZIP, checksums, and source.
 
 PRISM imports a WAV file or a permitted YouTube recording. Mark up to two clips in the same source. PRISM separates the stems, selects a stem, and finds its notes. Each clip keeps its own match. **Save As** writes the improved sound as a new preset.
 
@@ -20,6 +20,7 @@ The preview also includes Rast and Bayati tuning, five additional Smart Chord sh
 - **LFO rate:** Edit the rate in beat divisions with **SYNC** on or in Hz with **SYNC** off.
 - **Sound:** Wavetable and Sampler sources keep their envelope tails after a fast key release. Noise with an Amp Envelope output route no longer gets a second gain change from note velocity.
 - **Equator 1:** The native engine accepts more legacy Keytracking values and expression curves stored in scientific notation. The expression fix recovered 19 of 24 affected files in the local audit. The audit left the original files unchanged.
+- **Listening report:** The source tools render four short sounds in Equator2 and Solstice for listening. The audio stays local, and the results stay separate from the sound comparison counts.
 
 ## Core features
 
