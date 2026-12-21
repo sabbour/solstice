@@ -27,11 +27,6 @@ struct PrismJobOwner
     std::uint64_t started = 0;
 
     [[nodiscard]] bool known() const noexcept { return processId != 0 && started != 0; }
-    [[nodiscard]] bool operator==(const PrismJobOwner& other) const noexcept
-    {
-        return processId == other.processId && started == other.started;
-    }
-    [[nodiscard]] bool operator!=(const PrismJobOwner& other) const noexcept { return !(*this == other); }
 };
 
 /**
@@ -105,9 +100,10 @@ public:
     void clear(std::string name);
     /**
      * Queues one read of the folder. The read finds the newest separation
-     * record whose owner has exited. It leaves each
-     * record of a running owner, of an owner that Windows cannot check, and
-     * each record that it cannot read.
+     * record whose owner has exited. It reads only files with the exact
+     * ASCII record name and at most 128 bytes of the exact record text. It
+     * leaves each other file, each record of a running owner, and each record
+     * of an owner that Windows cannot check, and it changes no file.
      */
     void scan();
     /** Returns the result of the last scan once, or nothing while the scan runs. */
