@@ -98,3 +98,13 @@ python tools\differential\parity_run.py
 The focused run must show three valid live readbacks and a metric pass. The unfiltered run must satisfy the [foundation sweep](../specs/SYNTH_ENGINE.md#foundation-sweep) in one new folder. Bind the full commit, clean state, manifest SHA-256 and freshly built runner SHA-256 before and after the run. A host change also requires [local host acceptance](../../CONTRIBUTING.md#local-host-acceptance) on that commit. A skip or missing desktop result leaves host acceptance incomplete.
 
 Commit the new scalar results, commands, hashes and ledger update separately from the frozen reference. Keep audio and listening reports local. The [field ledger](../../test-data/equator2-2.0.11/evidence/parity-ledger-symmetric-input.json) links 19 of 458 fields and proves none from case coverage. An active mutation and audible control remain separate field work. The 556 effect fixtures and the musical campaign keep their own results.
+
+## Add the local musical listening run
+
+The exact `--filter musical` selection builds four ordered, asset-free Sine gestures: pluck, bass, Room Reverb chord, and pad. The C++ runner uses the same preset builders, MIDI renderer, readiness check, aligned WAV export, and local report as the parity campaigns. Each first note stays active through the readiness window. The normal two-position asset-free Wavetable anchors must render audible finite audio, but the local report shows only the four listening rows.
+
+Each row has the `Listening only` label. The validator requires the exact IDs, eight complete A/B pairs, matching WAV payload hashes, finite audible samples, and exact Solstice repeats. This mode never writes MP3 files or a `public` folder. It does not add rows to the strict case lists, status totals, field ledger, or parity gates.
+
+```powershell
+python tools\differential\parity_run.py --filter musical
+```

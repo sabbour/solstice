@@ -438,8 +438,99 @@ class ParityReportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "pairCount"):
             parity_report.write_report(self.run_dir, workers=1)
 
+    def test_musical_report_is_listening_only_and_never_writes_web_audio(self):
+        self.campaign["mode"] = "musical"
+        for case in self.campaign["cases"]:
+            case["listeningOnly"] = True
+        (self.run_dir / "campaign.json").write_text(
+            json.dumps(self.campaign), encoding="utf-8")
+
+        output, public, report = parity_report.write_report(
+            self.run_dir, workers=1, encoder=fake_mp3)
+
+        self.assertIsNone(public)
+        self.assertEqual(report["mode"], "musical")
+        self.assertTrue(all(
+            case["status"] == "listening-only"
+            and case["outcome"] == "listening-only"
+            for case in report["cases"]))
+        self.assertFalse(list(self.run_dir.rglob("*.mp3")))
+        self.assertFalse((self.run_dir / "public").exists())
+        self.assertTrue(all(
+            case["status"] == "listening-only"
+            for case in report_data(output.read_text(encoding="utf-8"))["cases"]))
+
 
 class ParityRunTests(unittest.TestCase):
+    def test_musical_campaign_accepts_only_explicit_builtin_sine_metadata(self):
+        row = {
+            "preset": {"wavetableId": "sine"},
+            "assets": [{
+                "kind": "wavetable", "id": "sine",
+                "inputs": [], "available": False,
+            }],
+        }
+        self.assertTrue(parity_run.musical_builtin_sine_assets(row))
+
+        row["assets"] = []
+        self.assertTrue(parity_run.musical_builtin_sine_assets(row))
+        for change in (
+                {"assets": [{
+                    "kind": "wavetable", "id": "other",
+                    "inputs": [], "available": False,
+                }]},
+                {"assets": [{
+                    "kind": "wavetable", "id": "sine",
+                    "inputs": [{"role": "wavetable", "sha256": "A" * 64}],
+                    "available": True,
+                }]},
+                {"assets": [{"kind": "wavetable", "id": "sine"}]},
+                {"preset": {"wavetableId": "other"}}):
+            changed = copy.deepcopy(row)
+            changed.update(change)
+            self.assertFalse(parity_run.musical_builtin_sine_assets(changed))
+
+    def test_musical_campaign_requires_the_exact_four_listening_rows(self):
+        runs = {
+            "equator2": [
+                {"audioSha256": "A" * 64, "latencyFrames": 0, "peak": 0.5},
+                {"audioSha256": "B" * 64, "latencyFrames": 0, "peak": 0.4},
+            ],
+            "solstice": [
+                {"audioSha256": "C" * 64, "latencyFrames": 0, "peak": 0.3},
+                {"audioSha256": "D" * 64, "latencyFrames": 0, "peak": 0.3},
+            ],
+            "exactSolsticeRepeats": True,
+        }
+        campaign = {
+            "caseCount": 4,
+            "cases": [{
+                "id": case_id, "source": "wavetable", "assets": [],
+                "preset": {"wavetableId": "sine"},
+                "listeningOnly": True, "status": "metric-pass",
+                "runs": copy.deepcopy(runs),
+            } for case_id in parity_run.MUSICAL_CASE_IDS],
+            "anchors": [{
+                "id": "anchor-wavetable-default", "position": position,
+                "measured": True, "assets": [], "preset": {"wavetableId": "sine"},
+                "runs": copy.deepcopy(runs),
+            } for position in (0, 4)],
+        }
+        parity_run.validate_musical_campaign(campaign)
+
+        changed = copy.deepcopy(campaign)
+        changed["cases"][2]["id"] = "musical-chord"
+        with self.assertRaisesRegex(ValueError, "case IDs"):
+            parity_run.validate_musical_campaign(changed)
+        missing = copy.deepcopy(campaign)
+        missing["anchors"][0]["assets"] = [{"kind": "sample"}]
+        with self.assertRaisesRegex(ValueError, "asset-free readiness"):
+            parity_run.validate_musical_campaign(missing)
+        invalid = copy.deepcopy(campaign)
+        invalid["cases"][0]["runs"]["solstice"][1]["peak"] = float("nan")
+        with self.assertRaisesRegex(ValueError, "finite audible"):
+            parity_run.validate_musical_campaign(invalid)
+
     def test_source_matrix_rejects_partial_or_reordered_evidence(self):
         with self.assertRaisesRegex(ValueError, "150 frozen cases"):
             parity_run.validate_source_matrix({"cases": [{"id": "source-matrix/noise/baseline"}]})

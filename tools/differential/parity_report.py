@@ -437,7 +437,7 @@ def campaign_record(entry, cases, anchors):
     return record
 
 
-def new_case(entry, record):
+def new_case(entry, record, listening_only=False):
     metrics = entry.get("metrics") or {}
     failure = entry.get("firstFailure") or None
     status = entry["status"]
@@ -456,8 +456,9 @@ def new_case(entry, record):
         "kind": kind,
         "position": entry.get("position"),
         "family": entry.get("family"),
-        "status": status,
-        "outcome": "pass" if status in PASS_STATUSES else status,
+        "status": "listening-only" if listening_only else status,
+        "outcome": "listening-only" if listening_only else (
+            "pass" if status in PASS_STATUSES else status),
         "firstFailure": failure,
         "firstFailedMetric": first_failed_metric(failure, metrics),
         "metrics": metric_rows(metrics),
@@ -534,6 +535,9 @@ def build_report(run_dir, workers=None, web_audio=False):
     if campaign.get("schema") != CAMPAIGN_SCHEMA:
         raise ValueError(f"{campaign_path} is not a {CAMPAIGN_SCHEMA} file.")
     records = {case["id"]: case for case in campaign.get("cases", [])}
+    listening_only = campaign.get("mode") == "musical"
+    if listening_only:
+        web_audio = False
     anchors = campaign.get("anchors") or []
     meta = (index["sampleRate"], index["channels"], index["frames"])
 
@@ -541,7 +545,7 @@ def build_report(run_dir, workers=None, web_audio=False):
     for entry in index.get("cases", []):
         record = campaign_record(entry, records, anchors)
         validate_index_runs(entry, record)
-        case = new_case(entry, record)
+        case = new_case(entry, record, listening_only)
         runs = record.get("runs") or {}
         pairs = []
         for item in sorted(entry.get("runs") or [], key=lambda value: int(value["run"])):
@@ -579,6 +583,7 @@ def build_report(run_dir, workers=None, web_audio=False):
     result = {
         "format": INDEX_FORMAT,
         "edition": "local",
+        "mode": campaign.get("mode") or "parity",
         "runId": index.get("runId"),
         "sampleRate": index["sampleRate"],
         "channels": index["channels"],
@@ -681,6 +686,10 @@ def write_report(run_dir, workers=None, encoder=None):
     if run_dir.name == "index.json":
         run_dir = run_dir.parent
     remove_public(run_dir)
+    campaign = load_json(Path(run_dir) / "campaign.json")
+    listening_only = campaign.get("mode") == "musical"
+    if listening_only:
+        encoder = None
     report = build_report(run_dir, workers, web_audio=encoder is not None)
     public = None
     if encoder and report["public"] is not None:
@@ -731,7 +740,13 @@ def main(argv=None):
                         help="number of analysis and encoder processes (default: one for each CPU)")
     add_web_audio_arguments(parser)
     arguments = parser.parse_args(argv)
-    encoder = web_audio_encoder(arguments, parser)
+    run_dir = Path(arguments.run)
+    if run_dir.name == "index.json":
+        run_dir = run_dir.parent
+    campaign = load_json(run_dir / "campaign.json")
+    encoder = (
+        None if campaign.get("mode") == "musical"
+        else web_audio_encoder(arguments, parser))
     print_outputs(*write_report(arguments.run, arguments.workers, encoder))
     return 0
 

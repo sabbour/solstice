@@ -381,6 +381,63 @@ std::vector<DifferentialCase> makeManifest()
     return cases;
 }
 
+std::vector<DifferentialCase> makeMusicalManifest()
+{
+    const auto recipe = [] (
+        std::string id, MidiFixture midi,
+        std::vector<ParameterEdit> parameters, CaseEffect effect = CaseEffect::None,
+        std::vector<RouteEdit> routes = {})
+    {
+        std::vector<std::string> fields;
+        for (const auto& parameter : parameters)
+            fields.push_back (parameter.id);
+        auto item = base (
+            std::move (id), CaseFamily::Sources, std::move (fields));
+        item.source = CaseSource::Wavetable;
+        item.effect = effect;
+        item.midi = midi;
+        item.parameters = std::move (parameters);
+        item.routes = std::move (routes);
+        return item;
+    };
+    return {
+        recipe (
+            "musical-sine-pluck", MidiFixture::MusicalPluck,
+            {{"Amp Envelope Attack", "0"},
+             {"Amp Envelope Decay", "0.08"},
+             {"Amp Envelope Sustain", "0.08"},
+             {"Amp Envelope Release", "0.12"}}),
+        recipe (
+            "musical-sine-bass", MidiFixture::MusicalBass,
+            {{"Amp Envelope Attack", "0"},
+             {"Amp Envelope Decay", "0.2"},
+             {"Amp Envelope Sustain", "0.75"},
+             {"Amp Envelope Release", "0.18"}}),
+        recipe (
+            "musical-sine-room-reverb-chord", MidiFixture::MusicalChord,
+            {{"Source 1 to Dry Mixer Gain", "0"},
+             {"Source 1 to FX 1 Mixer Gain", "1"},
+             {"Effect Routing Type", "1"},
+             {"Effect 1 Type", "8"},
+             {"Effect 1 Room Reverb Delay", "0.15"},
+             {"Effect 1 Room Reverb Size", "0.65"},
+             {"Effect 1 Room Reverb Damping", "0.4"},
+             {"Effect 1 Room Reverb Dry / Wet", "0.4"},
+             {"Amp Envelope Attack", "0.02"},
+             {"Amp Envelope Decay", "0.2"},
+             {"Amp Envelope Sustain", "0.8"},
+             {"Amp Envelope Release", "0.45"}},
+            CaseEffect::RoomReverb,
+            {{"Amp Envelope:0", "Output Mixer Gain:0", "1"}}),
+        recipe (
+            "musical-sine-pad", MidiFixture::MusicalPad,
+            {{"Amp Envelope Attack", "0.35"},
+             {"Amp Envelope Decay", "0.25"},
+             {"Amp Envelope Sustain", "0.85"},
+             {"Amp Envelope Release", "0.65"}})
+    };
+}
+
 bool hasProperty (const juce::DynamicObject& object, std::string_view name)
 {
     return object.hasProperty (juce::String (name.data(), static_cast<int> (name.size())));
@@ -754,6 +811,12 @@ const std::vector<DifferentialCase>& differentialManifest()
     return cases;
 }
 
+const std::vector<DifferentialCase>& musicalManifest()
+{
+    static const auto cases = makeMusicalManifest();
+    return cases;
+}
+
 std::string_view familyName (CaseFamily family) noexcept
 {
     switch (family)
@@ -829,6 +892,37 @@ std::vector<solstice::host::MidiRenderEvent> fixedMidi (MidiFixture fixture)
     {
         events.push_back ({preRollFrames + frame, std::move (message)});
     };
+    if (fixture == MidiFixture::MusicalPluck)
+    {
+        add (1024, juce::MidiMessage::noteOn (2, 60, juce::uint8 (112)));
+        add (32768, juce::MidiMessage::noteOff (2, 60, juce::uint8 (64)));
+        add (40960, juce::MidiMessage::noteOn (2, 67, juce::uint8 (96)));
+        add (53248, juce::MidiMessage::noteOff (2, 67, juce::uint8 (64)));
+        add (61440, juce::MidiMessage::noteOn (2, 72, juce::uint8 (80)));
+        add (81920, juce::MidiMessage::noteOff (2, 72, juce::uint8 (64)));
+        return events;
+    }
+    if (fixture == MidiFixture::MusicalBass)
+    {
+        add (1024, juce::MidiMessage::noteOn (2, 36, juce::uint8 (112)));
+        add (40960, juce::MidiMessage::noteOff (2, 36, juce::uint8 (64)));
+        add (49152, juce::MidiMessage::noteOn (2, 43, juce::uint8 (104)));
+        add (73728, juce::MidiMessage::noteOff (2, 43, juce::uint8 (64)));
+        return events;
+    }
+    if (fixture == MidiFixture::MusicalChord
+        || fixture == MidiFixture::MusicalPad)
+    {
+        const std::array<int, 3> notes = fixture == MidiFixture::MusicalChord
+            ? std::array {60, 64, 67} : std::array {55, 60, 64};
+        const auto release = fixture == MidiFixture::MusicalChord
+            ? std::size_t {65536} : std::size_t {81920};
+        for (const auto value : notes)
+            add (1024, juce::MidiMessage::noteOn (2, value, juce::uint8 (88)));
+        for (const auto value : notes)
+            add (release, juce::MidiMessage::noteOff (2, value, juce::uint8 (64)));
+        return events;
+    }
     const auto note = fixture == MidiFixture::Bass ? 36
         : fixture == MidiFixture::SourceSweep ? 62 : 60;
     if (fixture == MidiFixture::Press)
@@ -1675,6 +1769,10 @@ juce::var campaignEvidence (const BatchResult& result)
             item->setProperty ("runs", details->getProperty ("runs"));
             item->setProperty ("metrics", details->getProperty ("metrics"));
             item->setProperty ("audioFiles", details->getProperty ("audioFiles"));
+            item->setProperty ("preset", details->getProperty ("preset"));
+            item->setProperty ("assets", details->getProperty ("assets"));
+            item->setProperty ("midi", details->getProperty ("midi"));
+            item->setProperty ("audio", details->getProperty ("audio"));
             item->setProperty ("status", anchor.result.measurement ? "rendered" : "blocked");
         }
         else
