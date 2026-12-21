@@ -20,7 +20,8 @@ enum class PrismJobState
     Cancelling,
     Done,
     Stopped,
-    Failed
+    Failed,
+    Interrupted
 };
 
 /**
@@ -39,13 +40,16 @@ struct PrismJobRow
 
 /**
  * The view model of the PRISM job tray. current is the job that runs now, and
- * last is the result of the last job that ended. A value type. Any thread can
- * copy it. Copy can throw an allocation exception.
+ * last is the result of the last job that ended. interrupted is a job that
+ * stopped when Solstice closed. Its id names the record that its close button
+ * removes. A value type. Any thread can copy it. Copy can throw an allocation
+ * exception.
  */
 struct PrismJobTrayModel
 {
     std::optional<PrismJobRow> current;
     std::optional<PrismJobRow> last;
+    std::optional<PrismJobRow> interrupted;
 };
 
 /**
@@ -57,8 +61,10 @@ struct PrismJobTrayModel
  * of the job that showed when the button went down, so a job that ends while
  * the button is held is never replaced by the next job. A key or an
  * accessibility press sends the ID of the job that shows now. The close button sends
- * PrismActionKind::CloseJobs. The tray sets its own height to fit the rows
- * and keeps its position and width.
+ * PrismActionKind::CloseJobs. It shows only with a current job or a last
+ * result. The interrupted row has no Cancel. Its own close button sends
+ * PrismActionKind::CloseInterrupted with the row ID. The tray sets its own
+ * height to fit the rows and keeps its position and width.
  *
  * The tray shows the model that the app sends and does not change it. It
  * does no file work and calls no service. The app owns the tray. Construct
@@ -94,6 +100,10 @@ public:
     ListRow& lastRow() noexcept { return last_; }
     /** Returns the close button. The tray owns it. */
     IconButton& closeButton() noexcept { return close_; }
+    /** Returns the row of the interrupted job. It shows only with an interrupted job. The tray owns it. */
+    ListRow& interruptedRow() noexcept { return interrupted_; }
+    /** Returns the close button of the interrupted row. It shows with that row. The tray owns it. */
+    IconButton& closeInterruptedButton() noexcept { return closeInterrupted_; }
 
     /** JUCE calls these methods on the message thread. */
     void paint(juce::Graphics&) override;
@@ -121,6 +131,8 @@ private:
     ListRow current_;
     ActionButton cancel_ { "Cancel", ActionButton::Variant::Secondary };
     ListRow last_;
+    ListRow interrupted_;
+    IconButton closeInterrupted_;
     CancelPress press_ { *this };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PrismJobTray)

@@ -753,6 +753,38 @@ TEST_CASE("The PRISM job tray matches the committed snapshots on the full canvas
     }
 }
 
+// After a restart, the job tray shows a separation that stopped when Solstice closed. No job runs, so the top bar
+// has no badge, and the row has only its close button.
+TEST_CASE("The PRISM interrupted job tray matches the committed snapshot on the full canvas")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto update = updateSnapshots();
+    const ui::HostStatusModel readyStatus { ui::HostState::Ready, "VST3 Ready", {} };
+
+    ui::PrismJobTrayModel model;
+    model.interrupted = ui::PrismJobRow { "separation-1-1-1.job", "Separating a clip",
+                                          "Solstice closed before this job ended.",
+                                          ui::PrismJobState::Interrupted };
+    ui::SynthPage synth;
+    gallery::editor::applySynthFixture(synth, gallery::editor::SynthState::ExpandedWavetable);
+    ui::LowerWorkspace lower;
+    ui::PrismJobTray tray;
+    tray.setModel(model);
+    ui::AppShell shell;
+    shell.setFixedCanvas(true);
+    shell.setNavigationVisible(true);
+    shell.setHostStatus(readyStatus);
+    shell.setPrismCallback([] {});
+    shell.setSelectedTab(ui::EditorTab::Synth);
+    shell.setPage(&synth, "SYNTH", &lower);
+    shell.setPrismJobCount(0);
+    shell.setJobTray(&tray);
+    shell.setSize(ui::tokens::canvas::width, ui::tokens::canvas::height);
+    checkSnapshot(shell, "prism-job-tray-interrupted-canvas", update);
+    shell.setJobTray(nullptr);
+    shell.setPage(nullptr, {});
+}
+
 // Two clips of one source. Clip 2 is selected and shows its stems, notes, and an Improved match, and clip 1 shows
 // as an outline. The second state has clip 1 marked and an empty clip 2 slot that waits for a drag. The third state
 // shows Match both clips and one candidate for both clips with the score of each clip.

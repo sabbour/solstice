@@ -597,6 +597,19 @@ The image puts the PRISM panel of two gallery renders side by side. **Open Candi
 
 Solstice closed during a separation job. After the restart, the tray shows the job as **Interrupted**. The job did not resume, so the **PRISM** entry has no badge. Clip 1 is done and clip 2 is not. **Start again** uses the saved stems for clip 1 and separates only clip 2. Jobs do not start again on their own.
 
+<a id="prism-interrupted-slice"></a>
+## Shell job tray: a separation that stopped at exit
+
+![Shell job tray: a separation that stopped at exit](77-prism-interrupted-slice.png)
+
+- **Goal:** After a restart, show that a clip separation stopped when Solstice closed, before the user opens PRISM.
+- **Issue:** #68
+- **Spec:** [PRISM.md](../../docs/specs/PRISM.md#delivery)
+- **Regions:** top bar PRISM entry without a badge, **JOBS** tray header with "0 running", interrupted row with its close button
+- **States:** after a restart, no job running, one separation interrupted
+
+The image shows the top right of the gallery render. The row says "Separating a clip" with the **Interrupted** status in the warning tone and the reason below. It gives no source name. The row has no **Cancel**, and its close button removes the row and its record. The tray close button does not show, because no job of this session shows. Differences from mock 37: no clip progress, **Start again**, **Retry**, FINISHED rows, or footer note.
+
 <a id="prism-discard-pins"></a>
 ## PRISM: confirm before discarding pinned edits
 

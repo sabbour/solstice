@@ -16,6 +16,7 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -2901,4 +2902,202 @@ TEST_CASE("PRISM measures each stereo channel, so an antiphase target pitch keep
     CHECK(choice.stem == 5);
     // Each channel of Piano has four times the amplitude of Guitar, so sixteen times its band energy.
     CHECK(choice.energy[5] == doctest::Approx(16.0 * choice.energy[4]).epsilon(0.01));
+}
+
+namespace
+{
+// Each cache file and its bytes, without the job records.
+std::map<std::string, std::string> cacheFiles(const std::filesystem::path& root)
+{
+    std::map<std::string, std::string> files;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(root))
+        if (entry.is_regular_file() && entry.path().parent_path() != root / "jobs")
+            files.emplace(std::filesystem::relative(entry.path(), root).generic_string(), fileBytes(entry.path()));
+    return files;
+}
+
+std::vector<std::filesystem::path> jobRecords(const std::filesystem::path& root)
+{
+    std::vector<std::filesystem::path> records;
+    std::error_code error;
+    for (std::filesystem::directory_iterator entry(root / "jobs", error), end; !error && entry != end; entry.increment(error))
+        if (entry->path().extension() == ".job")
+            records.push_back(entry->path());
+    return records;
+}
+
+// This process ID with another creation time names a process that exited, as when Windows gives the ID again.
+app::PrismJobOwner exitedOwner()
+{
+    auto owner = app::currentPrismJobOwner();
+    REQUIRE(owner.known());
+    --owner.started;
+    return owner;
+}
+
+std::size_t clipFiles(const std::map<std::string, std::string>& files, const std::string& range)
+{
+    return static_cast<std::size_t>(std::count_if(files.begin(), files.end(), [&range](const auto& file) {
+        return file.first.find("/clips/" + range + "/") != std::string::npos;
+    }));
+}
+} // namespace
+
+TEST_CASE("PRISM shows a separation that stopped at exit as Interrupted and starts no work after a restart")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source);
+    const auto presetPath = directory.path() / "lead.equatorpreset";
+    writeText(presetPath, solstice::preset::emitInitMpe("00000000000000000000000000006801"));
+    const auto sourceBytes = fileBytes(source);
+    const auto presetBytes = fileBytes(presetPath);
+    const auto cacheRoot = directory.path() / "cache";
+    FakeSeparator first;
+    juce::String sourceId;
+
+    {
+        ui::AppShell shell;
+        prepare(shell);
+        app::PrismController prism(shell, cacheRoot, {}, {}, first.separator(), {}, {}, {}, {}, {}, {}, {},
+                                   exitedOwner());
+        importSource(prism, source);
+        const auto& model = prism.panel().model();
+        sourceId = model.sourceId;
+        const auto idle = [&model] { return model.state != ui::PrismImportState::Importing; };
+
+        // Clip 1 finishes. The controller applies its end, so its record goes away.
+        prism.act({ ui::PrismActionKind::MarkClip, "0-1200" });
+        waitFor(prism, idle);
+        REQUIRE(model.stems.size() == 6);
+        waitFor(prism, [&cacheRoot] { return jobRecords(cacheRoot).empty(); });
+
+        // Clip 2 runs when Solstice closes.
+        prism.act({ ui::PrismActionKind::AddClip, {} });
+        first.hold = true;
+        prism.act({ ui::PrismActionKind::MarkClip, "2400-3600" });
+        waitFor(prism, [&first] { return first.running.load(); });
+        CHECK(jobRecords(cacheRoot).size() == 1);
+    }
+    CHECK(first.sawCancel);
+    CHECK(first.calls() == 2);
+    const auto records = jobRecords(cacheRoot);
+    REQUIRE(records.size() == 1);
+    // The record holds a fixed label and the owner, and no source, clip, or file name.
+    const auto record = fileBytes(records.front());
+    CHECK(record.find("Separating a clip") != std::string::npos);
+    CHECK(record.find("lead") == std::string::npos);
+    CHECK(record.find(sourceId.toStdString()) == std::string::npos);
+    CHECK(record.find("2400") == std::string::npos);
+    const auto cache = cacheFiles(cacheRoot);
+    CHECK(clipFiles(cache, "0-1200") == 6);
+    CHECK(clipFiles(cache, "2400-3600") == 0);
+
+    // A fresh controller shows the row before PRISM opens and starts nothing.
+    FakeSeparator second;
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, cacheRoot, {}, {}, second.separator());
+    auto& tray = prism.jobTray();
+    const auto& trayModel = tray.model();
+    waitFor(prism, [&trayModel] { return trayModel.interrupted.has_value(); });
+    CHECK(shell.sidePanel() == nullptr);
+    REQUIRE(shell.jobTray() == &tray);
+    CHECK(tray.isVisible());
+    CHECK(trayModel.interrupted->id == juce::String(records.front().filename().string()));
+    CHECK(trayModel.interrupted->title == "Separating a clip");
+    CHECK(trayModel.interrupted->detail == "Solstice closed before this job ended.");
+    CHECK(trayModel.interrupted->state == ui::PrismJobState::Interrupted);
+    CHECK(tray.interruptedRow().isVisible());
+    CHECK(tray.interruptedRow().model().statusText == "Interrupted");
+    CHECK_FALSE(trayModel.current.has_value());
+    CHECK_FALSE(trayModel.last.has_value());
+    CHECK(tray.countLine().getText() == "0 running");
+    CHECK_FALSE(tray.cancelButton().isVisible());
+    CHECK_FALSE(tray.closeButton().isVisible());
+    CHECK(tray.closeInterruptedButton().isVisible());
+    CHECK_FALSE(shell.prismJobBadge().isVisible());
+    for (int turn = 0; turn < 20; ++turn)
+    {
+        prism.drain();
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    CHECK(second.calls() == 0);
+    CHECK(first.calls() == 2);
+    CHECK(cacheFiles(cacheRoot) == cache);
+    CHECK(fileBytes(source) == sourceBytes);
+    CHECK(fileBytes(presetPath) == presetBytes);
+
+    // A close for another record does nothing. The row close removes only its record.
+    prism.act({ ui::PrismActionKind::CloseInterrupted, "separation-1-1-1.job" });
+    CHECK(trayModel.interrupted.has_value());
+    tray.closeInterruptedButton().press();
+    CHECK_FALSE(trayModel.interrupted.has_value());
+    CHECK(shell.jobTray() == nullptr);
+    waitFor(prism, [&cacheRoot] { return jobRecords(cacheRoot).empty(); });
+    CHECK(cacheFiles(cacheRoot) == cache);
+    CHECK(second.calls() == 0);
+}
+
+TEST_CASE("PRISM does not show the running separation of another instance as Interrupted")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source);
+    const auto cacheRoot = directory.path() / "cache";
+
+    // A process that exited left one record.
+    FakeSeparator stopped;
+    {
+        ui::AppShell shell;
+        prepare(shell);
+        app::PrismController prism(shell, cacheRoot, {}, {}, stopped.separator(), {}, {}, {}, {}, {}, {}, {},
+                                   exitedOwner());
+        importSource(prism, source);
+        stopped.hold = true;
+        prism.act({ ui::PrismActionKind::MarkClip, "0-1200" });
+        waitFor(prism, [&stopped] { return stopped.running.load(); });
+    }
+    const auto exited = jobRecords(cacheRoot);
+    REQUIRE(exited.size() == 1);
+
+    // This process runs a newer separation with the same data folder.
+    FakeSeparator live;
+    ui::AppShell liveShell;
+    prepare(liveShell);
+    app::PrismController running(liveShell, cacheRoot, {}, {}, live.separator());
+    importSource(running, source);
+    live.hold = true;
+    running.act({ ui::PrismActionKind::MarkClip, "2400-3600" });
+    waitFor(running, [&live] { return live.running.load(); });
+    const auto both = jobRecords(cacheRoot);
+    REQUIRE(both.size() == 2);
+    const auto liveRecord = both.front() == exited.front() ? both.back() : both.front();
+    const auto liveBytes = fileBytes(liveRecord);
+
+    // Another instance shows only the record of the exited process, also though the live record is newer.
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController other(shell, cacheRoot);
+    const auto& trayModel = other.jobTray().model();
+    waitFor(other, [&trayModel] { return trayModel.interrupted.has_value(); });
+    CHECK(trayModel.interrupted->id == juce::String(exited.front().filename().string()));
+    other.jobTray().closeInterruptedButton().press();
+    waitFor(other, [&exited] { return !std::filesystem::exists(exited.front()); });
+    CHECK(std::filesystem::exists(liveRecord));
+    CHECK(fileBytes(liveRecord) == liveBytes);
+
+    // The live job still runs. Its own controller removes its record after the job ends.
+    running.drain();
+    CHECK(live.running);
+    CHECK_FALSE(live.sawCancel);
+    CHECK(running.jobTray().model().current.has_value());
+    live.hold = false;
+    const auto& model = running.panel().model();
+    waitFor(running, [&model] { return model.state != ui::PrismImportState::Importing; });
+    CHECK(model.stems.size() == 6);
+    waitFor(running, [&liveRecord] { return !std::filesystem::exists(liveRecord); });
+    CHECK(jobRecords(cacheRoot).empty());
 }

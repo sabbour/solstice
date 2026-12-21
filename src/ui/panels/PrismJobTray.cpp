@@ -19,6 +19,7 @@ juce::String statusText(PrismJobState state)
     case PrismJobState::Done: return "Done";
     case PrismJobState::Stopped: return "Stopped";
     case PrismJobState::Failed: return "Failed";
+    case PrismJobState::Interrupted: return "Interrupted";
     }
     return {};
 }
@@ -30,6 +31,7 @@ StatusTone statusTone(PrismJobState state)
     case PrismJobState::Running: return StatusTone::Information;
     case PrismJobState::Done: return StatusTone::Success;
     case PrismJobState::Failed: return StatusTone::Error;
+    case PrismJobState::Interrupted: return StatusTone::Warning;
     case PrismJobState::Cancelling:
     case PrismJobState::Stopped: return StatusTone::Caption;
     }
@@ -62,6 +64,11 @@ PrismJobTray::PrismJobTray() : title_(tokens::type::sectionTitle), count_(tokens
     cancel_.setCompact(true);
     cancel_.onClick = [this] { cancel(); };
     cancel_.addMouseListener(&press_, false);
+    closeInterrupted_.setModel({ "prism.jobs.interrupted.close", "Close the interrupted job", Icon::Close, false, true, false, false, true });
+    closeInterrupted_.setEventCallback([this](const ItemEvent&) {
+        if (model_.interrupted)
+            send({ PrismActionKind::CloseInterrupted, model_.interrupted->id });
+    });
 
     addAndMakeVisible(title_);
     addAndMakeVisible(count_);
@@ -69,6 +76,8 @@ PrismJobTray::PrismJobTray() : title_(tokens::type::sectionTitle), count_(tokens
     addChildComponent(current_);
     addChildComponent(cancel_);
     addChildComponent(last_);
+    addChildComponent(interrupted_);
+    addChildComponent(closeInterrupted_);
     setModel({});
 }
 
@@ -115,6 +124,18 @@ void PrismJobTray::setModel(PrismJobTrayModel model)
     }
     last_.setVisible(model_.last.has_value());
 
+    const auto interrupted = model_.interrupted.has_value();
+    if (interrupted)
+    {
+        interrupted_.setModel(rowModel("prism.jobs.interrupted", *model_.interrupted, false,
+                                       closeInterrupted_.preferredSize() + tokens::space::md));
+        interrupted_.setTooltip(model_.interrupted->detail);
+    }
+    interrupted_.setVisible(interrupted);
+    closeInterrupted_.setVisible(interrupted);
+    // The interrupted row has its own close button, so the tray close shows only for the jobs of this session.
+    close_.setVisible(current || model_.last.has_value());
+
     setSize(getWidth(), preferredHeight());
     resized();
     repaint();
@@ -130,6 +151,8 @@ int PrismJobTray::preferredHeight() const
     auto height = padding * 2 + close_.preferredSize();
     if (model_.current)
         height += tokens::space::sm + current_.preferredHeight();
+    if (model_.interrupted)
+        height += tokens::space::sm + interrupted_.preferredHeight();
     if (model_.last)
         height += tokens::space::sm + last_.preferredHeight();
     return height;
@@ -170,6 +193,16 @@ void PrismJobTray::resized()
         cancel_.setBounds(row.withTrimmedRight(tokens::space::md)
                               .removeFromRight(cancelWidth)
                               .withSizeKeepingCentre(cancelWidth, cancel_.preferredHeight()));
+    }
+    if (interrupted_.isVisible())
+    {
+        area.removeFromTop(tokens::space::sm);
+        const auto row = area.removeFromTop(interrupted_.preferredHeight());
+        interrupted_.setBounds(row);
+        const auto size = closeInterrupted_.preferredSize();
+        closeInterrupted_.setBounds(row.withTrimmedRight(tokens::space::md)
+                                        .removeFromRight(size)
+                                        .withSizeKeepingCentre(size, size));
     }
     if (last_.isVisible())
     {
