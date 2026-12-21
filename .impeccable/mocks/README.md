@@ -610,6 +610,19 @@ Solstice closed during a separation job. After the restart, the tray shows the j
 
 The image shows the top right of the gallery render. The row says "Separating a clip" with the **Interrupted** status in the warning tone and the reason below. It gives no source name. The row has no **Cancel**, and its close button removes the row and its record. The tray close button does not show, because no job of this session shows. Differences from mock 37: no clip progress, **Start again**, **Retry**, FINISHED rows, or footer note.
 
+<a id="prism-interrupted-retry-slice"></a>
+## Shell job tray: Retry for an interrupted separation
+
+![Shell job tray: Retry for an interrupted separation](78-prism-interrupted-retry-slice.png)
+
+- **Goal:** After a restart, let the user separate the recorded clip again from the tray without a new mark.
+- **Issue:** #68
+- **Spec:** [PRISM.md](../../docs/specs/PRISM.md#delivery)
+- **Regions:** top bar PRISM entry without a badge, **JOBS** tray header with "0 running", interrupted row with **Retry** and its close button
+- **States:** after a restart, no job running, one separation interrupted with a version 2 record
+
+The image shows the top right of the gallery render. The row of mock 77 adds **Retry** before its close button. The text column becomes shorter, and the tooltip gives the full reason. **Retry** shows only when the record keeps the clip inputs. A record of an earlier version shows as in mock 77. While a job runs, **Retry** is disabled. Differences from mock 37: no clip progress, **Start again**, FINISHED rows, or footer note.
+
 <a id="prism-discard-pins"></a>
 ## PRISM: confirm before discarding pinned edits
 

@@ -1,4 +1,5 @@
 #include "PrismController.h"
+#include "PrismSeparationOutput.h"
 #include "Preset.h"
 #include "RuntimePreset.h"
 #include "Win.h"
@@ -3178,4 +3179,367 @@ TEST_CASE("PRISM does not show the running separation of another instance as Int
     CHECK(model.stems.size() == 6);
     waitFor(running, [&liveRecord] { return !std::filesystem::exists(liveRecord); });
     CHECK(jobRecords(cacheRoot).empty());
+}
+namespace
+{
+// The model identity of the shipped manifest. The tests never download or read the model.
+std::filesystem::path separationManifest()
+{
+    return std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "separation-model.json";
+}
+
+app::PrismSeparationModelId shippedModelId()
+{
+    return [] { return app::prismSeparationModelId(separationManifest()); };
+}
+
+// The cache folder and marker that separatePrismClip writes for one clip of the 48 kHz test source.
+struct ClipEntry
+{
+    std::array<std::filesystem::path, 6> stems;
+    std::filesystem::path marker;
+    std::string metadata;
+};
+
+ClipEntry clipEntry(const std::string& sourceId, std::uint64_t start, std::uint64_t end)
+{
+    const auto model = app::prismSeparationModelId(separationManifest());
+    REQUIRE(model.size() == 64);
+    const auto folder = std::filesystem::path("sources") / sourceId / "clips"
+        / (std::to_string(start) + "-" + std::to_string(end) + "-" + model.substr(0, 12) + "-"
+           + std::string(app::prismSeparationRecipe));
+    ClipEntry entry;
+    const std::array<const char*, 6> names { "drums", "bass", "other", "vocals", "guitar", "piano" };
+    for (std::size_t index = 0; index < names.size(); ++index)
+        entry.stems[index] = folder / (std::string(names[index]) + ".wav");
+    entry.marker = folder / "complete.json";
+    entry.metadata = "{\"model\":\"" + model + "\",\"start\":" + std::to_string(start) + ",\"end\":"
+        + std::to_string(end) + ",\"sampleRate\":" + std::to_string(48000.0) + ",\"frames\":"
+        + std::to_string(end - start) + "}";
+    return entry;
+}
+
+// A separation that publishes the six generated stems and the marker through the separation output step, then
+// waits until the controller closes. The process ends after the stems and before the controller accepts the end.
+struct StopAfterStems
+{
+    std::atomic<bool> published { false };
+    std::atomic<int> calls { 0 };
+
+    app::PrismSeparator separator()
+    {
+        return [this](app::PrismCache& cache, std::string_view sourceId, app::PrismSeparationClip clip,
+                      const std::function<bool()>& cancelled) {
+            ++calls;
+            const auto entry = clipEntry(std::string(sourceId), clip.startFrame, clip.endFrame);
+            const auto output = app::publishPrismSeparationOutput(
+                cache, entry.stems, entry.marker, entry.metadata,
+                [](std::size_t stem) { return wavText(tone(110.0 * static_cast<double>(stem + 1), 0.1F)); });
+            published = output.status == app::PrismSeparationOutputStatus::Ready;
+            while (!cancelled())
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            return app::PrismSeparationResult { app::PrismSeparationStatus::Cancelled, {}, {}, {} };
+        };
+    }
+};
+
+// Starts one separation of clip 0-1200 with an owner that exited, and closes the controller while it runs.
+juce::String interruptSeparation(const std::filesystem::path& cacheRoot, const std::filesystem::path& source,
+                                 app::PrismSeparator separator, const std::function<bool()>& running)
+{
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, cacheRoot, {}, {}, std::move(separator), {}, {}, {}, {}, {}, {}, {},
+                               exitedOwner(), shippedModelId());
+    importSource(prism, source);
+    const auto sourceId = prism.panel().model().sourceId;
+    prism.act({ ui::PrismActionKind::MarkClip, "0-1200" });
+    waitFor(prism, running);
+    return sourceId;
+}
+
+void waitForRetryEnd(app::PrismController& prism)
+{
+    const auto& trayModel = prism.jobTray().model();
+    waitFor(prism, [&trayModel] { return !trayModel.current.has_value() && trayModel.last.has_value(); });
+}
+} // namespace
+
+TEST_CASE("PRISM retries an interrupted separation from the cached stems without the model and keeps every byte")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source);
+    const auto presetPath = directory.path() / "lead.equatorpreset";
+    writeText(presetPath, solstice::preset::emitInitMpe("00000000000000000000000000006802"));
+    const auto sourceBytes = fileBytes(source);
+    const auto presetBytes = fileBytes(presetPath);
+    const auto cacheRoot = directory.path() / "cache";
+
+    StopAfterStems first;
+    const auto sourceId = interruptSeparation(cacheRoot, source, first.separator(),
+                                              [&first] { return first.published.load(); });
+    CHECK(first.calls == 1);
+    const auto records = jobRecords(cacheRoot);
+    REQUIRE(records.size() == 1);
+    const auto oldName = records.front().filename().string();
+    const auto record = fileBytes(records.front());
+    const auto model = app::prismSeparationModelId(separationManifest());
+    // The version 2 record has the opaque source ID, the range, the model, and the recipe, and no name or path.
+    CHECK(record
+          == "solstice-prism-job 2\njob Separating a clip\nsource " + sourceId.toStdString() + "\nclip 0 1200\nmodel "
+              + model + "\nrecipe v1\n");
+    const auto cache = cacheFiles(cacheRoot);
+    CHECK(clipFiles(cache, "0-1200-" + model.substr(0, 12) + "-v1") == 7);
+
+    // The restart uses the real separator with the shipped manifest and no model file.
+    std::mutex mutex;
+    std::vector<app::PrismSeparationResult> results;
+    std::vector<std::filesystem::path> recordsDuringRetry;
+    const app::PrismSeparator real = [&](app::PrismCache& cacheRef, std::string_view id, app::PrismSeparationClip clip,
+                                         const std::function<bool()>& cancelled) {
+        auto result = app::separatePrismClip(cacheRef, separationManifest(), id, clip, cancelled);
+        const std::lock_guard lock(mutex);
+        recordsDuringRetry = jobRecords(cacheRoot);
+        results.push_back(result);
+        return result;
+    };
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, cacheRoot, {}, {}, real, {}, {}, {}, {}, {}, {}, {}, {}, shippedModelId());
+    auto& tray = prism.jobTray();
+    const auto& trayModel = tray.model();
+    waitFor(prism, [&trayModel] { return trayModel.interrupted.has_value(); });
+    CHECK(trayModel.interrupted->id == juce::String(oldName));
+    CHECK(trayModel.interruptedRetry);
+    CHECK(tray.retryButton().isVisible());
+    CHECK(tray.retryButton().isEnabled());
+    // Startup starts nothing.
+    for (int turn = 0; turn < 10; ++turn)
+        prism.drain();
+    CHECK(results.empty());
+    CHECK_FALSE(trayModel.current.has_value());
+
+    // Another row name does nothing. The row button starts the retry as a new job.
+    prism.act({ ui::PrismActionKind::RetryInterrupted, "separation-1-1-1.job" });
+    CHECK_FALSE(trayModel.current.has_value());
+    tray.retryButton().onClick();
+    REQUIRE(trayModel.current.has_value());
+    CHECK(trayModel.current->title == "Separating a clip");
+    CHECK_FALSE(trayModel.interrupted.has_value());
+    waitForRetryEnd(prism);
+    REQUIRE(results.size() == 1);
+    INFO(results.front().error);
+    REQUIRE(results.front().status == app::PrismSeparationStatus::Ready);
+    // A cache hit returns before the model, so the result has no model path and no model folder exists.
+    CHECK(results.front().modelPath.empty());
+    CHECK_FALSE(std::filesystem::exists(cacheRoot / "models"));
+    const auto expected = clipEntry(sourceId.toStdString(), 0, 1200);
+    for (std::size_t index = 0; index < expected.stems.size(); ++index)
+        CHECK(results.front().stems[index] == cacheRoot / expected.stems[index]);
+    // The claim gave the record a new name with the same bytes while the separation ran.
+    REQUIRE(recordsDuringRetry.size() == 1);
+    CHECK(recordsDuringRetry.front().filename().string() != oldName);
+    REQUIRE(trayModel.last.has_value());
+    CHECK(trayModel.last->state == ui::PrismJobState::Done);
+    CHECK(trayModel.last->detail == "The stems are saved. Mark the clip again to use them.");
+    waitFor(prism, [&cacheRoot] { return jobRecords(cacheRoot).empty(); });
+    CHECK(cacheFiles(cacheRoot) == cache);
+    CHECK(fileBytes(source) == sourceBytes);
+    CHECK(fileBytes(presetPath) == presetBytes);
+    // Retry selects no source, clip, or stem.
+    const auto& model2 = prism.panel().model();
+    CHECK(model2.sourceId.isEmpty());
+    CHECK(model2.clips.empty());
+    CHECK(model2.stems.empty());
+    CHECK(model2.selectedStem.isEmpty());
+}
+
+TEST_CASE("PRISM refuses a retry when the cached audio changed or the source is gone and keeps the record")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source);
+    const auto cacheRoot = directory.path() / "cache";
+    FakeSeparator first;
+    first.hold = true;
+    const auto sourceId = interruptSeparation(cacheRoot, source, first.separator(),
+                                              [&first] { return first.running.load(); });
+    const auto records = jobRecords(cacheRoot);
+    REQUIRE(records.size() == 1);
+    const auto recordBytes = fileBytes(records.front());
+
+    // One changed byte in the cached WAV.
+    const auto audio = cacheRoot / "sources" / sourceId.toStdString() / "audio" / "source.wav";
+    auto audioBytes = fileBytes(audio);
+    audioBytes.back() = static_cast<char>(audioBytes.back() ^ 0x01);
+    writeText(audio, audioBytes);
+
+    const auto retryOnce = [&](const juce::String& reason) {
+        FakeSeparator fake;
+        ui::AppShell shell;
+        prepare(shell);
+        app::PrismController prism(shell, cacheRoot, {}, {}, fake.separator(), {}, {}, {}, {}, {}, {}, {}, {},
+                                   shippedModelId());
+        auto& tray = prism.jobTray();
+        const auto& trayModel = tray.model();
+        waitFor(prism, [&trayModel] { return trayModel.interrupted.has_value(); });
+        REQUIRE(trayModel.interruptedRetry);
+        tray.retryButton().onClick();
+        waitForRetryEnd(prism);
+        CHECK(fake.calls() == 0);
+        CHECK(trayModel.last->state == ui::PrismJobState::Failed);
+        CHECK(trayModel.last->detail == reason);
+        // The row comes back without Retry, and the record keeps its name and bytes.
+        REQUIRE(trayModel.interrupted.has_value());
+        CHECK(trayModel.interrupted->id == juce::String(records.front().filename().string()));
+        CHECK_FALSE(trayModel.interruptedRetry);
+        CHECK_FALSE(tray.retryButton().isVisible());
+        CHECK(prism.panel().model().sourceId.isEmpty());
+    };
+    retryOnce("The audio of this source changed. Open the source and mark the clip again.");
+    REQUIRE(jobRecords(cacheRoot).size() == 1);
+    CHECK(fileBytes(records.front()) == recordBytes);
+    CHECK(fileBytes(audio) == audioBytes);
+
+    std::filesystem::remove(cacheRoot / "sources" / sourceId.toStdString() / "source.json");
+    retryOnce("The source of this clip is not in the Solstice data folder.");
+    REQUIRE(jobRecords(cacheRoot).size() == 1);
+    CHECK(fileBytes(records.front()) == recordBytes);
+}
+
+TEST_CASE("Only one of two PRISM controllers claims an interrupted separation")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source);
+    const auto cacheRoot = directory.path() / "cache";
+    FakeSeparator first;
+    first.hold = true;
+    interruptSeparation(cacheRoot, source, first.separator(), [&first] { return first.running.load(); });
+    REQUIRE(jobRecords(cacheRoot).size() == 1);
+
+    // Both show the same row, as two Solstice processes do.
+    FakeSeparator winner;
+    winner.hold = true;
+    FakeSeparator loser;
+    ui::AppShell winnerShell;
+    prepare(winnerShell);
+    app::PrismController winning(winnerShell, cacheRoot, {}, {}, winner.separator(), {}, {}, {}, {}, {}, {}, {}, {},
+                                 shippedModelId());
+    ui::AppShell loserShell;
+    prepare(loserShell);
+    app::PrismController losing(loserShell, cacheRoot, {}, {}, loser.separator(), {}, {}, {}, {}, {}, {}, {}, {},
+                                shippedModelId());
+    const auto& winnerTray = winning.jobTray().model();
+    const auto& loserTray = losing.jobTray().model();
+    waitFor(winning, [&winnerTray] { return winnerTray.interrupted.has_value(); });
+    waitFor(losing, [&loserTray] { return loserTray.interrupted.has_value(); });
+    REQUIRE(winnerTray.interrupted->id == loserTray.interrupted->id);
+
+    winning.jobTray().retryButton().onClick();
+    waitFor(winning, [&winner] { return winner.running.load(); });
+    losing.jobTray().retryButton().onClick();
+    waitForRetryEnd(losing);
+    CHECK(loser.calls() == 0);
+    CHECK(loserTray.last->state == ui::PrismJobState::Failed);
+    CHECK(loserTray.last->detail == "Another Solstice process took this job.");
+    CHECK_FALSE(loserTray.interrupted.has_value());
+
+    winner.hold = false;
+    waitForRetryEnd(winning);
+    CHECK(winner.calls() == 1);
+    CHECK(winnerTray.last->state == ui::PrismJobState::Done);
+    waitFor(winning, [&cacheRoot] { return jobRecords(cacheRoot).empty(); });
+}
+
+TEST_CASE("Two threads that claim one PRISM job record give exactly one winner")
+{
+    TestDirectory directory;
+    const auto cacheRoot = directory.path() / "cache";
+    std::filesystem::create_directories(cacheRoot / "jobs");
+    const auto owner = exitedOwner();
+    app::PrismJobRecords left(cacheRoot, app::currentPrismJobOwner());
+    app::PrismJobRecords right(cacheRoot, app::currentPrismJobOwner());
+    const app::PrismSeparationRetry retry { std::string(64, 'A'), 0, 1200, std::string(64, 'a'), "v1" };
+    for (int round = 0; round < 100; ++round)
+    {
+        const auto name = "separation-" + std::to_string(owner.processId) + "-" + std::to_string(owner.started) + "-"
+            + std::to_string(round + 1) + ".job";
+        writeText(cacheRoot / "jobs" / name, "solstice-prism-job 2\njob Separating a clip\nsource " + retry.sourceId
+                                                  + "\nclip 0 1200\nmodel " + retry.model + "\nrecipe v1\n");
+        const auto leftName = left.reserveSeparation();
+        const auto rightName = right.reserveSeparation();
+        std::atomic<bool> go { false };
+        std::atomic<bool> leftWon { false };
+        std::atomic<bool> rightWon { false };
+        std::thread a([&] { while (!go) {} leftWon = left.claim(name, leftName); });
+        std::thread b([&] { while (!go) {} rightWon = right.claim(name, rightName); });
+        go = true;
+        a.join();
+        b.join();
+        CHECK(leftWon != rightWon);
+        CHECK_FALSE(std::filesystem::exists(cacheRoot / "jobs" / name));
+        CHECK(std::filesystem::exists(cacheRoot / "jobs" / leftName) == leftWon.load());
+        CHECK(std::filesystem::exists(cacheRoot / "jobs" / rightName) == rightWon.load());
+    }
+}
+
+TEST_CASE("PRISM shows a version 1 record without Retry and reads only exact version 2 records")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto cacheRoot = directory.path() / "cache";
+    const auto jobs = cacheRoot / "jobs";
+    std::filesystem::create_directories(jobs);
+    const auto owner = exitedOwner();
+    const auto v1 = jobs / "separation-1-2-3.job";
+    writeText(v1, recordText(owner));
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+
+    // Each of these is newer and names an exited owner, so only the strict version 2 checks keep it out.
+    const auto ownerName = "separation-" + std::to_string(owner.processId) + "-" + std::to_string(owner.started);
+    const std::string source(64, 'A');
+    const std::string model(64, 'a');
+    const auto text = [&](const std::string& sourceText, const std::string& clip, const std::string& modelText,
+                          const std::string& recipe) {
+        return "solstice-prism-job 2\njob Separating a clip\nsource " + sourceText + "\nclip " + clip + "\nmodel "
+            + modelText + "\nrecipe " + recipe + "\n";
+    };
+    const std::vector<std::pair<std::string, std::string>> invalid {
+        { ownerName + "-10.job", text(std::string(64, 'a'), "0 1200", model, "v1") },
+        { ownerName + "-11.job", text(source, "0 0", model, "v1") },
+        { ownerName + "-12.job", text(source, "00 1200", model, "v1") },
+        { ownerName + "-13.job", text(source, "0 1200", std::string(64, 'A'), "v1") },
+        { ownerName + "-14.job", text(source, "0 1200", model, "V1") },
+        { ownerName + "-15.job", text(source, "0 1200", model, "v1") + "extra\n" },
+        { ownerName + "-16.job", text(source, "0 1200", model, std::string(17, 'v')) },
+        { ownerName + "-17.job", text(source, "0 1200", model, "v1").substr(1) },
+        { "separation-0" + std::to_string(owner.processId) + "-" + std::to_string(owner.started) + "-18.job",
+          text(source, "0 1200", model, "v1") },
+    };
+    for (const auto& [name, contents] : invalid)
+        writeText(jobs / name, contents);
+
+    FakeSeparator fake;
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, cacheRoot, {}, {}, fake.separator(), {}, {}, {}, {}, {}, {}, {}, {},
+                               shippedModelId());
+    auto& tray = prism.jobTray();
+    const auto& trayModel = tray.model();
+    waitFor(prism, [&trayModel] { return trayModel.interrupted.has_value(); });
+    CHECK(trayModel.interrupted->id == "separation-1-2-3.job");
+    CHECK_FALSE(trayModel.interruptedRetry);
+    CHECK_FALSE(tray.retryButton().isVisible());
+    CHECK(tray.closeInterruptedButton().isVisible());
+    prism.act({ ui::PrismActionKind::RetryInterrupted, "separation-1-2-3.job" });
+    CHECK_FALSE(trayModel.current.has_value());
+    CHECK(fileBytes(v1) == recordText(owner));
+    for (const auto& [name, contents] : invalid)
+        CHECK(fileBytes(jobs / name) == contents);
+    CHECK(fake.calls() == 0);
 }

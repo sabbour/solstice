@@ -754,7 +754,7 @@ TEST_CASE("The PRISM job tray matches the committed snapshots on the full canvas
 }
 
 // After a restart, the job tray shows a separation that stopped when Solstice closed. No job runs, so the top bar
-// has no badge, and the row has only its close button.
+// has no badge. The row of a version 1 record has only its close button, and a version 2 row adds Retry.
 TEST_CASE("The PRISM interrupted job tray matches the committed snapshot on the full canvas")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
@@ -781,6 +781,11 @@ TEST_CASE("The PRISM interrupted job tray matches the committed snapshot on the 
     shell.setJobTray(&tray);
     shell.setSize(ui::tokens::canvas::width, ui::tokens::canvas::height);
     checkSnapshot(shell, "prism-job-tray-interrupted-canvas", update);
+
+    // A version 2 record keeps its clip, so the row also shows Retry beside its close button.
+    model.interruptedRetry = true;
+    tray.setModel(model);
+    checkSnapshot(shell, "prism-job-tray-interrupted-retry-canvas", update);
     shell.setJobTray(nullptr);
     shell.setPage(nullptr, {});
 }

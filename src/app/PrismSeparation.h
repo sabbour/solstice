@@ -39,6 +39,20 @@ inline constexpr std::array<std::string_view, 6> prismStemNames {
 };
 
 /**
+ * The version of the clip cache folder and completion marker that
+ * separatePrismClip writes. A job record keeps it, so a retry can refuse
+ * stems of another layout. Any thread can read it.
+ */
+inline constexpr std::string_view prismSeparationRecipe { "v1" };
+
+/**
+ * Returns the SHA-256 of the pinned HTDemucs model in lowercase hex. It reads
+ * only the manifest and never the model. Worker code can call it. An invalid
+ * manifest returns an empty string.
+ */
+[[nodiscard]] std::string prismSeparationModelId(const std::filesystem::path& manifestPath);
+
+/**
  * Downloads and verifies the pinned HTDemucs model below the PRISM cache.
  *
  * Worker code can call this function. The cache must outlive the call. A valid
@@ -56,8 +70,12 @@ inline constexpr std::array<std::string_view, 6> prismStemNames {
  *
  * Worker code can call this function. The cache must outlive the call. The
  * input is prepared at 44.1 kHz and limited to one model window. Each output
- * uses the marked clip rate, channel count, and frame count. A completed
- * cache entry is reused. The cancellation is also polled on a helper thread
+ * uses the marked clip rate, channel count, and frame count. The function
+ * checks the cache before the model. A completion marker with the exact
+ * metadata of this pin and clip and its six stems return Ready before the
+ * model is hashed, loaded, or downloaded, and modelPath stays empty. A marker
+ * with other bytes, or without its six stems, returns InvalidInput and runs
+ * no inference, because the cache never replaces a file. The cancellation is also polled on a helper thread
  * during the inference call, so it must be safe to call from any thread.
  * ONNX Runtime then stops that call. A job that is
  * cancelled before its completion marker returns Cancelled. The output step

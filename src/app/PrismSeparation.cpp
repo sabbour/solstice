@@ -502,7 +502,7 @@ std::filesystem::path relativeStemPath(
         / "clips"
         / (std::to_string(clip.startFrame) + "-"
            + std::to_string(clip.endFrame) + "-"
-           + pin.sha256.substr(0, 12) + "-v1")
+           + pin.sha256.substr(0, 12) + "-" + std::string(prismSeparationRecipe))
         / (std::string(stem) + ".wav");
 }
 
@@ -537,6 +537,18 @@ std::string outputMetadata(
 }
 
 } // namespace
+
+std::string prismSeparationModelId(const std::filesystem::path& manifestPath)
+{
+    const auto pin = parseModelPin(manifestPath);
+    if (! pin)
+        return {};
+    std::string id = pin->sha256;
+    std::transform(id.begin(), id.end(), id.begin(), [](const unsigned char part) {
+        return static_cast<char>(std::tolower(part));
+    });
+    return id;
+}
 
 PrismSeparationResult ensurePrismSeparationModel(
     PrismCache& cache,
@@ -604,13 +616,11 @@ PrismSeparationResult separatePrismClip(
     PrismSeparationClip clip,
     const std::function<bool()>& cancellation)
 {
-    const auto model = ensurePrismSeparationModel(
-        cache, manifestPath, cancellation);
-    if (model.status != PrismSeparationStatus::Ready)
-        return model;
     auto pin = parseModelPin(manifestPath);
     if (! pin)
-        return failure(PrismSeparationStatus::InvalidManifest);
+        return failure(
+            PrismSeparationStatus::InvalidManifest,
+            "The PRISM separation model manifest is invalid.");
 
     auto prepared = preparePrismSeparationInput(
         cache, sourceId, clip, cancellation);
@@ -631,16 +641,33 @@ PrismSeparationResult separatePrismClip(
         outputs[index] = relativeStemPath(
             sourceId, clip, *pin, kStemNames[index]);
     const auto completed = completedPath(outputs.front());
+    const auto metadata = outputMetadata(*pin, input, clip);
+    // A complete entry needs no model, so it returns before the model is hashed, loaded, or downloaded.
     const auto existing = cache.read(completed);
-    if (! existing.error && existing.found) {
+    if (existing.error)
+        return failure(PrismSeparationStatus::IoError, "The saved stems of this clip cannot be read.");
+    if (existing.found) {
+        const bool exact = existing.bytes.size() == metadata.size()
+            && std::equal(metadata.begin(), metadata.end(), existing.bytes.begin(),
+                          [](const char expected, const std::byte actual) {
+                              return static_cast<unsigned char>(expected) == std::to_integer<unsigned char>(actual);
+                          });
         const bool allFound = std::all_of(
             outputs.begin(), outputs.end(), [&cache](const auto& path) {
-                return cache.read(path).found;
+                const auto stem = cache.read(path);
+                return ! stem.error && stem.found && ! stem.bytes.empty();
             });
-        if (allFound)
-            return { PrismSeparationStatus::Ready, {}, model.modelPath,
-                     absolutePaths(cache, outputs) };
+        if (! exact || ! allFound)
+            return failure(
+                PrismSeparationStatus::InvalidInput,
+                "The saved stems of this clip are incomplete or changed. Solstice keeps them as they are.");
+        return { PrismSeparationStatus::Ready, {}, {}, absolutePaths(cache, outputs) };
     }
+
+    const auto model = ensurePrismSeparationModel(
+        cache, manifestPath, cancellation);
+    if (model.status != PrismSeparationStatus::Ready)
+        return model;
 
     std::vector<float> mixInput(
         2 * static_cast<std::size_t>(kModelSamples), 0.0F);
