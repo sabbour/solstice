@@ -3040,6 +3040,84 @@ TEST_CASE("PRISM shows a separation that stopped at exit as Interrupted and star
     CHECK(second.calls() == 0);
 }
 
+// The exact record text that a separation of this owner writes.
+std::string recordText(const app::PrismJobOwner& owner, const std::string& tail = {})
+{
+    return "solstice-prism-job 1\njob Separating a clip\nowner " + std::to_string(owner.processId) + " "
+        + std::to_string(owner.started) + tail + "\n";
+}
+
+TEST_CASE("PRISM shows only a valid exited record and leaves names and records that it cannot read unchanged")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto cacheRoot = directory.path() / "cache";
+    const auto jobs = cacheRoot / "jobs";
+    std::filesystem::create_directories(jobs);
+    const auto owner = exitedOwner();
+    const auto valid = jobs / "separation-1-2-3.job";
+    writeText(valid, recordText(owner));
+
+    // Each of these names an exited owner and is newer than the valid record, so only the strict checks keep it out.
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    const std::vector<std::filesystem::path> invalid {
+        jobs / std::filesystem::path(L"separation-1-2-\u4E2D.job"),
+        jobs / std::filesystem::path(L"\u4E2D\u6587.job"),
+        jobs / "separation-1-2-4.json",
+        jobs / "separation-1-2.job",
+        jobs / "separation--2-5.job",
+        jobs / "separation-1-2-6.job",
+        jobs / "separation-1-2-7.job",
+        jobs / "separation-1-2-8.job",
+        jobs / "separation-1-2-9.job",
+        jobs / "separation-1-2-10.job",
+        jobs / "separation-1-2-11.job",
+        jobs / "separation-1-2-12.job",
+    };
+    const std::vector<std::string> contents {
+        recordText(owner),
+        recordText(owner),
+        recordText(owner),
+        recordText(owner),
+        recordText(owner),
+        recordText(owner, " 7"),
+        recordText(owner, "\nextra"),
+        recordText(owner) + std::string(1024 * 1024, 'x'),
+        "solstice-prism-job 1\njob Separating a clip\nowner -" + std::to_string(owner.processId) + " 1\n",
+        "solstice-prism-job 1\njob Separating a clip\nowner 1 99999999999999999999999\n",
+        std::string("\0\xFF\xFE garbage", 11),
+        "",
+    };
+    REQUIRE(invalid.size() == contents.size());
+    for (std::size_t index = 0; index < invalid.size(); ++index)
+        writeText(invalid[index], contents[index]);
+    std::filesystem::create_directories(jobs / "separation-1-2-13.job");
+
+    FakeSeparator fake;
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, cacheRoot, {}, {}, fake.separator());
+    const auto& trayModel = prism.jobTray().model();
+    waitFor(prism, [&trayModel] { return trayModel.interrupted.has_value(); });
+    CHECK(trayModel.interrupted->id == "separation-1-2-3.job");
+    CHECK_FALSE(trayModel.current.has_value());
+    CHECK_FALSE(shell.prismJobBadge().isVisible());
+
+    prism.jobTray().closeInterruptedButton().press();
+    waitFor(prism, [&valid] { return !std::filesystem::exists(valid); });
+    for (std::size_t index = 0; index < invalid.size(); ++index)
+        CHECK(fileBytes(invalid[index]) == contents[index]);
+    CHECK(std::filesystem::is_directory(jobs / "separation-1-2-13.job"));
+    std::size_t entries = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(jobs))
+    {
+        (void)entry;
+        ++entries;
+    }
+    CHECK(entries == invalid.size() + 1);
+    CHECK(fake.calls() == 0);
+}
+
 TEST_CASE("PRISM does not show the running separation of another instance as Interrupted")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
