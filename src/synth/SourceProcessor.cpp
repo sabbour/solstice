@@ -1942,7 +1942,8 @@ private:
             return;
         voice.mpe.lift = static_cast<float> (velocity) / 127.0F;
         voice.gate = false;
-        if (config.source != SourceType::Sampler
+        if (config.source != SourceType::WavetableAsset
+            && config.source != SourceType::Sampler
             && config.pitchKeytracking && config.mpe.strikeAmpEnvelopeRouted
             && static_cast<float> (velocity) >= voice.velocity * 127.0F)
         {

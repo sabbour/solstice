@@ -187,7 +187,7 @@ Repeat Type controls what follows Decay and what happens when you release a key:
 
 Each new note starts a fresh Attack. A repeat changes the envelope without restarting the source or triggering a new note. A stolen voice loses its old loop and release. Reset stops all envelopes immediately.
 
-When Strike drives Amp Envelope Level, Lift at or above the Strike value ends a pitch-keytracked non-Sampler source without a tail. A fixed-pitch source keeps the normal Release stage. A Sampler follows its normal envelope rules after note-off.
+When Strike drives Amp Envelope Level, Lift at or above the Strike value ends a pitch-keytracked source without a tail. Wavetable, Sampler, and fixed-pitch sources keep the normal Release stage after note-off.
 
 With **SYNC** off, Attack and Decay use the [free times](FIELD_VALUES.md#envelopes). With **SYNC** on, Attack and Decay use musical divisions. One quarter note lasts 500 ms at 120 BPM and 1 s at 60 BPM. Release and Pluck Off Width keep their free times in both states. A tempo change keeps the stage position and changes the time left. The standalone engine and a plug-in without a valid host tempo use 120 BPM.
 
