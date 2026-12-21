@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <set>
 #include <stdexcept>
 
@@ -107,6 +108,32 @@ TEST_CASE("differential manifest covers every implemented sound family")
         [] (const auto& item) { return item.id == "global-master-level"; });
     REQUIRE(master != manifest.end());
     CHECK(master->controlCaseId.empty());
+}
+
+TEST_CASE("musical selection keeps four ordered asset-free sine gestures")
+{
+    constexpr std::array<std::string_view, 4> ids {{
+        "musical-sine-pluck", "musical-sine-bass",
+        "musical-sine-room-reverb-chord", "musical-sine-pad"
+    }};
+    const auto& manifest = differential::musicalManifest();
+    REQUIRE(manifest.size() == ids.size());
+    for (std::size_t index = 0; index < manifest.size(); ++index)
+    {
+        CAPTURE(ids[index]);
+        const auto& item = manifest[index];
+        CHECK(item.id == ids[index]);
+        CHECK(item.source == differential::CaseSource::Wavetable);
+        CHECK_FALSE(item.sourceFixture);
+        CHECK_FALSE(item.controlCaseId.size());
+        const auto midi = differential::fixedMidi (item.midi);
+        const auto firstOff = std::find_if (
+            midi.begin(), midi.end(),
+            [] (const auto& event) { return event.message.isNoteOff(); });
+        REQUIRE(firstOff != midi.end());
+        CHECK(firstOff->sampleOffset > 32768);
+    }
+    CHECK(manifest[2].effect == differential::CaseEffect::RoomReverb);
 }
 
 TEST_CASE("#274 close pairs change one live route input")

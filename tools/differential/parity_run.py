@@ -13,6 +13,8 @@ the local computer. Do not commit or upload them.
 
 `--filter flanger` runs the 24 end-to-end cases and eight audible controls.
 `--isolated` runs the matching 24-case transfer proof with three repeats.
+`--filter musical` runs four asset-free listening recipes. It always uses local
+WAV players and never writes MP3 files or a public bundle.
 
 By default, ffmpeg also writes a 320 kbps MP3 copy of each WAV file for the
 players, and the tool writes the public-safe bundle `public/`. The bundle has
@@ -134,6 +136,12 @@ EXPECTED_ROUTING_PAIR_COUNT = 22
 EXPECTED_ATTACK_SLOPE_CASE_IDS = (
     "modulation-amp-envelope-output",
     "modulation-amp-envelope-attack-slope",
+)
+MUSICAL_CASE_IDS = (
+    "musical-sine-pluck",
+    "musical-sine-bass",
+    "musical-sine-room-reverb-chord",
+    "musical-sine-pad",
 )
 EXPECTED_MODULATION_274_CASE_IDS = tuple(
     f"modulation-274-{name}-{state}"
@@ -763,6 +771,71 @@ def validate_source_matrix(campaign):
     validate_source_controls(cases)
 
 
+def valid_sha256(value):
+    return isinstance(value, str) and len(value) == 64 and all(
+        character in "0123456789abcdefABCDEF" for character in value)
+
+
+def validate_musical_runs(rows, label):
+    for row in rows:
+        case_id = row.get("id")
+        runs = row.get("runs") or {}
+        for engine in parity_report.ENGINES:
+            records = runs.get(engine)
+            if not isinstance(records, list) or len(records) != 2:
+                raise ValueError(f"{label} {case_id} needs two {engine} renders.")
+            for run in records:
+                peak = run.get("peak")
+                latency = run.get("latencyFrames")
+                if (not valid_sha256(run.get("audioSha256"))
+                        or not isinstance(peak, (int, float))
+                        or not math.isfinite(peak) or peak <= 0
+                        or type(latency) is not int or not 0 <= latency <= 4096):
+                    raise ValueError(
+                        f"{label} {case_id} has no finite audible {engine} render.")
+        if runs.get("exactSolsticeRepeats") is not True:
+            raise ValueError(f"{label} {case_id} native repeats are not exact.")
+
+
+def musical_builtin_sine_assets(row):
+    preset = row.get("preset") or {}
+    if preset.get("wavetableId") != "sine":
+        return False
+    assets = row.get("assets")
+    if assets == []:
+        return True
+    return assets == [{
+        "kind": "wavetable",
+        "id": "sine",
+        "inputs": [],
+        "available": False,
+    }]
+
+
+def validate_musical_campaign(campaign):
+    cases = campaign.get("cases") or []
+    if [case.get("id") for case in cases] != list(MUSICAL_CASE_IDS):
+        raise ValueError("The musical campaign case IDs changed.")
+    if campaign.get("caseCount") != 4:
+        raise ValueError("The musical campaign caseCount is not 4.")
+    anchors = campaign.get("anchors") or []
+    if ([(anchor.get("id"), anchor.get("position")) for anchor in anchors]
+            != [("anchor-wavetable-default", 0), ("anchor-wavetable-default", 4)]):
+        raise ValueError("The musical readiness anchor schedule changed.")
+    if any(anchor.get("measured") is not True
+           or not musical_builtin_sine_assets(anchor)
+           for anchor in anchors):
+        raise ValueError("The musical campaign needs measured asset-free readiness anchors.")
+    for case in cases:
+        if (case.get("source") != "wavetable"
+                or not musical_builtin_sine_assets(case)
+                or case.get("listeningOnly") is not True
+                or case.get("status") == "blocked"):
+            raise ValueError(f"{case.get('id')} is not a complete asset-free listening row.")
+    validate_musical_runs(cases, "Musical row")
+    validate_musical_runs(anchors, "Readiness anchor")
+
+
 def validate_campaign(campaign, filtered=False):
     cases = campaign.get("cases")
     anchors = campaign.get("anchors")
@@ -787,6 +860,11 @@ def validate_campaign(campaign, filtered=False):
     if len(ids) != len(set(ids)) or not all(ids):
         raise ValueError("The campaign has a missing or duplicate case ID.")
     chorus = ids == list(EXPECTED_CHORUS_CASE_IDS)
+    musical = ids == list(MUSICAL_CASE_IDS)
+    if any(case_id in MUSICAL_CASE_IDS for case_id in ids) and not musical:
+        raise ValueError("The musical campaign needs the exact four frozen case IDs.")
+    if campaign.get("mode") == "musical" and not musical:
+        raise ValueError("The musical campaign mode needs the exact four frozen case IDs.")
     room_reverb = ids == list(EXPECTED_ROOM_REVERB_CASE_IDS)
     model_distortion = ids == list(EXPECTED_MODEL_DISTORTION_CASE_IDS)
     phaser = ids == list(EXPECTED_PHASER_CASE_IDS)
@@ -816,6 +894,12 @@ def validate_campaign(campaign, filtered=False):
                | set(EXPECTED_UTILITY_GAIN_CASE_IDS)
                | set(EXPECTED_FLANGER_CASE_IDS)
                | set(EXPECTED_PHASER_CASE_IDS))
+    if musical:
+        allowed.update(MUSICAL_CASE_IDS)
+        if campaign.get("mode") != "musical":
+            raise ValueError("The musical campaign mode is missing.")
+        if not filtered:
+            raise ValueError("The musical campaign needs the exact opt-in filter.")
     flanger = ids == list(EXPECTED_FLANGER_CASE_IDS)
     if any(case_id.startswith("source-matrix/") for case_id in ids):
         if not filtered:
@@ -894,6 +978,8 @@ def validate_campaign(campaign, filtered=False):
     if any(not anchor.get("measured") for anchor in anchors):
         raise ValueError("The campaign has an unmeasured anchor.")
     if filtered:
+        if musical:
+            validate_musical_campaign(campaign)
         if master_cases:
             validate_live_master_reads(master_cases[0])
         if chorus and campaign.get("caseCount") != len(EXPECTED_CHORUS_CASE_IDS):
@@ -939,9 +1025,12 @@ def validate_index(index, campaign, filtered=False):
     if not isinstance(entries, list):
         raise ValueError("The WAV index has no case array.")
     expected = [case["id"] for case in campaign["cases"]]
-    expected += [
-        f"anchor-wavetable-default-{number}" for number in range(1, len(campaign["anchors"]) + 1)
-    ]
+    musical = campaign.get("mode") == "musical"
+    if not musical:
+        expected += [
+            f"anchor-wavetable-default-{number}"
+            for number in range(1, len(campaign["anchors"]) + 1)
+        ]
     actual = [entry.get("caseId") for entry in entries]
     if actual != expected:
         raise ValueError("The WAV index rows do not match the campaign cases and anchors.")
@@ -998,11 +1087,23 @@ def validate_index(index, campaign, filtered=False):
         expected_pairs = sum(
             int(case.get("audio", {}).get("repeatsPerEngine") or 0)
             for case in campaign["cases"])
-        expected_pairs += sum(
-            len((anchor.get("runs") or {}).get("equator2") or [])
-            for anchor in campaign["anchors"])
+        if not musical:
+            expected_pairs += sum(
+                len((anchor.get("runs") or {}).get("equator2") or [])
+                for anchor in campaign["anchors"])
         index["expectedPairs"] = expected_pairs
         index["minimumPairs"] = expected_pairs
+        if musical:
+            if completed != 8 or expected_pairs != 8 or index["wavFileCount"] != 16:
+                raise ValueError(
+                    "The musical campaign needs four rows and 8 A/B WAV pairs.")
+            if any(
+                    entry.get("kind") != "case"
+                    or entry.get("pairCount") != 2
+                    or len(entry.get("runs") or []) != 2
+                    for entry in entries):
+                raise ValueError(
+                    "Each musical row needs exactly two aligned WAV pairs.")
         if routing_filter:
             label, _, anchors, _, pair_count = routing_filter
             if completed != pair_count or expected_pairs != pair_count:
@@ -2322,6 +2423,33 @@ def validate_room_reverb_index_files(run_dir, index):
         raise ValueError("The Room Reverb run does not contain 90 WAV files.")
 
 
+def validate_musical_index_files(run_dir, index):
+    files = set()
+    for entry in index.get("cases") or []:
+        for item in entry.get("runs") or []:
+            for engine, path_key, hash_key in (
+                ("equator2", "equator2A", "equator2TrimmedSha256"),
+                ("solstice", "solsticeB", "solsticeTrimmedSha256"),
+            ):
+                relative = Path(item.get(path_key, ""))
+                path = (Path(run_dir) / relative).resolve()
+                if path in files or Path(run_dir).resolve() not in path.parents:
+                    raise ValueError("The musical WAV paths are not unique and local.")
+                files.add(path)
+                rate, channels, samples = parity_report.read_float_wav(path)
+                if (rate != index.get("sampleRate")
+                        or channels != index.get("channels")
+                        or len(samples) != index.get("frames") * channels
+                        or item.get(hash_key) != parity_report.wav_payload_hash(path)
+                        or not samples
+                        or any(not math.isfinite(sample) for sample in samples)
+                        or max(abs(sample) for sample in samples) <= 0):
+                    raise ValueError(
+                        f"The musical {engine} WAV has invalid samples or hash.")
+    if len(files) != 16:
+        raise ValueError("The musical run does not contain 16 WAV files.")
+
+
 def bind_campaign(run_dir, executable, filtered=False):
     campaign_path = run_dir / "campaign.json"
     index_path = run_dir / "index.json"
@@ -2336,6 +2464,8 @@ def bind_campaign(run_dir, executable, filtered=False):
     if [case.get("id") for case in campaign["cases"]] == list(
             EXPECTED_ROOM_REVERB_CASE_IDS):
         validate_room_reverb_index_files(run_dir, index)
+    if campaign.get("mode") == "musical":
+        validate_musical_index_files(run_dir, index)
     campaign_path.write_text(json.dumps(campaign, separators=(",", ":")) + "\n",
                              encoding="utf-8")
     index_path.write_text(json.dumps(index, separators=(",", ":")) + "\n", encoding="utf-8")
@@ -2572,7 +2702,9 @@ def main(argv=None):
             parser.error(str(error))
         print(json.dumps(result, indent=2))
         return 0
-    encoder = parity_report.web_audio_encoder(arguments, parser)
+    musical = bool(
+        arguments.filter and arguments.filter.lower() == "musical")
+    encoder = None if musical else parity_report.web_audio_encoder(arguments, parser)
 
     root = arguments.root.resolve()
     identifier = run_id()
@@ -2681,7 +2813,8 @@ def main(argv=None):
     except (OSError, ValueError, json.JSONDecodeError) as error:
         print(f"The campaign proof is incomplete: {error}", file=sys.stderr)
         proof_error = error
-    report_encoder = encoder if code == 0 and proof_error is None else None
+    report_encoder = (
+        encoder if not musical and code == 0 and proof_error is None else None)
     parity_report.print_outputs(*parity_report.write_report(
         run_dir, arguments.workers, report_encoder))
     return code or (1 if proof_error else 0)

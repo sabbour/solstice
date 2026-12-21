@@ -56,7 +56,11 @@ enum class MidiFixture
     SourceSweep,
     Slide,
     Press,
-    PressSoft
+    PressSoft,
+    MusicalPluck,
+    MusicalBass,
+    MusicalChord,
+    MusicalPad
 };
 
 struct ParameterEdit
@@ -190,6 +194,8 @@ static_assert (preRollFrames >= 2048 && preRollFrames % solstice::host::HostSess
 // failed, incomplete, or bit-different renders.
 [[nodiscard]] bool exactRepeats (const std::vector<solstice::host::RenderResult>& renders);
 [[nodiscard]] const std::vector<DifferentialCase>& differentialManifest();
+// Offline only. Returns the four asset-free listening recipes in report order.
+[[nodiscard]] const std::vector<DifferentialCase>& musicalManifest();
 // The fixed load-history anchor: the default Wavetable patch.
 [[nodiscard]] const DifferentialCase& anchorCase();
 [[nodiscard]] bool stochasticSource (CaseSource source) noexcept;

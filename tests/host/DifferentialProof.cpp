@@ -1445,7 +1445,10 @@ juce::var listeningIndex (const juce::var& campaign, const ExportedCases& export
             entry->setProperty ("runs", runs);
             entries.add (juce::var (entry.release()));
         }
-    if (const auto* anchors = campaign["anchors"].getArray())
+    if (campaign["mode"].toString() != "musical"
+        && campaign["anchors"].getArray() != nullptr)
+    {
+        const auto* anchors = campaign["anchors"].getArray();
         for (int number = 0; number < anchors->size(); ++number)
         {
             const auto& anchor = anchors->getReference (number);
@@ -1472,6 +1475,7 @@ juce::var listeningIndex (const juce::var& campaign, const ExportedCases& export
             entry->setProperty ("runs", runs);
             entries.add (juce::var (entry.release()));
         }
+    }
     index->setProperty ("cases", entries);
     return juce::var (index.release());
 }
@@ -2985,6 +2989,8 @@ std::vector<differential::DifferentialCase> selectedManifest (
     }
     if (filter.equalsIgnoreCase ("chorus"))
         return selectedChorusManifest();
+    if (filter.equalsIgnoreCase ("musical"))
+        return differential::musicalManifest();
     if (filter.equalsIgnoreCase ("room reverb"))
         return selectedRoomReverbManifest();
     if (filter.equalsIgnoreCase ("model dist"))
@@ -3339,6 +3345,29 @@ ValueResult<BuiltPreset> buildCampaignPreset (
     if (definition.effect == differential::CaseEffect::Phaser)
         return buildPhaserPreset (definition);
     return buildPreset (definition);
+}
+
+ValueResult<BuiltPreset> buildMusicalPreset (
+    const differential::DifferentialCase& definition)
+{
+    auto built = buildPreset (definition);
+    if (! built.ok())
+        return built;
+    std::string error;
+    auto document = applyPlan (
+        *built.value->document,
+        preset::planWavetableChoice (
+            *built.value->document, 1, "sine", ""),
+        error);
+    if (! document)
+        return {{}, error};
+    if (document->wavetableSlots().empty()
+        || document->wavetableSlots().front().id.value != "sine")
+        return {{}, "The musical preset did not select the built-in sine wavetable."};
+    const auto hash = solstice::win::sha256Bytes (*document->bytes());
+    if (! hash.status.ok)
+        return {{}, hash.status.message};
+    return {BuiltPreset {document, hash.sha256}, {}};
 }
 
 bool delayEffect (const differential::EffectCase& item)
@@ -6697,6 +6726,7 @@ TEST_CASE("run the cross-family differential campaign")
             *runDirectory, runId, manifest, reference, runnerSha256, manifestHash);
     ExportedCases exported = recovered ? recovered->exported : ExportedCases {};
     std::size_t anchorRuns = recovered ? recovered->anchors : 0;
+    const bool musicalCampaign = filter.equalsIgnoreCase ("musical");
     const bool chorusCampaign =
         manifest.front().family == CaseFamily::Effects
         && manifest.front().effect == differential::CaseEffect::Chorus;
@@ -6733,8 +6763,10 @@ TEST_CASE("run the cross-family differential campaign")
     const auto executeCase = [&] (const DifferentialCase& definition)
     {
         std::cerr << "Rendering " << definition.id << '\n';
+        const bool musical = musicalCampaign;
         const bool roomCase =
-            definition.effect == differential::CaseEffect::RoomReverb;
+            definition.effect == differential::CaseEffect::RoomReverb
+            && ! musical;
         const bool utilityCase = utilityCampaign && definition.effect == differential::CaseEffect::UtilityGain;
         const auto exportId = definition.id == anchorCase().id
             ? definition.id + "-" + std::to_string (++anchorRuns) : definition.id;
@@ -6752,7 +6784,10 @@ TEST_CASE("run the cross-family differential campaign")
             ? flangerRepeats
             : stochastic ? stochasticRepeats : deterministicRepeats;
         evidence.getDynamicObject()->setProperty ("audio", protocolEvidence (repeats));
-        const auto built = utilityCase ? buildUtilityGainPreset (definition) : buildCampaignPreset (definition);
+        const auto built = musical
+            ? buildMusicalPreset (definition)
+            : utilityCase ? buildUtilityGainPreset (definition)
+                          : buildCampaignPreset (definition);
         if (! built.ok())
         {
             return CaseResult {
@@ -6762,6 +6797,10 @@ TEST_CASE("run the cross-family differential campaign")
         presetEvidence->setProperty (
             "uuid", juce::String (built.value->document->uuid().value));
         presetEvidence->setProperty ("sha256", juce::String (built.value->hash));
+        if (musical)
+            presetEvidence->setProperty (
+                "wavetableId",
+                juce::String (built.value->document->wavetableSlots().front().id.value));
         auto resolved = assetEvidence (*built.value->document, definition.source,
             definition.sourceFixture ? definition.sourceFixture->slot - 1 : 0);
         if (((definition.sourceFixture && definition.sourceFixture->slot == 1)
@@ -6947,7 +6986,8 @@ TEST_CASE("run the cross-family differential campaign")
         }
         runs->setProperty ("equator2", runEvidence (host));
         runs->setProperty ("solstice", runEvidence (native));
-        if (alignedRenders (host) && alignedRenders (native))
+        if (alignedRenders (host) && alignedRenders (native)
+            && (! musical || definition.id != anchorCase().id))
             exported[exportId] = exportPairs (*runDirectory, exportId, host, native);
 
         evidence["readback"].getDynamicObject()->setProperty (
@@ -7066,6 +7106,20 @@ TEST_CASE("run the cross-family differential campaign")
         else
         {
             runs->setProperty ("statisticalBasis", "deterministic-render-repeats");
+        }
+        if (musical
+            && (std::any_of (
+                    measurement.equator2.begin(), measurement.equator2.end(),
+                    [] (const Features& render) { return render.silent; })
+                || std::any_of (
+                    measurement.solstice.begin(), measurement.solstice.end(),
+                    [] (const Features& render) { return render.silent; })
+                || ! measurement.exactSolsticeRepeats))
+        {
+            return CaseResult {
+                CaseStatus::Blocked, "musical-readiness",
+                "Both engines need finite audible output and exact native repeats.",
+                evidence};
         }
         if (utilityCase)
         {
@@ -7427,6 +7481,15 @@ TEST_CASE("run the cross-family differential campaign")
     }
 
     auto evidence = campaignEvidence (batch);
+    if (musicalCampaign)
+    {
+        evidence.getDynamicObject()->setProperty ("mode", "musical");
+        const auto* cases = evidence["cases"].getArray();
+        for (const auto& item : *cases)
+            item.getDynamicObject()->setProperty ("listeningOnly", true);
+        for (const auto& anchor : batch.anchors)
+            CHECK(anchor.result.measurement.has_value());
+    }
     if (roomCampaign)
     {
         auto proof = std::make_unique<juce::DynamicObject>();
@@ -7518,7 +7581,7 @@ TEST_CASE("run the cross-family differential campaign")
                   << completed.result.firstFailure << '\n';
     for (const auto* name : {"silence-pass", "metric-pass", "audible-pass", "mismatch", "blocked"})
         std::cout << name << ": " << static_cast<int> (totals->getProperty (name)) << '\n';
-    if (! chorusCampaign && ! modulation274Campaign)
+    if (! musicalCampaign && ! chorusCampaign && ! modulation274Campaign)
         CHECK(static_cast<int> (totals->getProperty ("mismatch")) == 0);
     CHECK(static_cast<int> (totals->getProperty ("blocked")) == 0);
     if (roomCampaign)
