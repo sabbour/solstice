@@ -4,7 +4,7 @@ Read the [CHANGELOG](https://github.com/sabbour/solstice/blob/main/CHANGELOG.md)
 
 ## Public Dev build
 
-The [signed Windows x64 installer](https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-windows-x64-setup.exe) contains the 0.1.0 development preview from `c4d06a8b`. The [Dev release](https://github.com/sabbour/solstice/releases/tag/dev) also has a portable ZIP, checksums, and source.
+The [signed Windows x64 installer](https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-windows-x64-setup.exe) contains the 0.1.0 development preview from `fa17fc37`. The [Dev release](https://github.com/sabbour/solstice/releases/tag/dev) also has a portable ZIP, checksums, and source.
 
 PRISM imports a WAV file or a permitted YouTube recording. Mark up to two clips in the same source. PRISM separates the stems, selects a stem, and finds its notes. Each clip keeps its own match. **Save As** writes the improved sound as a new preset.
 
@@ -18,7 +18,7 @@ The preview also includes Rast and Bayati tuning, five additional Smart Chord sh
 - **Edit a PRISM candidate:** **Open Candidate** opens the match as a draft. Save the draft as a new file or discard it to return to the previous preset and its edits.
 - **Arp start:** Start on the key press, or wait for the next step on the DAW grid in the VST3 when Sync is on and transport is running.
 - **LFO rate:** Edit the rate in beat divisions with **SYNC** on or in Hz with **SYNC** off.
-- **Sound:** Noise with an Amp Envelope output route no longer gets a second gain change from note velocity. Samplers keep their envelope tail after a fast key release.
+- **Sound:** Wavetable and Sampler sources keep their envelope tails after a fast key release. Noise with an Amp Envelope output route no longer gets a second gain change from note velocity.
 - **Equator 1:** The native engine accepts more legacy Keytracking values and expression curves stored in scientific notation. The expression fix recovered 19 of 24 affected files in the local audit. The audit left the original files unchanged.
 
 ## Core features
