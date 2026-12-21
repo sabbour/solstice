@@ -69,6 +69,11 @@ PrismJobTray::PrismJobTray() : title_(tokens::type::sectionTitle), count_(tokens
         if (model_.interrupted)
             send({ PrismActionKind::CloseInterrupted, model_.interrupted->id });
     });
+    retry_.setCompact(true);
+    retry_.onClick = [this] {
+        if (model_.interrupted && model_.interruptedRetry)
+            send({ PrismActionKind::RetryInterrupted, model_.interrupted->id });
+    };
 
     addAndMakeVisible(title_);
     addAndMakeVisible(count_);
@@ -78,6 +83,7 @@ PrismJobTray::PrismJobTray() : title_(tokens::type::sectionTitle), count_(tokens
     addChildComponent(last_);
     addChildComponent(interrupted_);
     addChildComponent(closeInterrupted_);
+    addChildComponent(retry_);
     setModel({});
 }
 
@@ -125,14 +131,19 @@ void PrismJobTray::setModel(PrismJobTrayModel model)
     last_.setVisible(model_.last.has_value());
 
     const auto interrupted = model_.interrupted.has_value();
+    const auto retry = interrupted && model_.interruptedRetry;
     if (interrupted)
     {
-        interrupted_.setModel(rowModel("prism.jobs.interrupted", *model_.interrupted, false,
-                                       closeInterrupted_.preferredSize() + tokens::space::md));
+        auto trailing = closeInterrupted_.preferredSize() + tokens::space::md;
+        if (retry)
+            trailing += retry_.preferredWidth(tokens::space::md) + tokens::space::sm;
+        interrupted_.setModel(rowModel("prism.jobs.interrupted", *model_.interrupted, false, trailing));
         interrupted_.setTooltip(model_.interrupted->detail);
     }
     interrupted_.setVisible(interrupted);
     closeInterrupted_.setVisible(interrupted);
+    retry_.setVisible(retry);
+    retry_.setEnabled(retry && !current);
     // The interrupted row has its own close button, so the tray close shows only for the jobs of this session.
     close_.setVisible(current || model_.last.has_value());
 
@@ -200,9 +211,14 @@ void PrismJobTray::resized()
         const auto row = area.removeFromTop(interrupted_.preferredHeight());
         interrupted_.setBounds(row);
         const auto size = closeInterrupted_.preferredSize();
-        closeInterrupted_.setBounds(row.withTrimmedRight(tokens::space::md)
-                                        .removeFromRight(size)
-                                        .withSizeKeepingCentre(size, size));
+        auto trailing = row.withTrimmedRight(tokens::space::md);
+        closeInterrupted_.setBounds(trailing.removeFromRight(size).withSizeKeepingCentre(size, size));
+        if (retry_.isVisible())
+        {
+            trailing.removeFromRight(tokens::space::sm);
+            const auto retryWidth = retry_.preferredWidth(tokens::space::md);
+            retry_.setBounds(trailing.removeFromRight(retryWidth).withSizeKeepingCentre(retryWidth, retry_.preferredHeight()));
+        }
     }
     if (last_.isVisible())
     {

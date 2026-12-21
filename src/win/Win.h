@@ -59,6 +59,29 @@ PathResult knownFolder(KnownFolder folder);
 // thread can call. Failure returns a Windows error and an empty hash.
 // The input file stays unchanged.
 HashResult sha256File(const std::filesystem::path& path);
+
+// Holds one existing file open for reading. While the object lives, other
+// handles can read the file, but Windows refuses to write, rename, or delete
+// it. The caller owns the object and must not share it between threads at the
+// same time. Any thread can create and destroy it. If the open fails, status
+// gives the Windows error and sha256 returns that error. The file stays
+// unchanged.
+class HeldReadFile final {
+public:
+    explicit HeldReadFile(const std::filesystem::path& path);
+    ~HeldReadFile();
+
+    HeldReadFile(const HeldReadFile&) = delete;
+    HeldReadFile& operator=(const HeldReadFile&) = delete;
+
+    [[nodiscard]] const WinResult& status() const noexcept { return status_; }
+    // Hashes the full file from its start with BCrypt SHA-256 as uppercase hex.
+    [[nodiscard]] HashResult sha256() const;
+
+private:
+    void* handle_ = nullptr;
+    WinResult status_;
+};
 // Hashes bytes in memory with BCrypt SHA-256 as uppercase hex. The caller owns
 // the hash. Code on any thread can call. Failure returns an empty hash.
 HashResult sha256Bytes(std::string_view bytes);

@@ -42,7 +42,8 @@ struct PrismJobRow
  * The view model of the PRISM job tray. current is the job that runs now, and
  * last is the result of the last job that ended. interrupted is a job that
  * stopped when Solstice closed. Its id names the record that its close button
- * removes. A value type. Any thread can copy it. Copy can throw an allocation
+ * removes and that Retry runs again. interruptedRetry shows Retry on that row.
+ * A value type. Any thread can copy it. Copy can throw an allocation
  * exception.
  */
 struct PrismJobTrayModel
@@ -50,6 +51,7 @@ struct PrismJobTrayModel
     std::optional<PrismJobRow> current;
     std::optional<PrismJobRow> last;
     std::optional<PrismJobRow> interrupted;
+    bool interruptedRetry = false;
 };
 
 /**
@@ -63,7 +65,10 @@ struct PrismJobTrayModel
  * accessibility press sends the ID of the job that shows now. The close button sends
  * PrismActionKind::CloseJobs. It shows only with a current job or a last
  * result. The interrupted row has no Cancel. Its own close button sends
- * PrismActionKind::CloseInterrupted with the row ID. The tray sets its own
+ * PrismActionKind::CloseInterrupted with the row ID. With interruptedRetry,
+ * the row also shows Retry, which sends PrismActionKind::RetryInterrupted
+ * with the row ID. Retry is disabled while a current job shows, because PRISM
+ * runs one job at a time. The tray sets its own
  * height to fit the rows and keeps its position and width.
  *
  * The tray shows the model that the app sends and does not change it. It
@@ -104,6 +109,8 @@ public:
     ListRow& interruptedRow() noexcept { return interrupted_; }
     /** Returns the close button of the interrupted row. It shows with that row. The tray owns it. */
     IconButton& closeInterruptedButton() noexcept { return closeInterrupted_; }
+    /** Returns Retry of the interrupted row. It shows with interruptedRetry. The tray owns it. */
+    ActionButton& retryButton() noexcept { return retry_; }
 
     /** JUCE calls these methods on the message thread. */
     void paint(juce::Graphics&) override;
@@ -133,6 +140,7 @@ private:
     ListRow last_;
     ListRow interrupted_;
     IconButton closeInterrupted_;
+    ActionButton retry_ { "Retry", ActionButton::Variant::Secondary };
     CancelPress press_ { *this };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PrismJobTray)

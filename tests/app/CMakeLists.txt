@@ -5,6 +5,11 @@ target_compile_definitions(solstice_tests_app PRIVATE
     SOLSTICE_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
     SOLSTICE_JUCE_EXCEPTION_PROBE=L"$<TARGET_FILE:solstice_app_exception_probe>"
 )
+# The PRISM retry test calls separatePrismClip, so the test loads the pinned runtime and never the system copy.
+add_custom_command(TARGET solstice_tests_app POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_FILE:solstice_onnxruntime>
+        $<TARGET_FILE_DIR:solstice_tests_app>/onnxruntime.dll)
 
 solstice_add_test(
     app

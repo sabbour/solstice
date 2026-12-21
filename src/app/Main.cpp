@@ -993,7 +993,10 @@ private:
             { return editorController_.openCandidate(std::move(document)); },
             [this](std::uint64_t attachment) { return editorController_.candidateOpen(attachment); },
             [this](std::uint64_t attachment) { editorController_.discardCandidate(attachment); }
-        }
+        },
+        {},
+        [manifest = prismToolManifest().parent_path() / "separation-model.json"]
+        { return app::prismSeparationModelId(manifest); }
     };
     std::unique_ptr<juce::FileChooser> soundpackChooser_;
     bool updateCheckScheduled_ { false };

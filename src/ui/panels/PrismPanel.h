@@ -308,7 +308,8 @@ enum class PrismActionKind
     SetLoop,          // the Loop switch in MATCH. value is "1" or "0".
     PlayNote,         // Root, +3rd, +5th, or +Oct in MATCH. value has the semitones, for example "7".
     CloseJobs,        // the close button of the job tray
-    CloseInterrupted  // the close button of the interrupted row in the job tray. value has the row ID.
+    CloseInterrupted, // the close button of the interrupted row in the job tray. value has the row ID.
+    RetryInterrupted  // Retry on the interrupted row in the job tray. value has the row ID.
 };
 
 /** One action and its value. A value type. Copy can throw an allocation exception. */

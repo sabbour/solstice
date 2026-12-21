@@ -50,10 +50,33 @@ enum class PrismJobOwnerState
  */
 [[nodiscard]] PrismJobOwnerState prismJobOwnerState(const PrismJobOwner& owner);
 
+/**
+ * The inputs of one clip separation that a retry needs. sourceId is the
+ * cached source ID, 64 uppercase hex characters. start and end are the clip
+ * range in source frames, with start less than end. model is the SHA-256 of
+ * the pinned model, 64 lowercase hex characters. recipe is
+ * prismSeparationRecipe, 1 to 16 lowercase letters and digits. The record
+ * holds no path, file name, audio, or preset. A value type. Any thread can
+ * copy it.
+ */
+struct PrismSeparationRetry
+{
+    std::string sourceId;
+    std::uint64_t start = 0;
+    std::uint64_t end = 0;
+    std::string model;
+    std::string recipe;
+
+    /** Returns true when each field has the form above. It does no I/O. */
+    [[nodiscard]] bool valid() const;
+};
+
 /** One separation that stopped when its owner process exited. name is the record file name. */
 struct PrismInterruptedJob
 {
     std::string name;
+    // The inputs of a version 2 record. A version 1 record has none, so its row shows without Retry.
+    std::optional<PrismSeparationRetry> retry;
 };
 
 /**
@@ -62,18 +85,20 @@ struct PrismInterruptedJob
  *
  * More than one Solstice process can use the same root. Each record file name
  * holds its owner identity and a process-wide number, so a process never
- * writes or removes a record of another live process. A record holds a fixed
- * job label and the owner identity. It holds no audio, preset, source name,
- * or search text.
+ * writes or removes a record of another live process. A version 1 record
+ * holds a fixed job label and the owner identity. A version 2 record holds
+ * the fixed label and a PrismSeparationRetry, and its owner is the identity
+ * in its file name, so a rename gives the record to a new owner. No record
+ * holds audio, a preset, a path, a source name, or search text.
  *
  * The PRISM controller owns the object and must destroy it after the job
  * runner. Construction starts one record thread when root is not empty.
  * reserveSeparation, clear, scan, and takeScan run on the message thread.
- * write runs on the separation worker. The record thread removes records and
- * reads the folder in the order of the calls. Destruction finishes each
- * queued removal and scan, then joins the thread. Failures leave the files as
- * they are and are not reported, because a missing record only hides an
- * Interrupted row.
+ * write and claim run on the separation worker. The record thread removes
+ * records and reads the folder in the order of the calls. Destruction
+ * finishes each queued removal and scan, then joins the thread. Failures
+ * leave the files as they are and are not reported, because a missing record
+ * only hides an Interrupted row.
  */
 class PrismJobRecords final
 {
@@ -92,18 +117,30 @@ public:
     [[nodiscard]] std::string reserveSeparation();
     /**
      * Publishes the record with that name. A worker calls it before the
-     * separation starts. It never replaces a file. It returns false when the
-     * name is empty or the write fails.
+     * separation starts. With a valid retry, it writes a version 2 record.
+     * Otherwise it writes a version 1 record. It never replaces a file. It
+     * returns false when the name is empty or the write fails.
      */
-    bool write(const std::string& name);
+    bool write(const std::string& name, const std::optional<PrismSeparationRetry>& retry = std::nullopt);
+    /**
+     * Renames the record from to the record name to in the same folder. It
+     * opens the record without sharing and renames it through that handle.
+     * The rename is atomic and never replaces a file, so when two processes
+     * claim one record, only one call returns true. A worker calls it before a
+     * retry starts. It returns false when a name is not a record name or
+     * Windows refuses the open or the rename, for example because another
+     * process claimed the record first.
+     */
+    [[nodiscard]] bool claim(const std::string& from, const std::string& to) const;
     /** Queues the removal of one record file. An empty name or a missing file does nothing. */
     void clear(std::string name);
     /**
      * Queues one read of the folder. The read finds the newest separation
      * record whose owner has exited. It reads only files with the exact
-     * ASCII record name and at most 128 bytes of the exact record text. It
-     * leaves each other file, each record of a running owner, and each record
-     * of an owner that Windows cannot check, and it changes no file.
+     * ASCII record name and at most 320 bytes of the exact text of record
+     * version 1 or 2. It leaves each other file, each record of a running
+     * owner, and each record of an owner that Windows cannot check, and it
+     * changes no file.
      */
     void scan();
     /** Returns the result of the last scan once, or nothing while the scan runs. */

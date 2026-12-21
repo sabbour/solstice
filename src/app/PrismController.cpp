@@ -1,6 +1,7 @@
 #include "PrismController.h"
 
 #include "PrismYouTubeImport.h"
+#include "Win.h"
 #include "schema/ControlCatalog.h"
 #include "schema/ControlValue.h"
 
@@ -31,6 +32,13 @@ constexpr std::size_t kUpdateDrainLimit = 64;
 constexpr std::uint64_t kRefusedJob = std::numeric_limits<std::uint64_t>::max();
 const juce::String kJobStopped { "The PRISM job stopped because of an error. Try again." };
 const juce::String kJobInterrupted { "Solstice closed before this job ended." };
+const juce::String kRetryDone { "The stems are saved. Mark the clip again to use them." };
+const juce::String kRetryNoSource { "The source of this clip is not in the Solstice data folder." };
+const juce::String kRetryRange { "The clip does not fit in its source." };
+const juce::String kRetryModel { "The separation model changed. Open the source and mark the clip again." };
+const juce::String kRetryAudio { "The audio of this source changed. Open the source and mark the clip again." };
+const juce::String kRetryTaken { "Another Solstice process took this job." };
+const juce::String kRetryRecord { "Solstice cannot take the record of this job." };
 
 juce::String fromUtf8(const std::string& text)
 {
@@ -141,6 +149,9 @@ struct PrismController::Outcome
     bool ready = false;
     bool cancelled = false;
     bool toolsMissing = false;
+    // A retry that renamed its record to this process, or that lost the record to another process.
+    bool claimed = false;
+    bool claimLost = false;
     juce::String error;
     std::vector<ui::PrismToolFileRow> toolFiles;
     std::vector<PrismYouTubeSearchItem> items;
@@ -170,7 +181,8 @@ PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cach
                                  PrismSeparator separator, PrismNoteAnalyzer analyzer,
                                  PrismPresetSource presetSource, PrismCandidateRenderer renderer,
                                  PrismCandidateSaver saver, PrismAuditionOutput audition,
-                                 PrismStemChooser chooser, PrismCandidateEditor editor, PrismJobOwner owner)
+                                 PrismStemChooser chooser, PrismCandidateEditor editor, PrismJobOwner owner,
+                                 PrismSeparationModelId separationModel)
     : shell_(shell),
       cache_(std::move(cacheRoot)),
       records_(cache_.root(), owner.known() ? owner : currentPrismJobOwner()),
@@ -186,6 +198,7 @@ PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cach
       audition_(std::move(audition)),
       stemChooser_(std::move(chooser)),
       editor_(std::move(editor)),
+      separationModel_(std::move(separationModel)),
       inbox_(std::make_shared<Inbox>())
 {
     panel_.setActionCallback([this](const ui::PrismAction& action) { act(action); });
@@ -268,8 +281,12 @@ void PrismController::act(const ui::PrismAction& action)
         if (interrupted_ && action.value == interrupted_->id) {
             records_.clear(interrupted_->id.toStdString());
             interrupted_.reset();
+            interruptedRetry_.reset();
             updateTray();
         }
+        return;
+    case ui::PrismActionKind::RetryInterrupted:
+        startRetry(action.value);
         return;
     case ui::PrismActionKind::SelectSource: {
         const auto found = std::find_if(recent_.begin(), recent_.end(), [&action](const PrismLocalSource& source) {
@@ -602,9 +619,14 @@ void PrismController::startSeparation(const juce::String& range)
     separationRecord_ = records_.reserveSeparation();
     submit(
         JobKind::Separate,
-        [cache, records, record = separationRecord_, separator, sourceId, clip](const std::function<bool()>& cancelled) {
+        [cache, records, record = separationRecord_, separator, sourceId, clip,
+         modelId = separationModel_](const std::function<bool()>& cancelled) {
             // A missing record only hides the Interrupted row after a quit, so a failed write does not stop the job.
-            records->write(record);
+            std::optional<PrismSeparationRetry> retry;
+            if (modelId)
+                retry = PrismSeparationRetry { sourceId, clip.startFrame, clip.endFrame, modelId(),
+                                               std::string(prismSeparationRecipe) };
+            records->write(record, retry);
             Outcome outcome;
             auto result = separator(*cache, sourceId, clip, cancelled);
             outcome.cancelled = result.status == PrismSeparationStatus::Cancelled;
@@ -620,6 +642,80 @@ void PrismController::startSeparation(const juce::String& range)
           "Separating " + tenthsText(static_cast<double>(start) / model_.sampleRate) + " to "
               + tenthsText(static_cast<double>(end) / model_.sampleRate),
           "The first separation downloads a 136 MB model.");
+}
+
+// Retry runs the recorded clip of an interrupted separation. It checks the inputs, then claims the record, then
+// separates. It changes no panel selection, so the stems wait in the cache for the next mark of the clip.
+void PrismController::startRetry(const juce::String& name)
+{
+    if (busy() || !interrupted_ || name != interrupted_->id || !interruptedRetry_ || !separator_
+        || cache_.root().empty())
+        return;
+    auto to = records_.reserveSeparation();
+    if (to.empty())
+        return;
+    auto* cache = &cache_;
+    auto* records = &records_;
+    const auto separator = separator_;
+    const auto modelId = separationModel_;
+    const auto from = interrupted_->id.toStdString();
+    const auto retry = *interruptedRetry_;
+    const auto maximumSeconds = static_cast<double>(ui::PrismPanel::maximumClipSeconds);
+    retryingRow_ = std::exchange(interrupted_, std::nullopt);
+    interruptedRetry_.reset();
+    separationRecord_ = to;
+    submit(
+        JobKind::Retry,
+        [cache, records, separator, modelId, from, to, retry, maximumSeconds](const std::function<bool()>& cancelled) {
+            Outcome outcome;
+            const auto source = readPrismCachedSource(*cache, retry.sourceId, cancelled);
+            if (source.status == PrismLocalImportStatus::Cancelled) {
+                outcome.cancelled = true;
+                return outcome;
+            }
+            if (source.status != PrismLocalImportStatus::Ready || source.source == nullptr) {
+                outcome.error = kRetryNoSource;
+                return outcome;
+            }
+            const auto& metadata = *source.source;
+            const auto limit = static_cast<std::uint64_t>(metadata.sampleRate * maximumSeconds);
+            if (retry.end > metadata.frameCount || retry.end - retry.start > limit) {
+                outcome.error = kRetryRange;
+                return outcome;
+            }
+            if (!modelId || modelId() != retry.model || retry.recipe != prismSeparationRecipe) {
+                outcome.error = kRetryModel;
+                return outcome;
+            }
+            // The handle denies writes until the separator returns, so the separator reads the audio that the hash checked.
+            const win::HeldReadFile audio(metadata.audioPath);
+            const auto hash = audio.sha256();
+            if (!hash.status.ok || hash.sha256 != retry.sourceId) {
+                outcome.error = kRetryAudio;
+                return outcome;
+            }
+            if (cancelled()) {
+                outcome.cancelled = true;
+                return outcome;
+            }
+            if (!records->claim(from, to)) {
+                std::error_code error;
+                outcome.claimLost = !std::filesystem::exists(cache->root() / "jobs" / from, error) && !error;
+                outcome.error = outcome.claimLost ? kRetryTaken : kRetryRecord;
+                return outcome;
+            }
+            outcome.claimed = true;
+            auto result = separator(*cache, retry.sourceId, { retry.start, retry.end }, cancelled);
+            outcome.cancelled = result.status == PrismSeparationStatus::Cancelled;
+            outcome.ready = result.status == PrismSeparationStatus::Ready
+                && std::none_of(result.stems.begin(), result.stems.end(), [](const auto& path) { return path.empty(); });
+            if (!outcome.ready && !outcome.cancelled)
+                outcome.error = result.status == PrismSeparationStatus::Ready ? kJobStopped : separationError(result);
+            return outcome;
+        },
+        PrismJobClass::Heavy);
+    begin(JobKind::Retry, juce::String(std::string(PrismJobRecords::separationLabel)),
+          "Retrying the separation that stopped when Solstice closed.");
 }
 
 void PrismController::startStemChoice()
@@ -1443,6 +1539,7 @@ void PrismController::drain()
             if (*scan) {
                 interrupted_ = ui::PrismJobRow { juce::String((*scan)->name), juce::String(std::string(PrismJobRecords::separationLabel)),
                                                  kJobInterrupted, ui::PrismJobState::Interrupted };
+                interruptedRetry_ = separationModel_ ? (*scan)->retry : std::nullopt;
                 updateTray();
             }
         }
@@ -1546,8 +1643,15 @@ void PrismController::applyOutcome(Outcome outcome)
 
     const auto kind = activeKind_;
     // The controller accepted the end of this separation, so a restart must not show it as interrupted.
-    if (kind == JobKind::Separate)
+    if (kind == JobKind::Separate || (kind == JobKind::Retry && outcome.claimed))
         records_.clear(std::exchange(separationRecord_, {}));
+    if (kind == JobKind::Retry) {
+        separationRecord_.clear();
+        // A retry that did not claim its record leaves the record, so its row comes back without Retry.
+        if (!outcome.claimed && !outcome.claimLost)
+            interrupted_ = retryingRow_;
+        retryingRow_.reset();
+    }
     // The tray result uses the outcome after the stop rules below, so a dropped note shows as Stopped.
     juce::String failure;
     activeJob_ = 0;
@@ -1680,7 +1784,7 @@ void PrismController::applyOutcome(Outcome outcome)
     else if (outcome.cancelled || !outcome.ready)
         finishJob(ui::PrismJobState::Stopped, kJobCancelled);
     else
-        finishJob(ui::PrismJobState::Done, kJobDone);
+        finishJob(ui::PrismJobState::Done, kind == JobKind::Retry ? kRetryDone : kJobDone);
     publish();
     if (kind == JobKind::Separate && outcome.ready)
         startStemChoice();
@@ -1753,6 +1857,7 @@ void PrismController::updateTray()
     }
     tray.last = lastJob_;
     tray.interrupted = interrupted_;
+    tray.interruptedRetry = interrupted_.has_value() && interruptedRetry_.has_value();
     const auto shows = shell_.sidePanel() != &panel_ && !trayClosed_ && (tray.current || tray.last || tray.interrupted);
     tray_.setModel(std::move(tray));
     shell_.setJobTray(shows ? &tray_ : nullptr);

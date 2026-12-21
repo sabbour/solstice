@@ -42,6 +42,14 @@ using PrismSeparator = std::function<PrismSeparationResult(
     PrismCache&, std::string_view sourceId, PrismSeparationClip, const std::function<bool()>& cancelled)>;
 
 /**
+ * Returns the SHA-256 of the pinned separation model in lowercase hex, or an
+ * empty string. A job worker calls it before a separation writes its record
+ * and before a retry. It must not read the model file. The app gives
+ * prismSeparationModelId with the shipped model manifest.
+ */
+using PrismSeparationModelId = std::function<std::string()>;
+
+/**
  * Finds notes in one selected cached stem. A job worker calls it with the
  * controller cache and job cancellation. Tests can give a fake. The app gives
  * analyzePrismStem with the shipped model manifest.
@@ -207,9 +215,24 @@ struct PrismCandidateEditor
  * in the controller stays. Construction queues one read of the records. When
  * it finds a separation record of a process that exited, the tray shows the
  * newest one as Interrupted, also while the panel is closed. That row has no
- * Cancel and does not count as a running job. Nothing starts again. Its
- * close button removes only that record. The controller never removes the
- * record of another running process.
+ * Cancel and does not count as a running job. Nothing starts on its own.
+ * Its close button removes only that record. The controller never removes
+ * the record of another running process.
+ *
+ * With the model identity, the worker writes a version 2 record with the
+ * source ID, the clip range, the model, and the recipe, and the row shows
+ * Retry. Retry runs on a heavy worker with the activity row, Cancel, and a
+ * new job ID. The worker reads the source record, checks that the clip fits
+ * in the source and is at most four seconds long, and checks the model and
+ * the recipe. It holds the cached WAV against writes and compares its hash
+ * with the source ID. If a check fails, nothing starts, the record stays, and
+ * the row comes back without Retry. Then the worker claims the record with
+ * PrismJobRecords::claim under a new record name. If the claim fails because
+ * another process took the record, nothing starts and the row goes away.
+ * Otherwise the worker calls the separator with the recorded clip and keeps
+ * the WAV held until the separator returns. A retry changes no source, clip
+ * slot, stem, note result, match, or editor preset. The stems stay in the
+ * cache for the next mark of the clip.
  */
 class PrismController final : private juce::Timer
 {
@@ -230,7 +253,8 @@ public:
      * no stem after a separation. An empty candidate editor hides Open
      * Candidate. owner names the process that owns the job records of this
      * controller. An unknown owner uses the current process. Tests can give a
-     * process that exited.
+     * process that exited. An empty separation model writes version 1 records
+     * and shows no Retry.
      */
     PrismController(ui::AppShell& shell, std::filesystem::path cacheRoot,
                     std::filesystem::path toolManifest = {}, PrismProcessRunner processRunner = {},
@@ -238,7 +262,7 @@ public:
                     PrismPresetSource presetSource = {}, PrismCandidateRenderer renderer = {},
                     PrismCandidateSaver saver = {}, PrismAuditionOutput audition = {},
                     PrismStemChooser chooser = {}, PrismCandidateEditor editor = {},
-                    PrismJobOwner owner = {});
+                    PrismJobOwner owner = {}, PrismSeparationModelId separationModel = {});
     ~PrismController() override;
 
     PrismController(const PrismController&) = delete;
@@ -286,7 +310,8 @@ private:
         Analyze,
         Match,
         Pair,
-        Note
+        Note,
+        Retry
     };
     struct Inbox;
     struct Outcome;
@@ -338,6 +363,7 @@ private:
     void startSearch(const juce::String& query);
     void startYouTubeImport();
     void startSeparation(const juce::String& range);
+    void startRetry(const juce::String& name);
     void startStemChoice();
     void selectStem(const juce::String& id);
     void startNoteAnalysis();
@@ -398,6 +424,7 @@ private:
     PrismAuditionOutput audition_;
     PrismStemChooser stemChooser_;
     PrismCandidateEditor editor_;
+    PrismSeparationModelId separationModel_;
     // The editor attachment of the candidate that Open Candidate opened for the selected clip, or zero.
     std::uint64_t opened_ = 0;
     // The leveled 48 kHz audio of the shown Improved match. Both are null without a playable result.
@@ -459,6 +486,9 @@ private:
     std::string separationRecord_;
     // The interrupted separation that the tray shows until the user closes its row. Its ID is the record name.
     std::optional<ui::PrismJobRow> interrupted_;
+    // The inputs of the shown row when it can retry, and the row while its retry runs.
+    std::optional<PrismSeparationRetry> interruptedRetry_;
+    std::optional<ui::PrismJobRow> retryingRow_;
     bool scanning_ = false;
 };
 

@@ -1,13 +1,17 @@
 #include "PrismJobRecords.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <charconv>
+#include <cstddef>
+#include <cstring>
 #include <fstream>
 #include <sstream>
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 #include <windows.h>
 
@@ -15,6 +19,7 @@ namespace solstice::app {
 namespace {
 
 constexpr std::string_view kHeader { "solstice-prism-job 1" };
+constexpr std::string_view kHeader2 { "solstice-prism-job 2" };
 constexpr std::string_view kPrefix { "separation-" };
 constexpr std::string_view kExtension { ".job" };
 
@@ -65,14 +70,15 @@ std::string recordText(const PrismJobOwner& owner)
     return text.str();
 }
 
-// A record is at most this long. A longer file is not a record of this version, so the scan does not read it.
-constexpr std::uintmax_t kMaximumRecordBytes = 128;
+// A record is at most this long. A longer file is not a record of a known version, so the scan does not read it.
+constexpr std::uintmax_t kMaximumRecordBytes = 320;
 
-// Reads a digit run of at most the width of the value. A sign, a space, or a digit run that overflows fails.
+// Reads a digit run of at most the width of the value. A sign, a space, a leading zero, or a digit run that
+// overflows fails.
 template <typename Value>
 bool readNumber(std::string_view text, Value& value)
 {
-    if (text.empty() || text.size() > 20)
+    if (text.empty() || text.size() > 20 || (text.size() > 1 && text.front() == '0'))
         return false;
     const auto end = text.data() + text.size();
     const auto parsed = std::from_chars(text.data(), end, value);
@@ -96,8 +102,95 @@ std::optional<PrismJobOwner> parseOwner(std::string_view text)
     return owner;
 }
 
-// Reads one record without exceptions. A file that is too large, that changes size, or that cannot open gives no owner.
-std::optional<PrismJobOwner> readOwner(const std::filesystem::path& path)
+bool hexText(std::string_view text, char lowestLetter, char highestLetter)
+{
+    return text.size() == 64 && std::all_of(text.begin(), text.end(), [&](const char value) {
+        return (value >= '0' && value <= '9') || (value >= lowestLetter && value <= highestLetter);
+    });
+}
+
+bool recipeText(std::string_view text)
+{
+    return !text.empty() && text.size() <= 16 && std::all_of(text.begin(), text.end(), [](const char value) {
+        return (value >= '0' && value <= '9') || (value >= 'a' && value <= 'z');
+    });
+}
+
+std::string recordText(const PrismSeparationRetry& retry)
+{
+    std::ostringstream text;
+    text << kHeader2 << "\njob " << PrismJobRecords::separationLabel << "\nsource " << retry.sourceId << "\nclip "
+         << retry.start << ' ' << retry.end << "\nmodel " << retry.model << "\nrecipe " << retry.recipe << '\n';
+    return text.str();
+}
+
+// The owner in a record name. Each number must be a strict digit run, so a name has one owner only.
+std::optional<PrismJobOwner> nameOwner(std::string_view name)
+{
+    if (!recordName(name))
+        return std::nullopt;
+    const auto fields = name.substr(kPrefix.size(), name.size() - kPrefix.size() - kExtension.size());
+    const auto first = fields.find('-');
+    const auto second = fields.find('-', first + 1);
+    PrismJobOwner owner;
+    std::uint64_t number = 0;
+    if (!readNumber(fields.substr(0, first), owner.processId)
+        || !readNumber(fields.substr(first + 1, second - first - 1), owner.started)
+        || !readNumber(fields.substr(second + 1), number) || !owner.known())
+        return std::nullopt;
+    return owner;
+}
+
+// A version 2 record must be the exact six lines that recordText writes. Any other text gives no retry.
+std::optional<PrismSeparationRetry> parseRetry(std::string_view text)
+{
+    const auto prefix = std::string(kHeader2) + "\njob " + std::string(PrismJobRecords::separationLabel) + "\n";
+    if (text.size() <= prefix.size() || text.compare(0, prefix.size(), prefix) != 0 || text.back() != '\n')
+        return std::nullopt;
+    std::array<std::string_view, 4> lines;
+    auto rest = text.substr(prefix.size());
+    for (auto& line : lines) {
+        const auto end = rest.find('\n');
+        if (end == std::string_view::npos)
+            return std::nullopt;
+        line = rest.substr(0, end);
+        rest.remove_prefix(end + 1);
+    }
+    if (!rest.empty())
+        return std::nullopt;
+    const auto field = [](std::string_view line, std::string_view key) -> std::optional<std::string_view> {
+        if (line.size() <= key.size() || line.compare(0, key.size(), key) != 0)
+            return std::nullopt;
+        return line.substr(key.size());
+    };
+    const auto source = field(lines[0], "source ");
+    const auto clip = field(lines[1], "clip ");
+    const auto model = field(lines[2], "model ");
+    const auto recipe = field(lines[3], "recipe ");
+    if (!source || !clip || !model || !recipe)
+        return std::nullopt;
+    const auto space = clip->find(' ');
+    PrismSeparationRetry retry;
+    if (space == std::string_view::npos || !readNumber(clip->substr(0, space), retry.start)
+        || !readNumber(clip->substr(space + 1), retry.end))
+        return std::nullopt;
+    retry.sourceId = std::string(*source);
+    retry.model = std::string(*model);
+    retry.recipe = std::string(*recipe);
+    if (!retry.valid())
+        return std::nullopt;
+    return retry;
+}
+
+struct Record
+{
+    PrismJobOwner owner;
+    std::optional<PrismSeparationRetry> retry;
+};
+
+// Reads one record without exceptions. A file that is too large, that changes size, or that cannot open gives no
+// record. A version 1 record names its owner in its text. A version 2 record takes its owner from its name.
+std::optional<Record> readRecord(const std::filesystem::path& path, std::string_view name)
 {
     std::error_code error;
     const auto size = std::filesystem::file_size(path, error);
@@ -111,10 +204,23 @@ std::optional<PrismJobOwner> readOwner(const std::filesystem::path& path)
     const auto count = static_cast<std::size_t>(stream.gcount());
     if (count != size || stream.bad())
         return std::nullopt;
-    return parseOwner(std::string_view(bytes, count));
+    const std::string_view text(bytes, count);
+    if (auto owner = parseOwner(text))
+        return Record { *owner, std::nullopt };
+    auto retry = parseRetry(text);
+    auto owner = nameOwner(name);
+    if (!retry || !owner)
+        return std::nullopt;
+    return Record { *owner, std::move(retry) };
 }
 
 } // namespace
+
+bool PrismSeparationRetry::valid() const
+{
+    return hexText(sourceId, 'A', 'F') && start < end && hexText(model, 'a', 'f') && recipeText(recipe);
+}
+
 
 PrismJobOwner currentPrismJobOwner()
 {
@@ -178,12 +284,37 @@ std::string PrismJobRecords::reserveSeparation()
         + std::to_string(++nextRecord) + std::string(kExtension);
 }
 
-bool PrismJobRecords::write(const std::string& name)
+bool PrismJobRecords::write(const std::string& name, const std::optional<PrismSeparationRetry>& retry)
 {
     if (name.empty())
         return false;
-    return cache_.publish(std::filesystem::path("jobs") / name, recordText(owner_)).state
-        == PrismCacheWrite::Published;
+    const auto text = retry && retry->valid() ? recordText(*retry) : recordText(owner_);
+    return cache_.publish(std::filesystem::path("jobs") / name, text).state == PrismCacheWrite::Published;
+}
+
+bool PrismJobRecords::claim(const std::string& from, const std::string& to) const
+{
+    if (cache_.root().empty() || !nameOwner(from) || !nameOwner(to) || from == to)
+        return false;
+    const auto folder = cache_.root() / "jobs";
+    // Two MoveFileExW calls on one name can both succeed, because each opens the file before the other renames it.
+    // A handle without sharing stops that: a second claim cannot open the file while the first holds it, and it
+    // finds no file after the rename. A rename in one folder is atomic, so a crash leaves the record under one name.
+    const auto file = CreateFileW((folder / from).c_str(), DELETE | SYNCHRONIZE, 0, nullptr, OPEN_EXISTING,
+                                  FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return false;
+    const auto target = (folder / to).wstring();
+    const auto nameBytes = target.size() * sizeof(wchar_t);
+    std::vector<std::byte> buffer(sizeof(FILE_RENAME_INFO) + nameBytes);
+    auto* info = reinterpret_cast<FILE_RENAME_INFO*>(buffer.data());
+    info->ReplaceIfExists = FALSE;
+    info->RootDirectory = nullptr;
+    info->FileNameLength = static_cast<DWORD>(nameBytes);
+    std::memcpy(info->FileName, target.data(), nameBytes);
+    const auto renamed = SetFileInformationByHandle(file, FileRenameInfo, info, static_cast<DWORD>(buffer.size()));
+    CloseHandle(file);
+    return renamed != FALSE;
 }
 
 void PrismJobRecords::clear(std::string name)
@@ -257,18 +388,18 @@ std::optional<PrismInterruptedJob> PrismJobRecords::findInterrupted() const
         std::error_code fileError;
         if (!recordName(name) || !entry->is_regular_file(fileError) || fileError)
             continue;
-        const auto owner = readOwner(path);
-        if (!owner || prismJobOwnerState(*owner) != PrismJobOwnerState::Exited)
+        // The name passed the ASCII check, so each character converts as it is.
+        std::string ascii;
+        for (const auto character : name)
+            ascii.push_back(static_cast<char>(character));
+        auto record = readRecord(path, ascii);
+        if (!record || prismJobOwnerState(record->owner) != PrismJobOwnerState::Exited)
             continue;
         const auto time = entry->last_write_time(fileError);
         if (fileError)
             continue;
         if (!newest || time > newestTime) {
-            // The name passed the ASCII check, so each character converts as it is.
-            std::string ascii;
-            for (const auto character : name)
-                ascii.push_back(static_cast<char>(character));
-            newest = PrismInterruptedJob { std::move(ascii) };
+            newest = PrismInterruptedJob { std::move(ascii), std::move(record->retry) };
             newestTime = time;
         }
     }

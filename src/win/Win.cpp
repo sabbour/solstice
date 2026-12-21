@@ -148,15 +148,11 @@ PathResult knownFolder(KnownFolder folder)
     return { { true, 0, {} }, std::move(path) };
 }
 
-HashResult sha256File(const std::filesystem::path& path)
-{
-    // Broad read sharing lets inspection coexist with normal readers and writers.
-    const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ,
-                                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                    nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE)
-        return { resultFromError(GetLastError()), {} };
+namespace {
 
+// Hashes an open file from its current position to its end.
+HashResult hashHandle(HANDLE file)
+{
     BCRYPT_ALG_HANDLE algorithm = nullptr;
     BCRYPT_HASH_HANDLE hash = nullptr;
     std::array<UCHAR, 32> digest {};
@@ -190,7 +186,6 @@ HashResult sha256File(const std::filesystem::path& path)
         BCryptDestroyHash(hash);
     if (algorithm != nullptr)
         BCryptCloseAlgorithmProvider(algorithm, 0);
-    CloseHandle(file);
 
     if (readError != 0)
         return { resultFromError(readError), {} };
@@ -205,6 +200,50 @@ HashResult sha256File(const std::filesystem::path& path)
         value.push_back(hex[digest[index] & 0x0f]);
     }
     return { { true, 0, {} }, std::move(value) };
+}
+
+} // namespace
+
+HashResult sha256File(const std::filesystem::path& path)
+{
+    // Broad read sharing lets inspection coexist with normal readers and writers.
+    const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ,
+                                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                    nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return { resultFromError(GetLastError()), {} };
+    auto result = hashHandle(file);
+    CloseHandle(file);
+    return result;
+}
+
+HeldReadFile::HeldReadFile(const std::filesystem::path& path)
+{
+    // Read sharing only: Windows refuses a write, rename, or delete handle while this handle is open.
+    const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                    FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        status_ = resultFromError(GetLastError());
+        return;
+    }
+    handle_ = file;
+    status_ = { true, 0, {} };
+}
+
+HeldReadFile::~HeldReadFile()
+{
+    if (handle_ != nullptr)
+        CloseHandle(static_cast<HANDLE>(handle_));
+}
+
+HashResult HeldReadFile::sha256() const
+{
+    if (handle_ == nullptr)
+        return { status_, {} };
+    LARGE_INTEGER start {};
+    if (!SetFilePointerEx(static_cast<HANDLE>(handle_), start, nullptr, FILE_BEGIN))
+        return { resultFromError(GetLastError()), {} };
+    return hashHandle(static_cast<HANDLE>(handle_));
 }
 
 HashResult sha256Bytes(std::string_view bytes)
