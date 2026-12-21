@@ -30,6 +30,7 @@ constexpr std::size_t kUpdateDrainLimit = 64;
 // The active job ID when the runner refuses a job. The runner never gives this ID.
 constexpr std::uint64_t kRefusedJob = std::numeric_limits<std::uint64_t>::max();
 const juce::String kJobStopped { "The PRISM job stopped because of an error. Try again." };
+const juce::String kJobInterrupted { "Solstice closed before this job ended." };
 
 juce::String fromUtf8(const std::string& text)
 {
@@ -169,9 +170,10 @@ PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cach
                                  PrismSeparator separator, PrismNoteAnalyzer analyzer,
                                  PrismPresetSource presetSource, PrismCandidateRenderer renderer,
                                  PrismCandidateSaver saver, PrismAuditionOutput audition,
-                                 PrismStemChooser chooser, PrismCandidateEditor editor)
+                                 PrismStemChooser chooser, PrismCandidateEditor editor, PrismJobOwner owner)
     : shell_(shell),
       cache_(std::move(cacheRoot)),
+      records_(cache_.root(), owner.known() ? owner : currentPrismJobOwner()),
       runner_(static_cast<std::uint32_t>(juce::SystemStats::getNumCpus())),
       importer_(cache_, runner_),
       manifest_(std::move(toolManifest)),
@@ -189,6 +191,12 @@ PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cach
     panel_.setActionCallback([this](const ui::PrismAction& action) { act(action); });
     tray_.setActionCallback([this](const ui::PrismAction& action) { act(action); });
     shell_.setPrismCallback([this] { toggle(); });
+    // The record thread reads the folder, so the tray can show an interrupted separation before PRISM opens.
+    if (!cache_.root().empty()) {
+        records_.scan();
+        scanning_ = true;
+        startTimer(kDrainIntervalMs);
+    }
 }
 
 PrismController::~PrismController()
@@ -255,6 +263,13 @@ void PrismController::act(const ui::PrismAction& action)
     case ui::PrismActionKind::CloseJobs:
         trayClosed_ = true;
         updateTray();
+        return;
+    case ui::PrismActionKind::CloseInterrupted:
+        if (interrupted_ && action.value == interrupted_->id) {
+            records_.clear(interrupted_->id.toStdString());
+            interrupted_.reset();
+            updateTray();
+        }
         return;
     case ui::PrismActionKind::SelectSource: {
         const auto found = std::find_if(recent_.begin(), recent_.end(), [&action](const PrismLocalSource& source) {
@@ -580,12 +595,16 @@ void PrismController::startSeparation(const juce::String& range)
     }
 
     auto* cache = &cache_;
+    auto* records = &records_;
     const auto separator = separator_;
     const auto sourceId = model_.sourceId.toStdString();
     const PrismSeparationClip clip { start, end };
+    separationRecord_ = records_.reserveSeparation();
     submit(
         JobKind::Separate,
-        [cache, separator, sourceId, clip](const std::function<bool()>& cancelled) {
+        [cache, records, record = separationRecord_, separator, sourceId, clip](const std::function<bool()>& cancelled) {
+            // A missing record only hides the Interrupted row after a quit, so a failed write does not stop the job.
+            records->write(record);
             Outcome outcome;
             auto result = separator(*cache, sourceId, clip, cancelled);
             outcome.cancelled = result.status == PrismSeparationStatus::Cancelled;
@@ -1418,6 +1437,16 @@ void PrismController::timerCallback()
 
 void PrismController::drain()
 {
+    if (scanning_) {
+        if (auto scan = records_.takeScan()) {
+            scanning_ = false;
+            if (*scan) {
+                interrupted_ = ui::PrismJobRow { juce::String((*scan)->name), juce::String(std::string(PrismJobRecords::separationLabel)),
+                                                 kJobInterrupted, ui::PrismJobState::Interrupted };
+                updateTray();
+            }
+        }
+    }
     // An edit of the editor preset makes the running match stale. The worker sees it at its next safe point.
     if (activeKind_ == JobKind::Match && presetSource_ && presetSource_().generation != matchStart_.generation)
         matchRevision_->fetch_add(1);
@@ -1489,7 +1518,7 @@ void PrismController::drain()
             terminal.error = kJobStopped;
         applyOutcome(std::move(terminal));
     }
-    if (activeJob_ == 0 && catalogJobs_.empty() && checkToken_ == 0 && jobTokens_.empty() && !showsMatchResult()
+    if (!scanning_ && activeJob_ == 0 && catalogJobs_.empty() && checkToken_ == 0 && jobTokens_.empty() && !showsMatchResult()
         && model_.match.state != ui::PrismMatchState::Opened)
         stopTimer();
 }
@@ -1516,6 +1545,9 @@ void PrismController::applyOutcome(Outcome outcome)
         return;
 
     const auto kind = activeKind_;
+    // The controller accepted the end of this separation, so a restart must not show it as interrupted.
+    if (kind == JobKind::Separate)
+        records_.clear(std::exchange(separationRecord_, {}));
     // The tray result uses the outcome after the stop rules below, so a dropped note shows as Stopped.
     juce::String failure;
     activeJob_ = 0;
@@ -1720,7 +1752,8 @@ void PrismController::updateTray()
         }
     }
     tray.last = lastJob_;
-    const auto shows = shell_.sidePanel() != &panel_ && !trayClosed_ && (tray.current || tray.last);
+    tray.interrupted = interrupted_;
+    const auto shows = shell_.sidePanel() != &panel_ && !trayClosed_ && (tray.current || tray.last || tray.interrupted);
     tray_.setModel(std::move(tray));
     shell_.setJobTray(shows ? &tray_ : nullptr);
     shell_.setPrismJobCount(activeJob_ != 0 ? 1 : 0);

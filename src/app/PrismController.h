@@ -2,6 +2,7 @@
 
 #include "PrismAudition.h"
 #include "PrismCache.h"
+#include "PrismJobRecords.h"
 #include "PrismJobRunner.h"
 #include "PrismLocalImport.h"
 #include "PrismMatch.h"
@@ -198,6 +199,17 @@ struct PrismCandidateEditor
  * click never cancels a newer job. Only the outcome of the current job sets
  * the last result. The tray close button hides the tray until the next job
  * starts or ends. The last result stays in memory and is lost at exit.
+ *
+ * Each clip separation keeps a record file below cacheRoot/jobs while it
+ * runs. The separation worker writes it before the separation starts. After
+ * the controller applies the end of that separation, the record thread
+ * removes it. On destruction, the record of a separation that has not ended
+ * in the controller stays. Construction queues one read of the records. When
+ * it finds a separation record of a process that exited, the tray shows the
+ * newest one as Interrupted, also while the panel is closed. That row has no
+ * Cancel and does not count as a running job. Nothing starts again. Its
+ * close button removes only that record. The controller never removes the
+ * record of another running process.
  */
 class PrismController final : private juce::Timer
 {
@@ -216,14 +228,17 @@ public:
      * empty saver hides Save As in MATCH. An audition output that is not
      * ready hides Play Reference and Play Candidate. An empty chooser selects
      * no stem after a separation. An empty candidate editor hides Open
-     * Candidate.
+     * Candidate. owner names the process that owns the job records of this
+     * controller. An unknown owner uses the current process. Tests can give a
+     * process that exited.
      */
     PrismController(ui::AppShell& shell, std::filesystem::path cacheRoot,
                     std::filesystem::path toolManifest = {}, PrismProcessRunner processRunner = {},
                     PrismSeparator separator = {}, PrismNoteAnalyzer analyzer = {},
                     PrismPresetSource presetSource = {}, PrismCandidateRenderer renderer = {},
                     PrismCandidateSaver saver = {}, PrismAuditionOutput audition = {},
-                    PrismStemChooser chooser = {}, PrismCandidateEditor editor = {});
+                    PrismStemChooser chooser = {}, PrismCandidateEditor editor = {},
+                    PrismJobOwner owner = {});
     ~PrismController() override;
 
     PrismController(const PrismController&) = delete;
@@ -368,6 +383,8 @@ private:
     ui::PrismPanel panel_;
     ui::PrismJobTray tray_;
     PrismCache cache_;
+    // The records outlive the runner, so a separation worker can write its record until the runner joins it.
+    PrismJobRecords records_;
     PrismJobRunner runner_;
     PrismLocalImporter importer_;
     std::unique_ptr<juce::FileChooser> chooser_;
@@ -438,6 +455,11 @@ private:
     // The close button of the tray hides it until the next job starts or ends.
     bool trayClosed_ = false;
     std::uint64_t trayJob_ = 0;
+    // The record of the active separation, or empty.
+    std::string separationRecord_;
+    // The interrupted separation that the tray shows until the user closes its row. Its ID is the record name.
+    std::optional<ui::PrismJobRow> interrupted_;
+    bool scanning_ = false;
 };
 
 } // namespace solstice::app
