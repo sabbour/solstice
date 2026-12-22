@@ -39,6 +39,33 @@ Generate the same input from the scalar report:
 python tools/schema/parity_ledger.py --symmetric-input test-data/equator2-2.0.11/evidence/equator2-differential-symmetric-42.json
 ```
 
+## Fleet acceptance at `b6483038`
+
+The x64 Release build passed at commit `b64830387529eb5c683d5c8d9d0edd7d35319bec`.
+The portable `host_effect_matrix` test rebuilt all 556 frozen effect fixtures.
+The native compiler accepted 556 fixtures and rejected none.
+The test passed 17,321 assertions.
+The `host_source_matrix`, `host_route_398_width`, and `host_route_398_fm` tests passed.
+
+The ledger check passed with 458 unique field rows.
+The ledger unit test passed all 12 tests.
+The installed preset audit passed 2,284 of 2,434 paths and failed 150 paths.
+It found no unsupported path.
+All 1,759 Equator2 paths passed.
+The Equator1 formats passed 525 of 675 paths and failed 150 paths.
+All 2,434 installed presets kept their original bytes.
+The installed `Sychronized` preset rendered finite audio, produced signal, and kept exact bytes.
+
+The 150 Equator1 failures are the open installed-compatibility work for #380.
+The largest groups are 85 named-wavetable lookups, 20 Keytracking-to-Sampler Level routes, and 8 Keytracking-to-Oscillator Level routes.
+The remaining groups cover Keytracking routes, three invalid decimal tokens, and three inaudible renders.
+
+Three blockers remain for #237:
+
+- #271 still needs the clean 150-case and 395-pair source campaign.
+- #398 still has open live-route, source-index, feedback, and per-note effect modulation work.
+- #380 owns the 150 Equator1 audit failures.
+
 ## Six-slot source comparison
 
 Run `python tools\differential\parity_run.py --filter source-matrix --no-web-audio` on the installed host. The runner rebuilds the 124 source presets and checks their original SHA-256 hashes. The [slot hashes](equator2-source-slots.json) cover each source type in slots 2 through 6 and a disconnected Dry send in all six slots. The complete comparison needs 150 cases, 16 load-order anchors and 395 aligned stereo pairs.
@@ -89,7 +116,7 @@ To write the reports again for a run folder, run `python tools\differential\pari
 To run part of the campaign, add `--filter` with a case ID or family. The runner ignores an old `SOLSTICE_DIFFERENTIAL_FILTER` value.
 The repository does not store these files. Do not commit, upload, or publish the WAV files, the MP3 files, or the `public` folder.
 
-The full campaign exits `0` after the exact 42 cases, six anchors, 136 pairs, and status counts pass. A mismatch, block, identity error, index error, or payload hash error gives a nonzero exit. The portable fixture test matches all 556 frozen preset hashes across 146 settings. The native compiler accepts 238 and rejects 318. Compile acceptance does not show sound parity.
+The full campaign exits `0` after the exact 42 cases, six anchors, 136 pairs, and status counts pass. A mismatch, block, identity error, index error, or payload hash error gives a nonzero exit. The portable fixture test matches all 556 frozen preset hashes across 146 settings. The native compiler accepts 556 and rejects zero. Compile acceptance does not show sound parity.
 
 ## Export batches
 
