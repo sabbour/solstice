@@ -266,8 +266,8 @@ searchPrismYouTubeAndMusic(
 /**
  * Downloads one search result thumbnail into memory.
  *
- * Worker code calls this function synchronously. Only an HTTPS URL on
- * i.ytimg.com below /vi/ is accepted. The download allows no redirect, sends
+ * Worker code calls this function synchronously. Only an HTTPS URL of a .jpg
+ * or .jpeg file below /vi/ on i.ytimg.com is accepted. The download allows no redirect, sends
  * no credentials or cookies, stops at 512 KiB or after 10 seconds, and stops
  * on cancellation. It writes no file. Only Ready returns bytes. The caller
  * decodes them.

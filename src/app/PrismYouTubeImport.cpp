@@ -928,7 +928,7 @@ bool validCombinedVideoId(std::string_view value)
         });
 }
 
-// Only JPEG stills on the YouTube image host. Other paths can be WebP, which JUCE cannot decode.
+// Only JPEG stills on the YouTube image host. Other files there can be WebP, which JUCE cannot decode.
 bool allowedThumbnailUrl(std::string_view value)
 {
     if (value.size() > kMaximumThumbnailUrl
@@ -937,8 +937,18 @@ bool allowedThumbnailUrl(std::string_view value)
            }))
         return false;
     const auto parsed = parseHttpsUrl(value);
-    return parsed && parsed->host == L"i.ytimg.com"
-        && parsed->path.rfind(L"/vi/", 0) == 0;
+    if (! parsed || parsed->host != L"i.ytimg.com"
+        || parsed->path.rfind(L"/vi/", 0) != 0)
+        return false;
+    auto file = parsed->path.substr(0, parsed->path.find_first_of(L"?#"));
+    std::transform(file.begin(), file.end(), file.begin(), [](const wchar_t part) {
+        return static_cast<wchar_t>(std::towlower(part));
+    });
+    const auto endsWith = [&file](std::wstring_view suffix) {
+        return file.size() > suffix.size()
+            && file.compare(file.size() - suffix.size(), suffix.size(), suffix) == 0;
+    };
+    return endsWith(L".jpg") || endsWith(L".jpeg");
 }
 
 // Picks the largest allowed yt-dlp thumbnail. yt-dlp lists them from small to large.

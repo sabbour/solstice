@@ -571,7 +571,9 @@ void PrismController::requestThumbnails()
             outcome.thumbnail = std::move(decoded.image);
             return outcome;
         });
-        thumbnailJobs_.emplace(token, item.videoId);
+        // submit gives a nonzero token also when the runner refuses the job. The failed outcome then removes this entry.
+        if (token != 0)
+            thumbnailJobs_.emplace(token, item.videoId);
     }
 }
 

@@ -758,6 +758,7 @@ TEST_CASE("PRISM picks a YouTube image thumbnail or derives it from the video ID
                 {"id":"Aaaaaaaaaaa","title":"A","channel":"C","duration":1,"thumbnails":[
                   {"url":"https://i.ytimg.com/vi/Aaaaaaaaaaa/hqdefault.jpg?sqp=small"},
                   {"url":"https://i.ytimg.com/vi/Aaaaaaaaaaa/hq720.jpg?sqp=large"},
+                  {"url":"https://i.ytimg.com/vi/Aaaaaaaaaaa/maxresdefault.webp?v=1"},
                   {"url":"https://i.ytimg.com/vi_webp/Aaaaaaaaaaa/maxresdefault.webp"},
                   {"url":"https://evil.test/vi/Aaaaaaaaaaa/hqdefault.jpg"}]},
                 {"id":"Bbbbbbbbbbb","title":"B","channel":"C","duration":2,
@@ -789,9 +790,17 @@ TEST_CASE("PRISM fetches a thumbnail only from the YouTube image host within bou
                              "https://i.ytimg.com:8443/vi/AbCdEf123_-/hqdefault.jpg",
                              "https://user@i.ytimg.com/vi/AbCdEf123_-/hqdefault.jpg",
                              "https://i.ytimg.com/vi_webp/AbCdEf123_-/hqdefault.webp",
+                             "https://i.ytimg.com/vi/AbCdEf123_-/hqdefault.webp",
+                             "https://i.ytimg.com/vi/AbCdEf123_-/hqdefault.webp?name=a.jpg",
+                             "https://i.ytimg.com/vi/AbCdEf123_-/hqdefault",
                              "https://i.ytimg.com/vi/AbCdEf123_-/hq default.jpg" })
         CHECK(app::fetchPrismYouTubeThumbnail(bad, {}, refuse).status == app::PrismYouTubeHttpsStatus::InvalidUrl);
     CHECK(calls == 0);
+    // A JPEG name passes before the query, in any letter case.
+    CHECK(app::fetchPrismYouTubeThumbnail("https://i.ytimg.com/vi/AbCdEf123_-/hq720.JPEG?sqp=abc", {}, refuse).status
+          == app::PrismYouTubeHttpsStatus::NetworkError);
+    CHECK(calls == 1);
+    calls = 0;
 
     const auto ready = app::fetchPrismYouTubeThumbnail(
         url, {},
