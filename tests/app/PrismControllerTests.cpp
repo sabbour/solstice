@@ -234,7 +234,7 @@ void writeZip(const std::filesystem::path& archive, const std::filesystem::path&
 std::string toolJson(const std::string& fileName, const std::string& sha, const std::string& asset, const std::string& entry,
                      const std::string& assetSha)
 {
-    const std::string base = "https://example.test/" + asset;
+    const std::string base = "https://github.com/test/" + asset;
     return "{\"version\":\"1.0\",\"architecture\":\"windows-x64\",\"fileName\":\"" + fileName + "\",\"sha256\":\"" + sha
         + "\",\"downloadUrl\":\"" + base + "\",\"assetName\":\"" + asset + "\",\"archiveEntry\":\"" + entry
         + "\",\"assetSha256\":\"" + assetSha + "\",\"checksumUrl\":\"" + base + ".sha256\",\"license\":\"MIT\","
@@ -296,12 +296,18 @@ struct FakeYouTube
             }
             if (throwOnSearch)
                 throw std::runtime_error("The fake process failed.");
-            if (request.arguments.back() == L"ytsearch8:slow pad")
+            if (request.arguments.back() == L"ytsearch6:slow pad")
             {
                 while (!cancelled())
                     std::this_thread::sleep_for(std::chrono::milliseconds(2));
                 return win::ProcessResult { win::ProcessStatus::Cancelled, 0, {}, {}, {} };
             }
+            // YouTube Music finds one of the same videos, so the merged list has one row for each video ID.
+            if (request.arguments.back().rfind(L"https://music.youtube.com/search?q=", 0) == 0)
+                return win::ProcessResult { win::ProcessStatus::Completed, 0,
+                                            "{\"entries\":[{\"id\":\"AbCdEf123_-\",\"title\":\"Neon Coast\",\"channel\":\"Night Drive\","
+                                            "\"duration\":238}]}",
+                                            {}, {} };
             return win::ProcessResult { win::ProcessStatus::Completed, 0,
                                         "{\"entries\":[{\"id\":\"AbCdEf123_-\",\"title\":\"Neon Coast\",\"channel\":\"Night Drive\","
                                         "\"duration\":238},{\"id\":\"ZyXwVu987_-\",\"title\":\"Glass Lead\",\"channel\":\"Studio\","
@@ -324,15 +330,44 @@ struct FakeYouTube
         }));
     }
 };
-// Opens the panel and installs the synthetic tool bundle, so the YouTube search is ready.
-void installReady(app::PrismController& prism, const std::filesystem::path& bundle)
+// Serves the synthetic release assets of the bundle folder by their trusted URL. A held transport waits for Cancel.
+struct FakeToolHost
 {
+    std::filesystem::path bundle;
+    std::atomic<int> calls { 0 };
+    std::atomic<bool> hold { false };
+
+    app::PrismYouTubeHttpsTransport transport()
+    {
+        return [this](const app::PrismYouTubeHttpsRequest& request, const std::function<bool(std::string_view)>& sink,
+                      const std::function<bool()>& cancelled) {
+            ++calls;
+            if (hold)
+            {
+                while (!cancelled())
+                    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                return app::PrismYouTubeHttpsResult { app::PrismYouTubeHttpsStatus::Cancelled, 0, {}, {} };
+            }
+            const auto asset = request.url.substr(request.url.find_last_of('/') + 1);
+            std::ifstream stream(bundle / asset, std::ios::binary);
+            const std::string bytes { std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>() };
+            REQUIRE(!bytes.empty());
+            CHECK(sink(bytes));
+            return app::PrismYouTubeHttpsResult { app::PrismYouTubeHttpsStatus::Ready, 200, {}, {} };
+        };
+    }
+};
+
+// Installs the synthetic tool bundle before the panel opens, so the YouTube search is ready without a download.
+void installReady(app::PrismController& prism, const std::filesystem::path& manifest, const std::filesystem::path& bundle,
+                  const std::filesystem::path& cacheRoot)
+{
+    const app::PrismYouTubeToolProvisionRequest request { bundle, true };
+    REQUIRE(app::provisionPrismYouTubeToolsFromLocalBundle(manifest, cacheRoot / "tools", request).status
+            == app::PrismYouTubeToolProvisionStatus::Ready);
     prism.open();
     const auto& model = prism.panel().model();
-    waitFor(prism, [&model] { return model.youtube.state == ui::PrismYouTubeState::NeedsTools; });
-    prism.installTools(bundle);
-    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
-    REQUIRE(model.youtube.state == ui::PrismYouTubeState::Ready);
+    waitFor(prism, [&model] { return model.youtube.toolsReady; });
 }
 
 void searchUntilDone(app::PrismController& prism, const juce::String& query)
@@ -344,58 +379,66 @@ void searchUntilDone(app::PrismController& prism, const juce::String& query)
 }
 } // namespace
 
-TEST_CASE("PRISM installs a chosen tool folder, searches YouTube on a worker, and imports a permitted result")
+TEST_CASE("PRISM shows the search at once, downloads the tools on the first search, and imports a permitted result")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     TestDirectory directory;
     const auto manifest = writeToolBundle(directory.path() / "release", directory.path() / "bundle");
     const auto cacheRoot = directory.path() / "cache";
     FakeYouTube youtube;
+    FakeToolHost host;
+    host.bundle = directory.path() / "bundle";
 
     ui::AppShell shell;
     prepare(shell);
-    app::PrismController prism(shell, cacheRoot, manifest, youtube.runner());
+    app::PrismController prism(shell, cacheRoot, manifest, youtube.runner(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+                               host.transport());
     prism.open();
     const auto& model = prism.panel().model();
-    waitFor(prism, [&model] { return model.youtube.state != ui::PrismYouTubeState::Unavailable; });
-    REQUIRE(model.youtube.state == ui::PrismYouTubeState::NeedsTools);
-    REQUIRE(model.youtube.toolFiles.size() == 3);
-    CHECK(model.youtube.toolFiles[1].name == "deno-test.zip");
-    CHECK(model.youtube.toolFiles[1].url == "https://example.test/deno-test.zip");
-    CHECK(prism.panel().chooseToolsButton().isVisible());
-
-    // A search before the install does nothing.
-    prism.act({ ui::PrismActionKind::Search, "warm pad" });
-    CHECK(model.state == ui::PrismImportState::Idle);
-
-    prism.installTools(directory.path() / "bundle");
-    CHECK(model.state == ui::PrismImportState::Importing);
-    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
-    INFO(model.error);
     REQUIRE(model.youtube.state == ui::PrismYouTubeState::Ready);
-    CHECK(std::filesystem::exists(cacheRoot / "tools" / "youtube-active.json"));
     CHECK(prism.panel().searchField().isVisible());
+    CHECK_FALSE(model.youtube.toolsReady);
 
+    // The first search downloads the tools and then runs that same search.
     prism.act({ ui::PrismActionKind::Search, "warm pad" });
     CHECK(model.state == ui::PrismImportState::Importing);
-    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    CHECK(model.activity == "Downloading the YouTube tools");
+    CHECK(prism.panel().cancelButton().isVisible());
+    waitFor(prism, [&model] { return !model.youtube.results.empty() || model.state == ui::PrismImportState::Failed; });
+    INFO(model.error);
+    REQUIRE(model.state == ui::PrismImportState::Idle);
+    CHECK(model.youtube.toolsReady);
+    CHECK(host.calls == 3);
+    CHECK(std::filesystem::exists(cacheRoot / "tools" / "youtube-active.json"));
     REQUIRE(model.youtube.results.size() == 2);
     CHECK(youtube.caller != std::this_thread::get_id());
     CHECK(model.youtube.results[0].title == "Neon Coast");
     CHECK(model.youtube.results[0].detail == "Night Drive, 3:58");
+    CHECK(model.youtube.results[0].source == "YouTube Music");
+    CHECK(model.youtube.results[1].source == "YouTube");
+    CHECK(prism.panel().importButton(1).isVisible());
 
-    // Import needs permission for the selected recording. Permission does not move to another result.
-    prism.act({ ui::PrismActionKind::SelectResult, "AbCdEf123_-" });
-    prism.act({ ui::PrismActionKind::ImportResult, {} });
+    // Later searches use the verified tools without a new download.
+    searchUntilDone(prism, "warm pad");
+    CHECK(host.calls == 3);
+    REQUIRE(model.youtube.results.size() == 2);
+
+    // Import needs permission for that exact recording. Without it, Import selects the row and starts nothing.
+    prism.act({ ui::PrismActionKind::ImportResult, "AbCdEf123_-" });
     CHECK(model.state == ui::PrismImportState::Idle);
-    CHECK_FALSE(prism.panel().importButton().isEnabled());
+    CHECK(model.youtube.selectedId == "AbCdEf123_-");
+    CHECK(model.youtube.message.isNotEmpty());
+    CHECK(prism.panel().permissionBox().isVisible());
     prism.act({ ui::PrismActionKind::SetPermission, "1" });
-    CHECK(prism.panel().importButton().isEnabled());
-    prism.act({ ui::PrismActionKind::SelectResult, "ZyXwVu987_-" });
+    CHECK(model.youtube.message.isEmpty());
+    prism.act({ ui::PrismActionKind::ImportResult, "ZyXwVu987_-" });
+    CHECK(model.state == ui::PrismImportState::Idle);
+    CHECK(model.youtube.selectedId == "ZyXwVu987_-");
     CHECK_FALSE(model.youtube.permission);
+    CHECK(youtube.downloads() == 0);
     prism.act({ ui::PrismActionKind::SelectResult, "AbCdEf123_-" });
     prism.act({ ui::PrismActionKind::SetPermission, "1" });
-    prism.act({ ui::PrismActionKind::ImportResult, {} });
+    prism.act({ ui::PrismActionKind::ImportResult, "AbCdEf123_-" });
     CHECK(model.activity == "Importing Neon Coast");
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     INFO(model.error);
@@ -423,6 +466,70 @@ TEST_CASE("PRISM installs a chosen tool folder, searches YouTube on a worker, an
     CHECK(model.sourceName == "Neon Coast");
 }
 
+TEST_CASE("PRISM drops a request when the tool download is cancelled and imports a pasted link after the download")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto manifest = writeToolBundle(directory.path() / "release", directory.path() / "bundle");
+    const auto cacheRoot = directory.path() / "cache";
+    FakeYouTube youtube;
+    FakeToolHost host;
+    host.bundle = directory.path() / "bundle";
+    host.hold = true;
+
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, cacheRoot, manifest, youtube.runner(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+                               host.transport());
+    prism.open();
+    const auto& model = prism.panel().model();
+
+    // Cancel during the download drops the search, so no search process starts later.
+    prism.act({ ui::PrismActionKind::Search, "warm pad" });
+    REQUIRE(model.activity == "Downloading the YouTube tools");
+    waitFor(prism, [&host] { return host.calls > 0; });
+    prism.act({ ui::PrismActionKind::Cancel, {} });
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    CHECK(model.state == ui::PrismImportState::Idle);
+    CHECK(model.error.isEmpty());
+    CHECK_FALSE(model.youtube.toolsReady);
+    CHECK_FALSE(std::filesystem::exists(cacheRoot / "tools" / "youtube-active.json"));
+    for (int index = 0; index < 10; ++index)
+        prism.drain();
+    CHECK(youtube.calls() == 0);
+    CHECK(model.youtube.results.empty());
+
+    // A link that is not a clean video link never goes to YouTube as search words.
+    prism.act({ ui::PrismActionKind::Search, "https://www.youtube.com/playlist?list=PL123" });
+    CHECK(model.state == ui::PrismImportState::Idle);
+    CHECK(model.youtube.message == "Paste a link to one YouTube or YouTube Music video.");
+    CHECK(model.youtube.results.empty());
+
+    // A clean link shows one row at once, without the tools and without a search.
+    prism.act({ ui::PrismActionKind::Search, "https://music.youtube.com/watch?v=AbCdEf123_-" });
+    CHECK(model.state == ui::PrismImportState::Idle);
+    REQUIRE(model.youtube.results.size() == 1);
+    CHECK(model.youtube.results[0].title == "YouTube video AbCdEf123_-");
+    CHECK(model.youtube.results[0].detail == "Pasted link");
+    CHECK(model.youtube.results[0].source == "YouTube Music");
+    CHECK(model.youtube.selectedId == "AbCdEf123_-");
+    CHECK(prism.panel().permissionBox().isVisible());
+
+    // With permission, Import downloads the tools first and then imports that link.
+    host.hold = false;
+    prism.act({ ui::PrismActionKind::SetPermission, "1" });
+    prism.act({ ui::PrismActionKind::ImportResult, "AbCdEf123_-" });
+    CHECK(model.activity == "Downloading the YouTube tools");
+    waitFor(prism, [&model] { return model.sourceName.isNotEmpty() || model.state == ui::PrismImportState::Failed; });
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    INFO(model.error);
+    REQUIRE(model.state == ui::PrismImportState::Idle);
+    CHECK(model.youtube.toolsReady);
+    CHECK(model.sourceName == "YouTube video AbCdEf123_-");
+    CHECK(youtube.downloads() == 1);
+    CHECK(youtube.calls() == 1);
+}
+
 TEST_CASE("PRISM ends a search that is cancelled in the runner queue and stays usable")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
@@ -432,7 +539,7 @@ TEST_CASE("PRISM ends a search that is cancelled in the runner queue and stays u
     ui::AppShell shell;
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", manifest, youtube.runner());
-    installReady(prism, directory.path() / "bundle");
+    installReady(prism, manifest, directory.path() / "bundle", directory.path() / "cache");
     const auto& model = prism.panel().model();
 
     // Every worker runs a blocker, so the search stays in the queue until after Cancel.
@@ -470,7 +577,7 @@ TEST_CASE("PRISM shows a failure when the search process throws and stays usable
     ui::AppShell shell;
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", manifest, youtube.runner());
-    installReady(prism, directory.path() / "bundle");
+    installReady(prism, manifest, directory.path() / "bundle", directory.path() / "cache");
     const auto& model = prism.panel().model();
 
     youtube.throwOnSearch = true;

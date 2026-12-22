@@ -848,7 +848,7 @@ TEST_CASE("The PRISM job tray Cancel keeps the job of the mouse press when the n
     CHECK(fixture.actions[2].value == "9");
 }
 
-TEST_CASE("The PRISM YouTube section shows the tool files, then the search, and sends typed actions")
+TEST_CASE("The PRISM YouTube section shows the search at once and sends typed row actions")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     PrismPanel panel;
@@ -856,62 +856,66 @@ TEST_CASE("The PRISM YouTube section shows the tool files, then the search, and 
     std::vector<PrismAction> actions;
     panel.setActionCallback([&actions](const PrismAction& action) { actions.push_back(action); });
 
-    CHECK_FALSE(panel.chooseToolsButton().isVisible());
     CHECK_FALSE(panel.searchField().isVisible());
 
     PrismPanelModel model;
-    model.youtube.state = PrismYouTubeState::NeedsTools;
-    model.youtube.toolFiles = { { "yt-dlp.exe", "yt-dlp 1.0, Unlicense", "https://example.test/yt-dlp.exe" },
-                                { "deno.zip", "Deno 1.0, MIT", "https://example.test/deno.zip" },
-                                { "ffmpeg.zip", "FFmpeg 1.0, LGPL", "https://example.test/ffmpeg.zip" } };
-    panel.setModel(model);
-    REQUIRE(panel.toolLink(1).isVisible());
-    CHECK(panel.toolLink(1).getButtonText() == "deno.zip");
-    CHECK(panel.chooseToolsButton().isEnabled());
-    panel.toolLink(1).onClick();
-    panel.chooseToolsButton().onClick();
-    REQUIRE(actions.size() == 2);
-    CHECK(actions[0].kind == PrismActionKind::OpenLink);
-    CHECK(actions[0].value == "https://example.test/deno.zip");
-    CHECK(actions[1].kind == PrismActionKind::ChooseToolFolder);
-
-    actions.clear();
     model.youtube.state = PrismYouTubeState::Ready;
-    model.youtube.results = { { "AbCdEf123_-", "Neon Coast", "Night Drive, 3:58" }, { "ZyXwVu987_-", "Glass Lead", "Studio, 1:15" } };
-    model.youtube.selectedId = "AbCdEf123_-";
+    panel.setModel(model);
+    REQUIRE(panel.searchField().isVisible());
+    CHECK(panel.searchField().model().detail == "The first search downloads yt-dlp, Deno, and FFmpeg.");
+    CHECK(panel.searchField().model().placeholder == "Search YouTube or paste a link");
+    CHECK_FALSE(panel.resultRow(0).isVisible());
+    CHECK_FALSE(panel.permissionBox().isVisible());
+    model.youtube.toolsReady = true;
+    panel.setModel(model);
+    CHECK(panel.searchField().model().detail == "Only the search text goes to YouTube.");
+
+    for (int index = 0; index < PrismPanel::maximumSearchRows; ++index)
+        model.youtube.results.push_back({ "Video" + juce::String(index).paddedLeft('0', 6), "Title " + juce::String(index),
+                                          "Channel, 3:58", index % 2 == 0 ? "YouTube" : "YouTube Music" });
+    model.youtube.results[0].id = "AbCdEf123_-";
+    model.youtube.results[1].id = "ZyXwVu987_-";
     for (int index = 0; index < PrismPanel::maximumRecentRows; ++index)
         model.recent.push_back({ juce::String(index), "Source " + juce::String(index), "0:10, 48.0 kHz, mono, cached" });
     model.sourceId = "0";
     model.sourceName = "Source 0";
     model.waveform.assign(64, { -0.5f, 0.5f });
     panel.setModel(model);
-    CHECK_FALSE(panel.toolLink(0).isVisible());
-    CHECK(panel.searchField().isVisible());
-    CHECK(panel.resultRow(0).isVisible());
+    for (int index = 0; index < PrismPanel::maximumSearchRows; ++index)
+    {
+        const auto row = static_cast<std::size_t>(index);
+        REQUIRE(panel.resultRow(row).isVisible());
+        REQUIRE(panel.importButton(row).isVisible());
+        CHECK(panel.importButton(row).isEnabled());
+        // Import sits inside its row, at the right of the title and the source badge.
+        CHECK(panel.resultRow(row).getBounds().contains(panel.importButton(row).getBounds()));
+    }
+    CHECK(panel.resultRow(1).model().statusText == "YouTube Music");
+    CHECK(panel.importButton(1).getTitle() == "Import Title 1");
+    CHECK_FALSE(panel.permissionBox().isVisible());
+
+    model.youtube.selectedId = "AbCdEf123_-";
+    panel.setModel(model);
     CHECK(panel.resultRow(0).model().selected);
     CHECK(panel.permissionBox().isVisible());
-    CHECK_FALSE(panel.importButton().isEnabled());
 
     // Visible content stays above the footer and inside the panel.
     const auto footerTop = panel.getHeight() - tokens::space::xl - tokens::type::caption.lineHeight;
     for (auto* child : panel.getChildren())
         if (child->isVisible())
             CHECK(child->getBottom() <= footerTop);
-    CHECK(panel.waveformView().getY() > panel.importButton().getBottom());
+    CHECK(panel.waveformView().getY() > panel.permissionBox().getBottom());
 
     panel.resultRow(1).select();
     CHECK(actions.back().kind == PrismActionKind::SelectResult);
     CHECK(actions.back().value == "ZyXwVu987_-");
-    model.youtube.permission = true;
-    panel.setModel(model);
-    CHECK(panel.importButton().isEnabled());
-    panel.importButton().onClick();
+    panel.importButton(1).onClick();
     CHECK(actions.back().kind == PrismActionKind::ImportResult);
-    CHECK(actions.back().value == "AbCdEf123_-");
+    CHECK(actions.back().value == "ZyXwVu987_-");
 
     model.state = PrismImportState::Importing;
     panel.setModel(model);
-    CHECK_FALSE(panel.importButton().isEnabled());
+    CHECK_FALSE(panel.importButton(0).isEnabled());
     CHECK_FALSE(panel.searchButton().isEnabled());
 }
 

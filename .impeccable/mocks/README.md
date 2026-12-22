@@ -374,13 +374,13 @@ This image is the gallery render of the first playable slice. The canvas grows b
 
 ![PRISM panel: YouTube source](40-prism-youtube-source.png)
 
-- **Goal:** Install the YouTube tools from a folder that the user chose, search YouTube, confirm permission for one result, and import it as a cached source.
+- **Goal:** Search YouTube or paste a link at once, get the tools on first use, confirm permission for one result, and import it as a cached source.
 - **Issue:** #68
 - **Spec:** [PRISM.md](../../docs/specs/PRISM.md#open-prism-and-choose-audio)
-- **Regions:** YOUTUBE section with tool file links, versions, and licenses, Choose tool folder, search field and Search, result rows with title, channel, and duration, permission checkbox, Import, SOURCE WAVEFORM of the imported recording, RECENT SOURCES
-- **States:** tools needed, results with permission, recording imported
+- **Regions:** YOUTUBE section with the search and link field, Search, and the first-use caption, up to six result rows with title, channel, duration, source badge, and Import, permission checkbox, SOURCE WAVEFORM of the imported recording, RECENT SOURCES
+- **States:** before the first tool download, results with permission, recording imported
 
-The image puts the PRISM panel of three gallery renders side by side. The search, tool install, and import use the same activity row and **Cancel** as a local import.
+The image puts the source column of three full-page gallery renders side by side. The tool download, the search, and the import use the same activity row and **Cancel** as a local import. The rows show no thumbnails, because the search returns no image URL.
 
 <a id="prism-clip-stems"></a>
 ## PRISM panel: one clip and its stems
