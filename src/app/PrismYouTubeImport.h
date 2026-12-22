@@ -4,10 +4,13 @@
 #include "PrismLocalImport.h"
 #include "PrismYouTubeSearch.h"
 
+#include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace solstice::app {
 
@@ -28,7 +31,7 @@ struct PrismYouTubeToolPin {
     std::string buildSourceUrl;
 };
 
-/** The caller owns all three pins. The importer never downloads or replaces them. */
+/** The caller owns all three copied pins. Worker code can inspect them on any thread. */
 struct PrismYouTubeToolPins {
     PrismYouTubeToolPin ytDlp;
     PrismYouTubeToolPin deno;
@@ -63,6 +66,8 @@ enum class PrismYouTubeToolProvisionStatus {
     InvalidManifest,
     InvalidBundle,
     Cancelled,
+    TimedOut,
+    DownloadError,
     IoError
 };
 
@@ -72,6 +77,62 @@ struct PrismYouTubeToolProvisionResult {
         PrismYouTubeToolProvisionStatus::IoError;
     std::string error;
     PrismYouTubeToolPins tools;
+};
+
+/** The caller owns one bounded HTTPS download request. */
+struct PrismYouTubeHttpsRequest {
+    std::string url;
+    std::uintmax_t maximumBytes = 0;
+    std::chrono::steady_clock::time_point deadline;
+};
+
+/** The caller owns one terminal HTTPS transport result. */
+enum class PrismYouTubeHttpsStatus {
+    Ready,
+    Redirect,
+    Cancelled,
+    TimedOut,
+    SizeLimit,
+    InvalidUrl,
+    NetworkError
+};
+
+/** The caller owns the response metadata. Response bytes arrive in the sink. */
+struct PrismYouTubeHttpsResult {
+    PrismYouTubeHttpsStatus status =
+        PrismYouTubeHttpsStatus::NetworkError;
+    unsigned int httpStatus = 0;
+    std::string redirectUrl;
+    std::string error;
+};
+
+/**
+ * Tests own the transport. Production code uses streaming WinHTTP.
+ *
+ * Worker code calls the transport synchronously. It must stream each body byte
+ * to the sink, stop on a false sink result, and poll cancellation and deadline.
+ */
+using PrismYouTubeHttpsTransport = std::function<PrismYouTubeHttpsResult(
+    const PrismYouTubeHttpsRequest&,
+    const std::function<bool(std::string_view)>&,
+    const std::function<bool()>&)>;
+
+/** The caller owns one deduplicated search result and its source flags. */
+struct PrismYouTubeCombinedSearchItem {
+    std::string videoId;
+    std::string title;
+    std::string channel;
+    double durationSeconds = 0.0;
+    bool youtube = false;
+    bool youtubeMusic = false;
+};
+
+/** The caller owns the terminal combined search result and copied items. */
+struct PrismYouTubeCombinedSearchResult {
+    PrismYouTubeSearchStatus status =
+        PrismYouTubeSearchStatus::ProcessError;
+    std::vector<PrismYouTubeCombinedSearchItem> items;
+    std::string error;
 };
 
 /** The caller owns the selected media and gives explicit user authorization. */
@@ -146,6 +207,45 @@ provisionPrismYouTubeToolsFromLocalBundle(
     const std::filesystem::path& privateToolsRoot,
     const PrismYouTubeToolProvisionRequest& request,
     const std::function<bool()>& cancellation = {});
+
+/**
+ * Downloads and atomically activates the pinned PRISM YouTube tools.
+ *
+ * Worker code can call this function. The caller owns the manifest and private
+ * root. A verified active generation is reused. Downloads use bounded HTTPS,
+ * trusted redirects, archive hashes, and extracted executable hashes. Failure
+ * leaves an earlier active generation intact. The default transport uses
+ * WinHTTP without credentials, cookies, or automatic redirects.
+ */
+[[nodiscard]] PrismYouTubeToolProvisionResult
+provisionPrismYouTubeToolsFromNetwork(
+    const std::filesystem::path& manifestPath,
+    const std::filesystem::path& privateToolsRoot,
+    const std::function<bool()>& cancellation = {},
+    PrismYouTubeHttpsTransport transport = {});
+
+/**
+ * Searches YouTube and YouTube Music, then returns at most six unique videos.
+ *
+ * Worker code can call this function. The caller owns the verified tools and
+ * runner. It starts two bounded no-cookie processes and performs no download.
+ * Cancellation stops the active process. Invalid process output returns no
+ * items.
+ */
+[[nodiscard]] PrismYouTubeCombinedSearchResult
+searchPrismYouTubeAndMusic(
+    const PrismYouTubeToolPins& tools,
+    std::string_view query,
+    const std::function<bool()>& cancellation = {},
+    PrismProcessRunner processRunner = {});
+
+/**
+ * Returns a validated video ID from a clean supported YouTube URL.
+ *
+ * Worker code can call this function. Unsupported hosts, ports, schemes,
+ * paths, and invalid video IDs return an empty string.
+ */
+[[nodiscard]] std::string parsePrismYouTubeUrl(std::string_view text);
 
 /**
  * Downloads one authorized video as WAV and imports it into the PRISM cache.
