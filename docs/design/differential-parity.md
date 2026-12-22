@@ -31,6 +31,22 @@ The harness keeps the Equator2 library loaded during the batch. On Windows Arm64
 
 The harness runs the message loop while Equator2 loads, applies state, and returns readback. While a worker thread renders reference audio, the harness blocks the message thread until the render ends or its deadline passes. Equator2 can leave a message-thread callback pending after state load. When the harness ran that callback during a render, Equator2 cut the playing voices at the next 512-frame block boundary with a 48-sample fade. The first note then stopped early or was silent, and the cut position changed the rest of the render. In a controlled A/B on `pink-noise-dry-strike`, the render with the message loop cut 5 of 6 Equator2 first notes, and the render without it cut 0 of 3. The anchors needed 22 sample-readiness retries with the message loop and none without it. One more run without the message loop stopped before its render because Equator2 did not show the preset in the 1-second readback. That state-load failure also occurred before the message loop ran during renders, so it is a separate blocker. Each render keeps its process-safe deadline and exit code 70.
 
+### Discriminate sample-bank load from state load
+
+The OBXa sampler fixture keeps one Equator2 instance and replaces its complete preset state four times. It renders the Analog Monster fixture before and after the target fixture. It renders OBXa at note 62 and at its mapped root note 60. Each step checks the requested parameters and routes after the same state prime used by the source matrix.
+
+The two Analog Monster renders must stay audible. A failed readback classifies the run as a state-load failure. Matching readbacks, audible healthy anchors, and silent OBXa renders classify it as a sample-bank failure. The fixed output records the preset hashes, note numbers, complete peak, sustained peak, and readback result for every step. The experiment changes no metric and changes no preset bytes.
+
+Run this discriminator after the runner is available:
+
+```powershell
+$env:SOLSTICE_DIFFERENTIAL_ARTIFACT_ROOT = Join-Path $env:USERPROFILE 'SolsticeLocal\Parity\obxa-discriminator'
+.\build\x64-release\tests\host\solstice_tests_host_differential.exe `
+    '--test-case=reference OBXa sample-bank load and state discriminator'
+```
+
+If it reports `sample-bank`, keep the source matrix blocked and trace the OBXa asset request before changing synth code. If it reports `state-load`, trace the complete preset state replacement first. If the healthy anchors fail, trace the shared host state and render path before either source path.
+
 The campaign runs a fixed anchor case before the first case, after every 10 cases, and after the last case. The anchor is a default Wavetable preset with the same MIDI. Equator2 loads assets, compiles code, and fills caches during a campaign, so its output can change with load history. The spread of each metric over all anchor renders measures that change for each engine.
 
 A missing asset, rejected state, changed hash, wrong render length, or different repeat count gives a blocked case, not a metric result. This prevents a stale preset or substituted asset from counting as a match.

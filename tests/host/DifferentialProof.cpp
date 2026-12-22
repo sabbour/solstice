@@ -4144,6 +4144,156 @@ TEST_CASE("reference Granular Textures cold and primed readiness")
     CHECK(primedPeak > differential::silenceFloor);
 }
 
+TEST_CASE("reference OBXa sample-bank load and state discriminator")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    juce::DynamicLibrary referenceModule;
+    const auto reference = inspectReferencePlugin (
+        referenceModule, referencePath, false);
+    REQUIRE_MESSAGE(reference.error.empty(), reference.error);
+
+    const auto analogCases = selectedManifest (
+        "source-matrix/sampler/asset/d2f5670e-0d83-4b11-a596-434aa19e6a73");
+    const auto obxaCases = selectedManifest (
+        "source-matrix/sampler/asset/2c2f60ac-7f5c-43d6-8f61-01013ffa8ace");
+    REQUIRE(analogCases.size() == 1);
+    REQUIRE(obxaCases.size() == 1);
+    const auto& analog = analogCases.front();
+    const auto& obxa = obxaCases.front();
+    const auto analogPreset = buildCampaignPreset (analog);
+    const auto obxaPreset = buildCampaignPreset (obxa);
+    REQUIRE_MESSAGE(analogPreset.ok(), analogPreset.error);
+    REQUIRE_MESSAGE(obxaPreset.ok(), obxaPreset.error);
+
+    synth::LocalAssetResolver assets;
+    const auto obxaAsset = assets.resolveSample (
+        "2c2f60ac-7f5c-43d6-8f61-01013ffa8ace");
+    REQUIRE(obxaAsset.regionCount > 0);
+    const auto* obxaRoot = std::find_if (
+        obxaAsset.regions, obxaAsset.regions + obxaAsset.regionCount,
+        [] (const synth::SampleRegion& region)
+        {
+            return region.lowNote <= 60 && region.highNote >= 60
+                && region.rootNote == 60;
+        });
+    REQUIRE(obxaRoot != obxaAsset.regions + obxaAsset.regionCount);
+
+    constexpr std::size_t discriminatorFrames = 32768;
+    auto note62 = fixedMidi (differential::MidiFixture::SourceSweep);
+    note62.erase (
+        std::remove_if (
+            note62.begin(), note62.end(),
+            [] (const auto& event)
+            {
+                return event.sampleOffset >= discriminatorFrames;
+            }),
+        note62.end());
+    auto note60 = note62;
+    std::size_t changedNotes = 0;
+    for (auto& event : note60)
+    {
+        if (! event.message.isNoteOnOrOff()
+            || event.message.getNoteNumber() != 62)
+            continue;
+        const auto velocity = event.message.getVelocity();
+        event.message = event.message.isNoteOn()
+            ? juce::MidiMessage::noteOn (
+                event.message.getChannel(), 60, velocity)
+            : juce::MidiMessage::noteOff (
+                event.message.getChannel(), 60, velocity);
+        ++changedNotes;
+    }
+    REQUIRE(changedNotes == 2);
+
+    auto loaded = HostSession::loadEquator2Reference (reference.plugin);
+    REQUIRE_MESSAGE(loaded.ok(), loaded.error);
+    ReferenceTeardown teardown (
+        loaded.session, "obxa-sample-bank-discriminator", 1);
+    juce::Array<juce::var> probes;
+    bool allReadbacksMatch = true;
+    const auto probe = [&] (
+        const std::string& label, const differential::DifferentialCase& definition,
+        const BuiltPreset& preset, int note,
+        const std::vector<solstice::host::MidiRenderEvent>& events)
+    {
+        solstice::host::makeHostSessionEngine (*loaded.session)->reset();
+        const auto state = applyReferencePreset (
+            *loaded.session, *preset.document, 1);
+        REQUIRE_MESSAGE(state.ok(), state.error);
+        const auto firstBlock = loaded.session->renderMidi ({}, blockSize);
+        REQUIRE_MESSAGE(firstBlock.ok(), firstBlock.error);
+        const auto primedState = applyReferencePreset (
+            *loaded.session, *preset.document, 1);
+        REQUIRE_MESSAGE(primedState.ok(), primedState.error);
+        const auto performance = applyPerformance (
+            *loaded.session, definition.performance, "Equator2.vst3", false);
+        REQUIRE_MESSAGE(performance.ok(), performance.error);
+        const auto readbackError = readbackFailure (
+            *preset.document, definition, *primedState.value, *performance.value);
+        allReadbacksMatch = allReadbacksMatch && readbackError.empty();
+        CHECK_MESSAGE(readbackError.empty(), readbackError);
+        solstice::host::pumpMessages (250);
+        const auto rendered = renderReferenceTimeline (
+            *loaded.session, events, discriminatorFrames,
+            "obxa-sample-bank-discriminator-" + label, 1);
+        REQUIRE_MESSAGE(rendered.ok(), rendered.error);
+        float completePeak = 0.0F;
+        float sustainedPeak = 0.0F;
+        for (std::size_t index = 0;
+             index < rendered.interleavedSamples.size(); ++index)
+        {
+            const auto peak = std::abs (rendered.interleavedSamples[index]);
+            completePeak = std::max (completePeak, peak);
+            if (index / 2 >= 20480 && index / 2 < 28672)
+                sustainedPeak = std::max (sustainedPeak, peak);
+        }
+        auto evidence = std::make_unique<juce::DynamicObject>();
+        evidence->setProperty ("label", juce::String (label));
+        evidence->setProperty ("caseId", juce::String (definition.id));
+        evidence->setProperty ("presetSha256", juce::String (preset.hash));
+        evidence->setProperty ("note", note);
+        evidence->setProperty ("completePeak", completePeak);
+        evidence->setProperty ("sustainedPeak", sustainedPeak);
+        evidence->setProperty ("readbackMatches", readbackError.empty());
+        evidence->setProperty ("readbackError", juce::String (readbackError));
+        probes.add (juce::var (evidence.release()));
+        return sustainedPeak;
+    };
+
+    const auto analogBefore = probe (
+        "healthy-before", analog, *analogPreset.value, 62, note62);
+    const auto obxaNote62 = probe (
+        "obxa-note62", obxa, *obxaPreset.value, 62, note62);
+    const auto obxaRoot60 = probe (
+        "obxa-root60", obxa, *obxaPreset.value, 60, note60);
+    const auto analogAfter = probe (
+        "healthy-after", analog, *analogPreset.value, 62, note62);
+    CHECK(analogBefore > differential::silenceFloor);
+    CHECK(analogAfter > differential::silenceFloor);
+
+    const auto sampleBankBlocked = allReadbacksMatch
+        && analogBefore > differential::silenceFloor
+        && analogAfter > differential::silenceFloor
+        && obxaNote62 <= differential::silenceFloor
+        && obxaRoot60 <= differential::silenceFloor;
+    const auto classification = ! allReadbacksMatch
+        ? "state-load"
+        : sampleBankBlocked ? "sample-bank" : "unresolved";
+    auto evidence = std::make_unique<juce::DynamicObject>();
+    evidence->setProperty ("schema", "solstice.obxa-sample-bank-discriminator");
+    evidence->setProperty ("schemaVersion", 1);
+    evidence->setProperty ("classification", classification);
+    evidence->setProperty ("allReadbacksMatch", allReadbacksMatch);
+    evidence->setProperty ("assetId", "2c2f60ac-7f5c-43d6-8f61-01013ffa8ace");
+    evidence->setProperty ("mappedRootNote", obxaRoot->rootNote);
+    evidence->setProperty ("probes", probes);
+    const auto result = juce::var (evidence.release());
+    std::cout << "OBXa discriminator: "
+              << juce::JSON::toString (result, false) << '\n';
+    writeReferenceRunFile (
+        referenceRunFile ("obxa-sample-bank-discriminator.json"), result);
+}
+
 static void checkMacroPair (const char* filter)
 {
     const auto cases = selectedManifest (filter);
