@@ -3358,6 +3358,58 @@
         "../../docs/design/maqam-tuning.md#keep-the-existing-keys"
       ],
       "spec": "../../docs/specs/MAQAM_TUNING.md#play-a-profile"
+    },
+    {
+      "id": "prism-full-page",
+      "title": "PRISM full page",
+      "file": "79-prism-full-page.png",
+      "issue": 561,
+      "relatedIssues": [
+        68
+      ],
+      "mode": "operate",
+      "goal": "Open PRISM as a full page from the top bar, so the editor pages keep their full width.",
+      "regions": [
+        "top bar PRISM entry (selected)",
+        "PRISM title",
+        "source column with drop target and RECENT SOURCES",
+        "SOURCE WAVEFORM with the marked clip",
+        "STEMS",
+        "NOTES",
+        "MATCH",
+        "audio stays local note"
+      ],
+      "states": [
+        "full canvas with a match",
+        "narrow page in one column"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "SEABOARD",
+        "<",
+        ">",
+        "preset type icon and name",
+        "SAVE AS",
+        "NEW",
+        "undo",
+        "redo",
+        "waveform",
+        "MASTER",
+        "MIDI reset",
+        "menu",
+        "PRISM",
+        "INSTALL",
+        "VST3 Ready"
+      ],
+      "specs": [
+        "../../docs/specs/PRISM.md#open-prism-and-choose-audio",
+        "../../docs/design/prism.md#keep-the-workflow-beside-the-real-editor"
+      ],
+      "spec": "../../docs/specs/PRISM.md#open-prism-and-choose-audio"
     }
   ]
 }
