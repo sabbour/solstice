@@ -2607,17 +2607,23 @@ double rms(const std::vector<float>& samples)
     return std::sqrt(sum / static_cast<double>(samples.size()));
 }
 
-std::string wavText(const std::vector<float>& samples)
+std::string wavText(
+    const std::vector<float>& samples,
+    int channelCount = 1,
+    double sampleRate = 48000.0,
+    int bitsPerSample = 32,
+    juce::AudioFormatWriterOptions::SampleFormat sampleFormat =
+        juce::AudioFormatWriterOptions::SampleFormat::floatingPoint)
 {
     juce::MemoryBlock bytes;
     std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::MemoryOutputStream>(bytes, false);
     juce::AudioFormatWriterOptions options;
-    options = options.withSampleRate(48000.0).withNumChannels(1).withBitsPerSample(32).withSampleFormat(
-        juce::AudioFormatWriterOptions::SampleFormat::floatingPoint);
+    options = options.withSampleRate(sampleRate).withNumChannels(channelCount)
+        .withBitsPerSample(bitsPerSample).withSampleFormat(sampleFormat);
     std::unique_ptr<juce::AudioFormatWriter> writer(juce::WavAudioFormat().createWriterFor(stream, options));
     REQUIRE(writer != nullptr);
-    const float* channels[] { samples.data() };
-    REQUIRE(writer->writeFromFloatArrays(channels, 1, static_cast<int>(samples.size())));
+    const float* channels[] { samples.data(), samples.data() };
+    REQUIRE(writer->writeFromFloatArrays(channels, channelCount, static_cast<int>(samples.size())));
     writer.reset();
     return { static_cast<const char*>(bytes.getData()), bytes.getSize() };
 }
@@ -3219,6 +3225,21 @@ ClipEntry clipEntry(const std::string& sourceId, std::uint64_t start, std::uint6
     return entry;
 }
 
+// One generated stereo stem with the format that the output step writes.
+std::string stemWav(
+    std::size_t stem,
+    std::size_t frames,
+    double sampleRate = 48000.0,
+    int channelCount = 2,
+    int bitsPerSample = 32,
+    juce::AudioFormatWriterOptions::SampleFormat sampleFormat =
+        juce::AudioFormatWriterOptions::SampleFormat::floatingPoint)
+{
+    auto samples = tone(110.0 * static_cast<double>(stem + 1), 0.1F);
+    samples.resize(frames);
+    return wavText(samples, channelCount, sampleRate, bitsPerSample, sampleFormat);
+}
+
 // A separation that publishes the six generated stems and the marker through the separation output step, then
 // waits until the controller closes. The process ends after the stems and before the controller accepts the end.
 struct StopAfterStems
@@ -3234,7 +3255,9 @@ struct StopAfterStems
             const auto entry = clipEntry(std::string(sourceId), clip.startFrame, clip.endFrame);
             const auto output = app::publishPrismSeparationOutput(
                 cache, entry.stems, entry.marker, entry.metadata,
-                [](std::size_t stem) { return wavText(tone(110.0 * static_cast<double>(stem + 1), 0.1F)); });
+                [&clip](std::size_t stem) {
+                    return stemWav(stem, static_cast<std::size_t>(clip.endFrame - clip.startFrame));
+                });
             published = output.status == app::PrismSeparationOutputStatus::Ready;
             while (!cancelled())
                 std::this_thread::sleep_for(std::chrono::milliseconds(2));
@@ -3299,7 +3322,9 @@ TEST_CASE("PRISM retries an interrupted separation from the cached stems without
     std::vector<std::filesystem::path> recordsDuringRetry;
     const app::PrismSeparator real = [&](app::PrismCache& cacheRef, std::string_view id, app::PrismSeparationClip clip,
                                          const std::function<bool()>& cancelled) {
-        auto result = app::separatePrismClip(cacheRef, separationManifest(), id, clip, cancelled);
+        // Refused keeps the test offline also if the cache check fails and the model step runs.
+        auto result = app::separatePrismClip(cacheRef, separationManifest(), id, clip, cancelled,
+                                             app::PrismModelDownload::Refused);
         const std::lock_guard lock(mutex);
         recordsDuringRetry = jobRecords(cacheRoot);
         results.push_back(result);
@@ -3542,4 +3567,40 @@ TEST_CASE("PRISM shows a version 1 record without Retry and reads only exact ver
     for (const auto& [name, contents] : invalid)
         CHECK(fileBytes(jobs / name) == contents);
     CHECK(fake.calls() == 0);
+}
+
+TEST_CASE("PRISM refuses cached stems with a wrong header or length before the model and writes nothing")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const std::vector<std::string> badStems {
+        "not a WAV file, but not empty",
+        stemWav(4, 1000),
+        stemWav(4, 1200, 44100.0),
+        stemWav(4, 1200, 48000.0, 1),
+        stemWav(4, 1200, 48000.0, 2, 32,
+                juce::AudioFormatWriterOptions::SampleFormat::integral)
+    };
+    for (const auto& bad : badStems)
+    {
+        TestDirectory directory;
+        const auto source = directory.path() / "lead.wav";
+        writeWav(source);
+        app::PrismCache cache(directory.path() / "cache");
+        const auto imported = app::importPrismWavFile(cache, source, "lead.wav");
+        REQUIRE(imported.status == app::PrismLocalImportStatus::Ready);
+        const auto entry = clipEntry(imported.source->sourceId, 0, 1200);
+        const auto output = app::publishPrismSeparationOutput(
+            cache, entry.stems, entry.marker, entry.metadata,
+            [&bad](std::size_t stem) { return stem == 4 ? bad : stemWav(stem, 1200); });
+        REQUIRE(output.status == app::PrismSeparationOutputStatus::Ready);
+        const auto before = cacheFiles(cache.root());
+
+        const auto result = app::separatePrismClip(cache, separationManifest(), imported.source->sourceId, { 0, 1200 },
+                                                   {}, app::PrismModelDownload::Refused);
+        INFO(result.error);
+        CHECK(result.status == app::PrismSeparationStatus::InvalidInput);
+        CHECK(result.modelPath.empty());
+        CHECK_FALSE(std::filesystem::exists(cache.root() / "models"));
+        CHECK(cacheFiles(cache.root()) == before);
+    }
 }

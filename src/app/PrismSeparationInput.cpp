@@ -183,7 +183,6 @@ PrismSeparationInputResult preparePrismSeparationInput(
     auto input = std::make_unique<PrismSeparationInput>();
     input->audio.setSize(2, static_cast<int>(outputFrames));
     input->sourceSampleRate = source.sampleRate;
-    input->sourceChannelCount = source.channels;
     input->sourceFrameCount = source.frameCount;
     input->sourceReadStartFrame = readStart;
     input->sourceReadEndFrame = readEnd;
