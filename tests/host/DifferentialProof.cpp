@@ -4216,37 +4216,59 @@ TEST_CASE("reference OBXa sample-bank load and state discriminator")
         const BuiltPreset& preset, int note,
         const std::vector<solstice::host::MidiRenderEvent>& events)
     {
-        solstice::host::makeHostSessionEngine (*loaded.session)->reset();
-        const auto state = applyReferencePreset (
-            *loaded.session, *preset.document, 1);
-        REQUIRE_MESSAGE(state.ok(), state.error);
-        const auto firstBlock = loaded.session->renderMidi ({}, blockSize);
-        REQUIRE_MESSAGE(firstBlock.ok(), firstBlock.error);
-        const auto primedState = applyReferencePreset (
-            *loaded.session, *preset.document, 1);
-        REQUIRE_MESSAGE(primedState.ok(), primedState.error);
-        const auto performance = applyPerformance (
-            *loaded.session, definition.performance, "Equator2.vst3", false);
-        REQUIRE_MESSAGE(performance.ok(), performance.error);
-        const auto readbackError = readbackFailure (
-            *preset.document, definition, *primedState.value, *performance.value);
-        allReadbacksMatch = allReadbacksMatch && readbackError.empty();
-        CHECK_MESSAGE(readbackError.empty(), readbackError);
-        solstice::host::pumpMessages (250);
-        const auto rendered = renderReferenceTimeline (
-            *loaded.session, events, discriminatorFrames,
-            "obxa-sample-bank-discriminator-" + label, 1);
-        REQUIRE_MESSAGE(rendered.ok(), rendered.error);
+        std::string readbackError;
+        const auto primeState = [&]
+        {
+            solstice::host::makeHostSessionEngine (*loaded.session)->reset();
+            const auto state = applyReferencePreset (
+                *loaded.session, *preset.document, 1);
+            REQUIRE_MESSAGE(state.ok(), state.error);
+            const auto firstBlock = loaded.session->renderMidi ({}, blockSize);
+            REQUIRE_MESSAGE(firstBlock.ok(), firstBlock.error);
+            const auto primedState = applyReferencePreset (
+                *loaded.session, *preset.document, 1);
+            REQUIRE_MESSAGE(primedState.ok(), primedState.error);
+            const auto performance = applyPerformance (
+                *loaded.session, definition.performance, "Equator2.vst3", false);
+            REQUIRE_MESSAGE(performance.ok(), performance.error);
+            readbackError = readbackFailure (
+                *preset.document, definition, *primedState.value, *performance.value);
+            allReadbacksMatch = allReadbacksMatch && readbackError.empty();
+            CHECK_MESSAGE(readbackError.empty(), readbackError);
+        };
+        primeState();
+
+        const auto started = std::chrono::steady_clock::now();
+        const auto deadline = started + referenceSampleReadinessTimeout;
+        std::size_t attempts = 0;
         float completePeak = 0.0F;
         float sustainedPeak = 0.0F;
-        for (std::size_t index = 0;
-             index < rendered.interleavedSamples.size(); ++index)
+        for (;;)
         {
-            const auto peak = std::abs (rendered.interleavedSamples[index]);
-            completePeak = std::max (completePeak, peak);
-            if (index / 2 >= 20480 && index / 2 < 28672)
-                sustainedPeak = std::max (sustainedPeak, peak);
+            solstice::host::pumpMessages (250);
+            const auto rendered = renderReferenceTimeline (
+                *loaded.session, events, discriminatorFrames,
+                "obxa-sample-bank-discriminator-" + label, ++attempts,
+                "sample-readiness");
+            REQUIRE_MESSAGE(rendered.ok(), rendered.error);
+            completePeak = 0.0F;
+            sustainedPeak = 0.0F;
+            for (std::size_t index = 0;
+                 index < rendered.interleavedSamples.size(); ++index)
+            {
+                const auto peak = std::abs (rendered.interleavedSamples[index]);
+                completePeak = std::max (completePeak, peak);
+                if (index / 2 >= 20480 && index / 2 < 28672)
+                    sustainedPeak = std::max (sustainedPeak, peak);
+            }
+            if (sustainedPeak > differential::silenceFloor
+                || std::chrono::steady_clock::now() >= deadline)
+                break;
+            primeState();
         }
+        const auto elapsedSeconds =
+            std::chrono::duration<double> (
+                std::chrono::steady_clock::now() - started).count();
         auto evidence = std::make_unique<juce::DynamicObject>();
         evidence->setProperty ("label", juce::String (label));
         evidence->setProperty ("caseId", juce::String (definition.id));
@@ -4254,6 +4276,8 @@ TEST_CASE("reference OBXa sample-bank load and state discriminator")
         evidence->setProperty ("note", note);
         evidence->setProperty ("completePeak", completePeak);
         evidence->setProperty ("sustainedPeak", sustainedPeak);
+        evidence->setProperty ("attempts", static_cast<int> (attempts));
+        evidence->setProperty ("elapsedSeconds", elapsedSeconds);
         evidence->setProperty ("readbackMatches", readbackError.empty());
         evidence->setProperty ("readbackError", juce::String (readbackError));
         probes.add (juce::var (evidence.release()));
