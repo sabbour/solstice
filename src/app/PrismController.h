@@ -120,7 +120,7 @@ struct PrismCandidateEditor
  * The app owns the controller. The shell must outlive it. Construct, call,
  * and destroy it on the JUCE message thread. The controller sets the PRISM
  * and page callbacks of the shell and shows its panel as the PRISM page. It sends imports, cache
- * reopens, tool checks, tool installs, YouTube searches, YouTube imports, and
+ * reopens, tool checks, tool downloads, YouTube searches, YouTube imports, and
  * clip separations and note analysis to the job runner and drains their
  * results with a timer,
  * so the message thread never waits for file, process, model, or network
