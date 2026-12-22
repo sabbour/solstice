@@ -219,7 +219,7 @@ Opening another preset uses the normal [unsaved-changes prompt](../specs/PRESET_
 
 ## Keep the workflow beside the real editor
 
-The **PRISM** top bar action opens PRISM as one full `AppShell` page, `EditorTab::Prism`, like **INSTALL**. The editor pages keep their full width, and PRISM gets the full canvas for its source column and its work area. Below the narrow breakpoint the page shows one column. It uses the existing theme tokens and editor pages. It has no copy of a synth control.
+The **PRISM** top bar action opens PRISM as one full `AppShell` page, `EditorTab::Prism`, like **INSTALL**. The editor pages keep their full width, and PRISM gets the full canvas for its source column and its work area. Below the narrow breakpoint the page shows one column. It uses the existing theme tokens and editor pages. It has no copy of a synth control. When ROLI Setup closes after it opened from the PRISM page, the app opens the editor and then the PRISM page again. [Mock 79](../../.impeccable/mocks/README.md#prism-full-page) shows the page.
 
 The source column of the page contains an audio drop target, YouTube search, and recent sources. The source waveform beside it uses worker-generated display data. Its playhead and clip handles use source frame indices. The component sends preview updates during a drag. It sends a clip commit on release or after a keyboard edit. This keeps an unfinished selection from starting a job.
 

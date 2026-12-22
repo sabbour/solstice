@@ -531,6 +531,13 @@ private:
     {
         if (setupVisible())
             returnToEditorTab_ = tab;
+        if (tab == ui::EditorTab::Prism)
+        {
+            // The editor starts its host and timers on SYNTH, and then PRISM replaces the page.
+            editorController_.showPage(ui::EditorTab::Synth);
+            prism_.open();
+            return;
+        }
         if (tab != ui::EditorTab::Install)
         {
             editorController_.showPage(tab);

@@ -355,7 +355,7 @@ The status sits under `INSTALL` at the right of the top bar. `VST3 Loading` uses
 
 The panel opens beside the unchanged SYNTH page. You can drop an audio file, open a file, or search YouTube and select **Use** on a result. **RECENT SOURCES** lists the source library, so you can reuse a source to match another instrument. One line says that audio stays on this computer and that only the search text goes to YouTube.
 
-The `PRISM` entry opens and closes the panel beside the editor. The editor narrows to make room. At narrow widths the panel becomes a bottom sheet.
+The `PRISM` entry opens and closes the panel beside the editor. The editor narrows to make room. At narrow widths the panel becomes a bottom sheet. [Mock 79](#prism-full-page) replaces this layout with a full PRISM page.
 
 <a id="prism-local-source"></a>
 ## PRISM panel: local WAV source
@@ -622,6 +622,19 @@ The image shows the top right of the gallery render. The row says "Separating a 
 - **States:** after a restart, no job running, one separation interrupted with a version 2 record
 
 The image shows the top right of the gallery render. The row of mock 77 adds **Retry** before its close button. The text column becomes shorter, and the tooltip gives the full reason. **Retry** shows only when the record keeps the clip inputs. A record of an earlier version shows as in mock 77. While a job runs, **Retry** is disabled. Differences from mock 37: no clip progress, **Start again**, FINISHED rows, or footer note.
+
+<a id="prism-full-page"></a>
+## PRISM full page
+
+![PRISM full page](79-prism-full-page.png)
+
+- **Goal:** Open PRISM as a full page from the top bar, so the editor pages keep their full width.
+- **Issue:** #561
+- **Spec:** [PRISM.md](../../docs/specs/PRISM.md#open-prism-and-choose-audio)
+- **Regions:** top bar PRISM entry (selected), PRISM title, source column with drop target and RECENT SOURCES, SOURCE WAVEFORM with the marked clip, STEMS, NOTES, MATCH, audio stays local note
+- **States:** full canvas with a match, narrow page in one column
+
+The image puts two gallery renders side by side. On the full canvas, the source column sits at the left, and the waveform, stems, notes, and match use the rest of the width. The page has no close button, because the top bar tabs, **INSTALL**, and the preset name leave it. Below the narrow breakpoint, the page shows one column: the drop target, the waveform, and then the recent sources. The preset banner does not show on the PRISM page. When another page shows, the **JOBS** tray shows the PRISM jobs as in mock 75. Differences from mocks 30 and 39: no side panel or close button, and the editor pages keep their width.
 
 <a id="prism-discard-pins"></a>
 ## PRISM: confirm before discarding pinned edits
