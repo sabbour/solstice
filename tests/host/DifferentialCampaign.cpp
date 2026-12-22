@@ -364,6 +364,14 @@ std::vector<DifferentialCase> makeManifest()
          {"Source 1 FM Modulator 1", "2"}, {"Source 1 FM Source Amount 1", "0"}},
         {{"Macro:0", "Source 1:10", "0.5"}},
         MidiFixture::Velocity, PerformanceFixture {1, 0, 0, 0, 0});
+    closePair (
+        "modulation-398-group-filter2-dry-gain",
+        {"Input 2 to Dry Mixer Gain"},
+        {{"Source 1 to Dry Mixer Gain", "0"},
+         {"Source 1 to Filter 2 Mixer Gain", "1"},
+         {"Input 2 to Dry Mixer Gain", "0.25"}},
+        {{"Macro:0", "Filter 2 Mixer Gain:2", "0.5"}},
+        MidiFixture::Velocity, PerformanceFixture {1, 0, 0, 0, 0});
 
     {
         auto item = base ("global-preset-level", CaseFamily::Global,
