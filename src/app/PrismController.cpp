@@ -203,7 +203,8 @@ PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cach
 {
     panel_.setActionCallback([this](const ui::PrismAction& action) { act(action); });
     tray_.setActionCallback([this](const ui::PrismAction& action) { act(action); });
-    shell_.setPrismCallback([this] { toggle(); });
+    shell_.setPrismCallback([this] { open(); });
+    shell_.setPageCallback([this] { pageChanged(); });
     // The record thread reads the folder, so the tray can show an interrupted separation before PRISM opens.
     if (!cache_.root().empty()) {
         records_.scan();
@@ -217,27 +218,37 @@ PrismController::~PrismController()
     stopTimer();
     stopAudition();
     shell_.setPrismCallback({});
+    shell_.setPageCallback({});
     shell_.setJobTray(nullptr);
     shell_.setPrismJobCount(0);
-    if (shell_.sidePanel() == &panel_)
-        shell_.setSidePanel(nullptr);
+    if (shell_.page() == &panel_)
+        shell_.setPage(nullptr, {});
 }
 
-void PrismController::toggle()
+void PrismController::open()
 {
-    if (shell_.sidePanel() == &panel_) {
-        stopAudition();
-        publish();
-        shell_.setSidePanel(nullptr);
-        updateTray();
+    if (shell_.page() == &panel_)
         return;
-    }
     if (!listed_)
     {
         listCachedSources();
         checkTools();
     }
-    shell_.setSidePanel(&panel_);
+    shell_.setSelectedTab(ui::EditorTab::Prism);
+    shell_.setPage(&panel_, ui::editorTabName(ui::EditorTab::Prism));
+}
+
+// Each page change in the shell comes here. The editor tabs, INSTALL, and PRESETS all replace the PRISM page through
+// AppShell::setPage, so this one check sees every way to leave it.
+void PrismController::pageChanged()
+{
+    const auto shown = shell_.page() == &panel_;
+    if (shown_ && !shown) {
+        // The audio and a pending note render stop with the page. The other jobs continue, and the tray shows them.
+        stopAudition();
+        publish();
+    }
+    shown_ = shown;
     updateTray();
 }
 
@@ -296,14 +307,6 @@ void PrismController::act(const ui::PrismAction& action)
             startReopen(action.value, fromUtf8(found->displayName));
         return;
     }
-    case ui::PrismActionKind::Close:
-        if (shell_.sidePanel() == &panel_) {
-            stopAudition();
-            publish();
-            shell_.setSidePanel(nullptr);
-            updateTray();
-        }
-        return;
     case ui::PrismActionKind::OpenLink: {
         // Only the links of the tracked tool list open. The browser asks the user before it saves a file.
         const auto& files = model_.youtube.toolFiles;
@@ -1858,7 +1861,7 @@ void PrismController::updateTray()
     tray.last = lastJob_;
     tray.interrupted = interrupted_;
     tray.interruptedRetry = interrupted_.has_value() && interruptedRetry_.has_value();
-    const auto shows = shell_.sidePanel() != &panel_ && !trayClosed_ && (tray.current || tray.last || tray.interrupted);
+    const auto shows = shell_.page() != &panel_ && !trayClosed_ && (tray.current || tray.last || tray.interrupted);
     tray_.setModel(std::move(tray));
     shell_.setJobTray(shows ? &tray_ : nullptr);
     shell_.setPrismJobCount(activeJob_ != 0 ? 1 : 0);

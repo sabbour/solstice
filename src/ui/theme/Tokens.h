@@ -302,11 +302,13 @@ inline constexpr double minimumScale { 0.68 };
 inline constexpr double largeDisplayMinimumScale { 0.75 };
 
 inline constexpr Bounds client { 0, 0, width, height };
-/** The PRISM panel at the right edge. The canvas grows by this width while the panel shows. */
-inline constexpr int sidePanelWidth { 390 };
-/** The PRISM panel parts. The drop offsets are from the top of the drop target. */
+/** The PRISM job tray below the top bar at the right edge of the canvas. */
+inline constexpr int jobTrayWidth { 390 };
+/** The PRISM page parts. The drop offsets are from the top of the drop target. */
 namespace prism
 {
+/** The source column at the left of the page: the drop target, YouTube, and the recent sources. */
+inline constexpr int sourceColumnWidth { 400 };
 inline constexpr int dropHeight { 152 };
 inline constexpr int dropIcon { 24 };
 inline constexpr int dropIconCentre { 36 };

@@ -154,6 +154,8 @@ juce::String editorTabName(EditorTab tab)
             return "SEABOARD";
         case EditorTab::Install:
             return "INSTALL";
+        case EditorTab::Prism:
+            return "PRISM";
     }
 
     return {};
@@ -749,8 +751,7 @@ AppShell::~AppShell()
     canvas_->removeMouseListener(helpPointer_.get());
     juce::Desktop::getInstance().removeFocusChangeListener(this);
 
-    for (auto* owned : { modal_.getComponent(), page_.getComponent(), workspace_.getComponent(), sidePanel_.getComponent(),
-                         jobTray_.getComponent() })
+    for (auto* owned : { modal_.getComponent(), page_.getComponent(), workspace_.getComponent(), jobTray_.getComponent() })
         if (owned != nullptr)
             canvas_->removeChildComponent(owned);
 
@@ -765,6 +766,7 @@ void AppShell::setPage(juce::Component* page, juce::String pageName, juce::Compo
         return current != nullptr && current != next && current->hasKeyboardFocus(true);
     };
     const auto focusLeaves = leaves(page_.getComponent(), page) || leaves(workspace_.getComponent(), workspace);
+    const auto pageChanges = page_.getComponent() != page;
     // The SEABOARD page hides the preset banner, so a change to or from it changes the canvas height.
     const auto banner = bannerHeight();
     // A new page, workspace, or name removes the topic and the tooltip of the last surface.
@@ -801,6 +803,7 @@ void AppShell::setPage(juce::Component* page, juce::String pageName, juce::Compo
     if (modal_ != nullptr)
         modal_->toFront(false);
     raiseHelp();
+    updatePrism();
 
     if (bannerHeight() != banner)
         resized();
@@ -808,14 +811,31 @@ void AppShell::setPage(juce::Component* page, juce::String pageName, juce::Compo
         layoutCanvas();
     repaint();
 
-    // A focused control that leaves the canvas gives the focus to the tab of the page that replaces it.
+    // A focused control that leaves the canvas gives the focus to the top bar control of the page that replaces it.
     if (focusLeaves && navigationVisible_)
-    {
-        if (selectedTab_ == EditorTab::Install)
-            moveFocus(install_);
-        else
-            moveFocus(tabButton(selectedTab_));
-    }
+        moveFocus(pageButton(selectedTab_));
+
+    if (pageChanges && pageCallback_)
+        pageCallback_();
+}
+
+void AppShell::setPageCallback(std::function<void()> callback)
+{
+    pageCallback_ = std::move(callback);
+}
+
+juce::Component& AppShell::pageButton(EditorTab tab) noexcept
+{
+    if (tab == EditorTab::Install)
+        return install_;
+    if (tab == EditorTab::Prism)
+        return prism_;
+    return tabButton(tab);
+}
+
+bool AppShell::showsPrism() const
+{
+    return page_ != nullptr && pageName_ == editorTabName(EditorTab::Prism);
 }
 
 juce::Rectangle<int> AppShell::pageBounds(bool withWorkspace) const
@@ -828,12 +848,7 @@ juce::Rectangle<int> AppShell::pageBounds(bool withWorkspace) const
 
 juce::Rectangle<int> AppShell::editorArea() const
 {
-    return canvas_->getLocalBounds().withTrimmedRight(sidePanelWidth());
-}
-
-int AppShell::sidePanelWidth() const noexcept
-{
-    return sidePanel_ != nullptr ? tokens::canvas::sidePanelWidth : 0;
+    return canvas_->getLocalBounds();
 }
 
 void AppShell::setPrismCallback(std::function<void()> callback)
@@ -841,30 +856,6 @@ void AppShell::setPrismCallback(std::function<void()> callback)
     prismCallback_ = std::move(callback);
     updatePrism();
     resized();
-}
-
-void AppShell::setSidePanel(juce::Component* panel)
-{
-    if (sidePanel_.getComponent() == panel)
-        return;
-
-    const auto focusLeaves = sidePanel_ != nullptr && sidePanel_->hasKeyboardFocus(true);
-    if (sidePanel_ != nullptr)
-        canvas_->removeChildComponent(sidePanel_.getComponent());
-    sidePanel_ = panel;
-    if (panel != nullptr)
-    {
-        panel->setExplicitFocusOrder(rightGroupFocusOrder + 1);
-        canvas_->addAndMakeVisible(panel);
-    }
-    if (modal_ != nullptr)
-        modal_->toFront(false);
-    raiseHelp();
-    updatePrism();
-    resized();
-    repaint();
-    if (focusLeaves && prism_.isVisible())
-        moveFocus(prism_);
 }
 
 void AppShell::setJobTray(juce::Component* tray)
@@ -907,10 +898,10 @@ void AppShell::setPrismJobCount(int count)
 void AppShell::updatePrism()
 {
     prism_.setVisible(prismCallback_ != nullptr && navigationVisible_ && profile_ == ShellProfile::Desktop);
-    prism_.setVariant(sidePanel_ != nullptr ? ActionButton::Variant::Primary : ActionButton::Variant::Secondary);
+    prism_.setVariant(selectedTab_ == EditorTab::Prism ? ActionButton::Variant::Primary : ActionButton::Variant::Secondary);
     prismJobs_.setVisible(prism_.isVisible() && prismJobCount_ > 0);
     if (jobTray_ != nullptr)
-        jobTray_->setVisible(prism_.isVisible() && sidePanel_ == nullptr);
+        jobTray_->setVisible(prism_.isVisible() && !showsPrism());
 }
 
 int AppShell::topBarHeight(int width) const
@@ -935,7 +926,8 @@ int AppShell::canvasHeight() const noexcept
 
 bool AppShell::isPresetBannerVisible() const noexcept
 {
-    return navigationVisible_ && selectedTab_ != EditorTab::Install && !showsSeaboard() && document_.bannerText.isNotEmpty();
+    return navigationVisible_ && selectedTab_ != EditorTab::Install && !showsSeaboard() && !showsPrism()
+        && document_.bannerText.isNotEmpty();
 }
 
 juce::Component& AppShell::presetBanner() noexcept
@@ -1042,6 +1034,7 @@ void AppShell::setSelectedTab(EditorTab tab)
     const auto banner = bannerHeight();
     selectedTab_ = tab;
     updateTabs();
+    updatePrism();
     // INSTALL adds or removes the Help strip and hides the preset banner, so the page area changes.
     if (bannerHeight() != banner)
         resized();
@@ -1206,10 +1199,10 @@ void AppShell::setSelectPluginCallback(std::function<void()> callback)
 
 TabButton& AppShell::tabButton(EditorTab tab) noexcept
 {
-    jassert(tab != EditorTab::Install);
+    jassert(tab != EditorTab::Install && tab != EditorTab::Prism);
     if (tab == EditorTab::Seaboard)
         return seaboard_;
-    return tabButtons_[static_cast<std::size_t>(tab == EditorTab::Install ? EditorTab::Synth : tab)];
+    return tabButtons_[static_cast<std::size_t>(tab == EditorTab::Install || tab == EditorTab::Prism ? EditorTab::Synth : tab)];
 }
 
 void AppShell::showModal(juce::Component* modal, juce::Component* opener)
@@ -1277,8 +1270,9 @@ HelpPlace AppShell::helpPlace() const
         return HelpPlace::None;
     if (workspace_ != nullptr || modal_ != nullptr)
         return HelpPlace::InfoPanel;
-    // The SEABOARD page shows only the instrument on its stage, so its help stays in the tooltip.
-    if (showsSeaboard())
+    // The SEABOARD page shows only the instrument on its stage, and the PRISM page uses the full page area, so their
+    // help stays in the tooltip.
+    if (showsSeaboard() || showsPrism())
         return HelpPlace::None;
     // The preset browser has no workspace. Its audition piano covers the Info panel, so the help uses the mode box.
     return HelpPlace::ModeBox;
@@ -1500,7 +1494,7 @@ void AppShell::leaveHelp()
             target = modal_.getComponent();
     }
     if (target == nullptr && navigationVisible_)
-        target = selectedTab_ == EditorTab::Install ? static_cast<juce::Component*>(&install_) : &tabButton(selectedTab_);
+        target = &pageButton(selectedTab_);
     if (target == nullptr)
         target = page_.getComponent();
 
@@ -1658,7 +1652,7 @@ void AppShell::layoutViewport()
     }
 
     // One uniform scale: the smaller of the two client-to-canvas ratios.
-    const auto width = static_cast<double>(tokens::canvas::width + sidePanelWidth());
+    const auto width = static_cast<double>(tokens::canvas::width);
     const auto height = static_cast<double>(canvasHeight());
     auto scale = juce::jmin(client.getWidth() / width, client.getHeight() / height);
 
@@ -1670,7 +1664,7 @@ void AppShell::layoutViewport()
         scale = minimumScale_;
 
     scale_ = scale;
-    canvas_->setBounds(rectangle(tokens::canvas::client).withWidth(tokens::canvas::width + sidePanelWidth()).withHeight(canvasHeight()));
+    canvas_->setBounds(rectangle(tokens::canvas::client).withHeight(canvasHeight()));
     canvas_->setTransform(juce::AffineTransform::scale(static_cast<float>(scale)));
     const auto scaledWidth = static_cast<int>(std::ceil(width * scale - 1.0e-6));
     const auto scaledHeight = static_cast<int>(std::ceil(height * scale - 1.0e-6));
@@ -1690,9 +1684,6 @@ void AppShell::layoutCanvas()
 {
     const auto area = editorArea();
 
-    if (sidePanel_ != nullptr)
-        sidePanel_->setBounds(canvas_->getLocalBounds().removeFromRight(sidePanelWidth()));
-
     // Pages receive space below the top bar and never draw window chrome. A workspace takes the area under the
     // top panel of an editor page.
     if (page_ != nullptr)
@@ -1708,7 +1699,7 @@ void AppShell::layoutCanvas()
     // height that it sets for its rows.
     if (jobTray_ != nullptr)
     {
-        const auto width = juce::jmin(tokens::canvas::sidePanelWidth, area.getWidth() - 2 * tokens::space::sm);
+        const auto width = juce::jmin(tokens::canvas::jobTrayWidth, area.getWidth() - 2 * tokens::space::sm);
         jobTray_->setBounds(area.getRight() - tokens::space::sm - width, pageBounds().getY() + tokens::space::sm, width,
                             jobTray_->getHeight());
     }
@@ -2057,7 +2048,9 @@ bool AppShell::showsSeaboard() const
 
 EditorTab AppShell::rovingTab() const noexcept
 {
-    // While INSTALL or SEABOARD shows, the SYNTH tab is the Tab stop of the tab group.
-    return selectedTab_ == EditorTab::Install || selectedTab_ == EditorTab::Seaboard ? EditorTab::Synth : selectedTab_;
+    // While INSTALL, SEABOARD, or PRISM shows, the SYNTH tab is the Tab stop of the tab group.
+    return selectedTab_ == EditorTab::Install || selectedTab_ == EditorTab::Seaboard || selectedTab_ == EditorTab::Prism
+        ? EditorTab::Synth
+        : selectedTab_;
 }
 } // namespace solstice::ui

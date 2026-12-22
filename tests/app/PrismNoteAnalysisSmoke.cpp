@@ -296,7 +296,7 @@ TEST_CASE("PRISM shows real Basic Pitch notes for the selected stem in the panel
         REQUIRE(model.state == ui::PrismImportState::Idle);
     };
 
-    prism.toggle();
+    prism.open();
     prism.act({ ui::PrismActionKind::DropFile, juce::String(song.wstring().c_str()) });
     settle();
     prism.act({ ui::PrismActionKind::MarkClip, "11025-33075" });

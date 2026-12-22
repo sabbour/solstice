@@ -1410,7 +1410,7 @@
         "PRISM",
         "VST3 Ready"
       ],
-      "spec": "../../docs/specs/PRISM.md#open-the-panel-and-choose-audio"
+      "spec": "../../docs/specs/PRISM.md#open-prism-and-choose-audio"
     },
     {
       "id": "prism-clips",

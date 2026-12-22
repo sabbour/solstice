@@ -287,7 +287,6 @@ enum class PrismActionKind
     DropFile,         // a file drop. value has the full path.
     Cancel,           // Cancel of the running job. An empty value cancels it. The job tray sends the job ID, and another ID does nothing.
     SelectSource,     // a recent source row. value has the source ID.
-    Close,            // the close button or Escape
     OpenLink,         // a tool file link. value has the URL.
     ChooseToolFolder, // Choose tool folder
     Search,           // Search or Return in the search field. value has the text.
@@ -320,11 +319,16 @@ struct PrismAction
 };
 
 /**
- * The PRISM panel at the right edge of the editor canvas. AppShell::setSidePanel
- * shows it. It has the title and close button, a drop target with Open
- * file, the job activity with Cancel, an error banner, the YouTube section,
- * the waveform of the open source, the stems of the marked clip, the notes
- * of the selected stem, and the recent sources. Each note line shows the
+ * The PRISM page. AppShell shows it as the full page of EditorTab::Prism. It
+ * has the title, a drop target with Open file, the job activity with Cancel,
+ * an error banner, the YouTube section, the waveform of the open source, the
+ * stems of the marked clip, the notes of the selected stem, the match, and
+ * the recent sources. At tokens::size::workflowNarrowWidth and wider, the
+ * source column of tokens::canvas::prism::sourceColumnWidth holds the drop
+ * target, the activity, the error, YouTube, and the recent sources. The work
+ * area beside it shows the waveform and the clip chips over two equal
+ * columns: the stems and notes, and the match. A narrower page shows one
+ * column in the order of the work. Each note line shows the
  * pitch, the frequency in Hz, and the start and end in the source, for
  * example "A4, 440.0 Hz, 0:12.10 to 0:12.90". The lines are static text, so
  * a screen reader reads them. The MATCH section shows the score of the
@@ -338,7 +342,7 @@ struct PrismAction
  * The audio that plays has the primary style, and Stop is enabled only while
  * audio plays. The panel never starts audio itself. The YouTube section shows the tool files to download and
  * Choose tool folder, or the search, its results, the permission checkbox,
- * and Import. Recent rows that do not fit above the footer stay hidden.
+ * and Import. Recent rows that do not fit in their column stay hidden.
  *
  * A drag across the waveform marks one clip of at most maximumClipSeconds.
  * The waveform shows the clip during the drag and sends MarkClip on release.
@@ -394,8 +398,6 @@ public:
     ActionButton& openButton() noexcept { return open_; }
     /** Returns the Cancel button. It shows only while state is Importing. The panel owns it. */
     ActionButton& cancelButton() noexcept { return cancel_; }
-    /** Returns the close button. The panel owns it. */
-    IconButton& closeButton() noexcept { return close_; }
     /** Returns the error banner. It shows only while state is Failed. The panel owns it. */
     MessageBanner& errorBanner() noexcept { return error_; }
     /** Returns the recent source row at an index below maximumRecentRows. The panel owns it. */
@@ -463,7 +465,6 @@ public:
     /** JUCE calls these methods on the message thread. */
     void paint(juce::Graphics&) override;
     void resized() override;
-    bool keyPressed(const juce::KeyPress& key) override;
     bool isInterestedInFileDrag(const juce::StringArray& files) override;
     void fileDragEnter(const juce::StringArray& files, int x, int y) override;
     void fileDragExit(const juce::StringArray& files) override;
@@ -477,15 +478,17 @@ private:
     void updateYouTube(bool busy);
     void updateNotes(bool shown);
     void updateMatch(bool shown, bool busy);
-    juce::Rectangle<int> dropArea() const;
-    juce::Rectangle<int> footerArea() const;
+    void layoutSource(juce::Rectangle<int>& area);
     void layoutYouTube(juce::Rectangle<int>& area);
+    void layoutWaveform(juce::Rectangle<int>& area);
+    void layoutStems(juce::Rectangle<int>& area);
+    void layoutMatch(juce::Rectangle<int>& area);
+    void layoutRecent(juce::Rectangle<int>& area);
 
     PrismPanelModel model_;
     std::function<void(const PrismAction&)> callback_;
     ActionButton open_ { "Open file", ActionButton::Variant::Primary };
     ActionButton cancel_ { "Cancel", ActionButton::Variant::Secondary };
-    IconButton close_;
     ListRow activity_;
     MessageBanner error_;
     std::unique_ptr<Waveform> waveform_;
@@ -520,18 +523,27 @@ private:
                                                ActionButton { "+3rd", ActionButton::Variant::Secondary },
                                                ActionButton { "+5th", ActionButton::Variant::Secondary },
                                                ActionButton { "+Oct", ActionButton::Variant::Secondary } };
-    // Positions of the YouTube section text. resized() sets them for paint().
-    juce::Rectangle<int> youtubeArea_;
+    // Positions of the painted text, the drop target, and the column divider. resized() sets them for paint().
+    juce::Rectangle<int> title_;
+    juce::Rectangle<int> subtitle_;
+    juce::Rectangle<int> divider_;
+    juce::Rectangle<int> drop_;
+    juce::Rectangle<int> footer_;
+    juce::Rectangle<int> youtubeTitle_;
     juce::Rectangle<int> youtubeCaption_;
     std::vector<juce::Rectangle<int>> toolDetails_;
     juce::Rectangle<int> youtubeMessage_;
-    // Positions of the clip caption and the stem section. resized() sets them for paint().
+    juce::Rectangle<int> waveformTitle_;
+    juce::Rectangle<int> emptyWaveform_;
+    juce::Rectangle<int> sourceLines_;
+    juce::Rectangle<int> axis_;
     juce::Rectangle<int> clipCaption_;
     juce::Rectangle<int> stemTitle_;
     juce::Rectangle<int> stemCaption_;
     juce::Rectangle<int> notesTitle_;
     juce::Rectangle<int> matchTitle_;
     juce::Rectangle<int> recentTitle_;
+    juce::Rectangle<int> emptyRecent_;
     bool dragging_ { false };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PrismPanel)
