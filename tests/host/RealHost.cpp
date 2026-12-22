@@ -1219,6 +1219,7 @@ TEST_CASE("real host measures audible Equator 1 sampler Keytracking control")
     CHECK(rmsOf (fullNative) > 0.000001);
     CHECK(referenceResponse > 4.0 * referenceControl);
     CHECK(nativeResponse > 4.0 * nativeControl);
+    CHECK(nativeResponse > 0.25 * referenceResponse);
     CHECK(readFile (path) == sourceBytes);
     const auto hashAfter = solstice::win::sha256File (path);
     REQUIRE(hashAfter.status.ok);
