@@ -256,6 +256,14 @@ The portable tests name a wrong release frame, a missing parameter and an audio 
 
 The [scalar evidence](../../test-data/equator2-2.0.11/evidence/performance-slice4.json) records the generated fixture, fixed notes and local reference results. The native players repeat exactly. The reference comparison reports its first failed metric rather than a match.
 
+The Strum and Arpeggiator interaction remains open. The bounded [interaction fixture](../../test-data/equator2-2.0.11/evidence/performance-interaction-matrix.json) keeps the reference timings and the next controls in one record. The fixture uses the C Major triad, one Rate 8 Straight layer, 24 Hits and Up.
+
+Studio Player read 100% Strum and stored `StrumTime` as 1.0. The strummed chord tones started about 48,000 frames apart at 48 kHz. With the Arpeggiator active, the first three steps played C. E first appeared at frame 71,488, and G first appeared at frame 107,488.
+
+The current native source gives Strum no role when the Arpeggiator runs. `MidiTransformer::keyEvent` stores every chord pitch on the key. `MidiTransformer::choices` sends every stored pitch to the Arpeggiator. `MidiTransformer::schedule` applies Strum deadlines only when the Arpeggiator is off. The portable test `full Strum changes native tone choice only without the Arpeggiator` records that source order with one exact timeline.
+
+The next reference run must capture the bounded matrix in the fixture. It must record every note edge, the Strum and layer state, and audio scalars. A control without Arpeggiator must establish the Strum subdivision. A Strum-off control must establish the Arpeggiator phase. Negative Strum, early release, Hold and Swing then isolate the pending-tone and clock interactions.
+
 ## Not in this phase
 
 The note tools play the native instrument. MIDI export, a pattern editor, extra DAW automation IDs and new `.equatorpreset` fields are outside this phase. The existing effect and modulation specifications own new algorithms and destination coverage beyond the named pairs. The Solstice VST3 never hosts Studio Player. All native processing uses original Solstice code.

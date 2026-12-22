@@ -1,0 +1,84 @@
+{
+  "id": "performance-interaction-matrix",
+  "issue": 379,
+  "sourceRevision": "b64830387529eb5c683d5c8d9d0edd7d35319bec",
+  "status": "prepared",
+  "host": {
+    "sampleRate": 48000,
+    "blockFrames": 512,
+    "tempoBpm": 120,
+    "transport": "stopped",
+    "keyOnFrame": 0,
+    "releaseFrame": 120000,
+    "renderFrames": 144000,
+    "presetSha256": "DEBEA13AEE70D5D994AC65BFDA334963363C72CC5FD68B60930F550424548552"
+  },
+  "chord": {
+    "root": "C",
+    "scale": "Major",
+    "shape": "Triad",
+    "pitches": [60, 64, 67],
+    "bass": false,
+    "autoInvert": false
+  },
+  "arp": {
+    "layer": 1,
+    "hits": 24,
+    "offset": 0,
+    "rate": 8,
+    "feel": "Straight",
+    "order": "Up",
+    "octaves": 1,
+    "gatePercent": 99,
+    "swingPercent": 0,
+    "sync": true,
+    "hold": false,
+    "start": "Key press"
+  },
+  "referenceEvidence": {
+    "strum": {
+      "value": 100,
+      "readback": "100%",
+      "storedStrumTime": 1.0,
+      "toneGapFramesApprox": 48000
+    },
+    "combined": {
+      "firstThreePitch": 60,
+      "firstPitch64Frame": 71488,
+      "firstPitch67Frame": 107488,
+      "unresolved": ["processing order", "Strum subdivision"]
+    },
+    "links": [
+      "https://github.com/sabbour/solstice/issues/379#issuecomment-7897621112",
+      "https://github.com/sabbour/solstice/issues/379#issuecomment-7898816448",
+      "https://github.com/sabbour/solstice/issues/379#issuecomment-7898941259"
+    ]
+  },
+  "nativeSourceDiscriminator": {
+    "keyOnFrame": 0,
+    "releaseFrame": 120000,
+    "strum": 100,
+    "strumSubdivision": "2/1 beat",
+    "strumOnlyNoteOns": [[0, 60], [48000, 64], [96000, 67]],
+    "combinedFirstNoteOns": [[0, 60], [12000, 64], [24000, 67], [36000, 60]],
+    "source": "src/synth/MidiTransformer.cpp",
+    "cause": "The Arpeggiator choice list reads every key pitch. The Strum tone deadline exists only in the no-Arpeggiator path."
+  },
+  "boundedRunnerMatrix": [
+    {"id": "strum-off-arp-off", "strum": 0, "arp": false, "purpose": "chord control"},
+    {"id": "strum-max-arp-off", "strum": 100, "arp": false, "purpose": "Strum spacing"},
+    {"id": "strum-off-arp-on", "strum": 0, "arp": true, "purpose": "Arp control"},
+    {"id": "strum-max-arp-on", "strum": 100, "arp": true, "purpose": "processing order"},
+    {"id": "strum-min-arp-on", "strum": -100, "arp": true, "purpose": "reverse availability"},
+    {"id": "strum-max-early-release", "strum": 100, "arp": true, "releaseFrame": 60000, "purpose": "pending tones"},
+    {"id": "strum-max-hold", "strum": 100, "arp": true, "hold": true, "purpose": "released-key state"},
+    {"id": "strum-max-swing", "strum": 100, "arp": true, "swing": 50, "purpose": "Strum and Swing clocks"}
+  ],
+  "capture": [
+    "returned note-on frame, pitch, velocity, channel and order",
+    "returned note-off frame, pitch, velocity, channel and order",
+    "StudioArpeggiator Layer1 state before the key input",
+    "normalized Smart Chords Strum readback and stored StrumTime",
+    "rendered stereo peak, RMS, side RMS and release-tail RMS"
+  ]
+}
