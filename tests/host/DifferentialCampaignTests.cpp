@@ -340,8 +340,9 @@ TEST_CASE("differential batch continues after a case failure or blocker")
         return completeEvidence (CaseStatus::SilencePass);
     });
     // The master runs after the first anchor. Anchors keep the reported case positions.
-    const auto anchorCount = 2 + differentialManifest().size() / 10;
-    CHECK(executed.size() == differentialManifest().size() + anchorCount);
+    const auto caseCount = differentialManifest().size();
+    const auto anchorCount = 2 + (caseCount - 1) / 10;
+    CHECK(executed.size() == caseCount + anchorCount);
     CHECK(executed[0] == anchorCase().id);
     CHECK(executed[1] == "global-master-level");
     CHECK(executed[12] == anchorCase().id);
@@ -350,7 +351,12 @@ TEST_CASE("differential batch continues after a case failure or blocker")
     CHECK(batch.anchors.back().position == differentialManifest().size());
     CHECK(batch.cases.back().definition.id == differentialManifest().back().id);
     CHECK(executed.back() == anchorCase().id);
-    CHECK(executed[executed.size() - 2] == "global-preset-level");
+    // The last case is the master, which already ran. A scheduled anchor
+    // runs after the preset level when the case before the master ends a block of 10.
+    const auto presetLevelEndsBlock = (caseCount - 1) % 10 == 0;
+    CHECK(executed[executed.size() - (presetLevelEndsBlock ? 3 : 2)] == "global-preset-level");
+    if (presetLevelEndsBlock)
+        CHECK(executed[executed.size() - 2] == anchorCase().id);
     CHECK(batch.cases.front().result.status == CaseStatus::Blocked);
     const auto evidence = campaignEvidence (batch);
     CHECK(validCampaignEvidence (evidence));
