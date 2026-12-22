@@ -5162,6 +5162,7 @@ TEST_CASE("Equator 1 mode one above-unity Keytracking scales additive level rout
                     zero.second->errorMessage (*zero.first));
     CHECK(*full.first->bytes() == bytes);
     CHECK(full.second->preset->modulationRouteCount == 2);
+    CHECK(zero.second->preset->modulationRouteCount == 2);
     REQUIRE(full.second->preset->noteSources);
     CHECK(evaluateModulationCurve (
               full.second->preset->noteSources->keytracking[0].curve,
@@ -5198,7 +5199,7 @@ TEST_CASE("Equator 1 mode one above-unity Keytracking scales additive level rout
         if (note == 36)
         {
             CHECK(fullAudio.left == oldAudio.left);
-            CHECK(fullAudio.left == zeroAudio.left);
+            CHECK(rms (zeroAudio.left) < fullLevel);
         }
         else
         {

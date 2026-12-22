@@ -3553,15 +3553,6 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             baseSetting = true;
         }
 
-        const auto weight = preset::parseStoredNumber (connection.weight.value);
-        // A route with zero weight and no curve points has no effect. It still counts as a pair.
-        if (connection.nodes.empty() && weight && *weight == 0.0)
-        {
-            if (! routes.emplace (connection.source, connection.destination).second)
-                result.diagnostics.push_back ({
-                    RuntimePresetError::DuplicateRoute, 0, {}, 0, route + 1});
-            continue;
-        }
         const preset::KeytrackingCurve* keytrackingCurve = nullptr;
         if (legacy && source == RuntimeModulationSource::Keytracking)
         {
@@ -3574,6 +3565,20 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             });
             if (found != document.keytrackingCurves().end())
                 keytrackingCurve = &*found;
+        }
+        const bool legacyModeOneScaleRoute =
+            keytrackingCurve != nullptr
+            && parsedNumber (keytrackingCurve->mode.value)
+                == std::optional<double> {1.0};
+        const auto weight = preset::parseStoredNumber (connection.weight.value);
+        // A zero mode-one Scale route changes the scale factor from one to zero.
+        if (connection.nodes.empty() && weight && *weight == 0.0
+            && ! legacyModeOneScaleRoute)
+        {
+            if (! routes.emplace (connection.source, connection.destination).second)
+                result.diagnostics.push_back ({
+                    RuntimePresetError::DuplicateRoute, 0, {}, 0, route + 1});
+            continue;
         }
         const bool aboveUnityKeytracking =
             keytrackingCurve != nullptr

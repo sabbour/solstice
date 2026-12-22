@@ -86,7 +86,7 @@ A completed pass holds the last value until the voice ends. A free clock continu
 
 Each live connection uses its own transfer curve and signed stored `weight`. For a unipolar value `u`, the offset is `weight × curve(u)`. For a bipolar value `b`, the target offset is `weight × (2 × curve((b + 1) / 2) − 1)`. A straight identity curve thus keeps the sign.
 
-The amount display for Fine and Pan uses half scale. Playback uses the stored weight once. A zero weight removes the contribution, even for a scale or limit. It never excuses an invalid endpoint or a malformed curve.
+The amount display for Fine and Pan uses half scale. Playback uses the stored weight once. A zero weight removes the contribution, even for a scale or limit. It never excuses an invalid endpoint or a malformed curve. Equator 1 mode-one Keytracking is an exception. Its zero-weight Scale routes remain in the runtime because they scale all additive offsets to zero.
 
 The engine sums additive offsets with other live modulation in preset units. Keytracking Scale acts on the offsets before the engine adds the base. Keytracking limits apply after that addition. The engine then limits the result to the destination range and converts it to sound units. The stored setting never changes. Each sample starts from that setting, not the previous result.
 
