@@ -30,9 +30,13 @@ CPU output is the inference baseline. On Windows, PRISM uses DirectML for a mode
 
 Solstice runs the official Windows x64 `yt-dlp.exe` in a child process. It sends a fixed argument list without a shell and ignores external yt-dlp settings. It uses flat `ytsearch` JSON for search and a fixed progress template for downloads. The selection resolves to a validated video ID and a single watch URL. This ports the behavior from [Mizan's URL handling](https://github.com/sabbour/mizan/blob/main/host/mizan/youtube.py) and [download service](https://github.com/sabbour/mizan/blob/main/host/mizan/engine/media.py), without embedding Python.
 
-On an explicit first YouTube request, a job can install a pinned executable and a supported Deno release to the private Solstice tools folder. The official executable contains EJS scripts, but YouTube extraction also needs the [JavaScript runtime](https://github.com/yt-dlp/yt-dlp/wiki/EJS). Solstice passes the full path to Deno. App releases update the tool manifest, including supported versions and hashes. A job verifies every asset and executable before it activates the generation. A failed update leaves the active generation intact.
+On first YouTube use, a job downloads the pinned yt-dlp, Deno, and FFmpeg assets from `tools/prism/youtube-tools.json`. The download service uses an injectable streaming HTTPS transport. Production uses WinHTTP without credentials or cookies. Each request disables automatic redirects. The service permits at most five redirects to HTTPS hosts in the release-asset allowlist: `github.com`, `objects.githubusercontent.com`, and `release-assets.githubusercontent.com`.
 
-PRISM prefers a single audio stream that JUCE can decode. If yt-dlp needs to convert a stream or use an external downloader, the same tool manifest supplies a pinned FFmpeg build on demand. yt-dlp then produces WAV for JUCE. Local files always use JUCE and never need the YouTube tools.
+Each tool transfer has a size cap and one provisioning deadline. The job stops on cancellation or deadline expiry. It verifies the downloaded archive hash before bounded ZIP entry extraction. It then verifies the extracted executable hash. A generation becomes active only after all three tools pass. The active marker publishes the generation atomically. A failed update leaves the earlier generation intact. A verified active generation returns without network access on later calls.
+
+The official yt-dlp executable contains EJS scripts, but YouTube extraction also needs the [JavaScript runtime](https://github.com/yt-dlp/yt-dlp/wiki/EJS). Solstice passes the full Deno path to yt-dlp. App releases update the tool manifest, versions, URLs, and hashes. PRISM prefers a single audio stream that JUCE can decode. If yt-dlp needs to convert a stream or use an external downloader, the same FFmpeg build produces WAV for JUCE. Local files always use JUCE and never need the YouTube tools.
+
+One backend search runs `ytsearch6` on YouTube and one search URL on YouTube Music. The importer validates each 11-character video ID, merges duplicate IDs, and records both source flags. It returns at most six results with the title, channel, and duration. A clean pasted `youtube.com` or `music.youtube.com` watch URL, `youtube.com` Shorts URL, or `youtu.be` URL resolves to the same validated ID.
 
 The tracked [tool manifest](../../tools/prism/youtube-tools.json) pins one
 Windows x64 release asset and extracted executable for yt-dlp, Deno, and
@@ -50,9 +54,10 @@ extend that client. It accepts a local bundle only after explicit user or job
 authorization. The importer checks the exact asset digest, extracts only the
 manifest entry, and checks the executable digest. It publishes each file with
 the Windows atomic helpers into an inactive generation. It then publishes one
-active-generation marker. A future downloader must use the exact pinned URL,
-reject redirects, disable credentials and cookies, cap each read and the total
-size, enforce a deadline, and preserve the same generation boundary.
+active-generation marker. The network downloader uses the exact pinned URL,
+allows only trusted release redirects, disables credentials and cookies, caps
+each read and the total size, enforces a deadline, and keeps the same
+generation boundary.
 Before staging, a retry validates the active generation against the same
 manifest. A complete match returns that generation without file or marker
 writes. Different old generations stay while workers can still borrow their

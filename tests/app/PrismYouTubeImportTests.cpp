@@ -6,11 +6,14 @@
 #include <juce_core/juce_core.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -133,6 +136,37 @@ app::PrismYouTubeToolPins provisionPinsFor(
     REQUIRE(ffmpegArchiveHash.status.ok);
     pins.ffmpeg.assetSha256 = ffmpegArchiveHash.sha256;
     return pins;
+}
+
+std::string readBytes(const std::filesystem::path& path)
+{
+    std::ifstream stream(path, std::ios::binary);
+    REQUIRE(stream.good());
+    return {
+        std::istreambuf_iterator<char>(stream),
+        std::istreambuf_iterator<char>()
+    };
+}
+
+std::pair<app::PrismYouTubeToolPins,
+          std::unordered_map<std::string, std::string>>
+networkPinsFor(
+    const std::filesystem::path& referenceRoot,
+    const std::filesystem::path& bundleRoot)
+{
+    auto pins = provisionPinsFor(referenceRoot, bundleRoot);
+    const std::array<app::PrismYouTubeToolPin*, 3> toolPins {
+        &pins.ytDlp, &pins.deno, &pins.ffmpeg
+    };
+    std::unordered_map<std::string, std::string> assets;
+    for (auto* pin : toolPins) {
+        pin->downloadUrl =
+            "https://github.com/solstice-test/tools/releases/download/v1/"
+            + pin->assetName;
+        assets.emplace(
+            pin->downloadUrl, readBytes(bundleRoot / pin->assetName));
+    }
+    return { std::move(pins), std::move(assets) };
 }
 
 std::string manifestText(const app::PrismYouTubeToolPins& tools)
@@ -386,6 +420,331 @@ TEST_CASE("PRISM rejects unexpected ZIP paths and executable hashes")
     CHECK(app::provisionPrismYouTubeToolsFromLocalBundle(
               manifest, toolsRoot, request).status
           == app::PrismYouTubeToolProvisionStatus::InvalidBundle);
+}
+
+TEST_CASE("PRISM provisions network tools through trusted redirects and reuses the active generation")
+{
+    TestDirectory directory;
+    auto [pins, assets] = networkPinsFor(
+        directory.path() / "reference", directory.path() / "bundle");
+    const auto manifest = directory.path() / "youtube-tools.json";
+    writeTool(manifest, manifestText(pins));
+    const auto toolsRoot = directory.path() / "tools";
+    const auto firstUrl = pins.ytDlp.downloadUrl;
+    const auto redirectUrl =
+        std::string(
+            "https://objects.githubusercontent.com/yt-dlp/"
+            "releases/yt-dlp.exe");
+    assets.emplace(redirectUrl, assets.at(firstUrl));
+    int transportCalls = 0;
+    auto transport = [&](
+        const app::PrismYouTubeHttpsRequest& request,
+        const std::function<bool(std::string_view)>& sink,
+        const std::function<bool()>&) {
+        ++transportCalls;
+        CHECK(request.maximumBytes == 512ULL * 1024ULL * 1024ULL);
+        CHECK(request.deadline > std::chrono::steady_clock::now());
+        if (request.url == firstUrl)
+            return app::PrismYouTubeHttpsResult {
+                app::PrismYouTubeHttpsStatus::Redirect,
+                302, redirectUrl, {}
+            };
+        const auto found = assets.find(request.url);
+        REQUIRE(found != assets.end());
+        CHECK(sink(found->second));
+        return app::PrismYouTubeHttpsResult {
+            app::PrismYouTubeHttpsStatus::Ready, 200, {}, {}
+        };
+    };
+
+    const auto provisioned =
+        app::provisionPrismYouTubeToolsFromNetwork(
+            manifest, toolsRoot, {}, transport);
+    REQUIRE(provisioned.status
+            == app::PrismYouTubeToolProvisionStatus::Ready);
+    CHECK(transportCalls == 4);
+    const auto markerPath = toolsRoot / "youtube-active.json";
+    const auto markerWriteTime =
+        std::filesystem::last_write_time(markerPath);
+
+    int unexpectedCalls = 0;
+    const auto reused =
+        app::provisionPrismYouTubeToolsFromNetwork(
+            manifest,
+            toolsRoot,
+            {},
+            [&](const app::PrismYouTubeHttpsRequest&,
+                const std::function<bool(std::string_view)>&,
+                const std::function<bool()>&) {
+                ++unexpectedCalls;
+                return app::PrismYouTubeHttpsResult {};
+            });
+    REQUIRE(reused.status
+            == app::PrismYouTubeToolProvisionStatus::Ready);
+    CHECK(reused.tools.ytDlp.executable
+          == provisioned.tools.ytDlp.executable);
+    CHECK(unexpectedCalls == 0);
+    CHECK(std::filesystem::last_write_time(markerPath) == markerWriteTime);
+}
+
+TEST_CASE("PRISM rejects untrusted and unbounded HTTPS redirects")
+{
+    TestDirectory directory;
+    auto [pins, assets] = networkPinsFor(
+        directory.path() / "reference", directory.path() / "bundle");
+    const auto manifest = directory.path() / "youtube-tools.json";
+    writeTool(manifest, manifestText(pins));
+    const auto toolsRoot = directory.path() / "tools";
+
+    const auto untrusted =
+        app::provisionPrismYouTubeToolsFromNetwork(
+            manifest,
+            toolsRoot,
+            {},
+            [](const app::PrismYouTubeHttpsRequest&,
+               const std::function<bool(std::string_view)>&,
+               const std::function<bool()>&) {
+                return app::PrismYouTubeHttpsResult {
+                    app::PrismYouTubeHttpsStatus::Redirect,
+                    302, "https://example.test/tool.exe", {}
+                };
+            });
+    CHECK(untrusted.status
+          == app::PrismYouTubeToolProvisionStatus::DownloadError);
+
+    int redirects = 0;
+    const auto tooMany =
+        app::provisionPrismYouTubeToolsFromNetwork(
+            manifest,
+            directory.path() / "tools-too-many",
+            {},
+            [&](const app::PrismYouTubeHttpsRequest&,
+                const std::function<bool(std::string_view)>&,
+                const std::function<bool()>&) {
+                ++redirects;
+                return app::PrismYouTubeHttpsResult {
+                    app::PrismYouTubeHttpsStatus::Redirect,
+                    302, "https://release-assets.githubusercontent.com/a",
+                    {}
+                };
+            });
+    CHECK(tooMany.status
+          == app::PrismYouTubeToolProvisionStatus::DownloadError);
+    CHECK(redirects == 6);
+    CHECK_FALSE(std::filesystem::exists(
+        directory.path() / "tools-too-many" / "youtube-active.json"));
+    (void) assets;
+}
+
+TEST_CASE("PRISM bounds network tool size and deadline and honors cancellation")
+{
+    TestDirectory directory;
+    auto [pins, assets] = networkPinsFor(
+        directory.path() / "reference", directory.path() / "bundle");
+    const auto manifest = directory.path() / "youtube-tools.json";
+    writeTool(manifest, manifestText(pins));
+
+    int sizeCalls = 0;
+    const auto oversized =
+        app::provisionPrismYouTubeToolsFromNetwork(
+            manifest,
+            directory.path() / "tools-size",
+            {},
+            [&](const app::PrismYouTubeHttpsRequest& request,
+                const std::function<bool(std::string_view)>&,
+                const std::function<bool()>&) {
+                ++sizeCalls;
+                CHECK(request.maximumBytes
+                      == 512ULL * 1024ULL * 1024ULL);
+                return app::PrismYouTubeHttpsResult {
+                    app::PrismYouTubeHttpsStatus::SizeLimit, 200, {}, {}
+                };
+            });
+    CHECK(oversized.status
+          == app::PrismYouTubeToolProvisionStatus::InvalidBundle);
+    CHECK(sizeCalls == 1);
+
+    const auto timedOut =
+        app::provisionPrismYouTubeToolsFromNetwork(
+            manifest,
+            directory.path() / "tools-timeout",
+            {},
+            [](const app::PrismYouTubeHttpsRequest& request,
+               const std::function<bool(std::string_view)>&,
+               const std::function<bool()>&) {
+                CHECK(request.deadline
+                      > std::chrono::steady_clock::now());
+                CHECK(request.deadline
+                      <= std::chrono::steady_clock::now()
+                             + std::chrono::minutes(15));
+                return app::PrismYouTubeHttpsResult {
+                    app::PrismYouTubeHttpsStatus::TimedOut, 0, {}, {}
+                };
+            });
+    CHECK(timedOut.status
+          == app::PrismYouTubeToolProvisionStatus::TimedOut);
+
+    int cancelCalls = 0;
+    const auto cancelled =
+        app::provisionPrismYouTubeToolsFromNetwork(
+            manifest,
+            directory.path() / "tools-cancel",
+            [] { return true; },
+            [&](const app::PrismYouTubeHttpsRequest&,
+                const std::function<bool(std::string_view)>&,
+                const std::function<bool()>&) {
+                ++cancelCalls;
+                return app::PrismYouTubeHttpsResult {};
+            });
+    CHECK(cancelled.status
+          == app::PrismYouTubeToolProvisionStatus::Cancelled);
+    CHECK(cancelCalls == 0);
+
+    const auto missing =
+        app::provisionPrismYouTubeToolsFromNetwork(
+            manifest,
+            directory.path() / "tools-missing",
+            {},
+            [](const app::PrismYouTubeHttpsRequest&,
+               const std::function<bool(std::string_view)>&,
+               const std::function<bool()>&) {
+                return app::PrismYouTubeHttpsResult {
+                    app::PrismYouTubeHttpsStatus::Ready, 404, {}, {}
+                };
+            });
+    CHECK(missing.status
+          == app::PrismYouTubeToolProvisionStatus::DownloadError);
+    (void) assets;
+}
+
+TEST_CASE("PRISM rejects bad network archive and executable hashes")
+{
+    TestDirectory directory;
+    auto [pins, assets] = networkPinsFor(
+        directory.path() / "reference", directory.path() / "bundle");
+    const auto manifest = directory.path() / "youtube-tools.json";
+    writeTool(manifest, manifestText(pins));
+    auto transport = [&](
+        const app::PrismYouTubeHttpsRequest& request,
+        const std::function<bool(std::string_view)>& sink,
+        const std::function<bool()>&) {
+        const auto found = assets.find(request.url);
+        REQUIRE(found != assets.end());
+        CHECK(sink(found->second));
+        return app::PrismYouTubeHttpsResult {
+            app::PrismYouTubeHttpsStatus::Ready, 200, {}, {}
+        };
+    };
+
+    assets[pins.ytDlp.downloadUrl] = "bad archive bytes";
+    const auto badArchive =
+        app::provisionPrismYouTubeToolsFromNetwork(
+            manifest, directory.path() / "tools-archive", {}, transport);
+    CHECK(badArchive.status
+          == app::PrismYouTubeToolProvisionStatus::InvalidBundle);
+
+    assets[pins.ytDlp.downloadUrl] =
+        readBytes(directory.path() / "bundle" / pins.ytDlp.assetName);
+    const auto badDeno = directory.path() / "bad-deno.exe";
+    writeTool(badDeno, "changed executable");
+    writeZip(
+        directory.path() / "bad-deno.zip",
+        badDeno,
+        pins.deno.archiveEntry);
+    assets[pins.deno.downloadUrl] =
+        readBytes(directory.path() / "bad-deno.zip");
+    pins.deno.assetSha256 =
+        win::sha256File(directory.path() / "bad-deno.zip").sha256;
+    writeTool(manifest, manifestText(pins));
+    const auto badExecutable =
+        app::provisionPrismYouTubeToolsFromNetwork(
+            manifest, directory.path() / "tools-executable", {}, transport);
+    CHECK(badExecutable.status
+          == app::PrismYouTubeToolProvisionStatus::InvalidBundle);
+}
+
+TEST_CASE("PRISM merges YouTube and YouTube Music results by video ID")
+{
+    TestDirectory directory;
+    const auto tools = toolsFor(directory.path() / "tools");
+    std::vector<std::wstring> targets;
+    auto process = [&](
+        const win::ProcessRequest& request,
+        const std::function<bool()>&) {
+        targets.push_back(request.arguments.back());
+        CHECK(request.timeout == std::chrono::seconds(30));
+        CHECK(request.maximumOutputBytes == 256 * 1024);
+        const auto output = request.arguments.back().rfind(
+            L"ytsearch6:", 0) == 0
+            ? "{\"entries\":["
+              "{\"id\":\"Aaaaaaaaaaa\",\"title\":\"A\",\"channel\":\"YouTube A\",\"duration\":1},"
+              "{\"id\":\"Bbbbbbbbbbb\",\"title\":\"B\",\"channel\":\"YouTube B\",\"duration\":2},"
+              "{\"id\":\"Ccccccccccc\",\"title\":\"C\",\"channel\":\"YouTube C\",\"duration\":3},"
+              "{\"id\":\"Ddddddddddd\",\"title\":\"D\",\"channel\":\"YouTube D\",\"duration\":4},"
+              "{\"id\":\"Eeeeeeeeeee\",\"title\":\"E\",\"channel\":\"YouTube E\",\"duration\":5},"
+              "{\"id\":\"Fffffffffff\",\"title\":\"F\",\"channel\":\"YouTube F\",\"duration\":6}]}"
+            : "{\"entries\":["
+              "{\"id\":\"Hhhhhhhhhhh\",\"title\":\"H\",\"uploader\":\"Music H\",\"duration\":7},"
+              "{\"id\":\"Bbbbbbbbbbb\",\"title\":\"B music\",\"channel\":\"Music B\",\"duration\":8},"
+              "{\"id\":\"Iiiiiiiiiii\",\"title\":\"I\",\"channel\":\"Music I\",\"duration\":9},"
+              "{\"id\":\"Jjjjjjjjjjj\",\"title\":\"J\",\"channel\":\"Music J\",\"duration\":10},"
+              "{\"id\":\"Kkkkkkkkkkk\",\"title\":\"K\",\"channel\":\"Music K\",\"duration\":11},"
+              "{\"id\":\"Aaaaaaaaaaa\",\"title\":\"A music\",\"channel\":\"Music A\",\"duration\":12}]}";
+        return win::ProcessResult {
+            win::ProcessStatus::Completed,
+            0,
+            output,
+            {},
+            {}
+        };
+    };
+
+    const auto result = app::searchPrismYouTubeAndMusic(
+        tools, "warm pad", {}, process);
+    REQUIRE(result.status == app::PrismYouTubeSearchStatus::Ready);
+    REQUIRE(result.items.size() == 6);
+    CHECK(targets == std::vector<std::wstring> {
+        L"ytsearch6:warm pad",
+        L"https://music.youtube.com/search?q=warm%20pad"
+    });
+    CHECK(result.items[0].videoId == "Aaaaaaaaaaa");
+    CHECK(result.items[0].youtube);
+    CHECK(result.items[0].youtubeMusic);
+    CHECK(result.items[1].videoId == "Hhhhhhhhhhh");
+    CHECK_FALSE(result.items[1].youtube);
+    CHECK(result.items[1].youtubeMusic);
+    CHECK(result.items[2].videoId == "Bbbbbbbbbbb");
+    CHECK(result.items[2].title == "B");
+    CHECK(result.items[2].youtube);
+    CHECK(result.items[2].youtubeMusic);
+    CHECK(result.items[4].videoId == "Ccccccccccc");
+    CHECK(result.items[5].videoId == "Jjjjjjjjjjj");
+}
+
+TEST_CASE("PRISM parses clean YouTube links and rejects lookalike links")
+{
+    CHECK(app::parsePrismYouTubeUrl(
+              " https://www.youtube.com/watch?v=AbCdEf123_-&list=1 ")
+          == "AbCdEf123_-");
+    CHECK(app::parsePrismYouTubeUrl(
+              "https://youtu.be/AbCdEf123_-")
+          == "AbCdEf123_-");
+    CHECK(app::parsePrismYouTubeUrl(
+              "https://music.youtube.com/watch?v=AbCdEf123_-")
+          == "AbCdEf123_-");
+    CHECK(app::parsePrismYouTubeUrl(
+              "https://youtube.com/shorts/AbCdEf123_-?feature=share")
+          == "AbCdEf123_-");
+    CHECK(app::parsePrismYouTubeUrl(
+              "http://youtube.com/watch?v=AbCdEf123_-").empty());
+    CHECK(app::parsePrismYouTubeUrl(
+              "https://youtube.com.evil.test/watch?v=AbCdEf123_-").empty());
+    CHECK(app::parsePrismYouTubeUrl(
+              "https://youtube.com/watch?v=not_valid").empty());
+    CHECK(app::parsePrismYouTubeUrl(
+              "https://youtube.com:8443/watch?v=AbCdEf123_-").empty());
+    CHECK(app::parsePrismYouTubeUrl(
+              "https://music.youtube.com/watch?v=AbCdEf123_-#fragment").empty());
 }
 
 TEST_CASE("PRISM converts authorized YouTube media with fixed bounds")

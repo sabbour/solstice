@@ -11,11 +11,19 @@
 #include <atomic>
 #include <chrono>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
+#include <cwctype>
 #include <fstream>
+#include <limits>
+#include <memory>
 #include <optional>
 #include <system_error>
+#include <unordered_map>
 #include <utility>
+
+#include <windows.h>
+#include <winhttp.h>
 
 namespace solstice::app {
 namespace {
@@ -27,10 +35,15 @@ constexpr std::uintmax_t kMaximumToolAssetBytes = 512ULL * 1024ULL * 1024ULL;
 constexpr std::uintmax_t kMaximumWavBytes = 1024ULL * 1024ULL * 1024ULL;
 constexpr auto kProcessTimeout = std::chrono::minutes(10);
 constexpr auto kProvisionTimeout = std::chrono::minutes(15);
+constexpr auto kHttpsTimeout = std::chrono::seconds(30);
+constexpr std::size_t kMaximumRedirects = 5;
+constexpr std::size_t kMaximumSearchResults = 6;
 constexpr std::string_view kActiveToolsFile = "youtube-active.json";
 constexpr std::string_view kToolGenerationsDirectory = "youtube-versions";
 std::atomic<std::uint64_t> nextStageNumber { 0 };
 std::atomic<std::uint64_t> nextToolGeneration { 0 };
+
+bool cancelled(const std::function<bool()>& cancellation);
 
 class PrivateStage final
 {
@@ -90,6 +103,7 @@ enum class StageToolStatus {
     InvalidBundle,
     Cancelled,
     TimedOut,
+    DownloadError,
     IoError
 };
 
@@ -159,6 +173,259 @@ std::optional<std::string> readManifest(
 bool httpsUrl(std::string_view value)
 {
     return value.rfind("https://", 0) == 0 && value.size() > 8;
+}
+
+struct ParsedHttpsUrl {
+    std::wstring host;
+    INTERNET_PORT port = INTERNET_DEFAULT_HTTPS_PORT;
+    std::wstring path;
+};
+
+std::optional<ParsedHttpsUrl> parseHttpsUrl(std::string_view value)
+{
+    const juce::String wideValue = juce::String::fromUTF8(
+        value.data(), static_cast<int>(value.size()));
+    URL_COMPONENTS parts {};
+    parts.dwStructSize = sizeof(parts);
+    std::array<wchar_t, 256> host {};
+    std::array<wchar_t, 8192> path {};
+    std::array<wchar_t, 8192> extra {};
+    std::array<wchar_t, 256> user {};
+    std::array<wchar_t, 256> password {};
+    parts.lpszHostName = host.data();
+    parts.dwHostNameLength = static_cast<DWORD>(host.size());
+    parts.lpszUrlPath = path.data();
+    parts.dwUrlPathLength = static_cast<DWORD>(path.size());
+    parts.lpszExtraInfo = extra.data();
+    parts.dwExtraInfoLength = static_cast<DWORD>(extra.size());
+    parts.lpszUserName = user.data();
+    parts.dwUserNameLength = static_cast<DWORD>(user.size());
+    parts.lpszPassword = password.data();
+    parts.dwPasswordLength = static_cast<DWORD>(password.size());
+    if (! WinHttpCrackUrl(
+            wideValue.toWideCharPointer(), 0, 0, &parts)
+        || parts.nScheme != INTERNET_SCHEME_HTTPS
+        || parts.nPort != INTERNET_DEFAULT_HTTPS_PORT
+        || parts.dwUserNameLength != 0
+        || parts.dwPasswordLength != 0
+        || parts.dwHostNameLength == 0) {
+        return std::nullopt;
+    }
+
+    std::wstring requestPath(parts.lpszUrlPath, parts.dwUrlPathLength);
+    requestPath.append(parts.lpszExtraInfo, parts.dwExtraInfoLength);
+    std::transform(
+        host.begin(), host.begin() + static_cast<std::ptrdiff_t>(
+            parts.dwHostNameLength),
+        host.begin(), [](const wchar_t part) {
+            return static_cast<wchar_t>(std::towlower(part));
+        });
+    return ParsedHttpsUrl {
+        std::wstring(parts.lpszHostName, parts.dwHostNameLength),
+        parts.nPort,
+        requestPath
+    };
+}
+
+bool trustedHttpsUrl(std::string_view value)
+{
+    const auto parsed = parseHttpsUrl(value);
+    if (! parsed)
+        return false;
+    return parsed->host == L"github.com"
+        || parsed->host == L"objects.githubusercontent.com"
+        || parsed->host == L"release-assets.githubusercontent.com";
+}
+
+std::string winHttpHeader(
+    HINTERNET request,
+    DWORD header,
+    bool& success)
+{
+    DWORD length = 0;
+    if (! WinHttpQueryHeaders(
+            request, header, WINHTTP_HEADER_NAME_BY_INDEX,
+            WINHTTP_NO_OUTPUT_BUFFER, &length, WINHTTP_NO_HEADER_INDEX)
+        && GetLastError() != ERROR_INSUFFICIENT_BUFFER) {
+        success = false;
+        return {};
+    }
+    if (length == 0)
+        return {};
+    std::wstring value(length / sizeof(wchar_t) + 1, L'\0');
+    length = static_cast<DWORD>(value.size() * sizeof(wchar_t));
+    if (! WinHttpQueryHeaders(
+            request, header, WINHTTP_HEADER_NAME_BY_INDEX,
+            value.data(), &length, WINHTTP_NO_HEADER_INDEX)) {
+        success = false;
+        return {};
+    }
+    value.resize(length / sizeof(wchar_t));
+    return juce::String(value.data(), static_cast<int>(value.size()))
+        .toStdString();
+}
+
+PrismYouTubeHttpsResult winHttpDownload(
+    const PrismYouTubeHttpsRequest& request,
+    const std::function<bool(std::string_view)>& sink,
+    const std::function<bool()>& cancellation)
+{
+    const auto parsed = parseHttpsUrl(request.url);
+    if (! parsed || request.maximumBytes == 0)
+        return { PrismYouTubeHttpsStatus::InvalidUrl, 0, {},
+                 "The PRISM tool download URL is invalid." };
+    if (cancelled(cancellation))
+        return { PrismYouTubeHttpsStatus::Cancelled, 0, {}, {} };
+    const auto now = std::chrono::steady_clock::now();
+    if (now >= request.deadline)
+        return { PrismYouTubeHttpsStatus::TimedOut, 0, {}, {} };
+
+    const auto remaining = request.deadline - now;
+    const auto remainingMs =
+        std::chrono::duration_cast<std::chrono::milliseconds>(remaining);
+    const auto timeoutMs = std::clamp(
+        remainingMs,
+        std::chrono::milliseconds(1),
+        std::chrono::milliseconds(
+            std::numeric_limits<int>::max() / 4));
+    const auto streamTimeout = static_cast<int>(std::min(
+        std::chrono::milliseconds(kHttpsTimeout), timeoutMs).count());
+
+    const std::unique_ptr<
+        std::remove_pointer_t<HINTERNET>,
+        decltype(&WinHttpCloseHandle)> session(
+            WinHttpOpen(
+                L"Solstice PRISM", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0),
+            &WinHttpCloseHandle);
+    if (! session)
+        return { PrismYouTubeHttpsStatus::NetworkError, 0, {},
+                 "The PRISM HTTPS session cannot start." };
+    WinHttpSetTimeouts(
+        session.get(), streamTimeout, streamTimeout,
+        streamTimeout, streamTimeout);
+    const std::unique_ptr<
+        std::remove_pointer_t<HINTERNET>,
+        decltype(&WinHttpCloseHandle)> connection(
+            WinHttpConnect(
+                session.get(), parsed->host.c_str(), parsed->port, 0),
+            &WinHttpCloseHandle);
+    if (! connection)
+        return { PrismYouTubeHttpsStatus::NetworkError, 0, {},
+                 "The PRISM tool host cannot be reached." };
+    const std::unique_ptr<
+        std::remove_pointer_t<HINTERNET>,
+        decltype(&WinHttpCloseHandle)> httpRequest(
+            WinHttpOpenRequest(
+                connection.get(), L"GET", parsed->path.c_str(), nullptr,
+                WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                WINHTTP_FLAG_SECURE),
+            &WinHttpCloseHandle);
+    if (! httpRequest)
+        return { PrismYouTubeHttpsStatus::NetworkError, 0, {},
+                 "The PRISM HTTPS request cannot start." };
+
+    DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+    DWORD disabled = WINHTTP_DISABLE_COOKIES;
+    if (! WinHttpSetOption(
+            httpRequest.get(), WINHTTP_OPTION_REDIRECT_POLICY,
+            &redirectPolicy, sizeof(redirectPolicy))
+        || ! WinHttpSetOption(
+            httpRequest.get(), WINHTTP_OPTION_DISABLE_FEATURE,
+            &disabled, sizeof(disabled))
+        || ! WinHttpSendRequest(
+            httpRequest.get(), WINHTTP_NO_ADDITIONAL_HEADERS, 0,
+            WINHTTP_NO_REQUEST_DATA, 0, 0, 0)
+        || ! WinHttpReceiveResponse(httpRequest.get(), nullptr)) {
+        const auto timedOut =
+            std::chrono::steady_clock::now() >= request.deadline
+            || GetLastError() == ERROR_WINHTTP_TIMEOUT;
+        return { timedOut
+                     ? PrismYouTubeHttpsStatus::TimedOut
+                     : PrismYouTubeHttpsStatus::NetworkError,
+                 0, {}, "The PRISM HTTPS request cannot complete." };
+    }
+
+    DWORD status = 0;
+    DWORD statusSize = sizeof(status);
+    if (! WinHttpQueryHeaders(
+            httpRequest.get(),
+            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+            WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize,
+            WINHTTP_NO_HEADER_INDEX))
+        return { PrismYouTubeHttpsStatus::NetworkError, 0, {},
+                 "The PRISM HTTPS status cannot be read." };
+    if (status >= 300 && status < 400) {
+        bool headerOk = true;
+        const auto location = winHttpHeader(
+            httpRequest.get(), WINHTTP_QUERY_LOCATION, headerOk);
+        if (! headerOk || location.empty())
+            return { PrismYouTubeHttpsStatus::NetworkError,
+                     static_cast<unsigned int>(status), {},
+                     "The PRISM HTTPS redirect has no location." };
+        return { PrismYouTubeHttpsStatus::Redirect,
+                 static_cast<unsigned int>(status), location, {} };
+    }
+    if (status != 200)
+        return { PrismYouTubeHttpsStatus::Ready,
+                 static_cast<unsigned int>(status), {}, {} };
+
+    bool lengthOk = true;
+    const auto lengthText = winHttpHeader(
+        httpRequest.get(), WINHTTP_QUERY_CONTENT_LENGTH, lengthOk);
+    if (lengthOk && ! lengthText.empty()) {
+        try {
+            const auto length = std::stoull(lengthText);
+            if (length > request.maximumBytes)
+                return { PrismYouTubeHttpsStatus::SizeLimit,
+                         static_cast<unsigned int>(status), {}, {} };
+        }
+        catch (...) {
+            return { PrismYouTubeHttpsStatus::NetworkError,
+                     static_cast<unsigned int>(status), {},
+                     "The PRISM HTTPS content length is invalid." };
+        }
+    }
+
+    std::array<char, 256 * 1024> buffer {};
+    std::uintmax_t total = 0;
+    for (;;) {
+        if (cancelled(cancellation))
+            return { PrismYouTubeHttpsStatus::Cancelled,
+                     static_cast<unsigned int>(status), {}, {} };
+        if (std::chrono::steady_clock::now() >= request.deadline)
+            return { PrismYouTubeHttpsStatus::TimedOut,
+                     static_cast<unsigned int>(status), {}, {} };
+        DWORD available = 0;
+        if (! WinHttpQueryDataAvailable(httpRequest.get(), &available))
+            return { PrismYouTubeHttpsStatus::NetworkError,
+                     static_cast<unsigned int>(status), {},
+                     "The PRISM HTTPS response cannot be read." };
+        if (available == 0)
+            break;
+        if (available > request.maximumBytes - total)
+            return { PrismYouTubeHttpsStatus::SizeLimit,
+                     static_cast<unsigned int>(status), {}, {} };
+        DWORD read = 0;
+        if (! WinHttpReadData(
+                httpRequest.get(), buffer.data(),
+                static_cast<DWORD>(std::min<std::size_t>(
+                    available, buffer.size())), &read)
+            || read == 0)
+            return { PrismYouTubeHttpsStatus::NetworkError,
+                     static_cast<unsigned int>(status), {},
+                     "A PRISM HTTPS download block cannot be read." };
+        if (! sink(std::string_view(buffer.data(), read)))
+            return {
+                cancelled(cancellation)
+                    ? PrismYouTubeHttpsStatus::Cancelled
+                    : PrismYouTubeHttpsStatus::SizeLimit,
+                static_cast<unsigned int>(status), {}, {}
+            };
+        total += read;
+    }
+    return { PrismYouTubeHttpsStatus::Ready,
+             static_cast<unsigned int>(status), {}, {} };
 }
 
 bool safeLeaf(std::string_view value)
@@ -516,6 +783,81 @@ PrismYouTubeToolProvisionResult provisionFailure(
     return { status, std::move(error), {} };
 }
 
+StageToolStatus downloadToolAsset(
+    const PrismYouTubeToolPin& pin,
+    const std::filesystem::path& target,
+    const std::function<bool()>& cancellation,
+    const std::chrono::steady_clock::time_point deadline,
+    const PrismYouTubeHttpsTransport& transport)
+{
+    std::string url = pin.downloadUrl;
+    std::size_t redirects = 0;
+    for (;;) {
+        if (cancelled(cancellation))
+            return StageToolStatus::Cancelled;
+        if (std::chrono::steady_clock::now() >= deadline)
+            return StageToolStatus::TimedOut;
+        if (! trustedHttpsUrl(url))
+            return StageToolStatus::DownloadError;
+
+        std::ofstream output(target, std::ios::binary | std::ios::trunc);
+        if (! output)
+            return StageToolStatus::IoError;
+        std::uintmax_t written = 0;
+        bool ioFailed = false;
+        bool tooLarge = false;
+        const auto result = transport(
+            { url, kMaximumToolAssetBytes, deadline },
+            [&](std::string_view bytes) {
+                if (cancelled(cancellation)
+                    || std::chrono::steady_clock::now() >= deadline)
+                    return false;
+                if (bytes.size()
+                    > kMaximumToolAssetBytes - written) {
+                    tooLarge = true;
+                    return false;
+                }
+                output.write(bytes.data(),
+                             static_cast<std::streamsize>(bytes.size()));
+                if (! output) {
+                    ioFailed = true;
+                    return false;
+                }
+                written += bytes.size();
+                return true;
+            },
+            cancellation);
+        output.close();
+
+        if (result.status == PrismYouTubeHttpsStatus::Redirect) {
+            std::error_code ignored;
+            std::filesystem::remove(target, ignored);
+            if (redirects >= kMaximumRedirects
+                || result.redirectUrl.empty()
+                || ! trustedHttpsUrl(result.redirectUrl))
+                return StageToolStatus::DownloadError;
+            ++redirects;
+            url = result.redirectUrl;
+            continue;
+        }
+        if (ioFailed)
+            return StageToolStatus::IoError;
+        if (tooLarge
+            || result.status == PrismYouTubeHttpsStatus::SizeLimit)
+            return StageToolStatus::InvalidBundle;
+        if (result.status == PrismYouTubeHttpsStatus::Cancelled)
+            return StageToolStatus::Cancelled;
+        if (result.status == PrismYouTubeHttpsStatus::TimedOut)
+            return StageToolStatus::TimedOut;
+        if (result.status != PrismYouTubeHttpsStatus::Ready
+            || result.httpStatus != 200
+            || written == 0
+            || ! output)
+            return StageToolStatus::DownloadError;
+        return StageToolStatus::Ready;
+    }
+}
+
 std::filesystem::path activeToolsPath(
     const std::filesystem::path& privateToolsRoot)
 {
@@ -558,6 +900,140 @@ PrismYouTubeImportResult processFailure(win::ProcessStatus status)
         return { PrismYouTubeImportStatus::Cancelled, {}, {} };
     return { PrismYouTubeImportStatus::ProcessError,
              "The YouTube WAV conversion process failed.", {} };
+}
+
+bool validCombinedQuery(std::string_view query)
+{
+    return ! query.empty() && query.size() <= 200
+        && std::all_of(
+            query.begin(), query.end(),
+            [](const unsigned char part) {
+                return part >= 0x20 && part != 0x7F;
+            });
+}
+
+bool validCombinedVideoId(std::string_view value)
+{
+    return value.size() == 11
+        && std::all_of(value.begin(), value.end(), [](const char part) {
+            return (part >= 'a' && part <= 'z')
+                || (part >= 'A' && part <= 'Z')
+                || (part >= '0' && part <= '9')
+                || part == '-' || part == '_';
+        });
+}
+
+std::string percentEncode(std::string_view value)
+{
+    static constexpr char hex[] = "0123456789ABCDEF";
+    std::string result;
+    result.reserve(value.size() * 3);
+    for (const unsigned char part : value) {
+        if ((part >= 'a' && part <= 'z')
+            || (part >= 'A' && part <= 'Z')
+            || (part >= '0' && part <= '9')
+            || part == '-' || part == '_' || part == '.'
+            || part == '~') {
+            result.push_back(static_cast<char>(part));
+            continue;
+        }
+        result.push_back('%');
+        result.push_back(hex[part >> 4]);
+        result.push_back(hex[part & 0x0F]);
+    }
+    return result;
+}
+
+std::optional<std::vector<PrismYouTubeCombinedSearchItem>>
+parseCombinedSearchItems(
+    const std::string& output,
+    bool youtube,
+    bool youtubeMusic)
+{
+    if (output.empty() || output.size() > kMaximumProcessOutputBytes)
+        return std::nullopt;
+    const auto parsed = juce::JSON::parse(
+        juce::String::fromUTF8(
+            output.data(), static_cast<int>(output.size())));
+    const auto* entries = parsed["entries"].getArray();
+    if (entries == nullptr
+        || entries->size() > static_cast<int>(kMaximumSearchResults))
+        return std::nullopt;
+
+    std::vector<PrismYouTubeCombinedSearchItem> items;
+    items.reserve(static_cast<std::size_t>(entries->size()));
+    for (const auto& entry : *entries) {
+        if (entry.getDynamicObject() == nullptr)
+            return std::nullopt;
+        const auto videoId = textProperty(entry, "id");
+        const auto title = textProperty(entry, "title");
+        auto channel = textProperty(entry, "channel");
+        if (channel.empty())
+            channel = textProperty(entry, "uploader");
+        const auto durationValue = entry["duration"];
+        const auto duration =
+            durationValue.isDouble() || durationValue.isInt()
+            || durationValue.isInt64()
+                ? static_cast<double>(durationValue)
+                : 0.0;
+        if (! validCombinedVideoId(videoId)
+            || title.empty()
+            || channel.empty()
+            || ! std::isfinite(duration)
+            || duration <= 0.0)
+            return std::nullopt;
+        items.push_back({
+            videoId, title, channel, duration, youtube, youtubeMusic
+        });
+    }
+    return items;
+}
+
+PrismYouTubeCombinedSearchResult runCombinedSearch(
+    const PrismYouTubeToolPins& tools,
+    const std::string& target,
+    bool youtube,
+    bool youtubeMusic,
+    const std::function<bool()>& cancellation,
+    const PrismProcessRunner& runner,
+    std::vector<PrismYouTubeCombinedSearchItem>& items)
+{
+    if (cancelled(cancellation))
+        return { PrismYouTubeSearchStatus::Cancelled, {}, {} };
+    win::ProcessRequest request;
+    request.executable = tools.ytDlp.executable;
+    request.arguments = {
+        L"--ignore-config",
+        L"--no-cookies",
+        L"--no-cookies-from-browser",
+        L"--no-playlist",
+        L"--flat-playlist",
+        L"--skip-download",
+        L"--no-cache-dir",
+        L"--no-progress",
+        L"--dump-single-json",
+        L"--playlist-end",
+        L"6",
+        L"--js-runtimes",
+        L"deno:" + tools.deno.executable.wstring(),
+        juce::String(target).toWideCharPointer()
+    };
+    request.timeout = std::chrono::seconds(30);
+    request.maximumOutputBytes = kMaximumProcessOutputBytes;
+    const auto process = runner(request, cancellation);
+    if (process.status == win::ProcessStatus::Cancelled)
+        return { PrismYouTubeSearchStatus::Cancelled, {}, {} };
+    if (process.status != win::ProcessStatus::Completed
+        || process.exitCode != 0)
+        return { PrismYouTubeSearchStatus::ProcessError, {},
+                 "The PRISM YouTube search process failed." };
+    const auto parsed = parseCombinedSearchItems(
+        process.output, youtube, youtubeMusic);
+    if (! parsed)
+        return { PrismYouTubeSearchStatus::InvalidOutput, {},
+                 "The PRISM YouTube search output is invalid." };
+    items = std::move(*parsed);
+    return { PrismYouTubeSearchStatus::Ready, {}, {} };
 }
 
 } // namespace
@@ -711,6 +1187,256 @@ provisionPrismYouTubeToolsFromLocalBundle(
     generation.activate();
     return { PrismYouTubeToolProvisionStatus::Ready, {},
              parsed.tools };
+}
+
+PrismYouTubeToolProvisionResult
+provisionPrismYouTubeToolsFromNetwork(
+    const std::filesystem::path& manifestPath,
+    const std::filesystem::path& privateToolsRoot,
+    const std::function<bool()>& cancellation,
+    PrismYouTubeHttpsTransport transport)
+{
+    if (manifestPath.empty() || privateToolsRoot.empty())
+        return provisionFailure(
+            PrismYouTubeToolProvisionStatus::InvalidRequest,
+            "The PRISM YouTube tools path is invalid.");
+    if (cancelled(cancellation))
+        return provisionFailure(
+            PrismYouTubeToolProvisionStatus::Cancelled);
+
+    const auto rootCheck = win::hasReparsePoint(privateToolsRoot);
+    if (! rootCheck.status.ok || rootCheck.present)
+        return provisionFailure(
+            PrismYouTubeToolProvisionStatus::IoError,
+            "The private PRISM YouTube tools path is invalid.");
+    const auto activeTools =
+        loadActivePrismYouTubeToolManifest(manifestPath, privateToolsRoot);
+    if (activeTools.status == PrismYouTubeToolManifestStatus::Ready)
+        return { PrismYouTubeToolProvisionStatus::Ready, {},
+                 activeTools.tools };
+
+    const auto started = std::chrono::steady_clock::now();
+    const auto deadline = started + kProvisionTimeout;
+    const auto generationRoot =
+        generationPath(privateToolsRoot, started);
+    const auto parsed = parseManifest(manifestPath, generationRoot);
+    if (parsed.status != PrismYouTubeToolManifestStatus::Ready)
+        return provisionFailure(
+            PrismYouTubeToolProvisionStatus::InvalidManifest,
+            parsed.error);
+
+    std::error_code error;
+    std::filesystem::create_directories(generationRoot, error);
+    if (error)
+        return provisionFailure(
+            PrismYouTubeToolProvisionStatus::IoError,
+            "The private PRISM YouTube tools directory cannot be created.");
+    ToolGeneration generation(generationRoot);
+    const auto assetRoot = generationRoot / "download";
+    std::filesystem::create_directories(assetRoot, error);
+    if (error)
+        return provisionFailure(
+            PrismYouTubeToolProvisionStatus::IoError,
+            "The PRISM YouTube download directory cannot be created.");
+    if (! transport)
+        transport = winHttpDownload;
+
+    const std::array<const PrismYouTubeToolPin*, 3> pins {
+        &parsed.tools.ytDlp,
+        &parsed.tools.deno,
+        &parsed.tools.ffmpeg
+    };
+    for (const auto* pin : pins) {
+        auto downloaded = downloadToolAsset(
+            *pin, assetRoot / pin->assetName,
+            cancellation, deadline, transport);
+        if (downloaded == StageToolStatus::Ready)
+            downloaded = stageTool(
+                *pin, assetRoot, generationRoot,
+                cancellation, deadline);
+        if (downloaded == StageToolStatus::Cancelled)
+            return provisionFailure(
+                PrismYouTubeToolProvisionStatus::Cancelled);
+        if (downloaded == StageToolStatus::TimedOut)
+            return provisionFailure(
+                PrismYouTubeToolProvisionStatus::TimedOut,
+                "The PRISM YouTube tool download timed out.");
+        if (downloaded == StageToolStatus::DownloadError)
+            return provisionFailure(
+                PrismYouTubeToolProvisionStatus::DownloadError,
+                "A PRISM YouTube tool download failed.");
+        if (downloaded == StageToolStatus::InvalidBundle)
+            return provisionFailure(
+                PrismYouTubeToolProvisionStatus::InvalidBundle,
+                "A PRISM YouTube tool asset does not match the manifest.");
+        if (downloaded != StageToolStatus::Ready)
+            return provisionFailure(
+                PrismYouTubeToolProvisionStatus::IoError,
+                "The PRISM YouTube tools cannot be staged.");
+    }
+
+    std::filesystem::remove_all(assetRoot, error);
+    if (error)
+        return provisionFailure(
+            PrismYouTubeToolProvisionStatus::IoError,
+            "The PRISM YouTube download files cannot be removed.");
+    if (! verifiedTools(parsed.tools))
+        return provisionFailure(
+            PrismYouTubeToolProvisionStatus::InvalidBundle,
+            "The staged PRISM YouTube tools do not match the manifest.");
+    if (provisioningStopped(cancellation, deadline))
+        return provisionFailure(
+            cancelled(cancellation)
+                ? PrismYouTubeToolProvisionStatus::Cancelled
+                : PrismYouTubeToolProvisionStatus::TimedOut,
+            "The PRISM YouTube tool provisioning deadline expired.");
+
+    const auto marker = "{\"schemaVersion\":1,\"generation\":\""
+        + generationRoot.filename().generic_u8string() + "\"}";
+    const auto active = win::writeFileDurable(
+        activeToolsPath(privateToolsRoot), textBytes(marker));
+    if (! active.ok)
+        return provisionFailure(
+            PrismYouTubeToolProvisionStatus::IoError,
+            "The PRISM YouTube tools cannot be activated.");
+
+    generation.activate();
+    return { PrismYouTubeToolProvisionStatus::Ready, {},
+             parsed.tools };
+}
+
+PrismYouTubeCombinedSearchResult searchPrismYouTubeAndMusic(
+    const PrismYouTubeToolPins& tools,
+    std::string_view query,
+    const std::function<bool()>& cancellation,
+    PrismProcessRunner processRunner)
+{
+    if (! validCombinedQuery(query))
+        return { PrismYouTubeSearchStatus::InvalidQuery, {},
+                 "The YouTube search text is invalid." };
+    if (! verifiedTools(tools))
+        return { PrismYouTubeSearchStatus::ProcessError, {},
+                 "The PRISM YouTube tools are unavailable." };
+    if (cancelled(cancellation))
+        return { PrismYouTubeSearchStatus::Cancelled, {}, {} };
+    if (! processRunner)
+        processRunner = [](const win::ProcessRequest& request,
+                            const std::function<bool()>& cancel) {
+            return win::runProcess(request, cancel);
+        };
+
+    std::vector<PrismYouTubeCombinedSearchItem> youtubeItems;
+    const auto youtubeResult = runCombinedSearch(
+        tools, "ytsearch6:" + std::string(query),
+        true, false, cancellation, processRunner, youtubeItems);
+    if (youtubeResult.status != PrismYouTubeSearchStatus::Ready)
+        return youtubeResult;
+
+    std::vector<PrismYouTubeCombinedSearchItem> musicItems;
+    const auto musicResult = runCombinedSearch(
+        tools,
+        "https://music.youtube.com/search?q=" + percentEncode(query),
+        false, true, cancellation, processRunner, musicItems);
+    if (musicResult.status != PrismYouTubeSearchStatus::Ready)
+        return musicResult;
+
+    std::vector<PrismYouTubeCombinedSearchItem> merged;
+    std::array<std::size_t, 2> positions { 0, 0 };
+    const std::array<const std::vector<
+        PrismYouTubeCombinedSearchItem>*, 2> sources {
+        &youtubeItems, &musicItems
+    };
+    std::size_t sourceIndex = 0;
+    while (positions[0] < youtubeItems.size()
+           || positions[1] < musicItems.size()) {
+        const auto other = (sourceIndex + 1) % sources.size();
+        if (positions[sourceIndex] >= sources[sourceIndex]->size())
+            sourceIndex = other;
+
+        const auto& item =
+            (*sources[sourceIndex])[positions[sourceIndex]++];
+        const auto found = std::find_if(
+            merged.begin(), merged.end(),
+            [&](const PrismYouTubeCombinedSearchItem& existing) {
+                return existing.videoId == item.videoId;
+            });
+        if (found != merged.end()) {
+            found->youtube |= item.youtube;
+            found->youtubeMusic |= item.youtubeMusic;
+            continue;
+        }
+        merged.push_back(item);
+        sourceIndex = other;
+    }
+    if (merged.size() > kMaximumSearchResults)
+        merged.resize(kMaximumSearchResults);
+    return { PrismYouTubeSearchStatus::Ready,
+             std::move(merged), {} };
+}
+
+std::string parsePrismYouTubeUrl(std::string_view text)
+{
+    while (! text.empty()
+           && std::isspace(static_cast<unsigned char>(text.front())))
+        text.remove_prefix(1);
+    while (! text.empty()
+           && std::isspace(static_cast<unsigned char>(text.back())))
+        text.remove_suffix(1);
+    constexpr std::string_view prefix = "https://";
+    if (text.size() <= prefix.size()
+        || text.substr(0, prefix.size()) != prefix
+        || text.find('#') != std::string_view::npos)
+        return {};
+
+    const auto authorityEnd = text.find('/', prefix.size());
+    if (authorityEnd == std::string_view::npos)
+        return {};
+    std::string host(text.substr(prefix.size(),
+                                authorityEnd - prefix.size()));
+    std::transform(
+        host.begin(), host.end(), host.begin(),
+        [](const unsigned char part) {
+            return static_cast<char>(std::tolower(part));
+        });
+    if (host != "youtube.com"
+        && host != "www.youtube.com"
+        && host != "music.youtube.com"
+        && host != "youtu.be")
+        return {};
+
+    const auto tail = text.substr(authorityEnd);
+    const auto queryStart = tail.find('?');
+    const auto path = tail.substr(0, queryStart);
+    auto query = queryStart == std::string_view::npos
+        ? std::string_view {}
+        : tail.substr(queryStart + 1);
+    std::string_view videoId;
+    if (host == "youtu.be") {
+        if (path.size() < 2 || path.front() != '/'
+            || path.substr(1).find('/') != std::string_view::npos)
+            return {};
+        videoId = path.substr(1);
+    } else if (path == "/watch") {
+        for (;;) {
+            const auto separator = query.find('&');
+            const auto parameter = query.substr(0, separator);
+            if (parameter.rfind("v=", 0) == 0) {
+                videoId = parameter.substr(2);
+                break;
+            }
+            if (separator == std::string_view::npos)
+                break;
+            query = query.substr(separator + 1);
+        }
+    } else if (path.rfind("/shorts/", 0) == 0) {
+        videoId = path.substr(std::string_view("/shorts/").size());
+        if (videoId.empty()
+            || videoId.find('/') != std::string_view::npos)
+            return {};
+    }
+    return validCombinedVideoId(videoId)
+        ? std::string(videoId)
+        : std::string {};
 }
 
 PrismYouTubeImportResult importPrismYouTubeWav(
