@@ -548,6 +548,21 @@ TEST_CASE("The PRISM YouTube states match the committed snapshots on the full ca
                                 { "ZxCvBn012_-", "Night Drive (Extended Mix)", "Neon Coast, 6:02", "YouTube Music" },
                                 { "PoIuYt345_-", "How the Night Drive lead was made", "Synth Lab, 9:15", "YouTube" } };
     results.youtube.selectedId = "AbCdEf123_-";
+    // Stand-in stills: a night gradient with a warm band, so each row shows a different 16:9 image. The last row has
+    // no image yet, so the snapshot also shows the empty well of a thumbnail that is still loading.
+    for (std::size_t index = 0; index + 1 < results.youtube.results.size(); ++index)
+    {
+        juce::Image still(juce::Image::RGB, 128, 72, true, juce::SoftwareImageType());
+        juce::Graphics graphics(still);
+        const auto hue = 0.6f + 0.07f * static_cast<float>(index);
+        graphics.setGradientFill(juce::ColourGradient(juce::Colour::fromHSV(hue, 0.55f, 0.22f, 1.0f), 0.0f, 0.0f,
+                                                      juce::Colour::fromHSV(hue + 0.35f, 0.7f, 0.85f, 1.0f), 128.0f,
+                                                      72.0f, false));
+        graphics.fillAll();
+        graphics.setColour(juce::Colour::fromHSV(0.08f, 0.8f, 0.95f, 0.85f));
+        graphics.fillEllipse(70.0f - 8.0f * static_cast<float>(index), 18.0f, 28.0f, 28.0f);
+        results.youtube.results[index].thumbnail = still;
+    }
     results.youtube.permission = true;
 
     auto imported = prismFixture(ui::PrismImportState::Idle);

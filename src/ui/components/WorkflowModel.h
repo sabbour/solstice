@@ -163,6 +163,7 @@ struct ListRowModel
     bool busy { false };
     bool compact { false };
     int trailingWidth { 0 }; // width at the right end for a control that the owner puts over the row
+    int leadingWidth { 0 };  // width at the left end, after the padding, for a view that the owner puts over the row
     std::optional<RowMarker> marker; // icon before the title. No marker shows no icon.
     std::optional<HelpModel> help; // help of the row. No help keeps the help that the owner set before.
 };

@@ -1,5 +1,6 @@
 #include "PrismController.h"
 
+#include "CoverImage.h"
 #include "PrismYouTubeImport.h"
 #include "Win.h"
 #include "schema/ControlCatalog.h"
@@ -26,6 +27,7 @@ const juce::String kJobDone { "Open PRISM to see the result." };
 const juce::String kJobCancelled { "The job stopped before it finished." };
 const juce::String kJobStale { "The editor preset changed. Open PRISM to match again." };
 constexpr int kMaximumTitleLength = 200;
+constexpr std::size_t kThumbnailCacheLimit = 48;
 // Each drain reads at most this many runner updates. The runner posts at most four updates for each job.
 constexpr std::size_t kUpdateDrainLimit = 64;
 // The active job ID when the runner refuses a job. The runner never gives this ID.
@@ -199,6 +201,7 @@ struct PrismController::Outcome
     std::shared_ptr<const PrismRenderAudio> candidateAudio;
     std::shared_ptr<const PrismRenderAudio> noteAudio;
     std::shared_ptr<const preset::PresetDocument> noteDocument;
+    juce::Image thumbnail;
     int noteOffset = 0;
     bool stale = false;
 };
@@ -216,7 +219,7 @@ PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cach
                                  PrismPresetSource presetSource, PrismCandidateRenderer renderer,
                                  PrismCandidateSaver saver, PrismAuditionOutput audition,
                                  PrismStemChooser chooser, PrismCandidateEditor editor, PrismJobOwner owner,
-                                 PrismSeparationModelId separationModel, PrismYouTubeHttpsTransport toolTransport)
+                                 PrismSeparationModelId separationModel, PrismYouTubeHttpsTransport httpsTransport)
     : shell_(shell),
       cache_(std::move(cacheRoot)),
       records_(cache_.root(), owner.known() ? owner : currentPrismJobOwner()),
@@ -234,7 +237,7 @@ PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cach
       editor_(std::move(editor)),
       separationModel_(std::move(separationModel)),
       inbox_(std::make_shared<Inbox>()),
-      toolTransport_(std::move(toolTransport))
+      httpsTransport_(std::move(httpsTransport))
 {
     panel_.setActionCallback([this](const ui::PrismAction& action) { act(action); });
     tray_.setActionCallback([this](const ui::PrismAction& action) { act(action); });
@@ -483,7 +486,7 @@ void PrismController::startTools(PendingYouTube pending)
     pendingYouTube_ = std::move(pending);
     const auto manifest = manifest_;
     const auto tools = cache_.root() / "tools";
-    const auto transport = toolTransport_;
+    const auto transport = httpsTransport_;
     submit(JobKind::Tools, [manifest, tools, transport](const std::function<bool()>& cancelled) {
         Outcome outcome;
         const auto result = provisionPrismYouTubeToolsFromNetwork(manifest, tools, cancelled, transport);
@@ -517,8 +520,9 @@ void PrismController::startSearch(const juce::String& query)
         item.title = linkTitle(videoId).toStdString();
         item.youtubeMusic = text.containsIgnoreCase("music.youtube.com");
         item.youtube = !item.youtubeMusic;
+        item.thumbnailUrl = prismYouTubeThumbnailUrl(videoId);
         results_.push_back(std::move(item));
-        youtube.results = searchRows(results_);
+        showResults();
         youtube.selectedId = fromUtf8(videoId);
         publish();
         return;
@@ -533,6 +537,42 @@ void PrismController::startSearch(const juce::String& query)
         return;
     }
     runSearch(text);
+}
+
+void PrismController::showResults()
+{
+    auto rows = searchRows(results_);
+    for (auto& row : rows) {
+        const auto cached = thumbnailCache_.find(row.id.toStdString());
+        if (cached != thumbnailCache_.end())
+            row.thumbnail = cached->second;
+    }
+    model_.youtube.results = std::move(rows);
+    requestThumbnails();
+}
+
+void PrismController::requestThumbnails()
+{
+    const auto transport = httpsTransport_;
+    for (const auto& item : results_) {
+        if (item.thumbnailUrl.empty() || thumbnailCache_.count(item.videoId) != 0
+            || std::any_of(thumbnailJobs_.begin(), thumbnailJobs_.end(),
+                           [&item](const auto& job) { return job.second == item.videoId; }))
+            continue;
+        // A thumbnail is not a user job, so it has no activity row, no tray entry, and no effect on busy().
+        const auto token = submit(JobKind::None, [url = item.thumbnailUrl, transport](const std::function<bool()>& cancelled) {
+            Outcome outcome;
+            const auto fetched = fetchPrismYouTubeThumbnail(url, cancelled, transport);
+            if (fetched.status != PrismYouTubeHttpsStatus::Ready)
+                return outcome;
+            // Two times the row size keeps the still sharp at 200 percent scale.
+            auto decoded = decodeImageBytes(fetched.bytes, ui::tokens::canvas::prism::thumbnailWidth * 2);
+            outcome.ready = decoded.ok;
+            outcome.thumbnail = std::move(decoded.image);
+            return outcome;
+        });
+        thumbnailJobs_.emplace(token, item.videoId);
+    }
 }
 
 void PrismController::runSearch(const juce::String& text)
@@ -1683,6 +1723,25 @@ bool PrismController::showsMatchResult() const noexcept
 void PrismController::applyOutcome(Outcome outcome)
 {
     auto& youtube = model_.youtube;
+    if (const auto job = thumbnailJobs_.find(outcome.token); job != thumbnailJobs_.end()) {
+        const auto videoId = job->second;
+        thumbnailJobs_.erase(job);
+        // A failed thumbnail keeps the empty well. The next search of the same video tries again.
+        if (!outcome.ready || !outcome.thumbnail.isValid())
+            return;
+        if (thumbnailCache_.size() >= kThumbnailCacheLimit && !thumbnailOrder_.empty()) {
+            thumbnailCache_.erase(thumbnailOrder_.front());
+            thumbnailOrder_.erase(thumbnailOrder_.begin());
+        }
+        thumbnailCache_[videoId] = outcome.thumbnail;
+        thumbnailOrder_.push_back(videoId);
+        const auto id = fromUtf8(videoId);
+        for (auto& row : youtube.results)
+            if (row.id == id)
+                row.thumbnail = outcome.thumbnail;
+        publish();
+        return;
+    }
     if (outcome.token == checkToken_) {
         checkToken_ = 0;
         // A finished download can arrive first. A late check never hides tools that are ready.
@@ -1800,7 +1859,7 @@ void PrismController::applyOutcome(Outcome outcome)
         results_ = std::move(outcome.items);
         if (results_.size() > static_cast<std::size_t>(ui::PrismPanel::maximumSearchRows))
             results_.resize(static_cast<std::size_t>(ui::PrismPanel::maximumSearchRows));
-        youtube.results = searchRows(results_);
+        showResults();
         youtube.message = results_.empty() ? juce::String("YouTube found no results. Try other words.") : juce::String();
     } else if (outcome.ready && kind == JobKind::YouTube && outcome.source != nullptr) {
         remember(*outcome.source, true);

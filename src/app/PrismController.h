@@ -247,9 +247,10 @@ public:
      * import downloads the pinned tools below cacheRoot/tools as a Tools job
      * with Cancel, then runs that same request. Cancel or a failed download
      * drops the request. Conversions stage below cacheRoot/staging. Tests can
-     * give a process runner and a tool transport, so no real process starts
+     * give a process runner and an HTTPS transport, so no real process starts
      * and no network request occurs. An empty runner uses the safe Windows
-     * process wrapper, and an empty transport uses WinHTTP. An empty
+     * process wrapper, and an empty transport uses WinHTTP. The same transport
+     * loads the result thumbnails. An empty
      * separator makes each marked clip show an error. An empty analyzer leaves
      * a selected stem unchanged. An empty preset source or renderer starts no
      * match. The app gives the preset session and renderPrismNotes. An
@@ -268,7 +269,7 @@ public:
                     PrismCandidateSaver saver = {}, PrismAuditionOutput audition = {},
                     PrismStemChooser chooser = {}, PrismCandidateEditor editor = {},
                     PrismJobOwner owner = {}, PrismSeparationModelId separationModel = {},
-                    PrismYouTubeHttpsTransport toolTransport = {});
+                    PrismYouTubeHttpsTransport httpsTransport = {});
     ~PrismController() override;
 
     PrismController(const PrismController&) = delete;
@@ -377,6 +378,8 @@ private:
     void runSearch(const juce::String& text);
     void startYouTubeImport(const juce::String& videoId);
     void runYouTubeImport(const std::string& videoId, const std::string& displayName);
+    void showResults();
+    void requestThumbnails();
     void startSeparation(const juce::String& range);
     void startRetry(const juce::String& name);
     void startStemChoice();
@@ -461,7 +464,12 @@ private:
     std::uint64_t checkToken_ = 0;
     std::uint64_t nextToken_ = 0;
     std::vector<PrismYouTubeCombinedSearchItem> results_;
-    PrismYouTubeHttpsTransport toolTransport_;
+    PrismYouTubeHttpsTransport httpsTransport_;
+    // Decoded result thumbnails by video ID, oldest first in thumbnailOrder_. The cache keeps at most 48 and lives in memory.
+    std::map<std::string, juce::Image> thumbnailCache_;
+    std::vector<std::string> thumbnailOrder_;
+    // Outcome token to video ID, for each thumbnail download that has not ended.
+    std::map<std::uint64_t, std::string> thumbnailJobs_;
     // The search or import that runs after the current tool download.
     std::optional<PendingYouTube> pendingYouTube_;
     // Runner job ID to outcome token, for each submitted job without a terminal runner update.

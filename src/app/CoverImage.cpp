@@ -1,14 +1,18 @@
 #include <Windows.h>
 #include <objidl.h>
 #include <gdiplus.h>
+#include <shlwapi.h>
 
 #include "CoverImage.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
+#include <memory>
 
 #pragma comment(lib, "gdiplus.lib")
+#pragma comment(lib, "shlwapi.lib")
 
 namespace solstice::app
 {
@@ -22,12 +26,13 @@ CoverImageResult failure(std::string message)
     result.message = std::move(message);
     return result;
 }
-} // namespace
 
-CoverImageResult decodeCoverImage(const std::filesystem::path& file,
-                                  int maxEdge,
-                                  std::optional<soundpacks::CoverCrop> crop,
-                                  bool portrait)
+// GDI+ must be started before openSource makes the bitmap, and the bitmap must go before GDI+ shuts down.
+template <typename OpenSource>
+CoverImageResult decodeWith(OpenSource openSource,
+                            int maxEdge,
+                            std::optional<soundpacks::CoverCrop> crop,
+                            bool portrait)
 {
     Gdiplus::GdiplusStartupInput input;
     ULONG_PTR token = 0;
@@ -43,7 +48,10 @@ CoverImageResult decodeCoverImage(const std::filesystem::path& file,
     CoverImageResult result;
     {
         // GDI+ reads the image header here. The pixel decode starts at DrawImage.
-        Gdiplus::Bitmap source(file.c_str());
+        const auto opened = openSource();
+        if (opened == nullptr)
+            return failure("The image is not a supported format.");
+        auto& source = *opened;
         if (source.GetLastStatus() != Gdiplus::Ok)
             return failure("The image is not a supported format.");
 
@@ -112,5 +120,33 @@ CoverImageResult decodeCoverImage(const std::filesystem::path& file,
         result.image = image;
     }
     return result;
+}
+} // namespace
+
+CoverImageResult decodeCoverImage(const std::filesystem::path& file,
+                                  int maxEdge,
+                                  std::optional<soundpacks::CoverCrop> crop,
+                                  bool portrait)
+{
+    return decodeWith([&file] { return std::make_unique<Gdiplus::Bitmap>(file.c_str()); }, maxEdge, crop, portrait);
+}
+
+CoverImageResult decodeImageBytes(std::string_view bytes, int maxEdge)
+{
+    if (bytes.empty() || bytes.size() > static_cast<std::size_t>(std::numeric_limits<UINT>::max()))
+        return failure("The image has no data.");
+    struct Stream
+    {
+        IStream* stream;
+        ~Stream()
+        {
+            if (stream != nullptr)
+                stream->Release();
+        }
+    } stream { SHCreateMemStream(reinterpret_cast<const BYTE*>(bytes.data()), static_cast<UINT>(bytes.size())) };
+    if (stream.stream == nullptr)
+        return failure("The image could not be read.");
+    return decodeWith([&stream] { return std::make_unique<Gdiplus::Bitmap>(stream.stream); }, maxEdge, std::nullopt,
+                      false);
 }
 } // namespace solstice::app

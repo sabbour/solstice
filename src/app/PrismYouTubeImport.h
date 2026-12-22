@@ -125,6 +125,8 @@ struct PrismYouTubeCombinedSearchItem {
     double durationSeconds = 0.0;
     bool youtube = false;
     bool youtubeMusic = false;
+    // An https://i.ytimg.com/vi/ JPEG URL from yt-dlp, or the hqdefault URL of the video ID.
+    std::string thumbnailUrl;
 };
 
 /** The caller owns the terminal combined search result and copied items. */
@@ -132,6 +134,13 @@ struct PrismYouTubeCombinedSearchResult {
     PrismYouTubeSearchStatus status =
         PrismYouTubeSearchStatus::ProcessError;
     std::vector<PrismYouTubeCombinedSearchItem> items;
+    std::string error;
+};
+
+/** The caller owns one terminal thumbnail download and its bytes. */
+struct PrismYouTubeThumbnailResult {
+    PrismYouTubeHttpsStatus status = PrismYouTubeHttpsStatus::NetworkError;
+    std::string bytes;
     std::string error;
 };
 
@@ -246,6 +255,27 @@ searchPrismYouTubeAndMusic(
  * paths, and invalid video IDs return an empty string.
  */
 [[nodiscard]] std::string parsePrismYouTubeUrl(std::string_view text);
+
+/**
+ * Returns https://i.ytimg.com/vi/<id>/hqdefault.jpg for a valid video ID.
+ *
+ * Any thread can call this function. An invalid ID returns an empty string.
+ */
+[[nodiscard]] std::string prismYouTubeThumbnailUrl(std::string_view videoId);
+
+/**
+ * Downloads one search result thumbnail into memory.
+ *
+ * Worker code calls this function synchronously. Only an HTTPS URL on
+ * i.ytimg.com below /vi/ is accepted. The download allows no redirect, sends
+ * no credentials or cookies, stops at 512 KiB or after 10 seconds, and stops
+ * on cancellation. It writes no file. Only Ready returns bytes. The caller
+ * decodes them.
+ */
+[[nodiscard]] PrismYouTubeThumbnailResult fetchPrismYouTubeThumbnail(
+    std::string_view url,
+    const std::function<bool()>& cancellation = {},
+    PrismYouTubeHttpsTransport transport = {});
 
 /**
  * Downloads one authorized video as WAV and imports it into the PRISM cache.
