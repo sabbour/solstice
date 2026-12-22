@@ -52,30 +52,43 @@ inline constexpr std::string_view prismSeparationRecipe { "v1" };
  */
 [[nodiscard]] std::string prismSeparationModelId(const std::filesystem::path& manifestPath);
 
+/** Controls model download after the local model check. Any thread can read it. */
+enum class PrismModelDownload
+{
+    Allowed,
+    Refused
+};
+
 /**
  * Downloads and verifies the pinned HTDemucs model below the PRISM cache.
  *
  * Worker code can call this function. The cache must outlive the call. A valid
  * cached model is reused. The function stages, hashes, then atomically publishes
  * a new model. Download, manifest, hash, and cancellation failures return an
- * error without activating an invalid file.
+ * error without activating an invalid file. With download Refused, a missing
+ * or invalid model returns ModelUnavailable and the function opens no network
+ * connection. Tests use Refused, so a fault never starts a download.
  */
 [[nodiscard]] PrismSeparationResult ensurePrismSeparationModel(
     PrismCache& cache,
     const std::filesystem::path& manifestPath,
-    const std::function<bool()>& cancellation = {});
+    const std::function<bool()>& cancellation = {},
+    PrismModelDownload download = PrismModelDownload::Allowed);
 
 /**
  * Runs pinned CPU HTDemucs separation and publishes six aligned WAV files.
  *
  * Worker code can call this function. The cache must outlive the call. The
  * input is prepared at 44.1 kHz and limited to one model window. Each output
- * uses the marked clip rate, channel count, and frame count. The function
+ * uses the marked clip rate, two channels, and frame count. The function
  * checks the cache before the model. A completion marker with the exact
- * metadata of this pin and clip and its six stems return Ready before the
- * model is hashed, loaded, or downloaded, and modelPath stays empty. A marker
- * with other bytes, or without its six stems, returns InvalidInput and runs
- * no inference, because the cache never replaces a file. The cancellation is also polled on a helper thread
+ * metadata of this pin and clip, and six stems whose WAV headers give the
+ * clip rate, two channels, and frame count as 32-bit float, return Ready
+ * before the model is hashed, loaded, or downloaded. modelPath then stays
+ * empty. The check reads only the stem headers. Another marker, or a stem
+ * that is missing or does not match, returns InvalidInput with no inference
+ * and no write, because the cache never replaces a file. download goes to
+ * ensurePrismSeparationModel. The cancellation is also polled on a helper thread
  * during the inference call, so it must be safe to call from any thread.
  * ONNX Runtime then stops that call. A job that is
  * cancelled before its completion marker returns Cancelled. The output step
@@ -89,6 +102,7 @@ inline constexpr std::string_view prismSeparationRecipe { "v1" };
     const std::filesystem::path& manifestPath,
     std::string_view sourceId,
     PrismSeparationClip clip,
-    const std::function<bool()>& cancellation = {});
+    const std::function<bool()>& cancellation = {},
+    PrismModelDownload download = PrismModelDownload::Allowed);
 
 } // namespace solstice::app

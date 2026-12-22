@@ -4,6 +4,7 @@
 #include "Win.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
+#include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_core/juce_core.h>
 #include <onnxruntime_cxx_api.h>
 
@@ -522,6 +523,24 @@ std::array<std::filesystem::path, 6> absolutePaths(
     return absolute;
 }
 
+// Reads only the WAV header of one cached stem. It must have the format that wavBytes writes for this clip.
+bool stemMatches(const std::filesystem::path& path, const PrismSeparationInput& input, std::uint64_t frames)
+{
+    std::error_code error;
+    if (! std::filesystem::is_regular_file(path, error) || error)
+        return false;
+    auto stream = juce::File(path.wstring().c_str()).createInputStream();
+    if (stream == nullptr)
+        return false;
+    const std::unique_ptr<juce::AudioFormatReader> reader(
+        juce::WavAudioFormat().createReaderFor(stream.release(), true));
+    return reader != nullptr
+        && reader->sampleRate == static_cast<double>(std::llround(input.sourceSampleRate))
+        && reader->numChannels == 2
+        && reader->lengthInSamples == static_cast<juce::int64>(frames)
+        && reader->bitsPerSample == 32 && reader->usesFloatingPointData;
+}
+
 std::string outputMetadata(
     const ModelPin& pin,
     const PrismSeparationInput& input,
@@ -553,7 +572,8 @@ std::string prismSeparationModelId(const std::filesystem::path& manifestPath)
 PrismSeparationResult ensurePrismSeparationModel(
     PrismCache& cache,
     const std::filesystem::path& manifestPath,
-    const std::function<bool()>& cancellation)
+    const std::function<bool()>& cancellation,
+    PrismModelDownload download)
 {
     if (cancelled(cancellation))
         return failure(PrismSeparationStatus::Cancelled);
@@ -565,6 +585,10 @@ PrismSeparationResult ensurePrismSeparationModel(
     const auto target = modelPath(cache, *pin);
     if (verifiedModel(*pin, target))
         return { PrismSeparationStatus::Ready, {}, target, {} };
+    if (download == PrismModelDownload::Refused)
+        return failure(
+            PrismSeparationStatus::ModelUnavailable,
+            "The PRISM separation model is not in the cache, and the download is refused.");
 
     const auto staged = temporaryPath(target);
     std::error_code error;
@@ -614,7 +638,8 @@ PrismSeparationResult separatePrismClip(
     const std::filesystem::path& manifestPath,
     std::string_view sourceId,
     PrismSeparationClip clip,
-    const std::function<bool()>& cancellation)
+    const std::function<bool()>& cancellation,
+    PrismModelDownload download)
 {
     auto pin = parseModelPin(manifestPath);
     if (! pin)
@@ -652,11 +677,12 @@ PrismSeparationResult separatePrismClip(
                           [](const char expected, const std::byte actual) {
                               return static_cast<unsigned char>(expected) == std::to_integer<unsigned char>(actual);
                           });
-        const bool allFound = std::all_of(
-            outputs.begin(), outputs.end(), [&cache](const auto& path) {
-                const auto stem = cache.read(path);
-                return ! stem.error && stem.found && ! stem.bytes.empty();
-            });
+        const auto frames = input.sourceClipEndFrame - input.sourceClipStartFrame;
+        const bool allFound = exact
+            && std::all_of(
+                outputs.begin(), outputs.end(), [&](const auto& path) {
+                    return stemMatches(cache.root() / path, input, frames);
+                });
         if (! exact || ! allFound)
             return failure(
                 PrismSeparationStatus::InvalidInput,
@@ -665,7 +691,7 @@ PrismSeparationResult separatePrismClip(
     }
 
     const auto model = ensurePrismSeparationModel(
-        cache, manifestPath, cancellation);
+        cache, manifestPath, cancellation, download);
     if (model.status != PrismSeparationStatus::Ready)
         return model;
 
@@ -780,7 +806,7 @@ PrismSeparationResult separatePrismClip(
             const auto restored = restoreRate(
                 stemBuffers[stem], input.sourceSampleRate);
             return wavBytes(
-                restored, input.sourceSampleRate, input.sourceChannelCount,
+                restored, input.sourceSampleRate, 2,
                 sourceOffset, expectedFrames);
         },
         cancellation);
