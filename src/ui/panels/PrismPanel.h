@@ -61,6 +61,7 @@ struct PrismSearchRow
     juce::String title;
     juce::String detail; // for example "Neon Coast, 3:58"
     juce::String source; // the source badge: "YouTube" or "YouTube Music"
+    juce::Image thumbnail; // the decoded still. A null image shows an empty placeholder.
 };
 
 /**
@@ -332,7 +333,8 @@ struct PrismAction
  * play, Play Reference, Play Candidate, and Stop show below the change line.
  * The audio that plays has the primary style, and Stop is enabled only while
  * audio plays. The panel never starts audio itself. The YouTube section shows the search field at once. Each
- * result row shows the title, the channel and duration, a source badge, and Import. With a selected row, the
+ * result row shows the thumbnail, the title, the channel and duration, a source badge, and Import. A row without a
+ * thumbnail shows an empty well in its place. With a selected row, the
  * permission checkbox shows below the rows. Recent rows that do not fit in their column stay hidden.
  *
  * A drag across the waveform marks one clip of at most maximumClipSeconds.
@@ -402,6 +404,10 @@ public:
     ListRow& resultRow(std::size_t index) noexcept { return *results_[index]; }
     /** Returns Import of the result row at an index below maximumSearchRows. It shows with its row. The panel owns it. */
     ActionButton& importButton(std::size_t index) noexcept { return *imports_[index]; }
+    /** Returns the thumbnail view of the result row at an index below maximumSearchRows. It shows with its row. The panel owns it. */
+    juce::Component& thumbnailView(std::size_t index) noexcept;
+    /** Returns the image that the thumbnail view at an index below maximumSearchRows shows. A null image shows the empty well. */
+    const juce::Image& thumbnailImage(std::size_t index) const noexcept;
     /** Returns the permission checkbox. It shows only with a selected result. The panel owns it. */
     Checkbox& permissionBox() noexcept { return permission_; }
     /** Returns the stem chip at an index below stemCount. It shows only with stems. The panel owns it. */
@@ -458,6 +464,7 @@ public:
 
 private:
     class Waveform;
+    class Thumbnail;
 
     void send(PrismAction action);
     void update();
@@ -483,6 +490,7 @@ private:
     ActionButton searchButton_ { "Search", ActionButton::Variant::Secondary };
     std::vector<std::unique_ptr<ListRow>> results_;
     std::vector<std::unique_ptr<ActionButton>> imports_;
+    std::vector<std::unique_ptr<Thumbnail>> thumbnails_;
     Checkbox permission_;
     std::vector<std::unique_ptr<Chip>> stems_;
     std::vector<std::unique_ptr<Chip>> clipChips_;

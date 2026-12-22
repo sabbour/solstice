@@ -893,6 +893,15 @@ TEST_CASE("The PRISM YouTube section shows the search at once and sends typed ro
     CHECK(panel.resultRow(1).model().statusText == "YouTube Music");
     CHECK(panel.importButton(1).getTitle() == "Import Title 1");
     CHECK_FALSE(panel.permissionBox().isVisible());
+    // The still sits in the row leading area. A row without an image keeps an empty well in the same place.
+    CHECK_FALSE(panel.thumbnailImage(1).isValid());
+    REQUIRE(panel.thumbnailView(1).isVisible());
+    CHECK(panel.resultRow(1).getBounds().contains(panel.thumbnailView(1).getBounds()));
+    CHECK(panel.thumbnailView(1).getWidth() == tokens::canvas::prism::thumbnailWidth);
+    CHECK(panel.resultRow(1).model().leadingWidth >= tokens::canvas::prism::thumbnailWidth);
+    model.youtube.results[1].thumbnail = juce::Image(juce::Image::RGB, 128, 72, true, juce::SoftwareImageType());
+    panel.setModel(model);
+    CHECK(panel.thumbnailImage(1).isValid());
 
     model.youtube.selectedId = "AbCdEf123_-";
     panel.setModel(model);

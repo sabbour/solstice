@@ -38,6 +38,9 @@ constexpr auto kProvisionTimeout = std::chrono::minutes(15);
 constexpr auto kHttpsTimeout = std::chrono::seconds(30);
 constexpr std::size_t kMaximumRedirects = 5;
 constexpr std::size_t kMaximumSearchResults = 6;
+constexpr std::size_t kMaximumThumbnailUrl = 2048;
+constexpr std::size_t kMaximumThumbnailBytes = 512 * 1024;
+constexpr auto kThumbnailTimeout = std::chrono::seconds(10);
 constexpr std::string_view kActiveToolsFile = "youtube-active.json";
 constexpr std::string_view kToolGenerationsDirectory = "youtube-versions";
 std::atomic<std::uint64_t> nextStageNumber { 0 };
@@ -925,6 +928,33 @@ bool validCombinedVideoId(std::string_view value)
         });
 }
 
+// Only JPEG stills on the YouTube image host. Other paths can be WebP, which JUCE cannot decode.
+bool allowedThumbnailUrl(std::string_view value)
+{
+    if (value.size() > kMaximumThumbnailUrl
+        || std::any_of(value.begin(), value.end(), [](const unsigned char part) {
+               return part <= 0x20 || part >= 0x7F;
+           }))
+        return false;
+    const auto parsed = parseHttpsUrl(value);
+    return parsed && parsed->host == L"i.ytimg.com"
+        && parsed->path.rfind(L"/vi/", 0) == 0;
+}
+
+// Picks the largest allowed yt-dlp thumbnail. yt-dlp lists them from small to large.
+std::string entryThumbnailUrl(const juce::var& entry, const std::string& videoId)
+{
+    if (const auto* thumbnails = entry["thumbnails"].getArray()) {
+        for (auto index = thumbnails->size() - 1; index >= 0; --index) {
+            const auto url = (*thumbnails)[index]["url"].toString().toStdString();
+            if (allowedThumbnailUrl(url))
+                return url;
+        }
+    }
+    const auto single = entry["thumbnail"].toString().toStdString();
+    return allowedThumbnailUrl(single) ? single : prismYouTubeThumbnailUrl(videoId);
+}
+
 std::string percentEncode(std::string_view value)
 {
     static constexpr char hex[] = "0123456789ABCDEF";
@@ -985,7 +1015,8 @@ parseCombinedSearchItems(
             || duration <= 0.0)
             return std::nullopt;
         items.push_back({
-            videoId, title, channel, duration, youtube, youtubeMusic
+            videoId, title, channel, duration, youtube, youtubeMusic,
+            entryThumbnailUrl(entry, videoId)
         });
     }
     return items;
@@ -1439,6 +1470,61 @@ std::string parsePrismYouTubeUrl(std::string_view text)
     return validCombinedVideoId(videoId)
         ? std::string(videoId)
         : std::string {};
+}
+
+std::string prismYouTubeThumbnailUrl(std::string_view videoId)
+{
+    return validCombinedVideoId(videoId)
+        ? "https://i.ytimg.com/vi/" + std::string(videoId) + "/hqdefault.jpg"
+        : std::string {};
+}
+
+PrismYouTubeThumbnailResult fetchPrismYouTubeThumbnail(
+    std::string_view url,
+    const std::function<bool()>& cancellation,
+    PrismYouTubeHttpsTransport transport)
+{
+    if (! allowedThumbnailUrl(url))
+        return { PrismYouTubeHttpsStatus::InvalidUrl, {},
+                 "The thumbnail URL is not a YouTube image URL." };
+    if (cancelled(cancellation))
+        return { PrismYouTubeHttpsStatus::Cancelled, {}, {} };
+    if (! transport)
+        transport = winHttpDownload;
+
+    const auto deadline = std::chrono::steady_clock::now() + kThumbnailTimeout;
+    std::string bytes;
+    bool tooLarge = false;
+    const auto result = transport(
+        { std::string(url), kMaximumThumbnailBytes, deadline },
+        [&](std::string_view part) {
+            if (cancelled(cancellation)
+                || std::chrono::steady_clock::now() >= deadline)
+                return false;
+            if (part.size() > kMaximumThumbnailBytes - bytes.size()) {
+                tooLarge = true;
+                return false;
+            }
+            bytes.append(part);
+            return true;
+        },
+        cancellation);
+    if (tooLarge || result.status == PrismYouTubeHttpsStatus::SizeLimit)
+        return { PrismYouTubeHttpsStatus::SizeLimit, {},
+                 "The thumbnail is too large." };
+    if (result.status == PrismYouTubeHttpsStatus::Cancelled
+        || cancelled(cancellation))
+        return { PrismYouTubeHttpsStatus::Cancelled, {}, {} };
+    if (result.status == PrismYouTubeHttpsStatus::TimedOut
+        || std::chrono::steady_clock::now() >= deadline)
+        return { PrismYouTubeHttpsStatus::TimedOut, {},
+                 "The thumbnail download timed out." };
+    // A thumbnail never follows a redirect, so it cannot leave the image host.
+    if (result.status != PrismYouTubeHttpsStatus::Ready
+        || result.httpStatus != 200 || bytes.empty())
+        return { PrismYouTubeHttpsStatus::NetworkError, {},
+                 "The thumbnail did not download." };
+    return { PrismYouTubeHttpsStatus::Ready, std::move(bytes), {} };
 }
 
 PrismYouTubeImportResult importPrismYouTubeWav(

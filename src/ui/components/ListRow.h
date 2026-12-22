@@ -18,8 +18,9 @@ namespace solstice::ui
  * not rely on sight alone. A selected row has the selected
  * surface and a bar at its left edge, so selection does not rely on color
  * alone. An invalid row has an error outline. A model trailing width keeps
- * the text and the badge out of an area at the right end. The owner can put
- * a control over that area.
+ * the text and the badge out of an area at the right end, and a model leading
+ * width keeps them out of an area at the left end. The owner can put a
+ * control or a view over those areas.
  *
  * A click or Return sends Select. Space or a click on the checkbox sends
  * Check with the new state. Space on a row with no checkbox sends Select. The

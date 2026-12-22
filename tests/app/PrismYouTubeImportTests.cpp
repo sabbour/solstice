@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -745,6 +746,104 @@ TEST_CASE("PRISM parses clean YouTube links and rejects lookalike links")
               "https://youtube.com:8443/watch?v=AbCdEf123_-").empty());
     CHECK(app::parsePrismYouTubeUrl(
               "https://music.youtube.com/watch?v=AbCdEf123_-#fragment").empty());
+}
+
+TEST_CASE("PRISM picks a YouTube image thumbnail or derives it from the video ID")
+{
+    TestDirectory directory;
+    const auto tools = toolsFor(directory.path() / "tools");
+    auto process = [](const win::ProcessRequest& request, const std::function<bool()>&) {
+        const std::string output = request.arguments.back().rfind(L"ytsearch6:", 0) == 0
+            ? R"({"entries":[
+                {"id":"Aaaaaaaaaaa","title":"A","channel":"C","duration":1,"thumbnails":[
+                  {"url":"https://i.ytimg.com/vi/Aaaaaaaaaaa/hqdefault.jpg?sqp=small"},
+                  {"url":"https://i.ytimg.com/vi/Aaaaaaaaaaa/hq720.jpg?sqp=large"},
+                  {"url":"https://i.ytimg.com/vi_webp/Aaaaaaaaaaa/maxresdefault.webp"},
+                  {"url":"https://evil.test/vi/Aaaaaaaaaaa/hqdefault.jpg"}]},
+                {"id":"Bbbbbbbbbbb","title":"B","channel":"C","duration":2,
+                  "thumbnail":"http://i.ytimg.com/vi/Bbbbbbbbbbb/hqdefault.jpg"}]})"
+            : R"({"entries":[]})";
+        return win::ProcessResult { win::ProcessStatus::Completed, 0, output, {}, {} };
+    };
+
+    const auto result = app::searchPrismYouTubeAndMusic(tools, "warm pad", {}, process);
+    REQUIRE(result.status == app::PrismYouTubeSearchStatus::Ready);
+    REQUIRE(result.items.size() == 2);
+    CHECK(result.items[0].thumbnailUrl == "https://i.ytimg.com/vi/Aaaaaaaaaaa/hq720.jpg?sqp=large");
+    CHECK(result.items[1].thumbnailUrl == "https://i.ytimg.com/vi/Bbbbbbbbbbb/hqdefault.jpg");
+    CHECK(app::prismYouTubeThumbnailUrl("AbCdEf123_-") == "https://i.ytimg.com/vi/AbCdEf123_-/hqdefault.jpg");
+    CHECK(app::prismYouTubeThumbnailUrl("../bad").empty());
+}
+
+TEST_CASE("PRISM fetches a thumbnail only from the YouTube image host within bounds")
+{
+    const std::string url = "https://i.ytimg.com/vi/AbCdEf123_-/hqdefault.jpg";
+    int calls = 0;
+    auto refuse = [&calls](const app::PrismYouTubeHttpsRequest&, const std::function<bool(std::string_view)>&,
+                           const std::function<bool()>&) {
+        ++calls;
+        return app::PrismYouTubeHttpsResult {};
+    };
+    for (const auto* bad : { "http://i.ytimg.com/vi/AbCdEf123_-/hqdefault.jpg",
+                             "https://i.ytimg.com.evil.test/vi/AbCdEf123_-/hqdefault.jpg",
+                             "https://i.ytimg.com:8443/vi/AbCdEf123_-/hqdefault.jpg",
+                             "https://user@i.ytimg.com/vi/AbCdEf123_-/hqdefault.jpg",
+                             "https://i.ytimg.com/vi_webp/AbCdEf123_-/hqdefault.webp",
+                             "https://i.ytimg.com/vi/AbCdEf123_-/hq default.jpg" })
+        CHECK(app::fetchPrismYouTubeThumbnail(bad, {}, refuse).status == app::PrismYouTubeHttpsStatus::InvalidUrl);
+    CHECK(calls == 0);
+
+    const auto ready = app::fetchPrismYouTubeThumbnail(
+        url, {},
+        [&url](const app::PrismYouTubeHttpsRequest& request, const std::function<bool(std::string_view)>& sink,
+               const std::function<bool()>&) {
+            CHECK(request.url == url);
+            CHECK(request.maximumBytes == 512U * 1024U);
+            CHECK(request.deadline <= std::chrono::steady_clock::now() + std::chrono::seconds(10));
+            CHECK(sink("jpeg "));
+            CHECK(sink("bytes"));
+            return app::PrismYouTubeHttpsResult { app::PrismYouTubeHttpsStatus::Ready, 200, {}, {} };
+        });
+    CHECK(ready.status == app::PrismYouTubeHttpsStatus::Ready);
+    CHECK(ready.bytes == "jpeg bytes");
+
+    // A redirect could leave the image host, so it fails without a second request.
+    calls = 0;
+    const auto redirected = app::fetchPrismYouTubeThumbnail(
+        url, {},
+        [&calls](const app::PrismYouTubeHttpsRequest&, const std::function<bool(std::string_view)>&,
+                 const std::function<bool()>&) {
+            ++calls;
+            return app::PrismYouTubeHttpsResult { app::PrismYouTubeHttpsStatus::Redirect, 302,
+                                                  "https://i.ytimg.com/vi/AbCdEf123_-/other.jpg", {} };
+        });
+    CHECK(redirected.status == app::PrismYouTubeHttpsStatus::NetworkError);
+    CHECK(calls == 1);
+
+    const auto large = app::fetchPrismYouTubeThumbnail(
+        url, {},
+        [](const app::PrismYouTubeHttpsRequest&, const std::function<bool(std::string_view)>& sink,
+           const std::function<bool()>&) {
+            const std::string chunk(300 * 1024, 'x');
+            CHECK(sink(chunk));
+            CHECK_FALSE(sink(chunk));
+            return app::PrismYouTubeHttpsResult { app::PrismYouTubeHttpsStatus::Ready, 200, {}, {} };
+        });
+    CHECK(large.status == app::PrismYouTubeHttpsStatus::SizeLimit);
+    CHECK(large.bytes.empty());
+
+    const auto missing = app::fetchPrismYouTubeThumbnail(
+        url, {},
+        [](const app::PrismYouTubeHttpsRequest&, const std::function<bool(std::string_view)>& sink,
+           const std::function<bool()>&) {
+            CHECK(sink("not found"));
+            return app::PrismYouTubeHttpsResult { app::PrismYouTubeHttpsStatus::Ready, 404, {}, {} };
+        });
+    CHECK(missing.status == app::PrismYouTubeHttpsStatus::NetworkError);
+
+    std::atomic<bool> stop { true };
+    const auto cancelled = app::fetchPrismYouTubeThumbnail(url, [&stop] { return stop.load(); }, refuse);
+    CHECK(cancelled.status == app::PrismYouTubeHttpsStatus::Cancelled);
 }
 
 TEST_CASE("PRISM converts authorized YouTube media with fixed bounds")

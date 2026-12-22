@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace solstice::app
 {
@@ -38,4 +39,12 @@ CoverImageResult decodeCoverImage(const std::filesystem::path& file,
                                   int maxEdge,
                                   std::optional<soundpacks::CoverCrop> crop,
                                   bool portrait);
+
+/**
+ * Decodes encoded image bytes in memory, for example a downloaded JPEG, into
+ * a display copy with the rules of decodeCoverImage and no crop. A background
+ * thread must call it. The caller owns the bytes for the call. Empty,
+ * unsupported, or oversized data returns a failure.
+ */
+CoverImageResult decodeImageBytes(std::string_view bytes, int maxEdge);
 } // namespace solstice::app

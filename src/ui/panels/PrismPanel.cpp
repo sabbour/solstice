@@ -345,6 +345,43 @@ private:
     bool enabled_ { false };
 };
 
+// The still of one result row. It fills its 16:9 bounds and crops the centre, which also hides the letterbox bars
+// of a 4:3 hqdefault image. Clicks pass to the row below, so the row keeps one select target.
+class PrismPanel::Thumbnail final : public juce::Component
+{
+public:
+    Thumbnail()
+    {
+        setInterceptsMouseClicks(false, false);
+        setAccessible(false);
+    }
+
+    void setImage(juce::Image image)
+    {
+        image_ = std::move(image);
+        repaint();
+    }
+
+    const juce::Image& image() const noexcept { return image_; }
+
+    void paint(juce::Graphics& graphics) override
+    {
+        const auto bounds = getLocalBounds().toFloat();
+        juce::Path clip;
+        clip.addRoundedRectangle(bounds, tokens::size::insetRadius);
+        graphics.saveState();
+        graphics.reduceClipRegion(clip);
+        graphics.setColour(colour(tokens::colour::raisedControl));
+        graphics.fillRect(bounds);
+        if (image_.isValid())
+            graphics.drawImage(image_, bounds, juce::RectanglePlacement::centred | juce::RectanglePlacement::fillDestination);
+        graphics.restoreState();
+    }
+
+private:
+    juce::Image image_;
+};
+
 PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
 {
     setTitle(titleText);
@@ -383,6 +420,9 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
         });
         addChildComponent(*row);
         results_.push_back(std::move(row));
+        auto thumbnail = std::make_unique<Thumbnail>();
+        addChildComponent(*thumbnail);
+        thumbnails_.push_back(std::move(thumbnail));
         auto import = std::make_unique<ActionButton>("Import", ActionButton::Variant::Secondary);
         import->setCompact(true);
         import->onClick = [this, index]
@@ -521,6 +561,16 @@ juce::Component& PrismPanel::waveformView() noexcept
     return *waveform_;
 }
 
+juce::Component& PrismPanel::thumbnailView(std::size_t index) noexcept
+{
+    return *thumbnails_[index];
+}
+
+const juce::Image& PrismPanel::thumbnailImage(std::size_t index) const noexcept
+{
+    return thumbnails_[index]->image();
+}
+
 void PrismPanel::send(PrismAction action)
 {
     if (callback_)
@@ -632,10 +682,12 @@ void PrismPanel::updateYouTube(bool busy)
     {
         auto& row = *results_[index];
         auto& import = *imports_[index];
+        auto& thumbnail = *thumbnails_[index];
         if (!ready || index >= youtube.results.size())
         {
             row.setVisible(false);
             import.setVisible(false);
+            thumbnail.setVisible(false);
             continue;
         }
         const auto& result = youtube.results[index];
@@ -647,8 +699,11 @@ void PrismPanel::updateYouTube(bool busy)
         rowModel.selected = result.id == youtube.selectedId;
         rowModel.enabled = !busy;
         rowModel.trailingWidth = import.preferredWidth(tokens::space::md) + tokens::space::sm;
+        rowModel.leadingWidth = tokens::canvas::prism::thumbnailWidth + tokens::space::md;
         row.setModel(rowModel);
         row.setVisible(true);
+        thumbnail.setImage(result.thumbnail);
+        thumbnail.setVisible(true);
         import.setTitle("Import " + result.title);
         import.setEnabled(!busy);
         import.setVisible(true);
@@ -850,6 +905,10 @@ void PrismPanel::layoutYouTube(juce::Rectangle<int>& area)
             continue;
         const auto line = area.removeFromTop(result.preferredHeight());
         result.setBounds(line);
+        thumbnails_[index]->setBounds(line.withTrimmedLeft(tokens::space::rowPaddingX)
+                                          .removeFromLeft(tokens::canvas::prism::thumbnailWidth)
+                                          .withSizeKeepingCentre(tokens::canvas::prism::thumbnailWidth,
+                                                                 tokens::canvas::prism::thumbnailHeight));
         auto& import = *imports_[index];
         const auto importWidth = import.preferredWidth(tokens::space::md);
         import.setBounds(line.withTrimmedRight(tokens::space::sm).removeFromRight(importWidth)

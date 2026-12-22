@@ -71,14 +71,17 @@ void writeWav(const std::filesystem::path& path, std::size_t frames = 4800)
     REQUIRE(writer->writeFromFloatArrays(channels, 1, static_cast<int>(samples.size())));
 }
 
+// The deadline leaves room for a loaded build machine. A passing wait ends as soon as done() is true.
 void waitFor(app::PrismController& prism, const std::function<bool()>& done)
 {
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
     while (!done() && std::chrono::steady_clock::now() < deadline)
     {
         prism.drain();
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
+    const auto& model = prism.panel().model();
+    INFO("activity: " << model.activity << ", error: " << model.error);
     REQUIRE(done());
 }
 
@@ -330,17 +333,41 @@ struct FakeYouTube
         }));
     }
 };
-// Serves the synthetic release assets of the bundle folder by their trusted URL. A held transport waits for Cancel.
+// Serves the synthetic release assets of the bundle folder by their trusted URL and a JPEG for each YouTube image URL.
+// A held host waits for Cancel on tool downloads. The host never asserts on the worker thread.
 struct FakeToolHost
 {
     std::filesystem::path bundle;
+    std::string jpeg;
     std::atomic<int> calls { 0 };
+    std::atomic<int> thumbnailCalls { 0 };
     std::atomic<bool> hold { false };
+    std::mutex mutex;
+    std::vector<std::string> thumbnailUrls;
+
+    FakeToolHost()
+    {
+        juce::Image image(juce::Image::RGB, 120, 90, true, juce::SoftwareImageType());
+        image.clear(image.getBounds(), juce::Colours::orange);
+        juce::MemoryOutputStream stream;
+        REQUIRE(juce::JPEGImageFormat().writeImageToStream(image, stream));
+        jpeg.assign(static_cast<const char*>(stream.getData()), stream.getDataSize());
+    }
 
     app::PrismYouTubeHttpsTransport transport()
     {
         return [this](const app::PrismYouTubeHttpsRequest& request, const std::function<bool(std::string_view)>& sink,
                       const std::function<bool()>& cancelled) {
+            if (request.url.rfind("https://i.ytimg.com/", 0) == 0)
+            {
+                ++thumbnailCalls;
+                {
+                    const std::lock_guard lock(mutex);
+                    thumbnailUrls.push_back(request.url);
+                }
+                sink(jpeg);
+                return app::PrismYouTubeHttpsResult { app::PrismYouTubeHttpsStatus::Ready, 200, {}, {} };
+            }
             ++calls;
             if (hold)
             {
@@ -351,8 +378,8 @@ struct FakeToolHost
             const auto asset = request.url.substr(request.url.find_last_of('/') + 1);
             std::ifstream stream(bundle / asset, std::ios::binary);
             const std::string bytes { std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>() };
-            REQUIRE(!bytes.empty());
-            CHECK(sink(bytes));
+            if (bytes.empty() || !sink(bytes))
+                return app::PrismYouTubeHttpsResult { app::PrismYouTubeHttpsStatus::NetworkError, 0, {}, "No asset." };
             return app::PrismYouTubeHttpsResult { app::PrismYouTubeHttpsStatus::Ready, 200, {}, {} };
         };
     }
@@ -418,10 +445,27 @@ TEST_CASE("PRISM shows the search at once, downloads the tools on the first sear
     CHECK(model.youtube.results[1].source == "YouTube");
     CHECK(prism.panel().importButton(1).isVisible());
 
-    // Later searches use the verified tools without a new download.
+    // The thumbnails load after the rows show. The search output has no image URL, so each URL comes from the video ID.
+    waitFor(prism, [&prism] { return prism.panel().thumbnailImage(0).isValid() && prism.panel().thumbnailImage(1).isValid(); });
+    CHECK(host.thumbnailCalls == 2);
+    {
+        const std::lock_guard lock(host.mutex);
+        std::sort(host.thumbnailUrls.begin(), host.thumbnailUrls.end());
+        CHECK(host.thumbnailUrls == std::vector<std::string> { "https://i.ytimg.com/vi/AbCdEf123_-/hqdefault.jpg",
+                                                              "https://i.ytimg.com/vi/ZyXwVu987_-/hqdefault.jpg" });
+    }
+    CHECK(prism.panel().resultRow(0).getBounds().contains(prism.panel().thumbnailView(0).getBounds()));
+    CHECK(prism.panel().thumbnailImage(0).getWidth() <= 128);
+
+    // Later searches use the verified tools and the cached thumbnails without a new download.
     searchUntilDone(prism, "warm pad");
     CHECK(host.calls == 3);
     REQUIRE(model.youtube.results.size() == 2);
+    CHECK(model.youtube.results[0].thumbnail.isValid());
+    CHECK(prism.panel().thumbnailImage(1).isValid());
+    for (int index = 0; index < 10; ++index)
+        prism.drain();
+    CHECK(host.thumbnailCalls == 2);
 
     // Import needs permission for that exact recording. Without it, Import selects the row and starts nothing.
     prism.act({ ui::PrismActionKind::ImportResult, "AbCdEf123_-" });
@@ -514,6 +558,9 @@ TEST_CASE("PRISM drops a request when the tool download is cancelled and imports
     CHECK(model.youtube.results[0].source == "YouTube Music");
     CHECK(model.youtube.selectedId == "AbCdEf123_-");
     CHECK(prism.panel().permissionBox().isVisible());
+    // A held tool download does not stop the thumbnail of the link.
+    waitFor(prism, [&prism] { return prism.panel().thumbnailImage(0).isValid(); });
+    CHECK(host.thumbnailCalls == 1);
 
     // With permission, Import downloads the tools first and then imports that link.
     host.hold = false;
@@ -538,7 +585,9 @@ TEST_CASE("PRISM ends a search that is cancelled in the runner queue and stays u
     FakeYouTube youtube;
     ui::AppShell shell;
     prepare(shell);
-    app::PrismController prism(shell, directory.path() / "cache", manifest, youtube.runner());
+    FakeToolHost host;
+    app::PrismController prism(shell, directory.path() / "cache", manifest, youtube.runner(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+                               host.transport());
     installReady(prism, manifest, directory.path() / "bundle", directory.path() / "cache");
     const auto& model = prism.panel().model();
 
@@ -576,7 +625,9 @@ TEST_CASE("PRISM shows a failure when the search process throws and stays usable
     FakeYouTube youtube;
     ui::AppShell shell;
     prepare(shell);
-    app::PrismController prism(shell, directory.path() / "cache", manifest, youtube.runner());
+    FakeToolHost host;
+    app::PrismController prism(shell, directory.path() / "cache", manifest, youtube.runner(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+                               host.transport());
     installReady(prism, manifest, directory.path() / "bundle", directory.path() / "cache");
     const auto& model = prism.panel().model();
 
