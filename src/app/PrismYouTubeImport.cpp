@@ -326,7 +326,8 @@ PrismYouTubeHttpsResult winHttpDownload(
                  "The PRISM HTTPS request cannot start." };
 
     DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
-    DWORD disabled = WINHTTP_DISABLE_COOKIES;
+    DWORD disabled =
+        WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
     if (! WinHttpSetOption(
             httpRequest.get(), WINHTTP_OPTION_REDIRECT_POLICY,
             &redirectPolicy, sizeof(redirectPolicy))
@@ -415,13 +416,14 @@ PrismYouTubeHttpsResult winHttpDownload(
             return { PrismYouTubeHttpsStatus::NetworkError,
                      static_cast<unsigned int>(status), {},
                      "A PRISM HTTPS download block cannot be read." };
-        if (! sink(std::string_view(buffer.data(), read)))
-            return {
-                cancelled(cancellation)
-                    ? PrismYouTubeHttpsStatus::Cancelled
-                    : PrismYouTubeHttpsStatus::SizeLimit,
-                static_cast<unsigned int>(status), {}, {}
-            };
+        if (! sink(std::string_view(buffer.data(), read))) {
+            auto sinkStatus = PrismYouTubeHttpsStatus::SizeLimit;
+            if (cancelled(cancellation))
+                sinkStatus = PrismYouTubeHttpsStatus::Cancelled;
+            else if (std::chrono::steady_clock::now() >= request.deadline)
+                sinkStatus = PrismYouTubeHttpsStatus::TimedOut;
+            return { sinkStatus, static_cast<unsigned int>(status), {}, {} };
+        }
         total += read;
     }
     return { PrismYouTubeHttpsStatus::Ready,
@@ -1173,7 +1175,7 @@ provisionPrismYouTubeToolsFromLocalBundle(
         return provisionFailure(
             cancelled(cancellation)
                 ? PrismYouTubeToolProvisionStatus::Cancelled
-                : PrismYouTubeToolProvisionStatus::IoError);
+                : PrismYouTubeToolProvisionStatus::TimedOut);
 
     const auto marker = "{\"schemaVersion\":1,\"generation\":\""
         + generationRoot.filename().generic_u8string() + "\"}";
