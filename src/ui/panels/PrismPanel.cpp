@@ -21,7 +21,7 @@ const juce::String dropCaption { "WAV files only. Audio stays on this computer."
 const juce::String emptyRecentText { "Sources that you open show here. They open again without a new import." };
 const juce::String emptyWaveformText { "Open a WAV file, import from YouTube, or select a recent source. Its waveform shows here." };
 const juce::String footerText { "Audio stays on this computer." };
-const juce::String toolsCaption { "Download these files to one folder, then choose it." };
+const juce::String toolsDetail { "The first search downloads yt-dlp, Deno, and FFmpeg." };
 const juce::String searchDetail { "Only the search text goes to YouTube." };
 const juce::String permissionText { "I have permission to use this audio" };
 const juce::String clipHint { "Drag across the waveform to mark one clip of up to 4 seconds." };
@@ -361,23 +361,6 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
     addChildComponent(error_);
     addChildComponent(*waveform_);
 
-    for (int index = 0; index < maximumToolFiles; ++index)
-    {
-        auto link = std::make_unique<LinkButton>(juce::String(), tokens::type::detail);
-        auto* raw = link.get();
-        link->onClick = [this, raw]
-        {
-            const auto index = static_cast<std::size_t>(std::find_if(toolLinks_.begin(), toolLinks_.end(),
-                                                                     [raw](const auto& entry) { return entry.get() == raw; })
-                                                        - toolLinks_.begin());
-            if (index < model_.youtube.toolFiles.size())
-                send({ PrismActionKind::OpenLink, model_.youtube.toolFiles[index].url });
-        };
-        addChildComponent(*link);
-        toolLinks_.push_back(std::move(link));
-    }
-    chooseTools_.onClick = [this] { send({ PrismActionKind::ChooseToolFolder, {} }); };
-    addChildComponent(chooseTools_);
     search_.setEventCallback([this](const TextEvent& event)
     {
         if (event.gesture == TextGesture::Commit && event.text.trim().isNotEmpty())
@@ -400,15 +383,22 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
         });
         addChildComponent(*row);
         results_.push_back(std::move(row));
+        auto import = std::make_unique<ActionButton>("Import", ActionButton::Variant::Secondary);
+        import->setCompact(true);
+        import->onClick = [this, index]
+        {
+            if (static_cast<std::size_t>(index) < model_.youtube.results.size())
+                send({ PrismActionKind::ImportResult, model_.youtube.results[static_cast<std::size_t>(index)].id });
+        };
+        addChildComponent(*import);
+        imports_.push_back(std::move(import));
     }
     permission_.setEventCallback([this](const ControlEvent& event)
     {
         if (event.gesture == ControlGesture::Commit || event.gesture == ControlGesture::Reset)
             send({ PrismActionKind::SetPermission, event.value >= 0.5 ? "1" : "0" });
     });
-    import_.onClick = [this] { send({ PrismActionKind::ImportResult, model_.youtube.selectedId }); };
     addChildComponent(permission_);
-    addChildComponent(import_);
     waveform_->onCommit = [this](std::uint64_t start, std::uint64_t end)
     {
         send({ PrismActionKind::MarkClip, juce::String(static_cast<juce::int64>(start)) + "-" + juce::String(static_cast<juce::int64>(end)) });
@@ -623,33 +613,15 @@ void PrismPanel::update()
 void PrismPanel::updateYouTube(bool busy)
 {
     const auto& youtube = model_.youtube;
-    const auto needsTools = youtube.state == PrismYouTubeState::NeedsTools;
     const auto ready = youtube.state == PrismYouTubeState::Ready;
-
-    for (std::size_t index = 0; index < toolLinks_.size(); ++index)
-    {
-        auto& link = *toolLinks_[index];
-        const auto shown = needsTools && index < youtube.toolFiles.size();
-        if (shown)
-        {
-            const auto& file = youtube.toolFiles[index];
-            link.setButtonText(file.name);
-            link.setTitle(file.name);
-            link.setDescription(file.detail);
-            link.setTooltip(file.url);
-        }
-        link.setVisible(shown);
-    }
-    chooseTools_.setVisible(needsTools);
-    chooseTools_.setEnabled(!busy && !youtube.toolFiles.empty());
 
     TextModel search;
     search.id = "prism.youtube.search";
-    search.label = "Search YouTube";
+    search.label = "Search YouTube or paste a link";
     search.labelVisible = false;
-    search.placeholder = "Search YouTube";
+    search.placeholder = "Search YouTube or paste a link";
     search.text = youtube.query;
-    search.detail = searchDetail;
+    search.detail = youtube.toolsReady ? searchDetail : toolsDetail;
     search.enabled = !busy;
     search_.setModel(search);
     search_.setVisible(ready);
@@ -659,9 +631,11 @@ void PrismPanel::updateYouTube(bool busy)
     for (std::size_t index = 0; index < results_.size(); ++index)
     {
         auto& row = *results_[index];
+        auto& import = *imports_[index];
         if (!ready || index >= youtube.results.size())
         {
             row.setVisible(false);
+            import.setVisible(false);
             continue;
         }
         const auto& result = youtube.results[index];
@@ -669,23 +643,25 @@ void PrismPanel::updateYouTube(bool busy)
         rowModel.id = result.id;
         rowModel.title = result.title;
         rowModel.detail = result.detail;
+        rowModel.statusText = result.source;
         rowModel.selected = result.id == youtube.selectedId;
         rowModel.enabled = !busy;
+        rowModel.trailingWidth = import.preferredWidth(tokens::space::md) + tokens::space::sm;
         row.setModel(rowModel);
         row.setVisible(true);
+        import.setTitle("Import " + result.title);
+        import.setEnabled(!busy);
+        import.setVisible(true);
     }
 
-    const auto chosen = ready && !youtube.results.empty();
     ControlModel permission;
     permission.id = "prism.youtube.permission";
     permission.label = permissionText;
     permission.value = youtube.permission ? 1.0 : 0.0;
     permission.maximum = 1.0;
-    permission.enabled = !busy && youtube.selectedId.isNotEmpty();
+    permission.enabled = !busy;
     permission_.setModel(permission);
-    permission_.setVisible(chosen);
-    import_.setVisible(chosen);
-    import_.setEnabled(!busy && youtube.permission && youtube.selectedId.isNotEmpty());
+    permission_.setVisible(ready && youtube.selectedId.isNotEmpty());
 }
 
 void PrismPanel::updateNotes(bool shown)
@@ -854,58 +830,38 @@ void PrismPanel::updateMatch(bool shown, bool busy)
 
 void PrismPanel::layoutYouTube(juce::Rectangle<int>& area)
 {
-    toolDetails_.clear();
     youtubeTitle_ = {};
-    youtubeCaption_ = {};
     youtubeMessage_ = {};
     if (model_.youtube.state == PrismYouTubeState::Unavailable)
         return;
     youtubeTitle_ = takeSection(area);
-    if (model_.youtube.state == PrismYouTubeState::NeedsTools)
+    auto row = area.removeFromTop(search_.preferredHeight());
+    const auto buttonWidth = searchButton_.preferredWidth(tokens::space::lg);
+    auto button = row.removeFromRight(buttonWidth);
+    row.removeFromRight(tokens::space::sm);
+    search_.setBounds(row);
+    const auto well = search_.wellBounds().translated(row.getX(), row.getY());
+    searchButton_.setBounds(button.withY(well.getY()).withHeight(well.getHeight()));
+    area.removeFromTop(tokens::space::sm);
+    for (std::size_t index = 0; index < results_.size(); ++index)
     {
-        youtubeCaption_ = area.removeFromTop(tokens::type::caption.lineHeight);
-        for (auto& link : toolLinks_)
-        {
-            if (!link->isVisible())
-                continue;
-            area.removeFromTop(tokens::space::xs);
-            const auto line = area.removeFromTop(tokens::type::detail.lineHeight);
-            link->setBounds(line.withWidth(juce::jmin(line.getWidth(), link->preferredWidth())));
-            toolDetails_.push_back(area.removeFromTop(tokens::type::caption.lineHeight));
-        }
-        if (!model_.youtube.message.isEmpty())
-            youtubeMessage_ = area.removeFromTop(tokens::type::caption.lineHeight);
-        area.removeFromTop(tokens::space::sm);
-        chooseTools_.setBounds(area.removeFromTop(chooseTools_.preferredHeight())
-                                   .withWidth(chooseTools_.preferredWidth(tokens::space::lg)));
+        auto& result = *results_[index];
+        if (!result.isVisible())
+            continue;
+        const auto line = area.removeFromTop(result.preferredHeight());
+        result.setBounds(line);
+        auto& import = *imports_[index];
+        const auto importWidth = import.preferredWidth(tokens::space::md);
+        import.setBounds(line.withTrimmedRight(tokens::space::sm).removeFromRight(importWidth)
+                             .withSizeKeepingCentre(importWidth, import.preferredHeight()));
     }
-    else
+    if (permission_.isVisible())
     {
-        auto row = area.removeFromTop(search_.preferredHeight());
-        const auto buttonWidth = searchButton_.preferredWidth(tokens::space::lg);
-        auto button = row.removeFromRight(buttonWidth);
-        row.removeFromRight(tokens::space::sm);
-        search_.setBounds(row);
-        const auto well = search_.wellBounds().translated(row.getX(), row.getY());
-        searchButton_.setBounds(button.withY(well.getY()).withHeight(well.getHeight()));
         area.removeFromTop(tokens::space::sm);
-        for (auto& result : results_)
-            if (result->isVisible())
-                result->setBounds(area.removeFromTop(result->preferredHeight()));
-        if (permission_.isVisible())
-        {
-            area.removeFromTop(tokens::space::sm);
-            auto line = area.removeFromTop(juce::jmax(permission_.preferredHeight(), import_.preferredHeight()));
-            const auto importWidth = import_.preferredWidth(tokens::space::lg);
-            import_.setBounds(line.removeFromRight(importWidth).withSizeKeepingCentre(importWidth, import_.preferredHeight()));
-            line.removeFromRight(tokens::space::sm);
-            permission_.setBounds(line.withSizeKeepingCentre(line.getWidth(), permission_.preferredHeight()));
-        }
-        else if (model_.youtube.message.isNotEmpty())
-        {
-            youtubeMessage_ = area.removeFromTop(tokens::type::caption.lineHeight);
-        }
+        permission_.setBounds(area.removeFromTop(permission_.preferredHeight()));
     }
+    if (model_.youtube.message.isNotEmpty())
+        youtubeMessage_ = area.removeFromTop(tokens::type::caption.lineHeight);
 }
 
 void PrismPanel::layoutSource(juce::Rectangle<int>& area)
@@ -1153,10 +1109,6 @@ void PrismPanel::paint(juce::Graphics& graphics)
     if (!youtubeTitle_.isEmpty())
     {
         drawText(graphics, "YOUTUBE", youtubeTitle_, tokens::type::sectionTitle);
-        if (!youtubeCaption_.isEmpty())
-            drawText(graphics, toolsCaption, youtubeCaption_, tokens::type::caption);
-        for (std::size_t index = 0; index < toolDetails_.size() && index < model_.youtube.toolFiles.size(); ++index)
-            drawText(graphics, model_.youtube.toolFiles[index].detail, toolDetails_[index], tokens::type::caption);
         if (!youtubeMessage_.isEmpty())
             drawText(graphics, model_.youtube.message, youtubeMessage_, tokens::type::caption);
     }

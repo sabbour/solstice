@@ -45,43 +45,36 @@ struct PrismSourceRow
 };
 
 /**
- * The state of the YouTube section. Unavailable hides the section. NeedsTools
- * shows the tool files and Choose tool folder. Ready shows the search. Any
- * thread can read it. It cannot fail.
+ * The state of the YouTube section. Unavailable hides the section. Ready
+ * shows the search field at once. Any thread can read it. It cannot fail.
  */
 enum class PrismYouTubeState
 {
     Unavailable,
-    NeedsTools,
     Ready
 };
 
-/** One tool file that the user downloads. A value type. Any thread can copy it. Copy can throw an allocation exception. */
-struct PrismToolFileRow
-{
-    juce::String name;   // the exact release asset file name
-    juce::String detail; // for example "yt-dlp 2026.12.12, Unlicense"
-    juce::String url;    // the official release asset link
-};
-
-/** One YouTube search result row. A value type. Any thread can copy it. Copy can throw an allocation exception. */
+/** One YouTube search result or pasted link row. A value type. Any thread can copy it. Copy can throw an allocation exception. */
 struct PrismSearchRow
 {
     juce::String id; // the video ID
     juce::String title;
     juce::String detail; // for example "Neon Coast, 3:58"
+    juce::String source; // the source badge: "YouTube" or "YouTube Music"
 };
 
 /**
- * The YouTube part of the PRISM panel model. permission is true only after
- * the user confirms permission for selectedId. message is a caption, for
- * example "No results." A value type. Any thread can copy it. Copy can throw
- * an allocation exception.
+ * The YouTube part of the PRISM panel model. toolsReady is true when the
+ * verified tools are installed. While it is false, the search caption tells
+ * the user that the first search or import downloads them. permission is
+ * true only after the user confirms permission for selectedId. message is a
+ * caption, for example "No results." A value type. Any thread can copy it.
+ * Copy can throw an allocation exception.
  */
 struct PrismYouTubeModel
 {
     PrismYouTubeState state { PrismYouTubeState::Unavailable };
-    std::vector<PrismToolFileRow> toolFiles;
+    bool toolsReady { false };
     juce::String query;
     std::vector<PrismSearchRow> results;
     juce::String selectedId;
@@ -287,12 +280,10 @@ enum class PrismActionKind
     DropFile,         // a file drop. value has the full path.
     Cancel,           // Cancel of the running job. An empty value cancels it. The job tray sends the job ID, and another ID does nothing.
     SelectSource,     // a recent source row. value has the source ID.
-    OpenLink,         // a tool file link. value has the URL.
-    ChooseToolFolder, // Choose tool folder
-    Search,           // Search or Return in the search field. value has the text.
+    Search,           // Search or Return in the search field. value has the text: search words or a YouTube link.
     SelectResult,     // a search result row. value has the video ID.
     SetPermission,    // the permission checkbox. value is "1" or "0".
-    ImportResult,     // Import of the selected result
+    ImportResult,     // Import on a result row. value has the video ID of that row.
     MarkClip,         // a clip commit on the waveform for the selected clip. value is "start-end" in source frames.
     SelectClip,       // a clip chip. value has the clip index, for example "1".
     AddClip,          // Add clip. It adds a second clip slot and selects it.
@@ -340,9 +331,9 @@ struct PrismAction
  * editor, Discard beside the score sends DiscardCandidate. With a result that can
  * play, Play Reference, Play Candidate, and Stop show below the change line.
  * The audio that plays has the primary style, and Stop is enabled only while
- * audio plays. The panel never starts audio itself. The YouTube section shows the tool files to download and
- * Choose tool folder, or the search, its results, the permission checkbox,
- * and Import. Recent rows that do not fit in their column stay hidden.
+ * audio plays. The panel never starts audio itself. The YouTube section shows the search field at once. Each
+ * result row shows the title, the channel and duration, a source badge, and Import. With a selected row, the
+ * permission checkbox shows below the rows. Recent rows that do not fit in their column stay hidden.
  *
  * A drag across the waveform marks one clip of at most maximumClipSeconds.
  * The waveform shows the clip during the drag and sends MarkClip on release.
@@ -375,8 +366,7 @@ public:
     static constexpr const char* titleText { "PRISM" };
     static constexpr const char* dropText { "Drop a WAV file here" };
     static constexpr int maximumRecentRows { 5 };
-    static constexpr int maximumToolFiles { 3 };
-    static constexpr int maximumSearchRows { 4 };
+    static constexpr int maximumSearchRows { 6 };
     static constexpr int stemCount { 6 };
     static constexpr int maximumNoteRows { 6 };
     static constexpr int maximumClips { 2 };
@@ -404,20 +394,16 @@ public:
     ListRow& recentRow(std::size_t index) noexcept { return *recent_[index]; }
     /** Returns the waveform view. It shows only with a source. The panel owns it. */
     juce::Component& waveformView() noexcept;
-    /** Returns the link of a tool file at an index below maximumToolFiles. The panel owns it. */
-    LinkButton& toolLink(std::size_t index) noexcept { return *toolLinks_[index]; }
-    /** Returns the Choose tool folder button. It shows only while YouTube needs tools. The panel owns it. */
-    ActionButton& chooseToolsButton() noexcept { return chooseTools_; }
     /** Returns the YouTube search field. It shows only while YouTube is ready. The panel owns it. */
     SearchField& searchField() noexcept { return search_; }
     /** Returns the Search button. The panel owns it. */
     ActionButton& searchButton() noexcept { return searchButton_; }
     /** Returns the search result row at an index below maximumSearchRows. The panel owns it. */
     ListRow& resultRow(std::size_t index) noexcept { return *results_[index]; }
-    /** Returns the permission checkbox. It shows only with search results. The panel owns it. */
+    /** Returns Import of the result row at an index below maximumSearchRows. It shows with its row. The panel owns it. */
+    ActionButton& importButton(std::size_t index) noexcept { return *imports_[index]; }
+    /** Returns the permission checkbox. It shows only with a selected result. The panel owns it. */
     Checkbox& permissionBox() noexcept { return permission_; }
-    /** Returns the Import button. It shows only with search results. The panel owns it. */
-    ActionButton& importButton() noexcept { return import_; }
     /** Returns the stem chip at an index below stemCount. It shows only with stems. The panel owns it. */
     Chip& stemChip(std::size_t index) noexcept { return *stems_[index]; }
     /** Returns the clip chip at an index below maximumClips. It shows only for a clip slot in the model. The panel owns it. */
@@ -493,13 +479,11 @@ private:
     MessageBanner error_;
     std::unique_ptr<Waveform> waveform_;
     std::vector<std::unique_ptr<ListRow>> recent_;
-    std::vector<std::unique_ptr<LinkButton>> toolLinks_;
-    ActionButton chooseTools_ { "Choose tool folder", ActionButton::Variant::Secondary };
     SearchField search_;
     ActionButton searchButton_ { "Search", ActionButton::Variant::Secondary };
     std::vector<std::unique_ptr<ListRow>> results_;
+    std::vector<std::unique_ptr<ActionButton>> imports_;
     Checkbox permission_;
-    ActionButton import_ { "Import", ActionButton::Variant::Primary };
     std::vector<std::unique_ptr<Chip>> stems_;
     std::vector<std::unique_ptr<Chip>> clipChips_;
     ActionButton addClip_ { "Add clip", ActionButton::Variant::Secondary };
@@ -530,8 +514,6 @@ private:
     juce::Rectangle<int> drop_;
     juce::Rectangle<int> footer_;
     juce::Rectangle<int> youtubeTitle_;
-    juce::Rectangle<int> youtubeCaption_;
-    std::vector<juce::Rectangle<int>> toolDetails_;
     juce::Rectangle<int> youtubeMessage_;
     juce::Rectangle<int> waveformTitle_;
     juce::Rectangle<int> emptyWaveform_;

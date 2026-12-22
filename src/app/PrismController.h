@@ -9,6 +9,7 @@
 #include "PrismNoteAnalysis.h"
 #include "PrismSeparation.h"
 #include "PrismStemChoice.h"
+#include "PrismYouTubeImport.h"
 #include "PrismYouTubeSearch.h"
 #include "PresetSave.h"
 
@@ -241,10 +242,14 @@ public:
      * Construction performs no I/O. With an empty cache root, the panel shows an
      * error for each import or reopen, and the controller does no file work.
      * toolManifest is the tracked YouTube tool list that ships next to the
-     * app. An empty path or an empty cache root hides the YouTube section. The
-     * tools go below cacheRoot/tools, and conversions stage below
-     * cacheRoot/staging. Tests can give a process runner, so no real process
-     * starts. An empty runner uses the safe Windows process wrapper. An empty
+     * app. An empty path or an empty cache root hides the YouTube section.
+     * Otherwise the search field shows at once. The first search or YouTube
+     * import downloads the pinned tools below cacheRoot/tools as a Tools job
+     * with Cancel, then runs that same request. Cancel or a failed download
+     * drops the request. Conversions stage below cacheRoot/staging. Tests can
+     * give a process runner and a tool transport, so no real process starts
+     * and no network request occurs. An empty runner uses the safe Windows
+     * process wrapper, and an empty transport uses WinHTTP. An empty
      * separator makes each marked clip show an error. An empty analyzer leaves
      * a selected stem unchanged. An empty preset source or renderer starts no
      * match. The app gives the preset session and renderPrismNotes. An
@@ -262,7 +267,8 @@ public:
                     PrismPresetSource presetSource = {}, PrismCandidateRenderer renderer = {},
                     PrismCandidateSaver saver = {}, PrismAuditionOutput audition = {},
                     PrismStemChooser chooser = {}, PrismCandidateEditor editor = {},
-                    PrismJobOwner owner = {}, PrismSeparationModelId separationModel = {});
+                    PrismJobOwner owner = {}, PrismSeparationModelId separationModel = {},
+                    PrismYouTubeHttpsTransport toolTransport = {});
     ~PrismController() override;
 
     PrismController(const PrismController&) = delete;
@@ -278,11 +284,6 @@ public:
     void act(const ui::PrismAction& action);
     /** Drains the finished jobs and updates the panel. The timer calls it. Tests can call it. */
     void drain();
-    /**
-     * Installs the YouTube tools from a folder that the user chose. The folder
-     * chooser calls it. Tests can call it. The call starts a job and returns.
-     */
-    void installTools(const std::filesystem::path& folder);
     /** Returns the job runner. The controller owns it. Tests can fill its workers to hold a job in the queue. */
     PrismJobRunner& runner() noexcept { return runner_; }
     /** Returns the panel. The controller owns it. */
@@ -356,6 +357,14 @@ private:
         std::size_t launch = 0;
     };
 
+    // A YouTube request that waits for the tool download. An empty video ID means a search for query.
+    struct PendingYouTube
+    {
+        juce::String query;
+        std::string videoId;
+        std::string displayName;
+    };
+
     void timerCallback() override;
     void selectClip(const juce::String& index);
     void addClip();
@@ -363,9 +372,11 @@ private:
     void restore(std::size_t index);
     void startImport(const std::filesystem::path& path);
     void checkTools();
-    void chooseToolFolder();
+    void startTools(PendingYouTube pending);
     void startSearch(const juce::String& query);
-    void startYouTubeImport();
+    void runSearch(const juce::String& text);
+    void startYouTubeImport(const juce::String& videoId);
+    void runYouTubeImport(const std::string& videoId, const std::string& displayName);
     void startSeparation(const juce::String& range);
     void startRetry(const juce::String& name);
     void startStemChoice();
@@ -449,7 +460,10 @@ private:
     std::uint64_t activeToken_ = 0;
     std::uint64_t checkToken_ = 0;
     std::uint64_t nextToken_ = 0;
-    std::vector<PrismYouTubeSearchItem> results_;
+    std::vector<PrismYouTubeCombinedSearchItem> results_;
+    PrismYouTubeHttpsTransport toolTransport_;
+    // The search or import that runs after the current tool download.
+    std::optional<PendingYouTube> pendingYouTube_;
     // Runner job ID to outcome token, for each submitted job without a terminal runner update.
     std::map<std::uint64_t, std::uint64_t> jobTokens_;
     std::set<std::uint64_t> catalogJobs_;
