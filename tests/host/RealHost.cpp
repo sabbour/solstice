@@ -1007,6 +1007,224 @@ TEST_CASE("real host measures bounded Equator 1 Keytracking mode zero routes")
     }
 }
 
+TEST_CASE("real host measures audible Equator 1 sampler Keytracking control")
+{
+    const auto path = factoryLibraryPath()
+        / "Presets" / "equator1" / "RISE"
+        / "Space Piano.equatorpreset";
+    if (! std::filesystem::is_regular_file (path)
+        || ! std::filesystem::exists (pluginPath))
+    {
+        MESSAGE("The Studio Player sampler Keytracking inputs are missing. This test case is skipped.");
+        return;
+    }
+
+    constexpr std::array<std::size_t, 2> routeIndices {{44, 45}};
+    const auto sourceBytes = readFile (path);
+    const auto sourceHash = solstice::win::sha256File (path);
+    REQUIRE(sourceHash.status.ok);
+    const auto parsed = solstice::preset::parse (sourceBytes);
+    REQUIRE(parsed.document);
+    REQUIRE(solstice::preset::playable (*parsed.document));
+    REQUIRE(solstice::preset::isEquator1Version (
+        parsed.document->version().value));
+    REQUIRE(parsed.document->uuid().value
+            == "19497024ae704e2e8914ee94e52d17ce");
+    REQUIRE(parsed.document->keytrackingCurves().size() >= 1);
+    CHECK(parsed.document->keytrackingCurves()[0].mode.value == "1");
+    for (std::size_t index = 0; index < routeIndices.size(); ++index)
+    {
+        const auto routeIndex = routeIndices[index];
+        REQUIRE(routeIndex < parsed.document->connections().size());
+        const auto& route =
+            parsed.document->connections()[routeIndex];
+        CHECK(route.source == "Keytracking 1:0");
+        CHECK(route.destination
+              == std::string ("Sampler Level:")
+                  + std::to_string (index));
+        CHECK(route.weight.value == "1");
+        REQUIRE(route.mapping.has_value());
+        CHECK(route.mapping->value == "0");
+    }
+
+    using Document =
+        std::shared_ptr<const solstice::preset::PresetDocument>;
+    auto zero = Document (parsed.document);
+    for (const auto routeIndex : routeIndices)
+    {
+        const auto plan = solstice::preset::planModMatrixWeight (
+            *zero, routeIndex, "0");
+        REQUIRE(plan.valid());
+        const auto applied =
+            solstice::preset::apply (*zero, plan.plan);
+        REQUIRE(applied.document);
+        zero = Document (applied.document);
+    }
+    CHECK(*zero->bytes() != sourceBytes);
+
+    struct Render
+    {
+        std::vector<float> samples;
+    };
+    const auto rmsOf = [] (const Render& render)
+    {
+        double sum = 0.0;
+        for (const auto sample : render.samples)
+            sum += static_cast<double> (sample) * sample;
+        return render.samples.empty()
+            ? 0.0
+            : std::sqrt (
+                sum / static_cast<double> (render.samples.size()));
+    };
+    const auto difference = [] (
+        const Render& first, const Render& second)
+    {
+        REQUIRE(first.samples.size() == second.samples.size());
+        double sum = 0.0;
+        for (std::size_t index = 0;
+             index < first.samples.size();
+             ++index)
+        {
+            const auto delta =
+                static_cast<double> (first.samples[index])
+                - second.samples[index];
+            sum += delta * delta;
+        }
+        return first.samples.empty()
+            ? 0.0
+            : std::sqrt (
+                sum / static_cast<double> (first.samples.size()));
+    };
+
+    constexpr int note = 74;
+    const std::vector<solstice::host::MidiRenderEvent> referenceEvents {
+        {0, juce::MidiMessage::noteOn (1, note, 100.0F)},
+        {48000, juce::MidiMessage::noteOff (1, note)}};
+    juce::ScopedJuceInitialiser_GUI initializer;
+    const auto loaded =
+        solstice::host::HostSession::load (pluginPath);
+    REQUIRE_MESSAGE(loaded.ok(), loaded.error);
+    const auto reference = [&] (
+        const solstice::preset::PresetDocument& document,
+        const std::string& expectedWeight)
+    {
+        std::vector<solstice::host::PresetReadbackField> expected;
+        for (const auto routeIndex : routeIndices)
+        {
+            const auto prefix =
+                "MODMATRIX.connection." + std::to_string (routeIndex);
+            expected.push_back (
+                {prefix + ".source", "Keytracking 1:0", 1.0});
+            expected.push_back (
+                {prefix + ".dest",
+                 "Sampler Level:"
+                     + std::to_string (
+                         routeIndex - routeIndices.front()),
+                 1.0});
+            expected.push_back (
+                {prefix + ".weight", expectedWeight, 1.0});
+        }
+        const auto reloaded = solstice::host::reloadBlocking (
+            *loaded.session, document,
+            solstice::host::presetReloadFirstLoadSettlePolls,
+            expected);
+        REQUIRE_MESSAGE(reloaded.ok(), reloaded.error);
+        const auto read =
+            solstice::host::PresetStateAdapter::readLoadedPreset (
+                reloaded.state);
+        REQUIRE_MESSAGE(read.error.empty(), read.error);
+        CHECK(read.engineNode == "Equator");
+        CHECK(read.uuid == parsed.document->uuid().value);
+        for (const auto routeIndex : routeIndices)
+        {
+            const auto prefix =
+                "MODMATRIX.connection." + std::to_string (routeIndex);
+            CHECK(read.values.at (prefix + ".weight")
+                  == expectedWeight);
+        }
+        const auto audio =
+            loaded.session->renderMidi (referenceEvents);
+        REQUIRE_MESSAGE(audio.ok(), audio.error);
+        return Render {audio.interleavedSamples};
+    };
+
+    const solstice::synth::LocalAssetResolver assets;
+    const auto native = [&] (
+        const solstice::preset::PresetDocument& document)
+    {
+        const auto compiled =
+            solstice::synth::compileRuntimePreset (document, assets);
+        REQUIRE_MESSAGE(
+            compiled.preset, compiled.errorMessage (document));
+        solstice::synth::PresetProcessor processor (
+            *compiled.preset, 48000.0);
+        solstice::synth::StereoBlock block;
+        constexpr std::size_t release = 48000;
+        constexpr std::size_t frames = 2 * release;
+        const solstice::synth::MidiEvent on {
+            solstice::synth::MidiEvent::Type::NoteOn,
+            0, note, 100, 1};
+        const solstice::synth::MidiEvent off {
+            solstice::synth::MidiEvent::Type::NoteOff,
+            release % block.frames, note, 0, 1};
+        Render result;
+        result.samples.reserve (2 * frames);
+        for (std::size_t start = 0; start < frames;
+             start += block.frames)
+        {
+            const auto count =
+                std::min (block.frames, frames - start);
+            const auto* event = start == 0 ? &on
+                : start <= release && release < start + count
+                    ? &off
+                    : nullptr;
+            processor.processBlock (
+                block, event, event ? 1U : 0U, count);
+            for (std::size_t index = 0; index < count; ++index)
+            {
+                result.samples.push_back (block.left[index]);
+                result.samples.push_back (block.right[index]);
+            }
+        }
+        return result;
+    };
+
+    const auto zeroReference = reference (*zero, "0");
+    const auto repeatReference = reference (*zero, "0");
+    const auto fullReference = reference (
+        *parsed.document, "1");
+    const auto zeroNative = native (*zero);
+    const auto repeatNative = native (*zero);
+    const auto fullNative = native (*parsed.document);
+    const auto referenceControl =
+        difference (zeroReference, repeatReference);
+    const auto nativeControl =
+        difference (zeroNative, repeatNative);
+    const auto referenceResponse =
+        difference (zeroReference, fullReference);
+    const auto nativeResponse =
+        difference (zeroNative, fullNative);
+    std::cout << "equator1-sampler-keytracking\t"
+              << "preset=Space Piano\tnote=" << note
+              << "\treference-zero=" << std::setprecision (9)
+              << rmsOf (zeroReference)
+              << "\treference-control=" << referenceControl
+              << "\treference-response=" << referenceResponse
+              << "\tnative-zero=" << rmsOf (zeroNative)
+              << "\tnative-control=" << nativeControl
+              << "\tnative-response=" << nativeResponse << '\n';
+    CHECK(rmsOf (zeroReference) > 0.000001);
+    CHECK(rmsOf (fullReference) > 0.000001);
+    CHECK(rmsOf (zeroNative) > 0.000001);
+    CHECK(rmsOf (fullNative) > 0.000001);
+    CHECK(referenceResponse > 4.0 * referenceControl);
+    CHECK(nativeResponse > 4.0 * nativeControl);
+    CHECK(readFile (path) == sourceBytes);
+    const auto hashAfter = solstice::win::sha256File (path);
+    REQUIRE(hashAfter.status.ok);
+    CHECK(hashAfter.sha256 == sourceHash.sha256);
+}
+
 TEST_CASE("real host round trips 2.x through Equator 1")
 {
     const auto factoryRoot = factoryLibraryPath();
