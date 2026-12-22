@@ -4172,6 +4172,40 @@ TEST_CASE("#398 Macro FM fixtures preserve the retained inputs")
     checkMacroPair ("modulation-398-group-fm-zero");
 }
 
+TEST_CASE("#398 Filter 2 dry-gain route matches a fixed send")
+{
+    const auto cases = selectedManifest (
+        "modulation-398-group-filter2-dry-gain");
+    REQUIRE(cases.size() == 2);
+    const synth::LocalAssetResolver assets;
+    const auto render = [&] (const differential::DifferentialCase& definition)
+    {
+        const auto built = buildCampaignPreset (definition);
+        REQUIRE_MESSAGE(built.ok(), built.error);
+        const auto compiled = synth::compileRuntimePreset (
+            *built.value->document, assets);
+        REQUIRE_MESSAGE(
+            compiled.preset, compiled.errorMessage (*built.value->document));
+        return renderNative (
+            *compiled.preset, fixedMidi (definition.midi),
+            performanceSnapshot (definition.performance));
+    };
+    const auto control = render (cases[0]);
+    const auto routed = render (cases[1]);
+    REQUIRE(control.ok());
+    REQUIRE(routed.ok());
+    CHECK_FALSE(exactRender (control, routed));
+
+    auto fixedDefinition = cases[1];
+    for (auto& parameter : fixedDefinition.parameters)
+        if (parameter.id == "Input 2 to Dry Mixer Gain")
+            parameter.value = "0.75";
+    fixedDefinition.routes.clear();
+    const auto fixed = render (fixedDefinition);
+    REQUIRE(fixed.ok());
+    CHECK(exactRender (routed, fixed));
+}
+
 TEST_CASE("#398 Chorus Width native response")
 {
     const auto cases = selectedManifest ("modulation-398-slot-chorus-width");
