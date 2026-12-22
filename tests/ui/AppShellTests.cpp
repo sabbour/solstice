@@ -69,6 +69,9 @@ struct TestPage final : public juce::Component
     juce::Component second;
 };
 
+// A PRISM page below the narrow breakpoint shows one column.
+constexpr int narrowPageWidth { tokens::size::workflowNarrowWidth - 1 };
+
 // The shell is the owner of the selection in this test, as the app is in the product.
 struct Fixture
 {
@@ -636,7 +639,7 @@ TEST_CASE("The fixed top bar keeps one row at both scales with edits, a long nam
     }
 }
 
-TEST_CASE("The PRISM panel widens the fixed canvas and keeps the editor page layout")
+TEST_CASE("The PRISM page uses the full editor canvas and keeps PRISM selected under PRESETS")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     Fixture fixture;
@@ -648,24 +651,74 @@ TEST_CASE("The PRISM panel widens the fixed canvas and keeps the editor page lay
     CHECK(shell.prismButton().isVisible());
     shell.prismButton().onClick();
     CHECK(presses == 1);
+    auto pageChanges = 0;
+    shell.setPageCallback([&pageChanges] { ++pageChanges; });
 
     shell.setSize(tokens::canvas::width, tokens::canvas::height);
-    const auto page = shell.pageBounds();
-    juce::Component panel;
-    shell.setSidePanel(&panel);
-    CHECK(shell.canvas().getWidth() == tokens::canvas::width + tokens::canvas::sidePanelWidth);
-    CHECK(shell.pageBounds() == page);
-    CHECK(panel.getBounds() == juce::Rectangle<int>(tokens::canvas::width, 0, tokens::canvas::sidePanelWidth, shell.canvas().getHeight()));
-    CHECK(shell.canvasScale() < 1.0);
+    DocumentModel document;
+    document.bannerText = "Factory Library, version 2.0.11";
+    shell.setDocument(document);
+    REQUIRE(shell.isPresetBannerVisible());
 
-    shell.setSidePanel(nullptr);
-    CHECK(panel.getParentComponent() == nullptr);
+    // The PRISM page replaces the editor page. The canvas keeps its width, and the page gets the full area.
+    TestPage prism;
+    shell.setSelectedTab(EditorTab::Prism);
+    shell.setPage(&prism, editorTabName(EditorTab::Prism));
+    CHECK(pageChanges == 1);
     CHECK(shell.canvas().getWidth() == tokens::canvas::width);
+    CHECK_FALSE(shell.isPresetBannerVisible());
+    CHECK(prism.getBounds() == shell.pageBounds());
+    CHECK(prism.getWidth() == tokens::canvas::width);
+    CHECK(prism.getBottom() == shell.canvas().getHeight());
+    CHECK(shell.helpPlace() == HelpPlace::None);
+    for (const auto tab : editorTabs)
+        CHECK_FALSE(shell.tabButton(tab).model().selected);
+
+    // PRESETS opens over PRISM with its own name. PRISM stays selected, so the return shows the PRISM page again.
+    juce::Component presets;
+    shell.setPage(&presets, "PRESETS");
+    CHECK(pageChanges == 2);
+    CHECK(shell.selectedTab() == EditorTab::Prism);
+    CHECK(shell.isPresetBannerVisible());
+    shell.setPage(&prism, editorTabName(shell.selectedTab()));
+    CHECK(pageChanges == 3);
+    CHECK(shell.page() == &prism);
+    CHECK_FALSE(shell.isPresetBannerVisible());
+    // The same page again is no page change.
+    shell.setPage(&prism, editorTabName(EditorTab::Prism));
+    CHECK(pageChanges == 3);
+
+    shell.setPageCallback({});
+    shell.setPage(&fixture.page, "SYNTH");
     shell.setNavigationVisible(false);
     CHECK_FALSE(shell.prismButton().isVisible());
 }
 
-TEST_CASE("The PRISM job tray shows over the page only while no side panel shows, and the badge counts running jobs")
+TEST_CASE("Focus in the PRISM page goes to the PRISM button when PRESETS replaces it and when PRISM comes back")
+{
+    if (!solstice::test::desktopTestsEnabled())
+        return;
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    Fixture fixture;
+    auto& shell = fixture.shell;
+    shell.setPrismCallback([] {});
+    solstice::test::PointerHost host(shell, true);
+    TestPage prism;
+    shell.setSelectedTab(EditorTab::Prism);
+    shell.setPage(&prism, editorTabName(EditorTab::Prism));
+    solstice::test::focus(prism.first);
+    REQUIRE(prism.first.hasKeyboardFocus(false));
+
+    TestPage presets;
+    shell.setPage(&presets, "PRESETS");
+    CHECK(shell.prismButton().hasKeyboardFocus(false));
+    solstice::test::focus(presets.first);
+    shell.setPage(&prism, editorTabName(shell.selectedTab()));
+    CHECK(shell.prismButton().hasKeyboardFocus(false));
+    shell.setPage(&fixture.page, "SYNTH");
+}
+
+TEST_CASE("The PRISM job tray shows over each page except the PRISM page, and the badge counts running jobs")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     Fixture fixture;
@@ -695,7 +748,7 @@ TEST_CASE("The PRISM job tray shows over the page only while no side panel shows
     shell.setJobTray(&tray);
     CHECK(tray.isVisible());
     CHECK(tray.getHeight() == 120);
-    CHECK(tray.getWidth() == tokens::canvas::sidePanelWidth);
+    CHECK(tray.getWidth() == tokens::canvas::jobTrayWidth);
     CHECK(tray.getRight() == shell.canvas().getWidth() - tokens::space::sm);
     CHECK(tray.getY() > shell.pageBounds().getY());
     CHECK(shell.canvas().getIndexOfChildComponent(&tray) > shell.canvas().getIndexOfChildComponent(&page));
@@ -704,10 +757,18 @@ TEST_CASE("The PRISM job tray shows over the page only while no side panel shows
     shell.setPage(&next, "ROUTING");
     CHECK(shell.canvas().getIndexOfChildComponent(&tray) > shell.canvas().getIndexOfChildComponent(&next));
 
-    juce::Component panel;
-    shell.setSidePanel(&panel);
+    juce::Component prism;
+    shell.setSelectedTab(EditorTab::Prism);
+    shell.setPage(&prism, editorTabName(EditorTab::Prism));
     CHECK_FALSE(tray.isVisible());
-    shell.setSidePanel(nullptr);
+    // PRESETS over PRISM and INSTALL are other pages, so the tray shows there.
+    juce::Component presets;
+    shell.setPage(&presets, "PRESETS");
+    CHECK(tray.isVisible());
+    shell.setPage(&prism, editorTabName(EditorTab::Prism));
+    CHECK_FALSE(tray.isVisible());
+    shell.setSelectedTab(EditorTab::Install);
+    shell.setPage(&next, editorTabName(EditorTab::Install));
     CHECK(tray.isVisible());
 
     shell.setPrismJobCount(0);
@@ -725,7 +786,7 @@ struct TrayFixture
 
     TrayFixture()
     {
-        tray.setSize(tokens::canvas::sidePanelWidth, 0);
+        tray.setSize(tokens::canvas::jobTrayWidth, 0);
         tray.setActionCallback([this](const PrismAction& action) { actions.push_back(action); });
         show("7");
     }
@@ -791,7 +852,7 @@ TEST_CASE("The PRISM YouTube section shows the tool files, then the search, and 
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     PrismPanel panel;
-    panel.setSize(tokens::canvas::sidePanelWidth, tokens::canvas::height);
+    panel.setSize(narrowPageWidth, tokens::canvas::height);
     std::vector<PrismAction> actions;
     panel.setActionCallback([&actions](const PrismAction& action) { actions.push_back(action); });
 
@@ -858,7 +919,7 @@ TEST_CASE("The PRISM panel shows the notes of the selected stem as readable stat
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     PrismPanel panel;
-    panel.setSize(tokens::canvas::sidePanelWidth, tokens::canvas::height);
+    panel.setSize(narrowPageWidth, tokens::canvas::height);
     PrismPanelModel model;
     model.sourceId = "a1";
     model.sourceName = "Lead.wav";
@@ -919,7 +980,7 @@ TEST_CASE("The PRISM clip chips select a clip slot, Add clip adds one, and both 
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     PrismPanel panel;
-    panel.setSize(tokens::canvas::sidePanelWidth, tokens::canvas::height);
+    panel.setSize(narrowPageWidth, tokens::canvas::height);
     std::vector<PrismAction> actions;
     panel.setActionCallback([&actions](const PrismAction& action) { actions.push_back(action); });
     PrismPanelModel model;
@@ -998,7 +1059,7 @@ TEST_CASE("The PRISM note actions send their semitones, and a note above MIDI 12
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     PrismPanel panel;
-    panel.setSize(tokens::canvas::sidePanelWidth, tokens::canvas::height);
+    panel.setSize(narrowPageWidth, tokens::canvas::height);
     std::vector<PrismAction> actions;
     panel.setActionCallback([&actions](const PrismAction& action) { actions.push_back(action); });
     PrismPanelModel model;
@@ -1051,6 +1112,50 @@ TEST_CASE("The PRISM note actions send their semitones, and a note above MIDI 12
     model.state = PrismImportState::Importing;
     panel.setModel(model);
     CHECK_FALSE(panel.noteButton(0).isEnabled());
+}
+
+TEST_CASE("The full-width PRISM page puts the source column beside the work area, and a narrow page shows one column")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PrismPanel panel;
+    PrismPanelModel model;
+    model.sourceId = "a1";
+    model.sourceName = "Lead.wav";
+    model.sampleRate = 44100.0;
+    model.frameCount = 48 * 44100;
+    model.clipStart = 12 * 44100;
+    model.clipEnd = model.clipStart + 44100;
+    model.waveform.assign(64, { -0.5f, 0.5f });
+    model.recent = { { "a1", "Lead.wav", "0:48, 44.1 kHz, stereo, cached" } };
+    model.stems = { { "other", "Other" } };
+    model.selectedStem = "other";
+    model.notesState = PrismNotesState::Ready;
+    model.notes = { { 69, 440.0, 12.1, 12.9 } };
+    model.match = { PrismMatchState::Improved, 48, 96, "Filter 1 Cutoff", "105 Hz", "1.5 kHz", "Filter 1" };
+    model.match.canSave = true;
+    panel.setModel(model);
+
+    panel.setSize(tokens::canvas::width, tokens::canvas::height - tokens::editor::topBarHeight);
+    const auto sourceRight = tokens::space::xl + tokens::canvas::prism::sourceColumnWidth;
+    CHECK(panel.openButton().getRight() <= sourceRight);
+    CHECK(panel.recentRow(0).isVisible());
+    CHECK(panel.recentRow(0).getRight() <= sourceRight);
+    // The work area starts beside the source column, so the waveform and the drop target share their rows.
+    CHECK(panel.waveformView().getX() > sourceRight);
+    CHECK(panel.waveformView().getY() < panel.openButton().getBottom());
+    // The stems and notes column and the match column split the work area under the waveform.
+    CHECK(panel.stemChip(0).getY() > panel.waveformView().getBottom());
+    CHECK(panel.noteLine(0).getRight() < panel.matchScoreLine().getX());
+    CHECK(panel.matchScoreLine().getY() < panel.noteLine(0).getY());
+    CHECK(panel.saveCandidateButton().getRight() <= panel.getWidth() - tokens::space::xl);
+    for (auto* child : panel.getChildren())
+        if (child->isVisible())
+            CHECK(panel.getLocalBounds().contains(child->getBounds()));
+
+    panel.setSize(narrowPageWidth, tokens::canvas::height - tokens::editor::topBarHeight);
+    CHECK(panel.waveformView().getY() > panel.openButton().getBottom());
+    CHECK(panel.stemChip(0).getY() > panel.waveformView().getBottom());
+    CHECK(panel.matchScoreLine().getY() > panel.noteLine(0).getBottom());
 }
 
 TEST_CASE("The SAVE slot stays in a clean preset, so an edit moves no top bar control")

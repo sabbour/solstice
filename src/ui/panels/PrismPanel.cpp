@@ -11,13 +11,15 @@ namespace solstice::ui
 {
 namespace
 {
-constexpr int padding { tokens::space::lg };
+constexpr int margin { tokens::space::xl };
+constexpr int sourceColumnWidth { tokens::canvas::prism::sourceColumnWidth };
 constexpr int dropHeight { tokens::canvas::prism::dropHeight };
 constexpr int waveformHeight { tokens::canvas::prism::waveformHeight };
 constexpr int bannerHeight { tokens::size::controlHeight + tokens::space::sm };
 const juce::String subtitleText { "Recreate a sound from a song." };
 const juce::String dropCaption { "WAV files only. Audio stays on this computer." };
 const juce::String emptyRecentText { "Sources that you open show here. They open again without a new import." };
+const juce::String emptyWaveformText { "Open a WAV file, import from YouTube, or select a recent source. Its waveform shows here." };
 const juce::String footerText { "Audio stays on this computer." };
 const juce::String toolsCaption { "Download these files to one folder, then choose it." };
 const juce::String searchDetail { "Only the search text goes to YouTube." };
@@ -349,13 +351,10 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
     setFocusContainerType(FocusContainerType::focusContainer);
     setWantsKeyboardFocus(false);
 
-    close_.setModel({ "prism.close", "Close PRISM", Icon::Close, false });
-    close_.setEventCallback([this](const ItemEvent&) { send({ PrismActionKind::Close, {} }); });
     open_.onClick = [this] { send({ PrismActionKind::OpenFile, {} }); };
     cancel_.setCompact(true);
     cancel_.onClick = [this] { send({ PrismActionKind::Cancel, {} }); };
 
-    addAndMakeVisible(close_);
     addAndMakeVisible(open_);
     addChildComponent(activity_);
     addChildComponent(cancel_);
@@ -853,24 +852,15 @@ void PrismPanel::updateMatch(bool shown, bool busy)
     }
 }
 
-juce::Rectangle<int> PrismPanel::footerArea() const
-{
-    return getLocalBounds().reduced(padding, 0).removeFromBottom(tokens::space::xl + tokens::type::caption.lineHeight)
-        .withHeight(tokens::type::caption.lineHeight);
-}
-
 void PrismPanel::layoutYouTube(juce::Rectangle<int>& area)
 {
     toolDetails_.clear();
+    youtubeTitle_ = {};
     youtubeCaption_ = {};
     youtubeMessage_ = {};
     if (model_.youtube.state == PrismYouTubeState::Unavailable)
-    {
-        youtubeArea_ = {};
         return;
-    }
-    const auto top = area.getY();
-    takeSection(area);
+    youtubeTitle_ = takeSection(area);
     if (model_.youtube.state == PrismYouTubeState::NeedsTools)
     {
         youtubeCaption_ = area.removeFromTop(tokens::type::caption.lineHeight);
@@ -916,28 +906,14 @@ void PrismPanel::layoutYouTube(juce::Rectangle<int>& area)
             youtubeMessage_ = area.removeFromTop(tokens::type::caption.lineHeight);
         }
     }
-    youtubeArea_ = getLocalBounds().withTop(top).withBottom(area.getY());
 }
 
-juce::Rectangle<int> PrismPanel::dropArea() const
+void PrismPanel::layoutSource(juce::Rectangle<int>& area)
 {
-    auto area = getLocalBounds().reduced(padding, 0);
-    area.removeFromTop(tokens::editor::topBarHeight + tokens::space::md + tokens::type::pageSubtitle.lineHeight + tokens::space::md);
-    return area.removeFromTop(dropHeight);
-}
-
-void PrismPanel::resized()
-{
-    const auto header = getLocalBounds().removeFromTop(tokens::editor::topBarHeight);
-    const auto closeSize = close_.preferredSize();
-    close_.setBounds(header.withTrimmedRight(tokens::space::sm).removeFromRight(closeSize).withSizeKeepingCentre(closeSize, closeSize));
-
-    const auto drop = dropArea();
+    drop_ = area.removeFromTop(dropHeight);
     const auto openWidth = open_.preferredWidth(tokens::space::xl);
     open_.setBounds(juce::Rectangle<int>(openWidth, open_.preferredHeight())
-                        .withCentre({ drop.getCentreX(), drop.getY() + tokens::canvas::prism::dropButtonCentre }));
-
-    auto area = getLocalBounds().reduced(padding, 0).withTop(drop.getBottom());
+                        .withCentre({ drop_.getCentreX(), drop_.getY() + tokens::canvas::prism::dropButtonCentre }));
     if (activity_.isVisible())
     {
         area.removeFromTop(tokens::space::md);
@@ -953,34 +929,45 @@ void PrismPanel::resized()
         error_.setBounds(area.removeFromTop(bannerHeight));
     }
     layoutYouTube(area);
-    if (waveform_->isVisible())
+}
+
+void PrismPanel::layoutWaveform(juce::Rectangle<int>& area)
+{
+    waveformTitle_ = takeSection(area);
+    sourceLines_ = {};
+    axis_ = {};
+    clipCaption_ = {};
+    emptyWaveform_ = {};
+    if (!waveform_->isVisible())
     {
-        takeSection(area);
-        area.removeFromTop(tokens::type::itemTitle.lineHeight + tokens::type::detail.lineHeight + tokens::space::sm);
-        waveform_->setBounds(area.removeFromTop(waveformHeight));
-        area.removeFromTop(tokens::type::caption.lineHeight);
-        clipCaption_ = area.removeFromTop(tokens::type::caption.lineHeight);
-        if (clipChips_.front()->isVisible())
+        emptyWaveform_ = area.removeFromTop(tokens::type::caption.lineHeight * 2);
+        return;
+    }
+    sourceLines_ = area.removeFromTop(tokens::type::itemTitle.lineHeight + tokens::type::detail.lineHeight);
+    area.removeFromTop(tokens::space::sm);
+    waveform_->setBounds(area.removeFromTop(waveformHeight));
+    axis_ = area.removeFromTop(tokens::type::caption.lineHeight);
+    clipCaption_ = area.removeFromTop(tokens::type::caption.lineHeight);
+    if (clipChips_.front()->isVisible())
+    {
+        area.removeFromTop(tokens::space::sm);
+        auto line = area.removeFromTop(tokens::size::compactControlHeight);
+        for (auto& chip : clipChips_)
         {
-            area.removeFromTop(tokens::space::sm);
-            auto line = area.removeFromTop(tokens::size::compactControlHeight);
-            for (auto& chip : clipChips_)
-            {
-                if (!chip->isVisible())
-                    continue;
-                chip->setBounds(line.removeFromLeft(chip->preferredWidth()));
-                line.removeFromLeft(tokens::space::xs);
-            }
-            if (addClip_.isVisible())
-                addClip_.setBounds(line.removeFromLeft(addClip_.preferredWidth(tokens::space::md)));
-            if (matchBoth_.isVisible())
-                matchBoth_.setBounds(line.removeFromLeft(matchBoth_.preferredWidth(tokens::space::md)));
+            if (!chip->isVisible())
+                continue;
+            chip->setBounds(line.removeFromLeft(chip->preferredWidth()));
+            line.removeFromLeft(tokens::space::xs);
         }
+        if (addClip_.isVisible())
+            addClip_.setBounds(line.removeFromLeft(addClip_.preferredWidth(tokens::space::md)));
+        if (matchBoth_.isVisible())
+            matchBoth_.setBounds(line.removeFromLeft(matchBoth_.preferredWidth(tokens::space::md)));
     }
-    else
-    {
-        clipCaption_ = {};
-    }
+}
+
+void PrismPanel::layoutStems(juce::Rectangle<int>& area)
+{
     stemTitle_ = {};
     stemCaption_ = {};
     if (std::any_of(stems_.begin(), stems_.end(), [](const auto& chip) { return chip->isVisible(); }))
@@ -1017,91 +1004,133 @@ void PrismPanel::resized()
             if (line->isVisible())
                 line->setBounds(area.removeFromTop(tokens::type::detail.lineHeight));
     }
+}
+
+void PrismPanel::layoutMatch(juce::Rectangle<int>& area)
+{
     matchTitle_ = {};
-    if (matchCaption_.isVisible())
+    if (!matchCaption_.isVisible())
+        return;
+    matchTitle_ = takeSection(area);
+    if (saveCandidate_.isVisible() || openCandidate_.isVisible() || discardCandidate_.isVisible())
     {
-        matchTitle_ = takeSection(area);
-        if (saveCandidate_.isVisible() || openCandidate_.isVisible() || discardCandidate_.isVisible())
+        auto line = area.removeFromTop(juce::jmax(tokens::type::itemTitle.lineHeight, saveCandidate_.preferredHeight()));
+        // The score line keeps the candidate actions at its right end, in the order Open Candidate, Save As, Discard.
+        for (auto* button : { &discardCandidate_, &saveCandidate_, &openCandidate_ })
         {
-            auto line = area.removeFromTop(juce::jmax(tokens::type::itemTitle.lineHeight, saveCandidate_.preferredHeight()));
-            // The score line keeps the candidate actions at its right end, in the order Open Candidate, Save As, Discard.
-            for (auto* button : { &discardCandidate_, &saveCandidate_, &openCandidate_ })
-            {
-                if (!button->isVisible())
-                    continue;
-                const auto width = button->preferredWidth(tokens::space::lg);
-                button->setBounds(line.removeFromRight(width).withSizeKeepingCentre(width, button->preferredHeight()));
-                line.removeFromRight(tokens::space::xs);
-            }
+            if (!button->isVisible())
+                continue;
+            const auto width = button->preferredWidth(tokens::space::lg);
+            button->setBounds(line.removeFromRight(width).withSizeKeepingCentre(width, button->preferredHeight()));
             line.removeFromRight(tokens::space::xs);
-            matchScore_.setBounds(line.withSizeKeepingCentre(line.getWidth(), tokens::type::itemTitle.lineHeight));
         }
-        else if (matchScore_.isVisible())
-        {
-            matchScore_.setBounds(area.removeFromTop(tokens::type::itemTitle.lineHeight));
-        }
-        if (matchClipScores_.isVisible())
-            matchClipScores_.setBounds(area.removeFromTop(tokens::type::detail.lineHeight));
-        if (matchChange_.isVisible())
-            matchChange_.setBounds(area.removeFromTop(tokens::type::detail.lineHeight));
-        if (matchSecondChange_.isVisible())
-            matchSecondChange_.setBounds(area.removeFromTop(tokens::type::detail.lineHeight));
-        if (playReference_.isVisible())
-        {
-            area.removeFromTop(tokens::space::xs);
-            auto line = area.removeFromTop(juce::jmax(playReference_.preferredHeight(), loop_.preferredHeight()));
-            for (auto* button : { &playReference_, &playCandidate_, &stopPlayback_ })
-            {
-                const auto width = button->preferredWidth(tokens::space::md);
-                button->setBounds(line.removeFromLeft(width).withSizeKeepingCentre(width, button->preferredHeight()));
-                line.removeFromLeft(tokens::space::xs);
-            }
-            line.removeFromLeft(tokens::space::sm);
-            loop_.setBounds(line.withSizeKeepingCentre(line.getWidth(), loop_.preferredHeight()));
-            area.removeFromTop(tokens::space::xs);
-        }
-        if (noteButtons_.front().isVisible())
-        {
-            auto line = area.removeFromTop(noteButtons_.front().preferredHeight());
-            for (auto& button : noteButtons_)
-            {
-                const auto width = button.preferredWidth(tokens::space::md);
-                button.setBounds(line.removeFromLeft(width));
-                line.removeFromLeft(tokens::space::xs);
-            }
-            area.removeFromTop(tokens::space::xs);
-        }
-        matchCaption_.setBounds(area.removeFromTop(tokens::type::caption.lineHeight * 2));
+        line.removeFromRight(tokens::space::xs);
+        matchScore_.setBounds(line.withSizeKeepingCentre(line.getWidth(), tokens::type::itemTitle.lineHeight));
     }
+    else if (matchScore_.isVisible())
+    {
+        matchScore_.setBounds(area.removeFromTop(tokens::type::itemTitle.lineHeight));
+    }
+    if (matchClipScores_.isVisible())
+        matchClipScores_.setBounds(area.removeFromTop(tokens::type::detail.lineHeight));
+    if (matchChange_.isVisible())
+        matchChange_.setBounds(area.removeFromTop(tokens::type::detail.lineHeight));
+    if (matchSecondChange_.isVisible())
+        matchSecondChange_.setBounds(area.removeFromTop(tokens::type::detail.lineHeight));
+    if (playReference_.isVisible())
+    {
+        area.removeFromTop(tokens::space::xs);
+        auto line = area.removeFromTop(juce::jmax(playReference_.preferredHeight(), loop_.preferredHeight()));
+        for (auto* button : { &playReference_, &playCandidate_, &stopPlayback_ })
+        {
+            const auto width = button->preferredWidth(tokens::space::md);
+            button->setBounds(line.removeFromLeft(width).withSizeKeepingCentre(width, button->preferredHeight()));
+            line.removeFromLeft(tokens::space::xs);
+        }
+        line.removeFromLeft(tokens::space::sm);
+        loop_.setBounds(line.withSizeKeepingCentre(line.getWidth(), loop_.preferredHeight()));
+        area.removeFromTop(tokens::space::xs);
+    }
+    if (noteButtons_.front().isVisible())
+    {
+        auto line = area.removeFromTop(noteButtons_.front().preferredHeight());
+        for (auto& button : noteButtons_)
+        {
+            const auto width = button.preferredWidth(tokens::space::md);
+            button.setBounds(line.removeFromLeft(width));
+            line.removeFromLeft(tokens::space::xs);
+        }
+        area.removeFromTop(tokens::space::xs);
+    }
+    matchCaption_.setBounds(area.removeFromTop(tokens::type::caption.lineHeight * 2));
+}
+
+void PrismPanel::layoutRecent(juce::Rectangle<int>& area)
+{
     recentTitle_ = takeSection(area);
-    const auto limit = footerArea().getY() - tokens::space::md;
-    for (std::size_t index = 0; index < recent_.size(); ++index)
+    emptyRecent_ = model_.recent.empty() ? area.withHeight(tokens::type::caption.lineHeight * 2) : juce::Rectangle<int>();
+    // Rows that do not fit above the bottom of the column stay hidden.
+    const auto limit = area.getBottom();
+    for (std::size_t index = 0; index < recent_.size() && index < model_.recent.size(); ++index)
     {
         auto& row = *recent_[index];
-        if (index >= model_.recent.size())
-            continue;
         const auto bounds = area.removeFromTop(row.preferredHeight());
         row.setBounds(bounds);
         row.setVisible(bounds.getBottom() <= limit);
     }
 }
 
+void PrismPanel::resized()
+{
+    auto area = getLocalBounds().reduced(margin, 0);
+    area.removeFromTop(tokens::space::lg);
+    title_ = area.removeFromTop(tokens::type::pageTitle.lineHeight);
+    subtitle_ = area.removeFromTop(tokens::type::pageSubtitle.lineHeight);
+    area.removeFromTop(tokens::space::lg);
+    area.removeFromBottom(tokens::space::lg);
+    footer_ = area.removeFromBottom(tokens::type::caption.lineHeight);
+    area.removeFromBottom(tokens::space::md);
+
+    divider_ = {};
+    if (area.getWidth() < tokens::size::workflowNarrowWidth)
+    {
+        // A narrow page shows one column in the order of the work.
+        layoutSource(area);
+        layoutWaveform(area);
+        layoutStems(area);
+        layoutMatch(area);
+        layoutRecent(area);
+        return;
+    }
+
+    // The source column gets the audio. The work area beside it shows the waveform over the stems and notes on the
+    // left and the match on the right. The first section title of the work area aligns with the drop target.
+    auto source = area.removeFromLeft(sourceColumnWidth);
+    const auto gap = area.removeFromLeft(tokens::space::xxl * 2);
+    divider_ = gap.withSizeKeepingCentre(static_cast<int>(tokens::size::hairline), gap.getHeight());
+    layoutSource(source);
+    layoutRecent(source);
+    area.setTop(area.getY() - tokens::space::xl);
+    layoutWaveform(area);
+    auto stems = area.removeFromLeft((area.getWidth() - tokens::space::xxl) / 2);
+    area.removeFromLeft(tokens::space::xxl);
+    layoutStems(stems);
+    layoutMatch(area);
+}
+
 void PrismPanel::paint(juce::Graphics& graphics)
 {
-    const auto bounds = getLocalBounds();
-    graphics.fillAll(colour(tokens::colour::chrome));
-    graphics.setColour(colour(tokens::colour::hairline));
-    graphics.fillRect(bounds.withWidth(static_cast<int>(tokens::size::hairline)));
+    graphics.fillAll(colour(tokens::colour::window));
+    drawText(graphics, titleText, title_, tokens::type::pageTitle);
+    drawText(graphics, subtitleText, subtitle_, tokens::type::pageSubtitle);
+    if (!divider_.isEmpty())
+    {
+        graphics.setColour(colour(tokens::colour::hairline));
+        graphics.fillRect(divider_);
+    }
 
-    const auto header = bounds.withHeight(tokens::editor::topBarHeight);
-    graphics.fillRect(header.withTop(header.getBottom() - static_cast<int>(tokens::size::hairline)));
-    drawText(graphics, titleText, header.reduced(padding, 0), tokens::type::wordmark);
-
-    auto area = bounds.reduced(padding, 0).withTrimmedTop(header.getHeight() + tokens::space::md);
-    drawText(graphics, subtitleText, area.removeFromTop(tokens::type::pageSubtitle.lineHeight), tokens::type::pageSubtitle);
-
-    // The drop target: a dashed well that shows the focus colour while a file is over the panel.
-    const auto drop = dropArea().toFloat();
+    // The drop target: a dashed well that shows the focus colour while a file is over the page.
+    const auto drop = drop_.toFloat();
     graphics.setColour(colour(dragging_ ? tokens::colour::activeTrack : tokens::colour::controlWell));
     graphics.fillRoundedRectangle(drop, tokens::size::tileRadius);
     juce::Path outline;
@@ -1115,40 +1144,33 @@ void PrismPanel::paint(juce::Graphics& graphics)
     const auto iconSize = static_cast<float>(tokens::canvas::prism::dropIcon);
     drawIcon(graphics, Icon::File, juce::Rectangle<float>(iconSize, iconSize).withCentre({ drop.getCentreX(), drop.getY() + static_cast<float>(tokens::canvas::prism::dropIconCentre) }),
              colour(dragging_ ? tokens::colour::focus : tokens::colour::secondaryInk));
-    const auto dropInt = dropArea();
-    drawText(graphics, dropText, dropInt.withY(dropInt.getY() + tokens::canvas::prism::dropTitleTop).withHeight(tokens::type::itemTitle.lineHeight),
+    drawText(graphics, dropText, drop_.withY(drop_.getY() + tokens::canvas::prism::dropTitleTop).withHeight(tokens::type::itemTitle.lineHeight),
              tokens::type::itemTitle, juce::Justification::centred);
-    drawText(graphics, dropCaption, dropInt.withY(dropInt.getBottom() - tokens::space::lg - tokens::type::caption.lineHeight)
+    drawText(graphics, dropCaption, drop_.withY(drop_.getBottom() - tokens::space::lg - tokens::type::caption.lineHeight)
                                         .withHeight(tokens::type::caption.lineHeight),
              tokens::type::caption, juce::Justification::centred);
 
-    auto flow = bounds.reduced(padding, 0).withTop(dropInt.getBottom());
-    if (activity_.isVisible())
-        flow.removeFromTop(tokens::space::md + activity_.preferredHeight());
-    if (error_.isVisible())
-        flow.removeFromTop(tokens::space::md + bannerHeight);
-
-    if (!youtubeArea_.isEmpty())
+    if (!youtubeTitle_.isEmpty())
     {
-        drawText(graphics, "YOUTUBE", takeSection(flow), tokens::type::sectionTitle);
+        drawText(graphics, "YOUTUBE", youtubeTitle_, tokens::type::sectionTitle);
         if (!youtubeCaption_.isEmpty())
             drawText(graphics, toolsCaption, youtubeCaption_, tokens::type::caption);
         for (std::size_t index = 0; index < toolDetails_.size() && index < model_.youtube.toolFiles.size(); ++index)
             drawText(graphics, model_.youtube.toolFiles[index].detail, toolDetails_[index], tokens::type::caption);
         if (!youtubeMessage_.isEmpty())
             drawText(graphics, model_.youtube.message, youtubeMessage_, tokens::type::caption);
-        flow = flow.withTop(youtubeArea_.getBottom());
     }
 
-    if (waveform_->isVisible())
+    drawText(graphics, "SOURCE WAVEFORM", waveformTitle_, tokens::type::sectionTitle);
+    if (!emptyWaveform_.isEmpty())
+        drawText(graphics, emptyWaveformText, emptyWaveform_, tokens::type::caption, juce::Justification::topLeft);
+    if (!sourceLines_.isEmpty())
     {
-        drawText(graphics, "SOURCE WAVEFORM", takeSection(flow), tokens::type::sectionTitle);
-        drawText(graphics, model_.sourceName, flow.removeFromTop(tokens::type::itemTitle.lineHeight), tokens::type::itemTitle);
-        drawText(graphics, model_.sourceDetail, flow.removeFromTop(tokens::type::detail.lineHeight), tokens::type::detail);
-        flow.removeFromTop(tokens::space::sm + waveformHeight);
-        const auto axis = flow.removeFromTop(tokens::type::caption.lineHeight);
-        drawText(graphics, "0:00", axis, tokens::type::caption);
-        drawText(graphics, clockText(model_.durationSeconds), axis, tokens::type::caption, juce::Justification::centredRight);
+        auto lines = sourceLines_;
+        drawText(graphics, model_.sourceName, lines.removeFromTop(tokens::type::itemTitle.lineHeight), tokens::type::itemTitle);
+        drawText(graphics, model_.sourceDetail, lines, tokens::type::detail);
+        drawText(graphics, "0:00", axis_, tokens::type::caption);
+        drawText(graphics, clockText(model_.durationSeconds), axis_, tokens::type::caption, juce::Justification::centredRight);
         drawText(graphics, clipText(model_), clipCaption_, tokens::type::caption,
                  colour(clipMarked(model_) ? tokens::colour::secondaryInk : tokens::colour::caption));
     }
@@ -1165,24 +1187,13 @@ void PrismPanel::paint(juce::Graphics& graphics)
         drawText(graphics, "MATCH", matchTitle_, tokens::type::sectionTitle);
 
     drawText(graphics, "RECENT SOURCES", recentTitle_, tokens::type::sectionTitle);
-    flow = flow.withTop(recentTitle_.getBottom() + tokens::space::sm);
-    if (model_.recent.empty())
-        drawText(graphics, emptyRecentText, flow.removeFromTop(tokens::type::caption.lineHeight * 2), tokens::type::caption,
-                 juce::Justification::topLeft);
+    if (!emptyRecent_.isEmpty())
+        drawText(graphics, emptyRecentText, emptyRecent_, tokens::type::caption, juce::Justification::topLeft);
 
-    const auto footer = footerArea();
-    const auto iconArea = footer.withWidth(tokens::size::icon).toFloat();
+    const auto iconArea = footer_.withWidth(tokens::size::icon).toFloat();
     drawIcon(graphics, Icon::Information, iconArea, colour(tokens::colour::information));
-    drawText(graphics, footerText, footer.withTrimmedLeft(tokens::size::icon + tokens::space::sm), tokens::type::caption,
+    drawText(graphics, footerText, footer_.withTrimmedLeft(tokens::size::icon + tokens::space::sm), tokens::type::caption,
              colour(tokens::colour::information));
-}
-
-bool PrismPanel::keyPressed(const juce::KeyPress& key)
-{
-    if (key != juce::KeyPress::escapeKey)
-        return false;
-    send({ PrismActionKind::Close, {} });
-    return true;
 }
 
 bool PrismPanel::isInterestedInFileDrag(const juce::StringArray& files)

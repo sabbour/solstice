@@ -92,7 +92,7 @@ void runPanelFlow(const std::filesystem::path& cacheRoot, const std::filesystem:
                    app::PrismSeparationClip clip, const std::function<bool()>& cancelled) {
             return app::separatePrismClip(cache, manifest, sourceId, clip, cancelled);
         });
-    prism.toggle();
+    prism.open();
     const auto& model = prism.panel().model();
 
     // Each drain runs on the message thread. It must never wait for the import, the download, or inference.

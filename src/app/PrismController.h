@@ -118,14 +118,14 @@ struct PrismCandidateEditor
  *
  * The app owns the controller. The shell must outlive it. Construct, call,
  * and destroy it on the JUCE message thread. The controller sets the PRISM
- * callback of the shell and shows or hides its panel. It sends imports, cache
+ * and page callbacks of the shell and shows its panel as the PRISM page. It sends imports, cache
  * reopens, tool checks, tool installs, YouTube searches, YouTube imports, and
  * clip separations and note analysis to the job runner and drains their
  * results with a timer,
  * so the message thread never waits for file, process, model, or network
  * work. One job at a time can use the panel activity row. The controller
  * applies the results of that job. Errors show in the panel.
- * Destruction hides the panel, cancels pending work, and waits for the active
+ * Destruction removes the page, cancels pending work, and waits for the active
  * worker. A separation stops its inference call when it is cancelled.
  *
  * After a separation, the controller runs the stem chooser on a heavy worker
@@ -168,7 +168,7 @@ struct PrismCandidateEditor
  * keeps the playback position. Loop makes the audio repeat the clip until
  * Stop. A change of Loop during playback keeps the sound and its position.
  * Stop, a clip or stem change, a new source, a
- * stale result, Save As, closing the panel, and destruction stop the audio.
+ * stale result, Save As, leaving the PRISM page, and destruction stop the audio.
  *
  * Root, +3rd, +5th, and +Oct render one note of the candidate on a heavy
  * worker with the same activity row, token, and Cancel. The note is 0, 4, 7,
@@ -199,9 +199,9 @@ struct PrismCandidateEditor
  * switch, a mark, a stem change, and a new source show the result of the selected clip again. Cancel, a stale
  * pair match, or a pair result that is not better for both clips leaves the result of each clip in place.
  *
- * While the panel is closed, the shell job tray shows the active job and the
+ * While another page shows, the shell job tray shows the active job and the
  * result of the last active job that ended, and the top bar badge counts the
- * active job. Closing and opening the panel do not cancel a job, except a
+ * active job. Leaving and opening the PRISM page do not cancel a job, except a
  * note render, which stops with the audio. Cancel in the tray sends the ID of
  * its job, and the controller cancels only the job with that ID, so a late
  * click never cancels a newer job. Only the outcome of the current job sets
@@ -214,7 +214,7 @@ struct PrismCandidateEditor
  * removes it. On destruction, the record of a separation that has not ended
  * in the controller stays. Construction queues one read of the records. When
  * it finds a separation record of a process that exited, the tray shows the
- * newest one as Interrupted, also while the panel is closed. That row has no
+ * newest one as Interrupted, also before PRISM opens. That row has no
  * Cancel and does not count as a running job. Nothing starts on its own.
  * Its close button removes only that record. The controller never removes
  * the record of another running process.
@@ -268,8 +268,12 @@ public:
     PrismController(const PrismController&) = delete;
     PrismController& operator=(const PrismController&) = delete;
 
-    /** Shows or hides the panel. The first show lists the cached sources. */
-    void toggle();
+    /**
+     * Selects EditorTab::Prism and shows the panel as the PRISM page. The PRISM
+     * button calls it. The first show lists the cached sources. If the page
+     * shows, it does nothing.
+     */
+    void open();
     /** Handles one panel action. The panel callback calls it. Tests can call it. */
     void act(const ui::PrismAction& action);
     /** Drains the finished jobs and updates the panel. The timer calls it. Tests can call it. */
@@ -283,7 +287,7 @@ public:
     PrismJobRunner& runner() noexcept { return runner_; }
     /** Returns the panel. The controller owns it. */
     ui::PrismPanel& panel() noexcept { return panel_; }
-    /** Returns the job tray. The controller owns it. The shell shows it while the panel is closed. */
+    /** Returns the job tray. The controller owns it. The shell shows it while another page shows. */
     ui::PrismJobTray& jobTray() noexcept { return tray_; }
     /** Returns the cached file of the selected stem, or an empty path. The path stays valid until the source is removed. */
     std::filesystem::path selectedStemPath() const;
@@ -392,6 +396,7 @@ private:
     void showNotes(ui::PrismNotesState state);
     void finishJob(ui::PrismJobState state, const juce::String& detail);
     void updateTray();
+    void pageChanged();
     std::uint64_t submit(JobKind kind, std::function<Outcome(const std::function<bool()>&)> work,
                          PrismJobClass jobClass = PrismJobClass::Normal);
     void begin(JobKind kind, const juce::String& activity, const juce::String& detail);
@@ -473,6 +478,8 @@ private:
     std::shared_ptr<std::atomic<std::uint64_t>> pairRevision_ { std::make_shared<std::atomic<std::uint64_t>>(0) };
     ui::PrismPanelModel model_;
     bool listed_ = false;
+    // True while the shell shows the PRISM page. The page callback compares it to see that the page left.
+    bool shown_ = false;
     // The title and detail of the active job for the job tray, and whether the user asked it to stop.
     juce::String jobTitle_;
     juce::String jobDetail_;

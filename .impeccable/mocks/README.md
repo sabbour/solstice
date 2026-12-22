@@ -349,7 +349,7 @@ The status sits under `INSTALL` at the right of the top bar. `VST3 Loading` uses
 
 - **Goal:** Open the PRISM panel beside the real editor and choose a source: drop a file, search YouTube, or reuse a recent source.
 - **Issue:** #68
-- **Spec:** [PRISM.md](../../docs/specs/PRISM.md#open-the-panel-and-choose-audio)
+- **Spec:** [PRISM.md](../../docs/specs/PRISM.md#open-prism-and-choose-audio)
 - **Regions:** top bar PRISM entry (active), SYNTH page narrowed, unchanged, PRISM panel header and close, drop zone with Open file, YouTube search field, YouTube results with Use, RECENT SOURCES, audio stays local note
 - **States:** panel open, no source, search results, recent sources
 
@@ -364,7 +364,7 @@ The `PRISM` entry opens and closes the panel beside the editor. The editor narro
 
 - **Goal:** Import a local WAV file from the PRISM panel, see its waveform, and reopen a cached source without a new import.
 - **Issue:** #68
-- **Spec:** [PRISM.md](../../docs/specs/PRISM.md#open-the-panel-and-choose-audio)
+- **Spec:** [PRISM.md](../../docs/specs/PRISM.md#open-prism-and-choose-audio)
 - **Regions:** top bar PRISM entry (selected), SYNTH page at its canvas layout, PRISM header and close, drop target with Open file, import row with Cancel, error banner, SOURCE WAVEFORM with name, format, and time axis, RECENT SOURCES, audio stays local note
 - **States:** source open, importing, import error
 
@@ -376,7 +376,7 @@ This image is the gallery render of the first playable slice. The canvas grows b
 
 - **Goal:** Install the YouTube tools from a folder that the user chose, search YouTube, confirm permission for one result, and import it as a cached source.
 - **Issue:** #68
-- **Spec:** [PRISM.md](../../docs/specs/PRISM.md#open-the-panel-and-choose-audio)
+- **Spec:** [PRISM.md](../../docs/specs/PRISM.md#open-prism-and-choose-audio)
 - **Regions:** YOUTUBE section with tool file links, versions, and licenses, Choose tool folder, search field and Search, result rows with title, channel, and duration, permission checkbox, Import, SOURCE WAVEFORM of the imported recording, RECENT SOURCES
 - **States:** tools needed, results with permission, recording imported
 

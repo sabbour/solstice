@@ -24,8 +24,8 @@ namespace solstice::ui
 /**
  * One page that the top bar selects. SYNTH, ROUTING, and EFFECTS are icon
  * tabs. SEABOARD is an icon tab at the left end of the center group. INSTALL
- * is a button at the right end of the top bar. Any thread can read it. It
- * cannot fail.
+ * is a button at the right end of the top bar. PRISM is the full PRISM page
+ * that the PRISM button opens. Any thread can read it. It cannot fail.
  */
 enum class EditorTab
 {
@@ -33,7 +33,8 @@ enum class EditorTab
     Routing,
     Effects,
     Seaboard,
-    Install
+    Install,
+    Prism
 };
 
 /** The three editor icon tabs in top bar order. Static data. Any thread can read it. */
@@ -201,7 +202,7 @@ struct TopBarModel
  *
  * The preset banner shows under the top bar while the navigation shows, the
  * document model has a bannerText, INSTALL is not selected, and the page is
- * not the SEABOARD page. It has the
+ * not the SEABOARD page or the PRISM page. It has the
  * rectangle tokens::canvas::presetBanner. It shows a tone dot, bannerText, and
  * bannerReason, and `Save As` at the right end while canSaveAs is true. The
  * banner `Save As` sends DocumentCommand::SaveAs, as SAVE AS in the top bar
@@ -228,7 +229,7 @@ struct TopBarModel
  * through the left group, then to the banner `Save As`, then into the page and
  * the workspace, then through
  * the center group and the right group. Only the selected tab is in the Tab
- * order. While INSTALL or SEABOARD shows, the SYNTH tab takes its place. A disabled
+ * order. While INSTALL, SEABOARD, or PRISM shows, the SYNTH tab takes its place. A disabled
  * control is not in the Tab order. When a control in a viewport gets the
  * focus, the shell scrolls the viewport to show the control. The canvas
  * scroll is one of these viewports.
@@ -293,9 +294,17 @@ public:
      * same as in the last call, it stays in place and keeps its state.
      * If the keyboard focus is in a page or a workspace that leaves the
      * canvas, the focus goes to the selected tab while the navigation shows.
-     * A control in a workspace that stays keeps the focus.
+     * A control in a workspace that stays keeps the focus. While INSTALL or
+     * PRISM is selected, that focus goes to the INSTALL or PRISM button.
+     * After a change of the page, the shell calls the page callback.
      */
     void setPage(juce::Component* page, juce::String pageName, juce::Component* workspace = nullptr);
+    /**
+     * Sets the callback that runs after each setPage call that shows a
+     * different page, also nullptr. The callback reads page() for the new
+     * page. The shell keeps one callback. An empty callback removes it.
+     */
+    void setPageCallback(std::function<void()> callback);
     /**
      * Returns the page area in canvas coordinates. With withWorkspace true, it
      * returns the area above the workspace. The area ends above the Help
@@ -373,7 +382,7 @@ public:
     void setProfile(ShellProfile profile);
     /** Returns the host profile. */
     ShellProfile profile() const noexcept { return profile_; }
-    /** Marks a tab, or INSTALL, as selected. It sends no event. */
+    /** Marks a tab, INSTALL, or PRISM as selected. It sends no event. */
     void setSelectedTab(EditorTab tab);
     /** Returns the selected tab. */
     EditorTab selectedTab() const noexcept { return selectedTab_; }
@@ -429,28 +438,19 @@ public:
     /**
      * Sets the callback for the PRISM top bar button. With a callback, the
      * button shows while the navigation shows in the Desktop profile. It runs
-     * one time for each press. An empty callback hides the button.
+     * one time for each press. An empty callback hides the button. The app
+     * shows the PRISM page: it selects EditorTab::Prism and calls setPage
+     * with the "PRISM" page name. The button has the selected style while
+     * EditorTab::Prism is selected.
      */
     void setPrismCallback(std::function<void()> callback);
     /**
-     * Shows a panel at the right edge of the canvas, or removes it with
-     * nullptr. The shell does not own the panel. The panel gets the full
-     * canvas height and tokens::canvas::sidePanelWidth. On the fixed canvas,
-     * the canvas grows by that width, so the editor pages keep their measured
-     * layout and the window scale gets smaller. The PRISM button shows the
-     * selected style while a panel shows. A focused control in a removed
-     * panel gives the focus to the PRISM button.
-     */
-    void setSidePanel(juce::Component* panel);
-    /** Returns the side panel that shows now, or nullptr. The app owns it. */
-    juce::Component* sidePanel() const noexcept { return sidePanel_.getComponent(); }
-    /**
      * Shows a job tray below the top bar at the right edge of the editor area,
      * or removes it with nullptr. The shell does not own the tray. It shows
-     * only while the PRISM button shows and no side panel shows. It stays
-     * above the page and below a modal and Help. The shell sets its position
-     * and width, tokens::canvas::sidePanelWidth, and keeps the height that the
-     * tray sets.
+     * only while the PRISM button shows and the PRISM page does not show. It
+     * stays above the page and below a modal and Help. The shell sets its
+     * position and width, tokens::canvas::jobTrayWidth, and keeps the height
+     * that the tray sets.
      */
     void setJobTray(juce::Component* tray);
     /** Returns the job tray that the app set, or nullptr. The app owns it. */
@@ -466,7 +466,7 @@ public:
 
     /** Returns the wordmark button. It sends About. The shell owns it. */
     juce::Button& wordmarkButton() noexcept;
-    /** Returns the button of an icon tab, SEABOARD included. The tab must not be INSTALL. The shell owns it. */
+    /** Returns the button of an icon tab, SEABOARD included. The tab must not be INSTALL or PRISM. The shell owns it. */
     TabButton& tabButton(EditorTab tab) noexcept;
     /** Returns the GLOBAL button. The shell owns it. */
     juce::Button& globalButton() noexcept { return global_; }
@@ -527,7 +527,7 @@ public:
      * INSTALL page, is a workflow page: Strip with a page help provider, else
      * None. The flow mode otherwise gives None. The fixed mode gives
      * InfoPanel with a workspace or a modal. Without them, it gives None on
-     * the SEABOARD page and ModeBox on another page.
+     * the SEABOARD and PRISM pages and ModeBox on another page.
      */
     HelpPlace helpPlace() const;
     /** Returns the help view. The shell owns it. */
@@ -608,7 +608,7 @@ private:
     void sendCommand(TopBarCommand command);
     void selectPage(EditorTab tab);
     bool isUnselectedTab(const juce::Component* component) const;
-    // The editor tab that is the Tab stop of the tab group. INSTALL and SEABOARD give SYNTH.
+    // The editor tab that is the Tab stop of the tab group. INSTALL, SEABOARD, and PRISM give SYNTH.
     EditorTab rovingTab() const noexcept;
     // True while the page has the SEABOARD name. The preset browser can open over it with another name.
     bool showsSeaboard() const;
@@ -619,8 +619,11 @@ private:
     void layoutBanner();
     bool isCompactBar(int width) const noexcept;
     void updatePrism();
-    int sidePanelWidth() const noexcept;
-    // The canvas area without the side panel. The top bar, the banner, the page, and the workspace use it.
+    // True while the page has the PRISM name. The preset browser can open over it with another name.
+    bool showsPrism() const;
+    // The top bar control of a page: the INSTALL or PRISM button, or the tab button.
+    juce::Component& pageButton(EditorTab tab) noexcept;
+    // The canvas area. The top bar, the banner, the page, and the workspace use it.
     juce::Rectangle<int> editorArea() const;
 
     SolsticeLookAndFeel lookAndFeel_;
@@ -656,9 +659,9 @@ private:
     ActionButton prism_ { "PRISM", ActionButton::Variant::Secondary };
     StatusBadge prismJobs_;
     int prismJobCount_ { 0 };
-    juce::Component::SafePointer<juce::Component> sidePanel_;
     juce::Component::SafePointer<juce::Component> jobTray_;
     std::function<void()> prismCallback_;
+    std::function<void()> pageCallback_;
     std::unique_ptr<PresetBanner> banner_;
     std::unique_ptr<BannerStatus> bannerStatus_;
     ActionButton bannerSaveAs_ { "Save As", ActionButton::Variant::Secondary };

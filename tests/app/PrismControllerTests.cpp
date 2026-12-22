@@ -82,6 +82,13 @@ void waitFor(app::PrismController& prism, const std::function<bool()>& done)
     REQUIRE(done());
 }
 
+// Another page replaces the PRISM page, as an editor tab, INSTALL, or PRESETS does.
+void leave(ui::AppShell& shell)
+{
+    shell.setSelectedTab(ui::EditorTab::Synth);
+    shell.setPage(nullptr, ui::editorTabName(ui::EditorTab::Synth));
+}
+
 void prepare(ui::AppShell& shell)
 {
     shell.setFixedCanvas(true);
@@ -104,8 +111,8 @@ TEST_CASE("PRISM imports a dropped WAV and reopens it from the cache after a res
         prepare(shell);
         app::PrismController prism(shell, cacheRoot);
         CHECK(shell.prismButton().isVisible());
-        prism.toggle();
-        REQUIRE(shell.sidePanel() == &prism.panel());
+        prism.open();
+        REQUIRE(shell.page() == &prism.panel());
 
         prism.act({ ui::PrismActionKind::DropFile, juce::String(source.wstring().c_str()) });
         const auto& model = prism.panel().model();
@@ -124,8 +131,8 @@ TEST_CASE("PRISM imports a dropped WAV and reopens it from the cache after a res
         sourceId = model.sourceId;
         CHECK(model.recent.front().id == sourceId);
 
-        prism.toggle();
-        CHECK(shell.sidePanel() == nullptr);
+        leave(shell);
+        CHECK(shell.page() != &prism.panel());
     }
 
     // The original file is gone, so only the cache can supply the source.
@@ -133,7 +140,7 @@ TEST_CASE("PRISM imports a dropped WAV and reopens it from the cache after a res
     ui::AppShell shell;
     prepare(shell);
     app::PrismController prism(shell, cacheRoot);
-    prism.toggle();
+    prism.open();
     const auto& model = prism.panel().model();
     waitFor(prism, [&model] { return !model.recent.empty(); });
     CHECK(model.recent.front().id == sourceId);
@@ -157,7 +164,7 @@ TEST_CASE("PRISM shows the importer error for a file that is not a WAV")
     ui::AppShell shell;
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache");
-    prism.toggle();
+    prism.open();
     prism.act({ ui::PrismActionKind::DropFile, juce::String(text.wstring().c_str()) });
     const auto& model = prism.panel().model();
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
@@ -180,7 +187,7 @@ TEST_CASE("PRISM refuses import and reopen without a cache root and writes no re
         ui::AppShell shell;
         prepare(shell);
         app::PrismController prism(shell, {});
-        prism.toggle();
+        prism.open();
         const auto& model = prism.panel().model();
         CHECK(model.recent.empty());
 
@@ -320,7 +327,7 @@ struct FakeYouTube
 // Opens the panel and installs the synthetic tool bundle, so the YouTube search is ready.
 void installReady(app::PrismController& prism, const std::filesystem::path& bundle)
 {
-    prism.toggle();
+    prism.open();
     const auto& model = prism.panel().model();
     waitFor(prism, [&model] { return model.youtube.state == ui::PrismYouTubeState::NeedsTools; });
     prism.installTools(bundle);
@@ -348,7 +355,7 @@ TEST_CASE("PRISM installs a chosen tool folder, searches YouTube on a worker, an
     ui::AppShell shell;
     prepare(shell);
     app::PrismController prism(shell, cacheRoot, manifest, youtube.runner());
-    prism.toggle();
+    prism.open();
     const auto& model = prism.panel().model();
     waitFor(prism, [&model] { return model.youtube.state != ui::PrismYouTubeState::Unavailable; });
     REQUIRE(model.youtube.state == ui::PrismYouTubeState::NeedsTools);
@@ -592,7 +599,7 @@ struct FakeAnalyzer
 // Imports the 0.1 s test WAV through the panel and waits until its waveform shows.
 void importSource(app::PrismController& prism, const std::filesystem::path& source)
 {
-    prism.toggle();
+    prism.open();
     prism.act({ ui::PrismActionKind::DropFile, juce::String(source.wstring().c_str()) });
     const auto& model = prism.panel().model();
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
@@ -849,9 +856,9 @@ TEST_CASE("PRISM shows the active job and the last result in the shell tray whil
     CHECK(shell.prismJobBadge().isVisible());
     CHECK(shell.prismJobBadge().text() == "1");
 
-    // Close and reopen keep the job. The tray shows only while the panel is closed.
-    prism.toggle();
-    CHECK(shell.sidePanel() == nullptr);
+    // Leaving and opening the PRISM page keep the job. The tray shows only while another page shows.
+    leave(shell);
+    CHECK(shell.page() != &prism.panel());
     REQUIRE(shell.jobTray() == &tray);
     CHECK(tray.isVisible());
     CHECK(tray.getY() >= shell.topBarHeight(shell.canvas().getWidth()));
@@ -861,10 +868,10 @@ TEST_CASE("PRISM shows the active job and the last result in the shell tray whil
     CHECK(trayModel.current->state == ui::PrismJobState::Running);
     CHECK(tray.cancelButton().isVisible());
     CHECK(tray.cancelButton().isEnabled());
-    prism.toggle();
+    prism.open();
     CHECK(shell.jobTray() == nullptr);
     CHECK(model.state == ui::PrismImportState::Importing);
-    prism.toggle();
+    leave(shell);
     CHECK(shell.jobTray() == &tray);
     prism.drain();
     CHECK(fake.running);
@@ -890,7 +897,7 @@ TEST_CASE("PRISM shows the active job and the last result in the shell tray whil
     CHECK(shell.jobTray() == &tray);
     CHECK(tray.lastRow().isVisible());
 
-    // A job that ends while the panel is closed shows its result. A late Cancel of the old job does not stop
+    // A job that ends on another page shows its result in the tray. A late Cancel of the old job does not stop
     // the new one, and the close button hides the tray until the next job starts.
     fake.sawCancel = false;
     prism.act({ ui::PrismActionKind::MarkClip, "1200-3600" });
@@ -905,7 +912,7 @@ TEST_CASE("PRISM shows the active job and the last result in the shell tray whil
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     CHECK_FALSE(fake.sawCancel);
     CHECK(model.stems.size() == 6);
-    CHECK(shell.sidePanel() == nullptr);
+    CHECK(shell.page() != &prism.panel());
     REQUIRE(shell.jobTray() == &tray);
     REQUIRE(trayModel.last.has_value());
     CHECK(trayModel.last->state == ui::PrismJobState::Done);
@@ -1588,18 +1595,25 @@ TEST_CASE("PRISM plays the reference and the candidate only on request and stops
     playError.clear();
     prism.act({ ui::PrismActionKind::SetLoop, "0" });
 
-    // Save As, closing the panel, and a preset edit each stop the audio.
+    // Save As, leaving the PRISM page, and a preset edit each stop the audio. PRESETS over PRISM keeps PRISM
+    // selected, so its close shows the PRISM page again without the tray.
     prism.act({ ui::PrismActionKind::PlayReference, {} });
     prism.act({ ui::PrismActionKind::SaveCandidate, {} });
     CHECK(saves == 1);
     CHECK(stops == 3);
     CHECK(model.match.playing == ui::PrismAuditionState::None);
     prism.act({ ui::PrismActionKind::PlayReference, {} });
-    REQUIRE(shell.sidePanel() == &panel);
-    prism.act({ ui::PrismActionKind::Close, {} });
+    REQUIRE(shell.page() == &panel);
+    REQUIRE(shell.selectedTab() == ui::EditorTab::Prism);
+    juce::Component presets;
+    shell.setPage(&presets, "PRESETS");
     CHECK(stops == 4);
     CHECK(model.match.playing == ui::PrismAuditionState::None);
-    prism.toggle();
+    CHECK(shell.selectedTab() == ui::EditorTab::Prism);
+    CHECK(shell.jobTray() == &prism.jobTray());
+    shell.setPage(&panel, ui::editorTabName(shell.selectedTab()));
+    CHECK(shell.page() == &panel);
+    CHECK(shell.jobTray() == nullptr);
     prism.act({ ui::PrismActionKind::PlayCandidate, {} });
     ++flow.generation;
     prism.drain();
@@ -1727,16 +1741,16 @@ TEST_CASE("PRISM plays one candidate note above the root once and keeps the A/B 
     CHECK(plays.size() == 4);
     CHECK(model.match.playing == ui::PrismAuditionState::None);
 
-    // Closing the panel and Cancel also drop a note that is still rendering.
+    // Leaving the PRISM page and Cancel also drop a note that is still rendering.
     flow.hold = true;
     prism.act({ ui::PrismActionKind::PlayNote, "4" });
-    REQUIRE(shell.sidePanel() == &panel);
-    prism.act({ ui::PrismActionKind::Close, {} });
-    CHECK(shell.sidePanel() == nullptr);
+    REQUIRE(shell.page() == &panel);
+    leave(shell);
+    CHECK(shell.page() != &prism.panel());
     flow.hold = false;
     idle();
     CHECK(plays.size() == 4);
-    prism.toggle();
+    prism.open();
     flow.hold = true;
     prism.act({ ui::PrismActionKind::PlayNote, "4" });
     prism.act({ ui::PrismActionKind::Cancel, {} });
@@ -1780,7 +1794,7 @@ TEST_CASE("PRISM plays one candidate note above the root once and keeps the A/B 
     CHECK(trayModel.last->title == "Rendering one note");
     CHECK(trayModel.last->state == ui::PrismJobState::Stopped);
 
-    // A queued note failure that Close stops is also Stopped in the tray, which shows while the panel is closed.
+    // A queued note failure that a page change stops is also Stopped in the tray, which shows on the other page.
     flow.failRender = true;
     flow.renderFailed = false;
     prism.act({ ui::PrismActionKind::PlayNote, "0" });
@@ -1789,7 +1803,7 @@ TEST_CASE("PRISM plays one candidate note above the root once and keeps the A/B 
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     REQUIRE(flow.renderFailed);
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    prism.act({ ui::PrismActionKind::Close, {} });
+    leave(shell);
     REQUIRE(trayModel.current.has_value());
     CHECK(trayModel.current->state == ui::PrismJobState::Cancelling);
     idle();
@@ -1798,7 +1812,7 @@ TEST_CASE("PRISM plays one candidate note above the root once and keeps the A/B 
     REQUIRE(trayModel.last.has_value());
     CHECK(trayModel.last->state == ui::PrismJobState::Stopped);
     CHECK(model.match.playError.isEmpty());
-    prism.toggle();
+    prism.open();
 
     // A note failure that the user did not stop shows its reason in the caption and the tray.
     flow.failRender = true;
@@ -3009,7 +3023,7 @@ TEST_CASE("PRISM shows a separation that stopped at exit as Interrupted and star
     auto& tray = prism.jobTray();
     const auto& trayModel = tray.model();
     waitFor(prism, [&trayModel] { return trayModel.interrupted.has_value(); });
-    CHECK(shell.sidePanel() == nullptr);
+    CHECK(shell.page() != &prism.panel());
     REQUIRE(shell.jobTray() == &tray);
     CHECK(tray.isVisible());
     CHECK(trayModel.interrupted->id == juce::String(records.front().filename().string()));

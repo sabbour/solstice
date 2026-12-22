@@ -494,9 +494,6 @@ TEST_CASE("The PRISM local source panel matches the committed snapshots on the f
             // The import states are smaller changes, so they render only on the full canvas.
             if (state != ui::PrismImportState::Idle && scale != 1.0)
                 continue;
-            ui::SynthPage synth;
-            gallery::editor::applySynthFixture(synth, gallery::editor::SynthState::ExpandedWavetable);
-            ui::LowerWorkspace lower;
             ui::PrismPanel prism;
             prism.setModel(prismFixture(state));
             ui::AppShell shell;
@@ -504,15 +501,29 @@ TEST_CASE("The PRISM local source panel matches the committed snapshots on the f
             shell.setNavigationVisible(true);
             shell.setHostStatus(readyStatus);
             shell.setPrismCallback([] {});
-            shell.setSelectedTab(ui::EditorTab::Synth);
-            shell.setPage(&synth, "SYNTH", &lower);
-            shell.setSidePanel(&prism);
-            shell.setSize(juce::roundToInt((ui::tokens::canvas::width + ui::tokens::canvas::sidePanelWidth) * scale),
+            shell.setSelectedTab(ui::EditorTab::Prism);
+            shell.setPage(&prism, ui::editorTabName(ui::EditorTab::Prism));
+            shell.setSize(juce::roundToInt(ui::tokens::canvas::width * scale),
                           juce::roundToInt(ui::tokens::canvas::height * scale));
             checkSnapshot(shell, juce::String(name) + "-" + suffix, update);
-            shell.setSidePanel(nullptr);
             shell.setPage(nullptr, {});
         }
+    }
+
+    // The PRISM page is a workflow surface. The flow shell shows it in two columns at 1024 px and in one at 600 px.
+    for (const auto width : { normalWidth, narrowWidth })
+    {
+        ui::PrismPanel prism;
+        prism.setModel(prismFixture(ui::PrismImportState::Idle));
+        ui::AppShell shell;
+        shell.setNavigationVisible(true);
+        shell.setHostStatus(readyStatus);
+        shell.setPrismCallback([] {});
+        shell.setSelectedTab(ui::EditorTab::Prism);
+        shell.setPage(&prism, ui::editorTabName(ui::EditorTab::Prism));
+        shell.setSize(width, ui::tokens::canvas::height);
+        checkSnapshot(shell, "prism-local-ready-" + juce::String(width), update);
+        shell.setPage(nullptr, {});
     }
 }
 // The YouTube flow of PRISM: the tool setup, the search results with permission, and the imported recording.
@@ -557,9 +568,6 @@ TEST_CASE("The PRISM YouTube states match the committed snapshots on the full ca
     } };
     for (const auto& [name, model] : states)
     {
-        ui::SynthPage synth;
-        gallery::editor::applySynthFixture(synth, gallery::editor::SynthState::ExpandedWavetable);
-        ui::LowerWorkspace lower;
         ui::PrismPanel prism;
         prism.setModel(*model);
         ui::AppShell shell;
@@ -567,12 +575,10 @@ TEST_CASE("The PRISM YouTube states match the committed snapshots on the full ca
         shell.setNavigationVisible(true);
         shell.setHostStatus(readyStatus);
         shell.setPrismCallback([] {});
-        shell.setSelectedTab(ui::EditorTab::Synth);
-        shell.setPage(&synth, "SYNTH", &lower);
-        shell.setSidePanel(&prism);
-        shell.setSize(ui::tokens::canvas::width + ui::tokens::canvas::sidePanelWidth, ui::tokens::canvas::height);
+        shell.setSelectedTab(ui::EditorTab::Prism);
+        shell.setPage(&prism, ui::editorTabName(ui::EditorTab::Prism));
+        shell.setSize(ui::tokens::canvas::width, ui::tokens::canvas::height);
         checkSnapshot(shell, juce::String(name) + "-canvas", update);
-        shell.setSidePanel(nullptr);
         shell.setPage(nullptr, {});
     }
 }
@@ -686,9 +692,6 @@ TEST_CASE("The PRISM clip and stem states match the committed snapshots on the f
     } };
     for (const auto& [name, model] : states)
     {
-        ui::SynthPage synth;
-        gallery::editor::applySynthFixture(synth, gallery::editor::SynthState::ExpandedWavetable);
-        ui::LowerWorkspace lower;
         ui::PrismPanel prism;
         prism.setModel(*model);
         ui::AppShell shell;
@@ -696,12 +699,10 @@ TEST_CASE("The PRISM clip and stem states match the committed snapshots on the f
         shell.setNavigationVisible(true);
         shell.setHostStatus(readyStatus);
         shell.setPrismCallback([] {});
-        shell.setSelectedTab(ui::EditorTab::Synth);
-        shell.setPage(&synth, "SYNTH", &lower);
-        shell.setSidePanel(&prism);
-        shell.setSize(ui::tokens::canvas::width + ui::tokens::canvas::sidePanelWidth, ui::tokens::canvas::height);
+        shell.setSelectedTab(ui::EditorTab::Prism);
+        shell.setPage(&prism, ui::editorTabName(ui::EditorTab::Prism));
+        shell.setSize(ui::tokens::canvas::width, ui::tokens::canvas::height);
         checkSnapshot(shell, juce::String(name) + "-canvas", update);
-        shell.setSidePanel(nullptr);
         shell.setPage(nullptr, {});
     }
 }
@@ -839,9 +840,6 @@ TEST_CASE("The PRISM two-clip states match the committed snapshots on the full c
     } };
     for (const auto& [name, model] : states)
     {
-        ui::SynthPage synth;
-        gallery::editor::applySynthFixture(synth, gallery::editor::SynthState::ExpandedWavetable);
-        ui::LowerWorkspace lower;
         ui::PrismPanel prism;
         prism.setModel(*model);
         ui::AppShell shell;
@@ -849,12 +847,10 @@ TEST_CASE("The PRISM two-clip states match the committed snapshots on the full c
         shell.setNavigationVisible(true);
         shell.setHostStatus(readyStatus);
         shell.setPrismCallback([] {});
-        shell.setSelectedTab(ui::EditorTab::Synth);
-        shell.setPage(&synth, "SYNTH", &lower);
-        shell.setSidePanel(&prism);
-        shell.setSize(ui::tokens::canvas::width + ui::tokens::canvas::sidePanelWidth, ui::tokens::canvas::height);
+        shell.setSelectedTab(ui::EditorTab::Prism);
+        shell.setPage(&prism, ui::editorTabName(ui::EditorTab::Prism));
+        shell.setSize(ui::tokens::canvas::width, ui::tokens::canvas::height);
         checkSnapshot(shell, juce::String(name) + "-canvas", update);
-        shell.setSidePanel(nullptr);
         shell.setPage(nullptr, {});
     }
 }
