@@ -158,6 +158,50 @@ TEST_CASE("combined held triad and fixed replay agree in the standalone and VST3
     CHECK(plugin.performanceParameter (4).get() == doctest::Approx (0.5F));
 }
 
+TEST_CASE("full Strum changes native tone choice only without the Arpeggiator")
+{
+    const auto onsets = [] (const bool arpeggiator)
+    {
+        auto config = configuration();
+        config.chords.strum = 100;
+        config.chords.subdivision = 16;
+        config.arpeggiator = arpeggiator;
+        config.layers[0].hits = 24;
+        config.layers[0].rate = 8;
+        config.layers[0].feel = synth::ArpFeel::Straight;
+        config.layers[0].order = synth::ArpOrder::Up;
+        config.layers[0].gate = 99;
+
+        synth::MidiTransformer transformer;
+        std::vector<std::pair<std::uint64_t, int>> result;
+        const auto emit = [&] (const synth::MidiEvent& event)
+        {
+            if (event.type == synth::MidiEvent::Type::NoteOn)
+                result.emplace_back (0, event.note);
+        };
+        transformer.beginBlock (48000.0, 120.0, config, 0, emit);
+        transformer.input (key (0, 60, 96, true), emit);
+        for (std::uint64_t frame = 0; frame < 120000; ++frame)
+        {
+            transformer.frame (frame, [&] (const synth::MidiEvent& event)
+            {
+                if (event.type == synth::MidiEvent::Type::NoteOn)
+                    result.emplace_back (frame, event.note);
+            });
+        }
+        transformer.input (key (120000, 60, 80, false), emit);
+        return result;
+    };
+
+    CHECK(onsets (false) == std::vector<std::pair<std::uint64_t, int>> {
+        {0, 60}, {48000, 64}, {96000, 67}});
+    const auto combined = onsets (true);
+    REQUIRE(combined.size() >= 4);
+    CHECK(std::vector<std::pair<std::uint64_t, int>> (combined.begin(), combined.begin() + 4)
+        == std::vector<std::pair<std::uint64_t, int>> {
+            {0, 60}, {12000, 64}, {24000, 67}, {36000, 60}});
+}
+
 TEST_CASE("combined 9th and 11th shapes sound their measured notes in the standalone and VST3")
 {
     // Studio Player plays C, E, G, D for the C Major tonic 9th and C, E, G, F for the 11th, with no seventh.
