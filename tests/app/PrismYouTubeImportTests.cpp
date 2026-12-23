@@ -1435,43 +1435,49 @@ TEST_CASE("PRISM real YouTube songs search and import")
             continue;
         const auto prism = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism";
         const auto rate = imported.source->sampleRate;
-        const app::PrismSeparationClip clip {
-            static_cast<std::uint64_t>(rate * 60.0), static_cast<std::uint64_t>(rate * 63.5)
-        };
-        const auto separated = app::separatePrismClip(
-            cache, prism / "separation-model.json", imported.source->sourceId, clip);
-        INFO(song << ": " << separated.error);
-        CHECK(separated.status == app::PrismSeparationStatus::Ready);
-        if (separated.status != app::PrismSeparationStatus::Ready) {
-            std::cout << "PRISM separate " << song << ": error "
-                      << static_cast<int>(separated.status) << " | " << separated.error << "\n";
-            continue;
-        }
         const auto analyze = [&prism](app::PrismCache& owner, std::string_view sourceId,
                                       const app::PrismNoteAnalysisInput& input,
                                       const std::function<bool()>& cancelled) {
             return app::analyzePrismStem(owner, prism / "note-model.json", sourceId, input, cancelled);
         };
-        const auto choice = app::choosePrismStemForClip(
-            cache, imported.source->sourceId, clip, separated.stems, analyze);
-        INFO(song << ": " << choice.error);
-        CHECK((choice.status == app::PrismStemChoiceStatus::Measured
-               || choice.status == app::PrismStemChoiceStatus::Estimate));
-        std::cout << "PRISM stem " << song << ": " << app::prismStemNames[choice.stem]
-                  << " | status " << static_cast<int>(choice.status)
-                  << " | pitch frames " << choice.pitchFrames << " | energy";
-        for (const auto energy : choice.energy)
-            std::cout << " " << energy;
-        std::cout << "\n";
-        const auto notes = analyze(cache, imported.source->sourceId,
-            { separated.stems[choice.stem], std::string(app::prismStemNames[choice.stem]),
-              clip.startFrame, clip.endFrame }, {});
-        INFO(song << ": " << notes.error);
-        CHECK(notes.status == app::PrismNoteAnalysisStatus::Ready);
-        std::cout << "PRISM notes " << song << ": " << notes.notes.size() << " notes";
-        for (std::size_t index = 0; index < std::min<std::size_t>(notes.notes.size(), 12); ++index)
-            std::cout << " | " << notes.notes[index].midiNote << " @ "
-                      << notes.notes[index].startSeconds << "s";
-        std::cout << "\n";
+        // At these positions, the kick once made Drums win in at least one of the songs.
+        for (const double at : { 45.0, 60.0, 120.0, 200.0 }) {
+            const app::PrismSeparationClip clip {
+                static_cast<std::uint64_t>(rate * at), static_cast<std::uint64_t>(rate * (at + 3.5))
+            };
+            const auto separated = app::separatePrismClip(
+                cache, prism / "separation-model.json", imported.source->sourceId, clip);
+            INFO(song << " at " << at << " s: " << separated.error);
+            CHECK(separated.status == app::PrismSeparationStatus::Ready);
+            if (separated.status != app::PrismSeparationStatus::Ready) {
+                std::cout << "PRISM separate " << song << " at " << at << " s: error "
+                          << static_cast<int>(separated.status) << " | " << separated.error << "\n";
+                continue;
+            }
+            const auto choice = app::choosePrismStemForClip(
+                cache, imported.source->sourceId, clip, separated.stems, analyze);
+            INFO(song << " at " << at << " s: " << choice.error);
+            CHECK(choice.status == app::PrismStemChoiceStatus::Measured);
+            // Both songs have a pitched synth part in each clip, so the kick must not decide the choice.
+            CHECK(choice.stem != 0);
+            std::cout << "PRISM stem " << song << " at " << at << " s: " << app::prismStemNames[choice.stem]
+                      << " | pitch frames " << choice.pitchFrames << " | energy";
+            for (const auto energy : choice.energy)
+                std::cout << " " << energy;
+            std::cout << " | share";
+            for (const auto share : choice.share)
+                std::cout << " " << share;
+            std::cout << "\n";
+            const auto notes = analyze(cache, imported.source->sourceId,
+                { separated.stems[choice.stem], std::string(app::prismStemNames[choice.stem]),
+                  clip.startFrame, clip.endFrame }, {});
+            INFO(song << " at " << at << " s: " << notes.error);
+            CHECK(notes.status == app::PrismNoteAnalysisStatus::Ready);
+            std::cout << "PRISM notes " << song << " at " << at << " s: " << notes.notes.size() << " notes";
+            for (std::size_t index = 0; index < std::min<std::size_t>(notes.notes.size(), 12); ++index)
+                std::cout << " | " << notes.notes[index].midiNote << " @ "
+                          << notes.notes[index].startSeconds << "s";
+            std::cout << "\n";
+        }
     }
 }
