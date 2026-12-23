@@ -2330,6 +2330,35 @@ TEST_CASE("Math Quantise moves Source Pan by the reference step law")
     }
 }
 
+TEST_CASE("Macro routes move source Pan and Fine by the reference ranges")
+{
+    const GeneratedAssets assets;
+    const auto render = [&] (const preset::PresetDocument& document)
+    {
+        const auto compiled = compileRuntimePreset (document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (document));
+        return renderGraph (*compiled.preset, PerformanceSnapshot {1, 0, 0, 0, 0});
+    };
+    const auto centered = graphDocument (0x01U, "1", "0", "0", {
+        {"Source 1 Pan", "0"}, {"Source 1 Fine", "0"}});
+    // A Pan route adds amount times source value to the stored Pan.
+    const auto pan = render (*withRoute (*centered, "Macro:0", "Source 1:3", "0.5"));
+    const auto fixedPan = render (*graphDocument (0x01U, "1", "0", "0", {
+        {"Source 1 Pan", "0.5"}, {"Source 1 Fine", "0"}}));
+    REQUIRE(hasAudio (fixedPan.left));
+    CHECK(pan.left == fixedPan.left);
+    CHECK(pan.right == fixedPan.right);
+
+    // A Fine route adds 99 cents per unit, and stored Fine gives 99 cents times its cube.
+    const auto fine = render (*withRoute (*centered, "Macro:0", "Source 1:2", "0.125"));
+    const auto fixedFine = render (*graphDocument (0x01U, "1", "0", "0", {
+        {"Source 1 Pan", "0"}, {"Source 1 Fine", "0.5"}}));
+    float error = 0.0F;
+    for (std::size_t frame = 0; frame < StereoBlock::frames; ++frame)
+        error = std::max (error, std::abs (fine.left[frame] - fixedFine.left[frame]));
+    CHECK(error < 1.0e-5F);
+}
+
 TEST_CASE("chord control routes stay exact across block boundaries and immediate MIDI changes")
 {
     const GeneratedAssets assets;
@@ -6714,7 +6743,7 @@ TEST_CASE("source Level and Pan publish their resolved envelope and macro positi
         REQUIRE(releasedLevels[source].has_value());
         REQUIRE(releasedPans[source].has_value());
         CHECK(*heldLevels[source] == doctest::Approx(0.5).epsilon(0.002));
-        CHECK(*heldPans[source] == doctest::Approx(0.575).epsilon(0.002));
+        CHECK(*heldPans[source] == doctest::Approx(0.6).epsilon(0.002));
         CHECK(*releasedLevels[source] < *heldLevels[source]);
         CHECK(*releasedPans[source] < *heldPans[source]);
     }
