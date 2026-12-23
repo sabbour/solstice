@@ -48,7 +48,7 @@ Both kinds of table use the same position, symmetry, unison, detune, stereo spre
 
 An FM input adds the first channel of the selected source to the Wavetable phase. The input is taken after Source Level and before Pan and the Amp Envelope. One unit of input moves the phase by 16 cycles at full FM amount. When an FM modulator is selected and its amount is above zero, the carrier stack renders in mono without the stereo spread gain, even if the modulator is silent. An FM source renders even when it has no direct mixer send. Ring modulation uses the product of two different source channels and sends twice that product to the Ring Mod buses. A source selected as its own ring modulator has no ring effect.
 
-The Sampler source reads its local sample set and applies start offset and level. The Granular source also reads a local sample set. It applies rate, position, grain size, tilt, shape, random depth, width, pitch, sampler index, scan rate, and direction. It measures grain size as a multiple of the interval between launches. With BPM Sync on, Rate selects a musical launch interval and Grain Size keeps the same interval multiplier. A valid host tempo changes the launch rate and the window duration together. Invalid tempo uses 120 BPM. A zero-beat division stops new grain launches.
+The Sampler source reads its local sample set and applies start offset and level. The Granular source also reads a local sample set. It applies rate, position, grain size, tilt, shape, random depth, width, pitch, sampler index, scan rate, and direction. It measures grain size as a multiple of the interval between launches. With BPM Sync on, Rate selects a musical launch interval and Grain Size keeps the same interval multiplier. A valid host tempo changes the launch rate and the window duration together. Invalid tempo uses 120 BPM. The top of the Rate range launches a grain every 1/32 beat. Equator2 does not stop grain launches at the top of the range.
 
 Sampler and Granular in Note mode select a region by note and velocity. In Index mode, Granular selects the nearest region in instrument order. `Granular Sampler Index` runs from 0 for the first region to 1 for the last.
 
@@ -187,7 +187,7 @@ Repeat Type controls what follows Decay and what happens when you release a key:
 
 Each new note starts a fresh Attack. A repeat changes the envelope without restarting the source or triggering a new note. A stolen voice loses its old loop and release. Reset stops all envelopes immediately.
 
-When Strike drives Amp Envelope Level, Lift at or above the Strike value ends a pitch-keytracked source without a tail. Wavetable, Sampler, and fixed-pitch sources keep the normal Release stage after note-off.
+When Strike drives Amp Envelope Level, Lift at or above the Strike value ends a pitch-keytracked source without a tail. Wavetable, Sampler, Granular, and fixed-pitch sources keep the normal Release stage after note-off.
 
 With **SYNC** off, Attack and Decay use the [free times](FIELD_VALUES.md#envelopes). With **SYNC** on, Attack and Decay use musical divisions. One quarter note lasts 500 ms at 120 BPM and 1 s at 60 BPM. Release and Pluck Off Width keep their free times in both states. A tempo change keeps the stage position and changes the time left. The standalone engine and a plug-in without a valid host tempo use 120 BPM.
 
