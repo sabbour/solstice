@@ -2,7 +2,7 @@
 
 Builds presets from parameters on the init MPE baseline, renders them with the
 native engine through solstice_prism_synth_probe, and computes the candidate
-objectives. It never reads a factory or user preset. Audio stays in the local
+objectives. Factory presets are read only when explicitly requested. Audio stays in the local
 work folder given by PRISM_LAB_DIR.
 """
 import json
@@ -297,13 +297,16 @@ class Renderer:
         self.count = 0
         self.lock = threading.Lock()
 
-    def render(self, ops, notes, frames, save=None):
+    def render(self, ops, notes, frames, save=None, preset=None, velocity=100):
         index, proc = self.procs.get()
         try:
             out = os.path.join(LAB, "scratch", "r%d-%d.f32" % (os.getpid(), index))
-            request = {"ops": ops, "notes": notes, "frames": int(frames), "out": out}
+            request = {"ops": ops, "notes": notes, "frames": int(frames), "out": out,
+                       "velocity": int(velocity)}
             if save:
                 request["save"] = save
+            if preset:
+                request["preset"] = str(preset)
             proc.stdin.write(json.dumps(request) + "\n")
             proc.stdin.flush()
             reply = proc.stdout.readline().strip()
@@ -355,3 +358,7 @@ class Renderer:
 
 def render_theta(renderer, theta, notes, frames):
     return renderer.render(ops_from(theta), notes, frames)
+
+
+def render_preset(renderer, preset, notes, frames, velocity=100, ops=None):
+    return renderer.render(ops or [], notes, frames, preset=preset, velocity=velocity)
