@@ -1,0 +1,66 @@
+# Runs on the render VM through az vm run-command as SYSTEM. render-vm.ps1 puts
+# $Blob in front of this script. It copies the staged factory content to the
+# standard ROLI folder, so the probe finds wavetables and samples the same way
+# as on the local computer. It also unpacks the probe, the Python scripts, and
+# an embedded Python with NumPy into C:\prism.
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$root = 'C:\prism'
+$roli = 'C:\Users\Public\Documents\ROLI'
+New-Item -ItemType Directory -Force $root, "$root\lab", "$root\out", $roli | Out-Null
+Add-MpPreference -ExclusionPath $root, $roli -ErrorAction SilentlyContinue
+# The local computer allows long paths too, and some factory sample paths are long.
+Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem LongPathsEnabled 1
+
+# azcopy is in the stage container, so the first copy uses a plain managed identity request.
+$token = (Invoke-RestMethod -Headers @{ Metadata = 'true' } -UseBasicParsing `
+    'http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https://storage.azure.com/').access_token
+Invoke-WebRequest "$Blob/stage/tools/azcopy.exe" -UseBasicParsing -OutFile "$root\azcopy.exe" `
+    -Headers @{ Authorization = "Bearer $token"; 'x-ms-version' = '2021-08-06' }
+
+$env:AZCOPY_AUTO_LOGIN_TYPE = 'MSI'
+function Copy-Down([string]$source, [string]$target) {
+    & "$root\azcopy.exe" copy "$Blob/$source" $target --recursive --log-level ERROR --output-level quiet
+    if ($LASTEXITCODE) { throw "azcopy download failed: $source" }
+}
+Copy-Down 'stage/ROLI/*' $roli
+Copy-Down 'stage/probe/*' "$root\probe"
+Copy-Down 'stage/synthesis/*' "$root\synthesis"
+Copy-Down 'stage/tools/*' "$root\tools"
+
+# onnxruntime.dll needs the Visual C++ runtime. The image does not have it.
+& "$root\tools\vc_redist.x64.exe" /install /quiet /norestart | Out-Null
+
+$python = "$root\python"
+if (-not (Test-Path "$python\python.exe")) {
+    Expand-Archive "$root\tools\python-embed.zip" $python -Force
+    $wheel = Get-ChildItem "$root\tools" -Filter 'numpy-*.whl' | Select-Object -First 1
+    Copy-Item $wheel.FullName "$root\tools\numpy.zip"
+    Expand-Archive "$root\tools\numpy.zip" "$python\Lib\site-packages" -Force
+    # The embedded Python reads its module path only from the ._pth file.
+    $pth = Get-ChildItem $python -Filter 'python*._pth' | Select-Object -First 1
+    $zip = (Get-ChildItem $python -Filter 'python3*.zip' | Select-Object -First 1).Name
+    Set-Content $pth.FullName "$zip`n.`nLib\site-packages`n$root\synthesis`nimport site" -Encoding ascii
+}
+
+$env:PRISM_PROBE = "$root\probe\solstice_prism_synth_probe.exe"
+$env:PRISM_LAB_DIR = "$root\lab"
+# Windows PowerShell 5.1 drops quotes in native arguments, so the check runs from a file.
+Set-Content "$root\check.py" @'
+import numpy, factory_dataset as d
+paths = d.preset_paths(r"C:\Users\Public\Documents\ROLI\Equator2\Factory Library\Presets")
+catalog = d.assets(r"C:\Users\Public\Documents\ROLI\Equator2\Factory Library")
+print("numpy", numpy.__version__, "presets", len(paths), "wavetables", len(catalog["wavetable"]),
+      "samples", len(catalog["sampler"]))
+renderer = d.lab.Renderer(workers=1)
+try:
+    print("first preset peak", float(abs(d.render(renderer, paths[0], [[60, .1, 1.0]], 100)).max()))
+finally:
+    renderer.close()
+'@
+& "$python\python.exe" "$root\check.py"
+if ($LASTEXITCODE) { throw 'Python check failed' }
+$files = Get-ChildItem $roli -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum
+"ROLI files: $($files.Count), $([math]::Round($files.Sum / 1GB, 2)) GB"
+"CPUs: $([Environment]::ProcessorCount)"
+'Prepared.'

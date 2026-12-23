@@ -1,0 +1,50 @@
+# Runs on the render VM through az vm run-command as SYSTEM. render-vm.ps1 puts
+# $Blob, $ShardStart, $ShardEnd, $Workers, $Processes, and $Seed in front of
+# this script. A run command stops after 90 minutes, so this script writes
+# C:\prism\render-task.ps1 and starts it as a scheduled task. The task also
+# starts at boot, so it continues after a spot eviction and a VM start. The
+# generator skips shards that are already complete.
+$ErrorActionPreference = 'Stop'
+$root = 'C:\prism'
+$task = @"
+`$root = '$root'
+`$env:PRISM_PROBE = "`$root\probe\solstice_prism_synth_probe.exe"
+`$env:PRISM_LAB_DIR = "`$root\lab"
+`$env:AZCOPY_AUTO_LOGIN_TYPE = 'MSI'
+`$log = "`$root\render.log"
+function Send-Out {
+    & "`$root\azcopy.exe" copy "`$root\out\*" '$Blob/out' --overwrite ifSourceNewer ``
+        --include-pattern '*.npz;*.json;*.jsonl' --exclude-pattern '*.tmp*' --log-level ERROR --output-level quiet
+    if (`$LASTEXITCODE) { Add-Content `$log "`$(Get-Date -Format s) upload failed" }
+}
+`$start = $ShardStart; `$end = $ShardEnd; `$parts = $Processes
+`$step = [math]::Ceiling((`$end - `$start) / `$parts)
+Add-Content `$log "`$(Get-Date -Format s) start shards `$start..`$(`$end - 1) in `$parts processes"
+`$procs = for (`$p = 0; `$p -lt `$parts; `$p++) {
+    `$a = `$start + `$p * `$step; `$b = [math]::Min(`$end, `$a + `$step)
+    if (`$a -ge `$b) { continue }
+    Start-Process "`$root\python\python.exe" -PassThru -WindowStyle Hidden ``
+        -RedirectStandardOutput "`$root\render-`$p.log" -RedirectStandardError "`$root\render-`$p.err" ``
+        -ArgumentList "`$root\synthesis\factory_dataset.py", 'generate', '--output', "`$root\out", ``
+        '--shard-start', `$a, '--shard-end', `$b, '--workers', $([math]::Max(1, [int]($Workers / $Processes))), '--seed', $Seed
+}
+while (@(`$procs | Where-Object { -not `$_.HasExited }).Count) {
+    Start-Sleep 600
+    Send-Out
+    `$done = @(Get-ChildItem "`$root\out" -Filter *.json | Where-Object Name -notmatch 'tmp').Count
+    Add-Content `$log "`$(Get-Date -Format s) shards=`$done running=`$(@(`$procs | Where-Object { -not `$_.HasExited }).Count)"
+}
+Send-Out
+`$done = @(Get-ChildItem "`$root\out" -Filter *.json | Where-Object Name -notmatch 'tmp').Count
+Add-Content `$log "`$(Get-Date -Format s) done shards=`$done"
+"@
+Set-Content "$root\render-task.ps1" $task
+$action = New-ScheduledTaskAction -Execute 'powershell.exe' `
+    -Argument "-NoProfile -ExecutionPolicy Bypass -File $root\render-task.ps1"
+$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Days 2) -AllowStartIfOnBatteries
+Register-ScheduledTask prism-render -Action $action -Trigger (New-ScheduledTaskTrigger -AtStartup) `
+    -Settings $settings -User SYSTEM -RunLevel Highest -Force | Out-Null
+Start-ScheduledTask prism-render
+Start-Sleep 20
+Get-ScheduledTask prism-render | Select-Object -ExpandProperty State
+Get-Content "$root\render.log" -Tail 3 -ErrorAction SilentlyContinue
