@@ -21,3 +21,18 @@ Set `PRISM_LAB_DIR` to change the local report folder. Set `PRISM_PROBE` to use
 a probe from another build. Set `PRISM_WORKERS` to change the render worker count.
 The baseline writes each result to `baseline.jsonl` and resumes from that file.
 It reports gaps without a pass threshold or a stop rule.
+
+Generate and verify joint-flow training data:
+
+```powershell
+python tools/prism/synthesis/dataset.py --count 100 --workers 4 --verify
+python tools/prism/synthesis/dataset.py --count 25000 --workers 8
+python tools/prism/synthesis/dataset.py --count 25000 --check
+```
+
+Each instrument has two phrases. The pilot checks native replay and labels.
+The full run resumes completed shards in `C:\Users\asabbour\SolsticeLocal\prism-synthesis\flow-data`.
+It stores settings, note grids, stereo 128-band log-mel features, and render hashes.
+It does not store raw audio. The current generator uses the blank init MPE base
+with built-in sine, triangle, square, pulse, and sawtooth wavetables and built-in
+noise. It uses no factory or user presets, samples, or external wavetables.
