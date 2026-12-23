@@ -29,7 +29,8 @@ inline constexpr double defaultSampleRate = 48000.0;
 inline constexpr double routedMinimumAttackSeconds = 0.00225;
 inline constexpr double routedReleaseStepSeconds = 109.0 / 48000.0;
 inline constexpr double routedAttackThresholdSeconds = 0.0023;
-inline constexpr double routedAttackHoldSeconds = 0.0025;
+// Equator2 starts a routed attack one 109-frame voice segment after note-on.
+inline constexpr double routedAttackHoldSeconds = 109.0 / 48000.0;
 inline constexpr double pi = 3.14159265358979323846;
 inline constexpr float inverseSqrt2 = 0.7071067811865475F;
 inline constexpr float wavetableDcStep = 0.001308068F;
@@ -495,6 +496,8 @@ public:
         bool pinkReady = false;
         std::uint64_t serial = 0;
         bool inPreset = false, routedAttack = false, sampleEnded = false;
+        // The first modulation update after note-on sets the onset hold from the routed Attack.
+        bool attackHoldPending = false;
         const PreparedRegion* sample = nullptr;
         double samplePosition = 0.0;
         double sampleStep = 0.0;
@@ -1559,14 +1562,19 @@ private:
             && voice.ampAttackSeconds < routedMinimumAttackSeconds;
     }
 
+    // Equator2 plays the first attack step 109 frames after note-on at 48 kHz.
+    double attackHoldStart (float seconds, bool routed) const noexcept
+    {
+        const auto hold = routedAttackHold (seconds, routed) * sampleRate;
+        return hold > 0.0 ? 1.0 - hold : 0.0;
+    }
+
     double attackDuration (const Voice& voice) const noexcept
     {
-        const auto hold = routedAttackHold (
-            static_cast<float> (voice.ampAttackSeconds), voice.routedAttack);
         if (config.envelopeSync && voice.ampAttackSeconds <= 0.0)
             return 1.0;
         return (usesRoutedMinimumAttack (voice) ? routedMinimumAttackSeconds
-            : voice.ampAttackSeconds - hold * 0.5) * sampleRate;
+            : voice.ampAttackSeconds) * sampleRate;
     }
 
     double attackLevel (const Voice& voice) const noexcept
@@ -1950,8 +1958,9 @@ private:
         selected->ampDecaySeconds = config.decaySeconds;
         selected->ampPluckWidthSeconds = config.pluckWidthSeconds;
         selected->ampPluckLevel = config.pluckLevel;
-        selected->attackPosition = -routedAttackHold (
-            static_cast<float> (selected->ampAttackSeconds), routedAttack) * sampleRate;
+        selected->attackPosition = attackHoldStart (
+            static_cast<float> (selected->ampAttackSeconds), routedAttack);
+        selected->attackHoldPending = routedAttack;
         selected->attackSamples = attackDuration (*selected);
         selected->decaySamples =
             selected->ampDecaySeconds
@@ -2373,7 +2382,14 @@ private:
                 normalizedAttack, currentTempoBpm))
             : static_cast<float> (0.0001 + 31.9999
                 * normalizedAttack * normalizedAttack);
-        if (voice.ampAttackSeconds != attackSeconds
+        if (voice.attackHoldPending && voice.envelopeStage == EnvelopeStage::Attack)
+        {
+            voice.ampAttackSeconds = attackSeconds;
+            voice.attackPosition = attackHoldStart (attackSeconds, voice.routedAttack);
+            voice.attackSamples = attackDuration (voice);
+            voice.envelope = attackLevel (voice);
+        }
+        else if (voice.ampAttackSeconds != attackSeconds
             && voice.envelopeStage == EnvelopeStage::Attack)
         {
             const auto progress = voice.attackSamples > 0.0
@@ -2723,6 +2739,7 @@ private:
     [[nodiscard]] double advanceEnvelope (Voice& voice) const noexcept
     {
         const double output = voice.envelope;
+        voice.attackHoldPending = false;
         if (voice.routedEnvelope && voice.envelopeStage != EnvelopeStage::Pluck
             && voice.envelopeStage != EnvelopeStage::Release
             && ++voice.envelopeStepPosition >= routedEnvelopeStep)
