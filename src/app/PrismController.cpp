@@ -335,6 +335,7 @@ void PrismController::act(const ui::PrismAction& action)
     case ui::PrismActionKind::Cancel:
         // The job tray names its job, so a late click cannot cancel the job that started after it.
         if (activeJob_ != 0 && (action.value.isEmpty() || action.value == juce::String(activeJob_))) {
+            pendingStem_.clear();
             if (activeKind_ == JobKind::Note)
                 noteToken_ = 0;
             if (activeKind_ == JobKind::Local)
@@ -981,10 +982,24 @@ void PrismController::startStemChoice()
 
 void PrismController::selectStem(const juce::String& id)
 {
-    if (busy())
+    const auto listed = std::any_of(model_.stems.begin(), model_.stems.end(),
+                                    [&id](const ui::PrismStemRow& stem) { return stem.id == id; });
+    if (busy()) {
+        // The user can replace the stem while PRISM chooses one or works on its notes or match. That job stops first.
+        if (listed && stemJob() && (!jobCancelling_ || pendingStem_.isNotEmpty())
+            && (id != model_.selectedStem || pendingStem_.isNotEmpty())) {
+            pendingStem_ = id;
+            if (!jobCancelling_) {
+                runner_.cancel(activeJob_);
+                jobCancelling_ = true;
+                model_.activity = "Cancelling";
+            }
+            publish();
+        }
         return;
+    }
     leavePair();
-    if (std::any_of(model_.stems.begin(), model_.stems.end(), [&id](const ui::PrismStemRow& stem) { return stem.id == id; })) {
+    if (listed) {
         if (model_.selectedStem == id && noteAnalysis_.status == PrismNoteAnalysisStatus::Ready) {
             // The same stem runs a stopped or stale match again with its notes.
             if (model_.match.state == ui::PrismMatchState::Stopped || model_.match.state == ui::PrismMatchState::Stale) {
@@ -2060,7 +2075,8 @@ void PrismController::applyOutcome(Outcome outcome)
             const auto text = juce::String(std::string(name));
             model_.stems.push_back({ text.toLowerCase(), text });
         }
-    } else if (outcome.ready && kind == JobKind::Choose && outcome.stems == stems_ && model_.selectedStem.isEmpty()) {
+    } else if (outcome.ready && kind == JobKind::Choose && outcome.stems == stems_ && model_.selectedStem.isEmpty()
+               && pendingStem_.isEmpty()) {
         model_.selectedStem = juce::String(std::string(prismStemNames[outcome.choice.stem])).toLowerCase();
         touchClip();
         model_.stemChoice = outcome.choice.status == PrismStemChoiceStatus::Measured
@@ -2083,11 +2099,14 @@ void PrismController::applyOutcome(Outcome outcome)
     if (kind == JobKind::Separate && outcome.ready)
         startStemChoice();
     // The chosen stem goes on to note analysis and the match, as a chip does.
-    if (kind == JobKind::Choose && model_.stemChoice != ui::PrismStemChoiceState::None)
+    if (kind == JobKind::Choose && model_.stemChoice != ui::PrismStemChoiceState::None && pendingStem_.isEmpty())
         startNoteAnalysis();
     // Matching starts as soon as the selected stem has notes.
-    if (kind == JobKind::Analyze && outcome.ready)
+    if (kind == JobKind::Analyze && outcome.ready && pendingStem_.isEmpty())
         startMatch();
+    // A stem chip that the user selected during the job replaces the result of the job.
+    if (const auto pending = std::exchange(pendingStem_, {}); pending.isNotEmpty())
+        selectStem(pending);
     // The search or import that waited for the tools runs now. Cancel or a failed download drops it.
     if (kind == JobKind::Tools) {
         const auto pending = std::exchange(pendingYouTube_, std::nullopt);
@@ -2236,6 +2255,7 @@ void PrismController::publish()
         model_.clips.push_back({ clip.start, clip.end });
     model_.selectedClip = selectedClip_;
     model_.canMatchBoth = canMatchBoth();
+    model_.canSelectStem = stemJob() && (!jobCancelling_ || pendingStem_.isNotEmpty());
     model_.match.loop = loop_;
     model_.recent.clear();
     for (const auto& source : recent_)

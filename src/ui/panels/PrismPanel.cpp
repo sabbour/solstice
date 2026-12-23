@@ -641,7 +641,7 @@ void PrismPanel::update()
             chip.setTitle(stem.name + " stem");
             chip.setSelected(stem.id == model_.selectedStem);
         }
-        chip.setEnabled(!importing);
+        chip.setEnabled(!importing || model_.canSelectStem);
         chip.setVisible(shown);
     }
     const auto stemSelected = std::any_of(model_.stems.begin(), model_.stems.end(),

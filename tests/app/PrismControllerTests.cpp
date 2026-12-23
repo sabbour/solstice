@@ -3158,6 +3158,22 @@ TEST_CASE("PRISM chooses a stem after separation, lets a chip replace it, and ke
     CHECK(model.selectedStem == "bass");
     CHECK(analyzer.calls() == 5);
 
+    // A chip stays on during the choice. A click stops the choice, and the notes of that stem follow.
+    holding = false;
+    hold = true;
+    prism.act({ ui::PrismActionKind::MarkClip, "0-24000" });
+    waitFor(prism, [&] { return holding.load(); });
+    CHECK(model.activity == "Choosing the stem");
+    CHECK(prism.panel().stemChip(4).isEnabled());
+    prism.act({ ui::PrismActionKind::SelectStem, "guitar" });
+    waitFor(prism, [&analyzer] { return analyzer.calls() == 6; });
+    waitFor(prism, idle);
+    hold = false;
+    CHECK(model.selectedStem == "guitar");
+    CHECK(model.stemChoice == ui::PrismStemChoiceState::None);
+    CHECK(analyzer.inputs.back().stemPath.filename() == "guitar.wav");
+    CHECK(model.notesState == ui::PrismNotesState::Ready);
+
     // A choice that cannot run shows its reason and keeps the selection manual.
     fail = true;
     prism.act({ ui::PrismActionKind::MarkClip, "0-24000" });
@@ -3165,8 +3181,8 @@ TEST_CASE("PRISM chooses a stem after separation, lets a chip replace it, and ke
     CHECK(model.error == "PRISM cannot choose a stem. The note model did not download. Select the stem that holds the synth.");
     CHECK(model.selectedStem.isEmpty());
     CHECK(model.stems.size() == 6);
-    CHECK(analyzer.calls() == 5);
-    CHECK(separations == 5);
+    CHECK(analyzer.calls() == 6);
+    CHECK(separations == 6);
 }
 
 TEST_CASE("PRISM drops a stem choice that finishes after Cancel")

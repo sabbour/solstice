@@ -547,6 +547,13 @@ private:
     juce::String jobTitle_;
     juce::String jobDetail_;
     bool jobCancelling_ = false;
+    // A stem chip that the user selected during the stem choice, the note analysis, or the match. The job stops,
+    // and this stem then replaces it.
+    juce::String pendingStem_;
+    bool stemJob() const noexcept
+    {
+        return activeKind_ == JobKind::Choose || activeKind_ == JobKind::Analyze || activeKind_ == JobKind::Match;
+    }
     // The result of the last active job that ended. Only the outcome of the current token sets it.
     std::optional<ui::PrismJobRow> lastJob_;
     // The close button of the tray hides it until the next job starts or ends.

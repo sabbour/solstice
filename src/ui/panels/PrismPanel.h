@@ -258,7 +258,8 @@ enum class PrismStemChoiceState { None, Measured, Estimate };
  * stem, and the stem caption shows it. notesState and notes give the note result
  * of the selected stem. match gives the bounded match of those notes. The
  * stems and notes always belong to the selected clip. match belongs to the selected clip, or to both clips when
- * match.pair is true. canMatchBoth shows Match both clips. A value type.
+ * match.pair is true. canMatchBoth shows Match both clips. canSelectStem keeps
+ * the stem chips on while a job runs that a stem chip can replace. A value type.
  * Any thread can make and copy it. Copy can throw an allocation exception.
  */
 struct PrismPanelModel
@@ -285,6 +286,7 @@ struct PrismPanelModel
     std::vector<PrismNoteRow> notes;
     PrismMatchModel match;
     bool canMatchBoth { false };
+    bool canSelectStem { false };
     std::vector<PrismSourceRow> recent;
     PrismYouTubeModel youtube;
 };
@@ -370,7 +372,7 @@ struct PrismAction
  * one slot, the clip caption starts with the number of the selected clip.
  * With canMatchBoth, Match both clips shows beside the chips and sends MatchBothClips. With match.pair, MATCH shows
  * the score of each clip below the score line. The chips, Add clip, and Match both clips send no action while a job
- * runs.
+ * runs. With canSelectStem, the stem chips stay on during the job.
  *
  * The panel shows the model that the app sends and does not change it. It
  * does no file work and calls no service. A file drop over the panel sends
