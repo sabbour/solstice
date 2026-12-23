@@ -1,0 +1,208 @@
+# Renders PRISM training features on one Windows spot VM and then removes it.
+# Run the actions in this order: Create, Stage, Prepare, Parity, Render, Status,
+# Collect, Delete. The VM has no public IP and no inbound rules. All commands
+# go through az vm run-command. The VM reads and writes one storage account
+# with its managed identity through a service endpoint. The account accepts
+# only Entra tokens, and its firewall opens only while this computer copies
+# data. That account holds the factory content copy, so Delete removes the
+# account with the VM, its disk, and its network.
+param(
+    [Parameter(Mandatory)][ValidateSet('Create', 'Stage', 'Prepare', 'Parity', 'Render', 'Status', 'Collect', 'Delete')]
+    [string]$Action,
+    [string]$ResourceGroup = 'rg-solstice-prism-train',
+    [string]$Location = 'westus3',
+    [string]$Size = 'Standard_F64als_v6',
+    [string]$ImplFolder = (Join-Path $PSScriptRoot '..\..\..\..\68-impl'),
+    [string]$StageFolder = 'C:\Users\asabbour\SolsticeLocal\prism-vm-stage',
+    [string]$OutputFolder = 'C:\Users\asabbour\SolsticeLocal\prism-synthesis\factory-data',
+    [int]$ShardStart = 10,
+    [int]$ShardEnd = 184,
+    [int]$Workers = 60,
+    [int]$Processes = 4,
+    [int]$ParityShards = 2,
+    [int]$Seed = 68,
+    # Stage only the probe, scripts, and tools. Use it after a probe or script change.
+    [switch]$CodeOnly
+)
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+
+$vm = 'vm-prism-render'
+$vnet = 'vnet-prism-render'
+$nsg = 'nsg-prism-render'
+$sub = az account show --query id -o tsv
+$hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash(
+    [Text.Encoding]::UTF8.GetBytes("$sub/$ResourceGroup/render"))).Replace('-', '').Substring(0, 8).ToLower()
+$storage = "stprismvm$hash"
+$blob = "https://$storage.blob.core.windows.net"
+$roli = 'C:\Users\Public\Documents\ROLI'
+$azcopy = Join-Path $StageFolder 'azcopy.exe'
+
+function Invoke-Vm([string]$script, [hashtable]$parameters = @{}) {
+    $file = Join-Path $StageFolder "run-$([guid]::NewGuid()).ps1"
+    $header = ($parameters.GetEnumerator() | ForEach-Object { "`$$($_.Key) = '$($_.Value)'" }) -join "`n"
+    Set-Content $file "$header`n$script"
+    try {
+        $result = az vm run-command invoke -g $ResourceGroup -n $vm --command-id RunPowerShellScript `
+            --scripts "@$file" -o json | ConvertFrom-Json
+        $result.value | ForEach-Object { if ($_.message) { Write-Host $_.message } }
+        # A run command succeeds even when its script throws, so check the error stream.
+        if (($result.value | Where-Object code -match 'StdErr').message -match 'FullyQualifiedErrorId') {
+            throw 'The VM script failed.'
+        }
+    } finally { Remove-Item $file }
+}
+
+# azcopy times out when it asks az for a token, so it gets a user delegation SAS
+# instead. Entra signs the SAS. It lives for 12 hours and stays in memory only.
+$sasCache = @{}
+function Get-Url([string]$path) {
+    $container, $rest = $path -split '/', 2
+    if (-not $sasCache[$container]) {
+        $expiry = (Get-Date).ToUniversalTime().AddHours(12).ToString('yyyy-MM-ddTHH:mmZ')
+        $sasCache[$container] = az storage container generate-sas --account-name $storage -n $container `
+            --as-user --auth-mode login --permissions racwl --expiry $expiry -o tsv
+    }
+    "$blob/$container/$rest`?$($sasCache[$container])"
+}
+
+function Copy-Up([string]$source, [string]$target) {
+    & $azcopy copy $source (Get-Url $target) --recursive --log-level ERROR --output-level essential
+    if ($LASTEXITCODE) { throw "azcopy upload failed: $source" }
+}
+
+# Global Secure Access sends this computer's storage traffic from addresses that
+# change, so an IP rule does not work. The firewall opens only while this
+# computer copies data. Every request still needs an Entra token with a data
+# role, because the account has no shared keys and no public containers.
+function Use-OpenStorage([scriptblock]$work) {
+    az storage account update -g $ResourceGroup -n $storage --default-action Allow -o none
+    try {
+        Start-Sleep 30
+        & $work
+    } finally {
+        az storage account update -g $ResourceGroup -n $storage --default-action Deny -o none
+    }
+}
+
+switch ($Action) {
+    'Create' {
+        if (-not (az group exists -n $ResourceGroup | ConvertFrom-Json)) {
+            az group create -n $ResourceGroup -l eastus --tags project=solstice issue=68 -o none
+        }
+        az storage account create -g $ResourceGroup -n $storage -l $Location --sku Standard_LRS --kind StorageV2 `
+            --allow-shared-key-access false --allow-blob-public-access false --min-tls-version TLS1_2 `
+            --default-action Deny --bypass AzureServices -o none
+        az network nsg create -g $ResourceGroup -n $nsg -l $Location -o none
+        az network vnet create -g $ResourceGroup -n $vnet -l $Location --address-prefixes 10.50.0.0/16 `
+            --subnet-name render --subnet-prefixes 10.50.0.0/24 -o none
+        az network vnet subnet update -g $ResourceGroup --vnet-name $vnet -n render `
+            --service-endpoints Microsoft.Storage --network-security-group $nsg --default-outbound-access true -o none
+        $subnetId = az network vnet subnet show -g $ResourceGroup --vnet-name $vnet -n render --query id -o tsv
+        az storage account network-rule add -g $ResourceGroup --account-name $storage --subnet $subnetId -o none
+        # Nobody signs in to the VM. The password exists only because Windows needs one.
+        $password = 'P' + [guid]::NewGuid().ToString('N') + '!a'
+        az vm create -g $ResourceGroup -n $vm -l $Location --size $Size `
+            --image MicrosoftWindowsServer:WindowsServer:2022-datacenter-azure-edition:latest `
+            --priority Spot --eviction-policy Deallocate --max-price -1 `
+            --subnet $subnetId --public-ip-address= --nsg= `
+            --os-disk-size-gb 256 --storage-sku Premium_LRS --os-disk-delete-option Delete --nic-delete-option Delete `
+            --admin-username prismadmin --admin-password $password --assign-identity '[system]' -o none
+        $principal = az vm show -g $ResourceGroup -n $vm --query identity.principalId -o tsv
+        $storageId = az storage account show -g $ResourceGroup -n $storage --query id -o tsv
+        $me = az ad signed-in-user show --query id -o tsv
+        az role assignment create --assignee-object-id $principal --assignee-principal-type ServicePrincipal `
+            --role 'Storage Blob Data Contributor' --scope $storageId -o none
+        az role assignment create --assignee-object-id $me --assignee-principal-type User `
+            --role 'Storage Blob Data Contributor' --scope $storageId -o none
+        Write-Host "Created $vm ($Size spot) and $storage. Wait a few minutes for the roles, then run Stage."
+    }
+    'Stage' {
+        # The data container gets factory content and tools. It never goes to Git or to the training account.
+        Use-OpenStorage {
+            az storage container create --account-name $storage -n stage --auth-mode login -o none
+            az storage container create --account-name $storage -n out --auth-mode login -o none
+            az storage container create --account-name $storage -n parity --auth-mode login -o none
+            if (-not $CodeOnly) {
+                Copy-Up "$roli\Equator2" 'stage/ROLI'
+                Copy-Up "$roli\Soundpacks" 'stage/ROLI'
+            }
+            $probe = Join-Path $ImplFolder 'build\prism-vm-probe'
+            foreach ($f in 'solstice_prism_synth_probe.exe', 'onnxruntime.dll') { Copy-Up (Join-Path $probe $f) "stage/probe/$f" }
+            Copy-Up (Join-Path $ImplFolder 'tools\prism\synthesis\*.py') 'stage/synthesis'
+            foreach ($f in 'python-embed.zip', 'numpy-2.1.3-cp312-cp312-win_amd64.whl', 'vc_redist.x64.exe', 'azcopy.exe') {
+                Copy-Up (Join-Path $StageFolder $f) "stage/tools/$f"
+            }
+        }
+    }
+    'Prepare' {
+        Invoke-Vm (Get-Content (Join-Path $PSScriptRoot 'vm-prepare.ps1') -Raw) @{ Blob = $blob }
+    }
+    'Parity' {
+        # The VM and this computer render the same first shards. The labels must match
+        # exactly, and the features must match to float16 rounding.
+        Invoke-Vm (Get-Content (Join-Path $PSScriptRoot 'vm-parity.ps1') -Raw) @{
+            Blob = $blob; Seed = $Seed; ShardStart = 0; ShardEnd = $ParityShards; Workers = $Workers }
+        $vmFolder = Join-Path $StageFolder 'parity-vm'
+        $localFolder = Join-Path $StageFolder 'parity-local'
+        Use-OpenStorage {
+            & $azcopy copy (Get-Url 'parity/*') $vmFolder --log-level ERROR --output-level essential
+            if ($LASTEXITCODE) { throw 'azcopy parity download failed' }
+        }
+        $env:PRISM_PROBE = Join-Path $ImplFolder 'build\prism-vm-probe\solstice_prism_synth_probe.exe'
+        python (Join-Path $ImplFolder 'tools\prism\synthesis\factory_dataset.py') generate --output $localFolder `
+            --shard-start 0 --shard-end $ParityShards --workers 8 --seed $Seed
+        @'
+import json, sys
+from pathlib import Path
+import numpy as np
+vm, local = Path(sys.argv[1]), Path(sys.argv[2])
+worst = 0.0
+for shard in sorted(vm.glob("*.npz")):
+    a, b = np.load(shard), np.load(local / shard.name)
+    rows_a = json.loads(shard.with_suffix(".json").read_text())
+    rows_b = json.loads((local / shard.name).with_suffix(".json").read_text())
+    assert rows_a == rows_b, shard.name + ": labels differ"
+    assert (a["grids"] == b["grids"]).all(), shard.name + ": note grids differ"
+    diff = np.abs(a["features"].astype(np.float32) - b["features"].astype(np.float32))
+    worst = max(worst, float(diff.max()))
+    print(shard.name, "clips", len(rows_a), "max", float(diff.max()), "mean", float(diff.mean()))
+assert worst <= 0.1, "features differ by %.3f" % worst
+print("parity pass")
+'@ | python - $vmFolder $localFolder
+        if ($LASTEXITCODE) { throw 'Parity failed. Do not run Render.' }
+    }
+    'Render' {
+        Invoke-Vm (Get-Content (Join-Path $PSScriptRoot 'vm-render.ps1') -Raw) @{
+            Blob = $blob; ShardStart = $ShardStart; ShardEnd = $ShardEnd; Workers = $Workers
+            Processes = $Processes; Seed = $Seed }
+    }
+    'Status' {
+        Invoke-Vm @'
+Get-ScheduledTask prism-render | Select-Object -ExpandProperty State
+Get-Content C:\prism\render.log -Tail 3 -ErrorAction SilentlyContinue
+Get-ChildItem C:\prism\render-*.log | ForEach-Object { Get-Content $_ -Tail 1 }
+Get-ChildItem C:\prism\render-*.err | Where-Object Length | ForEach-Object { Get-Content $_ -Tail 2 }
+'@
+    }
+    'Collect' {
+        # Only features, labels, and the error list come back.
+        New-Item -ItemType Directory -Force $OutputFolder | Out-Null
+        Use-OpenStorage {
+            & $azcopy copy (Get-Url 'out/*') $OutputFolder --recursive --include-pattern '*.npz;*.json;*.jsonl' --log-level ERROR
+            if ($LASTEXITCODE) { throw 'azcopy download failed' }
+        }
+    }
+    'Delete' {
+        az vm delete -g $ResourceGroup -n $vm --yes -o none
+        az storage account delete -g $ResourceGroup -n $storage --yes -o none
+        az network vnet delete -g $ResourceGroup -n $vnet -o none
+        az network nsg delete -g $ResourceGroup -n $nsg -o none
+        # A subscription policy adds an NRMS network security group for each new network.
+        az network nsg list -g $ResourceGroup --query "[?contains(name, '$vnet')].name" -o tsv |
+            ForEach-Object { az network nsg delete -g $ResourceGroup -n $_ -o none }
+        $left = az resource list -g $ResourceGroup --query "[].name" -o tsv | Where-Object { $_ -match "prism-render|$storage" }
+        if ($left) { throw "Still present: $left" }
+        Write-Host 'Deleted the VM, its OS disk and NIC, the network, and the storage account with the factory copy.'
+    }
+}
