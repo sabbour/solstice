@@ -3850,7 +3850,7 @@ TEST_CASE("Granular Index selects the first, middle and last sample independentl
     CHECK(rms (end) == doctest::Approx (3.0 * rms (center)));
 }
 
-TEST_CASE("Granular Index plays the selected region with middle C as its root")
+TEST_CASE("Granular Index plays a Granular instrument region with middle C as its root")
 {
     GeneratedAssets assets;
     for (auto& channel : assets.audio.channels)
@@ -3865,8 +3865,9 @@ TEST_CASE("Granular Index plays the selected region with middle C as its root")
         {"Source 3 Granular Pitch Random Depth", "0"}, {"Source 3 Granular Start Position Random Depth", "0"},
         {"Source 3 Granular Position", "0"}, {"Source 3 Granular Stereo Width", "0"}
     });
-    const auto crossings = [&] (bool useIndex)
+    const auto crossings = [&] (bool useIndex, bool granularInstrument)
     {
+        regions[0].granularInstrument = granularInstrument;
         const auto doc = graphEdit (*base, "Source 3 Granular Note or Index", useIndex ? "1" : "0");
         auto compiled = compileRuntimePreset (*doc, assets);
         REQUIRE(compiled.preset);
@@ -3879,11 +3880,12 @@ TEST_CASE("Granular Index plays the selected region with middle C as its root")
             count += (left[i - 1] < 0.0F) != (left[i] < 0.0F) ? 1 : 0;
         return count;
     };
-    // Note mode plays note 60 an octave below the region root of 72. Index mode does not.
-    const auto note = crossings (false);
-    const auto index = crossings (true);
+    // Note mode plays note 60 an octave below the region root of 72.
+    // Index mode does not for a Granular instrument. A Sampler instrument keeps its root.
+    const auto note = crossings (false, true);
     REQUIRE(note > 20);
-    CHECK(static_cast<double> (index) == doctest::Approx (2.0 * note).epsilon (0.1));
+    CHECK(static_cast<double> (crossings (true, true)) == doctest::Approx (2.0 * note).epsilon (0.1));
+    CHECK(static_cast<double> (crossings (true, false)) == doctest::Approx (note).epsilon (0.1));
 }
 
 TEST_CASE("a pitch bend changes the next grain when Update Grain Pitch is off")

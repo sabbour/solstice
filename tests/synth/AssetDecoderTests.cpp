@@ -204,14 +204,14 @@ void appendInstrumentRegion(
     bytes.push_back(0);
 }
 
-std::vector<std::uint8_t> makeInstrument(const std::string& sample)
+std::vector<std::uint8_t> makeInstrument(const std::string& sample, std::uint32_t kind = 2)
 {
     std::vector<std::uint8_t> bytes;
     append(bytes, "ROLI");
     appendU32(bytes, 2);
     append(bytes, "0123456789abcdef0123456789abcdef");
     bytes.push_back(0);
-    appendU32(bytes, 1);
+    appendU32(bytes, kind);
     appendU32(bytes, 1);
     appendU32(bytes, 1);
     appendU32(bytes, 2);
@@ -405,6 +405,7 @@ TEST_CASE("decodeRoliInstrument reads Regions and confines sample paths")
     const auto result = synth::decodeRoliInstrument(file);
     REQUIRE(result.ok());
     CHECK(result.value.uuid == "0123456789abcdef0123456789abcdef");
+    CHECK_FALSE(result.value.granular);
     REQUIRE(result.value.regions.size() == 1);
     CHECK(result.value.regions[0].lowKey == 12);
     CHECK(result.value.regions[0].highKey == 84);
@@ -430,6 +431,11 @@ TEST_CASE("decodeRoliInstrument reads Regions and confines sample paths")
     CHECK(result.value.regions[0].layerName == "Main Layer");
     CHECK(result.value.regions[0].properties.size() == 25);
     CHECK(result.value.regions[0].sampleFile == (root.path() / "voice.roliaudio"));
+
+    writeBytes(file, makeInstrument("voice.roliaudio", 1));
+    const auto granular = synth::decodeRoliInstrument(file);
+    REQUIRE(granular.ok());
+    CHECK(granular.value.granular);
 
     writeBytes(file, makeInstrument("../escape.roliaudio"));
     const auto escaped = synth::decodeRoliInstrument(file);

@@ -900,13 +900,15 @@ AssetDecodeResult<DecodedInstrument> decodeRoliInstrument(
             "The ROLI instrument header is invalid.");
     }
 
-    if (version == 2U && !reader.skip(16U))
+    std::uint32_t kind = 0;
+    if (version == 2U && (!reader.u32(kind) || !reader.skip(12U)))
         return fail<DecodedInstrument>(
             AssetDecodeError::OutOfBounds,
             "The ROLI instrument version 2 header is incomplete.");
 
     DecodedInstrument result;
     result.version = version;
+    result.granular = kind == 1U;
     result.uuid = std::move(uuid);
     static const auto allowedProperty = [](const std::string& name) {
         return name == "sample"
