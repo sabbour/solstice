@@ -7887,6 +7887,21 @@ TEST_CASE("the Amp Envelope uses measured musical divisions at the block tempo")
           == doctest::Approx (2.0 / 3.0));
 }
 
+TEST_CASE("BPM-synced Granular Rate uses the measured Equator2 launch divisions")
+{
+    // Grain onsets from Equator2 renders at 120 BPM.
+    const std::array<std::pair<double, double>, 14> measured {{
+        {1.0, 1.0 / 32.0}, {0.99, 1.0 / 32.0}, {0.9642857, 1.0 / 24.0},
+        {0.9285714, 3.0 / 64.0}, {0.8928571, 3.0 / 64.0}, {0.8571429, 1.0 / 16.0},
+        {0.8, 1.0 / 12.0}, {0.65, 1.0 / 6.0}, {0.5, 1.0 / 3.0}, {0.35, 3.0 / 4.0},
+        {0.2, 1.5}, {0.1, 8.0 / 3.0}, {0.03, 3.0}, {0.0, 4.0}}};
+    for (const auto& [rate, beats] : measured)
+    {
+        INFO(rate);
+        CHECK(solstice::synth::granularSyncBeats (rate) == doctest::Approx (beats));
+    }
+}
+
 TEST_CASE("a tempo step keeps the Amp Envelope stage position")
 {
     DecodedAudio audio;
