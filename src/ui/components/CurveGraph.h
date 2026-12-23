@@ -84,7 +84,7 @@ struct CurveModel
     // accepts input shows one bend handle at the middle of each segment with a positive width.
     bool bends { false };
     bool expression { false }; // Expression bends change output height. Route bends change progress.
-    bool envelope { false };   // Envelope bends use the envelope stage curve of envelopeSegment.
+    bool envelope { false };   // Envelope bends use the envelope stage curve of envelopeSegment and the Equator2 handle rules.
 };
 
 /**
@@ -168,6 +168,12 @@ double envelopeSegment(double from, double to, double fraction, double bend) noe
  * the selected handle up or down by a bend step of 0.05, and Shift gives 0.01.
  * Home or a double click on the handle sets the bend to zero. Escape during a
  * drag sends Bend Cancel with the start bend.
+ *
+ * An envelope model follows Equator2. Its handle is at the middle of the
+ * curve length, with the stage time and change both scaled to 1. A press
+ * anywhere over a stage with a handle starts a bend drag of that stage. The
+ * drag adds 2 to the stage slope for each plot height that the pointer moves
+ * up, so up raises the curve of each stage.
  *
  * The graph does not store a committed position. The owner sends a new model.
  * The selected node is view state, the same as focus. Its parent owns it.

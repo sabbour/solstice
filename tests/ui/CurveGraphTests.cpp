@@ -564,6 +564,62 @@ TEST_CASE("An envelope bend handle changes only its slope, and reset and cancel 
     CHECK_FALSE(curve.hasBendHandle(sustainEnd));
 }
 
+TEST_CASE("An envelope stage bends with the Equator2 handle position and drag scale")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    EnvelopeModel model;
+    model.id = "Amp Envelope";
+    model.attack = 0.4;
+    model.decay = 0.4;
+    model.sustain = 0.4;
+    model.release = 0.5;
+    model.decaySlope = 0.3;
+    EnvelopeGraph graph;
+    Recorder recorder;
+    graph.setModel(model);
+    graph.setEventCallback(recorder.callback());
+    graph.setSize(400, graph.preferredHeight());
+    auto& curve = graph.graph();
+    const auto nodes = envelopeCurve(model).nodes;
+    const auto start = static_cast<int>(EnvelopeNode::Start);
+    const auto peak = static_cast<int>(EnvelopeNode::Attack);
+    const auto at = [&](int node) { return nodes[static_cast<std::size_t>(node)].position; };
+    const auto height = curve.toLocal({ 0.0, 0.0 }).y - curve.toLocal({ 0.0, 1.0 }).y;
+
+    // A straight stage keeps its handle at the time midpoint.
+    CHECK(curve.toGraph(curve.bendHandlePosition(start)).x
+          == doctest::Approx((at(start).x + at(peak).x) * 0.5).epsilon(0.01));
+
+    // A press over the decay stage away from its handle, then a move up by 1/10 of the plot, adds 0.2 slope.
+    const auto press = curve.toLocal({ at(peak).x + (at(peak + 1).x - at(peak).x) * 0.2, 0.05 });
+    const juce::Point<float> up { press.x, press.y - height * 0.1f };
+    curve.mouseDown(mouseEvent(curve, press, press));
+    curve.mouseDrag(mouseEvent(curve, up, press));
+    curve.mouseUp(mouseEvent(curve, up, press));
+    REQUIRE(recorder.events.size() == 2);
+    CHECK(recorder.events[1].node == peak);
+    CHECK(envelopeWithBend(model, peak, recorder.events[1].bend).decaySlope == doctest::Approx(0.5).epsilon(0.01));
+
+    // The same move on the rising attack stage also raises its curve: a positive Attack Slope.
+    recorder.events.clear();
+    const auto handle = curve.bendHandlePosition(start);
+    const juce::Point<float> raised { handle.x, handle.y - height * 0.1f };
+    curve.mouseDown(mouseEvent(curve, handle, handle));
+    curve.mouseDrag(mouseEvent(curve, raised, handle));
+    curve.mouseUp(mouseEvent(curve, raised, handle));
+    REQUIRE(recorder.events.size() == 2);
+    CHECK(envelopeWithBend(model, start, recorder.events[1].bend).attackSlope == doctest::Approx(0.2).epsilon(0.01));
+
+    // At full decay slope the handle sits at the middle of the curve length, near the late drop.
+    model.decaySlope = 1.0;
+    graph.setModel(model);
+    const auto bent = curve.toGraph(curve.bendHandlePosition(peak));
+    const auto fraction = (bent.x - at(peak).x) / (at(peak + 1).x - at(peak).x);
+    CHECK(fraction > 0.75);
+    CHECK(fraction < 0.9);
+    CHECK(bent.y == doctest::Approx(envelopeSegment(at(peak).y, at(peak + 1).y, fraction, 1.0)).epsilon(0.01));
+}
+
 TEST_CASE("An LFO preview shows two cycles with the Equator2 start phase")
 {
     const auto valueAt = [](const CurveModel& curve, double x)
