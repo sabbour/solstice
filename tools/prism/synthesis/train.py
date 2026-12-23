@@ -46,7 +46,7 @@ def model_setup(classes, assets):
             self.edits = nn.Linear(368, 6)
 
         def forward(self, features, grid, proposed):
-            audio = self.encoder(features).flatten(1)
+            audio = self.encoder(features.transpose(1, 2)).flatten(1)
             notes = self.notes(grid).mean(1)
             shared = torch.cat((audio, notes), 1)
             context = torch.cat((shared, self.class_embedding(proposed)), 1)
@@ -66,7 +66,7 @@ def targets(row, asset_ids):
 
 
 def batch(examples, indices, asset_ids, augment=False, rng=None):
-    features, grids, classes, slots, assets, edits, masks = [], [], [], [], [], [], []
+    features, grids, classes, slots, assets, edits, masks, slot_masks = [], [], [], [], [], [], [], []
     for index in indices:
         label, feature, grid = examples[index]
         feature = feature.astype(np.float32)
@@ -84,8 +84,12 @@ def batch(examples, indices, asset_ids, augment=False, rng=None):
         assets.append(asset)
         edits.append(delta)
         masks.append(mask)
+        slot_mask = np.zeros(7, dtype=bool)
+        slot_mask[0] = True
+        slot_mask[label.get("slots", list(range(1, 7)))] = True
+        slot_masks.append(slot_mask)
     return (np.asarray(features), np.asarray(grids), np.asarray(classes), np.asarray(slots),
-            np.asarray(assets), np.asarray(edits), np.asarray(masks))
+            np.asarray(assets), np.asarray(edits), np.asarray(masks), np.asarray(slot_masks))
 
 
 def main():
@@ -127,25 +131,27 @@ def main():
         totals = np.zeros(4)
         for start in range(0, len(train), args.batch_size):
             values = batch(examples, train[start:start+args.batch_size], asset_ids, True, rng)
-            features, grid, cls, slot, asset, edits, mask = [torch.as_tensor(v, device=device) for v in values]
+            features, grid, cls, slot, asset, edits, mask, slot_mask = [torch.as_tensor(v, device=device) for v in values]
             cls, slot, asset = cls.long(), slot.long(), asset.long()
             logits, slot_logits, asset_logits, delta = model(features, grid, cls)
+            slot_logits = slot_logits.masked_fill(~slot_mask, -torch.inf)
             loss = (nn.functional.cross_entropy(logits, cls) + nn.functional.cross_entropy(slot_logits, slot)
                     + nn.functional.cross_entropy(asset_logits, asset)
                     + ((delta - edits).abs() * mask).sum() / mask.sum().clamp_min(1))
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
-            totals += [float(loss), float((logits.argmax(1) == cls).float().mean()),
+            totals += [float(loss.detach()), float((logits.argmax(1) == cls).float().mean()),
                        float((slot_logits.argmax(1) == slot).float().mean()), float((asset_logits.argmax(1) == asset).float().mean())]
         model.eval()
         with torch.no_grad():
             metrics = np.zeros(4)
             for start in range(0, len(valid), args.batch_size):
                 values = batch(examples, valid[start:start+args.batch_size], asset_ids)
-                features, grid, cls, slot, asset, edits, mask = [torch.as_tensor(v, device=device) for v in values]
+                features, grid, cls, slot, asset, edits, mask, slot_mask = [torch.as_tensor(v, device=device) for v in values]
                 cls, slot, asset = cls.long(), slot.long(), asset.long()
                 logits, slot_logits, asset_logits, delta = model(features, grid, cls)
+                slot_logits = slot_logits.masked_fill(~slot_mask, -torch.inf)
                 metrics += [float(nn.functional.cross_entropy(logits, cls)),
                             float((logits.argmax(1) == cls).float().mean()),
                             float((slot_logits.argmax(1) == slot).float().mean()),
