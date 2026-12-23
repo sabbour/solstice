@@ -24,6 +24,7 @@ class LocalAssetCatalog final
 public:
     /**
      * Scans the standard factory and installed Soundpack roots under Public Documents.
+     * It reads Equator 1 digital waveform cycles from the installed Equator2 or Studio Player VST3.
      * Call this constructor only on a worker thread. It scans the catalogs synchronously.
      * A missing folder or an unreadable file produces no index entry. Allocation errors propagate.
      */
@@ -36,11 +37,14 @@ public:
      * It strongly retains recent decoded instruments up to retainedInstrumentBytes.
      * A larger instrument stays shared only while an active resolver owns it.
      * File errors produce no index entry. Allocation errors propagate.
+     * vendorPlugins lists Equator2 or Studio Player VST3 files or bundles, in priority order.
+     * The first use of an Equator 1 digital waveform code reads the digital cycles from them.
      */
     LocalAssetCatalog(std::vector<std::filesystem::path> wavetableRoots,
                       std::vector<std::filesystem::path> instrumentRoots,
                       std::size_t retainedInstrumentBytes
-                          = defaultRetainedInstrumentBytes);
+                          = defaultRetainedInstrumentBytes,
+                      std::vector<std::filesystem::path> vendorPlugins = {});
 
     ~LocalAssetCatalog();
 
@@ -87,6 +91,8 @@ public:
 
     /**
      * Returns a named or legacy numeric built-in table, or an owned immutable file table for id.
+     * Equator 1 codes 6, 15 to 22 and 40 to 48 return digital cycle n-4 from the first vendor
+     * plugin that contains the digital cycle block.
      * A missing, changed, or invalid file returns null.
      * Call this off the audio thread. Allocation and decoder exceptions propagate.
      */

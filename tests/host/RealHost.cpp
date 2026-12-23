@@ -3434,7 +3434,10 @@ TEST_CASE("real host matches the Equator 1 oscillator waveform codes")
         {"24", "0.25"}, {"25", "0.25"}, {"26", "0.25"}, {"27", "0.25"}, {"28", "0.25"},
         {"29", "0.25"}, {"30", "0.25"}, {"31", "0.25"}, {"32", "0.25"}, {"33", "0.25"},
         {"34", "0.25"}, {"35", "0.25"}, {"36", "0.25"}, {"37", "0.25"}, {"38", "0.25"},
-        {"39", "0.25"}};
+        {"39", "0.25"}, {"6", "0.25"}, {"15", "0.25"}, {"16", "0.25"}, {"17", "0.25"},
+        {"18", "0.25"}, {"19", "0.25"}, {"20", "0.25"}, {"21", "0.25"}, {"22", "0.25"},
+        {"40", "0.25"}, {"41", "0.25"}, {"42", "0.25"}, {"43", "0.25"}, {"44", "0.25"},
+        {"45", "0.25"}, {"46", "0.25"}, {"47", "0.25"}, {"48", "0.25"}};
     double sineGain = 0.0;
     for (const auto& [code, width] : rows)
     {
@@ -3454,16 +3457,5 @@ TEST_CASE("real host matches the Equator 1 oscillator waveform codes")
         CHECK(gain / sineGain == doctest::Approx (1.0).epsilon (0.01));
     }
 
-    // Studio Player plays these codes, but no exact local cycle is known for them yet.
-    for (const char* code : {"6", "15", "16", "17", "18", "19", "20", "21", "22",
-                             "40", "41", "42", "43", "44", "45", "46", "47", "48"})
-    {
-        CAPTURE(code);
-        const auto document = set (base, "OSC 1Waveform", code);
-        const auto compiled = solstice::synth::compileRuntimePreset (*document, assets);
-        CHECK_FALSE(compiled.preset);
-        CHECK(compiled.errorMessage (*document).find (std::string ("asset ") + code + ",")
-              != std::string::npos);
-    }
     CHECK(readFile (path) == sourceBytes);
 }

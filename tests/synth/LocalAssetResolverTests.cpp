@@ -380,6 +380,59 @@ TEST_CASE("Equator 1 oscillator codes select the cycles that Studio Player plays
         check(code, inverse({harmonic, 32}), 0.0);
 }
 
+TEST_CASE("Equator 1 digital codes read cycle n-4 from the vendor plugin block")
+{
+    TempRoot root;
+    synth::LocalAssetResolver formulas({}, {});
+    constexpr std::size_t stride = 0x10040U / sizeof(float);
+    constexpr std::size_t offset = 3;
+    std::vector<float> floats(offset + 44 * stride, 0.0F);
+    for (const auto& [table, id] : std::initializer_list<std::pair<std::size_t, const char*>> {
+             {18, "digital_19"}, {20, "digital_21"}, {21, "digital_22"}, {22, "digital_23"}})
+    {
+        const auto& samples = formulas.resolveWavetable(id)->samples;
+        for (std::size_t index = 0; index < 1024; ++index)
+            floats[offset + table * stride + index] = samples[2 * index];
+    }
+    for (std::size_t index = 0; index < 1024; ++index)
+    {
+        floats[offset + 1 * stride + index] = 0.25F;
+        floats[offset + 43 * stride + index] = static_cast<float>(index) / 2048.0F;
+    }
+    std::vector<std::uint8_t> bytes(floats.size() * sizeof(float));
+    std::memcpy(bytes.data(), floats.data(), bytes.size());
+    const auto plugin = root.path() / "Equator2.vst3";
+    writeBytes(plugin, bytes);
+    const auto bundle = root.path() / "Studio.vst3";
+    writeBytes(bundle / "Contents" / "x86_64-win" / "Studio.vst3", bytes);
+    std::vector<std::uint8_t> empty(bytes.size(), 0);
+    const auto unrelated = root.path() / "Other.vst3";
+    writeBytes(unrelated, empty);
+
+    for (const auto& source : {plugin, bundle})
+    {
+        INFO(source.u8string());
+        synth::LocalAssetResolver resolver(std::make_shared<synth::LocalAssetCatalog>(
+            std::vector<std::filesystem::path>{}, std::vector<std::filesystem::path>{},
+            synth::defaultRetainedInstrumentBytes,
+            std::vector<std::filesystem::path>{unrelated, source}));
+        const auto* code48 = resolver.resolveWavetable("48");
+        REQUIRE(code48 != nullptr);
+        CHECK(code48->id == "48");
+        CHECK(code48->cycleLength == 1024);
+        CHECK(code48->samples.size() == 1024);
+        CHECK(code48->samples[1023] == 1023.0F / 2048.0F);
+        const auto* code6 = resolver.resolveWavetable("6");
+        REQUIRE(code6 != nullptr);
+        CHECK(code6->samples[100] == 0.25F);
+    }
+
+    synth::LocalAssetResolver missing(std::make_shared<synth::LocalAssetCatalog>(
+        std::vector<std::filesystem::path>{}, std::vector<std::filesystem::path>{},
+        synth::defaultRetainedInstrumentBytes, std::vector<std::filesystem::path>{unrelated}));
+    CHECK(missing.resolveWavetable("48") == nullptr);
+}
+
 TEST_CASE("a region that extends past its sample stops at the last decoded frame")
 {
     TempRoot root;
