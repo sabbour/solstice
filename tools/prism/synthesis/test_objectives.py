@@ -29,7 +29,8 @@ class ObjectiveTests(unittest.TestCase):
         for name, truth, notes, _ in exp_search.test_set(0):
             with self.subTest(name=name):
                 ref = lab.render_theta(self.renderer, truth, notes, targets.FRAMES)
-                exact = ob.evaluate(ref, ref, notes)
+                replay = lab.render_theta(self.renderer, truth, notes, targets.FRAMES)
+                exact = ob.evaluate(ref, replay, notes)
                 self.assertGreaterEqual(exact["score"], 98)
                 self.assertGreaterEqual(100 * (1 - exact["distance"]), 98)
                 silence = ob.evaluate(ref, np.zeros_like(ref), notes)
