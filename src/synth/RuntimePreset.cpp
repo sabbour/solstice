@@ -3592,7 +3592,6 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         const bool extendedKeytrackingRoute =
             aboveUnityKeytracking
             && destination == RuntimeModulationDestination::SourceLevel
-            && target < 3
             && connection.nodes.empty()
             && mapping && *mapping == 0.0;
         if (aboveUnityKeytracking && ! extendedKeytrackingRoute)
