@@ -66,7 +66,7 @@ def run(args):
                 short = [done[(target, seed, args.budget)]["gap"]
                          for seed in range(args.seeds)
                          if (target, seed, args.budget) in done]
-                if len(values) == args.seeds and np.median(values) < 0.8:
+                if len(values) >= 3 and sum(v < 0.8 for v in values) >= 3:
                     misses += 1
                 elif len(short) == args.seeds and len(values) == 0 and np.median(short) < 0.8:
                     pass
@@ -101,6 +101,10 @@ def run(args):
                 key = (name, seed, args.long_budget)
                 if key in done:
                     continue
+                prior = [done[(name, i, args.long_budget)]["gap"] for i in range(args.seeds)
+                         if (name, i, args.long_budget) in done]
+                if sum(v < 0.8 for v in prior) >= 3:
+                    break
                 started = time.monotonic()
                 theta, used = search.run("explore+coord", renderer, clean, fit_notes, ob.fit_loss,
                                          args.long_budget, None, seed)
