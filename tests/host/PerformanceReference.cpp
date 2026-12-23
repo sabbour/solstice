@@ -326,6 +326,89 @@ struct InteractionCase
     bool arpeggiator;
 };
 
+struct ExpectedEdge
+{
+    std::size_t frame;
+    int pitch, velocity, channel;
+};
+
+std::vector<solstice::host::MidiRenderEvent> noteEvents (
+    const solstice::host::RenderResult& rendered, const bool noteOn)
+{
+    std::vector<solstice::host::MidiRenderEvent> result;
+    for (const auto& event : rendered.midiEvents)
+        if (noteOn ? event.message.isNoteOn() : event.message.isNoteOff())
+            result.push_back (event);
+    return result;
+}
+
+void expectEdges (
+    const std::vector<solstice::host::MidiRenderEvent>& actual,
+    const std::vector<ExpectedEdge>& expected)
+{
+    REQUIRE(actual.size() >= expected.size());
+    for (std::size_t i = 0; i < expected.size(); ++i)
+    {
+        INFO("edge=" << i);
+        CHECK(actual[i].sampleOffset == expected[i].frame);
+        CHECK(actual[i].message.getNoteNumber() == expected[i].pitch);
+        CHECK(actual[i].message.getVelocity() == expected[i].velocity);
+        CHECK(actual[i].message.getChannel() == expected[i].channel);
+    }
+}
+
+void expectPitchOnset (
+    const std::vector<solstice::host::MidiRenderEvent>& actual,
+    const ExpectedEdge& expected)
+{
+    const auto found = std::find_if (
+        actual.begin(), actual.end(),
+        [expected] (const auto& event)
+        {
+            return event.message.getNoteNumber() == expected.pitch;
+        });
+    REQUIRE_MESSAGE(
+        found != actual.end(),
+        ("MIDI missing first pitch " + std::to_string (expected.pitch)));
+    CHECK(found->sampleOffset == expected.frame);
+    CHECK(found->message.getVelocity() == expected.velocity);
+    CHECK(found->message.getChannel() == expected.channel);
+}
+
+void expectInteraction (
+    const InteractionCase& run, const solstice::host::RenderResult& rendered)
+{
+    const auto ons = noteEvents (rendered, true);
+    const auto offs = noteEvents (rendered, false);
+    if (run.id == "strum-0-arp-off")
+    {
+        expectEdges (ons, {{4352, 60, 96, 2}, {4352, 64, 96, 2}, {4352, 67, 96, 3}});
+        expectEdges (offs, {{120000, 60, 80, 2}, {120000, 64, 80, 2}, {120000, 67, 80, 3}});
+    }
+    else if (run.id == "strum-plus-100-arp-off")
+    {
+        expectEdges (ons, {{4096, 60, 96, 2}, {52064, 64, 96, 2}, {100096, 67, 96, 3}});
+        expectEdges (offs, {{120000, 60, 80, 2}, {120000, 64, 80, 2}, {120000, 67, 80, 3}});
+    }
+    else if (run.id == "strum-minus-100-arp-off")
+    {
+        expectEdges (ons, {{4096, 67, 96, 2}, {52064, 64, 96, 3}, {100096, 60, 96, 2}});
+        expectEdges (offs, {{120000, 67, 80, 2}, {120000, 64, 80, 3}, {120000, 60, 80, 2}});
+    }
+    else if (run.id == "strum-0-arp-on")
+    {
+        expectEdges (ons, {{5488, 64, 96, 2}, {11488, 67, 96, 3}, {17488, 60, 96, 4}});
+    }
+    else if (run.id == "strum-plus-100-arp-on")
+    {
+        expectEdges (ons, {{5488, 60, 96, 2}, {11488, 60, 96, 2}, {17488, 60, 96, 2}});
+        expectPitchOnset (ons, {53488, 64, 96, 4});
+        expectPitchOnset (ons, {101488, 67, 96, 3});
+    }
+    else
+        FAIL("Unknown interaction case");
+}
+
 void configureInteraction (
     HostSession& session, const InteractionCase& run)
 {
@@ -481,6 +564,11 @@ TEST_CASE("performance captures bounded Studio Player Strum and Arpeggiator inte
                       << '\n';
         }
         const auto value = scalars (rendered.interleavedSamples);
+        expectInteraction (run, rendered);
+        CHECK(value.peak > 0.0);
+        CHECK(value.rms > 0.0);
+        CHECK(value.side > 0.0);
+        CHECK(value.tail > 0.0);
         std::cout << "PERFORMANCE audio " << quote (run.id) << " " << text (value) << '\n';
     }
 
@@ -495,6 +583,14 @@ TEST_CASE("performance captures bounded Studio Player Strum and Arpeggiator inte
     REQUIRE_MESSAGE(direct.ok(), direct.error);
     const auto directReference = scalars (direct.interleavedSamples);
     const auto directNative = directSourceNative();
+    CHECK(directReference.peak > 0.0);
+    CHECK(directReference.rms > 0.0);
+    CHECK(directReference.side > 0.0);
+    CHECK(directReference.tail > 0.0);
+    CHECK(directNative.peak > 0.0);
+    CHECK(directNative.rms > 0.0);
+    CHECK(directNative.side > 0.0);
+    CHECK(directNative.tail > 0.0);
     std::cout << "PERFORMANCE source-level-1 reference " << text (directReference) << '\n';
     std::cout << "PERFORMANCE source-level-1 native " << text (directNative) << '\n';
     std::cout << "PERFORMANCE source-level-1 deltaDb peak="
