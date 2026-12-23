@@ -1,4 +1,4 @@
-"""Run the blank-to-sound gate; audio and reports stay outside Git."""
+"""Run the blank-to-sound baseline; audio and reports stay outside Git."""
 import argparse
 import json
 import os
@@ -66,22 +66,6 @@ def run(args):
                     for line in f:
                         row = json.loads(line)
                         done[(row["target"], row["seed"], row["budget"])] = row
-            names = {key[0] for key in done}
-            misses = 0
-            for target in names:
-                values = [done[(target, seed, args.long_budget)]["gap"]
-                          for seed in range(args.seeds)
-                          if (target, seed, args.long_budget) in done]
-                short = [done[(target, seed, args.budget)]["gap"]
-                         for seed in range(args.seeds)
-                         if (target, seed, args.budget) in done]
-                if len(values) >= 3 and sum(v < 0.8 for v in values) >= 3:
-                    misses += 1
-                elif len(short) == args.seeds and len(values) == 0 and np.median(short) < 0.8:
-                    pass
-            if misses >= 9:
-                print("gate failed: at least 9 targets missed at 5000 renders", flush=True)
-                return
             fit_notes = search.analysis_notes(notes, truth)
             held = search.analysis_notes(search.held_notes(notes), truth)
             clean = lab.render_theta(renderer, truth, notes, targets.FRAMES)
@@ -105,17 +89,12 @@ def run(args):
                         f.write(json.dumps(row) + "\n")
                     done[key] = row
                     print(json.dumps(row), flush=True)
-            med = np.median([done[(name, seed, args.budget)]["gap"] for seed in range(args.seeds)])
-            if med >= 0.8 or not args.long_budget:
+            if not args.long_budget:
                 continue
             for seed in range(args.seeds):
                 key = (name, seed, args.long_budget)
                 if key in done:
                     continue
-                prior = [done[(name, i, args.long_budget)]["gap"] for i in range(args.seeds)
-                         if (name, i, args.long_budget) in done]
-                if sum(v < 0.8 for v in prior) >= 3:
-                    break
                 started = time.monotonic()
                 theta, used = search.run("explore+coord", renderer, clean, fit_notes, ob.fit_loss,
                                          args.long_budget, None, seed)
@@ -136,8 +115,8 @@ def run(args):
         rows = [r for (name, seed, b), r in done.items() if b == budget]
         names = sorted({r["target"] for r in rows})
         medians = [np.median([r["gap"] for r in rows if r["target"] == name]) for name in names]
-        print("budget", budget, "passes", sum(v >= 0.8 for v in medians), "/", len(names),
-              "median gaps", sorted(round(v, 3) for v in medians), flush=True)
+        print("budget", budget, "targets", len(names), "median gaps",
+              sorted(round(v, 3) for v in medians), flush=True)
 
 
 if __name__ == "__main__":
