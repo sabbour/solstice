@@ -57,6 +57,7 @@ class ObjectiveTests(unittest.TestCase):
                 audio = lab.render_theta(self.renderer, slow, notes, targets.FRAMES)
                 changed = ob.evaluate(ref, audio, notes)
                 self.assertLess(changed["score"], exact["score"])
+                self.assertGreater(changed["distance"], exact["distance"])
 
     def test_held_notes_and_invalid_audio(self):
         notes = [[60, 0.1, 0.4], [64, 0.6, 0.9]]
