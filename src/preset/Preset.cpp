@@ -848,8 +848,16 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
                         [&point](const KeytrackingCurve& item) { return item.curve == point.curve; });
                     if (matchingCurve != data->keytrackingCurves.end())
                         matchingCurve->points.push_back(point);
-                    validateAttributeNumber(*data, *pitch, "Keytracking pitch");
-                    validateAttributeNumber(*data, *amount, "Keytracking amount");
+                    if (isEquator1Version(data->version.value))
+                    {
+                        validateStoredNumber(*data, *pitch, "Keytracking pitch");
+                        validateStoredNumber(*data, *amount, "Keytracking amount");
+                    }
+                    else
+                    {
+                        validateAttributeNumber(*data, *pitch, "Keytracking pitch");
+                        validateAttributeNumber(*data, *amount, "Keytracking amount");
+                    }
                 }
             }
             if (expressionCurveIndex && tag.selfClosing && stack.size() == 3

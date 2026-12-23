@@ -316,6 +316,8 @@ The `SAMPLER` block can be absent. When it is present, `MODULE0` through `MODULE
 
 `KEYTRACKING1` through `KEYTRACKING4` each have a `mode` and an ordered list of direct `NODE` children with `pitch` and `amount`. These nodes have no `CURVE_STATE` wrapper and no `coef`. Thus Keytracking points use a different grammar from the nodes of modulation and expression curves.
 
+Legacy Equator 1 `KEYTRACKING` blocks use the stored number grammar for `pitch` and `amount`. Current-format Keytracking nodes keep the decimal grammar.
+
 ### Survey results
 
 The survey counts how real presets use each structure. `tools/schema/survey_structures.py` reads each `.equatorpreset` file in place and makes no copy. Its JSON gives element paths, attribute sets, value forms, counts, and numeric ranges. The report lists the results in the order of the input folders and groups each folder by preset version. It prints no file names and no raw asset references, so the output contains no ROLI data.
