@@ -16,6 +16,8 @@ constexpr int sourceColumnWidth { tokens::canvas::prism::sourceColumnWidth };
 constexpr int dropHeight { tokens::canvas::prism::dropHeight };
 constexpr int waveformHeight { tokens::canvas::prism::waveformHeight };
 constexpr int bannerHeight { tokens::size::controlHeight + tokens::space::sm };
+// The SEPARATOR values in the order of the segments.
+constexpr const char* separatorIds[] { "htdemucs", "deformer" };
 const juce::String subtitleText { "Recreate a sound from a song." };
 const juce::String dropCaption { "WAV files only. Audio stays on this computer." };
 const juce::String emptyRecentText { "Sources that you open show here. They open again without a new import." };
@@ -99,7 +101,9 @@ juce::String stemText(const PrismPanelModel& model)
         case PrismStemChoiceState::Estimate: return "PRISM chose " + selected->name + " as an estimate. The clip has no stable pitch.";
         case PrismStemChoiceState::None: break;
     }
-    return selected->name + " is selected. All six stems stay cached for this clip.";
+    const auto count = static_cast<int>(model.stems.size());
+    return selected->name + " is selected. All " + (count == 6 ? juce::String("six") : juce::String(count))
+           + " stems stay cached for this clip.";
 }
 
 // The top of a section: its title and the space above it.
@@ -396,6 +400,7 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
 
     addAndMakeVisible(open_);
     addChildComponent(activity_);
+    addChildComponent(activityProgress_);
     addChildComponent(cancel_);
     addChildComponent(error_);
     addChildComponent(*waveform_);
@@ -474,7 +479,22 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
     matchBoth_.setTitle("Match one candidate to both clips");
     matchBoth_.onClick = [this] { send({ PrismActionKind::MatchBothClips, {} }); };
     addChildComponent(matchBoth_);
-    for (int index = 0; index < stemCount; ++index)
+    separator_.setOptions({ "HTDemucs", "DeFormer" });
+    separator_.setEventCallback([this](const ControlEvent& event)
+    {
+        if (model_.state == PrismImportState::Importing || !model_.canChooseSeparator)
+            return;
+        if (event.gesture != ControlGesture::Commit && event.gesture != ControlGesture::Reset)
+            return;
+        const juce::String id { separatorIds[event.value >= 0.5 ? 1 : 0] };
+        if (id != model_.separator)
+            send({ PrismActionKind::SelectSeparator, id });
+    });
+    addChildComponent(separator_);
+    separatorCaption_.setText(separatorText);
+    separatorCaption_.setMaximumLines(2);
+    addChildComponent(separatorCaption_);
+    for (int index = 0; index < maximumStems; ++index)
     {
         auto chip = std::make_unique<Chip>(juce::String());
         auto* raw = chip.get();
@@ -599,6 +619,9 @@ void PrismPanel::update()
     activity.trailingWidth = cancel_.preferredWidth(tokens::space::md) + tokens::space::md;
     activity_.setModel(activity);
     activity_.setVisible(importing);
+    activityProgress_.setTitle(model_.activity + " progress");
+    activityProgress_.setValue(model_.activityProgress);
+    activityProgress_.setVisible(importing && model_.activityProgress >= 0.0);
     cancel_.setVisible(importing);
     open_.setEnabled(!importing);
 
@@ -629,6 +652,19 @@ void PrismPanel::update()
     addClip_.setEnabled(!importing);
     matchBoth_.setVisible(hasSource && clips.size() == 2 && model_.canMatchBoth);
     matchBoth_.setEnabled(!importing);
+
+    ControlModel separator;
+    separator.id = "prism.separator";
+    separator.label = "SEPARATOR";
+    separator.minimum = 0.0;
+    separator.maximum = 1.0;
+    separator.step = 1.0;
+    separator.value = model_.separator == separatorIds[1] ? 1.0 : 0.0;
+    separator.enabled = !importing;
+    separator.compact = true;
+    separator_.setModel(separator);
+    separator_.setVisible(hasSource && model_.canChooseSeparator);
+    separatorCaption_.setVisible(separator_.isVisible());
 
     for (std::size_t index = 0; index < stems_.size(); ++index)
     {
@@ -970,6 +1006,8 @@ void PrismPanel::layoutSource(juce::Rectangle<int>& area)
         const auto cancelWidth = cancel_.preferredWidth(tokens::space::md);
         cancel_.setBounds(row.withTrimmedRight(tokens::space::md).removeFromRight(cancelWidth)
                               .withSizeKeepingCentre(cancelWidth, cancel_.preferredHeight()));
+        if (activityProgress_.isVisible())
+            activityProgress_.setBounds(area.removeFromTop(tokens::space::sm));
     }
     if (error_.isVisible())
     {
@@ -1011,6 +1049,17 @@ void PrismPanel::layoutWaveform(juce::Rectangle<int>& area)
             addClip_.setBounds(line.removeFromLeft(addClip_.preferredWidth(tokens::space::md)));
         if (matchBoth_.isVisible())
             matchBoth_.setBounds(line.removeFromLeft(matchBoth_.preferredWidth(tokens::space::md)));
+    }
+    if (separator_.isVisible())
+    {
+        area.removeFromTop(tokens::space::md);
+        // Both segments get the width of the longer option, so HTDemucs and DeFormer have equal targets.
+        const auto option = static_cast<int>(std::ceil(juce::jmax(textWidth("HTDemucs", tokens::type::compactButton),
+                                                                  textWidth("DeFormer", tokens::type::compactButton))));
+        const auto width = juce::jmin(area.getWidth(), (option + tokens::space::lg * 2) * 2);
+        separator_.setBounds(area.removeFromTop(separator_.preferredHeight()).withWidth(width));
+        const auto lines = textWidth(separatorText, tokens::type::caption) > static_cast<float>(area.getWidth()) ? 2 : 1;
+        separatorCaption_.setBounds(area.removeFromTop(tokens::type::caption.lineHeight * lines));
     }
 }
 

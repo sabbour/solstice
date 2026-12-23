@@ -79,6 +79,7 @@ PrismJobTray::PrismJobTray() : title_(tokens::type::sectionTitle), count_(tokens
     addAndMakeVisible(count_);
     addAndMakeVisible(close_);
     addChildComponent(current_);
+    addChildComponent(currentProgress_);
     addChildComponent(cancel_);
     addChildComponent(last_);
     addChildComponent(interrupted_);
@@ -120,6 +121,13 @@ void PrismJobTray::setModel(PrismJobTrayModel model)
         current_.setModel(rowModel("prism.jobs.current", *model_.current, true,
                                    cancel_.preferredWidth(tokens::space::md) + tokens::space::md));
     current_.setVisible(current);
+    const auto progress = current && model_.current->progress >= 0.0;
+    if (progress)
+    {
+        currentProgress_.setTitle(model_.current->title + " progress");
+        currentProgress_.setValue(model_.current->progress);
+    }
+    currentProgress_.setVisible(progress);
     cancel_.setVisible(current);
     cancel_.setEnabled(current && model_.current->state == PrismJobState::Running);
 
@@ -162,6 +170,8 @@ int PrismJobTray::preferredHeight() const
     auto height = padding * 2 + close_.preferredSize();
     if (model_.current)
         height += tokens::space::sm + current_.preferredHeight();
+    if (model_.current && model_.current->progress >= 0.0)
+        height += tokens::space::sm;
     if (model_.interrupted)
         height += tokens::space::sm + interrupted_.preferredHeight();
     if (model_.last)
@@ -204,6 +214,8 @@ void PrismJobTray::resized()
         cancel_.setBounds(row.withTrimmedRight(tokens::space::md)
                               .removeFromRight(cancelWidth)
                               .withSizeKeepingCentre(cancelWidth, cancel_.preferredHeight()));
+        if (currentProgress_.isVisible())
+            currentProgress_.setBounds(area.removeFromTop(tokens::space::sm));
     }
     if (interrupted_.isVisible())
     {

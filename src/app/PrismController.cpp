@@ -183,7 +183,45 @@ juce::String noteAnalysisError(const PrismNoteAnalysisResult& result)
     return kJobStopped;
 }
 
+// The ID of a stem is its file name without the extension, for example "ac_guitar".
+juce::String stemId(const std::filesystem::path& stem)
+{
+    return juce::String(stem.stem().u8string());
+}
+
+std::vector<ui::PrismStemRow> stemRows(const std::vector<std::filesystem::path>& stems)
+{
+    std::vector<ui::PrismStemRow> rows;
+    if (stems.empty() || std::any_of(stems.begin(), stems.end(), [](const auto& path) { return path.empty(); }))
+        return rows;
+    for (const auto& stem : stems) {
+        const auto id = stemId(stem);
+        rows.push_back({ id, fromUtf8(prismStemDisplayName(id.toStdString())) });
+    }
+    return rows;
+}
+
 } // namespace
+
+// The progress of the running separation. The worker writes it under the mutex, and drain reads it.
+struct PrismController::Progress
+{
+    std::mutex mutex;
+    double fraction = -1.0;
+    std::string stage;
+    bool changed = false;
+
+    // The receiver shares the state, so a worker that ends after the controller writes to valid memory.
+    static PrismProgress receiver(std::shared_ptr<Progress> progress)
+    {
+        return [progress = std::move(progress)](double value, std::string_view text) {
+            const std::lock_guard lock(progress->mutex);
+            progress->fraction = value;
+            progress->stage = std::string(text);
+            progress->changed = true;
+        };
+    }
+};
 
 // The worker result of one tool, import, separation, or note-analysis job.
 struct PrismController::Outcome
@@ -198,7 +236,7 @@ struct PrismController::Outcome
     juce::String error;
     std::vector<PrismYouTubeCombinedSearchItem> items;
     std::unique_ptr<PrismLocalSource> source;
-    std::array<std::filesystem::path, 6> stems;
+    std::vector<std::filesystem::path> stems;
     PrismStemChoice choice;
     PrismNoteAnalysisResult noteAnalysis;
     PrismFieldMatchResult match;
@@ -231,7 +269,8 @@ PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cach
                                  PrismCandidateSaver saver, PrismAuditionOutput audition,
                                  PrismStemChooser chooser, PrismCandidateEditor editor, PrismJobOwner owner,
                                  PrismSeparationModelId separationModel, PrismYouTubeHttpsTransport httpsTransport,
-                                 PrismYouTubeBrowser browser)
+                                 PrismYouTubeBrowser browser, PrismSeparator deformerSeparator,
+                                 PrismSeparationModelId deformerModel)
     : shell_(shell),
       cache_(std::move(cacheRoot)),
       records_(cache_.root(), owner.known() ? owner : currentPrismJobOwner()),
@@ -248,14 +287,18 @@ PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cach
       stemChooser_(std::move(chooser)),
       editor_(std::move(editor)),
       separationModel_(std::move(separationModel)),
+      deformerSeparator_(std::move(deformerSeparator)),
+      deformerModel_(std::move(deformerModel)),
       inbox_(std::make_shared<Inbox>()),
       httpsTransport_(std::move(httpsTransport)),
       account_(std::make_shared<const PrismYouTubeAccount>(cache_.root())),
       browser_(std::move(browser))
 {
+    progress_ = std::make_shared<Progress>();
     signInPage_.onCancel = [this] { closeSignIn(false); };
     panel_.setActionCallback([this](const ui::PrismAction& action) { act(action); });
     tray_.setActionCallback([this](const ui::PrismAction& action) { act(action); });
+    model_.canChooseSeparator = static_cast<bool>(deformerSeparator_);
     shell_.setPrismCallback([this] { open(); });
     shell_.setPageCallback([this] { pageChanged(); });
     // The record thread reads the folder, so the tray can show an interrupted separation before PRISM opens.
@@ -409,6 +452,9 @@ void PrismController::act(const ui::PrismAction& action)
     case ui::PrismActionKind::MatchBothClips:
         startPairMatch();
         return;
+    case ui::PrismActionKind::SelectSeparator:
+        selectSeparator(action.value);
+        return;
     case ui::PrismActionKind::SelectStem:
         selectStem(action.value);
         return;
@@ -488,9 +534,14 @@ void PrismController::begin(JobKind, const juce::String& activity, const juce::S
     jobTitle_ = activity;
     jobDetail_ = detail;
     jobCancelling_ = false;
+    {
+        const std::lock_guard lock(progress_->mutex);
+        progress_->changed = false;
+    }
     model_.state = ui::PrismImportState::Importing;
     model_.activity = activity;
     model_.activityDetail = detail;
+    model_.activityProgress = -1.0;
     model_.error.clear();
     publish();
 }
@@ -819,8 +870,10 @@ void PrismController::startSeparation(const juce::String& range)
         clips_.emplace_back();
         selectedClip_ = 0;
     }
+    const bool deformer = model_.separator == "deformer" && deformerSeparator_;
     clips_[selectedClip_].start = start;
     clips_[selectedClip_].end = end;
+    clips_[selectedClip_].deformer = deformer;
     touchClip();
 
     model_.clipStart = start;
@@ -832,7 +885,7 @@ void PrismController::startSeparation(const juce::String& range)
     noteAnalysis_ = {};
     clearMatch();
     showNotes(ui::PrismNotesState::None);
-    if (!separator_) {
+    if (!(deformer ? deformerSeparator_ : separator_)) {
         model_.state = ui::PrismImportState::Failed;
         model_.error = "Stem separation is not available in this build of Solstice.";
         publish();
@@ -841,14 +894,14 @@ void PrismController::startSeparation(const juce::String& range)
 
     auto* cache = &cache_;
     auto* records = &records_;
-    const auto separator = separator_;
+    const auto separator = deformer ? deformerSeparator_ : separator_;
     const auto sourceId = model_.sourceId.toStdString();
     const PrismSeparationClip clip { start, end };
     separationRecord_ = records_.reserveSeparation();
     submit(
         JobKind::Separate,
-        [cache, records, record = separationRecord_, separator, sourceId, clip,
-         modelId = separationModel_](const std::function<bool()>& cancelled) {
+        [cache, records, record = separationRecord_, separator, sourceId, clip, report = Progress::receiver(progress_),
+         modelId = deformer ? deformerModel_ : separationModel_](const std::function<bool()>& cancelled) {
             // A missing record only hides the Interrupted row after a quit, so a failed write does not stop the job.
             std::optional<PrismSeparationRetry> retry;
             if (modelId)
@@ -856,9 +909,9 @@ void PrismController::startSeparation(const juce::String& range)
                                                std::string(prismSeparationRecipe) };
             records->write(record, retry);
             Outcome outcome;
-            auto result = separator(*cache, sourceId, clip, cancelled);
+            auto result = separator(*cache, sourceId, clip, cancelled, report);
             outcome.cancelled = result.status == PrismSeparationStatus::Cancelled;
-            outcome.ready = result.status == PrismSeparationStatus::Ready
+            outcome.ready = result.status == PrismSeparationStatus::Ready && !result.stems.empty()
                 && std::none_of(result.stems.begin(), result.stems.end(), [](const auto& path) { return path.empty(); });
             if (!outcome.ready && !outcome.cancelled)
                 outcome.error = result.status == PrismSeparationStatus::Ready ? kJobStopped : separationError(result);
@@ -868,15 +921,36 @@ void PrismController::startSeparation(const juce::String& range)
         PrismJobClass::Heavy);
     begin(JobKind::Separate,
           "Separating " + tenthsText(static_cast<double>(start) / model_.sampleRate) + " to "
-              + tenthsText(static_cast<double>(end) / model_.sampleRate),
-          "The first separation downloads a 136 MB model.");
+              + tenthsText(static_cast<double>(end) / model_.sampleRate)
+              + (!deformerSeparator_ ? juce::String() : " with "
+              + (deformer ? juce::String("DeFormer") : juce::String("HTDemucs"))),
+          deformer ? "DeFormer takes about one minute for each second of audio. The first DeFormer "
+                     "separation downloads about 330 MB."
+                   : "The first separation downloads a 136 MB model.");
+}
+
+// A marked clip separates again with the selected model. The separator returns the saved stems of that model at once.
+void PrismController::selectSeparator(const juce::String& id)
+{
+    if (busy() || !deformerSeparator_ || (id != "htdemucs" && id != "deformer") || id == model_.separator)
+        return;
+    const auto previous = std::exchange(model_.separator, id);
+    if (selectedClip_ < clips_.size() && clips_[selectedClip_].start < clips_[selectedClip_].end) {
+        const auto& clip = clips_[selectedClip_];
+        startSeparation(juce::String(clip.start) + "-" + juce::String(clip.end));
+        // A clip that cannot separate keeps its stems and its model.
+        if (busy())
+            return;
+        model_.separator = previous;
+    }
+    publish();
 }
 
 // Retry runs the recorded clip of an interrupted separation. It checks the inputs, then claims the record, then
 // separates. It changes no panel selection, so the stems wait in the cache for the next mark of the clip.
 void PrismController::startRetry(const juce::String& name)
 {
-    if (busy() || !interrupted_ || name != interrupted_->id || !interruptedRetry_ || !separator_
+    if (busy() || !interrupted_ || name != interrupted_->id || !interruptedRetry_ || !(separator_ || deformerSeparator_)
         || cache_.root().empty())
         return;
     auto to = records_.reserveSeparation();
@@ -886,6 +960,8 @@ void PrismController::startRetry(const juce::String& name)
     auto* records = &records_;
     const auto separator = separator_;
     const auto modelId = separationModel_;
+    const auto deformerSeparator = deformerSeparator_;
+    const auto deformerModel = deformerModel_;
     const auto from = interrupted_->id.toStdString();
     const auto retry = *interruptedRetry_;
     const auto maximumSeconds = static_cast<double>(ui::PrismPanel::maximumClipSeconds);
@@ -894,7 +970,8 @@ void PrismController::startRetry(const juce::String& name)
     separationRecord_ = to;
     submit(
         JobKind::Retry,
-        [cache, records, separator, modelId, from, to, retry, maximumSeconds](const std::function<bool()>& cancelled) {
+        [cache, records, separator, modelId, deformerSeparator, deformerModel, from, to, retry,
+         maximumSeconds, report = Progress::receiver(progress_)](const std::function<bool()>& cancelled) {
             Outcome outcome;
             const auto source = readPrismCachedSource(*cache, retry.sourceId, cancelled);
             if (source.status == PrismLocalImportStatus::Cancelled) {
@@ -911,7 +988,11 @@ void PrismController::startRetry(const juce::String& name)
                 outcome.error = kRetryRange;
                 return outcome;
             }
-            if (!modelId || modelId() != retry.model || retry.recipe != prismSeparationRecipe) {
+            // The record names the model of the separation, so a DeFormer clip retries with DeFormer.
+            const bool deformer = deformerSeparator && deformerModel && deformerModel() == retry.model;
+            const auto& retrySeparator = deformer ? deformerSeparator : separator;
+            if (!retrySeparator || (!deformer && (!modelId || modelId() != retry.model))
+                || retry.recipe != prismSeparationRecipe) {
                 outcome.error = kRetryModel;
                 return outcome;
             }
@@ -933,9 +1014,9 @@ void PrismController::startRetry(const juce::String& name)
                 return outcome;
             }
             outcome.claimed = true;
-            auto result = separator(*cache, retry.sourceId, { retry.start, retry.end }, cancelled);
+            auto result = retrySeparator(*cache, retry.sourceId, { retry.start, retry.end }, cancelled, report);
             outcome.cancelled = result.status == PrismSeparationStatus::Cancelled;
-            outcome.ready = result.status == PrismSeparationStatus::Ready
+            outcome.ready = result.status == PrismSeparationStatus::Ready && !result.stems.empty()
                 && std::none_of(result.stems.begin(), result.stems.end(), [](const auto& path) { return path.empty(); });
             if (!outcome.ready && !outcome.cancelled)
                 outcome.error = result.status == PrismSeparationStatus::Ready ? kJobStopped : separationError(result);
@@ -949,7 +1030,7 @@ void PrismController::startRetry(const juce::String& name)
 void PrismController::startStemChoice()
 {
     if (busy() || !stemChooser_ || model_.sourceId.isEmpty() || model_.stems.empty()
-        || std::any_of(stems_.begin(), stems_.end(), [](const auto& path) { return path.empty(); }))
+        || stems_.empty() || std::any_of(stems_.begin(), stems_.end(), [](const auto& path) { return path.empty(); }))
         return;
     auto* cache = &cache_;
     const auto chooser = stemChooser_;
@@ -967,7 +1048,7 @@ void PrismController::startStemChoice()
             outcome.ready = !outcome.cancelled
                 && (outcome.choice.status == PrismStemChoiceStatus::Measured
                     || outcome.choice.status == PrismStemChoiceStatus::Estimate);
-            if (outcome.ready && outcome.choice.stem >= prismStemNames.size()) {
+            if (outcome.ready && outcome.choice.stem >= stems.size()) {
                 outcome.ready = false;
                 outcome.choice.error.clear();
             }
@@ -1041,6 +1122,7 @@ void PrismController::addClip()
     stopAudition();
     stash();
     clips_.emplace_back();
+    clips_.back().deformer = model_.separator == "deformer";
     selectedClip_ = clips_.size() - 1;
     restore(selectedClip_);
     publish();
@@ -1051,6 +1133,7 @@ void PrismController::stash()
     if (selectedClip_ >= clips_.size())
         return;
     auto& clip = clips_[selectedClip_];
+    clip.deformer = model_.separator == "deformer";
     clip.stems = stems_;
     clip.selectedStem = model_.selectedStem;
     clip.stemChoice = model_.stemChoice;
@@ -1077,13 +1160,9 @@ void PrismController::restore(std::size_t index)
     }
     model_.clipStart = clip.start;
     model_.clipEnd = clip.end;
+    model_.separator = clip.deformer ? "deformer" : "htdemucs";
     stems_ = clip.stems;
-    model_.stems.clear();
-    if (std::none_of(stems_.begin(), stems_.end(), [](const auto& path) { return path.empty(); }))
-        for (const auto name : prismStemNames) {
-            const auto text = juce::String(std::string(name));
-            model_.stems.push_back({ text.toLowerCase(), text });
-        }
+    model_.stems = stemRows(stems_);
     model_.selectedStem = clip.selectedStem;
     model_.stemChoice = clip.stemChoice;
     noteAnalysis_ = clip.noteAnalysis;
@@ -1416,9 +1495,9 @@ std::filesystem::path PrismController::stemPathOf(std::size_t index) const
     if (index == selectedClip_)
         return selectedStemPath();
     const auto& clip = clips_[index];
-    for (std::size_t stem = 0; stem < prismStemNames.size(); ++stem)
-        if (juce::String(std::string(prismStemNames[stem])).toLowerCase() == clip.selectedStem)
-            return clip.stems[stem];
+    for (const auto& stem : clip.stems)
+        if (stemId(stem) == clip.selectedStem)
+            return stem;
     return {};
 }
 
@@ -1782,10 +1861,20 @@ void PrismController::drain()
             if (*scan) {
                 interrupted_ = ui::PrismJobRow { juce::String((*scan)->name), juce::String(std::string(PrismJobRecords::separationLabel)),
                                                  kJobInterrupted, ui::PrismJobState::Interrupted };
-                interruptedRetry_ = separationModel_ ? (*scan)->retry : std::nullopt;
+                interruptedRetry_ = separationModel_ || deformerModel_ ? (*scan)->retry : std::nullopt;
                 updateTray();
             }
         }
+    }
+    {
+        const std::lock_guard lock(progress_->mutex);
+        if (progress_->changed && activeJob_ != 0 && (activeKind_ == JobKind::Separate || activeKind_ == JobKind::Retry)) {
+            model_.activityProgress = progress_->fraction;
+            if (!progress_->stage.empty())
+                model_.activityDetail = jobDetail_ = fromUtf8(progress_->stage);
+            publish();
+        }
+        progress_->changed = false;
     }
     // An edit of the editor preset makes the running match stale. The worker sees it at its next safe point.
     if (activeKind_ == JobKind::Match && presetSource_ && presetSource_().generation != matchStart_.generation)
@@ -2071,13 +2160,10 @@ void PrismController::applyOutcome(Outcome outcome)
     } else if (outcome.ready && kind == JobKind::Separate) {
         touchClip();
         stems_ = std::move(outcome.stems);
-        for (const auto name : prismStemNames) {
-            const auto text = juce::String(std::string(name));
-            model_.stems.push_back({ text.toLowerCase(), text });
-        }
+        model_.stems = stemRows(stems_);
     } else if (outcome.ready && kind == JobKind::Choose && outcome.stems == stems_ && model_.selectedStem.isEmpty()
                && pendingStem_.isEmpty()) {
-        model_.selectedStem = juce::String(std::string(prismStemNames[outcome.choice.stem])).toLowerCase();
+        model_.selectedStem = stemId(stems_[outcome.choice.stem]);
         touchClip();
         model_.stemChoice = outcome.choice.status == PrismStemChoiceStatus::Measured
             ? ui::PrismStemChoiceState::Measured
@@ -2163,6 +2249,7 @@ void PrismController::finishJob(ui::PrismJobState state, const juce::String& det
 {
     lastJob_ = ui::PrismJobRow { {}, jobTitle_, detail, state };
     jobCancelling_ = false;
+    model_.activityProgress = -1.0;
     trayClosed_ = false;
 }
 
@@ -2172,7 +2259,8 @@ void PrismController::updateTray()
     ui::PrismJobTrayModel tray;
     if (activeJob_ != 0) {
         tray.current = ui::PrismJobRow { juce::String(activeJob_), jobTitle_, jobDetail_,
-                                         jobCancelling_ ? ui::PrismJobState::Cancelling : ui::PrismJobState::Running };
+                                         jobCancelling_ ? ui::PrismJobState::Cancelling : ui::PrismJobState::Running,
+                                         model_.activityProgress };
         if (activeJob_ != trayJob_) {
             trayJob_ = activeJob_;
             trayClosed_ = false;

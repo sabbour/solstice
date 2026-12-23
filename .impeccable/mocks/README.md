@@ -661,6 +661,19 @@ The sign-in line shows below the **YOUTUBE** title when PRISM knows the saved si
 - **States:** sign-in page open, saving the sign-in, browser cannot start
 
 The page shows in AppShell in place of PRISM. The browser view fills the page below the status line and shows the Google sign-in page of YouTube. The page closes when it saves an active sign-in. **Cancel** goes back to PRISM and saves nothing. The gallery render shows a well in place of the browser view.
+<a id="prism-separator"></a>
+## PRISM: choose the separator
+
+![PRISM: choose the separator](82-prism-separator.png)
+
+- **Goal:** Choose HTDemucs or DeFormer for each clip, and see the stems and the progress of the DeFormer download.
+- **Issue:** #495
+- **Spec:** [PRISM.md](../../docs/specs/PRISM.md#choose-the-separator)
+- **Regions:** SOURCE WAVEFORM with the marked clip, clip chip, SEPARATOR with HTDemucs and DeFormer, DeFormer caption, STEMS with 12 chips in wrapped rows, activity row with progress bar
+- **States:** DeFormer selected with its stems, first DeFormer download with progress
+
+The image is the gallery render with DeFormer selected. The **SEPARATOR** row shows below the clip chips. The selected segment is the model of the selected clip. A change separates the clip again with the other model. The caption tells that DeFormer takes about one minute for each second of audio and that the first use downloads about 330 MB. The row is disabled while a job runs. **STEMS** shows one chip for each stem, and the chips wrap into more rows. During the first DeFormer download, a progress bar shows below the activity row. The **JOBS** tray shows the same bar below the current job.
+
 <a id="prism-discard-pins"></a>
 ## PRISM: confirm before discarding pinned edits
 

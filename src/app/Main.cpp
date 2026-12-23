@@ -13,6 +13,7 @@
 #include "PresetDocumentModel.h"
 #include "PresetSession.h"
 #include "PrismController.h"
+#include "PrismDeFormer.h"
 #include "SetupService.h"
 #include "SoundpackController.h"
 #include "UpdateCheck.h"
@@ -75,8 +76,20 @@ app::PrismSeparator prismSeparator()
 {
     const auto manifest = prismToolManifest().parent_path() / "separation-model.json";
     return [manifest](app::PrismCache& cache, std::string_view sourceId, app::PrismSeparationClip clip,
-                      const std::function<bool()>& cancelled) {
+                      const std::function<bool()>& cancelled, const app::PrismProgress&) {
         return app::separatePrismClip(cache, manifest, sourceId, clip, cancelled);
+    };
+}
+
+// DeFormer downloads its pinned runtime on first use and runs the worker script that ships beside its manifest.
+app::PrismSeparator prismDeFormerSeparator()
+{
+    const auto folder = prismToolManifest().parent_path();
+    return [manifest = folder / "deformer-runtime.json", worker = folder / "deformer_worker.py"](
+               app::PrismCache& cache, std::string_view sourceId, app::PrismSeparationClip clip,
+               const std::function<bool()>& cancelled, const app::PrismProgress& progress) {
+        return app::separatePrismClipWithDeFormer(
+            cache, manifest, worker, sourceId, clip, cancelled, app::PrismModelDownload::Allowed, {}, progress);
     };
 }
 
@@ -96,7 +109,7 @@ app::PrismStemChooser prismStemChooser()
 {
     return [analyze = prismNoteAnalyzer()](app::PrismCache& cache, std::string_view sourceId,
                                            app::PrismSeparationClip clip,
-                                           const std::array<std::filesystem::path, 6>& stems,
+                                           const std::vector<std::filesystem::path>& stems,
                                            const std::function<bool()>& cancelled) {
         return app::choosePrismStemForClip(cache, sourceId, clip, stems, analyze, cancelled);
     };
@@ -1005,7 +1018,10 @@ private:
         [manifest = prismToolManifest().parent_path() / "separation-model.json"]
         { return app::prismSeparationModelId(manifest); },
         {},
-        app::openPrismWebView2Session
+        app::openPrismWebView2Session,
+        prismDeFormerSeparator(),
+        [manifest = prismToolManifest().parent_path() / "deformer-runtime.json"]
+        { return app::prismDeFormerModelId(manifest); }
     };
     std::unique_ptr<juce::FileChooser> soundpackChooser_;
     bool updateCheckScheduled_ { false };

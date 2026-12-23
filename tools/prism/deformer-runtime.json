@@ -1,0 +1,134 @@
+{
+  "schemaVersion": 1,
+  "id": "deformer-s-cpu-x64-1",
+  "license": "CC-BY-NC-4.0",
+  "licenseUrl": "https://huggingface.co/facebook/DeFormer/blob/5e8783ca563f997dc697bc10c0241a1e42d63ee7/LICENSE",
+  "sourceUrl": "https://github.com/facebookresearch/DeFormer/tree/5adac7a7b51dab825457565a207fcfaae3d838cd",
+  "checkpoint": {
+    "fileName": "deformer_s.pt",
+    "url": "https://huggingface.co/facebook/DeFormer/resolve/5e8783ca563f997dc697bc10c0241a1e42d63ee7/deformer_s.pt",
+    "sha256": "b29e871046261030f0d8a589d7d5f6db57b5779897cd9c0c4ede0c9f18dd2718",
+    "sizeBytes": 184163829
+  },
+  "python": {
+    "version": "3.12.10",
+    "fileName": "python-3.12.10-embed-amd64.zip",
+    "url": "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip",
+    "sha256": "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3",
+    "sizeBytes": 11133606,
+    "license": "PSF-2.0",
+    "licenseUrl": "https://docs.python.org/3.12/license.html"
+  },
+  "wheels": [
+    {
+      "name": "torch",
+      "version": "2.9.1+cpu",
+      "fileName": "torch-2.9.1+cpu-cp312-cp312-win_amd64.whl",
+      "url": "https://download-r2.pytorch.org/whl/cpu/torch-2.9.1%2Bcpu-cp312-cp312-win_amd64.whl",
+      "sha256": "a4e06b4f441675d26b462123c8a83e77c55f1ec8ebc081203be2db1ea8054add",
+      "sizeBytes": 110856378,
+      "license": "BSD-3-Clause"
+    },
+    {
+      "name": "numpy",
+      "version": "2.2.6",
+      "fileName": "numpy-2.2.6-cp312-cp312-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/36/fa/8c9210162ca1b88529ab76b41ba02d433fd54fecaf6feb70ef9f124683f1/numpy-2.2.6-cp312-cp312-win_amd64.whl",
+      "sha256": "c1f9540be57940698ed329904db803cf7a402f3fc200bfe599334c9bd84a40b2",
+      "sizeBytes": 12614190,
+      "license": "BSD-3-Clause"
+    },
+    {
+      "name": "filelock",
+      "version": "3.19.1",
+      "fileName": "filelock-3.19.1-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/42/14/42b2651a2f46b022ccd948bca9f2d5af0fd8929c4eec235b8d6d844fbe67/filelock-3.19.1-py3-none-any.whl",
+      "sha256": "d38e30481def20772f5baf097c122c3babc4fcdb7e14e57049eb9d88c6dc017d",
+      "sizeBytes": 15988,
+      "license": "Unlicense"
+    },
+    {
+      "name": "fsspec",
+      "version": "2025.9.0",
+      "fileName": "fsspec-2025.9.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/47/71/70db47e4f6ce3e5c37a607355f80da8860a33226be640226ac52cb05ef2e/fsspec-2025.9.0-py3-none-any.whl",
+      "sha256": "530dc2a2af60a414a832059574df4a6e10cce927f6f4a78209390fe38955cfb7",
+      "sizeBytes": 199289,
+      "license": "BSD-3-Clause"
+    },
+    {
+      "name": "jinja2",
+      "version": "3.1.6",
+      "fileName": "jinja2-3.1.6-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/62/a1/3d680cbfd5f4b8f15abc1d571870c5fc3e594bb582bc3b64ea099db13e56/jinja2-3.1.6-py3-none-any.whl",
+      "sha256": "85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67",
+      "sizeBytes": 134899,
+      "license": "BSD-3-Clause"
+    },
+    {
+      "name": "markupsafe",
+      "version": "3.0.2",
+      "fileName": "MarkupSafe-3.0.2-cp312-cp312-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/c1/80/a61f99dc3a936413c3ee4e1eecac96c0da5ed07ad56fd975f1a9da5bc630/MarkupSafe-3.0.2-cp312-cp312-win_amd64.whl",
+      "sha256": "8e06879fc22a25ca47312fbe7c8264eb0b662f6db27cb2d3bbbc74b1df4b9b87",
+      "sizeBytes": 15601,
+      "license": "BSD-3-Clause"
+    },
+    {
+      "name": "mpmath",
+      "version": "1.3.0",
+      "fileName": "mpmath-1.3.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/43/e3/7d92a15f894aa0c9c4b49b8ee9ac9850d6e63b03c9c32c0367a13ae62209/mpmath-1.3.0-py3-none-any.whl",
+      "sha256": "a0b2b9fe80bbcd81a6647ff13108738cfb482d481d826cc0e02f5b35e5c88d2c",
+      "sizeBytes": 536198,
+      "license": "BSD-3-Clause"
+    },
+    {
+      "name": "networkx",
+      "version": "3.5",
+      "fileName": "networkx-3.5-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/eb/8d/776adee7bbf76365fdd7f2552710282c79a4ead5d2a46408c9043a2b70ba/networkx-3.5-py3-none-any.whl",
+      "sha256": "0030d386a9a06dee3565298b4a734b68589749a544acbb6c412dc9e2489ec6ec",
+      "sizeBytes": 2034406,
+      "license": "BSD-3-Clause"
+    },
+    {
+      "name": "sympy",
+      "version": "1.13.3",
+      "fileName": "sympy-1.13.3-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/99/ff/c87e0622b1dadea79d2fb0b25ade9ed98954c9033722eb707053d310d4f3/sympy-1.13.3-py3-none-any.whl",
+      "sha256": "54612cf55a62755ee71824ce692986f23c88ffa77207b30c1368eda4a7060f73",
+      "sizeBytes": 6189483,
+      "license": "BSD-3-Clause"
+    },
+    {
+      "name": "typing-extensions",
+      "version": "4.15.0",
+      "fileName": "typing_extensions-4.15.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/18/67/36e9267722cc04a6b9f15c7f3441c2363321a3ea07da7ae0c0707beb2a9c/typing_extensions-4.15.0-py3-none-any.whl",
+      "sha256": "f0fa19c6845758ab08074a0cfa8b7aecb71c999ca73d62883bc25cc018c4e548",
+      "sizeBytes": 44614,
+      "license": "PSF-2.0"
+    },
+    {
+      "name": "setuptools",
+      "version": "80.9.0",
+      "fileName": "setuptools-80.9.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/a3/dc/17031897dae0efacfea57dfd3a82fdd2a2aeb58e0ff71b77b87e44edc772/setuptools-80.9.0-py3-none-any.whl",
+      "sha256": "062d34222ad13e0cc312a4c02d73f059e86a4acbfbdea8f8f76b28c99f306922",
+      "sizeBytes": 1201486,
+      "license": "MIT"
+    }
+  ],
+  "sourceBaseUrl": "https://raw.githubusercontent.com/facebookresearch/DeFormer/5adac7a7b51dab825457565a207fcfaae3d838cd/",
+  "sourceFiles": [
+    { "path": "LICENSE", "sha256": "1b0556efdc7e72b17b706c041002c6cdc1e0aa257f5e5676ea0f887b2f0854ec", "sizeBytes": 19337 },
+    { "path": "deformer/__init__.py", "sha256": "554f0d9e1a6dd15b04e5e0d35779d46bae0ba8852b0b430e9a8b032079a14863", "sizeBytes": 1129 },
+    { "path": "deformer/inference.py", "sha256": "1839de9bf862427d175b2c88853d9eaaec8729d169bf59d17fafb17dbee784d1", "sizeBytes": 7398 },
+    { "path": "deformer/model/__init__.py", "sha256": "e24ae6a9c90508aa5645617413bc29964c8ddbd36c34aec653598fdfff3b3b26", "sizeBytes": 433 },
+    { "path": "deformer/model/blocks.py", "sha256": "c54d0f99d6a840efecd2193df3fcd00cae3a908691a28bf823534f978f160288", "sizeBytes": 7480 },
+    { "path": "deformer/model/deformer.py", "sha256": "e4e575d8d096bbd3f0b94f3a649c2fb51c6a4da7a58e7f9dac36cec4bde25bf6", "sizeBytes": 10968 },
+    { "path": "deformer/model/layers.py", "sha256": "d99000a01507137754b5301ccdd1581714fd31c1e869dd679d1b3e042498423b", "sizeBytes": 6567 },
+    { "path": "deformer/model/sparse.py", "sha256": "bc08abcebc98ff9f89b0967b67b85df05e4bcb627c4a32a97317a367ebac715f", "sizeBytes": 6788 }
+  ]
+}

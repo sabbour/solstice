@@ -1,4 +1,6 @@
 #include "PrismController.h"
+#include "PrismDeFormer.h"
+#include "PrismLocalImport.h"
 #include "PrismSeparationOutput.h"
 #include "Preset.h"
 #include "RuntimePreset.h"
@@ -820,7 +822,7 @@ struct FakeSeparator
     app::PrismSeparator separator()
     {
         return [this](app::PrismCache& cache, std::string_view sourceId, app::PrismSeparationClip clip,
-                      const std::function<bool()>& cancelled) {
+                      const std::function<bool()>& cancelled, const app::PrismProgress&) {
             {
                 const std::lock_guard lock(mutex);
                 clips.push_back(clip);
@@ -844,6 +846,7 @@ struct FakeSeparator
                 result.status = app::PrismSeparationStatus::Ready;
                 const auto folder = std::filesystem::path("sources") / std::string(sourceId) / "clips"
                     / (std::to_string(clip.startFrame) + "-" + std::to_string(clip.endFrame));
+                result.stems.resize(app::prismStemNames.size());
                 for (std::size_t index = 0; index < result.stems.size(); ++index)
                 {
                     const auto name = juce::String(std::string(app::prismStemNames[index])).toLowerCase().toStdString();
@@ -1447,11 +1450,12 @@ struct MatchFlow
     app::PrismSeparator separator()
     {
         return [this](app::PrismCache& cache, std::string_view sourceId, app::PrismSeparationClip clip,
-                      const std::function<bool()>&) {
+                      const std::function<bool()>&, const app::PrismProgress&) {
             app::PrismSeparationResult result;
             result.status = app::PrismSeparationStatus::Ready;
             const auto folder = std::filesystem::path("sources") / std::string(sourceId) / "clips"
                 / (std::to_string(clip.startFrame) + "-" + std::to_string(clip.endFrame));
+            result.stems.resize(app::prismStemNames.size());
             for (std::size_t index = 0; index < result.stems.size(); ++index)
             {
                 const auto name = juce::String(std::string(app::prismStemNames[index])).toLowerCase().toStdString();
@@ -2451,7 +2455,7 @@ struct TwoClipFlow : MatchFlow
     app::PrismSeparator separator()
     {
         return [this](app::PrismCache& cache, std::string_view sourceId, app::PrismSeparationClip clip,
-                      const std::function<bool()>& cancelled) {
+                      const std::function<bool()>& cancelled, const app::PrismProgress&) {
             {
                 const std::lock_guard lock(mutex);
                 clips.push_back(clip);
@@ -2467,6 +2471,7 @@ struct TwoClipFlow : MatchFlow
             const auto folder = std::filesystem::path("sources") / std::string(sourceId) / "clips"
                 / (std::to_string(clip.startFrame) + "-" + std::to_string(clip.endFrame));
             const auto& bytes = clip.startFrame == 0 ? stem : secondStem;
+            result.stems.resize(app::prismStemNames.size());
             for (std::size_t index = 0; index < result.stems.size(); ++index) {
                 const auto name = juce::String(std::string(app::prismStemNames[index])).toLowerCase().toStdString();
                 result.stems[index] = cache.publish(folder / (name + ".wav"), bytes).path;
@@ -2969,10 +2974,10 @@ std::array<std::vector<float>, 6> choiceStems()
     return stems;
 }
 
-std::array<std::filesystem::path, 6> writeChoiceStems(app::PrismCache& cache, const std::filesystem::path& folder)
+std::vector<std::filesystem::path> writeChoiceStems(app::PrismCache& cache, const std::filesystem::path& folder)
 {
     const auto stems = choiceStems();
-    std::array<std::filesystem::path, 6> paths;
+    std::vector<std::filesystem::path> paths = std::vector<std::filesystem::path>(6);
     for (std::size_t index = 0; index < stems.size(); ++index) {
         const auto name = juce::String(std::string(app::prismStemNames[index])).toLowerCase().toStdString();
         const auto written = cache.publish(folder / (name + ".wav"), wavText(stems[index]));
@@ -3042,7 +3047,7 @@ TEST_CASE("PRISM chooses a stem after separation, lets a chip replace it, and ke
 
     std::atomic<int> separations { 0 };
     app::PrismSeparator separator = [&separations](app::PrismCache& cache, std::string_view sourceId,
-                                                   app::PrismSeparationClip clip, const std::function<bool()>&) {
+                                                   app::PrismSeparationClip clip, const std::function<bool()>&, const app::PrismProgress&) {
         ++separations;
         app::PrismSeparationResult result;
         result.status = app::PrismSeparationStatus::Ready;
@@ -3079,7 +3084,7 @@ TEST_CASE("PRISM chooses a stem after separation, lets a chip replace it, and ke
     };
     app::PrismStemChooser chooser = [mixAnalyzer](app::PrismCache& cache, std::string_view sourceId,
                                                   app::PrismSeparationClip clip,
-                                                  const std::array<std::filesystem::path, 6>& stems,
+                                                  const std::vector<std::filesystem::path>& stems,
                                                   const std::function<bool()>& cancelled) {
         return app::choosePrismStemForClip(cache, sourceId, clip, stems, mixAnalyzer, cancelled);
     };
@@ -3197,7 +3202,7 @@ TEST_CASE("PRISM drops a stem choice that finishes after Cancel")
     std::atomic<bool> release { false };
     // This chooser ignores the cancel and returns a measured choice late, like a slow step without a safe point.
     app::PrismStemChooser chooser = [&](app::PrismCache&, std::string_view, app::PrismSeparationClip,
-                                        const std::array<std::filesystem::path, 6>&, const std::function<bool()>&) {
+                                        const std::vector<std::filesystem::path>&, const std::function<bool()>&) {
         running = true;
         while (!release)
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
@@ -3238,7 +3243,7 @@ TEST_CASE("PRISM measures each stereo channel, so an antiphase target pitch keep
         sample = -sample;
     const auto weaker = tone(440.0, 0.1F);
     const std::vector<float> silence(kChoiceFrames, 0.0F);
-    std::array<std::filesystem::path, 6> stems;
+    std::vector<std::filesystem::path> stems = std::vector<std::filesystem::path>(6);
     for (std::size_t index = 0; index < stems.size(); ++index) {
         const auto name = juce::String(std::string(app::prismStemNames[index])).toLowerCase().toStdString();
         const auto text = index == 5 ? stereoWavText(target, inverted)
@@ -3273,7 +3278,7 @@ TEST_CASE("PRISM chooses a quiet synth over a loud kick that the mix analysis he
     for (std::size_t index = 0; index < synth.size(); ++index)
         synth[index] += fifth[index];
     const std::vector<float> silence(kChoiceFrames, 0.0F);
-    std::array<std::filesystem::path, 6> stems;
+    std::vector<std::filesystem::path> stems = std::vector<std::filesystem::path>(6);
     for (std::size_t index = 0; index < stems.size(); ++index) {
         const auto name = juce::String(std::string(app::prismStemNames[index])).toLowerCase().toStdString();
         const auto& samples = index == 0 ? kick : index == 2 ? synth : silence;
@@ -3584,7 +3589,7 @@ app::PrismSeparationModelId shippedModelId()
 // The cache folder and marker that separatePrismClip writes for one clip of the 48 kHz test source.
 struct ClipEntry
 {
-    std::array<std::filesystem::path, 6> stems;
+    std::vector<std::filesystem::path> stems = std::vector<std::filesystem::path>(6);
     std::filesystem::path marker;
     std::string metadata;
 };
@@ -3632,7 +3637,7 @@ struct StopAfterStems
     app::PrismSeparator separator()
     {
         return [this](app::PrismCache& cache, std::string_view sourceId, app::PrismSeparationClip clip,
-                      const std::function<bool()>& cancelled) {
+                      const std::function<bool()>& cancelled, const app::PrismProgress&) {
             ++calls;
             const auto entry = clipEntry(std::string(sourceId), clip.startFrame, clip.endFrame);
             const auto output = app::publishPrismSeparationOutput(
@@ -3703,7 +3708,7 @@ TEST_CASE("PRISM retries an interrupted separation from the cached stems without
     std::vector<app::PrismSeparationResult> results;
     std::vector<std::filesystem::path> recordsDuringRetry;
     const app::PrismSeparator real = [&](app::PrismCache& cacheRef, std::string_view id, app::PrismSeparationClip clip,
-                                         const std::function<bool()>& cancelled) {
+                                         const std::function<bool()>& cancelled, const app::PrismProgress&) {
         // Refused keeps the test offline also if the cache check fails and the model step runs.
         auto result = app::separatePrismClip(cacheRef, separationManifest(), id, clip, cancelled,
                                              app::PrismModelDownload::Refused);
@@ -3985,4 +3990,185 @@ TEST_CASE("PRISM refuses cached stems with a wrong header or length before the m
         CHECK_FALSE(std::filesystem::exists(cache.root() / "models"));
         CHECK(cacheFiles(cache.root()) == before);
     }
+}
+
+namespace
+{
+// A fake DeFormer separator. It reports progress, waits while hold is set, then publishes the 12 DeFormer stems.
+struct FakeDeFormer
+{
+    std::atomic<int> calls { 0 };
+    std::atomic<bool> hold { false };
+
+    app::PrismSeparator separator()
+    {
+        return [this](app::PrismCache& cache, std::string_view sourceId, app::PrismSeparationClip clip,
+                      const std::function<bool()>& cancelled, const app::PrismProgress& progress) {
+            ++calls;
+            progress(0.5, "Separating with DeFormer");
+            while (hold && !cancelled())
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            app::PrismSeparationResult result;
+            result.status = cancelled() ? app::PrismSeparationStatus::Cancelled : app::PrismSeparationStatus::Ready;
+            if (cancelled())
+                return result;
+            const auto folder = std::filesystem::path("sources") / std::string(sourceId) / "clips"
+                / (std::to_string(clip.startFrame) + "-" + std::to_string(clip.endFrame) + "-deformer");
+            for (const auto id : app::prismDeFormerStemIds)
+                result.stems.push_back(cache.publish(folder / (std::string(id) + ".wav"), std::string(id)).path);
+            return result;
+        };
+    }
+};
+} // namespace
+
+TEST_CASE("PRISM separates each clip with its own model and shows the DeFormer stems and progress")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source);
+    FakeSeparator htdemucs;
+    FakeDeFormer deformer;
+    deformer.hold = true;
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, htdemucs.separator(), {}, {}, {}, {}, {},
+                               {}, {}, {}, {}, {}, {}, deformer.separator(),
+                               [] { return std::string(64, 'b'); });
+    importSource(prism, source);
+    const auto& model = prism.panel().model();
+    CHECK(model.canChooseSeparator);
+    CHECK(model.separator == "htdemucs");
+
+    // Without a clip, the choice only applies to the next mark.
+    prism.act({ ui::PrismActionKind::SelectSeparator, "deformer" });
+    CHECK(model.separator == "deformer");
+    prism.act({ ui::PrismActionKind::SelectSeparator, "kazoo" });
+    CHECK(model.separator == "deformer");
+    CHECK(deformer.calls == 0);
+
+    markClipWithKeyboard(prism);
+    CHECK(model.activity == "Separating 0:00.0 to 0:00.1 with DeFormer");
+    waitFor(prism, [&model] { return model.activityProgress == 0.5; });
+    CHECK(model.activityDetail == "Separating with DeFormer");
+    CHECK(prism.jobTray().model().current->progress == 0.5);
+    deformer.hold = false;
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    INFO(model.error);
+    REQUIRE(model.state == ui::PrismImportState::Idle);
+    CHECK(deformer.calls == 1);
+    CHECK(htdemucs.calls() == 0);
+    CHECK(model.activityProgress < 0.0);
+    REQUIRE(model.stems.size() == 12);
+    CHECK(model.stems[4].id == "ac_guitar");
+    CHECK(model.stems[4].name == "Acoustic guitar");
+    CHECK(model.stems[8].name == "Keys");
+    prism.act({ ui::PrismActionKind::SelectStem, "keys" });
+    CHECK(prism.selectedStemPath().filename() == "keys.wav");
+
+    // The other model separates the same clip again with its own stems.
+    prism.act({ ui::PrismActionKind::SelectSeparator, "htdemucs" });
+    CHECK(model.activity == "Separating 0:00.0 to 0:00.1 with HTDemucs");
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    CHECK(htdemucs.calls() == 1);
+    CHECK(model.stems.size() == 6);
+
+    // A new clip starts with the current model, and each clip keeps its own model.
+    prism.act({ ui::PrismActionKind::SelectSeparator, "deformer" });
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    CHECK(deformer.calls == 2);
+    prism.act({ ui::PrismActionKind::AddClip, {} });
+    CHECK(model.separator == "deformer");
+    prism.act({ ui::PrismActionKind::SelectSeparator, "htdemucs" });
+    CHECK(model.separator == "htdemucs");
+    prism.act({ ui::PrismActionKind::SelectClip, "0" });
+    CHECK(model.separator == "deformer");
+    CHECK(model.stems.size() == 12);
+}
+
+TEST_CASE("PRISM DeFormer places its window around the clip and runs the worker with the pinned runtime")
+{
+    CHECK(app::prismDeFormerWindowStart(100000, 1000, 2000) == 0);
+    CHECK(app::prismDeFormerWindowStart(242550, 33075, 209475) == 33075);
+    CHECK(app::prismDeFormerWindowStart(242550, 0, 1000) == 0);
+    CHECK(app::prismDeFormerWindowStart(242550, 240000, 242550) == 242550 - app::prismDeFormerWindowFrames);
+    CHECK(app::prismStemDisplayName("pitched_perc") == "Pitched percussion");
+    CHECK(app::prismStemDisplayName("keys") == "Keys");
+
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto wav = directory.path() / "lead.wav";
+    writeWav(wav);
+    app::PrismCache cache(directory.path() / "cache");
+    const auto imported = app::importPrismWavFile(cache, wav, "lead.wav");
+    REQUIRE(imported.status == app::PrismLocalImportStatus::Ready);
+    const auto manifest = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "deformer-runtime.json";
+    const auto model = app::prismDeFormerModelId(manifest);
+    REQUIRE(model.size() == 64);
+
+    // Without a runtime, a refused download starts no process.
+    int runs = 0;
+    std::vector<std::wstring> arguments;
+    const app::PrismProcessRunner runner = [&](const win::ProcessRequest& request, const std::function<bool()>& cancelled) {
+        ++runs;
+        arguments = request.arguments;
+        CHECK(request.belowNormalPriority);
+        CHECK(request.memoryLimitBytes > 0);
+        const auto value = [&](const wchar_t* name) {
+            const auto found = std::find(request.arguments.begin(), request.arguments.end(), std::wstring(name));
+            REQUIRE(found != request.arguments.end());
+            return *std::next(found);
+        };
+        const auto frames = static_cast<std::size_t>(std::stoull(value(L"--frames")));
+        std::ofstream progress(std::filesystem::path(value(L"--progress")));
+        progress << "0.25";
+        progress.close();
+        CHECK_FALSE(cancelled());
+        std::vector<float> stems(12 * 2 * frames);
+        for (std::size_t stem = 0; stem < 12; ++stem)
+            std::fill_n(stems.begin() + static_cast<std::ptrdiff_t>(stem * 2 * frames), 2 * frames,
+                        static_cast<float>(stem + 1) * 0.01F);
+        std::ofstream output(std::filesystem::path(value(L"--output")), std::ios::binary);
+        output.write(reinterpret_cast<const char*>(stems.data()), static_cast<std::streamsize>(stems.size() * sizeof(float)));
+        return win::ProcessResult { win::ProcessStatus::Completed, 0, {}, {}, {} };
+    };
+    const app::PrismSeparationClip clip { 0, 4800 };
+    auto refused = app::separatePrismClipWithDeFormer(cache, manifest, directory.path() / "worker.py",
+                                                      imported.source->sourceId, clip, {},
+                                                      app::PrismModelDownload::Refused, runner);
+    CHECK(refused.status == app::PrismSeparationStatus::ModelUnavailable);
+    CHECK(runs == 0);
+
+    // An installed runtime is a folder that active.json names, followed by the exact manifest bytes.
+    std::ifstream manifestFile(manifest, std::ios::binary);
+    const std::string manifestText((std::istreambuf_iterator<char>(manifestFile)), std::istreambuf_iterator<char>());
+    const auto runtime = cache.root() / "deformer" / "deformer-s-cpu-x64-1";
+    std::filesystem::create_directories(runtime / "0123abcd" / "python");
+    std::ofstream(runtime / "0123abcd" / "python" / "python.exe") << "fake";
+    std::ofstream(runtime / "active.json", std::ios::binary) << "0123abcd\n" << manifestText;
+
+    std::vector<double> fractions;
+    const app::PrismProgress progress = [&fractions](double fraction, std::string_view) { fractions.push_back(fraction); };
+    const auto result = app::separatePrismClipWithDeFormer(cache, manifest, directory.path() / "worker.py",
+                                                           imported.source->sourceId, clip, {},
+                                                           app::PrismModelDownload::Refused, runner, progress);
+    INFO(result.error);
+    REQUIRE(result.status == app::PrismSeparationStatus::Ready);
+    CHECK(runs == 1);
+    REQUIRE(result.stems.size() == 12);
+    CHECK(result.stems[8].filename() == "keys.wav");
+    CHECK(result.stems.front().parent_path().filename().string().find(model.substr(0, 12)) != std::string::npos);
+    CHECK(std::find(arguments.begin(), arguments.end(), std::wstring(L"-I")) != arguments.end());
+    CHECK(std::find(fractions.begin(), fractions.end(), 0.25) != fractions.end());
+    for (const auto& stem : result.stems)
+        CHECK(std::filesystem::is_regular_file(stem));
+
+    // A second call uses the saved stems and starts no process.
+    const auto reused = app::separatePrismClipWithDeFormer(cache, manifest, directory.path() / "worker.py",
+                                                           imported.source->sourceId, clip, {},
+                                                           app::PrismModelDownload::Refused, runner);
+    CHECK(reused.status == app::PrismSeparationStatus::Ready);
+    CHECK(reused.stems == result.stems);
+    CHECK(runs == 1);
 }

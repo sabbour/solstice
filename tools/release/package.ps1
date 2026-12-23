@@ -186,6 +186,10 @@ Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'tools\prism\separation-model.
     -Destination (Join-Path $prismStagePath 'separation-model.json')
 Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'tools\prism\note-model.json') `
     -Destination (Join-Path $prismStagePath 'note-model.json')
+Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'tools\prism\deformer-runtime.json') `
+    -Destination (Join-Path $prismStagePath 'deformer-runtime.json')
+Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'tools\prism\deformer_worker.py') `
+    -Destination (Join-Path $prismStagePath 'deformer_worker.py')
 
 $sourcePathResolver = Join-Path $PSScriptRoot 'resolve-source-path.ps1'
 $juceSourcePath = & $sourcePathResolver `
@@ -308,6 +312,8 @@ $expectedFiles = @(
     'onnxruntime.dll'
     'msvcp140.dll'
     'msvcp140_1.dll'
+    'prism/deformer-runtime.json'
+    'prism/deformer_worker.py'
     'prism/note-model.json'
     'prism/separation-model.json'
     'prism/youtube-tools.json'

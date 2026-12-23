@@ -23,6 +23,10 @@ struct ProcessRequest {
     std::vector<std::pair<std::wstring, std::wstring>> environment;
     std::chrono::milliseconds timeout { std::chrono::seconds(30) };
     std::size_t maximumOutputBytes = 256 * 1024;
+    // Starts the process at below-normal priority, so long CPU work leaves time for live audio and the UI.
+    bool belowNormalPriority = false;
+    // A nonzero value limits the committed memory of each process in the tree. Windows stops an allocation above it.
+    std::uint64_t memoryLimitBytes = 0;
 };
 
 /** The caller owns the value. Code on any worker thread can inspect it. */

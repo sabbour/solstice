@@ -262,10 +262,11 @@ TEST_CASE("PRISM shows real Basic Pitch notes for the selected stem in the panel
         / "tools" / "prism" / "note-model.json";
     // The separator writes known stems: Other holds A4 and E5, and the other stems are silent.
     app::PrismSeparator separator = [](app::PrismCache& cache, std::string_view sourceId,
-                                       app::PrismSeparationClip clip, const std::function<bool()>&) {
+                                       app::PrismSeparationClip clip, const std::function<bool()>&, const app::PrismProgress&) {
         app::PrismSeparationResult result;
         result.status = app::PrismSeparationStatus::Ready;
         const auto seconds = static_cast<double>(clip.endFrame - clip.startFrame) / 22050.0;
+        result.stems.resize(app::prismStemNames.size());
         for (std::size_t index = 0; index < result.stems.size(); ++index) {
             const auto name = juce::String(std::string(app::prismStemNames[index])).toLowerCase().toStdString();
             result.stems[index] = cache.root() / "sources" / std::string(sourceId) / "clips"
@@ -377,7 +378,7 @@ TEST_CASE("PRISM chooses the quiet on-pitch stem from real Basic Pitch notes of 
     app::PrismCache cache(directory.path() / "cache");
     const auto imported = app::importPrismWavFile(cache, directory.path() / "mix.wav", "mix.wav");
     REQUIRE(imported.status == app::PrismLocalImportStatus::Ready);
-    std::array<std::filesystem::path, 6> paths;
+    std::vector<std::filesystem::path> paths = std::vector<std::filesystem::path>(6);
     for (std::size_t index = 0; index < stems.size(); ++index) {
         paths[index] = cache.root() / "sources" / imported.source->sourceId / "clips" / "0-44100"
             / (std::string(app::prismStemNames[index]) + ".wav");

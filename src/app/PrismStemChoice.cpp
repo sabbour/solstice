@@ -44,12 +44,23 @@ std::vector<double> pitchesAt(const std::vector<PrismNote>& notes, double second
 
 } // namespace
 
+std::size_t prismEstimateStemIndex(const std::vector<std::filesystem::path>& stems)
+{
+    for (const auto* id : { "other", "keys" })
+        for (std::size_t index = 0; index < stems.size(); ++index)
+            if (stems[index].stem() == id)
+                return index;
+    return 0;
+}
+
 PrismStemChoice choosePrismStem(
-    const std::array<std::filesystem::path, 6>& stems,
+    const std::vector<std::filesystem::path>& stems,
     const std::vector<PrismNote>& pitches,
     const std::function<bool()>& cancelled)
 {
-    std::array<PrismRenderAudio, 6> audio;
+    if (stems.empty())
+        return result(PrismStemChoiceStatus::Unavailable, "The clip has no stems.");
+    std::vector<PrismRenderAudio> audio(stems.size());
     for (std::size_t index = 0; index < stems.size(); ++index) {
         audio[index] = readPrismReference(stems[index], cancelled);
         if (stopped(cancelled))
@@ -64,16 +75,18 @@ PrismStemChoice choosePrismStem(
     const auto binHz = rate / static_cast<double>(kWindowFrames);
     std::vector<float> buffer(kWindowFrames * 2);
     // The band energy of each stem at each active pitch of one window.
-    std::vector<std::array<double, 6>> bands;
+    std::vector<std::vector<double>> bands;
     std::size_t votes = 0;
     PrismStemChoice choice;
+    choice.energy.assign(stems.size(), 0.0);
+    choice.share.assign(stems.size(), 0.0);
     for (std::size_t start = 0; start < frames; start += kHopFrames) {
         const auto length = std::min(kWindowFrames, frames - start);
         const auto active = pitchesAt(pitches, (static_cast<double>(start) + static_cast<double>(length) / 2.0) / rate);
         if (active.empty())
             continue;
         ++choice.pitchFrames;
-        bands.assign(active.size(), {});
+        bands.assign(active.size(), std::vector<double>(stems.size(), 0.0));
         for (std::size_t index = 0; index < audio.size(); ++index) {
             if (stopped(cancelled))
                 return result(PrismStemChoiceStatus::Cancelled);
@@ -125,7 +138,7 @@ PrismStemChoice choosePrismStem(
     const auto best = std::max_element(choice.share.begin(), choice.share.end());
     if (votes == 0 || !(*best > 0.0)) {
         choice.status = PrismStemChoiceStatus::Estimate;
-        choice.stem = prismEstimateStem;
+        choice.stem = prismEstimateStemIndex(stems);
         return choice;
     }
     choice.status = PrismStemChoiceStatus::Measured;
@@ -137,7 +150,7 @@ PrismStemChoice choosePrismStemForClip(
     PrismCache& cache,
     std::string_view sourceId,
     PrismSeparationClip clip,
-    const std::array<std::filesystem::path, 6>& stems,
+    const std::vector<std::filesystem::path>& stems,
     const std::function<PrismNoteAnalysisResult(PrismCache&, std::string_view, const PrismNoteAnalysisInput&,
                                                 const std::function<bool()>&)>& analyze,
     const std::function<bool()>& cancelled)

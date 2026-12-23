@@ -41,6 +41,15 @@ PRISM downloads the pinned `htdemucs_6s_fp16weights.onnx` model on first separat
 The model uses the MIT License. The release and installer contain the full model license in the `licenses` folder.
 The model stays in the local Solstice cache. Solstice does not upload audio or stems.
 
+## DeFormer
+
+When you first select DeFormer as the PRISM separator, PRISM downloads the pinned DeFormer-S checkpoint and DeFormer source files from Meta, a private Python 3.12 runtime from python.org, and PyTorch with its dependencies.
+`prism/deformer-runtime.json` lists each file with its source, version, license, and hash.
+Meta provides DeFormer and its weights under the [Creative Commons Attribution-NonCommercial 4.0 license](https://huggingface.co/facebook/DeFormer/blob/5e8783ca563f997dc697bc10c0241a1e42d63ee7/LICENSE). Use them only for noncommercial work.
+Python uses the PSF License. PyTorch, NumPy, and the other packages use permissive licenses that the manifest names.
+Solstice does not include these files in the release or the installer. They stay in the local Solstice cache. Solstice does not upload audio or stems.
+`prism/deformer_worker.py` is Solstice code under the MIT License.
+
 ## Basic Pitch
 
 PRISM downloads the official Spotify Basic Pitch `nmp.onnx` model on first note analysis.

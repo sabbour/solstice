@@ -12,7 +12,7 @@ bool written(const PrismCacheWriteResult& result)
 
 PrismSeparationOutputResult publishPrismSeparationOutput(
     PrismCache& cache,
-    const std::array<std::filesystem::path, 6>& stems,
+    const std::vector<std::filesystem::path>& stems,
     const std::filesystem::path& completed,
     std::string_view metadata,
     const std::function<std::string(std::size_t)>& encode,

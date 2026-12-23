@@ -3,6 +3,7 @@
 #include "components/ActionButton.h"
 #include "components/IconButton.h"
 #include "components/ListRow.h"
+#include "components/ProgressBar.h"
 #include "components/TextLine.h"
 #include "panels/PrismPanel.h"
 
@@ -36,6 +37,8 @@ struct PrismJobRow
     juce::String title;
     juce::String detail;
     PrismJobState state { PrismJobState::Running };
+    // The completed fraction of a running job from 0 to 1. A negative value means that the job gives no progress.
+    double progress { -1.0 };
 };
 
 /**
@@ -58,7 +61,8 @@ struct PrismJobTrayModel
  * The PRISM job tray. AppShell::setJobTray shows it below the top bar while
  * the PRISM panel is closed. It shows the title JOBS, the number of running
  * jobs, a close button, the current job with Cancel, and the result of the
- * last job. Cancel sends PrismActionKind::Cancel with the ID of the current
+ * last job. A progress bar below the current job shows its progress when it
+ * is 0 or more. Cancel sends PrismActionKind::Cancel with the ID of the current
  * job, and it is disabled while the job cancels. A mouse click sends the ID
  * of the job that showed when the button went down, so a job that ends while
  * the button is held is never replaced by the next job. A key or an
@@ -99,6 +103,8 @@ public:
     TextLine& countLine() noexcept { return count_; }
     /** Returns the row of the current job. It shows only with a current job. The tray owns it. */
     ListRow& currentRow() noexcept { return current_; }
+    /** Returns the progress bar of the current job. It shows when the current job has progress. The tray owns it. */
+    ProgressBar& currentProgressBar() noexcept { return currentProgress_; }
     /** Returns Cancel of the current job. It shows only with a current job. The tray owns it. */
     ActionButton& cancelButton() noexcept { return cancel_; }
     /** Returns the row of the last result. It shows only with a last result. The tray owns it. */
@@ -136,6 +142,7 @@ private:
     TextLine count_;
     IconButton close_;
     ListRow current_;
+    ProgressBar currentProgress_;
     ActionButton cancel_ { "Cancel", ActionButton::Variant::Secondary };
     ListRow last_;
     ListRow interrupted_;

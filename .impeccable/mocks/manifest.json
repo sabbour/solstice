@@ -3512,6 +3512,53 @@
         "../../docs/design/prism.md"
       ],
       "spec": "../../docs/specs/PRISM.md#open-prism-and-choose-audio"
+    },
+    {
+      "id": "prism-separator",
+      "title": "PRISM: choose the separator",
+      "file": "82-prism-separator.png",
+      "issue": 495,
+      "mode": "operate",
+      "goal": "Choose HTDemucs or DeFormer for each clip, and see the stems and the progress of the DeFormer download.",
+      "regions": [
+        "SOURCE WAVEFORM with the marked clip",
+        "clip chip",
+        "SEPARATOR with HTDemucs and DeFormer",
+        "DeFormer caption",
+        "STEMS with 12 chips in wrapped rows",
+        "activity row with progress bar"
+      ],
+      "states": [
+        "DeFormer selected with its stems",
+        "first DeFormer download with progress"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "SEABOARD",
+        "<",
+        ">",
+        "preset type icon and name",
+        "SAVE AS",
+        "NEW",
+        "undo",
+        "redo",
+        "waveform",
+        "MASTER",
+        "MIDI reset",
+        "menu",
+        "PRISM",
+        "INSTALL",
+        "VST3 Ready"
+      ],
+      "specs": [
+        "../../docs/specs/PRISM.md#choose-the-separator",
+        "../../docs/design/phase-495-deformer-option.md"
+      ],
+      "spec": "../../docs/specs/PRISM.md#choose-the-separator"
     }
   ]
 }

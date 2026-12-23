@@ -496,14 +496,14 @@ std::string wavBytes(
 std::filesystem::path relativeStemPath(
     std::string_view sourceId,
     const PrismSeparationClip& clip,
-    const ModelPin& pin,
+    std::string_view modelSha256,
     std::string_view stem)
 {
     return std::filesystem::path("sources") / std::string(sourceId)
         / "clips"
         / (std::to_string(clip.startFrame) + "-"
            + std::to_string(clip.endFrame) + "-"
-           + pin.sha256.substr(0, 12) + "-" + std::string(prismSeparationRecipe))
+           + std::string(modelSha256.substr(0, 12)) + "-" + std::string(prismSeparationRecipe))
         / (std::string(stem) + ".wav");
 }
 
@@ -513,13 +513,13 @@ std::filesystem::path completedPath(
     return firstStem.parent_path() / "complete.json";
 }
 
-std::array<std::filesystem::path, 6> absolutePaths(
+std::vector<std::filesystem::path> absolutePaths(
     const PrismCache& cache,
-    const std::array<std::filesystem::path, 6>& relative)
+    const std::vector<std::filesystem::path>& relative)
 {
-    std::array<std::filesystem::path, 6> absolute {};
-    for (std::size_t index = 0; index < relative.size(); ++index)
-        absolute[index] = cache.root() / relative[index];
+    std::vector<std::filesystem::path> absolute;
+    for (const auto& path : relative)
+        absolute.push_back(cache.root() / path);
     return absolute;
 }
 
@@ -542,11 +542,11 @@ bool stemMatches(const std::filesystem::path& path, const PrismSeparationInput& 
 }
 
 std::string outputMetadata(
-    const ModelPin& pin,
+    std::string_view modelSha256,
     const PrismSeparationInput& input,
     const PrismSeparationClip& clip)
 {
-    return "{\"model\":\"" + pin.sha256
+    return "{\"model\":\"" + std::string(modelSha256)
         + "\",\"start\":" + std::to_string(clip.startFrame)
         + ",\"end\":" + std::to_string(clip.endFrame)
         + ",\"sampleRate\":" + std::to_string(input.sourceSampleRate)
@@ -556,6 +556,23 @@ std::string outputMetadata(
 }
 
 } // namespace
+
+std::string prismStemDisplayName(std::string_view id)
+{
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 4> names { {
+        { "ac_guitar", "Acoustic guitar" },
+        { "e_guitar", "Electric guitar" },
+        { "pitched_perc", "Pitched percussion" },
+        { "sfx", "Effects" },
+    } };
+    for (const auto& [key, name] : names)
+        if (key == id)
+            return std::string(name);
+    std::string name(id);
+    if (! name.empty())
+        name.front() = static_cast<char>(std::toupper(static_cast<unsigned char>(name.front())));
+    return name;
+}
 
 std::string prismSeparationModelId(const std::filesystem::path& manifestPath)
 {
@@ -633,19 +650,26 @@ PrismSeparationResult ensurePrismSeparationModel(
     return { PrismSeparationStatus::Ready, {}, target, {} };
 }
 
-PrismSeparationResult separatePrismClip(
+PrismSeparationResult separatePrismClipWith(
     PrismCache& cache,
-    const std::filesystem::path& manifestPath,
+    std::string_view modelSha256,
+    const std::vector<std::string>& stemIds,
     std::string_view sourceId,
     PrismSeparationClip clip,
-    const std::function<bool()>& cancellation,
-    PrismModelDownload download)
+    const PrismModelPreparation& prepare,
+    const PrismClipInference& infer,
+    const std::function<bool()>& cancellation)
 {
-    auto pin = parseModelPin(manifestPath);
-    if (! pin)
+    const auto validId = [](const std::string& id) {
+        return ! id.empty() && std::all_of(id.begin(), id.end(), [](const char part) {
+            return (part >= 'a' && part <= 'z') || (part >= '0' && part <= '9') || part == '_';
+        });
+    };
+    if (! validDigest(modelSha256) || ! prepare || ! infer || stemIds.empty()
+        || ! std::all_of(stemIds.begin(), stemIds.end(), validId))
         return failure(
             PrismSeparationStatus::InvalidManifest,
-            "The PRISM separation model manifest is invalid.");
+            "The PRISM separation model is invalid.");
 
     auto prepared = preparePrismSeparationInput(
         cache, sourceId, clip, cancellation);
@@ -656,17 +680,12 @@ PrismSeparationResult separatePrismClip(
     if (prepared.status != PrismSeparationInputStatus::Ready || ! prepared.input)
         return failure(PrismSeparationStatus::IoError, prepared.error);
     const auto& input = *prepared.input;
-    if (input.audio.getNumSamples() > static_cast<int>(kModelSamples))
-        return failure(
-            PrismSeparationStatus::InvalidInput,
-            "The prepared PRISM clip is longer than one HTDemucs window.");
 
-    std::array<std::filesystem::path, 6> outputs {};
-    for (std::size_t index = 0; index < outputs.size(); ++index)
-        outputs[index] = relativeStemPath(
-            sourceId, clip, *pin, kStemNames[index]);
+    std::vector<std::filesystem::path> outputs;
+    for (const auto& id : stemIds)
+        outputs.push_back(relativeStemPath(sourceId, clip, modelSha256, id));
     const auto completed = completedPath(outputs.front());
-    const auto metadata = outputMetadata(*pin, input, clip);
+    const auto metadata = outputMetadata(modelSha256, input, clip);
     // A complete entry needs no model, so it returns before the model is hashed, loaded, or downloaded.
     const auto existing = cache.read(completed);
     if (existing.error)
@@ -690,108 +709,22 @@ PrismSeparationResult separatePrismClip(
         return { PrismSeparationStatus::Ready, {}, {}, absolutePaths(cache, outputs) };
     }
 
-    const auto model = ensurePrismSeparationModel(
-        cache, manifestPath, cancellation, download);
+    const auto model = prepare(cancellation);
     if (model.status != PrismSeparationStatus::Ready)
         return model;
-
-    std::vector<float> mixInput(
-        2 * static_cast<std::size_t>(kModelSamples), 0.0F);
-    for (int channel = 0; channel < 2; ++channel) {
-        std::copy_n(
-            input.audio.getReadPointer(channel),
-            input.audio.getNumSamples(),
-            mixInput.begin()
-                + static_cast<std::size_t>(channel * kModelSamples));
-    }
-
-    std::array<juce::AudioBuffer<float>, 6> stemBuffers;
-    try {
-        if (Ort::GetVersionString() != "1.32.0")
-            return failure(
-                PrismSeparationStatus::RuntimeError,
-                "The loaded ONNX Runtime version does not match the pinned runtime.");
-        Ort::Env environment(
-            ORT_LOGGING_LEVEL_WARNING, "solstice-prism-separation");
-        Ort::SessionOptions options;
-        options.SetIntraOpNumThreads(std::min(
-            2u, std::max(1u, std::thread::hardware_concurrency())));
-        options.SetExecutionMode(ORT_SEQUENTIAL);
-        options.SetGraphOptimizationLevel(
-            GraphOptimizationLevel::ORT_ENABLE_EXTENDED);
-        options.DisableMemPattern();
-        Ort::Session session(
-            environment, model.modelPath.c_str(), options);
-        if (cancelled(cancellation))
-            return failure(PrismSeparationStatus::Cancelled);
-        Ort::MemoryInfo memory = Ort::MemoryInfo::CreateCpu(
-            OrtArenaAllocator, OrtMemTypeDefault);
-        const std::array<std::int64_t, 3> dimensions {
-            1, 2, static_cast<std::int64_t>(kModelSamples)
-        };
-        auto tensor = Ort::Value::CreateTensor<float>(
-            memory, mixInput.data(), mixInput.size(),
-            dimensions.data(), dimensions.size());
-        std::array<const char*, 1> inputNames { pin->inputName.c_str() };
-        std::array<const char*, 1> outputNames { pin->outputName.c_str() };
-        Ort::RunOptions run;
-        std::vector<Ort::Value> values;
-        {
-            // One inference call takes seconds. A watcher asks ONNX Runtime to stop the call when the job is cancelled.
-            TerminateOnCancel watcher(run, cancellation);
-            try {
-                values = session.Run(
-                    run, inputNames.data(), &tensor, 1,
-                    outputNames.data(), 1);
-            } catch (const Ort::Exception&) {
-                if (watcher.stop())
-                    return failure(PrismSeparationStatus::Cancelled);
-                throw;
-            }
-            if (watcher.stop())
-                return failure(PrismSeparationStatus::Cancelled);
-        }
-        if (values.size() != 1 || ! values.front().IsTensor())
-            return failure(
-                PrismSeparationStatus::RuntimeError,
-                "HTDemucs did not return one stem tensor.");
-        const auto shape =
-            values.front().GetTensorTypeAndShapeInfo().GetShape();
-        if (shape.size() != 4
-            || shape[0] != 1
-            || shape[1] != 6
-            || shape[2] != 2
-            || shape[3] != static_cast<std::int64_t>(kModelSamples))
-            return failure(
-                PrismSeparationStatus::RuntimeError,
-                "HTDemucs returned an unexpected stem tensor.");
-        const auto* separated = values.front().GetTensorData<float>();
-        for (std::size_t stem = 0; stem < stemBuffers.size(); ++stem) {
-            stemBuffers[stem].setSize(
-                2, input.audio.getNumSamples());
-            for (int channel = 0; channel < 2; ++channel) {
-                const auto offset =
-                    (stem * 2 + static_cast<std::size_t>(channel))
-                    * kModelSamples;
-                if (! std::all_of(
-                        separated + offset,
-                        separated + offset + input.audio.getNumSamples(),
-                        [](const float sample) {
-                            return std::isfinite(sample);
-                        }))
-                    return failure(
-                        PrismSeparationStatus::RuntimeError,
-                        "HTDemucs returned a non-finite stem sample.");
-                std::copy_n(
-                    separated + offset, input.audio.getNumSamples(),
-                    stemBuffers[stem].getWritePointer(channel));
-            }
-        }
-    } catch (const Ort::Exception& exception) {
+    std::vector<juce::AudioBuffer<float>> stemBuffers(stemIds.size());
+    const auto inferred = infer(model.modelPath, input, stemBuffers, cancellation);
+    if (inferred.status != PrismSeparationStatus::Ready)
+        return inferred;
+    if (stemBuffers.size() != stemIds.size())
         return failure(
             PrismSeparationStatus::RuntimeError,
-            std::string("HTDemucs inference failed: ") + exception.what());
-    }
+            "The separation model returned an unexpected number of stems.");
+    for (const auto& stem : stemBuffers)
+        if (stem.getNumChannels() != 2 || stem.getNumSamples() != input.audio.getNumSamples())
+            return failure(
+                PrismSeparationStatus::RuntimeError,
+                "The separation model returned stems of an unexpected size.");
 
     if (cancelled(cancellation))
         return failure(PrismSeparationStatus::Cancelled);
@@ -801,7 +734,7 @@ PrismSeparationResult separatePrismClip(
     const auto sourceOffset =
         input.sourceClipStartFrame - input.sourceReadStartFrame;
     const auto output = publishPrismSeparationOutput(
-        cache, outputs, completed, outputMetadata(*pin, input, clip),
+        cache, outputs, completed, metadata,
         [&](std::size_t stem) {
             const auto restored = restoreRate(
                 stemBuffers[stem], input.sourceSampleRate);
@@ -816,6 +749,131 @@ PrismSeparationResult separatePrismClip(
         return failure(PrismSeparationStatus::IoError, output.error);
     return { PrismSeparationStatus::Ready, {}, model.modelPath,
              absolutePaths(cache, outputs) };
+}
+
+PrismSeparationResult separatePrismClip(
+    PrismCache& cache,
+    const std::filesystem::path& manifestPath,
+    std::string_view sourceId,
+    PrismSeparationClip clip,
+    const std::function<bool()>& cancellation,
+    PrismModelDownload download)
+{
+    auto pin = parseModelPin(manifestPath);
+    if (! pin)
+        return failure(
+            PrismSeparationStatus::InvalidManifest,
+            "The PRISM separation model manifest is invalid.");
+    const auto prepare = [&](const std::function<bool()>& cancel) {
+        return ensurePrismSeparationModel(cache, manifestPath, cancel, download);
+    };
+    const auto infer = [&](const std::filesystem::path& modelFile, const PrismSeparationInput& input,
+                           std::vector<juce::AudioBuffer<float>>& stemBuffers,
+                           const std::function<bool()>& cancel) -> PrismSeparationResult {
+        if (input.audio.getNumSamples() > static_cast<int>(kModelSamples))
+            return failure(
+                PrismSeparationStatus::InvalidInput,
+                "The prepared PRISM clip is longer than one HTDemucs window.");
+        std::vector<float> mixInput(
+            2 * static_cast<std::size_t>(kModelSamples), 0.0F);
+        for (int channel = 0; channel < 2; ++channel) {
+            std::copy_n(
+                input.audio.getReadPointer(channel),
+                input.audio.getNumSamples(),
+                mixInput.begin()
+                    + static_cast<std::size_t>(channel * kModelSamples));
+        }
+        try {
+            if (Ort::GetVersionString() != "1.32.0")
+                return failure(
+                    PrismSeparationStatus::RuntimeError,
+                    "The loaded ONNX Runtime version does not match the pinned runtime.");
+            Ort::Env environment(
+                ORT_LOGGING_LEVEL_WARNING, "solstice-prism-separation");
+            Ort::SessionOptions options;
+            options.SetIntraOpNumThreads(std::min(
+                2u, std::max(1u, std::thread::hardware_concurrency())));
+            options.SetExecutionMode(ORT_SEQUENTIAL);
+            options.SetGraphOptimizationLevel(
+                GraphOptimizationLevel::ORT_ENABLE_EXTENDED);
+            options.DisableMemPattern();
+            Ort::Session session(
+                environment, modelFile.c_str(), options);
+            if (cancelled(cancel))
+                return failure(PrismSeparationStatus::Cancelled);
+            Ort::MemoryInfo memory = Ort::MemoryInfo::CreateCpu(
+                OrtArenaAllocator, OrtMemTypeDefault);
+            const std::array<std::int64_t, 3> dimensions {
+                1, 2, static_cast<std::int64_t>(kModelSamples)
+            };
+            auto tensor = Ort::Value::CreateTensor<float>(
+                memory, mixInput.data(), mixInput.size(),
+                dimensions.data(), dimensions.size());
+            std::array<const char*, 1> inputNames { pin->inputName.c_str() };
+            std::array<const char*, 1> outputNames { pin->outputName.c_str() };
+            Ort::RunOptions run;
+            std::vector<Ort::Value> values;
+            {
+                // One inference call takes seconds. A watcher asks ONNX Runtime to stop the call when the job is cancelled.
+                TerminateOnCancel watcher(run, cancel);
+                try {
+                    values = session.Run(
+                        run, inputNames.data(), &tensor, 1,
+                        outputNames.data(), 1);
+                } catch (const Ort::Exception&) {
+                    if (watcher.stop())
+                        return failure(PrismSeparationStatus::Cancelled);
+                    throw;
+                }
+                if (watcher.stop())
+                    return failure(PrismSeparationStatus::Cancelled);
+            }
+            if (values.size() != 1 || ! values.front().IsTensor())
+                return failure(
+                    PrismSeparationStatus::RuntimeError,
+                    "HTDemucs did not return one stem tensor.");
+            const auto shape =
+                values.front().GetTensorTypeAndShapeInfo().GetShape();
+            if (shape.size() != 4
+                || shape[0] != 1
+                || shape[1] != 6
+                || shape[2] != 2
+                || shape[3] != static_cast<std::int64_t>(kModelSamples))
+                return failure(
+                    PrismSeparationStatus::RuntimeError,
+                    "HTDemucs returned an unexpected stem tensor.");
+            const auto* separated = values.front().GetTensorData<float>();
+            for (std::size_t stem = 0; stem < stemBuffers.size(); ++stem) {
+                stemBuffers[stem].setSize(
+                    2, input.audio.getNumSamples());
+                for (int channel = 0; channel < 2; ++channel) {
+                    const auto offset =
+                        (stem * 2 + static_cast<std::size_t>(channel))
+                        * kModelSamples;
+                    if (! std::all_of(
+                            separated + offset,
+                            separated + offset + input.audio.getNumSamples(),
+                            [](const float sample) {
+                                return std::isfinite(sample);
+                            }))
+                        return failure(
+                            PrismSeparationStatus::RuntimeError,
+                            "HTDemucs returned a non-finite stem sample.");
+                    std::copy_n(
+                        separated + offset, input.audio.getNumSamples(),
+                        stemBuffers[stem].getWritePointer(channel));
+                }
+            }
+        } catch (const Ort::Exception& exception) {
+            return failure(
+                PrismSeparationStatus::RuntimeError,
+                std::string("HTDemucs inference failed: ") + exception.what());
+        }
+        return { PrismSeparationStatus::Ready, {}, {}, {} };
+    };
+    const std::vector<std::string> stemIds(kStemNames.begin(), kStemNames.end());
+    return separatePrismClipWith(
+        cache, pin->sha256, stemIds, sourceId, clip, prepare, infer, cancellation);
 }
 
 } // namespace solstice::app
