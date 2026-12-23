@@ -5221,6 +5221,25 @@ TEST_CASE("Equator 1 mode one above-unity Keytracking scales additive level rout
                  mixerGain (0.125F) / mixerGain (0.25F))
                  .epsilon (0.02));
 
+    const std::array<std::pair<std::string, std::size_t>, 3> sourceLevels {{
+        {"Sampler Level:0", 3},
+        {"Sampler Level:1", 4},
+        {"Noise Level:0", 5}}};
+    for (const auto& [destination, target] : sourceLevels)
+    {
+        const auto sourceLevel = compile (replaceOnce (
+            bytes, "dest=\"Oscillator Level:0\"",
+            "dest=\"" + destination + "\""));
+        REQUIRE_MESSAGE(
+            sourceLevel.second->preset,
+            sourceLevel.second->errorMessage (*sourceLevel.first));
+        CHECK(sourceLevel.second->preset->sources[target].config.legacyLevelGate);
+        CHECK(sourceLevel.second->preset->modulationRoutes[0].destination
+              == RuntimeModulationDestination::SourceLevel);
+        CHECK(sourceLevel.second->preset->modulationRoutes[0].target
+              == target);
+    }
+
     const auto above = compile (replaceOnce (
         bytes, maximum, "1.011627912521363"));
     CHECK_FALSE(above.second->preset);
