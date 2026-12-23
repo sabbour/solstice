@@ -52,6 +52,27 @@ def run(args):
             if args.random_only:
                 chosen = [v for v in chosen if v[0].startswith("random")]
         for name, truth, notes, active in chosen:
+            if os.path.exists(path):
+                with open(path) as f:
+                    for line in f:
+                        row = json.loads(line)
+                        done[(row["target"], row["seed"], row["budget"])] = row
+            names = {key[0] for key in done}
+            misses = 0
+            for target in names:
+                values = [done[(target, seed, args.long_budget)]["gap"]
+                          for seed in range(args.seeds)
+                          if (target, seed, args.long_budget) in done]
+                short = [done[(target, seed, args.budget)]["gap"]
+                         for seed in range(args.seeds)
+                         if (target, seed, args.budget) in done]
+                if len(values) == args.seeds and np.median(values) < 0.8:
+                    misses += 1
+                elif len(short) == args.seeds and len(values) == 0 and np.median(short) < 0.8:
+                    pass
+            if misses >= 9:
+                print("gate failed: at least 9 targets missed at 5000 renders", flush=True)
+                return
             fit_notes = search.analysis_notes(notes, truth)
             held = search.analysis_notes(search.held_notes(notes), truth)
             clean = lab.render_theta(renderer, truth, notes, targets.FRAMES)
