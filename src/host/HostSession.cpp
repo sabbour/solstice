@@ -463,6 +463,10 @@ RenderResult HostSession::renderBlocks (
             if (timeline != nullptr)
                 timeline->frame = position;
             impl->instance->processBlock (buffer, midi);
+            for (const auto metadata : midi)
+                result.midiEvents.push_back ({
+                    position + static_cast<std::size_t> (metadata.samplePosition),
+                    metadata.getMessage()});
             for (std::size_t frame = 0; frame < blockFrames; ++frame)
                 for (std::size_t channel = 0; channel < channels; ++channel)
                     result.interleavedSamples[(position + frame) * channels

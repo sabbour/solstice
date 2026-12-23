@@ -2,13 +2,13 @@
   "id": "performance-interaction-matrix",
   "issue": 379,
   "sourceRevision": "b64830387529eb5c683d5c8d9d0edd7d35319bec",
-  "status": "prepared",
+  "status": "reference measured",
   "host": {
     "sampleRate": 48000,
     "blockFrames": 512,
     "tempoBpm": 120,
     "transport": "stopped",
-    "keyOnFrame": 0,
+    "keyOnFrame": 4352,
     "releaseFrame": 120000,
     "renderFrames": 144000,
     "presetSha256": "DEBEA13AEE70D5D994AC65BFDA334963363C72CC5FD68B60930F550424548552"
@@ -55,7 +55,7 @@
     ]
   },
   "nativeSourceDiscriminator": {
-    "keyOnFrame": 0,
+    "keyOnFrame": 4352,
     "releaseFrame": 120000,
     "strum": 100,
     "strumSubdivision": "2/1 beat",
@@ -74,6 +74,72 @@
     {"id": "strum-max-hold", "strum": 100, "arp": true, "hold": true, "purpose": "released-key state"},
     {"id": "strum-max-swing", "strum": 100, "arp": true, "swing": 50, "purpose": "Strum and Swing clocks"}
   ],
+  "referenceReplay": {
+    "sourceRevision": "f78fc31ded697179c5c3d31072de74c44e1e0709",
+    "samplePpq": 0.181333333333333,
+    "pluginSha256": "3A8E62F879649039870902CAB4196ACC39F0C61A7E8E86F066C51AF6111B7EA5",
+    "cases": [
+      {
+        "id": "strum-0-arp-off",
+        "strumReadback": "0%",
+        "strumTime": "default",
+        "noteOns": [[4352, 60, 96, 2], [4352, 64, 96, 2], [4352, 67, 96, 3]],
+        "noteOffs": [[120000, 60, 80, 2], [120000, 64, 80, 2], [120000, 67, 80, 3]],
+        "audio": {"peak": 1.04626560211, "rms": 0.213580795267, "side": 0.0772608256368, "tail": 0.217594175915}
+      },
+      {
+        "id": "strum-plus-100-arp-off",
+        "strumReadback": "100%",
+        "strumTime": "1.0",
+        "noteOns": [[4096, 60, 96, 2], [52064, 64, 96, 2], [100096, 67, 96, 3]],
+        "noteOffs": [[120000, 60, 80, 2], [120000, 64, 80, 2], [120000, 67, 80, 3]],
+        "audio": {"peak": 0.516251623631, "rms": 0.0977400660066, "side": 0.0358974968477, "tail": 0.105983005955}
+      },
+      {
+        "id": "strum-minus-100-arp-off",
+        "strumReadback": "-100%",
+        "strumTime": "-1.0",
+        "noteOns": [[4096, 67, 96, 2], [52064, 64, 96, 3], [100096, 60, 96, 2]],
+        "noteOffs": [[120000, 67, 80, 2], [120000, 64, 80, 3], [120000, 60, 80, 2]],
+        "audio": {"peak": 0.516251623631, "rms": 0.0977400660066, "side": 0.0358974968477, "tail": 0.105983005955}
+      },
+      {
+        "id": "strum-0-arp-on",
+        "strumReadback": "0%",
+        "strumTime": "default",
+        "firstNoteOns": [[5488, 64, 96, 2], [11488, 67, 96, 3], [17488, 60, 96, 4]],
+        "noteOnFrames": [5488, 11488, 17488, 23488, 29488, 35488, 41488, 47488, 53488, 59488, 65488, 71488, 77488, 83488, 89488, 95488, 101488, 107488, 113488, 119488],
+        "pitchCycle": [64, 67, 60],
+        "noteOffGapFrames": 5640,
+        "audio": {"peak": 1.25543296337, "rms": 0.232239015331, "side": 0.0833010483936, "tail": 0.260785350823}
+      },
+      {
+        "id": "strum-plus-100-arp-on",
+        "strumReadback": "100%",
+        "strumTime": "1.0",
+        "firstNoteOns": [[5488, 60, 96, 2], [11488, 60, 96, 2], [17488, 60, 96, 2]],
+        "noteOnFrames": [5488, 11488, 17488, 23488, 29488, 35488, 41488, 47488, 53488, 59488, 65488, 71488, 77488, 83488, 89488, 95488, 101488, 107488, 113488, 119488],
+        "pitches": [60, 60, 60, 60, 60, 60, 60, 60, 64, 60, 64, 60, 64, 60, 64, 60, 67, 60, 64, 67],
+        "noteOffGapFrames": 5640,
+        "audio": {"peak": 1.2947794199, "rms": 0.232159596058, "side": 0.0835070340176, "tail": 0.260691048824}
+      }
+    ],
+    "state": {
+      "arpBypassOff": 1.0,
+      "arpBypassOn": 0.0,
+      "hits": 24.0,
+      "division": 8.0,
+      "tuplet": "2",
+      "pattern": 2.0,
+      "noteLength": 0.98999994993209838867
+    },
+    "finding": "The fixed input places the C-major chord before Strum and the Arpeggiator. Positive Strum makes only C available until frame 52064, so the Arpeggiator repeats C. E becomes available at frame 53488 and G at frame 101488."
+  },
+  "sourceLevel1Baseline": {
+    "reference": {"peak": 0.955696582794, "rms": 0.217736728612, "side": 0.0777063076255, "tail": 0.229295406857},
+    "native": {"peak": 0.174083918333, "rms": 0.0368448328948, "side": 0.0120493496865, "tail": 0.0283871696717},
+    "deltaDb": {"peak": 14.7912275956367, "rms": 15.4311020479334, "side": 16.189853295068, "tail": 18.1454652330234}
+  },
   "capture": [
     "returned note-on frame, pitch, velocity, channel and order",
     "returned note-off frame, pitch, velocity, channel and order",

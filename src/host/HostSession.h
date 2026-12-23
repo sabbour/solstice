@@ -98,6 +98,8 @@ struct RenderResult : HostResult
     std::size_t channels = 0;
     std::size_t frames = 0;
     std::vector<float> interleavedSamples;
+    // The plugin returns these events at absolute offsets in the completed render.
+    std::vector<MidiRenderEvent> midiEvents;
 };
 
 // Owns one prepared plugin instance.
