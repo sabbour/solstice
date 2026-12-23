@@ -1473,10 +1473,7 @@ private:
     {
         if (! sync)
             return 1.0 + 99.0 * std::clamp (normalizedRate, 0.0, 1.0);
-        // The zero-beat envelope division does not apply to grains. Equator2 launches
-        // grains every 1/32 beat at the top of the Rate range.
-        const auto beats = std::max (envelopeBeats (1.0 - normalizedRate), 1.0 / 32.0);
-        return tempoBpm / (60.0 * beats);
+        return tempoBpm / (60.0 * granularSyncBeats (normalizedRate));
     }
 
     static double grainSpanSeconds (

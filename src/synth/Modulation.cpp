@@ -27,17 +27,34 @@ bool EnvelopeCurve::linear() const noexcept
     return rate == 0.0;
 }
 
+namespace
+{
+constexpr std::array<double, 29> envelopeDivisions {
+    0.0, 1.0 / 32.0, 1.0 / 24.0, 3.0 / 64.0, 1.0 / 16.0,
+    1.0 / 12.0, 3.0 / 32.0, 1.0 / 8.0, 1.0 / 6.0, 3.0 / 16.0,
+    1.0 / 4.0, 1.0 / 3.0, 3.0 / 8.0, 1.0 / 2.0, 2.0 / 3.0,
+    3.0 / 4.0, 1.0, 4.0 / 3.0, 1.5, 2.0, 8.0 / 3.0, 3.0, 4.0,
+    16.0 / 3.0, 6.0, 8.0, 32.0 / 3.0, 12.0, 16.0};
+
+// Granular Rate uses the divisions from 1/32 beat through 4 beats.
+constexpr std::size_t firstGrainDivision = 1;
+constexpr std::size_t lastGrainDivision = 22;
+} // namespace
+
 double envelopeBeats (double raw) noexcept
 {
-    static constexpr std::array<double, 29> beats {
-        0.0, 1.0 / 32.0, 1.0 / 24.0, 3.0 / 64.0, 1.0 / 16.0,
-        1.0 / 12.0, 3.0 / 32.0, 1.0 / 8.0, 1.0 / 6.0, 3.0 / 16.0,
-        1.0 / 4.0, 1.0 / 3.0, 3.0 / 8.0, 1.0 / 2.0, 2.0 / 3.0,
-        3.0 / 4.0, 1.0, 4.0 / 3.0, 1.5, 2.0, 8.0 / 3.0, 3.0, 4.0,
-        16.0 / 3.0, 6.0, 8.0, 32.0 / 3.0, 12.0, 16.0};
     const auto unit = detail::isFinite (raw) ? std::clamp (raw, 0.0, 1.0) : 0.0;
-    return beats[static_cast<std::size_t> (
-        std::round (unit * static_cast<double> (beats.size() - 1)))];
+    return envelopeDivisions[static_cast<std::size_t> (
+        std::round (unit * static_cast<double> (envelopeDivisions.size() - 1)))];
+}
+
+double granularSyncBeats (double rate) noexcept
+{
+    const auto unit = detail::isFinite (rate) ? std::clamp (rate, 0.0, 1.0) : 0.0;
+    // Equator2 rounds a half step to the even division, so Rate 0.5 selects 1/3 beat.
+    const auto step = std::nearbyint (
+        (1.0 - unit) * static_cast<double> (lastGrainDivision - firstGrainDivision));
+    return envelopeDivisions[firstGrainDivision + static_cast<std::size_t> (step)];
 }
 
 double syncedEnvelopeSeconds (const double raw, const double requestedTempo) noexcept

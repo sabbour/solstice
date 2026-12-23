@@ -577,6 +577,14 @@ struct EnvelopeSettings
 [[nodiscard]] double envelopeBeats (double raw) noexcept;
 
 /**
+ * Returns the launch interval in beats for a BPM-synced Granular Rate.
+ * Rate 1 selects 1/32 beat and Rate 0 selects 4 beats. Any thread can call it.
+ * It clamps finite values to 0 through 1 and treats a nonfinite value as Rate 0.
+ * It cannot fail or allocate.
+ */
+[[nodiscard]] double granularSyncBeats (double rate) noexcept;
+
+/**
  * Returns the envelope time at one tempo. The raw control selects a measured
  * division. A nonfinite or nonpositive tempo selects 120 BPM. It cannot fail.
  */
