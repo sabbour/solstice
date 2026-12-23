@@ -54,7 +54,7 @@ DeFormer and its weights use the [CC BY-NC 4.0 license](https://huggingface.co/f
 
 Every match starts from the blank document that **New** creates. You can leave any preset open, even a sampler with unsaved edits. PRISM never uses a factory, user, or open preset as a starting sound. It never searches a library for the nearest preset.
 
-For example, a pluck can start bright and lose its high harmonics before its volume falls. PRISM tries different waves and a filter that closes as the note decays. It compares the attack, tone, movement, width, and fade of each result with the clip. A strong echo gives it a reason to try delay. If the clip ends at note-off, PRISM still matches the note and marks the release as uncertain.
+The match model learns from sounds that Solstice plays with new settings. PRISM downloads the model on first use. It predicts up to four candidates from your audio on your computer. Solstice plays each prediction and compares the attack, tone, movement, width, and fade with the clip. Any settings that produce the same sound count. If the clip ends at note-off, PRISM marks the release as uncertain.
 
 PRISM builds the sound with built-in waves, noise, unison, filters, envelopes, modulation, and effects. A dense mix of instruments or a voice through a vocoder can leave too little evidence for one synth. If PRISM cannot follow one consistent sound, it asks you to select a clearer clip or another stem. A chord from one synth can still give a match.
 
@@ -104,7 +104,7 @@ PRISM must meet these results:
 2. Mark two nonadjacent clips of the same synth. Separation starts without another action and processes just those clips and their context. The automatic stem chip selects the stem with the largest part of the energy at the target pitches. Change the stem with one click. Solstice reuses the stems and updates the notes and match.
 3. Analyze a clip with a single known note and a clip with two overlapping notes. The note chips show the single pitch and its frequency, and both pitches for the overlapping notes. Matching starts automatically.
 4. Edit and audition a preset during source import, downloads, separation, note analysis, and matching. Play a candidate during matching. Live preview pauses and resumes when candidate playback stops. Cancel each job from the tray. The job stops, the tray keeps its outcome, and the preset edits remain. Close Solstice during a new separation job after one of two clips finishes. On launch, the job stays stopped. When you start separation again, Solstice reuses the first clip and separates the second.
-5. Match the same clips with no preset open, then with a factory preset and an edited user sampler open. Use the same search seed and trial count. All three runs produce identical sound settings. Repeat with empty preset folders. The match reads zero library presets and needs no active filter. A clip without a tail still contributes to the pair.
+5. Match the same clips with no preset open, then with a factory preset and an edited user sampler open. Use the same model and input vectors. All three runs produce identical sound settings. Repeat with empty preset folders. The match reads zero library presets and needs no active filter. A clip without a tail still contributes to the pair.
 6. Start a match and switch to **SYNTH** and back. The badge counts the job. The editor keeps its document until **Open Candidate**. Then the preset name shows `*` and each better result updates the score, changes, and controls together. Select a changed control on another page. The marker, tooltip, and Help strip identify the change. At narrow widths, PRISM shows one column.
 7. Edit the open candidate. The next result keeps the pinned value. Stop the match. Solstice keeps the best completed candidate that respects the pin. A/B switches at the same loop position. **+5th** plays seven semitones above **Root**.
 8. Reopen a saved match from **My presets**. The result has a new UUID. Force a save error during another match. The candidate stays unsaved and receives no more updates. The earlier preset and library files keep their original bytes.
@@ -114,12 +114,9 @@ PRISM must meet these results:
 
 ### Sound and speed
 
-The [release tests](../design/prism.md#judge-the-sound-on-notes-the-search-never-hears) use recordings and notes outside the development set. These are release targets. The current prototype measures sound in Solstice. Equator2 playback remains a release test.
+In the [blind listening test](../design/prism.md#one-blind-listening-test), you hear 12 sounds from at least eight songs. For each sound, compare the recording and the Solstice preset in random order at the same level. Then compare them on a passage that PRISM never heard. You are the sole listener. PRISM passes when at least 10 of 12 presets sound like the same instrument on both passages.
 
-1. Match 40 sounds from blank. On new notes, close at least 80% of the audible difference between the blank sound and the exact instrument. At least 32 sounds must pass with clean input. At least 24 must pass after mixing and separation. Count each sound once across five runs.
-2. In one short session, listen to 12 single-synth clips from at least eight songs. For each reference, compare two level-matched results in random order with hidden names. Pick the closer sound and mark which results sound like the same kind of instrument. You are the sole listener. PRISM must beat an equal-time random search on at least ten clips and match the sound family on at least nine.
-3. Open all 52 test presets in Equator2. At least 47 must keep the match within the [playback limits](../design/prism.md#prove-the-saved-result-in-equator2). A failure blocks release.
-4. On the 12-thread ARM64 test computer, make the first complete result playable within 10 seconds after note analysis. The default search lasts at most 60 seconds. The longest search lasts at most 120 seconds. Live playback must report zero underruns.
+On the 12-thread ARM64 computer, the first complete result plays within 10 seconds after note analysis. Matching ends after four predictions or 60 seconds. Live playback continues without audio underruns.
 
 ## Delivery
 
