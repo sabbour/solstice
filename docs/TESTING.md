@@ -25,7 +25,7 @@ These tests use generated inputs and project fixtures. The `preset` tests prove 
 
 The comparison logic has its own portable tests. `DifferentialMetricTests.cpp`, `DifferentialCampaignTests.cpp`, and `DifferentialArtifactTests.cpp` run inside `solstice_tests_host` without the reference plug-in. They prove that a changed sample, a missing repeat, or a wrong case order fails the comparison. The Python tests `test_parity_report.py`, `test_parity_ledger.py`, and `test_preset_audit.py` do the same for the report, the ledger, and the audit tools.
 
-Some entries need local software. CTest skips an entry labeled `realhost` unless `SOLSTICE_REAL_HOST=1`. The `localassets` entry also skips when the ROLI assets are absent. A skipped executable returns 77. Tests that open desktop windows run only when `SOLSTICE_DESKTOP_TESTS=1`. CI sets that variable and reports the `realhost` entries as skips.
+Some entries need local software. CTest skips an entry labeled `realhost` unless `SOLSTICE_REAL_HOST=1`. The `localassets` entries also skip when the ROLI assets are absent. A skipped executable returns 77. Tests that open desktop windows run only when `SOLSTICE_DESKTOP_TESTS=1`. CI sets that variable and reports the `realhost` entries as skips.
 
 Two executables are not CTest entries. `solstice_tests_ui_gallery` compares UI snapshots during development. `solstice_tests_host_differential` runs the real-host campaigns. CTest runs only its frozen fixture check, as the `host_effect_matrix` entry.
 
