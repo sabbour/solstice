@@ -445,9 +445,6 @@ MacroRoute compileMacroRoute (
         break;
     case RuntimeModulationDestination::SourceFine:
     case RuntimeModulationDestination::SourcePan:
-        result.minimum = -1.0F;
-        result.scale = 1.5F;
-        break;
     case RuntimeModulationDestination::WavetableSymmetry:
     case RuntimeModulationDestination::Filter1CombMix:
     case RuntimeModulationDestination::Filter1CombFeedback:

@@ -627,7 +627,7 @@ TEST_CASE("the compiler resolves macro routes and their global or voice ranges")
         RuntimeModulationSource::Macro1, RuntimeModulationDestination::SourcePan);
     CHECK(signedRoute.minimum == -1.0F);
     CHECK(signedRoute.limit (-2.0F) == -1.0F);
-    CHECK(signedRoute.scale == 1.5F);
+    CHECK(signedRoute.scale == 1.0F);
     CHECK_FALSE(compileMacroRoute (
         RuntimeModulationSource::Strike, RuntimeModulationDestination::ChorusMix).active);
 }

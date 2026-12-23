@@ -1439,14 +1439,13 @@ private:
                 * static_cast<double> (config.mpe.glidePitchWeight)
                 * static_cast<double> (2.0F * routeValue - 1.0F);
         }
-        const auto fineCents = 99.0 * static_cast<double> (voice.fineValue)
-            * static_cast<double> (voice.fineValue) * static_cast<double> (voice.fineValue);
-        const auto baseFineCents = 99.0 * static_cast<double> (config.fineValue)
-            * static_cast<double> (config.fineValue) * static_cast<double> (config.fineValue);
+        // Equator2 adds Fine routes as 99 cents per unit on top of the cubic stored Fine.
+        const auto fineCents = 99.0 * (static_cast<double> (voice.fineValue)
+            - static_cast<double> (config.fineValue));
         const auto coarse = 48.0 * static_cast<double> (voice.coarseValue)
             - static_cast<double> (std::round (
                 48.0 * static_cast<double> (config.coarseValue)));
-        const auto key = coarse + 0.01 * (fineCents - baseFineCents);
+        const auto key = coarse + 0.01 * fineCents;
         const auto note = config.pitchKeytracking ? voice.note : middleC;
         if (voice.pitchValid && voice.pitchKey == key
             && voice.pitchBend == pitchBend && voice.pitchNote == note)
@@ -2238,12 +2237,6 @@ private:
                 : bipolar
                 ? evaluateBipolarModulationRoute (route.curve, route.weight, source)
                 : evaluateModulationRoute (route.curve, route.weight, source);
-            if (route.macro.active
-                && (destination == RuntimeModulationDestination::SourceFine
-                    || destination == RuntimeModulationDestination::SourcePan))
-                value *= route.macro.scale;
-            else if (destination == RuntimeModulationDestination::SourceFine)
-                value *= 1.5F;
             if (destination == RuntimeModulationDestination::SourceCoarse && route.macro.active)
                 value *= route.macro.scale * config.mpePitchBendRange;
             if (route.source == RuntimeModulationSource::Keytracking
