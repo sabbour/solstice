@@ -2494,6 +2494,62 @@ TEST_CASE("the first note on the built-in Sine table starts at a quarter gain, a
     CHECK(ratio (600) == doctest::Approx (1.0).epsilon (0.01));
 }
 
+TEST_CASE("the first note on each voice on the built-in Sine table starts at a quarter gain")
+{
+    struct SineAssets final : AssetResolver
+    {
+        const DecodedWavetable* resolveWavetable (std::string_view id) const override
+        {
+            return id == "sine" ? local.resolveWavetable (id) : generated.resolveWavetable (id);
+        }
+        ResolvedSample resolveSample (std::string_view id) const override
+        {
+            return generated.resolveSample (id);
+        }
+        GeneratedAssets generated;
+        solstice::synth::LocalAssetResolver local;
+    };
+    const SineAssets assets;
+    auto document = graphDocument (0x01U, "1", "0", "0", {{"Amp Envelope Release", "0"}});
+    auto choice = preset::planWavetableChoice (*document, 1, "sine", std::string ("Sine"));
+    REQUIRE(choice.diagnostics.empty());
+    const auto sine = preset::apply (*document, std::move (choice.plan));
+    REQUIRE(sine.valid());
+    const auto routed = preset::parse (withAmpEnvelopeRoutes (*sine.document->bytes()));
+    REQUIRE(routed.valid());
+    const auto compiled = compileRuntimePreset (*routed.document, assets);
+    REQUIRE(compiled.preset);
+    // Each pass holds note 60 and adds note 64 on a second voice. The middle pass has note 60 only.
+    constexpr std::size_t pass = 24576;
+    constexpr std::size_t second = 2048;
+    std::vector<MidiEvent> events;
+    for (std::size_t start : {std::size_t {0}, pass, 2 * pass})
+    {
+        events.push_back ({MidiEvent::Type::NoteOn, start + graphNote.sampleOffset, 60, 127});
+        if (start != pass)
+            events.push_back ({MidiEvent::Type::NoteOn, start + second, 64, 127, 2});
+        events.push_back ({MidiEvent::Type::NoteOff, start + 4096, 60, 64});
+        if (start != pass)
+            events.push_back ({MidiEvent::Type::NoteOff, start + 4096, 64, 64, 2});
+    }
+    const auto render = routeTimeline (*compiled.preset, 2 * pass + 6144, events);
+    // Remove note 60 with the middle pass. This leaves the first and a later note 64.
+    const auto ratio = [&] (std::size_t offset)
+    {
+        float first = 0.0F, later = 0.0F;
+        for (auto frame = second + offset - 4; frame < second + offset + 4; ++frame)
+        {
+            first += std::abs (render.left[frame] - render.left[pass + frame]);
+            later += std::abs (render.left[2 * pass + frame] - render.left[pass + frame]);
+        }
+        REQUIRE(later > 0.0F);
+        return first / later;
+    };
+    CHECK(ratio (50) == doctest::Approx (0.25).epsilon (0.02));
+    CHECK(ratio (218) == doctest::Approx (0.5).epsilon (0.03));
+    CHECK(ratio (600) == doctest::Approx (1.0).epsilon (0.01));
+}
+
 TEST_CASE("Math Quantise moves Source Pan by the reference step law")
 {
     const GeneratedAssets assets;

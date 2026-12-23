@@ -611,7 +611,7 @@ public:
                 && item.wavetable->id == "sine";
         };
         if (builtInSine (requested) && ! configuredBuiltInSine)
-            sineWarmupPending = true;
+            sineWarmupPending.fill (true);
         configuredBuiltInSine = builtInSine (requested);
         lfoLevelTicks = std::any_of (newRoutes.begin(), newRoutes.end(), [] (const auto& route)
         {
@@ -1986,10 +1986,11 @@ private:
         selected->serial = serial;
         // The first tick ramps from the unmodulated Source Level gain.
         selected->levelTickGain = mixerGain (normalizedLevel);
-        if (sineWarmupPending)
+        const auto index = static_cast<std::size_t> (selected - voices.data());
+        if (sineWarmupPending[index])
         {
-            sineWarmupPending = false;
-            sineWarmupPosition = 1;
+            sineWarmupPending[index] = false;
+            sineWarmupPositions[index] = 1;
         }
     }
 
@@ -3174,13 +3175,14 @@ private:
         return result;
     }
 
-    // The first note after Equator2 loads the built-in Sine table plays at 1/4 gain for one tick,
-    // then ramps to full gain at four ticks.
-    [[nodiscard]] float sineWarmupGain() const noexcept
+    // The first note on each voice after Equator2 loads the built-in Sine table plays at 1/4 gain
+    // for one tick, then ramps to full gain at four ticks.
+    [[nodiscard]] float sineWarmupGain (const Voice& voice) const noexcept
     {
-        if (sineWarmupPosition == 0)
+        const auto position = sineWarmupPositions[static_cast<std::size_t> (&voice - voices.data())];
+        if (position == 0)
             return 1.0F;
-        const auto frame = static_cast<double> (sineWarmupPosition - 1);
+        const auto frame = static_cast<double> (position - 1);
         if (frame < routedEnvelopeStep)
             return 0.25F;
         return static_cast<float> (std::min (
@@ -3190,9 +3192,9 @@ private:
     void advanceFrame() noexcept
     {
         ++presetBlockPosition;
-        if (sineWarmupPosition != 0
-            && static_cast<double> (sineWarmupPosition++) >= 4.0 * routedEnvelopeStep)
-            sineWarmupPosition = 0;
+        for (auto& position : sineWarmupPositions)
+            if (position != 0 && static_cast<double> (position++) >= 4.0 * routedEnvelopeStep)
+                position = 0;
     }
 
     StereoFrame renderFilteredVoice (
@@ -3218,7 +3220,7 @@ private:
             --voice.levelTickCountdown;
             if (! voice.levelTickHeld)
                 voice.levelTickGain += voice.levelTickStep;
-            auto level = voice.levelTickGain * sineWarmupGain();
+            auto level = voice.levelTickGain * sineWarmupGain (voice);
             if (config.source == SourceType::Sampler && config.normalizeSample)
                 level *= 3.9810717F;
             frame.left *= level * sourcePanGain (-voice.pan);
@@ -3227,7 +3229,7 @@ private:
         else if (voice.normalizedLevelOffset != 0.0F || voice.pan != config.pan)
         {
             auto level = mixerGain (std::clamp (
-                normalizedLevel + voice.normalizedLevelOffset, 0.0F, 1.0F)) * sineWarmupGain();
+                normalizedLevel + voice.normalizedLevelOffset, 0.0F, 1.0F)) * sineWarmupGain (voice);
             if (config.source == SourceType::Sampler && config.normalizeSample)
                 level *= 3.9810717F;
             frame.left *= level * sourcePanGain (-voice.pan);
@@ -3235,7 +3237,7 @@ private:
         }
         else
         {
-            const auto warmup = sineWarmupGain();
+            const auto warmup = sineWarmupGain (voice);
             frame.left *= leftBaseGain * warmup;
             frame.right *= rightBaseGain * warmup;
         }
@@ -3370,9 +3372,10 @@ private:
     bool lfoLevelTicks = false;
     std::size_t presetBlockFrames = 0;
     std::size_t presetBlockPosition = 0;
-    // Frames into the first note after configure for the built-in Sine table. 0 means not started.
-    std::size_t sineWarmupPosition = 0;
-    bool sineWarmupPending = false;
+    // Frames into the first note on each voice after configure for the built-in Sine table.
+    // 0 means not started.
+    std::array<std::size_t, voiceCount> sineWarmupPositions {};
+    std::array<bool, voiceCount> sineWarmupPending {};
     bool configuredBuiltInSine = false;
     RuntimeRouteGroups routeGroups;
     using RouteCache = std::array<std::array<RuntimeRouteCache::Entry,
