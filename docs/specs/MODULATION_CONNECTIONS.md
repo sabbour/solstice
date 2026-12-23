@@ -162,6 +162,8 @@ Filter 1 accepts live Comb Delay, Comb Mix, Comb Feedback, Waveshaper Bias, Wave
 
 LFO Fade accepts live inputs and changes the fade time of its lane. Math Scale Factor, Quantise Resolution and Lag Amount change the selected Math operation. The Amp Envelope can move Wavetable Pulse Width, Symmetry, Unison and Stereo Spread. The envelope uses the level of the current note, including its release.
 
+Quantise follows the Equator2 step law. For resolution `r`, the step count is `floor(253 × r² + 2)`, so the output has that count minus one equal intervals. The input rounds half up to the nearest interval. The result is then multiplied by twice the Scale Factor, so the default of 0.5 gives unity. A route to source Pan adds the route amount times the source value directly to the stored Pan, which spans −1 to 1. A Math route with amount 0.8 and an output of 1 thus moves Pan from center to 0.8.
+
 `FX Routing Gain:0` accepts the supported modulation sources. It changes feedback live in routing modes 2 and 3. Modes 0 and 1 keep the stored value. Rack bypass also keeps the stored value.
 
 On a Wavetable source, `Source N:10` and `Source N:11` control FM amounts 1 and 2. Each note adds the route offsets to the stored amount and limits the result to 0 through 1. The selected modulator needs no direct send. If the amount or modulator level stays at zero, FM needs no asset for that input.

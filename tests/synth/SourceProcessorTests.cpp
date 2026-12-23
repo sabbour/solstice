@@ -2303,6 +2303,33 @@ TEST_CASE("a released voice stops when its output stays silent, as in Equator2")
     CHECK(peak (loud, gapEnd, frames) > 0.01F);
 }
 
+TEST_CASE("Math Quantise moves Source Pan by the reference step law")
+{
+    const GeneratedAssets assets;
+    const auto render = [&] (const preset::PresetDocument& document)
+    {
+        const auto compiled = compileRuntimePreset (document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (document));
+        return renderGraph (*compiled.preset);
+    };
+    // Resolution 0.5 gives floor(253 * 0.25 + 2) = 65 steps, so 0.6 rounds to 38 / 64.
+    // Scale Factor s multiplies the result by 2s, and a Pan route adds weight times the result.
+    for (const auto& [scale, pan] : {std::pair {"0.5", "0.296875"}, {"0.25", "0.1484375"}})
+    {
+        INFO(scale);
+        const auto math = graphDocument (0x01U, "1", "0", "0", {
+            {"Source 1 Pan", "0"}, {"Math 1 Mode", "2"},
+            {"Math 1 Source 1 Amount", "0.6"}, {"Math 1 Source 2 Amount", "0"},
+            {"Math 1 Scale Factor", scale}, {"Math 1 Quantise Resolution", "0.5"},
+            {"Math 1 Lag Amount", "0"}});
+        const auto routed = render (*withRoute (*math, "Math 1:0", "Source 1:3", "0.5"));
+        const auto fixed = render (*graphDocument (0x01U, "1", "0", "0", {{"Source 1 Pan", pan}}));
+        REQUIRE(hasAudio (fixed.left));
+        CHECK(routed.left == fixed.left);
+        CHECK(routed.right == fixed.right);
+    }
+}
+
 TEST_CASE("chord control routes stay exact across block boundaries and immediate MIDI changes")
 {
     const GeneratedAssets assets;
@@ -6687,7 +6714,7 @@ TEST_CASE("source Level and Pan publish their resolved envelope and macro positi
         REQUIRE(releasedLevels[source].has_value());
         REQUIRE(releasedPans[source].has_value());
         CHECK(*heldLevels[source] == doctest::Approx(0.5).epsilon(0.002));
-        CHECK(*heldPans[source] == doctest::Approx(0.65).epsilon(0.002));
+        CHECK(*heldPans[source] == doctest::Approx(0.575).epsilon(0.002));
         CHECK(*releasedLevels[source] < *heldLevels[source]);
         CHECK(*releasedPans[source] < *heldPans[source]);
     }

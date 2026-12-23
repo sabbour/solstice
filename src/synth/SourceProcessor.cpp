@@ -2238,9 +2238,12 @@ private:
                 : bipolar
                 ? evaluateBipolarModulationRoute (route.curve, route.weight, source)
                 : evaluateModulationRoute (route.curve, route.weight, source);
-            if (destination == RuntimeModulationDestination::SourceFine
-                || destination == RuntimeModulationDestination::SourcePan)
-                value *= route.macro.active ? route.macro.scale : 1.5F;
+            if (route.macro.active
+                && (destination == RuntimeModulationDestination::SourceFine
+                    || destination == RuntimeModulationDestination::SourcePan))
+                value *= route.macro.scale;
+            else if (destination == RuntimeModulationDestination::SourceFine)
+                value *= 1.5F;
             if (destination == RuntimeModulationDestination::SourceCoarse && route.macro.active)
                 value *= route.macro.scale * config.mpePitchBendRange;
             if (route.source == RuntimeModulationSource::Keytracking

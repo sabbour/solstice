@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cstdint>
 #include <cmath>
 #include <limits>
 #include <optional>
@@ -4764,11 +4765,16 @@ PresetProcessor::modulationFrames (
                     break;
                 case RuntimeMath::Mode::Quantise:
                 {
-                    const auto steps = std::max (
-                        2.0F, std::round (
-                            253.0F * quantise + 2.0F));
-                    value = std::round (first * (steps - 1.0F))
-                        / (steps - 1.0F);
+                    // Equator2 squares the resolution, rounds half up in
+                    // double precision, and applies twice the Scale Factor.
+                    const auto steps = std::floor (
+                        quantise * quantise * 253.0F + 2.0F);
+                    const auto divisions = std::max (
+                        static_cast<double> (steps) - 1.0, 1.0);
+                    const auto level = static_cast<std::int64_t> (
+                        (0.5 / divisions + static_cast<double> (first)) * divisions);
+                    value = static_cast<float> (level)
+                        / static_cast<float> (divisions) * (scale + scale);
                     break;
                 }
                 case RuntimeMath::Mode::MaxThreshold:
