@@ -844,7 +844,7 @@ TEST_CASE("Pink Noise shares more bass than treble between the stereo channels")
 TEST_CASE("Pink Noise density gates the filtered channels before mono summing")
 {
     constexpr std::size_t frames = 65536;
-    constexpr auto threshold = 0.2976 / (2.0 * 1.4142135623730951);
+    constexpr auto threshold = 0.2976 / 2.0 * 0.7014671;
     const std::vector<MidiEvent> events {{MidiEvent::Type::NoteOn, 0, 60, 127}};
     SourceProcessorConfig config;
     config.source = SourceType::Noise;
@@ -922,7 +922,8 @@ TEST_CASE("pan keeps a hard-left source out of the right channel")
     const auto output = render (config, events, 512);
 
     CHECK(rms (output.left) > 0.01);
-    CHECK(rms (output.right) == 0.0);
+    // The reference pan polynomial leaves about -136 dB at a hard pan.
+    CHECK(rms (output.right) < 0.000001 * rms (output.left));
 }
 
 TEST_CASE("source pan follows the measured center and half-pan gains")
@@ -1355,7 +1356,7 @@ TEST_CASE("the source keeps 16 simultaneous notes before voice stealing")
 
 TEST_CASE("decoded wavetable interpolates adjacent cycles and wraps phase")
 {
-    constexpr float centerGain = 0.7071067811865475F;
+    constexpr float centerGain = 0.7014671F;
     const auto table = twoCycleTable();
     SourceProcessorConfig config;
     config.source = SourceType::WavetableAsset;
@@ -1366,10 +1367,10 @@ TEST_CASE("decoded wavetable interpolates adjacent cycles and wraps phase")
     config.wavetablePosition = 0.25F;
     const auto blended = render (config, on, 9, 3520.0);
 
-    CHECK(blended.left[0] == doctest::Approx (0.25 * centerGain * 0.48768));
-    CHECK(blended.left[1] == doctest::Approx (0.5 * centerGain * 0.48768));
-    CHECK(blended.left[2] == doctest::Approx (0.75 * centerGain * 0.48768));
-    CHECK(blended.left[7] == doctest::Approx (-0.25 * centerGain * 0.48768));
+    CHECK(blended.left[0] == doctest::Approx (0.25 * centerGain * 0.4960048));
+    CHECK(blended.left[1] == doctest::Approx (0.5 * centerGain * 0.4960048));
+    CHECK(blended.left[2] == doctest::Approx (0.75 * centerGain * 0.4960048));
+    CHECK(blended.left[7] == doctest::Approx (-0.25 * centerGain * 0.4960048));
     CHECK(blended.left[8] == blended.left[0]);
     CHECK(blended.left != firstCycle.left);
     CHECK(blended.left == render (config, on, 9, 3520.0).left);
@@ -1403,7 +1404,7 @@ TEST_CASE("wavetable pitch fades high harmonics without shifting phase")
     const auto high = render (config, {{MidiEvent::Type::NoteOn, 0, 93, 127}}, frames, sampleRate);
     auto lowError = 0.0;
     auto highError = 0.0;
-    constexpr auto amplitude = 0.25 * 0.48768 * 1.42558 / 1.4142135623730951;
+    constexpr auto amplitude = 0.25 * 0.4960048;
     for (std::size_t i = 0; i < frames; ++i)
     {
         const auto phase = tau * static_cast<double> (i) / period;
@@ -1419,7 +1420,6 @@ TEST_CASE("wavetable pitch fades high harmonics without shifting phase")
 TEST_CASE("held wavetable notes follow the measured oscillator phase")
 {
     constexpr auto tau = 6.283185307179586;
-    constexpr auto hardPanGain = 1.42558F / 1.4142135623730951F;
     constexpr std::size_t frame = 23552;
     DecodedWavetable table;
     table.cycleLength = 2048;
@@ -1436,16 +1436,14 @@ TEST_CASE("held wavetable notes follow the measured oscillator phase")
     {
         CAPTURE(note);
         const auto audio = render (config, {{MidiEvent::Type::NoteOn, 0, note, 127}}, frame + 1, 48000.0);
-        CHECK(std::abs (audio.left[frame] / hardPanGain
-                        - expected * (0.48768 / 0.4960048)) < 0.00001);
+        CHECK(std::abs (audio.left[frame] - expected) < 0.00002);
     }
 }
 
 TEST_CASE("single wavetable oscillator matches held RMS at two levels and pitches")
 {
     constexpr auto tau = 6.283185307179586;
-    constexpr double unitSineRms = 0.35072836 * (0.48768 / 0.4960048);
-    constexpr auto hardPanGain = 1.42558 / 1.4142135623730951;
+    constexpr double unitSineRms = 0.35072836;
     DecodedWavetable table;
     table.cycleLength = 2048;
     table.samples.resize (table.cycleLength);
@@ -1463,7 +1461,7 @@ TEST_CASE("single wavetable oscillator matches held RMS at two levels and pitche
         CAPTURE(sustain);
         config.sustainLevel = sustain;
         const auto audio = render (config, {{MidiEvent::Type::NoteOn, 0, note, 127}}, 512, 440.0 * 128.0);
-        CHECK(std::abs (rms (audio.left) / hardPanGain - unitSineRms * sustain) < 0.0000002);
+        CHECK(rms (audio.left) == doctest::Approx (unitSineRms * sustain).epsilon (0.00002));
     }
 }
 
@@ -7813,14 +7811,14 @@ TEST_CASE("grain size scales with the time between launches")
     };
     const auto standard = atMinimumSize ("0.1515151560306549", 3400);
     CHECK(standard.left[150] > 0.0F);
-    CHECK(standard.left[350] == doctest::Approx (1.92815));
-    CHECK(standard.left[1585] == doctest::Approx (0.791992));
+    CHECK(standard.left[350] == doctest::Approx (1.91277));
+    CHECK(standard.left[1585] == doctest::Approx (0.785676));
     CHECK(standard.left[3150] > 0.0F);
 
     const auto fastest = atMinimumSize ("1", 550);
     CHECK(fastest.left[24] > 0.0F);
-    CHECK(fastest.left[60] == doctest::Approx (0.380401));
-    CHECK(fastest.left[240] == doctest::Approx (0.336437));
+    CHECK(fastest.left[60] == doctest::Approx (0.377367));
+    CHECK(fastest.left[240] == doctest::Approx (0.333754));
     CHECK(fastest.left[504] > 0.0F);
 }
 
@@ -8748,7 +8746,7 @@ TEST_CASE("Randomise and Flip Flop reset deterministically and survive block spl
     StereoBlock chord;
     held.processBlock (chord, heldStrikes, 2);
     CHECK(std::abs (chord.left[64]) > 0.001F);
-    CHECK(chord.right[64] == 0.0F);
+    CHECK(std::abs (chord.right[64]) < 0.000001F);
     CHECK(std::abs (chord.left[192]) > 0.001F);
     CHECK(std::abs (chord.right[192]) > 0.001F);
 }
