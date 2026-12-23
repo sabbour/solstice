@@ -130,6 +130,7 @@ struct SourceProcessorConfig
 {
     SourceType source = SourceType::Sine;
     float level = 0.2F; // 0 to 1.
+    bool legacyLevelGate = false;
     float pan = 0.0F; // -1 to 1.
     // Shared envelope values. Times are 0 to 60 seconds.
     float envelopeLevel = 1.0F; // 0 to 1.

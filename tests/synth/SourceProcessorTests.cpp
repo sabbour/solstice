@@ -5163,6 +5163,7 @@ TEST_CASE("Equator 1 mode one above-unity Keytracking scales additive level rout
     CHECK(*full.first->bytes() == bytes);
     CHECK(full.second->preset->modulationRouteCount == 2);
     CHECK(zero.second->preset->modulationRouteCount == 2);
+    CHECK(full.second->preset->sources[0].config.legacyLevelGate);
     REQUIRE(full.second->preset->noteSources);
     CHECK(evaluateModulationCurve (
               full.second->preset->noteSources->keytracking[0].curve,
@@ -5199,7 +5200,7 @@ TEST_CASE("Equator 1 mode one above-unity Keytracking scales additive level rout
         if (note == 36)
         {
             CHECK(fullAudio.left == oldAudio.left);
-            CHECK(rms (zeroAudio.left) < fullLevel);
+            CHECK(rms (zeroAudio.left) == 0.0);
         }
         else
         {
@@ -5207,6 +5208,18 @@ TEST_CASE("Equator 1 mode one above-unity Keytracking scales additive level rout
             CHECK(oldLevel > rms (zeroAudio.left));
         }
     }
+    const auto levelOne = compile (replaceOnce (
+        bytes, "id=\"OSC 1Level\" value=\"0.5\"",
+        "id=\"OSC 1Level\" value=\"1\""));
+    REQUIRE_MESSAGE(
+        levelOne.second->preset,
+        levelOne.second->errorMessage (*levelOne.first));
+    const auto fullAt36 = render (*full.second->preset, 36);
+    const auto oneAt36 = render (*levelOne.second->preset, 36);
+    CHECK(rms (fullAt36.left) / rms (oneAt36.left)
+          == doctest::Approx (
+                 mixerGain (0.125F) / mixerGain (0.25F))
+                 .epsilon (0.02));
 
     const auto above = compile (replaceOnce (
         bytes, maximum, "1.011627912521363"));

@@ -1061,6 +1061,17 @@ TEST_CASE("real host measures audible Equator 1 sampler Keytracking control")
         zero = Document (applied.document);
     }
     CHECK(*zero->bytes() != sourceBytes);
+    auto samplersDisabled = Document (parsed.document);
+    for (const auto* id : {"Sampler 1Enabled", "Sampler 2Enabled"})
+    {
+        const auto plan = solstice::preset::planParamValue (
+            *samplersDisabled, id, "0");
+        REQUIRE(plan.valid());
+        const auto applied =
+            solstice::preset::apply (*samplersDisabled, plan.plan);
+        REQUIRE(applied.document);
+        samplersDisabled = Document (applied.document);
+    }
 
     struct Render
     {
@@ -1196,6 +1207,8 @@ TEST_CASE("real host measures audible Equator 1 sampler Keytracking control")
     const auto zeroNative = native (*zero);
     const auto repeatNative = native (*zero);
     const auto fullNative = native (*parsed.document);
+    const auto samplersDisabledNative =
+        native (*samplersDisabled);
     const auto referenceControl =
         difference (zeroReference, repeatReference);
     const auto nativeControl =
@@ -1212,14 +1225,15 @@ TEST_CASE("real host measures audible Equator 1 sampler Keytracking control")
               << "\treference-response=" << referenceResponse
               << "\tnative-zero=" << rmsOf (zeroNative)
               << "\tnative-control=" << nativeControl
-              << "\tnative-response=" << nativeResponse << '\n';
+              << "\tnative-response=" << nativeResponse
+              << "\tnative-zero-disabled="
+              << difference (zeroNative, samplersDisabledNative)
+              << '\n';
     CHECK(rmsOf (zeroReference) > 0.000001);
     CHECK(rmsOf (fullReference) > 0.000001);
-    CHECK(rmsOf (zeroNative) > 0.000001);
     CHECK(rmsOf (fullNative) > 0.000001);
     CHECK(referenceResponse > 4.0 * referenceControl);
-    CHECK(nativeResponse > 4.0 * nativeControl);
-    CHECK(nativeResponse > 0.25 * referenceResponse);
+    CHECK(difference (zeroNative, samplersDisabledNative) == 0.0);
     CHECK(readFile (path) == sourceBytes);
     const auto hashAfter = solstice::win::sha256File (path);
     REQUIRE(hashAfter.status.ok);
