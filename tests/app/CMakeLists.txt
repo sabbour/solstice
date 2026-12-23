@@ -46,3 +46,10 @@ add_custom_command(TARGET solstice_tests_prism_note_analysis_smoke POST_BUILD
 add_executable(solstice_app_exception_probe WIN32 JuceExceptionProbe.cpp)
 target_link_libraries(solstice_app_exception_probe PRIVATE solstice_app solstice_juce)
 add_dependencies(solstice_tests_app solstice_app_exception_probe)
+
+add_executable(solstice_prism_synth_probe PrismSynthProbe.cpp)
+target_link_libraries(solstice_prism_synth_probe PRIVATE solstice_app solstice_juce)
+add_custom_command(TARGET solstice_prism_synth_probe POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_FILE:solstice_onnxruntime>
+        $<TARGET_FILE_DIR:solstice_prism_synth_probe>/onnxruntime.dll)
