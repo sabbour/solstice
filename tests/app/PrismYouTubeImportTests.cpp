@@ -8,9 +8,12 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -1088,4 +1091,106 @@ TEST_CASE("PRISM rejects oversized and missing YouTube WAV output")
     CHECK(outputLimit.status == app::PrismYouTubeImportStatus::InvalidOutput);
     CHECK(std::filesystem::is_empty(
         directory.path() / "output-limit-staging"));
+}
+
+TEST_CASE("PRISM real YouTube songs search and import")
+{
+    const auto* enabled = std::getenv("SOLSTICE_PRISM_YOUTUBE_SONGS");
+    if (enabled == nullptr || std::string_view(enabled) != "1")
+        return;
+
+    const auto* overrideRoot = std::getenv("SOLSTICE_PRISM_YOUTUBE_SONGS_ROOT");
+    const auto root = overrideRoot != nullptr
+        ? std::filesystem::path(overrideRoot)
+        : std::filesystem::temp_directory_path() / "solstice-prism-youtube-songs";
+    std::filesystem::create_directories(root);
+    const auto manifest = std::filesystem::path(SOLSTICE_SOURCE_DIR)
+        / "tools" / "prism" / "youtube-tools.json";
+    const auto tools = app::provisionPrismYouTubeToolsFromNetwork(
+        manifest, root / "tools");
+    INFO(tools.error);
+    REQUIRE(tools.status == app::PrismYouTubeToolProvisionStatus::Ready);
+
+    const auto lower = [](std::string text) {
+        std::transform(text.begin(), text.end(), text.begin(),
+                       [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
+        return text;
+    };
+    const std::array<std::string, 2> songs { "Instant Crush", "Veridis Quo" };
+    std::string firstId;
+    for (const auto& song : songs) {
+        const auto result = app::searchPrismYouTubeAndMusic(
+            tools.tools, "Daft Punk " + song);
+        INFO(song << ": " << result.error);
+        CHECK(result.status == app::PrismYouTubeSearchStatus::Ready);
+        if (result.status != app::PrismYouTubeSearchStatus::Ready) {
+            std::cout << "PRISM search " << song << ": error "
+                      << static_cast<int>(result.status) << " | "
+                      << result.error << "\n";
+            continue;
+        }
+        for (const auto& item : result.items)
+            std::cout << "PRISM search " << song << ": " << item.videoId << " | "
+                      << item.title << " | " << item.channel << "\n";
+        const auto found = std::find_if(result.items.begin(), result.items.end(),
+            [&](const auto& item) {
+                const auto title = lower(item.title);
+                const auto channel = lower(item.channel);
+                return title.find(lower(song)) != std::string::npos
+                    && (channel.find("daft punk") != std::string::npos
+                        || channel.find("daft-punk") != std::string::npos)
+                    && item.durationSeconds > 0 && item.durationSeconds <= 600;
+            });
+        CHECK(found != result.items.end());
+        if (found == result.items.end()) {
+            std::cout << "PRISM search " << song
+                      << ": no official video under 10 minutes\n";
+            continue;
+        }
+        CHECK_FALSE(found->videoId.empty());
+        std::cout << "PRISM choice " << song << ": " << found->videoId << " | "
+                  << found->title << " | " << found->channel << "\n";
+        if (firstId.empty())
+            firstId = found->videoId;
+        else
+            CHECK(firstId != found->videoId);
+
+        const auto* importEnabled = std::getenv("SOLSTICE_PRISM_YOUTUBE_SONGS_IMPORT");
+        if (importEnabled == nullptr || std::string_view(importEnabled) != "1")
+            continue;
+
+        app::PrismCache cache(root / "cache");
+        const auto imported = app::importPrismYouTubeWav(
+            cache, root / "staging", { found->videoId, found->title, true }, tools.tools);
+        INFO(song << ": " << imported.error);
+        CHECK(imported.status == app::PrismYouTubeImportStatus::Ready);
+        if (imported.status != app::PrismYouTubeImportStatus::Ready
+            || imported.source == nullptr) {
+            std::cout << "PRISM import " << song << ": error "
+                      << static_cast<int>(imported.status) << " | "
+                      << imported.error << "\n";
+            continue;
+        }
+        CHECK(std::filesystem::is_regular_file(imported.source->audioPath));
+        CHECK(imported.source->sampleRate > 0);
+        CHECK(imported.source->channels > 0);
+        CHECK(imported.source->frameCount > 0);
+        CHECK_FALSE(imported.source->waveform.empty());
+        const auto reopened = app::readPrismCachedSource(cache, imported.source->sourceId);
+        INFO(reopened.error);
+        CHECK(reopened.status == app::PrismLocalImportStatus::Ready);
+        if (reopened.status != app::PrismLocalImportStatus::Ready
+            || reopened.source == nullptr) {
+            std::cout << "PRISM cache " << song << ": error "
+                      << static_cast<int>(reopened.status) << " | "
+                      << reopened.error << "\n";
+            continue;
+        }
+        CHECK(reopened.source->audioPath == imported.source->audioPath);
+        CHECK(reopened.source->frameCount == imported.source->frameCount);
+        std::cout << "PRISM import " << song << ": " << imported.source->sourceId
+                  << " | " << imported.source->frameCount << " frames | "
+                  << imported.source->sampleRate << " Hz | "
+                  << imported.source->channels << " channels\n";
+    }
 }
