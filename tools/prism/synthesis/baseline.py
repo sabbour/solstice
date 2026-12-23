@@ -16,6 +16,12 @@ def development(renderer, count):
     known = search.test_set(0)
     rng = np.random.default_rng(777)
     out = []
+    cache = os.path.join(lab.LAB, "development.json")
+    if os.path.exists(cache):
+        with open(cache) as f:
+            saved = json.load(f)
+        if len(saved) >= count - len(known):
+            return known + [tuple(row) for row in saved[:count - len(known)]]
     for i in range(count - len(known)):
         while True:
             theta = targets.random_theta(rng)
@@ -28,8 +34,11 @@ def development(renderer, count):
             clean = lab.render_theta(renderer, theta, held, targets.FRAMES)
             blank = renderer.render([], search.analysis_notes(held, theta), targets.FRAMES)
             b = ob.auditory_distance(clean, blank)
-            if b >= 0.10:
+            if np.max(np.abs(clean)) > 1e-4 and b >= 0.10:
                 out.append(("random%d" % i, theta, notes, lab.CONT_NAMES))
+                with open(cache, "w") as f:
+                    json.dump(out, f)
+                print("development", i + 1, "gap", round(b, 3), flush=True)
                 break
     return known + out
 
