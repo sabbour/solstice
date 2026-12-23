@@ -3850,6 +3850,42 @@ TEST_CASE("Granular Index selects the first, middle and last sample independentl
     CHECK(rms (end) == doctest::Approx (3.0 * rms (center)));
 }
 
+TEST_CASE("Granular Index plays the selected region with middle C as its root")
+{
+    GeneratedAssets assets;
+    for (auto& channel : assets.audio.channels)
+    {
+        channel.resize (65536);
+        for (std::size_t i = 0; i < channel.size(); ++i)
+            channel[i] = static_cast<float> (std::sin (0.031 * static_cast<double> (i)));
+    }
+    std::array<SampleRegion, 1> regions {{{&assets.audio, 72, 0, 127}}};
+    const auto base = graphDocument (0x04U, "0", "0", "0", {
+        {"Source 3 Granular Grain Direction", "1"}, {"Source 3 Granular Scan Rate", "0.5"},
+        {"Source 3 Granular Pitch Random Depth", "0"}, {"Source 3 Granular Start Position Random Depth", "0"},
+        {"Source 3 Granular Position", "0"}, {"Source 3 Granular Stereo Width", "0"}
+    });
+    const auto crossings = [&] (bool useIndex)
+    {
+        const auto doc = graphEdit (*base, "Source 3 Granular Note or Index", useIndex ? "1" : "0");
+        auto compiled = compileRuntimePreset (*doc, assets);
+        REQUIRE(compiled.preset);
+        auto& config = compiled.preset->sources[2].config;
+        config.sampleRegions = regions.data();
+        config.sampleRegionCount = regions.size();
+        const auto left = render (config, {{MidiEvent::Type::NoteOn, 0, 60, 127}}, 8192).left;
+        int count = 0;
+        for (std::size_t i = 1; i < left.size(); ++i)
+            count += (left[i - 1] < 0.0F) != (left[i] < 0.0F) ? 1 : 0;
+        return count;
+    };
+    // Note mode plays note 60 an octave below the region root of 72. Index mode does not.
+    const auto note = crossings (false);
+    const auto index = crossings (true);
+    REQUIRE(note > 20);
+    CHECK(static_cast<double> (index) == doctest::Approx (2.0 * note).epsilon (0.1));
+}
+
 TEST_CASE("a pitch bend changes the next grain when Update Grain Pitch is off")
 {
     GeneratedAssets assets;

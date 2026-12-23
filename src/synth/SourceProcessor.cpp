@@ -1543,7 +1543,10 @@ private:
         }
         if (voice.sample != nullptr)
         {
-            const auto keyOffset = config.pitchKeytracking ? voice.note - voice.sample->rootNote : 0;
+            // Equator2 plays a Granular region chosen by index as if its root were middle C.
+            const auto root = config.source == SourceType::Granular && config.grainUseIndex
+                ? 60 : voice.sample->rootNote;
+            const auto keyOffset = config.pitchKeytracking ? voice.note - root : 0;
             const auto semitones = keyOffset + static_cast<double> (config.pitchSemitones)
                 + key
                 + voice.sample->pitchSemitones + pitchBend;
