@@ -194,6 +194,22 @@ The combined measure found closer continuous values, but the old comparison chos
 
 The pilot completed nine of 54 search runs. In 200 renders, random search beat a greedy scan and both refinements on a clean pad. Coordinate steps won on a clean pluck. Neither result proves a winner. The pilot never ran exploration followed by refinement. That is the first comparison in [slice 1](#slice-1-prove-the-score-and-the-baseline).
 
+## Related work
+
+[Spracher](https://github.com/jakespracher/ml-synth-preset-generator) generates Ableton Analog presets from a collection. [Sonaura Match](https://sonaura.au/) searches a collection by sound. PRISM takes neither path. It builds every trial from **New**. [Syntheon](https://github.com/gudgud96/syntheon) infers a custom Vital wavetable and an envelope. PRISM can use the envelope clue with built-in waves.
+
+[FlowSynth](https://arxiv.org/abs/1907.00971) found that the best control estimates did not always give the closest audio. [Sound2Synth](https://arxiv.org/abs/2205.03043) improved its Dexed results with several audio features. [Preset-Gen-VAE](https://gwendal-lv.github.io/preset-gen-vae/) uses several notes to infer one instrument. [SynthVAE](https://github.com/Gorp5/SynthVAE) measures DX7 patch reconstruction. [DDSP](https://arxiv.org/abs/2001.04643) and [DiffMoog](https://arxiv.org/abs/2401.12570) reconstruct audio with their own synthesizers. PRISM judges a new note from the saved controls in Solstice and Equator2.
+
+[SpiegeLib](https://github.com/spiegelib/vst-fm-sound-match) compared several measures in one genetic search. [Instrumental](https://arxiv.org/abs/2603.15905) used 100,000 trials for 28 controls. The pilot had 200. [Flow matching](https://arxiv.org/abs/2506.07199) gives several possible settings for one sound. PRISM first spends its CPU time on distinct choices from the same trials.
+
+### Two tests after the baseline
+
+In slice 2, keep all but the last place on the original shortlist. Fill it with the best envelope and movement match from a wave and filter pair absent from those places. With other controls correct, that measure gave 0.134 mean control error after separation against 0.153 for the combined measure. If no new pair qualifies, keep the original list. Compare both lists with the same trials, shortlist size, and refinement time.
+
+In slice 3, test whether the second pitch changes which structures survive. Compare the average model prediction with a list that alternates the two clips' proposals and skips duplicate structures. Give each method eight starts and the same random trials. Score every finalist on both full clips. After the search, count how often each list produced a passing sound.
+
+Use the [paired comparison](#judge-the-sound-on-notes-the-search-never-hears) for both tests at 60 seconds on the 12-thread ARM64 CPU. Keep a change for a lower distance on reserved notes after separation, with no loss of clean passes. [Joint flow matching](https://arxiv.org/abs/2609.29320) found different errors on generated and recorded audio. Report both conditions separately. Keep the user's blind song test independent of model scores such as [InverSynth's CLAP similarity](https://github.com/crodriguez1a/inver-synth) or [FM-SynAPSE retrieval](https://arxiv.org/abs/2608.18226).
+
 ## Compare what changes through the note
 
 The old `scorePrismAudio` samples four positions at each of three FFT sizes. An FFT splits a signal into frequencies. It does not say how much the listener cares about an onset, a missing echo, or a slight shift in time. Keep the old score as a control in the experiment.
