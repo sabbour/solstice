@@ -431,6 +431,11 @@ public:
         float ampPluckLevel = 1.0F;
         bool ampDecayInitialized = false;
         float normalizedLevelOffset = 0.0F;
+        // LFO routes to Source Level move the gain on a tick grid that starts at note-on.
+        float levelTickGain = 0.0F;
+        float levelTickStep = 0.0F;
+        std::size_t levelTickCountdown = 0;
+        bool levelTickHeld = false;
         float cutoffOffset = 0.0F;
         float sourceFilterOffset = 0.0F;
         float sourceFilterResonance = 0.0F;
@@ -600,6 +605,20 @@ public:
         }
         if (usesSampleRegions (config.source) || usesSampleRegions (requested.source))
             reset();
+        const auto builtInSine = [] (const SourceProcessorConfig& item)
+        {
+            return item.source == SourceType::WavetableAsset && item.wavetable != nullptr
+                && item.wavetable->id == "sine";
+        };
+        if (builtInSine (requested) && ! configuredBuiltInSine)
+            sineWarmupPending = true;
+        configuredBuiltInSine = builtInSine (requested);
+        lfoLevelTicks = std::any_of (newRoutes.begin(), newRoutes.end(), [] (const auto& route)
+        {
+            return route.destination == RuntimeModulationDestination::SourceLevel
+                && (route.source == RuntimeModulationSource::Lfo1
+                    || route.source == RuntimeModulationSource::Lfo);
+        }) && ! newAmpRoutes[static_cast<std::size_t> (RuntimeModulationDestination::SourceLevel)];
         regions = std::move (newRegions);
         filters = std::move (newFilters);
         const bool newNoiseSeed = requested.noiseSeedSalt != config.noiseSeedSalt;
@@ -689,6 +708,10 @@ public:
         if (left == nullptr || right == nullptr)
             return;
 
+        presetBlockFrames = sampleCount;
+        presetBlockPosition = 0;
+        for (auto& voice : voices)
+            voice.levelTickHeld = false;
         std::size_t eventIndex = 0;
         for (std::size_t sample = 0;
              sample < sampleCount;
@@ -727,6 +750,7 @@ public:
 
             left[sample] = static_cast<float> (leftOutput);
             right[sample] = static_cast<float> (rightOutput);
+            advanceFrame();
         }
     }
 
@@ -740,8 +764,14 @@ public:
             voice.pinkReady = false;
     }
 
-    void beginPresetBlock (const std::array<float, 5>& performance, const double tempoBpm) noexcept
+    void beginPresetBlock (
+        const std::array<float, 5>& performance, const double tempoBpm,
+        const std::size_t blockFrames) noexcept
     {
+        presetBlockFrames = blockFrames;
+        presetBlockPosition = 0;
+        for (auto& voice : voices)
+            voice.levelTickHeld = false;
         for (std::size_t i = 0; i < performanceValues.size(); ++i)
         {
             const auto value = std::isfinite (performance[i])
@@ -1157,6 +1187,7 @@ public:
             out.sourceSendOffsets = voice.sourceSendValues;
             out.filterSendOffsets = voice.filterSendValues;
         }
+        advanceFrame();
         return output;
     }
 
@@ -1953,6 +1984,13 @@ private:
         if (selected->noiseState == 0)
             selected->noiseState = 1;
         selected->serial = serial;
+        // The first tick ramps from the unmodulated Source Level gain.
+        selected->levelTickGain = mixerGain (normalizedLevel);
+        if (sineWarmupPending)
+        {
+            sineWarmupPending = false;
+            sineWarmupPosition = 1;
+        }
     }
 
     void noteOff (
@@ -2206,7 +2244,10 @@ private:
                 {
                     frame = config.globalRouteCache->generation;
                     change = config.globalRouteCache->change;
-                    const std::size_t interval = sampleEnvelopeRoutes[slot] ? 1 : 16;
+                    const std::size_t interval = sampleEnvelopeRoutes[slot]
+                        || (lfoLevelTicks
+                            && destination == RuntimeModulationDestination::SourceLevel)
+                        ? 1 : 16;
                     phase = static_cast<std::size_t> ((frame - 1) % interval);
                     boundary = frame - phase;
                     if (cached->frame == boundary && cached->change == change
@@ -3133,15 +3174,60 @@ private:
         return result;
     }
 
+    // The first note after Equator2 loads the built-in Sine table plays at 1/4 gain for one tick,
+    // then ramps to full gain at four ticks.
+    [[nodiscard]] float sineWarmupGain() const noexcept
+    {
+        if (sineWarmupPosition == 0)
+            return 1.0F;
+        const auto frame = static_cast<double> (sineWarmupPosition - 1);
+        if (frame < routedEnvelopeStep)
+            return 0.25F;
+        return static_cast<float> (std::min (
+            1.0, 0.25 + (frame - routedEnvelopeStep) / (4.0 * routedEnvelopeStep)));
+    }
+
+    void advanceFrame() noexcept
+    {
+        ++presetBlockPosition;
+        if (sineWarmupPosition != 0
+            && static_cast<double> (sineWarmupPosition++) >= 4.0 * routedEnvelopeStep)
+            sineWarmupPosition = 0;
+    }
+
     StereoFrame renderFilteredVoice (
         Voice& voice, bool audible, float ampLevel,
         std::optional<float> phaseModulation = {}) noexcept
     {
         auto frame = renderVoice (voice, audible, ampLevel, phaseModulation);
-        if (voice.normalizedLevelOffset != 0.0F || voice.pan != config.pan)
+        if (lfoLevelTicks)
+        {
+            // Equator2 moves an LFO-routed Source Level gain once per tick and ramps to it over
+            // the tick. A tick that crosses the end of the block holds its gain until the block ends.
+            const auto tick = std::max<std::size_t> (
+                1, static_cast<std::size_t> (routedEnvelopeStep));
+            if (voice.levelTickCountdown == 0)
+            {
+                const auto target = mixerGain (std::clamp (
+                    normalizedLevel + voice.normalizedLevelOffset, 0.0F, 1.0F));
+                voice.levelTickStep = (target - voice.levelTickGain) / static_cast<float> (tick);
+                voice.levelTickCountdown = tick;
+                voice.levelTickHeld = presetBlockPosition < presetBlockFrames
+                    && presetBlockFrames - presetBlockPosition < tick;
+            }
+            --voice.levelTickCountdown;
+            if (! voice.levelTickHeld)
+                voice.levelTickGain += voice.levelTickStep;
+            auto level = voice.levelTickGain * sineWarmupGain();
+            if (config.source == SourceType::Sampler && config.normalizeSample)
+                level *= 3.9810717F;
+            frame.left *= level * sourcePanGain (-voice.pan);
+            frame.right *= level * sourcePanGain (voice.pan);
+        }
+        else if (voice.normalizedLevelOffset != 0.0F || voice.pan != config.pan)
         {
             auto level = mixerGain (std::clamp (
-                normalizedLevel + voice.normalizedLevelOffset, 0.0F, 1.0F));
+                normalizedLevel + voice.normalizedLevelOffset, 0.0F, 1.0F)) * sineWarmupGain();
             if (config.source == SourceType::Sampler && config.normalizeSample)
                 level *= 3.9810717F;
             frame.left *= level * sourcePanGain (-voice.pan);
@@ -3149,8 +3235,9 @@ private:
         }
         else
         {
-            frame.left *= leftBaseGain;
-            frame.right *= rightBaseGain;
+            const auto warmup = sineWarmupGain();
+            frame.left *= leftBaseGain * warmup;
+            frame.right *= rightBaseGain * warmup;
         }
         if (config.source == SourceType::WavetableAsset && voice.note <= 48
             && voice.samplesSinceNote < 4096)
@@ -3280,6 +3367,13 @@ private:
     std::array<bool, runtimeDestinationCount> ampRoutes {};
     std::array<bool, runtimeDestinationCount> dynamicRoutes {};
     std::array<bool, runtimeDestinationCount> sampleEnvelopeRoutes {};
+    bool lfoLevelTicks = false;
+    std::size_t presetBlockFrames = 0;
+    std::size_t presetBlockPosition = 0;
+    // Frames into the first note after configure for the built-in Sine table. 0 means not started.
+    std::size_t sineWarmupPosition = 0;
+    bool sineWarmupPending = false;
+    bool configuredBuiltInSine = false;
     RuntimeRouteGroups routeGroups;
     using RouteCache = std::array<std::array<RuntimeRouteCache::Entry,
         runtimeDestinationCount + 6>, voiceCount>;
@@ -3369,9 +3463,10 @@ void SourceProcessor::processBlock (
 }
 
 void SourceProcessor::beginPresetBlock (
-    const std::array<float, 5>& performance, const double tempoBpm) noexcept
+    const std::array<float, 5>& performance, const double tempoBpm,
+    const std::size_t blockFrames) noexcept
 {
-    impl->beginPresetBlock (performance, tempoBpm);
+    impl->beginPresetBlock (performance, tempoBpm, blockFrames);
 }
 
 void SourceProcessor::processPresetEvent (

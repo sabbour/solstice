@@ -1700,9 +1700,24 @@ float lfoWave (const RuntimeLfo::Shape shape, const double phase) noexcept
     case RuntimeLfo::Shape::Sine:
         return static_cast<float> (0.5 + 0.5 * std::sin (2.0 * 3.141592653589793 * phase));
     case RuntimeLfo::Shape::Triangle:
-        return static_cast<float> (1.0 - std::abs (2.0 * phase - 1.0));
+    {
+        // Equator2 renders show a triangle that is 65/64 as deep and 1/256 cycle ahead.
+        // It starts at -1 at note-on in bipolar mode.
+        const auto shifted = phase + 1.0 / 256.0;
+        const auto triangle = 1.0 - std::abs (2.0 * (shifted - std::floor (shifted)) - 1.0);
+        return static_cast<float> (0.5 + 65.0 / 64.0 * (triangle - 0.5));
+    }
     default: return 0.0F;
     }
+}
+
+// A zero Fade control plays the LFO at full depth from note-on. Equator2 renders with Fade at 0
+// reach the full LFO depth in the first 109-frame tick.
+float lfoFade (const double age, const float fadeControl) noexcept
+{
+    if (fadeControl <= 0.0F)
+        return 1.0F;
+    return std::clamp (static_cast<float> (age / (0.0001F + 4.9999F * fadeControl)), 0.0F, 1.0F);
 }
 
 bool compileMathLane (
@@ -4549,8 +4564,7 @@ float PresetProcessor::modulationSourceValue (
             }
             const auto fadeControl = std::clamp (
                 (config.fadeSeconds - 0.0001F) / 4.9999F + fadeOffset, 0.0F, 1.0F);
-            const auto fade = std::clamp (
-                static_cast<float> (playhead.age / (0.0001F + 4.9999F * fadeControl)), 0.0F, 1.0F);
+            const auto fade = lfoFade (playhead.age, fadeControl);
             return config.level * fade * (bipolar ? 2.0F * raw - 1.0F : raw);
         }
         return target < values.lfos.size() ? values.lfos[target] : 0.0F;
@@ -4722,9 +4736,7 @@ PresetProcessor::modulationFrames (
                 const auto fadeControl = std::clamp (
                     fadeBase + routeSum (RuntimeModulationDestination::LfoFade, lane),
                     0.0F, 1.0F);
-                const auto fade = std::clamp (
-                    static_cast<float> (playhead.age / (0.0001F + 4.9999F * fadeControl)),
-                    0.0F, 1.0F);
+                const auto fade = lfoFade (playhead.age, fadeControl);
                 const auto value = config.bipolar ? 2.0F * raw - 1.0F : raw;
                 const auto level = std::clamp (
                     config.level + routeSum (
@@ -5747,7 +5759,7 @@ void PresetProcessor::processBlock (
         {
             activeSources[sourceCount++] = source;
             sources[source].beginPresetBlock (
-                performanceValues, performance.tempoBpm);
+                performanceValues, performance.tempoBpm, frameCount);
         }
     const bool hasRoutes = std::any_of (outputModulation.routed.begin(), outputModulation.routed.end(),
                                         [] (bool routed) { return routed; });

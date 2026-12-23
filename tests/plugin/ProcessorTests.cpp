@@ -186,6 +186,9 @@ TEST_CASE("plugin ignores quarter-tone controller while mode is off")
         return samples;
     };
 
+    // The first note on the built-in Sine table fades in, so play it before the compared notes.
+    render (false);
+    processor.reset();
     const auto nominal = render (false);
     CHECK(frequency (nominal.data(), static_cast<int> (nominal.size()))
           == doctest::Approx (440.0).epsilon (0.0002));

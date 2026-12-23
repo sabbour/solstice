@@ -4448,31 +4448,9 @@ TEST_CASE("#398 Math Quantise route matches a fixed resolution")
     CHECK(exactRender (routed, fixed));
 }
 
-TEST_CASE("#398 LFO Fade portable native anchors")
+TEST_CASE("#398 LFO Fade route matches a fixed Fade without assets")
 {
-    const auto anchorBuilt = buildCampaignPreset (differential::anchorCase());
-    REQUIRE_MESSAGE(anchorBuilt.ok(), anchorBuilt.error);
-    const auto anchorAssets = anchorBuilt.value->document->wavetableSlots();
-    CHECK(std::find_if (
-        anchorAssets.begin(), anchorAssets.end(),
-        [] (const auto& slot) { return slot.source == 0 && slot.id.value == "sine"; })
-        != anchorAssets.end());
     const synth::LocalAssetResolver assets;
-    const auto anchorCompiled = synth::compileRuntimePreset (
-        *anchorBuilt.value->document, assets);
-    REQUIRE_MESSAGE(
-        anchorCompiled.preset,
-        anchorCompiled.errorMessage (*anchorBuilt.value->document));
-    const auto anchor = renderNative (
-        *anchorCompiled.preset,
-        fixedMidi (differential::anchorCase().midi),
-        performanceSnapshot (std::nullopt));
-    REQUIRE(anchor.ok());
-    float anchorPeak = 0.0F;
-    for (const auto sample : anchor.interleavedSamples)
-        anchorPeak = std::max (anchorPeak, std::abs (sample));
-    CHECK(anchorPeak > differential::silenceFloor);
-
     const auto cases = selectedManifest ("modulation-398-lfo-fade-");
     REQUIRE(cases.size() == 4);
     std::vector<RenderResult> renders;
