@@ -3,7 +3,9 @@
 #include "LiveAudioEngine.h"
 #include "Preset.h"
 #include "RuntimePreset.h"
+#ifndef SOLSTICE_PRISM_RENDER_ONLY
 #include "schema/ControlCatalog.h"
+#endif
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -502,6 +504,7 @@ PrismRenderAudio renderPrismNotes(
     return result;
 }
 
+#ifndef SOLSTICE_PRISM_RENDER_ONLY
 namespace {
 
 struct FieldSearch {
@@ -1231,5 +1234,7 @@ PrismPairMatchResult runPrismPairMatch(
     result.candidateDocument = outcome.point.document;
     return result;
 }
+
+#endif
 
 } // namespace solstice::app

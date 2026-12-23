@@ -138,8 +138,13 @@ LONG WINAPI unhandledFilter(EXCEPTION_POINTERS* pointers) noexcept
     std::memset(&terminationRecord, 0, sizeof(terminationRecord));
     terminationRecord.ExceptionCode = 0xE0000001;
     terminationRecord.ExceptionFlags = 1;
+#if defined(_M_ARM64)
+    terminationRecord.ExceptionAddress =
+        reinterpret_cast<void*>(terminationContext.Pc);
+#else
     terminationRecord.ExceptionAddress =
         reinterpret_cast<void*>(terminationContext.Rip);
+#endif
     terminationPointers.ExceptionRecord = &terminationRecord;
     terminationPointers.ContextRecord = &terminationContext;
     requestCapture(terminationRecord.ExceptionCode, &terminationPointers);
