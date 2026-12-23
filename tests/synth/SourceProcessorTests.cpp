@@ -2147,6 +2147,16 @@ std::shared_ptr<const preset::PresetDocument> withRoute (
     return parsed.document;
 }
 
+// Equator2 applies the Amp Envelope to the output only through an output route.
+// The document must have zero Output Mixer Gain values so that the route sets the level.
+std::shared_ptr<const preset::PresetDocument> withAmpEnvelopeOutput (
+    const preset::PresetDocument& document)
+{
+    const auto parsed = preset::parse (withAmpEnvelopeRoutes (*document.bytes()));
+    REQUIRE(parsed.valid());
+    return parsed.document;
+}
+
 std::shared_ptr<const preset::PresetDocument> withExpressionCurve (
     const preset::PresetDocument& document,
     std::string_view name, std::string_view points)
@@ -3404,16 +3414,22 @@ TEST_CASE("historical module connections change downstream audio")
     proves ("Macro to Source Level", active, control,
             {graphNote}, PerformanceSnapshot {0, 1, 0, 0, 0});
 
-    base = graphDocument (0x01U, "1", "0", "0", {
-        {"Amp Envelope Attack", "0"}});
+    base = withAmpEnvelopeOutput (*graphDocument (0x01U, "1", "0", "0", {
+        {"Amp Envelope Attack", "0"},
+        {"Output to FX 1 Mixer Gain", "0"},
+        {"Output to FX 2 Mixer Gain", "0"},
+        {"Output to Dry Mixer Gain", "0"}}));
     active = withRoute (*base, "Macro:2", "Amp Envelope:0");
     control = withRoute (*base, "Macro:2", "Amp Envelope:0", "0");
     proves ("Macro to Amp Envelope Attack", active, control,
             {graphNote}, PerformanceSnapshot {0, 0, 1, 0, 0});
 
-    base = graphDocument (0x01U, "1", "0", "0", {
+    base = withAmpEnvelopeOutput (*graphDocument (0x01U, "1", "0", "0", {
         {"Amp Envelope Attack", "0"},
-        {"Amp Envelope Release", "0"}});
+        {"Amp Envelope Release", "0"},
+        {"Output to FX 1 Mixer Gain", "0"},
+        {"Output to FX 2 Mixer Gain", "0"},
+        {"Output to Dry Mixer Gain", "0"}}));
     active = withRoute (*base, "Macro:0", "Amp Envelope:3");
     control = withRoute (*base, "Macro:0", "Amp Envelope:3", "0");
     const std::vector<MidiEvent> release {
@@ -3739,7 +3755,7 @@ TEST_CASE("performance routes apply the same normalized values as preset edits")
     bytes.insert (bytes.find ("</MODMATRIX>"),
         connection ("Macro:0", "Source 1:0", "0.5") + connection ("Macro:0", "Filter 2:0", "0.25")
         + connection ("Macro:1", "Source 3:15", "0.5") + connection ("Macro:1", "Source 3:17", "-0.25")
-        + connection ("Macro:2", "Amp Envelope:0", "0.015625") + connection ("Macro:2", "Envelope 2:0", "0.03125")
+        + connection ("Macro:2", "Envelope 2:0", "0.03125")
         + connection ("Envelope 2:0", "Filter 1:0", "0.125")
         + connection ("Macro:3", "Effect 5:14", "0.5") + connection ("Macro:4", "Effect 5:16", "0.5")
         + connection ("Macro:2", "Effect 9:57", "0.25")
@@ -3749,7 +3765,7 @@ TEST_CASE("performance routes apply the same normalized values as preset edits")
     auto compiled = compileRuntimePreset (*parsed.document, assets);
     REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
     auto& runtime = *compiled.preset;
-    REQUIRE(runtime.modulationRouteCount == 12);
+    REQUIRE(runtime.modulationRouteCount == 11);
     const PerformanceSnapshot performance {1.0F, 0.5F, 1.0F, 0.25F, 0.75F};
     const MidiEvent events[] {graphNote, {MidiEvent::Type::ControlChange, 244, 0, 0, 1, 74, 127}};
     const auto play = [&]
@@ -3780,7 +3796,6 @@ TEST_CASE("performance routes apply the same normalized values as preset edits")
     edited = graphEdit (*edited, "Filter 2 Cutoff", "0.25");
     edited = graphEdit (*edited, "Source 3 Granular Rate", "0.5");
     edited = graphEdit (*edited, "Source 3 Granular Grain Size", "0.375");
-    edited = graphEdit (*edited, "Amp Envelope Attack", "0.015625");
     edited = graphEdit (*edited, "Envelope 2 Attack", "0.03125");
     edited = graphEdit (*edited, "Effect 5 Chorus Speed", "0.25");
     edited = graphEdit (*edited, "Effect 5 Chorus Dry / Wet", "0.375");
@@ -5782,15 +5797,8 @@ TEST_CASE("compiled Amp Envelope routes retain endpoints and change rendered out
         return result;
     };
 
-    const auto base = compileRuntimePreset (*graphDocument (0x02U, "0", "0", "1", {
-        {"Source 2 to Filter 2 Mixer Gain", "0"},
-        {"Output to FX 1 Mixer Gain", "0"},
-        {"Output to FX 2 Mixer Gain", "0"},
-        {"Output to Dry Mixer Gain", "0.5"},
-        {"Amp Envelope Attack", "0"},
-        {"Amp Envelope Decay", "0"},
-        {"Amp Envelope Sustain", "1"}
-    }), assets);
+    // A zero route keeps the same Amp Envelope start as the routed renders.
+    const auto base = compile ("0.5", 2, "0");
     REQUIRE(base.preset);
     const auto baseRender = renderGraph (*base.preset);
     REQUIRE(hasAudio (baseRender.left));
@@ -5841,12 +5849,15 @@ TEST_CASE("compiled Amp Envelope routes retain endpoints and change rendered out
 TEST_CASE("live inputs move Amp Attack Release Sustain and Level")
 {
     const GeneratedAssets assets;
-    const auto document = graphDocument (0x01U, "1", "0", "0", {
+    const auto document = withAmpEnvelopeOutput (*graphDocument (0x01U, "1", "0", "0", {
         {"Amp Envelope Level", "1"},
         {"Amp Envelope Attack", "0"},
         {"Amp Envelope Decay", "0"},
         {"Amp Envelope Sustain", "1"},
-        {"Amp Envelope Release", "0"}});
+        {"Amp Envelope Release", "0"},
+        {"Output to FX 1 Mixer Gain", "0"},
+        {"Output to FX 2 Mixer Gain", "0"},
+        {"Output to Dry Mixer Gain", "0"}}));
     const auto render = [&] (
         const solstice::synth::RuntimePreset& runtime, const bool release)
     {
@@ -5970,10 +5981,54 @@ TEST_CASE("Strike replaces the default velocity gain")
 
     const auto unroutedFull = renderAt (127, false, false);
     REQUIRE(unroutedFull > 0.0);
+    // Without an Amp Envelope output route, Equator2 ignores velocity for Noise.
     CHECK(renderAt (48, false, false) / unroutedFull
-          == doctest::Approx (48.0 / 127.0).epsilon (0.00001));
+          == doctest::Approx (1.0).epsilon (0.00001));
     CHECK(renderAt (112, false, false) / unroutedFull
-          == doctest::Approx (112.0 / 127.0).epsilon (0.00001));
+          == doctest::Approx (1.0).epsilon (0.00001));
+}
+
+TEST_CASE("without an Amp Envelope output route the voice plays at full level")
+{
+    // Equator2 renders the same full level for each of these notes, also after note-off.
+    const GeneratedAssets assets;
+    const auto render = [&] (
+        const int velocity, std::initializer_list<std::pair<const char*, const char*>> envelope)
+    {
+        auto document = graphDocument (0x02U, "0", "0", "1", {
+            {"Output to FX 1 Mixer Gain", "0"},
+            {"Output to FX 2 Mixer Gain", "0"},
+            {"Output to Dry Mixer Gain", "1"},
+            {"Amp Envelope Attack", "0"},
+            {"Amp Envelope Release", "0.05"}});
+        for (const auto& [id, value] : envelope)
+            document = graphEdit (*document, id, value);
+        const auto compiled = compileRuntimePreset (*document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+        REQUIRE(compiled.preset->modulationRouteCount == 0);
+        PresetProcessor processor (*compiled.preset, 48000.0);
+        const std::array<MidiEvent, 2> events {{
+            {MidiEvent::Type::NoteOn, 0, 60, velocity},
+            {MidiEvent::Type::NoteOff, 0, 60, 64}}};
+        std::vector<float> output;
+        for (std::size_t block = 0; block < 96; ++block)
+        {
+            StereoBlock samples;
+            const auto* event = block == 0 ? &events[0] : block == 24 ? &events[1] : nullptr;
+            processor.processBlock (samples, event, event == nullptr ? 0 : 1);
+            output.insert (output.end(), samples.left.begin(), samples.left.end());
+        }
+        return output;
+    };
+    const auto full = render (127, {});
+    const auto released = std::vector<float> (full.begin() + 72 * StereoBlock::frames, full.end());
+    REQUIRE(rms (released) > 0.0);
+    CHECK(rms (released) == doctest::Approx (rms (std::vector<float> (
+        full.begin(), full.begin() + 24 * StereoBlock::frames))).epsilon (0.1));
+    CHECK(render (48, {}) == full);
+    CHECK(render (127, {{"Amp Envelope Level", "0.25"}}) == full);
+    CHECK(render (127, {{"Amp Envelope Sustain", "0"}, {"Amp Envelope Decay", "0.05"}}) == full);
+    CHECK(render (127, {{"Amp Envelope Attack", "0.5"}}) == full);
 }
 
 TEST_CASE("Wavetable velocity is unity without changing Saw or other sources")
@@ -6964,14 +7019,16 @@ TEST_CASE("source Wavetable feedback skips disabled unrouted and unavailable con
 TEST_CASE("source destination values follow the newest rendered voice")
 {
     const GeneratedAssets assets;
-    auto bytes = *graphDocument (0x01U, "1", "1", "0", {
+    auto bytes = withAmpEnvelopeRoutes (*graphDocument (0x01U, "1", "1", "0", {
         {"Filter 1 Enabled", "1"}, {"Filter 1 Cutoff", "0.3"},
         {"Filter 2 Enabled", "1"}, {"Filter 2 Cutoff", "0.4"}, {"Filter 2 Type", "0"},
         {"Source 1 Filter Enabled", "1"}, {"Source 1 Filter Type", "0"},
         {"Source 1 Filter Cutoff", "0.5"}, {"Source 1 Level", "0.2"},
         {"Source 1 Pan", "-0.5"}, {"Source 1 Wavetable Morph", "1"},
-        {"Amp Envelope Release", "0.05"}
-    })->bytes();
+        {"Amp Envelope Release", "0.05"},
+        {"Output to FX 1 Mixer Gain", "0"}, {"Output to FX 2 Mixer Gain", "0"},
+        {"Output to Dry Mixer Gain", "0"}
+    })->bytes());
     bytes.insert (bytes.find ("</MODMATRIX>"),
         connection ("Strike 1:0", "Filter 1:0", "0.5")
         + connection ("Strike 1:0", "Filter 1:1", "0.5")
@@ -7139,10 +7196,12 @@ TEST_CASE("source destination feedback ignores a selected voice outside a source
 TEST_CASE("Press lane routes change only the held note on their own channel")
 {
     const GeneratedAssets assets;
-    const auto base = graphDocument (0x01U, "1", "1", "0", {
+    const auto base = withAmpEnvelopeOutput (*graphDocument (0x01U, "1", "1", "0", {
         {"Filter 1 Enabled", "1"}, {"Filter 1 Cutoff", "0.5"}, {"Amp Envelope Level", "0.5"},
-        {"Source 1 Wavetable Morph", "1"}
-    });
+        {"Source 1 Wavetable Morph", "1"},
+        {"Output to FX 1 Mixer Gain", "0"}, {"Output to FX 2 Mixer Gain", "0"},
+        {"Output to Dry Mixer Gain", "0"}
+    }));
     const auto routed = [&] (std::string_view level, std::string_view cutoff)
     {
         auto bytes = *base->bytes();
@@ -7153,7 +7212,7 @@ TEST_CASE("Press lane routes change only the held note on their own channel")
         REQUIRE(parsed.valid());
         auto compiled = compileRuntimePreset (*parsed.document, assets);
         REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
-        REQUIRE(compiled.preset->modulationRouteCount == 2);
+        REQUIRE(compiled.preset->modulationRouteCount == 5);
         return compiled;
     };
     const auto compiled = routed ("0.25", "-0.25");
@@ -7348,12 +7407,14 @@ TEST_CASE("Amp Envelope Decay and Pluck routes change live output")
     const std::vector<MidiEvent> events {
         {MidiEvent::Type::NoteOn, 0, 60, 127},
         {MidiEvent::Type::NoteOff, 4096, 60, 0}};
-    const auto base = graphDocument (0x01U, "1", "0", "0", {
+    const auto base = withAmpEnvelopeOutput (*graphDocument (0x01U, "1", "0", "0", {
         {"Source 1 Pan", "0"}, {"Source 1 Wavetable Symmetry", "0"},
         {"Amp Envelope Attack", "0"}, {"Amp Envelope Decay", "0"},
         {"Amp Envelope Sustain", "0.25"}, {"Amp Envelope Release", "0.15"},
         {"Amp Envelope Repeat Type", "3"}, {"Amp Envelope Pluck Off Level", "0"},
-        {"Amp Envelope Pluck Off Width", "0.1"}});
+        {"Amp Envelope Pluck Off Width", "0.1"},
+        {"Output to FX 1 Mixer Gain", "0"}, {"Output to FX 2 Mixer Gain", "0"},
+        {"Output to Dry Mixer Gain", "0"}}));
     const std::array<RuntimeModulationDestination, 3> destinations {
         RuntimeModulationDestination::AmpEnvelopeDecay, RuntimeModulationDestination::AmpEnvelopePluckLevel,
         RuntimeModulationDestination::AmpEnvelopePluckWidth};
@@ -7366,8 +7427,8 @@ TEST_CASE("Amp Envelope Decay and Pluck routes change live output")
             *base, input, "Amp Envelope:" + std::to_string (field), "0.5");
         const auto compiled = compileRuntimePreset (*document, assets);
         REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
-        REQUIRE(compiled.preset->modulationRouteCount == 1);
-        CHECK(compiled.preset->modulationRoutes[0].destination == destinations[index]);
+        REQUIRE(compiled.preset->modulationRouteCount == 4);
+        CHECK(compiled.preset->modulationRoutes[3].destination == destinations[index]);
         const auto disabled = withRoute (
             *base, input, "Amp Envelope:" + std::to_string (field), "0");
         const auto control = compileRuntimePreset (*disabled, assets);
@@ -7581,7 +7642,15 @@ TEST_CASE("a tempo step keeps the Amp Envelope stage position")
     source.config.attackSeconds = 0.5F;
     source.config.decaySeconds = 0.0F;
     source.config.sustainLevel = 1.0F;
-    preset.outputGains[2] = 1.0F;
+    // Equator2 applies the Amp Envelope to the output only through an output route.
+    const std::array<ModulationCurveInput, 2> points {{
+        {0.0F, 0.0F, 0.0F}, {1.0F, 1.0F, 0.0F}
+    }};
+    const auto curve = compileModulationCurve (points.data(), points.size());
+    REQUIRE(curve.valid());
+    preset.modulationRoutes[0] = {solstice::synth::RuntimeModulationSource::AmpEnvelope,
+        solstice::synth::RuntimeModulationDestination::OutputDry, 0, 1.0F, curve.curve};
+    preset.modulationRouteCount = 1;
 
     solstice::synth::PresetProcessor processor (preset, 48000.0);
     std::array<float, 37000> envelope {};
@@ -7599,7 +7668,8 @@ TEST_CASE("a tempo step keeps the Amp Envelope stage position")
         std::copy (block.left.begin(), block.left.begin() + count,
                    envelope.begin() + frame);
     }
-    CHECK(envelope[12000] == doctest::Approx (0.5F * envelope.back()));
+    // The routed attack starts after a 2.5 ms hold, so the first half point is about 1 percent lower.
+    CHECK(envelope[12000] == doctest::Approx (0.5F * envelope.back()).epsilon (0.01));
     CHECK(envelope[24000] == doctest::Approx (0.755F * envelope.back()).epsilon (0.005));
     CHECK(envelope[36000] == doctest::Approx (envelope.back()).epsilon (0.02));
 }
