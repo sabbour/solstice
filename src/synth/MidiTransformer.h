@@ -163,6 +163,7 @@ private:
     void advance (std::size_t stream, std::size_t layer, Emit emit) noexcept;
     void stopEmpty (std::size_t stream, Emit emit) noexcept;
     void schedule (Tone& tone, const Key& key) noexcept;
+    [[nodiscard]] std::uint64_t strumDeadline (const Key& key, int pitch, int tuningCents) const noexcept;
     void emitGesture (const Key& key, std::uint64_t serial, int layer, Emit emit) noexcept;
     [[nodiscard]] static std::int64_t deadline (std::int64_t start, long double duration) noexcept;
 

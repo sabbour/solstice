@@ -46,7 +46,7 @@
       "firstThreePitch": 60,
       "firstPitch64Frame": 71488,
       "firstPitch67Frame": 107488,
-      "unresolved": ["processing order", "Strum subdivision"]
+      "unresolved": ["Strum subdivision"]
     },
     "links": [
       "https://github.com/sabbour/solstice/issues/379#issuecomment-7897621112",
@@ -60,9 +60,9 @@
     "strum": 100,
     "strumSubdivision": "2/1 beat",
     "strumOnlyNoteOns": [[0, 60], [48000, 64], [96000, 67]],
-    "combinedFirstNoteOns": [[0, 60], [12000, 64], [24000, 67], [36000, 60]],
+    "combinedNoteOns": [[0, 60], [12000, 60], [24000, 60], [36000, 60], [48000, 60], [60000, 64], [72000, 60], [84000, 64], [96000, 67], [108000, 60]],
     "source": "src/synth/MidiTransformer.cpp",
-    "cause": "The Arpeggiator choice list reads every key pitch. The Strum tone deadline exists only in the no-Arpeggiator path."
+    "rule": "The Arpeggiator choice list skips a chord tone before its Strum deadline, as the strum-plus-100-arp-on reference replay shows."
   },
   "boundedRunnerMatrix": [
     {"id": "strum-off-arp-off", "strum": 0, "arp": false, "purpose": "chord control"},

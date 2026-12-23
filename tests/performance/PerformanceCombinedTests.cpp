@@ -158,12 +158,12 @@ TEST_CASE("combined held triad and fixed replay agree in the standalone and VST3
     CHECK(plugin.performanceParameter (4).get() == doctest::Approx (0.5F));
 }
 
-TEST_CASE("full Strum changes native tone choice only without the Arpeggiator")
+TEST_CASE("full Strum delays each chord tone before the Arpeggiator can choose it")
 {
-    const auto onsets = [] (const bool arpeggiator)
+    const auto onsets = [] (const bool arpeggiator, const int strum = 100)
     {
         auto config = configuration();
-        config.chords.strum = 100;
+        config.chords.strum = strum;
         config.chords.subdivision = 16;
         config.arpeggiator = arpeggiator;
         config.layers[0].hits = 24;
@@ -195,11 +195,20 @@ TEST_CASE("full Strum changes native tone choice only without the Arpeggiator")
 
     CHECK(onsets (false) == std::vector<std::pair<std::uint64_t, int>> {
         {0, 60}, {48000, 64}, {96000, 67}});
+    // Studio Player repeats C until the strummed E arrives, then adds G after it. See performance-interaction-matrix.json.
     const auto combined = onsets (true);
-    REQUIRE(combined.size() >= 4);
-    CHECK(std::vector<std::pair<std::uint64_t, int>> (combined.begin(), combined.begin() + 4)
-        == std::vector<std::pair<std::uint64_t, int>> {
-            {0, 60}, {12000, 64}, {24000, 67}, {36000, 60}});
+    CHECK(combined == std::vector<std::pair<std::uint64_t, int>> {
+        {0, 60}, {12000, 60}, {24000, 60}, {36000, 60}, {48000, 60},
+        {60000, 64}, {72000, 60}, {84000, 64}, {96000, 67}, {108000, 60}});
+    const auto reverse = onsets (true, -100);
+    REQUIRE(reverse.size() >= 2);
+    CHECK(reverse[0] == std::pair<std::uint64_t, int> {0, 67});
+    CHECK(reverse[1] == std::pair<std::uint64_t, int> {12000, 67});
+    const auto unstrummed = onsets (true, 0);
+    REQUIRE(unstrummed.size() >= 3);
+    CHECK(unstrummed[0] == std::pair<std::uint64_t, int> {0, 60});
+    CHECK(unstrummed[1] == std::pair<std::uint64_t, int> {12000, 64});
+    CHECK(unstrummed[2] == std::pair<std::uint64_t, int> {24000, 67});
 }
 
 TEST_CASE("combined 9th and 11th shapes sound their measured notes in the standalone and VST3")

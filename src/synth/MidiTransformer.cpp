@@ -635,11 +635,13 @@ const MidiTransformer::Key* MidiTransformer::owner (const Tone& tone) const noex
 
 void MidiTransformer::schedule (Tone& tone, const Key& key) noexcept
 {
+    tone.deadline = strumDeadline (key, tone.pitch, tone.tuningCents);
+}
+
+std::uint64_t MidiTransformer::strumDeadline (const Key& key, int pitch, int tuningCents) const noexcept
+{
     if (config.chords.strum == 0)
-    {
-        tone.deadline = key.frame;
-        return;
-    }
+        return key.frame;
     std::array<int, 4> sorted {};
     std::size_t count = 0;
     for (std::size_t i = 0; i < key.count; ++i)
@@ -651,13 +653,13 @@ void MidiTransformer::schedule (Tone& tone, const Key& key) noexcept
             std::swap (sorted[j], sorted[j - 1]);
     std::size_t position = 0;
     for (std::size_t i = 0; i < count; ++i)
-        if (sorted[i] == tunedPitch (tone.pitch, tone.tuningCents))
+        if (sorted[i] == tunedPitch (pitch, tuningCents))
             position = config.chords.strum < 0 ? count - 1 - i : i;
     const auto division = performanceDivisions[static_cast<std::size_t> (config.chords.subdivision)];
     const auto beat = config.sync ? 60.0L / tempo : static_cast<long double> (config.freeBeatMs) / 1000.0L;
     const auto gap = static_cast<long double> (rate) * beat * division.numerator / division.denominator
         * std::abs (config.chords.strum) / 100.0L;
-    tone.deadline = static_cast<std::uint64_t> (deadline (static_cast<std::int64_t> (key.frame), gap * position));
+    return static_cast<std::uint64_t> (deadline (static_cast<std::int64_t> (key.frame), gap * position));
 }
 
 std::int64_t MidiTransformer::deadline (std::int64_t start, long double span) noexcept
@@ -1069,6 +1071,9 @@ std::size_t MidiTransformer::choices (std::size_t stream, std::array<Choice, ton
         for (std::size_t p = 0; p < key.count; ++p)
         {
             const int pitch = key.pitches[p];
+            // Studio Player applies Strum before the Arpeggiator: a strummed tone joins the pattern at its deadline.
+            if (strumDeadline (key, pitch, key.outputTuningCents (pitch)) > now)
+                continue;
             bool found = false;
             for (std::size_t i = 0; i < count; ++i)
                 if (output[i].pitch == pitch
