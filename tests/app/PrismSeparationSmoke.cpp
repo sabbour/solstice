@@ -1,5 +1,6 @@
 #include "PrismCache.h"
 #include "PrismController.h"
+#include "PrismDeFormer.h"
 #include "PrismLocalImport.h"
 #include "PrismSeparation.h"
 
@@ -7,6 +8,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -89,7 +91,7 @@ void runPanelFlow(const std::filesystem::path& cacheRoot, const std::filesystem:
     app::PrismController prism(
         shell, cacheRoot, {}, {},
         [manifest](app::PrismCache& cache, std::string_view sourceId,
-                   app::PrismSeparationClip clip, const std::function<bool()>& cancelled) {
+                   app::PrismSeparationClip clip, const std::function<bool()>& cancelled, const app::PrismProgress&) {
             return app::separatePrismClip(cache, manifest, sourceId, clip, cancelled);
         });
     prism.open();
@@ -219,4 +221,49 @@ TEST_CASE("PRISM runs pinned HTDemucs CPU separation on a synthetic clip")
                  cache.root() / "sources" / imported.source->sourceId / "clips"))
             CHECK(entry.path().string().find("11025-33075-") == std::string::npos);
     }
+}
+
+// Opt-in: SOLSTICE_PRISM_DEFORMER_CACHE names a persistent PRISM cache. The test downloads the pinned DeFormer runtime
+// on first use, which is about 330 MB, and runs the real worker for 2 s of audio. It takes minutes on a laptop CPU.
+TEST_CASE("PRISM DeFormer smoke downloads the runtime and separates 12 stems with progress")
+{
+    char* value = nullptr;
+    std::size_t length = 0;
+    if (_dupenv_s(&value, &length, "SOLSTICE_PRISM_DEFORMER_CACHE") != 0 || value == nullptr) {
+        MESSAGE("SOLSTICE_PRISM_DEFORMER_CACHE is not set, so the DeFormer smoke does not run.");
+        return;
+    }
+    const std::filesystem::path root(value);
+    std::free(value);
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    SmokeDirectory directory;
+    const auto wav = directory.path() / "mix.wav";
+    writeSyntheticWav(wav);
+    app::PrismCache cache(root);
+    const auto imported = app::importPrismWavFile(cache, wav, "mix.wav");
+    REQUIRE(imported.status == app::PrismLocalImportStatus::Ready);
+    // The cache persists between runs, so the saved stems of an earlier run go first and the worker runs again.
+    std::error_code ignored;
+    std::filesystem::remove_all(root / "sources" / imported.source->sourceId / "clips", ignored);
+    const auto tools = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism";
+    double last = -1.0;
+    std::vector<std::string> stages;
+    const app::PrismProgress progress = [&](double fraction, std::string_view stage) {
+        if (stages.empty() || stages.back() != stage)
+            stages.emplace_back(stage);
+        last = fraction;
+    };
+    const auto started = std::chrono::steady_clock::now();
+    const auto result = app::separatePrismClipWithDeFormer(
+        cache, tools / "deformer-runtime.json", tools / "deformer_worker.py", imported.source->sourceId,
+        { 0, 88200 }, {}, app::PrismModelDownload::Allowed, {}, progress);
+    const auto seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+    MESSAGE("DeFormer smoke took " << seconds << " s. Stages: " << stages.size());
+    INFO(result.error);
+    REQUIRE(result.status == app::PrismSeparationStatus::Ready);
+    REQUIRE(result.stems.size() == 12);
+    for (const auto& stem : result.stems)
+        CHECK(std::filesystem::is_regular_file(stem));
+    CHECK(std::find(stages.begin(), stages.end(), "Separating with DeFormer") != stages.end());
+    CHECK(last == doctest::Approx(1.0));
 }

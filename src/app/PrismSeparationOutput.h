@@ -8,6 +8,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace solstice::app {
 
@@ -27,7 +28,7 @@ struct PrismSeparationOutputResult
 };
 
 /**
- * Encodes and publishes the six stems of one clip, then the completion marker.
+ * Encodes and publishes the stems of one clip, then the completion marker.
  *
  * Worker code can call this function. The cache must outlive the call. encode
  * returns the WAV bytes of one stem index, or an empty string on failure. The
@@ -39,7 +40,7 @@ struct PrismSeparationOutputResult
  */
 [[nodiscard]] PrismSeparationOutputResult publishPrismSeparationOutput(
     PrismCache& cache,
-    const std::array<std::filesystem::path, 6>& stems,
+    const std::vector<std::filesystem::path>& stems,
     const std::filesystem::path& completed,
     std::string_view metadata,
     const std::function<std::string(std::size_t)>& encode,

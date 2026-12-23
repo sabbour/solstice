@@ -1068,6 +1068,128 @@ TEST_CASE("The PRISM clip chips select a clip slot, Add clip adds one, and both 
     CHECK(actions.empty());
 }
 
+TEST_CASE("The PRISM SEPARATOR row shows the model of the clip, sends a change, and waits while a job runs")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PrismPanel panel;
+    panel.setSize(narrowPageWidth, tokens::canvas::height);
+    std::vector<PrismAction> actions;
+    panel.setActionCallback([&actions](const PrismAction& action) { actions.push_back(action); });
+    PrismPanelModel model;
+    model.sourceId = "a1";
+    model.sourceName = "Lead.wav";
+    model.sampleRate = 44100.0;
+    model.frameCount = 48 * 44100;
+    model.waveform.assign(64, { -0.5f, 0.5f });
+    model.clips = { { 12 * 44100, 13 * 44100 } };
+    model.clipStart = model.clips[0].start;
+    model.clipEnd = model.clips[0].end;
+    model.stems = { { "other", "Other" } };
+    panel.setModel(model);
+    CHECK_FALSE(panel.separatorSelector().isVisible());
+    CHECK_FALSE(panel.separatorCaption().isVisible());
+
+    model.canChooseSeparator = true;
+    panel.setModel(model);
+    REQUIRE(panel.separatorSelector().isVisible());
+    CHECK(panel.separatorSelector().model().value == 0.0);
+    CHECK(panel.separatorCaption().getText()
+          == "DeFormer takes about one minute for each second of audio. The first use downloads about 330 MB.");
+    CHECK(panel.separatorSelector().getY() > panel.clipChip(0).getBottom());
+    CHECK(panel.separatorCaption().getY() >= panel.separatorSelector().getBottom());
+    CHECK(panel.stemChip(0).getY() > panel.separatorCaption().getBottom());
+
+    panel.separatorSelector().keyPressed(juce::KeyPress(juce::KeyPress::rightKey));
+    REQUIRE(actions.size() == 1);
+    CHECK(actions[0].kind == PrismActionKind::SelectSeparator);
+    CHECK(actions[0].value == "deformer");
+
+    model.separator = "deformer";
+    panel.setModel(model);
+    CHECK(panel.separatorSelector().model().value == 1.0);
+    panel.separatorSelector().keyPressed(juce::KeyPress(juce::KeyPress::leftKey));
+    REQUIRE(actions.size() == 2);
+    CHECK(actions[1].value == "htdemucs");
+
+    actions.clear();
+    model.state = PrismImportState::Importing;
+    panel.setModel(model);
+    CHECK_FALSE(panel.separatorSelector().model().enabled);
+    panel.separatorSelector().keyPressed(juce::KeyPress(juce::KeyPress::leftKey));
+    CHECK(actions.empty());
+}
+
+TEST_CASE("The PRISM panel shows the 12 DeFormer stems in wrapped rows and the progress of the job")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PrismPanel panel;
+    panel.setSize(tokens::canvas::width, tokens::canvas::height - tokens::editor::topBarHeight);
+    std::vector<PrismAction> actions;
+    panel.setActionCallback([&actions](const PrismAction& action) { actions.push_back(action); });
+    PrismPanelModel model;
+    model.sourceId = "a1";
+    model.sourceName = "Lead.wav";
+    model.sampleRate = 44100.0;
+    model.frameCount = 48 * 44100;
+    model.clipStart = 12 * 44100;
+    model.clipEnd = model.clipStart + 44100;
+    model.waveform.assign(64, { -0.5f, 0.5f });
+    model.stems = { { "drums", "Drums" }, { "bass", "Bass" }, { "vocals", "Vocals" }, { "piano", "Piano" },
+                    { "ac_guitar", "Acoustic guitar" }, { "el_guitar", "Electric guitar" }, { "wind", "Wind" },
+                    { "pitched_perc", "Pitched percussion" }, { "keys", "Keys" }, { "sitar", "Sitar" },
+                    { "fx", "Effects" }, { "strings", "Strings" } };
+    model.selectedStem = "keys";
+    panel.setModel(model);
+
+    REQUIRE(model.stems.size() == static_cast<std::size_t>(PrismPanel::maximumStems));
+    for (std::size_t index = 0; index < model.stems.size(); ++index)
+    {
+        REQUIRE(panel.stemChip(index).isVisible());
+        CHECK(panel.stemChip(index).getButtonText() == model.stems[index].name);
+        CHECK(panel.getLocalBounds().contains(panel.stemChip(index).getBounds()));
+    }
+    CHECK(panel.stemChip(8).isSelected());
+    CHECK(panel.stemChip(11).getY() > panel.stemChip(0).getBottom());
+    click(panel.stemChip(4));
+    REQUIRE(actions.size() == 1);
+    CHECK(actions[0].kind == PrismActionKind::SelectStem);
+    CHECK(actions[0].value == "ac_guitar");
+
+    // A job without progress shows no bar. A job with progress shows the bar below the activity row.
+    model.state = PrismImportState::Importing;
+    model.activity = "Separating 0:12.0 to 0:13.0 with DeFormer";
+    panel.setModel(model);
+    CHECK_FALSE(panel.activityProgressBar().isVisible());
+    model.activityProgress = 0.25;
+    panel.setModel(model);
+    REQUIRE(panel.activityProgressBar().isVisible());
+    CHECK(panel.activityProgressBar().getValue() == 0.25);
+    CHECK(panel.activityProgressBar().getY() >= panel.cancelButton().getBottom());
+    model.state = PrismImportState::Idle;
+    panel.setModel(model);
+    CHECK_FALSE(panel.activityProgressBar().isVisible());
+}
+
+TEST_CASE("The PRISM job tray shows the progress of the current job below its row")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PrismJobTray tray;
+    tray.setSize(tokens::canvas::jobTrayWidth, 0);
+    PrismJobTrayModel model;
+    model.current = PrismJobRow { "7", "Downloading DeFormer", {}, PrismJobState::Running };
+    tray.setModel(model);
+    CHECK_FALSE(tray.currentProgressBar().isVisible());
+    const auto height = tray.getHeight();
+
+    model.current->progress = 0.5;
+    tray.setModel(model);
+    REQUIRE(tray.currentProgressBar().isVisible());
+    CHECK(tray.currentProgressBar().getValue() == 0.5);
+    CHECK(tray.currentProgressBar().getY() >= tray.currentRow().getBottom());
+    CHECK(tray.getHeight() > height);
+    CHECK(tray.getLocalBounds().contains(tray.currentProgressBar().getBounds()));
+}
+
 TEST_CASE("The PRISM note actions send their semitones, and a note above MIDI 127 is unavailable")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

@@ -752,8 +752,60 @@ TEST_CASE("The PRISM clip and stem states match the committed snapshots on the f
     }
 }
 
+// The SEPARATOR row below the clip chips with DeFormer selected and its 12 stems with Keys selected. The second state
+// shows the first DeFormer download with its progress below the activity row.
+TEST_CASE("The PRISM separator states match the committed snapshots on the full canvas")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto update = updateSnapshots();
+    const ui::HostStatusModel readyStatus { ui::HostState::Ready, "VST3 Ready", {} };
+
+    auto separator = prismFixture(ui::PrismImportState::Idle);
+    separator.sampleRate = 44100.0;
+    separator.frameCount = 48 * 44100;
+    separator.clips = { { 12 * 44100, 12 * 44100 + 79380 } };
+    separator.clipStart = separator.clips[0].start;
+    separator.clipEnd = separator.clips[0].end;
+    separator.canChooseSeparator = true;
+    separator.separator = "deformer";
+    separator.stems = { { "drums", "Drums" }, { "bass", "Bass" }, { "vocals", "Vocals" }, { "piano", "Piano" },
+                        { "ac_guitar", "Acoustic guitar" }, { "el_guitar", "Electric guitar" }, { "wind", "Wind" },
+                        { "pitched_perc", "Pitched percussion" }, { "keys", "Keys" }, { "sitar", "Sitar" },
+                        { "fx", "Effects" }, { "strings", "Strings" } };
+    separator.selectedStem = "keys";
+
+    auto downloading = separator;
+    downloading.state = ui::PrismImportState::Importing;
+    downloading.stems.clear();
+    downloading.selectedStem.clear();
+    downloading.activity = "Downloading DeFormer";
+    downloading.activityDetail = "The first use downloads about 330 MB.";
+    downloading.activityProgress = 0.4;
+
+    const std::array<std::pair<const char*, const ui::PrismPanelModel*>, 2> states { {
+        { "prism-separator", &separator },
+        { "prism-separator-download", &downloading },
+    } };
+    for (const auto& [name, model] : states)
+    {
+        ui::PrismPanel prism;
+        prism.setModel(*model);
+        ui::AppShell shell;
+        shell.setFixedCanvas(true);
+        shell.setNavigationVisible(true);
+        shell.setHostStatus(readyStatus);
+        shell.setPrismCallback([] {});
+        shell.setSelectedTab(ui::EditorTab::Prism);
+        shell.setPage(&prism, ui::editorTabName(ui::EditorTab::Prism));
+        shell.setSize(ui::tokens::canvas::width, ui::tokens::canvas::height);
+        checkSnapshot(shell, juce::String(name) + "-canvas", update);
+        shell.setPage(nullptr, {});
+    }
+}
+
 // The PRISM panel is closed. The job tray under the top bar shows a running separation with Cancel and the last
-// result, and the top bar badge counts the running job. The second state shows a cancel and a failed result.
+// result, and the top bar badge counts the running job. The second state shows a cancel and a failed result. The
+// third state shows the progress of a download.
 TEST_CASE("The PRISM job tray matches the committed snapshots on the full canvas")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
@@ -772,9 +824,16 @@ TEST_CASE("The PRISM job tray matches the committed snapshots on the full canvas
                                         "The note model did not download. Make sure that you are online, then select the stem again.",
                                         ui::PrismJobState::Failed };
 
-    const std::array<std::pair<const char*, const ui::PrismJobTrayModel*>, 2> states { {
+    // The first DeFormer download shows its progress below the row.
+    ui::PrismJobTrayModel progress;
+    progress.current = ui::PrismJobRow { "11", "Downloading DeFormer", "The first use downloads about 330 MB.",
+                                         ui::PrismJobState::Running };
+    progress.current->progress = 0.4;
+
+    const std::array<std::pair<const char*, const ui::PrismJobTrayModel*>, 3> states { {
         { "prism-job-tray", &running },
         { "prism-job-tray-cancelling", &cancelling },
+        { "prism-job-tray-progress", &progress },
     } };
     for (const auto& [name, model] : states)
     {

@@ -211,6 +211,10 @@ ProcessResult runProcess(
     HANDLE job = CreateJobObjectW(nullptr, nullptr);
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits {};
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if (request.memoryLimitBytes > 0) {
+        limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+        limits.ProcessMemoryLimit = static_cast<SIZE_T>(request.memoryLimitBytes);
+    }
     if (job == nullptr
         || ! SetInformationJobObject(
             job, JobObjectExtendedLimitInformation, &limits, sizeof(limits))
@@ -220,7 +224,8 @@ ProcessResult runProcess(
             nullptr,
             nullptr,
             TRUE,
-            CREATE_NO_WINDOW | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT,
+            CREATE_NO_WINDOW | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT
+                | (request.belowNormalPriority ? BELOW_NORMAL_PRIORITY_CLASS : 0),
             environment.empty() ? nullptr : environment.data(),
             nullptr,
             &startup,

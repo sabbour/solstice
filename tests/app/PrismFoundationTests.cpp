@@ -182,7 +182,7 @@ TEST_CASE("PRISM separation output stops at a cancel between stems and before th
 {
     TestDirectory directory;
     app::PrismCache cache(directory.path());
-    std::array<std::filesystem::path, 6> stems;
+    std::vector<std::filesystem::path> stems = std::vector<std::filesystem::path>(6);
     for (std::size_t index = 0; index < stems.size(); ++index)
         stems[index] = std::filesystem::path("clip") / ("stem" + std::to_string(index) + ".wav");
     const auto marker = std::filesystem::path("clip") / "complete.json";

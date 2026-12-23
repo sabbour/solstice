@@ -7,7 +7,9 @@
 #include "components/LinkButton.h"
 #include "components/ListRow.h"
 #include "components/MessageBanner.h"
+#include "components/ProgressBar.h"
 #include "components/SearchField.h"
+#include "components/SegmentedSelector.h"
 #include "components/TextLine.h"
 #include "components/Toggle.h"
 
@@ -110,8 +112,10 @@ struct PrismClipRow
 };
 
 /**
- * One stem of the marked clip in the PRISM cache. id is the lowercase stem
- * name, for example "bass". A value type. Any thread can copy it. Copy can
+ * One stem of the marked clip in the PRISM cache. id is the stem file name
+ * without its extension, for example "bass" or "ac_guitar". name is the
+ * display name, for example "Acoustic guitar". HTDemucs gives 6 stems and
+ * DeFormer gives 12. A value type. Any thread can copy it. Copy can
  * throw an allocation exception.
  */
 struct PrismStemRow
@@ -253,13 +257,17 @@ enum class PrismStemChoiceState { None, Measured, Estimate };
  * PrismPanel::maximumClips. selectedClip is the index of the selected slot in
  * clips, and it is 0 without clips. clipStart and clipEnd are the half-open
  * range of source frames of the selected clip. Equal values mean no marked
- * clip. stems lists the cached stems of the selected clip, and selectedStem
+ * clip. stems lists the cached stems of the selected clip, at most
+ * PrismPanel::maximumStems, and selectedStem
  * has the ID of the selected stem. stemChoice tells how PRISM chose that
  * stem, and the stem caption shows it. notesState and notes give the note result
  * of the selected stem. match gives the bounded match of those notes. The
  * stems and notes always belong to the selected clip. match belongs to the selected clip, or to both clips when
  * match.pair is true. canMatchBoth shows Match both clips. canSelectStem keeps
- * the stem chips on while a job runs that a stem chip can replace. A value type.
+ * the stem chips on while a job runs that a stem chip can replace. With
+ * canChooseSeparator, the SEPARATOR row shows HTDemucs and DeFormer, and
+ * separator has the ID of the model of the selected clip: "htdemucs" or
+ * "deformer". A value type.
  * Any thread can make and copy it. Copy can throw an allocation exception.
  */
 struct PrismPanelModel
@@ -267,6 +275,8 @@ struct PrismPanelModel
     PrismImportState state { PrismImportState::Idle };
     juce::String activity;
     juce::String activityDetail;
+    // The completed fraction of the job from 0 to 1. A negative value means that the job gives no progress.
+    double activityProgress { -1.0 };
     juce::String error;
     juce::String sourceId;
     juce::String sourceName;
@@ -287,6 +297,8 @@ struct PrismPanelModel
     PrismMatchModel match;
     bool canMatchBoth { false };
     bool canSelectStem { false };
+    bool canChooseSeparator { false };
+    juce::String separator { "htdemucs" };
     std::vector<PrismSourceRow> recent;
     PrismYouTubeModel youtube;
 };
@@ -307,6 +319,7 @@ enum class PrismActionKind
     AddClip,          // Add clip. It adds a second clip slot and selects it.
     MatchBothClips,   // Match both clips. It matches one candidate to both clips.
     SelectStem,       // a stem chip. value has the stem ID.
+    SelectSeparator,  // a SEPARATOR choice. value is "htdemucs" or "deformer".
     SaveCandidate,    // Save As in MATCH
     OpenCandidate,    // Open Candidate in MATCH
     DiscardCandidate, // Discard in MATCH while the candidate is open in the editor
@@ -374,6 +387,19 @@ struct PrismAction
  * the score of each clip below the score line. The chips, Add clip, and Match both clips send no action while a job
  * runs. With canSelectStem, the stem chips stay on during the job.
  *
+ * With canChooseSeparator and a source, the SEPARATOR row below the clip
+ * chips shows HTDemucs and DeFormer, and the model in separator is selected.
+ * A caption below the row gives the time and the download of DeFormer. A
+ * change sends SelectSeparator with "htdemucs" or "deformer". The row sends
+ * no action while a job runs.
+ *
+ * The STEMS section shows one chip for each stem, at most maximumStems. The
+ * chips wrap into more rows when a row is full. A chip click sends SelectStem
+ * with the stem ID. The chips send no action while a job runs.
+ *
+ * While a job runs, a progress bar below the activity row shows
+ * activityProgress when it is 0 or more. A negative value hides the bar.
+ *
  * The panel shows the model that the app sends and does not change it. It
  * does no file work and calls no service. A file drop over the panel sends
  * DropFile with the first file. The owner checks the file type.
@@ -387,9 +413,12 @@ class PrismPanel final : public juce::Component, public juce::FileDragAndDropTar
 public:
     static constexpr const char* titleText { "PRISM" };
     static constexpr const char* dropText { "Drop a WAV file here" };
+    static constexpr const char* separatorText {
+        "DeFormer takes about one minute for each second of audio. The first use downloads about 330 MB."
+    };
     static constexpr int maximumRecentRows { 5 };
     static constexpr int maximumSearchRows { 6 };
-    static constexpr int stemCount { 6 };
+    static constexpr int maximumStems { 12 };
     static constexpr int maximumNoteRows { 6 };
     static constexpr int maximumClips { 2 };
     static constexpr double maximumClipSeconds { 4.0 };
@@ -437,10 +466,16 @@ public:
      * the line and sends SignIn or SignOut. The panel owns it.
      */
     ActionButton& accountButton() noexcept { return accountButton_; }
-    /** Returns the stem chip at an index below stemCount. It shows only with stems. The panel owns it. */
+    /** Returns the stem chip at an index below maximumStems. It shows only for a stem in the model. The panel owns it. */
     Chip& stemChip(std::size_t index) noexcept { return *stems_[index]; }
     /** Returns the clip chip at an index below maximumClips. It shows only for a clip slot in the model. The panel owns it. */
     Chip& clipChip(std::size_t index) noexcept { return *clipChips_[index]; }
+    /** Returns the SEPARATOR selector. It shows with canChooseSeparator and a source. The panel owns it. */
+    SegmentedSelector& separatorSelector() noexcept { return separator_; }
+    /** Returns the caption below the SEPARATOR selector. It shows with the selector. The panel owns it. */
+    TextLine& separatorCaption() noexcept { return separatorCaption_; }
+    /** Returns the progress bar of the activity row. It shows with the row when activityProgress is 0 or more. The panel owns it. */
+    ProgressBar& activityProgressBar() noexcept { return activityProgress_; }
     /** Returns Add clip. It shows with one marked clip and no second slot. The panel owns it. */
     ActionButton& addClipButton() noexcept { return addClip_; }
     /** Returns Match both clips. It shows with canMatchBoth. The panel owns it. */
@@ -510,6 +545,7 @@ private:
     ActionButton open_ { "Open file", ActionButton::Variant::Primary };
     ActionButton cancel_ { "Cancel", ActionButton::Variant::Secondary };
     ListRow activity_;
+    ProgressBar activityProgress_;
     MessageBanner error_;
     std::unique_ptr<Waveform> waveform_;
     std::vector<std::unique_ptr<ListRow>> recent_;
@@ -525,6 +561,8 @@ private:
     std::vector<std::unique_ptr<Chip>> clipChips_;
     ActionButton addClip_ { "Add clip", ActionButton::Variant::Secondary };
     ActionButton matchBoth_ { "Match both clips", ActionButton::Variant::Secondary };
+    SegmentedSelector separator_;
+    TextLine separatorCaption_ { tokens::type::caption };
     std::vector<std::unique_ptr<TextLine>> notes_;
     TextLine notesCaption_ { tokens::type::caption };
     MessageBanner noNotes_;

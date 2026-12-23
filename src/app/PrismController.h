@@ -37,13 +37,15 @@
 namespace solstice::app {
 
 /**
- * Separates one marked clip of a cached source into six stems. A job worker
- * calls it with the cache of the controller and the cancellation of the job.
- * The function must return soon after the cancellation turns true. Tests can
- * give a fake. The app gives separatePrismClip with the shipped model manifest.
+ * Separates one marked clip of a cached source into stems. A job worker calls
+ * it with the cache of the controller, the cancellation of the job, and a
+ * progress receiver that the panel and the job tray show. The function must
+ * return soon after the cancellation turns true. Tests can give a fake. The
+ * app gives separatePrismClip with the shipped model manifest.
  */
 using PrismSeparator = std::function<PrismSeparationResult(
-    PrismCache&, std::string_view sourceId, PrismSeparationClip, const std::function<bool()>& cancelled)>;
+    PrismCache&, std::string_view sourceId, PrismSeparationClip, const std::function<bool()>& cancelled,
+    const PrismProgress& progress)>;
 
 /**
  * Returns the SHA-256 of the pinned separation model in lowercase hex, or an
@@ -64,12 +66,12 @@ using PrismNoteAnalyzer = std::function<PrismNoteAnalysisResult(
 
 /**
  * Chooses the stem of one separated clip. A job worker calls it with the
- * controller cache, the clip, its six stems in prismStemNames order, and the
- * job cancellation. Tests can give a fake. The app gives
+ * controller cache, the clip, its stems in model order, and the job
+ * cancellation. Tests can give a fake. The app gives
  * choosePrismStemForClip with the note analyzer.
  */
 using PrismStemChooser = std::function<PrismStemChoice(
-    PrismCache&, std::string_view sourceId, PrismSeparationClip, const std::array<std::filesystem::path, 6>& stems,
+    PrismCache&, std::string_view sourceId, PrismSeparationClip, const std::vector<std::filesystem::path>& stems,
     const std::function<bool()>& cancelled)>;
 
 /**
@@ -275,7 +277,10 @@ public:
      * process that exited. An empty separation model writes version 1 records
      * and shows no Retry. browser opens the YouTube sign-in sessions. The
      * saved sign-in stays below cacheRoot. An empty browser hides the sign-in
-     * line.
+     * line. deformerSeparator and deformerModel give the DeFormer separator and
+     * its model ID in the form of separator and separationModel. Without
+     * deformerSeparator, the panel shows no SEPARATOR row, and each clip uses
+     * separator. A Retry uses the separator whose model ID matches the record.
      */
     PrismController(ui::AppShell& shell, std::filesystem::path cacheRoot,
                     std::filesystem::path toolManifest = {}, PrismProcessRunner processRunner = {},
@@ -284,7 +289,8 @@ public:
                     PrismCandidateSaver saver = {}, PrismAuditionOutput audition = {},
                     PrismStemChooser chooser = {}, PrismCandidateEditor editor = {},
                     PrismJobOwner owner = {}, PrismSeparationModelId separationModel = {},
-                    PrismYouTubeHttpsTransport httpsTransport = {}, PrismYouTubeBrowser browser = {});
+                    PrismYouTubeHttpsTransport httpsTransport = {}, PrismYouTubeBrowser browser = {},
+                    PrismSeparator deformerSeparator = {}, PrismSeparationModelId deformerModel = {});
     ~PrismController() override;
 
     PrismController(const PrismController&) = delete;
@@ -344,7 +350,9 @@ private:
     {
         std::uint64_t start = 0;
         std::uint64_t end = 0;
-        std::array<std::filesystem::path, 6> stems;
+        // The clip separates with DeFormer, not with HTDemucs.
+        bool deformer = false;
+        std::vector<std::filesystem::path> stems;
         juce::String selectedStem;
         ui::PrismStemChoiceState stemChoice = ui::PrismStemChoiceState::None;
         PrismNoteAnalysisResult noteAnalysis;
@@ -404,6 +412,7 @@ private:
     void startSignOut();
     void retire(std::unique_ptr<PrismBrowserSession>& session);
     void startSeparation(const juce::String& range);
+    void selectSeparator(const juce::String& id);
     void startRetry(const juce::String& name);
     void startStemChoice();
     void selectStem(const juce::String& id);
@@ -467,6 +476,8 @@ private:
     PrismStemChooser stemChooser_;
     PrismCandidateEditor editor_;
     PrismSeparationModelId separationModel_;
+    PrismSeparator deformerSeparator_;
+    PrismSeparationModelId deformerModel_;
     // The editor attachment of the candidate that Open Candidate opened for the selected clip, or zero.
     std::uint64_t opened_ = 0;
     // The leveled 48 kHz audio of the shown Improved match. Both are null without a playable result.
@@ -520,8 +531,11 @@ private:
     // The clip slots of the open source, at most PrismPanel::maximumClips. Only unselected slots hold current data.
     std::vector<ClipState> clips_;
     std::size_t selectedClip_ = 0;
-    // The cached stem files of the selected clip, in prismStemNames order. Empty paths mean no stems.
-    std::array<std::filesystem::path, 6> stems_;
+    // The cached stem files of the selected clip in model order. An empty list means no stems.
+    std::vector<std::filesystem::path> stems_;
+    // The progress of the running separation. Its worker writes it, and drain shows it.
+    struct Progress;
+    std::shared_ptr<Progress> progress_;
     PrismNoteAnalysisResult noteAnalysis_;
     PrismFieldMatchResult match_;
     // The preset snapshot of the running or last match.

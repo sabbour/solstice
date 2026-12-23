@@ -54,6 +54,8 @@ Source: "{#StageDir}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\prism\youtube-tools.json"; DestDir: "{app}\prism"; Flags: ignoreversion
 Source: "{#StageDir}\prism\note-model.json"; DestDir: "{app}\prism"; Flags: ignoreversion
+Source: "{#StageDir}\prism\deformer-runtime.json"; DestDir: "{app}\prism"; Flags: ignoreversion
+Source: "{#StageDir}\prism\deformer_worker.py"; DestDir: "{app}\prism"; Flags: ignoreversion
 Source: "{#StageDir}\prism\separation-model.json"; DestDir: "{app}\prism"; Flags: ignoreversion
 Source: "{#StageDir}\START-HERE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs createallsubdirs
