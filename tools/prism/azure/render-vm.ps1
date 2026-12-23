@@ -157,12 +157,21 @@ import json, sys
 from pathlib import Path
 import numpy as np
 vm, local = Path(sys.argv[1]), Path(sys.argv[2])
+# NumPy versions differ in the last bit of float labels. The preset text uses 7 digits.
+def norm(x):
+    if isinstance(x, float):
+        return round(x, 9)
+    if isinstance(x, dict):
+        return {k: norm(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [norm(v) for v in x]
+    return x
 worst = 0.0
 for shard in sorted(vm.glob("*.npz")):
     a, b = np.load(shard), np.load(local / shard.name)
     rows_a = json.loads(shard.with_suffix(".json").read_text())
     rows_b = json.loads((local / shard.name).with_suffix(".json").read_text())
-    assert rows_a == rows_b, shard.name + ": labels differ"
+    assert norm(rows_a) == norm(rows_b), shard.name + ": labels differ"
     assert (a["grids"] == b["grids"]).all(), shard.name + ": note grids differ"
     diff = np.abs(a["features"].astype(np.float32) - b["features"].astype(np.float32))
     worst = max(worst, float(diff.max()))
