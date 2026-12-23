@@ -290,14 +290,16 @@ def generate(args):
                         notes, velocity = phrase(args.seed, index, variant, p)
                         jobs.append((12 + variant*2 + p, notes, velocity, ops, changes, asset))
                 try:
+                    failure = None
                     for _, notes, velocity, _, _, _ in jobs[:9]:
                         try:
                             render(renderer, path, notes, velocity)
                             break
-                        except (RuntimeError, ValueError):
+                        except (RuntimeError, ValueError) as error:
+                            failure = error
                             continue
                     else:
-                        raise ValueError("no audible base note")
+                        raise ValueError("no audible base note: " + str(failure))
                 except (RuntimeError, ValueError) as error:
                     with open(Path(args.output) / "errors.jsonl", "a") as f:
                         f.write(json.dumps(dict(preset=index, path=str(path), error=str(error))) + "\n")
@@ -309,12 +311,11 @@ def generate(args):
                         try:
                             results.append(future.result())
                         except (RuntimeError, ValueError) as error:
+                            log_error(args.output, index, path, job[0], error)
                             if job[0] < 12:
-                                log_error(args.output, index, path, job[0], error)
                                 continue
                             clean = [op for op in job[3] if op[0] == "param"]
                             if not clean:
-                                log_error(args.output, index, path, job[0], error)
                                 continue
                             try:
                                 results.append(examples(renderer, path, job[0], job[1], job[2],

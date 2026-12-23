@@ -115,7 +115,9 @@ def main():
     examples = rows(args.dataset)
     classes = max(row[0]["preset"] for row in examples) + 1
     asset_ids = {"keep": 0}
+    presets = {}
     for label, _, _ in examples:
+        presets[label["preset"]] = dict(name=label.get("preset_name"), sha256=label.get("original_sha256"))
         if label.get("asset"):
             asset_ids.setdefault(asset_key(label["asset"]), len(asset_ids))
     model = model_setup(classes, len(asset_ids)).to(device)
@@ -162,7 +164,7 @@ def main():
             f.write(json.dumps(record) + "\n")
         print(json.dumps(record), flush=True)
         torch.save(dict(model=model.state_dict(), epoch=epoch+1, classes=classes, assets=asset_ids,
-                        controls=data.FIELDS), args.output / "checkpoint.pt")
+                        presets=presets, controls=data.FIELDS), args.output / "checkpoint.pt")
     model.cpu().eval()
     torch.onnx.export(model, (torch.zeros(1, 40, 2, 64), torch.zeros(1, 40, 128), torch.zeros(1, dtype=torch.long)),
                       str(args.output / "model.onnx"), input_names=["features", "notes", "proposed_class"],
@@ -170,7 +172,8 @@ def main():
                       dynamic_axes={name: {0: "batch"} for name in
                                     ("features", "notes", "proposed_class", "class_logits", "slot_logits", "asset_logits", "edits")},
                       opset_version=17, dynamo=False)
-    (args.output / "labels.json").write_text(json.dumps(dict(classes=classes, assets=asset_ids, controls=data.FIELDS)))
+    (args.output / "labels.json").write_text(json.dumps(dict(classes=classes, assets=asset_ids,
+                                                              presets=presets, controls=data.FIELDS)))
 
 
 if __name__ == "__main__":
