@@ -117,7 +117,11 @@ using PrismYouTubeHttpsTransport = std::function<PrismYouTubeHttpsResult(
     const std::function<bool(std::string_view)>&,
     const std::function<bool()>&)>;
 
-/** The caller owns one deduplicated search result and its source flags. */
+/**
+ * The caller owns one deduplicated search result and its source flags.
+ * YouTube Music can omit the channel and duration. Then channel is empty and
+ * durationSeconds is zero.
+ */
 struct PrismYouTubeCombinedSearchItem {
     std::string videoId;
     std::string title;
@@ -238,8 +242,10 @@ provisionPrismYouTubeToolsFromNetwork(
  *
  * Worker code can call this function. The caller owns the verified tools and
  * runner. It starts two bounded no-cookie processes and performs no download.
- * Cancellation stops the active process. Invalid process output returns no
- * items.
+ * Cancellation stops the active process. Output that is not a JSON entry list
+ * returns no items. The function skips entries that are not videos. A video
+ * without a channel or duration keeps an empty channel or a zero duration. Each
+ * yt-dlp process gets a private TEMP folder beside the pinned yt-dlp file.
  */
 [[nodiscard]] PrismYouTubeCombinedSearchResult
 searchPrismYouTubeAndMusic(

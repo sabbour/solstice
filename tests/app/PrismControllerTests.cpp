@@ -305,6 +305,13 @@ struct FakeYouTube
                     std::this_thread::sleep_for(std::chrono::milliseconds(2));
                 return win::ProcessResult { win::ProcessStatus::Cancelled, 0, {}, {}, {} };
             }
+            // The live YouTube Music search gives only the ID and title of a song.
+            if (request.arguments.back() == L"ytsearch6:flat song")
+                return win::ProcessResult { win::ProcessStatus::Completed, 0, "{\"entries\":[]}", {}, {} };
+            if (request.arguments.back() == L"https://music.youtube.com/search?q=flat%20song")
+                return win::ProcessResult { win::ProcessStatus::Completed, 0,
+                                            "{\"entries\":[{\"title\":\"Flat Song\",\"id\":\"FlAtSoNg123\",\"_type\":\"url\"}]}",
+                                            {}, {} };
             // YouTube Music finds one of the same videos, so the merged list has one row for each video ID.
             if (request.arguments.back().rfind(L"https://music.youtube.com/search?q=", 0) == 0)
                 return win::ProcessResult { win::ProcessStatus::Completed, 0,
@@ -575,6 +582,28 @@ TEST_CASE("PRISM drops a request when the tool download is cancelled and imports
     CHECK(model.sourceName == "YouTube video AbCdEf123_-");
     CHECK(youtube.downloads() == 1);
     CHECK(youtube.calls() == 1);
+}
+
+TEST_CASE("PRISM shows a YouTube Music song without a channel or duration")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto manifest = writeToolBundle(directory.path() / "release", directory.path() / "bundle");
+    FakeYouTube youtube;
+    ui::AppShell shell;
+    prepare(shell);
+    FakeToolHost host;
+    app::PrismController prism(shell, directory.path() / "cache", manifest, youtube.runner(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+                               host.transport());
+    installReady(prism, manifest, directory.path() / "bundle", directory.path() / "cache");
+    const auto& model = prism.panel().model();
+
+    searchUntilDone(prism, "flat song");
+    INFO(model.error);
+    REQUIRE(model.youtube.results.size() == 1);
+    CHECK(model.youtube.results[0].title == "Flat Song");
+    CHECK(model.youtube.results[0].detail == "Unknown channel");
+    CHECK(model.youtube.results[0].source == "YouTube Music");
 }
 
 TEST_CASE("PRISM ends a search that is cancelled in the runner queue and stays usable")

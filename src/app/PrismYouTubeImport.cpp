@@ -894,6 +894,28 @@ std::filesystem::path createStagePath(
     return {};
 }
 
+// yt-dlp is a one-file Python build. Each start unpacks its Python DLL into TEMP, and Windows
+// App Control can block a DLL in the user temp folder. A private folder beside the pinned tools
+// keeps the unpacked files with the tools, and the folder is removed after the process stops.
+win::ProcessResult runYtDlp(
+    const PrismProcessRunner& runner,
+    win::ProcessRequest request,
+    const PrismYouTubeToolPins& tools,
+    const std::function<bool()>& cancellation)
+{
+    const auto tempPath = createStagePath(
+        tools.ytDlp.executable.parent_path() / "temp", "yt-dlp");
+    if (tempPath.empty())
+        return { win::ProcessStatus::LaunchError, 0, {}, {},
+                 "The private yt-dlp temp folder cannot be created." };
+    PrivateStage temp(tempPath);
+    request.environment = {
+        { L"TEMP", tempPath.wstring() },
+        { L"TMP", tempPath.wstring() }
+    };
+    return runner(request, cancellation);
+}
+
 bool cancelled(const std::function<bool()>& cancellation)
 {
     return cancellation && cancellation();
@@ -1005,25 +1027,26 @@ parseCombinedSearchItems(
     std::vector<PrismYouTubeCombinedSearchItem> items;
     items.reserve(static_cast<std::size_t>(entries->size()));
     for (const auto& entry : *entries) {
+        // YouTube Music also lists artists and albums, and its flat song entries give only the
+        // ID and title. Skip entries that are not videos, and keep songs without a channel or
+        // duration.
         if (entry.getDynamicObject() == nullptr)
-            return std::nullopt;
+            continue;
         const auto videoId = textProperty(entry, "id");
         const auto title = textProperty(entry, "title");
+        if (! validCombinedVideoId(videoId) || title.empty())
+            continue;
         auto channel = textProperty(entry, "channel");
         if (channel.empty())
             channel = textProperty(entry, "uploader");
         const auto durationValue = entry["duration"];
-        const auto duration =
+        auto duration =
             durationValue.isDouble() || durationValue.isInt()
             || durationValue.isInt64()
                 ? static_cast<double>(durationValue)
                 : 0.0;
-        if (! validCombinedVideoId(videoId)
-            || title.empty()
-            || channel.empty()
-            || ! std::isfinite(duration)
-            || duration <= 0.0)
-            return std::nullopt;
+        if (! std::isfinite(duration) || duration < 0.0)
+            duration = 0.0;
         items.push_back({
             videoId, title, channel, duration, youtube, youtubeMusic,
             entryThumbnailUrl(entry, videoId)
@@ -1063,7 +1086,7 @@ PrismYouTubeCombinedSearchResult runCombinedSearch(
     };
     request.timeout = std::chrono::seconds(30);
     request.maximumOutputBytes = kMaximumProcessOutputBytes;
-    const auto process = runner(request, cancellation);
+    const auto process = runYtDlp(runner, request, tools, cancellation);
     if (process.status == win::ProcessStatus::Cancelled)
         return { PrismYouTubeSearchStatus::Cancelled, {}, {} };
     if (process.status != win::ProcessStatus::Completed
@@ -1406,6 +1429,10 @@ PrismYouTubeCombinedSearchResult searchPrismYouTubeAndMusic(
         if (found != merged.end()) {
             found->youtube |= item.youtube;
             found->youtubeMusic |= item.youtubeMusic;
+            if (found->channel.empty())
+                found->channel = item.channel;
+            if (found->durationSeconds <= 0.0)
+                found->durationSeconds = item.durationSeconds;
             continue;
         }
         merged.push_back(item);
@@ -1609,6 +1636,10 @@ PrismYouTubeImportResult importPrismYouTubeWav(
         L"ExtractAudio+ffmpeg_i:-xerror",
         L"--postprocessor-args",
         L"ExtractAudio+ffmpeg_o:-fs 1073741824 -t 600",
+        // YouTube can ask the default clients to sign in as a bot check. The mobile web client
+        // often still gets the media without sign-in.
+        L"--extractor-args",
+        L"youtube:player_client=default,mweb",
         L"--js-runtimes",
         L"deno:" + tools.deno.executable.wstring(),
         L"--output",
@@ -1617,9 +1648,10 @@ PrismYouTubeImportResult importPrismYouTubeWav(
     };
     process.timeout = kProcessTimeout;
     process.maximumOutputBytes = kMaximumProcessOutputBytes;
-    const auto completed = processRunner(process, cancellation);
+    const auto completed = runYtDlp(processRunner, process, tools, cancellation);
+    // yt-dlp exits with 101 when --max-downloads stops it after the one download.
     if (completed.status != win::ProcessStatus::Completed
-        || completed.exitCode != 0)
+        || (completed.exitCode != 0 && completed.exitCode != 101))
         return processFailure(completed.status);
     if (completed.output.size() > kMaximumProcessOutputBytes
         || completed.errorOutput.size() > kMaximumProcessOutputBytes

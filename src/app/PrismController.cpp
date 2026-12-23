@@ -107,8 +107,14 @@ std::vector<ui::PrismSearchRow> searchRows(const std::vector<PrismYouTubeCombine
 {
     std::vector<ui::PrismSearchRow> rows;
     for (const auto& item : items) {
-        const auto detail = item.channel.empty() ? juce::String("Pasted link")
-                                                 : fromUtf8(item.channel) + ", " + clockText(item.durationSeconds);
+        juce::String detail;
+        if (item.title == linkTitle(item.videoId).toStdString()) {
+            detail = "Pasted link";
+        } else {
+            detail = item.channel.empty() ? juce::String("Unknown channel") : fromUtf8(item.channel);
+            if (item.durationSeconds > 0.0)
+                detail += ", " + clockText(item.durationSeconds);
+        }
         rows.push_back({ fromUtf8(item.videoId), fromUtf8(item.title), detail,
                          item.youtubeMusic ? juce::String("YouTube Music") : juce::String("YouTube") });
     }
