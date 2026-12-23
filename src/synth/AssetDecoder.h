@@ -150,6 +150,8 @@ struct DecodedInstrument
 {
     std::uint32_t version = 0;
     std::string uuid;
+    // True when the version 2 header marks a Granular instrument (kind 1). Sampler instruments use kind 2.
+    bool granular = false;
     std::vector<InstrumentRegion> regions;
 };
 

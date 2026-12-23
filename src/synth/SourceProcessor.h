@@ -72,6 +72,7 @@ struct SampleRegion
     int transpose = 0;
     float volume = 0.0F;
     float pan = 0.0F;
+    bool granularInstrument = false; // Granular Index mode plays this region as if its root were middle C.
 };
 
 /**

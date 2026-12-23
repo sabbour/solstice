@@ -239,6 +239,7 @@ struct PreparedRegion
     double pitchSemitones;
     float leftGain;
     float rightGain;
+    bool granularInstrument;
 };
 
 std::optional<PreparedRegion> prepareRegion (const SampleRegion& region) noexcept
@@ -283,7 +284,8 @@ std::optional<PreparedRegion> prepareRegion (const SampleRegion& region) noexcep
         static_cast<float> (std::pow (10.0, static_cast<double> (region.volume) / 20.0))
             * (region.pan <= 0.0F ? 1.0F : 1.0F - region.pan / 100.0F),
         static_cast<float> (std::pow (10.0, static_cast<double> (region.volume) / 20.0))
-            * (region.pan >= 0.0F ? 1.0F : 1.0F + region.pan / 100.0F)
+            * (region.pan >= 0.0F ? 1.0F : 1.0F + region.pan / 100.0F),
+        region.granularInstrument
     };
 }
 
@@ -1540,10 +1542,7 @@ private:
         }
         if (voice.sample != nullptr)
         {
-            // Equator2 plays a Granular region chosen by index as if its root were middle C.
-            const auto root = config.source == SourceType::Granular && config.grainUseIndex
-                ? 60 : voice.sample->rootNote;
-            const auto keyOffset = config.pitchKeytracking ? voice.note - root : 0;
+            const auto keyOffset = config.pitchKeytracking ? voice.note - granularRoot (*voice.sample) : 0;
             const auto semitones = keyOffset + static_cast<double> (config.pitchSemitones)
                 + key
                 + voice.sample->pitchSemitones + pitchBend;
@@ -2828,6 +2827,14 @@ private:
                 voice.active = false;
         }
         return frame;
+    }
+
+    // Equator2 plays a region of a Granular instrument chosen by index as if its root were middle C.
+    // Regions of Sampler instruments keep their root in Index mode.
+    [[nodiscard]] int granularRoot (const PreparedRegion& region) const noexcept
+    {
+        return config.source == SourceType::Granular && config.grainUseIndex && region.granularInstrument
+            ? 60 : region.rootNote;
     }
 
     [[nodiscard]] const PreparedRegion* granularRegion (

@@ -761,6 +761,7 @@ ResolvedSample LocalAssetResolver::resolveSample(std::string_view id) const
             region.transpose = sourceRegion.transpose;
             region.volume = static_cast<float>(sourceRegion.volume);
             region.pan = static_cast<float>(sourceRegion.pan);
+            region.granularInstrument = decoded.value.granular;
             owned->regions.push_back(region);
         }
         if (owned->regions.size() != decoded.value.regions.size())
