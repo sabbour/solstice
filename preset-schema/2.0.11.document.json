@@ -9640,7 +9640,7 @@
       ],
       "editability": "editable",
       "displayTransform": {
-        "formula": "linear",
+        "formula": "square",
         "parameters": {
           "offset": 2.0,
           "scale": 253.0
@@ -9676,7 +9676,7 @@
       ],
       "editability": "editable",
       "displayTransform": {
-        "formula": "linear",
+        "formula": "square",
         "parameters": {
           "offset": 2.0,
           "scale": 253.0
@@ -9712,7 +9712,7 @@
       ],
       "editability": "editable",
       "displayTransform": {
-        "formula": "linear",
+        "formula": "square",
         "parameters": {
           "offset": 2.0,
           "scale": 253.0
@@ -9748,7 +9748,7 @@
       ],
       "editability": "editable",
       "displayTransform": {
-        "formula": "linear",
+        "formula": "square",
         "parameters": {
           "offset": 2.0,
           "scale": 253.0

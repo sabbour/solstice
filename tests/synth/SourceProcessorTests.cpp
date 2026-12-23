@@ -2329,6 +2329,40 @@ TEST_CASE("Math Quantise moves Source Pan by the reference step law")
     }
 }
 
+TEST_CASE("Math Add Multiply and Threshold use the reference output")
+{
+    const GeneratedAssets assets;
+    const auto render = [&] (const preset::PresetDocument& document)
+    {
+        const auto compiled = compileRuntimePreset (document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (document));
+        return renderGraph (*compiled.preset);
+    };
+    const std::array cases {
+        std::tuple {"0", "0.6", "0.2", "0.4"},
+        std::tuple {"1", "0.6", "0.2", "0.06"},
+        std::tuple {"3", "0.7", "0.3", "0.15"},
+        std::tuple {"4", "0.3", "0.7", "0.35"}};
+    for (const auto& [mode, first, second, pan] : cases)
+    {
+        INFO(mode);
+        const auto math = graphDocument (0x01U, "1", "0", "0", {
+            {"Source 1 Pan", "0"}, {"Math 1 Mode", mode},
+            {"Math 1 Source 1 Amount", first},
+            {"Math 1 Source 2 Amount", second},
+            {"Math 1 Scale Factor", "0.25"},
+            {"Math 1 Quantise Resolution", "0.25"},
+            {"Math 1 Lag Amount", "0.05"}});
+        const auto routed = render (
+            *withRoute (*math, "Math 1:0", "Source 1:3"));
+        const auto fixed = render (*graphDocument (
+            0x01U, "1", "0", "0", {{"Source 1 Pan", pan}}));
+        REQUIRE(hasAudio (fixed.left));
+        CHECK(routed.left == fixed.left);
+        CHECK(routed.right == fixed.right);
+    }
+}
+
 TEST_CASE("Macro routes move source Pan and Fine by the reference ranges")
 {
     const GeneratedAssets assets;

@@ -310,6 +310,9 @@ std::string formatDisplayValue(const ControlSpec& spec, double raw)
     if (formula == DisplayFormula::Linear && spec.unit == "steps")
         return std::to_string(
             static_cast<long long>(std::round(display))) + " steps";
+    if (formula == DisplayFormula::Square && spec.unit == "steps")
+        return std::to_string(
+            static_cast<long long>(std::floor(display))) + " steps";
     if (formula == DisplayFormula::Linear
         && spec.schemaId.size() >= 16
         && spec.schemaId.substr(
