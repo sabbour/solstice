@@ -235,6 +235,7 @@ Parameters legacyParameters (const preset::PresetDocument& document)
     copy ("Legacy FM Configuration", "FM Configuration", "0");
     copy ("Legacy FM Depth A", "FM Depth A", "0");
     copy ("Legacy FM Depth B", "FM Depth B", "0");
+    parameters["Legacy Level Gate"] = "1";
     copy ("Filter Routing Type", "Filter Block Configuration", "0");
     copy ("Slide Absolute To Relative Mode Enabled",
           "Slide Absolute To Relative Mode Enabled", "1");
@@ -2559,6 +2560,8 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
     {
         if (! compileSource (runtime.sources[i], parameters, i, presetSemitones))
             result.diagnostics.push_back ({RuntimePresetError::UnsupportedSourceType, i + 1, {}});
+        runtime.sources[i].config.legacyLevelGate =
+            number (parameters, "Legacy Level Gate") > 0.5;
         runtime.sources[i].config.filter = compileFilter (
             parameters, "Source " + std::to_string (i + 1) + " Filter ");
     }

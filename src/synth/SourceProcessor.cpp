@@ -2257,7 +2257,11 @@ private:
             else
                 additive += value;
         }
-        const auto result = static_cast<double> (base) + additive * scale;
+        const auto result =
+            config.legacyLevelGate
+                && destination == RuntimeModulationDestination::SourceLevel
+            ? static_cast<double> (base) * additive * scale
+            : static_cast<double> (base) + additive * scale;
         const auto limited = std::clamp (static_cast<float> (result), minimum, maximum);
         if (cached != nullptr)
         {
