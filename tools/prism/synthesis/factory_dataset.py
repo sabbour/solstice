@@ -397,7 +397,7 @@ def main():
     parser.add_argument("--index", default=r"C:\Users\asabbour\SolsticeLocal\prism-synthesis\index")
     parser.add_argument("--shard-start", type=int, default=0)
     parser.add_argument("--shard-end", type=int, default=1)
-    parser.add_argument("--workers", type=int, default=8)
+    parser.add_argument("--workers", type=int, default=os.cpu_count() or 8)
     parser.add_argument("--seed", type=int, default=68)
     parser.add_argument("--verify", action="store_true", help="replay each generated clip exactly")
     args = parser.parse_args()
