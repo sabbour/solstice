@@ -126,6 +126,8 @@ For each destination, the engine starts from the stored base, not the last sampl
 
 Source Level and Pan precede the source filter. Source sends feed the voice mix. The two filters process that voice before its filter sends join the direct sends. For an output bus, note offsets change the normalized mixer setting before gain conversion. The Amp Envelope route then adds to the linear gain and limits it to 0–1. Each voice applies its output gains before the shared effects.
 
+A preset can have no Amp Envelope route to an output bus. Equator2 then plays each voice at the full output gain. The level is the same for each Amp Envelope stage, Amp Envelope Level, and Noise velocity. The voice continues after Note-off and stops only when the engine steals it or its output stays silent. Solstice does the same.
+
 Macros and free clocks belong to the instrument. A free Multi-mod clock takes Frequency from global inputs. Each voice can still change its own Level. A per-note Frequency needs a triggered clock. The shared Big Reverb uses the largest nonnegative Slide value among sounding voices. It holds the last value through the tail. No voice wins by traversal order.
 
 Release keeps the note values until the voice ends. A stolen voice loses them. A live edit keeps the identities and compatible state of held notes. Reset, preset replacement and project restore start fresh. The [note rules](MODULATION_SOURCES.md#start-and-release-a-note) define stream boundaries. Preset and project bytes contain no live offsets, phases, draws or counters.
