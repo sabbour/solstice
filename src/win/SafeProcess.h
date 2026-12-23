@@ -6,14 +6,21 @@
 #include <filesystem>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace solstice::win {
 
-/** The caller owns the launch data. A process reads a copy of each argument. */
+/**
+ * The caller owns the launch data. A process reads a copy of each argument.
+ *
+ * Each environment pair replaces or adds one variable in the copy of the parent
+ * environment that the child gets. The match on the name ignores case.
+ */
 struct ProcessRequest {
     std::filesystem::path executable;
     std::vector<std::wstring> arguments;
+    std::vector<std::pair<std::wstring, std::wstring>> environment;
     std::chrono::milliseconds timeout { std::chrono::seconds(30) };
     std::size_t maximumOutputBytes = 256 * 1024;
 };

@@ -8,6 +8,8 @@
 #include <utility>
 #include <vector>
 
+#include <windows.h>
+
 namespace
 {
 
@@ -168,4 +170,18 @@ TEST_CASE("SafeProcess reports overflow from the final pipe drain")
     CHECK(win::completeProcessStatus(
               win::ProcessStatus::TimedOut, true, false)
           == win::ProcessStatus::TimedOut);
+}
+
+TEST_CASE("SafeProcess replaces named variables in the child environment")
+{
+    win::ProcessRequest request;
+    wchar_t system[MAX_PATH] {};
+    REQUIRE(GetSystemDirectoryW(system, MAX_PATH) > 0);
+    request.executable = std::filesystem::path(system) / "cmd.exe";
+    request.arguments = { L"/d", L"/c", L"echo %TEMP%^|%TMP%^|%OS%" };
+    request.environment = { { L"temp", L"C:\\Solstice\\one" }, { L"TMP", L"C:\\Solstice\\two" } };
+    const auto result = win::runProcess(request);
+    REQUIRE(result.status == win::ProcessStatus::Completed);
+    CHECK(result.exitCode == 0);
+    CHECK(result.output == "C:\\Solstice\\one|C:\\Solstice\\two|Windows_NT\r\n");
 }

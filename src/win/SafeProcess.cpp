@@ -3,7 +3,9 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cwchar>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace solstice::win {
@@ -47,6 +49,39 @@ std::wstring commandLine(const ProcessRequest& request)
         result.push_back(L' ');
         result += quoteArgument(argument);
     }
+    return result;
+}
+
+// Windows reads the block as NAME=VALUE strings, each with a null, and one more null at the end.
+std::wstring environmentBlock(const ProcessRequest& request)
+{
+    std::wstring result;
+    auto* parent = GetEnvironmentStringsW();
+    for (auto* entry = parent; entry != nullptr && *entry != L'\0';
+         entry += std::wcslen(entry) + 1) {
+        const std::wstring_view text(entry);
+        const auto equals = text.find(L'=', 1);
+        const auto name = text.substr(0, equals);
+        const auto replaced = std::any_of(
+            request.environment.begin(), request.environment.end(),
+            [name](const auto& variable) {
+                return CompareStringOrdinal(
+                           variable.first.data(), static_cast<int>(variable.first.size()),
+                           name.data(), static_cast<int>(name.size()), TRUE)
+                    == CSTR_EQUAL;
+            });
+        if (! replaced) {
+            result.append(text);
+            result.push_back(L'\0');
+        }
+    }
+    if (parent != nullptr)
+        FreeEnvironmentStringsW(parent);
+    for (const auto& [name, value] : request.environment) {
+        result += name + L"=" + value;
+        result.push_back(L'\0');
+    }
+    result.push_back(L'\0');
     return result;
 }
 
@@ -170,6 +205,9 @@ ProcessResult runProcess(
     PROCESS_INFORMATION process {};
     auto line = commandLine(request);
     auto* mutableLine = line.data();
+    auto environment = request.environment.empty()
+        ? std::wstring()
+        : environmentBlock(request);
     HANDLE job = CreateJobObjectW(nullptr, nullptr);
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits {};
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
@@ -182,8 +220,8 @@ ProcessResult runProcess(
             nullptr,
             nullptr,
             TRUE,
-            CREATE_NO_WINDOW | CREATE_SUSPENDED,
-            nullptr,
+            CREATE_NO_WINDOW | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT,
+            environment.empty() ? nullptr : environment.data(),
             nullptr,
             &startup,
             &process)

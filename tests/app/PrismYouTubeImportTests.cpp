@@ -1,3 +1,6 @@
+#include "PrismNoteAnalysis.h"
+#include "PrismSeparation.h"
+#include "PrismStemChoice.h"
 #include "PrismYouTubeImport.h"
 #include "Win.h"
 
@@ -725,6 +728,62 @@ TEST_CASE("PRISM merges YouTube and YouTube Music results by video ID")
     CHECK(result.items[5].videoId == "Jjjjjjjjjjj");
 }
 
+TEST_CASE("PRISM keeps YouTube Music flat songs and skips artist and album entries")
+{
+    TestDirectory directory;
+    const auto tools = toolsFor(directory.path() / "tools");
+    std::vector<win::ProcessRequest> requests;
+    auto process = [&](const win::ProcessRequest& request, const std::function<bool()>&) {
+        requests.push_back(request);
+        const auto temp = std::find_if(request.environment.begin(), request.environment.end(),
+            [](const auto& variable) { return variable.first == L"TEMP"; });
+        REQUIRE(temp != request.environment.end());
+        CHECK(std::filesystem::is_directory(temp->second));
+        // The shape of the pinned yt-dlp output for a live YouTube Music search.
+        const std::string output = request.arguments.back().rfind(L"ytsearch6:", 0) == 0
+            ? R"({"entries":[
+                {"id":"Aaaaaaaaaaa","title":"A video","channel":"Artist","duration":340},
+                {"id":"Bbbbbbbbbbb","title":"B video","channel":"Other","duration":338}]})"
+            : R"({"entries":[
+                {"title":"B song","ie_key":"Youtube","id":"Bbbbbbbbbbb","_type":"url"},
+                {"ie_key":"YoutubeTab","id":"UCRr1xG_2WIDs18a6cIiCxeA","_type":"url",
+                 "url":"https://music.youtube.com/browse/UCRr1xG_2WIDs18a6cIiCxeA"},
+                {"ie_key":"YoutubeTab","id":"MPREb_K8qWMWVqXGi","_type":"url",
+                 "url":"https://music.youtube.com/browse/MPREb_K8qWMWVqXGi"},
+                {"title":"C song","ie_key":"Youtube","id":"Ccccccccccc","_type":"url",
+                 "url":"https://music.youtube.com/watch?v=Ccccccccccc"}]})";
+        return win::ProcessResult { win::ProcessStatus::Completed, 0, output, {}, {} };
+    };
+
+    const auto result = app::searchPrismYouTubeAndMusic(tools, "artist song", {}, process);
+    REQUIRE(result.status == app::PrismYouTubeSearchStatus::Ready);
+    REQUIRE(result.items.size() == 3);
+    CHECK(result.items[0].videoId == "Aaaaaaaaaaa");
+    CHECK(result.items[1].videoId == "Bbbbbbbbbbb");
+    CHECK(result.items[1].title == "B song");
+    CHECK(result.items[1].channel == "Other");
+    CHECK(result.items[1].durationSeconds == 338.0);
+    CHECK(result.items[1].youtube);
+    CHECK(result.items[1].youtubeMusic);
+    CHECK(result.items[2].videoId == "Ccccccccccc");
+    CHECK(result.items[2].title == "C song");
+    CHECK(result.items[2].channel.empty());
+    CHECK(result.items[2].durationSeconds == 0.0);
+    CHECK_FALSE(result.items[2].youtube);
+    CHECK(result.items[2].youtubeMusic);
+
+    REQUIRE(requests.size() == 2);
+    for (const auto& request : requests) {
+        REQUIRE(request.environment.size() == 2);
+        CHECK(request.environment[0].first == L"TEMP");
+        CHECK(request.environment[1].first == L"TMP");
+        CHECK(request.environment[0].second == request.environment[1].second);
+        CHECK(std::filesystem::path(request.environment[0].second).parent_path()
+              == tools.ytDlp.executable.parent_path() / "temp");
+        CHECK_FALSE(std::filesystem::exists(request.environment[0].second));
+    }
+}
+
 TEST_CASE("PRISM parses clean YouTube links and rejects lookalike links")
 {
     CHECK(app::parsePrismYouTubeUrl(
@@ -892,6 +951,11 @@ TEST_CASE("PRISM converts authorized YouTube media with fixed bounds")
     CHECK(std::filesystem::is_empty(staging));
 
     CHECK(captured.executable == tools.ytDlp.executable);
+    REQUIRE(captured.environment.size() == 2);
+    CHECK(captured.environment[0].first == L"TEMP");
+    CHECK(std::filesystem::path(captured.environment[0].second).parent_path()
+          == tools.ytDlp.executable.parent_path() / "temp");
+    CHECK_FALSE(std::filesystem::exists(captured.environment[0].second));
     CHECK(captured.timeout == std::chrono::minutes(10));
     CHECK(captured.maximumOutputBytes == 256 * 1024);
     CHECK(captured.arguments == std::vector<std::wstring> {
@@ -930,19 +994,39 @@ TEST_CASE("PRISM converts authorized YouTube media with fixed bounds")
         L"ExtractAudio+ffmpeg_i:-xerror",
         L"--postprocessor-args",
         L"ExtractAudio+ffmpeg_o:-fs 1073741824 -t 600",
+        L"--extractor-args",
+        L"youtube:player_client=default,mweb",
         L"--js-runtimes",
         L"deno:" + tools.deno.executable.wstring(),
         L"--output",
-        captured.arguments.at(38),
+        captured.arguments.at(40),
         L"https://www.youtube.com/watch?v=AbCdEf123_-"
     });
-    const auto templatePath = captured.arguments.at(38);
+    const auto templatePath = captured.arguments.at(40);
     CHECK(templatePath.rfind(staging.wstring(), 0) == 0);
     const std::wstring suffix(L"source.%(ext)s");
     CHECK(templatePath.size() >= suffix.size());
     CHECK(templatePath.compare(
               templatePath.size() - suffix.size(), suffix.size(), suffix)
           == 0);
+}
+
+TEST_CASE("PRISM accepts the yt-dlp exit code for the reached download limit")
+{
+    TestDirectory directory;
+    const auto tools = toolsFor(directory.path() / "tools");
+    app::PrismCache cache(directory.path() / "cache");
+    std::uint32_t exitCode = 101;
+    auto process = [&](const win::ProcessRequest& request, const std::function<bool()>&) {
+        writeWav(outputPath(request));
+        return win::ProcessResult { win::ProcessStatus::Completed, exitCode, {}, {}, {} };
+    };
+
+    CHECK(app::importPrismYouTubeWav(cache, directory.path() / "staging", authorizedRequest(), tools, {}, process).status
+          == app::PrismYouTubeImportStatus::Ready);
+    exitCode = 1;
+    CHECK(app::importPrismYouTubeWav(cache, directory.path() / "staging", authorizedRequest(), tools, {}, process).status
+          == app::PrismYouTubeImportStatus::ProcessError);
 }
 
 TEST_CASE("PRISM authorizes YouTube media and requires complete verified tool pins")
@@ -1192,5 +1276,50 @@ TEST_CASE("PRISM real YouTube songs search and import")
                   << " | " << imported.source->frameCount << " frames | "
                   << imported.source->sampleRate << " Hz | "
                   << imported.source->channels << " channels\n";
+
+        // The next PRISM steps for a marked clip: separation, stem choice, and notes.
+        const auto* analyzeEnabled = std::getenv("SOLSTICE_PRISM_YOUTUBE_SONGS_ANALYZE");
+        if (analyzeEnabled == nullptr || std::string_view(analyzeEnabled) != "1")
+            continue;
+        const auto prism = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism";
+        const auto rate = imported.source->sampleRate;
+        const app::PrismSeparationClip clip {
+            static_cast<std::uint64_t>(rate * 60.0), static_cast<std::uint64_t>(rate * 63.5)
+        };
+        const auto separated = app::separatePrismClip(
+            cache, prism / "separation-model.json", imported.source->sourceId, clip);
+        INFO(song << ": " << separated.error);
+        CHECK(separated.status == app::PrismSeparationStatus::Ready);
+        if (separated.status != app::PrismSeparationStatus::Ready) {
+            std::cout << "PRISM separate " << song << ": error "
+                      << static_cast<int>(separated.status) << " | " << separated.error << "\n";
+            continue;
+        }
+        const auto analyze = [&prism](app::PrismCache& owner, std::string_view sourceId,
+                                      const app::PrismNoteAnalysisInput& input,
+                                      const std::function<bool()>& cancelled) {
+            return app::analyzePrismStem(owner, prism / "note-model.json", sourceId, input, cancelled);
+        };
+        const auto choice = app::choosePrismStemForClip(
+            cache, imported.source->sourceId, clip, separated.stems, analyze);
+        INFO(song << ": " << choice.error);
+        CHECK((choice.status == app::PrismStemChoiceStatus::Measured
+               || choice.status == app::PrismStemChoiceStatus::Estimate));
+        std::cout << "PRISM stem " << song << ": " << app::prismStemNames[choice.stem]
+                  << " | status " << static_cast<int>(choice.status)
+                  << " | pitch frames " << choice.pitchFrames << " | energy";
+        for (const auto energy : choice.energy)
+            std::cout << " " << energy;
+        std::cout << "\n";
+        const auto notes = analyze(cache, imported.source->sourceId,
+            { separated.stems[choice.stem], std::string(app::prismStemNames[choice.stem]),
+              clip.startFrame, clip.endFrame }, {});
+        INFO(song << ": " << notes.error);
+        CHECK(notes.status == app::PrismNoteAnalysisStatus::Ready);
+        std::cout << "PRISM notes " << song << ": " << notes.notes.size() << " notes";
+        for (std::size_t index = 0; index < std::min<std::size_t>(notes.notes.size(), 12); ++index)
+            std::cout << " | " << notes.notes[index].midiNote << " @ "
+                      << notes.notes[index].startSeconds << "s";
+        std::cout << "\n";
     }
 }
