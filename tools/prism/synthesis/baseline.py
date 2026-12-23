@@ -85,9 +85,11 @@ def run(args):
             fit_notes = search.analysis_notes(notes, truth)
             held = search.analysis_notes(search.held_notes(notes), truth)
             clean = lab.render_theta(renderer, truth, notes, targets.FRAMES)
+            reference = lab.render_theta(renderer, truth, search.held_notes(notes), targets.FRAMES)
             exact = lab.render_theta(renderer, truth, search.held_notes(notes), targets.FRAMES)
             blank = renderer.render([], held, targets.FRAMES)
-            b = ob.auditory_distance(exact, blank)
+            b = ob.auditory_distance(reference, blank)
+            f = ob.auditory_distance(reference, exact)
             for seed in range(args.seeds):
                 key = (name, seed, args.budget)
                 if key not in done:
@@ -95,9 +97,9 @@ def run(args):
                     theta, used = search.run("explore+coord", renderer, clean, fit_notes, ob.fit_loss,
                                              args.budget, None, seed)
                     audio = lab.render_theta(renderer, theta, held, targets.FRAMES)
-                    gap = search.gap(exact, exact, audio, blank)
+                    gap = search.gap(reference, exact, audio, blank)
                     row = dict(target=name, seed=seed, budget=args.budget, gap=gap, blank=b,
-                               exact=0, distance=ob.auditory_distance(exact, audio),
+                               exact=f, distance=ob.auditory_distance(reference, audio),
                                seconds=time.monotonic() - started, renders=used, theta=theta)
                     with open(path, "a") as f:
                         f.write(json.dumps(row) + "\n")
@@ -119,8 +121,8 @@ def run(args):
                                          args.long_budget, None, seed)
                 audio = lab.render_theta(renderer, theta, held, targets.FRAMES)
                 row = dict(target=name, seed=seed, budget=args.long_budget,
-                           gap=search.gap(exact, exact, audio, blank), blank=b, exact=0,
-                           distance=ob.auditory_distance(exact, audio),
+                           gap=search.gap(reference, exact, audio, blank), blank=b, exact=f,
+                           distance=ob.auditory_distance(reference, audio),
                            seconds=time.monotonic() - started, renders=used, theta=theta)
                 with open(path, "a") as f:
                     f.write(json.dumps(row) + "\n")
