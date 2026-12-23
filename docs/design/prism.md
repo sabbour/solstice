@@ -232,29 +232,53 @@ If continuous refinement stalls on good structures, compare a differentiable app
 
 ### Train the small model on the CPU first
 
+The small model needs no GPU. On this computer, stem separation costs more time than rendering or training. First measure exploration and refinement without a model. Once there is a result to beat, plan one night for 12,000 clips with 1,200 real separations.
+
 Start with the pilot's multilayer perceptron. It takes 129 standardized values per clip. These summarize early and late harmonics, pitch movement, note attack and release, band movement, echo, noise, stereo width, and log-mel statistics. The detected notes locate the measurements. Two dense layers of 256 units use ReLU. The pilot has about 109,000 parameters, or 0.44 MB at 32 bits per value.
 
 Five probability distributions describe the wave, unison, octave, filter, and LFO destination. The pilot also predicts 17 continuous values. Use the four estimates above first. For two clips, average the log probabilities and the active estimates across clips. Rank legal combinations by the sum of their log probabilities. Take up to eight different starts, subject to the same diversity and evidence rules as the search.
 
-Generate random legal edits from **New** with the same planners as the matcher. Vary wave, voice count, filter, routes, effects, pitches, and timing. Include dry sounds and chords. Mask inaudible labels such as decay at full sustain. Split by instrument before variations. Keep a seed, settings, notes, engine revision, and features for each clip. Recreate audio from that recipe.
+Generate random legal edits from **New** with the same planners as the matcher. Vary wave, voice count, filter, routes, effects, pitches, and timing. Include dry sounds and chords. Split by instrument before variations. Keep a seed, settings, notes, engine revision, and features for each clip. Recreate audio from that recipe.
 
-Start with 12,000 clips and compare with 3,500. Grow to 50,000 if the extra data improves the separated results. Stop at the smallest set that wins the [paired comparison](#judge-the-sound-on-notes-the-search-never-hears). The required size is still open. Compare clean training with a mix of clean and altered clips. Add gain changes, note errors, bleed, and time-varying attenuation. For one tenth of the examples, mix in separate accompaniment and run HTDemucs and Basic Pitch. Train on the resulting stems with the original instrument labels. Keep the backing tracks separate from the test songs.
+The pilot counted controls that nobody can hear, such as decay at full sustain or LFO rate at zero depth. Mask those values in both training and error reports.
 
-The following short runs used the 12-thread Snapdragon. The x64 render probe ran under emulation during other compilation work. For 3.5 seconds of stereo audio at 48 kHz, one worker rendered 1.61 clips per second. Four reached 2.67 and eight reached 5.55. Native ARM64 NumPy trained the pilot network at 1,893 examples per second. The table projects those rates over 60 training passes. Feature extraction, separation, and validation take additional time.
+Compare clean training with a mix of clean and altered clips. Add gain changes, note errors, bleed, and time-varying attenuation. For one tenth of the examples, mix in separate accompaniment and run HTDemucs and Basic Pitch. Train on the resulting stems with the original instrument labels. Keep the backing tracks separate from the test songs.
 
-| Clips | Render with eight workers | CPU training | 129 float32 features per clip |
-| ---: | ---: | ---: | ---: |
-| 12,000 | 36 min | 6 min | 6.2 MB |
-| 50,000 | 2 h 30 min | 26 min | 25.8 MB |
-| 200,000 | 10 h | 1 h 46 min | 103 MB |
+Compare 2,000, 4,000, 8,000, and 12,000 training clips. Grow to 50,000 if results on separated development sounds still improve. Stop at the smallest set that wins the [paired comparison](#judge-the-sound-on-notes-the-search-never-hears). The required size is still open.
 
-The feature vector took 63.6 ms per clip on one core. At 50,000 clips, the raw stereo files alone take 33.6 GB at 16 bits. An alternative convolutional network takes mid and side log-mel bands plus a note grid. At `3 × 64 × 350` half-precision values per example, that input takes 6.72 GB. The mid and side features took 10.2 ms per clip. Compare that larger model after the small one, because the render cost dominates the small run.
+### What one training run costs
+
+The short runs used a 12-thread Snapdragon X Elite with other jobs active. CPU use ranged from 67% to 100%. The x64 render probe ran under emulation. For 3.5 seconds of stereo audio at 48 kHz, one worker rendered 1.61 clips per second. Four reached 2.67 and eight reached 5.55. The app's CPU separator took 19.2 seconds on the first mix and averaged 16.4 seconds on the next three.
+
+Native ARM64 NumPy trained the pilot network at 1,893 examples per second over three passes through 4,000 saved clips. A separate speed test used PyTorch 2.15 under x64 emulation. It ran full Adam steps on random inputs for about 15 seconds per network. With four threads and batches of 128, the small network reached 12,449 examples per second.
+
+These estimates use eight render workers, serial separation on 10% of clips, and 60 training passes. The first set takes roughly 6–7 hours for these steps. Feature extraction, Basic Pitch, and validation add time.
+
+| Clips | Render | HTDemucs | Train with NumPy | Train with PyTorch | Float32 features |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 12,000 | 36 min | 5 h 28 min | 6 min | 1 min | 6.2 MB |
+| 50,000 | 2 h 30 min | 22 h 47 min | 26 min | 4 min | 25.8 MB |
+
+Python took 63.6 ms per clip on one core for the 129 values. At 50,000 clips, the raw stereo files alone take 33.6 GB at 16 bits. An alternative convolutional network takes mid and side log-mel bands plus a note grid. At `3 × 64 × 350` half-precision values per example, that input takes 6.72 GB. The mid and side features took 10.2 ms per clip.
+
+The convolutional tests used eight threads and batches of 64. Networks with 0.37, 1.31, and 2.83 million parameters trained at 88.4, 55.4, and 36.5 examples per second. At the middle rate, 30 passes take about 1.8 hours for 12,000 clips or 7.5 hours for 50,000. If the summary loses important changes over time, compare a convolutional model.
+
+### Run the model in the app
 
 Export a winning model with the feature normalization and output order to ONNX. Pin its hash and feature version in the model manifest. Run the existing ONNX Runtime CPU provider once per clip on the job worker. If the model is missing or its outputs fail validation, use the unassisted search. Include startup and feature time in the first playable result.
 
+ONNX Runtime 1.32 measured these network times with one input. Each time pair gives the median and p95 in milliseconds. Preparing the input costs more than the small network itself.
+
+| Network | File | Native ARM64 CPU | x64 app architecture under emulation |
+| --- | ---: | ---: | ---: |
+| Two dense layers | 0.44 MB | 0.03 / 0.10 | 0.04 / 0.05 |
+| Convolution, 1.31 million parameters | 5.2 MB | 5.2 / 11.5 | 14.7 / 34.6 |
+
+The Qualcomm NPU can run a finished model through the QNN provider. It does not train this network. The local package feed lacked native ARM64 PyTorch and `torch-directml` for Python 3.12 and 3.14. The Adreno GPU therefore has no training path in this toolchain. The CPU timings leave little reason to add another provider.
+
 ### When a rented GPU makes sense
 
-A GPU rental speeds up network training, not the native CPU renders. A local CPU run is the first choice for the small model. For a slower convolutional experiment, rent one GPU for a timed sample first. Transfer synthetic training features and labels alone. Keep song audio, local files, and separated song features on the computer.
+A rented GPU targets the training step. The local renderer and separator still take the same time. For a slower convolutional experiment, cap the first rental at two hours and measure a short sample. Transfer synthetic training features and labels alone. Keep song audio and separated song features on the computer.
 
 On December 23, 2026, [Runpod Pods](https://www.runpod.io/pricing) listed an RTX 4090 at $0.89 per hour and an A100 PCIe at $2.09. Two hours cost $1.78 or $4.18 in compute. [Modal](https://modal.com/pricing) listed an L4 at $0.000206 per second, about $0.74 per hour, plus CPU and memory. These are rental budgets. Measure examples per second before choosing a longer rental.
 
@@ -390,7 +414,9 @@ Run the [shortlist comparisons](#spend-renders-on-different-explanations) on the
 
 On `test/68-match-proposals`, add `propose(features, count)` in `tools/prism/synthesis/model.py` and the primitive solver in `exp_search.py`. Return up to eight legal starts to the same search. Compare each with the best search from slice 2. Try the gradient model after a measured stall.
 
-Run the same 40 development targets and five seeds. Require a positive lower bound on the 95% interval for the paired improvement and no loss of clean passes. Keep the search alone on a tie. For a winning model, compare 100 exported predictions with the trainer. All probabilities and normalized values must agree within 0.0001.
+First compare the eight model proposals with the eight best short-note trials at equal time on separated development sounds. Count the true structure or a sound-equivalent structure as a hit. Reuse the refinement results from slice 2 to identify equivalents. If the model fails to get more hits, stop the model experiment.
+
+Run the same 40 development targets and five seeds at equal time, including features and inference. Require a positive lower bound on the 95% interval for the paired improvement and no loss of clean passes. Keep the search alone on a tie. For a winning model, compare 100 exported predictions with the trainer. All probabilities and normalized values must agree within 0.0001.
 
 ### Slice 4: Make the blank candidate
 
