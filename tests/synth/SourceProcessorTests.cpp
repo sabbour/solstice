@@ -2242,6 +2242,67 @@ Render routeTimeline (const solstice::synth::RuntimePreset& preset,
 }
 } // namespace
 
+TEST_CASE("a released voice stops when its output stays silent, as in Equator2")
+{
+    // Source 1 Level follows a unipolar LFO, so the held note has silent gaps.
+    const GeneratedAssets assets;
+    auto document = graphDocument (0x01U, "1", "0", "0", {
+        {"Source 1 Level", "0.25"}, {"Amp Envelope Release", "0.8"},
+        {"LFO 1 Level", "1"}, {"LFO 1 Frequency", "0.1"}, {"LFO 1 Wave Shape", "4"},
+        {"LFO 1 Polarity", "1"}, {"LFO 1 Trigger", "1"}, {"LFO 1 Fade", "0"},
+        {"LFO 1 BPM Sync Enabled", "0"}});
+    document = withRoute (*document, "LFO 1:0", "Source 1:0", "0.5");
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE(compiled.preset);
+
+    constexpr std::size_t frames = 48000;
+    const auto peak = [] (const Render& render, std::size_t begin, std::size_t end)
+    {
+        float value = 0.0F;
+        for (auto frame = begin; frame < end; ++frame)
+            value = std::max ({value, std::abs (render.left[frame]), std::abs (render.right[frame])});
+        return value;
+    };
+    const auto held = routeTimeline (*compiled.preset, frames, {graphNote});
+    // Find the first silent gap of at least 512 frames after a sound of at least 2000 frames.
+    std::size_t gapStart = 0, gapEnd = 0, run = 0, sounding = 0, lastSound = 0;
+    for (std::size_t frame = graphNote.sampleOffset; frame < frames && gapEnd == 0; ++frame)
+    {
+        const bool silent = peak (held, frame, frame + 1) == 0.0F;
+        if (gapStart == 0)
+        {
+            if (! silent)
+            {
+                sounding = run > 64 ? 1 : sounding + run + 1;
+                run = 0;
+                lastSound = sounding;
+            }
+            else if (++run == 512 && lastSound >= 2000)
+                gapStart = frame + 1 - run;
+        }
+        else if (! silent)
+            gapEnd = frame;
+    }
+    REQUIRE(gapStart != 0);
+    REQUIRE(gapEnd > gapStart + 2000);
+    REQUIRE(peak (held, gapEnd, frames) > 0.01F);
+
+    const auto noteOff = [] (std::size_t frame)
+    {
+        return MidiEvent {MidiEvent::Type::NoteOff, frame, 60, 64};
+    };
+    // A note-off in the silent gap gives no tail when the LFO rises again.
+    const auto quiet = routeTimeline (*compiled.preset, frames,
+        {graphNote, noteOff (gapStart + 100)});
+    CHECK(peak (quiet, gapStart, frames) == 0.0F);
+
+    // A note-off while the voice sounds keeps the release through the next gap.
+    const auto loud = routeTimeline (*compiled.preset, frames,
+        {graphNote, noteOff (gapStart / 2)});
+    CHECK(peak (loud, gapStart, gapEnd) == 0.0F);
+    CHECK(peak (loud, gapEnd, frames) > 0.01F);
+}
+
 TEST_CASE("chord control routes stay exact across block boundaries and immediate MIDI changes")
 {
     const GeneratedAssets assets;

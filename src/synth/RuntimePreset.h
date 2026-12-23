@@ -262,7 +262,8 @@ public:
     // Audio thread. Overwrites one complete or partial block. It borrows sorted
     // MIDI events for this call. It ignores invalid events and events outside
     // the requested frames. Frame counts above 512 stop at 512. It cannot fail
-    // or allocate.
+    // or allocate. A released voice stops when its output stays below -80 dB
+    // for 20 ms. Voices of a preset with a Granular source keep their release.
     void processBlock (StereoBlock& output, const MidiEvent* events = nullptr,
                        std::size_t eventCount = 0,
                        std::size_t frameCount = StereoBlock::frames) noexcept;
@@ -490,6 +491,18 @@ private:
     std::array<bool, 16> channelQuarterTone {};
     TuningSettings tuning;
     std::array<NoteModulationState, mpeVoiceCount> noteModulation;
+    // A released voice ends after its output level stays below the gate floor for the hold time.
+    // The level follows the voice output only during release and keeps its value between notes.
+    struct ReleaseGate
+    {
+        float level = 0.0F;
+        std::uint32_t quietFrames = 0;
+    };
+    std::array<ReleaseGate, mpeVoiceCount> releaseGates {};
+    float releaseGateAttack = 1.0F;
+    float releaseGateDecay = 1.0F;
+    std::uint32_t releaseGateHold = 0;
+    bool granularSource = false;
     std::unique_ptr<std::array<MpeCache, mpeVoiceCount>> mpeCache;
     std::array<MultiModPlayhead, 2> freeMultiMod;
     std::array<LfoPlayhead, 5> freeLfos;

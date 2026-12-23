@@ -5034,6 +5034,7 @@ void PresetProcessor::adoptVoicesFrom (PresetProcessor& previous) noexcept
     channelGlide = previous.channelGlide;
     channelPress = previous.channelPress;
     noteModulation = previous.noteModulation;
+    releaseGates = previous.releaseGates;
     freeMultiMod = previous.freeMultiMod;
     freeLfos = previous.freeLfos;
     for (std::size_t lane = 0; lane < multiMods.size(); ++lane)
@@ -5075,6 +5076,15 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
     if (! std::isfinite (sampleRate) || sampleRate < 1.0 || sampleRate > 384000.0)
         sampleRate = 48000.0;
     rate = sampleRate;
+    // Equator2 follows the released voice with a 1 ms attack and a 200 ms decay.
+    // The voice stops after 20 ms below -80 dB.
+    const auto gateCoefficient = [sampleRate] (const double seconds)
+    {
+        return static_cast<float> (1.0 - std::exp (-1.0 / (seconds * sampleRate)));
+    };
+    releaseGateAttack = gateCoefficient (0.001);
+    releaseGateDecay = gateCoefficient (0.2);
+    releaseGateHold = static_cast<std::uint32_t> (0.02 * sampleRate);
     midiTransformer.beginBlock (rate, 120.0, {}, 0);
     if (preset.noteSources)
     {
@@ -5523,6 +5533,7 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
             sources[i].configure (config);
             sources[i].prepare (sampleRate);
             configuredSources[i] = true;
+            granularSource = granularSource || config.source == SourceType::Granular;
             sourceWavetableAvailable[i] = config.source == SourceType::WavetableAsset;
             sourceFilterCutoffEnabled[i] = config.filter.enabled;
             sourceSends[i] = source.sends;
@@ -5570,6 +5581,7 @@ void PresetProcessor::reset() noexcept
     feedbackHolds = {};
     effects->reset();
     noteModulation = {};
+    releaseGates = {};
     stagedDestination = {};
     liveSourceCutoffReads_ = 0;
     liveSourceResonanceReads_ = 0;
@@ -6406,6 +6418,7 @@ void PresetProcessor::processBlock (
                 mix.right[outputStart + 2] +=
                     filterInputsRight[filter] * filterInputGains[filter];
             }
+            float voiceLeft = 0.0F, voiceRight = 0.0F;
             for (std::size_t bus = 0; bus < outputBuses.size(); ++bus)
             {
                 for (std::size_t filter = 0; filter < outputs; ++filter)
@@ -6419,8 +6432,32 @@ void PresetProcessor::processBlock (
                     mix.left[outputStart + bus] += mix.left[filter] * gain;
                     mix.right[outputStart + bus] += mix.right[filter] * gain;
                 }
-                outputBuses[bus].left[frame] += mix.left[outputStart + bus] * mix.gains[bus];
-                outputBuses[bus].right[frame] += mix.right[outputStart + bus] * mix.gains[bus];
+                const auto left = mix.left[outputStart + bus] * mix.gains[bus];
+                const auto right = mix.right[outputStart + bus] * mix.gains[bus];
+                outputBuses[bus].left[frame] += left;
+                outputBuses[bus].right[frame] += right;
+                voiceLeft += left;
+                voiceRight += right;
+            }
+            auto& gate = releaseGates[voice];
+            if (granularSource || ! noteModulation[voice].release
+                || noteModulation[voice].serial != mix.serial)
+            {
+                gate.quietFrames = 0;
+                continue;
+            }
+            const auto level = std::abs (voiceLeft + voiceRight);
+            gate.level += (level - gate.level)
+                * (level >= gate.level ? releaseGateAttack : releaseGateDecay);
+            if (! (gate.level < 1.0e-4F))
+                gate.quietFrames = 0;
+            else if (++gate.quietFrames >= releaseGateHold)
+            {
+                for (std::size_t source = 0; source < sources.size(); ++source)
+                    if (sourceActive (source))
+                        sources[source].stopPresetVoice (voice);
+                noteModulation[voice] = {};
+                gate.quietFrames = 0;
             }
         }
         advanceModulation (performance, noteValues, globalMacroOffsets);
