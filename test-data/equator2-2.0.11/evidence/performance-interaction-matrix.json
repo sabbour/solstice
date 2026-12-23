@@ -136,9 +136,27 @@
     "finding": "The fixed input places the C-major chord before Strum and the Arpeggiator. Positive Strum makes only C available until frame 52064, so the Arpeggiator repeats C. E becomes available at frame 53488 and G at frame 101488."
   },
   "sourceLevel1Baseline": {
-    "reference": {"peak": 0.955696582794, "rms": 0.217736728612, "side": 0.0777063076255, "tail": 0.229295406857},
-    "native": {"peak": 0.174083918333, "rms": 0.0368448328948, "side": 0.0120493496865, "tail": 0.0283871696717},
-    "deltaDb": {"peak": 14.7912275956367, "rms": 15.4311020479334, "side": 16.189853295068, "tail": 18.1454652330234}
+    "invalidFirstRun": {
+      "deltaDb": {"peak": 14.7912275956367, "rms": 15.4311020479334, "side": 16.189853295068, "tail": 18.1454652330234},
+      "causes": [
+        "Native used Volume 0.5, which is -3.5 dB. The reference kept its default Volume 0.66048, which is unity gain.",
+        "The fixture had no Amp Envelope output route. Without that route, the reference ignores velocity, Sustain and Amp Envelope Level and holds each voice at full level after note-off. Native applied the envelope and velocity. A single note was 8.06 dB louder in the reference.",
+        "The reference plays the same Noise stream in voices that start together. The three-note chord is 3.0 times the single-note RMS in the reference and about 1.8 times in native."
+      ]
+    },
+    "fixture": "Amp Envelope:0 to Output Mixer Gain:1, Output to FX 2 Mixer Gain 0, default Volume, one prime block and one flush render before each measured render",
+    "referenceVolume": 0.66048002243042,
+    "chord": {
+      "reference": {"peak": 0.27908551693, "rms": 0.0590727472473, "side": 0.0210959967238, "tail": 0.0448668387114},
+      "native": {"peak": 0.189190387726, "rms": 0.0378777085129, "side": 0.0123448929656, "tail": 0.0220957428624},
+      "deltaDb": {"peak": 3.37676, "rms": 3.86007, "side": 4.65425, "tail": 6.15234}
+    },
+    "single": {
+      "reference": {"peak": 0.0934826731682, "rms": 0.0199017267685, "side": 0.00711359277287, "tail": 0.0134689174763},
+      "native": {"peak": 0.0860665589571, "rms": 0.0206678388104, "side": 0.00714221560701, "tail": 0.0136085912574},
+      "deltaDb": {"peak": 0.717934, "rms": -0.328086, "side": -0.0348791, "tail": -0.0896096}
+    },
+    "finding": "A single note matches within 0.33 dB RMS. The remaining chord difference comes from Noise voice correlation. Native seeds each voice from its note and serial, so the three voices add as independent noise."
   },
   "capture": [
     "returned note-on frame, pitch, velocity, channel and order",

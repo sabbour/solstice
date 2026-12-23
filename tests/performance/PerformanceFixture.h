@@ -91,7 +91,8 @@ inline std::string fixture (const bool broken = false, const bool directSource =
                  std::string (bus) == "FX 2" ? "1" : "0");
     }
     set ("Output to FX 1 Mixer Gain", "0");
-    set ("Output to FX 2 Mixer Gain", "1");
+    // The direct baseline needs the Amp Envelope output route. Without it, Equator2 holds each voice at full level.
+    set ("Output to FX 2 Mixer Gain", directSource ? "0" : "1");
     set ("Output to Dry Mixer Gain", "0");
     set ("Effect Routing Type", "1");
     set ("Effect 7 Type", "4");
@@ -103,7 +104,7 @@ inline std::string fixture (const bool broken = false, const bool directSource =
     const auto last = bytes.find ("</MODMATRIX>", first);
     if (first == std::string::npos || last == std::string::npos)
         throw std::runtime_error ("The performance fixture matrix is missing.");
-    const auto routes = directSource ? std::string {}
+    const auto routes = directSource ? route ("Amp Envelope:0", "Output Mixer Gain:1")
         : broken ? route ("Macro:0", "Source 1:999")
         : route ("Macro:0", "Source 1:0") + route ("Macro:4", "Effect 7:16");
     bytes.replace (first + std::string_view {"<MODMATRIX>"}.size(),

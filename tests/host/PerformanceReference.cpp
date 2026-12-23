@@ -305,7 +305,13 @@ void loadFixture (
         {"PARAM.Source 1 Level.value", directSource ? "1" : "0"},
         {"PARAM.Effect 7 Type.value", "4"},
         {"PARAM.Effect 7 Enabled.value", "1"}};
-    if (! directSource)
+    if (directSource)
+    {
+        fields.push_back ({"MODMATRIX.connection.count", "1"});
+        fields.push_back ({"MODMATRIX.connection.0.source", "Amp Envelope:0"});
+        fields.push_back ({"MODMATRIX.connection.0.dest", "Output Mixer Gain:1"});
+    }
+    else
     {
         fields.push_back ({"MODMATRIX.connection.count", "2"});
         fields.push_back ({"MODMATRIX.connection.0.source", "Macro:0"});
@@ -436,7 +442,7 @@ void configureInteraction (
     set (session, parameters, "Arp Layer 3 Hits", 0.0F);
 }
 
-Scalars directSourceNative()
+Scalars directSourceNative (const std::vector<Note>& notes)
 {
     struct EmptyAssets final : synth::AssetResolver
     {
@@ -449,14 +455,23 @@ Scalars directSourceNative()
     REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
     auto processor = std::make_unique<synth::PresetProcessor> (*compiled.preset, 48000.0);
     auto adapter = std::make_unique<synth::PresetProcessorAdapter> (*processor);
-    synth::PerformanceSnapshot performance;
-    performance.master = 0.5F;
-    performance.masterEnabled = true;
-    const auto samples = render (fixedNotes(), [&] (auto& buffer, auto& midi, auto)
+    // The reference keeps its default Volume, which is unity gain. The native default is also unity.
+    const synth::PerformanceSnapshot performance;
+    const auto samples = render (notes, [&] (auto& buffer, auto& midi, auto)
     {
         adapter->processBlock (buffer, midi, performance, {synth::MidiChannelMode::Lower, 15});
     });
     return scalars (samples);
+}
+
+std::vector<solstice::host::MidiRenderEvent> hostNotes (const std::vector<Note>& notes)
+{
+    std::vector<solstice::host::MidiRenderEvent> result;
+    for (const auto& note : notes)
+        result.push_back ({note.frame, note.on
+            ? juce::MidiMessage::noteOn (note.channel, note.pitch, static_cast<std::uint8_t> (note.velocity))
+            : juce::MidiMessage::noteOff (note.channel, note.pitch, static_cast<std::uint8_t> (note.velocity))});
+    return result;
 }
 }
 
@@ -578,25 +593,42 @@ TEST_CASE("performance captures bounded Studio Player Strum and Arpeggiator inte
     REQUIRE_MESSAGE(parameters.ok(), parameters.error);
     configureMpe (*referenceSession, parameters);
     set (*referenceSession, parameters, "Synth Macro 1", 0.0F);
-    const auto direct = referenceSession->renderTimeline (
-        referenceNotes(), renderFrames, 120.0);
-    REQUIRE_MESSAGE(direct.ok(), direct.error);
-    const auto directReference = scalars (direct.interleavedSamples);
-    const auto directNative = directSourceNative();
-    CHECK(directReference.peak > 0.0);
-    CHECK(directReference.rms > 0.0);
-    CHECK(directReference.side > 0.0);
-    CHECK(directReference.tail > 0.0);
-    CHECK(directNative.peak > 0.0);
-    CHECK(directNative.rms > 0.0);
-    CHECK(directNative.side > 0.0);
-    CHECK(directNative.tail > 0.0);
-    std::cout << "PERFORMANCE source-level-1 reference " << text (directReference) << '\n';
-    std::cout << "PERFORMANCE source-level-1 native " << text (directNative) << '\n';
-    std::cout << "PERFORMANCE source-level-1 deltaDb peak="
-              << 20.0 * std::log10 (directReference.peak / directNative.peak)
-              << " rms=" << 20.0 * std::log10 (directReference.rms / directNative.rms)
-              << " side=" << 20.0 * std::log10 (directReference.side / directNative.side)
-              << " tail=" << 20.0 * std::log10 (directReference.tail / directNative.tail)
-              << '\n';
+    const auto performanceParameters = solstice::host::findPerformanceParameters (parameters);
+    REQUIRE_MESSAGE(performanceParameters.ok(), performanceParameters.error);
+    const auto volume = referenceSession->readParameterValue (performanceParameters.level);
+    REQUIRE_MESSAGE(volume.ok(), volume.error);
+    // The native engine uses unity master gain. The default Studio Player Volume must give the same gain.
+    CHECK(2.0F * synth::mixerGain (volume.value) == doctest::Approx (1.0).epsilon (0.001));
+    // The first render after the load is silent with an Amp Envelope route. The prime and flush match reference().
+    REQUIRE(referenceSession->renderTimeline ({}, HostSession::blockSize, 120.0).ok());
+    std::vector<solstice::host::MidiRenderEvent> clear;
+    for (int channel = 1; channel <= 16; ++channel)
+        clear.push_back ({0, juce::MidiMessage::allSoundOff (channel)});
+    REQUIRE(referenceSession->renderTimeline (clear, renderFrames, 120.0).ok());
+    const std::vector<Note> single {{0, true, 60, 96, midiChannel}, {releaseFrame, false, 60, 80, midiChannel}};
+    const auto delta = [] (const Scalars& reference, const Scalars& native)
+    {
+        std::ostringstream out;
+        out << "peak=" << 20.0 * std::log10 (reference.peak / native.peak)
+            << " rms=" << 20.0 * std::log10 (reference.rms / native.rms)
+            << " side=" << 20.0 * std::log10 (reference.side / native.side)
+            << " tail=" << 20.0 * std::log10 (reference.tail / native.tail);
+        return out.str();
+    };
+    for (const auto& [name, notes] : {std::pair {"chord", fixedNotes()}, std::pair {"single", single}})
+    {
+        const auto direct = referenceSession->renderTimeline (hostNotes (notes), renderFrames, 120.0);
+        REQUIRE_MESSAGE(direct.ok(), direct.error);
+        REQUIRE(referenceSession->renderTimeline (clear, renderFrames, 120.0).ok());
+        const auto directReference = scalars (direct.interleavedSamples);
+        const auto directNative = directSourceNative (notes);
+        CHECK(directReference.rms > 0.0);
+        CHECK(directReference.tail > 0.0);
+        CHECK(directNative.rms > 0.0);
+        CHECK(directNative.tail > 0.0);
+        std::cout << "PERFORMANCE source-level-1 " << name << " volume=" << volume.value
+                  << " reference " << text (directReference) << '\n';
+        std::cout << "PERFORMANCE source-level-1 " << name << " native " << text (directNative) << '\n';
+        std::cout << "PERFORMANCE source-level-1 " << name << " deltaDb " << delta (directReference, directNative) << '\n';
+    }
 }
