@@ -14,7 +14,8 @@
       "cacheVariables": {
         "CMAKE_C_COMPILER": "cl.exe",
         "CMAKE_CXX_COMPILER": "cl.exe",
-        "CMAKE_SYSTEM_PROCESSOR": "AMD64"
+        "CMAKE_SYSTEM_PROCESSOR": "AMD64",
+        "SOLSTICE_ARCH": "x64"
       }
     },
     {
@@ -30,6 +31,18 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }
+    },
+    {
+      "name": "arm64-release",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_COMPILER": "cl.exe",
+        "CMAKE_CXX_COMPILER": "cl.exe",
+        "CMAKE_SYSTEM_PROCESSOR": "ARM64",
+        "SOLSTICE_ARCH": "arm64"
+      }
     }
   ],
   "buildPresets": [
@@ -40,6 +53,10 @@
     {
       "name": "x64-release",
       "configurePreset": "x64-release"
+    },
+    {
+      "name": "arm64-release",
+      "configurePreset": "arm64-release"
     }
   ],
   "testPresets": [
@@ -53,6 +70,13 @@
     {
       "name": "x64-release",
       "configurePreset": "x64-release",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "arm64-release",
+      "configurePreset": "arm64-release",
       "output": {
         "outputOnFailure": true
       }

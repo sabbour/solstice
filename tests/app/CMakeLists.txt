@@ -53,3 +53,7 @@ add_custom_command(TARGET solstice_prism_synth_probe POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         $<TARGET_FILE:solstice_onnxruntime>
         $<TARGET_FILE_DIR:solstice_prism_synth_probe>/onnxruntime.dll)
+
+# Local PRISM diagnosis: renders an installed preset in Equator2.vst3.
+add_executable(solstice_prism_vendor_probe PrismVendorProbe.cpp)
+target_link_libraries(solstice_prism_vendor_probe PRIVATE solstice_app solstice_juce)
