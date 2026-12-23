@@ -941,7 +941,7 @@ std::string manifestFingerprint (const std::vector<DifferentialCase>& manifest)
 const DifferentialCase& anchorCase()
 {
     static const DifferentialCase anchor {
-        "anchor-wavetable-default", CaseFamily::Sources, CaseSource::Sine,
+        "anchor-wavetable-default", CaseFamily::Sources, CaseSource::Wavetable,
         CaseEffect::None, MidiFixture::Velocity, {"Source 1 Type"}, {}, {}, {}, {}
     };
     return anchor;

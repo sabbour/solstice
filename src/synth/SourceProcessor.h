@@ -434,8 +434,10 @@ public:
 private:
     friend class PresetProcessor;
 
-    // Audio thread. Copies performance values and updates active voice pitches. Cannot fail.
-    void beginPresetBlock (const std::array<float, 5>& performance, double tempoBpm) noexcept;
+    // Audio thread. Copies performance values and updates active voice pitches. blockFrames is the
+    // number of renderPresetFrame calls that follow before the next block. Cannot fail.
+    void beginPresetBlock (
+        const std::array<float, 5>& performance, double tempoBpm, std::size_t blockFrames) noexcept;
 
     // Audio thread. Applies one event annotated by PresetProcessor. It cannot fail or allocate.
     void processPresetEvent (const MidiEvent& event, bool hasRoutes, bool routedAttack) noexcept;

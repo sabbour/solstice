@@ -98,6 +98,12 @@ A route can use a positive or negative amount. Duplicate connections and unknown
 
 An Amp Envelope output route gives short nonzero attacks a minimum ramp of 2.25 ms. A longer attack with all output base gains at zero starts with a 2.5 ms hold. Routed release follows a voice timing grid of 109 frames at 48 kHz.
 
+An LFO route to Source Level uses the same 109-frame grid. At each tick from note-on, the voice reads the routed level and ramps its gain to that value over the tick. The first ramp starts from the unmodulated Source Level gain, so a note that starts in a silent part of the LFO cycle plays a short fade. An LFO with Fade at 0 has its full depth at note-on, so this first ramp already goes to the LFO value. When a tick passes the end of the audio block, the gain holds from that tick to the end of the block, and the next tick catches up. Equator2 renders show these steps at the edges of each LFO lobe. Without them, the level falls to zero along a straight line and the low and high frequency bands differ from Equator2.
+
+The Triangle LFO is 65/64 as deep as a unit triangle and starts 1/256 cycle into its rise. In bipolar mode it reads −1 at note-on and peaks at 65/64. Unipolar mode is the bipolar value shifted to the 0 to 1 range in the same way as the other shapes. Equator2 renders at 4 Hz and 8 Hz, with LFO Level and route amount exchanged, give the same depth and the same phase offset.
+
+The first note after the engine loads the built-in `sine` Wavetable plays at 1/4 gain for one tick. The gain then rises along a straight line to full gain at four ticks (436 frames at 48 kHz). Later notes start at full gain. Equator2 renders show this ramp for the built-in `sine` table only. A wavetable asset starts at full gain.
+
 The five MPE curve families use the native `STRIKE`, `GLIDE`, `SLIDE`, `PRESS`, and `LIFT` blocks. Each family stores four ordered curves in fixed runtime storage. An empty stored curve gives the identity transfer. Each expression point can bend the next segment with a coefficient from −1 to 1. The engine applies the observed Slide absolute or relative coordinate mode before the modulation calculation.
 
 The processor accepts channel-aware Note-on, Note-off, Pitch Bend, CC 74, Channel Pressure, and Reset events with sample offsets. Each voice keeps Strike, Glide, Slide, Press, and Lift values. Note-on and Note-off keep the note velocity. Glide, Slide, and Press messages update only voices on the message channel.

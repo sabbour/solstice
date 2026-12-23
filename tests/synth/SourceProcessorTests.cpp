@@ -2382,6 +2382,118 @@ TEST_CASE("a released voice stops when its output stays silent, as in Equator2")
     CHECK(peak (loud, gapEnd, frames) > 0.01F);
 }
 
+TEST_CASE("an LFO route moves Source Level on 109-frame ticks and holds at the block end")
+{
+    // Equator2 ramps the routed gain over each tick that starts at note-on. When a tick
+    // crosses the end of the block, the gain holds until the next block starts.
+    const GeneratedAssets assets;
+    const auto lfo = graphDocument (0x01U, "1", "0", "0", {
+        {"Source 1 Level", "0.5"}, {"LFO 1 Level", "1"}, {"LFO 1 Frequency", "0.1"},
+        {"LFO 1 Wave Shape", "4"}, {"LFO 1 Polarity", "1"}, {"LFO 1 Trigger", "1"},
+        {"LFO 1 Fade", "0"}, {"LFO 1 BPM Sync Enabled", "0"}});
+    const auto routed = compileRuntimePreset (
+        *withRoute (*lfo, "LFO 1:0", "Source 1:0", "0.25"), assets);
+    const auto fixed = compileRuntimePreset (*lfo, assets);
+    REQUIRE(routed.preset);
+    REQUIRE(fixed.preset);
+    constexpr std::size_t frames = 2048;
+    const auto moving = routeTimeline (*routed.preset, frames, {graphNote});
+    const auto still = routeTimeline (*fixed.preset, frames, {graphNote});
+    // The ratio of the two renders is the routed gain over the fixed gain.
+    const auto change = [&] (std::size_t begin, std::size_t end)
+    {
+        float lowest = std::numeric_limits<float>::max();
+        float highest = 0.0F;
+        for (auto frame = begin; frame < end; ++frame)
+            if (std::abs (still.left[frame]) > 0.02F)
+            {
+                const auto ratio = moving.left[frame] / still.left[frame];
+                lowest = std::min (lowest, ratio);
+                highest = std::max (highest, ratio);
+            }
+        REQUIRE(highest > 0.0F);
+        return highest - lowest;
+    };
+    // The first tick ramps from the fixed gain, so the ratio starts near 1.
+    float movingSum = 0.0F, stillSum = 0.0F;
+    for (auto frame = graphNote.sampleOffset + 1; frame < graphNote.sampleOffset + 9; ++frame)
+    {
+        movingSum += std::abs (moving.left[frame]);
+        stillSum += std::abs (still.left[frame]);
+    }
+    REQUIRE(stillSum > 0.0F);
+    CHECK(movingSum / stillSum == doctest::Approx (1.0).epsilon (0.06));
+    // With Fade at 0, the first tick already ramps to the full LFO depth: Source Level 0.25
+    // against 0.5. Without this, the first lobe starts one tick late.
+    const auto fullDepth = (std::pow (10.0, -0.6 * 0.75) - std::pow (10.0, -0.6))
+        / (std::pow (10.0, -0.6 * 0.5) - std::pow (10.0, -0.6));
+    movingSum = stillSum = 0.0F;
+    for (auto frame = graphNote.sampleOffset + 107; frame < graphNote.sampleOffset + 112; ++frame)
+    {
+        movingSum += std::abs (moving.left[frame]);
+        stillSum += std::abs (still.left[frame]);
+    }
+    REQUIRE(stillSum > 0.0F);
+    CHECK(movingSum / stillSum == doctest::Approx (fullDepth).epsilon (0.08));
+    // Ticks start at 16, 125, 234, 343 and 452. The tick at 452 crosses the block end at 512.
+    const auto held = change (454, 510);
+    const auto ramped = change (514, 559);
+    CHECK(ramped > 0.003F);
+    CHECK(held < ramped / 10.0F);
+}
+
+TEST_CASE("the first note on the built-in Sine table starts at a quarter gain, as in Equator2")
+{
+    struct SineAssets final : AssetResolver
+    {
+        const DecodedWavetable* resolveWavetable (std::string_view id) const override
+        {
+            return id == "sine" ? local.resolveWavetable (id) : generated.resolveWavetable (id);
+        }
+        ResolvedSample resolveSample (std::string_view id) const override
+        {
+            return generated.resolveSample (id);
+        }
+        GeneratedAssets generated;
+        solstice::synth::LocalAssetResolver local;
+    };
+    const SineAssets assets;
+    auto document = graphDocument (0x01U, "1", "0", "0", {{"Amp Envelope Release", "0"}});
+    auto choice = preset::planWavetableChoice (*document, 1, "sine", std::string ("Sine"));
+    REQUIRE(choice.diagnostics.empty());
+    const auto sine = preset::apply (*document, std::move (choice.plan));
+    REQUIRE(sine.valid());
+    const auto routed = preset::parse (withAmpEnvelopeRoutes (*sine.document->bytes()));
+    REQUIRE(routed.valid());
+    const auto compiled = compileRuntimePreset (*routed.document, assets);
+    REQUIRE(compiled.preset);
+    constexpr std::size_t second = 24576;
+    const auto render = routeTimeline (*compiled.preset, second + 2048, {
+        graphNote,
+        MidiEvent {MidiEvent::Type::NoteOff, 4096, 60, 64},
+        MidiEvent {MidiEvent::Type::NoteOn, second + graphNote.sampleOffset, 60, 127}});
+    REQUIRE(std::all_of (render.left.begin() + second - 4096, render.left.begin() + second,
+                         [] (float value) { return value == 0.0F; }));
+    // Compare the first note with the same frames of the second note.
+    const auto ratio = [&] (std::size_t offset)
+    {
+        float first = 0.0F, later = 0.0F;
+        for (auto frame = graphNote.sampleOffset + offset - 4;
+             frame < graphNote.sampleOffset + offset + 4; ++frame)
+        {
+            first += std::abs (render.left[frame]);
+            later += std::abs (render.left[second + frame]);
+        }
+        REQUIRE(later > 0.0F);
+        return first / later;
+    };
+    // The gain is 1/4 for one 109-frame tick, then rises to full gain at four ticks.
+    CHECK(ratio (50) == doctest::Approx (0.25).epsilon (0.02));
+    CHECK(ratio (100) == doctest::Approx (0.25).epsilon (0.02));
+    CHECK(ratio (218) == doctest::Approx (0.5).epsilon (0.03));
+    CHECK(ratio (600) == doctest::Approx (1.0).epsilon (0.01));
+}
+
 TEST_CASE("Math Quantise moves Source Pan by the reference step law")
 {
     const GeneratedAssets assets;

@@ -94,7 +94,7 @@ TEST_CASE("differential manifest covers every implemented sound family")
             CHECK(std::any_of (manifest.begin(), manifest.end(),
                 [&] (const auto& other) { return other.id == item.controlCaseId; }));
         }
-    CHECK(anchorCase().source == CaseSource::Sine);
+    CHECK(anchorCase().source == CaseSource::Wavetable);
     CHECK_FALSE(stochasticSource (CaseSource::Sine));
     CHECK_FALSE(stochasticSource (CaseSource::Wavetable));
     CHECK(stochasticSource (CaseSource::PinkNoise));
