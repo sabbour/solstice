@@ -40,13 +40,13 @@ You can edit the preset or change editor pages while Solstice works. Live previe
 
 ### Play and refine the candidate
 
-Every match starts from the blank document that **New** creates. You can leave any preset open, even a sampler with unsaved edits. PRISM never uses a factory, user, or open preset as a starting sound. It never searches a library for the nearest preset.
+PRISM learns from factory presets that Solstice can play and from edited versions of those sounds. The model picks close installed factory presets and predicts how to change them. PRISM uses a copy. It leaves the factory files, your own presets, and unsaved edits alone.
 
-The match model learns from sounds that Solstice plays with new settings. PRISM downloads the model on first use. It predicts up to four candidates from your audio on your computer. Solstice plays each prediction and compares the attack, tone, movement, width, and fade with the clip. Any settings that produce the same sound count. If the clip ends at note-off, PRISM marks the release as uncertain.
+PRISM downloads the match model on first use. On your computer, Solstice plays up to four starting sounds and the predicted changes. It refines the closest result with small changes to the filter and volume envelope. If the clip ends at note-off, PRISM marks the release as uncertain.
 
-PRISM builds the sound with built-in waves, noise, unison, filters, envelopes, modulation, and effects. A dense mix of instruments or a voice through a vocoder can leave too little evidence for one synth. If PRISM cannot follow one consistent sound, it asks you to select a clearer clip or another stem. A chord from one synth can still give a match.
+PRISM can change a factory wavetable or sample instrument. If no compatible factory preset is available, PRISM asks you to restore the library. If PRISM cannot follow one consistent sound, it asks you to select a clearer clip or another stem. A chord from one synth can still give a match.
 
-**Match both clips** finds one preset for both passages. Each clip counts equally. PRISM plays the clips separately and shows each score beside the combined result. A candidate must sound at least as close as the blank sound on each clip. If no change improves the combined result, PRISM keeps the blank sound and explains the result.
+**Match both clips** finds one preset for both passages. Each clip counts equally. PRISM plays the clips separately and shows each score beside the combined result. An edit must improve the combined result without a loss on either clip. If no edit helps, PRISM keeps a copy of the closest starting sound.
 
 The match column shows the best complete result so far. The score runs from 0 to 100. A higher score means a closer sound across the full clips after a level and start-time adjustment. The score measures sound, not the chance that PRISM found the original controls. The score, changes, playback, and saved settings belong to the same result.
 
@@ -58,7 +58,7 @@ In A/B, **Reference** and **Solstice** switch sounds at the same playback positi
 
 The **Changes** list shows one line for each control that PRISM changed. Each line shows the Equator2 label, `old → new` values, a short reason, and `clear` or `estimate`. The `clear` and `estimate` labels describe the strength of the audio evidence. Each changed control has a small PRISM marker. Its tooltip and the [Help strip](HELP.md) give the same reason as the list. For example: “Cut 1.0 kHz → 3.2 kHz: highs fall away above 2–3 kHz in the reference.”
 
-Select a change to open its page and focus the control. Each change starts at the blank value. Bleed can hide resonance, decay, sustain, delay level, and reverb. PRISM marks those choices as estimates and keeps neutral settings where a change gives no audible improvement. An amber line explains missing evidence or a sound that the available controls cannot make.
+Select a change to open its page and focus the control. Each change starts at the value in the selected factory preset. Bleed can hide resonance, decay, sustain, delay level, and reverb. PRISM marks those choices as estimates. An amber line explains missing evidence or a sound that the available controls cannot make.
 
 **Stop** keeps the best complete match that respects your pins. If none exists, the candidate keeps your edits without a score. A new clip or stem cancels the old search.
 
@@ -80,7 +80,7 @@ Solstice stores downloaded audio, local working copies, stems, and cached result
 
 When you remove a source, Solstice disables **Retry** and cancels its jobs. After those jobs stop, Solstice removes the job records and cached source data. The original local file and saved presets stay intact.
 
-**Save As** follows the [preset editing rules](PRESET_EDITING.md#save-or-make-a-copy). It writes a new UUID to an unused path in **My presets**. A name conflict leaves the existing preset intact. The result uses the built-in sounds and plays after you remove the source.
+**Save As** follows the [preset editing rules](PRESET_EDITING.md#save-or-make-a-copy). It writes a new UUID to an unused path in **My presets**. A name conflict leaves the existing preset intact. The result plays after you remove the source recording. Keep the factory samples and wavetables that the result uses installed.
 
 ## Acceptance
 
@@ -90,7 +90,7 @@ PRISM must meet these results:
 2. Mark two nonadjacent clips of the same synth. Separation starts without another action and processes just those clips and their context. The automatic stem chip selects the stem with the largest part of the energy at the target pitches. Change the stem with one click. Solstice reuses the stems and updates the notes and match.
 3. Analyze a clip with a single known note and a clip with two overlapping notes. The note chips show the single pitch and its frequency, and both pitches for the overlapping notes. Matching starts automatically.
 4. Edit and audition a preset during source import, downloads, separation, note analysis, and matching. Play a candidate during matching. Live preview pauses and resumes when candidate playback stops. Cancel each job from the tray. The job stops, the tray keeps its outcome, and the preset edits remain. Close Solstice during a new separation job after one of two clips finishes. On launch, the job stays stopped. When you start separation again, Solstice reuses the first clip and separates the second.
-5. Match the same clips with no preset open, then with a factory preset and an edited user sampler open. Use the same model and input vectors. All three runs produce identical sound settings. Repeat with empty preset folders. The match reads zero library presets and needs no active filter. A clip without a tail still contributes to the pair.
+5. Match the same clips with no preset open, then with a factory preset and an edited user sampler open. Use the same model and library. All three runs produce identical settings and preserve the factory files. With an empty library, PRISM explains what to restore. A clip without a tail still contributes to the pair.
 6. Start a match and switch to **SYNTH** and back. The badge counts the job. The editor keeps its document until **Open Candidate**. Then the preset name shows `*` and each better result updates the score, changes, and controls together. Select a changed control on another page. The marker, tooltip, and Help strip identify the change. At narrow widths, PRISM shows one column.
 7. Edit the open candidate. The next result keeps the pinned value. Stop the match. Solstice keeps the best completed candidate that respects the pin. A/B switches at the same loop position. **+5th** plays seven semitones above **Root**.
 8. Reopen a saved match from **My presets**. The result has a new UUID. Force a save error during another match. The candidate stays unsaved and receives no more updates. The earlier preset and library files keep their original bytes.
@@ -101,7 +101,7 @@ PRISM must meet these results:
 
 In the [blind listening test](../design/prism.md#one-blind-listening-test), you hear 12 sounds from at least eight songs. For each sound, compare the recording and the Solstice preset in random order at the same level. Then compare them on a passage that PRISM never heard. You are the sole listener. PRISM passes when at least 10 of 12 presets sound like the same instrument on both passages.
 
-On the 12-thread ARM64 computer, the first complete result plays within 10 seconds after note analysis. Matching ends after four predictions or 60 seconds. Live playback continues without audio underruns.
+On the 12-thread ARM64 computer, the first complete result plays within 10 seconds after note analysis. Matching stops within 60 seconds. Live playback continues without audio underruns.
 
 ## Delivery
 
