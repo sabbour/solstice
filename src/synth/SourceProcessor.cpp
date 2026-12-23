@@ -1085,9 +1085,7 @@ public:
                             destination, filter, send, values, config.filterSendValues[filter][send], 0.0F, level)
                             - config.filterSendValues[filter][send];
                 }
-            // Without an Amp Envelope output route, Equator2 plays the voice at full level.
-            // The Amp Envelope and its Level do not change the output.
-            const auto audible = ! hasRoutes || envelope > 0.0
+            const auto audible = envelope > 0.0
                 || (voice.attackPosition <= 0.0 && routedAttackHold (
                     static_cast<float> (voice.ampAttackSeconds), voice.routedAttack) > 0.0);
             // Under FM, the reference renders the carrier stack in mono, even with a silent modulator.
@@ -1105,9 +1103,9 @@ public:
             }
             const auto frame = renderFilteredVoice (
                 voice, audible, level, phaseModulation);
-            // The reference plays Noise at unity velocity, with or without an output route.
+            // The reference plays Noise at unity velocity when an output route sets its level.
             const auto velocity = config.mpe.strikeAmpEnvelopeRouted
-                    || config.source == SourceType::Noise
+                    || (hasRoutes && config.source == SourceType::Noise)
                 ? 1.0F : voice.velocityGain;
             auto& out = output[i];
             out.serial = voice.serial;
@@ -1147,6 +1145,8 @@ public:
                             + voice.outputValues[bus]) + routedBase,
                         0.0F, 1.0F);
                 }
+                if (! hasRoutes)
+                    gain *= level;
                 out.outputGains[bus] = velocity * gain;
             }
             out.ringModAmount = std::clamp (
@@ -1630,7 +1630,7 @@ private:
             voice.releaseSamples = releaseDuration (voice);
             if (voice.releaseSamples <= 0.0)
             {
-                endEnvelope (voice);
+                voice.active = false;
                 return;
             }
             if (voice.releasePosition >= 0.0)
@@ -2009,27 +2009,13 @@ private:
         beginRelease (voice);
     }
 
-    // Without an Amp Envelope output route, Equator2 keeps the voice at full level after the release.
-    // The voice then ends only when PresetProcessor finds its output silent or the voice is stolen.
-    static void endEnvelope (Voice& voice) noexcept
-    {
-        voice.envelope = 0.0;
-        if (voice.inPreset && ! voice.routedEnvelope)
-        {
-            voice.envelopeStage = EnvelopeStage::Release;
-            voice.releasePosition = std::max (voice.releaseSamples, 0.0);
-        }
-        else
-            voice.active = false;
-    }
-
     void beginRelease (Voice& voice) const noexcept
     {
         voice.releaseSamples = releaseDuration (voice);
         if (voice.releaseSamples <= 0.0
             || voice.envelope <= 0.0)
         {
-            endEnvelope (voice);
+            voice.active = false;
             return;
         }
         voice.envelopeStage = EnvelopeStage::Release;
@@ -2715,7 +2701,10 @@ private:
         {
             voice.releasePosition += 1.0;
             if (voice.releasePosition >= voice.releaseSamples)
-                endEnvelope (voice);
+            {
+                voice.active = false;
+                voice.envelope = 0.0;
+            }
             else
             {
                 voice.envelope = releaseLevel (voice);
