@@ -36,3 +36,27 @@ It stores settings, note grids, stereo 128-band log-mel features, and render has
 It does not store raw audio. The current generator uses the blank init MPE base
 with built-in sine, triangle, square, pulse, and sawtooth wavetables and built-in
 noise. It uses no factory or user presets, samples, or external wavetables.
+
+Generate factory training data with installed presets and assets:
+
+```powershell
+python tools/prism/synthesis/factory_dataset.py generate --shard-start 0 --shard-end 10 --workers 8 --verify
+python tools/prism/synthesis/factory_dataset.py verify --shard-start 0 --shard-end 10 --verify
+python tools/prism/synthesis/factory_dataset.py examples
+```
+
+Each shard holds ten presets and up to 72 clips per preset. The last six
+variations per preset are reserved for validation. Shards do not overlap across
+machines; give each machine an exclusive range and the same seed.
+The script records the seed, source roots, and probe version in its manifest.
+Factory files and generated audio stay outside Git.
+
+Train on Linux with PyTorch and export ONNX:
+
+```bash
+python -m pip install numpy torch onnx
+python tools/prism/synthesis/train.py --dataset /data/factory-data --output /data/prism-model --epochs 40
+```
+
+The output contains a checkpoint, metrics, `model.onnx`, and the class and asset
+label map. The trainer uses CUDA when available. Set `--device cpu` to force CPU.

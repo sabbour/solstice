@@ -30,7 +30,6 @@ constexpr int kRenderBlockFrames = 512;
 // MIDI channel 2 is the first MPE member channel, so each note plays like a
 // key on the controller.
 constexpr int kRenderChannel = 2;
-constexpr juce::uint8 kRenderVelocity = 100;
 
 bool stopped(const std::function<bool()>& callback)
 {
@@ -482,7 +481,7 @@ PrismRenderAudio renderPrismNotes(
             if (on >= start && on < start + count) {
                 midi.addEvent(
                     juce::MidiMessage::noteOn(
-                        kRenderChannel, note.midiNote, kRenderVelocity),
+                        kRenderChannel, note.midiNote, request.velocity),
                     static_cast<int>(on - start));
             }
             if (off >= start && off < start + count) {

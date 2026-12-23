@@ -4,7 +4,7 @@ param(
     [ValidateSet('configure', 'build', 'test', 'all')]
     [string] $Command,
 
-    [ValidateSet('x64-debug', 'x64-release')]
+    [ValidateSet('x64-debug', 'x64-release', 'arm64-release')]
     [string] $Preset = 'x64-debug',
 
     [string[]] $ConfigureArgs = @()
@@ -21,14 +21,19 @@ if (-not (Test-Path $vswhere)) {
     throw 'vswhere.exe was not found. Install Visual Studio 2022 Build Tools.'
 }
 
-$vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+$component = if ($Preset -eq 'arm64-release') { 'Microsoft.VisualStudio.Component.VC.Tools.ARM64' } else { 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64' }
+$vs = & $vswhere -latest -products '*' -requires $component -property installationPath
 if (-not $vs) {
-    throw 'Visual Studio 2022 Build Tools with the MSVC x64 C++ toolset was not found.'
+    throw "Visual Studio 2022 Build Tools with the MSVC $Preset C++ toolset was not found."
 }
 
 $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
-# ARM64 Windows uses the cross compiler script that produces x64 VST3 host tools.
-if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') {
+$vcargs = ''
+if ($Preset -eq 'arm64-release') {
+    $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvarsall.bat'
+    $vcargs = 'arm64'
+} elseif ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') {
+    # ARM64 Windows uses the cross compiler script that produces x64 VST3 host tools.
     $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvarsarm64_amd64.bat'
 }
 if (-not (Test-Path $vcvars)) {
@@ -56,7 +61,7 @@ function Invoke-SolsticeCommand([string] $Action) {
         'test' { '--preset' }
     }
     # Configure, build, and test run in one cmd process so the VC environment persists.
-    $shellCommand = "set `"PATH=$vsInstaller;$cmakeBin;$ninja;%PATH%`" && call `"$vcvars`" >nul && `"$tool`" $verb `"$Preset`""
+    $shellCommand = "set `"PATH=$vsInstaller;$cmakeBin;$ninja;%PATH%`" && call `"$vcvars`" $vcargs >nul && `"$tool`" $verb `"$Preset`""
     if ($Action -eq 'configure' -and $ConfigureArgs.Count -gt 0) {
         $quotedArgs = $ConfigureArgs | ForEach-Object { "`"$_`"" }
         $shellCommand += ' ' + ($quotedArgs -join ' ')

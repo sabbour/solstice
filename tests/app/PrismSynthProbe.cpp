@@ -1,8 +1,8 @@
 // Offline render probe for PRISM synthesis research. It reads one JSON request
 // per stdin line, builds a preset from the init MPE baseline and the listed
-// edits, renders the notes with renderPrismNotes, and writes interleaved
+// edits, or opens an installed preset, renders notes, and writes interleaved
 // stereo float32 samples to the requested file. It prints "ok" or "err: ..."
-// for each line. It never reads a factory or user preset.
+// for each line. Installed presets are read only when explicitly requested.
 #include "PrismCache.h"
 #include "PrismLocalImport.h"
 #include "PrismMatch.h"
@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <cstdint>
@@ -95,11 +96,30 @@ std::string notes(const juce::var& request, std::string& json)
 
 std::string handle(const juce::var& request)
 {
-    auto parsed = solstice::preset::parse(
-        solstice::preset::emitInitMpe("0123456789abcdef0123456789abcdef"));
-    if (! parsed.valid())
-        return "init MPE does not parse";
+    const auto path = request["preset"].toString();
+    std::string bytes;
+    if (path.isNotEmpty()) {
+        std::ifstream input(path.toStdString(), std::ios::binary);
+        if (! input)
+            return "preset: open failed";
+        bytes.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+        if (input.bad())
+            return "preset: read failed";
+    } else {
+        bytes = solstice::preset::emitInitMpe("0123456789abcdef0123456789abcdef");
+    }
+    auto parsed = solstice::preset::parse(std::move(bytes));
     auto document = parsed.document;
+    if (! parsed.valid()) {
+        if (path.isEmpty() || ! document || ! solstice::preset::playable(*document))
+            return path.isNotEmpty() ? "preset: parse failed" : "init MPE does not parse";
+        if (solstice::preset::canUpgradeTo2011(*document)) {
+            const auto upgraded = solstice::preset::upgradeTo2011(*document);
+            if (! upgraded.valid())
+                return "preset: upgrade failed";
+            document = upgraded.document;
+        }
+    }
     if (const auto* ops = request["ops"].getArray()) {
         for (const auto& op : *ops) {
             const auto kind = op[0].toString();
@@ -117,6 +137,10 @@ std::string handle(const juce::var& request)
                 error = applyPlan(document, solstice::preset::planWavetableChoice(
                     *document, static_cast<std::size_t>(static_cast<int>(op[1])),
                     op[2].toString().toStdString(), std::nullopt));
+            } else if (kind == "sampler") {
+                error = applyPlan(document, solstice::preset::planSamplerInstrumentChoice(
+                    *document, static_cast<std::size_t>(static_cast<int>(op[1])),
+                    op[2].toString().toStdString(), op[3].toString().toStdString()));
             } else if (kind == "effect") {
                 error = applyPlan(document, solstice::preset::planEffectType(
                     *document, static_cast<std::size_t>(static_cast<int>(op[1])),
@@ -135,6 +159,8 @@ std::string handle(const juce::var& request)
     const auto save = request["save"].toString();
     solstice::app::PrismRenderRequest render;
     render.frames = static_cast<std::size_t>(static_cast<juce::int64>(request["frames"]));
+    if (request.hasProperty("velocity"))
+        render.velocity = static_cast<juce::uint8>(static_cast<int>(request["velocity"]));
     if (render.frames == 0 || render.frames > 192000)
         return "frames must be between 1 and 192000";
     if (const auto* notes = request["notes"].getArray())

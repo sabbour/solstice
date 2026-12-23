@@ -166,10 +166,26 @@ FetchContent_Declare(
 
 FetchContent_MakeAvailable(JUCE doctest)
 
+if (NOT DEFINED SOLSTICE_ARCH)
+    if (CMAKE_SYSTEM_PROCESSOR STREQUAL "ARM64")
+        set(SOLSTICE_ARCH arm64)
+    else()
+        set(SOLSTICE_ARCH x64)
+    endif()
+endif()
+if (SOLSTICE_ARCH STREQUAL "arm64")
+    set(SOLSTICE_NATIVE_ARCH arm64)
+    set(SOLSTICE_ONNX_ARCH arm64)
+    set(SOLSTICE_ONNX_HASH 5eacf4eb3bee0cc99e280ddef563c90c561de61b1e08809fe648922326e3ce50)
+else()
+    set(SOLSTICE_NATIVE_ARCH x64)
+    set(SOLSTICE_ONNX_ARCH x64)
+    set(SOLSTICE_ONNX_HASH aaa1d04fcf86bd31e84b90bc0cbde80e632bd0720dcc5d8ba05c4fe45c09d127)
+endif()
 FetchContent_Declare(
     onnxruntime
-    URL https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-win-x64-1.32.0.zip
-    URL_HASH SHA256=aaa1d04fcf86bd31e84b90bc0cbde80e632bd0720dcc5d8ba05c4fe45c09d127
+    URL https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-win-${SOLSTICE_ONNX_ARCH}-1.32.0.zip
+    URL_HASH SHA256=${SOLSTICE_ONNX_HASH}
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 )
 FetchContent_GetProperties(onnxruntime)
@@ -199,10 +215,19 @@ if (NOT webview2_POPULATED)
 endif()
 add_library(solstice_webview2 STATIC IMPORTED GLOBAL)
 set_target_properties(solstice_webview2 PROPERTIES
-    IMPORTED_LOCATION "${webview2_SOURCE_DIR}/build/native/x64/WebView2LoaderStatic.lib"
+    IMPORTED_LOCATION "${webview2_SOURCE_DIR}/build/native/${SOLSTICE_NATIVE_ARCH}/WebView2LoaderStatic.lib"
     INTERFACE_INCLUDE_DIRECTORIES "${webview2_SOURCE_DIR}/build/native/include")
-set(SOLSTICE_VC_RUNTIME_DIR
-    "$ENV{VCToolsRedistDir}x64/Microsoft.VC143.CRT")
+if (DEFINED ENV{VCToolsRedistDir} AND NOT "$ENV{VCToolsRedistDir}" STREQUAL "")
+    set(SOLSTICE_VC_RUNTIME_DIR "$ENV{VCToolsRedistDir}${SOLSTICE_NATIVE_ARCH}/Microsoft.VC143.CRT")
+else()
+    get_filename_component(SOLSTICE_VC_ROOT "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    get_filename_component(SOLSTICE_VC_ROOT "${SOLSTICE_VC_ROOT}/../../../../../../" ABSOLUTE)
+    file(GLOB SOLSTICE_VC_RUNTIME_DIRS
+        "${SOLSTICE_VC_ROOT}/Redist/MSVC/*/${SOLSTICE_NATIVE_ARCH}/Microsoft.VC143.CRT")
+    if (SOLSTICE_VC_RUNTIME_DIRS)
+        list(GET SOLSTICE_VC_RUNTIME_DIRS -1 SOLSTICE_VC_RUNTIME_DIR)
+    endif()
+endif()
 set(SOLSTICE_VC_RUNTIME_FILES
     "${SOLSTICE_VC_RUNTIME_DIR}/msvcp140.dll"
     "${SOLSTICE_VC_RUNTIME_DIR}/msvcp140_1.dll"

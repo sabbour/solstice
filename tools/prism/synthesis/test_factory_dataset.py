@@ -1,0 +1,48 @@
+import unittest
+
+import numpy as np
+
+import factory_dataset as data
+import lab
+import train
+
+
+class FactoryDataTests(unittest.TestCase):
+    def test_base_phrases_and_variation_notes(self):
+        base = data.base_notes()
+        self.assertEqual(len(base), 12)
+        self.assertEqual([v for _, v in base[:9]], [48, 80, 112] * 3)
+        self.assertEqual(data.phrase(68, 3, 4, 0), data.phrase(68, 3, 4, 0))
+        self.assertNotEqual(data.phrase(68, 3, 4, 0), data.phrase(68, 3, 4, 1))
+
+    def test_pooled_features_and_note_grid(self):
+        audio = np.zeros((data.FRAMES, 2), dtype=np.float32)
+        audio[:, 0] = np.sin(2 * np.pi * 440 * np.arange(len(audio)) / lab.RATE)
+        audio[:, 1] = .5 * audio[:, 0]
+        bands = data.pooled(audio)
+        self.assertEqual(bands.shape, (40, 2, 64))
+        self.assertTrue(np.isfinite(bands).all())
+        self.assertTrue(np.any(bands[:, 0] != bands[:, 1]))
+        grid = np.unpackbits(data.note_grid([[60, .1, .2]]), axis=1)
+        self.assertEqual(grid.shape, (40, 128))
+        self.assertEqual(grid[1, 60], 1)
+        self.assertEqual(grid[2, 60], 0)
+
+    def test_asset_and_control_targets(self):
+        row = {"preset": 3, "asset": [2, "sampler", "id", "name"],
+               "changes": {"Filter 1 Cutoff": -.2}, "controls": [True, False, True, True, True, True]}
+        self.assertEqual(train.asset_key(row["asset"]), "sampler:id")
+        target = train.targets((row, None, None), {"keep": 0, "sampler:id": 1})
+        self.assertEqual(target[:3], (3, 2, 1))
+        self.assertEqual(target[3][0], -.2)
+        self.assertEqual(target[4].tolist(), [1, 0, 1, 1, 1, 1])
+
+    def test_shard_variants_keep_validation_together(self):
+        self.assertEqual(data.SHARD_SIZE, 10)
+        self.assertEqual(data.phrase(68, 3, 24, 0), data.phrase(68, 3, 24, 0))
+        self.assertNotEqual(data.phrase(68, 3, 23, 0), data.phrase(68, 3, 24, 0))
+        self.assertNotEqual(data.phrase(68, 3, 24, 0), data.phrase(69, 3, 24, 0))
+
+
+if __name__ == "__main__":
+    unittest.main()

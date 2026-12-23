@@ -80,6 +80,8 @@ struct PrismRenderRequest {
     std::uint32_t seed = 0;
     std::uint32_t sampleRate = 48000;
     std::size_t frames = 0;
+    /** MIDI velocity for offline training; the app keeps the default of 100. */
+    std::uint8_t velocity = 100;
 };
 
 /**
