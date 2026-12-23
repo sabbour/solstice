@@ -2,6 +2,7 @@
 
 #include "PrismCache.h"
 #include "PrismLocalImport.h"
+#include "PrismYouTubeAuth.h"
 #include "PrismYouTubeSearch.h"
 
 #include <chrono>
@@ -163,7 +164,9 @@ enum class PrismYouTubeImportStatus {
     Cancelled,
     ProcessError,
     InvalidOutput,
-    IoError
+    IoError,
+    // YouTube asked for a sign-in, for example as a bot check.
+    SignInRequired
 };
 
 /** The caller owns the result. Worker code can inspect it on any thread. */
@@ -289,8 +292,12 @@ searchPrismYouTubeAndMusic(
  * Worker code calls this function with a private staging root. The cache must
  * outlive the call. All tools must have complete pins and matching SHA-256
  * digests before the process starts. The function uses fixed arguments, no
- * shell, no cookies, and no browser data. Cancellation stops the process tree.
- * Temporary files are removed on every terminal path.
+ * shell, and no browser data. With a saved sign-in in account, yt-dlp gets a
+ * checked copy of its cookies in the private temp folder of the process, and
+ * the folder is removed when the process stops. Without one, it sends no
+ * cookies. When YouTube asks for a sign-in, the result is SignInRequired.
+ * Cancellation stops the process tree. Temporary files are removed on every
+ * terminal path.
  */
 [[nodiscard]] PrismYouTubeImportResult importPrismYouTubeWav(
     PrismCache& cache,
@@ -298,6 +305,7 @@ searchPrismYouTubeAndMusic(
     const PrismYouTubeImportRequest& request,
     const PrismYouTubeToolPins& tools,
     const std::function<bool()>& cancellation = {},
-    PrismProcessRunner processRunner = {});
+    PrismProcessRunner processRunner = {},
+    const PrismYouTubeAccount* account = nullptr);
 
 } // namespace solstice::app

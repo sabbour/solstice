@@ -636,6 +636,31 @@ The image shows the top right of the gallery render. The row of mock 77 adds **R
 
 The image puts two gallery renders side by side. On the full canvas, the source column sits at the left, and the waveform, stems, notes, and match use the rest of the width. The page has no close button, because the top bar tabs, **INSTALL**, and the preset name leave it. Below the narrow breakpoint, the page shows one column: the drop target, the waveform, and then the recent sources. The preset banner does not show on the PRISM page. When another page shows, the **JOBS** tray shows the PRISM jobs as in mock 75. Differences from mocks 30 and 39: no side panel or close button, and the editor pages keep their width.
 
+<a id="prism-youtube-sign-in-needed"></a>
+## PRISM: YouTube asks for a sign-in
+
+![PRISM: YouTube asks for a sign-in](80-prism-youtube-sign-in-needed.png)
+
+- **Goal:** Show that YouTube refused an import without a sign-in, and offer Sign in to YouTube on the sign-in line.
+- **Issue:** #68
+- **Spec:** [PRISM.md](../../docs/specs/PRISM.md#open-prism-and-choose-audio)
+- **Regions:** error banner with the sign-in reason, YOUTUBE title, sign-in line with Sign in to YouTube (primary), search field, result rows, permission checkbox
+- **States:** not signed in, sign-in needed after a refused import, signed in with Sign out
+
+The sign-in line shows below the **YOUTUBE** title when PRISM knows the saved sign-in. It reads "Not signed in. Some videos need a sign-in." with **Sign in to YouTube**, or "Signed in to YouTube." with **Sign out**. After YouTube refuses an import, the banner gives the reason and **Sign in to YouTube** has the primary style.
+
+<a id="prism-youtube-sign-in-page"></a>
+## PRISM: Sign in to YouTube page
+
+![PRISM: Sign in to YouTube page](81-prism-youtube-sign-in-page.png)
+
+- **Goal:** Sign in to YouTube in a browser view inside Solstice, as in Mizan, then go back to PRISM.
+- **Issue:** #68
+- **Spec:** [PRISM.md](../../docs/specs/PRISM.md#open-prism-and-choose-audio)
+- **Regions:** Sign in to YouTube title, status line, Cancel, browser view with the Google sign-in page
+- **States:** sign-in page open, saving the sign-in, browser cannot start
+
+The page shows in AppShell in place of PRISM. The browser view fills the page below the status line and shows the Google sign-in page of YouTube. The page closes when it saves an active sign-in. **Cancel** goes back to PRISM and saves nothing. The gallery render shows a well in place of the browser view.
 <a id="prism-discard-pins"></a>
 ## PRISM: confirm before discarding pinned edits
 

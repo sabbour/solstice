@@ -994,15 +994,13 @@ TEST_CASE("PRISM converts authorized YouTube media with fixed bounds")
         L"ExtractAudio+ffmpeg_i:-xerror",
         L"--postprocessor-args",
         L"ExtractAudio+ffmpeg_o:-fs 1073741824 -t 600",
-        L"--extractor-args",
-        L"youtube:player_client=default,mweb",
         L"--js-runtimes",
         L"deno:" + tools.deno.executable.wstring(),
         L"--output",
-        captured.arguments.at(40),
+        captured.arguments.at(38),
         L"https://www.youtube.com/watch?v=AbCdEf123_-"
     });
-    const auto templatePath = captured.arguments.at(40);
+    const auto templatePath = captured.arguments.at(38);
     CHECK(templatePath.rfind(staging.wstring(), 0) == 0);
     const std::wstring suffix(L"source.%(ext)s");
     CHECK(templatePath.size() >= suffix.size());
@@ -1027,6 +1025,152 @@ TEST_CASE("PRISM accepts the yt-dlp exit code for the reached download limit")
     exitCode = 1;
     CHECK(app::importPrismYouTubeWav(cache, directory.path() / "staging", authorizedRequest(), tools, {}, process).status
           == app::PrismYouTubeImportStatus::ProcessError);
+}
+
+namespace {
+
+std::int64_t nowSeconds()
+{
+    return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+// The cookies of one active sign-in, as the sign-in page reads them. The values are test text.
+std::vector<win::BrowserCookie> signedInCookies()
+{
+    const auto later = static_cast<double>(nowSeconds() + 86400);
+    return {
+        { ".youtube.com", "/", "SAPISID", "test-sapisid-value", true, false, false, later },
+        { "www.youtube.com", "/", "PREF", "f6=40000000", true, false, false, later },
+        { ".google.com", "/", "SID", "test-sid-value", true, true, false, later },
+        { ".example.com", "/", "OTHER", "not-saved", false, false, true, 0.0 }
+    };
+}
+
+std::wstring argumentAfter(const win::ProcessRequest& request, std::wstring_view name)
+{
+    const auto found = std::find(request.arguments.begin(), request.arguments.end(), name);
+    return found == request.arguments.end() || found + 1 == request.arguments.end() ? std::wstring() : *(found + 1);
+}
+
+} // namespace
+
+TEST_CASE("PRISM checks YouTube sign-in cookies with the rules of Mizan")
+{
+    const auto now = nowSeconds();
+    const auto cookies = signedInCookies();
+    CHECK(app::prismYouTubeSessionReady(cookies, now));
+    auto expired = cookies;
+    expired[0].expires = static_cast<double>(now - 1);
+    CHECK_FALSE(app::prismYouTubeSessionReady(expired, now));
+    auto session = expired;
+    session[0].session = true;
+    CHECK(app::prismYouTubeSessionReady(session, now));
+    auto google = cookies;
+    google[0].domain = ".google.com";
+    CHECK_FALSE(app::prismYouTubeSessionReady(google, now));
+
+    const auto text = app::formatPrismYouTubeCookies(cookies);
+    CHECK(text.rfind("# Netscape HTTP Cookie File\n", 0) == 0);
+    CHECK(text.find("\n.youtube.com\tTRUE\t/\tTRUE\t") != std::string::npos);
+    CHECK(text.find("\nwww.youtube.com\tFALSE\t/\tTRUE\t") != std::string::npos);
+    CHECK(text.find("\n#HttpOnly_.google.com\tTRUE\t/\tTRUE\t") != std::string::npos);
+    CHECK(text.find("example.com") == std::string::npos);
+    CHECK(app::validatePrismYouTubeCookies(text, now).empty());
+
+    CHECK(app::validatePrismYouTubeCookies(".youtube.com\tTRUE\t/\tTRUE\t0\tSAPISID\tv\n", now)
+          == "Choose a Netscape cookies.txt file.");
+    CHECK(app::validatePrismYouTubeCookies("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSAPISID\n", now)
+          == "Cookie file line 2 is not in Netscape format.");
+    CHECK(app::validatePrismYouTubeCookies("# Netscape HTTP Cookie File\nyoutube.com\tTRUE\t/\tTRUE\t0\tSAPISID\tv\n", now)
+          == "Cookie file line 2 is not in Netscape format.");
+    CHECK(app::validatePrismYouTubeCookies("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\tsoon\tSAPISID\tv\n", now)
+          == "Cookie file line 2 is not in Netscape format.");
+    CHECK(app::validatePrismYouTubeCookies("# Netscape HTTP Cookie File\n.google.com\tTRUE\t/\tTRUE\t0\tSID\tv\n", now)
+          == "The cookies.txt file must contain at least one youtube.com cookie.");
+    CHECK(app::validatePrismYouTubeCookies("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t1\tSAPISID\tv\n", now)
+          == "The cookies.txt file must contain an active YouTube sign-in session.");
+    CHECK(app::validatePrismYouTubeCookies("\xEF\xBB\xBF# HTTP Cookie File\r\n#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t0\t__Secure-3PAPISID\tv\r\n", now)
+              .empty());
+
+    CHECK(app::prismYouTubeAsksForSignIn("ERROR: [youtube] abc: Sign in to confirm you\xE2\x80\x99re not a bot. Use --cookies"));
+    CHECK(app::prismYouTubeAsksForSignIn("ERROR: Sign in to confirm your age"));
+    CHECK_FALSE(app::prismYouTubeAsksForSignIn("ERROR: HTTP Error 429: Too Many Requests"));
+}
+
+TEST_CASE("PRISM keeps the YouTube sign-in encrypted and gives each import a private copy")
+{
+    TestDirectory directory;
+    const auto tools = toolsFor(directory.path() / "tools");
+    app::PrismCache cache(directory.path() / "cache");
+    const app::PrismYouTubeAccount account(directory.path() / "account");
+    CHECK_FALSE(account.status().signedIn);
+    auto expired = signedInCookies();
+    expired[0].expires = 1.0;
+    CHECK_FALSE(account.save(expired).ok);
+    REQUIRE(account.save(signedInCookies()).ok);
+    CHECK(account.status().signedIn);
+    CHECK(account.savedFromBrowser());
+    const auto stored = readBytes(directory.path() / "account" / "youtube-cookies.dat");
+    CHECK_FALSE(stored.empty());
+    CHECK(stored.find("test-sapisid-value") == std::string::npos);
+    CHECK(account.browserProfile() == directory.path() / "account" / "youtube-signin-webview");
+
+    // A crashed process left a folder with a cookie copy. The next run removes it.
+    const auto temp = tools.ytDlp.executable.parent_path() / "temp";
+    std::filesystem::create_directories(temp / "yt-dlp-stale");
+    writeTool(temp / "yt-dlp-stale" / "cookies.txt", "left over");
+    std::filesystem::last_write_time(temp / "yt-dlp-stale",
+                                     std::filesystem::file_time_type::clock::now() - std::chrono::hours(1));
+
+    std::filesystem::path copy;
+    std::string copyText;
+    win::ProcessRequest captured;
+    auto process = [&](const win::ProcessRequest& request, const std::function<bool()>&) {
+        captured = request;
+        copy = argumentAfter(request, L"--cookies");
+        if (!copy.empty())
+            copyText = readBytes(copy);
+        writeWav(outputPath(request));
+        return win::ProcessResult { win::ProcessStatus::Completed, 0, {}, {}, {} };
+    };
+    const auto signedIn = app::importPrismYouTubeWav(cache, directory.path() / "staging", authorizedRequest(), tools, {}, process, &account);
+    REQUIRE(signedIn.status == app::PrismYouTubeImportStatus::Ready);
+    REQUIRE_FALSE(copy.empty());
+    CHECK(copy.parent_path().parent_path() == temp);
+    CHECK(copyText.find("\tSAPISID\ttest-sapisid-value") != std::string::npos);
+    CHECK(app::validatePrismYouTubeCookies(copyText, nowSeconds()).empty());
+    CHECK(captured.arguments.back() == L"https://www.youtube.com/watch?v=AbCdEf123_-");
+    CHECK(*(captured.arguments.end() - 3) == L"--cookies");
+    CHECK_FALSE(std::filesystem::exists(copy));
+    CHECK_FALSE(std::filesystem::exists(temp / "yt-dlp-stale"));
+
+    REQUIRE(account.signOut().ok);
+    CHECK_FALSE(account.status().signedIn);
+    CHECK_FALSE(std::filesystem::exists(directory.path() / "account" / "youtube-cookies.dat"));
+    copy.clear();
+    const auto signedOut = app::importPrismYouTubeWav(cache, directory.path() / "staging", authorizedRequest(), tools, {}, process, &account);
+    CHECK(signedOut.status == app::PrismYouTubeImportStatus::Ready);
+    CHECK(copy.empty());
+}
+
+TEST_CASE("PRISM reports a YouTube sign-in request with or without a saved sign-in")
+{
+    TestDirectory directory;
+    const auto tools = toolsFor(directory.path() / "tools");
+    app::PrismCache cache(directory.path() / "cache");
+    const app::PrismYouTubeAccount account(directory.path() / "account");
+    auto process = [](const win::ProcessRequest&, const std::function<bool()>&) {
+        return win::ProcessResult { win::ProcessStatus::Completed, 1, {},
+                                    "ERROR: [youtube] AbCdEf123_-: Sign in to confirm you\xE2\x80\x99re not a bot.", {} };
+    };
+    const auto refused = app::importPrismYouTubeWav(cache, directory.path() / "staging", authorizedRequest(), tools, {}, process, &account);
+    CHECK(refused.status == app::PrismYouTubeImportStatus::SignInRequired);
+    CHECK(refused.error == "YouTube asks for a sign-in. Sign in to YouTube, then import again.");
+    REQUIRE(account.save(signedInCookies()).ok);
+    const auto rejected = app::importPrismYouTubeWav(cache, directory.path() / "staging", authorizedRequest(), tools, {}, process, &account);
+    CHECK(rejected.status == app::PrismYouTubeImportStatus::SignInRequired);
+    CHECK(rejected.error == "YouTube did not accept the saved sign-in. Sign in to YouTube again, then import again.");
+    CHECK(rejected.error.find("test-") == std::string::npos);
 }
 
 TEST_CASE("PRISM authorizes YouTube media and requires complete verified tool pins")
@@ -1244,8 +1388,16 @@ TEST_CASE("PRISM real YouTube songs search and import")
             continue;
 
         app::PrismCache cache(root / "cache");
+        // The sign-in that the user saved in Solstice, or the folder in SOLSTICE_PRISM_YOUTUBE_SONGS_ACCOUNT.
+        const auto* accountOverride = std::getenv("SOLSTICE_PRISM_YOUTUBE_SONGS_ACCOUNT");
+        const auto local = win::knownFolder(win::KnownFolder::LocalAppData);
+        const app::PrismYouTubeAccount account(accountOverride != nullptr
+                                                   ? std::filesystem::path(accountOverride)
+                                                   : local.path / "Solstice" / "prism");
+        std::cout << "PRISM account " << song << ": "
+                  << (account.status().signedIn ? "signed in" : "not signed in") << "\n";
         const auto imported = app::importPrismYouTubeWav(
-            cache, root / "staging", { found->videoId, found->title, true }, tools.tools);
+            cache, root / "staging", { found->videoId, found->title, true }, tools.tools, {}, {}, &account);
         INFO(song << ": " << imported.error);
         CHECK(imported.status == app::PrismYouTubeImportStatus::Ready);
         if (imported.status != app::PrismYouTubeImportStatus::Ready

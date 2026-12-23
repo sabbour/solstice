@@ -894,17 +894,37 @@ std::filesystem::path createStagePath(
     return {};
 }
 
+// A process folder that is older than the longest yt-dlp run belongs to a process that stopped
+// without cleanup, for example in a crash. It can hold a cookie copy, so the next run removes it.
+constexpr auto kStaleProcessFolderAge = std::chrono::minutes(15);
+
+void removeStaleProcessFolders(const std::filesystem::path& root)
+{
+    std::error_code error;
+    const auto now = std::filesystem::file_time_type::clock::now();
+    for (std::filesystem::directory_iterator entry(root, error), end; ! error && entry != end; entry.increment(error)) {
+        std::error_code ignored;
+        const auto changed = entry->last_write_time(ignored);
+        if (! ignored && now - changed > kStaleProcessFolderAge)
+            std::filesystem::remove_all(entry->path(), ignored);
+    }
+}
+
 // yt-dlp is a one-file Python build. Each start unpacks its Python DLL into TEMP, and Windows
 // App Control can block a DLL in the user temp folder. A private folder beside the pinned tools
 // keeps the unpacked files with the tools, and the folder is removed after the process stops.
+// A saved sign-in goes to the process as a copy in the same folder, before the address argument.
 win::ProcessResult runYtDlp(
     const PrismProcessRunner& runner,
     win::ProcessRequest request,
     const PrismYouTubeToolPins& tools,
-    const std::function<bool()>& cancellation)
+    const std::function<bool()>& cancellation,
+    const PrismYouTubeAccount* account = nullptr,
+    bool* sentCookies = nullptr)
 {
-    const auto tempPath = createStagePath(
-        tools.ytDlp.executable.parent_path() / "temp", "yt-dlp");
+    const auto root = tools.ytDlp.executable.parent_path() / "temp";
+    removeStaleProcessFolders(root);
+    const auto tempPath = createStagePath(root, "yt-dlp");
     if (tempPath.empty())
         return { win::ProcessStatus::LaunchError, 0, {}, {},
                  "The private yt-dlp temp folder cannot be created." };
@@ -913,6 +933,11 @@ win::ProcessResult runYtDlp(
         { L"TEMP", tempPath.wstring() },
         { L"TMP", tempPath.wstring() }
     };
+    const auto cookies = account != nullptr ? account->writeJobCopy(tempPath) : std::filesystem::path();
+    if (! cookies.empty() && ! request.arguments.empty())
+        request.arguments.insert(request.arguments.end() - 1, { L"--cookies", cookies.wstring() });
+    if (sentCookies != nullptr)
+        *sentCookies = ! cookies.empty();
     return runner(request, cancellation);
 }
 
@@ -1570,7 +1595,8 @@ PrismYouTubeImportResult importPrismYouTubeWav(
     const PrismYouTubeImportRequest& request,
     const PrismYouTubeToolPins& tools,
     const std::function<bool()>& cancellation,
-    PrismProcessRunner processRunner)
+    PrismProcessRunner processRunner,
+    const PrismYouTubeAccount* account)
 {
     const auto watchUrl = PrismYouTubeSearch::watchUrl(request.videoId);
     if (! request.userAuthorized || watchUrl.empty()
@@ -1636,10 +1662,6 @@ PrismYouTubeImportResult importPrismYouTubeWav(
         L"ExtractAudio+ffmpeg_i:-xerror",
         L"--postprocessor-args",
         L"ExtractAudio+ffmpeg_o:-fs 1073741824 -t 600",
-        // YouTube can ask the default clients to sign in as a bot check. The mobile web client
-        // often still gets the media without sign-in.
-        L"--extractor-args",
-        L"youtube:player_client=default,mweb",
         L"--js-runtimes",
         L"deno:" + tools.deno.executable.wstring(),
         L"--output",
@@ -1648,7 +1670,14 @@ PrismYouTubeImportResult importPrismYouTubeWav(
     };
     process.timeout = kProcessTimeout;
     process.maximumOutputBytes = kMaximumProcessOutputBytes;
-    const auto completed = runYtDlp(processRunner, process, tools, cancellation);
+    bool sentCookies = false;
+    const auto completed = runYtDlp(processRunner, process, tools, cancellation, account, &sentCookies);
+    if (completed.status == win::ProcessStatus::Completed && completed.exitCode != 0
+        && prismYouTubeAsksForSignIn(completed.errorOutput))
+        return { PrismYouTubeImportStatus::SignInRequired,
+                 sentCookies ? "YouTube did not accept the saved sign-in. Sign in to YouTube again, then import again."
+                             : "YouTube asks for a sign-in. Sign in to YouTube, then import again.",
+                 {} };
     // yt-dlp exits with 101 when --max-downloads stops it after the one download.
     if (completed.status != win::ProcessStatus::Completed
         || (completed.exitCode != 0 && completed.exitCode != 101))

@@ -85,6 +85,22 @@ private:
 // Hashes bytes in memory with BCrypt SHA-256 as uppercase hex. The caller owns
 // the hash. Code on any thread can call. Failure returns an empty hash.
 HashResult sha256Bytes(std::string_view bytes);
+
+// The caller owns the bytes. Code on any thread can read them. Failure returns
+// no bytes.
+struct BytesResult {
+    WinResult status;
+    std::vector<std::byte> bytes;
+};
+
+// Encrypts bytes with DPAPI for the current Windows user. Only the same user on
+// the same computer can decrypt the result. The caller owns both buffers. Any
+// thread can call. Failure returns the Windows error and no bytes.
+BytesResult protectForUser(std::string_view bytes);
+// Decrypts bytes that protectForUser made for the current Windows user. The
+// caller owns both buffers. Any thread can call. Failure, for example data of
+// another user, returns the Windows error and no bytes.
+BytesResult unprotectForUser(const std::vector<std::byte>& bytes);
 // Asks the Restart Manager which processes have the files open. The caller owns
 // the UTF-8 app names, one entry for each process. Code on any thread can call.
 // Failure returns an empty list. The files stay unchanged.

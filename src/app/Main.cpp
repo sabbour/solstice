@@ -1003,7 +1003,9 @@ private:
         },
         {},
         [manifest = prismToolManifest().parent_path() / "separation-model.json"]
-        { return app::prismSeparationModelId(manifest); }
+        { return app::prismSeparationModelId(manifest); },
+        {},
+        app::openPrismWebView2Session
     };
     std::unique_ptr<juce::FileChooser> soundpackChooser_;
     bool updateCheckScheduled_ { false };

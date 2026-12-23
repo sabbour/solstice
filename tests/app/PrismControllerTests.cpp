@@ -280,6 +280,8 @@ struct FakeYouTube
     std::vector<win::ProcessRequest> requests;
     std::thread::id caller;
     std::atomic<bool> throwOnSearch { false };
+    // YouTube asks for a sign-in on each download without a cookie file.
+    std::atomic<bool> askSignIn { false };
 
     app::PrismProcessRunner runner()
     {
@@ -289,6 +291,9 @@ struct FakeYouTube
                 requests.push_back(request);
                 caller = std::this_thread::get_id();
             }
+            if (hasArgument(request, L"--extract-audio") && askSignIn && !hasArgument(request, L"--cookies"))
+                return win::ProcessResult { win::ProcessStatus::Completed, 1, {},
+                                            "ERROR: [youtube] AbCdEf123_-: Sign in to confirm you're not a bot.", {} };
             if (hasArgument(request, L"--extract-audio"))
             {
                 const auto output = std::find(request.arguments.begin(), request.arguments.end(), L"--output");
@@ -340,6 +345,41 @@ struct FakeYouTube
         }));
     }
 };
+// A fake sign-in browser. The test calls the callbacks of the last session of each mode, as the WebView2 view would.
+struct FakeBrowser
+{
+    struct Session final : app::PrismBrowserSession
+    {
+        explicit Session(app::PrismBrowserMode mode) : mode(mode) {}
+        juce::Component* view() noexcept override { return mode == app::PrismBrowserMode::SignIn ? &content : nullptr; }
+        app::PrismBrowserMode mode;
+        juce::Component content;
+    };
+
+    std::vector<app::PrismBrowserMode> modes;
+    std::vector<std::filesystem::path> profiles;
+    std::map<app::PrismBrowserMode, app::PrismBrowserCallbacks> callbacks;
+
+    app::PrismYouTubeBrowser browser()
+    {
+        return [this](const std::filesystem::path& profile, app::PrismBrowserMode mode, app::PrismBrowserCallbacks session) {
+            modes.push_back(mode);
+            profiles.push_back(profile);
+            callbacks[mode] = std::move(session);
+            return std::make_unique<Session>(mode);
+        };
+    }
+};
+
+std::vector<win::BrowserCookie> browserCookies(bool signedIn)
+{
+    const auto later = static_cast<double>(juce::Time::currentTimeMillis() / 1000 + 86400);
+    std::vector<win::BrowserCookie> cookies { { "www.youtube.com", "/", "PREF", "f6=40000000", true, false, false, later } };
+    if (signedIn)
+        cookies.push_back({ ".youtube.com", "/", "SAPISID", "test-sapisid-value", true, false, false, later });
+    return cookies;
+}
+
 // Serves the synthetic release assets of the bundle folder by their trusted URL and a JPEG for each YouTube image URL.
 // A held host waits for Cancel on tool downloads. The host never asserts on the worker thread.
 struct FakeToolHost
@@ -604,6 +644,93 @@ TEST_CASE("PRISM shows a YouTube Music song without a channel or duration")
     CHECK(model.youtube.results[0].title == "Flat Song");
     CHECK(model.youtube.results[0].detail == "Unknown channel");
     CHECK(model.youtube.results[0].source == "YouTube Music");
+}
+
+TEST_CASE("PRISM signs in to YouTube on its page when YouTube asks, imports again, and signs out")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto manifest = writeToolBundle(directory.path() / "release", directory.path() / "bundle");
+    const auto cacheRoot = directory.path() / "cache";
+    FakeYouTube youtube;
+    youtube.askSignIn = true;
+    FakeBrowser browser;
+    ui::AppShell shell;
+    prepare(shell);
+    FakeToolHost host;
+    app::PrismController prism(shell, cacheRoot, manifest, youtube.runner(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+                               host.transport(), browser.browser());
+    installReady(prism, manifest, directory.path() / "bundle", cacheRoot);
+    const auto& model = prism.panel().model();
+    waitFor(prism, [&model] { return model.youtube.account != ui::PrismYouTubeAccountState::Unknown; });
+    CHECK(model.youtube.account == ui::PrismYouTubeAccountState::SignedOut);
+    CHECK(prism.panel().accountLine().isVisible());
+    CHECK(prism.panel().accountButton().getButtonText() == "Sign in to YouTube");
+
+    // YouTube refuses the download without a sign-in, so the page asks for one.
+    searchUntilDone(prism, "warm pad");
+    prism.act({ ui::PrismActionKind::SelectResult, "AbCdEf123_-" });
+    prism.act({ ui::PrismActionKind::SetPermission, "1" });
+    prism.act({ ui::PrismActionKind::ImportResult, "AbCdEf123_-" });
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    CHECK(model.state == ui::PrismImportState::Failed);
+    CHECK(model.error == "YouTube asks for a sign-in. Sign in to YouTube, then import again.");
+    CHECK(model.youtube.signInNeeded);
+    CHECK(prism.panel().accountButton().getButtonText() == "Sign in to YouTube");
+
+    // Cancel closes the sign-in page and keeps the panel as it was.
+    prism.act({ ui::PrismActionKind::SignIn, {} });
+    REQUIRE(shell.page() == &prism.signInPage());
+    REQUIRE(prism.signInPage().onCancel);
+    prism.signInPage().onCancel();
+    CHECK(shell.page() == &prism.panel());
+    CHECK(model.youtube.message == "The YouTube sign-in was not completed.");
+    CHECK(model.youtube.account == ui::PrismYouTubeAccountState::SignedOut);
+
+    // The page shows the browser view. A page load without a sign-in saves nothing.
+    youtube.askSignIn = true;
+    prism.act({ ui::PrismActionKind::ImportResult, "AbCdEf123_-" });
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    prism.act({ ui::PrismActionKind::SignIn, {} });
+    REQUIRE(shell.page() == &prism.signInPage());
+    CHECK(prism.signInPage().browser() != nullptr);
+    CHECK(browser.modes.back() == app::PrismBrowserMode::SignIn);
+    CHECK(browser.profiles.back() == cacheRoot / "youtube-signin-webview");
+    CHECK(prism.signInPage().status() == ui::YouTubeSignInPage::startText);
+    browser.callbacks[app::PrismBrowserMode::SignIn].cookies(browserCookies(false));
+    for (int index = 0; index < 20; ++index)
+        prism.drain();
+    CHECK(shell.page() == &prism.signInPage());
+    CHECK_FALSE(std::filesystem::exists(cacheRoot / "youtube-cookies.dat"));
+
+    // An active sign-in is saved encrypted, the page closes, and the refused import runs again with a cookie copy.
+    browser.callbacks[app::PrismBrowserMode::SignIn].cookies(browserCookies(true));
+    waitFor(prism, [&shell, &prism] { return shell.page() == &prism.panel(); });
+    CHECK(model.youtube.account == ui::PrismYouTubeAccountState::SignedIn);
+    CHECK_FALSE(model.youtube.signInNeeded);
+    CHECK(prism.panel().accountButton().getButtonText() == "Sign out");
+    CHECK(prism.signInPage().browser() == nullptr);
+    waitFor(prism, [&model] { return model.sourceName == "Neon Coast" && model.state != ui::PrismImportState::Importing; });
+    CHECK(model.state == ui::PrismImportState::Idle);
+    {
+        const std::lock_guard lock(youtube.mutex);
+        REQUIRE_FALSE(youtube.requests.empty());
+        CHECK(hasArgument(youtube.requests.back(), L"--cookies"));
+    }
+    const auto stored = cacheRoot / "youtube-cookies.dat";
+    REQUIRE(std::filesystem::exists(stored));
+    {
+        std::ifstream input(stored, std::ios::binary);
+        const std::string bytes((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+        CHECK(bytes.find("test-sapisid-value") == std::string::npos);
+    }
+
+    // Sign out deletes the saved sign-in and the cookies of the sign-in profile.
+    prism.act({ ui::PrismActionKind::SignOut, {} });
+    waitFor(prism, [&model] { return model.youtube.account == ui::PrismYouTubeAccountState::SignedOut; });
+    CHECK(browser.modes.back() == app::PrismBrowserMode::Clear);
+    CHECK_FALSE(std::filesystem::exists(stored));
+    CHECK(prism.panel().accountButton().getButtonText() == "Sign in to YouTube");
 }
 
 TEST_CASE("PRISM ends a search that is cancelled in the runner queue and stays usable")

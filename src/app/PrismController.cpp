@@ -208,6 +208,11 @@ struct PrismController::Outcome
     std::shared_ptr<const PrismRenderAudio> noteAudio;
     std::shared_ptr<const preset::PresetDocument> noteDocument;
     juce::Image thumbnail;
+    // The account jobs: the saved sign-in state and whether the sign-in page saved it.
+    bool signedIn = false;
+    bool fromBrowser = false;
+    // YouTube asked for a sign-in during an import.
+    bool signInRequired = false;
     int noteOffset = 0;
     bool stale = false;
 };
@@ -225,7 +230,8 @@ PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cach
                                  PrismPresetSource presetSource, PrismCandidateRenderer renderer,
                                  PrismCandidateSaver saver, PrismAuditionOutput audition,
                                  PrismStemChooser chooser, PrismCandidateEditor editor, PrismJobOwner owner,
-                                 PrismSeparationModelId separationModel, PrismYouTubeHttpsTransport httpsTransport)
+                                 PrismSeparationModelId separationModel, PrismYouTubeHttpsTransport httpsTransport,
+                                 PrismYouTubeBrowser browser)
     : shell_(shell),
       cache_(std::move(cacheRoot)),
       records_(cache_.root(), owner.known() ? owner : currentPrismJobOwner()),
@@ -243,8 +249,11 @@ PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cach
       editor_(std::move(editor)),
       separationModel_(std::move(separationModel)),
       inbox_(std::make_shared<Inbox>()),
-      httpsTransport_(std::move(httpsTransport))
+      httpsTransport_(std::move(httpsTransport)),
+      account_(std::make_shared<const PrismYouTubeAccount>(cache_.root())),
+      browser_(std::move(browser))
 {
+    signInPage_.onCancel = [this] { closeSignIn(false); };
     panel_.setActionCallback([this](const ui::PrismAction& action) { act(action); });
     tray_.setActionCallback([this](const ui::PrismAction& action) { act(action); });
     shell_.setPrismCallback([this] { open(); });
@@ -265,7 +274,12 @@ PrismController::~PrismController()
     shell_.setPageCallback({});
     shell_.setJobTray(nullptr);
     shell_.setPrismJobCount(0);
-    if (shell_.page() == &panel_)
+    signInPage_.setBrowser(nullptr);
+    signInSession_.reset();
+    refreshSession_.reset();
+    clearSession_.reset();
+    retiredSessions_.clear();
+    if (shell_.page() == &panel_ || shell_.page() == &signInPage_)
         shell_.setPage(nullptr, {});
 }
 
@@ -277,6 +291,7 @@ void PrismController::open()
     {
         listCachedSources();
         checkTools();
+        checkAccount();
     }
     shell_.setSelectedTab(ui::EditorTab::Prism);
     shell_.setPage(&panel_, ui::editorTabName(ui::EditorTab::Prism));
@@ -286,6 +301,9 @@ void PrismController::open()
 // AppShell::setPage, so this one check sees every way to leave it.
 void PrismController::pageChanged()
 {
+    // Another page replaces the sign-in page, as Cancel does.
+    if (signInSession_ != nullptr && shell_.page() != &signInPage_)
+        closeSignIn(false);
     const auto shown = shell_.page() == &panel_;
     if (shown_ && !shown) {
         // The audio and a pending note render stop with the page. The other jobs continue, and the tray shows them.
@@ -420,6 +438,12 @@ void PrismController::act(const ui::PrismAction& action)
         return;
     case ui::PrismActionKind::SetLoop:
         setLoop(action.value == "1");
+        return;
+    case ui::PrismActionKind::SignIn:
+        startSignIn();
+        return;
+    case ui::PrismActionKind::SignOut:
+        startSignOut();
         return;
     case ui::PrismActionKind::PlayNote:
         playNote(action.value);
@@ -583,6 +607,105 @@ void PrismController::requestThumbnails()
     }
 }
 
+void PrismController::checkAccount()
+{
+    if (!browser_ || cache_.root().empty() || accountToken_ != 0)
+        return;
+    const auto account = account_;
+    accountToken_ = submit(JobKind::None, [account](const std::function<bool()>&) {
+        Outcome outcome;
+        outcome.signedIn = account->status().signedIn;
+        outcome.fromBrowser = outcome.signedIn && account->savedFromBrowser();
+        outcome.ready = true;
+        return outcome;
+    });
+}
+
+// The sign-in page shows the Google sign-in in a browser view with its own profile, as the sign-in window of Mizan
+// does. Each cookie read checks for an active YouTube sign-in. The first one is saved, and the page closes.
+void PrismController::startSignIn()
+{
+    if (!browser_ || cache_.root().empty() || signInSession_ != nullptr || busy())
+        return;
+    signInPage_.setStatus(ui::YouTubeSignInPage::startText);
+    signInSession_ = browser_(account_->browserProfile(), PrismBrowserMode::SignIn,
+                              { [this](std::vector<win::BrowserCookie> cookies) { signInCookies(std::move(cookies)); },
+                                [this](bool started) {
+                                    if (!started && signInSession_ != nullptr)
+                                        signInPage_.setStatus("The sign-in page cannot start. Select Cancel and try again.");
+                                } });
+    if (signInSession_ == nullptr)
+        return;
+    signInPage_.setBrowser(signInSession_->view());
+    shell_.setPage(&signInPage_, ui::editorTabName(ui::EditorTab::Prism));
+}
+
+void PrismController::signInCookies(std::vector<win::BrowserCookie> cookies)
+{
+    if (signInSession_ == nullptr || saveToken_ != 0
+        || !prismYouTubeSessionReady(cookies, juce::Time::currentTimeMillis() / 1000))
+        return;
+    signInPage_.setStatus("Saving your YouTube sign-in.");
+    const auto account = account_;
+    saveToken_ = submit(JobKind::None, [account, cookies = std::move(cookies)](const std::function<bool()>&) {
+        Outcome outcome;
+        outcome.ready = account->save(cookies).ok;
+        return outcome;
+    });
+}
+
+void PrismController::closeSignIn(bool completed)
+{
+    signInPage_.setBrowser(nullptr);
+    retire(signInSession_);
+    saveToken_ = 0;
+    auto& youtube = model_.youtube;
+    auto retry = std::exchange(signInImport_, std::nullopt);
+    if (completed) {
+        youtube.signInNeeded = false;
+        youtube.message.clear();
+        if (model_.state == ui::PrismImportState::Failed) {
+            model_.state = ui::PrismImportState::Idle;
+            model_.error.clear();
+        }
+    } else {
+        youtube.message = "The YouTube sign-in was not completed.";
+        retry.reset();
+    }
+    if (shell_.page() == &signInPage_)
+        open();
+    publish();
+    // As Mizan does after a sign-in, the import that asked for it runs again.
+    if (retry && !busy() && youtube.toolsReady)
+        runYouTubeImport(retry->videoId, retry->displayName);
+}
+
+// Sign out deletes the saved sign-in, then the cookies of the sign-in profile, as Mizan does.
+void PrismController::startSignOut()
+{
+    if (cache_.root().empty() || signOutToken_ != 0 || busy())
+        return;
+    const auto account = account_;
+    signOutToken_ = submit(JobKind::None, [account](const std::function<bool()>&) {
+        Outcome outcome;
+        outcome.ready = account->signOut().ok;
+        return outcome;
+    });
+    model_.youtube.signInNeeded = false;
+    retire(refreshSession_);
+    if (browser_ && clearSession_ == nullptr)
+        clearSession_ = browser_(account_->browserProfile(), PrismBrowserMode::Clear,
+                                 { {}, [this](bool) { retire(clearSession_); } });
+}
+
+void PrismController::retire(std::unique_ptr<PrismBrowserSession>& session)
+{
+    if (session == nullptr)
+        return;
+    retiredSessions_.push_back(std::move(session));
+    startTimer(kDrainIntervalMs);
+}
+
 void PrismController::runSearch(const juce::String& text)
 {
     const auto manifest = manifest_;
@@ -644,16 +767,19 @@ void PrismController::runYouTubeImport(const std::string& videoId, const std::st
     const auto staging = cache_.root() / "staging";
     const auto process = process_;
     auto* cache = &cache_;
-    submit(JobKind::YouTube, [manifest, tools, staging, process, request, cache](const std::function<bool()>& cancelled) {
+    const auto account = account_;
+    importing_ = PendingYouTube { {}, videoId, displayName };
+    submit(JobKind::YouTube, [manifest, tools, staging, process, request, cache, account](const std::function<bool()>& cancelled) {
         Outcome outcome;
         const auto active = loadActivePrismYouTubeToolManifest(manifest, tools);
         if (active.status != PrismYouTubeToolManifestStatus::Ready) {
             outcome.toolsMissing = true;
             return outcome;
         }
-        auto result = importPrismYouTubeWav(*cache, staging, request, active.tools, cancelled, process);
+        auto result = importPrismYouTubeWav(*cache, staging, request, active.tools, cancelled, process, account.get());
         outcome.ready = result.status == PrismYouTubeImportStatus::Ready && result.source != nullptr;
         outcome.cancelled = result.status == PrismYouTubeImportStatus::Cancelled;
+        outcome.signInRequired = result.status == PrismYouTubeImportStatus::SignInRequired;
         if (!outcome.ready && !outcome.cancelled)
             outcome.error = result.status == PrismYouTubeImportStatus::ProcessError
                 ? juce::String("The download failed. YouTube can refuse a recording, or it can be longer than 10 minutes.")
@@ -1634,6 +1760,7 @@ void PrismController::timerCallback()
 
 void PrismController::drain()
 {
+    retiredSessions_.clear();
     if (scanning_) {
         if (auto scan = records_.takeScan()) {
             scanning_ = false;
@@ -1750,6 +1877,50 @@ void PrismController::applyOutcome(Outcome outcome)
         publish();
         return;
     }
+    if (outcome.token != 0 && outcome.token == accountToken_) {
+        accountToken_ = 0;
+        youtube.account = outcome.signedIn ? ui::PrismYouTubeAccountState::SignedIn : ui::PrismYouTubeAccountState::SignedOut;
+        publish();
+        // As Mizan does at start, a sign-in from the sign-in page gets fresh cookies once in a hidden view.
+        if (outcome.signedIn && outcome.fromBrowser && browser_ && !accountRefreshed_ && refreshSession_ == nullptr) {
+            accountRefreshed_ = true;
+            refreshSession_ = browser_(account_->browserProfile(), PrismBrowserMode::Refresh,
+                                       { [this](std::vector<win::BrowserCookie> cookies) {
+                                            // A session that is not active anymore keeps the saved file.
+                                            if (!prismYouTubeSessionReady(cookies, juce::Time::currentTimeMillis() / 1000))
+                                                return;
+                                            const auto account = account_;
+                                            submit(JobKind::None, [account, cookies = std::move(cookies)](const std::function<bool()>&) {
+                                                Outcome saved;
+                                                saved.ready = account->status().signedIn && account->savedFromBrowser()
+                                                    && account->save(cookies).ok;
+                                                return saved;
+                                            });
+                                        },
+                                        [this](bool) { retire(refreshSession_); } });
+        }
+        return;
+    }
+    if (outcome.token != 0 && outcome.token == saveToken_) {
+        saveToken_ = 0;
+        if (!outcome.ready) {
+            signInPage_.setStatus("Solstice cannot save your sign-in. Select Cancel and try again.");
+            return;
+        }
+        youtube.account = ui::PrismYouTubeAccountState::SignedIn;
+        closeSignIn(true);
+        return;
+    }
+    if (outcome.token != 0 && outcome.token == signOutToken_) {
+        signOutToken_ = 0;
+        youtube.account = outcome.ready ? ui::PrismYouTubeAccountState::SignedOut : ui::PrismYouTubeAccountState::SignedIn;
+        if (!outcome.ready) {
+            model_.state = ui::PrismImportState::Failed;
+            model_.error = "Solstice cannot delete the saved YouTube sign-in. Try again.";
+        }
+        publish();
+        return;
+    }
     if (outcome.token == checkToken_) {
         checkToken_ = 0;
         // A finished download can arrive first. A late check never hides tools that are ready.
@@ -1860,6 +2031,11 @@ void PrismController::applyOutcome(Outcome outcome)
     } else if (!outcome.ready && !outcome.cancelled && !outcome.stale) {
         model_.state = ui::PrismImportState::Failed;
         model_.error = outcome.error;
+        // The sign-in line asks for a sign-in, and a completed sign-in runs this import again.
+        if (kind == JobKind::YouTube && outcome.signInRequired && browser_) {
+            youtube.signInNeeded = true;
+            signInImport_ = importing_;
+        }
     } else if (outcome.ready && kind == JobKind::Tools) {
         youtube.toolsReady = true;
         youtube.message.clear();
@@ -1870,6 +2046,7 @@ void PrismController::applyOutcome(Outcome outcome)
         showResults();
         youtube.message = results_.empty() ? juce::String("YouTube found no results. Try other words.") : juce::String();
     } else if (outcome.ready && kind == JobKind::YouTube && outcome.source != nullptr) {
+        youtube.signInNeeded = false;
         remember(*outcome.source, true);
         show(*outcome.source);
         results_.clear();

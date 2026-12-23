@@ -2,6 +2,7 @@
 
 #include <Windows.h>
 #include <bcrypt.h>
+#include <dpapi.h>
 #include <KnownFolders.h>
 #include <ShlObj.h>
 #include <Objbase.h>
@@ -244,6 +245,40 @@ HashResult HeldReadFile::sha256() const
     if (!SetFilePointerEx(static_cast<HANDLE>(handle_), start, nullptr, FILE_BEGIN))
         return { resultFromError(GetLastError()), {} };
     return hashHandle(static_cast<HANDLE>(handle_));
+}
+
+namespace {
+
+BytesResult dpapi(const BYTE* data, std::size_t size, bool protect)
+{
+    if (size > (std::numeric_limits<DWORD>::max)())
+        return { resultFromError(ERROR_INVALID_PARAMETER), {} };
+    DATA_BLOB input { static_cast<DWORD>(size), const_cast<BYTE*>(data) };
+    DATA_BLOB output {};
+    const auto ok = protect
+        ? CryptProtectData(&input, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &output)
+        : CryptUnprotectData(&input, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &output);
+    if (! ok)
+        return { resultFromError(GetLastError()), {} };
+    BytesResult result;
+    result.status.ok = true;
+    const auto* begin = reinterpret_cast<const std::byte*>(output.pbData);
+    result.bytes.assign(begin, begin + output.cbData);
+    SecureZeroMemory(output.pbData, output.cbData);
+    LocalFree(output.pbData);
+    return result;
+}
+
+} // namespace
+
+BytesResult protectForUser(std::string_view bytes)
+{
+    return dpapi(reinterpret_cast<const BYTE*>(bytes.data()), bytes.size(), true);
+}
+
+BytesResult unprotectForUser(const std::vector<std::byte>& bytes)
+{
+    return dpapi(reinterpret_cast<const BYTE*>(bytes.data()), bytes.size(), false);
 }
 
 HashResult sha256Bytes(std::string_view bytes)
