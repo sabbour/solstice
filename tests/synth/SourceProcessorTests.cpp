@@ -8481,6 +8481,137 @@ TEST_CASE("wavetable unison detunes and spreads its oscillators deterministicall
     CHECK(render (config, note, 1024).left == spread.left);
 }
 
+struct SineWavetableAssets final : AssetResolver
+{
+    SineWavetableAssets()
+    {
+        table.cycleLength = 2048;
+        table.samples.resize (table.cycleLength);
+        for (std::size_t i = 0; i < table.cycleLength; ++i)
+            table.samples[i] = static_cast<float> (
+                std::sin (6.283185307179586 * static_cast<double> (i) / table.cycleLength));
+    }
+    const DecodedWavetable* resolveWavetable (std::string_view) const override { return &table; }
+    ResolvedSample resolveSample (std::string_view) const override { return {}; }
+    DecodedWavetable table;
+};
+
+std::shared_ptr<const preset::PresetDocument> sineWavetables (
+    std::shared_ptr<const preset::PresetDocument> document, int lastSlot)
+{
+    for (int slot = 1; slot <= lastSlot; ++slot)
+    {
+        const auto plan = preset::planWavetableChoice (*document, slot, "graph-wt", "Generated");
+        REQUIRE(plan.valid());
+        const auto edited = preset::apply (*document, plan.plan);
+        REQUIRE(edited.valid());
+        document = edited.document;
+    }
+    return document;
+}
+
+std::vector<float> renderLeft (const RuntimePreset& runtime, std::size_t blocks)
+{
+    PresetProcessor processor (runtime, 48000.0);
+    std::vector<float> left;
+    for (std::size_t block = 0; block < blocks; ++block)
+    {
+        StereoBlock output;
+        processor.processBlock (output, &graphNote, block == 0 ? 1 : 0);
+        left.insert (left.end(), output.left.begin(), output.left.end());
+    }
+    return left;
+}
+
+TEST_CASE("source pitch uses the Equator2 exponential approximation")
+{
+    const SineWavetableAssets assets;
+    const auto frequency = [&] (const char* coarse)
+    {
+        const auto document = sineWavetables (graphDocument (0x01U, "1", "0", "0", {
+            {"Source 1 Coarse", coarse}, {"Source 1 Fine", "0"},
+            {"Source 1 Wavetable Position", "0"}, {"Source 1 Wavetable Pulse Width", "0.5"},
+            {"Source 1 Wavetable Symmetry", "0"}, {"Source 1 Wavetable Unison", "0"},
+            {"Source 1 Wavetable Detune", "0"}, {"Source 1 Wavetable Stereo Spread", "0"}}), 1);
+        const auto compiled = compileRuntimePreset (*document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+        const auto left = renderLeft (*compiled.preset, 48000 / StereoBlock::frames);
+        std::vector<double> times;
+        for (std::size_t i = 4096; i < left.size(); ++i)
+            if (left[i - 1] < 0.0F && left[i] >= 0.0F)
+                times.push_back (static_cast<double> (i - 1) + left[i - 1] / (left[i - 1] - left[i]));
+        REQUIRE(times.size() > 100);
+        return static_cast<double> (times.size() - 1) / (times.back() - times.front());
+    };
+    // ((128 + x) / (128 - x))^64 with x = 4 ln 2 puts four octaves 434 ppm above a ratio of 16.
+    // The float phase accumulator adds a few ppm, so the test uses the largest Coarse offset.
+    const auto ratio = frequency ("1") / frequency ("0");
+    CHECK((ratio / 16.0 - 1.0) * 1.0e6 == doctest::Approx (433.85).epsilon (0.02));
+}
+
+TEST_CASE("FM input follows the linear ramp of a routed minimum attack")
+{
+    const SineWavetableAssets assets;
+    const auto render = [&] (bool routed, const char* fmAmount)
+    {
+        auto document = sineWavetables (graphDocument (0x03U, "1", "0", "0", {
+            {"Source 1 Coarse", "-1"}, {"Source 1 Fine", "0"}, {"Source 1 Pan", "0"},
+            {"Source 1 Wavetable Position", "0"}, {"Source 1 Wavetable Pulse Width", "0.5"},
+            {"Source 1 Wavetable Symmetry", "0"}, {"Source 1 Wavetable Unison", "0"},
+            {"Source 1 Wavetable Detune", "0"}, {"Source 1 Wavetable Stereo Spread", "0"},
+            {"Source 2 Type", "0"}, {"Source 2 Coarse", "0"}, {"Source 2 Pan", "0"},
+            {"Source 2 Wavetable Unison", "0"}, {"Source 2 Wavetable Stereo Spread", "0"},
+            {"Source 2 to Filter 2 Mixer Gain", "0"},
+            {"Source 1 FM Modulator 1", "2"}, {"Source 1 FM Source Amount 1", fmAmount},
+            {"Amp Envelope Attack", "0"}, {"Amp Envelope Decay", "0"},
+            {"Amp Envelope Sustain", "1"},
+            {"Output to Dry Mixer Gain", routed ? "0" : "1"}}), 2);
+        if (routed)
+        {
+            auto bytes = *document->bytes();
+            bytes.insert (bytes.find ("</MODMATRIX>"),
+                connection ("Strike 1:0", "Amp Envelope:4", "0.5")
+                    + connection ("Amp Envelope:0", "Output Mixer Gain:2"));
+            auto parsed = preset::parse (std::move (bytes));
+            REQUIRE(parsed.valid());
+            document = parsed.document;
+        }
+        const auto compiled = compileRuntimePreset (*document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+        const auto attack = compiled.preset->sources[0].config.attackSeconds;
+        REQUIRE(attack > 0.0F);
+        REQUIRE(attack < 0.00225F);
+        return renderLeft (*compiled.preset, 1);
+    };
+    // A slow carrier and a small FM amount keep the change from FM linear in the FM input.
+    const auto plainRouted = render (true, "0");
+    const auto fmRouted = render (true, "0.002");
+    const auto plainFree = render (false, "0");
+    const auto fmFree = render (false, "0.002");
+    const auto start = graphNote.sampleOffset;
+    const auto end = start + 160;
+    float largestChange = 0.0F;
+    for (std::size_t i = start; i < end; ++i)
+        largestChange = std::max (largestChange, std::abs (fmFree[i] - plainFree[i]));
+    REQUIRE(largestChange > 0.0F);
+    std::size_t checked = 0, ramped = 0;
+    for (std::size_t i = start + 8; i < end; ++i)
+    {
+        // The routed output gain is the square of a linear ramp.
+        const auto gain = plainRouted[i] / plainFree[i];
+        const auto freeChange = fmFree[i] - plainFree[i];
+        if (std::abs (freeChange) < 0.25F * largestChange || gain < 1.0e-3F)
+            continue;
+        const auto ramp = (fmRouted[i] - plainRouted[i]) / (gain * freeChange);
+        INFO("frame " << i - start);
+        CHECK(ramp == doctest::Approx (std::sqrt (gain)).epsilon (0.03));
+        ++checked;
+        ramped += gain < 0.9F ? 1U : 0U;
+    }
+    CHECK(checked > 80);
+    CHECK(ramped > 40);
+}
+
 TEST_CASE("FM moves a mono carrier by 16 cycles per unit of modulator input")
 {
     struct SineAssets final : AssetResolver
