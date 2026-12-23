@@ -553,7 +553,7 @@ Parameters: 6
 
 | Native parameter ID | Initial raw value | Editability | Type | Range or choices | Step | Unit | Display |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `Math 1 Quantise Resolution` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | steps | linear |
+| `Math 1 Quantise Resolution` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | steps | square |
 | `Math 1 Mode` | `0.0` | `editable` | `enum` | 0: Add, 1: Multiply, 2: Quantise, 3: Max Threshold, 4: Min Threshold, 5: Lag, 6: Rate Of Change | 1.0 |  | choice |
 | `Math 1 Source 1 Amount` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |
 | `Math 1 Source 2 Amount` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |
@@ -566,7 +566,7 @@ Parameters: 6
 
 | Native parameter ID | Initial raw value | Editability | Type | Range or choices | Step | Unit | Display |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `Math 2 Quantise Resolution` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | steps | linear |
+| `Math 2 Quantise Resolution` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | steps | square |
 | `Math 2 Mode` | `0.0` | `editable` | `enum` | 0: Add, 1: Multiply, 2: Quantise, 3: Max Threshold, 4: Min Threshold, 5: Lag, 6: Rate Of Change | 1.0 |  | choice |
 | `Math 2 Source 1 Amount` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |
 | `Math 2 Source 2 Amount` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |
@@ -579,7 +579,7 @@ Parameters: 6
 
 | Native parameter ID | Initial raw value | Editability | Type | Range or choices | Step | Unit | Display |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `Math 3 Quantise Resolution` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | steps | linear |
+| `Math 3 Quantise Resolution` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | steps | square |
 | `Math 3 Mode` | `0.0` | `editable` | `enum` | 0: Add, 1: Multiply, 2: Quantise, 3: Max Threshold, 4: Min Threshold, 5: Lag, 6: Rate Of Change | 1.0 |  | choice |
 | `Math 3 Source 1 Amount` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |
 | `Math 3 Source 2 Amount` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |
@@ -592,7 +592,7 @@ Parameters: 6
 
 | Native parameter ID | Initial raw value | Editability | Type | Range or choices | Step | Unit | Display |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `Math 4 Quantise Resolution` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | steps | linear |
+| `Math 4 Quantise Resolution` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | steps | square |
 | `Math 4 Mode` | `0.0` | `editable` | `enum` | 0: Add, 1: Multiply, 2: Quantise, 3: Max Threshold, 4: Min Threshold, 5: Lag, 6: Rate Of Change | 1.0 |  | choice |
 | `Math 4 Source 1 Amount` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |
 | `Math 4 Source 2 Amount` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |

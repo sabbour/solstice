@@ -3342,7 +3342,7 @@
       "step": 0,
       "enum": null,
       "unit": "steps",
-      "display": "steps = v*253 + 2, converted to integer, suffix \" steps\"",
+      "display": "steps = floor(v^2*253 + 2), suffix \" steps\"",
       "dependsOn": []
     },
     {
@@ -3354,7 +3354,7 @@
       "step": 0,
       "enum": null,
       "unit": "steps",
-      "display": "steps = v*253 + 2, converted to integer, suffix \" steps\"",
+      "display": "steps = floor(v^2*253 + 2), suffix \" steps\"",
       "dependsOn": []
     },
     {
@@ -3366,7 +3366,7 @@
       "step": 0,
       "enum": null,
       "unit": "steps",
-      "display": "steps = v*253 + 2, converted to integer, suffix \" steps\"",
+      "display": "steps = floor(v^2*253 + 2), suffix \" steps\"",
       "dependsOn": []
     },
     {
@@ -3378,7 +3378,7 @@
       "step": 0,
       "enum": null,
       "unit": "steps",
-      "display": "steps = v*253 + 2, converted to integer, suffix \" steps\"",
+      "display": "steps = floor(v^2*253 + 2), suffix \" steps\"",
       "dependsOn": []
     },
     {

@@ -293,7 +293,8 @@ TEST_CASE("control conversion formats all editable formula families")
     const auto* quantise = findControl("Math 1 Quantise Resolution");
     REQUIRE(quantise != nullptr);
     CHECK(formatDisplayValue(*quantise, 0.0) == "2 steps");
-    CHECK(formatDisplayValue(*quantise, 0.5) == "129 steps");
+    CHECK(formatDisplayValue(*quantise, 0.1) == "4 steps");
+    CHECK(formatDisplayValue(*quantise, 0.5) == "65 steps");
     CHECK(formatDisplayValue(*quantise, 1.0) == "255 steps");
 
     const auto* unison = findControl("Source 1 Wavetable Unison");

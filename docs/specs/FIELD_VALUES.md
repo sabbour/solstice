@@ -159,7 +159,7 @@ This table gives the stored macro amounts and the controls for the Math, Flip Fl
 | `Math N Mode`, N = 1 to 4 | Enum `0..6` | 1 | 0 | Add, Multiply, Quantise, Max Threshold, Min Threshold, Lag, Rate Of Change |
 | `Math N Source M Amount`, N = 1 to 4, M = 1 to 2 | Float `0..1` | — | 0 | Percent |
 | `Math N Lag Amount`, N = 1 to 4 | Float `0..1` | — | 0.05 | Percent |
-| `Math N Quantise Resolution`, N = 1 to 4 | Float `0..1` | — | 0.25 | `253 × v + 2` as an integer with the suffix `steps` |
+| `Math N Quantise Resolution`, N = 1 to 4 | Float `0..1` | — | 0.25 | `floor(253 × v² + 2)` with the suffix `steps` |
 | `Flip Flop 1`, `Randomise N`, N = 1 to 4 | Enum `0..1` | 1 | 0 | Bipolar, Unipolar |
 
 In `init MPE`, all four Math slots store `0` for Quantise Resolution instead of `0.25`. A stored value of `0` gives two steps.
@@ -323,7 +323,7 @@ Macro 1 raises Source 2 Level from zero and moves Filter 2 Cutoff. Solstice prep
 
 In a 48 kHz Equator2 render, a 327,495-frame region started at Position `0.24`. At Scan Rate `0.25`, the scan reached the start in 1.64 seconds. At `0`, it took 0.82 seconds. A pitch change of one octave and a change of Grain Direction kept the same scan time.
 
-The family tables also leave two display details open. One is the frequency display for LFO and Multi-mod with BPM Sync Enabled On. The other is how the Quantise Resolution display converts a fractional step count to an integer.
+The family tables leave the frequency display open for LFO and Multi-mod with BPM Sync Enabled On.
 
 ## Parameters outside the schema
 

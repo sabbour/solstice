@@ -4758,15 +4758,14 @@ PresetProcessor::modulationFrames (
                 switch (config.mode)
                 {
                 case RuntimeMath::Mode::Add:
-                    value = (first + second) * scale;
+                    value = first + second;
                     break;
                 case RuntimeMath::Mode::Multiply:
-                    value = first * second * scale;
+                    value = first * second;
                     break;
                 case RuntimeMath::Mode::Quantise:
                 {
-                    // Equator2 squares the resolution, rounds half up in
-                    // double precision, and applies twice the Scale Factor.
+                    // Equator2 squares the resolution and rounds half up in double precision.
                     const auto steps = std::floor (
                         quantise * quantise * 253.0F + 2.0F);
                     const auto divisions = std::max (
@@ -4774,14 +4773,15 @@ PresetProcessor::modulationFrames (
                     const auto level = static_cast<std::int64_t> (
                         (0.5 / divisions + static_cast<double> (first)) * divisions);
                     value = static_cast<float> (level)
-                        / static_cast<float> (divisions) * (scale + scale);
+                        / static_cast<float> (divisions);
                     break;
                 }
                 case RuntimeMath::Mode::MaxThreshold:
-                    value = first >= second ? 1.0F : 0.0F;
+                    // The mode names describe the limits, not the selected inputs.
+                    value = std::min (first, second);
                     break;
                 case RuntimeMath::Mode::MinThreshold:
-                    value = first <= second ? 1.0F : 0.0F;
+                    value = std::max (first, second);
                     break;
                 case RuntimeMath::Mode::Lag:
                 {
@@ -4800,6 +4800,7 @@ PresetProcessor::modulationFrames (
                 }
                 state.previous = value;
                 state.valid = true;
+                value *= scale + scale;
                 frame.maths[lane] = std::clamp (value, 0.0F, 1.0F);
                 continue;
             }

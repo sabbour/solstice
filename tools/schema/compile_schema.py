@@ -182,9 +182,9 @@ def display_transform(field_id, field):
         return {"formula": "cubic", "parameters": {"scale": 10.0}}, "s"
     if "Hz = 40*v" in display:
         return {"formula": "linear", "parameters": {"scale": 40.0}}, "Hz"
-    if "steps = v*253 + 2" in display:
+    if "steps = floor(v^2*253 + 2)" in display:
         return {
-            "formula": "linear",
+            "formula": "square",
             "parameters": {"offset": 2.0, "scale": 253.0},
         }, "steps"
     if "voices = round(v*9 + 1)" in display:
