@@ -95,7 +95,7 @@ juce::String stemText(const PrismPanelModel& model)
         return stemHint;
     switch (model.stemChoice)
     {
-        case PrismStemChoiceState::Measured: return "PRISM chose " + selected->name + ". It has the most energy at the clip pitches.";
+        case PrismStemChoiceState::Measured: return "PRISM chose " + selected->name + ". It has the largest part of the energy at the clip pitches.";
         case PrismStemChoiceState::Estimate: return "PRISM chose " + selected->name + " as an estimate. The clip has no stable pitch.";
         case PrismStemChoiceState::None: break;
     }
