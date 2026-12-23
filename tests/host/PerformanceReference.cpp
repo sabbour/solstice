@@ -9,13 +9,16 @@
 #include "Win.h"
 
 #include <juce_events/juce_events.h>
+#include <juce_data_structures/juce_data_structures.h>
 
 #include <array>
 #include <cstdlib>
 #include <filesystem>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -161,6 +164,217 @@ std::vector<float> reference (HostSession& session, const Case& run, const std::
               << " " << text (value) << std::endl;
     return rendered.interleavedSamples;
 }
+
+PerformanceParameter parameter (
+    const solstice::host::ParameterResult& parameters, const std::string_view name)
+{
+    const auto found = std::find_if (
+        parameters.parameters.begin(), parameters.parameters.end(),
+        [name] (const auto& value) { return value.name == name; });
+    REQUIRE_MESSAGE(found != parameters.parameters.end(), std::string (name));
+    return {found->index, found->id};
+}
+
+void set (
+    HostSession& session, const solstice::host::ParameterResult& parameters,
+    const std::string_view name, const float value)
+{
+    const auto result = session.setParameterValue (parameter (parameters, name), value);
+    REQUIRE_MESSAGE(result.ok(), result.error);
+}
+
+std::string text (
+    HostSession& session, const solstice::host::ParameterResult& parameters,
+    const std::string_view name)
+{
+    const auto selected = parameter (parameters, name);
+    const auto value = session.readParameterValue (selected);
+    REQUIRE_MESSAGE(value.ok(), value.error);
+    const auto display = session.parameterText (selected, value.value);
+    REQUIRE_MESSAGE(display.ok(), display.error);
+    return display.text;
+}
+
+void configureMpe (HostSession& session, const solstice::host::ParameterResult& parameters)
+{
+    const auto mpe = solstice::host::findMpeParameters (parameters);
+    REQUIRE(mpe.found);
+    const std::array<const PerformanceParameter*, 5> slots {
+        &mpe.enabled, &mpe.zoneType, &mpe.channels, &mpe.firstChannel, &mpe.lastChannel};
+    const auto values = solstice::host::mpeParameterValues ({});
+    for (std::size_t i = 0; i < slots.size(); ++i)
+    {
+        const auto result = session.setParameterValue (*slots[i], values[i]);
+        REQUIRE_MESSAGE(result.ok(), result.error);
+    }
+}
+
+std::optional<std::string> graphNodeState (
+    const solstice::host::PluginStateBlob& state, const juce::String& type)
+{
+    constexpr auto hostMagic = 0x21324356U;
+    if (state.bytes.size() < 8
+        || juce::ByteOrder::littleEndianInt (state.bytes.data()) != hostMagic)
+        return {};
+    const auto xmlSize = static_cast<std::size_t> (
+        juce::ByteOrder::littleEndianInt (state.bytes.data() + 4));
+    if (xmlSize > state.bytes.size() - 8)
+        return {};
+    const auto xml = juce::String::fromUTF8 (
+        reinterpret_cast<const char*> (state.bytes.data() + 8),
+        static_cast<int> (xmlSize));
+    const auto open = xml.indexOf ("<IComponent>");
+    const auto close = xml.indexOf ("</IComponent>");
+    if (open < 0 || close < open)
+        return {};
+    juce::MemoryBlock component;
+    if (! component.fromBase64Encoding (xml.substring (open + 12, close))
+        || component.getSize() < 0xB0)
+        return {};
+    const auto* componentBytes = static_cast<const std::uint8_t*> (
+        component.getData());
+    const auto chunkSize =
+        (static_cast<std::uint32_t> (componentBytes[0xAC]) << 24U)
+        | (static_cast<std::uint32_t> (componentBytes[0xAD]) << 16U)
+        | (static_cast<std::uint32_t> (componentBytes[0xAE]) << 8U)
+        | static_cast<std::uint32_t> (componentBytes[0xAF]);
+    if (chunkSize > component.getSize() - 0xB0)
+        return {};
+    juce::MemoryInputStream stream (
+        componentBytes + 0xB0, chunkSize, false);
+    const auto player = juce::ValueTree::readFromStream (stream);
+    const auto graph = player.getChildWithName ("PluginGraph");
+    if (! graph.isValid())
+        return {};
+    const auto node = graph.getChildWithName (type);
+    if (! node.isValid() || ! node.hasProperty ("stateData"))
+        return {};
+    juce::MemoryBlock data;
+    if (! data.fromBase64Encoding (node.getProperty ("stateData").toString()))
+        return {};
+    return juce::String::fromUTF8 (
+        static_cast<const char*> (data.getData()),
+        static_cast<int> (std::min<std::size_t> (
+            data.getSize(),
+            static_cast<std::size_t> (
+                std::numeric_limits<int>::max())))).toStdString();
+}
+
+std::string xmlParameter (const std::string& xml, const std::string_view id)
+{
+    const auto tag = "<PARAM id=\"" + std::string (id) + "\"";
+    const auto begin = xml.find (tag);
+    if (begin == std::string::npos)
+        return "missing";
+    const auto end = xml.find ("/>", begin);
+    if (end == std::string::npos)
+        return "invalid";
+    const auto line = xml.substr (begin, end - begin);
+    constexpr std::string_view marker {"value=\""};
+    const auto value = line.find (marker);
+    if (value == std::string::npos)
+        return "default";
+    const auto first = value + marker.size();
+    const auto last = line.find ('"', first);
+    return last == std::string::npos ? "invalid" : line.substr (first, last - first);
+}
+
+std::string quote (std::string_view value)
+{
+    return "\"" + std::string (value) + "\"";
+}
+
+std::unique_ptr<HostSession> loadChecked (const std::string& expectedHash)
+{
+    auto loaded = HostSession::load (pluginPath);
+    REQUIRE_MESSAGE(loaded.ok(), loaded.error);
+    const auto hash = solstice::win::sha256File (pluginBinary);
+    REQUIRE(hash.status.ok);
+    REQUIRE(hash.sha256 == expectedHash);
+    return std::move (loaded.session);
+}
+
+void loadFixture (
+    HostSession& session, const std::string& bytes,
+    const bool directSource = false)
+{
+    const auto parsed = solstice::preset::parse (bytes);
+    REQUIRE(parsed.valid());
+    std::vector<solstice::host::PresetReadbackField> fields {
+        {"EQUATOR_PRESET.uuid", uuid},
+        {"PARAM.Source 1 Level.value", directSource ? "1" : "0"},
+        {"PARAM.Effect 7 Type.value", "4"},
+        {"PARAM.Effect 7 Enabled.value", "1"}};
+    if (! directSource)
+    {
+        fields.push_back ({"MODMATRIX.connection.count", "2"});
+        fields.push_back ({"MODMATRIX.connection.0.source", "Macro:0"});
+        fields.push_back ({"MODMATRIX.connection.0.dest", "Source 1:0"});
+        fields.push_back ({"MODMATRIX.connection.1.source", "Macro:4"});
+        fields.push_back ({"MODMATRIX.connection.1.dest", "Effect 7:16"});
+    }
+    const auto reload = solstice::host::reloadBlocking (
+        session, *parsed.document,
+        solstice::host::presetReloadFirstLoadSettlePolls, fields);
+    REQUIRE_MESSAGE(reload.ok(), reload.error);
+}
+
+struct InteractionCase
+{
+    std::string id;
+    float strum;
+    bool arpeggiator;
+};
+
+void configureInteraction (
+    HostSession& session, const InteractionCase& run)
+{
+    const auto parameters = session.listParameters();
+    REQUIRE_MESSAGE(parameters.ok(), parameters.error);
+    configureMpe (session, parameters);
+    set (session, parameters, "Smart Chords Enabled", 1.0F);
+    set (session, parameters, "Smart Chords Add Bass Note", 0.0F);
+    set (session, parameters, "Smart Chords Adaptive Voicing", 0.0F);
+    set (session, parameters, "Smart Chords Strum Time", run.strum);
+    set (session, parameters, "Synth Macro 1", 1.0F);
+    for (int degree = 1; degree <= 12; ++degree)
+        set (session, parameters, "Chord " + std::to_string (degree) + " Shape",
+             1.0F / 6.0F);
+    set (session, parameters, "Arp Enabled", run.arpeggiator ? 1.0F : 0.0F);
+    set (session, parameters, "Arp Latched", 0.0F);
+    set (session, parameters, "Arp Swing", 0.0F);
+    set (session, parameters, "Arp Layer 1 Octaves", 0.0F);
+    set (session, parameters, "Arp Layer 1 Hits", 0.75F);
+    set (session, parameters, "Arp Layer 1 Offset", 0.0F);
+    set (session, parameters, "Arp Layer 1 Rate", 0.5F);
+    set (session, parameters, "Arp Layer 1 Tuplet", 0.5F);
+    set (session, parameters, "Arp Layer 1 Pattern", 0.125F);
+    set (session, parameters, "Arp Layer 2 Hits", 0.0F);
+    set (session, parameters, "Arp Layer 3 Hits", 0.0F);
+}
+
+Scalars directSourceNative()
+{
+    struct EmptyAssets final : synth::AssetResolver
+    {
+        const synth::DecodedWavetable* resolveWavetable (std::string_view) const override { return nullptr; }
+        synth::ResolvedSample resolveSample (std::string_view) const override { return {}; }
+    } assets;
+    const auto parsed = solstice::preset::parse (fixture (false, true));
+    REQUIRE(parsed.valid());
+    const auto compiled = synth::compileRuntimePreset (*parsed.document, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
+    auto processor = std::make_unique<synth::PresetProcessor> (*compiled.preset, 48000.0);
+    auto adapter = std::make_unique<synth::PresetProcessorAdapter> (*processor);
+    synth::PerformanceSnapshot performance;
+    performance.master = 0.5F;
+    performance.masterEnabled = true;
+    const auto samples = render (fixedNotes(), [&] (auto& buffer, auto& midi, auto)
+    {
+        adapter->processBlock (buffer, midi, performance, {synth::MidiChannelMode::Lower, 15});
+    });
+    return scalars (samples);
+}
 }
 
 TEST_CASE("performance replays fixed notes through the optional Studio Player reference")
@@ -196,4 +410,97 @@ TEST_CASE("performance replays fixed notes through the optional Studio Player re
     std::cout << "PERFORMANCE reference source-to-chorus first=" << (mismatch.empty() ? "match" : mismatch) << '\n';
     const auto nativeMismatch = scalarDifference (scalars (nativeChorus), scalars (chorus));
     std::cout << "PERFORMANCE native-to-reference chorus first=" << (nativeMismatch.empty() ? "match" : nativeMismatch) << '\n';
+}
+
+TEST_CASE("performance captures bounded Studio Player Strum and Arpeggiator interactions")
+{
+    if (! std::filesystem::is_regular_file (pluginBinary))
+    {
+        std::cout << "ROLI Studio Player 1.4.1 is absent. Skipping with code 77.\n";
+        std::exit (77);
+    }
+    const auto pluginHash = solstice::win::sha256File (pluginBinary);
+    REQUIRE(pluginHash.status.ok);
+    const auto expectedHash = std::string (solstice::setup::kCompatibilityTable[1].patchedHash);
+    REQUIRE(pluginHash.sha256 == expectedHash);
+    juce::ScopedJuceInitialiser_GUI initializer;
+    const std::array<InteractionCase, 5> cases {{
+        {"strum-0-arp-off", 0.5F, false},
+        {"strum-plus-100-arp-off", 1.0F, false},
+        {"strum-minus-100-arp-off", 0.0F, false},
+        {"strum-0-arp-on", 0.5F, true},
+        {"strum-plus-100-arp-on", 1.0F, true}}};
+    const std::array<solstice::host::MidiRenderEvent, 2> input {{
+        {4352, juce::MidiMessage::noteOn (2, 60, static_cast<std::uint8_t> (96))},
+        {120000, juce::MidiMessage::noteOff (2, 60, static_cast<std::uint8_t> (80))}}};
+
+    for (const auto& run : cases)
+    {
+        auto session = loadChecked (expectedHash);
+        loadFixture (*session, fixture());
+        configureInteraction (*session, run);
+        const auto state = session->getState();
+        REQUIRE(state.ok());
+        const auto chord = graphNodeState (state, "StudioChordGenerator");
+        const auto arp = graphNodeState (state, "StudioArpeggiator");
+        REQUIRE(chord.has_value());
+        REQUIRE(arp.has_value());
+        const auto parameters = session->listParameters();
+        REQUIRE_MESSAGE(parameters.ok(), parameters.error);
+        std::cout << "PERFORMANCE interaction " << quote (run.id)
+                  << " sampleRate=48000 block=512 tempo=120 transport=stopped"
+                  << " inputFrame=4352 inputPpq=" << std::setprecision (15)
+                  << (4352.0 / 48000.0 * 120.0 / 60.0)
+                  << " releaseFrame=120000 releasePpq=5"
+                  << " strumNormalized=" << run.strum
+                  << " strumReadback=" << quote (text (*session, parameters, "Smart Chords Strum Time"))
+                  << " strumTime=" << xmlParameter (*chord, "StrumTime")
+                  << " arpBypass=" << xmlParameter (*arp, "bypass")
+                  << " arpLayer1.hits=" << xmlParameter (*arp, "Layer1numHits")
+                  << " arpLayer1.division=" << xmlParameter (*arp, "Layer1division")
+                  << " arpLayer1.tuplet=" << xmlParameter (*arp, "Layer1tuplet")
+                  << " arpLayer1.pattern=" << xmlParameter (*arp, "Layer1patternType")
+                  << " arpLayer1.noteLen=" << xmlParameter (*arp, "Layer1noteLen")
+                  << '\n';
+        const auto rendered = session->renderTimeline (
+            {input.begin(), input.end()}, 144000, 120.0);
+        REQUIRE_MESSAGE(rendered.ok(), rendered.error);
+        std::size_t edge = 0;
+        for (const auto& event : rendered.midiEvents)
+        {
+            const auto message = event.message;
+            if (! message.isNoteOnOrOff())
+                continue;
+            std::cout << "PERFORMANCE edge " << quote (run.id)
+                      << " index=" << edge++
+                      << " frame=" << event.sampleOffset
+                      << " kind=" << (message.isNoteOn() ? "on" : "off")
+                      << " pitch=" << message.getNoteNumber()
+                      << " velocity=" << static_cast<int> (message.getVelocity())
+                      << " channel=" << message.getChannel()
+                      << '\n';
+        }
+        const auto value = scalars (rendered.interleavedSamples);
+        std::cout << "PERFORMANCE audio " << quote (run.id) << " " << text (value) << '\n';
+    }
+
+    auto referenceSession = loadChecked (expectedHash);
+    loadFixture (*referenceSession, fixture (false, true), true);
+    const auto parameters = referenceSession->listParameters();
+    REQUIRE_MESSAGE(parameters.ok(), parameters.error);
+    configureMpe (*referenceSession, parameters);
+    set (*referenceSession, parameters, "Synth Macro 1", 0.0F);
+    const auto direct = referenceSession->renderTimeline (
+        referenceNotes(), renderFrames, 120.0);
+    REQUIRE_MESSAGE(direct.ok(), direct.error);
+    const auto directReference = scalars (direct.interleavedSamples);
+    const auto directNative = directSourceNative();
+    std::cout << "PERFORMANCE source-level-1 reference " << text (directReference) << '\n';
+    std::cout << "PERFORMANCE source-level-1 native " << text (directNative) << '\n';
+    std::cout << "PERFORMANCE source-level-1 deltaDb peak="
+              << 20.0 * std::log10 (directReference.peak / directNative.peak)
+              << " rms=" << 20.0 * std::log10 (directReference.rms / directNative.rms)
+              << " side=" << 20.0 * std::log10 (directReference.side / directNative.side)
+              << " tail=" << 20.0 * std::log10 (directReference.tail / directNative.tail)
+              << '\n';
 }

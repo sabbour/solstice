@@ -67,7 +67,7 @@ inline std::string route (const std::string& source, const std::string& destinat
         + "      </CURVE_STATE>\r\n    </CONNECTION>\r\n";
 }
 
-inline std::string fixture (const bool broken = false)
+inline std::string fixture (const bool broken = false, const bool directSource = false)
 {
     auto baseline = solstice::preset::baseline();
     const auto set = [&] (const std::string& id, const char* value)
@@ -85,7 +85,7 @@ inline std::string fixture (const bool broken = false)
         if (i != 1)
             continue;
         set (prefix + " Type", "2");
-        set (prefix + " Level", "0");
+        set (prefix + " Level", directSource ? "1" : "0");
         for (const auto* bus : {"Filter 1", "Filter 2", "FX 1", "FX 2", "Dry"})
             set (prefix + " to " + bus + " Mixer Gain",
                  std::string (bus) == "FX 2" ? "1" : "0");
@@ -103,7 +103,8 @@ inline std::string fixture (const bool broken = false)
     const auto last = bytes.find ("</MODMATRIX>", first);
     if (first == std::string::npos || last == std::string::npos)
         throw std::runtime_error ("The performance fixture matrix is missing.");
-    const auto routes = broken ? route ("Macro:0", "Source 1:999")
+    const auto routes = directSource ? std::string {}
+        : broken ? route ("Macro:0", "Source 1:999")
         : route ("Macro:0", "Source 1:0") + route ("Macro:4", "Effect 7:16");
     bytes.replace (first + std::string_view {"<MODMATRIX>"}.size(),
         last - first - std::string_view {"<MODMATRIX>"}.size(), "\r\n" + routes);
