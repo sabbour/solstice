@@ -1481,7 +1481,7 @@ bool legacyKeytrackingAboveUnity (const preset::KeytrackingCurve& curve)
             curve.points.begin(), curve.points.end(),
             [] (const preset::KeytrackingPoint& point)
     {
-        const auto amount = parsedNumber (point.amount.value);
+        const auto amount = preset::parseStoredNumber (point.amount.value);
         return amount
             && static_cast<float> (*amount) > 1.0F;
     });
@@ -1491,6 +1491,14 @@ bool compileKeytrackingLane (
     const preset::PresetDocument& document, const std::size_t instance,
     RuntimeKeytracking& runtime, const bool extendAboveUnity)
 {
+    const bool legacy =
+        preset::isEquator1Version (document.version().value);
+    const auto curveNumber = [legacy] (const std::string_view token)
+    {
+        return legacy
+            ? preset::parseStoredNumber (token)
+            : parsedNumber (token);
+    };
     const auto curve = std::find_if (
         document.keytrackingCurves().begin(), document.keytrackingCurves().end(),
         [instance] (const preset::KeytrackingCurve& candidate)
@@ -1521,9 +1529,7 @@ bool compileKeytrackingLane (
         runtime = {KeytrackingMode::Add, compiled.curve};
         return compiled.valid();
     }
-    const bool legacyModeOne =
-        preset::isEquator1Version (document.version().value)
-        && *mode == 1.0;
+    const bool legacyModeOne = legacy && *mode == 1.0;
     const bool aboveUnity =
         legacyModeOne && legacyKeytrackingAboveUnity (*curve);
     if (aboveUnity && ! extendAboveUnity)
@@ -1532,16 +1538,16 @@ bool compileKeytrackingLane (
         return false;
     const bool descending = [&]
     {
-        const auto first = parsedNumber (curve->points.front().pitch.value);
-        const auto last = parsedNumber (curve->points.back().pitch.value);
+        const auto first = curveNumber (curve->points.front().pitch.value);
+        const auto last = curveNumber (curve->points.back().pitch.value);
         return first && last && *first > *last;
     }();
     for (std::size_t index = 0; index < curve->points.size(); ++index)
     {
         const auto& point = curve->points[
             descending ? curve->points.size() - index - 1U : index];
-        const auto x = parsedNumber (point.pitch.value);
-        const auto y = parsedNumber (point.amount.value);
+        const auto x = curveNumber (point.pitch.value);
+        const auto y = curveNumber (point.amount.value);
         if (! x || ! y
             || (aboveUnity && *y > legacyModeOneKeytrackingMaximum))
             return false;

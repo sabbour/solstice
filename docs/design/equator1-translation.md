@@ -172,6 +172,8 @@ The legacy families `Pressure Mapping Coef`, `Strike Mapping Coef`, `Pitch Bend 
 
 `KEYTRACKING` supplies lane 1. The other three blocks keep their numbers. The survey includes absent modes, modes 0 through 3 and amounts outside 0 to 1. The current lane compiler accepts modes 0 through 2. A comparison must establish the extra mode and range before use.
 
+Legacy `pitch` and `amount` values use the stored number grammar. Current-format `NODE` values keep the decimal grammar.
+
 Studio Player treats an Equator 1 mode-zero Keytracking block with no nodes as the native linear curve. Club Legend route 60 changes at notes 36 and 84 when the route is active. The populated 3 Octave Vintage Lead route 52 stays equal to its zero-weight control at note 36 and responds at note 84. The compiler therefore supplies one identity curve only for legacy mode zero with zero nodes. It keeps populated curves and current-format empty curves on their existing paths.
 
 Equator 1 mode-one Keytracking can store amounts above one. The measured range accepts up to `1.0116279125213623047` for an identity mapping route from that Keytracking lane to a source level. The old `1.0064934492111206055` limit remains in range. The lane and route transfer keep the accepted value instead of stopping at one. Other active consumers of the above-unity lane stay unsupported, and nonidentity mappings keep their existing endpoint at one. The exception preserves modern Keytracking, other modes, and in-range legacy routes.

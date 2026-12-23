@@ -5160,6 +5160,65 @@ TEST_CASE("Equator 1 empty mode zero Keytracking uses the legacy linear default"
                     *modern.document, GeneratedAssets {}).preset);
 }
 
+TEST_CASE("Equator 1 Keytracking points accept stored-number exponents")
+{
+    const auto legacyDocument = [] (const std::string& point)
+    {
+        return std::string {
+            "<EQUATOR_PRESET version=\"1.9.6\" uuid=\"0000000000000000000000000000004a\" tags=\"fixture\">\n"
+            "  <MODMATRIX>\n"
+            "    <CONNECTION source=\"Keytracking 1:0\" dest=\"Filter 1 Cutoff:0\" weight=\"0.4\" mapping=\"0\"/>\n"
+            "  </MODMATRIX>\n"
+            "  <KEYTRACKING mode=\"1\">\n"
+            + point
+            + "    <NODE pitch=\"1\" amount=\"1\"/>\n"
+              "  </KEYTRACKING>\n"
+              "  <PARAM id=\"OSC 1Enabled\" value=\"1\"/>\n"
+              "  <PARAM id=\"OSC 1Waveform\" value=\"7\"/>\n"
+              "  <PARAM id=\"OSC 1Level\" value=\"0.7\"/>\n"
+              "  <PARAM id=\"OSC 1Filter 1\" value=\"1\"/>\n"
+              "  <PARAM id=\"Filter 1Enabled\" value=\"1\"/>\n"
+              "  <PARAM id=\"Filter 1CutOff\" value=\"0.2\"/>\n"
+              "  <PARAM id=\"Filter 1 to Dry\" value=\"1\"/>\n"
+              "  <PARAM id=\"PresetLevel\" value=\"0.8\"/>\n"
+              "</EQUATOR_PRESET>\n"};
+    };
+    const std::string decimal =
+        "    <NODE pitch=\"0.0001\" amount=\"0.25\"/>\n"
+        "    <NODE pitch=\"0.9999\" amount=\"0.75\"/>\n";
+    const std::string exponent =
+        "    <NODE pitch=\"1e-4\" amount=\"2.5e-1\"/>\n"
+        "    <NODE pitch=\"9.999e-1\" amount=\"7.5e-1\"/>\n";
+    const auto decimalBytes = legacyDocument (decimal);
+    const auto exponentBytes = legacyDocument (exponent);
+    const auto decimalDocument = preset::parse (decimalBytes);
+    const auto exponentDocument = preset::parse (exponentBytes);
+    REQUIRE(preset::playable (*decimalDocument.document));
+    REQUIRE(preset::playable (*exponentDocument.document));
+    Equator1Assets assets;
+    const auto decimalPreset = compileRuntimePreset (
+        *decimalDocument.document, assets);
+    const auto exponentPreset = compileRuntimePreset (
+        *exponentDocument.document, assets);
+    REQUIRE_MESSAGE(
+        decimalPreset.preset,
+        decimalPreset.errorMessage (*decimalDocument.document));
+    REQUIRE_MESSAGE(
+        exponentPreset.preset,
+        exponentPreset.errorMessage (*exponentDocument.document));
+    CHECK(*decimalDocument.document->bytes() == decimalBytes);
+    CHECK(*exponentDocument.document->bytes() == exponentBytes);
+    REQUIRE(decimalPreset.preset->noteSources);
+    REQUIRE(exponentPreset.preset->noteSources);
+    for (const float input : {0.0F, 0.0001F, 0.5F, 0.9999F, 1.0F})
+        CHECK(evaluateModulationCurve (
+                  exponentPreset.preset->noteSources->keytracking[0].curve,
+                  input)
+              == doctest::Approx (evaluateModulationCurve (
+                  decimalPreset.preset->noteSources->keytracking[0].curve,
+                  input)));
+}
+
 TEST_CASE("Equator 1 legacy Expression curves accept stored-number exponents")
 {
     const auto legacyDocument = [] (const std::string& version,
