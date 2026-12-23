@@ -52,11 +52,12 @@ function Test-NativeVersion
         $name = [IO.Path]::GetFileNameWithoutExtension($executable)
         $versionFile = Join-Path $checkDirectory "$name.txt"
 
-        $process = Start-Process -FilePath $executable `
-            -ArgumentList @("--version-file", "`"$versionFile`"") -Wait -PassThru
-        if ($process.ExitCode -ne 0)
+        # CMake starts the exe. Defender ASR can block Windows PowerShell
+        # when it starts a new unsigned exe.
+        & $CMake -E env -- $executable --version-file $versionFile
+        if ($LASTEXITCODE -ne 0)
         {
-            throw "$name returned version exit code $($process.ExitCode)."
+            throw "$name returned version exit code $LASTEXITCODE."
         }
 
         $reportedVersion = Get-Content -Raw -LiteralPath $versionFile
