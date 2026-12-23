@@ -72,6 +72,18 @@ double routedAttackHold (float seconds, bool routed) noexcept
     return routed && seconds > routedAttackThresholdSeconds ? routedAttackHoldSeconds : 0.0;
 }
 
+// The reference converts a source pitch offset to a frequency ratio with
+// ((128 + x) / (128 - x))^64, where x is ln 2 times the offset in octaves.
+// At +12 semitones, the ratio is 6.8 ppm above 2.
+double referencePitchRatio (double semitones) noexcept
+{
+    const auto x = 0.693147182 * semitones / 12.0;
+    auto ratio = (128.0 + x) / (128.0 - x);
+    for (int i = 0; i < 6; ++i)
+        ratio *= ratio;
+    return ratio;
+}
+
 bool usesSampleRegions (SourceType source) noexcept
 {
     return source == SourceType::Sampler || source == SourceType::Granular;
@@ -1157,6 +1169,10 @@ public:
             const auto leftPan = sourcePanGain (-voice.pan);
             // The reference reads FM from the first channel of the modulator before pan.
             out.fmInput = audible && leftPan > 0.0F ? frame.left / leftPan : 0.0F;
+            // During the routed minimum attack, the reference output follows the square of a
+            // linear ramp, and the FM input follows the ramp itself.
+            if (voice.envelopeStage == EnvelopeStage::Attack && usesRoutedMinimumAttack (voice))
+                out.fmInput *= static_cast<float> (std::sqrt (std::max (0.0, envelope)));
             for (std::size_t bus = 0; bus < out.outputGains.size(); ++bus)
             {
                 auto gain = modulation.bases[bus];
@@ -1523,9 +1539,8 @@ private:
         voice.pitchBend = pitchBend;
         voice.pitchNote = note;
         voice.pitchValid = true;
-        const auto pitch = std::exp2 (
-            (static_cast<double> (config.pitchSemitones)
-                + key + pitchBend) / 12.0);
+        const auto pitch = referencePitchRatio (
+            static_cast<double> (config.pitchSemitones) + key + pitchBend);
         voice.phaseStep =
             noteFrequencies[static_cast<std::size_t> (note)] * pitch / sampleRate;
         if (config.pitchKeytracking && voice.tuningCents)
