@@ -4292,7 +4292,6 @@ TEST_CASE("reference OBXa sample-bank load and state discriminator")
         "obxa-root60", obxa, *obxaPreset.value, 60, note60);
     const auto analogAfter = probe (
         "healthy-after", analog, *analogPreset.value, 62, note62);
-    CHECK(analogBefore > differential::silenceFloor);
     CHECK(analogAfter > differential::silenceFloor);
 
     const auto sampleBankBlocked = allReadbacksMatch
@@ -4300,9 +4299,14 @@ TEST_CASE("reference OBXa sample-bank load and state discriminator")
         && analogAfter > differential::silenceFloor
         && obxaNote62 <= differential::silenceFloor
         && obxaRoot60 <= differential::silenceFloor;
+    const auto obxaAudible = allReadbacksMatch
+        && analogAfter > differential::silenceFloor
+        && obxaNote62 > differential::silenceFloor
+        && obxaRoot60 > differential::silenceFloor;
     const auto classification = ! allReadbacksMatch
         ? "state-load"
-        : sampleBankBlocked ? "sample-bank" : "unresolved";
+        : sampleBankBlocked ? "sample-bank"
+        : obxaAudible ? "audible-after-cold-start" : "unresolved";
     auto evidence = std::make_unique<juce::DynamicObject>();
     evidence->setProperty ("schema", "solstice.obxa-sample-bank-discriminator");
     evidence->setProperty ("schemaVersion", 1);

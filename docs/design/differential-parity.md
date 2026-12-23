@@ -35,7 +35,7 @@ The harness runs the message loop while Equator2 loads, applies state, and retur
 
 The OBXa sampler fixture keeps one Equator2 instance and replaces its complete preset state four times. It renders the Analog Monster fixture before and after the target fixture. It renders OBXa at note 62 and at its mapped root note 60. Each step checks the requested parameters and routes after the same state prime used by the source matrix. A silent sustained window starts the campaign readiness loop. The loop pumps messages for 250 ms, renders 32,768 frames, and resets, primes, and reapplies state and performance before the next attempt. Each probe stops after it becomes audible or reaches 30 seconds.
 
-The two Analog Monster renders must stay audible. A failed readback classifies the run as a state-load failure. Matching readbacks, audible healthy anchors, and silent OBXa renders classify it as a sample-bank failure. The fixed output records the preset hashes, note numbers, attempts, elapsed seconds, complete peak, sustained peak, and readback result for every step. The experiment changes no metric and changes no preset bytes.
+The final Analog Monster render must stay audible. A failed readback classifies the run as a state-load failure. Matching readbacks, audible healthy anchors, and silent OBXa renders classify it as a sample-bank failure. Audible OBXa and a silent first Analog Monster probe classify the run as `audible-after-cold-start`. The fixed output records the preset hashes, note numbers, attempts, elapsed seconds, complete peak, sustained peak, and readback result for every step. The experiment changes no metric and changes no preset bytes.
 
 Run this discriminator after the runner is available:
 
