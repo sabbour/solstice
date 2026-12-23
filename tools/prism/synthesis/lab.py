@@ -54,6 +54,12 @@ DISC = {
 }
 
 FX_FIELDS = {}  # filled from the probe's saved preset on first use
+FEATURE_VERSION = "stereo-logmel-128-v1"
+FEATURE_FRAMES = 400
+FEATURE_HOP = 480
+FEATURE_WINDOW = 1200
+FEATURE_BANDS = 128
+MAX_FRAMES = 192000
 
 
 def default_theta():
@@ -136,6 +142,146 @@ def ops_from(theta):
                 ops.append(["param", "Effect %d %s" % (slot, name), fmt(value)])
             slot += 1
     return ops
+
+
+def control_map():
+    return {
+        "continuous": [{"name": n, "low": lo, "high": hi, "blank": blank_theta()[n]}
+                       for n, lo, hi in CONT],
+        "switches": [{"name": n, "choices": choices, "blank": blank_theta()[n]}
+                     for n, choices in DISC.items()],
+    }
+
+
+def active_controls(theta):
+    active = set(CONT_NAMES)
+    for name in ("noise", "chorus", "delay", "reverb"):
+        if theta[name] == 0:
+            active.discard(name)
+    if theta["unison"] == 1:
+        active.discard("detune")
+    if theta["filter"] == "off":
+        active.difference_update(("cutoff", "resonance", "fenv", "fdecay"))
+    elif theta["fenv"] == 0:
+        active.difference_update(("fenv", "fdecay"))
+    if theta["lfo"] == "none":
+        active.difference_update(("lforate", "lfodepth"))
+    if theta["delay"] == 0:
+        active.discard("delaytime")
+    if theta["reverb"] == 0:
+        active.discard("reverbsize")
+    return sorted(active)
+
+
+def encode_controls(theta):
+    active = set(active_controls(theta))
+    values = []
+    for name, lo, hi in CONT:
+        value = theta[name] if name in active else blank_theta()[name]
+        values.append(2 * (value - lo) / (hi - lo) - 1)
+    switches = []
+    for name, choices in DISC.items():
+        switches.extend(float(theta[name] == choice) for choice in choices)
+    return np.asarray(values, dtype=np.float32), np.asarray(switches, dtype=np.float32)
+
+
+def instrument(seed, index):
+    rng = np.random.default_rng(np.random.SeedSequence([seed, index]))
+    theta = blank_theta()
+    theta.pop("blank")
+    for name in ("wave", "unison", "filter"):
+        theta[name] = DISC[name][rng.integers(len(DISC[name]))]
+    theta["octave"] = 0
+
+    def draw(name, minimum=None):
+        lo, hi = next((lo, hi) for n, lo, hi in CONT if n == name)
+        value = rng.uniform(lo if minimum is None else minimum, hi)
+        while name == "fenv" and abs(value) <= .01:
+            value = rng.uniform(lo, hi)
+        return float(value)
+
+    if theta["unison"] > 1:
+        theta["detune"] = draw("detune")
+    if rng.random() < .5:
+        theta["noise"] = draw("noise", .02)
+    if theta["filter"] != "off":
+        theta["cutoff"] = draw("cutoff")
+        theta["resonance"] = draw("resonance")
+        if rng.random() < .5:
+            theta["fenv"] = draw("fenv")
+            theta["fdecay"] = draw("fdecay")
+    for name in ("attack", "decay", "sustain", "release"):
+        theta[name] = draw(name)
+    destinations = ["pitch", "level"] + (["cutoff"] if theta["filter"] != "off" else [])
+    if rng.random() < .5:
+        theta["lfo"] = destinations[rng.integers(len(destinations))]
+        theta["lforate"] = draw("lforate")
+        theta["lfodepth"] = draw("lfodepth", .02)
+    for name in ("chorus", "delay", "reverb"):
+        if rng.random() < .5:
+            theta[name] = draw(name, .02)
+    if theta["delay"] > 0:
+        theta["delaytime"] = draw("delaytime")
+    if theta["reverb"] > 0:
+        theta["reverbsize"] = draw("reverbsize")
+    return theta
+
+
+def phrase(seed, index, variant):
+    rng = np.random.default_rng(np.random.SeedSequence([seed, index, variant]))
+    base = int(rng.integers(36, 85))
+    count = int(rng.integers(1, 7))
+    starts = np.sort(rng.uniform(.02, 3.1, count))
+    notes = []
+    for i, start in enumerate(starts):
+        if len(notes) >= count:
+            break
+        if i and start - starts[i - 1] < .08:
+            start = starts[i - 1] + .08
+        pitch = int(np.clip(base + rng.integers(-7, 8), 36, 84))
+        end = min(start + float(rng.uniform(.15, 1.25)), 3.6)
+        if i and start < notes[-1][2] and rng.random() < .4:
+            pitch = min(84, max(36, notes[-1][0] + int(rng.choice([-7, -4, 3, 4, 7]))))
+        notes.append([pitch, round(float(start), 6), round(float(end), 6)])
+        if len(notes) < count - 1 and rng.random() < .25:
+            chord = min(84, max(36, pitch + int(rng.choice([3, 4, 7]))))
+            if chord != pitch:
+                notes.append([chord, notes[-1][1], notes[-1][2]])
+    return notes
+
+
+def clip_frames(notes):
+    end = max((n[2] for n in notes), default=0)
+    return min(MAX_FRAMES, max(RATE, int(np.ceil((end + .4) * RATE / FEATURE_HOP) * FEATURE_HOP)))
+
+
+def note_grid(notes):
+    grid = np.zeros((FEATURE_FRAMES, 128), dtype=np.uint8)
+    for pitch, start, end in notes:
+        lo = max(0, int(np.ceil(start * RATE / FEATURE_HOP)))
+        hi = min(FEATURE_FRAMES, int(np.ceil(end * RATE / FEATURE_HOP)))
+        grid[lo:hi, int(pitch)] = 1
+    return grid
+
+
+def features(audio, notes):
+    import objectives
+    if audio.ndim != 2 or audio.shape[1] != 2 or not len(audio):
+        raise ValueError("stereo audio required")
+    if not np.isfinite(audio).all():
+        raise ValueError("nonfinite audio")
+    valid = min(len(audio), MAX_FRAMES)
+    padded = np.zeros((MAX_FRAMES, 2), dtype=np.float64)
+    padded[:valid] = audio[:valid]
+    padded = np.pad(padded, ((600, 720), (0, 0)))
+    idx = np.arange(FEATURE_WINDOW)[None, :] + FEATURE_HOP * np.arange(FEATURE_FRAMES)[:, None]
+    window = np.hanning(FEATURE_WINDOW)
+    bank = objectives.mel_bank(FEATURE_WINDOW, FEATURE_BANDS)
+    bands = []
+    for channel in range(2):
+        spectrum = np.abs(np.fft.rfft(padded[idx, channel] * window, axis=1))
+        bands.append(np.log(spectrum @ bank.T + 1e-5))
+    return np.asarray(bands, dtype=np.float16), np.packbits(note_grid(notes), axis=1), valid
 
 
 class Renderer:
