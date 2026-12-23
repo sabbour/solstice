@@ -169,6 +169,29 @@ Render render (
     return output;
 }
 
+// Renders in host-sized blocks. Events must start in the first block.
+Render renderInBlocks (
+    const SourceProcessorConfig& config,
+    const std::vector<MidiEvent>& events,
+    const std::size_t sampleCount,
+    const std::size_t blockSize = 512)
+{
+    SourceProcessor processor;
+    processor.prepare (48000.0);
+    processor.configure (config);
+    Render output {
+        std::vector<float> (sampleCount),
+        std::vector<float> (sampleCount)};
+    for (std::size_t start = 0; start < sampleCount; start += blockSize)
+        processor.processBlock (
+            output.left.data() + start,
+            output.right.data() + start,
+            std::min (blockSize, sampleCount - start),
+            start == 0 ? events.data() : nullptr,
+            start == 0 ? events.size() : 0);
+    return output;
+}
+
 TEST_CASE("the pulse wavetable keeps its duty cycle live")
 {
     DecodedWavetable pulse;
@@ -788,10 +811,67 @@ TEST_CASE("White Noise density changes sample occupancy instead of scaling every
     }
 }
 
+TEST_CASE("Noise notes that start together play the same stream")
+{
+    using solstice::synth::NoiseType;
+    for (const auto type : {NoiseType::White, NoiseType::Pink, NoiseType::Crackle})
+    {
+        CAPTURE(static_cast<int> (type));
+        SourceProcessorConfig config;
+        config.source = SourceType::Noise;
+        config.noiseType = type;
+        config.noiseWidth = 1.0F;
+        config.level = 0.25F;
+        config.noiseSeedSalt = 0x9E3779B9U;
+        const auto single = render (config, {{MidiEvent::Type::NoteOn, 0, 60, 96}}, 8192);
+        const auto chord = render (config, {
+            {MidiEvent::Type::NoteOn, 0, 60, 96},
+            {MidiEvent::Type::NoteOn, 0, 64, 96},
+            {MidiEvent::Type::NoteOn, 0, 67, 96}}, 8192);
+        REQUIRE(rms (single.left) > 0.0);
+        for (std::size_t i = 0; i < single.left.size(); ++i)
+        {
+            REQUIRE(chord.left[i] == doctest::Approx (3.0F * single.left[i]).epsilon (1e-5));
+            REQUIRE(chord.right[i] == doctest::Approx (3.0F * single.right[i]).epsilon (1e-5));
+        }
+    }
+}
+
+TEST_CASE("Pink Noise segments end at events and every 109 frames after the note-on")
+{
+    SourceProcessorConfig config;
+    config.source = SourceType::Noise;
+    config.noiseType = solstice::synth::NoiseType::Pink;
+    config.noiseWidth = 1.0F;
+    const MidiEvent on {MidiEvent::Type::NoteOn, 0, 60, 127};
+    const auto whole = render (config, {on}, 1090);
+    const auto same = [] (const std::vector<float>& a, const std::vector<float>& b, std::size_t end)
+    {
+        for (std::size_t i = 0; i < end; ++i)
+            if (std::abs (a[i] - b[i]) > 1e-6F)
+                return false;
+        return true;
+    };
+    // The host block size does not change the segments.
+    const auto blocks = renderInBlocks (config, {on}, 1090, 500);
+    CHECK(same (blocks.left, whole.left, 1090));
+    CHECK(same (blocks.right, whole.right, 1090));
+    // A note-off for a note that does not play only starts a segment.
+    // At frame 218 a segment starts anyway. At frame 300 the event starts a new one.
+    const auto onGrid = render (config, {on, {MidiEvent::Type::NoteOff, 218, 100, 0}}, 1090);
+    CHECK(same (onGrid.left, whole.left, 1090));
+    CHECK(same (onGrid.right, whole.right, 1090));
+    const auto offGrid = render (config, {on, {MidiEvent::Type::NoteOff, 300, 100, 0}}, 1090);
+    CHECK(same (offGrid.left, whole.left, 300));
+    CHECK(same (offGrid.right, whole.right, 300));
+    CHECK(std::abs (offGrid.left[300] - whole.left[300]) > 1e-4F);
+}
 TEST_CASE("Pink Noise keeps low octave energy without overwhelming White Noise")
 {
     using solstice::synth::NoiseType;
-    constexpr std::size_t frames = 65536;
+    // The Equator2 low band ratio over four 65,536-frame segments is 0.567, 0.553, 0.558, and 0.541.
+    // One segment varies too much for these limits, so measure all four.
+    constexpr std::size_t frames = 4 * 65536;
     constexpr std::size_t window = 256;
     const std::vector<MidiEvent> events {{MidiEvent::Type::NoteOn, 0, 60, 127}};
     SourceProcessorConfig config;
@@ -3232,7 +3312,9 @@ TEST_CASE("Filter 2 sums Slide with the live macro on the note channel")
     routed = withRoute (*routed, "Macro:0", "Filter 2:0", "0.25");
     const auto compiled = compileRuntimePreset (*routed, assets);
     REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*routed));
-    const auto reference = renderGraph (*compiled.preset);
+    // Each source event starts a new Pink Noise segment, so the reference has a note-off with no effect at the same frame.
+    const MidiEvent unrelated[] {graphNote, {MidiEvent::Type::NoteOff, 257, 100, 0, 2}};
+    const auto reference = renderGraph (*compiled.preset, unrelated, 2);
     REQUIRE(hasAudio (reference.left));
     MidiEvent events[] {graphNote, {MidiEvent::Type::ControlChange, 257, 0, 0, 2, 74, 127}};
     CHECK(renderGraph (*compiled.preset, events, 2).left == reference.left);
