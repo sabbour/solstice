@@ -183,6 +183,24 @@ set_target_properties(solstice_onnxruntime PROPERTIES
     IMPORTED_IMPLIB "${SOLSTICE_ONNXRUNTIME_DIR}/lib/onnxruntime.lib"
     IMPORTED_LOCATION "${SOLSTICE_ONNXRUNTIME_DIR}/lib/onnxruntime.dll"
     INTERFACE_INCLUDE_DIRECTORIES "${SOLSTICE_ONNXRUNTIME_DIR}/include")
+
+# The YouTube sign-in page of PRISM hosts the Microsoft Edge WebView2 runtime of Windows.
+# The static loader finds that runtime, so Solstice ships no WebView2 DLL.
+FetchContent_Declare(
+    webview2
+    URL https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.4191.47
+    URL_HASH SHA256=f492bbf547d0da329553b6727435b677579b1e9f91cc9e4a1ad029366d5f23d0
+    DOWNLOAD_NAME microsoft.web.webview2.1.0.4191.47.zip
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+FetchContent_GetProperties(webview2)
+if (NOT webview2_POPULATED)
+    FetchContent_Populate(webview2)
+endif()
+add_library(solstice_webview2 STATIC IMPORTED GLOBAL)
+set_target_properties(solstice_webview2 PROPERTIES
+    IMPORTED_LOCATION "${webview2_SOURCE_DIR}/build/native/x64/WebView2LoaderStatic.lib"
+    INTERFACE_INCLUDE_DIRECTORIES "${webview2_SOURCE_DIR}/build/native/include")
 set(SOLSTICE_VC_RUNTIME_DIR
     "$ENV{VCToolsRedistDir}x64/Microsoft.VC143.CRT")
 set(SOLSTICE_VC_RUNTIME_FILES

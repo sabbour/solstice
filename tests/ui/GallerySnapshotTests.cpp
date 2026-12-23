@@ -23,7 +23,9 @@
 #include "panels/SaveAsPanel.h"
 #include "panels/SynthPage.h"
 #include "panels/UnsavedDialog.h"
+#include "panels/YouTubeSignInPage.h"
 #include "shell/AppShell.h"
+#include "theme/SolsticeTheme.h"
 
 #include <algorithm>
 #include <array>
@@ -574,10 +576,20 @@ TEST_CASE("The PRISM YouTube states match the committed snapshots on the full ca
     imported.sourceDetail = "3:58, 48.0 kHz, stereo";
     imported.durationSeconds = 238.0;
     imported.recent.insert(imported.recent.begin(), { "y1", imported.sourceName, "3:58, 48.0 kHz, stereo, cached" });
-    const std::array<std::pair<const char*, const ui::PrismPanelModel*>, 3> states { {
+    // YouTube refused the import without a sign-in. The sign-in line asks for one with the primary button.
+    auto signInNeeded = results;
+    signInNeeded.state = ui::PrismImportState::Failed;
+    signInNeeded.error = "YouTube asks for a sign-in. Sign in to YouTube, then import again.";
+    signInNeeded.youtube.account = ui::PrismYouTubeAccountState::SignedOut;
+    signInNeeded.youtube.signInNeeded = true;
+    auto signedIn = results;
+    signedIn.youtube.account = ui::PrismYouTubeAccountState::SignedIn;
+    const std::array<std::pair<const char*, const ui::PrismPanelModel*>, 5> states { {
         { "prism-youtube-first-use", &firstUse },
         { "prism-youtube-results", &results },
         { "prism-youtube-imported", &imported },
+        { "prism-youtube-sign-in-needed", &signInNeeded },
+        { "prism-youtube-signed-in", &signedIn },
     } };
     for (const auto& [name, model] : states)
     {
@@ -594,6 +606,26 @@ TEST_CASE("The PRISM YouTube states match the committed snapshots on the full ca
         checkSnapshot(shell, juce::String(name) + "-canvas", update);
         shell.setPage(nullptr, {});
     }
+
+    // The sign-in page. A stand-in well takes the place of the WebView2 view, which the gallery cannot draw.
+    struct BrowserStandIn final : juce::Component
+    {
+        void paint(juce::Graphics& graphics) override { graphics.fillAll(ui::colour(ui::tokens::colour::controlWell)); }
+    };
+    BrowserStandIn browser;
+    ui::YouTubeSignInPage page;
+    page.setBrowser(&browser);
+    ui::AppShell shell;
+    shell.setFixedCanvas(true);
+    shell.setNavigationVisible(true);
+    shell.setHostStatus(readyStatus);
+    shell.setPrismCallback([] {});
+    shell.setSelectedTab(ui::EditorTab::Prism);
+    shell.setPage(&page, ui::editorTabName(ui::EditorTab::Prism));
+    shell.setSize(ui::tokens::canvas::width, ui::tokens::canvas::height);
+    checkSnapshot(shell, "prism-youtube-sign-in-page-canvas", update);
+    shell.setPage(nullptr, {});
+    page.setBrowser(nullptr);
 }
 
 // One marked clip: separation runs with Cancel, then the six cached stems show with Other selected. Other then

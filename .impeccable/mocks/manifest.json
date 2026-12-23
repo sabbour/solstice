@@ -3410,6 +3410,108 @@
         "../../docs/design/prism.md#keep-the-workflow-beside-the-real-editor"
       ],
       "spec": "../../docs/specs/PRISM.md#open-prism-and-choose-audio"
+    },
+    {
+      "id": "prism-youtube-sign-in-needed",
+      "title": "PRISM: YouTube asks for a sign-in",
+      "file": "80-prism-youtube-sign-in-needed.png",
+      "issue": 68,
+      "relatedIssues": [
+        574,
+        575
+      ],
+      "mode": "operate",
+      "goal": "Show that YouTube refused an import without a sign-in, and offer Sign in to YouTube on the sign-in line.",
+      "regions": [
+        "error banner with the sign-in reason",
+        "YOUTUBE title",
+        "sign-in line with Sign in to YouTube (primary)",
+        "search field",
+        "result rows",
+        "permission checkbox"
+      ],
+      "states": [
+        "not signed in",
+        "sign-in needed after a refused import",
+        "signed in with Sign out"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "SEABOARD",
+        "<",
+        ">",
+        "preset type icon and name",
+        "SAVE AS",
+        "NEW",
+        "undo",
+        "redo",
+        "waveform",
+        "MASTER",
+        "MIDI reset",
+        "menu",
+        "PRISM",
+        "INSTALL",
+        "VST3 Ready"
+      ],
+      "specs": [
+        "../../docs/specs/PRISM.md#open-prism-and-choose-audio",
+        "../../docs/design/prism.md"
+      ],
+      "spec": "../../docs/specs/PRISM.md#open-prism-and-choose-audio"
+    },
+    {
+      "id": "prism-youtube-sign-in-page",
+      "title": "PRISM: Sign in to YouTube page",
+      "file": "81-prism-youtube-sign-in-page.png",
+      "issue": 68,
+      "relatedIssues": [
+        574,
+        575
+      ],
+      "mode": "operate",
+      "goal": "Sign in to YouTube in a browser view inside Solstice, as in Mizan, then go back to PRISM.",
+      "regions": [
+        "Sign in to YouTube title",
+        "status line",
+        "Cancel",
+        "browser view with the Google sign-in page"
+      ],
+      "states": [
+        "sign-in page open",
+        "saving the sign-in",
+        "browser cannot start"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "SEABOARD",
+        "<",
+        ">",
+        "preset type icon and name",
+        "SAVE AS",
+        "NEW",
+        "undo",
+        "redo",
+        "waveform",
+        "MASTER",
+        "MIDI reset",
+        "menu",
+        "PRISM",
+        "INSTALL",
+        "VST3 Ready"
+      ],
+      "specs": [
+        "../../docs/specs/PRISM.md#open-prism-and-choose-audio",
+        "../../docs/design/prism.md"
+      ],
+      "spec": "../../docs/specs/PRISM.md#open-prism-and-choose-audio"
     }
   ]
 }

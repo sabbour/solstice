@@ -65,12 +65,25 @@ struct PrismSearchRow
 };
 
 /**
+ * The saved YouTube sign-in of PRISM. Unknown hides the sign-in line while the
+ * app reads the saved state. Any thread can read it. It cannot fail.
+ */
+enum class PrismYouTubeAccountState
+{
+    Unknown,
+    SignedOut,
+    SignedIn
+};
+
+/**
  * The YouTube part of the PRISM panel model. toolsReady is true when the
  * verified tools are installed. While it is false, the search caption tells
  * the user that the first search or import downloads them. permission is
  * true only after the user confirms permission for selectedId. message is a
- * caption, for example "No results." A value type. Any thread can copy it.
- * Copy can throw an allocation exception.
+ * caption, for example "No results." account gives the sign-in line below the
+ * section title. signInNeeded is true after YouTube asked for a sign-in, so
+ * Sign in to YouTube has the primary style. A value type. Any thread can copy
+ * it. Copy can throw an allocation exception.
  */
 struct PrismYouTubeModel
 {
@@ -81,6 +94,8 @@ struct PrismYouTubeModel
     juce::String selectedId;
     bool permission { false };
     juce::String message;
+    PrismYouTubeAccountState account { PrismYouTubeAccountState::Unknown };
+    bool signInNeeded { false };
 };
 
 /**
@@ -300,7 +315,9 @@ enum class PrismActionKind
     PlayNote,         // Root, +3rd, +5th, or +Oct in MATCH. value has the semitones, for example "7".
     CloseJobs,        // the close button of the job tray
     CloseInterrupted, // the close button of the interrupted row in the job tray. value has the row ID.
-    RetryInterrupted  // Retry on the interrupted row in the job tray. value has the row ID.
+    RetryInterrupted, // Retry on the interrupted row in the job tray. value has the row ID.
+    SignIn,           // Sign in to YouTube on the sign-in line
+    SignOut           // Sign out on the sign-in line
 };
 
 /** One action and its value. A value type. Copy can throw an allocation exception. */
@@ -335,7 +352,8 @@ struct PrismAction
  * audio plays. The panel never starts audio itself. The YouTube section shows the search field at once. Each
  * result row shows the thumbnail, the title, the channel and duration, a source badge, and Import. A row without a
  * thumbnail shows an empty well in its place. With a selected row, the
- * permission checkbox shows below the rows. Recent rows that do not fit in their column stay hidden.
+ * permission checkbox shows below the rows. Below the YOUTUBE title, the sign-in line shows the saved sign-in with
+ * Sign in to YouTube or Sign out. Recent rows that do not fit in their column stay hidden.
  *
  * A drag across the waveform marks one clip of at most maximumClipSeconds.
  * The waveform shows the clip during the drag and sends MarkClip on release.
@@ -410,6 +428,13 @@ public:
     const juce::Image& thumbnailImage(std::size_t index) const noexcept;
     /** Returns the permission checkbox. It shows only with a selected result. The panel owns it. */
     Checkbox& permissionBox() noexcept { return permission_; }
+    /** Returns the text of the sign-in line. It shows when the account state is known. The panel owns it. */
+    TextLine& accountLine() noexcept { return accountLine_; }
+    /**
+     * Returns Sign in to YouTube or Sign out on the sign-in line. It shows with
+     * the line and sends SignIn or SignOut. The panel owns it.
+     */
+    ActionButton& accountButton() noexcept { return accountButton_; }
     /** Returns the stem chip at an index below stemCount. It shows only with stems. The panel owns it. */
     Chip& stemChip(std::size_t index) noexcept { return *stems_[index]; }
     /** Returns the clip chip at an index below maximumClips. It shows only for a clip slot in the model. The panel owns it. */
@@ -492,6 +517,8 @@ private:
     std::vector<std::unique_ptr<ActionButton>> imports_;
     std::vector<std::unique_ptr<Thumbnail>> thumbnails_;
     Checkbox permission_;
+    TextLine accountLine_ { tokens::type::caption };
+    ActionButton accountButton_ { "Sign in to YouTube", ActionButton::Variant::Secondary };
     std::vector<std::unique_ptr<Chip>> stems_;
     std::vector<std::unique_ptr<Chip>> clipChips_;
     ActionButton addClip_ { "Add clip", ActionButton::Variant::Secondary };

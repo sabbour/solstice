@@ -24,6 +24,8 @@ const juce::String footerText { "Audio stays on this computer." };
 const juce::String toolsDetail { "The first search downloads yt-dlp, Deno, and FFmpeg." };
 const juce::String searchDetail { "Only the search text goes to YouTube." };
 const juce::String permissionText { "I have permission to use this audio" };
+const juce::String signedOutText { "Not signed in. Some videos need a sign-in." };
+const juce::String signedInText { "Signed in to YouTube." };
 const juce::String clipHint { "Drag across the waveform to mark one clip of up to 4 seconds." };
 const juce::String stemHint { "Select the stem that holds the synth." };
 
@@ -439,6 +441,15 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
             send({ PrismActionKind::SetPermission, event.value >= 0.5 ? "1" : "0" });
     });
     addChildComponent(permission_);
+    addChildComponent(accountLine_);
+    accountButton_.setCompact(true);
+    accountButton_.onClick = [this]
+    {
+        const auto& youtube = model_.youtube;
+        const auto signOut = youtube.account == PrismYouTubeAccountState::SignedIn && !youtube.signInNeeded;
+        send({ signOut ? PrismActionKind::SignOut : PrismActionKind::SignIn, {} });
+    };
+    addChildComponent(accountButton_);
     waveform_->onCommit = [this](std::uint64_t start, std::uint64_t end)
     {
         send({ PrismActionKind::MarkClip, juce::String(static_cast<juce::int64>(start)) + "-" + juce::String(static_cast<juce::int64>(end)) });
@@ -717,6 +728,19 @@ void PrismPanel::updateYouTube(bool busy)
     permission.enabled = !busy;
     permission_.setModel(permission);
     permission_.setVisible(ready && youtube.selectedId.isNotEmpty());
+
+    // After YouTube refused the saved sign-in, the button offers a new sign-in in place of Sign out.
+    const auto signedIn = youtube.account == PrismYouTubeAccountState::SignedIn;
+    const auto signOut = signedIn && !youtube.signInNeeded;
+    const auto accountShown = ready && youtube.account != PrismYouTubeAccountState::Unknown;
+    accountLine_.setText(signedIn ? signedInText : signedOutText);
+    accountLine_.setVisible(accountShown);
+    accountButton_.setButtonText(signOut ? "Sign out" : "Sign in to YouTube");
+    accountButton_.setTitle(signOut ? "Sign out of YouTube and delete the saved sign-in" : "Sign in to YouTube in Solstice");
+    accountButton_.setVariant(youtube.signInNeeded ? ActionButton::Variant::Primary
+                                                                : ActionButton::Variant::Secondary);
+    accountButton_.setEnabled(!busy);
+    accountButton_.setVisible(accountShown);
 }
 
 void PrismPanel::updateNotes(bool shown)
@@ -890,6 +914,15 @@ void PrismPanel::layoutYouTube(juce::Rectangle<int>& area)
     if (model_.youtube.state == PrismYouTubeState::Unavailable)
         return;
     youtubeTitle_ = takeSection(area);
+    if (accountLine_.isVisible())
+    {
+        auto line = area.removeFromTop(juce::jmax(tokens::type::caption.lineHeight, accountButton_.preferredHeight()));
+        const auto accountWidth = accountButton_.preferredWidth(tokens::space::md);
+        accountButton_.setBounds(line.removeFromRight(accountWidth).withSizeKeepingCentre(accountWidth, accountButton_.preferredHeight()));
+        line.removeFromRight(tokens::space::sm);
+        accountLine_.setBounds(line);
+        area.removeFromTop(tokens::space::sm);
+    }
     auto row = area.removeFromTop(search_.preferredHeight());
     const auto buttonWidth = searchButton_.preferredWidth(tokens::space::lg);
     auto button = row.removeFromRight(buttonWidth);

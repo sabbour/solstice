@@ -9,12 +9,15 @@
 #include "PrismNoteAnalysis.h"
 #include "PrismSeparation.h"
 #include "PrismStemChoice.h"
+#include "PrismYouTubeAuth.h"
+#include "PrismYouTubeBrowser.h"
 #include "PrismYouTubeImport.h"
 #include "PrismYouTubeSearch.h"
 #include "PresetSave.h"
 
 #include "panels/PrismJobTray.h"
 #include "panels/PrismPanel.h"
+#include "panels/YouTubeSignInPage.h"
 #include "shell/AppShell.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -128,6 +131,16 @@ struct PrismCandidateEditor
  * applies the results of that job. Errors show in the panel.
  * Destruction removes the page, cancels pending work, and waits for the active
  * worker. A separation stops its inference call when it is cancelled.
+ *
+ * With a browser, the YOUTUBE section shows the saved sign-in. Sign in to
+ * YouTube shows the sign-in page in the shell with a browser session. When a
+ * cookie read has an active YouTube sign-in, a worker saves it encrypted, the
+ * PRISM page shows again, and an import that YouTube refused for a missing
+ * sign-in runs again. Cancel, or another page, ends the sign-in and saves
+ * nothing. When PRISM first opens with a sign-in from the page, a hidden
+ * session loads YouTube once and saves fresh cookies. Sign out deletes the
+ * saved sign-in on a worker and the cookies of the browser profile. Each
+ * import gets the saved sign-in through PrismYouTubeAccount.
  *
  * After a separation, the controller runs the stem chooser on a heavy worker
  * with the same activity row, token, and Cancel. It selects the chosen stem,
@@ -260,7 +273,9 @@ public:
      * Candidate. owner names the process that owns the job records of this
      * controller. An unknown owner uses the current process. Tests can give a
      * process that exited. An empty separation model writes version 1 records
-     * and shows no Retry.
+     * and shows no Retry. browser opens the YouTube sign-in sessions. The
+     * saved sign-in stays below cacheRoot. An empty browser hides the sign-in
+     * line.
      */
     PrismController(ui::AppShell& shell, std::filesystem::path cacheRoot,
                     std::filesystem::path toolManifest = {}, PrismProcessRunner processRunner = {},
@@ -269,7 +284,7 @@ public:
                     PrismCandidateSaver saver = {}, PrismAuditionOutput audition = {},
                     PrismStemChooser chooser = {}, PrismCandidateEditor editor = {},
                     PrismJobOwner owner = {}, PrismSeparationModelId separationModel = {},
-                    PrismYouTubeHttpsTransport httpsTransport = {});
+                    PrismYouTubeHttpsTransport httpsTransport = {}, PrismYouTubeBrowser browser = {});
     ~PrismController() override;
 
     PrismController(const PrismController&) = delete;
@@ -289,6 +304,8 @@ public:
     PrismJobRunner& runner() noexcept { return runner_; }
     /** Returns the panel. The controller owns it. */
     ui::PrismPanel& panel() noexcept { return panel_; }
+    /** Returns the YouTube sign-in page. The controller owns it and shows it while a sign-in runs. */
+    ui::YouTubeSignInPage& signInPage() noexcept { return signInPage_; }
     /** Returns the job tray. The controller owns it. The shell shows it while another page shows. */
     ui::PrismJobTray& jobTray() noexcept { return tray_; }
     /** Returns the cached file of the selected stem, or an empty path. The path stays valid until the source is removed. */
@@ -380,6 +397,12 @@ private:
     void runYouTubeImport(const std::string& videoId, const std::string& displayName);
     void showResults();
     void requestThumbnails();
+    void checkAccount();
+    void startSignIn();
+    void signInCookies(std::vector<win::BrowserCookie> cookies);
+    void closeSignIn(bool completed);
+    void startSignOut();
+    void retire(std::unique_ptr<PrismBrowserSession>& session);
     void startSeparation(const juce::String& range);
     void startRetry(const juce::String& name);
     void startStemChoice();
@@ -472,6 +495,24 @@ private:
     std::map<std::uint64_t, std::string> thumbnailJobs_;
     // The search or import that runs after the current tool download.
     std::optional<PendingYouTube> pendingYouTube_;
+    // The saved YouTube sign-in. Workers read and write it, so the message thread never waits on its files.
+    std::shared_ptr<const PrismYouTubeAccount> account_;
+    PrismYouTubeBrowser browser_;
+    ui::YouTubeSignInPage signInPage_;
+    std::unique_ptr<PrismBrowserSession> signInSession_;
+    std::unique_ptr<PrismBrowserSession> refreshSession_;
+    std::unique_ptr<PrismBrowserSession> clearSession_;
+    // A session can end in its own callback, so the next drain destroys it.
+    std::vector<std::unique_ptr<PrismBrowserSession>> retiredSessions_;
+    // Outcome tokens of the account status, save, and sign-out jobs.
+    std::uint64_t accountToken_ = 0;
+    std::uint64_t saveToken_ = 0;
+    std::uint64_t signOutToken_ = 0;
+    bool accountRefreshed_ = false;
+    // The import that YouTube refused without a sign-in. A completed sign-in runs it again.
+    std::optional<PendingYouTube> signInImport_;
+    // The video and name of the running or last YouTube import.
+    std::optional<PendingYouTube> importing_;
     // Runner job ID to outcome token, for each submitted job without a terminal runner update.
     std::map<std::uint64_t, std::uint64_t> jobTokens_;
     std::set<std::uint64_t> catalogJobs_;
