@@ -6,13 +6,13 @@ Issue: [#68](https://github.com/sabbour/solstice/issues/68). Release: 0.2.0. Spe
 
 Mark a synth in a song and play the result in another key. PRISM builds an editable Equator2 preset from the same blank document as **New**. It uses the recording to choose the sound sources, their connections, and the controls. The existing PRISM page handles playback and saving.
 
-The goal is the same sound. Any settings that produce it count. The user chooses the architecture in a [blind comparison of four methods](#choose-the-method-by-ear) before app integration.
+The goal is the same sound. Any settings that produce it count. One model learns from Solstice renders and predicts settings from the sample. Solstice plays those settings to select the closest sound. The user's [blind listening test](#one-blind-listening-test) decides whether the match works.
 
 ## Starting point
 
 [PrismController](../../src/app/PrismController.cpp) already imports audio, separates clips, chooses stems, and gets notes from Basic Pitch. Today, `Main.cpp` hands it the open document and its generation. [PrismMatch](../../src/app/PrismMatch.cpp) tries cutoff, release, or level changes. That test can recover two settings on an otherwise correct instrument. It cannot turn a blank sine into a bright, moving pad.
 
-`renderPrismNotes` already plays a document offline through [compilePresetEngine](../../src/host/LiveAudioEngine.cpp). It prepares a separate native engine, sends MIDI on channel 2 at velocity 100, and checks cancellation every 512 frames. Keep that path and the 48 kHz stereo output. The [build order](#build-order) starts with a local experiment because the choice of search still needs evidence.
+`renderPrismNotes` already plays a document offline through [compilePresetEngine](../../src/host/LiveAudioEngine.cpp). It prepares a separate native engine, sends MIDI on channel 2 at velocity 100, and checks cancellation every 512 frames. Keep that path and the 48 kHz stereo output. The [build order](#build-order) starts with a local training set from this renderer.
 
 ## Bring in audio and models without a second app runtime
 
@@ -82,7 +82,7 @@ ClipSelection { clipId, sourceId, firstFrame, endFrame, revision }
 StemSet       { clipId, processedRange, sixStemKeys }
 StemChoice    { clipSetRevision, stemKind, automatic, evidence }
 ClipAnalysis  { clipId, stemKey, notes, features, reliability }
-PrismSynthesisRequest { clips, fixedNotes, pins, searchSeed, budget, revision }
+PrismSynthesisRequest { clips, fixedNotes, pins, modelVersion, budget, revision }
 PrismMatchSnapshot    { revision, sequence, candidateDocument, clipRenders,
                         losses, alignment, score, changes }
 ```
@@ -91,7 +91,7 @@ Each public header names the owner, valid calling threads, and the error result.
 
 ## Run long work without blocking the editor
 
-[PrismJobRunner](../../src/app/PrismJobRunner.h) admits one heavy job at a time. A match occupies one heavy slot. Other jobs still need the general pool, so a match never queues work on that pool and waits for it. The [render budget](#fit-the-search-to-the-computer) limits parallel trials inside that job.
+[PrismJobRunner](../../src/app/PrismJobRunner.h) admits one heavy job at a time. A match occupies one heavy slot. Other jobs still need the general pool, so a match never queues work on that pool and waits for it. The worker [renders model predictions](#play-the-predictions-in-solstice) in order.
 
 CPU inference uses at most two intra-operation threads and sequential graph execution. On machines with fewer than six logical CPUs, it uses one inference thread. Render workers run at below-normal priority. These limits leave time for live audio and the editor.
 
@@ -116,7 +116,7 @@ Each cache entry records the inputs that affect its output:
 | Source audio | Content hash and decode format version |
 | Stems | Source hash, exact clip and context frames, model hash, chunking version, provider, and precision |
 | Analysis | Stem hash, analysis range, gate mode, note model, and analysis version |
-| Match | Clip and stem hashes, fixed notes, blank and schema versions, pins, engine, model, search seed, score version, and budget |
+| Match | Clip and stem hashes, fixed notes, blank and schema versions, pins, engine, model, fixed input vectors, score version, and budget |
 
 Jobs stage files beside their destination. Once a clip has all six valid stems, the job publishes one completed entry with an atomic rename. A reader ignores staging files and incomplete manifests. A cancel or crash leaves completed clips available. On restart, cleanup removes staging files, and retry reuses every completed entry with the same inputs.
 
@@ -146,7 +146,7 @@ PRISM shows one stem choice for the clip set. A change to the stem chip replaces
 
 ## Measure a sound before naming its controls
 
-Note analysis takes an isolated stem and clip range. The search fixes the note list before the first trial. A correction comes from the reference alone, so a candidate cannot win by moving a note.
+Note analysis takes an isolated stem and clip range. PRISM fixes the note list before inference. A correction comes from the reference alone, so a candidate cannot win by moving a note.
 
 PRISM uses the full Basic Pitch ONNX graph for the first note-analysis slice. It ports the [note decoding](https://github.com/spotify/basic-pitch/blob/v0.4.0/basic_pitch/note_creation.py). [NeuralNote v1.1.0](https://github.com/DamRsn/NeuralNote/tree/v1.1.0) provides a C++ reference for windowing and postprocessing. The warm target is less than one second for a four-second clip on the reference Windows machine.
 
@@ -176,208 +176,65 @@ The first space uses a sine, triangle, square, pulse, or sawtooth, with optional
 
 Fit the amp attack, decay, sustain, and release to the level contour. A moving brightness peak suggests Envelope 2 to cutoff. Repeated pitch, level, or brightness changes suggest a sine LFO to the corresponding destination. Stereo movement, repeated attacks, and late decay suggest Chorus, Simple Delay, and Room Reverb. The trial adjusts the rate, depth, time, size, and mix where those controls apply. Static built-in waves give Position nothing to change.
 
-### What the first experiments show
+## Learn the link between sound and settings
 
-The December 23 pilot generated documents from blank and rendered them in Solstice. It exercised all the edit types above. Five constructed instruments supplied the control sweeps. Each sweep changed one control while the other active values differed from their targets by 15% of their ranges.
+Use Ben Hayes's [joint distribution flow matching](https://arxiv.org/abs/2609.29320) (JDF). The model learns how settings and sound change together. A dark wave and a bright wave through a filter can explain the same recording. The model can give both answers instead of averaging their settings.
 
-For the separated test, the instruments sat 6 dB below backing stems before HTDemucs. The pilot chose the stem most correlated with the known instrument. That shortcut isolates the comparison problem. The product test must use the normal stem choice and Basic Pitch, because neither has the clean instrument.
+Surge XT resembles Solstice because both combine waves, filters, and modulation. In [Table 1](https://arxiv.org/html/2609.29320#S5.T1), Hayes trained JDF on synth renders alone and tested it on real, isolated sounds. The error across several spectrum resolutions fell from 15.50 to 7.68 against the earlier conditional model. Weighted cepstral error fell from 14.91 to 9.37. Spectral transport error rose from 0.232 to 0.317. These are measurements on Surge XT. The [audio examples](https://benhayes.net/synth-jdf/) let the user hear the differences.
 
-The table gives the mean control error as a fraction of the control range. The last column counts exact discrete choices after separation. These are early measurements of individual controls, not scores for songs.
+Use the [published training recipe](https://benhayes.net/synth-jdf/static/pdfs/sup.pdf). The [JDF repository](https://github.com/ben-hayes/synth-jdf) publishes examples, not a licensed trainer. The earlier [MIT implementation](https://github.com/ben-hayes/synth-permutations/blob/2936bc0bd4c08cb6233e726b9069fb8c26e63997/src/models/components/transformer.py) supplies transformer blocks and time embeddings. Retain its MIT notice for reuse. Add the shared audio and control inputs and the two output heads in the offline trainer. The C++ probe replaces the plug-in host and dataset generator. The app uses ONNX Runtime.
 
-| Comparison | Clean error | Separated error | Correct choices |
-| --- | ---: | ---: | ---: |
-| Current spectrum and level | 0.240 | 0.303 | 72% |
-| Log-mel bands | 0.250 | 0.290 | 52% |
-| Pitch-aligned harmonics | 0.284 | 0.379 | 56% |
-| Envelope and movement | 0.190 | 0.260 | 64% |
-| Half log-mel distance plus harmonic and movement distances | 0.163 | 0.233 | 60% |
+### Make training examples from New
 
-The combined measure found closer continuous values, but the old comparison chose more correct structures. With the other controls correct, all six measures, including the gain-adjusted comparison, found the exact clean value. That easy case cannot decide the method. Simulated bleed also favored a different measure from real separation.
+Start with 25,000 instruments and two different phrases per instrument. A fixed seed makes the training set repeatable. Draw wave, voice count, and filter type uniformly from the choices above. Give noise, the filter envelope, the LFO, and each effect an independent half chance of being off. Choose an active LFO destination uniformly from the available routes.
 
-The pilot completed nine of 54 search runs. In 200 renders, random search beat a greedy scan and both refinements on a clean pad. Coordinate steps won on a clean pluck. Neither result proves a winner. The pilot never ran exploration followed by refinement. That is the first comparison in [slice 1](#slice-1-prove-the-score-and-the-baseline).
+Sample each active value uniformly within the pilot's playable range. For example, draw cutoff from 0.15 to 1 and resonance from 0 to 0.8 in schema units. Store these ranges once in the control map for generation and prediction. Keep inactive controls at their blank values. One voice needs no detune and an inactive filter needs no cutoff route.
 
-## Related work
+Build each instrument with the same planners as the app. Draw one to six notes between MIDI 36 and 84. Vary starts and lengths within four seconds and include chords. Use velocity 100. Replace silent renders and failed edits. Keep both phrases of each instrument together. Reserve 2,500 instruments for validation before training. Keep all factory, user, and open presets out of the generator.
 
-[Spracher](https://github.com/jakespracher/ml-synth-preset-generator) generates Ableton Analog presets from a collection. [Sonaura Match](https://sonaura.au/) searches a collection by sound. PRISM takes neither path. It builds every trial from **New**. [Syntheon](https://github.com/gudgud96/syntheon) infers a custom Vital wavetable and an envelope. PRISM can use the envelope clue with built-in waves.
+Store the seed, edits, note times, engine revision, and stereo log-mel bands. Use 128 bands per channel, a 25 ms window and a 10 ms hop. Pad short clips to four seconds. Record the valid length. Normalize with statistics from the training split. Use the same feature code for the training renders and the input sample. The model sees pitch and timing as a fixed note grid beside the bands. That addition tells it which changes come from the performance.
 
-[FlowSynth](https://arxiv.org/abs/1907.00971) found that the best control estimates did not always give the closest audio. [Sound2Synth](https://arxiv.org/abs/2205.03043) improved its Dexed results with several audio features. [Preset-Gen-VAE](https://gwendal-lv.github.io/preset-gen-vae/) uses several notes to infer one instrument. [SynthVAE](https://github.com/Gorp5/SynthVAE) measures DX7 patch reconstruction. [DDSP](https://arxiv.org/abs/2001.04643) and [DiffMoog](https://arxiv.org/abs/2401.12570) reconstruct audio with their own synthesizers. PRISM judges a new note from the saved controls in Solstice and Equator2.
+The random draws cover the control ranges **during training**. Each draw has a known sound because Solstice played it. At match time, the app draws no controls. It uses the sample throughout each prediction.
 
-[SpiegeLib](https://github.com/spiegelib/vst-fm-sound-match) compared several measures in one genetic search. [Instrumental](https://arxiv.org/abs/2603.15905) used 100,000 trials for 28 controls. The pilot had 200. [Flow matching](https://arxiv.org/abs/2506.07199) gives several possible settings for one sound. PRISM first spends its CPU time on distinct choices from the same trials.
+### Train one model
 
-### Two later tests for a method that uses a shortlist
+Encode each continuous control on a scale from −1 to 1. Give each switch one position per choice and set the selected position to one. Give each control one token. Group each pair of adjacent audio frames into a time token. One transformer processes both sets of tokens. Start with four blocks, width 256 and four attention heads for the CPU app.
 
-After the four-way comparison, keep all but the last place on the original shortlist. Fill it with the best envelope and movement match from a wave and filter pair absent from those places. With other controls correct, that measure gave 0.134 mean control error after separation against 0.153 for the combined measure. If no new pair qualifies, keep the original list. Compare both lists with the same trials, shortlist size, and refinement time.
+During training, mix each input with Gaussian noise at a known level. Give audio and controls separate noise levels. Split training equally between three tasks: restore both, restore controls from clean audio, and restore audio from clean controls. The two heads predict the change from noise to the clean target. Train with mean absolute error on those changes. The note grid stays fixed. Save the feature statistics, control order, ranges, and model together.
 
-For a model with several starts, test whether the second pitch changes which structures survive. Compare the average model prediction with a list that alternates the two clips' proposals and skips duplicate structures. Give each method eight starts and the same random trials. Score every finalist on both full clips. After the search, count how often each list produced a passing sound.
+### Training cost
 
-Use the [paired comparison](#judge-the-sound-on-notes-the-search-never-hears) for both tests at 60 seconds on the 12-thread ARM64 CPU. Keep a change for a lower distance on reserved notes after separation, with no loss of clean passes. [Joint flow matching](https://arxiv.org/abs/2609.29320) found different errors on generated and recorded audio. Report both conditions separately. Keep the user's blind song test independent of model scores such as [InverSynth's CLAP similarity](https://github.com/crodriguez1a/inver-synth) or [FM-SynAPSE retrieval](https://arxiv.org/abs/2608.18226).
+Use the 12-thread Snapdragon for data generation and playback. Eight local workers measured 5.55 renders per second for 3.5-second clips. At that rate, 50,000 renders take 2.5 hours. Allow about three hours for four-second renders plus feature time. The half-precision stereo bands take about 10.3 GB. Keeping all training examples on disk lets the trainer reuse them without a live engine.
 
-## Compare what changes through the note
+Rent one 24 GB RTX 4090 for training. [Runpod](https://www.runpod.io/pricing) lists $0.89 per hour on December 23, 2026. Send synthetic features, note grids, and settings alone. Keep songs, stems, and the engine local.
 
-The old `scorePrismAudio` samples four positions at each of three FFT sizes. An FFT splits a signal into frequencies. It does not say how much the listener cares about an onset, a missing echo, or a slight shift in time. Keep the old score as a control in the experiment.
+The supplement reports 36 hours on one 24 GB GPU for 500,000 steps with batches of 64. That time costs $32.04 at the quoted rate. The main paper reports 1.5 million steps. At the same speed that takes 108 hours and costs $96.12 for compute. The published eight-block model has width 768.
 
-Fit one level change and one start offset within ±30 ms per clip. Use the active frames for the gain and the onset envelope for the offset. Pad exposed edges with silence and keep the whole time range. Record both adjustments. A separate gain or offset for each note can hide a wrong envelope. Reject nonfinite audio and silent references. Silence against an audible target gets the worst distance.
+The smaller Solstice run targets 50,000 steps with batches of 64. At the supplement's rate that takes 3.6 hours and costs $3.20. Measure the first 1,000 steps and update the estimate. Save checkpoints and stop the first rental at eight hours ($7.12 for compute). The smaller model reuses 45,000 training clips instead of rendering a fresh batch at every step.
 
-Compare the pilot combination with a time-domain filter bank whose bands follow the equivalent rectangular bandwidth of human hearing. This gives a path without an FFT. Compare band levels over time for color, harmonic ratios and residual noise for texture, and the amplitude contour for attack and release. Compare pitch and level cycles for movement, stereo width for spread, and echo lag for repeats. Precompute reference features once.
+## Play the predictions in Solstice
 
-Normalize each distance by its development range and cap it at one. Average the available terms with fixed nonnegative weights that sum to one. Set reliability from the reference alone. For example, omit the harmonic term during overlapping notes and the release term without 100 ms of tail. Compare uniform weights with the selected stem's energy share across all six stems in each time band. Keep a positive weight floor so extra sounds still cost something.
+Export one flow step to ONNX. The model manifest pins the feature layout, normalization, control map, and four fixed starting vectors from a Gaussian distribution. These vectors represent different possible answers, not presets. For each vector, hold the sample and note grid fixed. Run 20 Euler steps on the CPU. At each step, add one twentieth of the predicted control change.
 
-Test each term by removing it, especially harmonics. Compare envelope alone, the pilot weights, double envelope weight, and both band methods. Use real separation for this choice. The search loss `L` is the mean of the full clip distances. The page shows `round(100 × (1 − L))`. Rank by unrounded loss. The score has no reward for proximity to blank or for a small number of edits.
+Select the largest output for each switch. Map each continuous output back to its active range and clamp it there. Restore inactive fields to blank.
 
-## Choose the method by ear
+For two clips, take two predictions from each and test all four on both. Apply pins before rendering and reject incompatible structures. Skip duplicates. Build each document from **New** and render each full clip from fresh state. Never substitute a random patch for a failed model. If the model fails, show the error and offer **Retry**.
 
-Build method 2 first because it supplies the renderer and timer for all four. Then build 1, reuse it in 4, and finish with 3. Run all four before tuning any of them.
+Fit one gain and one offset within ±30 ms per clip. Keep the whole clip and pad exposed edges with silence. Reject nonfinite audio and silent references. Silence against an audible reference gets distance one.
 
-Reuse the pilot's render probe, audio features, and network. Follow [Preset-Gen-VAE](https://gwendal-lv.github.io/preset-gen-vae/) for separate switch and value predictions and [Sound2Synth](https://arxiv.org/abs/2205.03043) for combined audio features. Train on Solstice renders because a Dexed model predicts FM operators. Use the same training split for both networks. For gradients, use the existing CPU installation of [PyTorch](https://github.com/pytorch/pytorch/blob/main/LICENSE) in the lab.
+Use the pilot's combined distance: half the log-mel distance plus harmonic and envelope-movement distances. Scale each term to 0–1 with frozen development ranges. Divide the weighted sum by the sum of available weights. Omit harmonics for overlapping notes and release without a visible tail.
 
-| Method | Smallest version |
-| --- | --- |
-| 1. Direct neural prediction | The pilot network predicts one legal structure and all active values. Render that document once for comparison with blank. Stop there. |
-| 2. Evolutionary search on Solstice | Reuse `explore+coord`. Draw random trials and keep one parent. Try bounded changes of ±20%, ±10%, then ±5% of each active range. Keep the better sound after each change. |
-| 3. Differentiable synthesis | Start from the best trial after the same exploration as method 2. Hold its structure fixed. Use the [engine approximation](#what-differentiable-synthesis-costs) instead of coordinate steps. |
-| 4. Prediction plus refinement | Start from the exact prediction from method 1. Use the remaining time for the same real-engine coordinate steps as method 2. |
+Compare against blank with the same pins. Keep the lowest mean distance that improves on blank without a loss on either clip. On a tie, keep the earlier result. Show `round(100 × (1 − mean distance))`. Publish the document, changes, score, and audio together. If no prediction improves the result, keep blank with the pins. This score orders the four renders. It does not decide whether PRISM passes.
 
-The [Dexed comparison](https://ieeexplore.ieee.org/document/8323327) found the lowest total error with a neural network and more consistent results with hill climbing. Method 4 combines those approaches. Compare it with 1 to hear what refinement adds. Compare it with 2 to hear whether prediction beats random exploration as a starting point. Method 3 tests whether gradients improve the same starting sound as 2.
+Start the clock after note analysis. Include model startup, features, inference, and renders. Publish the first complete result within ten seconds. Stop after four predictions or 60 seconds, whichever comes first. Keep the last complete result on timeout. Check cancellation between model steps and every 512 render frames. Keep all work off the audio thread.
 
-Choose four constructed instruments from **New** and four clear real synth recordings before training. Include a pad, pluck, lead, and bass in each group. Limit each passage to six notes. For each instrument, reserve a second passage at a different pitch and note length. For real audio, take both passages from the same instrument in the same recording. Keep these eight pairs separate from training, tuning, and release tests.
+## One blind listening test
 
-Give each method the same first passage, stem, fixed notes, legal controls, blank comparison, and seed. Run one method at a time on the 12-thread ARM64 CPU. Use the same [worker limit and clock](#fit-the-search-to-the-computer), including model startup, features, rejected trials, and final renders. Allow 60 seconds per instrument with no GPU. Record elapsed time and render count. A fast method can finish early. Keep the best complete native result at the deadline, including blank if nothing improves it.
+Before tuning, reserve 12 clear synth recordings from at least eight songs. For each sound, reserve a second passage with a different pitch or note length. Give PRISM the first passage alone. Use the normal import, stem choice, and note analysis. Save the result and play both note lists through the same reopened Solstice preset. Never fit the second passage.
 
-Use development timings to fix an exploration count that takes about 24 seconds, or 40% of the budget. Methods 2 and 3 replay those trials in the same order. Charge each method for its own renders. Method 4 runs the shared predictor again on its clock.
+For each passage, present the reference stem and the Solstice render as level-matched A and B in random order. Keep names, scores, and the key hidden. The user is the sole listener. Ask one question: “Do these sound like the same instrument?” Count a sound once when the user answers yes on both passages. A missing result or an unsure answer counts as a miss.
 
-Freeze each document before it gets the second passage. Replay it in Solstice with the second note list. Report [distance D](#judge-the-sound-on-notes-the-search-never-hears) separately for the original and unfamiliar notes. Use the clean source for constructed targets and the same reference stem for all methods on real clips. Keep the two groups separate. Settings, labels, and scores never eliminate a method.
-
-Give the user eight local sets. Each contains the two references and four level-matched pairs in random order. Assign each method a random letter once and shuffle playback order between sets. Hide names, scores, and the key. For each passage, the user picks the closest sound, a tie, or none.
-
-Show the choices together by letter. The user chooses the overall result before the key opens. If none works or the choice remains tied, keep the architecture open. The [release session](#let-the-user-judge-the-songs) uses fresh songs.
-
-### What differentiable synthesis costs
-
-Solstice does not supply gradients through its file edits, switches, or renderer. [InverSynth II](https://zenodo.org/records/10265371) reports better matches with a learned substitute for the renderer and refinement at inference time. Its [repository](https://github.com/inversynth/InverSynth2) lists no code license. Use the published method with the pilot network. Train a small forward model on the same 4,000 blank-based renders as the direct predictor. Use 3,500 for training and 500 for validation.
-
-Reverse the prediction task. Feed the model the structure, active values, and up to six MIDI pitches with start and end times. Pad unused notes. Predict the 129 standardized audio features with two dense layers of 256 units. This approximates the sound measurements, not the waveform.
-
-Take 20 gradient steps on the mean squared feature error. Clamp each active value to its legal range. After every five steps, render the proposal in Solstice. Retain the best native result, including the starting sound. Record how often a lower predicted error gives a worse native result.
-
-The pilot took 22 minutes to generate 4,000 examples with features. Both networks share that work. At the pilot rate of 1,893 examples per second, 60 passes over 3,500 examples take about two minutes per network. This estimate assumes similar throughput for the forward model. Measure its training time separately. Each match adds at most 20 forward and backward steps and four native checks after exploration. Charge both to the same minute.
-
-## Later search experiments
-
-If the user selects a search method, compare its refinement with covariance matrix adaptation (CMA-ES) after the same exploration. A greedy scan can lock in the wrong wave before the filter gets a chance to change.
-
-The next contender starts some trials from the measured envelopes, rates, and echo times. It retains independent random starts because bleed can mislead the analysis. With octave and LFO fixed, five waves, five voice counts, and five filters give 125 combinations. Screen combinations on one or two informative notes as time permits. A short render never becomes a published result.
-
-Test 2, 4, and 8 survivors and exploration shares of 25% and 40% of trial time. Keep at most two survivors with the same wave and filter. Compare shortlists from the gain-aligned spectrum, the combined measure, and the union of both ranks. For the union, alternate lists and skip duplicates. Count a shortlist hit if refinement of a survivor passes the sound test, even with different labels. Test the refinement loss separately with identical shortlists.
-
-Subsequent moves change the wave and filter together, then adjust cutoff, resonance, detune, and noise. Refine envelopes, modulation, and effects in separate groups. Finish with a joint pass over active controls. Compare coordinate steps and small CMA-ES groups on identical starts. The pilot spent its budget on 17 dimensions, even where a control had no effect.
-
-Render finalists across every selected clip, including the tail. Play each clip from fresh state. Retain the lowest mean loss among candidates no worse than blank on either clip. For pinned searches, use the blank with the same required structure and pins as the comparison. Try removing uncertain routes and effects. Keep the simpler choice on a tie. Resonance, decay, sustain, reverb, and delay level carry weak evidence after separation.
-
-The best full render, document, and changes form one immutable result. A failed or partial trial leaves it intact. Repeat the finalist from a fresh engine to detect state leaks. `renderPrismNotes` ignores `request.seed`. The five experiment seeds control proposals, not oscillator phase.
-
-### Test faster ways to propose settings
-
-A source and filter solver can fit harmonic levels across steady pitches against primitive wave and filter responses from the engine. It fits thousands of combinations without thousands of full renders. These curves describe individual components, never stored instruments. The poor harmonic result makes the solver a contender, not a prerequisite. Compare it with exploration at equal time on separated inputs.
-
-Another contender learns from random legal edits of blank documents and their Solstice renders. The pilot trained a small network on 3,500 clips and reserved 500 for validation. It identified the wave on 74% and filter type on 59%, against majority guesses of 17% and 22%. Its mean continuous error was 0.230 against 0.235 for a median guess. A single predicted patch loses alternatives that sound alike.
-
-Test several likely structures plus coarse attack, release, cutoff, and noise estimates. Keep independent random trials, because a model can miss a whole family of useful sounds. The training job runs offline. The product needs neither a training corpus nor a search over examples.
-
-### Train the small model on the CPU first
-
-On this computer, stem separation costs more time than rendering or training. If the user chooses a learned method, the next training experiment uses 12,000 clips with 1,200 real separations.
-
-Start with the pilot's multilayer perceptron. It takes 129 standardized values per clip. These summarize early and late harmonics, pitch movement, note attack and release, band movement, echo, noise, stereo width, and log-mel statistics. The detected notes locate the measurements. Two dense layers of 256 units use ReLU. The pilot has about 109,000 parameters, or 0.44 MB at 32 bits per value.
-
-Five probability distributions describe the wave, unison, octave, filter, and LFO destination. The pilot also predicts 17 continuous values. Use the four estimates above first. For two clips, average the log probabilities and the active estimates across clips. Rank legal combinations by the sum of their log probabilities. Take up to eight different starts, subject to the same diversity and evidence rules as the search.
-
-Generate random legal edits from **New** with the same planners as the matcher. Vary wave, voice count, filter, routes, effects, pitches, and timing. Include dry sounds and chords. Split by instrument before variations. Keep a seed, settings, notes, engine revision, and features for each clip. Recreate audio from that recipe.
-
-The pilot counted controls that nobody can hear, such as decay at full sustain or LFO rate at zero depth. Mask those values in both training and error reports.
-
-Compare clean training with a mix of clean and altered clips. Add gain changes, note errors, bleed, and time-varying attenuation. For one tenth of the examples, mix in separate accompaniment and run HTDemucs and Basic Pitch. Train on the resulting stems with the original instrument labels. Keep the backing tracks separate from the test songs.
-
-Compare 2,000, 4,000, 8,000, and 12,000 training clips. Grow to 50,000 if results on separated development sounds still improve. Stop at the smallest set that wins the [paired comparison](#judge-the-sound-on-notes-the-search-never-hears). The required size is still open.
-
-### What one training run costs
-
-The short runs used a 12-thread Snapdragon X Elite with other jobs active. CPU use ranged from 67% to 100%. The x64 render probe ran under emulation. For 3.5 seconds of stereo audio at 48 kHz, one worker rendered 1.61 clips per second. Four reached 2.67 and eight reached 5.55. The app's CPU separator took 19.2 seconds on the first mix and averaged 16.4 seconds on the next three.
-
-Native ARM64 NumPy trained the pilot network at 1,893 examples per second over three passes through 4,000 saved clips. A separate speed test used PyTorch 2.15 under x64 emulation. It ran full Adam steps on random inputs for about 15 seconds per network. With four threads and batches of 128, the small network reached 12,449 examples per second.
-
-These estimates use eight render workers, serial separation on 10% of clips, and 60 training passes. The first set takes roughly 6–7 hours for these steps. Feature extraction, Basic Pitch, and validation add time.
-
-| Clips | Render | HTDemucs | Train with NumPy | Train with PyTorch | Float32 features |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 12,000 | 36 min | 5 h 28 min | 6 min | 1 min | 6.2 MB |
-| 50,000 | 2 h 30 min | 22 h 47 min | 26 min | 4 min | 25.8 MB |
-
-Python took 63.6 ms per clip on one core for the 129 values. At 50,000 clips, the raw stereo files alone take 33.6 GB at 16 bits. An alternative convolutional network takes mid and side log-mel bands plus a note grid. At `3 × 64 × 350` half-precision values per example, that input takes 6.72 GB. The mid and side features took 10.2 ms per clip.
-
-The convolutional tests used eight threads and batches of 64. Networks with 0.37, 1.31, and 2.83 million parameters trained at 88.4, 55.4, and 36.5 examples per second. At the middle rate, 30 passes take about 1.8 hours for 12,000 clips or 7.5 hours for 50,000. If the summary loses important changes over time, compare a convolutional model.
-
-### Run the model in the app
-
-For methods 1 and 4, export the predictor with the feature normalization and output order to ONNX. Run the existing ONNX Runtime CPU provider once per clip on the job worker. Method 3 needs gradients with respect to the active controls. Export that calculation with the forward model and compare its steps with the trainer. Pin the chosen model's hash and feature version in the model manifest. Include startup and feature time in the first playable result.
-
-ONNX Runtime 1.32 measured these network times with one input. Each time pair gives the median and p95 in milliseconds. Preparing the input costs more than the small network itself.
-
-| Network | File | Native ARM64 CPU | x64 app architecture under emulation |
-| --- | ---: | ---: | ---: |
-| Two dense layers | 0.44 MB | 0.03 / 0.10 | 0.04 / 0.05 |
-| Convolution, 1.31 million parameters | 5.2 MB | 5.2 / 11.5 | 14.7 / 34.6 |
-
-The Qualcomm NPU can run a finished model through the QNN provider. It does not train this network. The local package feed lacked native ARM64 PyTorch and `torch-directml` for Python 3.12 and 3.14. The Adreno GPU therefore has no training path in this toolchain. The CPU timings leave little reason to add another provider.
-
-### When a rented GPU makes sense
-
-A rented GPU targets the training step. The local renderer and separator still take the same time. For a slower convolutional experiment, cap the first rental at two hours and measure a short sample. Transfer synthetic training features and labels alone. Keep song audio and separated song features on the computer.
-
-On December 23, 2026, [Runpod Pods](https://www.runpod.io/pricing) listed an RTX 4090 at $0.89 per hour and an A100 PCIe at $2.09. Two hours cost $1.78 or $4.18 in compute. [Modal](https://modal.com/pricing) listed an L4 at $0.000206 per second, about $0.74 per hour, plus CPU and memory. These are rental budgets. Measure examples per second before choosing a longer rental.
-
-## Fit the search to the computer
-
-The pilot ran an x64 release build under emulation on a 12-thread Snapdragon X X1E80100 with Windows ARM64. Four probe processes took 72–139 seconds for 200 trials while another job used six processes. A 3.5-second render took about 0.6 seconds in one process. Process I/O and concurrent work make those numbers poor estimates of app throughput.
-
-Measure 1, 3, 4, and 8 concurrent native renders inside one match, including its own worker. The app pool caps general jobs at four. Extra render threads belong to this heavy job and run below normal priority. Each owns its engine and buffers. Compare 100 trials each for a single wave, unison with effects, and a chord, first idle and then with live MIDI. Record median and p95 edit, compile, render, and score times, peak memory, throughput, and audio underruns. Record the build architecture separately from the CPU.
-
-Choose the smallest safe count within 10% of the fastest safe throughput. Leave at least two logical processors free on this machine. Fall back to one worker on smaller machines. Never parse, allocate, or wait in the live callback. Cancel between trials and each 512-frame block. Keep publication order stable by trial number in fixed-count tests.
-
-Start the clock after note analysis. Include feature extraction, setup, model work, and final renders. Render the first proposal across all clips so the user can play a result by 10 seconds. Reserve the measured p95 cost of a full comparison before each short trial. Stop at 60 seconds by default or 120 seconds for an extended run. Record the best full loss and render count at 10, 30, 60, and 120 seconds. The deadline keeps the last complete result.
-
-## Judge the sound on notes the search never hears
-
-The product selects a winner by fit loss on the marked clips alone. A separate experiment measures how well the instrument plays other notes. Keep training instruments, development instruments, and final targets disjoint. Fix the notes, generator seeds, time, machine, and inputs for each comparison. Include an octave error, a missing note, and 30 ms edge errors in development. Report their effect apart from synthesis error.
-
-Use a separate auditory distance `D` for the test. Compare compressed loudness contours from a time-domain gammatone bank and the autocorrelation of the broadband signal over the whole clip. Start with 32 bands from 50 Hz to 16 kHz, 10 ms frames, and lags from 1 to 30 ms. Divide each absolute difference sum by the sum of both absolute magnitudes, with a silence floor. Average the two ratios and bound the result to 0–1. Use the same level and onset rules for every method. Keep this evaluator out of the search. It has no listener calibration. The user's blind comparison decides whether the sound works in songs.
-
-After the blind choice, use at least 40 development instruments to test changes to the chosen method. For each variant, take the median of five proposal seeds per instrument. Compare against the chosen version at equal wall time. Keep a change if it lowers median paired distance on separated targets without reducing clean passes. The 95% bootstrap interval for the improvement must exclude zero. Resample instruments, not seeds. Otherwise keep the chosen version.
-
-Before product integration, run a long search of 5,000 renders on missed development sounds. Compare the exact generated instrument, the long search, and the timed search. An exact instrument that fails points to the notes, renderer, or measure. A good long result points to search cost. On songs, a poor long result prompts a test of coverage. Try a second tonal source with an interval, then distortion or a second filter. Retain each addition by the same equal-time rule.
-
-Freeze the method, distances, thresholds, clips, and search seeds before the final test. Draw eight pads, eight plucks, six leads, six basses, six keys, and six pitched sounds with noise. Half of each family comes from hand-chosen combinations outside the training generator. Build all 40 from blank. Fit on two pitches and reserve a different pitch and note length for judgment. Test both clean input and the same instrument mixed 6 dB below accompaniment before real separation. Compare both results with the clean reserved notes.
-
-Let `B` be the distance from **New** to those notes, `F` the distance from an exact replay, and `R` the result distance. Include targets with `B − F ≥ 0.10` so a tiny denominator cannot decide the result. Draw replacements before the search. Test near-blank sounds separately with `R ≤ B`. The fraction of the gap closed is:
-
-```text
-gap = (B − R) / (B − F)
-```
-
-A target passes at a median gap of 0.80 or more across five seeds. Report passes by family. Require 32 of 40 clean and 24 of 40 separated at the default budget. Run the final set once. A method change after a failed test needs fresh final targets.
-
-### Let the user judge the songs
-
-Reserve 12 clear synth clips from at least eight songs before tuning. Use the actual import, stem choice, notes, and match. Pick the proposal seed in advance. Compare PRISM with random search alone, using the same space, score, and 60 seconds. Random search with refinement can be the shipping method, so it cannot be the blind opponent.
-
-Give the user one short session with numbered local WAV files. Each folder holds the reference and level-matched A and B in random order. Hide the method names and keep the answer key separate until all answers are in. The user picks the closer result and marks whether each belongs to the reference sound family. A tie gives neither method a win. PRISM must win at least 10 of 12 comparisons and match the family on at least 9 of 12. No other listener votes.
-
-Test two dense mixtures and two vocoder passages separately. Use inconsistent note attacks, weak stem isolation, and a poor full fit as warning signs. Set the warning threshold on development clips. A chord alone is not a reason to reject a sound. These examples must request a clearer clip and never count as successes.
-
-### Prove the saved result in Equator2
-
-The release test opens the 40 separated winners from a preassigned seed and the 12 song winners in Equator2. All 52 files must load and play. Replay the same reserved notes or song phrase in both engines. Use the frozen distance with one level adjustment per render. Compare each render with the same reference.
-
-Pass a file if its Equator2 distance is at most 1.10 times its native distance. Near zero, a tiny difference can break that ratio. Also accept a constructed target that still closes 80% of the gap, or a song within 0.02 absolute distance of native. Record each miss and the affected controls. Fewer than 47 of 52 passes blocks release. The external playback test runs apart from the app. The pilot measured Solstice renders alone.
+**Pass at 10 of 12 sounds.** Report misses by recording. Control error and automatic scores diagnose problems. They cannot change the user's verdict.
 
 ## Save or leave the candidate
 
@@ -432,68 +289,37 @@ The installer and first-use tool and model manifests list versions, origins, lic
 
 Generated signals cover pitch and octave errors, onset timing, harmonic rolloff, RMS attack and decay, vibrato, tremolo, beating, and echo lag. Add short, noisy, and overlapping samples to test the evidence boundaries. Verify that a gate changes the analysis copy but preserves the stem and the ungated tail measure.
 
-The [sound tests](#judge-the-sound-on-notes-the-search-never-hears) replace the two-field release test. The old cutoff and release fixture still tests the field planner.
+The [blind listening test](#one-blind-listening-test) replaces the two-field sound test. The old cutoff and release fixture still tests the field planner.
 
 The separation smoke test uses a short licensed clip and expects six aligned stems at the correct length. Treat the CPU output as the reference for each DirectML stem. If a CPU stem has RMS of at least −60 dBFS, require at least 40 dB SI-SDR and an RMS difference of at most 0.5 dB. For quieter stems, the RMS of the sample difference must be at most −60 dBFS. If a stem fails, use CPU inference for that model.
 
 The job tests cover cancellation during separation, reuse after restart, and stale results after a newer request. Delete a source while its jobs run, then restart during cleanup. No result or retry can restore that source. Test **Discard** with pinned edits, a newer preset, and a declined prompt. Force a **Save As** write error and deliver a pending match snapshot. The candidate stays unchanged and detached.
 
-An app test pumps the real JUCE message loop during simulated long downloads, model startup, inference, and rendering. Each job update callback must finish within 16.7 ms in that test. The Windows acceptance run posts a heartbeat every 16.7 ms from a separate thread during real separation and a 120 s match. Measure from the post to the start of its message-thread callback. The maximum delay is 50 ms. The audio device must report zero underruns while playing MIDI during the match.
+An app test pumps the real JUCE message loop during simulated long downloads, model startup, inference, and rendering. Each job update callback must finish within 16.7 ms in that test. The Windows acceptance run posts a heartbeat every 16.7 ms from a separate thread during real separation and matching. Measure from the post to the start of its message-thread callback. The maximum delay is 50 ms. The audio device must report zero underruns while playing MIDI during the match.
 
 ## Build order
 
-The first three slices choose the method outside the app. The remaining slices move the winning method into the existing match job. Each slice uses a separate branch and worktree. The lab paths name proposed tools from the local pilot. Keep the probe, generated audio, data, and weights separate from the installed app.
+Each slice uses its own branch and worktree. The lab files stay under `tools/prism/synthesis/`. Keep generated audio, training data, and weights outside Git.
 
-```text
-1 Score and baseline → 2 Four methods → 3 Blind choice
-→ 4 Blank document → 5 Native match → 6 Editor and playback → 7 Release tests
-```
+### Slice 1: Render labeled examples
 
-### Slice 1: Prove the score and the baseline
+Keep `tests/app/PrismSynthProbe.cpp`, the blank edit planners, and the full-clip measurements. In `lab.py`, generate 100 instruments with two phrases each. Replay a recorded recipe with empty preset folders. Check that both phrases share the same settings and stay together in the split. Then generate the [training set](#make-training-examples-from-new).
 
-On `test/68-match-baseline`, add the local probe in `tests/app/PrismSynthProbe.cpp` and `tests/app/CMakeLists.txt`. Under `tools/prism/synthesis/`, use `lab.py`, `targets.py`, `objectives.py`, and `exp_search.py`. The probe accepts `{ops, notes, frames}` and returns the blank-based render or an error. Give each process its own output path. `evaluate(reference, audio, notes)` returns fit loss, gain, offset, and the separate test distance.
+### Slice 2: Train and export
 
-In `test_objectives.py`, check both the page score and `100 × (1 − D)` on five pitched sounds. Exact replays must score at least 98. Silence and unrelated white noise must score at most 5. A ±12 dB change costs at most one point and a 10 ms shift at most three. A slower attack must still lose to the exact replay on all five. If the checks fail, fix the measure before comparing searches.
+In `model.py`, train one JDF model. First run one batch on the CPU through training, export, and all 20 inference steps. Compare the selected switches and normalized values in PyTorch and ONNX. Record the training rate and validation error during the [GPU run](#training-cost). Export the checkpoint with the lowest validation error.
 
-Keep `explore+coord` with one survivor as method 2. Keep the 200-render run for repeatable checks. Add a 60-second mode and record the best document at the end of exploration and at the deadline. Record the seed, trial order, timings, render count, and blank result. Replay a frozen document on a second note list without another fit. The baseline supplies a comparison, not a pass threshold.
+### Slice 3: Play the model outputs
 
-### Slice 2: Run the four methods
+In `real.py`, run the exported model and the probe on local recordings. Check the four predictions, both clip orders, blank comparison, pins, and missing-model error. Save a candidate and replay unfamiliar notes without changing its bytes. Prepare the numbered local listening files and separate key for the [blind test](#one-blind-listening-test).
 
-On `test/68-match-structure`, extend `exp_search.py`, `model.py`, and `real.py`. Use the same probe and `evaluate` for [all four methods](#choose-the-method-by-ear). Set the worker limit with the [worker comparison](#fit-the-search-to-the-computer). Save each result and its two renders locally.
+### Slice 4: Connect the match job
 
-Check that methods 1 and 4 start with identical predictions. Check that methods 2 and 3 start refinement with identical settings. Change the reserved notes and repeat evaluation. The saved settings must stay identical.
+In `src/app/PrismSynthesis.cpp`, build from blank and run the model through `PrismModelCache`. Use `PrismMatch.cpp` for the native render and score. Remove the open document input from `Main.cpp` and `PrismController.h`. In `PrismMatchTests.cpp`, compare the same inputs and predictions with the lab. Check cancellation, stale updates, and both clip counts.
 
-### Slice 3: Let the user choose
+### Slice 5: Keep the preset editable
 
-On `test/68-match-proposals`, use `real.py` to prepare the eight anonymous sets and a separate answer key. Record the user's choice before revealing method names and distances.
-
-Before integration, run the chosen method on 40 development instruments at 60 seconds with five seeds. Require 32 clean and 24 separated passes. Diagnose misses before product work. For a learned method, compare 100 exported predictions with the trainer. All normalized outputs must agree within 0.0001.
-
-### Slice 4: Make the blank candidate
-
-On `prism/68-blank`, add `PrismSynthesis.h` and `PrismSynthesis.cpp` to `src/app/CMakeLists.txt`. `buildPrismCandidate(trial, pins)` returns an owned document or an edit error. Reuse `src/preset/Preset.h` and `renderPrismNotes` in `src/app/PrismMatch.cpp`. Pass empty asset roots to the offline compiler. Keep the open document out of the builder.
-
-In `tests/app/PrismMatchTests.cpp`, render the five pilot families and a blank. All six must reopen, compile, and play without a library. Check all five planner types and reject a conflicting route. A rejected trial produces zero published documents. With the same trial UUID, repeated builds must give identical bytes.
-
-### Slice 5: Match one or two clips
-
-On `prism/68-search`, add the comparison to `src/app/PrismMatch.cpp` and the chosen method to `PrismSynthesis.cpp`. `runPrismSynthesis(request, renderer, current, cancelled, publish)` sends full snapshots and returns a terminal status. Use `PrismJobRunner` for one heavy job. If the method needs a model, add it through `PrismModelCache`.
-
-In `PrismMatchTests.cpp`, compare 20 fixed trials with the lab. Full scores must agree within one point. Two clips get equal weight, including a clip with zero release frames. A partial result, stale revision, cancelled trial, or worse second clip must cause zero replacements. Repeat at fixed trial count with one worker and the selected pool. Both must choose the same sound settings.
-
-### Slice 6: Connect the editor without borrowing its sound
-
-On `app/68-match`, remove the `PrismPresetSource` input from `src/app/Main.cpp` and `PrismController.h`. Replace both field searches and generation checks in `PrismController.cpp` with the synthesis request and clip revisions. Keep `PrismAudition.cpp` and `PrismCandidateEditor` for playback and attachment. `src/editor/PresetSave.cpp` keeps the previous session snapshot. Route committed candidate edits through `EditorController.cpp` as pins. Advance the pin revision before the next publication. Reject linked edits that change a pin.
-
-In `tests/app/PrismControllerTests.cpp`, compare the four library and editor cases in [acceptance](../specs/PRISM.md#acceptance). Require zero library reads and identical sound settings. Inject ten obsolete updates after a pin, save, or discard. None can replace a newer document. `tests/editor/EditorControllerTests.cpp` must restore the exact earlier bytes after discard and keep all edits after a failed save.
-
-Use the existing `src/ui/panels/PrismPanel` actions and typed model. Remove the filter-off prerequisite and the two-change limit. Test both clip counts with **Open Candidate**, **Save As**, and A/B. All six paths must use the published document. Update the affected gallery states and Changeset with the implementation.
-
-### Slice 7: Test the saved instrument
-
-On `test/68-match-release`, use `tools/prism/synthesis/real.py` to produce numbered local files and a separate answer key. A local report takes the frozen manifest, timings, saved documents, external replay results, and the user's answers. It contains counts and failures by family and control.
-
-Run the [sound and speed tests](../specs/PRISM.md#sound-and-speed). Require 32 clean and 24 separated passes, 10 preferences, 9 family matches, and 47 Equator2 passes. All four unsupported examples must ask for another clip. Check the 10, 60, and 120 second limits, zero underruns, and the 50 ms heartbeat limit. A failed result keeps the feature out of release.
+Connect the snapshots to `PrismController.cpp` and `PrismCandidateEditor`. Test pins, A/B playback, **Discard**, and failed **Save As** in the controller and editor tests. Open a saved file in Equator2 and check that it plays. Preserve the earlier editor document. Update the Changeset with the app change.
 
 ## Earlier work on the page and jobs
 
