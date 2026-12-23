@@ -20,7 +20,8 @@ namespace
 inline constexpr std::size_t voiceCount = mpeVoiceCount;
 inline constexpr std::size_t grainsPerVoice = 8;
 inline constexpr int maxUnison = 5;
-inline constexpr float singleWavetableGain = 0.48768F;
+// Built-in wavetable cycles peak at 0.5 in the reference.
+inline constexpr float singleWavetableGain = 0.5F;
 inline constexpr int middleC = 60;
 inline constexpr std::size_t wavetableSize = 1024;
 inline constexpr std::size_t storedCycleSize = 2048;
@@ -33,8 +34,6 @@ inline constexpr double pi = 3.14159265358979323846;
 inline constexpr float inverseSqrt2 = 0.7071067811865475F;
 inline constexpr float wavetableDcStep = 0.001308068F;
 inline constexpr float noiseBinWidth = 2.0F / 16777216.0F;
-inline constexpr float whiteNoiseGain = 0.992F;
-inline constexpr float samplerLevelGain = 0.992F;
 inline constexpr float fmInputGain = 1.02F;
 inline constexpr float granularLevelGain = 3.3F;
 inline constexpr float granularSideGain = 2.8F;
@@ -131,19 +130,18 @@ float interpolate (float first, float second, float fraction) noexcept
     return first + (second - first) * fraction;
 }
 
+// The reference pans with this polynomial cosine for angles from 0 to pi/2.
+// The center gain is 0.701467, not 1/sqrt(2).
+float panCosine (float angle) noexcept
+{
+    const auto square = angle * angle;
+    return 1.0F - (0.510187924F - square * 0.0425156616F) * square;
+}
+
 float sourcePanGain (float pan) noexcept
 {
-    // Measured channel gains relative to center pan.
-    constexpr std::array gains {
-        0.0F, 0.133357F, 0.267907F, 0.401691F, 0.532885F, 0.659799F,
-        0.780880F, 0.894708F, 1.0F, 1.09561F, 1.18052F, 1.25385F,
-        1.31486F, 1.36295F, 1.39763F, 1.41858F, 1.42558F
-    };
-    constexpr auto last = gains.size() - 1;
-    const auto position = 0.5F * (pan + 1.0F) * last;
-    const auto index = static_cast<std::size_t> (position);
-    return inverseSqrt2 * interpolate (
-        gains[index], gains[std::min (index + 1, last)], position - static_cast<float> (index));
+    return panCosine (
+        (1.0F - std::clamp (pan, -1.0F, 1.0F)) * static_cast<float> (pi / 4.0));
 }
 
 float readCycle (const float* data, std::size_t length, double phase) noexcept
@@ -1379,13 +1377,13 @@ private:
                 : 2.0F * static_cast<float> (i) / static_cast<float> (oscillatorCount - 1) - 1.0F;
             const auto voicePosition =
                 static_cast<float> (i) - 0.5F * static_cast<float> (oscillatorCount - 1);
-            const auto angle = (1.0 + offset * spread) * (pi / 4.0);
+            const auto angle = static_cast<float> ((1.0 + offset * spread) * (pi / 4.0));
+            // A stereo stack pans each oscillator, then the reference raises the stack by sqrt(2).
             voice.oscillators[static_cast<std::size_t> (i)] = {
                 std::exp2 (voicePosition * detune * (85.0 / 1200.0)),
+                singleWavetableGain * panCosine (angle) / inverseSqrt2,
                 singleWavetableGain
-                    * static_cast<float> (std::cos (angle)) / inverseSqrt2,
-                singleWavetableGain
-                    * static_cast<float> (std::sin (angle)) / inverseSqrt2
+                    * panCosine (static_cast<float> (pi / 2.0) - angle) / inverseSqrt2
             };
         }
     }
@@ -1418,9 +1416,8 @@ private:
     void updateLevel (float gain) noexcept
     {
         const float level = gain
-            * (config.source == SourceType::Sampler
-                ? samplerLevelGain * (config.normalizeSample ? 3.9810717F : 1.0F)
-                : 1.0F);
+            * (config.source == SourceType::Sampler && config.normalizeSample
+                ? 3.9810717F : 1.0F);
         leftBaseGain = level * sourcePanGain (-config.pan);
         rightBaseGain = level * sourcePanGain (config.pan);
     }
@@ -3011,8 +3008,7 @@ private:
             if (std::abs (right) <= threshold)
                 right = 0.0F;
         }
-        const auto output = projectNoise (left, right, width);
-        return {output.left * whiteNoiseGain, output.right * whiteNoiseGain};
+        return projectNoise (left, right, width);
     }
 
     StereoFrame renderWavetable (
@@ -3111,8 +3107,8 @@ private:
         {
             auto level = mixerGain (std::clamp (
                 normalizedLevel + voice.normalizedLevelOffset, 0.0F, 1.0F));
-            if (config.source == SourceType::Sampler)
-                level *= samplerLevelGain * (config.normalizeSample ? 3.9810717F : 1.0F);
+            if (config.source == SourceType::Sampler && config.normalizeSample)
+                level *= 3.9810717F;
             frame.left *= level * sourcePanGain (-voice.pan);
             frame.right *= level * sourcePanGain (voice.pan);
         }
