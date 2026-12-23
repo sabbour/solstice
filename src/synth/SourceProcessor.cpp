@@ -34,7 +34,8 @@ inline constexpr double pi = 3.14159265358979323846;
 inline constexpr float inverseSqrt2 = 0.7071067811865475F;
 inline constexpr float wavetableDcStep = 0.001308068F;
 inline constexpr float noiseBinWidth = 2.0F / 16777216.0F;
-inline constexpr float fmInputGain = 1.02F;
+// One unit of FM input moves the read phase by 16 cycles.
+inline constexpr double fmDepthCycles = 16.0;
 inline constexpr float granularLevelGain = 3.3F;
 inline constexpr float granularSideGain = 2.8F;
 inline constexpr float crackleGain = 0.433F;
@@ -1045,17 +1046,18 @@ public:
             const auto audible = envelope > 0.0
                 || (voice.attackPosition <= 0.0 && routedAttackHold (
                     static_cast<float> (voice.ampAttackSeconds), voice.routedAttack) > 0.0);
-            float phaseModulation = 0.0F;
+            // Under FM, the reference renders the carrier stack in mono, even with a silent modulator.
+            std::optional<float> phaseModulation;
             for (std::size_t source = 0; source < fmSources.size(); ++source)
             {
+                if (config.fmModulators[source] == 0 || voice.fmAmounts[source] <= 0.0F)
+                    continue;
+                phaseModulation = phaseModulation.value_or (0.0F);
                 if (fmSources[source] == nullptr)
                     continue;
                 const auto& input = (*fmSources[source])[i];
                 if (input.serial == voice.serial)
-                {
-                    phaseModulation += voice.fmAmounts[source]
-                        * 0.5F * (input.fmLeft + input.fmRight);
-                }
+                    *phaseModulation += voice.fmAmounts[source] * input.fmInput;
             }
             const auto frame = renderFilteredVoice (
                 voice, audible, level, phaseModulation);
@@ -1079,11 +1081,8 @@ public:
             out.left = frame.left;
             out.right = frame.right;
             const auto leftPan = sourcePanGain (-voice.pan);
-            const auto rightPan = sourcePanGain (voice.pan);
-            out.fmLeft = audible && leftPan > 0.0F
-                ? fmInputGain * frame.left / leftPan : 0.0F;
-            out.fmRight = audible && rightPan > 0.0F
-                ? fmInputGain * frame.right / rightPan : 0.0F;
+            // The reference reads FM from the first channel of the modulator before pan.
+            out.fmInput = audible && leftPan > 0.0F ? frame.left / leftPan : 0.0F;
             for (std::size_t bus = 0; bus < out.outputGains.size(); ++bus)
             {
                 auto gain = modulation.bases[bus];
@@ -3008,7 +3007,7 @@ private:
     }
 
     StereoFrame renderWavetable (
-        Voice& voice, bool audible, float phaseModulation) noexcept
+        Voice& voice, bool audible, std::optional<float> phaseModulation) noexcept
     {
         StereoFrame output;
         auto pair = cycles;
@@ -3027,9 +3026,10 @@ private:
             if (audible && pair.first != nullptr)
             {
                 auto warped = phase;
-                if (phaseModulation != 0.0F)
+                if (phaseModulation && *phaseModulation != 0.0F)
                 {
-                    warped = std::fmod (phase + 16.5 * static_cast<double> (phaseModulation), 1.0);
+                    warped = std::fmod (
+                        phase + fmDepthCycles * static_cast<double> (*phaseModulation), 1.0);
                     if (warped < 0.0)
                         warped += 1.0;
                 }
@@ -3061,8 +3061,16 @@ private:
                 dc += wavetableDcStep * (sample - dc);
                 if (voice.symmetry != 0.0F)
                     sample -= dc;
-                output.left += sample * oscillator.left;
-                output.right += sample * oscillator.right;
+                if (phaseModulation)
+                {
+                    output.left += sample * singleWavetableGain;
+                    output.right += sample * singleWavetableGain;
+                }
+                else
+                {
+                    output.left += sample * oscillator.left;
+                    output.right += sample * oscillator.right;
+                }
             }
             // Round the accumulated phase before the wrap.
             phase = static_cast<float> (phase + voice.phaseStep * oscillator.pitchRatio);
@@ -3096,7 +3104,7 @@ private:
 
     StereoFrame renderFilteredVoice (
         Voice& voice, bool audible, float ampLevel,
-        float phaseModulation = 0.0F) noexcept
+        std::optional<float> phaseModulation = {}) noexcept
     {
         auto frame = renderVoice (voice, audible, ampLevel, phaseModulation);
         if (voice.normalizedLevelOffset != 0.0F || voice.pan != config.pan)
@@ -3188,7 +3196,7 @@ private:
 
     StereoFrame renderVoice (
         Voice& voice, bool audible, float ampLevel,
-        float phaseModulation = 0.0F) noexcept
+        std::optional<float> phaseModulation = {}) noexcept
     {
         float mono = 0.0F;
         switch (config.source)
