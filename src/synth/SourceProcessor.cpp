@@ -41,11 +41,20 @@ inline constexpr float granularSideGain = 2.8F;
 inline constexpr float crackleGain = 0.433F;
 inline constexpr std::size_t crackleStartupFrames = 192;
 
-// Paul Kellet's pinking filter.
-constexpr std::array pinkPoles {0.99886F, 0.99332F, 0.969F, 0.8665F, 0.55F, -0.7616F};
-constexpr std::array pinkInputs {0.0555179F, 0.0750759F, 0.153852F, 0.3104856F, 0.5329522F, -0.016898F};
-constexpr float pinkGain = 0.0583F;
+// Equator2 Pink Noise: a signed 32-bit LCG into a third-order pinking filter with a gain of 2.
+constexpr std::array pinkFeedback {2.49496007F, -2.01727009F, 0.522189021F};
+constexpr std::array pinkForward {0.0998440012F, -0.191986993F, 0.101225398F, -0.0088175796F};
+constexpr float pinkInputScale = 4.6566101e-10F;
 constexpr float pinkGateMaximum = 0.2976F;
+// Equator2 renders a voice in segments that also end every 109 frames at 48 kHz after its note-on.
+constexpr double pinkGridSeconds = 109.0 / 48000.0;
+
+// One Noise generator. Each voice slot keeps one across notes.
+struct NoiseGenerator
+{
+    std::uint32_t seed = 1;
+    std::array<float, 3> history {};
+};
 
 struct StereoFrame
 {
@@ -314,6 +323,25 @@ float noiseSample (std::uint32_t& state) noexcept
     return static_cast<float> (state >> 8) * noiseBinWidth - 1.0F;
 }
 
+float pinkSample (NoiseGenerator& generator) noexcept
+{
+    generator.seed = generator.seed * 1103515245U + 12345U;
+    const auto white = static_cast<float> (static_cast<std::int32_t> (generator.seed)) * pinkInputScale;
+    auto& h = generator.history;
+    const auto next = pinkFeedback[0] * h[0] + pinkFeedback[1] * h[1] + pinkFeedback[2] * h[2] + white;
+    const auto output = pinkForward[0] * next + pinkForward[1] * h[0]
+        + pinkForward[2] * h[1] + pinkForward[3] * h[2];
+    h = {next, h[0], h[1]};
+    return output;
+}
+
+// Each Noise voice slot starts from the same seed, so notes that start together sum in phase.
+NoiseGenerator noiseSlotGenerator (const std::uint32_t salt) noexcept
+{
+    const auto seed = 0x9E3779B9U ^ salt;
+    return {seed == 0 ? 1U : seed, {}};
+}
+
 std::uint32_t mixSeed (std::uint32_t seed) noexcept
 {
     seed = (seed ^ (seed >> 16)) * 0x7FEB352DU;
@@ -346,13 +374,6 @@ public:
         double launchStep = 0.0;
         float pan = 0.0F;
         const PreparedRegion* sample = nullptr;
-    };
-
-    struct NoiseChannel
-    {
-        std::array<float, pinkPoles.size()> pinkState {};
-        float previousWhite = 0.0F;
-        float bass = 0.0F;
     };
 
     struct WavetableOscillator
@@ -462,9 +483,9 @@ public:
         double pluckStartEnvelope = 0.0;
         std::uint32_t noiseState = 1;
         std::uint32_t grainStartSeed = 1;
-        NoiseChannel leftNoise;
-        NoiseChannel rightNoise;
-        float sharedBass = 0.0F;
+        NoiseGenerator pinkLeft;
+        NoiseGenerator pinkRight;
+        bool pinkReady = false;
         std::uint64_t serial = 0;
         bool inPreset = false, routedAttack = false, sampleEnded = false;
         const PreparedRegion* sample = nullptr;
@@ -478,6 +499,7 @@ public:
         bool firstGrain = true;
         std::array<Grain, grainsPerVoice> grains {};
         std::size_t crackleFrames = 0;
+        std::size_t noiseFrames = 0;
         std::array<detail::Biquad::History, 4> wavetableShape {};
         std::array<detail::Biquad::History, 6> granularLow {};
     };
@@ -580,7 +602,10 @@ public:
             reset();
         regions = std::move (newRegions);
         filters = std::move (newFilters);
+        const bool newNoiseSeed = requested.noiseSeedSalt != config.noiseSeedSalt;
         config = requested;
+        if (newNoiseSeed)
+            noiseGenerators.fill (noiseSlotGenerator (config.noiseSeedSalt));
         for (auto& voice : voices)
             voice.pitchValid = false;
         noteRoutes = std::move (newRoutes);
@@ -645,6 +670,7 @@ public:
     void reset() noexcept
     {
         voices = {};
+        noiseGenerators.fill (noiseSlotGenerator (config.noiseSeedSalt));
         invalidateRoutes();
         clearRouteCache();
         channelSlide.fill (detail::defaultMpeSlide);
@@ -674,7 +700,10 @@ public:
             {
                 processEvent (events[eventIndex]);
                 ++eventIndex;
+                noiseSegmentPending = true;
             }
+            if (noiseSegmentPending)
+                beginNoiseSegment();
             for (auto& voice : voices)
                 voice.slideOriginPending = false;
 
@@ -699,6 +728,16 @@ public:
             left[sample] = static_cast<float> (leftOutput);
             right[sample] = static_cast<float> (rightOutput);
         }
+    }
+
+    // Equator2 fills the left channel of each voice segment from the Pink Noise generator of
+    // the voice, then the right channel. A segment ends at an event and every pinkGridFrames
+    // after the note-on.
+    void beginNoiseSegment() noexcept
+    {
+        noiseSegmentPending = false;
+        for (auto& voice : voices)
+            voice.pinkReady = false;
     }
 
     void beginPresetBlock (const std::array<float, 5>& performance, const double tempoBpm) noexcept
@@ -756,6 +795,7 @@ public:
         const MidiEvent& event, const bool hasRoutes, const bool routedAttack) noexcept
     {
         processEvent (event, true, hasRoutes, routedAttack);
+        noiseSegmentPending = true;
     }
 
     void stopPresetVoice (const std::size_t index) noexcept
@@ -846,6 +886,8 @@ public:
             const std::array<SourceVoiceFrame, mpeVoiceCount>*, 2>& fmSources) noexcept
     {
         std::array<SourceVoiceFrame, mpeVoiceCount> output {};
+        if (noiseSegmentPending)
+            beginNoiseSegment();
         for (std::size_t i = 0; i < voices.size(); ++i)
         {
             auto& voice = voices[i];
@@ -1341,7 +1383,8 @@ private:
     void updatePreparedState (const bool updateVoices = false)
     {
         normalizedLevel = config.performance.normalizedLevel;
-        pinkBassStep = static_cast<float> (1.0 - std::exp (-2.0 * pi * 150.0 / sampleRate));
+        pinkGridFrames = std::max<std::size_t> (1, static_cast<std::size_t> (
+            std::lround (sampleRate * pinkGridSeconds)));
         const auto pitch = std::exp2 (static_cast<double> (config.pitchSemitones) / 12.0);
         for (int note = 0; note < 128; ++note)
             phaseSteps[static_cast<std::size_t> (note)] =
@@ -1900,9 +1943,7 @@ private:
             0x9E3779B9U
             ^ static_cast<std::uint32_t> (note) * 0x85EBCA6BU
             ^ static_cast<std::uint32_t> (serial);
-        if (config.source == SourceType::Noise)
-            selected->noiseState ^= config.noiseSeedSalt;
-        else if (config.source == SourceType::Granular)
+        if (config.source == SourceType::Granular)
         {
             selected->noiseState = mixSeed (selected->noiseState);
             selected->grainStartSeed = mixSeed (selected->noiseState ^ 0xA0761D65U);
@@ -2953,19 +2994,6 @@ private:
         return output;
     }
 
-    static float pinkSample (float uniform, NoiseChannel& channel) noexcept
-    {
-        auto sum = 0.5362F * uniform + 0.115926F * channel.previousWhite;
-        for (std::size_t i = 0; i < pinkPoles.size(); ++i)
-        {
-            auto& state = channel.pinkState[i];
-            state = pinkPoles[i] * state + pinkInputs[i] * uniform;
-            sum += state;
-        }
-        channel.previousWhite = uniform;
-        return sum * pinkGain;
-    }
-
     float renderCrackle (std::uint32_t& seed, float density) const noexcept
     {
         const auto uniform = noiseSample (seed);
@@ -2980,24 +3008,26 @@ private:
         return {interpolate (mono, left, width), interpolate (mono, right, width)};
     }
 
-    StereoFrame renderPinkNoise (Voice& voice) const noexcept
+    StereoFrame renderPinkNoise (
+        Voice& voice, NoiseGenerator& slot, const std::size_t noiseFrame) const noexcept
     {
-        const auto first = noiseSample (voice.noiseState);
-        const auto second = noiseSample (voice.noiseState);
-        // Pink Noise shares bass between channels. A broadband mix narrows the high-pass output.
-        auto& lowLeft = voice.leftNoise.bass;
-        auto& lowRight = voice.rightNoise.bass;
-        lowLeft += pinkBassStep * (first - lowLeft);
-        lowRight += pinkBassStep * (second - lowRight);
-        // Roll off the common signal below the crossover to keep the mono bass level.
-        const auto bass = lowLeft + lowRight;
-        voice.sharedBass += pinkBassStep * (bass - voice.sharedBass);
-        const auto common = 0.55F * bass - 0.17F * voice.sharedBass;
-        const auto left = pinkSample (1.07F * first - 0.7F * lowLeft + common, voice.leftNoise);
-        const auto right = pinkSample (1.07F * second - 0.7F * lowRight + common, voice.rightNoise);
+        const auto toGrid = pinkGridFrames - noiseFrame % pinkGridFrames;
+        if (! voice.pinkReady || toGrid == pinkGridFrames)
+        {
+            // The left channel takes this segment of the stream. The right channel takes the next one.
+            voice.pinkLeft = slot;
+            for (std::size_t i = 0; i < toGrid; ++i)
+                (void) pinkSample (slot);
+            voice.pinkRight = slot;
+            for (std::size_t i = 0; i < toGrid; ++i)
+                (void) pinkSample (slot);
+            voice.pinkReady = true;
+        }
+        const auto left = pinkSample (voice.pinkLeft);
+        const auto right = pinkSample (voice.pinkRight);
         const auto threshold = pinkGateMaximum * (1.0F - voice.noiseDensity);
-        return projectNoise (std::abs (left) > threshold ? left : 0.0F,
-                             std::abs(right) > threshold ? right : 0.0F,
+        return projectNoise (std::abs (left) >= threshold ? left : 0.0F,
+                             std::abs (right) >= threshold ? right : 0.0F,
                              voice.noiseWidth);
     }
 
@@ -3220,16 +3250,19 @@ private:
         case SourceType::Noise:
         {
             voice.phases[0] = std::fmod (voice.phases[0] + voice.phaseStep, 1.0);
+            const auto noiseFrame = voice.noiseFrames++;
             if (! audible)
                 return {};
+            // The generator belongs to the voice slot. It keeps its position across notes.
+            auto& slot = noiseGenerators[static_cast<std::size_t> (&voice - voices.data())];
             if (config.noiseType == NoiseType::White)
-                return renderWhiteNoise (voice.noiseState, voice.noiseWidth, voice.noiseDensity);
+                return renderWhiteNoise (slot.seed, voice.noiseWidth, voice.noiseDensity);
             if (config.noiseType == NoiseType::Pink)
-                return renderPinkNoise (voice);
+                return renderPinkNoise (voice, slot, noiseFrame);
             if (voice.crackleFrames++ < crackleStartupFrames)
                 return {};
-            const auto left = renderCrackle (voice.noiseState, voice.noiseDensity);
-            const auto right = renderCrackle (voice.noiseState, voice.noiseDensity);
+            const auto left = renderCrackle (slot.seed, voice.noiseDensity);
+            const auto right = renderCrackle (slot.seed, voice.noiseDensity);
             return projectNoise (left, right, voice.noiseWidth);
         }
         case SourceType::WavetableAsset:
@@ -3280,13 +3313,20 @@ private:
     double grainSpan = 0.0;
     float grainGain = 1.0F;
     double sampleRate = defaultSampleRate;
-    float pinkBassStep = 0.0F;
     double routedEnvelopeStep = routedReleaseStepSeconds * defaultSampleRate;
     std::array<double, 128> phaseSteps {};
     std::array<double, 128> noteFrequencies {};
     std::array<float, wavetableSize> sineTable {};
     std::array<float, wavetableSize> sawTable {};
     std::array<Voice, voiceCount> voices {};
+    std::array<NoiseGenerator, voiceCount> noiseGenerators = []
+    {
+        std::array<NoiseGenerator, voiceCount> generators {};
+        generators.fill (noiseSlotGenerator (0));
+        return generators;
+    }();
+    std::size_t pinkGridFrames = 109;
+    bool noiseSegmentPending = false;
     std::array<int, 16> channelSlide {};
     std::array<float, 16> channelGlide {};
     std::array<float, 16> channelPress {};

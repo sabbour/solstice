@@ -296,7 +296,7 @@ std::unique_ptr<HostSession> loadChecked (const std::string& expectedHash)
 
 void loadFixture (
     HostSession& session, const std::string& bytes,
-    const bool directSource = false)
+    const bool directSource = false, const char* noiseType = nullptr)
 {
     const auto parsed = solstice::preset::parse (bytes);
     REQUIRE(parsed.valid());
@@ -305,6 +305,8 @@ void loadFixture (
         {"PARAM.Source 1 Level.value", directSource ? "1" : "0"},
         {"PARAM.Effect 7 Type.value", "4"},
         {"PARAM.Effect 7 Enabled.value", "1"}};
+    if (noiseType != nullptr)
+        fields.push_back ({"PARAM.Source 1 Noise Type.value", noiseType});
     if (directSource)
     {
         fields.push_back ({"MODMATRIX.connection.count", "1"});
@@ -442,14 +444,14 @@ void configureInteraction (
     set (session, parameters, "Arp Layer 3 Hits", 0.0F);
 }
 
-Scalars directSourceNative (const std::vector<Note>& notes)
+std::vector<float> directSourceNative (const std::vector<Note>& notes, const char* noiseType)
 {
     struct EmptyAssets final : synth::AssetResolver
     {
         const synth::DecodedWavetable* resolveWavetable (std::string_view) const override { return nullptr; }
         synth::ResolvedSample resolveSample (std::string_view) const override { return {}; }
     } assets;
-    const auto parsed = solstice::preset::parse (fixture (false, true));
+    const auto parsed = solstice::preset::parse (fixture (false, true, noiseType));
     REQUIRE(parsed.valid());
     const auto compiled = synth::compileRuntimePreset (*parsed.document, assets);
     REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
@@ -461,7 +463,7 @@ Scalars directSourceNative (const std::vector<Note>& notes)
     {
         adapter->processBlock (buffer, midi, performance, {synth::MidiChannelMode::Lower, 15});
     });
-    return scalars (samples);
+    return samples;
 }
 
 std::vector<solstice::host::MidiRenderEvent> hostNotes (const std::vector<Note>& notes)
@@ -588,23 +590,9 @@ TEST_CASE("performance captures bounded Studio Player Strum and Arpeggiator inte
     }
 
     auto referenceSession = loadChecked (expectedHash);
-    loadFixture (*referenceSession, fixture (false, true), true);
-    const auto parameters = referenceSession->listParameters();
-    REQUIRE_MESSAGE(parameters.ok(), parameters.error);
-    configureMpe (*referenceSession, parameters);
-    set (*referenceSession, parameters, "Synth Macro 1", 0.0F);
-    const auto performanceParameters = solstice::host::findPerformanceParameters (parameters);
-    REQUIRE_MESSAGE(performanceParameters.ok(), performanceParameters.error);
-    const auto volume = referenceSession->readParameterValue (performanceParameters.level);
-    REQUIRE_MESSAGE(volume.ok(), volume.error);
-    // The native engine uses unity master gain. The default Studio Player Volume must give the same gain.
-    CHECK(2.0F * synth::mixerGain (volume.value) == doctest::Approx (1.0).epsilon (0.001));
-    // The first render after the load is silent with an Amp Envelope route. The prime and flush match reference().
-    REQUIRE(referenceSession->renderTimeline ({}, HostSession::blockSize, 120.0).ok());
     std::vector<solstice::host::MidiRenderEvent> clear;
     for (int channel = 1; channel <= 16; ++channel)
         clear.push_back ({0, juce::MidiMessage::allSoundOff (channel)});
-    REQUIRE(referenceSession->renderTimeline (clear, renderFrames, 120.0).ok());
     const std::vector<Note> single {{0, true, 60, 96, midiChannel}, {releaseFrame, false, 60, 80, midiChannel}};
     const auto delta = [] (const Scalars& reference, const Scalars& native)
     {
@@ -615,20 +603,67 @@ TEST_CASE("performance captures bounded Studio Player Strum and Arpeggiator inte
             << " tail=" << 20.0 * std::log10 (reference.tail / native.tail);
         return out.str();
     };
-    for (const auto& [name, notes] : {std::pair {"chord", fixedNotes()}, std::pair {"single", single}})
+    // The RMS of 256-frame means of the mid signal while the note is held, divided by its RMS.
+    const auto lowBandRatio = [] (const std::vector<float>& samples)
     {
-        const auto direct = referenceSession->renderTimeline (hostNotes (notes), renderFrames, 120.0);
-        REQUIRE_MESSAGE(direct.ok(), direct.error);
+        constexpr std::size_t window = 256;
+        double means = 0.0, total = 0.0;
+        std::size_t windows = 0;
+        for (std::size_t start = 0; start + window <= releaseFrame; start += window, ++windows)
+        {
+            double sum = 0.0;
+            for (auto frame = start; frame < start + window; ++frame)
+            {
+                const auto mid = 0.5 * (samples[2 * frame] + samples[2 * frame + 1]);
+                sum += mid;
+                total += mid * mid;
+            }
+            means += (sum / window) * (sum / window);
+        }
+        return std::sqrt ((means / windows) / (total / (windows * window)));
+    };
+    for (const auto& [noise, noiseType] : {std::pair {"white", "0.0"}, std::pair {"pink", "1.0"}})
+    {
+        loadFixture (*referenceSession, fixture (false, true, noiseType), true, noiseType);
+        const auto parameters = referenceSession->listParameters();
+        REQUIRE_MESSAGE(parameters.ok(), parameters.error);
+        configureMpe (*referenceSession, parameters);
+        set (*referenceSession, parameters, "Synth Macro 1", 0.0F);
+        const auto performanceParameters = solstice::host::findPerformanceParameters (parameters);
+        REQUIRE_MESSAGE(performanceParameters.ok(), performanceParameters.error);
+        const auto volume = referenceSession->readParameterValue (performanceParameters.level);
+        REQUIRE_MESSAGE(volume.ok(), volume.error);
+        // The native engine uses unity master gain. The default Studio Player Volume must give the same gain.
+        CHECK(2.0F * synth::mixerGain (volume.value) == doctest::Approx (1.0).epsilon (0.001));
+        // The first render after the load is silent with an Amp Envelope route. The prime and flush match reference().
+        REQUIRE(referenceSession->renderTimeline ({}, HostSession::blockSize, 120.0).ok());
         REQUIRE(referenceSession->renderTimeline (clear, renderFrames, 120.0).ok());
-        const auto directReference = scalars (direct.interleavedSamples);
-        const auto directNative = directSourceNative (notes);
-        CHECK(directReference.rms > 0.0);
-        CHECK(directReference.tail > 0.0);
-        CHECK(directNative.rms > 0.0);
-        CHECK(directNative.tail > 0.0);
-        std::cout << "PERFORMANCE source-level-1 " << name << " volume=" << volume.value
-                  << " reference " << text (directReference) << '\n';
-        std::cout << "PERFORMANCE source-level-1 " << name << " native " << text (directNative) << '\n';
-        std::cout << "PERFORMANCE source-level-1 " << name << " deltaDb " << delta (directReference, directNative) << '\n';
+        std::array<double, 2> referenceRms {}, nativeRms {};
+        std::size_t index = 0;
+        for (const auto& [name, notes] : {std::pair {"chord", fixedNotes()}, std::pair {"single", single}})
+        {
+            const auto direct = referenceSession->renderTimeline (hostNotes (notes), renderFrames, 120.0);
+            REQUIRE_MESSAGE(direct.ok(), direct.error);
+            REQUIRE(referenceSession->renderTimeline (clear, renderFrames, 120.0).ok());
+            const auto nativeSamples = directSourceNative (notes, noiseType);
+            const auto directReference = scalars (direct.interleavedSamples);
+            const auto directNative = scalars (nativeSamples);
+            CHECK(directReference.rms > 0.0);
+            CHECK(directReference.tail > 0.0);
+            CHECK(directNative.rms > 0.0);
+            CHECK(directNative.tail > 0.0);
+            referenceRms[index] = directReference.rms;
+            nativeRms[index++] = directNative.rms;
+            const auto label = std::string (noise) + " " + name;
+            std::cout << "PERFORMANCE source-level-1 " << label << " volume=" << volume.value
+                      << " reference " << text (directReference)
+                      << " lowBand=" << lowBandRatio (direct.interleavedSamples) << '\n';
+            std::cout << "PERFORMANCE source-level-1 " << label << " native " << text (directNative)
+                      << " lowBand=" << lowBandRatio (nativeSamples) << '\n';
+            std::cout << "PERFORMANCE source-level-1 " << label << " deltaDb "
+                      << delta (directReference, directNative) << '\n';
+        }
+        // Equator2 Noise notes that start together add in phase, so a chord is three times one note.
+        CHECK(nativeRms[0] / nativeRms[1] == doctest::Approx (referenceRms[0] / referenceRms[1]).epsilon (0.05));
     }
 }

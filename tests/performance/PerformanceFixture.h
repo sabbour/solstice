@@ -67,7 +67,9 @@ inline std::string route (const std::string& source, const std::string& destinat
         + "      </CURVE_STATE>\r\n    </CONNECTION>\r\n";
 }
 
-inline std::string fixture (const bool broken = false, const bool directSource = false)
+// noiseType is the Source 1 Noise Type token: "0.0" is White and "1.0" is Pink. Null keeps the default.
+inline std::string fixture (const bool broken = false, const bool directSource = false,
+                            const char* noiseType = nullptr)
 {
     auto baseline = solstice::preset::baseline();
     const auto set = [&] (const std::string& id, const char* value)
@@ -100,6 +102,17 @@ inline std::string fixture (const bool broken = false, const bool directSource =
     set ("Amp Envelope Attack", "0");
     set ("Amp Envelope Release", "0.2");
     auto bytes = solstice::preset::emitCanonical (baseline, uuid);
+    // The baseline has no Noise fields, so Equator2 uses Pink. Add the requested type after Source 1 Type.
+    if (noiseType != nullptr)
+    {
+        const auto type = bytes.find ("<PARAM id=\"Source 1 Type\"");
+        if (type == std::string::npos)
+            throw std::runtime_error ("The performance fixture Source 1 Type is missing.");
+        const auto lineStart = bytes.rfind ('\n', type) + 1;
+        const auto indent = bytes.substr (lineStart, type - lineStart);
+        bytes.insert (bytes.find ('\n', type) + 1,
+            indent + "<PARAM id=\"Source 1 Noise Type\" value=\"" + noiseType + "\"/>\r\n");
+    }
     const auto first = bytes.find ("<MODMATRIX>");
     const auto last = bytes.find ("</MODMATRIX>", first);
     if (first == std::string::npos || last == std::string::npos)
