@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <complex>
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
@@ -7943,6 +7944,80 @@ TEST_CASE("wavetable unison detunes and spreads its oscillators deterministicall
     CHECK(render (config, note, 1024).left == spread.left);
 }
 
+TEST_CASE("FM moves a mono carrier by 16 cycles per unit of modulator input")
+{
+    struct SineAssets final : AssetResolver
+    {
+        SineAssets()
+        {
+            table.cycleLength = 2048;
+            table.samples.resize (table.cycleLength);
+            for (std::size_t i = 0; i < table.cycleLength; ++i)
+                table.samples[i] = static_cast<float> (
+                    std::sin (6.283185307179586 * static_cast<double> (i) / table.cycleLength));
+        }
+        const DecodedWavetable* resolveWavetable (std::string_view) const override { return &table; }
+        ResolvedSample resolveSample (std::string_view) const override { return {}; }
+        DecodedWavetable table;
+    } assets;
+    // A center-panned single sine modulator at full level gives a pre-pan peak of
+    // 0.5 * sqrt(2) * 0.7014678. This FM amount puts the carrier at the first zero of J0.
+    constexpr auto firstBesselZero = 2.404825557695773;
+    constexpr auto modulatorPeak = 0.5 * 1.4142135623730951 * 0.7014678;
+    const auto amount = firstBesselZero / (6.283185307179586 * 16.0 * modulatorPeak);
+    const auto render = [&] (double fmAmount, const char* modulatorLevel)
+    {
+        auto document = graphDocument (0x03U, "1", "0", "0", {
+            {"Source 1 Pan", "0"}, {"Source 1 Wavetable Position", "0"},
+            {"Source 1 Wavetable Pulse Width", "0.5"}, {"Source 1 Wavetable Symmetry", "0"},
+            {"Source 1 Wavetable Unison", "0"}, {"Source 1 Wavetable Detune", "0"},
+            {"Source 1 Wavetable Stereo Spread", "0"},
+            {"Source 2 Type", "0"}, {"Source 2 Level", modulatorLevel},
+            {"Source 2 Coarse", "0.75"}, {"Source 2 Pan", "0"},
+            {"Source 2 Wavetable Unison", "0"}, {"Source 2 Wavetable Stereo Spread", "0"},
+            {"Source 2 to Filter 2 Mixer Gain", "0"},
+            {"Source 1 FM Modulator 1", "2"}});
+        const auto plan = preset::planWavetableChoice (*document, 2, "graph-wt", "Generated");
+        REQUIRE(plan.valid());
+        const auto edited = preset::apply (*document, plan.plan);
+        REQUIRE(edited.valid());
+        document = graphEdit (*edited.document, "Source 1 FM Source Amount 1",
+                              std::to_string (fmAmount));
+        const auto compiled = compileRuntimePreset (*document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+        PresetProcessor processor (*compiled.preset, 48000.0);
+        std::vector<float> left;
+        for (int block = 0; block < 16; ++block)
+        {
+            StereoBlock output;
+            processor.processBlock (output, &graphNote, block == 0 ? 1 : 0);
+            left.insert (left.end(), output.left.begin(), output.left.end());
+        }
+        return std::vector<float> (left.begin() + 2048, left.end());
+    };
+    const auto magnitude = [] (const std::vector<float>& audio, double cycles)
+    {
+        std::complex<double> sum;
+        for (std::size_t i = 0; i < audio.size(); ++i)
+        {
+            const auto window = 0.5 - 0.5 * std::cos (6.283185307179586 * i / audio.size());
+            sum += window * audio[i] * std::polar (1.0, -6.283185307179586 * cycles * i);
+        }
+        return std::abs (sum);
+    };
+    const auto plain = render (0.0, "1");
+    const auto silentFm = render (amount, "0");
+    const auto fm = render (amount, "1");
+    double carrier = 0.0, peak = 0.0;
+    for (double cycles = 0.002; cycles < 0.02; cycles += 0.00001)
+        if (const auto value = magnitude (silentFm, cycles); value > peak)
+            peak = value, carrier = cycles;
+    REQUIRE(peak > 0.0);
+    // FM renders the carrier stack in mono, without the stereo-stack pan gain.
+    CHECK(rms (silentFm) / rms (plain) == doctest::Approx (1.0 / (1.4142135623730951 * 0.7014678)).epsilon (0.0005));
+    CHECK(magnitude (fm, carrier) / peak < 0.01);
+}
+
 TEST_CASE("FM and Ring Mod use an enabled source without a direct send")
 {
     const GeneratedAssets assets;
@@ -9502,7 +9577,9 @@ TEST_CASE("Macro and Strike match the stored FM amount without a direct modulato
         CHECK(renderPreset (*withRoute (*base, "Strike 1:0", destination, "0.5"), 0).left
               == fixed.left);
         const auto silent = graphEdit (*routed, "Source 2 Level", "0");
-        CHECK(renderPreset (*silent, 1).left == dry.left);
+        // A silent modulator adds no phase, but FM still renders the carrier in mono.
+        CHECK(renderPreset (*silent, 1).left
+              == renderPreset (*graphEdit (*graphEdit (*base, field, "0.5"), "Source 2 Level", "0"), 0).left);
         CHECK(renderPreset (*withRoute (*silent, "Macro:0", "Source 2:0"), 1).left
               == fixed.left);
     }

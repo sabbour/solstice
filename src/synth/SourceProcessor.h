@@ -298,7 +298,7 @@ struct SourceVoiceFrame
     std::uint64_t serial = 0;
     int note = 60;
     float left = 0.0F, right = 0.0F;
-    float fmLeft = 0.0F, fmRight = 0.0F;
+    float fmInput = 0.0F; // First channel before pan, in FM input units.
     float cutoffOffset = 0.0F;
     std::array<std::array<float, 10>, 2> filterOffsets {};
     std::array<float, 2> cutoffOffsets {};
