@@ -20,4 +20,4 @@ python tools/prism/synthesis/baseline.py --budget 200 --long-budget 5000 --seeds
 Set `PRISM_LAB_DIR` to change the local report folder. Set `PRISM_PROBE` to use
 a probe from another build. Set `PRISM_WORKERS` to change the render worker count.
 The baseline writes each result to `baseline.jsonl` and resumes from that file.
-It stops product work if fewer than 32 of 40 clean targets close 80% of the gap.
+It reports gaps without a pass threshold or a stop rule.
