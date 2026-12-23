@@ -2905,8 +2905,14 @@ private:
         }
         const auto pitch = std::exp2 (octaves);
         const auto& region = *granularRegion (voice);
+        // A routed index can play a region other than the note-on region. Equator2 plays it at the same note pitch.
+        const auto regionRatio = &region == voice.sample ? 1.0
+            : region.sampleRate / voice.sample->sampleRate
+                * std::exp2 ((static_cast<double> (config.pitchKeytracking
+                                  ? granularRoot (*voice.sample) - granularRoot (region) : 0)
+                              + region.pitchSemitones - voice.sample->pitchSemitones) / 12.0);
         const auto last = static_cast<double> (region.end - region.start - 1);
-        const auto step = voice.sampleStep * pitch;
+        const auto step = voice.sampleStep * pitch * regionRatio;
         const auto routedGrainRate = config.grainBpmSync
             ? granularRateHz (voice.granularRate, currentTempoBpm, true)
             : 1.0 + 99.0 * static_cast<double> (voice.granularRate);
@@ -2940,7 +2946,7 @@ private:
             return;
         const auto age = 1.0;
         voice.firstGrain = false;
-        *grain = {age, span, position, reverse ? -pitch : pitch, voice.sampleStep,
+        *grain = {age, span, position, (reverse ? -pitch : pitch) * regionRatio, voice.sampleStep,
                   panRandom * (voice.inPreset
                       ? voice.granularStereoWidth : config.grainWidth),
                   &region};

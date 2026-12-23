@@ -3888,6 +3888,47 @@ TEST_CASE("Granular Index plays a Granular instrument region with middle C as it
     CHECK(static_cast<double> (crossings (true, false)) == doctest::Approx (note).epsilon (0.1));
 }
 
+TEST_CASE("a routed Granular index plays its region at the note pitch")
+{
+    GeneratedAssets assets;
+    auto high = assets.audio;
+    for (auto* audio : {&assets.audio, &high})
+        for (auto& channel : audio->channels)
+        {
+            channel.resize (65536);
+            const auto step = audio == &high ? 0.062 : 0.031;
+            for (std::size_t i = 0; i < channel.size(); ++i)
+                channel[i] = static_cast<float> (std::sin (step * static_cast<double> (i)));
+        }
+    // The second region is recorded one octave higher with a root one octave higher.
+    std::array<SampleRegion, 2> regions {{{&assets.audio, 60, 0, 127}, {&high, 72, 0, 127}}};
+    const auto base = graphDocument (0x04U, "0", "0", "0", {
+        {"Source 3 Granular Grain Direction", "1"}, {"Source 3 Granular Scan Rate", "0.5"},
+        {"Source 3 Granular Pitch Random Depth", "0"}, {"Source 3 Granular Start Position Random Depth", "0"},
+        {"Source 3 Granular Position", "0"}, {"Source 3 Granular Stereo Width", "0"},
+        {"Source 3 Granular Note or Index", "1"}
+    });
+    const auto crossings = [&] (float grainIndex)
+    {
+        auto compiled = compileRuntimePreset (*base, assets);
+        REQUIRE(compiled.preset);
+        auto& config = compiled.preset->sources[2].config;
+        config.sampleRegions = regions.data();
+        config.sampleRegionCount = regions.size();
+        // The note starts on the first region. A routed index can move the grains to another region.
+        config.grainSamplerIndex = 0.0F;
+        config.granularSamplerIndex = grainIndex;
+        const auto left = render (config, {{MidiEvent::Type::NoteOn, 0, 60, 127}}, 8192).left;
+        int count = 0;
+        for (std::size_t i = 1; i < left.size(); ++i)
+            count += (left[i - 1] < 0.0F) != (left[i] < 0.0F) ? 1 : 0;
+        return count;
+    };
+    const auto first = crossings (0.0F);
+    REQUIRE(first > 20);
+    CHECK(static_cast<double> (crossings (1.0F)) == doctest::Approx (first).epsilon (0.1));
+}
+
 TEST_CASE("a pitch bend changes the next grain when Update Grain Pitch is off")
 {
     GeneratedAssets assets;
