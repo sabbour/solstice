@@ -6058,6 +6058,38 @@ TEST_CASE("a fast Lift keeps a generated Wavetable on its Release stage")
     CHECK(std::abs (released.left[384]) > 0.0F);
 }
 
+TEST_CASE("a fast Lift keeps a generated Granular source on its Release stage")
+{
+    const GeneratedAssets assets;
+    const auto base = graphDocument (0x04U, "0", "0", "0", {
+        {"Output to Dry Mixer Gain", "0"},
+        {"Source 3 Pitch Keytracking Enabled", "1"},
+        {"Source 3 to FX 1 Mixer Gain", "0"},
+        {"Source 3 to Dry Mixer Gain", "1"},
+        {"Source 3 Granular Rate", "1"},
+        {"Source 3 Granular Grain Size", "1"},
+        {"Source 3 Granular Start Position Random Depth", "0"},
+        {"Amp Envelope Level", "0.25"},
+        {"Amp Envelope Sustain", "1"},
+        {"Amp Envelope Release", "0.2"},
+    });
+    auto bytes = withAmpEnvelopeRoute (*base->bytes(), 2, "1");
+    bytes.insert (bytes.find ("</MODMATRIX>"),
+        connection ("Strike 1:0", "Amp Envelope:4", "0.5"));
+    const auto document = preset::parse (std::move (bytes));
+    REQUIRE(document.valid());
+    const auto compiled = compileRuntimePreset (*document.document, assets);
+    REQUIRE(compiled.preset);
+    REQUIRE(compiled.preset->sources[2].config.source == SourceType::Granular);
+    constexpr std::array<MidiEvent, 2> events {{
+        MidiEvent {MidiEvent::Type::NoteOn, 0, 60, 48},
+        MidiEvent {MidiEvent::Type::NoteOff, 128, 60, 64}
+    }};
+    const auto released = renderGraph (*compiled.preset, events.data(), events.size());
+    CHECK(std::any_of (released.left.begin() + 256, released.left.end(),
+                       [] (float sample) { return sample != 0.0F; }));
+}
+
 TEST_CASE("a fast Lift keeps the generated Sampler on its Release stage")
 {
     const GeneratedAssets assets;
@@ -7745,6 +7777,18 @@ TEST_CASE("Granular BPM Sync uses tempo for grain launches")
     REQUIRE(hasAudio (fastRender.left));
     REQUIRE(hasAudio (slowRender.left));
     CHECK(fastRender.left != slowRender.left);
+}
+
+TEST_CASE("Granular BPM Sync launches grains at the top of the Rate range")
+{
+    const GeneratedAssets assets;
+    const auto document = graphDocument (0x04U, "1", "1", "0", {
+        {"Source 3 Granular BPM Sync Enabled", "1"}, {"Source 3 Granular Rate", "1"},
+        {"Source 3 Granular Start Position Random Depth", "0"}});
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE(compiled.preset);
+    REQUIRE(compiled.preset->sources[2].config.grainBpmSync);
+    CHECK(hasAudio (renderGraph (*compiled.preset).left));
 }
 
 TEST_CASE("the compiler enables Granular BPM Sync")
