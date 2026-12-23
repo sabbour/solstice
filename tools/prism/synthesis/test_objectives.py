@@ -1,6 +1,7 @@
 """Focused score and search checks. Run with python -m unittest discover -s tools/prism/synthesis."""
 import os
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -13,6 +14,37 @@ import targets
 class FakeRenderer:
     def render_many(self, jobs):
         return [np.full((1, 2), 0 if not ops else 1.0) for ops, _, _ in jobs]
+
+
+class SharedPartsTests(unittest.TestCase):
+    def test_blank_and_parameter_encoding(self):
+        self.assertEqual(lab.ops_from(lab.blank_theta()), [])
+        self.assertEqual(lab.ops_from(dict(lab.blank_theta(), wave="square")), [])
+        theta = dict(lab.default_theta(), wave="triangle", unison=3, octave=-1, filter="LP24",
+                     cutoff=.7, noise=.2, fenv=.4, lfo="pitch", lfodepth=.5,
+                     chorus=.2, delay=.2, reverb=.2)
+        ops = lab.ops_from(theta)
+        for op in (["wavetable", 1, "triangle"], ["param", "Source 1 Coarse", "-0.2500000"],
+                   ["param", "Source 1 Wavetable Unison", "0.2222222"],
+                   ["source", 2, "Noise"], ["param", "Filter 1 Type", "1.0"],
+                   ["route", "Envelope 2:0", "Filter 1:0", "0.4000000"],
+                   ["route", "LFO 1:0", "Source 1:2", "0.3000000"],
+                   ["effect", 1, "Chorus"], ["effect", 2, "SimpleDelay"],
+                   ["effect", 3, "RoomReverb"]):
+            self.assertIn(op, ops)
+
+    def test_gap_uses_exact_and_blank_distances(self):
+        with patch.object(ob, "auditory_distance", side_effect=[.6, .1, .25]):
+            self.assertAlmostEqual(exp_search.gap("ref", "exact", "candidate", "blank"), .7)
+
+    def test_scoring_rejects_invalid_audio(self):
+        ref = np.sin(2 * np.pi * 440 * np.arange(24000) / lab.RATE)
+        ref = np.column_stack((ref, ref))
+        notes = [[69, .01, .08]]
+        self.assertEqual(ob.evaluate(ref, ref.copy(), notes)["score"], 100)
+        self.assertEqual(ob.evaluate(ref, ref.copy(), notes)["distance"], 0)
+        with self.assertRaises(ValueError):
+            ob.evaluate(np.zeros_like(ref), ref, notes)
 
 
 class ObjectiveTests(unittest.TestCase):
