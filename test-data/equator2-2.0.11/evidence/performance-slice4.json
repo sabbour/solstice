@@ -36,19 +36,17 @@
       "id": "source",
       "macro1": 1,
       "y": 0,
-      "native": {"peak": 0.416511744261, "rms": 0.0965255606389, "side": 0.0316372372914, "tail": 0.0969991262807},
+      "native": {"peak": 0.178899362683, "rms": 0.0365823689933, "side": 0.0120556231037, "tail": 0.0283942748284},
       "reference": {"peak": 0.711001455784, "rms": 0.145403067988, "side": 0.0517925989546, "tail": 0.15459469409}
     },
     {
       "id": "chorus",
       "macro1": 1,
       "y": 0.5,
-      "native": {"peak": 0.450932085514, "rms": 0.102730882098, "side": 0.0437244218055, "tail": 0.100903676644},
+      "native": {"peak": 0.181897699833, "rms": 0.0381262938096, "side": 0.0168775811771, "tail": 0.0294390076461},
       "reference": {"peak": 0.735864579678, "rms": 0.158467773774, "side": 0.0707195919554, "tail": 0.165046712117}
     }
   ],
-  "nativeRevision": "6f1d71fd",
-  "remainingDifference": "The fixture has no Amp Envelope output route. Since #597, native plays each voice at full level as the reference does. Source is 3.56 dB and Chorus 3.77 dB RMS below the reference. One note matches within 0.33 dB, so the gap is the Noise voice correlation of a three-note chord, tracked in #582.",
   "firstReferenceChangeMetric": "Audio peak",
   "firstNativeReferenceMismatch": "Audio peak",
   "parameters": {"macro1": 659925057, "y": 659925061, "master": 1335647034},
