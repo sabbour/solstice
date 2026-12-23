@@ -178,6 +178,12 @@ EXPECTED_MODULATION_398_LFO_FADE_CASE_IDS = (
     "modulation-398-lfo-fade-active",
     "modulation-398-lfo-fade-weight-control",
 )
+EXPECTED_MODULATION_583_ATTACK_CASE_IDS = (
+    "modulation-583-attack-fixed",
+    "modulation-583-attack-macro",
+    "modulation-583-attack-fixed-fx1-base",
+    "modulation-583-attack-zero",
+)
 EXPECTED_CHORUS_CASE_IDS = (
     "Chorus/slot-1/Effect 1 Type/4",
     "Chorus/slot-1/Effect 1 Chorus Depth/0",
@@ -900,6 +906,7 @@ def validate_campaign(campaign, filtered=False):
     | set(EXPECTED_MODULATION_398_FM_CASE_IDS)
     | set(EXPECTED_MODULATION_398_MATH_QUANTISE_CASE_IDS)
     | set(EXPECTED_MODULATION_398_LFO_FADE_CASE_IDS)
+    | set(EXPECTED_MODULATION_583_ATTACK_CASE_IDS)
                | set(EXPECTED_CHORUS_CASE_IDS)
                | set(EXPECTED_ROOM_REVERB_CASE_IDS)
                | set(EXPECTED_MODEL_DISTORTION_CASE_IDS)

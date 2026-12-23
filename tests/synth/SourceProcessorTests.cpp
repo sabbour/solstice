@@ -4557,8 +4557,40 @@ TEST_CASE("a routed Amp Envelope releases on the voice timing grid")
     }
 }
 
-TEST_CASE("a zero-base output VCA delays the routed attack in real time")
+TEST_CASE("a Macro-routed Amp Attack plays like the same fixed Attack")
 {
+    // Equator2 renders these two presets bit-identically, with the same onset hold.
+    const GeneratedAssets assets;
+    const auto compile = [&] (const char* attack, bool macro)
+    {
+        const auto document = graphDocument (0x01U, "1", "0", "0", {
+            {"Amp Envelope Attack", attack}, {"Output to FX 1 Mixer Gain", "0"},
+            {"Output to FX 2 Mixer Gain", "0"}, {"Output to Dry Mixer Gain", "0"}});
+        auto parsed = preset::parse (withAmpEnvelopeRoutes (*document->bytes()));
+        REQUIRE(parsed.valid());
+        auto routed = macro
+            ? withRoute (*parsed.document, "Macro:2", "Amp Envelope:0", "0.015625")
+            : parsed.document;
+        auto compiled = compileRuntimePreset (*routed, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*routed));
+        return compiled;
+    };
+    const auto fixed = compile ("0.015625", false);
+    const auto routed = compile ("0", true);
+    const PerformanceSnapshot macro {0, 0, 1, 0, 0};
+    const auto fixedRender = renderGraph (*fixed.preset, macro);
+    const auto routedRender = renderGraph (*routed.preset, macro);
+    REQUIRE(hasAudio (fixedRender.left));
+    CHECK(fixedRender.left[graphNote.sampleOffset + 108] == 0.0F);
+    CHECK(fixedRender.left[graphNote.sampleOffset + 109] != 0.0F);
+    CHECK(routedRender.left == fixedRender.left);
+    CHECK(routedRender.right == fixedRender.right);
+}
+
+TEST_CASE("a routed long attack starts 109 frames at 48 kHz after note-on")
+{
+    // Equator2 renders a fixed Attack, the same Attack from a Macro route, and the fixed Attack
+    // with a base gain on another output bus identically. The output starts 109 frames after note-on.
     const std::array<ModulationCurveInput, 2> points {{
         {0.0F, 0.0F, 0.0F}, {1.0F, 1.0F, 0.0F}
     }};
@@ -4572,7 +4604,8 @@ TEST_CASE("a zero-base output VCA delays the routed attack in real time")
     source.enabled = true;
     source.sends[4] = 1.0F;
     source.config.source = SourceType::Sampler;
-    source.config.attackSeconds = 0.004F;
+    source.config.normalizedAttack = 0.009F;
+    source.config.attackSeconds = 0.0001F + 31.9999F * 0.009F * 0.009F;
     constexpr MidiEvent on {MidiEvent::Type::NoteOn, 0, 60, 127};
 
     for (const auto rate : {48000, 96000})
@@ -4582,17 +4615,28 @@ TEST_CASE("a zero-base output VCA delays the routed attack in real time")
         audio.sampleRate = rate;
         audio.channels = {std::vector<float> (StereoBlock::frames, 1.0F)};
         source.config.sampleAudio = &audio;
-        preset.outputGains[2] = 0.0F;
-        PresetProcessor routed (preset, rate);
-        StereoBlock block;
-        routed.processBlock (block, &on, 1);
-        const auto lastSilent = static_cast<std::size_t> (rate / 400);
-        CHECK(block.left[lastSilent] == 0.0F);
-        CHECK(block.left[lastSilent + 1] > 0.0F);
-        CHECK(block.left[rate / 200] > 0.9F * block.left.back());
+        const auto lastSilent = static_cast<std::size_t> (rate * 109 / 48000 - 1);
+        const auto attack = static_cast<std::size_t> (
+            std::ceil (source.config.attackSeconds * static_cast<float> (rate)));
+        for (const auto otherBase : {0.0F, 0.5F})
+        {
+            CAPTURE(otherBase);
+            preset.outputGains[0] = otherBase;
+            preset.outputGains[2] = 0.0F;
+            PresetProcessor routed (preset, rate);
+            StereoBlock block;
+            routed.processBlock (block, &on, 1);
+            CHECK(block.left[lastSilent] == 0.0F);
+            CHECK(block.left[lastSilent + 1] > 0.0F);
+            CHECK(block.left[lastSilent + attack / 2]
+                  == doctest::Approx (0.5F * block.left.back()).epsilon (0.01));
+            CHECK(block.left[lastSilent + attack] == block.left.back());
+        }
+        preset.outputGains[0] = 0.0F;
 
         preset.outputGains[2] = 0.5F;
         PresetProcessor withBase (preset, rate);
+        StereoBlock block;
         withBase.processBlock (block, &on, 1);
         CHECK(block.left[1] > 0.0F);
     }

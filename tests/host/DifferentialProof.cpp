@@ -781,7 +781,8 @@ ValueResult<BuiltPreset> buildPreset (const differential::DifferentialCase& defi
             *document, route.source, route.destination, route.weight), error)
             : addRoute (previous, route, error);
         if (! document && (definition.id.rfind ("modulation-274-", 0) == 0
-                           || definition.id.rfind ("modulation-398-", 0) == 0))
+                           || definition.id.rfind ("modulation-398-", 0) == 0
+                           || definition.id.rfind ("modulation-583-", 0) == 0))
         {
             error.clear();
             document = addFixtureRoute (*previous, route, error);
@@ -799,7 +800,8 @@ ValueResult<BuiltPreset> buildPreset (const differential::DifferentialCase& defi
             "Amp Envelope:0", "Output Mixer Gain:2", "1"};
         document = addRoute (previous, output, error);
         if (! document && (definition.id.rfind ("modulation-274-", 0) == 0
-                           || definition.id.rfind ("modulation-398-", 0) == 0))
+                           || definition.id.rfind ("modulation-398-", 0) == 0
+                           || definition.id.rfind ("modulation-583-", 0) == 0))
         {
             error.clear();
             document = addFixtureRoute (*previous, output, error);

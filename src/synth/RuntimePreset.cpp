@@ -5712,14 +5712,11 @@ void PresetProcessor::processBlock (
                         lane->reset();
             effects->reset();
         }
-        const bool routedAttack = annotated.type == MidiEvent::Type::NoteOn
-            && annotated.velocity > 0
-            && std::all_of (outputModulation.bases.begin(), outputModulation.bases.end(),
-                            [] (float gain) { return gain == 0.0F; })
-            && std::any_of (outputModulation.routed.begin(), outputModulation.routed.end(),
-                            [] (bool routed) { return routed; });
         const bool hasRoutes = std::any_of (outputModulation.routed.begin(), outputModulation.routed.end(),
                                             [] (bool routed) { return routed; });
+        // Equator2 holds a long attack with an output route, also when an output bus has a base gain.
+        const bool routedAttack = annotated.type == MidiEvent::Type::NoteOn
+            && annotated.velocity > 0 && hasRoutes;
         for (std::size_t i = 0; i < sources.size(); ++i)
             if (sourceActive (i))
                 sources[i].processPresetEvent (annotated, hasRoutes, routedAttack);

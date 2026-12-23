@@ -436,6 +436,28 @@ std::vector<DifferentialCase> makeManifest()
     }
 
     {
+        const auto attack = [&] (std::string id, std::vector<ParameterEdit> parameters,
+                                 std::vector<RouteEdit> routes = {},
+                                 std::optional<PerformanceFixture> performance = std::nullopt)
+        {
+            auto item = base (std::move (id), CaseFamily::Modulation, {"Amp Envelope Attack"});
+            item.source = CaseSource::Sine;
+            item.parameters = std::move (parameters);
+            item.routes = std::move (routes);
+            item.performance = performance;
+            if (item.id != "modulation-583-attack-fixed")
+                item.controlCaseId = "modulation-583-attack-fixed";
+            cases.push_back (std::move (item));
+        };
+        attack ("modulation-583-attack-fixed", {{"Amp Envelope Attack", "0.0395"}});
+        attack ("modulation-583-attack-macro", {{"Amp Envelope Attack", "0"}},
+                {{"Macro:0", "Amp Envelope:0", "0.0395"}}, PerformanceFixture {1, 0, 0, 0, 0});
+        attack ("modulation-583-attack-fixed-fx1-base",
+                {{"Amp Envelope Attack", "0.0395"}, {"Output to FX 1 Mixer Gain", "0.5"}});
+        attack ("modulation-583-attack-zero", {{"Amp Envelope Attack", "0"}});
+    }
+
+    {
         auto item = base ("global-preset-level", CaseFamily::Global,
                           {"Preset Level"});
         item.parameters = {{"Preset Level", "0.5"}};
