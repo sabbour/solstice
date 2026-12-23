@@ -45,6 +45,36 @@ double segment(const CurveModel& model, const CurveNode& from, double to, double
                             : bendSegment(from.position.y, to, fraction, bend);
 }
 
+// Returns the stage fraction of the Equator2 bend handle: the middle of the curve length. The length is measured
+// with the stage time and the stage change both scaled to 1.
+double envelopeHandleFraction(double from, double to, double bend)
+{
+    if (std::abs(to - from) < 1.0e-9 || bend == 0.0)
+        return 0.5;
+
+    constexpr int pieces { 64 };
+    std::array<double, pieces + 1> length {};
+    auto last = 0.0;
+
+    for (auto piece = 1; piece <= pieces; ++piece)
+    {
+        const auto fraction = static_cast<double>(piece) / pieces;
+        const auto progress = (envelopeSegment(from, to, fraction, bend) - from) / (to - from);
+        length[static_cast<std::size_t>(piece)] = length[static_cast<std::size_t>(piece - 1)]
+                                                  + std::hypot(1.0 / pieces, progress - last);
+        last = progress;
+    }
+
+    const auto half = length.back() * 0.5;
+    auto piece = 1;
+    while (length[static_cast<std::size_t>(piece)] < half)
+        ++piece;
+
+    const auto before = length[static_cast<std::size_t>(piece - 1)];
+    const auto within = (half - before) / (length[static_cast<std::size_t>(piece)] - before);
+    return (piece - 1 + within) / pieces;
+}
+
 // Returns the graph point of the bend handle of a segment, or nothing if the segment has no width.
 std::optional<GraphPoint> handlePoint(const CurveModel& model, int node)
 {
@@ -62,7 +92,8 @@ std::optional<GraphPoint> handlePoint(const CurveModel& model, int node)
     if (to.x <= from.position.x)
         return std::nullopt;
 
-    return GraphPoint { (from.position.x + to.x) * 0.5, segment(model, from, to.y, 0.5) };
+    const auto fraction = model.envelope ? envelopeHandleFraction(from.position.y, to.y, from.bend) : 0.5;
+    return GraphPoint { from.position.x + fraction * (to.x - from.position.x), segment(model, from, to.y, fraction) };
 }
 
 std::vector<GraphPoint> lineOf(const CurveModel& model)
@@ -760,7 +791,22 @@ void CurveGraph::mouseDown(const juce::MouseEvent& event)
     if (node < 0)
     {
         // A node wins over a bend handle at the same point, so a short segment keeps its nodes reachable.
-        const auto handle = bendHandleAt(event.position);
+        auto handle = bendHandleAt(event.position);
+
+        // As in Equator2, a press anywhere over an envelope stage bends that stage.
+        if (handle < 0 && model_.envelope)
+        {
+            const auto x = toGraph(event.position).x;
+
+            for (auto from = 0; from < static_cast<int>(model_.nodes.size()) && handle < 0; ++from)
+            {
+                const auto next = nextShownNode(from, 1);
+
+                if (hasBendHandle(from) && next >= 0 && x >= model_.nodes[static_cast<std::size_t>(from)].position.x
+                    && x <= model_.nodes[static_cast<std::size_t>(next)].position.x)
+                    handle = from;
+            }
+        }
 
         if (handle >= 0)
         {
@@ -797,6 +843,14 @@ void CurveGraph::mouseDrag(const juce::MouseEvent& event)
     const auto& to = model_.nodes[static_cast<std::size_t>(nextShownNode(drag_.node, 1))].position.y;
     const auto y = toGraph(event.position + drag_.grabOffset).y;
 
+    if (model_.envelope)
+    {
+        // Equator2 adds 2 to the slope for each graph height that the pointer moves up. Up raises every stage.
+        // The rise bend is the negative slope.
+        bendTo(drag_.startBend + (y - drag_.start.y) * (to > from ? -2.0 : 2.0));
+        return;
+    }
+
     // A flat segment has no middle value to match.
     if (std::abs(to - from) < 1.0e-6)
     {
@@ -813,13 +867,6 @@ void CurveGraph::mouseDrag(const juce::MouseEvent& event)
     }
 
     const auto fraction = juce::jlimit(1.0e-4, 1.0 - 1.0e-4, (y - from) / (to - from));
-
-    if (model_.envelope)
-    {
-        // The middle of an envelope stage is at 1 / (exp(5 * bend) + 1) of the change.
-        bendTo(std::log(1.0 / fraction - 1.0) / 5.0);
-        return;
-    }
 
     // Find the bend that puts the middle of the segment at the pointer: 0.5 ^ (2 ^ (2 * bend)) = fraction.
     bendTo(std::log2(std::log(fraction) / std::log(0.5)) * 0.5);
@@ -937,8 +984,10 @@ bool CurveGraph::keyPressed(const juce::KeyPress& key)
     {
         const auto& node = model_.nodes[static_cast<std::size_t>(selected_)];
         const auto next = nextShownNode(selected_, 1);
-        // An Expression bend always moves up with a positive coefficient.
-        const auto falling = next >= 0 && model_.nodes[static_cast<std::size_t>(next)].position.y < node.position.y;
+        // An Expression bend always moves up with a positive coefficient. A flat envelope stage keeps the slope sign.
+        const auto falling = next >= 0
+                             && (model_.envelope ? model_.nodes[static_cast<std::size_t>(next)].position.y <= node.position.y
+                                                 : model_.nodes[static_cast<std::size_t>(next)].position.y < node.position.y);
         const auto step = (modifiers.isShiftDown() ? fineBendStep : bendStep) * (model_.expression || falling ? 1.0 : -1.0);
 
         if (code == juce::KeyPress::upKey)
