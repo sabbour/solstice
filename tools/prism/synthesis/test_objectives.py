@@ -60,6 +60,8 @@ class ObjectiveTests(unittest.TestCase):
     def test_held_notes_and_invalid_audio(self):
         notes = [[60, 0.1, 0.4], [64, 0.6, 0.9]]
         self.assertEqual(exp_search.held_notes(notes), [[65, 0.1, 0.475], [69, 0.6, 0.975]])
+        self.assertEqual(exp_search.analysis_notes(notes, {"octave": -1}),
+                         [[48, 0.1, 0.4], [52, 0.6, 0.9]])
         with self.assertRaises(ValueError):
             ob.evaluate(np.zeros((100, 2)), np.zeros((100, 2)), notes)
         with self.assertRaises(ValueError):
