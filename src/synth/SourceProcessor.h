@@ -440,6 +440,10 @@ private:
     // Audio thread. Applies one event annotated by PresetProcessor. It cannot fail or allocate.
     void processPresetEvent (const MidiEvent& event, bool hasRoutes, bool routedAttack) noexcept;
 
+    // Audio thread. Stops one preset voice slot at once, with no release. An index out of range does nothing.
+    // It cannot fail or allocate.
+    void stopPresetVoice (std::size_t voice) noexcept;
+
     // Audio thread. Returns the last Amp Envelope output of a preset voice, or zero for an inactive voice.
     [[nodiscard]] float presetAmpEnvelope (std::size_t voice) const noexcept;
 

@@ -759,6 +759,14 @@ public:
         processEvent (event, true, hasRoutes, routedAttack);
     }
 
+    void stopPresetVoice (const std::size_t index) noexcept
+    {
+        if (index >= voices.size())
+            return;
+        invalidateRoutes();
+        voices[index] = {};
+    }
+
     [[nodiscard]] float presetAmpEnvelope (const std::size_t index) const noexcept
     {
         if (index >= voices.size())
@@ -3344,6 +3352,11 @@ bool SourceProcessor::voiceSnapshot (
     const std::size_t voice, MpeVoiceSnapshot& output) const noexcept
 {
     return impl->voiceSnapshot (voice, output);
+}
+
+void SourceProcessor::stopPresetVoice (const std::size_t voice) noexcept
+{
+    impl->stopPresetVoice (voice);
 }
 
 float SourceProcessor::presetAmpEnvelope (const std::size_t voice) const noexcept
