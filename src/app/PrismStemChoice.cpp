@@ -61,7 +61,11 @@ PrismStemChoice choosePrismStem(
     const auto frames = audio.front().frames;
 
     const juce::dsp::FFT fft(kFftOrder);
+    const auto binHz = rate / static_cast<double>(kWindowFrames);
     std::vector<float> buffer(kWindowFrames * 2);
+    // The band energy of each stem at each active pitch of one window.
+    std::vector<std::array<double, 6>> bands;
+    std::size_t votes = 0;
     PrismStemChoice choice;
     for (std::size_t start = 0; start < frames; start += kHopFrames) {
         const auto length = std::min(kWindowFrames, frames - start);
@@ -69,13 +73,12 @@ PrismStemChoice choosePrismStem(
         if (active.empty())
             continue;
         ++choice.pitchFrames;
+        bands.assign(active.size(), {});
         for (std::size_t index = 0; index < audio.size(); ++index) {
             if (stopped(cancelled))
                 return result(PrismStemChoiceStatus::Cancelled);
             const auto& stem = audio[index];
-            const auto binHz = rate / static_cast<double>(kWindowFrames);
             // Each channel has its own spectrum. A sum of the waveforms would cancel a pitch in opposite polarity.
-            double energy = 0.0;
             for (std::size_t channel = 0; channel < stem.channels; ++channel) {
                 std::fill(buffer.begin(), buffer.end(), 0.0F);
                 for (std::size_t offset = 0; offset < length && start + offset < stem.frames; ++offset) {
@@ -84,30 +87,49 @@ PrismStemChoice choosePrismStem(
                     buffer[offset] = static_cast<float>(hann * stem.samples[(start + offset) * stem.channels + channel]);
                 }
                 fft.performFrequencyOnlyForwardTransform(buffer.data(), true);
-                for (const auto pitch : active) {
+                for (std::size_t slot = 0; slot < active.size(); ++slot) {
+                    const auto pitch = active[slot];
                     // The nearest bin always counts, so a low pitch with a band narrower than one bin still counts.
                     const auto nearest = static_cast<std::size_t>(std::lround(pitch / binHz));
                     const auto low = std::min(nearest, static_cast<std::size_t>(std::ceil(pitch / kBandRatio / binHz)));
                     const auto high = std::max(nearest, static_cast<std::size_t>(std::floor(pitch * kBandRatio / binHz)));
+                    double energy = 0.0;
                     for (auto bin = std::max<std::size_t>(low, 1); bin <= high && bin < kWindowFrames / 2; ++bin)
                         energy += static_cast<double>(buffer[bin]) * static_cast<double>(buffer[bin]);
+                    bands[slot][index] += energy / static_cast<double>(stem.channels);
                 }
             }
-            choice.energy[index] += energy / static_cast<double>(stem.channels);
+        }
+        // Each pitch gives one vote, and the stems share it by their part of the band energy. A loud low pitch,
+        // such as a kick that the mix analysis hears as a note, then counts as much as one synth pitch and not more.
+        for (const auto& band : bands) {
+            double total = 0.0;
+            for (std::size_t index = 0; index < band.size(); ++index) {
+                choice.energy[index] += band[index];
+                total += band[index];
+            }
+            if (!(total > 0.0))
+                continue;
+            ++votes;
+            for (std::size_t index = 0; index < band.size(); ++index)
+                choice.share[index] += band[index] / total;
         }
     }
     if (choice.pitchFrames != 0)
         for (auto& energy : choice.energy)
             energy /= static_cast<double>(choice.pitchFrames);
+    if (votes != 0)
+        for (auto& share : choice.share)
+            share /= static_cast<double>(votes);
 
-    const auto best = std::max_element(choice.energy.begin(), choice.energy.end());
-    if (choice.pitchFrames == 0 || !(*best > 0.0)) {
+    const auto best = std::max_element(choice.share.begin(), choice.share.end());
+    if (votes == 0 || !(*best > 0.0)) {
         choice.status = PrismStemChoiceStatus::Estimate;
         choice.stem = prismEstimateStem;
         return choice;
     }
     choice.status = PrismStemChoiceStatus::Measured;
-    choice.stem = static_cast<std::size_t>(best - choice.energy.begin());
+    choice.stem = static_cast<std::size_t>(best - choice.share.begin());
     return choice;
 }
 

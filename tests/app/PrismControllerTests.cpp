@@ -3239,6 +3239,44 @@ TEST_CASE("PRISM measures each stereo channel, so an antiphase target pitch keep
     CHECK(choice.energy[5] == doctest::Approx(16.0 * choice.energy[4]).epsilon(0.01));
 }
 
+TEST_CASE("PRISM chooses a quiet synth over a loud kick that the mix analysis hears as a low note")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    app::PrismCache cache(directory.path() / "cache");
+    // Drums has a kick at 52 Hz every 0.25 s. Other has a quiet synth with two pitches. Basic Pitch hears a long
+    // low note at the kick pitch in a real mix, so the pitches include it.
+    std::vector<float> kick(kChoiceFrames, 0.0F);
+    for (std::size_t index = 0; index < kick.size(); ++index) {
+        const auto seconds = static_cast<double>(index % 12000) / 48000.0;
+        kick[index] = static_cast<float>(0.9 * std::exp(-seconds / 0.08)
+                                         * std::sin(juce::MathConstants<double>::twoPi * 52.0 * seconds));
+    }
+    auto synth = tone(220.0, 0.08F);
+    const auto fifth = tone(330.0, 0.08F);
+    for (std::size_t index = 0; index < synth.size(); ++index)
+        synth[index] += fifth[index];
+    const std::vector<float> silence(kChoiceFrames, 0.0F);
+    std::array<std::filesystem::path, 6> stems;
+    for (std::size_t index = 0; index < stems.size(); ++index) {
+        const auto name = juce::String(std::string(app::prismStemNames[index])).toLowerCase().toStdString();
+        const auto& samples = index == 0 ? kick : index == 2 ? synth : silence;
+        stems[index] = cache.publish(std::filesystem::path("kick") / (name + ".wav"), wavText(samples)).path;
+    }
+    const std::vector<app::PrismNote> pitches { { 0.0, 0.5, 32, 51.91, 0.4F },
+                                                { 0.0, 0.5, 57, 220.0, 0.6F },
+                                                { 0.0, 0.5, 64, 329.63, 0.6F } };
+
+    const auto choice = app::choosePrismStem(stems, pitches);
+    INFO(choice.error);
+    // The kick has more energy at its pitch than the synth has at both of its pitches together.
+    REQUIRE(choice.energy[0] > 3.0 * choice.energy[2]);
+    CHECK(choice.status == app::PrismStemChoiceStatus::Measured);
+    CHECK(choice.stem == 2);
+    CHECK(choice.share[2] > 0.6);
+    CHECK(choice.share[0] < 0.4);
+}
+
 namespace
 {
 // Each cache file and its bytes, without the job records.

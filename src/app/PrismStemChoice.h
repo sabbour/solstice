@@ -16,7 +16,7 @@ namespace solstice::app {
 
 enum class PrismStemChoiceStatus
 {
-    // The chosen stem has the most energy at the stable pitches of the clip.
+    // The chosen stem has the largest share of the energy at the stable pitches of the clip.
     Measured,
     // The clip has no stable pitch or no stem has energy at it, so the choice is Other.
     Estimate,
@@ -34,31 +34,37 @@ inline constexpr double prismMinimumStableNoteSeconds = 0.05;
 /**
  * The automatic stem choice of one clip. The caller owns the value. Any thread
  * can read it. stem is an index in prismStemNames and is valid for Measured
- * and Estimate. energy holds the mean energy of each stem at the clip pitches.
- * pitchFrames is the number of analysis frames with stable pitch evidence.
+ * and Estimate. share holds the mean part of the band energy that each stem
+ * has at one clip pitch, and decides the choice. energy holds the mean energy
+ * of each stem at the clip pitches. pitchFrames is the number of analysis
+ * frames with stable pitch evidence.
  */
 struct PrismStemChoice
 {
     PrismStemChoiceStatus status = PrismStemChoiceStatus::Unavailable;
     std::size_t stem = prismEstimateStem;
+    std::array<double, 6> share {};
     std::array<double, 6> energy {};
     std::size_t pitchFrames = 0;
     std::string error;
 };
 
 /**
- * Chooses the stem with the most energy near the stable pitches of the clip.
+ * Chooses the stem with the largest share of the energy near the stable
+ * pitches of the clip.
  *
  * A job worker can call this function. The stem files are only read. pitches
  * are the notes of the source mix in clip seconds. A note shorter than
  * prismMinimumStableNoteSeconds is not evidence. The function measures each
- * channel of each stem in Hann windows, adds the energy within a quarter tone
- * of each active pitch, and averages the channels. A pitch in opposite
- * polarity on two channels therefore keeps its energy. It averages only the
- * windows with stable pitch evidence. With
- * no evidence, or no stem energy at the pitches, the result is Other as an
- * Estimate. A stem that cannot be read returns Unavailable, and a cancel
- * returns Cancelled.
+ * channel of each stem in Hann windows, takes the energy within a quarter
+ * tone of each active pitch, and averages the channels. A pitch in opposite
+ * polarity on two channels therefore keeps its energy. Each active pitch of a
+ * window gives one vote, and the stems share it by their part of the band
+ * energy. The stem with the highest mean share wins, so one loud low pitch,
+ * such as a kick, cannot outweigh the other pitches of the clip. Only windows
+ * with stable pitch evidence count. With no evidence, or no stem energy at
+ * the pitches, the result is Other as an Estimate. A stem that cannot be read
+ * returns Unavailable, and a cancel returns Cancelled.
  */
 [[nodiscard]] PrismStemChoice choosePrismStem(
     const std::array<std::filesystem::path, 6>& stems,
