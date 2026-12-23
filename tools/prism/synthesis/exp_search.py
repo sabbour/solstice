@@ -162,7 +162,8 @@ def run(method, renderer, ref, notes, objective, budget, model, seed=1):
         rng = np.random.default_rng(seed)
         explore = int(budget * 0.4)
         while s.used < explore:
-            s.evaluate([targets.random_theta(rng) for _ in range(min(24, explore - s.used))])
+            s.evaluate([dict(targets.random_theta(rng), octave=0)
+                        for _ in range(min(24, explore - s.used))])
         x, disc = from_theta(s.best[1])
         if method == "explore+coord":
             coord(s, x, disc, steps=(0.2, 0.1, 0.05))
@@ -180,7 +181,8 @@ def run(method, renderer, ref, notes, objective, budget, model, seed=1):
     elif method == "random":
         rng = np.random.default_rng(seed)
         while s.left() > 0:
-            s.evaluate([targets.random_theta(rng) for _ in range(min(24, s.left()))])
+            s.evaluate([dict(targets.random_theta(rng), octave=0)
+                        for _ in range(min(24, s.left()))])
     elif method == "coord":
         disc = structure_scan(s, x, disc)
         coord(s, x, disc)
@@ -217,6 +219,10 @@ def held_notes(notes):
         notes[1] = [notes[1][0] + 7, notes[1][1], notes[1][2]]
     return [[n[0] + 5, n[1], round(min(n[2] + (n[2] - n[1]) * 0.25, 3.3), 6)]
             for n in notes[:2]]
+
+
+def analysis_notes(notes, theta):
+    return [[n[0] + 12 * theta["octave"], n[1], n[2]] for n in notes]
 
 
 def gap(reference, exact, candidate, blank):

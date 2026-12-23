@@ -26,7 +26,7 @@ def development(renderer, count):
                 notes[1] = [notes[1][0] + 7, notes[1][1], notes[1][2]]
             held = search.held_notes(notes)
             clean = lab.render_theta(renderer, theta, held, targets.FRAMES)
-            blank = renderer.render([], held, targets.FRAMES)
+            blank = renderer.render([], search.analysis_notes(held, theta), targets.FRAMES)
             b = ob.auditory_distance(clean, blank)
             if b >= 0.10:
                 out.append(("random%d" % i, theta, notes, lab.CONT_NAMES))
@@ -52,16 +52,17 @@ def run(args):
             if args.random_only:
                 chosen = [v for v in chosen if v[0].startswith("random")]
         for name, truth, notes, active in chosen:
-            held = search.held_notes(notes)
+            fit_notes = search.analysis_notes(notes, truth)
+            held = search.analysis_notes(search.held_notes(notes), truth)
             clean = lab.render_theta(renderer, truth, notes, targets.FRAMES)
-            exact = lab.render_theta(renderer, truth, held, targets.FRAMES)
+            exact = lab.render_theta(renderer, truth, search.held_notes(notes), targets.FRAMES)
             blank = renderer.render([], held, targets.FRAMES)
             b = ob.auditory_distance(exact, blank)
             for seed in range(args.seeds):
                 key = (name, seed, args.budget)
                 if key not in done:
                     started = time.monotonic()
-                    theta, used = search.run("explore+coord", renderer, clean, notes, ob.fit_loss,
+                    theta, used = search.run("explore+coord", renderer, clean, fit_notes, ob.fit_loss,
                                              args.budget, None, seed)
                     audio = lab.render_theta(renderer, theta, held, targets.FRAMES)
                     gap = search.gap(exact, exact, audio, blank)
@@ -80,7 +81,7 @@ def run(args):
                 if key in done:
                     continue
                 started = time.monotonic()
-                theta, used = search.run("explore+coord", renderer, clean, notes, ob.fit_loss,
+                theta, used = search.run("explore+coord", renderer, clean, fit_notes, ob.fit_loss,
                                          args.long_budget, None, seed)
                 audio = lab.render_theta(renderer, theta, held, targets.FRAMES)
                 row = dict(target=name, seed=seed, budget=args.long_budget,
