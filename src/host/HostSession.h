@@ -89,8 +89,9 @@ struct MidiRenderEvent
 };
 
 /**
- * Offline render data. The result owns interleaved samples. A dedicated render
- * thread receives it. HostResult reports an unloaded host or render failure.
+ * Offline render data. The result owns the interleaved samples and returned MIDI events.
+ * `midiEvents` holds copied plugin output with absolute sample offsets in render time.
+ * A dedicated render thread receives the result. HostResult reports an unloaded host or render failure.
  */
 struct RenderResult : HostResult
 {
@@ -98,7 +99,7 @@ struct RenderResult : HostResult
     std::size_t channels = 0;
     std::size_t frames = 0;
     std::vector<float> interleavedSamples;
-    // The plugin returns these events at absolute offsets in the completed render.
+    // The render owns these copies. The caller can read them after the render returns.
     std::vector<MidiRenderEvent> midiEvents;
 };
 
