@@ -168,6 +168,10 @@ EXPECTED_MODULATION_398_FM_CASE_IDS = (
     "modulation-398-group-fm-zero-control",
     "modulation-398-group-fm-zero-active",
 )
+EXPECTED_MODULATION_398_MATH_QUANTISE_CASE_IDS = (
+    "modulation-398-group-math-quantise-control",
+    "modulation-398-group-math-quantise-active",
+)
 EXPECTED_CHORUS_CASE_IDS = (
     "Chorus/slot-1/Effect 1 Type/4",
     "Chorus/slot-1/Effect 1 Chorus Depth/0",
@@ -888,6 +892,7 @@ def validate_campaign(campaign, filtered=False):
     | set(EXPECTED_MODULATION_274_CASE_IDS)
     | set(EXPECTED_MODULATION_398_WIDTH_CASE_IDS)
     | set(EXPECTED_MODULATION_398_FM_CASE_IDS)
+    | set(EXPECTED_MODULATION_398_MATH_QUANTISE_CASE_IDS)
                | set(EXPECTED_CHORUS_CASE_IDS)
                | set(EXPECTED_ROOM_REVERB_CASE_IDS)
                | set(EXPECTED_MODEL_DISTORTION_CASE_IDS)
@@ -913,6 +918,8 @@ def validate_campaign(campaign, filtered=False):
          "C6EB9B3BE90F91C1AE6B245FD44C75695FC19282424EBADC502CE2562A9A6ADE"),
         (EXPECTED_MODULATION_398_FM_CASE_IDS, "Macro FM",
          "03B261DE60FB94CAC05FD38C92DBEEB550DD6DDA023DB39CCB823D0C3E6ACD19"),
+        (EXPECTED_MODULATION_398_MATH_QUANTISE_CASE_IDS, "Math Quantise",
+         "B426F29C3BD3A0F957AD3CE44575150A2A9DC45C7DB10DB178CB37355D52681A"),
     ):
         if not any(case_id in pair for case_id in ids):
             continue

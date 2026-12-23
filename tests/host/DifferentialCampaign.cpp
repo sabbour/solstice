@@ -372,6 +372,18 @@ std::vector<DifferentialCase> makeManifest()
          {"Input 2 to Dry Mixer Gain", "0.25"}},
         {{"Macro:0", "Filter 2 Mixer Gain:2", "0.5"}},
         MidiFixture::Velocity, PerformanceFixture {1, 0, 0, 0, 0});
+    closePair (
+        "modulation-398-group-math-quantise",
+        {"Math 1 Quantise Resolution", "Source 1 Pan"},
+        {{"Source 1 Pan", "0"}, {"Math 1 Mode", "2"},
+         {"Math 1 Source 1 Amount", "0.35"},
+         {"Math 1 Source 2 Amount", "0.5"},
+         {"Math 1 Quantise Resolution", "0"},
+         {"Math 1 Lag Amount", "0"}},
+        {{"Macro:0", "Math 1:3", "0.5"},
+         {"Press 1:0", "Math 1:0", "0.5"},
+         {"Math 1:0", "Source 1:3", "0.8"}},
+        MidiFixture::Press, PerformanceFixture {1, 0, 0, 0, 0});
 
     {
         auto item = base ("global-preset-level", CaseFamily::Global,

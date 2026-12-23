@@ -46,6 +46,8 @@ add_test(NAME host_route_398_fm COMMAND solstice_tests_host_differential
     "--test-case=#398 Macro FM fixtures preserve the retained inputs")
 add_test(NAME host_route_398_filter2_dry_gain COMMAND solstice_tests_host_differential
     "--test-case=#398 Filter 2 dry-gain route matches a fixed send")
+add_test(NAME host_route_398_math_quantise COMMAND solstice_tests_host_differential
+    "--test-case=#398 Math Quantise route matches a fixed resolution")
 add_test(NAME differential_modulation_close
     COMMAND "${Python3_EXECUTABLE}"
     "${PROJECT_SOURCE_DIR}/tools/differential/test_modulation_close.py")

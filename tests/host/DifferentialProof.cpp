@@ -4384,6 +4384,47 @@ TEST_CASE("#398 Filter 2 dry-gain route matches a fixed send")
     CHECK(exactRender (routed, fixed));
 }
 
+TEST_CASE("#398 Math Quantise route matches a fixed resolution")
+{
+    const auto cases = selectedManifest (
+        "modulation-398-group-math-quantise");
+    REQUIRE(cases.size() == 2);
+    const synth::LocalAssetResolver assets;
+    for (const auto& item : cases)
+    {
+        const auto built = buildCampaignPreset (item);
+        REQUIRE_MESSAGE(built.ok(), built.error);
+        CHECK(built.value->hash
+              == "B426F29C3BD3A0F957AD3CE44575150A2A9DC45C7DB10DB178CB37355D52681A");
+    }
+    const auto render = [&] (const differential::DifferentialCase& definition)
+    {
+        const auto built = buildCampaignPreset (definition);
+        REQUIRE_MESSAGE(built.ok(), built.error);
+        const auto compiled = synth::compileRuntimePreset (
+            *built.value->document, assets);
+        REQUIRE_MESSAGE(
+            compiled.preset, compiled.errorMessage (*built.value->document));
+        return renderNative (
+            *compiled.preset, fixedMidi (definition.midi),
+            performanceSnapshot (definition.performance));
+    };
+    const auto control = render (cases[0]);
+    const auto routed = render (cases[1]);
+    REQUIRE(control.ok());
+    REQUIRE(routed.ok());
+    CHECK_FALSE(exactRender (control, routed));
+
+    auto fixedDefinition = cases[1];
+    for (auto& parameter : fixedDefinition.parameters)
+        if (parameter.id == "Math 1 Quantise Resolution")
+            parameter.value = "0.5";
+    fixedDefinition.routes.erase (fixedDefinition.routes.begin());
+    const auto fixed = render (fixedDefinition);
+    REQUIRE(fixed.ok());
+    CHECK(exactRender (routed, fixed));
+}
+
 TEST_CASE("#398 Chorus Width native response")
 {
     const auto cases = selectedManifest ("modulation-398-slot-chorus-width");
