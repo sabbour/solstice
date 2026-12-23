@@ -4350,8 +4350,22 @@ TEST_CASE("#398 Macro FM fixtures preserve the retained inputs")
     checkMacroPair ("modulation-398-group-fm-zero");
 }
 
+// These route proofs compile campaign presets that use installed ROLI assets.
+// CTest reports exit code 77 as a skip when the Factory Library is not installed.
+static void skipWithoutLocalRoliContent()
+{
+    std::error_code error;
+    for (const auto wavetable : {true, false})
+    {
+        const auto roots = assetRoots (wavetable);
+        if (roots.empty() || ! std::filesystem::is_directory (roots.front(), error))
+            std::exit (77);
+    }
+}
+
 TEST_CASE("#398 Filter 2 dry-gain route matches a fixed send")
 {
+    skipWithoutLocalRoliContent();
     const auto cases = selectedManifest (
         "modulation-398-group-filter2-dry-gain");
     REQUIRE(cases.size() == 2);
@@ -4386,6 +4400,7 @@ TEST_CASE("#398 Filter 2 dry-gain route matches a fixed send")
 
 TEST_CASE("#398 Math Quantise route matches a fixed resolution")
 {
+    skipWithoutLocalRoliContent();
     const auto cases = selectedManifest (
         "modulation-398-group-math-quantise");
     REQUIRE(cases.size() == 2);
