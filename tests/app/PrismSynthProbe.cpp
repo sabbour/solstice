@@ -3,11 +3,13 @@
 // edits, or opens an installed preset, renders notes, and writes interleaved
 // stereo float32 samples to the requested file. It prints "ok" or "err: ..."
 // for each line. Installed presets are read only when explicitly requested.
+#include "PrismMatch.h"
+#include "Preset.h"
+#ifndef SOLSTICE_PRISM_RENDER_ONLY
 #include "PrismCache.h"
 #include "PrismLocalImport.h"
-#include "PrismMatch.h"
 #include "PrismSeparation.h"
-#include "Preset.h"
+#endif
 
 #include <juce_core/juce_core.h>
 
@@ -54,6 +56,7 @@ solstice::preset::EffectType effectType(const juce::String& name)
     return EffectType::Empty;
 }
 
+#ifndef SOLSTICE_PRISM_RENDER_ONLY
 // Separates one WAV file with the app's HTDemucs path and prints the stem folder.
 std::string separate(const juce::var& request, std::string& stemFolder)
 {
@@ -93,6 +96,7 @@ std::string notes(const juce::var& request, std::string& json)
     json = juce::JSON::toString(juce::var(list), true).toStdString();
     return {};
 }
+#endif
 
 std::string handle(const juce::var& request)
 {
@@ -194,6 +198,7 @@ int main()
         std::string error;
         try {
             const auto request = juce::JSON::parse(juce::String(line));
+#ifndef SOLSTICE_PRISM_RENDER_ONLY
             if (request["stem"].toString().isNotEmpty()) {
                 std::string json;
                 error = notes(request, json);
@@ -211,6 +216,9 @@ int main()
             } else {
                 error = handle(request);
             }
+#else
+            error = handle(request);
+#endif
         } catch (const std::exception& exception) {
             error = exception.what();
         }

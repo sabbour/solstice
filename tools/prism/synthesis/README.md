@@ -47,6 +47,12 @@ python tools/prism/synthesis/factory_dataset.py examples
 
 The x64 VM and ARM64 build each provide `solstice_prism_factory_probe`.
 Set `PRISM_PROBE` to its executable when it is outside the default x64 build.
+For native ARM64 rendering without the full app, build `solstice_prism_render_probe`:
+
+```powershell
+./tools/dev.ps1 configure -Preset arm64-release
+cmake --build build/arm64-release --target solstice_prism_render_probe -j 2
+```
 
 Each shard holds ten presets and up to 72 clips per preset. The last six
 variations per preset are reserved for validation. Shards do not overlap across
