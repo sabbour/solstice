@@ -521,6 +521,88 @@ InstalledRoots installedRoots()
     return roots;
 }
 
+// Equator2 and Studio Player store 44 numbered digital cycles in one block.
+// Each table holds 16 cycles of 1025 floats. The first cycle has the full spectrum.
+constexpr std::size_t digitalTableCount = 44;
+constexpr std::size_t digitalCycleLength = 1024;
+constexpr std::size_t digitalTableStride = 0x10040U / sizeof(float);
+
+// Equator 1 code n plays digital_(n-4). Solstice has no formula for these cycles.
+bool vendorDigitalCode(std::string_view id)
+{
+    constexpr std::array<std::string_view, 18> codes {
+        "6", "15", "16", "17", "18", "19", "20", "21", "22",
+        "40", "41", "42", "43", "44", "45", "46", "47", "48"};
+    return std::find(codes.begin(), codes.end(), id) != codes.end();
+}
+
+std::vector<std::filesystem::path> installedVendorPlugins()
+{
+    const auto common = solstice::win::knownFolder(
+        solstice::win::KnownFolder::ProgramFilesCommon);
+    if (!common.status.ok)
+        return {};
+    const auto vst3 = common.path / "VST3";
+    return {vst3 / "ROLI" / "Equator2.vst3", vst3 / "Equator2.vst3",
+            vst3 / "ROLI Studio Player.vst3"};
+}
+
+// Returns the 44 full-spectrum digital cycles, or an empty vector when the file has no
+// block whose digital_19, digital_21, digital_22 and digital_23 cycles match the built-in
+// formulas.
+std::vector<float> readVendorDigitalTables(std::filesystem::path file)
+{
+    std::error_code error;
+    if (std::filesystem::is_directory(file, error) && !error)
+        file = file / "Contents" / "x86_64-win" / file.filename();
+    if (!hasNoReparsePoint(file) || !std::filesystem::is_regular_file(file, error) || error)
+        return {};
+    const auto size = std::filesystem::file_size(file, error);
+    if (error || size > 256U * 1024U * 1024U)
+        return {};
+    std::ifstream input(file, std::ios::binary);
+    std::vector<float> floats(static_cast<std::size_t>(size) / sizeof(float));
+    input.read(reinterpret_cast<char*>(floats.data()),
+               static_cast<std::streamsize>(floats.size() * sizeof(float)));
+    if (static_cast<std::size_t>(input.gcount()) != floats.size() * sizeof(float))
+        return {};
+
+    const auto matches = [&floats] (std::size_t start, std::string_view id)
+    {
+        const auto& formula = builtInWavetable(id)->samples;
+        const auto step = formula.size() / digitalCycleLength;
+        for (std::size_t index = 0; index < digitalCycleLength; ++index)
+            if (!(std::abs(floats[start + index] - formula[index * step]) < 1.0e-4F))
+                return false;
+        return true;
+    };
+    constexpr std::size_t anchor = 18;
+    const auto quarter = builtInWavetable("digital_19")->samples[512];
+    const auto span = digitalTableCount * digitalTableStride;
+    for (std::size_t start = anchor * digitalTableStride;
+         start + span - anchor * digitalTableStride <= floats.size(); ++start)
+    {
+        if (!(std::abs(floats[start + 256] - quarter) < 1.0e-4F) || !matches(start, "digital_19"))
+            continue;
+        const auto base = start - anchor * digitalTableStride;
+        if (!matches(base + 20 * digitalTableStride, "digital_21")
+            || !matches(base + 21 * digitalTableStride, "digital_22")
+            || !matches(base + 22 * digitalTableStride, "digital_23"))
+        {
+            continue;
+        }
+        std::vector<float> tables(digitalTableCount * digitalCycleLength);
+        for (std::size_t table = 0; table < digitalTableCount; ++table)
+            std::copy_n(floats.begin() + static_cast<std::ptrdiff_t>(base + table * digitalTableStride),
+                        digitalCycleLength,
+                        tables.begin() + static_cast<std::ptrdiff_t>(table * digitalCycleLength));
+        if (std::all_of(tables.begin(), tables.end(),
+                        [] (const float sample) { return std::abs(sample) <= 1.0F; }))
+            return tables;
+    }
+    return {};
+}
+
 std::optional<std::filesystem::path> confinedSampleFile(
     const IndexedFile& instrument,
     const InstrumentRegion& region)
@@ -570,7 +652,10 @@ struct LocalAssetCatalog::Impl
     // Factory and Soundpack copies can share a UUID but use different instrument formats.
     std::unordered_map<std::string, std::vector<IndexedFile>> instrumentFiles;
     std::unordered_map<std::string, IndexedFile> wavetableAliases;
+    std::vector<std::filesystem::path> vendorPlugins;
     std::mutex mutex;
+    bool vendorDigitalRead = false;
+    std::vector<float> vendorDigital;
     std::unordered_map<std::string, std::weak_ptr<const DecodedWavetable>> wavetables;
     std::unordered_map<std::string, std::weak_ptr<const LoadedInstrument>> instruments;
     std::unordered_map<std::string, RetainedInstrument> retained;
@@ -613,15 +698,18 @@ LocalAssetCatalog::LocalAssetCatalog()
     indexRoots(roots.wavetable, AssetKind::Wavetable,
                impl_->wavetableFiles, &impl_->wavetableAliases);
     indexRoots(roots.instrument, AssetKind::Instrument, impl_->instrumentFiles);
+    impl_->vendorPlugins = installedVendorPlugins();
 }
 
 LocalAssetCatalog::LocalAssetCatalog(
     std::vector<std::filesystem::path> wavetableRoots,
     std::vector<std::filesystem::path> instrumentRoots,
-    const std::size_t retainedInstrumentBytes)
+    const std::size_t retainedInstrumentBytes,
+    std::vector<std::filesystem::path> vendorPlugins)
     : impl_(std::make_unique<Impl>())
 {
     impl_->retentionLimit = retainedInstrumentBytes;
+    impl_->vendorPlugins = std::move(vendorPlugins);
     indexRoots(wavetableRoots, AssetKind::Wavetable,
                impl_->wavetableFiles, &impl_->wavetableAliases);
     indexRoots(instrumentRoots, AssetKind::Instrument, impl_->instrumentFiles);
@@ -674,6 +762,34 @@ const DecodedWavetable* LocalAssetResolver::resolveWavetable(std::string_view id
     {
         const auto* result = shared.get();
         impl_->wavetables.emplace(key, std::move(shared));
+        return result;
+    }
+
+    if (vendorDigitalCode(id))
+    {
+        if (!catalog.vendorDigitalRead)
+        {
+            catalog.vendorDigitalRead = true;
+            for (const auto& plugin : catalog.vendorPlugins)
+            {
+                catalog.vendorDigital = readVendorDigitalTables(plugin);
+                if (!catalog.vendorDigital.empty())
+                    break;
+            }
+        }
+        if (catalog.vendorDigital.empty())
+            return nullptr;
+        const auto table = static_cast<std::size_t>(std::stoi(key)) - 5U;
+        auto decoded = std::make_shared<DecodedWavetable>();
+        decoded->id = key;
+        decoded->cycleLength = digitalCycleLength;
+        const auto first = catalog.vendorDigital.begin()
+            + static_cast<std::ptrdiff_t>(table * digitalCycleLength);
+        decoded->samples.assign(first, first + static_cast<std::ptrdiff_t>(digitalCycleLength));
+        std::shared_ptr<const DecodedWavetable> owned = std::move(decoded);
+        const auto* result = owned.get();
+        catalog.wavetables[key] = owned;
+        impl_->wavetables.emplace(key, std::move(owned));
         return result;
     }
 

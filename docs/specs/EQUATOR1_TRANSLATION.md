@@ -26,7 +26,7 @@ The top bar shows `Solstice Loading` while the engine prepares the sound. Solsti
 
 The Equator 1 Noise Width destination translates to `Source 6:13`. `Source 6:12` remains Ring Mod Amount and leaves Noise Width unchanged.
 
-Solstice uses the installed samples and waveforms that the sound requires. A disabled sampler can retain a reference to a missing instrument. A sampler with zero initial level can still need its instrument because a gesture can raise the level.
+Solstice uses the installed samples and waveforms that the sound requires. Some Equator 1 oscillator waveforms exist only inside the installed Equator2 or ROLI Studio Player plug-in, so Solstice reads those waveforms from it. A disabled sampler can retain a reference to a missing instrument. A sampler with zero initial level can still need its instrument because a gesture can raise the level.
 
 Legacy MPE Expression curves accept finite scientific notation in `X`, `Y`, and `Coefficient`. Solstice preserves the original tokens and applies the same curve range, order, and coefficient limits.
 
