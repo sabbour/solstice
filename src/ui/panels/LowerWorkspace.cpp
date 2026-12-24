@@ -798,7 +798,8 @@ std::vector<HelpNotice> fieldNotices(const ControlValues& values, const juce::St
 
 /**
  * The controls of one envelope: the source dot, mode, SYNC, the graph, and A,
- * D, S, R, Level. The ADS-PR mode adds the pluck level and width.
+ * D, S, R, Level. The ADS-PR mode adds PO (the pluck level) and Width. The
+ * graph shows the stages of the mode.
  */
 class EnvelopeView
 {
@@ -812,7 +813,7 @@ public:
           sync_(controls.value(section_ + " BPM Sync Enabled", "SYNC", true)),
           knobs_ { &controls.value(section_ + " Attack", "A"), &controls.value(section_ + " Decay", "D"),
                    &controls.value(section_ + " Sustain", "S"), &controls.value(section_ + " Release", "R"),
-                   &controls.value(section_ + " Level", "Level"), &controls.value(section_ + " Pluck Off Level", "Pluck"),
+                   &controls.value(section_ + " Level", "Level"), &controls.value(section_ + " Pluck Off Level", "PO"),
                    &controls.value(section_ + " Pluck Off Width", "Width") },
           controls_(controls)
     {
@@ -867,7 +868,10 @@ public:
         const auto source = ModulationSourceId { ModulatorKind::Envelope, index_ };
         dot_.setState(state.envelope == index_, state.activeSource && *state.activeSource == source);
         dot_.setEnabled(enabled);
-        const auto pluck = choiceText(values, section_ + " Repeat Type") == "ADS-PR";
+        const auto* modeSpec = catalogSpec(section_ + " Repeat Type");
+        const auto modeValue = modeSpec != nullptr ? fieldValue(values, *modeSpec) : FieldValue {};
+        const auto mode = envelopeMode(modeValue.present ? modeValue.raw : 0.0);
+        const auto pluck = mode == EnvelopeMode::AdsPr;
         if (pluck != pluck_)
         {
             pluck_ = pluck;
@@ -878,13 +882,15 @@ public:
         envelope.id = section_;
         envelope.label = "Envelope graph";
         envelope.enabled = enabled;
+        envelope.mode = mode;
         for (const auto& field : fields())
         {
             const auto* spec = catalogSpec(section_ + " " + field.label);
             const auto value = spec != nullptr ? fieldValue(values, *spec) : FieldValue {};
-            // A missing field gives no value, so the graph draws no shape from a substitute.
+            // A missing field gives no value, so the graph draws no shape from a substitute. Only ADS-PR draws the
+            // pluck fields.
             if (spec == nullptr || !value.present)
-                envelope.complete = false;
+                envelope.complete = envelope.complete && field.pluck && !pluck;
             else
                 envelope.*field.member = value.raw;
         }
@@ -892,6 +898,8 @@ public:
         envelope.decayAccess = access("Decay");
         envelope.sustainAccess = access("Sustain");
         envelope.releaseAccess = access("Release");
+        envelope.pluckLevelAccess = access("Pluck Off Level");
+        envelope.pluckWidthAccess = access("Pluck Off Width");
         envelope.attackSlopeAccess = access("Attack Slope");
         envelope.decaySlopeAccess = access("Decay Slope");
         envelope.releaseSlopeAccess = access("Release Slope");
@@ -908,21 +916,25 @@ private:
     {
         const char* label;
         double EnvelopeModel::*member;
+        bool pluck;
     };
 
-    static const std::array<Field, 7>& fields()
+    static const std::array<Field, 9>& fields()
     {
-        static const std::array<Field, 7> result { { { "Attack", &EnvelopeModel::attack },
-                                                     { "Decay", &EnvelopeModel::decay },
-                                                     { "Sustain", &EnvelopeModel::sustain },
-                                                     { "Release", &EnvelopeModel::release },
-                                                     { "Attack Slope", &EnvelopeModel::attackSlope },
-                                                     { "Decay Slope", &EnvelopeModel::decaySlope },
-                                                     { "Release Slope", &EnvelopeModel::releaseSlope } } };
+        static const std::array<Field, 9> result { { { "Attack", &EnvelopeModel::attack, false },
+                                                     { "Decay", &EnvelopeModel::decay, false },
+                                                     { "Sustain", &EnvelopeModel::sustain, false },
+                                                     { "Release", &EnvelopeModel::release, false },
+                                                     { "Pluck Off Level", &EnvelopeModel::pluckLevel, true },
+                                                     { "Pluck Off Width", &EnvelopeModel::pluckWidth, true },
+                                                     { "Attack Slope", &EnvelopeModel::attackSlope, false },
+                                                     { "Decay Slope", &EnvelopeModel::decaySlope, false },
+                                                     { "Release Slope", &EnvelopeModel::releaseSlope, false } } };
         return result;
     }
 
-    // The ADS-PR mode shows the two pluck knobs after Level. The other modes hide them.
+    // As in Equator2, ADS-PR moves A, D, S, and R up and puts PO and Width under D and S. Level keeps its place.
+    // The other modes hide PO and Width.
     void placeKnobs()
     {
         const auto shown = pluck_ ? 7 : 5;
@@ -932,9 +944,16 @@ private:
             control.setVisible(knob < shown);
             if (!expanded_)
             {
-                const auto row = rect(geometry::envelopeKnobs);
-                const auto width = row.getWidth() / shown;
-                region_.place(control, row.withX(row.getX() + width * knob).withWidth(width - geometry::knobGap));
+                constexpr auto columns = 5;
+                constexpr auto level = 4;
+                const auto plucked = pluck_ && knob != level;
+                const auto row = rect(plucked ? geometry::envelopePluckKnobs : geometry::envelopeKnobs);
+                const auto width = row.getWidth() / columns;
+                // PO and Width are knobs 5 and 6. They go in the second row under D and S.
+                const auto column = knob > level ? knob - level : knob;
+                const auto y = knob > level ? geometry::envelopePluckRowStep : 0;
+                region_.place(control, row.withX(row.getX() + width * column).withWidth(width - geometry::knobGap)
+                                           .translated(0, y));
                 continue;
             }
             const auto area = offset(geometry::expandedEnvelopeKnobs, geometry::expandedPanels[static_cast<std::size_t>(slot_)].x);
@@ -959,11 +978,13 @@ private:
     // A node has no schema field. The view sends the new value of each field that the node changes.
     void moveNode(const NodeEvent& event)
     {
-        static const std::array<std::vector<const char*>, 5> nodeFields { {
+        static const std::array<std::vector<const char*>, 7> nodeFields { {
             {},
             { "Attack" },
             { "Decay", "Sustain" },
             { "Sustain" },
+            { "Pluck Off Width", "Pluck Off Level" },
+            {},
             { "Release" },
         } };
         if (event.node < 0 || event.node >= static_cast<int>(nodeFields.size()))
@@ -972,7 +993,7 @@ private:
         if (event.change == NodeChange::Bend)
         {
             // A bend changes only the slope field of its stage.
-            const auto label = juce::String(std::string(envelopeSlopeField(event.node)));
+            const auto label = juce::String(std::string(envelopeSlopeField(event.node, graph_.model().mode)));
             if (label.isEmpty() || !editable(label))
                 return;
             const auto next = envelopeWithBend(graph_.model(), event.node, event.bend);

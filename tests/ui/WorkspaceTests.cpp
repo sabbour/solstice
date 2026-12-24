@@ -1422,6 +1422,68 @@ TEST_CASE("Synced envelope times show musical divisions and stay editable")
     CHECK(attack->model().valueText.endsWith(" s"));
 }
 
+TEST_CASE("The envelope mode sets the knobs and the graph stages of each envelope")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    for (const auto* state : { "workspace", "envelope-expanded" })
+    {
+        CAPTURE(state);
+        auto fixture = makeFixture(1.0, state);
+        const auto expanded = juce::String(state) == "envelope-expanded";
+        for (const auto* section : { "Amp Envelope", "Envelope 5" })
+        {
+            CAPTURE(section);
+            const auto id = [section](const char* field) { return juce::String(section) + " " + field; };
+            if (!expanded && juce::String(section) == "Envelope 5")
+                click(*fixture, "workspace.envelope.4");
+
+            for (int mode = 0; mode < 4; ++mode)
+            {
+                CAPTURE(mode);
+                auto model = fixture->workspace().model();
+                model.values[id("Repeat Type")] = ui::FieldValue(static_cast<double>(mode));
+                fixture->workspace().setModel(model);
+
+                // As in Equator2, every mode shows A, D, S, R, and Level. Only ADS-PR adds PO and Width.
+                const auto pluck = mode == 3;
+                for (const auto* field : { "Attack", "Decay", "Sustain", "Release", "Level" })
+                    CHECK(shown(control(*fixture, id(field))));
+                CHECK(shown(control(*fixture, id("Pluck Off Level"))) == pluck);
+                CHECK(shown(control(*fixture, id("Pluck Off Width"))) == pluck);
+                auto* po = dynamic_cast<ui::Knob*>(&control(*fixture, id("Pluck Off Level")));
+                REQUIRE(po != nullptr);
+                CHECK(po->model().label == "PO");
+
+                auto* graph = dynamic_cast<ui::EnvelopeGraph*>(fixture->workspace().findControl(
+                    "workspace.envelope.graph." + juce::String(juce::String(section) == "Amp Envelope" ? 0 : 4)));
+                REQUIRE(graph != nullptr);
+                CHECK(graph->model().mode == ui::envelopeMode(mode));
+                const auto& nodes = graph->graph().model().nodes;
+                CHECK(nodes[static_cast<std::size_t>(ui::EnvelopeNode::Sustain)].hidden == (mode == 1 || mode == 2));
+                CHECK(nodes[static_cast<std::size_t>(ui::EnvelopeNode::Pluck)].hidden == !pluck);
+
+                if (expanded || !pluck)
+                    continue;
+
+                // ADS-PR puts PO and Width under D and S, and Level keeps its place at the right.
+                const auto decay = canvasBounds(*fixture, control(*fixture, id("Decay")));
+                const auto sustain = canvasBounds(*fixture, control(*fixture, id("Sustain")));
+                const auto level = canvasBounds(*fixture, control(*fixture, id("Level")));
+                const auto pluckLevel = canvasBounds(*fixture, *po);
+                const auto width = canvasBounds(*fixture, control(*fixture, id("Pluck Off Width")));
+                CHECK(pluckLevel.getX() == decay.getX());
+                CHECK(width.getX() == sustain.getX());
+                CHECK(pluckLevel.getY() > decay.getBottom());
+                CHECK(level.getX() > canvasBounds(*fixture, control(*fixture, id("Release"))).getRight());
+                CHECK(level.getCentreY() > decay.getCentreY());
+                CHECK(level.getCentreY() < pluckLevel.getCentreY());
+                CHECK(width.getBottom() <= canvasBounds(*fixture, fixture->workspace().panel(ui::WorkspacePanel::Envelopes))
+                                               .getBottom());
+            }
+        }
+    }
+}
+
 TEST_CASE("Each macro shows the name that the preset stores, and a macro without a name keeps its default label")
 {
     juce::ScopedJuceInitialiser_GUI initialiser;
