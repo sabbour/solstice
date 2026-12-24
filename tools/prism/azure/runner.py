@@ -2,8 +2,8 @@
 
 It downloads one dataset prefix and one code prefix from blob storage with the
 job's managed identity, runs the training script, and uploads everything that
-the script writes to the output folder. It uploads the output folder every ten
-minutes too, so a replica timeout keeps the last checkpoints.
+the script writes to the output folder. It uploads changed output files every minute too, so metrics.jsonl shows each
+epoch and a replica timeout keeps the last checkpoint.
 
 Environment:
   AZURE_CLIENT_ID        client ID of the user-assigned identity
@@ -28,7 +28,8 @@ from azure.storage.blob import BlobServiceClient
 
 WORK = Path("/work")
 DATA, CODE, OUT = WORK / "data", WORK / "code", WORK / "out"
-SYNC_SECONDS = 600
+# Each sync uploads only changed files, so metrics.jsonl in blob storage shows each epoch soon after it ends.
+SYNC_SECONDS = int(os.environ.get("PRISM_SYNC_SECONDS", "60"))
 
 
 def service():
