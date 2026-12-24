@@ -1,5 +1,5 @@
 ---
-"solstice": minor
+"solstice": patch
 ---
 
-Play measured Equator 1 Keytracking mode-one source-level amounts through `1.0116279125213623047`.
+Play Equator 1 Keytracking curves with amounts below zero or above one, and empty Equator 1 Keytracking curves in every mode. The engine interpolates the stored amounts and limits the result to 0 to 1, as Studio Player does.
