@@ -25,8 +25,6 @@ constexpr std::array<double, 17> multiModSyncBeats {
     1.0 / 128.0, 1.0 / 96.0, 1.0 / 64.0, 1.0 / 48.0, 1.0 / 32.0,
     1.0 / 24.0, 1.0 / 16.0, 1.0 / 12.0, 1.0 / 8.0, 1.0 / 6.0,
     1.0 / 4.0, 1.0 / 3.0, 1.0 / 2.0, 2.0 / 3.0, 1.0, 1.5, 2.0};
-constexpr double legacyModeOneKeytrackingMaximum =
-    1.0116279125213623047;
 
 using Parameters = std::unordered_map<std::string, std::string>;
 
@@ -1470,20 +1468,6 @@ void compileMpeCurves (
     }
 }
 
-bool legacyKeytrackingAboveUnity (const preset::KeytrackingCurve& curve)
-{
-    return parsedNumber (curve.mode.value)
-            == std::optional<double> {1.0}
-        && std::any_of (
-            curve.points.begin(), curve.points.end(),
-            [] (const preset::KeytrackingPoint& point)
-    {
-        const auto amount = preset::parseStoredNumber (point.amount.value);
-        return amount
-            && static_cast<float> (*amount) > 1.0F;
-    });
-}
-
 // Equator2 stores the Keytracking modes as Add, Scale, Limit MAX and Limit MIN.
 KeytrackingMode keytrackingMode (const double mode)
 {
@@ -1495,7 +1479,7 @@ KeytrackingMode keytrackingMode (const double mode)
 
 bool compileKeytrackingLane (
     const preset::PresetDocument& document, const std::size_t instance,
-    RuntimeKeytracking& runtime, const bool extendAboveUnity)
+    RuntimeKeytracking& runtime)
 {
     const bool legacy =
         preset::isEquator1Version (document.version().value);
@@ -1523,23 +1507,17 @@ bool compileKeytrackingLane (
     if (! mode || *mode != std::floor (*mode) || *mode < 0.0 || *mode > 3.0)
         return false;
     std::array<ModulationCurveInput, maxCurvePoints> points {};
-    if (curve->points.empty()
-        && preset::isEquator1Version (document.version().value)
-        && *mode == 0.0)
+    // Studio Player plays a curve with fewer than two points as the key position.
+    if (legacy && curve->points.size() < 2)
     {
         points = {{
             {0.0F, 0.0F, 0.0F},
             {1.0F, 1.0F, 0.0F},
         }};
         const auto compiled = compileModulationCurve (points.data(), 2);
-        runtime = {KeytrackingMode::Add, compiled.curve};
+        runtime = {keytrackingMode (*mode), compiled.curve};
         return compiled.valid();
     }
-    const bool legacyModeOne = legacy && *mode == 1.0;
-    const bool aboveUnity =
-        legacyModeOne && legacyKeytrackingAboveUnity (*curve);
-    if (aboveUnity && ! extendAboveUnity)
-        return false;
     if (curve->points.size() < 2 || curve->points.size() > maxRouteCurvePoints)
         return false;
     const bool descending = [&]
@@ -1548,22 +1526,28 @@ bool compileKeytrackingLane (
         const auto last = curveNumber (curve->points.back().pitch.value);
         return first && last && *first > *last;
     }();
+    // Studio Player interpolates the stored Equator 1 amounts and then limits the
+    // result to 0 to 1. The voice applies that limit.
+    float lowest = 0.0F;
+    float highest = 1.0F;
     for (std::size_t index = 0; index < curve->points.size(); ++index)
     {
         const auto& point = curve->points[
             descending ? curve->points.size() - index - 1U : index];
         const auto x = curveNumber (point.pitch.value);
         const auto y = curveNumber (point.amount.value);
-        if (! x || ! y
-            || (aboveUnity && *y > legacyModeOneKeytrackingMaximum))
+        if (! x || ! y || *x < 0.0 || *x > 1.0)
             return false;
         points[index] = {
             static_cast<float> (*x), static_cast<float> (*y), 0.0F};
+        if (legacy)
+        {
+            lowest = std::min (lowest, points[index].y);
+            highest = std::max (highest, points[index].y);
+        }
     }
     const auto compiled = compileModulationCurve (
-        points.data(), curve->points.size(), 0.0F,
-        aboveUnity
-            ? static_cast<float> (legacyModeOneKeytrackingMaximum) : 1.0F);
+        points.data(), curve->points.size(), lowest, highest);
     if (! compiled.valid())
         return false;
     runtime = {keytrackingMode (*mode), compiled.curve};
@@ -3613,23 +3597,9 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                     RuntimePresetError::DuplicateRoute, 0, {}, 0, route + 1});
             continue;
         }
-        const bool aboveUnityKeytracking =
-            keytrackingCurve != nullptr
-            && legacyKeytrackingAboveUnity (*keytrackingCurve);
         const auto mapping = connection.mapping
             ? preset::parseStoredNumber (connection.mapping->value)
             : std::optional<double> {0.0};
-        const bool extendedKeytrackingRoute =
-            aboveUnityKeytracking
-            && destination == RuntimeModulationDestination::SourceLevel
-            && connection.nodes.empty()
-            && mapping && *mapping == 0.0;
-        if (aboveUnityKeytracking && ! extendedKeytrackingRoute)
-        {
-            result.diagnostics.push_back ({
-                RuntimePresetError::UnsupportedRoute, 0, {}, 0, route + 1});
-            continue;
-        }
         auto curve = compileStoredCurve (connection.nodes, 0.0F, 1.0F);
         if (legacy && connection.nodes.empty())
         {
@@ -3639,15 +3609,10 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             }
             else
             {
-                const float maximum = extendedKeytrackingRoute
-                    ? static_cast<float> (
-                        legacyModeOneKeytrackingMaximum)
-                    : 1.0F;
                 const std::array<ModulationCurveInput, 2> points {{
                     {0.0F, 0.0F, static_cast<float> (*mapping)},
-                    {maximum, maximum, 0.0F}}};
-                curve = compileModulationCurve (
-                    points.data(), points.size(), 0.0F, maximum);
+                    {1.0F, 1.0F, 0.0F}}};
+                curve = compileModulationCurve (points.data(), points.size());
             }
         }
         if (! weight || ! curve.valid()
@@ -3752,8 +3717,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             if (! keytrackingCompiled[sourceTarget])
                 keytrackingCompiled[sourceTarget] = compileKeytrackingLane (
                     document, sourceTarget,
-                    runtime.noteSources->keytracking[sourceTarget],
-                    extendedKeytrackingRoute);
+                    runtime.noteSources->keytracking[sourceTarget]);
             if (! keytrackingCompiled[sourceTarget])
             {
                 result.diagnostics.push_back ({
@@ -4522,9 +4486,10 @@ float PresetProcessor::modulationSourceValue (
             ? 0.0F : values.lift[route.sourceTarget];
     case RuntimeModulationSource::Keytracking:
         return voice == nullptr ? 0.0F
-            : evaluateModulationCurve (
+            : std::clamp (evaluateModulationCurve (
                 keytracking[route.sourceTarget].curve,
-                std::min (static_cast<float> (voice->note) / 120.0F, 1.0F));
+                std::min (static_cast<float> (voice->note) / 120.0F, 1.0F)),
+                0.0F, 1.0F);
     case RuntimeModulationSource::Randomise:
         if (voice == nullptr)
             return 0.0F;

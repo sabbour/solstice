@@ -174,13 +174,11 @@ The legacy families `Pressure Mapping Coef`, `Strike Mapping Coef`, `Pitch Bend 
 
 Legacy `pitch` and `amount` values use the stored number grammar. Current-format `NODE` values keep the decimal grammar.
 
-Studio Player treats an Equator 1 mode-zero Keytracking block with no nodes as the native linear curve. Club Legend route 60 changes at notes 36 and 84 when the route is active. The populated 3 Octave Vintage Lead route 52 stays equal to its zero-weight control at note 36 and responds at note 84. The compiler therefore supplies one identity curve only for legacy mode zero with zero nodes. It keeps populated curves and current-format empty curves on their existing paths.
+Studio Player evaluates each Keytracking curve in one function, at `0x1806aa9b0` in the analyzed binary. The function interpolates linearly between the stored points and then limits the result to 0 to 1. A curve with fewer than two points returns the key position itself. Club Legend route 60 confirms the empty case: the route changes at notes 36 and 84 when it is active. The compiler therefore gives an Equator 1 block with fewer than two nodes the identity curve in every mode. Current-format empty curves stay on their existing path.
 
-Equator 1 mode-one Keytracking can store amounts above one. The measured range accepts up to `1.0116279125213623047` for an identity mapping route from that Keytracking lane to a source level. The old `1.0064934492111206055` limit remains in range. The lane and route transfer keep the accepted value instead of stopping at one. Other active consumers of the above-unity lane stay unsupported, and nonidentity mappings keep their existing endpoint at one. The exception preserves modern Keytracking, other modes, and in-range legacy routes.
+Equator 1 files store amounts outside 0 to 1, such as `1.0131578445434570312` and `-0.00561797758564353`. These values come from the editor point positions. The compiler keeps each stored amount, so the slope next to such a point is the same as in Studio Player. The voice then limits the interpolated amount to 0 to 1. A point above one thus raises the slope toward it, but the lane never gives more than one. This rule applies to every mode and every destination, so the route curve stays the identity curve.
 
-A deterministic ROLI Studio Player 1.4.1 control used Moraz Lead at note 84. It preserved the additive Amp Envelope route and zeroed 50 dynamic modulation routes in memory. Repeated reloads passed 157 assertions with exact repeated renders. The full amount rendered at RMS `0.016632834`, the old bound at `0.0165957059`, and the zero-route control at `0.0146629375`. Full minus old bound was `3.7147626e-05`, and full minus zero route was `0.00787011519`.
-
-The native proof uses the additive Amp Envelope route in the stored topology. The isolated mode-one source-level base law remains open.
+An earlier Moraz Lead control in ROLI Studio Player 1.4.1 measured RMS `0.016632834` with the full `1.0116279125213623047` amount and `0.0165957059` with the amount `1.0064934492111206055`. The difference comes from the slopes next to the point, which the interpolation rule above keeps.
 
 A source level connection from Amp Envelope must shape the voice once. An extra automatic output envelope changes the attack and tail.
 
