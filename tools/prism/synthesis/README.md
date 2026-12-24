@@ -72,3 +72,17 @@ python tools/prism/synthesis/train.py --dataset /data/factory-data --output /dat
 
 The output contains a checkpoint, metrics, `model.onnx`, and the class and asset
 label map. The trainer uses CUDA when available. Set `--device cpu` to force CPU.
+
+Run a trained-model listening test on local references:
+
+```powershell
+python tools/prism/synthesis/listening.py --model <model-folder> --candidates <references> --output <listening-folder>
+```
+
+The script reads Basic Pitch notes from the selected stem and uses the trained
+model's top four available factory classes. It renders each original and
+predicted edit, then refines the best copy. The distance adds an onset envelope,
+an octave penalty, and a penalty for gain above 6 dB to the design distance.
+Each folder holds the reference, level-matched result, predicted audio, the
+saved presets, notes, and the model and refinement evidence. The script does not
+build the probe. Set `--probe` to an existing factory probe.
