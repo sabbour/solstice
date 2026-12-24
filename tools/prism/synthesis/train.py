@@ -65,17 +65,25 @@ def targets(row, asset_ids):
             changes, np.asarray(label.get("controls", [True] * 6), dtype=np.float32))
 
 
-def batch(examples, indices, asset_ids, augment=False, rng=None):
+def augment_feature(feature, other, rng):
+    feature = feature + np.log(rng.uniform(.6, 1.4))
+    start = int(rng.integers(64))
+    width = int(rng.integers(1, 9))
+    slope = rng.uniform(-.5, .5)
+    centers = start + slope * np.arange(40)
+    mask = np.abs(np.arange(64)[None, :] - centers[:, None]) < width / 2
+    feature = np.where(mask[:, None, :], np.log(1e-5), feature)
+    return np.logaddexp(feature, other + np.log(rng.uniform(.01, .1)))
+
+
+def batch(examples, indices, asset_ids, augment=False, rng=None, bleed_indices=None):
     features, grids, classes, slots, assets, edits, masks, slot_masks = [], [], [], [], [], [], [], []
     for index in indices:
         label, feature, grid = examples[index]
         feature = feature.astype(np.float32)
         if augment and rng.random() < .5:
-            feature = feature + np.log(rng.uniform(.6, 1.4))
-            start = int(rng.integers(64))
-            feature[:, :, start:start + int(rng.integers(1, 9))] = np.log(1e-5)
-            other = examples[int(rng.integers(len(examples)))][1].astype(np.float32)
-            feature = np.logaddexp(feature, other + np.log(rng.uniform(.01, .1)))
+            other = examples[bleed_indices[int(rng.integers(len(bleed_indices)))]][1].astype(np.float32)
+            feature = augment_feature(feature, other, rng)
         features.append(feature)
         grids.append(np.unpackbits(grid, axis=1).astype(np.float32))
         cls, slot, asset, delta, mask = targets((label, feature, grid), asset_ids)
@@ -135,7 +143,7 @@ def main():
         rng.shuffle(train)
         totals = np.zeros(4)
         for start in range(0, len(train), args.batch_size):
-            values = batch(examples, train[start:start+args.batch_size], asset_ids, True, rng)
+            values = batch(examples, train[start:start+args.batch_size], asset_ids, True, rng, train)
             features, grid, cls, slot, asset, edits, mask, slot_mask = [torch.as_tensor(v, device=device) for v in values]
             cls, slot, asset = cls.long(), slot.long(), asset.long()
             logits, slot_logits, asset_logits, delta = model(features, grid, cls)
