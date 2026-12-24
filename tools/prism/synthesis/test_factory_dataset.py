@@ -46,6 +46,13 @@ class FactoryDataTests(unittest.TestCase):
         self.assertFalse(train.time_limit_reached(100, None, 1000))
         self.assertFalse(train.time_limit_reached(100, 3, None))
 
+    def test_training_shuffle_mixes_shards_and_classes(self):
+        shards = [train.Shard(str(i), "features") for i in range(10)]
+        examples = [({"preset": i}, train.Feature(shards[i//10], i%10), None)
+                    for i in range(100)]
+        indices = train.shuffle_indices(list(range(100)), examples, np.random.default_rng(68))
+        self.assertGreater(len({examples[i][1].shard for i in indices[:20]}), 5)
+
     def test_base_phrases_and_variation_notes(self):
         base = data.base_notes()
         self.assertEqual(len(base), 12)
