@@ -1,5 +1,6 @@
 import unittest
 from pathlib import Path
+import json
 
 import numpy as np
 
@@ -121,6 +122,25 @@ class ListeningTests(unittest.TestCase):
         self.assertTrue((feature[:175] == 1).all())
         self.assertTrue((feature[175:] == np.float32(np.log(1e-5))).all())
         self.assertTrue((compare_listening.grid(labels, archive, 0) == 7).all())
+
+    def test_report_accepts_a_new_effect_parameter(self):
+        folder = Path("listening-report-test")
+        folder.mkdir(exist_ok=True)
+        preset = folder / "preset.equatorpreset"
+        try:
+            preset.write_text('<PARAM id="Filter 1 Cutoff" value=".5"/>')
+            prediction = dict(edits={}, asset=None)
+            trial = dict(name="a", mode="predicted", path=str(preset), prediction=prediction)
+            evidence = dict(trials=[trial], chosen="a", chosen_mode="predicted",
+                            final_ops=[["param", "Effect 6 Chorus Dry / Wet", ".4"]])
+            (folder / "evidence.json").write_text(json.dumps(evidence))
+            (folder / "results.md").write_text("report")
+            listening.enrich_report(folder)
+            self.assertIn("Readable final settings:", (folder / "results.md").read_text())
+        finally:
+            for path in folder.iterdir():
+                path.unlink()
+            folder.rmdir()
 
 
 if __name__ == "__main__":
