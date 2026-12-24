@@ -1,5 +1,5 @@
 # Runs on the render VM through az vm run-command as SYSTEM. render-vm.ps1 puts
-# $Blob, $ShardStart, $ShardEnd, $Workers, $Processes, $Seed, and $GeneratorArgs in front of
+# $Blob, $TrainUrl, $ShardStart, $ShardEnd, $Workers, $Processes, $Seed, and $GeneratorArgs in front of
 # this script. A run command stops after 90 minutes, so this script writes
 # C:\prism\render-task.ps1 and starts it as a scheduled task. The task also
 # starts at boot, so it continues after a spot eviction and a VM start. The
@@ -18,6 +18,13 @@ function Send-Out {
     & "`$root\azcopy.exe" copy "`$root\out\*" '$Blob/out' --overwrite ifSourceNewer ``
         --include-pattern '*.npz;*.json;*.jsonl' --exclude-pattern '*.tmp*' --log-level ERROR --output-level quiet
     if (`$LASTEXITCODE) { Add-Content `$log "`$(Get-Date -Format s) upload failed" }
+    # The GPU job reads features and the raw separation clips from the training account.
+    # The raw clips never come to the local computer.
+    if ('$TrainUrl') {
+        & "`$root\azcopy.exe" copy "`$root\out\*" '$TrainUrl' --recursive --overwrite ifSourceNewer ``
+            --include-pattern '*.npz;*.json;*.jsonl;*.wav' --exclude-pattern '*.tmp*' --log-level ERROR --output-level quiet
+        if (`$LASTEXITCODE) { Add-Content `$log "`$(Get-Date -Format s) training upload failed" }
+    }
 }
 `$start = $ShardStart; `$end = $ShardEnd; `$parts = $Processes
 `$step = [math]::Ceiling((`$end - `$start) / `$parts)

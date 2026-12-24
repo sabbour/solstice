@@ -23,6 +23,8 @@ param(
     [int]$Seed = 68,
     # Extra factory_dataset.py generate flags, for example feature bands and hop.
     [string]$GeneratorArgs = '',
+    # When set, the VM also sends features and raw separation clips to data/<prefix> in the training account.
+    [string]$TrainPrefix = '',
     # The render must end within this many hours. Azure deallocates the VM at that time.
     [int]$MaxHours = 4,
     # Stage only the probe, scripts, and tools. Use it after a probe or script change.
@@ -39,6 +41,10 @@ $hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().Comput
     [Text.Encoding]::UTF8.GetBytes("$sub/$ResourceGroup/render"))).Replace('-', '').Substring(0, 8).ToLower()
 $storage = "stprismvm$hash"
 $blob = "https://$storage.blob.core.windows.net"
+# setup.ps1 names the training account from the same subscription and group.
+$trainStorage = 'stprism' + [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash(
+    [Text.Encoding]::UTF8.GetBytes("$sub/$ResourceGroup"))).Replace('-', '').Substring(0, 8).ToLower()
+$trainUrl = if ($TrainPrefix) { "https://$trainStorage.blob.core.windows.net/data/$TrainPrefix" } else { '' }
 $roli = 'C:\Users\Public\Documents\ROLI'
 $azcopy = Join-Path $StageFolder 'azcopy.exe'
 
@@ -123,6 +129,11 @@ switch ($Action) {
         $vmId = az vm show -g $ResourceGroup -n $vm --query id -o tsv
         az role assignment create --assignee-object-id $principal --assignee-principal-type ServicePrincipal `
             --role 'Virtual Machine Contributor' --scope $vmId -o none
+        $trainId = az storage account list -g $ResourceGroup --query "[?name=='$trainStorage'].id" -o tsv
+        if ($trainId) {
+            az role assignment create --assignee-object-id $principal --assignee-principal-type ServicePrincipal `
+                --role 'Storage Blob Data Contributor' --scope $trainId -o none
+        }
         Write-Host "Created $vm ($Size spot) and $storage. Wait a few minutes for the roles, then run Stage."
     }
     'Stage' {
@@ -204,7 +215,7 @@ print("parity pass")
         Write-Host "Backstop: Azure deallocates $vm at $stop UTC."
         Invoke-Vm (Get-Content (Join-Path $PSScriptRoot 'vm-render.ps1') -Raw) @{
             Blob = $blob; ShardStart = $ShardStart; ShardEnd = $ShardEnd; Workers = $Workers
-            Processes = $Processes; Seed = $Seed; GeneratorArgs = $GeneratorArgs }
+            Processes = $Processes; Seed = $Seed; GeneratorArgs = $GeneratorArgs; TrainUrl = $trainUrl }
     }
     'Status' {
         $power = az vm get-instance-view -g $ResourceGroup -n $vm --query "instanceView.statuses[1].code" -o tsv

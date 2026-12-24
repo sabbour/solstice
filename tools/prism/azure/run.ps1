@@ -32,6 +32,8 @@ $dataPrefix = if ($DatasetPrefix) { $DatasetPrefix } else { $RunId }
 $codePrefix = "$RunId"
 if (-not $DatasetPrefix) { az storage blob upload-batch --account-name $storage --auth-mode login -d data --destination-path $dataPrefix -s $DataFolder --overwrite -o none --only-show-errors }
 az storage blob upload-batch --account-name $storage --auth-mode login -d code --destination-path $codePrefix -s $CodeFolder --pattern '*.py' --overwrite -o none --only-show-errors
+# pipeline.py runs separation and training in one job. Use -Entry pipeline.py for it.
+az storage blob upload --account-name $storage --auth-mode login -c code -n "$codePrefix/pipeline.py" -f (Join-Path $PSScriptRoot 'pipeline.py') --overwrite -o none --only-show-errors
 
 # A start override replaces the container env, so pass the fixed values too.
 $execution = az containerapp job start -g $ResourceGroup -n $job --image $container.image `
