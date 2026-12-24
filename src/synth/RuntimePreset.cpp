@@ -294,6 +294,18 @@ Parameters legacyParameters (const preset::PresetDocument& document)
         }
         parameters[target + "Pitch Keytracking Enabled"] = "1";
     }
+    // Studio Player upgrades Equator 1 Ring Mod to Source 2 with Source 1 as the
+    // modulator at full amount. The Ring Mod sends keep their own mixer gains.
+    if (number (legacy, "RingModEnabled") > 0.5)
+    {
+        parameters["Source 2 Ring Mod Source"] = "0";
+        parameters["Source 2 Ring Mod Amount"] = "1";
+    }
+    copy ("Ring Mod to Filter 1 Mixer Gain", "RingModFilter 1", "0");
+    copy ("Ring Mod to Filter 2 Mixer Gain", "RingModFilter 2", "0");
+    copy ("Ring Mod to FX 1 Mixer Gain", "RingModFX", "0");
+    copy ("Ring Mod to FX 2 Mixer Gain", "RingModReverb", "0");
+    copy ("Ring Mod to Dry Mixer Gain", "RingModDry", "0");
     if (number (parameters, "Legacy FM Enabled") > 0.5)
         if (const auto paths = legacyFmPaths (
                 number (parameters, "Legacy FM Configuration")))
