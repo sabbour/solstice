@@ -3459,3 +3459,135 @@ TEST_CASE("real host matches the Equator 1 oscillator waveform codes")
 
     CHECK(readFile (path) == sourceBytes);
 }
+
+TEST_CASE("real host measures voices that have no Amp Envelope output route")
+{
+    // Equator 1 presets route the Amp Envelope to source levels, never to an output bus.
+    // The default Noise preset of Solstice had no routes at all. This probe prints the level of
+    // the reference and of Solstice, and checks that both still sound at the end or both stop.
+    const auto presetsRoot = factoryLibraryPath() / "Presets" / "equator1";
+    if (! std::filesystem::is_directory (presetsRoot) || ! std::filesystem::exists (pluginPath))
+    {
+        MESSAGE("The Studio Player release inputs are missing. This test case is skipped.");
+        return;
+    }
+    juce::ScopedJuceInitialiser_GUI initializer;
+    const auto loaded = solstice::host::HostSession::load (pluginPath);
+    REQUIRE_MESSAGE(loaded.ok(), loaded.error);
+    const solstice::synth::LocalAssetResolver assets;
+    constexpr std::size_t release = 48000;
+    constexpr std::size_t frames = 4 * release;
+    constexpr int note = 60;
+    const auto windows = [] (const std::vector<float>& samples)
+    {
+        std::string text;
+        constexpr std::size_t window = 12000;
+        for (std::size_t start = 0; start + window <= samples.size() / 2; start += window)
+        {
+            double sum = 0.0;
+            for (std::size_t i = start; i < start + window; ++i)
+                sum += 0.5 * (samples[2 * i] * samples[2 * i] + samples[2 * i + 1] * samples[2 * i + 1]);
+            std::ostringstream value;
+            value << std::setprecision (3) << std::sqrt (sum / window);
+            text += value.str() + " ";
+        }
+        return text;
+    };
+    const auto measure = [&] (const std::string& name,
+                              const solstice::preset::PresetDocument& document, const int velocity)
+    {
+        CAPTURE(name);
+        const auto reload = solstice::host::reloadBlocking (
+            *loaded.session, document, solstice::host::presetReloadFirstLoadSettlePolls, {});
+        REQUIRE_MESSAGE(reload.ok(), reload.error);
+        const std::vector<solstice::host::MidiRenderEvent> events {
+            {0, juce::MidiMessage::noteOn (1, note, juce::uint8 (velocity))},
+            {release, juce::MidiMessage::noteOff (1, note)}};
+        const auto audio = loaded.session->renderMidi (events, frames);
+        REQUIRE_MESSAGE(audio.ok(), audio.error);
+
+        const auto compiled = solstice::synth::compileRuntimePreset (document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (document));
+        solstice::synth::PresetProcessor processor (*compiled.preset, 48000.0);
+        solstice::synth::StereoBlock block;
+        const solstice::synth::MidiEvent on {
+            solstice::synth::MidiEvent::Type::NoteOn, 0, note, velocity, 1};
+        const solstice::synth::MidiEvent off {
+            solstice::synth::MidiEvent::Type::NoteOff, release % block.frames, note, 0, 1};
+        std::vector<float> native;
+        for (std::size_t start = 0; start < frames; start += block.frames)
+        {
+            const auto count = std::min (block.frames, frames - start);
+            const auto* event = start == 0 ? &on
+                : start <= release && release < start + count ? &off : nullptr;
+            processor.processBlock (block, event, event ? 1U : 0U, count);
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                native.push_back (block.left[i]);
+                native.push_back (block.right[i]);
+            }
+        }
+        std::cout << "no-output-route\t" << name << "\tvelocity=" << velocity << "\treference\t"
+                  << windows (audio.interleavedSamples) << '\n'
+                  << "no-output-route\t" << name << "\tvelocity=" << velocity << "\tsolstice\t"
+                  << windows (native) << '\n';
+        // The last half second shows whether the voice still sounds long after its release.
+        const auto tail = [] (const std::vector<float>& samples)
+        {
+            const auto first = samples.size() - release;
+            return std::any_of (samples.begin() + static_cast<std::ptrdiff_t> (first), samples.end(),
+                                [] (float value) { return std::abs (value) > 0.0001F; });
+        };
+        CHECK(tail (native) == tail (audio.interleavedSamples));
+    };
+
+    // Oscillator presets only: Studio Player renders of sample presets depend on load readiness.
+    for (const auto* name : {"3 Octave Vintage Lead", "Classic Acid Bass"})
+    {
+        std::filesystem::path path;
+        for (const auto& entry : std::filesystem::recursive_directory_iterator (presetsRoot))
+            if (entry.path().filename() == std::string (name) + ".equatorpreset")
+                path = entry.path();
+        REQUIRE_FALSE(path.empty());
+        const auto parsed = solstice::preset::parse (readFile (path));
+        REQUIRE(parsed.document);
+        measure (name, *parsed.document, 100);
+    }
+
+    // The Solstice default Noise preset: the Equator2 init values, one Noise source to Dry.
+    for (const bool keepRoutes : {false, true})
+    {
+        auto source = solstice::preset::baseline();
+        const auto set = [&] (const std::string& id, const std::string& value)
+        {
+            const auto entry = std::find_if (source.parameters.begin(), source.parameters.end(),
+                [&] (const auto& parameter) { return parameter.id == id; });
+            REQUIRE(entry != source.parameters.end());
+            entry->defaultToken = value;
+        };
+        for (std::size_t slot = 1; slot <= 6; ++slot)
+        {
+            const auto prefix = "Source " + std::to_string (slot) + " ";
+            set (prefix + "Enabled", slot == 1 ? "1" : "0");
+            set (prefix + "Type", "2");
+            set (prefix + "Level", "1");
+            for (const auto* bus : {"Filter 1", "Filter 2", "FX 1", "FX 2", "Dry"})
+                set (prefix + "to " + bus + " Mixer Gain",
+                     slot == 1 && std::string_view (bus) == "Dry" ? "1" : "0");
+        }
+        set ("Filter Routing Type", "1");
+        set ("Amp Envelope Release", "0.2");
+        if (! keepRoutes)
+            set ("Output to Dry Mixer Gain", "1");
+        auto bytes = solstice::preset::emitCanonical (source, "00000000000000000000000000000042");
+        if (! keepRoutes)
+        {
+            const auto start = bytes.find ("<MODMATRIX>") + std::string_view {"<MODMATRIX>"}.size();
+            bytes.replace (start, bytes.find ("</MODMATRIX>", start) - start, "\r\n");
+        }
+        const auto parsed = solstice::preset::parse (bytes);
+        REQUIRE(parsed.document);
+        for (const int velocity : {100, 30})
+            measure (keepRoutes ? "noise-init-routes" : "noise-no-routes", *parsed.document, velocity);
+    }
+}

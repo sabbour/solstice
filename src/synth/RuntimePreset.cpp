@@ -2584,6 +2584,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             result.diagnostics.push_back ({RuntimePresetError::UnsupportedSourceType, i + 1, {}});
         runtime.sources[i].config.legacyLevelGate =
             number (parameters, "Legacy Level Gate") > 0.5;
+        runtime.sources[i].config.legacyOutputEnvelope = legacy;
         runtime.sources[i].config.filter = compileFilter (
             parameters, "Source " + std::to_string (i + 1) + " Filter ");
     }

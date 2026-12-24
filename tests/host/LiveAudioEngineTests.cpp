@@ -151,21 +151,10 @@ std::shared_ptr<const solstice::preset::PresetDocument> noiseDocument ()
                      ? "1" : "0");
     }
     set ("Filter Routing Type", "1");
-    set ("Output to FX 1 Mixer Gain", "0");
-    set ("Output to FX 2 Mixer Gain", "0");
-    set ("Output to Dry Mixer Gain", "1");
     set ("Amp Envelope Release", "0.2");
-    auto bytes = solstice::preset::emitCanonical (
-        baseline, "00000000000000000000000000000002");
-    const auto start = bytes.find ("<MODMATRIX>");
-    const auto end = bytes.find ("</MODMATRIX>", start);
-    REQUIRE(start != std::string::npos);
-    REQUIRE(end != std::string::npos);
-    bytes.replace (
-        start + std::string_view {"<MODMATRIX>"}.size(),
-        end - start - std::string_view {"<MODMATRIX>"}.size(),
-        "\r\n");
-    const auto parsed = solstice::preset::parse (std::move (bytes));
+    // The Equator2 init routes stay: the Amp Envelope output routes release each note.
+    const auto parsed = solstice::preset::parse (solstice::preset::emitCanonical (
+        baseline, "00000000000000000000000000000002"));
     REQUIRE(parsed.valid());
     return parsed.document;
 }
@@ -296,7 +285,7 @@ TEST_CASE("desktop engine names the rejected modulation route")
 
     CHECK_FALSE(compiled.engine);
     CHECK(compiled.error
-        == "Modulation route 1 (Multi-mod 1:0 to Multi-mod 1:0) is unsupported.");
+        == "Modulation route 2 (Multi-mod 1:0 to Multi-mod 1:0) is unsupported.");
 }
 
 TEST_CASE("built-in init MPE plays with empty asset roots")
@@ -603,7 +592,9 @@ TEST_CASE("native live engine scales JUCE float velocity")
     const auto softRms = softBuffer.getRMSLevel (0, 0, 512);
     const auto loudRms = loudBuffer.getRMSLevel (0, 0, 512);
     CHECK(softRms > 0.001);
-    CHECK(softRms < loudRms * 0.5F);
+    // Noise ignores velocity. The init Strike route sets Amp Envelope Level to 0.5517 + 0.7909 × Strike,
+    // and the loud note reaches the limit of 1. Studio Player gives the same ratio.
+    CHECK(softRms / loudRms == doctest::Approx (0.5517045F + 0.7909091F * 0.25F).epsilon (0.001));
 }
 
 TEST_CASE("native live engine applies Quarter tones at block entry and keeps held offsets")
@@ -1012,7 +1003,7 @@ TEST_CASE("native compile plays two different older-format presets")
     const auto old = solstice::preset::parse (std::move (unsupported));
     const auto rejected = solstice::host::compilePresetEngine (*old.document, 48000.0, {}, {});
     CHECK_FALSE(rejected.ok());
-    CHECK(rejected.error == "The Solstice engine cannot play preset format 1.9.0.");
+    CHECK(rejected.error == "The Solstice engine cannot import preset format 1.9.0: Equator 1 CONNECTION requires mapping.");
 
     auto brokenImport = *older ("0.5")->bytes();
     const auto level = brokenImport.find (
