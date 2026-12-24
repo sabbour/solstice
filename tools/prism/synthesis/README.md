@@ -57,21 +57,50 @@ cmake --build build/arm64-release --target solstice_prism_render_probe -j 2
 Each shard holds ten presets and up to 72 clips per preset. The last six
 variations per preset are reserved for validation. Shards do not overlap across
 machines; give each machine an exclusive range and the same seed.
+Ten percent of presets are held out entirely. The last six variations of other
+presets are held out with new note patterns. The generator includes Equator 1
+presets under the Equator2 factory root.
 The script records the seed, source roots, and probe version in its manifest.
 Factory files and generated audio stay outside Git.
 MPE and Standard copies share one class ID. The generator scans the installed
 factory files with the current native probe and writes skipped presets to
 `skipped.json` and `skipped.jsonl`.
 
+Use `--bands 64 --hop 4800 --window 1200` to set the feature shape. The hop is
+the number of 48 kHz samples in one pooled frame. The trainer reads these values
+from the manifest. The default holds 40 frames of 64 bands.
+
+The generator varies source levels, coarse pitch, detune and unison, filter
+types, filter envelope routes and times, LFO rate and depth, and chorus, delay
+and reverb. Each field has a preset-specific active mask. Categorical heads
+predict filter type and unison. The native probe updates an existing route
+weight when an edit changes it.
+
+Ten percent of clips are selected by a stable hash. Their raw stereo 48 kHz
+32-bit WAVs stay under `raw/` beside the shards. Run real HTDemucs separation
+on the GPU and pool the chosen stem back to the same feature shape:
+
+```bash
+python -m pip install demucs==4.0.1
+python tools/prism/synthesis/separate.py --input /data/factory-data --output /data/factory-separated --device cuda
+```
+
+The separator mixes another selected clip at 8% RMS and selects the stem with
+the highest correlation to the clean reference. The output has the same shard
+layout as the generator. The trainer replaces selected training clips with
+their separated copies and keeps both copies for validation.
+
 Train on Linux with PyTorch and export ONNX:
 
 ```bash
 python -m pip install numpy torch onnx
-python tools/prism/synthesis/train.py --dataset /data/factory-data --output /data/prism-model --epochs 40
+python tools/prism/synthesis/train.py --dataset /data/factory-data --augmentation /data/factory-separated --output /data/prism-model --epochs 40
 ```
 
 The output contains a checkpoint, metrics, `model.onnx`, and the class and asset
 label map. The trainer uses CUDA when available. Set `--device cpu` to force CPU.
+Metrics include per-field mean absolute error, categorical accuracy, held-out
+preset results, held-out phrase results, and separated validation results.
 
 Run a trained-model listening test on local references:
 
