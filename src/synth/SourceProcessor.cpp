@@ -1653,6 +1653,15 @@ private:
             : std::floor (samples / routedEnvelopeStep) * routedEnvelopeStep;
     }
 
+    // Equator2 ramps a routed Decay that is shorter than one tick over one whole tick.
+    double decayDuration (const Voice& voice, double seconds) const noexcept
+    {
+        const auto samples = seconds * sampleRate;
+        if (config.envelopeSync && samples <= 0.0)
+            return 1.0;
+        return voice.routedEnvelope && samples > 0.0 ? std::max (samples, routedEnvelopeStep) : samples;
+    }
+
     double pluckDuration (const Voice& voice) const noexcept
     {
         const auto samples = std::max (1.0, voice.ampPluckWidthSeconds * sampleRate);
@@ -1727,9 +1736,7 @@ private:
                 voice.decaySamples > 0.0
                     ? voice.decayPosition / voice.decaySamples
                     : 1.0;
-            voice.decaySamples = voice.ampDecaySeconds * sampleRate;
-            if (config.envelopeSync && voice.decaySamples <= 0.0)
-                voice.decaySamples = 1.0;
+            voice.decaySamples = decayDuration (voice, voice.ampDecaySeconds);
             voice.decayPosition = std::clamp (progress, 0.0, 1.0) * voice.decaySamples;
             if (! config.ampSustainRouted)
                 voice.sustainLevel = config.sustainLevel;
@@ -1992,11 +1999,7 @@ private:
             static_cast<float> (selected->ampAttackSeconds), routedAttack);
         selected->attackHoldPending = routedAttack;
         selected->attackSamples = attackDuration (*selected);
-        selected->decaySamples =
-            selected->ampDecaySeconds
-            * sampleRate;
-        if (config.envelopeSync && selected->decaySamples <= 0.0)
-            selected->decaySamples = 1.0;
+        selected->decaySamples = decayDuration (*selected, selected->ampDecaySeconds);
         selected->sustainLevel = config.sustainLevel;
         if (selected->envelopeRepeat == EnvelopeRepeat::AdAdr
             && selected->attackSamples <= 0.0 && selected->decaySamples <= 0.0)
@@ -2502,9 +2505,7 @@ private:
             const auto progress = voice.decaySamples > 0.0
                 ? std::max (0.0, voice.decayPosition) / voice.decaySamples : 1.0;
             voice.ampDecaySeconds = decaySeconds;
-            voice.decaySamples = decaySeconds * sampleRate;
-            if (config.envelopeSync && voice.decaySamples <= 0.0)
-                voice.decaySamples = 1.0;
+            voice.decaySamples = decayDuration (voice, decaySeconds);
             if (voice.decayPosition >= 0.0)
                 voice.decayPosition = std::clamp (progress, 0.0, 1.0) * voice.decaySamples;
             voice.envelope = voice.decaySamples > 0.0 ? decayLevel (voice) : voice.sustainLevel;
@@ -2523,7 +2524,7 @@ private:
                 }
                 if (voice.envelopeStage == EnvelopeStage::Attack
                     || voice.envelopeStage == EnvelopeStage::Decay)
-                    voice.decaySamples = decaySeconds * sampleRate;
+                    voice.decaySamples = decayDuration (voice, decaySeconds);
             }
             voice.ampDecaySeconds = decaySeconds;
         }

@@ -4697,6 +4697,9 @@ TEST_CASE("a routed Amp Envelope Pluck ramps on the voice timing grid and holds 
     };
     const auto sustain = output (399);
     REQUIRE(sustain > 0.0F);
+    // A routed Decay shorter than one tick ramps to Sustain over one tick after the attack.
+    CHECK(output (160) > 2.0F * sustain);
+    CHECK(output (240) == sustain);
     // Ticks start at 436 and 545. The Pluck ticks start at 545, 654, 763, 872 and 981.
     CHECK(output (544) == sustain);
     CHECK(output (545) > sustain);
