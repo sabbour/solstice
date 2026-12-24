@@ -501,6 +501,12 @@ public:
         double pluckSamples = 0.0;
         double pluckPosition = 0.0;
         double pluckStartEnvelope = 0.0;
+        // A routed Pluck waits for the tick grid, then ramps to one Pluck value at each tick.
+        double pluckDelay = 0.0;
+        double pluckTickStep = 0.0;
+        std::size_t pluckTickCountdown = 0;
+        bool pluckTickHeld = false;
+        bool pluckTickLate = false;
         std::uint32_t noiseState = 1;
         std::uint32_t grainStartSeed = 1;
         NoiseGenerator pinkLeft;
@@ -583,6 +589,7 @@ public:
                 voice.attackPosition *= nextRate / sampleRate;
             if (voice.releasePosition < 0.0)
                 voice.releasePosition *= nextRate / sampleRate;
+            voice.pluckDelay = std::round (voice.pluckDelay * nextRate / sampleRate);
             voice.envelopeStepPosition = std::floor (
                 voice.envelopeStepPosition * nextEnvelopeStep / routedEnvelopeStep);
         }
@@ -728,7 +735,7 @@ public:
         presetBlockFrames = sampleCount;
         presetBlockPosition = 0;
         for (auto& voice : voices)
-            voice.levelTickHeld = false;
+            voice.levelTickHeld = voice.pluckTickHeld = false;
         std::size_t eventIndex = 0;
         for (std::size_t sample = 0;
              sample < sampleCount;
@@ -788,7 +795,7 @@ public:
         presetBlockFrames = blockFrames;
         presetBlockPosition = 0;
         for (auto& voice : voices)
-            voice.levelTickHeld = false;
+            voice.levelTickHeld = voice.pluckTickHeld = false;
         for (std::size_t i = 0; i < performanceValues.size(); ++i)
         {
             const auto value = std::isfinite (performance[i])
@@ -1627,7 +1634,7 @@ private:
                 : 1.0,
             0.0, 1.0);
         const auto rising = progress <= 0.5;
-        const auto fraction = rising ? 2.0 * progress : 2.0 * (1.0 - progress);
+        const auto fraction = rising ? 2.0 * progress : 2.0 * progress - 1.0;
         const auto peak = voice.pluckStartEnvelope
             + (1.0 - voice.pluckStartEnvelope) * voice.ampPluckLevel;
         const auto end = rising ? peak : voice.pluckStartEnvelope;
@@ -1648,7 +1655,10 @@ private:
 
     double pluckDuration (const Voice& voice) const noexcept
     {
-        return std::max (1.0, voice.ampPluckWidthSeconds * sampleRate);
+        const auto samples = std::max (1.0, voice.ampPluckWidthSeconds * sampleRate);
+        if (! voice.routedEnvelope || samples < routedEnvelopeStep)
+            return samples;
+        return std::floor (samples / routedEnvelopeStep) * routedEnvelopeStep;
     }
 
     void updateVoiceTiming (Voice& voice) const noexcept
@@ -1675,7 +1685,8 @@ private:
                 voice.ampPluckWidthSeconds = config.pluckWidthSeconds;
             voice.pluckSamples = pluckDuration (voice);
             voice.pluckPosition = std::clamp (progress, 0.0, 1.0) * voice.pluckSamples;
-            voice.envelope = pluckLevel (voice);
+            if (! voice.routedEnvelope)
+                voice.envelope = pluckLevel (voice);
             return;
         }
         if (voice.envelopeStage == EnvelopeStage::Release)
@@ -2068,6 +2079,13 @@ private:
             voice.pluckStartEnvelope = voice.envelope;
             voice.releaseSamples = releaseDuration (voice);
             voice.envelopeStage = EnvelopeStage::Pluck;
+            // Equator2 starts a routed Pluck at the second tick after note-off, as a routed release.
+            voice.pluckDelay = 0.0;
+            voice.pluckTickCountdown = 0;
+            voice.pluckTickHeld = voice.pluckTickLate = false;
+            if (voice.routedEnvelope)
+                voice.pluckDelay = (voice.envelopeStepPosition == 0.0 ? 0.0
+                    : routedEnvelopeStep - voice.envelopeStepPosition) + routedEnvelopeStep - 1.0;
             return;
         }
         if (voice.envelopeStage == EnvelopeStage::Release)
@@ -2553,7 +2571,7 @@ private:
         }
         else
             voice.ampPluckWidthSeconds = pluckWidth;
-        if (voice.envelopeStage == EnvelopeStage::Pluck)
+        if (voice.envelopeStage == EnvelopeStage::Pluck && ! voice.routedEnvelope)
             voice.envelope = pluckLevel (voice);
 
         if (voice.gate && voice.envelopeStage != EnvelopeStage::Release
@@ -2803,6 +2821,40 @@ private:
         return std::clamp (level, 0.0F, 1.0F);
     }
 
+    // Equator2 reads a routed Pluck once per tick and ramps the gain to it over the tick.
+    // A tick that crosses the end of the block holds its gain until the block ends.
+    void advanceRoutedPluck (Voice& voice) const noexcept
+    {
+        if (voice.pluckDelay > 0.0)
+        {
+            voice.pluckDelay -= 1.0;
+            return;
+        }
+        if (voice.pluckTickCountdown == 0)
+        {
+            // A held tick ends below its value, so one more tick catches up before Release.
+            if (voice.pluckPosition >= voice.pluckSamples && ! voice.pluckTickLate)
+            {
+                voice.envelope = voice.pluckStartEnvelope;
+                beginRelease (voice);
+                return;
+            }
+            const auto tick = std::max<std::size_t> (
+                1, static_cast<std::size_t> (routedEnvelopeStep));
+            voice.pluckPosition = std::min (
+                voice.pluckPosition + static_cast<double> (tick), voice.pluckSamples);
+            voice.pluckTickStep = (pluckLevel (voice) - voice.envelope) / static_cast<double> (tick);
+            voice.pluckTickCountdown = tick;
+            // This update sets the gain of the next frame.
+            const auto next = presetBlockPosition + 1;
+            voice.pluckTickHeld = next < presetBlockFrames && presetBlockFrames - next < tick;
+            voice.pluckTickLate = voice.pluckTickHeld;
+        }
+        --voice.pluckTickCountdown;
+        if (! voice.pluckTickHeld)
+            voice.envelope += voice.pluckTickStep;
+    }
+
     [[nodiscard]] double advanceEnvelope (Voice& voice) const noexcept
     {
         const double output = voice.envelope;
@@ -2811,7 +2863,9 @@ private:
             && voice.envelopeStage != EnvelopeStage::Release
             && ++voice.envelopeStepPosition >= routedEnvelopeStep)
             voice.envelopeStepPosition = 0.0;
-        if (voice.envelopeStage == EnvelopeStage::Pluck)
+        if (voice.envelopeStage == EnvelopeStage::Pluck && voice.routedEnvelope)
+            advanceRoutedPluck (voice);
+        else if (voice.envelopeStage == EnvelopeStage::Pluck)
         {
             voice.pluckPosition += 1.0;
             if (voice.pluckPosition >= voice.pluckSamples)

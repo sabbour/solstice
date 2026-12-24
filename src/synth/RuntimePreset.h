@@ -384,6 +384,10 @@ private:
         std::array<VoiceEnvelope, 4> envelopes;
         std::array<LfoPlayhead, 5> lfos;
         std::array<MathState, 4> maths;
+        // Frames since the last 109-frame tick at 48 kHz, counted from note-on.
+        std::uint32_t tickFrame = 0;
+        // Frames until Envelope 2 to 5 see the note-off. A negative value means no note-off yet.
+        std::int32_t envelopeReleaseDelay = -1;
     };
 
     [[nodiscard]] MidiEvent annotateModulationEvent (const MidiEvent& event) noexcept;

@@ -4560,6 +4560,8 @@ TEST_CASE("Amp Envelope repeat modes keep independent stage and gate state")
     REQUIRE(pluck.left[20] > 0.0F);
     CHECK(*std::max_element (pluck.left.begin() + 21, pluck.left.begin() + 30)
           > 1.2F * pluck.left[20]);
+    // The Pluck falls from its peak back to the note-off level.
+    CHECK(pluck.left[27] > pluck.left[29]);
     CHECK(pluck.left[30] == doctest::Approx (pluck.left[20]));
     CHECK(pluck.left[40] == 0.0F);
 }
@@ -4645,6 +4647,68 @@ TEST_CASE("a routed Amp Envelope releases on the voice timing grid")
         CHECK(output (off + hold + release - 1) > 0.0F);
         CHECK(output (off + hold + release) == 0.0F);
     }
+}
+
+TEST_CASE("a routed Amp Envelope Pluck ramps on the voice timing grid and holds at the block end")
+{
+    // In Equator2 a routed Pluck starts at the second tick after note-off and lasts whole ticks.
+    // The gain ramps to one Pluck value over each tick. A tick that crosses the block end holds
+    // its gain until the block ends, and the next tick catches up.
+    const std::array<ModulationCurveInput, 2> points {{
+        {0.0F, 0.0F, 0.0F}, {1.0F, 1.0F, 0.0F}
+    }};
+    const auto curve = compileModulationCurve (points.data(), points.size());
+    REQUIRE(curve.valid());
+    solstice::synth::RuntimePreset preset;
+    preset.modulationRoutes[0] = {solstice::synth::RuntimeModulationSource::AmpEnvelope,
+        solstice::synth::RuntimeModulationDestination::OutputDry, 0, 1.0F, curve.curve};
+    preset.modulationRouteCount = 1;
+    auto& source = preset.sources[0];
+    source.enabled = true;
+    source.sends[4] = 1.0F;
+    DecodedAudio audio;
+    audio.sampleRate = 48000;
+    audio.channels = {std::vector<float> (2048, 1.0F)};
+    auto& config = source.config;
+    config.source = SourceType::Sampler;
+    config.level = 1.0F;
+    config.pan = -1.0F;
+    config.attackSeconds = 0.0001F;
+    config.decaySeconds = 0.0001F;
+    config.sustainLevel = 0.25F;
+    config.releaseSeconds = 1.0F;
+    config.envelopeRepeat = EnvelopeRepeat::AdsPr;
+    config.pluckLevel = 1.0F;
+    // 965 frames: the Pluck lasts eight whole ticks, 872 frames.
+    config.pluckWidthSeconds = 0.0201F;
+    config.sampleAudio = &audio;
+    constexpr std::array events { MidiEvent {MidiEvent::Type::NoteOn, 0, 60, 127},
+                                  MidiEvent {MidiEvent::Type::NoteOff, 400, 60, 64} };
+    PresetProcessor processor (preset, 48000.0);
+    StereoBlock first, second, third;
+    processor.processBlock (first, events.data(), events.size());
+    processor.processBlock (second);
+    processor.processBlock (third);
+    const auto output = [&] (std::size_t i)
+    {
+        return i < StereoBlock::frames ? first.left[i]
+            : i < 2 * StereoBlock::frames ? second.left[i - StereoBlock::frames]
+                                          : third.left[i - 2 * StereoBlock::frames];
+    };
+    const auto sustain = output (399);
+    REQUIRE(sustain > 0.0F);
+    // Ticks start at 436 and 545. The Pluck ticks start at 545, 654, 763, 872 and 981.
+    CHECK(output (544) == sustain);
+    CHECK(output (545) > sustain);
+    const auto level = [sustain] (double pluck) { return sustain * (1.0 + 3.0 * pluck); };
+    CHECK(output (653) == doctest::Approx (level (0.25)));
+    CHECK(output (762) == doctest::Approx (level (0.5)));
+    CHECK(output (980) == doctest::Approx (level (1.0)));
+    // The tick at 981 crosses the block end at 1024, so the peak holds until that block ends.
+    CHECK(output (1010) == output (980));
+    CHECK(output (1030) < output (1010));
+    CHECK(output (1198) == doctest::Approx (level (0.5)));
+    CHECK(output (1416) == doctest::Approx (level (0.0)));
 }
 
 TEST_CASE("a Macro-routed Amp Attack plays like the same fixed Attack")
@@ -7862,6 +7926,45 @@ TEST_CASE("Envelope 2 through 5 apply live Attack Release Level and Pluck routes
         CHECK(compiled.preset->modulationRoutes[0].destination == RuntimeModulationDestination::EnvelopeAttack);
         CHECK(compiled.preset->modulationRoutes[1].destination == RuntimeModulationDestination::EnvelopeLevel);
     }
+}
+
+TEST_CASE("Envelope 5 releases on the voice timing grid, as in Equator2")
+{
+    // Equator2 starts an Envelope 2 to 5 release at the second tick after note-off and rounds
+    // its time down to whole ticks. A 305-frame release thus starts at 561 and lasts 218 frames.
+    const GeneratedAssets assets;
+    const auto base = graphDocument (0x01U, "1", "0", "0", {
+        {"Source 1 Level", "0"}, {"Amp Envelope Release", "0.2"},
+        {"Envelope 5 Attack", "0"}, {"Envelope 5 Decay", "0"}, {"Envelope 5 Sustain", "1"},
+        {"Envelope 5 Level", "1"}, {"Envelope 5 Release", "0.006502"}});
+    const auto routed = compileRuntimePreset (
+        *withRoute (*base, "Envelope 5:0", "Source 1:0"), assets);
+    const auto fixed = compileRuntimePreset (*graphDocument (0x01U, "1", "0", "0", {
+        {"Source 1 Level", "1"}, {"Amp Envelope Release", "0.2"}}), assets);
+    REQUIRE(routed.preset);
+    REQUIRE(fixed.preset);
+    const std::vector<MidiEvent> events {
+        {MidiEvent::Type::NoteOn, 16, 60, 127}, {MidiEvent::Type::NoteOff, 416, 60, 64}};
+    const auto moving = routeTimeline (*routed.preset, 1024, events);
+    const auto still = routeTimeline (*fixed.preset, 1024, events);
+    const auto ratio = [&] (std::size_t begin, std::size_t end)
+    {
+        float movingSum = 0.0F, stillSum = 0.0F;
+        for (auto frame = begin; frame < end; ++frame)
+        {
+            movingSum += std::abs (moving.left[frame]);
+            stillSum += std::abs (still.left[frame]);
+        }
+        REQUIRE(stillSum > 0.0F);
+        return movingSum / stillSum;
+    };
+    const auto held = ratio (380, 410);
+    CHECK(held > 0.5F);
+    CHECK(ratio (530, 560) == doctest::Approx (held).epsilon (0.01));
+    CHECK(ratio (600, 620) < held);
+    CHECK(ratio (770, 778) > 0.0F);
+    // Source Level routes update every 16 frames, so allow one update after the release ends.
+    CHECK(ratio (800, 830) == 0.0F);
 }
 
 TEST_CASE("Amp Envelope Decay and Pluck routes change live output")
