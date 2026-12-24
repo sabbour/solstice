@@ -1,5 +1,6 @@
 """Run the trained PRISM matcher on local listening references; audio stays outside Git."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -317,20 +318,25 @@ def refine(renderer, path, notes, reference, prediction, baseline):
             else:
                 old = float(fields[field])
             trials = []
+            jobs = []
             for direction in (1, -1):
                 new = float(np.clip(old + direction * step, 0, 1))
                 if abs(new - old) < 1e-8:
                     continue
                 values = dict(current)
                 values[field] = new - float(fields[field])
+                jobs.append(values)
+            def trial(values):
                 try:
                     audio = renderer.render(ops_for(fields, prediction, values), notes, len(reference), preset=path)
                     if np.max(np.abs(audio)) <= 1e-5:
-                        continue
+                        return None
                     loss, parts = distance(reference, audio, notes)
-                    trials.append((loss, values, parts, audio))
+                    return loss, values, parts, audio
                 except (RuntimeError, ValueError):
-                    continue
+                    return None
+            with ThreadPoolExecutor(max_workers=max(1, min(2, len(jobs)))) as pool:
+                trials = [row for row in pool.map(trial, jobs) if row is not None]
             if trials:
                 loss, values, parts, audio = min(trials, key=lambda trial: trial[0])
                 if loss < best["loss"] - 1e-8:
@@ -380,21 +386,28 @@ def run(args):
             grid = data.note_grid(notes)
             top, inputs = predict(session, feature, grid, presets)
             candidates = []
+            jobs = []
             for ident, class_score in top:
                 path = presets[ident]
                 fields = data.params(path)
                 predicted = prediction(session, inputs, ident, fields, catalog, labels)
                 for mode in ("original", "predicted"):
                     ops = [] if mode == "original" else ops_for(fields, predicted)
-                    try:
-                        audio = renderer.render(ops, notes, len(ref), preset=path)
-                        if np.max(np.abs(audio)) <= 1e-5:
-                            continue
-                        loss, parts = distance(ref, audio, notes)
-                        candidates.append(dict(ident=ident, name=path.stem, path=str(path), class_score=class_score,
-                                               prediction=predicted, mode=mode, loss=loss, parts=parts, audio=audio))
-                    except (RuntimeError, ValueError) as error:
-                        print(target, ident, mode, str(error), flush=True)
+                    jobs.append((path, ident, class_score, predicted, mode, ops))
+            def trial(job):
+                path, ident, class_score, predicted, mode, ops = job
+                try:
+                    audio = renderer.render(ops, notes, len(ref), preset=path)
+                    if np.max(np.abs(audio)) <= 1e-5:
+                        return None
+                    loss, parts = distance(ref, audio, notes)
+                    return dict(ident=ident, name=path.stem, path=str(path), class_score=class_score,
+                                prediction=predicted, mode=mode, loss=loss, parts=parts, audio=audio)
+                except (RuntimeError, ValueError) as error:
+                    print(target, ident, mode, str(error), flush=True)
+                    return None
+            with ThreadPoolExecutor(max_workers=args.workers) as pool:
+                candidates = [row for row in pool.map(trial, jobs) if row is not None]
             if not candidates:
                 raise ValueError("no playable model candidates: " + target)
             candidates.sort(key=lambda row: row["loss"])
@@ -463,13 +476,14 @@ def main():
     parser.add_argument("--preset-root", type=Path, default=Path(r"C:\Users\Public\Documents\ROLI\Equator2\Factory Library\Presets"))
     parser.add_argument("--asset-root", type=Path, default=Path(r"C:\Users\Public\Documents\ROLI\Equator2\Factory Library"))
     parser.add_argument("--probe", default=os.environ.get("PRISM_PROBE", lab.PROBE))
+    parser.add_argument("--render-probe", help="Optional render-only probe for native rendering")
     parser.add_argument("--manifest", type=Path, default=Path(__file__).resolve().parents[1] / "note-model.json")
     parser.add_argument("--cache", type=Path, default=Path(r"C:\Users\asabbour\SolsticeLocal\prism-synthesis\scratch\ic\pcache"))
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--targets", nargs="+")
     parser.add_argument("--no-refine", dest="refine", action="store_false")
     args = parser.parse_args()
-    lab.PROBE = args.probe
+    lab.PROBE = args.render_probe or args.probe
     run(args)
 
 

@@ -85,4 +85,5 @@ predicted edit, then refines the best copy. The distance adds an onset envelope,
 an octave penalty, and a penalty for gain above 6 dB to the design distance.
 Each folder holds the reference, level-matched result, predicted audio, the
 saved presets, notes, and the model and refinement evidence. The script does not
-build the probe. Set `--probe` to an existing factory probe.
+build the probe. Set `--probe` to an existing factory probe. Set `--render-probe`
+to an existing native render-only probe when the note probe uses another architecture.
