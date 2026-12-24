@@ -219,6 +219,19 @@ Each tile names the selector and the control that owns it. The closed selector i
 
 The sheet shows two `SYNTH` top panels. In the upper panel, Source 6 is on and expanded, so its number badge and its left edge show the accent. The center shows the noise graph, the `White` noise type selector, and the `Width` and `Density` knobs, with the source `FILTER` below. In the lower panel, Source 4 is a Sampler and is expanded. Its type and its content `Nylon Guitar` stay visible. The mock shows the Sampler controls in the read-only state with a reason banner. Phase 7 Slice D replaces this state: the stored Sampler and Granular fields are editable, and the panel has no badge or banner. Only a source of an unknown type stays read-only.
 
+<a id="content-browser"></a>
+## Source content browser
+
+![Source content browser](25-content-browser.png)
+
+- **Goal:** Find a wavetable or sample set by origin, category, or search, load it into the source, and add user files.
+- **Issue:** #622
+- **Specs:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#content-browser)
+- **Regions:** SOUNDPACKS FACTORY USER filters, search field, refresh, close, category list, item list, drop target, file path and folder button
+- **States:** FACTORY filter, current item, Single Cycle first
+
+The browser opens over the source area when you click the content name of Source 1. `FACTORY` is on because the current wavetable `Digital` is a Factory Library file. The category list starts with `Single Cycle` and includes `Equator1`. With no category selected, the item list shows all Factory items in name order, and `Digital` has the accent edge. The drop target reads `DROP WAVETABLES HERE`. The footer shows the file path of `Digital` next to the folder button. Sources 4 to 6 open the browser to the left of the content name.
+
 <a id="effects-loaded"></a>
 ## Effects with a loaded slot
 

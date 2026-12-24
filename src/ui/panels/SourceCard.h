@@ -1,6 +1,9 @@
 #pragma once
 
 #include "components/CurveGraph.h"
+#include "components/SelectorMenu.h"
+#include "panels/ContentBrowser.h"
+#include "panels/ContentBrowserModel.h"
 #include "panels/EditorPanelState.h"
 #include "panels/SchemaControls.h"
 #include "panels/SourceParts.h"
@@ -47,29 +50,16 @@ struct SourceCardModel
     // false: the stored instrument of a Sampler or Granular source has no local file. The row uses it when contents
     // is empty, for example in a read-only preset. With a list, contentAvailable gives the state.
     bool storedContentAvailable { true };
-};
-
-/** The list that a ContentEvent indexes. */
-enum class ContentKind
-{
-    Wavetable,  // the wavetable list of a Wavetable source
-    Instrument  // the instrument list of a Sampler or Granular source
-};
-
-/**
- * Request to change the content of a source. The source is 0 for Source 1.
- * The content is an index in the list that the kind names. The row sends it
- * on the JUCE message thread. The event is a copy. The receiver can keep it.
- */
-struct ContentEvent
-{
-    int source { 0 };
-    int content { 0 };
-    ContentKind kind { ContentKind::Wavetable };
+    // The content browser rows: one entry for each entry of contents, in the same order. An empty vector gives each
+    // entry the Factory origin and no category.
+    std::vector<ContentItem> contentItems;
+    // The user content folder of this content kind. The browser shows it on the USER filter and when no item is
+    // current. Empty: the browser shows no path.
+    juce::String userFolder;
 };
 
 /** One user action from a SourceCard. */
-using SourceCardAction = std::variant<ControlEvent, SelectSource, ContentEvent>;
+using SourceCardAction = std::variant<ControlEvent, SelectSource, ContentEvent, ContentRefresh, ContentImport, ContentReveal>;
 /** Receives each action from a SourceCard. The callback must not delete the row. */
 using SourceCardCallback = std::function<void(const SourceCardAction&)>;
 
@@ -90,9 +80,13 @@ using SourceCardCallback = std::function<void(const SourceCardAction&)>;
  * shows the disabled state and sends no event. A send in the modulated list of
  * the model shows the modulation ring. A row click sends nothing.
  *
- * Each field control sends a ControlEvent with its schema ID. The content
- * selector and the arrows send a ContentEvent: the Wavetable kind for a
+ * Each field control sends a ControlEvent with its schema ID. A click on the
+ * content name opens the ContentBrowser over the window in place of a list.
+ * A browser row and the arrows send a ContentEvent: the Wavetable kind for a
  * Wavetable source and the Instrument kind for a Sampler or Granular source.
+ * The browser also sends ContentRefresh, ContentImport, and ContentReveal
+ * through the row callback. Up and Down on the closed content name step
+ * through the list.
  * An instrument that is not available shows the disabled state in the list,
  * an arrow goes past it, and the row sends no event for it. With
  * typeEditable, the type selector offers Wavetable, Sampler, Noise, and
@@ -174,6 +168,16 @@ public:
     SendCell& sendCell(int index) noexcept { return cells_[static_cast<std::size_t>(index)]; }
     /** Returns the content selector. */
     ComboBox& content() noexcept { return *content_; }
+    /**
+     * Opens the content browser over the window, the same as a click on the
+     * content name. The browser shows the filter of the loaded item. A row
+     * with no content list, or a model that is not enabled, opens nothing.
+     * An open browser follows each new model and closes when the row stops
+     * listing content.
+     */
+    void openContentBrowser();
+    /** Returns the open content browser, or nullptr. */
+    ContentBrowser* contentBrowser() const noexcept;
     /** Returns the content arrow: false is Previous, true is Next. */
     GlyphButton& contentArrow(bool next) noexcept { return next ? next_ : previous_; }
     /** Returns the number badge. */
@@ -198,6 +202,9 @@ private:
     class RowClicks;
 
     bool contentAvailable(int content) const;
+    bool listsContent() const;
+    int shownContent() const;
+    ContentBrowserModel browserModel() const;
     bool poweredOff() const;
     void rowClicked(const juce::MouseEvent& event);
     void send(const SourceCardAction& action);
@@ -229,6 +236,9 @@ private:
     CurveGraph waveform_;
     HelpZone waveformHelp_ { waveform_ };
     std::unique_ptr<RowClicks> clicks_;
+    ContentBrowser* browser_ { nullptr };
+    // The popup stays after it closes, so a key in the browser can close it. The next open replaces it.
+    std::unique_ptr<OverlayPopup> browserPopup_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SourceCard)
 };

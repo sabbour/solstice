@@ -146,21 +146,71 @@ private:
 };
 
 /**
- * Shows one ChoiceMenu as a canvas overlay next to its opener. The menu goes
+ * Shows one component as a canvas overlay over the window. The component goes
  * into the menu parent of the SolsticeLookAndFeel, the AppShell canvas, so it
  * draws at the canvas scale. Outside a shell it goes into the top-level
- * component of the opener. The menu sits under the opener, or above it if the
- * space under it is too small, and stays inside its parent. An owner with a
- * fixed panel rectangle, such as the filter type panel, gives that area, and
- * the menu fills it. A transparent
- * layer under the menu covers the rest of the parent. A click on that layer
- * closes the menu and does not reach the control under the pointer.
+ * component of the opener. The place function gives the rectangle in the
+ * coordinates of that parent. The popup moves it inside the parent. An empty
+ * rectangle keeps the component size and puts it under the opener. A
+ * transparent layer under the component covers the rest of the parent. A
+ * click on that layer closes the popup and does not reach the control under
+ * the pointer.
+ *
+ * The opener owns the popup and keeps it while it is open. The popup owns the
+ * component and the layer. close removes them, gives the keyboard focus to
+ * the opener, and calls the closed callback. Destruction removes an open
+ * component without a focus change or a callback. Construct and use it on the
+ * JUCE message thread. If the opener has no parent, nothing opens. It cannot
+ * fail.
+ */
+class OverlayPopup final
+{
+public:
+    /** Takes ownership of the component and shows it. The place function must not delete the opener. */
+    OverlayPopup(juce::Component& opener, std::unique_ptr<juce::Component> content,
+                 const std::function<juce::Rectangle<int>(juce::Component& parent)>& place = {});
+    /** Removes an open component. */
+    ~OverlayPopup();
+
+    /** Returns the parent that an overlay of this opener goes into, or nullptr. */
+    static juce::Component* parentFor(juce::Component& opener);
+
+    /** Returns the component. */
+    juce::Component& content() const noexcept { return *content_; }
+    /** Returns true until the popup closes. */
+    bool isOpen() const noexcept { return open_; }
+    /** Sets the callback that close calls. */
+    void setClosedCallback(std::function<void()> callback);
+    /** Removes the component, gives the focus to the opener, and calls the closed callback. A second call does nothing. */
+    void close();
+
+private:
+    class Layer;
+
+    void remove();
+
+    juce::Component::SafePointer<juce::Component> opener_;
+    juce::Component::SafePointer<juce::Component> parent_;
+    std::unique_ptr<Layer> layer_;
+    std::unique_ptr<juce::Component> content_;
+    std::function<void()> closed_;
+    bool open_ { false };
+
+    JUCE_DECLARE_NON_COPYABLE(OverlayPopup)
+};
+
+/**
+ * Shows one ChoiceMenu in an OverlayPopup next to its opener. The menu sits
+ * under the opener, or above it if the space under it is too small, and
+ * stays inside its parent. An owner with a fixed panel rectangle, such as the
+ * filter type panel, gives that area, and the menu fills it. A click outside
+ * the menu closes it and does not reach the control under the pointer.
  *
  * The opener owns the popup and keeps it while the menu is open. The popup
- * owns the menu and the layer. Escape in the menu and a click outside it
- * close the menu, give the keyboard focus to the opener, and call the closed
- * callback. Destruction removes an open menu without a focus change or a
- * callback. Construct and use it on the JUCE message thread. It cannot fail.
+ * owns the menu. Escape in the menu and a click outside it close the menu,
+ * give the keyboard focus to the opener, and call the closed callback.
+ * Destruction removes an open menu without a focus change or a callback.
+ * Construct and use it on the JUCE message thread. It cannot fail.
  */
 class SelectorPopup final
 {
@@ -177,23 +227,15 @@ public:
     /** Returns the menu. */
     ChoiceMenu& menu() const noexcept { return *menu_; }
     /** Returns true until the menu closes. */
-    bool isOpen() const noexcept { return open_; }
+    bool isOpen() const noexcept { return overlay_->isOpen(); }
     /** Sets the callback that close calls. */
     void setClosedCallback(std::function<void()> callback);
     /** Removes the menu, gives the focus to the opener, and calls the closed callback. A second call does nothing. */
     void close();
 
 private:
-    class Layer;
-
-    void remove();
-
-    juce::Component::SafePointer<juce::Component> opener_;
-    juce::Component::SafePointer<juce::Component> parent_;
-    std::unique_ptr<Layer> layer_;
-    std::unique_ptr<ChoiceMenu> menu_;
-    std::function<void()> closed_;
-    bool open_ { false };
+    ChoiceMenu* menu_;
+    std::unique_ptr<OverlayPopup> overlay_;
 
     JUCE_DECLARE_NON_COPYABLE(SelectorPopup)
 };

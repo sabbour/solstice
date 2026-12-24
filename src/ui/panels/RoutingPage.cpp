@@ -4,6 +4,8 @@
 #include "theme/SolsticeTheme.h"
 
 #include <cmath>
+#include <type_traits>
+#include <variant>
 
 namespace solstice::ui
 {
@@ -17,7 +19,24 @@ struct InstrumentList
 {
     juce::StringArray names;
     std::vector<bool> available;
+    std::vector<ContentItem> items;
 };
+
+// The browser rows of the instruments or the wavetables, in list order. A row with no name takes the slot name.
+ContentItem browserItem(ContentItem item, const juce::String& name)
+{
+    if (item.name.isEmpty())
+        item.name = name;
+    return item;
+}
+
+std::vector<ContentItem> wavetableItems(const SynthStructure& structure)
+{
+    std::vector<ContentItem> items;
+    for (const auto& slot : structure.wavetableSlots)
+        items.push_back(browserItem(slot.item, slot.name));
+    return items;
+}
 
 InstrumentList instrumentContents(const SynthStructure& structure)
 {
@@ -28,6 +47,7 @@ InstrumentList instrumentContents(const SynthStructure& structure)
     {
         list.names.add(slot.name);
         list.available.push_back(slot.available);
+        list.items.push_back(browserItem(slot.item, slot.name));
     }
     return list;
 }
@@ -454,6 +474,15 @@ RoutingPage::RoutingPage()
                     contentCallback_(*content);
                 updateSources();
             }
+            else if (browserCallback_ && model_.enabled)
+                std::visit([this](const auto& request)
+                           {
+                               using Request = std::decay_t<decltype(request)>;
+                               if constexpr (std::is_same_v<Request, ContentRefresh> || std::is_same_v<Request, ContentImport>
+                                             || std::is_same_v<Request, ContentReveal>)
+                                   browserCallback_(request);
+                           },
+                           action);
         });
         stacks_[index < 3 ? 0 : 1].addAndMakeVisible(*row);
     }
@@ -567,6 +596,11 @@ void RoutingPage::setContentCallback(ContentCallback callback)
     contentCallback_ = std::move(callback);
 }
 
+void RoutingPage::setContentBrowserCallback(std::function<void(const ContentBrowserAction&)> callback)
+{
+    browserCallback_ = std::move(callback);
+}
+
 void RoutingPage::setContentLookup(ContentLookup lookup)
 {
     contentLookup_ = std::move(lookup);
@@ -603,10 +637,14 @@ int RoutingPage::contentIndex(int source) const
         return index >= 0 && index < static_cast<int>(model_.structure.instrumentSlots.size()) ? index : -1;
     }
 
-    // Without SYNTH, a Wavetable header shows the wavetable with its stored name, or the first one.
+    // Without SYNTH, a Wavetable header shows the stored wavetable by its index, or by its stored name, or the first one.
     const auto& slots = model_.structure.wavetableSlots;
     if (sourceKind(model_.values, source + 1) != SourceKind::Wavetable || slots.empty())
         return -1;
+    const auto& stored = model_.structure.sourceWavetable;
+    if (static_cast<std::size_t>(source) < stored.size())
+        if (const auto index = stored[static_cast<std::size_t>(source)]; index >= 0 && index < static_cast<int>(slots.size()))
+            return index;
     const auto& names = model_.structure.sourceContent;
     if (static_cast<std::size_t>(source) < names.size())
         for (std::size_t index = 0; index < slots.size(); ++index)
@@ -622,6 +660,7 @@ void RoutingPage::updateSources()
     for (const auto& slot : structure.wavetableSlots)
         contents.add(slot.name);
     const auto instruments = instrumentContents(structure);
+    const auto wavetables = wavetableItems(structure);
 
     // A send shows the modulation ring when a connection names its schema ID as the destination.
     juce::StringArray modulated;
@@ -638,6 +677,8 @@ void RoutingPage::updateSources()
         card.selected = selected_ == static_cast<int>(index);
         const auto instrument = playsInstrument(sourceKind(model_.values, static_cast<int>(index) + 1));
         card.contents = instrument ? instruments.names : contents;
+        card.contentItems = instrument ? instruments.items : wavetables;
+        card.userFolder = instrument ? structure.userInstrumentFolder : structure.userWavetableFolder;
         if (instrument)
         {
             card.contentAvailable = instruments.available;

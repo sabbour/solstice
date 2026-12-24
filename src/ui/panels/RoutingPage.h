@@ -152,6 +152,14 @@ public:
     void setControlCallback(ControlEventCallback callback);
     /** Sets the callback for content choices. An empty callback drops each choice. */
     void setContentCallback(ContentCallback callback);
+    /**
+     * Sets the callback for the content browser requests of the source
+     * headers: ContentRefresh, ContentImport, and ContentReveal. A
+     * ContentEvent goes to the content callback. An empty callback drops each
+     * request. The callback runs on the JUCE message thread and must not
+     * delete the page.
+     */
+    void setContentBrowserCallback(std::function<void(const ContentBrowserAction&)> callback);
     /** Sets the content lookup. The page reads it for each update and when it is added to a parent. */
     void setContentLookup(ContentLookup lookup);
     /** Shows the selected SYNTH source on its badge: 0 is Source 1. No value, or an index outside 0 to 5, marks none. */
@@ -197,6 +205,7 @@ private:
     RoutingPageModel model_;
     ControlEventCallback callback_;
     ContentCallback contentCallback_;
+    std::function<void(const ContentBrowserAction&)> browserCallback_;
     ContentLookup contentLookup_;
     std::optional<int> selected_ { 0 };
 

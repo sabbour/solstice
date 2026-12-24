@@ -646,6 +646,30 @@ inline constexpr Bounds piano { 3, 882, 1453, 86 };
 } // namespace canvas::browser
 
 /**
+ * The content browser of a source row in canvas px, from the Source 1
+ * content open rows of the geometry record in docs/specs/EDITOR_UI.md: a
+ * 450 by 31 px header, a 220 px category column, and a 638 px list of 26 px rows.
+ * The values with a "derived" comment come from the Equator2 captures of the
+ * open browser at 150%.
+ */
+namespace canvas::contentBrowser
+{
+inline constexpr int width { 450 };
+inline constexpr int headerHeight { 31 };
+inline constexpr int categoryWidth { 220 };
+inline constexpr int categoryHeight { 462 };
+inline constexpr int listHeight { 638 };
+inline constexpr int rowHeight { 26 };
+inline constexpr int footerHeight { 31 };   // derived
+inline constexpr int searchWidth { 158 };   // derived
+inline constexpr int tabPadding { 10 };     // derived: the space at each side of a filter tab label
+inline constexpr int rowTextInset { 12 };   // derived: the space before the text of a category or item row
+inline constexpr float dropDash { 4.0f };   // derived: the dash and gap length of the drop target outline
+/** The full height: the header, the list, and the footer. */
+inline constexpr int height { headerHeight + listHeight + footerHeight };
+} // namespace canvas::contentBrowser
+
+/**
  * The SEABOARD page. The stage is the page area under the top bar. The body keeps the 2:1 shape of the hardware.
  * The playing surface sits inside the body with a 12 px top bezel, a 32 px bottom bezel, and 32 px side bezels. Each
  * octave chevron sits in a side bezel beside the upper ribbon, outside the playing surface. The preset selector box

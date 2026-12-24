@@ -3,7 +3,9 @@
 #include "panels/ControlFactory.h"
 #include "theme/SolsticeTheme.h"
 #include <algorithm>
+#include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace solstice::ui
@@ -161,6 +163,7 @@ SourceCard::SourceCard(int source, Style style)
         if (event.gesture == ControlGesture::Commit)
             sendContent(juce::roundToInt(event.value));
     });
+    content_->setOpenCallback([this] { openContentBrowser(); });
     contentClip_ = std::make_unique<LabelClip>(std::move(content));
     header_.addAndMakeVisible(*contentClip_);
 
@@ -218,8 +221,99 @@ SourceCard::SourceCard(int source, Style style)
 
 SourceCard::~SourceCard()
 {
+    browserPopup_.reset();
     header_.removeMouseListener(clicks_.get());
     sound_.removeMouseListener(clicks_.get());
+}
+
+ContentBrowser* SourceCard::contentBrowser() const noexcept
+{
+    return browserPopup_ != nullptr && browserPopup_->isOpen() ? browser_ : nullptr;
+}
+
+bool SourceCard::listsContent() const
+{
+    return (kind_ == SourceKind::Wavetable || playsInstrument(kind_)) && model_.contents.size() > 0;
+}
+
+int SourceCard::shownContent() const
+{
+    const auto count = model_.contents.size();
+    if (!listsContent())
+        return -1;
+    if (playsInstrument(kind_))
+        return model_.content >= 0 && model_.content < count ? model_.content : -1;
+    return juce::jlimit(0, count - 1, model_.content);
+}
+
+ContentBrowserModel SourceCard::browserModel() const
+{
+    ContentBrowserModel browser;
+    browser.source = index_;
+    browser.kind = playsInstrument(kind_) ? ContentKind::Instrument : ContentKind::Wavetable;
+    browser.enabled = model_.enabled;
+    browser.userFolder = model_.userFolder;
+    browser.current = shownContent();
+    for (int index = 0; index < model_.contents.size(); ++index)
+    {
+        auto item = static_cast<std::size_t>(index) < model_.contentItems.size()
+                      ? model_.contentItems[static_cast<std::size_t>(index)]
+                      : ContentItem {};
+        if (item.name.isEmpty())
+            item.name = model_.contents[index];
+        item.available = item.available && contentAvailable(index);
+        browser.items.push_back(std::move(item));
+    }
+    return browser;
+}
+
+void SourceCard::openContentBrowser()
+{
+    browserPopup_.reset();
+    browser_ = nullptr;
+    if (!listsContent() || !model_.enabled)
+        return;
+
+    auto browser = std::make_unique<ContentBrowser>();
+    browser_ = browser.get();
+    browser_->setModel(browserModel());
+    browser_->setActionCallback([this](const ContentBrowserAction& action)
+    {
+        std::visit([this](const auto& value)
+                   {
+                       if constexpr (std::is_same_v<std::decay_t<decltype(value)>, ContentEvent>)
+                           sendContent(value.content);
+                       else
+                           send(value);
+                   },
+                   action);
+    });
+    browser_->setCloseCallback([this]
+    {
+        if (browserPopup_ != nullptr)
+            browserPopup_->close();
+    });
+
+    // Equator2 opens the browser at the top of the row, next to the content arrows. Sources 4 to 6 open it to the
+    // left of the content name.
+    const auto place = [this](juce::Component& parent)
+    {
+        const auto row = parent.getLocalArea(this, getLocalBounds());
+        const auto size = juce::Point<int>(tokens::canvas::contentBrowser::width, tokens::canvas::contentBrowser::height);
+        const auto x = mirrored_ ? parent.getLocalArea(&header_, contentClip_->getBounds()).getX() - size.x
+                                 : parent.getLocalArea(&header_, next_.getBounds()).getRight();
+        return juce::Rectangle<int>(x, row.getY(), size.x, size.y);
+    };
+    browserPopup_ = std::make_unique<OverlayPopup>(*content_, std::move(browser), place);
+    if (!browserPopup_->isOpen())
+    {
+        browserPopup_.reset();
+        browser_ = nullptr;
+        return;
+    }
+    browser_->reset();
+    if (browser_->isShowing())
+        browser_->grabKeyboardFocus();
 }
 
 void SourceCard::setLiveTrace(const std::vector<GraphPoint>& trace)
@@ -372,6 +466,15 @@ void SourceCard::setModel(SourceCardModel model)
                                    { { HelpNoticeKind::Unsupported,
                                        "The preset format has no field for Pitch Bend or Glide, so Solstice cannot change it.",
                                        "Set the glide time in GLOBAL." } }));
+
+    // An open browser shows the new list, for example after a scan or an import. A row with no list closes it.
+    if (auto* browser = contentBrowser())
+    {
+        if (listsContent() && model_.enabled)
+            browser->setModel(browserModel());
+        else
+            browserPopup_->close();
+    }
 
     resized();
     repaint();

@@ -909,6 +909,51 @@
       ]
     },
     {
+      "id": "content-browser",
+      "title": "Source content browser",
+      "file": "25-content-browser.png",
+      "issue": 622,
+      "mode": "operate",
+      "goal": "Find a wavetable or sample set by origin, category, or search, load it into the source, and add user files.",
+      "regions": [
+        "SOUNDPACKS FACTORY USER filters",
+        "search field",
+        "refresh",
+        "close",
+        "category list",
+        "item list",
+        "drop target",
+        "file path and folder button"
+      ],
+      "states": [
+        "FACTORY filter",
+        "current item",
+        "Single Cycle first"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "<",
+        ">",
+        "preset type icon and name",
+        "SAVE",
+        "SAVE AS",
+        "NEW",
+        "undo",
+        "redo",
+        "waveform",
+        "MASTER",
+        "MIDI reset",
+        "menu",
+        "INSTALL",
+        "VST3 Ready"
+      ],
+      "spec": "../../docs/specs/EDITOR_UI.md#content-browser"
+    },
+    {
       "id": "effects-loaded",
       "title": "Effects with a loaded slot",
       "file": "14-effects-loaded.png",
