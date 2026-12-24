@@ -74,6 +74,20 @@ public:
     void stop() noexcept;
 
     /**
+     * Control thread. Moves the clip that plays to frame at the next audio
+     * block. A frame at or after the end goes to the last frame. Without a
+     * clip it does nothing. It cannot fail.
+     */
+    void seek (std::size_t frame) noexcept;
+
+    /**
+     * Control thread. With paused, the next audio blocks keep the clip and its
+     * frame and let the live output through. status stays playing. A false
+     * value continues the clip. The next play clears the pause. It cannot fail.
+     */
+    void pause (bool paused) noexcept;
+
+    /**
      * Control thread. Returns the current state. playing stays true from play
      * until the audio callback reaches the end, the rate check fails, or stop.
      * A loop never reaches the end, and its frame goes back to 0 after the end.
@@ -112,6 +126,12 @@ private:
     std::atomic<std::uint64_t> ended_ {noSlot};
     std::atomic<std::size_t> frame_ {0};
     std::atomic<float> gain_ {1.0F};
+    std::atomic<bool> paused_ {false};
+    // Each seek adds one to seek_. seekFor_ is the command that the seek moves, and seekFrame_ is its frame.
+    std::atomic<std::uint64_t> seek_ {0};
+    std::atomic<std::uint64_t> seekFor_ {noSlot};
+    std::atomic<std::size_t> seekFrame_ {0};
+    std::atomic<std::uint64_t> seekSeen_ {0};
     // Audio thread only.
     std::uint64_t current_ = noSlot;
     const LivePreviewClip* playing_ = nullptr;

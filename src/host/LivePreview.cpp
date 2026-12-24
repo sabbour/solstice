@@ -27,8 +27,24 @@ std::string LivePreviewPlayer::play (std::unique_ptr<const LivePreviewClip> clip
     starts_[slot] = startFrame;
     loops_[slot] = loop;
     *free = std::move (clip);
+    paused_.store (false, std::memory_order_release);
     request_.store ((++nextCommand_ << 2) | slot, std::memory_order_release);
     return {};
+}
+
+void LivePreviewPlayer::seek (const std::size_t frame) noexcept
+{
+    const auto request = request_.load (std::memory_order_acquire);
+    if ((request & 3) == noSlot || ended_.load (std::memory_order_acquire) == request)
+        return;
+    seekFrame_.store (frame, std::memory_order_relaxed);
+    seekFor_.store (request, std::memory_order_relaxed);
+    seek_.fetch_add (1, std::memory_order_release);
+}
+
+void LivePreviewPlayer::pause (const bool paused) noexcept
+{
+    paused_.store (paused, std::memory_order_release);
 }
 
 void LivePreviewPlayer::stop() noexcept
@@ -44,6 +60,13 @@ LivePreviewStatus LivePreviewPlayer::status() noexcept
     const auto slot = request & 3;
     if (slot == noSlot || ended_.load (std::memory_order_acquire) == request)
         return {};
+    // A seek that the audio callback has not taken yet gives its frame, so the playhead moves at once.
+    if (seekSeen_.load (std::memory_order_acquire) != seek_.load (std::memory_order_acquire)
+        && seekFor_.load (std::memory_order_relaxed) == request)
+    {
+        const auto size = clips_[slot] != nullptr ? clips_[slot]->left.size() : std::size_t {1};
+        return {true, std::min (seekFrame_.load (std::memory_order_relaxed), size - 1)};
+    }
     const auto frame = seen_.load (std::memory_order_acquire) == request
         ? frame_.load (std::memory_order_acquire)
         : starts_[slot];
@@ -61,6 +84,8 @@ void LivePreviewPlayer::clear() noexcept
     seen_.store (noSlot, std::memory_order_release);
     ended_.store (noSlot, std::memory_order_release);
     frame_.store (0, std::memory_order_release);
+    paused_.store (false, std::memory_order_release);
+    seekSeen_.store (seek_.load (std::memory_order_acquire), std::memory_order_release);
     current_ = noSlot;
     playing_ = nullptr;
     position_ = 0;
@@ -99,7 +124,17 @@ bool LivePreviewPlayer::render (float* const* output, const int channels, const 
         frame_.store (position_, std::memory_order_release);
         seen_.store (request, std::memory_order_release);
     }
-    if (playing_ == nullptr || frames <= 0)
+    const auto seek = seek_.load (std::memory_order_acquire);
+    if (seek != seekSeen_.load (std::memory_order_relaxed))
+    {
+        if (playing_ != nullptr && seekFor_.load (std::memory_order_relaxed) == current_)
+        {
+            position_ = std::min (seekFrame_.load (std::memory_order_relaxed), playing_->left.size() - 1);
+            frame_.store (position_, std::memory_order_release);
+        }
+        seekSeen_.store (seek, std::memory_order_release);
+    }
+    if (playing_ == nullptr || frames <= 0 || paused_.load (std::memory_order_acquire))
         return false;
     if (deviceRate != playing_->sampleRate)
     {

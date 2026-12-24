@@ -1234,6 +1234,18 @@ void HostService::stopPreview() noexcept
         liveAudio_->stopPreview();
 }
 
+void HostService::seekPreview(const std::size_t frame) noexcept
+{
+    if (liveAudio_ != nullptr)
+        liveAudio_->seekPreview(frame);
+}
+
+void HostService::pausePreview(const bool paused) noexcept
+{
+    if (liveAudio_ != nullptr)
+        liveAudio_->pausePreview(paused);
+}
+
 host::LivePreviewStatus HostService::previewStatus()
 {
     if (! audioOpen_ || liveAudio_ == nullptr)

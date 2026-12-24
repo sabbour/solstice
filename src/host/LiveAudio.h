@@ -225,6 +225,12 @@ public:
     /** Message thread. Stops the preview clip at the next audio block. It cannot fail. */
     void stopPreview() noexcept;
 
+    /** Message thread. Moves the preview clip to a device frame at the next audio block. It cannot fail. */
+    void seekPreview (std::size_t frame) noexcept;
+
+    /** Message thread. Pauses or continues the preview clip. A paused clip lets the live sound through. It cannot fail. */
+    void pausePreview (bool paused) noexcept;
+
     /** Message thread. Returns whether a preview clip plays and its next frame. */
     [[nodiscard]] LivePreviewStatus previewStatus() noexcept;
 
