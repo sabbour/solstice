@@ -989,6 +989,115 @@ TEST_CASE("The PRISM panel shows the notes of the selected stem as readable stat
     CHECK_FALSE(panel.noteLine(0).isVisible());
 }
 
+TEST_CASE("The PRISM transport sends Play, Seek, and Space marks, and Separate shows for waiting clips")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PrismPanel panel;
+    panel.setSize(narrowPageWidth, tokens::canvas::height);
+    std::vector<PrismAction> actions;
+    panel.setActionCallback([&actions](const PrismAction& action) { actions.push_back(action); });
+
+    // Without a source, the keys stay with the page owner.
+    CHECK_FALSE(panel.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    CHECK_FALSE(panel.keyPressed(juce::KeyPress('p')));
+    CHECK_FALSE(panel.playSourceButton().isVisible());
+
+    PrismPanelModel model;
+    model.sourceId = "a1";
+    model.sourceName = "Lead.wav";
+    model.sampleRate = 44100.0;
+    model.frameCount = 48 * 44100;
+    model.durationSeconds = 48.0;
+    model.waveform.assign(64, { -0.5f, 0.5f });
+    panel.setModel(model);
+    REQUIRE(panel.playSourceButton().isVisible());
+    CHECK_FALSE(panel.playSourceButton().isEnabled());
+    CHECK_FALSE(panel.playClipButton().isVisible());
+    CHECK_FALSE(panel.playStemButton().isVisible());
+    CHECK_FALSE(panel.separateButton().isVisible());
+    CHECK(panel.playSourceButton().getY() > panel.waveformView().getBottom());
+    CHECK(panel.timeText() == "0:00.0 / 0:48.0");
+
+    // P and Space go to the owner. Escape goes only while a clip start waits. A modifier keeps the key for others.
+    CHECK(panel.keyPressed(juce::KeyPress('p')));
+    CHECK(panel.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    CHECK_FALSE(panel.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
+    CHECK_FALSE(panel.keyPressed(juce::KeyPress('p', juce::ModifierKeys::ctrlModifier, 0)));
+    REQUIRE(actions.size() == 2);
+    CHECK(actions[0].kind == PrismActionKind::PlaySource);
+    CHECK(actions[1].kind == PrismActionKind::MarkPoint);
+    // The waveform passes the keys to the page.
+    CHECK_FALSE(panel.waveformView().keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+
+    actions.clear();
+    model.listen.canPlay = true;
+    model.listen.playing = PrismListenState::Source;
+    model.listen.marking = true;
+    model.listen.markIn = 12 * 44100;
+    model.listen.playhead = 13 * 44100;
+    panel.setModel(model);
+    CHECK(panel.playSourceButton().isEnabled());
+    CHECK(panel.playSourceButton().getButtonText() == "Pause");
+    CHECK(panel.timeText() == "0:13.0 / 0:48.0");
+    CHECK(panel.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
+    REQUIRE(actions.size() == 1);
+    CHECK(actions[0].kind == PrismActionKind::CancelMark);
+    panel.setPlayhead(24 * 44100);
+    CHECK(panel.model().listen.playhead == 24 * 44100);
+    CHECK(panel.timeText() == "0:24.0 / 0:48.0");
+    juce::Image image(juce::Image::ARGB, panel.getWidth(), panel.getHeight(), true);
+    juce::Graphics graphics(image);
+    panel.paintEntireComponent(graphics, false);
+
+    // A click on the waveform moves the playhead and marks nothing. The time strip scrubs on each drag step.
+    actions.clear();
+    auto& waveform = panel.waveformView();
+    click(waveform);
+    REQUIRE(actions.size() == 1);
+    CHECK(actions[0].kind == PrismActionKind::Seek);
+    const auto middle = actions[0].value.getLargeIntValue();
+    CHECK(middle > 23 * 44100);
+    CHECK(middle < 25 * 44100);
+    actions.clear();
+    waveform.mouseDown(mouseEvent(waveform, { 10.0f, 6.0f }));
+    waveform.mouseDrag(mouseEvent(waveform, { static_cast<float>(waveform.getWidth()) - 10.0f, 6.0f }));
+    waveform.mouseUp(mouseEvent(waveform, { static_cast<float>(waveform.getWidth()) - 10.0f, 6.0f }));
+    REQUIRE(actions.size() == 2);
+    CHECK(actions[0].kind == PrismActionKind::Seek);
+    CHECK(actions[1].kind == PrismActionKind::Seek);
+    CHECK(actions[0].value.getLargeIntValue() < actions[1].value.getLargeIntValue());
+
+    // A marked clip shows Play clip, a stem shows Play stem, and waiting clips show Separate.
+    actions.clear();
+    model.listen = {};
+    model.listen.canPlay = true;
+    model.listen.canPlayStem = true;
+    model.clips = { { 12 * 44100, 13 * 44100 } };
+    model.clipStart = model.clips[0].start;
+    model.clipEnd = model.clips[0].end;
+    model.pendingClips = 1;
+    panel.setModel(model);
+    CHECK(panel.playSourceButton().getButtonText() == "Play");
+    REQUIRE(panel.playClipButton().isVisible());
+    REQUIRE(panel.playStemButton().isVisible());
+    REQUIRE(panel.separateButton().isVisible());
+    CHECK(panel.separateButton().getButtonText() == "Separate");
+    click(panel.playClipButton());
+    click(panel.playStemButton());
+    click(panel.separateButton());
+    REQUIRE(actions.size() == 3);
+    CHECK(actions[0].kind == PrismActionKind::PlayClip);
+    CHECK(actions[0].value == "0");
+    CHECK(actions[1].kind == PrismActionKind::PlayStem);
+    CHECK(actions[2].kind == PrismActionKind::SeparateClips);
+    model.listen.playing = PrismListenState::Clip;
+    model.listen.clip = 0;
+    model.pendingClips = 2;
+    panel.setModel(model);
+    CHECK(panel.playClipButton().getButtonText() == "Stop clip");
+    CHECK(panel.separateButton().getButtonText() == "Separate 2 clips");
+}
+
 TEST_CASE("The PRISM clip chips select a clip slot, Add clip adds one, and both wait while a job runs")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

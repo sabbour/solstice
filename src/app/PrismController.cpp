@@ -313,6 +313,7 @@ PrismController::~PrismController()
 {
     stopTimer();
     stopAudition();
+    stopListening();
     shell_.setPrismCallback({});
     shell_.setPageCallback({});
     shell_.setJobTray(nullptr);
@@ -351,6 +352,8 @@ void PrismController::pageChanged()
     if (shown_ && !shown) {
         // The audio and a pending note render stop with the page. The other jobs continue, and the tray shows them.
         stopAudition();
+        stopListening();
+        model_.listen.marking = false;
         publish();
     }
     shown_ = shown;
@@ -441,7 +444,31 @@ void PrismController::act(const ui::PrismAction& action)
         startYouTubeImport(action.value);
         return;
     case ui::PrismActionKind::MarkClip:
-        startSeparation(action.value);
+        markClip(action.value);
+        return;
+    case ui::PrismActionKind::SeparateClips:
+        separateClips();
+        return;
+    case ui::PrismActionKind::PlaySource:
+        playSource();
+        return;
+    case ui::PrismActionKind::Seek:
+        seekSource(action.value);
+        return;
+    case ui::PrismActionKind::MarkPoint:
+        markPoint();
+        return;
+    case ui::PrismActionKind::CancelMark:
+        if (model_.listen.marking) {
+            model_.listen.marking = false;
+            publish();
+        }
+        return;
+    case ui::PrismActionKind::PlayClip:
+        playClip(action.value);
+        return;
+    case ui::PrismActionKind::PlayStem:
+        playStem();
         return;
     case ui::PrismActionKind::SelectClip:
         selectClip(action.value);
@@ -842,8 +869,10 @@ void PrismController::runYouTubeImport(const std::string& videoId, const std::st
     begin(JobKind::YouTube, "Importing " + fromUtf8(request.displayName), "Downloading the audio and converting it to WAV.");
 }
 
-void PrismController::startSeparation(const juce::String& range)
+// A mark changes only the clip. Separate starts the separation, so the user can listen and change the clips first.
+void PrismController::markClip(const juce::String& range)
 {
+    model_.listen.marking = false;
     if (busy() || model_.sourceId.isEmpty() || cache_.root().empty())
         return;
     const auto dash = range.indexOfChar('-');
@@ -885,7 +914,70 @@ void PrismController::startSeparation(const juce::String& range)
     noteAnalysis_ = {};
     clearMatch();
     showNotes(ui::PrismNotesState::None);
+    if (model_.state == ui::PrismImportState::Failed) {
+        model_.state = ui::PrismImportState::Idle;
+        model_.error.clear();
+    }
+    // The new clip plays once, so the user hears what the mark holds.
+    if (sourceAudio_ != nullptr && audition_.ready()) {
+        stopListening();
+        playClip(juce::String(static_cast<int>(selectedClip_)));
+    } else {
+        publish();
+    }
+}
+
+// Separate runs the marked clips that have no stems for their range and model, one after another. The selected clip
+// goes last, so the page ends on the clip that the user looked at, and its stem choice, notes, and match follow.
+void PrismController::separateClips()
+{
+    if (busy() || model_.sourceId.isEmpty() || cache_.root().empty())
+        return;
+    separationQueue_.clear();
+    for (std::size_t index = 0; index < clips_.size(); ++index)
+        if (index != selectedClip_ && clipPending(index))
+            separationQueue_.push_back(index);
+    if (selectedClip_ < clips_.size() && clipPending(selectedClip_))
+        separationQueue_.push_back(selectedClip_);
+    if (separationQueue_.empty())
+        return;
+    const auto next = separationQueue_.front();
+    separationQueue_.erase(separationQueue_.begin());
+    if (next != selectedClip_) {
+        stopAudition();
+        leavePair();
+        stash();
+        selectedClip_ = next;
+        restore(next);
+    }
+    runSeparation();
+}
+
+bool PrismController::clipPending(std::size_t index) const
+{
+    if (index >= clips_.size() || clips_[index].start >= clips_[index].end)
+        return false;
+    return index == selectedClip_ ? stems_.empty() : clips_[index].stems.empty();
+}
+
+int PrismController::pendingClips() const
+{
+    int count = 0;
+    for (std::size_t index = 0; index < clips_.size(); ++index)
+        count += clipPending(index) ? 1 : 0;
+    return count;
+}
+
+void PrismController::runSeparation()
+{
+    if (busy() || selectedClip_ >= clips_.size())
+        return;
+    const auto start = clips_[selectedClip_].start;
+    const auto end = clips_[selectedClip_].end;
+    const bool deformer = model_.separator == "deformer" && deformerSeparator_;
+    clips_[selectedClip_].deformer = deformer;
     if (!(deformer ? deformerSeparator_ : separator_)) {
+        separationQueue_.clear();
         model_.state = ui::PrismImportState::Failed;
         model_.error = "Stem separation is not available in this build of Solstice.";
         publish();
@@ -929,19 +1021,26 @@ void PrismController::startSeparation(const juce::String& range)
                    : "The first separation downloads a 136 MB model.");
 }
 
-// A marked clip separates again with the selected model. The separator returns the saved stems of that model at once.
+// A model change makes a marked clip wait for Separate again. The separator returns the saved stems of a model at once.
 void PrismController::selectSeparator(const juce::String& id)
 {
     if (busy() || !deformerSeparator_ || (id != "htdemucs" && id != "deformer") || id == model_.separator)
         return;
-    const auto previous = std::exchange(model_.separator, id);
-    if (selectedClip_ < clips_.size() && clips_[selectedClip_].start < clips_[selectedClip_].end) {
-        const auto& clip = clips_[selectedClip_];
-        startSeparation(juce::String(clip.start) + "-" + juce::String(clip.end));
-        // A clip that cannot separate keeps its stems and its model.
-        if (busy())
-            return;
-        model_.separator = previous;
+    model_.separator = id;
+    if (selectedClip_ < clips_.size()) {
+        auto& clip = clips_[selectedClip_];
+        clip.deformer = id == "deformer";
+        if (clip.start < clip.end && !stems_.empty()) {
+            leavePair();
+            touchClip();
+            model_.stems.clear();
+            model_.selectedStem.clear();
+            model_.stemChoice = ui::PrismStemChoiceState::None;
+            stems_ = {};
+            noteAnalysis_ = {};
+            clearMatch();
+            showNotes(ui::PrismNotesState::None);
+        }
     }
     publish();
 }
@@ -1111,6 +1210,9 @@ void PrismController::selectClip(const juce::String& value)
     selectedClip_ = index;
     restore(index);
     publish();
+    // Separate can finish a clip while another clip shows. Its stem choice starts when the user selects it.
+    if (!stems_.empty() && model_.selectedStem.isEmpty() && model_.stemChoice == ui::PrismStemChoiceState::None)
+        startStemChoice();
 }
 
 // The second slot starts empty. The next MarkClip marks it, and the first clip keeps its results.
@@ -1230,6 +1332,227 @@ void PrismController::stopAudition()
     model_.match.playing = ui::PrismAuditionState::None;
 }
 
+// Reads the whole source on a worker, so Play starts at once later. A newer source drops an older load.
+void PrismController::loadSourceAudio(const std::filesystem::path& path)
+{
+    sourceAudio_.reset();
+    sourceToken_ = 0;
+    if (path.empty() || !audition_.ready())
+        return;
+    sourceToken_ = submit(JobKind::None, [path](const std::function<bool()>& cancelled) {
+        Outcome outcome;
+        auto audio = std::make_shared<PrismRenderAudio>(readPrismSourceAudio(path, cancelled));
+        outcome.ready = audio->ok();
+        outcome.cancelled = cancelled();
+        if (outcome.ready)
+            outcome.referenceAudio = std::move(audio);
+        else
+            outcome.error = fromUtf8(audio->error);
+        return outcome;
+    });
+}
+
+std::uint64_t PrismController::listenPosition()
+{
+    auto& listen = model_.listen;
+    if (listen.playing == ui::PrismListenState::None || !audition_.ready())
+        return listen.playhead;
+    const auto status = audition_.status();
+    if (!status.playing)
+        return listen.playhead;
+    return std::min<std::uint64_t>(model_.frameCount,
+                                   listenOffset_ + static_cast<std::uint64_t>(std::llround(static_cast<double>(status.frame) * listenScale_)));
+}
+
+void PrismController::startListening(ui::PrismListenState state, std::shared_ptr<const PrismRenderAudio> audio,
+                                     std::size_t start, std::uint64_t offset, double scale, int clip)
+{
+    auto& listen = model_.listen;
+    if (audio == nullptr || !audio->ok() || !audition_.ready())
+        return;
+    // The transport and A/B share one output, so the A/B audio and a waiting note stop first.
+    stopAudition();
+    const auto error = audition_.play(*audio, std::min(start, audio->frames - 1), false);
+    listen.error = fromUtf8(error);
+    if (!error.empty()) {
+        if (listen.playing != ui::PrismListenState::None)
+            audition_.stop();
+        listen.playing = ui::PrismListenState::None;
+        listen.paused = false;
+        publish();
+        return;
+    }
+    listenOffset_ = offset;
+    listenScale_ = scale;
+    listen.playing = state;
+    listen.paused = false;
+    listen.clip = clip;
+    listen.playhead = offset + static_cast<std::uint64_t>(std::llround(static_cast<double>(start) * scale));
+    startTimer(kDrainIntervalMs);
+    publish();
+}
+
+void PrismController::stopListening()
+{
+    auto& listen = model_.listen;
+    stemToken_ = 0;
+    if (listen.playing == ui::PrismListenState::None)
+        return;
+    listen.playhead = listenPosition();
+    if (audition_.ready())
+        audition_.stop();
+    listen.playing = ui::PrismListenState::None;
+    listen.paused = false;
+    listen.clip = -1;
+}
+
+// Play continues the source from the playhead, and Pause keeps the playhead. A clip or a stem gives way to the source.
+void PrismController::playSource()
+{
+    auto& listen = model_.listen;
+    if (sourceAudio_ == nullptr || !audition_.ready())
+        return;
+    if (listen.playing == ui::PrismListenState::Source) {
+        if (!listen.paused) {
+            listen.playhead = listenPosition();
+            if (audition_.pause) {
+                audition_.pause(true);
+                listen.paused = true;
+            } else {
+                stopListening();
+            }
+            publish();
+            return;
+        }
+        if (audition_.pause && audition_.status().playing) {
+            audition_.pause(false);
+            listen.paused = false;
+            startTimer(kDrainIntervalMs);
+            publish();
+            return;
+        }
+    }
+    stopListening();
+    // A playhead at the end starts the source again from its first frame.
+    const auto start = listen.playhead + 1 >= sourceAudio_->frames ? std::uint64_t { 0 } : listen.playhead;
+    startListening(ui::PrismListenState::Source, sourceAudio_, static_cast<std::size_t>(start), 0, 1.0, -1);
+}
+
+void PrismController::seekSource(const juce::String& value)
+{
+    auto& listen = model_.listen;
+    if (model_.sourceId.isEmpty() || model_.frameCount == 0 || value.isEmpty() || !value.containsOnly("0123456789"))
+        return;
+    const auto frame = std::min<std::uint64_t>(static_cast<std::uint64_t>(value.getLargeIntValue()), model_.frameCount - 1);
+    if (listen.playing == ui::PrismListenState::Source) {
+        if (audition_.seek) {
+            audition_.seek(static_cast<std::size_t>(frame));
+        } else {
+            const auto paused = listen.paused;
+            stopListening();
+            listen.playhead = frame;
+            if (!paused)
+                startListening(ui::PrismListenState::Source, sourceAudio_, static_cast<std::size_t>(frame), 0, 1.0, -1);
+            else
+                publish();
+            return;
+        }
+    } else if (listen.playing != ui::PrismListenState::None) {
+        // A seek during a clip or a stem ends it, and the next Play starts the source at the new playhead.
+        stopListening();
+        listen.playhead = frame;
+        publish();
+        return;
+    }
+    listen.playhead = frame;
+    panel_.setPlayhead(frame);
+}
+
+// The first Space sets the clip start at the playhead, and the second Space sets the end and marks the clip.
+void PrismController::markPoint()
+{
+    auto& listen = model_.listen;
+    if (model_.sourceId.isEmpty() || model_.frameCount == 0)
+        return;
+    if (busy()) {
+        listen.error = "Wait for the job to end, then mark the clip.";
+        publish();
+        return;
+    }
+    const auto frame = listenPosition();
+    listen.error.clear();
+    if (!listen.marking) {
+        listen.marking = true;
+        listen.markIn = frame;
+        listen.playhead = frame;
+        publish();
+        return;
+    }
+    if (frame == listen.markIn)
+        return;
+    auto start = std::min(frame, listen.markIn);
+    auto end = std::max(frame, listen.markIn);
+    // A clip longer than the limit keeps the part next to the start that Space set first.
+    const auto limit = static_cast<std::uint64_t>(model_.sampleRate * ui::PrismPanel::maximumClipSeconds);
+    if (end - start > limit) {
+        if (frame > listen.markIn)
+            end = start + limit;
+        else
+            start = end - limit;
+    }
+    listen.marking = false;
+    markClip(juce::String(start) + "-" + juce::String(end));
+}
+
+void PrismController::playClip(const juce::String& value)
+{
+    auto& listen = model_.listen;
+    const auto index = static_cast<std::size_t>(value.getIntValue());
+    if (value.isEmpty() || !value.containsOnly("0123456789") || index >= clips_.size() || sourceAudio_ == nullptr)
+        return;
+    const auto& clip = clips_[index];
+    if (clip.start >= clip.end || clip.end > sourceAudio_->frames)
+        return;
+    if (listen.playing == ui::PrismListenState::Clip && listen.clip == static_cast<int>(index)) {
+        stopListening();
+        publish();
+        return;
+    }
+    stopListening();
+    auto audio = std::make_shared<PrismRenderAudio>();
+    audio->sampleRate = sourceAudio_->sampleRate;
+    audio->channels = sourceAudio_->channels;
+    audio->frames = static_cast<std::size_t>(clip.end - clip.start);
+    const auto first = sourceAudio_->samples.begin() + static_cast<std::ptrdiff_t>(clip.start * sourceAudio_->channels);
+    audio->samples.assign(first, first + static_cast<std::ptrdiff_t>(audio->frames * audio->channels));
+    startListening(ui::PrismListenState::Clip, std::move(audio), 0, clip.start, 1.0, static_cast<int>(index));
+}
+
+// The stem file is short, but a worker reads it, so the page never waits on the disk.
+void PrismController::playStem()
+{
+    auto& listen = model_.listen;
+    if (listen.playing == ui::PrismListenState::Stem) {
+        stopListening();
+        publish();
+        return;
+    }
+    const auto path = selectedStemPath();
+    if (path.empty() || !audition_.ready())
+        return;
+    stemToken_ = submit(JobKind::None, [path](const std::function<bool()>& cancelled) {
+        Outcome outcome;
+        auto audio = std::make_shared<PrismRenderAudio>(readPrismReference(path, cancelled));
+        outcome.ready = audio->ok();
+        if (outcome.ready)
+            outcome.referenceAudio = std::move(audio);
+        else
+            outcome.error = fromUtf8(audio->error);
+        outcome.stems = { path };
+        return outcome;
+    });
+}
+
 void PrismController::setLoop(bool on)
 {
     if (loop_ == on)
@@ -1274,6 +1597,12 @@ void PrismController::play(ui::PrismAuditionState which, bool restart)
     const auto& audio = which == ui::PrismAuditionState::Reference ? *referenceAudio_ : *candidateAudio_;
     if (start >= audio.frames)
         start = 0;
+    // A/B replaces the transport audio on the shared output.
+    if (model_.listen.playing != ui::PrismListenState::None) {
+        model_.listen.playhead = listenPosition();
+        model_.listen.playing = ui::PrismListenState::None;
+        model_.listen.paused = false;
+    }
     const auto error = audition_.play(audio, start, loop_);
     // A refused play leaves the earlier sound playing, and a loop never ends, so stop it before the panel hides Stop.
     if (!error.empty() && model_.match.playing != ui::PrismAuditionState::None)
@@ -1901,6 +2230,23 @@ void PrismController::drain()
         model_.match.playing = ui::PrismAuditionState::None;
         publish();
     }
+    // The playhead follows the transport audio. A clip, a stem, or the source that reached its end stops.
+    if (model_.listen.playing != ui::PrismListenState::None && audition_.ready()) {
+        auto& listen = model_.listen;
+        if (!audition_.status().playing) {
+            if (listen.playing == ui::PrismListenState::Source)
+                listen.playhead = model_.frameCount;
+            else if (listen.clip >= 0 && static_cast<std::size_t>(listen.clip) < clips_.size())
+                listen.playhead = clips_[static_cast<std::size_t>(listen.clip)].end;
+            listen.playing = ui::PrismListenState::None;
+            listen.paused = false;
+            listen.clip = -1;
+            publish();
+        } else {
+            listen.playhead = listenPosition();
+            panel_.setPlayhead(listen.playhead);
+        }
+    }
     for (auto& result : importer_.drainResults(kDrainLimit))
         apply(std::move(result));
     std::vector<Outcome> outcomes;
@@ -1948,7 +2294,7 @@ void PrismController::drain()
         applyOutcome(std::move(terminal));
     }
     if (!scanning_ && activeJob_ == 0 && catalogJobs_.empty() && checkToken_ == 0 && jobTokens_.empty() && !showsMatchResult()
-        && model_.match.state != ui::PrismMatchState::Opened)
+        && model_.match.state != ui::PrismMatchState::Opened && model_.listen.playing == ui::PrismListenState::None)
         stopTimer();
 }
 
@@ -2023,6 +2369,32 @@ void PrismController::applyOutcome(Outcome outcome)
             model_.error = "Solstice cannot delete the saved YouTube sign-in. Try again.";
         }
         publish();
+        return;
+    }
+    if (outcome.token != 0 && outcome.token == sourceToken_) {
+        sourceToken_ = 0;
+        if (outcome.ready && outcome.referenceAudio != nullptr) {
+            sourceAudio_ = std::move(outcome.referenceAudio);
+            model_.listen.error.clear();
+        } else if (!outcome.cancelled) {
+            model_.listen.error = "PRISM cannot play this source. " + outcome.error;
+        }
+        publish();
+        return;
+    }
+    if (outcome.token != 0 && outcome.token == stemToken_) {
+        stemToken_ = 0;
+        // A stem that is not selected anymore does not play.
+        if (outcome.ready && outcome.referenceAudio != nullptr && outcome.stems.size() == 1
+            && outcome.stems.front() == selectedStemPath()) {
+            const auto scale = model_.sampleRate / static_cast<double>(outcome.referenceAudio->sampleRate);
+            stopListening();
+            startListening(ui::PrismListenState::Stem, std::move(outcome.referenceAudio), 0, model_.clipStart, scale,
+                           static_cast<int>(selectedClip_));
+        } else if (!outcome.ready && !outcome.cancelled) {
+            model_.listen.error = "PRISM cannot play this stem. " + outcome.error;
+            publish();
+        }
         return;
     }
     if (outcome.token == checkToken_) {
@@ -2119,6 +2491,11 @@ void PrismController::applyOutcome(Outcome outcome)
                     if (status.playing)
                         abCursor_ = status.frame;
                 }
+                if (model_.listen.playing != ui::PrismListenState::None) {
+                    model_.listen.playhead = listenPosition();
+                    model_.listen.playing = ui::PrismListenState::None;
+                    model_.listen.paused = false;
+                }
                 const auto error = audition_.play(*outcome.noteAudio, 0, false);
                 if (!error.empty() && playing != ui::PrismAuditionState::None)
                     audition_.stop();
@@ -2182,8 +2559,21 @@ void PrismController::applyOutcome(Outcome outcome)
     else
         finishJob(ui::PrismJobState::Done, kind == JobKind::Retry ? kRetryDone : kJobDone);
     publish();
-    if (kind == JobKind::Separate && outcome.ready)
+    if (kind == JobKind::Separate && !outcome.ready)
+        separationQueue_.clear();
+    if (kind == JobKind::Separate && outcome.ready && !separationQueue_.empty()) {
+        // The next clip of Separate starts. Its stem choice waits until the user selects it.
+        const auto next = separationQueue_.front();
+        separationQueue_.erase(separationQueue_.begin());
+        stopAudition();
+        leavePair();
+        stash();
+        selectedClip_ = next;
+        restore(next);
+        runSeparation();
+    } else if (kind == JobKind::Separate && outcome.ready) {
         startStemChoice();
+    }
     // The chosen stem goes on to note analysis and the match, as a chip does.
     if (kind == JobKind::Choose && model_.stemChoice != ui::PrismStemChoiceState::None && pendingStem_.isEmpty())
         startNoteAnalysis();
@@ -2304,6 +2694,10 @@ void PrismController::show(const PrismLocalSource& source)
     model_.clipStart = 0;
     model_.clipEnd = 0;
     stopAudition();
+    stopListening();
+    model_.listen = {};
+    separationQueue_.clear();
+    loadSourceAudio(source.audioPath);
     pairShown_ = false;
     pairStart_ = {};
     pair_ = {};
@@ -2345,6 +2739,9 @@ void PrismController::publish()
     model_.canMatchBoth = canMatchBoth();
     model_.canSelectStem = stemJob() && (!jobCancelling_ || pendingStem_.isNotEmpty());
     model_.match.loop = loop_;
+    model_.pendingClips = activeKind_ == JobKind::Separate ? 0 : pendingClips();
+    model_.listen.canPlay = sourceAudio_ != nullptr && audition_.ready();
+    model_.listen.canPlayStem = audition_.ready() && !selectedStemPath().empty();
     model_.recent.clear();
     for (const auto& source : recent_)
         model_.recent.push_back({ fromUtf8(source.sourceId), fromUtf8(source.displayName), detailText(source) + ", cached" });

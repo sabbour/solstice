@@ -5,6 +5,7 @@
 #include "LivePreview.h"
 
 #include <cstddef>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
@@ -59,7 +60,9 @@ inline constexpr double prismNoteAuditionTailSeconds = 1.0;
  * The output that plays PRISM audio for A/B. play starts audio at a frame of
  * the 48 kHz render and returns an error text, or an empty text. With loop,
  * the audio repeats from its first frame until stop. stop stops
- * it. status gives whether it plays and its frame in the 48 kHz render. The
+ * it. status gives whether it plays and its frame in the render. seek and
+ * pause change the audio that plays without a new copy. The source playback
+ * of the PRISM page uses the same output. The
  * PRISM controller calls the functions on the message thread. Tests give
  * fakes. Empty functions disable A/B.
  */
@@ -67,10 +70,23 @@ struct PrismAuditionOutput {
     std::function<std::string(const PrismRenderAudio&, std::size_t startFrame, bool loop)> play;
     std::function<void()> stop;
     std::function<host::LivePreviewStatus()> status;
+    /** Moves the audio that plays to a frame of its render. Empty means that the source cannot seek in place. */
+    std::function<void(std::size_t frame)> seek;
+    /** Pauses or continues the audio that plays. status stays playing while it is paused. Empty means no pause. */
+    std::function<void(bool paused)> pause;
 
-    /** Any thread. Returns true when all three functions are set. */
+    /** Any thread. Returns true when play, stop, and status are set. */
     [[nodiscard]] bool ready() const noexcept { return play && stop && status; }
 };
+
+/**
+ * Reads one cached source WAV file as interleaved audio at its own rate, so
+ * the PRISM page can play the whole source. A job worker can call it. The
+ * file is only read. A missing or unreadable file, a file without frames, or
+ * a cancel returns audio with an error. Allocation can throw.
+ */
+[[nodiscard]] PrismRenderAudio readPrismSourceAudio(const std::filesystem::path& path,
+                                                    const std::function<bool()>& cancelled = {});
 
 /**
  * Connects PRISM A/B to the live output of host. The live engine keeps its

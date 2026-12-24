@@ -249,6 +249,38 @@ struct PrismMatchModel
 enum class PrismStemChoiceState { None, Measured, Estimate };
 
 /**
+ * The audio that the source transport plays. None plays nothing. Source plays
+ * the whole source from the playhead. Clip plays the source frames of one
+ * clip once. Stem plays the selected stem of the selected clip once. Any
+ * thread can read it. It cannot fail.
+ */
+enum class PrismListenState { None, Source, Clip, Stem };
+
+/**
+ * The state of the source transport. canPlay is true when the source audio
+ * is ready to play. playing tells which audio plays, and paused is true while
+ * Source keeps its place without sound. playhead is the source frame that
+ * plays now or plays next. While marking is true, markIn is the source frame
+ * of the clip start that Space set, and the next Space sets the clip end.
+ * clip is the index of the clip that Clip or Stem plays, or -1. canPlayStem
+ * shows Play stem. error has the reason that the last play failed, or is
+ * empty. A value type. Any thread can copy it. Copy can throw an allocation
+ * exception.
+ */
+struct PrismListenModel
+{
+    bool canPlay { false };
+    PrismListenState playing { PrismListenState::None };
+    bool paused { false };
+    std::uint64_t playhead { 0 };
+    bool marking { false };
+    std::uint64_t markIn { 0 };
+    int clip { -1 };
+    bool canPlayStem { false };
+    juce::String error;
+};
+
+/**
  * The view model of the PRISM panel. activity names the job while state is
  * Importing. activityDetail replaces the default detail of the job row.
  * error has the reason while state is Failed. An empty sourceId shows no
@@ -267,7 +299,9 @@ enum class PrismStemChoiceState { None, Measured, Estimate };
  * the stem chips on while a job runs that a stem chip can replace. With
  * canChooseSeparator, the SEPARATOR row shows HTDemucs and DeFormer, and
  * separator has the ID of the model of the selected clip: "htdemucs" or
- * "deformer". A value type.
+ * "deformer". listen gives the source transport. pendingClips is the number of
+ * marked clips without stems for their current range and model. With
+ * pendingClips above 0, Separate shows. A value type.
  * Any thread can make and copy it. Copy can throw an allocation exception.
  */
 struct PrismPanelModel
@@ -299,6 +333,8 @@ struct PrismPanelModel
     bool canSelectStem { false };
     bool canChooseSeparator { false };
     juce::String separator { "htdemucs" };
+    PrismListenModel listen;
+    int pendingClips { 0 };
     std::vector<PrismSourceRow> recent;
     PrismYouTubeModel youtube;
 };
@@ -332,7 +368,14 @@ enum class PrismActionKind
     CloseInterrupted, // the close button of the interrupted row in the job tray. value has the row ID.
     RetryInterrupted, // Retry on the interrupted row in the job tray. value has the row ID.
     SignIn,           // Sign in to YouTube on the sign-in line
-    SignOut           // Sign out on the sign-in line
+    SignOut,          // Sign out on the sign-in line
+    PlaySource,       // Play or Pause of the source transport, or P. It plays the source from the playhead or pauses it.
+    Seek,             // a click or drag on the time strip, or a click on the waveform. value is the source frame.
+    MarkPoint,        // Space. The first press sets the clip start at the playhead, and the second press sets the end.
+    CancelMark,       // Escape while a clip start waits for its end
+    PlayClip,         // Play clip. value has the clip index. It plays the source frames of that clip once.
+    PlayStem,         // Play stem. It plays the selected stem of the selected clip once.
+    SeparateClips     // Separate. It separates each marked clip that has no stems for its range and model.
 };
 
 /** One action and its value. A value type. Copy can throw an allocation exception. */
@@ -372,9 +415,26 @@ struct PrismAction
  *
  * A drag across the waveform marks one clip of at most maximumClipSeconds.
  * The waveform shows the clip during the drag and sends MarkClip on release.
- * With keyboard focus, Left and Right move the clip, Shift with Left and Right
- * changes its end, and Return sends MarkClip. The waveform sends no action
- * while a job runs.
+ * A click on the waveform without a drag sends Seek with its frame. The time
+ * strip at the top of the waveform sends Seek for a click and for each step of
+ * a drag, so the playhead follows the pointer. The waveform shows the
+ * playhead of listen as a line over its full height, and a clip start that
+ * Space set as a second line. With keyboard focus, Left and Right move the
+ * clip, Shift with Left and Right changes its end, and Return sends MarkClip.
+ * Seek and the playhead work while a job runs, and the clip edits send no
+ * action then.
+ *
+ * Below the waveform, the transport row shows Play or Pause, the playhead
+ * time and the duration, Play clip, and Play stem. Play sends PlaySource, and
+ * Pause shows while Source plays and is not paused. Play clip sends PlayClip
+ * for the selected clip, and it shows with a marked clip. Play stem sends
+ * PlayStem, and it shows with canPlayStem. The audio that plays shows Stop in
+ * place of its Play text. The transport buttons give the keyboard focus to the
+ * waveform after a click, so Space and P keep working. With a source and the
+ * keyboard focus on the waveform or on the page, Space sends MarkPoint and P
+ * sends PlaySource. Escape sends CancelMark while marking is true. A text field
+ * keeps its keys. With pendingClips above 0, Separate shows in the clip row and
+ * sends SeparateClips. The panel never starts audio itself.
  *
  * With clip slots in the model, a row below the clip caption shows one chip
  * for each slot, for example "Clip 1", and the selected chip has the selected
@@ -430,6 +490,12 @@ public:
 
     /** Shows a model. */
     void setModel(PrismPanelModel model);
+    /**
+     * Moves the playhead of the shown model to a source frame and repaints the
+     * waveform and the time. It does no layout, so the owner can call it for
+     * each step of playback.
+     */
+    void setPlayhead(std::uint64_t frame);
     /** Returns the last model. */
     const PrismPanelModel& model() const noexcept { return model_; }
     /** Sets the one callback for all actions. An empty callback drops each action. */
@@ -480,6 +546,18 @@ public:
     ActionButton& addClipButton() noexcept { return addClip_; }
     /** Returns Match both clips. It shows with canMatchBoth. The panel owns it. */
     ActionButton& matchBothButton() noexcept { return matchBoth_; }
+    /** Returns Separate. It shows with pendingClips above 0 and sends SeparateClips. The panel owns it. */
+    ActionButton& separateButton() noexcept { return separate_; }
+    /** Returns Play or Pause of the transport row. It shows with a source and is enabled with listen.canPlay. The panel owns it. */
+    ActionButton& playSourceButton() noexcept { return playSource_; }
+    /** Returns Play clip of the transport row. It shows with a marked clip. The panel owns it. */
+    ActionButton& playClipButton() noexcept { return playClip_; }
+    /** Returns Play stem of the transport row. It shows with listen.canPlayStem. The panel owns it. */
+    ActionButton& playStemButton() noexcept { return playStem_; }
+    /** Returns the text of the playhead time and the duration, for example "0:12.4 / 3:05.0". */
+    juce::String timeText() const;
+    /** Handles Space, P, and Escape that come from the waveform or the page. JUCE calls it on the message thread. */
+    bool keyPressed(const juce::KeyPress& key) override;
     /** Returns the note line at an index below maximumNoteRows. It shows only with notes. The panel owns it. */
     TextLine& noteLine(std::size_t index) noexcept { return *notes_[index]; }
     /** Returns the caption of the notes. It shows with notes and after a stopped analysis. The panel owns it. */
@@ -561,6 +639,10 @@ private:
     std::vector<std::unique_ptr<Chip>> clipChips_;
     ActionButton addClip_ { "Add clip", ActionButton::Variant::Secondary };
     ActionButton matchBoth_ { "Match both clips", ActionButton::Variant::Secondary };
+    ActionButton separate_ { "Separate", ActionButton::Variant::Primary };
+    ActionButton playSource_ { "Play", ActionButton::Variant::Secondary };
+    ActionButton playClip_ { "Play clip", ActionButton::Variant::Secondary };
+    ActionButton playStem_ { "Play stem", ActionButton::Variant::Secondary };
     SegmentedSelector separator_;
     TextLine separatorCaption_ { tokens::type::caption };
     std::vector<std::unique_ptr<TextLine>> notes_;
@@ -595,6 +677,8 @@ private:
     juce::Rectangle<int> sourceLines_;
     juce::Rectangle<int> axis_;
     juce::Rectangle<int> clipCaption_;
+    juce::Rectangle<int> transportTime_;
+    juce::Rectangle<int> transportHint_;
     juce::Rectangle<int> stemTitle_;
     juce::Rectangle<int> stemCaption_;
     juce::Rectangle<int> notesTitle_;

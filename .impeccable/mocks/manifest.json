@@ -3604,6 +3604,53 @@
         "../../docs/design/phase-495-deformer-option.md"
       ],
       "spec": "../../docs/specs/PRISM.md#choose-the-separator"
+    },
+    {
+      "id": "prism-transport",
+      "title": "PRISM: listen, scrub, and mark clips with Space",
+      "file": "83-prism-transport.png",
+      "issue": 638,
+      "mode": "operate",
+      "goal": "Play and scrub the whole source, mark clips with Space while it plays, hear each clip and stem, and separate only when the clips are final.",
+      "regions": [
+        "SOURCE WAVEFORM with the time strip and the playhead",
+        "clip start of Space with the tint to the playhead",
+        "transport row with Play or Pause, the time, Play clip, Play stem, and the key caption",
+        "clip chips",
+        "Separate with the number of waiting clips"
+      ],
+      "states": [
+        "source plays with a clip start from Space",
+        "two clips wait for Separate",
+        "selected stem plays"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "SEABOARD",
+        "<",
+        ">",
+        "preset type icon and name",
+        "SAVE AS",
+        "NEW",
+        "undo",
+        "redo",
+        "waveform",
+        "MASTER",
+        "MIDI reset",
+        "menu",
+        "PRISM",
+        "INSTALL",
+        "VST3 Ready"
+      ],
+      "specs": [
+        "../../docs/specs/PRISM.md#mark-clips-and-start-a-match",
+        "../../docs/design/prism.md#source-transport"
+      ],
+      "spec": "../../docs/specs/PRISM.md#mark-clips-and-start-a-match"
     }
   ]
 }

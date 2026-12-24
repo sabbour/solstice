@@ -3,6 +3,7 @@
 #include "HostService.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
+#include <juce_audio_formats/juce_audio_formats.h>
 
 #include <algorithm>
 #include <cmath>
@@ -84,6 +85,48 @@ std::unique_ptr<host::LivePreviewClip> makePrismPreviewClip(const PrismRenderAud
     return clip;
 }
 
+PrismRenderAudio readPrismSourceAudio(const std::filesystem::path& path, const std::function<bool()>& cancelled)
+{
+    PrismRenderAudio audio;
+    juce::WavAudioFormat format;
+    auto stream = std::make_unique<juce::FileInputStream>(juce::File(juce::String::fromUTF8(path.u8string().c_str())));
+    if (!stream->openedOk()) {
+        audio.error = "PRISM cannot read the source audio.";
+        return audio;
+    }
+    std::unique_ptr<juce::AudioFormatReader> reader(format.createReaderFor(stream.release(), true));
+    if (reader == nullptr || reader->lengthInSamples <= 0 || reader->numChannels == 0 || !(reader->sampleRate > 0.0)) {
+        audio.error = "PRISM cannot read the source audio.";
+        return audio;
+    }
+    const auto channels = static_cast<int>(std::min<unsigned int>(reader->numChannels, 2));
+    const auto frames = static_cast<std::size_t>(reader->lengthInSamples);
+    audio.sampleRate = static_cast<std::uint32_t>(std::lround(reader->sampleRate));
+    audio.channels = static_cast<std::size_t>(channels);
+    audio.frames = frames;
+    audio.samples.resize(frames * audio.channels);
+    constexpr int block = 65536;
+    juce::AudioBuffer<float> buffer(channels, block);
+    for (std::size_t start = 0; start < frames; start += block) {
+        if (cancelled && cancelled()) {
+            audio.samples.clear();
+            audio.error = "Stopped.";
+            return audio;
+        }
+        const auto count = static_cast<int>(std::min<std::size_t>(block, frames - start));
+        if (!reader->read(&buffer, 0, count, static_cast<juce::int64>(start), true, channels > 1)) {
+            audio.samples.clear();
+            audio.error = "PRISM cannot read the source audio.";
+            return audio;
+        }
+        for (int frame = 0; frame < count; ++frame)
+            for (int channel = 0; channel < channels; ++channel)
+                audio.samples[(start + static_cast<std::size_t>(frame)) * audio.channels + static_cast<std::size_t>(channel)]
+                    = buffer.getSample(channel, frame);
+    }
+    return audio;
+}
+
 int prismRootNote(const PrismRenderRequest& render) noexcept
 {
     const auto first = std::min_element(render.notes.begin(), render.notes.end(),
@@ -136,6 +179,10 @@ PrismAuditionOutput makePrismAuditionOutput(HostService& host)
         return result.error;
     };
     output.stop = [&host] { host.stopPreview(); };
+    output.seek = [&host, ratio](std::size_t frame) {
+        host.seekPreview(static_cast<std::size_t>(std::floor(static_cast<double>(frame) / *ratio)));
+    };
+    output.pause = [&host](bool paused) { host.pausePreview(paused); };
     output.status = [&host, ratio] {
         auto status = host.previewStatus();
         status.frame = static_cast<std::size_t>(std::floor(static_cast<double>(status.frame) * *ratio));

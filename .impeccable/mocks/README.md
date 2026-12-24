@@ -685,7 +685,20 @@ The page shows in AppShell in place of PRISM. The browser view fills the page be
 - **Regions:** SOURCE WAVEFORM with the marked clip, clip chip, SEPARATOR with HTDemucs and DeFormer, DeFormer caption, STEMS with 12 chips in wrapped rows, activity row with progress bar
 - **States:** DeFormer selected with its stems, first DeFormer download with progress
 
-The image is the gallery render with DeFormer selected. The **SEPARATOR** row shows below the clip chips. The selected segment is the model of the selected clip. A change separates the clip again with the other model. The caption tells that DeFormer takes about one minute for each second of audio and that the first use downloads about 330 MB. The row is disabled while a job runs. **STEMS** shows one chip for each stem, and the chips wrap into more rows. During the first DeFormer download, a progress bar shows below the activity row. The **JOBS** tray shows the same bar below the current job.
+The image is the gallery render with DeFormer selected. The **SEPARATOR** row shows below the clip chips. The selected segment is the model of the selected clip. A change makes a separated clip wait for **Separate** again. The caption tells that DeFormer takes about one minute for each second of audio and that the first use downloads about 330 MB. The row is disabled while a job runs. **STEMS** shows one chip for each stem, and the chips wrap into more rows. During the first DeFormer download, a progress bar shows below the activity row. The **JOBS** tray shows the same bar below the current job.
+
+<a id="prism-transport"></a>
+## PRISM: listen, scrub, and mark clips with Space
+
+![PRISM: listen, scrub, and mark clips with Space](83-prism-transport.png)
+
+- **Goal:** Play and scrub the whole source, mark clips with Space while it plays, hear each clip and stem, and separate only when the clips are final.
+- **Issue:** #638
+- **Spec:** [PRISM.md](../../docs/specs/PRISM.md#mark-clips-and-start-a-match)
+- **Regions:** SOURCE WAVEFORM with the time strip and the playhead, clip start of Space with the tint to the playhead, transport row with Play or Pause, the time, Play clip, Play stem, and the key caption, clip chips, Separate with the number of waiting clips
+- **States:** source plays with a clip start from Space, two clips wait for Separate, selected stem plays
+
+The image is the gallery render while the source plays. The time strip at the top of the waveform holds the playhead handle, and a thin line runs down from it. Space set a clip start at 0:37.0, so a focus line marks it and the tint runs to the playhead. **Pause** has the primary style while the source plays, and the time shows the playhead and the length. The caption at the end of the row tells that the next Space sets the end and that Escape drops the start. Both clips wait, so **Separate 2 clips** shows beside the clip chips. After separation, **Play stem** shows beside **Play clip**, and the audio that plays shows **Stop clip** or **Stop stem**.
 
 <a id="prism-discard-pins"></a>
 ## PRISM: confirm before discarding pinned edits
