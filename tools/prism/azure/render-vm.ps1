@@ -124,6 +124,8 @@ switch ($Action) {
             az storage container create --account-name $storage -n out --auth-mode login -o none
             az storage container create --account-name $storage -n parity --auth-mode login -o none
             if (-not $CodeOnly) {
+                # Some Equator2 factory presets use Equator 1 wavetables and samples.
+                Copy-Up "$roli\Equator" 'stage/ROLI'
                 Copy-Up "$roli\Equator2" 'stage/ROLI'
                 Copy-Up "$roli\Soundpacks" 'stage/ROLI'
             }

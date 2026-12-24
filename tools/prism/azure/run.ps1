@@ -7,7 +7,9 @@ param(
     [Parameter(Mandatory)][string]$Entry,
     [string]$Arguments = '',
     [string]$RunId = (Get-Date -Format 'yyyyMMdd-HHmmss'),
-    [string]$ResourceGroup = 'rg-solstice-prism-train'
+    [string]$ResourceGroup = 'rg-solstice-prism-train',
+    # Reuse a dataset that an earlier run uploaded, and skip the upload.
+    [string]$DatasetPrefix = ''
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -26,9 +28,9 @@ $job = 'job-prism-train'
 $container = az containerapp job show -g $ResourceGroup -n $job --query "properties.template.containers[0]" -o json | ConvertFrom-Json
 $clientId = ($container.env | Where-Object name -eq 'AZURE_CLIENT_ID').value
 
-$dataPrefix = "$RunId"
+$dataPrefix = if ($DatasetPrefix) { $DatasetPrefix } else { $RunId }
 $codePrefix = "$RunId"
-az storage blob upload-batch --account-name $storage --auth-mode login -d data --destination-path $dataPrefix -s $DataFolder --overwrite -o none --only-show-errors
+if (-not $DatasetPrefix) { az storage blob upload-batch --account-name $storage --auth-mode login -d data --destination-path $dataPrefix -s $DataFolder --overwrite -o none --only-show-errors }
 az storage blob upload-batch --account-name $storage --auth-mode login -d code --destination-path $codePrefix -s $CodeFolder --pattern '*.py' --overwrite -o none --only-show-errors
 
 # A start override replaces the container env, so pass the fixed values too.
