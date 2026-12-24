@@ -87,6 +87,11 @@ def shuffle_indices(indices, examples, rng):
     return result
 
 
+def time_limit_reached(elapsed, limit_minutes, epoch_seconds, reserve_seconds=60):
+    return limit_minutes is not None and epoch_seconds is not None and (
+        elapsed + epoch_seconds + reserve_seconds >= limit_minutes * 60)
+
+
 def asset_key(asset):
     return "%s:%s" % (asset[1], asset[2]) if asset else "keep"
 
@@ -255,12 +260,16 @@ def main():
     parser.add_argument("--feature-mode", choices=("fine", "pooled"), default="fine")
     parser.add_argument("--stem-set", choices=("other", "combined"), default="other")
     parser.add_argument("--shard-cache", type=int, default=4)
+    parser.add_argument("--time-limit", type=float, help="maximum minutes including ONNX export")
     args = parser.parse_args()
     if args.epochs <= 0 or args.batch_size <= 0 or args.learning_rate <= 0:
         parser.error("epochs, batch size and learning rate must be positive")
     if args.shard_cache <= 0:
         parser.error("shard cache must be positive")
+    if args.time_limit is not None and args.time_limit <= 0:
+        parser.error("time limit must be positive")
     Shard.capacity = args.shard_cache
+    run_started = time.monotonic()
     import torch
     from torch import nn
 
@@ -301,6 +310,7 @@ def main():
     valid = [i for i, row in enumerate(examples) if row[0]["validation"]]
     if not train or not valid:
         raise ValueError("both training and validation clips are required")
+    epoch_seconds = None
     for epoch in range(args.epochs):
         started = time.monotonic()
         model.train()
@@ -342,6 +352,12 @@ def main():
         torch.save(dict(model=model.state_dict(), epoch=epoch+1, classes=classes, assets=asset_ids,
                         presets=presets, controls=data.FIELDS[:control_count], categorical=settings.CATEGORICAL,
                         feature_mode=args.feature_mode, notes="off", stem_set=args.stem_set), args.output / "checkpoint.pt")
+        duration = time.monotonic() - started
+        epoch_seconds = duration if epoch_seconds is None else max(epoch_seconds, duration)
+        if time_limit_reached(time.monotonic()-run_started, args.time_limit, epoch_seconds):
+            print(json.dumps(dict(time_limit_reached=True, epoch=epoch+1, elapsed_seconds=time.monotonic()-run_started)),
+                  flush=True)
+            break
     model.cpu().eval()
     bands = data.BANDS if args.feature_mode == "fine" else data.POOLED_BANDS
     hop = data.HOP if args.feature_mode == "fine" else data.POOLED_HOP

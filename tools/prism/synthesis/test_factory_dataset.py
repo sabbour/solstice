@@ -40,6 +40,12 @@ class FactoryDataTests(unittest.TestCase):
             folder.rmdir()
             train.Shard.cache.clear()
 
+    def test_time_limit_keeps_export_reserve(self):
+        self.assertFalse(train.time_limit_reached(59, 3, 60))
+        self.assertTrue(train.time_limit_reached(60, 3, 60))
+        self.assertFalse(train.time_limit_reached(100, None, 1000))
+        self.assertFalse(train.time_limit_reached(100, 3, None))
+
     def test_base_phrases_and_variation_notes(self):
         base = data.base_notes()
         self.assertEqual(len(base), 12)

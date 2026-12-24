@@ -115,6 +115,8 @@ reports separated top-4. It applies random gain from -15 to +15 dB.
 The trainer loads only the selected feature array and keeps four shards in
 memory. Set `--shard-cache` to change that limit. It shuffles shards and clips
 within each shard to keep disk reads local.
+Set `--time-limit 200` to cap training at 200 minutes. The trainer finishes
+the current epoch, then exports ONNX and labels before the limit.
 
 Run a trained-model listening test on local references:
 
