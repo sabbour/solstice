@@ -17,6 +17,29 @@ class FactoryDataTests(unittest.TestCase):
         self.assertEqual(data.manifest_value(meta), json.loads(json.dumps(meta)))
         self.assertNotEqual(meta, json.loads(json.dumps(meta)))
 
+    def test_training_loads_only_selected_shard_features_lazily(self):
+        folder = Path("test-train-shards")
+        folder.mkdir(exist_ok=True)
+        try:
+            (folder / "0000.json").write_text(json.dumps([{"preset": 0}, {"preset": 1}]))
+            np.savez(folder / "0000.npz", features=np.zeros((2, 1, 2, 3), dtype=np.float16),
+                     features_other=np.ones((2, 1, 2, 3), dtype=np.float16),
+                     features_combined=np.full((2, 1, 2, 3), 2, dtype=np.float16),
+                     grids=np.zeros((2, 1, 16), dtype=np.uint8))
+            train.Shard.cache.clear()
+            rows = train.rows(folder, "fine", "combined")
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(len(train.Shard.cache), 0)
+            self.assertIsNone(rows[0][2])
+            self.assertEqual(rows[0][1].get()[0, 0, 0], 2)
+            self.assertEqual(len(train.Shard.cache), 1)
+            self.assertEqual(next(iter(train.Shard.cache)).key, "features_combined")
+        finally:
+            for path in folder.iterdir():
+                path.unlink()
+            folder.rmdir()
+            train.Shard.cache.clear()
+
     def test_base_phrases_and_variation_notes(self):
         base = data.base_notes()
         self.assertEqual(len(base), 12)
