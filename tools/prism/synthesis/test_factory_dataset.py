@@ -69,6 +69,13 @@ class FactoryDataTests(unittest.TestCase):
         self.assertEqual(len(row["features"]), 3)
         self.assertNotIn("error", row)
 
+    def test_training_bleed_moves_frequency_mask(self):
+        feature = np.zeros((40, 2, 64), dtype=np.float32)
+        other = np.zeros_like(feature)
+        result = train.augment_feature(feature, other, np.random.default_rng(68))
+        self.assertTrue(np.isfinite(result).all())
+        self.assertTrue(np.any(result[0] != result[-1]))
+
 
 if __name__ == "__main__":
     unittest.main()
