@@ -7,25 +7,48 @@ import json
 import os
 from pathlib import Path
 import re
+import struct
 import time
 import wave
 
 import numpy as np
 
 import lab
+import settings
 
 
 FRAMES = 168000
-FIELDS = ("Filter 1 Cutoff", "Filter 1 Resonance", "Amp Envelope Attack",
-          "Amp Envelope Decay", "Amp Envelope Sustain", "Amp Envelope Release")
+FIELDS = settings.FIELDS
+BASE_FIELDS = settings.BASE
 SHARD_SIZE = 10
 PARAM = re.compile(r'<PARAM id="([^"]+)" value="([^"]+)"')
-VERSION = "factory-stereo-logmel-64-v2"
+VERSION = "factory-stereo-logmel-64-v3"
+BANDS = int(os.environ.get("PRISM_FEATURE_BANDS", "64"))
+HOP = int(os.environ.get("PRISM_FEATURE_HOP", "4800"))
+WINDOW = int(os.environ.get("PRISM_FEATURE_WINDOW", "1200"))
+
+
+def configure(bands=None, hop=None, window=None):
+    global BANDS, HOP, WINDOW
+    if bands is not None:
+        BANDS = int(bands)
+    if hop is not None:
+        HOP = int(hop)
+    if window is not None:
+        WINDOW = int(window)
+    if BANDS < 1 or HOP < 1 or WINDOW < 2:
+        raise ValueError("feature bands, hop and window must be positive")
+
+
+def feature_frames():
+    return int(np.ceil(4 * lab.RATE / HOP))
 
 
 def preset_paths(root):
-    return sorted(Path(root).rglob("*.equatorpreset"),
-                  key=lambda p: p.relative_to(root).as_posix().casefold())
+    roots = [Path(p) for p in (root if isinstance(root, (list, tuple)) else [root])]
+    paths = [path for root in roots for path in root.rglob("*.equatorpreset")]
+    return sorted(paths, key=lambda p: (p.relative_to(next(r for r in roots if p.is_relative_to(r))).as_posix().casefold(),
+                                        str(p).casefold()))
 
 
 def class_ids(paths):
@@ -93,23 +116,27 @@ def pooled(audio):
     x = np.zeros((FRAMES, 2))
     x[:valid] = audio[:valid]
     mid, side = (x[:, 0] + x[:, 1]) / 2, (x[:, 0] - x[:, 1]) / 2
-    idx = np.arange(1200)[None, :] + 480 * np.arange(400)[:, None]
-    padded = np.pad(np.column_stack((mid, side)), ((0, 25000), (0, 0)))
-    bank = mel_bank()
+    fft_hop = min(480, HOP)
+    steps = max(1, int(round(HOP / fft_hop)))
+    frames = feature_frames()
+    idx = np.arange(WINDOW)[None, :] + fft_hop * np.arange(frames * steps)[:, None]
+    padded = np.pad(np.column_stack((mid, side)), ((0, max(0, int(idx[-1, -1])+1-FRAMES)), (0, 0)))
+    bank = mel_bank(WINDOW, BANDS)
     result = []
     for channel in range(2):
-        spectrum = np.abs(np.fft.rfft(padded[idx, channel] * np.hanning(1200), axis=1))
+        spectrum = np.abs(np.fft.rfft(padded[idx, channel] * np.hanning(WINDOW), axis=1))
         bands = np.log(np.einsum("ij,kj->ik", spectrum, bank) + 1e-5)
-        result.append(bands.reshape(40, 10, 64).mean(axis=1))
+        result.append(bands.reshape(frames, steps, BANDS).mean(axis=1))
     return np.asarray(result, dtype=np.float16).transpose(1, 0, 2)
 
 
 def note_grid(notes):
-    grid = np.zeros((40, 128), dtype=np.uint8)
+    frames = feature_frames()
+    grid = np.zeros((frames, 128), dtype=np.uint8)
     for note in notes:
         pitch, start, end = note[:3]
-        lo = max(0, int(np.ceil(start * 10)))
-        hi = min(40, int(np.ceil(end * 10)))
+        lo = max(0, int(np.ceil(start * lab.RATE / HOP)))
+        hi = min(frames, int(np.ceil(end * lab.RATE / HOP)))
         grid[lo:hi, int(pitch)] = 1
     return np.packbits(grid, axis=1)
 
@@ -144,18 +171,56 @@ def phrase(seed, index, variation, phrase_index):
 def variation(path, seed, index, variant, catalog):
     rng = np.random.default_rng(np.random.SeedSequence([seed, index, variant]))
     fields = params(path)
-    available = [field for field in FIELDS if field in fields]
-    if float(fields.get("Filter 1 Enabled", "0")) == 0:
-        available = [field for field in available if not field.startswith("Filter")]
+    text = Path(path).read_text(encoding="utf-8", errors="replace")
+    active = settings.active(fields, text)
+    available = [field for field in FIELDS + tuple(settings.CATEGORICAL) if active.get(field)]
+    families = ("Source", "Filter", "Amp", "LFO", "Effect")
+    preferred = [f for f in available if f.startswith(families[variant % len(families)])] or available
     ops, changes = [], {}
-    for field in (rng.choice(available, size=min(len(available), int(rng.integers(1, 4))), replace=False)
-                  if available else []):
-        original = float(fields[field])
-        delta = float(rng.uniform(-.2, .2))
-        value = float(np.clip(original + delta, 0, 1))
-        actual = value - original
+    selected = set()
+    if preferred:
+        selected.add(preferred[int(rng.integers(len(preferred)))])
+    if available:
+        selected.update(str(field) for field in rng.choice(available, size=min(len(available), int(rng.integers(1, 4))), replace=False))
+    for field in sorted(selected):
+        original = settings.value(field, fields, text)
+        low, high = settings.bounds(field)
+        if field in settings.CATEGORICAL:
+            choices = settings.CATEGORICAL[field]
+            current = 1 + int(round(original * 4)) if field.endswith("Unison") else int(round(original))
+            alternatives = [choice for choice in choices if choice != current]
+            if not alternatives:
+                continue
+            target = alternatives[int(rng.integers(len(alternatives)))]
+            actual = target - current
+        else:
+            delta = float(rng.uniform(-.2, .2)) * (high-low)
+            target = float(np.clip(original + delta, low, high))
+            actual = target - original
+        if field.startswith("Source") and field.endswith("Coarse"):
+            target = round(target * 48) / 48
+            actual = target - original
+        if field.endswith("Amount") or field.endswith("Depth"):
+            target = float(np.clip(target, -.8, .8))
+            actual = target - original
+        if field.startswith("Filter") and "Envelope" in field and field.endswith("Amount"):
+            n = int(field.split()[1]) + 1
+            if not any(source == "Envelope %d:0" % n for source, _ in settings.routes(text)):
+                ops.extend([["param", "Envelope %d Sustain" % n, "0"]])
+        if field.startswith("Filter") and "Envelope" in field and not field.endswith("Amount"):
+            n = int(field.split()[1])
+            if ("Envelope %d:0" % (n+1), "Filter %d:0" % n) not in settings.routes(text):
+                if "Filter %d Envelope Amount" % n not in changes:
+                    ops.extend([["route", "Envelope %d:0" % (n+1), "Filter %d:0" % n, "0.3"]])
+                    changes["Filter %d Envelope Amount" % n] = .3
+        if field.startswith("LFO") and field.endswith("Rate"):
+            n = int(field.split()[1])
+            if not any(source == "LFO %d:0" % n for source, _ in settings.routes(text)):
+                if "LFO %d Depth" % n not in changes:
+                    ops.extend([["route", "LFO %d:0" % n, "Source 1:2", "0.3"]])
+                    changes["LFO %d Depth" % n] = .3
         if abs(actual) > 1e-8:
-            ops.append(["param", field, "%.7f" % value])
+            ops.extend(settings.native(field, target, fields, text))
             changes[field] = actual
     asset = None
     if variant % 2 == 0:
@@ -179,14 +244,16 @@ def variation(path, seed, index, variant, catalog):
 
 def masks(path):
     fields = params(path)
-    controls = [field in fields and (not field.startswith("Filter") or
-                float(fields.get("Filter 1 Enabled", "0")) > 0) for field in FIELDS]
+    text = Path(path).read_text(encoding="utf-8", errors="replace")
+    active = settings.active(fields, text)
+    controls = [active.get(field, False) for field in FIELDS]
+    categorical = {field: active.get(field, False) for field in settings.CATEGORICAL}
     slots = []
     for slot in range(1, 7):
         kind = fields.get("Source %d Type" % slot)
         if float(fields.get("Source %d Enabled" % slot, "0")) > 0 and kind is not None and float(kind) in (0, 1):
             slots.append(slot)
-    return controls, slots
+    return controls, slots, categorical
 
 
 def render(renderer, path, notes, velocity, ops=None):
@@ -238,17 +305,39 @@ def examples(renderer, path, variant, notes, velocity, ops, changes, asset, inde
     return dict(preset=index, variant=variant, notes=notes, velocity=velocity, changes=changes,
                 asset=asset, features=pooled(audio), grid=note_grid(notes),
                 audio_sha256=hashlib.sha256(audio.astype(np.float32).tobytes()).hexdigest(),
-                replayed=verify)
+                replayed=verify), audio
 
 
-def write_wav(path, audio):
+def split(index, variant, seed):
+    if int(hashlib.sha256(("%d:%d:preset" % (seed, index)).encode()).hexdigest()[:8], 16) % 10 == 0:
+        return "preset"
+    if variant >= 60:
+        return "phrase"
+    return "train"
+
+
+def separation(index, variant, seed):
+    return int(hashlib.sha256(("%d:%d:%d:demucs" % (seed, index, variant)).encode()).hexdigest()[:8], 16) % 10 == 0
+
+
+def write_wav(path, audio, width=2):
     audio = np.asarray(audio, dtype=np.float32)
     audio = np.clip(audio, -1, 1)
     with wave.open(str(path), "wb") as f:
         f.setnchannels(2)
-        f.setsampwidth(2)
+        f.setsampwidth(width)
         f.setframerate(lab.RATE)
-        f.writeframes((audio * 32767).astype("<i2").tobytes())
+        f.writeframes((audio * (32767 if width == 2 else 2147483647)).astype(
+            "<i2" if width == 2 else "<i4").tobytes())
+
+
+def write_raw(path, audio):
+    audio = np.asarray(audio, dtype="<f4")
+    payload = audio.tobytes()
+    fmt = struct.pack("<HHIIHH", 3, 2, lab.RATE, lab.RATE * 8, 8, 32)
+    header = struct.pack("<4sI4s4sI", b"RIFF", 36 + len(payload), b"WAVE", b"fmt ", 16)
+    with open(path, "wb") as stream:
+        stream.write(header + fmt + struct.pack("<4sI", b"data", len(payload)) + payload)
 
 
 def listening_examples(args):
@@ -306,10 +395,11 @@ def generate(args):
     if not skipped_report.exists():
         write_json(skipped_report, dict(count=0, presets=[]))
     manifest = Path(args.output) / "manifest.json"
-    meta = dict(version=VERSION, seed=args.seed, preset_root=str(Path(args.preset_root).resolve()),
+    meta = dict(version=VERSION, seed=args.seed, preset_root=str(args.preset_root),
                 asset_root=str(Path(args.asset_root).resolve()), shard_size=SHARD_SIZE,
-                frames=FRAMES, rate=lab.RATE, bands=64, feature_frames=40,
-                feature_hop=4800, controls=list(FIELDS), count=len(paths),
+                frames=FRAMES, rate=lab.RATE, bands=BANDS, feature_frames=feature_frames(),
+                feature_hop=HOP, feature_window=WINDOW, controls=list(FIELDS), categorical=settings.CATEGORICAL, count=len(paths),
+                separation_fraction=.1, splits=["train", "phrase", "preset"],
                 class_count=len(set(classes)), duplicate_names=len(paths)-len(set(classes)))
     if Path(lab.PROBE).exists():
         with open(lab.PROBE, "rb") as f:
@@ -319,8 +409,6 @@ def generate(args):
         if previous != meta:
             previous.setdefault("class_count", meta["class_count"])
             previous.setdefault("duplicate_names", meta["duplicate_names"])
-            if previous.get("version") == "factory-stereo-logmel-64-v1":
-                previous["version"] = VERSION
             if previous != meta:
                 raise ValueError("dataset manifest changed; use a new output folder")
             write_json(manifest, meta)
@@ -350,7 +438,13 @@ def generate(args):
                     continue
                 path = paths[index]
                 original = hashlib.sha256(path.read_bytes()).hexdigest()
-                controls, slots = masks(path)
+                controls, slots, categorical = masks(path)
+                fields = params(path)
+                text = path.read_text(encoding="utf-8", errors="replace")
+                choices = {}
+                for field in settings.CATEGORICAL:
+                    current = settings.value(field, fields, text)
+                    choices[field] = (1 + int(round(current * 4))) if field.endswith("Unison") else int(round(current))
                 audible, failure = playable(renderer, path)
                 if not audible:
                     skip(args.output, index, path, failure)
@@ -391,12 +485,23 @@ def generate(args):
                             except (RuntimeError, ValueError) as clean_error:
                                 log_error(args.output, index, path, job[0], clean_error)
                                 continue
-                for result in results:
+                for result, audio in results:
                     features.append(result.pop("features"))
                     grids.append(result.pop("grid"))
+                    actual = dict(choices)
+                    for field, delta in result["changes"].items():
+                        if field in choices:
+                            actual[field] = choices[field] + int(delta)
                     result.update(original_sha256=original, preset_name=path.stem,
-                                  validation=12+24*2 <= result["variant"] < 72,
-                                  controls=controls, slots=slots, class_id=classes[index])
+                                  split=split(index, result["variant"], args.seed),
+                                  validation=split(index, result["variant"], args.seed) != "train",
+                                  controls=controls, categorical=categorical, choices=actual,
+                                  slots=slots, class_id=classes[index],
+                                  separation=separation(index, result["variant"], args.seed))
+                    if result["separation"]:
+                        raw = Path(args.output) / "raw" / ("%04d" % shard)
+                        raw.mkdir(parents=True, exist_ok=True)
+                        write_raw(raw / ("%d-%d.wav" % (index, result["variant"])), audio)
                     rows.append(result)
             temporary = str(prefix) + ".tmp"
             np.savez(temporary, features=np.asarray(features), grids=np.asarray(grids))
@@ -437,6 +542,7 @@ def verify(args):
     manifest = json.loads((Path(args.output) / "manifest.json").read_text())
     if manifest["version"] != VERSION:
         raise ValueError("feature version mismatch")
+    configure(manifest.get("bands"), manifest.get("feature_hop"), manifest.get("feature_window"))
     classes = class_ids(preset_paths(args.preset_root))
     found, replayed = {}, 0
     for shard in range(args.shard_start, args.shard_end):
@@ -453,14 +559,17 @@ def verify(args):
                     raise ValueError("duplicate or invalid variant")
                 if row.get("class_id") != classes[row["preset"]]:
                     raise ValueError("class label mismatch")
-                if data["features"][i].shape != (40, 2, 64) or data["features"][i].dtype != np.float16:
+                if data["features"][i].shape != (feature_frames(), 2, BANDS) or data["features"][i].dtype != np.float16:
                     raise ValueError("feature shape or type mismatch")
                 if not np.isfinite(data["features"][i]).all():
                     raise ValueError("nonfinite feature")
                 if not np.array_equal(data["grids"][i], note_grid(row["notes"])):
                     raise ValueError("note grid mismatch")
-                if row["validation"] != (60 <= row["variant"] < 72):
+                if row["validation"] != (row.get("split", "train") != "train"):
                     raise ValueError("validation split mismatch")
+                if row.get("separation") and not (Path(args.output) / "raw" / ("%04d" % shard) /
+                                                   ("%d-%d.wav" % (row["preset"], row["variant"]))).exists():
+                    raise ValueError("missing raw separation clip")
                 if row.get("replayed"):
                     replayed += 1
                 found[key] = row
@@ -476,7 +585,8 @@ def verify(args):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=("generate", "examples", "verify"))
-    parser.add_argument("--preset-root", default=r"C:\Users\Public\Documents\ROLI\Equator2\Factory Library\Presets")
+    parser.add_argument("--preset-root", action="append", default=[],
+                        help="repeat for each factory preset root; defaults to Equator2 including Equator 1")
     parser.add_argument("--asset-root", default=r"C:\Users\Public\Documents\ROLI\Equator2\Factory Library")
     parser.add_argument("--output", default=r"C:\Users\asabbour\SolsticeLocal\prism-synthesis\factory-data")
     parser.add_argument("--index", default=r"C:\Users\asabbour\SolsticeLocal\prism-synthesis\index")
@@ -484,10 +594,18 @@ def main():
     parser.add_argument("--shard-end", type=int, default=1)
     parser.add_argument("--workers", type=int, default=os.cpu_count() or 8)
     parser.add_argument("--seed", type=int, default=68)
+    parser.add_argument("--bands", type=int, default=BANDS)
+    parser.add_argument("--hop", type=int, default=HOP)
+    parser.add_argument("--window", type=int, default=WINDOW)
     parser.add_argument("--verify", action="store_true", help="replay each generated clip exactly")
     parser.add_argument("--preset-index", type=int, action="append", default=[],
                         help="render only these global preset indexes; repeat for more presets")
     args = parser.parse_args()
+    configure(args.bands, args.hop, args.window)
+    if not args.preset_root:
+        args.preset_root = [r"C:\Users\Public\Documents\ROLI\Equator2\Factory Library\Presets"]
+    if len(args.preset_root) == 1:
+        args.preset_root = args.preset_root[0]
     if args.workers <= 0 or args.shard_start < 0 or args.shard_end <= args.shard_start:
         parser.error("workers must be positive and shard range must be nonempty")
     if args.action == "examples":

@@ -150,9 +150,21 @@ std::string handle(const juce::var& request)
                     *document, static_cast<std::size_t>(static_cast<int>(op[1])),
                     effectType(op[2].toString())));
             } else if (kind == "route") {
-                error = applyPlan(document, solstice::preset::planModMatrixAdd(
-                    *document, op[1].toString().toStdString(), op[2].toString().toStdString(),
-                    op[3].toString().toStdString()));
+                const auto source = op[1].toString().toStdString();
+                const auto destination = op[2].toString().toStdString();
+                const auto weight = op[3].toString().toStdString();
+                bool found = false;
+                for (std::size_t i = 0; i < document->connections().size(); ++i) {
+                    const auto& route = document->connections()[i];
+                    if (route.source == source && route.destination == destination) {
+                        error = applyPlan(document, solstice::preset::planModMatrixWeight(*document, i, weight));
+                        found = true;
+                        break;
+                    }
+                }
+                if (! found)
+                    error = applyPlan(document, solstice::preset::planModMatrixAdd(
+                        *document, source, destination, weight));
             } else {
                 error = "unknown op";
             }

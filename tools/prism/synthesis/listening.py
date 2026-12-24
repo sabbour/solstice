@@ -17,6 +17,7 @@ from scipy.io import wavfile
 import factory_dataset as data
 import lab
 import objectives as ob
+import settings
 
 
 TARGETS = ("C1-intro-swell-other", "C3-chorus-synth-deformer-keys",
@@ -141,9 +142,10 @@ def asset_catalog(root):
     return out
 
 
-def masks(fields):
-    controls = [field in fields and (not field.startswith("Filter") or
-                float(fields.get("Filter 1 Enabled", "0")) > 0) for field in data.FIELDS]
+def masks(fields, text="", controls=None):
+    controls = data.BASE_FIELDS if controls is None else controls
+    active = settings.active(fields, text)
+    controls = [active.get(field, False) for field in controls]
     slots = []
     for slot in range(1, 7):
         kind = fields.get("Source %d Type" % slot)
@@ -162,9 +164,10 @@ def predict(session, feature, grid, presets):
 
 
 def prediction(session, inputs, ident, fields, catalog, labels):
-    _, slot_logits, asset_logits, edits = session.run(None, dict(features=inputs[0], notes=inputs[1],
-                                                       proposed_class=np.asarray([ident], dtype=np.int64)))
-    available, slots = masks(fields)
+    outputs = session.run(None, dict(features=inputs[0], notes=inputs[1],
+                                     proposed_class=np.asarray([ident], dtype=np.int64)))
+    _, slot_logits, asset_logits, edits = outputs[:4]
+    available, slots = masks(fields, controls=labels["controls"])
     slot_logits = slot_logits[0].copy()
     for slot in range(1, 7):
         if slot not in slots:
@@ -184,8 +187,15 @@ def prediction(session, inputs, ident, fields, catalog, labels):
         _, choice, ident, name = max(choices, key=lambda row: row[0])
         if choice != "keep":
             asset = [slot, choice, ident, name]
-    return dict(slot=slot, asset=asset, edits={field: float(value) for field, value, active
-                                               in zip(labels["controls"], edits[0], available) if active})
+    choices = {}
+    if len(outputs) > 4:
+        for i, (field, options) in enumerate(settings.CATEGORICAL.items()):
+            if field in labels.get("categorical", {}):
+                choice = int(np.argmax(outputs[4][0, i, :len(options)]))
+                choices[field] = options[choice]
+    return dict(slot=slot, asset=asset, controls=labels["controls"], choices=choices,
+                edits={field: float(value) for field, value, active
+                       in zip(labels["controls"], edits[0], available) if active})
 
 
 def ops_for(fields, prediction, values=None):
@@ -199,32 +209,42 @@ def ops_for(fields, prediction, values=None):
         else:
             ops.append(["sampler", slot, ident, name])
     for field, delta in values.items():
-        if field not in fields:
+        if field not in fields and field not in data.FIELDS:
             continue
-        old = float(fields[field])
-        new = float(np.clip(old + delta, 0, 1))
+        old = settings.value(field, fields, "")
+        low, high = settings.bounds(field)
+        new = float(np.clip(old + delta, low, high))
         if abs(new - old) > 1e-8:
-            ops.append(["param", field, "%.7f" % new])
+            if field in data.BASE_FIELDS:
+                ops.append(["param", field, "%.7f" % new])
+            else:
+                ops.extend(settings.native(field, new, fields, ""))
+    for field, value in prediction.get("choices", {}).items():
+        old = settings.value(field, fields, "")
+        old = 1 + round(old * 4) if field.endswith("Unison") else round(old)
+        if old != value:
+            ops.extend(settings.native(field, value, fields, ""))
     return ops
 
 
 def describe(fields, prediction, values=None):
     values = prediction["edits"] if values is None else values
-    settings = []
+    items = []
     asset = prediction.get("asset")
     if asset:
         slot, kind, ident, name = asset
-        settings.append("Source %d %s: %s (%s)" % (slot, kind, name, ident))
-    for field in data.FIELDS:
-        if field not in fields:
-            settings.append(field + ": unavailable")
+        items.append("Source %d %s: %s (%s)" % (slot, kind, name, ident))
+    for field in prediction.get("controls", data.BASE_FIELDS):
+        if field not in fields and field not in data.FIELDS:
+            items.append(field + ": unavailable")
         elif field not in values:
-            settings.append(field + ": unchanged")
+            items.append(field + ": unchanged")
         else:
-            old = float(fields[field])
-            new = float(np.clip(old + values[field], 0, 1))
-            settings.append("%s: %.7f -> %.7f (delta %.7f)" % (field, old, new, new - old))
-    return settings
+            old = settings.value(field, fields, "")
+            low, high = settings.bounds(field)
+            new = float(np.clip(old + values[field], low, high))
+            items.append("%s: %.7f -> %.7f (delta %.7f)" % (field, old, new, new - old))
+    return items
 
 
 def enrich_report(folder):
@@ -340,7 +360,7 @@ def distance(ref, cand, notes):
 
 def refine(renderer, path, notes, reference, prediction, baseline):
     fields = data.params(path)
-    active = masks(fields)[0]
+    active = masks(fields, controls=prediction.get("controls", data.BASE_FIELDS))[0]
     current = dict(prediction["edits"])
     best = baseline
     operations = []
@@ -387,6 +407,7 @@ def run(args):
     root, output = Path(args.candidates), Path(args.output)
     output.mkdir(parents=True, exist_ok=True)
     labels = json.loads(Path(args.model).joinpath("labels.json").read_text())
+    data.configure(labels.get("feature_bands"), labels.get("feature_hop"), labels.get("feature_window"))
     options = ort.SessionOptions()
     options.intra_op_num_threads = 2
     options.inter_op_num_threads = 1
