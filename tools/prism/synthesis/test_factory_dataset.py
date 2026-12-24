@@ -30,11 +30,11 @@ class FactoryDataTests(unittest.TestCase):
         self.assertEqual(grid[2, 60], 0)
 
     def test_asset_and_control_targets(self):
-        row = {"preset": 3, "asset": [2, "sampler", "id", "name"],
+        row = {"preset": 3, "class_id": 2, "asset": [2, "sampler", "id", "name"],
                "changes": {"Filter 1 Cutoff": -.2}, "controls": [True, False, True, True, True, True]}
         self.assertEqual(train.asset_key(row["asset"]), "sampler:id")
         target = train.targets((row, None, None), {"keep": 0, "sampler:id": 1})
-        self.assertEqual(target[:3], (3, 2, 1))
+        self.assertEqual(target[:3], (2, 2, 1))
         self.assertEqual(target[3][0], -.2)
         self.assertEqual(target[4].tolist(), [1, 0, 1, 1, 1, 1])
 
