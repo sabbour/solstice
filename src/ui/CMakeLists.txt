@@ -149,6 +149,7 @@ add_library(solstice_ui STATIC
     panels/CoverCropPanel.cpp
     panels/WorkflowPage.cpp
     panels/YouTubeSignInPage.cpp
+    panels/ContentBrowser.cpp
     panels/EffectChain.cpp
     panels/EffectsPage.cpp
     panels/EditorPanelState.cpp

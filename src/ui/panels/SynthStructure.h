@@ -1,6 +1,7 @@
 #pragma once
 
 #include "components/CurveGraph.h"
+#include "panels/ContentBrowserModel.h"
 #include "panels/MacroPad.h"
 #include "panels/ModulationEditor.h"
 #include "panels/PianoKeytracking.h"
@@ -20,6 +21,7 @@ struct WavetableSlot
 {
     juce::String name;
     std::vector<GraphPoint> preview;
+    ContentItem item; // the content browser row. Its name is the slot name.
 };
 
 /**
@@ -32,6 +34,7 @@ struct InstrumentSlot
 {
     juce::String name;
     bool available { true };
+    ContentItem item; // the content browser row. Its name is the slot name.
 };
 
 /**
@@ -53,6 +56,12 @@ struct SynthStructure
     std::vector<InstrumentSlot> instrumentSlots; // the instruments that the content selector lists for a sample source
     // The index in instrumentSlots of the stored instrument of each source: index 0 is Source 1. -1: no instrument.
     std::vector<int> sourceInstrument;
+    // The index in wavetableSlots of the stored wavetable of each source: index 0 is Source 1. -1 or a missing entry:
+    // the page finds the wavetable by its sourceContent name.
+    std::vector<int> sourceWavetable;
+    // The user content folders that the content browser shows. Empty: the browser shows no user folder.
+    juce::String userWavetableFolder;
+    juce::String userInstrumentFolder;
     std::vector<MacroDescription> macroDescriptions;
     XyPadModel macroPad;
     ModulationModel modulation;

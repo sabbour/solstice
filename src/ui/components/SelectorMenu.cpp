@@ -481,11 +481,11 @@ void ChoiceMenu::choose(int index)
         chooseCallback_(index);
 }
 
-// The layer under an open menu. A click on it closes the menu and goes nowhere else.
-class SelectorPopup::Layer final : public juce::Component
+// The layer under an open overlay. A click on it closes the overlay and goes nowhere else.
+class OverlayPopup::Layer final : public juce::Component
 {
 public:
-    explicit Layer(SelectorPopup& owner) : owner_(owner)
+    explicit Layer(OverlayPopup& owner) : owner_(owner)
     {
         setName("menu layer");
         setWantsKeyboardFocus(false);
@@ -502,12 +502,10 @@ public:
     }
 
 private:
-    SelectorPopup& owner_;
+    OverlayPopup& owner_;
 };
 
-namespace
-{
-juce::Component* menuParentFor(juce::Component& opener)
+juce::Component* OverlayPopup::parentFor(juce::Component& opener)
 {
     if (auto* lookAndFeel = dynamic_cast<SolsticeLookAndFeel*>(&opener.getLookAndFeel()))
         if (auto* parent = lookAndFeel->menuParent(); parent != nullptr && parent->isParentOf(&opener))
@@ -515,41 +513,27 @@ juce::Component* menuParentFor(juce::Component& opener)
 
     return opener.getTopLevelComponent();
 }
-} // namespace
 
-SelectorPopup::SelectorPopup(juce::Component& opener, std::unique_ptr<ChoiceMenu> menu, juce::Rectangle<int> area)
-    : opener_(&opener), parent_(menuParentFor(opener)), layer_(std::make_unique<Layer>(*this)), menu_(std::move(menu))
+OverlayPopup::OverlayPopup(juce::Component& opener, std::unique_ptr<juce::Component> content,
+                           const std::function<juce::Rectangle<int>(juce::Component&)>& place)
+    : opener_(&opener), parent_(parentFor(opener)), layer_(std::make_unique<Layer>(*this)), content_(std::move(content))
 {
-    menu_->setDismissCallback([this] { close(); });
     if (parent_ == nullptr)
         return;
 
     auto& parent = *parent_;
-    juce::Rectangle<int> bounds;
-    if (!area.isEmpty())
+    auto bounds = place ? place(parent) : juce::Rectangle<int> {};
+    if (bounds.isEmpty())
     {
-        bounds = parent.getLocalArea(&opener, area).constrainedWithin(parent.getLocalBounds());
-    }
-    else
-    {
+        // With no area, the overlay keeps its size and opens under the opener.
         const auto anchor = parent.getLocalArea(&opener, opener.getLocalBounds());
-        const auto width = juce::jmin(parent.getWidth(),
-                                      juce::jmax(menu_->preferredWidth(),
-                                                 menu_->style() == SelectorMenuStyle::List ? anchor.getWidth() : 0));
-        const auto height = juce::jmin(parent.getHeight(), menu_->preferredHeight(width));
-
-        // The menu opens under the opener. If it does not fit there, it opens above. It stays inside the parent.
-        auto y = anchor.getBottom();
-        if (y + height > parent.getHeight() && anchor.getY() - height >= 0)
-            y = anchor.getY() - height;
-        y = juce::jlimit(0, juce::jmax(0, parent.getHeight() - height), y);
-        const auto x = juce::jlimit(0, juce::jmax(0, parent.getWidth() - width), anchor.getX());
-        bounds = { x, y, width, height };
+        bounds = content_->getLocalBounds().withPosition(anchor.getBottomLeft());
     }
+    bounds = bounds.constrainedWithin(parent.getLocalBounds());
 
     layer_->setBounds(parent.getLocalBounds());
-    menu_->setBounds(bounds);
-    for (auto* component : { static_cast<juce::Component*>(layer_.get()), static_cast<juce::Component*>(menu_.get()) })
+    content_->setBounds(bounds);
+    for (auto* component : { static_cast<juce::Component*>(layer_.get()), content_.get() })
     {
         component->setAlwaysOnTop(true);
         parent.addAndMakeVisible(*component);
@@ -557,28 +541,27 @@ SelectorPopup::SelectorPopup(juce::Component& opener, std::unique_ptr<ChoiceMenu
     }
 
     open_ = true;
-    menu_->focusSelected();
 }
 
-SelectorPopup::~SelectorPopup()
+OverlayPopup::~OverlayPopup()
 {
     remove();
 }
 
-void SelectorPopup::setClosedCallback(std::function<void()> callback)
+void OverlayPopup::setClosedCallback(std::function<void()> callback)
 {
     closed_ = std::move(callback);
 }
 
-void SelectorPopup::remove()
+void OverlayPopup::remove()
 {
     open_ = false;
-    for (auto* component : { static_cast<juce::Component*>(layer_.get()), static_cast<juce::Component*>(menu_.get()) })
+    for (auto* component : { static_cast<juce::Component*>(layer_.get()), content_.get() })
         if (auto* parent = component->getParentComponent())
             parent->removeChildComponent(component);
 }
 
-void SelectorPopup::close()
+void OverlayPopup::close()
 {
     if (!open_)
         return;
@@ -588,5 +571,46 @@ void SelectorPopup::close()
         opener_->grabKeyboardFocus();
     if (closed_)
         closed_();
+}
+
+SelectorPopup::SelectorPopup(juce::Component& opener, std::unique_ptr<ChoiceMenu> menu, juce::Rectangle<int> area)
+    : menu_(menu.get())
+{
+    menu_->setDismissCallback([this] { close(); });
+    auto* shown = menu_;
+    const auto place = [&opener, shown, area](juce::Component& parent)
+    {
+        if (!area.isEmpty())
+            return parent.getLocalArea(&opener, area);
+
+        const auto anchor = parent.getLocalArea(&opener, opener.getLocalBounds());
+        const auto width = juce::jmin(parent.getWidth(),
+                                      juce::jmax(shown->preferredWidth(),
+                                                 shown->style() == SelectorMenuStyle::List ? anchor.getWidth() : 0));
+        const auto height = juce::jmin(parent.getHeight(), shown->preferredHeight(width));
+
+        // The menu opens under the opener. If it does not fit there, it opens above. It stays inside the parent.
+        auto y = anchor.getBottom();
+        if (y + height > parent.getHeight() && anchor.getY() - height >= 0)
+            y = anchor.getY() - height;
+        y = juce::jlimit(0, juce::jmax(0, parent.getHeight() - height), y);
+        const auto x = juce::jlimit(0, juce::jmax(0, parent.getWidth() - width), anchor.getX());
+        return juce::Rectangle<int> { x, y, width, height };
+    };
+    overlay_ = std::make_unique<OverlayPopup>(opener, std::move(menu), place);
+    if (overlay_->isOpen())
+        menu_->focusSelected();
+}
+
+SelectorPopup::~SelectorPopup() = default;
+
+void SelectorPopup::setClosedCallback(std::function<void()> callback)
+{
+    overlay_->setClosedCallback(std::move(callback));
+}
+
+void SelectorPopup::close()
+{
+    overlay_->close();
 }
 } // namespace solstice::ui

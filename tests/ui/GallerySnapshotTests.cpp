@@ -197,6 +197,40 @@ ui::InstallConfirmationModel confirmationFixture(const ui::SoundpackWorkspace& w
     return model;
 }
 
+// The wavetables of the Equator2 FACTORY filter with their categories, for the content browser of mock 25. Each fixture
+// slot keeps its preview, so the source rows under the browser look as in the SYNTH snapshot.
+ui::SynthStructure contentBrowserStructure(ui::SynthStructure structure)
+{
+    using Origin = ui::ContentOrigin;
+    const std::vector<std::tuple<const char*, const char*, Origin>> rows {
+        { "Sine", "Single Cycle", Origin::BuiltIn },      { "Sawtooth", "Single Cycle", Origin::BuiltIn },
+        { "Square", "Single Cycle", Origin::BuiltIn },    { "Triangle", "Single Cycle", Origin::BuiltIn },
+        { "Pulse", "Single Cycle", Origin::BuiltIn },     { "Basic Saw", "Basics", Origin::Factory },
+        { "Digital", "Digital", Origin::Factory },        { "Digi Wow", "Digital", Origin::Factory },
+        { "Formant", "Vocal", Origin::Factory },          { "Harmonic Back and Forth", "Additive", Origin::Factory },
+        { "Noise", "Glitch", Origin::Factory },           { "Beauty in the Bell", "Acoustic", Origin::Factory },
+        { "Analog Drift", "Analog", Origin::Factory },    { "FM Bell", "FM", Origin::Factory },
+        { "Equator Classic", "Equator1", Origin::Factory }
+    };
+    std::vector<ui::WavetableSlot> slots;
+    for (const auto& [name, category, origin] : rows)
+    {
+        ui::WavetableSlot slot;
+        slot.name = name;
+        for (const auto& old : structure.wavetableSlots)
+            if (old.name == slot.name)
+                slot.preview = old.preview;
+        slot.item.category = category;
+        slot.item.origin = origin;
+        if (origin == Origin::Factory)
+            slot.item.path = "C:\\Users\\Public\\Documents\\ROLI\\Equator2\\Factory Library\\Wavetables\\" + slot.name + ".wav";
+        slots.push_back(std::move(slot));
+    }
+    structure.wavetableSlots = std::move(slots);
+    structure.userWavetableFolder = "C:\\Users\\Public\\Documents\\ROLI\\Equator2\\User Library\\Wavetables";
+    return structure;
+}
+
 // The onboarding fixture of mock 00. The Soundpacks row comes first, as in the app.
 ui::OnboardingViewModel onboardingFixture(bool busy)
 {
@@ -362,6 +396,26 @@ TEST_CASE("Editor pages match the committed snapshots on the full canvas and at 
         checkSnapshot(shell, juce::String("preset-unsaved-") + suffix, update);
         shell.closeModal();
         shell.setPage(nullptr, {});
+
+        // The content browser of Source 1 over the SYNTH page, as in mock 25.
+        {
+            ui::SynthPage browserPage;
+            gallery::editor::applySynthFixture(browserPage, gallery::editor::SynthState::ExpandedWavetable);
+            auto browserModel = browserPage.model();
+            browserModel.structure = contentBrowserStructure(browserModel.structure);
+            browserPage.setModel(std::move(browserModel));
+            ui::AppShell browserShell;
+            browserShell.setFixedCanvas(true);
+            browserShell.setNavigationVisible(true);
+            browserShell.setHostStatus(readyStatus);
+            browserShell.setSelectedTab(ui::EditorTab::Synth);
+            browserShell.setPage(&browserPage, "SYNTH", &lower);
+            browserShell.setSize(width, height);
+            browserPage.source(0).openContentBrowser();
+            REQUIRE(browserPage.source(0).contentBrowser() != nullptr);
+            checkSnapshot(browserShell, juce::String("content-browser-") + suffix, update);
+            browserShell.setPage(nullptr, {});
+        }
 
         // The modulation pop-up of Source 1 Pan with one connection and the empty add row, over the SYNTH page.
         ui::AppShell popupShell;

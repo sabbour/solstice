@@ -119,6 +119,11 @@ void ComboBox::setMenuArea(std::function<juce::Rectangle<int>()> area)
     menuArea_ = std::move(area);
 }
 
+void ComboBox::setOpenCallback(std::function<void()> open)
+{
+    open_ = std::move(open);
+}
+
 void ComboBox::setMenuGridOrigin(juce::Point<int> origin)
 {
     gridOrigin_ = origin;
@@ -201,6 +206,14 @@ void ComboBox::sync()
 void ComboBox::showMenu()
 {
     popup_.reset();
+
+    if (open_)
+    {
+        box_->hidePopup();
+        if (control_.acceptsInput())
+            open_();
+        return;
+    }
 
     if (control_.acceptsInput() && !choices_.empty())
     {

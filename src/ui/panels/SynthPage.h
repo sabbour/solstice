@@ -130,6 +130,13 @@ public:
      * page and drops an instrument choice.
      */
     void setContentCallback(std::function<void(const ContentEvent&)> callback);
+    /**
+     * Sets the callback for the content browser requests of the source rows:
+     * ContentRefresh, ContentImport, and ContentReveal. A ContentEvent goes to
+     * chooseContent. An empty callback drops each request. The callback runs
+     * on the JUCE message thread and must not delete the page.
+     */
+    void setContentBrowserCallback(std::function<void(const ContentBrowserAction&)> callback);
 
     /** Shows a source in the center: 0 is Source 1. No value, or an index outside 0 to 5, shows the analyzer. */
     void setSelectedSource(std::optional<int> source);
@@ -191,6 +198,7 @@ private:
     SynthPageCallback callback_;
     EditorPanelCallback panelCallback_;
     std::function<void(const ContentEvent&)> contentCallback_;
+    std::function<void(const ContentBrowserAction&)> browserCallback_;
     std::optional<int> selected_ { 0 };
     int lastSource_ { 0 };
     std::array<std::optional<int>, 6> chosenContent_ {};

@@ -63,6 +63,14 @@ public:
      * opens the menu next to the box. The function must not delete the box.
      */
     void setMenuArea(std::function<juce::Rectangle<int>()> area);
+    /**
+     * Sets the function that opens the view of an owner in place of the
+     * choice menu, for example the source content browser. A click, Return,
+     * or Space then calls it if the model accepts input. The Up, Down, Left,
+     * and Right steps do not change. An empty function opens the choice menu.
+     * The function must not delete the box.
+     */
+    void setOpenCallback(std::function<void()> open);
     /** Sets the first filter tile position in the open menu. See ChoiceMenu::setGridOrigin. */
     void setMenuGridOrigin(juce::Point<int> origin);
     /** Shows the closed box text in upper case. The menu keeps the choice labels. The default is false. */
@@ -110,6 +118,7 @@ private:
     bool explicitChoices_ { false };
     SelectorMenuStyle style_ { SelectorMenuStyle::List };
     std::function<juce::Rectangle<int>()> menuArea_;
+    std::function<void()> open_;
     std::optional<juce::Point<int>> gridOrigin_;
     bool uppercase_ { false };
     std::unique_ptr<Box> box_;
