@@ -171,11 +171,18 @@ for shard in sorted(vm.glob("*.npz")):
     a, b = np.load(shard), np.load(local / shard.name)
     rows_a = json.loads(shard.with_suffix(".json").read_text())
     rows_b = json.loads((local / shard.name).with_suffix(".json").read_text())
+    # A local ARM64 build can differ from the AMD64 build in the last bits of raw audio,
+    # and a local --verify run marks rows as replayed. Training reads only the features.
+    audio = sum(x.get("audio_sha256") != y.get("audio_sha256") for x, y in zip(rows_a, rows_b))
+    for row in rows_a + rows_b:
+        row.pop("audio_sha256", None)
+        row.pop("replayed", None)
     assert norm(rows_a) == norm(rows_b), shard.name + ": labels differ"
     assert (a["grids"] == b["grids"]).all(), shard.name + ": note grids differ"
     diff = np.abs(a["features"].astype(np.float32) - b["features"].astype(np.float32))
     worst = max(worst, float(diff.max()))
-    print(shard.name, "clips", len(rows_a), "max", float(diff.max()), "mean", float(diff.mean()))
+    print(shard.name, "clips", len(rows_a), "raw audio differs", audio, "feature max", float(diff.max()),
+          "mean", float(diff.mean()))
 assert worst <= 0.1, "features differ by %.3f" % worst
 print("parity pass")
 '@ | python - $vmFolder $localFolder
@@ -195,12 +202,36 @@ Get-ChildItem C:\prism\render-*.err | Where-Object Length | ForEach-Object { Get
 '@
     }
     'Collect' {
-        # Only features, labels, and the error list come back.
-        New-Item -ItemType Directory -Force $OutputFolder | Out-Null
+        # Only features, labels, and the skip lists come back. They go to a separate
+        # folder first, because the local shards share manifest.json and skipped.jsonl.
+        $vmOut = "$OutputFolder-vm"
+        New-Item -ItemType Directory -Force $vmOut, $OutputFolder | Out-Null
         Use-OpenStorage {
-            & $azcopy copy (Get-Url 'out/*') $OutputFolder --recursive --include-pattern '*.npz;*.json;*.jsonl' --log-level ERROR
+            & $azcopy copy (Get-Url 'out/*') $vmOut --recursive --include-pattern '*.npz;*.json;*.jsonl' --log-level ERROR
             if ($LASTEXITCODE) { throw 'azcopy download failed' }
         }
+        @'
+import json, shutil, sys
+from pathlib import Path
+vm, out = Path(sys.argv[1]), Path(sys.argv[2])
+copied = 0
+for f in sorted(vm.glob("[0-9]*.np*")) + sorted(vm.glob("[0-9]*.json")):
+    if not (out / f.name).exists():
+        shutil.copy2(f, out / f.name)
+        copied += 1
+shutil.copy2(vm / "manifest.json", out / "manifest-vm.json")
+rows = {}
+for source in (out / "skipped.jsonl", vm / "skipped.jsonl"):
+    if source.exists():
+        for line in source.read_text().splitlines():
+            if line:
+                rows[json.loads(line)["preset"]] = line
+lines = [rows[k] for k in sorted(rows)]
+(out / "skipped.jsonl").write_text("".join(l + "\n" for l in lines))
+(out / "skipped.json").write_text(json.dumps(dict(count=len(lines), presets=[json.loads(l) for l in lines])))
+print("copied", copied, "files; skipped presets", len(lines))
+'@ | python - $vmOut $OutputFolder
+        if ($LASTEXITCODE) { throw 'Merge failed' }
     }
     'Delete' {
         az vm delete -g $ResourceGroup -n $vm --yes -o none
