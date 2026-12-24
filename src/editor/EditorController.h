@@ -11,6 +11,7 @@
 #include "PresetSession.h"
 #include "PresetWiring.h"
 
+#include "panels/ContentBrowserModel.h"
 #include "shell/AppShell.h"
 
 #include <juce_events/juce_events.h>
@@ -18,6 +19,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace solstice::editor
@@ -142,6 +144,17 @@ public:
      * changes nothing.
      */
     void discardCandidate(std::uint64_t attachment);
+    /**
+     * Scans the content catalogs of platform.content on a worker thread. The result goes to PresetWiring on the
+     * message thread, and the views refresh. Without platform.content it does nothing. A scan error shows a message.
+     */
+    void scanContent();
+    /**
+     * Runs one content browser action: a refresh scans the catalogs again, an import adds the files to the user
+     * folder on a worker thread and loads the first new item into the source, a reveal opens the file or folder in
+     * File Explorer, and a content choice loads the item. Errors show a message.
+     */
+    void contentBrowserAction(const ui::ContentBrowserAction& action);
 
 private:
     struct Attachment;
@@ -154,6 +167,7 @@ private:
     void openPath(const std::filesystem::path& path);
     void confirm(const std::string& message, std::function<void()> accept, const char* acceptLabel = "Change");
     void restoreEarlierPreset();
+    void startContentJob(std::optional<ui::ContentImport> request);
     void libraryChanged();
     void updateDocumentModel();
     // Moves the live marker of the Filter 1 Cutoff knob on SYNTH.
@@ -174,6 +188,7 @@ private:
     LiveDestinationGate liveDestination_;
     std::unique_ptr<PresetCollections> collections_;
     bool libraryOpened_ { false };
+    bool contentScanned_ { false };
     ui::EditorTab page_ { ui::EditorTab::Synth };
     bool performShown_ { false };
     // What the piano and the Seaboard Block show for the native tuning: the +50 cent targets or the Maqam key labels.

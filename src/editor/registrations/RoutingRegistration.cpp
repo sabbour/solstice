@@ -12,6 +12,13 @@ void registerRouting(EditorParts& parts)
     {
         parts.synth.chooseContent(event.source, event.content);
     });
+    parts.routing.setContentBrowserCallback([&parts](const ui::ContentBrowserAction& action)
+    {
+        if (const auto* event = std::get_if<ui::ContentEvent>(&action))
+            parts.synth.chooseContent(event->source, event->content);
+        else if (parts.contentBrowser)
+            parts.contentBrowser(action);
+    });
     parts.modelUpdates.push_back([&parts]
     {
         parts.routing.setModel({ parts.state.values, true, parts.state.synth });

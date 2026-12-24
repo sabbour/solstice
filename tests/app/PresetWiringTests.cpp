@@ -5,6 +5,7 @@
 #include "PresetHistory.h"
 #include "RuntimePreset.h"
 #include "StructureProjection.h"
+#include "WavetableCatalog.h"
 #include "panels/ModulationPopup.h"
 #include "panels/SchemaControls.h"
 
@@ -885,6 +886,46 @@ TEST_CASE("instrument choices list local sample sets and stored references and w
     CHECK(granular->name.value == "Glass Pad");
     CHECK(editor.synth.sourceInstrument[2] == 0);
     CHECK(editor.synth.sourceContent[2] == "Glass Pad");
+}
+
+TEST_CASE("wavetable choices list the built-in tables as browser rows and store the built-in ID")
+{
+    app::PresetSession session;
+    auto editor = app::makeEditorViewState();
+    int reloads = 0;
+    int macros = 0;
+    std::uint64_t generation = 1;
+    std::vector<host::PresetReadbackField> fields;
+    bool preserve = false;
+    app::PresetWiring wiring(
+        session, editor,
+        testHost(
+            reloads, macros, generation, fields, preserve));
+    wiring.setWavetables(solstice::editor::builtInWavetables());
+    wiring.setUserContentFolders("C:\\User\\Wavetables", "C:\\User\\Samples");
+    CHECK(editor.synth.userWavetableFolder == "C:\\User\\Wavetables");
+    CHECK(editor.synth.userInstrumentFolder == "C:\\User\\Samples");
+
+    const auto& slots = editor.synth.wavetableSlots;
+    const auto triangle = std::find_if(slots.begin(), slots.end(), [](const auto& slot) { return slot.name == "Triangle"; });
+    REQUIRE(triangle != slots.end());
+    CHECK(triangle->item.origin == ui::ContentOrigin::BuiltIn);
+    CHECK(triangle->item.category == "Single Cycle");
+    CHECK(triangle->item.path.isEmpty());
+    const auto index = static_cast<int>(triangle - slots.begin());
+
+    const auto chosen = wiring.contentChoice(0, index);
+    INFO(chosen.error);
+    REQUIRE(chosen.changed);
+    const auto& stored = session.document()->wavetableSlots();
+    const auto source1 = std::find_if(stored.begin(), stored.end(), [](const auto& slot) { return slot.source == 0; });
+    REQUIRE(source1 != stored.end());
+    CHECK(source1->id.value == "triangle");
+    REQUIRE(source1->name);
+    CHECK(source1->name->value == "Triangle");
+    REQUIRE(editor.synth.sourceWavetable.size() == 6);
+    CHECK(editor.synth.sourceWavetable[0] == index);
+    CHECK(editor.synth.sourceContent[0] == "Triangle");
 }
 
 TEST_CASE("Expression curve nodes map graph space to the stored range and write through the planners")

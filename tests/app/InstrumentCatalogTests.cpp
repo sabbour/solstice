@@ -78,14 +78,15 @@ TEST_CASE("discoverInstruments reads factory and Soundpack sample sets and dedup
     REQUIRE(entries.size() == 3);
     CHECK(entries[0].name == "Nylon Guitar");
     CHECK(entries[0].uuid == "cb273f52-b8b0-4a0b-af1f-beb53bfba576");
-    CHECK(entries[0].category == "equator1");
+    CHECK(entries[0].category == "Equator1");
     CHECK(entries[0].source == app::WavetableSource::BaseLibrary);
     CHECK(entries[1].name == "Granular - Textures");
     CHECK(entries[1].uuid == "818b302d-dcb9-420d-a70f-1b5bc78559b5");
-    CHECK(entries[1].category == "granular");
+    CHECK(entries[1].category == "Granular");
     CHECK(entries[2].name == "Glass Pad");
     CHECK(entries[2].uuid == "abcdef01-2345-6789-abcd-ef0123456789");
-    CHECK(entries[2].category == "Night Keys");
+    CHECK(entries[2].category == "Uncategorized");
+    CHECK(entries[2].pack == "Night Keys");
     CHECK(entries[2].source == app::WavetableSource::Soundpack);
 }
 
@@ -93,4 +94,28 @@ TEST_CASE("discoverInstruments returns no entries for missing folders")
 {
     TempInstrumentRoot root;
     CHECK(app::discoverInstruments(root.path() / "missing", {}).empty());
+}
+
+TEST_CASE("discoverInstruments gives the Equator2 browser categories and user sample sets")
+{
+    TempInstrumentRoot root;
+    const auto base = root.path() / "Factory Library" / "Samples";
+    const auto packs = root.path() / "Soundpacks";
+    const auto user = root.path() / "User" / "Samples";
+
+    writeInstrumentFile(base / "sampler" / "Keys" / "Grand" / "Grand.roliinstrument", "11111111111111111111111111111111");
+    writeInstrumentFile(base / "sampler" / "Effects" / "Water" / "Water.roliinstrument", "22222222222222222222222222222222");
+    writeInstrumentFile(base / "Loose.roliinstrument", "33333333333333333333333333333333");
+    writeInstrumentFile(user / "Mine" / "Mine.roliinstrument", "44444444444444444444444444444444");
+
+    const auto entries = app::discoverInstruments(base, packs, user);
+    REQUIRE(entries.size() == 4);
+    CHECK(entries[0].name == "Water");
+    CHECK(entries[0].category == "Effect");
+    CHECK(entries[1].name == "Grand");
+    CHECK(entries[1].category == "Keys");
+    CHECK(entries[2].name == "Loose");
+    CHECK(entries[2].category == "Uncategorized");
+    CHECK(entries[3].name == "Mine");
+    CHECK(entries[3].source == app::WavetableSource::User);
 }

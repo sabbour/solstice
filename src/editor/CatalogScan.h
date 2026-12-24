@@ -18,10 +18,11 @@ struct RoliHeader
 {
     std::uint32_t version = 0;
     std::string text;
+    std::string rest; // the bytes after the text terminator, up to 512 bytes from the file start
 };
 
 /**
- * Reads the ROLI header of file. The text field can have at most 127 bytes.
+ * Reads the ROLI header of file. The text field can have at most 127 bytes. rest holds the bytes that follow it.
  * Call it on a non-audio thread.
  * Returns no value if the file cannot be read, the magic is wrong, or the text is empty or not terminated.
  * Allocation can throw an exception.

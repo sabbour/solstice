@@ -1458,6 +1458,7 @@ editor::EditorController& SolsticeAudioProcessor::editorController()
     editorEngine_ = std::make_unique<PluginEditorEngine> (*this);
     editor::EditorPlatform platform;
     platform.profile = editor::ShellProfile::Plugin;
+    platform.content = editor::standardContentRoots();
     const auto documents = win::knownFolder (win::KnownFolder::Documents);
     platform.paths = editor::standardEditorPaths (pluginUserPresets (
         solsticeSettingsFile(),
