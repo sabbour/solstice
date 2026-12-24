@@ -9,13 +9,21 @@ import factory_dataset as data
 import settings
 
 
-def rows(dataset):
+def rows(dataset, feature_mode="fine", stem_set="other"):
     output = []
     for path in sorted(Path(dataset).glob("[0-9][0-9][0-9][0-9].json")):
         labels = json.loads(path.read_text())
         with np.load(path.with_suffix(".npz")) as archive:
-            features = archive["features"]
-            grids = archive["grids"]
+            if feature_mode == "pooled":
+                features = archive["pooled"] if "pooled" in archive else archive["features"]
+                grids = archive["pooled_grids"] if "pooled_grids" in archive else archive["grids"]
+                if "pooled_"+stem_set in archive:
+                    features = archive["pooled_"+stem_set]
+            else:
+                features = archive["features"]
+                grids = archive["grids"]
+                if "features_"+stem_set in archive:
+                    features = archive["features_"+stem_set]
         if len(labels) != len(features) or len(labels) != len(grids):
             raise ValueError("labels and features differ: " + str(path))
         for label, feature, grid in zip(labels, features, grids):
@@ -29,7 +37,7 @@ def asset_key(asset):
     return "%s:%s" % (asset[1], asset[2]) if asset else "keep"
 
 
-def model_setup(classes, assets, control_count=None, categorical=None):
+def model_setup(classes, assets, control_count=None, categorical=None, use_notes=False):
     import torch
     from torch import nn
     control_count = len(data.FIELDS) if control_count is None else control_count
@@ -53,7 +61,7 @@ def model_setup(classes, assets, control_count=None, categorical=None):
 
         def forward(self, features, grid, proposed):
             audio = self.encoder(features.transpose(1, 2)).flatten(1)
-            notes = self.notes(grid).mean(1)
+            notes = self.notes(grid).mean(1) if use_notes else (grid.mean((1, 2))[:, None] * 0).expand(-1, 32)
             shared = torch.cat((audio, notes), 1)
             context = torch.cat((shared, self.class_embedding(proposed)), 1)
             choices = self.choices(context).reshape(-1, len(categorical), max([len(v) for v in categorical.values()] or [1]))
@@ -80,8 +88,10 @@ def targets(row, asset_ids):
             changes, np.asarray(controls, dtype=np.float32), np.asarray(choices), np.asarray(choice_masks))
 
 
-def augment_feature(feature, other, rng):
-    feature = feature + np.log(rng.uniform(.6, 1.4))
+def augment_feature(feature, other, rng, synthetic=True):
+    feature = feature + np.log(10 ** (rng.uniform(-15, 15) / 20))
+    if not synthetic or other is None:
+        return feature.astype(np.float32)
     start = int(rng.integers(64))
     width = int(rng.integers(1, 9))
     slope = rng.uniform(-.5, .5)
@@ -96,11 +106,10 @@ def batch(examples, indices, asset_ids, augment=False, rng=None, bleed_indices=N
     for index in indices:
         label, feature, grid = examples[index]
         feature = feature.astype(np.float32)
-        if augment and rng.random() < .5:
-            other = examples[bleed_indices[int(rng.integers(len(bleed_indices)))]][1].astype(np.float32)
-            feature = augment_feature(feature, other, rng)
+        if augment:
+            feature = augment_feature(feature, None, rng, synthetic=False)
         features.append(feature)
-        grids.append(np.unpackbits(grid, axis=1).astype(np.float32))
+        grids.append(np.zeros((1, 128), dtype=np.float32))
         cls, slot, asset, delta, mask, choice, choice_mask = targets((label, feature, grid), asset_ids)
         classes.append(cls)
         slots.append(slot)
@@ -146,6 +155,7 @@ def evaluate(model, examples, indices, asset_ids, device, batch_size):
     counts = np.zeros(len(data.FIELDS))
     categorical = {field: [0, 0] for field in settings.CATEGORICAL}
     totals = np.zeros(4)
+    top4 = 0
     for start in range(0, len(indices), batch_size):
         values = batch(examples, indices[start:start+batch_size], asset_ids)
         tensors = [torch.as_tensor(v, device=device) for v in values]
@@ -153,10 +163,11 @@ def evaluate(model, examples, indices, asset_ids, device, batch_size):
         cls, slot, asset = cls.long(), slot.long(), asset.long()
         logits, slot_logits, asset_logits, delta, choices = model(features, grid, cls)
         slot_logits = slot_logits.masked_fill(~slot_mask.bool(), -torch.inf)
-        totals += len(cls) * np.asarray([float(loss((logits, slot_logits, asset_logits, delta, choices), tensors)),
+        totals += len(cls) * np.asarray([float(loss((logits, slot_logits, asset_logits, delta, choices), tensors).detach()),
                     float((logits.argmax(1) == cls).float().mean()),
                     float((slot_logits.argmax(1) == slot).float().mean()),
                     float((asset_logits.argmax(1) == asset).float().mean())])
+        top4 += int((logits.topk(min(4, logits.shape[1]), dim=1).indices == cls[:, None]).any(1).sum())
         error = ((delta - edits).abs() * mask).detach().cpu().numpy()
         active = mask.detach().cpu().numpy()
         sums[:error.shape[1]] += error.sum(axis=0)
@@ -168,7 +179,7 @@ def evaluate(model, examples, indices, asset_ids, device, batch_size):
             categorical[field][0] += int((choices[:, i].argmax(1)[active] == choice[active, i]).sum())
             categorical[field][1] += int(active.sum())
     totals /= max(len(indices), 1)
-    return dict(loss=float(totals[0]), class_accuracy=float(totals[1]), slot_accuracy=float(totals[2]),
+    return dict(loss=float(totals[0]), class_accuracy=float(totals[1]), class_top4=top4/max(len(indices), 1), slot_accuracy=float(totals[2]),
                 asset_accuracy=float(totals[3]), settings={field: dict(mae=float(sums[i]/counts[i]) if counts[i] else None,
                 count=int(counts[i])) for i, field in enumerate(data.FIELDS)},
                 categorical={field: dict(accuracy=correct/total if total else None, count=total)
@@ -185,6 +196,8 @@ def main():
     parser.add_argument("--seed", type=int, default=68)
     parser.add_argument("--device", default="auto")
     parser.add_argument("--augmentation", type=Path)
+    parser.add_argument("--feature-mode", choices=("fine", "pooled"), default="fine")
+    parser.add_argument("--stem-set", choices=("other", "combined"), default="other")
     args = parser.parse_args()
     if args.epochs <= 0 or args.batch_size <= 0 or args.learning_rate <= 0:
         parser.error("epochs, batch size and learning rate must be positive")
@@ -196,9 +209,9 @@ def main():
     device = "cuda" if args.device == "auto" and torch.cuda.is_available() else args.device
     if device == "auto":
         device = "cpu"
-    examples = rows(args.dataset)
+    examples = rows(args.dataset, args.feature_mode, args.stem_set)
     if args.augmentation:
-        augmented = rows(args.augmentation)
+        augmented = rows(args.augmentation, args.feature_mode, args.stem_set)
         clean = {(row[0]["preset"], row[0]["variant"]): i for i, row in enumerate(examples)}
         examples.extend(augmented)
         for row, _, _ in augmented:
@@ -254,25 +267,32 @@ def main():
                                     asset_ids, device, args.batch_size) for split in ("preset", "phrase")}
             separated = evaluate(model, examples, [i for i in valid if examples[i][0].get("separated")],
                                  asset_ids, device, args.batch_size)
-        record = dict(epoch=epoch+1, train=totals.tolist(), validation=metrics, held=held, separated=separated)
+        main = separated if any(row[0].get("separated") for row in examples) else metrics
+        record = dict(epoch=epoch+1, train=totals.tolist(), validation=metrics, held=held, separated=separated,
+                      main_metric=main["class_accuracy"], main_top4=main["class_top4"],
+                      main_split="separated" if main is separated else "validation")
         with (args.output / "metrics.jsonl").open("a") as f:
             f.write(json.dumps(record) + "\n")
         print(json.dumps(record), flush=True)
         torch.save(dict(model=model.state_dict(), epoch=epoch+1, classes=classes, assets=asset_ids,
-                        presets=presets, controls=data.FIELDS[:control_count], categorical=settings.CATEGORICAL), args.output / "checkpoint.pt")
+                        presets=presets, controls=data.FIELDS[:control_count], categorical=settings.CATEGORICAL,
+                        feature_mode=args.feature_mode, notes="off", stem_set=args.stem_set), args.output / "checkpoint.pt")
     model.cpu().eval()
-    torch.onnx.export(model, (torch.zeros(1, data.feature_frames(), 2, data.BANDS),
-                              torch.zeros(1, data.feature_frames(), 128), torch.zeros(1, dtype=torch.long)),
+    bands = data.BANDS if args.feature_mode == "fine" else data.POOLED_BANDS
+    hop = data.HOP if args.feature_mode == "fine" else data.POOLED_HOP
+    torch.onnx.export(model, (torch.zeros(1, data.feature_frames(hop), 2, bands),
+                              torch.zeros(1, 1, 128), torch.zeros(1, dtype=torch.long)),
                       str(args.output / "model.onnx"), input_names=["features", "notes", "proposed_class"],
                       output_names=["class_logits", "slot_logits", "asset_logits", "edits", "choices"],
-                      dynamic_axes={name: ({0: "batch", 1: "frames"} if name in ("features", "notes") else {0: "batch"})
+                      dynamic_axes={name: ({0: "batch", 1: "frames"} if name == "notes" else {0: "batch"})
                                     for name in ("features", "notes", "proposed_class", "class_logits", "slot_logits",
                                                  "asset_logits", "edits", "choices")},
                       opset_version=17, dynamo=False)
     (args.output / "labels.json").write_text(json.dumps(dict(classes=classes, assets=asset_ids,
                                                               presets=presets, controls=data.FIELDS[:control_count],
-                                                              categorical=settings.CATEGORICAL, feature_bands=data.BANDS,
-                                                              feature_hop=data.HOP, feature_window=data.WINDOW)))
+                                                              categorical=settings.CATEGORICAL, feature_bands=bands,
+                                                              feature_hop=hop, feature_window=data.WINDOW if args.feature_mode == "fine" else data.POOLED_WINDOW,
+                                                              feature_mode=args.feature_mode, notes="off", stem_set=args.stem_set)))
 
 
 if __name__ == "__main__":
