@@ -278,14 +278,40 @@ void projectKeytracking(const preset::PresetDocument& document, ui::SynthStructu
     }
 }
 
+ui::ContentOrigin contentOrigin(WavetableSource source)
+{
+    switch (source)
+    {
+    case WavetableSource::BuiltIn: return ui::ContentOrigin::BuiltIn;
+    case WavetableSource::Soundpack: return ui::ContentOrigin::Soundpack;
+    case WavetableSource::User: return ui::ContentOrigin::User;
+    case WavetableSource::BaseLibrary: break;
+    }
+    return ui::ContentOrigin::Factory;
+}
+
+template <class Entry>
+ui::ContentItem contentItem(const Entry& entry)
+{
+    return { juce::String::fromUTF8(entry.name.c_str()), juce::String::fromUTF8(entry.category.c_str()),
+             juce::String::fromUTF8(entry.pack.c_str()), contentOrigin(entry.source),
+             juce::String(entry.file.wstring().c_str()), true };
+}
+
+ui::ContentItem storedItem(const juce::String& name, bool available)
+{
+    return { name, "Stored in preset", {}, ui::ContentOrigin::Stored, {}, available };
+}
+
 void projectWavetables(const preset::PresetDocument& document, const std::vector<WavetableEntry>& wavetables,
                        ui::SynthStructure& structure, StructureChoices& choices)
 {
     structure.wavetableSlots.clear();
     structure.sourceContent.clear();
+    structure.sourceWavetable.assign(6, -1);
     for (const auto& entry : wavetables)
     {
-        structure.wavetableSlots.push_back({ juce::String(entry.name), {} });
+        structure.wavetableSlots.push_back({ juce::String::fromUTF8(entry.name.c_str()), {}, contentItem(entry) });
         choices.wavetables.push_back({ entry.id, entry.name });
     }
 
@@ -295,21 +321,23 @@ void projectWavetables(const preset::PresetDocument& document, const std::vector
                                         [&slot](const WavetableChoice& choice) { return choice.id == slot.id.value; });
         if (found != choices.wavetables.end())
         {
-            structure.sourceContent.push_back(structure.wavetableSlots[static_cast<std::size_t>(
-                                                                           found - choices.wavetables.begin())]
-                                                  .name);
+            const auto index = static_cast<std::size_t>(found - choices.wavetables.begin());
+            structure.sourceContent.push_back(structure.wavetableSlots[index].name);
+            if (slot.source < structure.sourceWavetable.size())
+                structure.sourceWavetable[slot.source] = static_cast<int>(index);
             continue;
         }
-        const auto name = slot.name ? slot.name->value : slot.id.value;
+        const auto name = slot.name && !slot.name->value.empty() ? slot.name->value : slot.id.value;
         structure.sourceContent.push_back(juce::String(name));
         if (slot.id.value.empty())
             continue;
-        structure.wavetableSlots.push_back({ juce::String(name), {} });
+        if (slot.source < structure.sourceWavetable.size())
+            structure.sourceWavetable[slot.source] = static_cast<int>(structure.wavetableSlots.size());
+        structure.wavetableSlots.push_back({ juce::String(name), {}, storedItem(juce::String(name), true) });
         choices.wavetables.push_back({ slot.id.value, slot.name ? std::optional<std::string>(slot.name->value)
                                                                  : std::nullopt });
     }
 }
-
 std::string decodeAttribute(std::string_view text)
 {
     static const std::array<std::pair<std::string_view, char>, 5> entities {
@@ -382,7 +410,7 @@ void projectInstruments(const preset::PresetDocument& document, const std::vecto
     structure.sourceInstrument.assign(6, -1);
     for (const auto& entry : instruments)
     {
-        structure.instrumentSlots.push_back({ juce::String(entry.name), true });
+        structure.instrumentSlots.push_back({ juce::String::fromUTF8(entry.name.c_str()), true, contentItem(entry) });
         choices.instruments.push_back({ entry.uuid, entry.name, true });
     }
 
@@ -395,7 +423,7 @@ void projectInstruments(const preset::PresetDocument& document, const std::vecto
         if (found == choices.instruments.end())
         {
             const auto& name = stored.name.value.empty() ? stored.uuid.value : stored.name.value;
-            structure.instrumentSlots.push_back({ juce::String(name), false });
+            structure.instrumentSlots.push_back({ juce::String(name), false, storedItem(juce::String(name), false) });
             choices.instruments.push_back({ stored.uuid.value, stored.name.value, false });
             found = choices.instruments.end() - 1;
         }

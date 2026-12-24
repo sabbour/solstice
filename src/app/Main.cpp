@@ -5,7 +5,6 @@
 #include "EditorController.h"
 #include "EditorView.h"
 #include "HostService.h"
-#include "InstrumentCatalog.h"
 #include "LaunchArguments.h"
 #include "LiveOutputView.h"
 #include "MainWindowSetup.h"
@@ -19,7 +18,6 @@
 #include "SoundpackController.h"
 #include "UpdateCheck.h"
 #include "registrations/EditorRegistration.h"
-#include "WavetableCatalog.h"
 #include "Win.h"
 #include "RuntimeLog.h"
 #include "SolsticeCommit.h"
@@ -393,6 +391,7 @@ private:
         platform.openInstall = [this] { showEditorPage(ui::EditorTab::Install); };
         platform.openRoliSetup = [this] { showRoliSetup(); };
         platform.editorShown = [this] { startEditorHost(); scheduleUpdateCheck(); };
+        platform.content = editor::standardContentRoots();
         // Only Stable and Dev release builds check GitHub. A local build has no update rows.
         if (installedBuild().channel != app::UpdateChannel::Local)
         {
@@ -468,9 +467,7 @@ private:
     // A new Soundpack can add wavetables and sample instruments, so the content selectors scan the catalogs again.
     void refreshCatalogs()
     {
-        presetWiring_.setWavetables(app::discoverWavetables());
-        presetWiring_.setInstruments(app::discoverInstruments());
-        editorController_.refresh();
+        editorController_.scanContent();
     }
 
     void configureLibrary()
@@ -600,7 +597,6 @@ private:
         juce::PropertySet stored;
         stored.addAllPropertiesFrom(*settings_.getUserSettings());
         startContentSetup(std::move(stored));
-        refreshCatalogsInBackground();
     }
 
     void showRoliSetup()
@@ -711,32 +707,6 @@ private:
                         safe->applyResolvedPaths(
                             paths, userFolder, soundpackFolder, soundpackError);
                 });
-        });
-    }
-
-    void refreshCatalogsInBackground()
-    {
-        const auto safe = juce::Component::SafePointer<MainWindow>(this);
-        threadPool_.addJob([this, safe]
-        {
-            try
-            {
-                auto wavetables = app::discoverWavetables();
-                auto instruments = app::discoverInstruments();
-                juce::MessageManager::callAsync(
-                    [safe, wavetables = std::move(wavetables), instruments = std::move(instruments)]
-                    {
-                        if (safe == nullptr)
-                            return;
-                        safe->presetWiring_.setWavetables(std::move(wavetables));
-                        safe->presetWiring_.setInstruments(std::move(instruments));
-                        safe->editorController_.refresh();
-                    });
-            }
-            catch (...)
-            {
-                // Missing ROLI catalogs do not block the native editor.
-            }
         });
     }
 
@@ -1026,7 +996,6 @@ private:
     };
     editor::EditorController editorController_;
     editor::PresetSession& session_ { editorController_.session() };
-    editor::PresetWiring& presetWiring_ { editorController_.wiring() };
     bool editorEntered_ { false };
     std::optional<std::filesystem::path> pendingPreset_;
     // The PRISM workers stop before the shell and the editor go away.

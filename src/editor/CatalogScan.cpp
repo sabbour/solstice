@@ -28,7 +28,7 @@ std::optional<RoliHeader> readRoliHeader(const std::filesystem::path& file)
     if (!input)
         return std::nullopt;
 
-    std::array<char, 136> header {};
+    std::array<char, 512> header {};
     input.read(header.data(), static_cast<std::streamsize>(header.size()));
     const auto readCount = static_cast<std::size_t>(input.gcount());
     if (readCount < 10)
@@ -48,7 +48,9 @@ std::optional<RoliHeader> readRoliHeader(const std::filesystem::path& file)
     if (nullPos == end || nullPos == begin)
         return std::nullopt;
 
-    return RoliHeader { version, std::string(begin, nullPos) };
+    if (nullPos - begin > 127)
+        return std::nullopt;
+    return RoliHeader { version, std::string(begin, nullPos), std::string(nullPos + 1, end) };
 }
 
 std::vector<std::filesystem::path> findFiles(const std::filesystem::path& root, std::string_view extension)

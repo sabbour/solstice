@@ -16,6 +16,21 @@ Pitch Keytracking makes the source follow the keyboard. With Pitch Keytracking o
 
 The source `FILTER` shapes this layer before it reaches the shared paths. Its controls work like the controls on [Filters](/guide/filters).
 
+## Choose a wavetable or sample set
+
+Click the content name in a source row to open the content browser. The same browser opens for Wavetable, Sampler, and Granular sources. It lists the wavetables or sample sets of the Equator2 Factory Library, of your installed Soundpacks, and of your user folder.
+
+- Use `SOUNDPACKS`, `FACTORY`, and `USER` to show one origin. With no filter on, the browser shows all items. On `SOUNDPACKS`, click a Soundpack name to show only that pack.
+- Click a category in the left column to show only that category. Click it again to show all categories. `Single Cycle` has the basic shapes `Pulse`, `Sawtooth`, `Sine`, `Square`, and `Triangle`. `Equator1` has the 44 Equator 1 digital cycles.
+- Type in the search field to find an item by name, category, or Soundpack.
+- Click an item to load it. The source plays the new item at once, and the browser stays open, so you can compare items. Use the Up and Down keys to step through the list. Press Enter or Escape, or click outside the browser, to close it.
+- Use `<` and `>` in the source row to step through the list without the browser.
+- Click the refresh button after you install new content.
+
+To add your own content, drop WAV, AIFF, or FLAC files on `DROP WAVETABLES HERE` or `DROP SAMPLES HERE`. A wavetable file must have 2048 samples or less, or whole cycles of 2048 samples. Solstice saves the converted files in `Documents\ROLI\Equator2\Samples` and loads the first new item into the source. The folder button at the bottom opens the folder of the current item.
+
+When you save the preset, it keeps your choice in the Equator2 format, so Equator2 opens the same wavetable or sample set.
+
 ## Wavetable scanning and cycle shape
 
 A wavetable stores a series of single-cycle waveforms called frames. The oscillator reads one cycle repeatedly at the note frequency. A sine wave contains just that frequency, called the fundamental. A more complex cycle adds harmonics at whole-number multiples of the fundamental. `WT Pos` moves between frames and changes that harmonic balance without changing the pitch. A modulation route to `WT Pos` scans the table as a note plays.
@@ -63,7 +78,8 @@ The noise type sets the character of the signal. `White` has equal average power
 ## Control access in 0.1.0
 
 - **Editable:** Source power, mute, solo, pitch, wavetable position, morph, symmetry, unison, mix, FM, ring modulation, noise, Sampler, and Granular controls.
-- **Read-only:** Source type, wavetable choice, and Pulse Width. Start from a preset with the source type or wavetable you want.
+- **Editable in an editable preset:** Source type, and the wavetable or sample set in the content browser.
+- **Read-only:** Pulse Width.
 - **Live:** Controls such as macros affect playback and leave the preset file unchanged.
 - **Disabled:** The `Pitch Bend or Glide` switch and dimmed controls for inactive modes.
 

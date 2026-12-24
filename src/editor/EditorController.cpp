@@ -5,18 +5,30 @@
 #include "LiveCurveMarkers.h"
 #include "PresetDocumentModel.h"
 #include "PresetFolder.h"
+#include "ContentImport.h"
+#include "InstrumentCatalog.h"
 #include "WavetableCatalog.h"
 #include "Win.h"
 #include "components/Knob.h"
 #include "registrations/EditorRegistration.h"
 #include "theme/Tokens.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace solstice::editor
 {
 namespace
 {
+// The result of one content job on the worker thread.
+struct ContentJob
+{
+    std::vector<WavetableEntry> wavetables;
+    std::vector<InstrumentEntry> instruments;
+    std::string imported; // the ID of the first new item, or empty
+    std::vector<std::string> errors;
+};
+
 constexpr std::array<const char*, 6> sourceFilterCutoffIds {
     "Source 1 Filter Cutoff", "Source 2 Filter Cutoff", "Source 3 Filter Cutoff",
     "Source 4 Filter Cutoff", "Source 5 Filter Cutoff", "Source 6 Filter Cutoff"};
@@ -215,6 +227,11 @@ EditorPaths standardEditorPaths(std::filesystem::path myPresets)
     return paths;
 }
 
+ContentRoots standardContentRoots()
+{
+    return { defaultBaseWavetableRoot(), defaultBaseInstrumentRoot(), defaultSoundpacksRoot(),
+             defaultUserWavetableRoot(), defaultUserInstrumentRoot() };
+}
 EditorController::EditorController(
     EditorEngine& engine,
     EditorPlatform platform,
@@ -375,8 +392,131 @@ void EditorController::attach(EditorView& view)
     registerPresetBrowser(parts);
     registerSaveAs(parts);
     registerHelp(parts);
+    parts.contentBrowser = [this](const ui::ContentBrowserAction& action) { contentBrowserAction(action); };
 
     refresh();
+    if (!contentScanned_ && platform_.content)
+        scanContent();
+}
+
+void EditorController::scanContent()
+{
+    contentScanned_ = true;
+    startContentJob(std::nullopt);
+}
+
+void EditorController::contentBrowserAction(const ui::ContentBrowserAction& action)
+{
+    if (const auto* choice = std::get_if<ui::ContentEvent>(&action))
+    {
+        const auto result = choice->kind == ui::ContentKind::Instrument
+                                ? wiring_.instrumentChoice(choice->source, choice->content)
+                                : wiring_.contentChoice(choice->source, choice->content);
+        if (!result.ok())
+            showMessage(result.error);
+        refresh();
+    }
+    else if (std::holds_alternative<ui::ContentRefresh>(action))
+    {
+        scanContent();
+    }
+    else if (const auto* request = std::get_if<ui::ContentImport>(&action))
+    {
+        if (!platform_.content)
+            showMessage("Solstice cannot add files here.");
+        else if (!request->files.isEmpty())
+            startContentJob(*request);
+    }
+    else if (const auto* reveal = std::get_if<ui::ContentReveal>(&action))
+    {
+        const std::filesystem::path path(reveal->path.toWideCharPointer());
+        std::error_code error;
+        if (path.empty())
+            return;
+        if (std::filesystem::is_regular_file(path, error) && platform_.reveal)
+        {
+            platform_.reveal(path);
+            return;
+        }
+        auto folder = std::filesystem::is_regular_file(path, error) ? path.parent_path() : path;
+        // The user folders can be missing until the first import. The folder button makes them.
+        if (!std::filesystem::exists(folder, error))
+            std::filesystem::create_directories(folder, error);
+        const auto open = platform_.openFolder ? platform_.openFolder : FolderOpener(openFolderInExplorer);
+        if (const auto message = open(folder); !message.empty())
+            showMessage(message);
+    }
+}
+
+void EditorController::startContentJob(std::optional<ui::ContentImport> request)
+{
+    if (!platform_.content)
+        return;
+    std::weak_ptr<bool> alive = alive_;
+    juce::Thread::launch([this, alive, roots = *platform_.content, request = std::move(request)]
+    {
+        ContentJob job;
+        try
+        {
+            if (request)
+            {
+                const auto instrument = request->kind == ui::ContentKind::Instrument;
+                for (const auto& file : request->files)
+                {
+                    const std::filesystem::path audio(file.toWideCharPointer());
+                    const auto result = instrument ? synth::importUserSample(audio, roots.userInstruments)
+                                                   : synth::importUserWavetable(audio, roots.userWavetables);
+                    if (!result.ok)
+                        job.errors.push_back(audio.filename().u8string() + ": " + result.message);
+                    else if (job.imported.empty())
+                        job.imported = result.id;
+                }
+            }
+            job.wavetables = builtInWavetables();
+            for (auto& entry : discoverWavetables(roots.factoryWavetables, roots.soundpacks, roots.userWavetables))
+                job.wavetables.push_back(std::move(entry));
+            job.instruments = discoverInstruments(roots.factoryInstruments, roots.soundpacks, roots.userInstruments);
+        }
+        catch (const std::exception& exception)
+        {
+            job.errors.push_back(std::string("Solstice cannot read the content folders: ") + exception.what());
+        }
+        juce::MessageManager::callAsync([this, alive, roots, request, job = std::move(job)]() mutable
+        {
+            if (alive.expired())
+                return;
+            wiring_.setUserContentFolders(roots.userWavetables, roots.userInstruments);
+            if (!job.wavetables.empty() || !job.instruments.empty())
+            {
+                wiring_.setWavetables(std::move(job.wavetables));
+                wiring_.setInstruments(std::move(job.instruments));
+            }
+            if (request && !job.imported.empty())
+            {
+                const auto& choices = wiring_.structureChoices();
+                const auto instrument = request->kind == ui::ContentKind::Instrument;
+                const auto index = instrument
+                    ? std::find_if(choices.instruments.begin(), choices.instruments.end(),
+                                   [&job](const InstrumentChoice& item) { return item.uuid == job.imported; })
+                          - choices.instruments.begin()
+                    : std::find_if(choices.wavetables.begin(), choices.wavetables.end(),
+                                   [&job](const WavetableChoice& item) { return item.id == job.imported; })
+                          - choices.wavetables.begin();
+                const auto result = instrument ? wiring_.instrumentChoice(request->source, static_cast<int>(index))
+                                               : wiring_.contentChoice(request->source, static_cast<int>(index));
+                if (!result.ok())
+                    job.errors.push_back(result.error);
+            }
+            if (!job.errors.empty())
+            {
+                std::string message;
+                for (const auto& error : job.errors)
+                    message += (message.empty() ? "" : "\n") + error;
+                showMessage(message);
+            }
+            refresh();
+        });
+    });
 }
 
 void EditorController::detach() noexcept

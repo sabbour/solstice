@@ -136,6 +136,9 @@ struct EditorParts
     std::function<void()> refreshLibrary;
     // Opens a folder in the file manager. It returns an empty string or the error text.
     std::function<std::string(const std::filesystem::path&)> openFolder;
+    // Runs one action of the source content browser: refresh, import, reveal, or a content choice. Empty: the
+    // browser actions do nothing.
+    std::function<void(const ui::ContentBrowserAction&)> contentBrowser;
     std::function<void(int)> stepPreset;
     std::function<bool()> canStepPreset;
     // Shows the live curve markers of the feedback timer in Strike, Glide, Slide, Press, Lift order. Empty: no pop-up marker.

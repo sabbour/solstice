@@ -22,6 +22,19 @@ struct EditorPaths
     std::filesystem::path soundpacks;
 };
 
+/**
+ * The folders of the content catalogs that the source content browser lists. Each path is an owned copy. A missing
+ * or empty folder adds no entries. Any thread can copy it.
+ */
+struct ContentRoots
+{
+    std::filesystem::path factoryWavetables;
+    std::filesystem::path factoryInstruments;
+    std::filesystem::path soundpacks;
+    std::filesystem::path userWavetables;
+    std::filesystem::path userInstruments;
+};
+
 /** A file choice requested by the editor. */
 enum class FileRequest
 {
@@ -78,6 +91,10 @@ struct EditorPlatform
     // The desktop app sets both update callbacks. Empty: the app menu has no update rows, as in the VST3.
     std::function<UpdateMenu()> updateMenu;
     std::function<void(UpdateCommand)> updateCommand;
+    // The content catalogs. The editor scans them on a worker thread when a view first attaches, after a refresh in
+    // the content browser, and after a file import. Empty: the editor lists only the catalogs that the product sets
+    // in PresetWiring, and it cannot import files.
+    std::optional<ContentRoots> content;
 };
 
 /**
@@ -91,4 +108,11 @@ struct EditorPlatform
  * the message thread. Allocation can throw an exception.
  */
 EditorPaths standardEditorPaths(std::filesystem::path myPresets);
+
+/**
+ * Returns the standard content folders: the Equator2 Factory Library wavetables and samples and the installed
+ * Soundpacks under Public Documents, and the user wavetables and samples under Documents\ROLI\Equator2\Samples.
+ * A failed known folder query gives an empty path. Call it on any thread. Allocation can throw an exception.
+ */
+ContentRoots standardContentRoots();
 } // namespace solstice::editor

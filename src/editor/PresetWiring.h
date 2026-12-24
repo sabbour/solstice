@@ -103,6 +103,16 @@ public:
      * the message thread. Allocation can throw an exception.
      */
     void setInstruments(std::vector<InstrumentEntry> instruments);
+    /**
+     * Sets the user content folders that the content browser shows, and
+     * projects the document again. Call it on the message thread. Allocation
+     * can throw an exception.
+     */
+    void setUserContentFolders(std::filesystem::path wavetables, std::filesystem::path instruments);
+    /** Returns the wavetables of the last setWavetables call. */
+    [[nodiscard]] const std::vector<WavetableEntry>& wavetables() const noexcept { return wavetables_; }
+    /** Returns the instruments of the last setInstruments call. */
+    [[nodiscard]] const std::vector<InstrumentEntry>& instruments() const noexcept { return instruments_; }
     /** Returns the document text behind the structural choices of the last projection. */
     [[nodiscard]] const StructureChoices& structureChoices() const noexcept { return choices_; }
     /**
@@ -338,6 +348,8 @@ private:
     EditorEngine& engine_;
     std::vector<WavetableEntry> wavetables_;
     std::vector<InstrumentEntry> instruments_;
+    std::filesystem::path userWavetables_;
+    std::filesystem::path userInstruments_;
     StructureChoices choices_;
     std::array<std::uint64_t, ui::liveMacroCount> macroActive_ {};
     std::array<std::uint64_t, ui::liveMacroCount> macroBlocked_ {};

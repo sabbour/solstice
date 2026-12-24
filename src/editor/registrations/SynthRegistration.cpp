@@ -71,6 +71,13 @@ void registerSynth(EditorParts& parts)
                               ? parts.wiring.instrumentChoice(event.source, event.content)
                               : parts.wiring.contentChoice(event.source, event.content));
     });
+    parts.synth.setContentBrowserCallback([&parts](const ui::ContentBrowserAction& action)
+    {
+        if (const auto* event = std::get_if<ui::ContentEvent>(&action))
+            parts.synth.chooseContent(event->source, event->content);
+        else if (parts.contentBrowser)
+            parts.contentBrowser(action);
+    });
     parts.modelUpdates.push_back([&parts] { parts.synth.setSelectedSource(parts.panel.source); });
 }
 } // namespace solstice::editor

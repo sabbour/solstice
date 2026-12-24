@@ -187,6 +187,8 @@ void PresetWiring::sync()
         ui::documentControlValues(*session_.document());
     choices_ = projectStructure(*session_.document(), wavetables_, instruments_, session_.editable(),
                                 editorState_.synth, editorState_.values);
+    editorState_.synth.userWavetableFolder = juce::String(userWavetables_.wstring().c_str());
+    editorState_.synth.userInstrumentFolder = juce::String(userInstruments_.wstring().c_str());
     // A locked preset gives its own reason. Its fields keep their real dependency state.
     if (const auto notice = presetNotice(session_))
     {
@@ -375,6 +377,13 @@ void PresetWiring::setWavetables(std::vector<WavetableEntry> wavetables)
 void PresetWiring::setInstruments(std::vector<InstrumentEntry> instruments)
 {
     instruments_ = std::move(instruments);
+    sync();
+}
+
+void PresetWiring::setUserContentFolders(std::filesystem::path wavetables, std::filesystem::path instruments)
+{
+    userWavetables_ = std::move(wavetables);
+    userInstruments_ = std::move(instruments);
     sync();
 }
 
