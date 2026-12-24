@@ -37,7 +37,8 @@ inline constexpr float wavetableDcStep = 0.001308068F;
 inline constexpr float noiseBinWidth = 2.0F / 16777216.0F;
 // One unit of FM input moves the read phase by 16 cycles.
 inline constexpr double fmDepthCycles = 16.0;
-inline constexpr float granularLevelGain = 3.3F;
+// Measured against Equator2 with one triangle grain at a time from a steady sample.
+inline constexpr float granularLevelGain = 1.86F;
 inline constexpr float granularSideGain = 2.8F;
 
 // Equator2 bends each side of a grain window toward its Tilt peak with the expression curve of
@@ -1520,7 +1521,7 @@ private:
     {
         grainRate = std::min (sampleRate, static_cast<double> (rate));
         grainSpan = std::max (2.0, std::round (seconds * sampleRate) - 1.0);
-        grainGain = 1.0F / std::clamp (rate * seconds, 1.0F, static_cast<float> (grainsPerVoice));
+        grainGain = 1.0F / std::clamp (0.5F * rate * seconds, 1.0F, static_cast<float> (grainsPerVoice));
     }
 
     static double granularRateHz (
@@ -3145,9 +3146,10 @@ private:
                     ? granularRateHz (voice.granularRate, currentTempoBpm, true)
                     : 1.0 + 99.0 * static_cast<double> (voice.granularRate))
             : grainRate;
+        // Equator2 starts to divide by the overlap above two grains at a time.
         const auto gain = voice.inPreset
             ? 1.0F / std::clamp (static_cast<float> (
-                    0.1 + 15.9 * static_cast<double> (voice.granularSize)),
+                    0.5 * (0.1 + 15.9 * static_cast<double> (voice.granularSize))),
                     1.0F, static_cast<float> (grainsPerVoice))
             : grainGain;
         const bool running = voice.active && noteGrainRate > 0.0;
