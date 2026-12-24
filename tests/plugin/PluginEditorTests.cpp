@@ -565,6 +565,8 @@ TEST_CASE ("Editor close releases its note when DAW MPE expansion saturates MIDI
             juce::MidiMessage::pitchWheel (1, 8192 + index), index);
     processor.processBlock (output, saturated);
     processor.processBlock (output, none);
+    // The init Amp Envelope output routes release on the 109-frame voice grid.
+    processor.processBlock (output, none);
     CHECK (output.getMagnitude (0, 0, 256) == 0.0F);
     CHECK (output.getMagnitude (1, 0, 256) == 0.0F);
     processor.releaseResources();
@@ -765,6 +767,8 @@ TEST_CASE ("Closing the editor releases only its voice when the DAW holds the sa
     juce::MidiBuffer dawOff;
     dawOff.addEvent (juce::MidiMessage::noteOff (1, 60, 0.0F), 0);
     processor.processBlock (output, dawOff);
+    processor.processBlock (output, none);
+    // The init Amp Envelope output routes release on the 109-frame voice grid.
     processor.processBlock (output, none);
     CHECK (output.getMagnitude (0, 0, 256) == 0.0F);
     CHECK (output.getMagnitude (1, 0, 256) == 0.0F);

@@ -34,6 +34,8 @@ namespace
 constexpr double initialSampleRate = 48000.0;
 constexpr double conservativeTailSeconds = 60.0;
 
+// The Equator2 init values with one Noise source to Dry. The init modulation matrix stays:
+// its Amp Envelope output routes release each note, and Strike sets the Amp Envelope Level.
 std::string baselineNoisePreset()
 {
     auto source = preset::baseline();
@@ -62,22 +64,9 @@ std::string baselineNoisePreset()
                     ? "1" : "0");
     }
     set ("Filter Routing Type", "1");
-    set ("Output to FX 1 Mixer Gain", "0");
-    set ("Output to FX 2 Mixer Gain", "0");
-    set ("Output to Dry Mixer Gain", "1");
     set ("Amp Envelope Release", "0.2");
-    auto bytes = preset::emitCanonical (
+    return preset::emitCanonical (
         source, "00000000000000000000000000000042");
-    const auto start = bytes.find ("<MODMATRIX>");
-    const auto end = bytes.find ("</MODMATRIX>", start);
-    if (start == std::string::npos || end == std::string::npos)
-        throw std::runtime_error (
-            "The Solstice baseline modulation matrix is missing.");
-    bytes.replace (
-        start + std::string_view {"<MODMATRIX>"}.size(),
-        end - start - std::string_view {"<MODMATRIX>"}.size(),
-        "\r\n");
-    return bytes;
 }
 
 std::string presetUuid (const std::string& bytes)

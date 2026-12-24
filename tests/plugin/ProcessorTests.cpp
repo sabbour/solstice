@@ -797,7 +797,7 @@ TEST_CASE("plugin keeps accepted audio after a blocked preset")
     waitForCandidate (processor);
     const auto editor = processor.editorState();
     CHECK(editor.error
-        == "Modulation route 1 (Multi-mod 1:0 to Multi-mod 1:0) is unsupported.");
+        == "Modulation route 2 (Multi-mod 1:0 to Multi-mod 1:0) is unsupported.");
     processor.getStateInformation (stateBytes);
     const auto saved = solstice::plugin::decodePluginState (
         stateBytes.getData(), stateBytes.getSize());
