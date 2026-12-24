@@ -61,6 +61,8 @@ Solstice reads loose `.equatorpreset` files from your My presets folder. The def
 
 To play one file without a copy, select **Open** in the app menu and select the file. Solstice keeps the file in its location. **Save** writes back to that file.
 
+You can also double-click a `.equatorpreset` file in File Explorer. The Solstice installer connects the file type to Solstice. Solstice starts, or comes to the front if it is already open, and loads the preset. If the open preset has edits, the unsaved dialog opens first. A factory preset opens unchanged, the same as from the preset browser. If Solstice cannot open the file, it shows the reason and keeps the open preset. If another app opens `.equatorpreset` files on your computer, right-click the file, select **Open with**, and select Solstice.
+
 A full Soundpack keeps its manifest and its folder structure. Copy the complete pack folder, unchanged, into `ROLI\Soundpacks` in your Public Documents folder.
 
 A preset does not contain its samples or wavetables. It refers to them by name or ID. If a preset uses a factory or Soundpack sample or wavetable, install the matching licensed ROLI content separately. Otherwise, Solstice shows `Asset unavailable` for that source. Solstice does not copy or import files for you.

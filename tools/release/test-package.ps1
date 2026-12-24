@@ -96,10 +96,13 @@ $installerRequirements = @(
     'Source: "{#StageDir}\vcruntime140_1.dll"; DestDir: "{app}"'
     'Source: "{#StageDir}\prism\note-model.json"; DestDir: "{app}\prism"'
     'Source: "{#StageDir}\prism\separation-model.json"; DestDir: "{app}\prism"'
+    'ChangesAssociations=yes'
+    'Subkey: "Software\Classes\.equatorpreset"; ValueType: string; ValueName: ""; ValueData: "Solstice.EquatorPreset"'
+    'Subkey: "Software\Classes\Solstice.EquatorPreset\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Solstice.exe"" ""%1"""'
 )
 foreach ($requirement in $installerRequirements) {
     if (-not $installerScript.Contains($requirement)) {
-        throw "The installer does not include the required VST3 rule: $requirement"
+        throw "The installer does not include a required rule: $requirement"
     }
 }
 

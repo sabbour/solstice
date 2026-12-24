@@ -6,6 +6,7 @@
 #include "EditorView.h"
 #include "HostService.h"
 #include "InstrumentCatalog.h"
+#include "LaunchArguments.h"
 #include "LiveOutputView.h"
 #include "MainWindowSetup.h"
 #include "OnboardingState.h"
@@ -337,6 +338,25 @@ public:
             });
     }
 
+    // Explorer and a second Solstice start send a preset file here. Before the editor shows, the file waits.
+    void openPresetFile(std::filesystem::path path)
+    {
+        bringToFront();
+        if (!editorEntered_)
+        {
+            pendingPreset_ = std::move(path);
+            return;
+        }
+        editorController_.openPresetFile(std::move(path));
+    }
+
+    void bringToFront()
+    {
+        if (isMinimised())
+            setMinimised(false);
+        toFront(true);
+    }
+
 private:
     void configureSettings()
     {
@@ -604,6 +624,18 @@ private:
         if (! document.ok())
             showMessage(document.error);
         hostService_.start(paths_.targets[1]);
+        if (pendingPreset_)
+        {
+            // The open runs after the page switch that called this function ends.
+            auto path = std::move(*pendingPreset_);
+            pendingPreset_.reset();
+            const auto safe = juce::Component::SafePointer<MainWindow>(this);
+            juce::MessageManager::callAsync([safe, path = std::move(path)]
+            {
+                if (safe != nullptr)
+                    safe->editorController_.openPresetFile(path);
+            });
+        }
     }
 
     void applyResolvedPaths(const setup::SetupPaths& paths,
@@ -996,6 +1028,7 @@ private:
     editor::PresetSession& session_ { editorController_.session() };
     editor::PresetWiring& presetWiring_ { editorController_.wiring() };
     bool editorEntered_ { false };
+    std::optional<std::filesystem::path> pendingPreset_;
     // The PRISM workers stop before the shell and the editor go away.
     app::PrismController prism_ {
         shell_, prismCacheRoot(), prismToolManifest(), {}, prismSeparator(),
@@ -1068,6 +1101,27 @@ public:
         return solstice::nativeVersion;
     }
 
+    // One Solstice window owns the session. A later start sends its command line to that window and stops.
+    // The version and stamp runs only write a file, so they can run beside an open window.
+    bool moreThanOneInstanceAllowed() override
+    {
+        if (app::parseLaunchArguments(getCommandLineParameters()).utility)
+            return true;
+        app::allowForegroundHandoff();
+        return false;
+    }
+
+    void anotherInstanceStarted(const juce::String& commandLine) override
+    {
+        if (window_ == nullptr)
+            return;
+        const auto launch = app::parseLaunchArguments(commandLine);
+        if (launch.preset)
+            window_->openPresetFile(*launch.preset);
+        else
+            window_->bringToFront();
+    }
+
     void initialise(const juce::String& commandLine) override
     {
         const auto arguments = juce::StringArray::fromTokens(commandLine, " \t", "\"");
@@ -1123,6 +1177,8 @@ public:
         window_ = std::make_unique<MainWindow>(*log_);
         window_->showLargestFit();
         window_->start();
+        if (const auto launch = app::parseLaunchArguments(commandLine); launch.preset)
+            window_->openPresetFile(*launch.preset);
     }
 
     void unhandledException(

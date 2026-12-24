@@ -119,6 +119,13 @@ public:
      * the history starts again.
      */
     void documentReplaced();
+    /**
+     * Opens a preset file that came from outside the editor, for example from
+     * Explorer. It uses the same unsaved check and the same load as Open. A
+     * file that cannot open shows its reason and keeps the open preset. The
+     * file is only read.
+     */
+    void openPresetFile(std::filesystem::path path);
     /** Shows one error to the user. Empty text shows nothing. */
     void showMessage(const std::string& message);
     /**
@@ -144,6 +151,7 @@ private:
     void saveDocument(std::function<void()> after);
     void reportSessionResult(const PresetSessionResult& result);
     void choosePreset(std::function<void(const std::filesystem::path&)> complete);
+    void openPath(const std::filesystem::path& path);
     void confirm(const std::string& message, std::function<void()> accept, const char* acceptLabel = "Change");
     void restoreEarlierPreset();
     void libraryChanged();

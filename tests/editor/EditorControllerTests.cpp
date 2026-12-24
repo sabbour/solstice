@@ -374,6 +374,59 @@ TEST_CASE("An Open result after the window closes applies, and after the control
     std::filesystem::remove(second);
 }
 
+TEST_CASE("A preset file from Explorer opens after the unsaved check and stays unchanged on disk")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    RecordingEngine engine;
+    editor::EditorController controller(engine, {});
+    const auto firstBytes = *controller.session().document()->bytes();
+    const auto first = writePreset("explorer-first.equatorpreset", firstBytes);
+    REQUIRE(controller.wiring().effectType(
+        1, solstice::preset::EffectType::Bitcrusher,
+        controller.wiring().documentGeneration()).changed);
+    const auto secondBytes = *controller.session().document()->bytes();
+    const auto second = writePreset("explorer-second.equatorpreset", secondBytes);
+    REQUIRE(controller.session().open(first).ok);
+
+    // Without a view, the file opens at once.
+    controller.openPresetFile(second);
+    CHECK(controller.session().path() == second);
+    REQUIRE(controller.session().open(first).ok);
+
+    editor::EditorView view;
+    controller.attach(view);
+    REQUIRE(controller.wiring().effectType(
+        1, solstice::preset::EffectType::Bitcrusher,
+        controller.wiring().documentGeneration()).changed);
+    REQUIRE(controller.session().unsaved());
+    engine.commits.clear();
+
+    controller.openPresetFile(second);
+    CHECK(controller.session().path() == first);
+    REQUIRE(view.shell().modal() == &view.unsaved());
+    view.unsaved().choose(ui::UnsavedChoice::Cancel);
+    CHECK(controller.session().path() == first);
+    CHECK(controller.session().unsaved());
+
+    controller.openPresetFile(second);
+    REQUIRE(view.shell().modal() == &view.unsaved());
+    view.unsaved().choose(ui::UnsavedChoice::Discard);
+    CHECK(controller.session().path() == second);
+    CHECK_FALSE(controller.session().unsaved());
+    REQUIRE_FALSE(engine.commits.empty());
+    CHECK(engine.commits.back().path == second);
+
+    std::ifstream firstFile(first, std::ios::binary);
+    CHECK(std::string(std::istreambuf_iterator<char>(firstFile), {}) == firstBytes);
+    std::ifstream secondFile(second, std::ios::binary);
+    CHECK(std::string(std::istreambuf_iterator<char>(secondFile), {}) == secondBytes);
+    firstFile.close();
+    secondFile.close();
+    controller.detach();
+    std::filesystem::remove(first);
+    std::filesystem::remove(second);
+}
+
 TEST_CASE("A SEABOARD preset choice loads the row of the preset arrows and keeps the page open")
 {
     const juce::ScopedJuceInitialiser_GUI juce;
