@@ -15,7 +15,9 @@ class SettingsTests(unittest.TestCase):
     def test_active_controls_are_preset_specific(self):
         fields = {"Source 1 Enabled": "1", "Source 1 Type": "0", "Source 1 Wavetable Unison": ".75",
                   "Filter 1 Enabled": "1", "Filter 2 Enabled": "0", "Effect 1 Type": "4",
-                  "Effect 1 Enabled": "1", "Effect 2 Type": "0"}
+                  "Effect 1 Enabled": "1", "Effect 1 Chorus Dry / Wet": ".2",
+                  "Effect 2 Type": "0", "Effect 2 Enabled": "0",
+                  "Effect 3 Type": "0", "Effect 3 Enabled": "0"}
         text = '<CONNECTION source="LFO 2:0" dest="Source 1:2" weight=".5">'
         active = settings.active(fields, text)
         self.assertTrue(active["Source 1 Wavetable Detune"])
@@ -31,11 +33,13 @@ class SettingsTests(unittest.TestCase):
     def test_native_route_replacement_and_effect_insertion(self):
         text = '<CONNECTION source="LFO 1:0" dest="Filter 1:0" weight=".4">'
         self.assertEqual(settings.native("LFO 1 Depth", .8, {}, text),
-                         [["route", "LFO 1:0", "Filter 1:0", "0.8"]])
+                         [["route", "LFO 1:0", "Filter 1:0", "0.800000000000"]])
         self.assertEqual(settings.native("Effect 2 Chorus", .5, {}, "")[:2],
                          [["effect", 2, "Chorus"], ["param", "Effect 2 Enabled", "1"]])
         self.assertEqual(settings.native("Source 1 Wavetable Unison", 5, {}, ""),
                          [["param", "Source 1 Wavetable Unison", "1.0"]])
+        self.assertEqual(settings.native("LFO 1 Rate", 1e-8, {}, ""),
+                         [["param", "LFO 1 Frequency", "0.000000010000"]])
 
     def test_held_presets_and_phrases_are_disjoint(self):
         held = [i for i in range(100) if data.split(i, 0, 68) == "preset"]
