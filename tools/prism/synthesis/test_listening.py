@@ -27,6 +27,13 @@ class ListeningTests(unittest.TestCase):
         self.assertAlmostEqual(listening.envelope_distance(ref, ref * 2, notes), 0, places=8)
         self.assertGreater(listening.envelope_distance(ref, slow, notes), .1)
 
+    def test_level_matching_uses_overall_rms(self):
+        ref = self.audio(440)
+        cand = self.audio(440) * .25
+        cand[:24000] = 0
+        matched = listening.match_level(ref, cand)
+        self.assertAlmostEqual(np.sqrt((ref ** 2).mean()), np.sqrt((matched ** 2).mean()))
+
     def test_asset_masks_and_predicted_changes(self):
         fields = {"Source 1 Enabled": "1", "Source 1 Type": "1", "Filter 1 Enabled": "0",
                   "Filter 1 Cutoff": ".8", "Amp Envelope Attack": ".1"}

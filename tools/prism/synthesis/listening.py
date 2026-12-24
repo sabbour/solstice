@@ -43,6 +43,14 @@ def write_audio(path, audio):
     wavfile.write(path, lab.RATE, np.asarray(audio * 32767, dtype="<i2"))
 
 
+def match_level(reference, audio):
+    ref = np.sqrt(np.mean(reference ** 2))
+    candidate = np.sqrt(np.mean(audio ** 2))
+    if ref <= 1e-10 or candidate <= 1e-10:
+        return audio
+    return audio * (ref / candidate)
+
+
 def notes_from_native(probe, manifest, cache, target, path, frames):
     if not Path(manifest).exists():
         raise ValueError("Basic Pitch manifest not found: " + str(manifest))
@@ -422,8 +430,8 @@ def run(args):
             before = next((row for row in candidates if row["ident"] == chosen["ident"] and row["mode"] == "predicted"),
                           next((row for row in candidates if row["mode"] == "predicted"), chosen))
             before_aligned, _, _ = ob.align(ref, before["audio"])
-            write_audio(folder / "2-match.wav", aligned)
-            write_audio(folder / "3-predicted-before-refine.wav", before_aligned)
+            write_audio(folder / "2-match.wav", match_level(ref, aligned))
+            write_audio(folder / "3-predicted-before-refine.wav", match_level(ref, before_aligned))
             chosen_fields = data.params(chosen["path"])
             if chosen["mode"] == "original" and not moves:
                 values = {}
