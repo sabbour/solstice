@@ -54,35 +54,57 @@ function Copy-Out([string]$source, [string]$target, [string]$pattern, [switch]$R
 
 # The full features go to the training account. The raw clips go there only when
 # the GPU job separates them. Raw audio never comes to the local computer.
-function Send-Train {
+# While Python runs, only finished shard files go: an upload holds a file open,
+# and Windows then stops Python from appending to errors.jsonl or replacing skipped.json.
+function Send-Train([switch]$Final) {
     if (-not $config.train) { return }
-    Copy-Out "$root\out\*" "$($config.train)/factory-data" '*.npz;*.json;*.jsonl'
+    $pattern = if ($Final) { '*.npz;*.json;*.jsonl' } else { '0*.npz;0*.json;1*.npz;1*.json' }
+    Copy-Out "$root\out\*" "$($config.train)/factory-data" $pattern
     if ($config.separateProcesses -gt 0) {
-        if (Test-Path "$root\sep") { Copy-Out "$root\sep\*" "$($config.train)/factory-separated" '*.npz;*.json;*.jsonl' }
+        if (Test-Path "$root\sep") { Copy-Out "$root\sep\*" "$($config.train)/factory-separated" $pattern }
     } elseif (Test-Path "$root\raw") {
         Copy-Out "$root\raw\*" "$($config.train)/raw" '*.wav' -Recursive
     }
 }
 
-# Runs one Python script over the shard range in several processes, then once
-# more in one process for any shard that a stopped process did not finish.
+function Get-Count([string]$folder) {
+    @(Get-ChildItem $folder -Filter *.npz -ErrorAction SilentlyContinue | Where-Object Name -match '^\d{4}\.npz$').Count
+}
+
+# Runs one Python script over the shard range in several processes. A process
+# that stops with an error starts again on its range, up to three times. Then
+# one process runs once more for any shard that is still missing.
 function Invoke-Shards([string]$name, [string[]]$arguments, [int]$parts, [int]$threads) {
     $start = $config.start; $end = $config.end
     $step = [math]::Ceiling(($end - $start) / $parts)
     Write-Log "$name shards $start..$($end - 1) in $parts processes"
-    $procs = for ($p = 0; $p -lt $parts; $p++) {
+    $jobs = @()
+    for ($p = 0; $p -lt $parts; $p++) {
         $a = $start + $p * $step; $b = [math]::Min($end, $a + $step)
         if ($a -ge $b) { continue }
-        # The processes share manifest and skip files, so the first one writes them alone.
-        if ($p) { Start-Sleep 5 }
-        Start-Process $python -PassThru -WindowStyle Hidden `
-            -RedirectStandardOutput "$root\$name-$p.log" -RedirectStandardError "$root\$name-$p.err" `
-            -ArgumentList (@($arguments) + @('--shard-start', $a, '--shard-end', $b) + @(if ($threads) { '--workers', $threads }))
+        $jobs += [pscustomobject]@{ part = $p; tries = 0; proc = $null
+            args = @($arguments) + @('--shard-start', $a, '--shard-end', $b) + @(if ($threads) { '--workers', $threads }) }
     }
-    while (@($procs | Where-Object { -not $_.HasExited }).Count) {
+    $launch = {
+        param($job)
+        $job.tries++
+        $job.proc = Start-Process $python -PassThru -WindowStyle Hidden `
+            -RedirectStandardOutput "$root\$name-$($job.part)-$($job.tries).log" `
+            -RedirectStandardError "$root\$name-$($job.part)-$($job.tries).err" -ArgumentList $job.args
+    }
+    foreach ($job in $jobs) {
+        & $launch $job
+        # The processes share manifest and skip files, so the first one writes them alone.
+        Start-Sleep 5
+    }
+    while (@($jobs | Where-Object { -not $_.proc.HasExited }).Count) {
         Start-Sleep 600
+        foreach ($job in $jobs | Where-Object { $_.proc.HasExited -and $_.proc.ExitCode -and $_.tries -lt 4 }) {
+            Write-Log "$name part $($job.part) stopped with code $($job.proc.ExitCode); start again"
+            & $launch $job
+        }
         Send-Train
-        Write-Log "$name running=$(@($procs | Where-Object { -not $_.HasExited }).Count) out=$(@(Get-ChildItem "$root\out" -Filter 0*.npz).Count) sep=$(@(Get-ChildItem "$root\sep" -Filter 0*.npz -ErrorAction SilentlyContinue).Count)"
+        Write-Log "$name running=$(@($jobs | Where-Object { -not $_.proc.HasExited }).Count) out=$(Get-Count "$root\out") sep=$(Get-Count "$root\sep")"
     }
     Write-Log "$name final pass"
     Start-Process $python -Wait -WindowStyle Hidden `
@@ -97,11 +119,11 @@ if ($config.separateProcesses -gt 0) {
         '--model', "$root\tools\htdemucs_6s_fp16weights.onnx", '--device', 'cpu') + @($config.separate)
     Invoke-Shards 'separate' $separate $config.separateProcesses 0
 }
-Send-Train
+Send-Train -Final
 & $python "$root\pooled.py" "$root\out" "$root\pooled\factory-data"
 if (Test-Path "$root\sep") { & $python "$root\pooled.py" "$root\sep" "$root\pooled\factory-separated" }
 Copy-Out "$root\pooled\*" "$($config.blob)/out" '*.npz;*.json;*.jsonl' -Recursive
-Write-Log "done out=$(@(Get-ChildItem "$root\out" -Filter 0*.npz).Count) sep=$(@(Get-ChildItem "$root\sep" -Filter 0*.npz -ErrorAction SilentlyContinue).Count)"
+Write-Log "done out=$(Get-Count "$root\out") sep=$(Get-Count "$root\sep")"
 & "$root\azcopy.exe" copy $log "$($config.blob)/out/render-done.log" --log-level ERROR --output-level quiet
 
 # The VM deallocates itself, so it stops billing even when nobody is watching.
