@@ -71,53 +71,48 @@ function Get-Count([string]$folder) {
     @(Get-ChildItem $folder -Filter *.npz -ErrorAction SilentlyContinue | Where-Object Name -match '^\d{4}\.npz$').Count
 }
 
-# Runs one Python script over the shard range in several processes. A process
-# that stops with an error starts again on its range, up to three times. Then
-# one process runs once more for any shard that is still missing.
-function Invoke-Shards([string]$name, [string[]]$arguments, [int]$parts, [int]$threads) {
-    $start = $config.start; $end = $config.end
-    $step = [math]::Ceiling(($end - $start) / $parts)
-    Write-Log "$name shards $start..$($end - 1) in $parts processes"
-    $jobs = @()
-    for ($p = 0; $p -lt $parts; $p++) {
-        $a = $start + $p * $step; $b = [math]::Min($end, $a + $step)
-        if ($a -ge $b) { continue }
-        $jobs += [pscustomobject]@{ part = $p; tries = 0; proc = $null
-            args = @($arguments) + @('--shard-start', $a, '--shard-end', $b) + @(if ($threads) { '--workers', $threads }) }
-    }
-    $launch = {
-        param($job)
-        $job.tries++
-        $job.proc = Start-Process $python -PassThru -WindowStyle Hidden `
-            -RedirectStandardOutput "$root\$name-$($job.part)-$($job.tries).log" `
-            -RedirectStandardError "$root\$name-$($job.part)-$($job.tries).err" -ArgumentList $job.args
-    }
-    foreach ($job in $jobs) {
-        & $launch $job
-        # The processes share manifest and skip files, so the first one writes them alone.
-        Start-Sleep 5
-    }
-    while (@($jobs | Where-Object { -not $_.proc.HasExited }).Count) {
-        Start-Sleep 600
-        foreach ($job in $jobs | Where-Object { $_.proc.HasExited -and $_.proc.ExitCode -and $_.tries -lt 4 }) {
-            Write-Log "$name part $($job.part) stopped with code $($job.proc.ExitCode); start again"
-            & $launch $job
+# Runs one Python script per shard, with up to $parts processes at a time. Each
+# process takes the next shard from a queue, so no process waits at the end with
+# a long range. A shard whose output is missing after its process ends goes back
+# in the queue, up to three times. The scripts skip shards that are complete.
+function Invoke-Shards([string]$name, [string[]]$arguments, [string]$output, [int]$parts, [int]$threads) {
+    $queue = [System.Collections.Generic.Queue[int]]::new()
+    $tries = @{}
+    for ($s = $config.start; $s -lt $config.end; $s++) { $queue.Enqueue($s); $tries[$s] = 0 }
+    Write-Log "$name shards $($config.start)..$($config.end - 1) with $parts processes"
+    $running = @{}
+    $last = Get-Date
+    while ($queue.Count -or $running.Count) {
+        foreach ($shard in @($running.Keys)) {
+            if (-not $running[$shard].HasExited) { continue }
+            $running.Remove($shard)
+            if (-not (Test-Path ("$output\{0:D4}.npz" -f $shard)) -and $tries[$shard] -lt 4) { $queue.Enqueue($shard) }
         }
-        Send-Train
-        Write-Log "$name running=$(@($jobs | Where-Object { -not $_.proc.HasExited }).Count) out=$(Get-Count "$root\out") sep=$(Get-Count "$root\sep")"
+        while ($queue.Count -and $running.Count -lt $parts) {
+            $shard = $queue.Dequeue()
+            $tries[$shard]++
+            $running[$shard] = Start-Process $python -PassThru -WindowStyle Hidden `
+                -RedirectStandardOutput ("$root\$name-{0:D4}-$($tries[$shard]).log" -f $shard) `
+                -RedirectStandardError ("$root\$name-{0:D4}-$($tries[$shard]).err" -f $shard) `
+                -ArgumentList (@($arguments) + @('--shard-start', $shard, '--shard-end', ($shard + 1)) + @(if ($threads) { '--workers', $threads }))
+            # The processes share manifest and skip files, so they do not start at the same moment.
+            Start-Sleep 2
+        }
+        Start-Sleep 15
+        if (((Get-Date) - $last).TotalMinutes -ge 10) {
+            Send-Train
+            Write-Log "$name running=$($running.Count) queued=$($queue.Count) out=$(Get-Count "$root\out") sep=$(Get-Count "$root\sep")"
+            $last = Get-Date
+        }
     }
-    Write-Log "$name final pass"
-    Start-Process $python -Wait -WindowStyle Hidden `
-        -RedirectStandardOutput "$root\$name-final.log" -RedirectStandardError "$root\$name-final.err" `
-        -ArgumentList (@($arguments) + @('--shard-start', $start, '--shard-end', $end) + @(if ($threads) { '--workers', $config.workers }))
 }
 
 $generate = @("$root\synthesis\factory_dataset.py", 'generate', '--output', "$root\out", '--seed', $config.seed) + @($config.generator)
-Invoke-Shards 'render' $generate $config.processes ([math]::Max(1, [int]($config.workers / $config.processes)))
+Invoke-Shards 'render' $generate "$root\out" $config.processes ([math]::Max(1, [int]($config.workers / $config.processes)))
 if ($config.separateProcesses -gt 0) {
     $separate = @("$root\synthesis\separate.py", '--input', "$root\out", '--raw', "$root\raw", '--output', "$root\sep",
         '--model', "$root\tools\htdemucs_6s_fp16weights.onnx", '--device', 'cpu') + @($config.separate)
-    Invoke-Shards 'separate' $separate $config.separateProcesses 0
+    Invoke-Shards 'separate' $separate "$root\sep" $config.separateProcesses 0
 }
 Send-Train -Final
 & $python "$root\pooled.py" "$root\out" "$root\pooled\factory-data"
