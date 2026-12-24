@@ -74,7 +74,14 @@ class FactoryDataTests(unittest.TestCase):
         other = np.zeros_like(feature)
         result = train.augment_feature(feature, other, np.random.default_rng(68))
         self.assertTrue(np.isfinite(result).all())
+        self.assertEqual(result.dtype, np.float32)
         self.assertTrue(np.any(result[0] != result[-1]))
+
+    def test_augmented_batch_keeps_float32_features(self):
+        row = {"preset": 0, "notes": [[60, .1, .7]], "controls": [True] * 6, "slots": [1]}
+        examples = [(row, np.zeros((40, 2, 64), dtype=np.float16), data.note_grid(row["notes"]))]
+        values = train.batch(examples, [0], {"keep": 0}, True, np.random.default_rng(1), [0])
+        self.assertEqual(values[0].dtype, np.float32)
 
 
 if __name__ == "__main__":
