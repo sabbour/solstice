@@ -66,9 +66,14 @@ MPE and Standard copies share one class ID. The generator scans the installed
 factory files with the current native probe and writes skipped presets to
 `skipped.json` and `skipped.jsonl`.
 
-Use `--bands 64 --hop 4800 --window 1200` to set the feature shape. The hop is
-the number of 48 kHz samples in one pooled frame. The trainer reads these values
-from the manifest. The default holds 40 frames of 64 bands.
+Use `--bands 128 --hop 960 --window 2048` to set the fine feature shape. The
+hop is the number of 48 kHz samples in one frame. The default stores 200 frames
+of 128 bands and a 40-frame pooled copy with 64 bands at a 4,800-sample hop.
+The trainer reads these values from the manifest.
+
+Use `--dense-fraction .85` to choose song-density phrases for 85% of variations.
+Dense phrases have 21–56 notes in 3.5 seconds, up to nine voices, and velocities
+from 40 to 127. Held notes start before the clip. The remaining phrases are sparse.
 
 The generator varies source levels, coarse pitch, detune and unison, filter
 types, filter envelope routes and times, LFO rate and depth, and chorus, delay
@@ -76,19 +81,23 @@ and reverb. Each field has a preset-specific active mask. Categorical heads
 predict filter type and unison. The native probe updates an existing route
 weight when an edit changes it.
 
-Ten percent of clips are selected by a stable hash. Their raw stereo 48 kHz
-32-bit WAVs stay under `raw/` beside the shards. Run real HTDemucs separation
-on the GPU and pool the chosen stem back to the same feature shape:
+Half of clips are selected by a stable hash by default. Set
+`--separation-fraction 1` when the budget allows all clips. Their raw stereo
+48 kHz float32 WAVs stay under `--raw-output` in Azure storage. Run the app's
+pinned HTDemucs 6s ONNX model and pool each stem set to the same feature shape:
 
 ```bash
-python -m pip install demucs==4.0.1
-python tools/prism/synthesis/separate.py --input /data/factory-data --output /data/factory-separated --device cuda
+python -m pip install scipy onnxruntime
+python tools/prism/synthesis/separate.py --input /data/factory-data --raw /data/raw --output /data/factory-separated --model /data/htdemucs_6s_fp16weights.onnx --device cpu
 ```
 
-The separator mixes another selected clip at 8% RMS and selects the stem with
-the highest correlation to the clean reference. The output has the same shard
-layout as the generator. The trainer replaces selected training clips with
-their separated copies and keeps both copies for validation.
+The separator mixes another rendered preset and synthetic drums at a target
+level from -15 to +4 dB. Held-out clips use held-out presets for their beds.
+The output stores Other and Other+Guitar+Piano. The trainer selects one with
+`--stem-set other` or `--stem-set combined`. The default is Other.
+The trainer replaces selected training clips with their separated copies and
+keeps both copies for validation. The note input stays off because true notes
+did not improve round-1 retrieval.
 
 Train on Linux with PyTorch and export ONNX:
 
@@ -101,6 +110,8 @@ The output contains a checkpoint, metrics, `model.onnx`, and the class and asset
 label map. The trainer uses CUDA when available. Set `--device cpu` to force CPU.
 Metrics include per-field mean absolute error, categorical accuracy, held-out
 preset results, held-out phrase results, and separated validation results.
+The main metric is top-1 accuracy on separated validation. The trainer also
+reports separated top-4. It applies random gain from -15 to +15 dB.
 
 Run a trained-model listening test on local references:
 

@@ -23,13 +23,13 @@ class FactoryDataTests(unittest.TestCase):
         audio[:, 0] = np.sin(2 * np.pi * 440 * np.arange(len(audio)) / lab.RATE)
         audio[:, 1] = .5 * audio[:, 0]
         bands = data.pooled(audio)
-        self.assertEqual(bands.shape, (40, 2, 64))
+        self.assertEqual(bands.shape, (200, 2, 128))
         self.assertTrue(np.isfinite(bands).all())
         self.assertTrue(np.any(bands[:, 0] != bands[:, 1]))
         grid = np.unpackbits(data.note_grid([[60, .1, .2]]), axis=1)
-        self.assertEqual(grid.shape, (40, 128))
-        self.assertEqual(grid[1, 60], 1)
-        self.assertEqual(grid[2, 60], 0)
+        self.assertEqual(grid.shape, (200, 128))
+        self.assertEqual(grid[5, 60], 1)
+        self.assertEqual(grid[10, 60], 0)
 
     def test_asset_and_control_targets(self):
         row = {"preset": 3, "class_id": 2, "asset": [2, "sampler", "id", "name"],
@@ -77,9 +77,15 @@ class FactoryDataTests(unittest.TestCase):
         self.assertEqual(result.dtype, np.float32)
         self.assertTrue(np.any(result[0] != result[-1]))
 
+    def test_gain_augmentation_reaches_fifteen_db(self):
+        feature = np.zeros((200, 2, 128), dtype=np.float32)
+        for seed in range(100):
+            result = train.augment_feature(feature, None, np.random.default_rng(seed), synthetic=False)
+            self.assertLessEqual(abs(result[0, 0, 0]), np.log(10**(15/20)) + 1e-6)
+
     def test_augmented_batch_keeps_float32_features(self):
         row = {"preset": 0, "notes": [[60, .1, .7]], "controls": [True] * 6, "slots": [1]}
-        examples = [(row, np.zeros((40, 2, 64), dtype=np.float16), data.note_grid(row["notes"]))]
+        examples = [(row, np.zeros((200, 2, 128), dtype=np.float16), data.note_grid(row["notes"]))]
         values = train.batch(examples, [0], {"keep": 0}, True, np.random.default_rng(1), [0])
         self.assertEqual(values[0].dtype, np.float32)
 
