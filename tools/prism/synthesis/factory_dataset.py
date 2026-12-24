@@ -22,10 +22,12 @@ FIELDS = settings.FIELDS
 BASE_FIELDS = settings.BASE
 SHARD_SIZE = 10
 PARAM = re.compile(r'<PARAM id="([^"]+)" value="([^"]+)"')
-VERSION = "factory-stereo-logmel-64-v3"
-BANDS = int(os.environ.get("PRISM_FEATURE_BANDS", "64"))
-HOP = int(os.environ.get("PRISM_FEATURE_HOP", "4800"))
-WINDOW = int(os.environ.get("PRISM_FEATURE_WINDOW", "1200"))
+VERSION = "factory-stereo-logmel-128-v4"
+BANDS = int(os.environ.get("PRISM_FEATURE_BANDS", "128"))
+HOP = int(os.environ.get("PRISM_FEATURE_HOP", "960"))
+WINDOW = int(os.environ.get("PRISM_FEATURE_WINDOW", "2048"))
+POOLED_BANDS, POOLED_HOP, POOLED_WINDOW = 64, 4800, 1200
+NOTE_PATTERNS = {}
 
 
 def configure(bands=None, hop=None, window=None):
@@ -40,8 +42,20 @@ def configure(bands=None, hop=None, window=None):
         raise ValueError("feature bands, hop and window must be positive")
 
 
-def feature_frames():
-    return int(np.ceil(4 * lab.RATE / HOP))
+def feature_frames(hop=None):
+    return int(np.ceil(4 * lab.RATE / (HOP if hop is None else hop)))
+
+
+def load_patterns(path):
+    global NOTE_PATTERNS
+    NOTE_PATTERNS = {}
+    if not path:
+        return
+    rows = json.loads(Path(path).read_text())
+    for row in rows:
+        notes = row.get("notes", [])
+        if notes and not row.get("test", False):
+            NOTE_PATTERNS.setdefault(row.get("split", "train"), []).append(notes)
 
 
 def preset_paths(root):
@@ -91,7 +105,7 @@ def assets(root):
     return out
 
 
-@lru_cache(maxsize=1)
+@lru_cache(maxsize=8)
 def mel_bank(n=1200, bands=64):
     def hz2mel(f):
         return 2595 * np.log10(1 + f / 700)
@@ -109,34 +123,38 @@ def mel_bank(n=1200, bands=64):
     return bank
 
 
-def pooled(audio):
+def pooled(audio, bands=None, hop=None, window=None):
+    bands = BANDS if bands is None else bands
+    hop = HOP if hop is None else hop
+    window = WINDOW if window is None else window
     if audio.ndim != 2 or audio.shape[1] != 2 or not np.isfinite(audio).all():
         raise ValueError("invalid stereo render")
     valid = min(len(audio), FRAMES)
     x = np.zeros((FRAMES, 2))
     x[:valid] = audio[:valid]
     mid, side = (x[:, 0] + x[:, 1]) / 2, (x[:, 0] - x[:, 1]) / 2
-    fft_hop = min(480, HOP)
-    steps = max(1, int(round(HOP / fft_hop)))
-    frames = feature_frames()
-    idx = np.arange(WINDOW)[None, :] + fft_hop * np.arange(frames * steps)[:, None]
+    fft_hop = min(480, hop)
+    steps = max(1, int(round(hop / fft_hop)))
+    frames = feature_frames(hop)
+    idx = np.arange(window)[None, :] + fft_hop * np.arange(frames * steps)[:, None]
     padded = np.pad(np.column_stack((mid, side)), ((0, max(0, int(idx[-1, -1])+1-FRAMES)), (0, 0)))
-    bank = mel_bank(WINDOW, BANDS)
+    bank = mel_bank(window, bands)
     result = []
     for channel in range(2):
-        spectrum = np.abs(np.fft.rfft(padded[idx, channel] * np.hanning(WINDOW), axis=1))
+        spectrum = np.abs(np.fft.rfft(padded[idx, channel] * np.hanning(window), axis=1))
         bands = np.log(np.einsum("ij,kj->ik", spectrum, bank) + 1e-5)
-        result.append(bands.reshape(frames, steps, BANDS).mean(axis=1))
+        result.append(bands.reshape(frames, steps, bands.shape[-1]).mean(axis=1))
     return np.asarray(result, dtype=np.float16).transpose(1, 0, 2)
 
 
-def note_grid(notes):
-    frames = feature_frames()
+def note_grid(notes, hop=None):
+    hop = HOP if hop is None else hop
+    frames = feature_frames(hop)
     grid = np.zeros((frames, 128), dtype=np.uint8)
     for note in notes:
         pitch, start, end = note[:3]
-        lo = max(0, int(np.ceil(start * lab.RATE / HOP)))
-        hi = min(frames, int(np.ceil(end * lab.RATE / HOP)))
+        lo = max(0, int(np.ceil(start * lab.RATE / hop)))
+        hi = min(frames, int(np.ceil(end * lab.RATE / hop)))
         grid[lo:hi, int(pitch)] = 1
     return np.packbits(grid, axis=1)
 
@@ -153,8 +171,20 @@ def base_notes():
     return notes
 
 
-def phrase(seed, index, variation, phrase_index):
+def phrase(seed, index, variation, phrase_index, dense_fraction=.85):
     rng = np.random.default_rng(np.random.SeedSequence([seed, index, variation, phrase_index]))
+    if rng.random() < dense_fraction:
+        group = "test" if split(index, variation*2+12+phrase_index, seed) != "train" else "train"
+        patterns = NOTE_PATTERNS.get(group) or NOTE_PATTERNS.get("train")
+        if patterns:
+            notes = patterns[int(rng.integers(len(patterns)))]
+            shift = int(rng.integers(-5, 6))
+            start = float(rng.uniform(0, max(.01, max(n[2] for n in notes)-2.8)))
+            selected = [[int(np.clip(n[0]+shift, 36, 84)), round(n[1]-start, 6), round(n[2]-start, 6)]
+                        for n in notes if n[2] > start and n[1] < start+3.1]
+            if len(selected) >= 21:
+                return selected, int(rng.integers(40, 128))
+        return dense_phrase(rng)
     base = int(rng.integers(48, 73))
     notes = []
     start = .05
@@ -166,6 +196,42 @@ def phrase(seed, index, variation, phrase_index):
             notes.append([min(84, pitch + 4), notes[-1][1], notes[-1][2]])
         start = end + float(rng.uniform(.05, .3))
     return notes, int(rng.choice([48, 80, 112]))
+
+
+def dense_phrase(rng):
+    base = int(rng.integers(45, 70))
+    count = int(rng.integers(21, 57))
+    notes = []
+    held = int(rng.integers(1, 5))
+    for i in range(held):
+        pitch = int(np.clip(base + rng.choice([-12, 0, 3, 7, 12]), 36, 84))
+        notes.append([pitch, -float(rng.uniform(.1, .45)), float(rng.uniform(.25, 1.2))])
+    for i in range(count-held):
+        start = float(rng.uniform(.02, 3.0))
+        pitch = int(np.clip(base + int(rng.choice([-12, -7, -5, 0, 3, 4, 7, 12])), 36, 84))
+        end = min(3.05, start + float(rng.choice([.08, .15, .3, .6, 1.1])))
+        notes.append([pitch, round(start, 6), round(end, 6)])
+        if i % 7 == 0:
+            chord = int(rng.integers(2, 6))
+            for j in range(min(chord, count-held-len(notes))):
+                notes.append([int(np.clip(pitch + (j+1)*3, 36, 84)), round(start, 6), round(end, 6)])
+            if len(notes) >= count:
+                break
+    notes.sort(key=lambda note: (note[1], note[0]))
+    active = []
+    bounded = []
+    for note in notes:
+        active = [n for n in active if n[2] > note[1]]
+        if len(active) >= 9:
+            continue
+        if note[1] < 3.1:
+            bounded.append(note)
+            active.append(note)
+    for i in range(21-len(bounded)):
+        start = .02 + i*.13
+        bounded.append([base, round(start, 6), round(start+.06, 6)])
+    bounded.sort(key=lambda note: (note[1], note[0]))
+    return bounded, int(rng.integers(40, 128))
 
 
 def variation(path, seed, index, variant, catalog):
@@ -257,7 +323,11 @@ def masks(path):
 
 
 def render(renderer, path, notes, velocity, ops=None):
-    audio = lab.render_preset(renderer, path, notes, FRAMES, velocity, ops)
+    preroll = .5 if any(n[1] < 0 for n in notes) else 0
+    native = [[n[0], n[1]+preroll, n[2]+preroll] for n in notes]
+    audio = lab.render_preset(renderer, path, native, FRAMES + int(preroll*lab.RATE), velocity, ops)
+    if preroll:
+        audio = audio[int(preroll*lab.RATE):]
     if audio.shape != (FRAMES, 2) or not np.isfinite(audio).all() or np.max(np.abs(audio)) <= 1e-5:
         raise ValueError("silent render" if audio.shape == (FRAMES, 2) and np.isfinite(audio).all()
                          else "invalid render")
@@ -303,7 +373,8 @@ def examples(renderer, path, variant, notes, velocity, ops, changes, asset, inde
         if not np.array_equal(audio, replay):
             raise ValueError("native replay differs for preset %d variation %d" % (index, variant))
     return dict(preset=index, variant=variant, notes=notes, velocity=velocity, changes=changes,
-                asset=asset, features=pooled(audio), grid=note_grid(notes),
+                asset=asset, features=pooled(audio), pooled=pooled(audio, POOLED_BANDS, POOLED_HOP, POOLED_WINDOW),
+                grid=note_grid(notes), pooled_grid=note_grid(notes, POOLED_HOP),
                 audio_sha256=hashlib.sha256(audio.astype(np.float32).tobytes()).hexdigest(),
                 replayed=verify), audio
 
@@ -316,8 +387,9 @@ def split(index, variant, seed):
     return "train"
 
 
-def separation(index, variant, seed):
-    return int(hashlib.sha256(("%d:%d:%d:demucs" % (seed, index, variant)).encode()).hexdigest()[:8], 16) % 10 == 0
+def separation(index, variant, seed, fraction=.5):
+    return (int(hashlib.sha256(("%d:%d:%d:demucs" % (seed, index, variant)).encode()).hexdigest()[:8], 16)
+            / 2**32) < fraction
 
 
 def write_wav(path, audio, width=2):
@@ -398,8 +470,11 @@ def generate(args):
     meta = dict(version=VERSION, seed=args.seed, preset_root=str(args.preset_root),
                 asset_root=str(Path(args.asset_root).resolve()), shard_size=SHARD_SIZE,
                 frames=FRAMES, rate=lab.RATE, bands=BANDS, feature_frames=feature_frames(),
-                feature_hop=HOP, feature_window=WINDOW, controls=list(FIELDS), categorical=settings.CATEGORICAL, count=len(paths),
-                separation_fraction=.1, splits=["train", "phrase", "preset"],
+                feature_hop=HOP, feature_window=WINDOW, pooled_bands=POOLED_BANDS,
+                pooled_hop=POOLED_HOP, pooled_window=POOLED_WINDOW,
+                controls=list(FIELDS), categorical=settings.CATEGORICAL, count=len(paths),
+                separation_fraction=args.separation_fraction, dense_fraction=args.dense_fraction,
+                splits=["train", "phrase", "preset"],
                 class_count=len(set(classes)), duplicate_names=len(paths)-len(set(classes)))
     if Path(lab.PROBE).exists():
         with open(lab.PROBE, "rb") as f:
@@ -422,7 +497,7 @@ def generate(args):
                   range(args.shard_start, min(args.shard_end, (len(paths)+SHARD_SIZE-1)//SHARD_SIZE)))
         for shard in shards:
             prefix = Path(args.output) / ("%04d" % shard)
-            rows, features, grids = [], [], []
+            rows, features, grids, pooled_features, pooled_grids = [], [], [], [], []
             if prefix.with_suffix(".npz").exists() and prefix.with_suffix(".json").exists():
                 if not targets:
                     continue
@@ -430,6 +505,8 @@ def generate(args):
                 with np.load(prefix.with_suffix(".npz")) as previous:
                     features = list(previous["features"])
                     grids = list(previous["grids"])
+                    pooled_features = list(previous["pooled"])
+                    pooled_grids = list(previous["pooled_grids"])
             skipped = 0
             for index in range(shard*SHARD_SIZE, min(len(paths), (shard+1)*SHARD_SIZE)):
                 if targets and index not in targets:
@@ -455,7 +532,7 @@ def generate(args):
                 for variant in range(30):
                     ops, changes, asset = variation(path, args.seed, index, variant, catalog)
                     for p in range(2):
-                        notes, velocity = phrase(args.seed, index, variant, p)
+                        notes, velocity = phrase(args.seed, index, variant, p, args.dense_fraction)
                         jobs.append((12 + variant*2 + p, notes, velocity, ops, changes, asset))
                 with ThreadPoolExecutor(max_workers=args.workers) as pool:
                     futures = [pool.submit(examples, renderer, path, *j, index, args.verify) for j in jobs]
@@ -488,6 +565,8 @@ def generate(args):
                 for result, audio in results:
                     features.append(result.pop("features"))
                     grids.append(result.pop("grid"))
+                    pooled_features.append(result.pop("pooled"))
+                    pooled_grids.append(result.pop("pooled_grid"))
                     actual = dict(choices)
                     for field, delta in result["changes"].items():
                         if field in choices:
@@ -497,14 +576,15 @@ def generate(args):
                                   validation=split(index, result["variant"], args.seed) != "train",
                                   controls=controls, categorical=categorical, choices=actual,
                                   slots=slots, class_id=classes[index],
-                                  separation=separation(index, result["variant"], args.seed))
+                                  separation=separation(index, result["variant"], args.seed, args.separation_fraction))
                     if result["separation"]:
-                        raw = Path(args.output) / "raw" / ("%04d" % shard)
+                        raw = Path(args.raw_output or Path(args.output) / "raw") / ("%04d" % shard)
                         raw.mkdir(parents=True, exist_ok=True)
                         write_raw(raw / ("%d-%d.wav" % (index, result["variant"])), audio)
                     rows.append(result)
             temporary = str(prefix) + ".tmp"
-            np.savez(temporary, features=np.asarray(features), grids=np.asarray(grids))
+            np.savez(temporary, features=np.asarray(features), grids=np.asarray(grids),
+                     pooled=np.asarray(pooled_features), pooled_grids=np.asarray(pooled_grids))
             os.replace(temporary + ".npz", str(prefix) + ".npz")
             write_json(str(prefix) + ".json", rows)
             produced += len(rows)
@@ -553,6 +633,8 @@ def verify(args):
         with np.load(prefix.with_suffix(".npz")) as data:
             if len(rows) != len(data["features"]) or len(rows) != len(data["grids"]):
                 raise ValueError("row count differs from features")
+            if "pooled" in data and len(rows) != len(data["pooled"]):
+                raise ValueError("pooled feature count differs")
             for i, row in enumerate(rows):
                 key = row["preset"], row["variant"]
                 if key in found or not 0 <= row["variant"] < 72:
@@ -563,11 +645,13 @@ def verify(args):
                     raise ValueError("feature shape or type mismatch")
                 if not np.isfinite(data["features"][i]).all():
                     raise ValueError("nonfinite feature")
+                if "pooled" in data and data["pooled"][i].shape != (40, 2, 64):
+                    raise ValueError("pooled feature shape mismatch")
                 if not np.array_equal(data["grids"][i], note_grid(row["notes"])):
                     raise ValueError("note grid mismatch")
                 if row["validation"] != (row.get("split", "train") != "train"):
                     raise ValueError("validation split mismatch")
-                if row.get("separation") and not (Path(args.output) / "raw" / ("%04d" % shard) /
+                if row.get("separation") and not args.skip_raw_check and not (Path(args.raw_output or Path(args.output) / "raw") / ("%04d" % shard) /
                                                    ("%d-%d.wav" % (row["preset"], row["variant"]))).exists():
                     raise ValueError("missing raw separation clip")
                 if row.get("replayed"):
@@ -597,17 +681,25 @@ def main():
     parser.add_argument("--bands", type=int, default=BANDS)
     parser.add_argument("--hop", type=int, default=HOP)
     parser.add_argument("--window", type=int, default=WINDOW)
+    parser.add_argument("--dense-fraction", type=float, default=.85)
+    parser.add_argument("--separation-fraction", type=float, default=.5)
+    parser.add_argument("--raw-output", type=Path, default=os.environ.get("PRISM_RAW_OUTPUT"))
+    parser.add_argument("--note-patterns", type=Path)
     parser.add_argument("--verify", action="store_true", help="replay each generated clip exactly")
+    parser.add_argument("--skip-raw-check", action="store_true")
     parser.add_argument("--preset-index", type=int, action="append", default=[],
                         help="render only these global preset indexes; repeat for more presets")
     args = parser.parse_args()
     configure(args.bands, args.hop, args.window)
+    load_patterns(args.note_patterns)
     if not args.preset_root:
         args.preset_root = [r"C:\Users\Public\Documents\ROLI\Equator2\Factory Library\Presets"]
     if len(args.preset_root) == 1:
         args.preset_root = args.preset_root[0]
     if args.workers <= 0 or args.shard_start < 0 or args.shard_end <= args.shard_start:
         parser.error("workers must be positive and shard range must be nonempty")
+    if not 0 <= args.dense_fraction <= 1 or not 0 <= args.separation_fraction <= 1:
+        parser.error("dense and separation fractions must be between 0 and 1")
     if args.action == "examples":
         if args.output == r"C:\Users\asabbour\SolsticeLocal\prism-synthesis\factory-data":
             args.output = r"C:\Users\asabbour\Documents\SolsticeParityWavs\training-examples"

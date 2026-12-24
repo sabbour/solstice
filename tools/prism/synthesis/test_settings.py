@@ -63,6 +63,36 @@ class SettingsTests(unittest.TestCase):
         finally:
             path.unlink(missing_ok=True)
 
+    def test_song_density_and_polyphony(self):
+        for seed in range(100):
+            notes, velocity = data.phrase(seed, 3, 4, 0, 1)
+            self.assertGreaterEqual(len(notes), 21)
+            self.assertLessEqual(len(notes), 56)
+            self.assertTrue(40 <= velocity <= 127)
+            self.assertTrue(any(n[1] < 0 for n in notes))
+            for time in np.arange(0, 3.5, .05):
+                self.assertLessEqual(sum(n[1] <= time < n[2] for n in notes), 9)
+
+    def test_bed_ratio_and_synthetic_drums(self):
+        rng = np.random.default_rng(68)
+        clean = np.column_stack((np.ones(48000), np.ones(48000))) * .1
+        other = np.column_stack((np.ones(48000), np.ones(48000))) * .2
+        mixed, db = separate.mix(clean, other, rng, -15)
+        self.assertEqual(db, -15)
+        self.assertTrue(np.isfinite(mixed).all())
+        self.assertGreater(np.max(np.abs(mixed-clean)), .1)
+
+    def test_app_separator_contract(self):
+        class Model:
+            def run(self, names, inputs):
+                self.input = inputs["mix"]
+                return [np.zeros((1, 6, 2, separate.MODEL_SAMPLES), dtype=np.float32)]
+        model = Model()
+        audio = np.zeros((4800, 2), dtype=np.float32)
+        stems = separate.infer(model, audio)
+        self.assertEqual(model.input.shape, (1, 2, 343980))
+        self.assertEqual(stems.shape, (6, 4800, 2))
+
     def test_categorical_targets_and_active_masks(self):
         row = {"preset": 0, "controls": [True] * len(data.FIELDS),
                "choices": {"Filter 1 Type": 4, "Source 1 Wavetable Unison": 5},
