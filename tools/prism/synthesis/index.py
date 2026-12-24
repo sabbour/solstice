@@ -235,7 +235,7 @@ def main():
     parser.add_argument("--songs", default="Instant Crush,Veridis Quo")
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--limit", type=int)
-    parser.add_argument("--retry-errors", action="store_true")
+    parser.add_argument("--retry-errors", action="store_true", help="accepted for compatibility; errors retry by default")
     parser.add_argument("--rerank", type=int, default=20)
     args = parser.parse_args()
     if args.action == "index":

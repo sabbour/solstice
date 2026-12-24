@@ -306,7 +306,7 @@ def generate(args):
     meta = dict(version=VERSION, seed=args.seed, preset_root=str(Path(args.preset_root).resolve()),
                 asset_root=str(Path(args.asset_root).resolve()), shard_size=SHARD_SIZE,
                 frames=FRAMES, rate=lab.RATE, bands=64, feature_frames=40,
-                feature_hop=4800, controls=FIELDS, count=len(paths),
+                feature_hop=4800, controls=list(FIELDS), count=len(paths),
                 class_count=len(set(classes)), duplicate_names=len(paths)-len(set(classes)))
     if Path(lab.PROBE).exists():
         with open(lab.PROBE, "rb") as f:
