@@ -50,6 +50,10 @@ def number(value, default=0.0):
         return default
 
 
+def token(value):
+    return "%.12f" % float(value)
+
+
 def routes(text):
     return {(source, dest): number(weight) for source, dest, weight in ROUTE.findall(text)}
 
@@ -86,14 +90,15 @@ def active(fields, text):
             n = int(parts[1])
             kind = parts[2]
             typ = str(int(number(fields.get("Effect %d Type" % n))))
-            active[field] = (typ == EFFECTS[kind][0] and enabled("Effect %d Enabled" % n)) or (
-                kind == "Delay" and typ == "6" and enabled("Effect %d Enabled" % n)) or (
-                kind == "Reverb" and typ == "9" and enabled("Effect %d Enabled" % n))
+            suffixes = (MODEL_DELAY[typ],) if typ in MODEL_DELAY else EFFECT_FIELDS[kind]
+            present = all("Effect %d %s" % (n, suffix) in fields for suffix in suffixes)
+            active[field] = present and enabled("Effect %d Enabled" % n) and (
+                typ == EFFECTS[kind][0] or kind == "Delay" and typ == "6" or kind == "Reverb" and typ == "9")
     # The probe can add one missing effect per kind in the first empty slot.
     for kind in EFFECTS:
         if not any(active.get("Effect %d %s" % (n, kind)) for n in range(1, 13)):
             for n in range(1, 13):
-                if int(number(fields.get("Effect %d Type" % n))) == 0 and not any(
+                if "Effect %d Type" % n in fields and "Effect %d Enabled" % n in fields and int(number(fields["Effect %d Type" % n])) == 0 and not any(
                         active.get("Effect %d %s" % (n, other)) for other in EFFECTS if other != kind):
                     active["Effect %d %s" % (n, kind)] = True
                     break
@@ -148,16 +153,16 @@ def native(field, target, fields, text):
     if field.startswith("Filter") and "Envelope" in field:
         n = int(field.split()[1])
         if field.endswith("Amount"):
-            return [["route", "Envelope %d:0" % (n+1), "Filter %d:0" % n, str(target)]]
-        return [["param", "Envelope %d %s" % (n+1, field.split()[-1]), str(target)]]
+            return [["route", "Envelope %d:0" % (n+1), "Filter %d:0" % n, token(target)]]
+        return [["param", "Envelope %d %s" % (n+1, field.split()[-1]), token(target)]]
     if field.startswith("LFO"):
         n = int(field.split()[1])
         if field.endswith("Rate"):
-            return [["param", "LFO %d Frequency" % n, str(target)]]
+            return [["param", "LFO %d Frequency" % n, token(target)]]
         dest = next((dest for (source, dest) in routes(text)
                      if source == "LFO %d:0" % n and dest in
                      ("Source 1:2", "Source 1:0", "Filter 1:0", "Filter 2:0")), "Source 1:2")
-        return [["route", "LFO %d:0" % n, dest, str(target)]]
+        return [["route", "LFO %d:0" % n, dest, token(target)]]
     if field.startswith("Effect"):
         _, slot, kind = field.split()
         typ = str(int(number(fields.get("Effect %s Type" % slot))))
@@ -165,5 +170,5 @@ def native(field, target, fields, text):
         if typ in ("0", "0.0"):
             result = [["effect", int(slot), EFFECTS[kind][1]], ["param", "Effect %s Enabled" % slot, "1"]]
         suffixes = (MODEL_DELAY[typ],) if typ in MODEL_DELAY else EFFECT_FIELDS[kind]
-        return result + [["param", "Effect %s %s" % (slot, suffix), str(target)] for suffix in suffixes]
-    return [["param", field, str(target)]]
+        return result + [["param", "Effect %s %s" % (slot, suffix), token(target)] for suffix in suffixes]
+    return [["param", field, token(target)]]

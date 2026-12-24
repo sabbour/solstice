@@ -817,6 +817,20 @@ TEST_CASE("route add writes its weight in one edit and rejects weights out of ra
         *before.document, "Press 2:0", "Filter 1:0", "half"), "invalid-number"));
 }
 
+TEST_CASE("route add preserves existing destinations without a structural rank")
+{
+    const auto source = replaceOnce(readFixture(), "dest=\"Amp Envelope:4\"", "dest=\"Envelope 3:0\"");
+    const auto parsed = solstice::preset::parse(source);
+    REQUIRE(parsed.valid());
+    const auto plan = solstice::preset::planModMatrixAdd(
+        *parsed.document, "Envelope 2:0", "Filter 1:0", "0.3");
+    REQUIRE(plan.valid());
+    const auto added = applyPlan(parsed.document, plan);
+    REQUIRE(added.valid());
+    CHECK(added.document->bytes()->find("dest=\"Envelope 3:0\"") != std::string::npos);
+    CHECK(added.document->bytes()->find("dest=\"Filter 1:0\" weight=\"0.3\"") != std::string::npos);
+}
+
 TEST_CASE("route planner blocks unproven destinations and settings")
 {
     const auto parsed = solstice::preset::parse(
