@@ -923,13 +923,37 @@ void importSource(app::PrismController& prism, const std::filesystem::path& sour
     REQUIRE(model.state == ui::PrismImportState::Idle);
 }
 
-// Marks a clip with the waveform keyboard path: Right creates a clip from the start, and Return commits it.
+// Marks a clip and selects Separate, as the user does after the clips are final.
+void markAndSeparate(app::PrismController& prism, const juce::String& range)
+{
+    prism.act({ ui::PrismActionKind::MarkClip, range });
+    prism.act({ ui::PrismActionKind::SeparateClips, {} });
+}
+
+// Marks a clip with the waveform keyboard path: Right creates a clip from the start, and Return commits it. Then
+// Separate starts the separation.
 void markClipWithKeyboard(app::PrismController& prism)
 {
     auto& waveform = prism.panel().waveformView();
     REQUIRE(waveform.getWantsKeyboardFocus());
     REQUIRE(waveform.keyPressed(juce::KeyPress(juce::KeyPress::rightKey)));
     REQUIRE(waveform.keyPressed(juce::KeyPress(juce::KeyPress::returnKey)));
+    REQUIRE(prism.panel().separateButton().isVisible());
+    prism.act({ ui::PrismActionKind::SeparateClips, {} });
+}
+
+// Waits for the source audio and marks a clip. The new clip plays once. A second Play clip stops it, reset clears
+// the counts of the fake output, and Separate starts. Thus the test counts only the A/B audio after the mark.
+void markWithAudition(app::PrismController& prism, const juce::String& range, const std::function<void()>& reset)
+{
+    const auto& model = prism.panel().model();
+    waitFor(prism, [&model] { return model.listen.canPlay; });
+    prism.act({ ui::PrismActionKind::MarkClip, range });
+    CHECK(model.listen.playing == ui::PrismListenState::Clip);
+    prism.act({ ui::PrismActionKind::PlayClip, juce::String(static_cast<int>(model.selectedClip)) });
+    CHECK(model.listen.playing == ui::PrismListenState::None);
+    reset();
+    prism.act({ ui::PrismActionKind::SeparateClips, {} });
 }
 } // namespace
 
@@ -949,8 +973,8 @@ TEST_CASE("PRISM separates a marked clip on a worker, lists six cached stems, an
     CHECK_FALSE(prism.panel().stemChip(0).isVisible());
 
     // An empty clip or a clip past the end of the source starts no job.
-    prism.act({ ui::PrismActionKind::MarkClip, "0-4801" });
-    prism.act({ ui::PrismActionKind::MarkClip, "2400-2400" });
+    markAndSeparate(prism, "0-4801");
+    markAndSeparate(prism, "2400-2400");
     CHECK(model.state == ui::PrismImportState::Idle);
     CHECK(fake.calls() == 0);
 
@@ -960,7 +984,8 @@ TEST_CASE("PRISM separates a marked clip on a worker, lists six cached stems, an
     CHECK(model.clipStart == 0);
     CHECK(model.clipEnd == 4800);
     CHECK(prism.panel().cancelButton().isVisible());
-    CHECK_FALSE(prism.panel().waveformView().getWantsKeyboardFocus());
+    // The playhead and Seek work during the job, so the waveform keeps the keyboard focus.
+    CHECK(prism.panel().waveformView().getWantsKeyboardFocus());
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     INFO(model.error);
     REQUIRE(model.state == ui::PrismImportState::Idle);
@@ -991,7 +1016,7 @@ TEST_CASE("PRISM separates a marked clip on a worker, lists six cached stems, an
     CHECK(fake.calls() == 1);
 
     // A new clip clears the old stems until its own separation ends.
-    prism.act({ ui::PrismActionKind::MarkClip, "1200-3600" });
+    markAndSeparate(prism, "1200-3600");
     CHECK(model.stems.empty());
     CHECK(model.selectedStem.isEmpty());
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
@@ -1013,7 +1038,7 @@ TEST_CASE("PRISM analyzes one selected cached stem, shows its notes, and clears 
         shell, directory.path() / "cache", {}, {},
         separator.separator(), analyzer.analyzer());
     importSource(prism, source);
-    prism.act({ ui::PrismActionKind::MarkClip, "2400-4800" });
+    markAndSeparate(prism, "2400-4800");
     const auto& model = prism.panel().model();
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     CHECK(model.notesState == ui::PrismNotesState::None);
@@ -1070,7 +1095,7 @@ TEST_CASE("PRISM analyzes one selected cached stem, shows its notes, and clears 
     prism.act({ ui::PrismActionKind::SelectStem, "vocals" });
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     REQUIRE(model.notes.size() == 1);
-    prism.act({ ui::PrismActionKind::MarkClip, "0-2400" });
+    markAndSeparate(prism, "0-2400");
     CHECK(model.notesState == ui::PrismNotesState::None);
     CHECK(model.notes.empty());
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
@@ -1095,7 +1120,7 @@ TEST_CASE("PRISM cancels a running separation, shows a separation error, and sto
         const auto& model = prism.panel().model();
 
         fake.hold = true;
-        prism.act({ ui::PrismActionKind::MarkClip, "1200-3600" });
+        markAndSeparate(prism, "1200-3600");
         waitFor(prism, [&fake] { return fake.running.load(); });
         prism.act({ ui::PrismActionKind::Cancel, {} });
         CHECK(model.activity == "Cancelling");
@@ -1109,7 +1134,7 @@ TEST_CASE("PRISM cancels a running separation, shows a separation error, and sto
 
         fake.hold = false;
         fake.failure = app::PrismSeparationStatus::ModelUnavailable;
-        prism.act({ ui::PrismActionKind::MarkClip, "1200-3600" });
+        markAndSeparate(prism, "1200-3600");
         waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
         CHECK(model.state == ui::PrismImportState::Failed);
         CHECK(model.error == "The separation model did not download. Make sure that you are online, then mark the clip again.");
@@ -1121,7 +1146,7 @@ TEST_CASE("PRISM cancels a running separation, shows a separation error, and sto
         fake.hold = true;
         fake.sawCancel = false;
         fake.returned = false;
-        prism.act({ ui::PrismActionKind::MarkClip, "0-2400" });
+        markAndSeparate(prism, "0-2400");
         CHECK(model.error.isEmpty());
         waitFor(prism, [&fake] { return fake.running.load(); });
     }
@@ -1140,7 +1165,7 @@ TEST_CASE("PRISM shows an error for a marked clip when separation is not availab
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache");
     importSource(prism, source);
-    prism.act({ ui::PrismActionKind::MarkClip, "0-2400" });
+    markAndSeparate(prism, "0-2400");
     const auto& model = prism.panel().model();
     CHECK(model.state == ui::PrismImportState::Failed);
     CHECK(model.error == "Stem separation is not available in this build of Solstice.");
@@ -1168,7 +1193,7 @@ TEST_CASE("PRISM shows the active job and the last result in the shell tray whil
     CHECK(trayModel.last->state == ui::PrismJobState::Done);
 
     fake.hold = true;
-    prism.act({ ui::PrismActionKind::MarkClip, "1200-3600" });
+    markAndSeparate(prism, "1200-3600");
     waitFor(prism, [&fake] { return fake.running.load(); });
     CHECK(shell.prismJobBadge().isVisible());
     CHECK(shell.prismJobBadge().text() == "1");
@@ -1217,7 +1242,7 @@ TEST_CASE("PRISM shows the active job and the last result in the shell tray whil
     // A job that ends on another page shows its result in the tray. A late Cancel of the old job does not stop
     // the new one, and the close button hides the tray until the next job starts.
     fake.sawCancel = false;
-    prism.act({ ui::PrismActionKind::MarkClip, "1200-3600" });
+    markAndSeparate(prism, "1200-3600");
     waitFor(prism, [&fake] { return fake.running.load(); });
     REQUIRE(trayModel.current.has_value());
     CHECK(trayModel.current->id != firstJob);
@@ -1238,7 +1263,7 @@ TEST_CASE("PRISM shows the active job and the last result in the shell tray whil
 
     // A failure shows its reason in the tray.
     fake.failure = app::PrismSeparationStatus::ModelUnavailable;
-    prism.act({ ui::PrismActionKind::MarkClip, "0-2400" });
+    markAndSeparate(prism, "0-2400");
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     REQUIRE(trayModel.last.has_value());
     CHECK(trayModel.last->state == ui::PrismJobState::Failed);
@@ -1259,10 +1284,10 @@ TEST_CASE("PRISM accepts a marked clip of four seconds and refuses a longer clip
     const auto& model = prism.panel().model();
     REQUIRE(model.frameCount == 5 * 48000);
 
-    prism.act({ ui::PrismActionKind::MarkClip, "1000-193001" });
+    markAndSeparate(prism, "1000-193001");
     CHECK(model.state == ui::PrismImportState::Idle);
     CHECK(model.clipEnd == model.clipStart);
-    prism.act({ ui::PrismActionKind::MarkClip, "1000-193000" });
+    markAndSeparate(prism, "1000-193000");
     CHECK(model.state == ui::PrismImportState::Importing);
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     CHECK(model.stems.size() == 6);
@@ -1553,7 +1578,7 @@ TEST_CASE("PRISM matches the notes of a selected stem and keeps the editor prese
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
                                flow.presetSource(), flow.renderer());
     importSource(prism, source);
-    prism.act({ ui::PrismActionKind::MarkClip, "0-57600" });
+    markAndSeparate(prism, "0-57600");
     const auto& model = prism.panel().model();
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     REQUIRE(model.stems.size() == 6);
@@ -1597,7 +1622,7 @@ TEST_CASE("PRISM matches the notes of a selected stem and keeps the editor prese
     CHECK(fileBytes(source) == sourceBytes);
 
     // A new clip clears the match.
-    prism.act({ ui::PrismActionKind::MarkClip, "0-48000" });
+    markAndSeparate(prism, "0-48000");
     CHECK(model.match.state == ui::PrismMatchState::None);
     CHECK(prism.matchResult().candidateDocument == nullptr);
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
@@ -1617,7 +1642,7 @@ TEST_CASE("PRISM saves a matched candidate as a new preset and keeps the editor 
                                flow.presetSource(), flow.renderer(),
                                [&requests](app::CandidateSaveAs request) { requests.push_back(std::move(request)); });
     importSource(prism, source);
-    prism.act({ ui::PrismActionKind::MarkClip, "0-57600" });
+    markAndSeparate(prism, "0-57600");
     const auto& model = prism.panel().model();
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
@@ -1721,7 +1746,7 @@ TEST_CASE("PRISM opens only a current candidate in the editor and sends Discard 
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
                                flow.presetSource(), flow.renderer(), {}, {}, {}, editor);
     importSource(prism, source);
-    prism.act({ ui::PrismActionKind::MarkClip, "0-57600" });
+    markAndSeparate(prism, "0-57600");
     const auto& model = prism.panel().model();
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
@@ -1807,7 +1832,10 @@ TEST_CASE("PRISM plays the reference and the candidate only on request and stops
                                flow.presetSource(), flow.renderer(), [&saves](app::CandidateSaveAs) { ++saves; },
                                output);
     importSource(prism, source);
-    prism.act({ ui::PrismActionKind::MarkClip, "0-57600" });
+    markWithAudition(prism, "0-57600", [&] {
+        plays.clear();
+        stops = 0;
+    });
     const auto& model = prism.panel().model();
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
@@ -1988,7 +2016,10 @@ TEST_CASE("PRISM plays one candidate note above the root once and keeps the A/B 
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
                                flow.presetSource(), flow.renderer(), {}, output);
     importSource(prism, source);
-    prism.act({ ui::PrismActionKind::MarkClip, "0-57600" });
+    markWithAudition(prism, "0-57600", [&] {
+        plays.clear();
+        stops = 0;
+    });
     const auto& model = prism.panel().model();
     const auto idle = [&prism, &model] {
         waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
@@ -2181,7 +2212,7 @@ TEST_CASE("PRISM shows a Cut and R candidate and binds A/B and Save As to that d
                                [&requests](app::CandidateSaveAs request) { requests.push_back(std::move(request)); },
                                output);
     importSource(prism, source);
-    prism.act({ ui::PrismActionKind::MarkClip, "0-57600" });
+    markWithAudition(prism, "0-57600", [&] { plays.clear(); });
     const auto& model = prism.panel().model();
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
@@ -2262,7 +2293,7 @@ TEST_CASE("PRISM stops and retries an active Source Level match and saves that e
             requests.push_back(std::move(request));
         });
     importSource(prism, source);
-    prism.act({ui::PrismActionKind::MarkClip, "0-57600"});
+    markAndSeparate(prism, "0-57600");
     const auto& model = prism.panel().model();
     waitFor(prism, [&model] {
         return model.state != ui::PrismImportState::Importing;
@@ -2318,7 +2349,7 @@ TEST_CASE("PRISM stops a cancelled match, runs it again, and drops a match after
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
                                flow.presetSource(), flow.renderer());
     importSource(prism, source);
-    prism.act({ ui::PrismActionKind::MarkClip, "0-57600" });
+    markAndSeparate(prism, "0-57600");
     const auto& model = prism.panel().model();
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
 
@@ -2359,7 +2390,7 @@ TEST_CASE("PRISM stops a cancelled match, runs it again, and drops a match after
     prepare(other);
     app::PrismController plain(other, directory.path() / "plain", {}, {}, flow.separator(), flow.analyzer());
     importSource(plain, source);
-    plain.act({ ui::PrismActionKind::MarkClip, "0-57600" });
+    markAndSeparate(plain, "0-57600");
     waitFor(plain, [&plain] { return plain.panel().model().state != ui::PrismImportState::Importing; });
     plain.act({ ui::PrismActionKind::SelectStem, "bass" });
     waitFor(plain, [&plain] { return plain.panel().model().notesState == ui::PrismNotesState::Ready; });
@@ -2381,7 +2412,7 @@ TEST_CASE("PRISM asks for an active field and drops a shown result after a prese
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
                                flow.presetSource(), flow.renderer());
     importSource(prism, source);
-    prism.act({ ui::PrismActionKind::MarkClip, "0-57600" });
+    markAndSeparate(prism, "0-57600");
     const auto& model = prism.panel().model();
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
 
@@ -2539,12 +2570,14 @@ TEST_CASE("PRISM keeps two nonadjacent clips with their own stems, notes, match,
     importSource(prism, source);
     const auto& model = prism.panel().model();
     const auto idle = [&model] { return model.state != ui::PrismImportState::Importing; };
+    // The source audio loads first, so each new mark plays its clip once.
+    waitFor(prism, [&model] { return model.listen.canPlay; });
 
     // Clip 1 runs the single-clip flow: separation, notes, and a match of C4.
     CHECK(model.clips.empty());
     prism.act({ ui::PrismActionKind::AddClip, {} });
     CHECK(model.clips.empty());
-    prism.act({ ui::PrismActionKind::MarkClip, "0-57600" });
+    markAndSeparate(prism, "0-57600");
     waitFor(prism, idle);
     REQUIRE(model.clips.size() == 1);
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
@@ -2579,17 +2612,17 @@ TEST_CASE("PRISM keeps two nonadjacent clips with their own stems, notes, match,
     CHECK(model.clips.size() == 2);
 
     // A clip that overlaps or touches clip 1 starts no job, so two passages never form one input.
-    prism.act({ ui::PrismActionKind::MarkClip, "30000-80000" });
+    markAndSeparate(prism, "30000-80000");
     CHECK(model.state == ui::PrismImportState::Failed);
     CHECK(model.error == "Clip 2 touches clip 1. Leave a gap between the clips, then mark it again.");
-    prism.act({ ui::PrismActionKind::MarkClip, "57600-100000" });
+    markAndSeparate(prism, "57600-100000");
     CHECK(model.state == ui::PrismImportState::Failed);
     CHECK(flow.separations() == 1);
     CHECK(model.clips[1].start == model.clips[1].end);
 
     // A cancelled separation of clip 2 leaves clip 1 unchanged. A clip switch waits for an idle panel.
     flow.holdSeparation = true;
-    prism.act({ ui::PrismActionKind::MarkClip, "72000-129600" });
+    markAndSeparate(prism, "72000-129600");
     CHECK(model.state == ui::PrismImportState::Importing);
     prism.act({ ui::PrismActionKind::SelectClip, "0" });
     CHECK(model.selectedClip == 1);
@@ -2619,7 +2652,7 @@ TEST_CASE("PRISM keeps two nonadjacent clips with their own stems, notes, match,
     CHECK(model.clipStart == 72000);
     CHECK(model.clipEnd == 129600);
     CHECK(model.match.state == ui::PrismMatchState::None);
-    prism.act({ ui::PrismActionKind::MarkClip, "72000-129600" });
+    markAndSeparate(prism, "72000-129600");
     waitFor(prism, idle);
     REQUIRE(model.stems.size() == 6);
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
@@ -2679,7 +2712,7 @@ TEST_CASE("PRISM keeps two nonadjacent clips with their own stems, notes, match,
     CHECK(model.notes.size() == 1);
 
     // The cache keeps one entry for each clip. A new mark of clip 1 reuses its stem files without a change.
-    prism.act({ ui::PrismActionKind::MarkClip, "0-57600" });
+    markAndSeparate(prism, "0-57600");
     waitFor(prism, idle);
     CHECK(flow.separations() == 4);
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
@@ -2712,12 +2745,12 @@ void markBothClips(app::PrismController& prism)
 {
     const auto& model = prism.panel().model();
     const auto idle = [&model] { return model.state != ui::PrismImportState::Importing; };
-    prism.act({ ui::PrismActionKind::MarkClip, "0-57600" });
+    markAndSeparate(prism, "0-57600");
     waitFor(prism, idle);
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
     waitForMatch(prism);
     prism.act({ ui::PrismActionKind::AddClip, {} });
-    prism.act({ ui::PrismActionKind::MarkClip, "72000-129600" });
+    markAndSeparate(prism, "72000-129600");
     waitFor(prism, idle);
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
     waitForMatch(prism);
@@ -3097,7 +3130,7 @@ TEST_CASE("PRISM chooses a stem after separation, lets a chip replace it, and ke
     const auto& model = prism.panel().model();
     const auto idle = [&model] { return model.state != ui::PrismImportState::Importing; };
 
-    prism.act({ ui::PrismActionKind::MarkClip, "0-24000" });
+    markAndSeparate(prism, "0-24000");
     waitFor(prism, [&analyzer] { return analyzer.calls() == 1; });
     waitFor(prism, idle);
     INFO(model.error);
@@ -3129,7 +3162,7 @@ TEST_CASE("PRISM chooses a stem after separation, lets a chip replace it, and ke
     CHECK(separations == 1);
 
     // A new mark of the same clip reuses the stems, and the choice runs again for it.
-    prism.act({ ui::PrismActionKind::MarkClip, "0-24000" });
+    markAndSeparate(prism, "0-24000");
     CHECK(model.selectedStem.isEmpty());
     waitFor(prism, [&analyzer] { return analyzer.calls() == 3; });
     waitFor(prism, idle);
@@ -3138,7 +3171,7 @@ TEST_CASE("PRISM chooses a stem after separation, lets a chip replace it, and ke
 
     // Without a stable pitch, Other is an estimate.
     weak = true;
-    prism.act({ ui::PrismActionKind::MarkClip, "24000-48000" });
+    markAndSeparate(prism, "24000-48000");
     waitFor(prism, [&analyzer] { return analyzer.calls() == 4; });
     waitFor(prism, idle);
     CHECK(model.selectedStem == "other");
@@ -3147,7 +3180,7 @@ TEST_CASE("PRISM chooses a stem after separation, lets a chip replace it, and ke
     // A cancelled choice selects nothing. The stems stay, and a chip selects one.
     weak = false;
     hold = true;
-    prism.act({ ui::PrismActionKind::MarkClip, "0-24000" });
+    markAndSeparate(prism, "0-24000");
     waitFor(prism, [&] { return holding.load(); });
     CHECK(model.activity == "Choosing the stem");
     prism.act({ ui::PrismActionKind::Cancel, {} });
@@ -3166,7 +3199,7 @@ TEST_CASE("PRISM chooses a stem after separation, lets a chip replace it, and ke
     // A chip stays on during the choice. A click stops the choice, and the notes of that stem follow.
     holding = false;
     hold = true;
-    prism.act({ ui::PrismActionKind::MarkClip, "0-24000" });
+    markAndSeparate(prism, "0-24000");
     waitFor(prism, [&] { return holding.load(); });
     CHECK(model.activity == "Choosing the stem");
     CHECK(prism.panel().stemChip(4).isEnabled());
@@ -3181,7 +3214,7 @@ TEST_CASE("PRISM chooses a stem after separation, lets a chip replace it, and ke
 
     // A choice that cannot run shows its reason and keeps the selection manual.
     fail = true;
-    prism.act({ ui::PrismActionKind::MarkClip, "0-24000" });
+    markAndSeparate(prism, "0-24000");
     waitFor(prism, [&] { return model.state == ui::PrismImportState::Failed; });
     CHECK(model.error == "PRISM cannot choose a stem. The note model did not download. Select the stem that holds the synth.");
     CHECK(model.selectedStem.isEmpty());
@@ -3217,7 +3250,7 @@ TEST_CASE("PRISM drops a stem choice that finishes after Cancel")
                                {}, {}, {}, {}, chooser);
     importSource(prism, source);
     const auto& model = prism.panel().model();
-    prism.act({ ui::PrismActionKind::MarkClip, "0-24000" });
+    markAndSeparate(prism, "0-24000");
     waitFor(prism, [&] { return running.load(); });
     prism.act({ ui::PrismActionKind::Cancel, {} });
     CHECK(model.activity == "Cancelling");
@@ -3362,7 +3395,7 @@ TEST_CASE("PRISM shows a separation that stopped at exit as Interrupted and star
         const auto idle = [&model] { return model.state != ui::PrismImportState::Importing; };
 
         // Clip 1 finishes. The controller applies its end, so its record goes away.
-        prism.act({ ui::PrismActionKind::MarkClip, "0-1200" });
+        markAndSeparate(prism, "0-1200");
         waitFor(prism, idle);
         REQUIRE(model.stems.size() == 6);
         waitFor(prism, [&cacheRoot] { return jobRecords(cacheRoot).empty(); });
@@ -3370,7 +3403,7 @@ TEST_CASE("PRISM shows a separation that stopped at exit as Interrupted and star
         // Clip 2 runs when Solstice closes.
         prism.act({ ui::PrismActionKind::AddClip, {} });
         first.hold = true;
-        prism.act({ ui::PrismActionKind::MarkClip, "2400-3600" });
+        markAndSeparate(prism, "2400-3600");
         waitFor(prism, [&first] { return first.running.load(); });
         CHECK(jobRecords(cacheRoot).size() == 1);
     }
@@ -3529,7 +3562,7 @@ TEST_CASE("PRISM does not show the running separation of another instance as Int
                                    exitedOwner());
         importSource(prism, source);
         stopped.hold = true;
-        prism.act({ ui::PrismActionKind::MarkClip, "0-1200" });
+        markAndSeparate(prism, "0-1200");
         waitFor(prism, [&stopped] { return stopped.running.load(); });
     }
     const auto exited = jobRecords(cacheRoot);
@@ -3542,7 +3575,7 @@ TEST_CASE("PRISM does not show the running separation of another instance as Int
     app::PrismController running(liveShell, cacheRoot, {}, {}, live.separator());
     importSource(running, source);
     live.hold = true;
-    running.act({ ui::PrismActionKind::MarkClip, "2400-3600" });
+    markAndSeparate(running, "2400-3600");
     waitFor(running, [&live] { return live.running.load(); });
     const auto both = jobRecords(cacheRoot);
     REQUIRE(both.size() == 2);
@@ -3663,7 +3696,7 @@ juce::String interruptSeparation(const std::filesystem::path& cacheRoot, const s
                                exitedOwner(), shippedModelId());
     importSource(prism, source);
     const auto sourceId = prism.panel().model().sourceId;
-    prism.act({ ui::PrismActionKind::MarkClip, "0-1200" });
+    markAndSeparate(prism, "0-1200");
     waitFor(prism, running);
     return sourceId;
 }
@@ -4067,8 +4100,13 @@ TEST_CASE("PRISM separates each clip with its own model and shows the DeFormer s
     prism.act({ ui::PrismActionKind::SelectStem, "keys" });
     CHECK(prism.selectedStemPath().filename() == "keys.wav");
 
-    // The other model separates the same clip again with its own stems.
+    // The other model makes the clip wait for Separate. Then it separates the same clip with its own stems.
     prism.act({ ui::PrismActionKind::SelectSeparator, "htdemucs" });
+    CHECK(model.state == ui::PrismImportState::Idle);
+    CHECK(model.stems.empty());
+    CHECK(model.pendingClips == 1);
+    CHECK(htdemucs.calls() == 0);
+    prism.act({ ui::PrismActionKind::SeparateClips, {} });
     CHECK(model.activity == "Separating 0:00.0 to 0:00.1 with HTDemucs");
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     CHECK(htdemucs.calls() == 1);
@@ -4076,6 +4114,7 @@ TEST_CASE("PRISM separates each clip with its own model and shows the DeFormer s
 
     // A new clip starts with the current model, and each clip keeps its own model.
     prism.act({ ui::PrismActionKind::SelectSeparator, "deformer" });
+    prism.act({ ui::PrismActionKind::SeparateClips, {} });
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     CHECK(deformer.calls == 2);
     prism.act({ ui::PrismActionKind::AddClip, {} });
@@ -4171,4 +4210,240 @@ TEST_CASE("PRISM DeFormer places its window around the clip and runs the worker 
     CHECK(reused.status == app::PrismSeparationStatus::Ready);
     CHECK(reused.stems == result.stems);
     CHECK(runs == 1);
+}
+TEST_CASE("PRISM separates only after Separate and then only the clips that changed")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source);
+    FakeSeparator fake;
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, fake.separator());
+    importSource(prism, source);
+    const auto& model = prism.panel().model();
+    auto& panel = prism.panel();
+    CHECK_FALSE(panel.separateButton().isVisible());
+
+    // A mark and a second clip start no separation. Separate counts the clips that wait.
+    prism.act({ ui::PrismActionKind::MarkClip, "0-1200" });
+    prism.act({ ui::PrismActionKind::AddClip, {} });
+    prism.act({ ui::PrismActionKind::MarkClip, "2400-3600" });
+    CHECK(model.state == ui::PrismImportState::Idle);
+    CHECK(fake.calls() == 0);
+    CHECK(model.stems.empty());
+    CHECK(model.pendingClips == 2);
+    REQUIRE(panel.separateButton().isVisible());
+    CHECK(panel.separateButton().getButtonText() == "Separate 2 clips");
+
+    // Separate runs clip 1 and then the selected clip 2, one at a time.
+    prism.act({ ui::PrismActionKind::SeparateClips, {} });
+    CHECK(model.pendingClips == 0);
+    CHECK_FALSE(panel.separateButton().isVisible());
+    waitFor(prism, [&] { return fake.calls() == 2 && model.state != ui::PrismImportState::Importing; });
+    REQUIRE(fake.clips.size() == 2);
+    CHECK(fake.clips[0].startFrame == 0);
+    CHECK(fake.clips[1].startFrame == 2400);
+    CHECK(model.selectedClip == 1);
+    CHECK(model.stems.size() == 6);
+    CHECK(model.pendingClips == 0);
+
+    // A new range of clip 2 waits for Separate again. Clip 1 keeps its stems and does not separate again.
+    prism.act({ ui::PrismActionKind::MarkClip, "2400-3000" });
+    CHECK(model.stems.empty());
+    CHECK(model.pendingClips == 1);
+    CHECK(panel.separateButton().getButtonText() == "Separate");
+    prism.act({ ui::PrismActionKind::SeparateClips, {} });
+    waitFor(prism, [&] { return fake.calls() == 3 && model.state != ui::PrismImportState::Importing; });
+    CHECK(fake.clips[2].startFrame == 2400);
+    CHECK(fake.clips[2].endFrame == 3000);
+    prism.act({ ui::PrismActionKind::SelectClip, "0" });
+    CHECK(model.stems.size() == 6);
+    prism.act({ ui::PrismActionKind::SeparateClips, {} });
+    CHECK(fake.calls() == 3);
+}
+
+TEST_CASE("PRISM plays the whole source, pauses, seeks, and marks a clip with Space at the playhead")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "song.wav";
+    // Five seconds, so a Space mark can be longer than the four-second limit.
+    writeWav(source, 240000);
+    FakeSeparator fake;
+    struct Play
+    {
+        std::size_t frames = 0;
+        std::size_t start = 0;
+    };
+    std::vector<Play> plays;
+    std::vector<std::size_t> seeks;
+    std::vector<bool> pauses;
+    int stops = 0;
+    solstice::host::LivePreviewStatus status;
+    app::PrismAuditionOutput output;
+    output.play = [&](const app::PrismRenderAudio& audio, std::size_t start, bool) {
+        plays.push_back({ audio.frames, start });
+        status = { true, start };
+        return std::string();
+    };
+    output.stop = [&] {
+        ++stops;
+        status = {};
+    };
+    output.status = [&] { return status; };
+    output.seek = [&](std::size_t frame) {
+        seeks.push_back(frame);
+        status.frame = frame;
+    };
+    output.pause = [&](bool paused) { pauses.push_back(paused); };
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, fake.separator(), {}, {}, {}, {}, output);
+    importSource(prism, source);
+    const auto& model = prism.panel().model();
+    auto& panel = prism.panel();
+    REQUIRE(panel.playSourceButton().isVisible());
+    waitFor(prism, [&model] { return model.listen.canPlay; });
+    CHECK(panel.playSourceButton().isEnabled());
+    CHECK(plays.empty());
+
+    // P plays the whole source from the playhead, and the playhead follows the output.
+    CHECK(panel.keyPressed(juce::KeyPress('p')));
+    REQUIRE(plays.size() == 1);
+    CHECK(plays[0].frames == 240000);
+    CHECK(plays[0].start == 0);
+    CHECK(model.listen.playing == ui::PrismListenState::Source);
+    CHECK(panel.playSourceButton().getButtonText() == "Pause");
+    status.frame = 9600;
+    prism.drain();
+    CHECK(model.listen.playhead == 9600);
+    CHECK(panel.timeText() == "0:00.2 / 0:05.0");
+
+    // Pause keeps the clip and the playhead, and a seek moves the paused output in place.
+    prism.act({ ui::PrismActionKind::PlaySource, {} });
+    CHECK(pauses == std::vector<bool> { true });
+    CHECK(model.listen.paused);
+    CHECK(panel.playSourceButton().getButtonText() == "Play");
+    prism.act({ ui::PrismActionKind::Seek, "24000" });
+    CHECK(seeks == std::vector<std::size_t> { 24000 });
+    CHECK(model.listen.playhead == 24000);
+
+    // Space sets the clip start at the playhead. The next Space after more playback sets the end and marks the clip.
+    CHECK(panel.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    CHECK(model.listen.marking);
+    CHECK(model.listen.markIn == 24000);
+    prism.act({ ui::PrismActionKind::PlaySource, {} });
+    CHECK(pauses == std::vector<bool> { true, false });
+    status.frame = 36000;
+    CHECK(panel.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    CHECK_FALSE(model.listen.marking);
+    CHECK(model.clipStart == 24000);
+    CHECK(model.clipEnd == 36000);
+    CHECK(fake.calls() == 0);
+    CHECK(model.pendingClips == 1);
+
+    // The new clip plays once from its start.
+    REQUIRE(plays.size() == 2);
+    CHECK(plays[1].frames == 12000);
+    CHECK(plays[1].start == 0);
+    CHECK(model.listen.playing == ui::PrismListenState::Clip);
+    CHECK(model.listen.playhead == 24000);
+    CHECK(panel.playClipButton().getButtonText() == "Stop clip");
+    status.frame = 6000;
+    prism.drain();
+    CHECK(model.listen.playhead == 30000);
+    // The clip ends by itself, and the playhead stays at its end.
+    status = {};
+    prism.drain();
+    CHECK(model.listen.playing == ui::PrismListenState::None);
+    CHECK(model.listen.playhead == 36000);
+
+    // Escape drops a clip start. A Space mark longer than four seconds keeps the four seconds after the start.
+    CHECK(panel.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    CHECK(model.listen.marking);
+    CHECK(panel.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
+    CHECK_FALSE(model.listen.marking);
+    CHECK(model.clipStart == 24000);
+    prism.act({ ui::PrismActionKind::Seek, "0" });
+    prism.act({ ui::PrismActionKind::MarkPoint, {} });
+    prism.act({ ui::PrismActionKind::Seek, "230000" });
+    prism.act({ ui::PrismActionKind::MarkPoint, {} });
+    CHECK(model.clipStart == 0);
+    CHECK(model.clipEnd == 192000);
+
+    // Play continues the source at the playhead after a clip. Leaving the page stops it.
+    prism.act({ ui::PrismActionKind::Seek, "48000" });
+    CHECK(model.listen.playing == ui::PrismListenState::None);
+    prism.act({ ui::PrismActionKind::PlaySource, {} });
+    CHECK(plays.back().frames == 240000);
+    CHECK(plays.back().start == 48000);
+    const auto stopsBefore = stops;
+    leave(shell);
+    CHECK(stops == stopsBefore + 1);
+    CHECK(model.listen.playing == ui::PrismListenState::None);
+}
+
+TEST_CASE("PRISM plays the selected stem of a separated clip at its place in the source")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, 48000);
+    app::PrismRenderAudio stemAudio;
+    stemAudio.sampleRate = 48000;
+    stemAudio.channels = 2;
+    stemAudio.frames = 2400;
+    stemAudio.samples.assign(stemAudio.frames * 2, 0.25F);
+    const auto stemBytes = wavBytes(stemAudio);
+    const app::PrismSeparator separator = [&stemBytes](app::PrismCache& cache, std::string_view sourceId,
+                                                       app::PrismSeparationClip clip, const std::function<bool()>&,
+                                                       const app::PrismProgress&) {
+        app::PrismSeparationResult result;
+        result.status = app::PrismSeparationStatus::Ready;
+        const auto folder = std::filesystem::path("sources") / std::string(sourceId) / "clips"
+            / (std::to_string(clip.startFrame) + "-" + std::to_string(clip.endFrame));
+        for (const auto name : app::prismStemNames)
+        {
+            const auto id = juce::String(std::string(name)).toLowerCase().toStdString();
+            result.stems.push_back(cache.publish(folder / (id + ".wav"), stemBytes).path);
+        }
+        return result;
+    };
+    std::vector<std::size_t> plays;
+    solstice::host::LivePreviewStatus status;
+    app::PrismAuditionOutput output;
+    output.play = [&](const app::PrismRenderAudio& audio, std::size_t start, bool) {
+        plays.push_back(audio.frames);
+        status = { true, start };
+        return std::string();
+    };
+    output.stop = [&] { status = {}; };
+    output.status = [&] { return status; };
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, separator, {}, {}, {}, {}, output);
+    importSource(prism, source);
+    const auto& model = prism.panel().model();
+    auto& panel = prism.panel();
+    waitFor(prism, [&model] { return model.listen.canPlay; });
+    prism.act({ ui::PrismActionKind::MarkClip, "12000-14400" });
+    CHECK_FALSE(panel.playStemButton().isVisible());
+    prism.act({ ui::PrismActionKind::SeparateClips, {} });
+    waitFor(prism, [&model] { return model.stems.size() == 6 && model.state != ui::PrismImportState::Importing; });
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    REQUIRE(panel.playStemButton().isVisible());
+
+    plays.clear();
+    prism.act({ ui::PrismActionKind::PlayStem, {} });
+    waitFor(prism, [&model] { return model.listen.playing == ui::PrismListenState::Stem; });
+    REQUIRE(plays == std::vector<std::size_t> { 2400 });
+    CHECK(panel.playStemButton().getButtonText() == "Stop stem");
+    status.frame = 1200;
+    prism.drain();
+    CHECK(model.listen.playhead == 13200);
+    prism.act({ ui::PrismActionKind::PlayStem, {} });
+    CHECK(model.listen.playing == ui::PrismListenState::None);
+    CHECK_FALSE(status.playing);
 }

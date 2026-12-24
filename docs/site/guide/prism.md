@@ -10,12 +10,23 @@ For YouTube, download the three files listed in the **YOUTUBE** section. The lin
 
 Search for a recording. Select a result, select **I have permission to use this audio**, and select **Import**.
 
+## Listen and mark clips
+
+Select **Play** below the waveform, or press P, to hear the whole source. **Pause** keeps your place. Click the waveform to move the playhead, or click and drag the time strip at the top of the waveform to scrub.
+
+While the source plays, press Space at the start of the sound and press Space again at its end. Solstice marks that clip and plays it once. Press Escape after the first Space to start again. You can also drag across the waveform to mark a clip. A clip can be up to four seconds long.
+
+**Play clip** plays the selected clip again. After separation, **Play stem** plays the selected stem of that clip.
+
 ## Separate and match a clip
 
-1. Drag across the waveform to mark a passage of up to four seconds.
-2. Solstice selects a stem based on the pitches in the clip. Select another stem to use it without a new separation.
-3. Review the pitches under **NOTES** and the suggested change under **MATCH**.
-4. If the match improves, select **Save As** to write a new preset.
+1. Mark one or two clips and listen to them. Nothing separates yet.
+2. Select **Separate**. Solstice separates each clip that has no stems yet, one after another.
+3. Solstice selects a stem based on the pitches in the clip. Select another stem to use it without a new separation.
+4. Review the pitches under **NOTES** and the suggested change under **MATCH**.
+5. If the match improves, select **Save As** to write a new preset.
+
+If you mark a separated clip again or choose the other separator for it, **Separate** shows again and separates only that clip.
 
 The first separation downloads the HTDemucs model. The first note analysis downloads the Basic Pitch model. After those downloads, separation and note analysis run on your computer. Select **Cancel** in the activity row to stop a job.
 
@@ -32,7 +43,7 @@ When both clips have notes and at least 0.1 s after the last note, select **Matc
 
 When you close the PRISM panel, the **JOBS** tray shows the active job and the last result. Select **Cancel** in the tray to stop the active job.
 
-If Solstice closes during clip separation, **JOBS** shows **Interrupted** when you reopen Solstice. Completed stems stay available. Mark the clip again to start a new separation, or close the **Interrupted** row to dismiss it.
+If Solstice closes during clip separation, **JOBS** shows **Interrupted** when you reopen Solstice. Completed stems stay available. Mark the clip again and select **Separate** to start a new separation, or close the **Interrupted** row to dismiss it.
 
 ## Edit the candidate
 

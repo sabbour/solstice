@@ -991,10 +991,32 @@ TEST_CASE("The PRISM two-clip states match the committed snapshots on the full c
     matchBoth.match.clipBefore = { 46, 48 };
     matchBoth.match.clipAfter = { 100, 100 };
 
-    const std::array<std::pair<const char*, const ui::PrismPanelModel*>, 3> states { {
+    // Both clips wait for Separate. The source plays at 0:38.2, and Space set a new clip start at 0:37.0.
+    auto transport = addClip;
+    transport.clips[1] = { 33 * 44100, 36 * 44100 };
+    transport.clipStart = transport.clips[1].start;
+    transport.clipEnd = transport.clips[1].end;
+    transport.pendingClips = 2;
+    transport.listen.canPlay = true;
+    transport.listen.playing = ui::PrismListenState::Source;
+    transport.listen.playhead = 38 * 44100 + 8820;
+    transport.listen.marking = true;
+    transport.listen.markIn = 37 * 44100;
+
+    // The selected stem of clip 2 plays at its place in the source.
+    auto stemPlaying = twoClips;
+    stemPlaying.listen.canPlay = true;
+    stemPlaying.listen.canPlayStem = true;
+    stemPlaying.listen.playing = ui::PrismListenState::Stem;
+    stemPlaying.listen.clip = 1;
+    stemPlaying.listen.playhead = twoClips.clipStart + 30000;
+
+    const std::array<std::pair<const char*, const ui::PrismPanelModel*>, 5> states { {
         { "prism-two-clips", &twoClips },
         { "prism-add-clip", &addClip },
         { "prism-match-both", &matchBoth },
+        { "prism-transport", &transport },
+        { "prism-stem-playing", &stemPlaying },
     } };
     for (const auto& [name, model] : states)
     {

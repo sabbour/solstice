@@ -29,6 +29,7 @@ const juce::String permissionText { "I have permission to use this audio" };
 const juce::String signedOutText { "Not signed in. Some videos need a sign-in." };
 const juce::String signedInText { "Signed in to YouTube." };
 const juce::String clipHint { "Drag across the waveform to mark one clip of up to 4 seconds." };
+const char* const listenHint { "P plays or pauses. Space sets the clip start, then its end." };
 const juce::String stemHint { "Select the stem that holds the synth." };
 
 juce::String clockText(double seconds)
@@ -123,11 +124,25 @@ class PrismPanel::Waveform final : public juce::Component
 {
 public:
     std::function<void(std::uint64_t, std::uint64_t)> onCommit;
+    std::function<void(std::uint64_t)> onSeek;
+
+    // The time strip at the top of the well. A click or a drag there moves the playhead.
+    static constexpr int stripHeight { tokens::space::lg };
 
     Waveform()
     {
         setTitle("Source waveform");
         setMouseCursor(juce::MouseCursor::IBeamCursor);
+    }
+
+    void setPlayhead(std::uint64_t frame, bool marking, std::uint64_t markIn)
+    {
+        if (frame == playhead_ && marking == marking_ && markIn == markIn_)
+            return;
+        playhead_ = frame;
+        marking_ = marking;
+        markIn_ = markIn;
+        repaint();
     }
 
     void setPeaks(const std::vector<PrismWaveformPeak>& peaks, const juce::String& description)
@@ -137,14 +152,16 @@ public:
         repaint();
     }
 
-    void setSource(double sampleRate, std::uint64_t frameCount, std::uint64_t clipStart, std::uint64_t clipEnd, bool enabled)
+    void setSource(double sampleRate, std::uint64_t frameCount, std::uint64_t clipStart, std::uint64_t clipEnd, bool hasSource,
+                   bool enabled)
     {
         const auto changed = clipStart != clipStart_ || clipEnd != clipEnd_ || frameCount != frameCount_;
         sampleRate_ = sampleRate;
         frameCount_ = frameCount;
         clipStart_ = clipStart;
         clipEnd_ = clipEnd;
-        enabled_ = enabled && sampleRate > 0.0 && frameCount > 0;
+        seekable_ = hasSource && sampleRate > 0.0 && frameCount > 0;
+        enabled_ = enabled && seekable_;
         // Unrelated model updates keep an unfinished drag or keyboard edit.
         if (!enabled_ || (changed && !dragging_))
         {
@@ -152,8 +169,9 @@ public:
             previewStart_ = clipStart;
             previewEnd_ = clipEnd;
         }
-        setWantsKeyboardFocus(enabled_);
-        setInterceptsMouseClicks(enabled_, false);
+        // The playhead and Seek work during a job, so the waveform keeps the focus and the clicks.
+        setWantsKeyboardFocus(seekable_);
+        setInterceptsMouseClicks(seekable_, false);
         repaint();
     }
 
@@ -163,11 +181,25 @@ public:
         repaint();
     }
 
+    void mouseMove(const juce::MouseEvent& event) override
+    {
+        setMouseCursor(inStrip(event.position.y) ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::IBeamCursor);
+    }
+
     void mouseDown(const juce::MouseEvent& event) override
     {
+        if (!seekable_)
+            return;
+        scrubbing_ = inStrip(event.position.y);
+        if (scrubbing_)
+        {
+            seek(frameAt(event.position.x));
+            return;
+        }
+        clicked_ = true;
+        anchor_ = frameAt(event.position.x);
         if (!enabled_)
             return;
-        anchor_ = frameAt(event.position.x);
         previewStart_ = previewEnd_ = anchor_;
         dragging_ = true;
         repaint();
@@ -175,6 +207,13 @@ public:
 
     void mouseDrag(const juce::MouseEvent& event) override
     {
+        if (scrubbing_)
+        {
+            seek(frameAt(event.position.x));
+            return;
+        }
+        if (event.getDistanceFromDragStart() > tokens::space::xs)
+            clicked_ = false;
         if (!dragging_)
             return;
         const auto frame = frameAt(event.position.x);
@@ -194,6 +233,17 @@ public:
 
     void mouseUp(const juce::MouseEvent&) override
     {
+        if (std::exchange(scrubbing_, false))
+            return;
+        // A click without a drag moves the playhead and keeps the clip.
+        if (std::exchange(clicked_, false))
+        {
+            dragging_ = false;
+            previewStart_ = clipStart_;
+            previewEnd_ = clipEnd_;
+            seek(anchor_);
+            return;
+        }
         if (!dragging_)
             return;
         dragging_ = false;
@@ -295,6 +345,31 @@ public:
             graphics.fillRect(clip.withWidth(tokens::size::indicatorWidth));
             graphics.fillRect(clip.withX(clip.getRight() - tokens::size::indicatorWidth).withWidth(tokens::size::indicatorWidth));
         }
+        if (frameCount_ > 0)
+        {
+            const auto strip = stripBounds();
+            graphics.setColour(colour(tokens::colour::panel));
+            graphics.fillRect(strip);
+            // While Space waits for the clip end, the tint runs from the clip start to the playhead.
+            if (marking_)
+            {
+                const auto x0 = xAt(juce::jmin(markIn_, playhead_));
+                const auto x1 = xAt(juce::jmax(markIn_, playhead_));
+                graphics.setColour(colour(tokens::colour::clipFill));
+                graphics.fillRect(juce::Rectangle<float>(x0, inner.getY(), x1 - x0, inner.getHeight()));
+                graphics.setColour(colour(tokens::colour::focus));
+                graphics.fillRect(juce::Rectangle<float>(xAt(markIn_), strip.getY(), tokens::size::indicatorWidth,
+                                                         inner.getBottom() - strip.getY()));
+            }
+            const auto x = xAt(juce::jmin(playhead_, frameCount_));
+            graphics.setColour(colour(tokens::colour::primaryInk));
+            graphics.fillRect(juce::Rectangle<float>(x - tokens::size::hairline * 0.5f, strip.getY(), tokens::size::hairline,
+                                                     inner.getBottom() - strip.getY()));
+            juce::Path handle;
+            const auto half = strip.getHeight() * 0.5f;
+            handle.addTriangle(x - half, strip.getY(), x + half, strip.getY(), x, strip.getBottom());
+            graphics.fillPath(handle);
+        }
         if (hasKeyboardFocus(false))
             drawFocusRing(graphics, bounds, false);
     }
@@ -305,7 +380,24 @@ public:
 private:
     juce::Rectangle<float> innerBounds() const
     {
-        return getLocalBounds().toFloat().reduced(tokens::space::sm, tokens::space::sm);
+        return getLocalBounds().toFloat().reduced(tokens::space::sm, tokens::space::sm).withTrimmedTop(static_cast<float>(stripHeight));
+    }
+
+    juce::Rectangle<float> stripBounds() const
+    {
+        const auto inner = innerBounds();
+        return { inner.getX(), static_cast<float>(tokens::space::xs), inner.getWidth(), static_cast<float>(stripHeight) };
+    }
+
+    bool inStrip(float y) const
+    {
+        return y < innerBounds().getY();
+    }
+
+    void seek(std::uint64_t frame)
+    {
+        if (onSeek)
+            onSeek(frame);
     }
 
     std::uint64_t maximumFrames() const
@@ -347,7 +439,13 @@ private:
     std::uint64_t previewStart_ { 0 };
     std::uint64_t previewEnd_ { 0 };
     std::uint64_t anchor_ { 0 };
+    std::uint64_t playhead_ { 0 };
+    std::uint64_t markIn_ { 0 };
+    bool marking_ { false };
     bool dragging_ { false };
+    bool scrubbing_ { false };
+    bool clicked_ { false };
+    bool seekable_ { false };
     bool enabled_ { false };
 };
 
@@ -459,6 +557,32 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
     {
         send({ PrismActionKind::MarkClip, juce::String(static_cast<juce::int64>(start)) + "-" + juce::String(static_cast<juce::int64>(end)) });
     };
+    waveform_->onSeek = [this](std::uint64_t frame)
+    {
+        send({ PrismActionKind::Seek, juce::String(static_cast<juce::int64>(frame)) });
+    };
+    // The transport gives the focus back to the waveform, so the next Space marks the clip and does not press the button.
+    const auto transport = [this](ActionButton& button, PrismActionKind kind, std::function<juce::String()> value)
+    {
+        button.setCompact(true);
+        button.onClick = [this, kind, value = std::move(value)]
+        {
+            if (waveform_->isShowing())
+                waveform_->grabKeyboardFocus();
+            send({ kind, value ? value() : juce::String() });
+        };
+        addChildComponent(button);
+    };
+    playSource_.setTitle("Play or pause the source");
+    transport(playSource_, PrismActionKind::PlaySource, {});
+    playClip_.setTitle("Play the selected clip");
+    transport(playClip_, PrismActionKind::PlayClip, [this] { return juce::String(static_cast<int>(model_.selectedClip)); });
+    playStem_.setTitle("Play the selected stem of the selected clip");
+    transport(playStem_, PrismActionKind::PlayStem, {});
+    separate_.setCompact(true);
+    separate_.setTitle("Separate the marked clips into stems");
+    separate_.onClick = [this] { send({ PrismActionKind::SeparateClips, {} }); };
+    addChildComponent(separate_);
     for (int index = 0; index < maximumClips; ++index)
     {
         auto chip = std::make_unique<Chip>("Clip " + juce::String(index + 1));
@@ -582,6 +706,48 @@ void PrismPanel::setModel(PrismPanelModel model)
     update();
 }
 
+void PrismPanel::setPlayhead(std::uint64_t frame)
+{
+    if (model_.listen.playhead == frame)
+        return;
+    model_.listen.playhead = frame;
+    waveform_->setPlayhead(frame, model_.listen.marking, model_.listen.markIn);
+    if (!transportTime_.isEmpty())
+        repaint(transportTime_);
+}
+
+juce::String PrismPanel::timeText() const
+{
+    if (!(model_.sampleRate > 0.0))
+        return {};
+    return tenthsText(static_cast<double>(model_.listen.playhead) / model_.sampleRate) + " / " + tenthsText(model_.durationSeconds);
+}
+
+bool PrismPanel::keyPressed(const juce::KeyPress& key)
+{
+    if (model_.sourceId.isEmpty())
+        return false;
+    if (key.getModifiers().isAnyModifierKeyDown())
+        return false;
+    if (key.isKeyCode(juce::KeyPress::spaceKey))
+    {
+        send({ PrismActionKind::MarkPoint, {} });
+        return true;
+    }
+    const auto letter = juce::CharacterFunctions::toLowerCase(static_cast<juce::juce_wchar>(key.getKeyCode()));
+    if (letter == 'p' || juce::CharacterFunctions::toLowerCase(key.getTextCharacter()) == 'p')
+    {
+        send({ PrismActionKind::PlaySource, {} });
+        return true;
+    }
+    if (key.isKeyCode(juce::KeyPress::escapeKey) && model_.listen.marking)
+    {
+        send({ PrismActionKind::CancelMark, {} });
+        return true;
+    }
+    return false;
+}
+
 void PrismPanel::setActionCallback(std::function<void(const PrismAction&)> callback)
 {
     callback_ = std::move(callback);
@@ -632,7 +798,8 @@ void PrismPanel::update()
 
     const auto hasSource = model_.sourceId.isNotEmpty();
     waveform_->setPeaks(model_.waveform, model_.sourceName + ", " + clockText(model_.durationSeconds) + ". " + clipText(model_));
-    waveform_->setSource(model_.sampleRate, model_.frameCount, model_.clipStart, model_.clipEnd, hasSource && !importing);
+    waveform_->setSource(model_.sampleRate, model_.frameCount, model_.clipStart, model_.clipEnd, hasSource, hasSource && !importing);
+    waveform_->setPlayhead(model_.listen.playhead, model_.listen.marking, model_.listen.markIn);
     std::vector<PrismClipRow> others;
     for (std::size_t index = 0; index < model_.clips.size(); ++index)
         if (index != model_.selectedClip)
@@ -652,6 +819,25 @@ void PrismPanel::update()
     addClip_.setEnabled(!importing);
     matchBoth_.setVisible(hasSource && clips.size() == 2 && model_.canMatchBoth);
     matchBoth_.setEnabled(!importing);
+    separate_.setButtonText(model_.pendingClips > 1 ? "Separate " + juce::String(model_.pendingClips) + " clips" : juce::String("Separate"));
+    separate_.setVisible(hasSource && model_.pendingClips > 0);
+    separate_.setEnabled(!importing);
+
+    const auto& listen = model_.listen;
+    const auto playingSource = listen.playing == PrismListenState::Source && !listen.paused;
+    playSource_.setButtonText(playingSource ? "Pause" : "Play");
+    playSource_.setVariant(playingSource ? ActionButton::Variant::Primary : ActionButton::Variant::Secondary);
+    playSource_.setVisible(hasSource);
+    playSource_.setEnabled(listen.canPlay);
+    const auto playingClip = listen.playing == PrismListenState::Clip && listen.clip == static_cast<int>(model_.selectedClip);
+    playClip_.setButtonText(playingClip ? "Stop clip" : "Play clip");
+    playClip_.setVariant(playingClip ? ActionButton::Variant::Primary : ActionButton::Variant::Secondary);
+    playClip_.setVisible(hasSource && clipMarked(model_));
+    playClip_.setEnabled(listen.canPlay);
+    const auto playingStem = listen.playing == PrismListenState::Stem;
+    playStem_.setButtonText(playingStem ? "Stop stem" : "Play stem");
+    playStem_.setVariant(playingStem ? ActionButton::Variant::Primary : ActionButton::Variant::Secondary);
+    playStem_.setVisible(hasSource && listen.canPlayStem);
 
     ControlModel separator;
     separator.id = "prism.separator";
@@ -1033,6 +1219,34 @@ void PrismPanel::layoutWaveform(juce::Rectangle<int>& area)
     area.removeFromTop(tokens::space::sm);
     waveform_->setBounds(area.removeFromTop(waveformHeight));
     axis_ = area.removeFromTop(tokens::type::caption.lineHeight);
+    transportTime_ = {};
+    transportHint_ = {};
+    if (playSource_.isVisible())
+    {
+        area.removeFromTop(tokens::space::xs);
+        auto line = area.removeFromTop(playSource_.preferredHeight());
+        // Play and Pause get the same width, so the time does not move when the text changes.
+        const auto playWidth = static_cast<int>(std::ceil(juce::jmax(textWidth("Pause", tokens::type::compactButton),
+                                                                     textWidth("Play", tokens::type::compactButton))))
+                               + tokens::space::md * 2;
+        playSource_.setBounds(line.removeFromLeft(playWidth));
+        line.removeFromLeft(tokens::space::sm);
+        transportTime_ = line.removeFromLeft(static_cast<int>(std::ceil(textWidth("00:00.0 / 00:00.0", tokens::type::detail))));
+        line.removeFromLeft(tokens::space::sm);
+        for (auto* button : { &playClip_, &playStem_ })
+        {
+            if (!button->isVisible())
+                continue;
+            const auto width = static_cast<int>(std::ceil(textWidth(button == &playClip_ ? "Stop clip" : "Stop stem",
+                                                                    tokens::type::compactButton)))
+                               + tokens::space::md * 2;
+            button->setBounds(line.removeFromLeft(width));
+            line.removeFromLeft(tokens::space::xs);
+        }
+        line.removeFromLeft(tokens::space::sm);
+        transportHint_ = line;
+        area.removeFromTop(tokens::space::xs);
+    }
     clipCaption_ = area.removeFromTop(tokens::type::caption.lineHeight);
     if (clipChips_.front()->isVisible())
     {
@@ -1046,9 +1260,22 @@ void PrismPanel::layoutWaveform(juce::Rectangle<int>& area)
             line.removeFromLeft(tokens::space::xs);
         }
         if (addClip_.isVisible())
+        {
             addClip_.setBounds(line.removeFromLeft(addClip_.preferredWidth(tokens::space::md)));
+            line.removeFromLeft(tokens::space::xs);
+        }
+        if (separate_.isVisible())
+        {
+            separate_.setBounds(line.removeFromLeft(separate_.preferredWidth(tokens::space::md)));
+            line.removeFromLeft(tokens::space::xs);
+        }
         if (matchBoth_.isVisible())
             matchBoth_.setBounds(line.removeFromLeft(matchBoth_.preferredWidth(tokens::space::md)));
+    }
+    else if (separate_.isVisible())
+    {
+        area.removeFromTop(tokens::space::sm);
+        separate_.setBounds(area.removeFromTop(tokens::size::compactControlHeight).withWidth(separate_.preferredWidth(tokens::space::md)));
     }
     if (separator_.isVisible())
     {
@@ -1266,6 +1493,18 @@ void PrismPanel::paint(juce::Graphics& graphics)
         drawText(graphics, clockText(model_.durationSeconds), axis_, tokens::type::caption, juce::Justification::centredRight);
         drawText(graphics, clipText(model_), clipCaption_, tokens::type::caption,
                  colour(clipMarked(model_) ? tokens::colour::secondaryInk : tokens::colour::caption));
+        if (!transportTime_.isEmpty())
+            drawText(graphics, timeText(), transportTime_, tokens::type::detail);
+        if (!transportHint_.isEmpty())
+        {
+            const auto& listen = model_.listen;
+            const auto hint = listen.error.isNotEmpty() ? listen.error
+                            : listen.marking ? "Clip start at " + tenthsText(static_cast<double>(listen.markIn) / model_.sampleRate)
+                                                   + ". Press Space to set the end, or Escape to cancel."
+                                             : juce::String(listenHint);
+            drawText(graphics, hint, transportHint_, tokens::type::caption,
+                     colour(listen.error.isNotEmpty() ? tokens::colour::error : tokens::colour::caption));
+        }
     }
 
     if (!stemTitle_.isEmpty())

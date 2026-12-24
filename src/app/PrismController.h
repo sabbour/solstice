@@ -199,10 +199,29 @@ struct PrismCandidateEditor
  * One source can keep two clip slots. Add clip adds the second slot after the
  * first clip is marked, and a clip chip selects a slot. MarkClip marks the
  * selected slot and refuses a range that overlaps or touches the other clip,
- * so two passages never form one input. Each slot keeps its own stems, notes,
+ * so two passages never form one input. A mark starts no separation. It clears
+ * the stems of the slot, and the new clip plays once when the source audio is
+ * ready. SeparateClips separates each marked slot without stems, one after
+ * another on heavy workers, with the selected slot last. Only the selected slot
+ * goes on to the stem choice. Another slot chooses its stem when the user
+ * selects it. A separator change of a separated slot clears its stems, so the
+ * next SeparateClips separates only that slot. Each slot keeps its own stems, notes,
  * match, candidate, and audio. A switch needs an idle panel, stops the audio,
  * and shows the saved results of the selected slot without a new job. A
  * saved result that started from an older editor preset shows as old.
+ *
+ * When a source opens and the audition output is ready, a worker reads the
+ * whole cached WAV with readPrismSourceAudio. The transport then plays it.
+ * PlaySource plays it from the playhead or pauses it in place with the pause
+ * function of the output. Seek moves the playhead, and while the source plays
+ * it moves the output with its seek function. Without seek or pause, the
+ * controller plays the source again from the new frame. MarkPoint sets a clip
+ * start at the playhead, and the next MarkPoint marks the clip from that start
+ * to the playhead, at most four seconds long. PlayClip plays a copy of the
+ * source frames of a clip once, and PlayStem reads the selected stem on a
+ * worker and plays it once. The timer moves the playhead with the output
+ * status. The transport and A/B share the output, so each stops the other.
+ * Leaving the page, a new source, and destruction stop the transport.
  *
  * Match both clips runs runPrismPairMatch on a heavy worker with the same activity row, token, and Cancel. It needs
  * two marked clips of the open source that each have a selected stem, notes, and at least 0.1 s after the last note.
@@ -411,7 +430,21 @@ private:
     void closeSignIn(bool completed);
     void startSignOut();
     void retire(std::unique_ptr<PrismBrowserSession>& session);
-    void startSeparation(const juce::String& range);
+    void markClip(const juce::String& range);
+    void separateClips();
+    void runSeparation();
+    bool clipPending(std::size_t index) const;
+    int pendingClips() const;
+    void loadSourceAudio(const std::filesystem::path& path);
+    void playSource();
+    void seekSource(const juce::String& value);
+    void markPoint();
+    void playClip(const juce::String& value);
+    void playStem();
+    void startListening(ui::PrismListenState state, std::shared_ptr<const PrismRenderAudio> audio, std::size_t start,
+                        std::uint64_t offset, double scale, int clip);
+    void stopListening();
+    std::uint64_t listenPosition();
     void selectSeparator(const juce::String& id);
     void startRetry(const juce::String& name);
     void startStemChoice();
@@ -489,6 +522,16 @@ private:
     std::uint64_t noteToken_ = 0;
     // The A/B frame that a note interrupted. The next Play Reference or Play Candidate continues there.
     std::optional<std::size_t> abCursor_;
+    // The audio of the open source at its own rate, or null until the load job ends. The transport plays it.
+    std::shared_ptr<const PrismRenderAudio> sourceAudio_;
+    // The source frame of frame 0 of the audio that the transport plays, and the source frames for each of its frames.
+    std::uint64_t listenOffset_ = 0;
+    double listenScale_ = 1.0;
+    // The outcome tokens of the source load and of the stem read for Play stem. Zero means that no job waits.
+    std::uint64_t sourceToken_ = 0;
+    std::uint64_t stemToken_ = 0;
+    // The clips that Separate still has to separate, in order. The selected clip comes last.
+    std::vector<std::size_t> separationQueue_;
     // The saver callbacks hold a weak copy, so they do nothing after the controller goes away.
     std::shared_ptr<char> life_ { std::make_shared<char>() };
     std::shared_ptr<Inbox> inbox_;

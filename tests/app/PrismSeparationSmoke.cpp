@@ -118,6 +118,7 @@ void runPanelFlow(const std::filesystem::path& cacheRoot, const std::filesystem:
 
     const auto separationStart = std::chrono::steady_clock::now();
     prism.act({ solstice::ui::PrismActionKind::MarkClip, "22050-66150" });
+    prism.act({ solstice::ui::PrismActionKind::SeparateClips, {} });
     CHECK(model.state == solstice::ui::PrismImportState::Importing);
     waitIdle();
     MESSAGE("Full separation took " << std::chrono::duration_cast<std::chrono::milliseconds>(

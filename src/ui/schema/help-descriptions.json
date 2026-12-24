@@ -1095,7 +1095,7 @@
       "id": "prism",
       "title": "PRISM",
       "summary": "Opens the PRISM panel beside the editor.",
-      "detail": "Open or drop a local WAV file, see its waveform, and reopen a recent source from the local cache."
+      "detail": "Open or drop a local WAV file, listen with Play or P, and mark clips with Space while it plays. Select Separate when the clips are final. Recent sources reopen from the local cache."
     },
     {
       "id": "tab.install",
