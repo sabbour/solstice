@@ -1,12 +1,53 @@
 """Train PRISM's factory matcher in Linux/PyTorch and export it to ONNX."""
 import argparse
+from collections import OrderedDict
 import json
 from pathlib import Path
+import time
 
 import numpy as np
 
 import factory_dataset as data
 import settings
+
+
+class Shard:
+    cache = OrderedDict()
+    capacity = 4
+
+    def __init__(self, path, key):
+        self.path = path
+        self.key = key
+
+    def get(self):
+        if self in Shard.cache:
+            Shard.cache.move_to_end(self)
+            return Shard.cache[self]
+        with np.load(self.path) as archive:
+            value = archive[self.key]
+        Shard.cache[self] = value
+        while len(Shard.cache) > Shard.capacity:
+            Shard.cache.popitem(last=False)
+        return value
+
+
+class Feature:
+    def __init__(self, shard, index):
+        self.shard = shard
+        self.index = index
+
+    def get(self):
+        return self.shard.get()[self.index]
+
+
+def array_shape(archive, key):
+    with archive.zip.open(key + ".npy") as stream:
+        version = np.lib.format.read_magic(stream)
+        if version == (1, 0):
+            return np.lib.format.read_array_header_1_0(stream)[0]
+        if version == (2, 0):
+            return np.lib.format.read_array_header_2_0(stream)[0]
+        return np.lib.format._read_array_header(stream, version)[0]
 
 
 def rows(dataset, feature_mode="fine", stem_set="other"):
@@ -15,22 +56,35 @@ def rows(dataset, feature_mode="fine", stem_set="other"):
         labels = json.loads(path.read_text())
         with np.load(path.with_suffix(".npz")) as archive:
             if feature_mode == "pooled":
-                features = archive["pooled"] if "pooled" in archive else archive["features"]
-                grids = archive["pooled_grids"] if "pooled_grids" in archive else archive["grids"]
-                if "pooled_"+stem_set in archive:
-                    features = archive["pooled_"+stem_set]
+                key = "pooled_"+stem_set if "pooled_"+stem_set in archive else (
+                    "pooled" if "pooled" in archive else "features")
             else:
-                features = archive["features"]
-                grids = archive["grids"]
-                if "features_"+stem_set in archive:
-                    features = archive["features_"+stem_set]
-        if len(labels) != len(features) or len(labels) != len(grids):
+                key = "features_"+stem_set if "features_"+stem_set in archive else "features"
+            shape = array_shape(archive, key)
+        if len(labels) != shape[0]:
             raise ValueError("labels and features differ: " + str(path))
-        for label, feature, grid in zip(labels, features, grids):
-            output.append((label, feature, grid))
+        shard = Shard(path.with_suffix(".npz"), key)
+        for index, label in enumerate(labels):
+            output.append((label, Feature(shard, index), None))
     if not output:
         raise ValueError("no factory data found")
     return output
+
+
+def shuffle_indices(indices, examples, rng):
+    groups = OrderedDict()
+    for index in indices:
+        feature = examples[index][1]
+        shard = feature.shard if isinstance(feature, Feature) else None
+        groups.setdefault(shard, []).append(index)
+    keys = list(groups)
+    keys = [keys[i] for i in rng.permutation(len(keys))]
+    result = []
+    for key in keys:
+        group = groups[key]
+        rng.shuffle(group)
+        result.extend(group)
+    return result
 
 
 def asset_key(asset):
@@ -105,6 +159,8 @@ def batch(examples, indices, asset_ids, augment=False, rng=None, bleed_indices=N
     features, grids, classes, slots, assets, edits, masks, slot_masks, choices, choice_masks = [], [], [], [], [], [], [], [], [], []
     for index in indices:
         label, feature, grid = examples[index]
+        if isinstance(feature, Feature):
+            feature = feature.get()
         feature = feature.astype(np.float32)
         if augment:
             feature = augment_feature(feature, None, rng, synthetic=False)
@@ -198,9 +254,13 @@ def main():
     parser.add_argument("--augmentation", type=Path)
     parser.add_argument("--feature-mode", choices=("fine", "pooled"), default="fine")
     parser.add_argument("--stem-set", choices=("other", "combined"), default="other")
+    parser.add_argument("--shard-cache", type=int, default=4)
     args = parser.parse_args()
     if args.epochs <= 0 or args.batch_size <= 0 or args.learning_rate <= 0:
         parser.error("epochs, batch size and learning rate must be positive")
+    if args.shard_cache <= 0:
+        parser.error("shard cache must be positive")
+    Shard.capacity = args.shard_cache
     import torch
     from torch import nn
 
@@ -242,8 +302,9 @@ def main():
     if not train or not valid:
         raise ValueError("both training and validation clips are required")
     for epoch in range(args.epochs):
+        started = time.monotonic()
         model.train()
-        rng.shuffle(train)
+        train = shuffle_indices(train, examples, rng)
         totals = np.zeros(4)
         for start in range(0, len(train), args.batch_size):
             values = batch(examples, train[start:start+args.batch_size], asset_ids, True, rng, train)
@@ -260,6 +321,7 @@ def main():
                        float((slot_logits.argmax(1) == slot).float().mean()),
                        float((asset_logits.argmax(1) == asset).float().mean())])
         totals /= len(train)
+        trained = time.monotonic()
         model.eval()
         with torch.no_grad():
             metrics = evaluate(model, examples, valid, asset_ids, device, args.batch_size)
@@ -268,9 +330,12 @@ def main():
             separated = evaluate(model, examples, [i for i in valid if examples[i][0].get("separated")],
                                  asset_ids, device, args.batch_size)
         main = separated if any(row[0].get("separated") for row in examples) else metrics
+        ended = time.monotonic()
         record = dict(epoch=epoch+1, train=totals.tolist(), validation=metrics, held=held, separated=separated,
                       main_metric=main["class_accuracy"], main_top4=main["class_top4"],
-                      main_split="separated" if main is separated else "validation")
+                      main_split="separated" if main is separated else "validation",
+                      train_seconds=trained-started, validation_seconds=ended-trained,
+                      clips_per_second=len(train)/max(trained-started, 1e-9))
         with (args.output / "metrics.jsonl").open("a") as f:
             f.write(json.dumps(record) + "\n")
         print(json.dumps(record), flush=True)
