@@ -3471,6 +3471,17 @@ TEST_CASE("preset tuning adds to the source pitch without changing the note")
     CHECK(renderGraph (*tuned.preset).left == expected.left);
 }
 
+TEST_CASE("Octave Shift and Transpose move the note that filter keytracking follows")
+{
+    const GeneratedAssets assets;
+    const auto shifted = graphDocument (0x01U, "1", "0", "0", {
+        {"Octave Shift", "-1"}, {"Transpose", "3"}, {"Fine Tune", "25"}});
+    const auto compiled = compileRuntimePreset (*shifted, assets);
+    REQUIRE(compiled.preset);
+    CHECK(compiled.preset->filters[0].keytrackingShift == -9);
+    CHECK(compiled.preset->filters[1].keytrackingShift == -9);
+}
+
 TEST_CASE("Filter 2 sums Slide with the live macro on the note channel")
 {
     const GeneratedAssets assets;

@@ -163,6 +163,30 @@ TEST_CASE("resonant filter responses follow cutoff across octaves")
     CHECK(response (config, 18000.0) == doctest::Approx (0.15).epsilon (0.1));
 }
 
+TEST_CASE("keytracking follows the played note plus the preset key shift")
+{
+    const auto level = [] (FilterConfig config, int note)
+    {
+        std::array<float, 9600> left {}, right {};
+        for (std::size_t i = 0; i < left.size(); ++i)
+            left[i] = static_cast<float> (0.25 * std::sin (2.0 * pi * 1000.0 * static_cast<double> (i) / sampleRate));
+        FilterProcessor filter (config, sampleRate);
+        filter.startNote (note);
+        filter.processBlock (left.data(), right.data(), left.size());
+        double sum = 0.0;
+        for (std::size_t i = 4800; i < left.size(); ++i)
+            sum += left[i] * left[i];
+        return sum;
+    };
+    auto config = enabled (FilterType::LP24);
+    config.cutoffHz = 500.0;
+    config.keytracking = 1.0;
+    const double reference = level (config, 60);
+    config.keytrackingShift = 12;
+    CHECK(level (config, 48) == doctest::Approx (reference));
+    CHECK(level (config, 60) > 4.0 * reference);
+}
+
 TEST_CASE("Creep Bell filters preserve the measured sine level through both stages")
 {
     constexpr double hz = 523.25113;

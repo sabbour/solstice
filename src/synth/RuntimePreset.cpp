@@ -2552,10 +2552,17 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                 runtime.sources[oscillator].wavetableId = found->value.value;
         }
 
+    const auto tuning = [&] (const char* field, double limit)
+    {
+        return std::round (std::clamp (number (parameters, field, 0.0), -limit, limit));
+    };
     for (std::size_t i = 0; i < runtime.filterSends.size(); ++i)
     {
         runtime.filters[i] = compileFilter (
             parameters, "Filter " + std::to_string (i + 1) + " ", ! legacy && i == 0);
+        if (! legacy)
+            runtime.filters[i].keytrackingShift = static_cast<int> (
+                12.0 * tuning ("Octave Shift", 3.0) + tuning ("Transpose", 11.0));
         for (std::size_t output = 0; output < runtime.filterSends[i].size(); ++output)
         {
             runtime.filterSendValues[i][output] = static_cast<float> (std::clamp (
@@ -2571,10 +2578,6 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                     + " to Output"), 0.0, 1.0)));
     }
 
-    const auto tuning = [&] (const char* field, double limit)
-    {
-        return std::round (std::clamp (number (parameters, field, 0.0), -limit, limit));
-    };
     const auto presetSemitones = static_cast<float> (12.0 * tuning ("Octave Shift", 3.0)
         + tuning ("Transpose", 11.0) + 0.01 * tuning ("Fine Tune", 99.0));
     RuntimePresetResult result;
