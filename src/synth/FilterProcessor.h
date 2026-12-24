@@ -67,6 +67,10 @@ public:
     // It cannot fail or allocate.
     void continueFrom (const FilterProcessor& previous, int note) noexcept;
 
+    // Audio thread. Tracks cutoff from note without a history reset, for a legato key change.
+    // Notes outside 0 to 127 use the nearest limit. It cannot fail or allocate.
+    void moveNote (int note) noexcept;
+
     // Audio thread. Adds a normalized offset to the stored cutoff without a history reset.
     // Nonfinite offsets restore the base cutoff. It cannot fail or allocate.
     void modulateCutoff (float offset) noexcept;

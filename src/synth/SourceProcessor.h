@@ -360,6 +360,10 @@ struct MidiEvent
     int tuningCents = 0;
     bool hasTuningTable = false;
     std::array<std::int16_t, 12> tuningCentsTable {};
+    // Mono Voice Mode: a NoteOn that moves the single mono voice to a new note. With legato the
+    // voice keeps its envelopes and changes pitch. Without legato the voice starts again.
+    bool monoTransfer = false;
+    bool legato = false;
 };
 
 /**

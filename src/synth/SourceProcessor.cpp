@@ -1785,6 +1785,13 @@ private:
                     event.channel, event.note, event.velocity, event.local, event.performanceSerial);
                 return;
             }
+            if (event.legato && event.presetVoice >= 0
+                && static_cast<std::size_t> (event.presetVoice) < voices.size()
+                && voices[static_cast<std::size_t> (event.presetVoice)].active)
+            {
+                moveVoice (voices[static_cast<std::size_t> (event.presetVoice)], event);
+                return;
+            }
             noteOn (
                 event.channel, event.note, event.velocity, event.local, inPreset,
                 routedEnvelope, routedAttack, event.presetVoice, event.presetSerial,
@@ -1826,6 +1833,18 @@ private:
         case MidiEvent::Type::MidiOverflow:
             return;
         }
+    }
+
+    void moveVoice (Voice& voice, const MidiEvent& event) noexcept
+    {
+        voice.channel = event.channel;
+        voice.note = event.note;
+        voice.local = event.local;
+        voice.tuningCents = event.tuningCents;
+        voice.gate = true;
+        if (filters)
+            (*filters)[static_cast<std::size_t> (&voice - voices.data())]->moveNote (event.note);
+        updateVoicePitch (voice);
     }
 
     void allSoundOffChannel (const int channel) noexcept
