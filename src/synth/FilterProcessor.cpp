@@ -237,6 +237,12 @@ struct FilterProcessor::State
         }
     }
 
+    void moveNote (int note) noexcept
+    {
+        if (cutoff != 0.0 && keytracking != 0.0 && note != tunedNote)
+            tune (note);
+    }
+
     void modulateCutoff (float offset) noexcept
     {
         if (cutoff == 0.0 || offset == cutoffOffset)
@@ -698,6 +704,12 @@ void FilterProcessor::modulateWaveshaperLevel (float offset) noexcept
 {
     if (state)
         state->modulateWaveshaperLevel (offset);
+}
+
+void FilterProcessor::moveNote (int note) noexcept
+{
+    if (state)
+        state->moveNote (std::clamp (note, 0, 127));
 }
 
 void FilterProcessor::continueFrom (const FilterProcessor& previous, int note) noexcept

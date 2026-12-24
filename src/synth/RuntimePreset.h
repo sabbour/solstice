@@ -70,6 +70,9 @@ struct RuntimeSource
 /** Supported graphs for the shared filters. Any thread can copy this value without failure. */
 enum class FilterRouting { Serial, Parallel, Summed, Mixed };
 
+/** Voice Mode from the preset. The mono modes play only the last held note. */
+enum class VoiceMode { Poly, MonoRetrigger, MonoLegato };
+
 /**
  * Copied source shapes and settings shared by RuntimePreset copies.
  * The control thread prepares this value before audio starts and never changes
@@ -108,6 +111,7 @@ struct RuntimePreset
     std::array<float, 5> ringModSends {};
     std::array<float, 5> ringModSendValues {};
     FilterRouting filterRouting = FilterRouting::Parallel;
+    VoiceMode voiceMode = VoiceMode::Poly;
     std::array<float, 3> outputGains {};
     std::array<float, 3> outputValues {};
     float presetGain = 1.0F;
@@ -515,6 +519,15 @@ private:
     MpeTransferCurves mpeCurves;
     bool mpeSlideRelative = true;
     MidiTransformer midiTransformer;
+    // Mono Voice Mode keeps the held notes in press order. The last one sounds on monoVoice.
+    VoiceMode voiceMode = VoiceMode::Poly;
+    std::array<MidiEvent, 16> monoHeld {};
+    std::size_t monoHeldCount = 0;
+    int monoVoice = -1;
+    MidiEvent monoSounding {};
+    // A legato key change before this frame is held only. Equator2 fades a releasing voice for
+    // 48 frames at 48 kHz before it starts the new key, and drops legato changes in that time.
+    std::uint64_t monoLegatoHoldUntil = 0;
     std::uint64_t performanceFrame = 0;
     std::array<bool, 2> filterCutoffRouted {};
     std::array<bool, 2> filterResonanceRouted {};

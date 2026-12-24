@@ -3454,6 +3454,58 @@ TEST_CASE("Slide opens a Source send that has no stored level")
     CHECK((hasAudio (open.left) || hasAudio (open.right)));
 }
 
+TEST_CASE("mono Voice Mode plays the last held key on one voice")
+{
+    const GeneratedAssets assets;
+    const auto compile = [&] (const char* mode)
+    {
+        const auto document = graphDocument (0x01U, "1", "0", "0", {
+            {"Voice Mode", mode}, {"Source 1 Pitch Keytracking Enabled", "1"}});
+        auto compiled = compileRuntimePreset (*document, assets);
+        REQUIRE(compiled.preset);
+        return *compiled.preset;
+    };
+    const auto on = [] (int note, std::size_t frame)
+    {
+        MidiEvent event {MidiEvent::Type::NoteOn, frame, note, 100};
+        return event;
+    };
+    const auto off = [] (int note, std::size_t frame)
+    {
+        MidiEvent event {MidiEvent::Type::NoteOff, frame, note, 0};
+        return event;
+    };
+    const auto retrigger = compile ("1");
+    const auto legato = compile ("2");
+    const auto poly = compile ("0");
+    CHECK(retrigger.voiceMode == solstice::synth::VoiceMode::MonoRetrigger);
+    CHECK(legato.voiceMode == solstice::synth::VoiceMode::MonoLegato);
+
+    const std::array chord {on (60, 16), on (64, 16), on (67, 16)};
+    const std::array last {on (67, 16)};
+    const auto single = renderGraph (retrigger, last.data(), last.size());
+    REQUIRE(hasAudio (single.left));
+    CHECK(renderGraph (retrigger, chord.data(), chord.size()).left == single.left);
+    CHECK(renderGraph (legato, chord.data(), chord.size()).left == single.left);
+    CHECK(renderGraph (poly, chord.data(), chord.size()).left != single.left);
+
+    // A release of the sounding key returns to the key that is still held.
+    const std::array back {on (60, 16), on (67, 100), off (67, 200)};
+    const std::array again {on (60, 16), on (67, 100), on (60, 200)};
+    CHECK(renderGraph (retrigger, back.data(), back.size()).left
+          == renderGraph (retrigger, again.data(), again.size()).left);
+
+    // Legato changes the key without a new attack. Retrigger starts the voice again.
+    const std::array first {on (60, 16)};
+    const std::array move {on (60, 16), on (67, 200)};
+    const auto alone = renderGraph (legato, first.data(), first.size());
+    const auto moved = renderGraph (legato, move.data(), move.size());
+    const auto restarted = renderGraph (retrigger, move.data(), move.size());
+    CHECK(std::equal (alone.left.begin(), alone.left.begin() + 200, moved.left.begin()));
+    CHECK_FALSE(std::equal (moved.left.begin() + 200, moved.left.end(), restarted.left.begin() + 200));
+    CHECK(hasAudio (moved.left));
+}
+
 TEST_CASE("preset tuning adds to the source pitch without changing the note")
 {
     const GeneratedAssets assets;
