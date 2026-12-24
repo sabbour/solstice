@@ -3138,7 +3138,11 @@ private:
         const auto grainShape = voice.inPreset
             ? voice.granularShape : config.grainShape;
         const auto bend = grainWindowBend (grainShape);
-        const auto bendGain = grainWindowGain (bend);
+        const auto startRandom = voice.inPreset
+            ? voice.granularStartRandom : config.grainStartRandomDepth;
+        // Equator2 plays grains 3 dB lower when Start Position Random Depth is above 0, at any depth.
+        const auto bendGain = grainWindowGain (bend)
+            * (startRandom > 0.0F ? static_cast<float> (1.0 / std::sqrt (2.0)) : 1.0F);
         const auto noteGrainRate = voice.inPreset
             ? std::min (
                 sampleRate,

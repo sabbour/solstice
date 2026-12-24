@@ -8629,17 +8629,43 @@ TEST_CASE("grain size scales with the time between launches")
     };
     const auto standard = atMinimumSize ("0.1515151560306549", 3400);
     CHECK(standard.left[150] > 0.0F);
-    CHECK(standard.left[350] == doctest::Approx (1.271));
-    CHECK(standard.left[1585] == doctest::Approx (0.526713));
+    CHECK(standard.left[350] == doctest::Approx (0.898732));
+    CHECK(standard.left[1585] == doctest::Approx (0.372443));
     CHECK(standard.left[3150] > 0.0F);
 
     const auto fastest = atMinimumSize ("1", 550);
     CHECK(fastest.left[24] > 0.0F);
-    CHECK(fastest.left[60] == doctest::Approx (0.250784));
-    CHECK(fastest.left[240] == doctest::Approx (0.221092));
+    CHECK(fastest.left[60] == doctest::Approx (0.177331));
+    CHECK(fastest.left[240] == doctest::Approx (0.156336));
     CHECK(fastest.left[504] > 0.0F);
 }
 
+TEST_CASE("any Start Position Random Depth lowers Granular grains by 3 dB")
+{
+    auto audio = rampSample (1000.0);
+    audio.channels = {std::vector<float> (400, 1.0F)};
+    SampleRegion region {&audio};
+    region.endFrame = 400;
+    SourceProcessorConfig config;
+    config.source = SourceType::Granular;
+    config.sampleRegions = &region;
+    config.sampleRegionCount = 1;
+    config.grainRateHz = 5.0F;
+    config.grainSizeSeconds = 0.1F;
+    config.level = 1.0F;
+    config.pan = -1.0F;
+    const std::vector<MidiEvent> on {{MidiEvent::Type::NoteOn, 0, 72, 127}};
+    const auto peak = [&] (float depth)
+    {
+        config.grainStartRandomDepth = depth;
+        const auto output = render (config, on, 150, 1000.0).left;
+        return *std::max_element (output.begin(), output.end());
+    };
+    const auto fixed = peak (0.0F);
+    REQUIRE(fixed > 0.0F);
+    for (const auto depth : {0.02F, 0.5F, 1.0F})
+        CHECK(peak (depth) == doctest::Approx (fixed / std::sqrt (2.0F)).epsilon (0.001));
+}
 TEST_CASE("Granular divides by the overlap only above two grains")
 {
     const GeneratedAssets assets;
