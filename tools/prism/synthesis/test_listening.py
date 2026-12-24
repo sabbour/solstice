@@ -5,6 +5,7 @@ import numpy as np
 
 import listening
 import factory_dataset as data
+import compare_listening
 
 
 class ListeningTests(unittest.TestCase):
@@ -79,7 +80,7 @@ class ListeningTests(unittest.TestCase):
                     return [np.array([[1.0, 9.0, 8.0, 7.0, 6.0]])]
                 slots = np.array([[0., 0, 0, 0, 0, 0, 10]])
                 assets = np.array([[float(self.keep), 9, 8, 7]])
-                return None, slots, assets, np.zeros((1, 6))
+                return None, slots, assets, np.zeros((1, len(data.FIELDS)))
         labels = {"assets": {"keep": 0, "wavetable:id": 1, "sampler:id": 2, "sampler:other": 3},
                   "controls": data.FIELDS}
         session = Session()
@@ -100,6 +101,26 @@ class ListeningTests(unittest.TestCase):
         prediction = listening.prediction(session, inputs, 2, fields,
                                            {"wavetable": {}, "sampler": {"id": "Sample"}}, labels)
         self.assertEqual(prediction["asset"], [6, "sampler", "id", "Sample"])
+
+    def test_prediction_masks_inactive_categorical_controls(self):
+        class Session:
+            def run(self, names, inputs):
+                return None, np.zeros((1, 7)), np.zeros((1, 1)), np.zeros((1, 0)), np.zeros((1, 4, 15))
+        fields = {"Filter 1 Enabled": "1", "Filter 2 Enabled": "0",
+                  "Source 1 Enabled": "1", "Source 1 Type": "0"}
+        labels = {"assets": {"keep": 0}, "controls": [], "categorical": dict(listening.settings.CATEGORICAL)}
+        result = listening.prediction(Session(), (None, None), 0, fields, {}, labels)
+        self.assertEqual(result["choices"], {"Filter 1 Type": 0, "Source 1 Wavetable Unison": 1})
+
+    def test_heldout_fine_pads_tail_and_repeats_the_grid(self):
+        labels = dict(feature_mode="fine", feature_hop=960, feature_bands=128)
+        archive = {"fine": np.ones((1, 175, 2, 128), dtype=np.float16),
+                   "grids": np.full((1, 40, 16), 7, dtype=np.uint8)}
+        feature = compare_listening.features(labels, archive, 0)
+        self.assertEqual(feature.shape, (200, 2, 128))
+        self.assertTrue((feature[:175] == 1).all())
+        self.assertTrue((feature[175:] == np.float32(np.log(1e-5))).all())
+        self.assertTrue((compare_listening.grid(labels, archive, 0) == 7).all())
 
 
 if __name__ == "__main__":
