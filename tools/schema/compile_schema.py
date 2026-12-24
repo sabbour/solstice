@@ -180,6 +180,25 @@ def display_transform(field_id, field):
         }, "s"
     if "seconds = 10*v^3" in display:
         return {"formula": "cubic", "parameters": {"scale": 10.0}}, "s"
+    if "Hz = 1 + 99*v" in display:
+        return {
+            "formula": "linear",
+            "parameters": {"offset": 1.0, "scale": 99.0},
+        }, "Hz"
+    if "multiple = 0.1 + 15.9*v" in display:
+        return {
+            "formula": "linear",
+            "parameters": {"offset": 0.1, "scale": 15.9},
+        }, "x"
+    if "semitones = 24*v" in display:
+        return {"formula": "linear", "parameters": {"scale": 24.0}}, "st"
+    if "speed = 4*v - 2" in display:
+        return {
+            "formula": "linear",
+            "parameters": {"offset": -2.0, "scale": 4.0},
+        }, ""
+    if "forward = round(100*v)" in display:
+        return {"formula": "linear", "parameters": {"scale": 100.0}}, ""
     if "Hz = 40*v" in display:
         return {"formula": "linear", "parameters": {"scale": 40.0}}, "Hz"
     if "steps = floor(v^2*253 + 2)" in display:

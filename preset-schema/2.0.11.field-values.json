@@ -5060,8 +5060,8 @@
       "default": null,
       "step": 0,
       "enum": null,
-      "unit": null,
-      "display": null,
+      "unit": "Hz",
+      "display": "Hz = 1 + 99*v (1 Hz .. 100 Hz). With BPM Sync on, Rate selects a beat division from 4 beats to 1/32 beat",
       "dependsOn": []
     },
     {
@@ -5084,8 +5084,8 @@
       "default": null,
       "step": 0,
       "enum": null,
-      "unit": null,
-      "display": null,
+      "unit": "x",
+      "display": "multiple = 0.1 + 15.9*v of the time between grains (x0.10 .. x16.0)",
       "dependsOn": []
     },
     {
@@ -5120,8 +5120,8 @@
       "default": 0.0041667,
       "step": 0,
       "enum": null,
-      "unit": null,
-      "display": null,
+      "unit": "st",
+      "display": "semitones = 24*v to each side of the played pitch (0 st .. 24 st)",
       "dependsOn": []
     },
     {
@@ -5167,7 +5167,10 @@
       "rawMax": 1,
       "default": 0,
       "step": 1,
-      "enum": null,
+      "enum": [
+        "Note",
+        "Index"
+      ],
       "unit": null,
       "display": null,
       "dependsOn": []
@@ -5196,7 +5199,7 @@
       "step": 0,
       "enum": null,
       "unit": null,
-      "display": null,
+      "display": "speed = 4*v - 2 (-2.0 .. +2.0)",
       "dependsOn": []
     },
     {
@@ -5208,7 +5211,7 @@
       "step": 0,
       "enum": null,
       "unit": null,
-      "display": null,
+      "display": "reverse:forward ratio, forward = round(100*v) (100:0 .. 0:100)",
       "dependsOn": []
     },
     {
