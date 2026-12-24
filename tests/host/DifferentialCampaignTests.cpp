@@ -71,12 +71,12 @@ TEST_CASE("differential manifest covers every implemented sound family")
 {
     using namespace differential;
     const auto& manifest = differentialManifest();
-    CHECK(manifest.size() == 81);
+    CHECK(manifest.size() == 103);
     CHECK(familyCount (CaseFamily::Sources) == 6);
     CHECK(familyCount (CaseFamily::Filters) == 15);
     CHECK(familyCount (CaseFamily::Routing) == 6);
     CHECK(familyCount (CaseFamily::Effects) == 5);
-    CHECK(familyCount (CaseFamily::Modulation) == 45);
+    CHECK(familyCount (CaseFamily::Modulation) == 67);
     CHECK(familyCount (CaseFamily::Mpe) == 2);
     CHECK(familyCount (CaseFamily::Global) == 2);
     std::set<std::string> ids;
