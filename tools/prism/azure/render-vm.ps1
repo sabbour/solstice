@@ -76,6 +76,8 @@ function Get-Url([string]$path) {
         $expiry = (Get-Date).ToUniversalTime().AddHours(12).ToString('yyyy-MM-ddTHH:mmZ')
         $sasCache[$container] = az storage container generate-sas --account-name $storage -n $container `
             --as-user --auth-mode login --permissions racwl --expiry $expiry -o tsv
+        # The key starts now by this computer's clock. Storage can be a second behind.
+        Start-Sleep 5
     }
     "$blob/$container/$rest`?$($sasCache[$container])"
 }
@@ -218,7 +220,7 @@ print("parity pass")
     'Render' {
         # Azure deallocates the VM at this UTC time even if the render task cannot.
         $stop = (Get-Date).ToUniversalTime().AddHours($MaxHours).ToString('HHmm')
-        az vm auto-shutdown -g $ResourceGroup -n $vm --time $stop -o none
+        az vm auto-shutdown -g $ResourceGroup -n $vm --time $stop --location $Location -o none
         Write-Host "Backstop: Azure deallocates $vm at $stop UTC."
         Invoke-Vm (Get-Content (Join-Path $PSScriptRoot 'vm-render.ps1') -Raw) @{
             Blob = $blob; ShardStart = $ShardStart; ShardEnd = $ShardEnd; Workers = $Workers
