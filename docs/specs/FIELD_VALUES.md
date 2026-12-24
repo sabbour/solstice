@@ -51,11 +51,19 @@ The next table covers fields specific to the source types and source modulation 
 | `Source 3 Granular Sampler Index`, `Source 3 Granular Grain Shape` | Float `0..1` | — | 0.5 | Percent |
 | `Source 3 Granular Start Position Random Depth` | Float `0..1` | — | 0.1 | Percent |
 | `Source 3 Granular Stereo Width` | Float `0..1` | — | 1 | Percent |
+| `Source 3 Granular Rate` | Float `0..1` | — | — | `1 + 99 × v` Hz, from 1 Hz to 100 Hz. With `Source 3 Granular BPM Sync Enabled` on, a beat division from 4 beats to 1/32 beat |
+| `Source 3 Granular Grain Size` | Float `0..1` | — | — | `x` and `0.1 + 15.9 × v`, a multiple of the time between grains, from x0.10 to x16.0 |
+| `Source 3 Granular Pitch Random Depth` | Float `0..1` | — | 0.0041667 | `24 × v` semitones to each side of the played pitch |
+| `Source 3 Granular Note or Index` | Enum `0..1` | 1 | 0 | Note, Index |
+| `Source 3 Granular Scan Rate` | Float `0..1` | — | 0.5 | `4 × v − 2`, from -2.0 to +2.0. At 0, the scan holds Position |
+| `Source 3 Granular Grain Direction` | Float `0..1` | — | 0.5 | Reverse to forward ratio `round(100 × (1 − v))` : `round(100 × v)`, from 100:0 to 0:100 |
 | `Source N Sampler Start Offset`, N = 4 to 5 | Float `0..1` | — | 0 | Percent |
 | `Source N Sampler Normalisation Gain`, N = 4 to 5 | Enum `0..1` | 1 | 0 | `0dB`, `+12dB` |
 | `Source 6 Noise Type` | Enum `0..2` | 1 | 1 | White, Pink, Crackle |
 | `Source 6 Noise Width` | Float `0..1` | — | 0.5 | Percent |
 | `Source 6 Noise Density` | Float `0..1` | — | 1 | Percent |
+
+The Equator2 manual and the Equator2 2.0.11 tooltips give the Granular ranges. Rate goes from 1 Hz to 100 Hz, Size from x0.10 to x16.0, Scan Rate from -2.0 to +2.0, and Direction from 100:0 to 0:100. Rnd. Pitch reaches 24 semitones to each side of the played pitch. The Solstice engine plays the Rate, Size, Scan Rate, and Direction values with these ranges. Issue #623 tracks the engine ranges of Rnd. Pitch, Shape, and Tilt.
 
 Wavetable Unison is an Equator2 value, and Equator2 shows `1.0` as 10 voices. Studio Player 1.4.1 VST3 divides a loaded Wavetable Unison value by 2.25. It reads `1.0` as `0.444` and `0.5` as `0.222`. Thus Studio Player plays a maximum of 5 unison voices, also for a factory preset that stores `1.0`. Solstice lets you set the full Equator2 range of 1 to 10 voices. The proof for this field comes from Equator2, as [Display and write permission](#display-and-write-permission) describes. The `Unison` tooltip tells you that ROLI Studio Player plays a maximum of 5 unison voices.
 
@@ -294,16 +302,10 @@ In `init MPE`, Modulation Legacy Mode is Off instead of On. The VST3 readback te
 
 ## Open facts
 
-The family tables cover 434 IDs. This table gives the known values and the open facts for the other 24 IDs. The `<Filter>` and `<Envelope>` patterns have the same meaning as in their family tables.
+The family tables cover 440 IDs. This table gives the known values and the open facts for the other 18 IDs. The `<Filter>` and `<Envelope>` patterns have the same meaning as in their family tables.
 
 | Field ID or pattern | Known values | Open fact | Confirmed by export |
 | --- | --- | --- | --- |
-| `Source 3 Granular Rate` | Continuous `0..1`. `init MPE` stores `0.1515151560306549`. | Default, slider skew, unit, and display transform | — |
-| `Source 3 Granular Grain Size` | Continuous `0..1`. `init MPE` stores `0.4968553781509399`. | Default, slider skew, unit, and display transform | — |
-| `Source 3 Granular Pitch Random Depth` | Continuous `0..1`. Default `1/240`. | Slider skew, unit, and display transform | — |
-| `Source 3 Granular Note or Index` | Enum `0..1`, step 1. Default `0`. | Label for each index | — |
-| `Source 3 Granular Scan Rate` | Continuous `0..1`. Default `0.5` holds Position. The scan moves by `4 × (v − 0.5)` sample frames per output frame. | Display transform | — |
-| `Source 3 Granular Grain Direction` | Continuous `0..1`. Default `0.5`. At `0`, grains play backward. At `1`, grains play forward. | Display transform | — |
 | `<Filter> Comb Delay` | Continuous `0..1`. Default `0.5`. The display uses ms. | Transform to ms | — |
 | `Math N Scale Factor`, N = 1 to 4 | Continuous `0..1`. Default `0.5`. The display uses percent. | Transform to percent | — |
 | `Voice Count` | Integer with minimum `2` and step `1`. A voice limit sets both the maximum and the default. `init MPE` stores `16`. The display adds `Voices`. | Voice limit in each context | — |

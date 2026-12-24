@@ -616,7 +616,7 @@
       "match": "Source 3 Granular Rate",
       "title": "Rate",
       "summary": "Sets how often the granular source starts a new grain.",
-      "detail": "A slow rate gives separate grains that you can hear one by one. A fast rate blends the grains into a continuous tone."
+      "detail": "Rate is from 1 Hz to 100 Hz. At 1 Hz, a new grain starts each second. With SYNC on, Rate selects a beat division from 4 beats to 1/32 beat. A slow rate gives separate grains that you can hear one by one. A fast rate blends the grains into a continuous tone."
     },
     {
       "match": "Source 3 Granular Position",
@@ -628,13 +628,13 @@
     },
     {
       "match": "Source 3 Granular Grain Size",
-      "title": "Grain size",
+      "title": "Size",
       "summary": "Sets the length of each grain, relative to the time between grains.",
-      "detail": "Short grains sound choppy and buzzy. Long grains overlap into a smooth texture."
+      "detail": "Size is a multiple of the time between grains, from x0.10 to x16.0. At 10 Hz and x8.00, each grain is 800 ms long. Short grains sound choppy and buzzy. Long grains overlap into a smooth texture."
     },
     {
       "match": "Source 3 Granular Grain Tilt",
-      "title": "Grain tilt",
+      "title": "Tilt",
       "summary": "Moves the peak of the volume envelope of each grain earlier or later.",
       "detail": "Tilt changes the balance between the rise and the fall of each grain. Grain shape sets how round the peak is.",
       "lowEffect": "The lowest value gives each grain a sharp start and a long fall.",
@@ -642,7 +642,7 @@
     },
     {
       "match": "Source 3 Granular Grain Shape",
-      "title": "Grain shape",
+      "title": "Shape",
       "summary": "Sets the curve of the volume envelope of each grain, from round to sharp.",
       "detail": "Round grains blend smoothly. Sharp grains sound more percussive.",
       "lowEffect": "The lowest value gives a round peak.",
@@ -650,13 +650,13 @@
     },
     {
       "match": "Source 3 Granular Pitch Random Depth",
-      "title": "Pitch random depth",
+      "title": "Rnd. Pitch",
       "summary": "Adds a random pitch change to each grain.",
-      "detail": "A small amount gives a shimmer like a chorus. A large amount gives a cloud of random pitches."
+      "detail": "The range is up to 24 semitones to each side of the played pitch. A small amount gives a shimmer like a chorus. A large amount gives a cloud of random pitches."
     },
     {
       "match": "Source 3 Granular Start Position Random Depth",
-      "title": "Start random depth",
+      "title": "Rnd. Pos.",
       "summary": "Adds a random offset to the start point of each grain.",
       "detail": "Use it to blur the sample into a texture instead of a clear repeat.",
       "lowEffect": "The lowest value starts each grain at the same point.",
@@ -672,19 +672,19 @@
     },
     {
       "match": "Source 3 Granular Sampler Index",
-      "title": "Sampler index",
+      "title": "Sample Index",
       "summary": "Selects which sample of a multisampled instrument the grains use.",
       "detail": "Note or index sets how this control works. In Index mode, this control steps through the samples and plays the selected sample across the whole keyboard."
     },
     {
       "match": "Source 3 Granular Note or Index",
-      "title": "Note or index",
+      "title": "MODE",
       "summary": "Selects how the granular source picks a sample from a multisampled instrument: by note or by index.",
       "detail": "In Note mode, the note that you play picks the sample. In Index mode, Sampler index picks one sample for the whole keyboard."
     },
     {
       "match": "Source 3 Granular Update Grain Pitch",
-      "title": "Update grain pitch",
+      "title": "UPDATE PITCH",
       "summary": "Selects how the grains follow pitch bend.",
       "detail": "When it is On, each grain follows pitch bend while it plays, which gives a smooth bend. When it is Off, each grain takes the new pitch when it starts, which gives a stepped bend."
     },
@@ -692,13 +692,13 @@
       "match": "Source 3 Granular Scan Rate",
       "title": "Scan rate",
       "summary": "Moves the grain start Position through the sample while the note plays.",
-      "detail": "The scan can move forward or backward through the sample at different speeds. With no scan, every grain starts at the same Position."
+      "detail": "Scan Rate is from -2.0 to +2.0. At 0, every grain starts at the same Position. A positive value moves forward through the sample, and a negative value moves backward. At +2.0 or -2.0, the scan moves at double speed."
     },
     {
       "match": "Source 3 Granular Grain Direction",
-      "title": "Grain direction",
+      "title": "Direction",
       "summary": "Sets how many grains play forward and how many play in reverse.",
-      "detail": "Reverse grains give a swelling, backward texture. A mix of directions gives a less predictable shimmer."
+      "detail": "The value shows the ratio of reverse grains to forward grains. At 100:0, all grains play in reverse. At 50:50, half of the grains play forward. At 0:100, all grains play forward."
     },
     {
       "match": "* Sampler Start Offset",

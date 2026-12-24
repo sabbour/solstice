@@ -14347,8 +14347,11 @@
       ],
       "editability": "read-only",
       "displayTransform": {
-        "formula": "raw",
-        "parameters": {}
+        "formula": "linear",
+        "parameters": {
+          "offset": 1.0,
+          "scale": 99.0
+        }
       },
       "dependencies": [],
       "writer": null,
@@ -14362,7 +14365,8 @@
         "rawMax": "1.0"
       },
       "default": null,
-      "editProof": "studio-player-vst3"
+      "editProof": "studio-player-vst3",
+      "unit": "Hz"
     },
     {
       "id": "Source 3 Granular Position",
@@ -14414,8 +14418,11 @@
       ],
       "editability": "read-only",
       "displayTransform": {
-        "formula": "raw",
-        "parameters": {}
+        "formula": "linear",
+        "parameters": {
+          "offset": 0.1,
+          "scale": 15.9
+        }
       },
       "dependencies": [],
       "writer": null,
@@ -14429,7 +14436,8 @@
         "rawMax": "1.0"
       },
       "default": null,
-      "editProof": "studio-player-vst3"
+      "editProof": "studio-player-vst3",
+      "unit": "x"
     },
     {
       "id": "Source 3 Granular Grain Tilt",
@@ -14516,8 +14524,10 @@
       ],
       "editability": "read-only",
       "displayTransform": {
-        "formula": "raw",
-        "parameters": {}
+        "formula": "linear",
+        "parameters": {
+          "scale": 24.0
+        }
       },
       "dependencies": [],
       "writer": null,
@@ -14531,7 +14541,8 @@
         "rawMax": "1.0"
       },
       "default": "0.0041667",
-      "editProof": "studio-player-vst3"
+      "editProof": "studio-player-vst3",
+      "unit": "st"
     },
     {
       "id": "Source 3 Granular Start Position Random Depth",
@@ -14643,11 +14654,18 @@
       "kind": "enum",
       "rawDefault": "0.0",
       "range": null,
-      "enum": [],
-      "owned": false,
-      "evidence": [
-        "test-data/equator2-2.0.11/evidence/host-vst3.json"
+      "enum": [
+        {
+          "raw": "0.0",
+          "label": "Note"
+        },
+        {
+          "raw": "1.0",
+          "label": "Index"
+        }
       ],
+      "owned": false,
+      "evidence": [],
       "editability": "read-only",
       "displayTransform": {
         "formula": "choice",
@@ -14658,11 +14676,11 @@
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
-        "studioPlayerVst3": true
+        "studioPlayerVst3": false
       },
       "step": 1.0,
       "default": "0",
-      "editProof": "studio-player-vst3"
+      "editProof": null
     },
     {
       "id": "Source 3 Granular Update Grain Pitch",
@@ -14713,8 +14731,11 @@
       ],
       "editability": "read-only",
       "displayTransform": {
-        "formula": "raw",
-        "parameters": {}
+        "formula": "linear",
+        "parameters": {
+          "offset": -2.0,
+          "scale": 4.0
+        }
       },
       "dependencies": [],
       "writer": null,
@@ -14745,8 +14766,10 @@
       ],
       "editability": "read-only",
       "displayTransform": {
-        "formula": "raw",
-        "parameters": {}
+        "formula": "linear",
+        "parameters": {
+          "scale": 100.0
+        }
       },
       "dependencies": [],
       "writer": null,

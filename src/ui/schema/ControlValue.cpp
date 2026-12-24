@@ -75,6 +75,11 @@ std::string number(double value, int precision)
     return output.str();
 }
 
+bool endsWith(std::string_view text, std::string_view suffix) noexcept
+{
+    return text.size() >= suffix.size() && text.substr(text.size() - suffix.size()) == suffix;
+}
+
 std::string timeText(double seconds)
 {
     return seconds > 0.0 && seconds < 0.05
@@ -307,6 +312,19 @@ std::string formatDisplayValue(const ControlSpec& spec, double raw)
     }
     if (formula == DisplayFormula::Linear && spec.unit == "%")
         return std::to_string(static_cast<long long>(std::round(display))) + "%";
+    // Equator2 writes a grain size as a multiple, for example x8.00.
+    if (formula == DisplayFormula::Linear && spec.unit == "x")
+        return "x" + number(display, 2);
+    if (formula == DisplayFormula::Linear && spec.unit == "st")
+        return number(display, 2) + " st";
+    if (formula == DisplayFormula::Linear && endsWith(spec.schemaId, "Granular Scan Rate"))
+        return (display > 0.0 ? "+" : "") + number(display, 2);
+    // Equator2 writes a grain direction as the reverse to forward ratio, for example 25:75.
+    if (formula == DisplayFormula::Linear && endsWith(spec.schemaId, "Granular Grain Direction"))
+    {
+        const auto forward = static_cast<long long>(std::round(std::clamp(display, 0.0, 100.0)));
+        return std::to_string(100 - forward) + ":" + std::to_string(forward);
+    }
     if (formula == DisplayFormula::Linear && spec.unit == "steps")
         return std::to_string(
             static_cast<long long>(std::round(display))) + " steps";

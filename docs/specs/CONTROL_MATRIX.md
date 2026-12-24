@@ -228,19 +228,19 @@ Parameters: 43
 | `Source 3 Solo` | `0.0` | `editable` | `boolean` | 0: Off, 1: On | 1.0 |  | choice |
 | `Source 3 Pitch Keytracking Enabled` | `1.0` | `editable` | `boolean` | 0: Off, 1: On |  |  | choice |
 | `Source 3 Granular BPM Sync Enabled` | `0.0` | `read-only` | `boolean` | 0: Off, 1: On | 1.0 |  | choice |
-| `Source 3 Granular Rate` | `0.1515151560306549` | `read-only` | `float` | 0.0 to 1.0 |  |  | raw |
+| `Source 3 Granular Rate` | `0.1515151560306549` | `read-only` | `float` | 0.0 to 1.0 |  | Hz | linear |
 | `Source 3 Granular Position` | `0.0` | `read-only` | `float` | 0.0 to 1.0 |  | % | linear |
-| `Source 3 Granular Grain Size` | `0.4968553781509399` | `read-only` | `float` | 0.0 to 1.0 |  |  | raw |
+| `Source 3 Granular Grain Size` | `0.4968553781509399` | `read-only` | `float` | 0.0 to 1.0 |  | x | linear |
 | `Source 3 Granular Grain Tilt` | `0.0` | `read-only` | `float` | 0.0 to 1.0 |  | % | linear |
 | `Source 3 Granular Grain Shape` | `0.5` | `read-only` | `float` | 0.0 to 1.0 |  | % | linear |
-| `Source 3 Granular Pitch Random Depth` | `0.00416666641831398` | `read-only` | `float` | 0.0 to 1.0 |  |  | raw |
+| `Source 3 Granular Pitch Random Depth` | `0.00416666641831398` | `read-only` | `float` | 0.0 to 1.0 |  | st | linear |
 | `Source 3 Granular Start Position Random Depth` | `0.1000000014901161` | `read-only` | `float` | 0.0 to 1.0 |  | % | linear |
 | `Source 3 Granular Stereo Width` | `1.0` | `read-only` | `float` | 0.0 to 1.0 |  | % | linear |
 | `Source 3 Granular Sampler Index` | `0.5` | `read-only` | `float` | 0.0 to 1.0 |  | % | linear |
-| `Source 3 Granular Note or Index` | `0.0` | `read-only` | `enum` |  | 1.0 |  | choice |
+| `Source 3 Granular Note or Index` | `0.0` | `read-only` | `enum` | 0: Note, 1: Index | 1.0 |  | choice |
 | `Source 3 Granular Update Grain Pitch` | `0.0` | `read-only` | `boolean` | 0: Off, 1: On |  |  | choice |
-| `Source 3 Granular Scan Rate` | `0.5` | `read-only` | `float` | 0.0 to 1.0 |  |  | raw |
-| `Source 3 Granular Grain Direction` | `0.5` | `read-only` | `float` | 0.0 to 1.0 |  |  | raw |
+| `Source 3 Granular Scan Rate` | `0.5` | `read-only` | `float` | 0.0 to 1.0 |  |  | linear |
+| `Source 3 Granular Grain Direction` | `0.5` | `read-only` | `float` | 0.0 to 1.0 |  |  | linear |
 
 ## Source 4
 
