@@ -21,6 +21,8 @@ struct FilterConfig
     double cutoffHz = 1000.0;
     double resonance = 0.1;
     double keytracking = 0.0;
+    // Semitones that Octave Shift and Transpose add to the played note before keytracking.
+    int keytrackingShift = 0;
     double drive = 0.0;
     double combDelaySeconds = 0.005;
     double combMix = 0.0;

@@ -194,6 +194,7 @@ struct FilterProcessor::State
             updateResonance (baseResonance);
             cutoff = bounded (config.cutoffHz, 20.0, 15000.0, 1000.0);
             keytracking = bounded (config.keytracking, -1.0, 1.0, 0.0);
+            keytrackingShift = std::clamp (config.keytrackingShift, -47, 47);
             tune (60);
         }
         if (toneEnabled)
@@ -498,7 +499,8 @@ private:
         auto frequency = cutoff;
         if (cutoffOffset != 0.0)
             frequency = std::clamp (cutoff * std::pow (750.0, cutoffOffset), 20.0, 15000.0);
-        const double w = angle (frequency * std::exp2 (keytracking * (note - 60) / 12.0), sampleRate);
+        const double w = angle (frequency
+            * std::exp2 (keytracking * (note + keytrackingShift - 60) / 12.0), sampleRate);
         if (ladder.feedback != 0.0)
             ladder.tune (w);
         else if (stateVariable)
@@ -569,6 +571,7 @@ private:
     FilterType type;
     bool toneEnabled, tonePost;
     double sampleRate, cutoff = 0.0, q = butterworth, keytracking = 0.0;
+    int keytrackingShift = 0;
     double baseResonance = 0.1, resonanceOffset = 0.0;
     double baseDrive = 0.0, driveOffset = 0.0;
     double appliedResonance = 0.1, appliedDrive = 0.0;
