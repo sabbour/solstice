@@ -285,6 +285,9 @@ def generate(args):
         raise ValueError("no factory presets found")
     catalog = assets(args.asset_root)
     os.makedirs(args.output, exist_ok=True)
+    skipped_report = Path(args.output) / "skipped.json"
+    if not skipped_report.exists():
+        write_json(skipped_report, dict(count=0, presets=[]))
     manifest = Path(args.output) / "manifest.json"
     meta = dict(version=VERSION, seed=args.seed, preset_root=str(Path(args.preset_root).resolve()),
                 asset_root=str(Path(args.asset_root).resolve()), shard_size=SHARD_SIZE,
@@ -423,12 +426,12 @@ def verify(args):
                 if row.get("replayed"):
                     replayed += 1
                 found[key] = row
-    if not found:
+    skipped = Path(args.output) / "skipped.jsonl"
+    count = len(skipped.read_text().splitlines()) if skipped.exists() else 0
+    if not found and not count:
         raise ValueError("no generated clips found")
     if args.verify and replayed != len(found):
         raise ValueError("only %d of %d clips were replayed" % (replayed, len(found)))
-    skipped = Path(args.output) / "skipped.jsonl"
-    count = len(skipped.read_text().splitlines()) if skipped.exists() else 0
     return dict(clips=len(found), presets=len({key[0] for key in found}), replayed=replayed, skipped=count)
 
 
