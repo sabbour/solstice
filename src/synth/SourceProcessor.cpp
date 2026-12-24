@@ -2304,13 +2304,25 @@ private:
         }
         double additive = existingOffset;
         float scale = 1.0F;
-        float minimum = -std::numeric_limits<float>::infinity();
-        float maximum = std::numeric_limits<float>::infinity();
+        float minimum = 0.0F;
+        float maximum = 0.0F;
+        // Equator2 combines Keytracking modes on the summed offset. A Scale input
+        // without an additive input gives the product. A limit without another input
+        // gives the limit value.
+        bool scaled = false, limitedMin = false, limitedMax = false;
+        bool added = existingOffset != 0.0F;
+        bool combined = added;
         for (std::size_t position = first; position < last; ++position)
         {
             const auto& route = config.noteModulationRoutes[routeGroups.route (position)];
             if (route.destination != destination)
                 continue;
+            if (route.source != RuntimeModulationSource::Keytracking
+                && route.weight != 0.0F
+                && route.target == (sourceSpecific (destination)
+                    ? config.noteModulationTarget : target)
+                && route.parameter == parameter)
+                added = combined = true;
             const bool ampInput =
                 destination == RuntimeModulationDestination::AmpAttack
                 || destination == RuntimeModulationDestination::AmpEnvelopeDecay
@@ -2367,27 +2379,38 @@ private:
                 {
                 case KeytrackingMode::Scale:
                     scale *= value;
+                    scaled = combined = true;
                     break;
                 case KeytrackingMode::LimitMax:
-                    maximum = std::min (maximum, value);
+                    maximum = limitedMax ? std::min (maximum, value) : value;
+                    limitedMax = added = true;
                     break;
                 case KeytrackingMode::LimitMin:
-                    minimum = std::max (minimum, value);
+                    minimum = limitedMin ? std::max (minimum, value) : value;
+                    limitedMin = added = true;
                     break;
                 case KeytrackingMode::Add:
                     additive += value;
+                    added = combined = true;
                     break;
                 }
             }
             else
                 additive += value;
         }
+        auto offset = additive;
+        if (scaled)
+            offset = added ? offset * scale : scale;
+        if (limitedMax)
+            offset = combined ? std::min (static_cast<double> (maximum), offset) : maximum;
+        if (limitedMin)
+            offset = combined ? std::max (static_cast<double> (minimum), offset) : minimum;
         const auto result =
             config.legacyLevelGate
                 && destination == RuntimeModulationDestination::SourceLevel
-            ? static_cast<double> (base) * additive * scale
-            : static_cast<double> (base) + additive * scale;
-        const auto limited = std::clamp (static_cast<float> (result), minimum, maximum);
+            ? static_cast<double> (base) * offset
+            : static_cast<double> (base) + offset;
+        const auto limited = static_cast<float> (result);
         if (cached != nullptr)
         {
             if (dynamic)

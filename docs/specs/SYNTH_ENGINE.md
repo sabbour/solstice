@@ -231,7 +231,7 @@ As a source, `Amp Envelope:0` supplies the finished envelope. As a destination, 
 
 At each frame, the engine processes events in input order before it reads the sources. The five [macro values](SOLSTICE_VST3.md#automate-performance-controls) apply to all voices from the start of the host block. `Macro:0` through `Macro:4` select Macro 1, Macro 2, Macro 3, X and Y in that order. Each voice reads its own note sources once for all six slots. A numbered gesture uses its own Expression curve before the route curve. `Glidetracking:0` stays distinct from the numbered Glide lanes.
 
-For each destination, the engine sums [signed offsets](MODULATION_SOURCES.md#apply-a-connection) in `MODMATRIX` order. Each nonzero route uses its unipolar or bipolar transfer and stored weight once. Keytracking Scale multiplies the sum before addition to the stored base. Keytracking limits follow the addition. The engine then clamps once to `[0,1]`. A base of `0.8` with offsets `+0.4` and `−0.3` gives `0.9` on every frame.
+For each destination, the engine sums [signed offsets](MODULATION_SOURCES.md#apply-a-connection) in `MODMATRIX` order. Each nonzero route uses its unipolar or bipolar transfer and stored weight once. [Keytracking Scale and limits](MODULATION_SOURCES.md#keytracking) act on the sum before addition to the stored base. The engine then clamps once to `[0,1]`. A base of `0.8` with offsets `+0.4` and `−0.3` gives `0.9` on every frame.
 
 The resulting value `v` controls one part of the note:
 

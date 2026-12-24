@@ -50,7 +50,7 @@ Each of `Keytracking 1:0` through `Keytracking 4:0` reads its own `KEYTRACKING` 
 
 The curve gives the amount at each stored pitch. Between pitches the amount changes linearly. Outside the points it holds the nearest end value. The route then shapes this amount.
 
-The mode determines how the result combines with other routes at that destination. Add contributes an offset. Scale multiplies the other modulation. Limit MAX sets a ceiling and Limit MIN sets a floor on the resulting setting. A limit on one voice never restricts another voice.
+The mode determines how the result combines with other routes at that destination. Equator2 stores mode `0` as Add, `1` as Scale, `2` as Limit MAX and `3` as Limit MIN. Equator 1 files use the same numbers. All four modes act on the summed modulation offset, not on the stored setting. Add contributes an offset. Scale multiplies the sum of the other offsets. If no other offset reaches the destination, the Scale product itself becomes the offset. Limit MAX sets a ceiling and Limit MIN sets a floor on the summed offset. A limit with no other route gives its own value as the offset. Scale applies before the limits. A limit on one voice never restricts another voice. The Equator2 engine function at `0x1802226b0` in the analyzed Studio Player binary applies these rules.
 
 ### Note On Randomise
 
@@ -88,7 +88,7 @@ Each live connection uses its own transfer curve and signed stored `weight`. For
 
 The amount display for Fine and Pan uses half scale. Playback uses the stored weight once. A zero weight removes the contribution, even for a scale or limit. It never excuses an invalid endpoint or a malformed curve. Equator 1 mode-one Keytracking is an exception. Its zero-weight Scale routes remain in the runtime because they scale all additive offsets to zero.
 
-The engine sums additive offsets with other live modulation in preset units. Keytracking Scale acts on the offsets before the engine adds the base. Equator 1 Source Level routes use a level gate instead. The gate multiplies the stored level by the additive offsets and Keytracking Scale. Keytracking limits apply after that operation. The engine then limits the result to the destination range and converts it to sound units. The stored setting never changes. Each sample starts from that setting, not the previous result.
+The engine sums additive offsets with other live modulation in preset units. Keytracking Scale and the Keytracking limits act on that sum before the engine adds the base. Equator 1 Source Level routes use a level gate instead. The gate multiplies the stored level by the combined offset. The engine then limits the result to the destination range and converts it to sound units. The stored setting never changes. Each sample starts from that setting, not the previous result.
 
 For example, a base of 0.8 with offsets +0.4 and −0.3 gives 0.9, not 0.7. A voice applies its own cutoff and mixer gains before voices mix. A shared effect needs a separate rule for simultaneous notes. It cannot use whichever voice happens to play last.
 
@@ -136,7 +136,7 @@ A processor reset, a fresh preset or a project restore clears the voices and res
 
 ## Native implementation gates
 
-Solstice uses an additive route for Keytracking mode values `0` and `2`. Mode `1` scales the other modulation at that destination. Mode `3` stays blocked with a named route error. The installed Gritty Sub Bass comparison gives the measured gate for mode `2`.
+Solstice supports the four Keytracking modes `0` to `3` with the rules in [Keytracking](#keytracking). Another mode value stays blocked with a named route error.
 
 Solstice supports Multi-mod One-Shot, Sustain and Loop behavior. It blocks Manual and Node Step Seq until controlled exports define position input and step selection. BPM Sync uses a fixed 17-step division table from a 128th note to two beats. The installed Hold the Note comparison gives a finite-audio and route-movement gate for the sync mapping.
 

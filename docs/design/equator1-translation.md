@@ -170,7 +170,7 @@ The installed audit found 24 paths that stored valid legacy `Point` numbers in s
 
 The legacy families `Pressure Mapping Coef`, `Strike Mapping Coef`, `Pitch Bend Mapping Coef`, `Lift Mapping Coef` and `Slide Mapping Coef` use an unnumbered first lane. Later lanes append ` 2`, ` 3` or ` 4`. `Pitch Bend Mapping Unipolar` and `Slide Mapping Unipolar` follow the same rule. The reference sweep distinguishes an empty curve from a stored curve and tests coefficient precedence to prevent a double transform.
 
-`KEYTRACKING` supplies lane 1. The other three blocks keep their numbers. The survey includes absent modes, modes 0 through 3 and amounts outside 0 to 1. The current lane compiler accepts modes 0 through 2. A comparison must establish the extra mode and range before use.
+`KEYTRACKING` supplies lane 1. The other three blocks keep their numbers. The survey includes absent modes, modes 0 through 3 and amounts outside 0 to 1. The lane compiler accepts modes 0 through 3 with the Equator2 meanings in [Keytracking](../specs/MODULATION_SOURCES.md#keytracking).
 
 Legacy `pitch` and `amount` values use the stored number grammar. Current-format `NODE` values keep the decimal grammar.
 

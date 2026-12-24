@@ -9499,6 +9499,56 @@ TEST_CASE("nonzero Multi-mod feedback routes remain blocked")
             }
 }
 
+TEST_CASE("Keytracking modes combine on the summed offset like Equator2")
+{
+    const GeneratedAssets assets;
+    const auto setLane = [] (std::string bytes, int lane, const char* mode, const char* amount)
+    {
+        const auto tag = "<KEYTRACKING" + std::to_string (lane);
+        const auto start = bytes.find (tag);
+        REQUIRE(start != std::string::npos);
+        const auto closeTag = "</KEYTRACKING" + std::to_string (lane) + ">";
+        const auto open = bytes.find ('>', start);
+        const auto end = bytes[open - 1] == '/'
+            ? open + 1
+            : bytes.find (closeTag, start) + closeTag.size();
+        bytes.replace (start, end - start,
+            tag + " mode=\"" + mode + "\"><NODE pitch=\"0\" amount=\"" + amount
+                + "\"/><NODE pitch=\"1\" amount=\"" + amount + "\"/>" + closeTag);
+        return bytes;
+    };
+    const auto base = graphEdit (*graphDocument (0x01U), "Source 1 Level", "0.2");
+    const auto level = [&] (const std::string& bytes)
+    {
+        const auto parsed = preset::parse (bytes);
+        REQUIRE(parsed.valid());
+        const auto compiled = compileRuntimePreset (*parsed.document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
+        return rms (renderGraph (*compiled.preset).left);
+    };
+    const auto routed = [&] (const char* mode, bool add)
+    {
+        auto bytes = setLane (setLane (*base->bytes(), 1, "0", "0.1"), 2, mode, "0.5");
+        auto document = preset::parse (std::move (bytes)).document;
+        document = withRoute (*document, "Keytracking 2:0", "Source 1:0");
+        if (add)
+            document = withRoute (*document, "Keytracking 1:0", "Source 1:0");
+        return level (*document->bytes());
+    };
+    const auto fixed = [&] (const char* value)
+    {
+        return level (*graphEdit (*base, "Source 1 Level", value)->bytes());
+    };
+    // Scale alone gives the product. Scale with an addition multiplies the sum.
+    CHECK(routed ("1", false) == doctest::Approx (fixed ("0.7")).epsilon (1e-5));
+    CHECK(routed ("1", true) == doctest::Approx (fixed ("0.25")).epsilon (1e-5));
+    // Limit MAX keeps the smaller offset. Alone, it gives its own value.
+    CHECK(routed ("2", false) == doctest::Approx (fixed ("0.7")).epsilon (1e-5));
+    CHECK(routed ("2", true) == doctest::Approx (fixed ("0.3")).epsilon (1e-5));
+    // Limit MIN keeps the larger offset.
+    CHECK(routed ("3", true) == doctest::Approx (fixed ("0.7")).epsilon (1e-5));
+}
+
 TEST_CASE("Keytracking keeps the note result per voice")
 {
     const GeneratedAssets assets;
@@ -10474,7 +10524,8 @@ TEST_CASE("only reachable FM inputs require a missing sample")
     scaled[mode + std::string_view {"<KEYTRACKING1 mode=\""}.size()] = '1';
     const auto scaleOnly = preset::parse (std::move (scaled));
     REQUIRE(scaleOnly.valid());
-    check (*scaleOnly.document, false);
+    // Equator2 uses the Scale product as the offset when no additive input exists.
+    check (*scaleOnly.document, true);
     const auto silent = graphEdit (*macro, "Source 4 Level", "0");
     check (*withRoute (*silent, "Macro:0", "Source 4:0", "-1"), false);
     check (*withRoute (*silent, "Macro:0", "Source 4:0", "1"), true);

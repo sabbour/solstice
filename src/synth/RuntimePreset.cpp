@@ -773,9 +773,6 @@ bool routeCanRaiseZero (const RuntimePreset& preset, const std::size_t target,
 
         const auto lane = route.sourceTarget;
         const auto* notes = preset.noteSources.get();
-        if (route.source == Source::Keytracking && notes
-            && notes->keytracking[lane].mode == KeytrackingMode::Scale)
-            continue;
         // Use the same polarity as SourceProcessor::noteSourceValue.
         const bool bipolar = route.source == Source::Glide
             || (route.source == Source::Slide && preset.mpeSlideRelative)
@@ -1487,6 +1484,15 @@ bool legacyKeytrackingAboveUnity (const preset::KeytrackingCurve& curve)
     });
 }
 
+// Equator2 stores the Keytracking modes as Add, Scale, Limit MAX and Limit MIN.
+KeytrackingMode keytrackingMode (const double mode)
+{
+    return mode == 1.0 ? KeytrackingMode::Scale
+        : mode == 2.0 ? KeytrackingMode::LimitMax
+        : mode == 3.0 ? KeytrackingMode::LimitMin
+        : KeytrackingMode::Add;
+}
+
 bool compileKeytrackingLane (
     const preset::PresetDocument& document, const std::size_t instance,
     RuntimeKeytracking& runtime, const bool extendAboveUnity)
@@ -1514,7 +1520,7 @@ bool compileKeytrackingLane (
             }) != 1)
         return false;
     const auto mode = parsedNumber (curve->mode.value);
-    if (! mode || *mode != std::floor (*mode) || *mode < 0.0 || *mode > 2.0)
+    if (! mode || *mode != std::floor (*mode) || *mode < 0.0 || *mode > 3.0)
         return false;
     std::array<ModulationCurveInput, maxCurvePoints> points {};
     if (curve->points.empty()
@@ -1560,9 +1566,7 @@ bool compileKeytrackingLane (
             ? static_cast<float> (legacyModeOneKeytrackingMaximum) : 1.0F);
     if (! compiled.valid())
         return false;
-    runtime = {
-        *mode == 1.0 ? KeytrackingMode::Scale : KeytrackingMode::Add,
-        compiled.curve};
+    runtime = {keytrackingMode (*mode), compiled.curve};
     return true;
 }
 
