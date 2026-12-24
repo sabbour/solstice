@@ -6,7 +6,10 @@ the source and executable hashes, and validates the full result. The default
 run has 42 cases. `--filter chorus` selects 13 frozen Chorus cases. `--filter
 "Room Reverb"` selects 13 frozen Room cases. `--filter "Utility Gain"` selects
 18 frozen Utility Gain cases. `--filter source-matrix` selects all 150 source
-cases across six slots. Each run writes a new folder
+cases across six slots. When a reference load stalls, a source run continues
+in a fresh worker until three workers in a row complete no new case.
+`--resume <run ID> --filter source-matrix` continues a stopped source run
+folder with the same build. Each run writes a new folder
 `<root>/<UTC time>Z-<Git revision>` with aligned WAV
 pairs, `index.json`, `campaign.json`, and `report.html`. The WAV files stay on
 the local computer. Do not commit or upload them.
@@ -2732,12 +2735,25 @@ def repair_source_blocks(run_dir, executable):
     shutil.rmtree(shard_root)
     return len(blocked)
 
-def resume_source_timeout(executable, environment, run_dir):
+
+SOURCE_RESUME_ATTEMPTS_WITHOUT_PROGRESS = 3
+
+
+def source_checkpoint_count(run_dir):
+    """Return the number of case and anchor checkpoints in a source run."""
+    completed = run_dir / "completed"
+    return sum(
+        1 for folder in ("cases", "anchors")
+        for _ in (completed / folder).glob("*.json"))
+
+
+def resume_source_timeout(executable, environment, run_dir, attempt=1):
     """Run one bounded fresh worker that resumes the same source run."""
     original_timeout = run_dir / "reference-timeout.json"
     if original_timeout.is_file():
         original_timeout.replace(
-            run_dir / "reference-timeout-initial.json")
+            run_dir / ("reference-timeout-initial.json" if attempt == 1
+                       else f"reference-timeout-{attempt}.json"))
     stage = run_dir / "reference-stage.json"
     try:
         stage.unlink()
@@ -2763,6 +2779,10 @@ def main(argv=None):
                         help=f"local output root (default: {DEFAULT_ROOT})")
     parser.add_argument("--workers", type=int, default=None,
                         help="number of report analysis and encoder processes")
+    parser.add_argument(
+        "--resume", metavar="RUN_ID",
+        help="continue a stopped source-matrix run folder with the same "
+             "build")
     parity_report.add_web_audio_arguments(parser)
     arguments = parser.parse_args(argv)
     if arguments.validate_phaser_isolated:
@@ -2772,14 +2792,21 @@ def main(argv=None):
             parser.error(str(error))
         print(json.dumps(result, indent=2))
         return 0
+    source_matrix = bool(
+        arguments.filter and arguments.filter.lower() == "source-matrix")
+    if arguments.resume and not source_matrix:
+        parser.error("--resume accepts only --filter source-matrix.")
     musical = bool(
         arguments.filter and arguments.filter.lower() == "musical")
     encoder = None if musical else parity_report.web_audio_encoder(arguments, parser)
 
     root = arguments.root.resolve()
-    identifier = run_id()
+    identifier = arguments.resume or run_id()
     run_dir = root / identifier
-    if run_dir.exists():
+    if arguments.resume:
+        if not run_dir.is_dir():
+            parser.error(f"{run_dir} is not a run folder.")
+    elif run_dir.exists():
         parser.error(f"{run_dir} already exists. Each run needs a new folder.")
     try:
         build_runner()
@@ -2813,9 +2840,18 @@ def main(argv=None):
             f"{campaign['audibleControlCount']}/8 audible controls.")
         return 0
     environment = campaign_environment(os.environ, root, identifier, arguments.filter)
+    attempt = 0
     try:
-        code = run_bounded_reference_process(
-            [str(executable), CAMPAIGN_TEST], environment, run_dir)
+        if arguments.resume:
+            attempt = 1 + sum(
+                1 for _ in run_dir.glob("reference-timeout-*.json"))
+            print(f"Resuming {identifier} in fresh C++ worker {attempt}.",
+                  flush=True)
+            code = resume_source_timeout(
+                executable, environment, run_dir, attempt)
+        else:
+            code = run_bounded_reference_process(
+                [str(executable), CAMPAIGN_TEST], environment, run_dir)
     except (OSError, ValueError, json.JSONDecodeError) as error:
         print(f"The reference process watchdog is incomplete: {error}",
               file=sys.stderr)
@@ -2837,16 +2873,23 @@ def main(argv=None):
             f"{blocker['run']} exceeded {blocker['timeoutMilliseconds']} ms: "
             f"{blocker['message']}",
             file=sys.stderr)
-        if not arguments.filter or arguments.filter.lower() != "source-matrix":
+        if not source_matrix:
             return 1
-        print("Resuming the same source run in one fresh C++ worker.", flush=True)
-        try:
-            code = resume_source_timeout(executable, environment, run_dir)
-        except (OSError, ValueError, json.JSONDecodeError) as error:
-            print(f"The source resume proof is incomplete: {error}",
-                  file=sys.stderr)
-            return 1
-        if code == REFERENCE_RENDER_TIMEOUT_EXIT_CODE:
+        stalled = 0
+        progress = source_checkpoint_count(run_dir)
+        while code == REFERENCE_RENDER_TIMEOUT_EXIT_CODE:
+            attempt += 1
+            print(f"Resuming the same source run in fresh C++ worker {attempt}.",
+                  flush=True)
+            try:
+                code = resume_source_timeout(
+                    executable, environment, run_dir, attempt)
+            except (OSError, ValueError, json.JSONDecodeError) as error:
+                print(f"The source resume proof is incomplete: {error}",
+                      file=sys.stderr)
+                return 1
+            if code != REFERENCE_RENDER_TIMEOUT_EXIT_CODE:
+                break
             try:
                 resumed_blocker = reference_timeout_blocker(run_dir)
             except (OSError, ValueError, json.JSONDecodeError) as error:
@@ -2866,7 +2909,15 @@ def main(argv=None):
                 f"{resumed_blocker['timeoutMilliseconds']} ms: "
                 f"{resumed_blocker['message']}",
                 file=sys.stderr)
-            return 1
+            completed = source_checkpoint_count(run_dir)
+            stalled = 0 if completed > progress else stalled + 1
+            progress = completed
+            if stalled >= SOURCE_RESUME_ATTEMPTS_WITHOUT_PROGRESS:
+                print(
+                    f"{stalled} fresh workers in a row completed no new "
+                    "source case.",
+                    file=sys.stderr)
+                return 1
         if code != 0 and not (run_dir / "index.json").is_file():
             return code
     blocker = None

@@ -1859,6 +1859,122 @@ class ParityRunTests(unittest.TestCase):
             self.assertTrue(
                 (root / "run" / "reference-stage.json").is_file())
 
+    def test_source_resume_continues_while_workers_make_progress(self):
+        def timeout(run_dir, attempt):
+            (run_dir / "reference-timeout.json").write_text(json.dumps({
+                "status": "blocked",
+                "stage": "reference-load",
+                "caseId": f"source-matrix/wavetable/case-{attempt}",
+                "run": 1,
+                "timeoutMilliseconds": 120000,
+                "message": "timeout",
+            }), encoding="utf-8")
+            return parity_run.REFERENCE_RENDER_TIMEOUT_EXIT_CODE
+
+        for progress, expected_code, expected_calls in (
+                (True, 0, 4), (False, 1, 4)):
+            with self.subTest(progress=progress), tempfile.TemporaryDirectory(
+                    dir=TEST_ROOT) as root_name:
+                root = Path(root_name)
+                executable = root / "runner.exe"
+                executable.write_bytes(b"runner")
+                attempts = 0
+
+                def run(_command, _environment, run_dir):
+                    nonlocal attempts
+                    attempts += 1
+                    cases = run_dir / "completed" / "cases"
+                    cases.mkdir(parents=True, exist_ok=True)
+                    if progress or attempts == 1:
+                        (cases / f"{attempts:04d}.json").write_text("{}")
+                    if progress and attempts == 4:
+                        (run_dir / "campaign.json").write_text("{}")
+                        (run_dir / "index.json").write_text("{}")
+                        return 0
+                    return timeout(run_dir, attempts)
+
+                with (
+                    contextlib.redirect_stderr(io.StringIO()),
+                    contextlib.redirect_stdout(io.StringIO()),
+                    mock.patch.object(parity_run, "DEFAULT_EXE", executable),
+                    mock.patch.object(parity_run, "run_id", return_value="run"),
+                    mock.patch.object(parity_run, "build_runner"),
+                    mock.patch.object(
+                        parity_run, "run_bounded_reference_process",
+                        side_effect=run) as worker,
+                    mock.patch.object(parity_run, "bind_campaign"),
+                    mock.patch.object(parity_run, "repair_source_blocks",
+                                      return_value=0),
+                    mock.patch.object(
+                        parity_run.parity_report, "write_report",
+                        return_value=(root / "report.html", None, {})),
+                    mock.patch.object(
+                        parity_run.parity_report, "print_outputs"),
+                    mock.patch.object(
+                        parity_run.parity_report, "web_audio_encoder",
+                        return_value=fake_mp3),
+                ):
+                    self.assertEqual(
+                        parity_run.main([
+                            "--root", str(root), "--filter", "source-matrix"]),
+                        expected_code)
+                self.assertEqual(worker.call_count, expected_calls)
+                self.assertTrue(
+                    (root / "run" / "reference-timeout-initial.json").is_file())
+                self.assertTrue(
+                    (root / "run" / "reference-timeout-3.json").is_file())
+
+    def test_resume_option_continues_a_stopped_source_run(self):
+        with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:
+            root = Path(root_name)
+            executable = root / "runner.exe"
+            executable.write_bytes(b"runner")
+            stopped = root / "stopped-run"
+            stopped.mkdir()
+            (stopped / "reference-timeout-initial.json").write_text("{}")
+            (stopped / "reference-timeout.json").write_text("{}")
+
+            def run(_command, environment, run_dir):
+                self.assertEqual(run_dir, stopped)
+                self.assertEqual(
+                    environment["SOLSTICE_DIFFERENTIAL_RUN_ID"], "stopped-run")
+                self.assertEqual(
+                    environment["SOLSTICE_DIFFERENTIAL_RESUME_SOURCE"], "1")
+                self.assertTrue((run_dir / "reference-timeout-2.json").is_file())
+                (run_dir / "campaign.json").write_text("{}")
+                (run_dir / "index.json").write_text("{}")
+                return 0
+
+            with (
+                contextlib.redirect_stdout(io.StringIO()),
+                mock.patch.object(parity_run, "DEFAULT_EXE", executable),
+                mock.patch.object(parity_run, "build_runner"),
+                mock.patch.object(
+                    parity_run, "run_bounded_reference_process",
+                    side_effect=run) as worker,
+                mock.patch.object(parity_run, "bind_campaign"),
+                mock.patch.object(parity_run, "repair_source_blocks",
+                                  return_value=0),
+                mock.patch.object(
+                    parity_run.parity_report, "write_report",
+                    return_value=(root / "report.html", None, {})),
+                mock.patch.object(parity_run.parity_report, "print_outputs"),
+                mock.patch.object(
+                    parity_run.parity_report, "web_audio_encoder",
+                    return_value=fake_mp3),
+            ):
+                self.assertEqual(
+                    parity_run.main([
+                        "--root", str(root), "--filter", "source-matrix",
+                        "--resume", "stopped-run"]),
+                    0)
+                with contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit):
+                        parity_run.main([
+                            "--root", str(root), "--filter", "chorus",
+                            "--resume", "stopped-run"])
+            self.assertEqual(worker.call_count, 1)
+
     def test_resumed_timeout_requires_a_new_blocker_marker(self):
         with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:
             root = Path(root_name)
