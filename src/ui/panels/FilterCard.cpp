@@ -363,8 +363,8 @@ void FilterCard::paint(juce::Graphics& graphics)
 
 void FilterCard::paintOverChildren(juce::Graphics& graphics)
 {
-    // A source filter that is off is dimmed as in Equator2. The shared strips keep their look.
-    if (style_ != Style::Source || !poweredOff())
+    // A filter that is off is dimmed as in Equator2, except for its power switch.
+    if (!poweredOff())
         return;
     if (const auto* power = fields_.placed(field("Enabled")))
         graphics.excludeClipRegion(getLocalArea(power->getParentComponent(), power->getBounds()));

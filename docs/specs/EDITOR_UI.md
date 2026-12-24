@@ -237,7 +237,7 @@ The two filter strips use the same controls. `FILTER 1` sits to the left of `FIL
 
 | Position | Label or icon | Type and action |
 | --- | --- | --- |
-| 1 | Power and `FILTER 1` or `FILTER 2` | Toggle the filter. |
+| 1 | Power and `FILTER 1` or `FILTER 2` | Toggle the filter. An off filter is dimmed except for its power switch. Its controls still accept edits. |
 | 2 | Response graph and type, for example `LP12` | Show the response and open the [filter type tile grid](FIELD_VALUES.md#filters-and-keytracking). |
 | 3 | `Cut`, `Res`, `Drive`, `Key` | Knobs for cutoff, resonance, drive, and the amount of pitch tracking. |
 | 4 | `TONE`, `PRE`, `POST` | Toggle the tone stage and select its position. |
