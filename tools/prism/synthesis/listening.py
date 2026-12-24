@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -38,9 +39,36 @@ def read_audio(path):
 
 def write_audio(path, audio):
     path = str(path)
-    if np.max(np.abs(audio)) >= 1:
-        audio = audio * (0.98 / np.max(np.abs(audio)))
+    if np.max(np.abs(audio)) > .98:
+        level = np.sqrt(np.mean(audio ** 2))
+        if level > 0:
+            lo, hi = 1e-6, np.max(np.abs(audio)) * 100
+            for _ in range(50):
+                knee = (lo + hi) / 2
+                soft = np.tanh(audio / knee)
+                if np.max(np.abs(soft)) / np.sqrt(np.mean(soft ** 2)) > .98 / level:
+                    lo = knee
+                else:
+                    hi = knee
+            audio = np.tanh(audio / hi)
+            audio *= level / np.sqrt(np.mean(audio ** 2))
     wavfile.write(path, lab.RATE, np.asarray(audio * 32767, dtype="<i2"))
+
+
+def publish_preset(path, source, target, mode):
+    path, source = Path(path), Path(source)
+    original = source.read_bytes()
+    version = re.search(rb'<EQUATOR_PRESET\b[^>]*\bversion="([^"]+)"', original)
+    if not version:
+        raise ValueError("source preset version missing: " + str(source))
+    saved = path.read_bytes()
+    root = re.search(rb'<EQUATOR_PRESET\b[^>]*>', saved)
+    if not root:
+        raise ValueError("saved preset root missing: " + str(path))
+    ident = hashlib.sha256(("prism-listening:" + target + ":" + mode).encode()).hexdigest()[:32].encode()
+    header = re.sub(rb'\bversion="[^"]+"', b'version="' + version.group(1) + b'"', root.group())
+    header = re.sub(rb'\buuid="[^"]+"', b'uuid="' + ident + b'"', header)
+    path.write_bytes(saved[:root.start()] + header + saved[root.end():])
 
 
 def match_level(reference, audio):
@@ -443,11 +471,14 @@ def run(args):
             replay = renderer.render(final_ops, notes, len(ref), save=str(save), preset=chosen["path"])
             if not np.allclose(replay, final, atol=1e-6):
                 raise ValueError("saved preset replay differs: " + target)
+            publish_preset(save, chosen["path"], target, "match")
             if before["mode"] == "predicted":
                 before_ops = ops_for(data.params(before["path"]), before["prediction"])
             else:
                 before_ops = []
-            renderer.render(before_ops, notes, len(ref), save=str(folder / "5-predicted.equatorpreset"), preset=before["path"])
+            before_path = folder / "5-predicted.equatorpreset"
+            renderer.render(before_ops, notes, len(ref), save=str(before_path), preset=before["path"])
+            publish_preset(before_path, before["path"], target, "predicted")
             lines = [target, "Reference: " + str(paths[target]), "Basic Pitch notes: " + json.dumps(notes),
                      "Model: " + str(args.model), "Distance: fit + 0.35 onset envelope + 0.4 octave + 0.015 per dB above 6.",
                      "Chosen: " + chosen["name"] + " (" + chosen["mode"] + ")",

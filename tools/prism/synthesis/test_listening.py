@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 
 import numpy as np
 
@@ -33,6 +34,32 @@ class ListeningTests(unittest.TestCase):
         cand[:24000] = 0
         matched = listening.match_level(ref, cand)
         self.assertAlmostEqual(np.sqrt((ref ** 2).mean()), np.sqrt((matched ** 2).mean()))
+
+    def test_wav_peak_limit_keeps_the_matched_rms(self):
+        ref = self.audio(440)
+        ref[100] = 1.2
+        path = Path("listening-test.wav")
+        try:
+            listening.write_audio(path, ref)
+            written = listening.read_audio(path)
+        finally:
+            path.unlink(missing_ok=True)
+        self.assertLessEqual(np.max(np.abs(written)), .981)
+        self.assertAlmostEqual(np.sqrt((ref ** 2).mean()), np.sqrt((written ** 2).mean()), delta=.0001)
+
+    def test_saved_copy_preserves_source_version_and_gets_its_own_uuid(self):
+        source = Path("listening-source.equatorpreset")
+        saved = Path("listening-saved.equatorpreset")
+        try:
+            source.write_bytes(b'<EQUATOR_PRESET version="2.0.9" uuid="old">')
+            saved.write_bytes(b'<EQUATOR_PRESET version="2.0.11" uuid="old"><PARAM id="A" value="1"/>')
+            listening.publish_preset(saved, source, "target", "match")
+            self.assertIn(b'version="2.0.9"', saved.read_bytes())
+            self.assertNotIn(b'uuid="old"', saved.read_bytes())
+            self.assertIn(b'<PARAM id="A" value="1"/>', saved.read_bytes())
+        finally:
+            source.unlink(missing_ok=True)
+            saved.unlink(missing_ok=True)
 
     def test_asset_masks_and_predicted_changes(self):
         fields = {"Source 1 Enabled": "1", "Source 1 Type": "1", "Filter 1 Enabled": "0",
