@@ -9549,6 +9549,46 @@ TEST_CASE("Keytracking modes combine on the summed offset like Equator2")
     CHECK(routed ("3", true) == doctest::Approx (fixed ("0.7")).epsilon (1e-5));
 }
 
+TEST_CASE("an Equator 1 level gate envelope does not enter a Keytracking limit")
+{
+    const auto document = [] (const char* mode, const char* weight)
+    {
+        return std::string (
+            "<EQUATOR_PRESET version=\"1.9.6\" uuid=\"00000000000000000000000000000049\" tags=\"fixture\">\n"
+            "  <MODMATRIX>\n"
+            "    <CONNECTION source=\"Keytracking 1:0\" dest=\"Oscillator Level:0\" weight=\"1\" mapping=\"0\"/>\n"
+            "    <CONNECTION source=\"Amp Envelope:0\" dest=\"Oscillator Level:0\" weight=\"")
+            + weight + "\" mapping=\"0\"/>\n"
+            "  </MODMATRIX>\n"
+            "  <KEYTRACKING mode=\"" + mode + "\">\n"
+            "    <NODE pitch=\"0\" amount=\"0.5\"/>\n"
+            "    <NODE pitch=\"1\" amount=\"0.5\"/>\n"
+            "  </KEYTRACKING>\n"
+            "  <PARAM id=\"OSC 1Enabled\" value=\"1\"/>\n"
+            "  <PARAM id=\"OSC 1Level\" value=\"0.8\"/>\n"
+            "  <PARAM id=\"OSC 1Waveform\" value=\"7\"/>\n"
+            "  <PARAM id=\"OSC 1Dry\" value=\"1\"/>\n"
+            "  <PARAM id=\"Amp EnvelopeDecay\" value=\"0\"/>\n"
+            "  <PARAM id=\"Amp EnvelopeSustain\" value=\"0.9\"/>\n"
+            "  <PARAM id=\"Amp EnvelopeLevel\" value=\"1\"/>\n"
+            "  <PARAM id=\"PresetLevel\" value=\"0.8\"/>\n"
+            "</EQUATOR_PRESET>\n";
+    };
+    Equator1Assets assets;
+    const auto render = [&assets] (const std::string& bytes)
+    {
+        const auto parsed = preset::parse (bytes);
+        REQUIRE(parsed.document);
+        const auto compiled = compileRuntimePreset (*parsed.document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
+        return rms (renderGraph (*compiled.preset).left);
+    };
+    // A Limit MAX route with no other input replaces the gated envelope level.
+    CHECK(render (document ("2", "1")) == doctest::Approx (render (document ("2", "0.5"))));
+    // Scale keeps the envelope route in the gate.
+    CHECK(render (document ("1", "1")) != doctest::Approx (render (document ("1", "0.5"))));
+}
+
 TEST_CASE("Keytracking keeps the note result per voice")
 {
     const GeneratedAssets assets;
