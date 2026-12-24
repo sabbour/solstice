@@ -21,6 +21,8 @@ param(
     [int]$Processes = 4,
     [int]$ParityShards = 2,
     [int]$Seed = 68,
+    # The render must end within this many hours. Azure deallocates the VM at that time.
+    [int]$MaxHours = 4,
     # Stage only the probe, scripts, and tools. Use it after a probe or script change.
     [switch]$CodeOnly
 )
@@ -115,6 +117,10 @@ switch ($Action) {
             --role 'Storage Blob Data Contributor' --scope $storageId -o none
         az role assignment create --assignee-object-id $me --assignee-principal-type User `
             --role 'Storage Blob Data Contributor' --scope $storageId -o none
+        # The VM deallocates itself when the render ends.
+        $vmId = az vm show -g $ResourceGroup -n $vm --query id -o tsv
+        az role assignment create --assignee-object-id $principal --assignee-principal-type ServicePrincipal `
+            --role 'Virtual Machine Contributor' --scope $vmId -o none
         Write-Host "Created $vm ($Size spot) and $storage. Wait a few minutes for the roles, then run Stage."
     }
     'Stage' {
@@ -124,8 +130,6 @@ switch ($Action) {
             az storage container create --account-name $storage -n out --auth-mode login -o none
             az storage container create --account-name $storage -n parity --auth-mode login -o none
             if (-not $CodeOnly) {
-                # Some Equator2 factory presets use Equator 1 wavetables and samples.
-                Copy-Up "$roli\Equator" 'stage/ROLI'
                 Copy-Up "$roli\Equator2" 'stage/ROLI'
                 Copy-Up "$roli\Soundpacks" 'stage/ROLI'
             }
@@ -191,11 +195,21 @@ print("parity pass")
         if ($LASTEXITCODE) { throw 'Parity failed. Do not run Render.' }
     }
     'Render' {
+        # Azure deallocates the VM at this UTC time even if the render task cannot.
+        $stop = (Get-Date).ToUniversalTime().AddHours($MaxHours).ToString('HHmm')
+        az vm auto-shutdown -g $ResourceGroup -n $vm --time $stop -o none
+        Write-Host "Backstop: Azure deallocates $vm at $stop UTC."
         Invoke-Vm (Get-Content (Join-Path $PSScriptRoot 'vm-render.ps1') -Raw) @{
             Blob = $blob; ShardStart = $ShardStart; ShardEnd = $ShardEnd; Workers = $Workers
             Processes = $Processes; Seed = $Seed }
     }
     'Status' {
+        $power = az vm get-instance-view -g $ResourceGroup -n $vm --query "instanceView.statuses[1].code" -o tsv
+        Write-Host $power
+        if ($power -ne 'PowerState/running') {
+            Write-Host 'The VM is not running. A deallocated VM after Render means the render ended; run Collect.'
+            return
+        }
         Invoke-Vm @'
 Get-ScheduledTask prism-render | Select-Object -ExpandProperty State
 Get-Content C:\prism\render.log -Tail 3 -ErrorAction SilentlyContinue
@@ -236,6 +250,10 @@ print("copied", copied, "files; skipped presets", len(lines))
         if ($LASTEXITCODE) { throw 'Merge failed' }
     }
     'Delete' {
+        $schedule = "shutdown-computevm-$vm"
+        if (az resource list -g $ResourceGroup --query "[?name=='$schedule'].id" -o tsv) {
+            az resource delete -g $ResourceGroup -n $schedule --resource-type Microsoft.DevTestLab/schedules -o none
+        }
         az vm delete -g $ResourceGroup -n $vm --yes -o none
         az storage account delete -g $ResourceGroup -n $storage --yes -o none
         az network vnet delete -g $ResourceGroup -n $vnet -o none

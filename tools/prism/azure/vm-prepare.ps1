@@ -63,4 +63,7 @@ if ($LASTEXITCODE) { throw 'Python check failed' }
 $files = Get-ChildItem $roli -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum
 "ROLI files: $($files.Count), $([math]::Round($files.Sum / 1GB, 2)) GB"
 "CPUs: $([Environment]::ProcessorCount)"
+# The render task calls Azure Resource Manager to deallocate the VM, so it needs outbound access.
+try { Invoke-WebRequest https://management.azure.com/ -UseBasicParsing -TimeoutSec 20 | Out-Null; 'ARM reachable' }
+catch { if ($_.Exception.Response) { 'ARM reachable' } else { throw "Azure Resource Manager is not reachable: $_" } }
 'Prepared.'

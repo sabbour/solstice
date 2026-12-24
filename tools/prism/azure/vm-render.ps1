@@ -45,6 +45,25 @@ Start-Process "`$root\python\python.exe" -Wait -WindowStyle Hidden ``
 Send-Out
 `$done = @(Get-ChildItem "`$root\out" -Filter 0*.npz).Count
 Add-Content `$log "`$(Get-Date -Format s) done shards=`$done"
+& "`$root\azcopy.exe" copy `$log '$Blob/out/render-done.log' --log-level ERROR --output-level quiet
+# The VM deallocates itself, so it stops billing even when nobody is watching.
+# Its identity has Virtual Machine Contributor on this VM only.
+`$imds = @{ Metadata = 'true' }
+`$vmId = Invoke-RestMethod -Headers `$imds -UseBasicParsing ``
+    'http://169.254.169.254/metadata/instance/compute/resourceId?api-version=2021-02-01&format=text'
+for (`$i = 0; `$i -lt 10; `$i++) {
+    try {
+        `$arm = (Invoke-RestMethod -Headers `$imds -UseBasicParsing ``
+            'http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https://management.azure.com/').access_token
+        Add-Content `$log "`$(Get-Date -Format s) deallocate"
+        Invoke-RestMethod -Method Post -UseBasicParsing -Headers @{ Authorization = "Bearer `$arm" } ``
+            "https://management.azure.com`$vmId/deallocate?api-version=2024-07-01"
+        break
+    } catch {
+        Add-Content `$log "`$(Get-Date -Format s) deallocate failed: `$_"
+        Start-Sleep 60
+    }
+}
 "@
 Set-Content "$root\render-task.ps1" $task
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' `
