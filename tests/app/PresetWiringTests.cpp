@@ -271,14 +271,17 @@ TEST_CASE("each field that the native synth cannot play is disabled with a reaso
         "Math 1 Mode", "Math 4 Lag Amount", "LFO 1 Frequency", "LFO 1 BPM Sync Enabled", "LFO 5 Wave Shape" };
     for (const auto* id : lanes)
         CHECK_MESSAGE(! locked(id), id);
-    CHECK(locked("Voice Mode"));
+    // The engine plays the mono voice modes, so Voice Mode is active. Portamento Duration is not played yet.
+    CHECK_FALSE(locked("Voice Mode"));
+    CHECK(locked("Portamento Duration"));
 
     // A route changes compiler reads but not parameter names. The same fields stay editable with and without it.
     REQUIRE(wiring.setConnection("Math 1:0", "Source 1:0", 1.0).changed);
     CHECK(solstice::synth::runtimePresetParameterIds(*session.document()) == heard);
     for (const auto* id : lanes)
         CHECK_MESSAGE(! locked(id), id);
-    CHECK(locked("Voice Mode"));
+    CHECK_FALSE(locked("Voice Mode"));
+    CHECK(locked("Portamento Duration"));
     const auto route = wiring.findConnection("Math 1:0", "Source 1:0");
     REQUIRE(route);
     REQUIRE(wiring.removeConnection(*route, wiring.documentGeneration()).changed);
