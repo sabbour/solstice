@@ -297,6 +297,9 @@ def generate(args):
     if not paths:
         raise ValueError("no factory presets found")
     classes = class_ids(paths)
+    targets = set(args.preset_index)
+    if any(index < 0 or index >= len(paths) for index in targets):
+        raise ValueError("preset index outside the factory list")
     catalog = assets(args.asset_root)
     os.makedirs(args.output, exist_ok=True)
     skipped_report = Path(args.output) / "skipped.json"
@@ -327,13 +330,24 @@ def generate(args):
     started = time.monotonic()
     produced = 0
     try:
-        for shard in range(args.shard_start, min(args.shard_end, (len(paths)+SHARD_SIZE-1)//SHARD_SIZE)):
+        shards = (sorted({index // SHARD_SIZE for index in targets}) if targets else
+                  range(args.shard_start, min(args.shard_end, (len(paths)+SHARD_SIZE-1)//SHARD_SIZE)))
+        for shard in shards:
             prefix = Path(args.output) / ("%04d" % shard)
-            if prefix.with_suffix(".npz").exists() and prefix.with_suffix(".json").exists():
-                continue
             rows, features, grids = [], [], []
+            if prefix.with_suffix(".npz").exists() and prefix.with_suffix(".json").exists():
+                if not targets:
+                    continue
+                rows = json.loads(prefix.with_suffix(".json").read_text())
+                with np.load(prefix.with_suffix(".npz")) as previous:
+                    features = list(previous["features"])
+                    grids = list(previous["grids"])
             skipped = 0
             for index in range(shard*SHARD_SIZE, min(len(paths), (shard+1)*SHARD_SIZE)):
+                if targets and index not in targets:
+                    continue
+                if targets and any(row["preset"] == index for row in rows):
+                    continue
                 path = paths[index]
                 original = hashlib.sha256(path.read_bytes()).hexdigest()
                 controls, slots = masks(path)
@@ -410,9 +424,12 @@ def log_error(output, index, path, variant, error):
 
 def skip(output, index, path, error):
     row = dict(preset=index, path=str(path), name=path.stem, reason=str(error))
-    with open(Path(output) / "skipped.jsonl", "a") as f:
-        f.write(json.dumps(row) + "\n")
-    rows = [json.loads(line) for line in (Path(output) / "skipped.jsonl").read_text().splitlines() if line]
+    path = Path(output) / "skipped.jsonl"
+    rows = [json.loads(line) for line in path.read_text().splitlines() if line] if path.exists() else []
+    if not any(item["preset"] == index for item in rows):
+        rows.append(row)
+        with path.open("a") as f:
+            f.write(json.dumps(row) + "\n")
     write_json(Path(output) / "skipped.json", dict(count=len(rows), presets=rows))
 
 
@@ -468,6 +485,8 @@ def main():
     parser.add_argument("--workers", type=int, default=os.cpu_count() or 8)
     parser.add_argument("--seed", type=int, default=68)
     parser.add_argument("--verify", action="store_true", help="replay each generated clip exactly")
+    parser.add_argument("--preset-index", type=int, action="append", default=[],
+                        help="render only these global preset indexes; repeat for more presets")
     args = parser.parse_args()
     if args.workers <= 0 or args.shard_start < 0 or args.shard_end <= args.shard_start:
         parser.error("workers must be positive and shard range must be nonempty")
