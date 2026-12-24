@@ -61,10 +61,22 @@ def summary(audio, pitch, start, end):
 def one(renderer, path):
     try:
         audio = lab.render_preset(renderer, path, NOTES, FRAMES)
+        notes = NOTES
         if not np.isfinite(audio).all() or np.max(np.abs(audio)) <= 1e-5:
-            return dict(path=str(path), name=path.stem, error="inaudible")
+            if not np.isfinite(audio).all():
+                return dict(path=str(path), name=path.stem, error="invalid render")
+            audible = None
+            for pitch in range(36, 85):
+                probe = lab.render_preset(renderer, path, [[pitch, .1, .7]], FRAMES)
+                if np.max(np.abs(probe)) > 1e-5:
+                    audible = pitch
+                    break
+            if audible is None:
+                return dict(path=str(path), name=path.stem, error="inaudible")
+            notes = [[audible, start, end] for _, start, end in NOTES]
+            audio = lab.render_preset(renderer, path, notes, FRAMES)
         features = [summary(audio, pitch, start + .03, end + .12)
-                    for pitch, start, end in NOTES]
+                    for pitch, start, end in notes]
         if any(value is None for value in features):
             return dict(path=str(path), name=path.stem, error="short")
         return dict(path=str(path), name=path.stem, collection=path.parent.parent.name,
