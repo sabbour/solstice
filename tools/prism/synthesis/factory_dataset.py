@@ -453,6 +453,10 @@ def listening_examples(args):
     print("\n".join(lines), flush=True)
 
 
+def manifest_value(meta):
+    return json.loads(json.dumps(meta))
+
+
 def generate(args):
     paths = preset_paths(args.preset_root)
     if not paths:
@@ -479,6 +483,7 @@ def generate(args):
     if Path(lab.PROBE).exists():
         with open(lab.PROBE, "rb") as f:
             meta["probe_sha256"] = hashlib.file_digest(f, "sha256").hexdigest()
+    meta = manifest_value(meta)
     if manifest.exists():
         previous = json.loads(manifest.read_text())
         if previous != meta:
@@ -597,9 +602,10 @@ def generate(args):
 
 def write_json(path, value):
     path = str(path)
-    with open(path + ".tmp", "w") as f:
+    temporary = path + ".%d.tmp" % os.getpid()
+    with open(temporary, "w") as f:
         json.dump(value, f)
-    os.replace(path + ".tmp", path)
+    os.replace(temporary, path)
 
 
 def log_error(output, index, path, variant, error):

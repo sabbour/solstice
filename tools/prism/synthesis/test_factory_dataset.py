@@ -1,4 +1,5 @@
 import unittest
+import json
 from pathlib import Path
 from unittest.mock import patch
 
@@ -11,6 +12,11 @@ import train
 
 
 class FactoryDataTests(unittest.TestCase):
+    def test_manifest_roundtrip_keeps_tuple_choices_json_compatible(self):
+        meta = {"categorical": {"Filter 1 Type": (0, 1), "Unison": (1, 2, 3)}}
+        self.assertEqual(data.manifest_value(meta), json.loads(json.dumps(meta)))
+        self.assertNotEqual(meta, json.loads(json.dumps(meta)))
+
     def test_base_phrases_and_variation_notes(self):
         base = data.base_notes()
         self.assertEqual(len(base), 12)
