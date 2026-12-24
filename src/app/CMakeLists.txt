@@ -6,6 +6,7 @@ add_library(solstice_app STATIC
     DefaultCovers.cpp
     EditorViewState.cpp
     HostService.cpp
+    LaunchArguments.cpp
     MainWindowSetup.cpp
     OnboardingState.cpp
     PrismAudition.cpp

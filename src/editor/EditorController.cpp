@@ -816,6 +816,28 @@ void EditorController::choosePreset(std::function<void(const std::filesystem::pa
         });
 }
 
+void EditorController::openPath(const std::filesystem::path& path)
+{
+    const auto result = session_.open(path);
+    reportSessionResult(result);
+    if (result.ok)
+    {
+        wiring_.documentReplaced();
+        pianoFeedback_.clear();
+    }
+}
+
+void EditorController::openPresetFile(std::filesystem::path path)
+{
+    const std::weak_ptr<bool> alive = alive_;
+    continueAfterUnsaved(
+        [this, alive, path = std::move(path)]
+        {
+            if (alive.lock() != nullptr)
+                openPath(path);
+        });
+}
+
 void EditorController::saveDocument(std::function<void()> after)
 {
     if (session_.path())
@@ -855,17 +877,7 @@ void EditorController::handleDocumentCommand(const ui::DocumentCommand command)
             continueAfterUnsaved(
                 [this]
                 {
-                    choosePreset(
-                        [this](const std::filesystem::path& path)
-                        {
-                            const auto result = session_.open(path);
-                            reportSessionResult(result);
-                            if (result.ok)
-                            {
-                                wiring_.documentReplaced();
-                                pianoFeedback_.clear();
-                            }
-                        });
+                    choosePreset([this](const std::filesystem::path& path) { openPath(path); });
                 });
             return;
         case ui::DocumentCommand::Save:

@@ -24,6 +24,8 @@ PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+; Setup tells Explorer about the new .equatorpreset type when it ends.
+ChangesAssociations=yes
 DisableProgramGroupPage=yes
 LicenseFile={#StageDir}\LICENSE
 SetupIconFile={#IconFile}
@@ -62,6 +64,15 @@ Source: "{#StageDir}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversio
 
 [Icons]
 Name: "{autoprograms}\Solstice"; Filename: "{app}\Solstice.exe"
+
+; HKA writes to HKLM for an all-users install and to HKCU for a current-user install.
+[Registry]
+Root: HKA; Subkey: "Software\Classes\.equatorpreset"; ValueType: string; ValueName: ""; ValueData: "Solstice.EquatorPreset"; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.equatorpreset\OpenWithProgids"; ValueType: string; ValueName: "Solstice.EquatorPreset"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\Solstice.EquatorPreset"; ValueType: string; ValueName: ""; ValueData: "Equator2 preset"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Solstice.EquatorPreset\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\Solstice.exe,0"
+Root: HKA; Subkey: "Software\Classes\Solstice.EquatorPreset\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Solstice.exe"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\Applications\Solstice.exe\SupportedTypes"; ValueType: string; ValueName: ".equatorpreset"; ValueData: ""; Flags: uninsdeletekey
 
 [Run]
 Filename: "{app}\Solstice.exe"; Description: "{cm:LaunchProgram,Solstice}"; Flags: nowait postinstall skipifsilent
