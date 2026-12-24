@@ -285,6 +285,29 @@ TEST_CASE("A parse error keeps the current document")
     CHECK(read(path) == fixture());
 }
 
+TEST_CASE("A file that is not a preset or is damaged gives the reason")
+{
+    TempDirectory directory("open-reason");
+    app::PresetSession session(directory.path() / "factory");
+    const auto text = directory.path() / "notes.equatorpreset";
+    write(text, "this is not a preset");
+    const auto notPreset = session.open(text);
+    CHECK_FALSE(notPreset.ok);
+    CHECK(notPreset.error == "Solstice cannot open this file because it is not an Equator2 preset.");
+
+    const auto damaged = directory.path() / "damaged.equatorpreset";
+    write(damaged, replaceOnce(fixture(), "</EQUATOR_PRESET>", ""));
+    const auto broken = session.open(damaged);
+    CHECK_FALSE(broken.ok);
+    REQUIRE_FALSE(broken.diagnostics.empty());
+    CHECK(broken.error == "Solstice cannot open this preset because the file is damaged. "
+                             + broken.diagnostics.front().message);
+
+    const auto missing = session.open(directory.path() / "missing.equatorpreset");
+    CHECK_FALSE(missing.ok);
+    CHECK(missing.error == "The preset file did not open.");
+}
+
 TEST_CASE("Save replaces an edited factory preset in place, and only Save As makes a copy")
 {
     TempDirectory directory("factory");

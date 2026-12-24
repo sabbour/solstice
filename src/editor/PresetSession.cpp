@@ -624,7 +624,17 @@ PresetSessionResult PresetSession::open(const std::filesystem::path& file)
     if (presetAccess(*parsed.document) == PresetAccess::Unreadable)
     {
         logFileResult(log_, "preset_open", file, parsed.document, "unreadable");
-        return diagnosticsFailure(parsed.diagnostics());
+        auto result = diagnosticsFailure(parsed.diagnostics());
+        const auto& diagnostics = result.diagnostics;
+        const auto noRoot = std::any_of(diagnostics.begin(), diagnostics.end(),
+            [](const preset::Diagnostic& item) { return item.code == "missing-root"; });
+        if (noRoot)
+            result.error = "Solstice cannot open this file because it is not an Equator2 preset.";
+        else if (!diagnostics.empty())
+            result.error = "Solstice cannot open this preset because the file is damaged. " + diagnostics.front().message;
+        else
+            result.error = "Solstice cannot open this preset because its version or UUID is missing.";
+        return result;
     }
 
     document_ = editableForm(parsed.document);
