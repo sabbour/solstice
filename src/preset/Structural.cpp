@@ -522,7 +522,8 @@ std::size_t modMatrixClose(const PresetDocument& document)
 
 std::size_t routeInsertionPoint(const PresetDocument& document,
     DestinationRank rank,
-    const std::set<const ModMatrixConnection*>& removed = {})
+    const std::set<const ModMatrixConnection*>& removed = {},
+    bool ignoreUnknown = false)
 {
     std::size_t afterSame = std::string::npos;
     for (const auto& connection : document.connections())
@@ -531,7 +532,11 @@ std::size_t routeInsertionPoint(const PresetDocument& document,
             continue;
         const auto current = destinationRank(connection.destination);
         if (!current)
+        {
+            if (ignoreUnknown)
+                continue;
             return std::string::npos;
+        }
         if (*current > rank)
             return connection.span.start;
         if (*current == rank)
@@ -860,7 +865,7 @@ PlanResult planModMatrixAdd(const PresetDocument& document, std::string source, 
         return {{}, {blocked("The destination \"" + destination + "\" is not proven in route evidence.")}};
     if (routePairExists(document, source, destination))
         return plan(document, {});
-    const std::size_t insertion = routeInsertionPoint(document, *rank);
+    const std::size_t insertion = routeInsertionPoint(document, *rank, {}, true);
     if (insertion == std::string::npos)
         return {{}, {blocked("The MODMATRIX insertion point is not available.")}};
     std::vector<Edit> edits{replacement(document, {insertion, insertion},
