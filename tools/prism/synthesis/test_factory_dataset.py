@@ -1,9 +1,11 @@
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 
 import factory_dataset as data
+import index
 import lab
 import train
 
@@ -54,6 +56,18 @@ class FactoryDataTests(unittest.TestCase):
                  Path("Presets/A/Standard/Sound.equatorpreset"),
                  Path("Presets/B/Standard/Sound.equatorpreset")]
         self.assertEqual(data.class_ids(paths), [0, 0, 2])
+
+    def test_index_moves_silent_split_to_audible_pitch(self):
+        def render(renderer, path, notes, frames):
+            audio = np.zeros((frames, 2), dtype=np.float32)
+            if any(note[0] == 61 for note in notes):
+                audio[:, 0] = .1
+            return audio
+        with patch.object(lab, "render_preset", side_effect=render), \
+             patch.object(index, "summary", return_value=np.zeros(152)):
+            row = index.one(None, Path(__file__))
+        self.assertEqual(len(row["features"]), 3)
+        self.assertNotIn("error", row)
 
 
 if __name__ == "__main__":
