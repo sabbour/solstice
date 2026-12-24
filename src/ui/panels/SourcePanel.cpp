@@ -4,6 +4,8 @@
 #include "panels/SourceCard.h"
 #include "theme/SolsticeTheme.h"
 
+#include "GrainWindow.h"
+
 #include <algorithm>
 #include <cmath>
 #include <iterator>
@@ -49,19 +51,19 @@ juce::String granularDivision(double raw)
     return juce::String(granularDivisions[index]) + " beats";
 }
 
-// The grain volume envelope for the preview. Tilt puts the peak from the start to the end of the grain. Shape bends
-// both ramps: 0 gives a round peak, 0.5 a straight line, and 1 a sharp peak, as the Equator2 manual describes.
+// The grain volume envelope for the preview, with the window math of the synth engine before its gain.
+// Tilt puts the peak from the start to the end of the grain. Shape 0 is close to a rectangle, 0.5 is a triangle,
+// and 1 is a narrow spike.
 std::vector<GraphPoint> grainShapeTrace(double shape, double tilt)
 {
     constexpr int points { 48 };
     const auto peak = juce::jlimit(0.0, 1.0, tilt);
-    const auto power = std::exp2(4.0 * (juce::jlimit(0.0, 1.0, shape) - 0.5));
+    const auto scale = preset::grainWindowScale(static_cast<float>(juce::jlimit(0.0, 1.0, shape)));
     std::vector<GraphPoint> trace { { 0.0, 0.0 } };
     for (int i = 0; i <= points; ++i)
     {
         const auto x = static_cast<double>(i) / points;
-        const auto ramp = x <= peak ? (peak > 0.0 ? x / peak : 1.0) : (1.0 - x) / (1.0 - peak);
-        trace.push_back({ x, std::pow(juce::jlimit(0.0, 1.0, ramp), power) });
+        trace.push_back({ x, preset::grainWindowValue(preset::grainWindowRamp(x, peak), scale) });
     }
     trace.push_back({ 1.0, 0.0 });
     return trace;
