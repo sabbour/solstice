@@ -34,9 +34,13 @@ Copy-Down 'stage/tools/*' "$root\tools"
 $python = "$root\python"
 if (-not (Test-Path "$python\python.exe")) {
     Expand-Archive "$root\tools\python-embed.zip" $python -Force
-    $wheel = Get-ChildItem "$root\tools" -Filter 'numpy-*.whl' | Select-Object -First 1
-    Copy-Item $wheel.FullName "$root\tools\numpy.zip"
-    Expand-Archive "$root\tools\numpy.zip" "$python\Lib\site-packages" -Force
+    # Wheels are zip files. NumPy, SciPy, and ONNX Runtime with their dependencies are in tools\wheels.
+    foreach ($wheel in Get-ChildItem "$root\tools\wheels" -Filter '*.whl') {
+        $zip = Join-Path $env:TEMP ($wheel.BaseName + '.zip')
+        Copy-Item $wheel.FullName $zip
+        Expand-Archive $zip "$python\Lib\site-packages" -Force
+        Remove-Item $zip
+    }
     # The embedded Python reads its module path only from the ._pth file.
     $pth = Get-ChildItem $python -Filter 'python*._pth' | Select-Object -First 1
     $zip = (Get-ChildItem $python -Filter 'python3*.zip' | Select-Object -First 1).Name
@@ -47,10 +51,10 @@ $env:PRISM_PROBE = "$root\probe\solstice_prism_synth_probe.exe"
 $env:PRISM_LAB_DIR = "$root\lab"
 # Windows PowerShell 5.1 drops quotes in native arguments, so the check runs from a file.
 Set-Content "$root\check.py" @'
-import numpy, factory_dataset as d
+import numpy, scipy, onnxruntime, factory_dataset as d
 paths = d.preset_paths(r"C:\Users\Public\Documents\ROLI\Equator2\Factory Library\Presets")
 catalog = d.assets(r"C:\Users\Public\Documents\ROLI\Equator2\Factory Library")
-print("numpy", numpy.__version__, "presets", len(paths), "wavetables", len(catalog["wavetable"]),
+print("numpy", numpy.__version__, "scipy", scipy.__version__, "onnxruntime", onnxruntime.__version__, "presets", len(paths), "wavetables", len(catalog["wavetable"]),
       "samples", len(catalog["sampler"]))
 renderer = d.lab.Renderer(workers=1)
 try:

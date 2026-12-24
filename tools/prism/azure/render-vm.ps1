@@ -25,6 +25,10 @@ param(
     [string]$GeneratorArgs = '',
     # When set, the VM also sends features and raw separation clips to data/<prefix> in the training account.
     [string]$TrainPrefix = '',
+    # Separation processes on the VM after the render. 0 sends the raw clips to the GPU job instead.
+    [int]$SeparateProcesses = 0,
+    # Extra separate.py flags, for example --threads 2.
+    [string]$SeparateArgs = '',
     # The render must end within this many hours. Azure deallocates the VM at that time.
     [int]$MaxHours = 4,
     # Stage only the probe, scripts, and tools. Use it after a probe or script change.
@@ -149,7 +153,9 @@ switch ($Action) {
             $probe = Join-Path $ImplFolder 'build\prism-vm-probe'
             foreach ($f in 'solstice_prism_synth_probe.exe', 'onnxruntime.dll') { Copy-Up (Join-Path $probe $f) "stage/probe/$f" }
             Copy-Up (Join-Path $ImplFolder 'tools\prism\synthesis\*.py') 'stage/synthesis'
-            foreach ($f in 'python-embed.zip', 'numpy-2.1.3-cp312-cp312-win_amd64.whl', 'vc_redist.x64.exe', 'azcopy.exe') {
+            Copy-Up (Join-Path $StageFolder 'wheels') 'stage/tools'
+            # The separation model is the app model. The note patterns hold note lists only, no audio.
+            foreach ($f in 'python-embed.zip', 'vc_redist.x64.exe', 'azcopy.exe', 'htdemucs_6s_fp16weights.onnx', 'round2-note-patterns.json') {
                 Copy-Up (Join-Path $StageFolder $f) "stage/tools/$f"
             }
         }
@@ -171,7 +177,8 @@ switch ($Action) {
         }
         $env:PRISM_PROBE = Join-Path $ImplFolder 'build\prism-vm-probe\solstice_prism_synth_probe.exe'
         python (Join-Path $ImplFolder 'tools\prism\synthesis\factory_dataset.py') generate --output $localFolder `
-            --shard-start 0 --shard-end $ParityShards --workers 8 --seed $Seed @(-split $GeneratorArgs | Where-Object { $_ })
+            --shard-start 0 --shard-end $ParityShards --workers 8 --seed $Seed `
+            @(-split $GeneratorArgs.Replace('C:\prism\tools\', "$StageFolder\").Replace('C:\prism\raw', "$StageFolder\parity-local-raw") | Where-Object { $_ })
         @'
 import json, sys
 from pathlib import Path
@@ -215,7 +222,8 @@ print("parity pass")
         Write-Host "Backstop: Azure deallocates $vm at $stop UTC."
         Invoke-Vm (Get-Content (Join-Path $PSScriptRoot 'vm-render.ps1') -Raw) @{
             Blob = $blob; ShardStart = $ShardStart; ShardEnd = $ShardEnd; Workers = $Workers
-            Processes = $Processes; Seed = $Seed; GeneratorArgs = $GeneratorArgs; TrainUrl = $trainUrl }
+            Processes = $Processes; Seed = $Seed; GeneratorArgs = $GeneratorArgs; TrainUrl = $trainUrl
+            SeparateProcesses = $SeparateProcesses; SeparateArgs = $SeparateArgs }
     }
     'Status' {
         $power = az vm get-instance-view -g $ResourceGroup -n $vm --query "instanceView.statuses[1].code" -o tsv
