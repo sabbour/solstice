@@ -2323,6 +2323,9 @@ bool readbackMatches (const preset::PresetDocument& document,
     return readbackFailure (document, definition, readback, performance).empty();
 }
 
+ValueResult<BuiltPreset> buildCampaignPreset (
+    const differential::DifferentialCase& definition);
+
 RenderBatch renderReferenceBatch (
     const ReferencePlugin& plugin, const preset::PresetDocument& document,
     const differential::DifferentialCase& definition,
@@ -2508,6 +2511,24 @@ RenderBatch renderReferenceBatch (
                         definition.id, repeatNumber, "state", "blocked",
                         readinessError);
                     break;
+                }
+                if (! plugin.studioPlayer && sampleSourceNeedsPrime (definition.source))
+                {
+                    // When the same preset state is applied again, a cold Equator2
+                    // sample bank stayed silent for 30 seconds. A different preset
+                    // first makes Equator2 load the bank again.
+                    const auto neutral = buildCampaignPreset (differential::anchorCase());
+                    const auto cleared = neutral.ok()
+                        ? applyReferencePreset (*loaded.session, *neutral.value->document)
+                        : ValueResult<ReferenceReadback> {{}, neutral.error};
+                    if (! cleared.ok())
+                    {
+                        readinessError = cleared.error;
+                        referenceStage (
+                            definition.id, repeatNumber, "state", "blocked",
+                            readinessError);
+                        break;
+                    }
                 }
                 readback = plugin.studioPlayer
                     ? applyStudioPlayerPreset (*loaded.session, document)
