@@ -13,24 +13,29 @@ struct Field
 {
     std::string_view label;
     double EnvelopeModel::*member;
+    bool pluck;
 };
 
-constexpr std::array<Field, 7> fields { {
-    { "Attack", &EnvelopeModel::attack },
-    { "Decay", &EnvelopeModel::decay },
-    { "Sustain", &EnvelopeModel::sustain },
-    { "Release", &EnvelopeModel::release },
-    { "Attack Slope", &EnvelopeModel::attackSlope },
-    { "Decay Slope", &EnvelopeModel::decaySlope },
-    { "Release Slope", &EnvelopeModel::releaseSlope },
+constexpr std::array<Field, 9> fields { {
+    { "Attack", &EnvelopeModel::attack, false },
+    { "Decay", &EnvelopeModel::decay, false },
+    { "Sustain", &EnvelopeModel::sustain, false },
+    { "Release", &EnvelopeModel::release, false },
+    { "Pluck Off Level", &EnvelopeModel::pluckLevel, true },
+    { "Pluck Off Width", &EnvelopeModel::pluckWidth, true },
+    { "Attack Slope", &EnvelopeModel::attackSlope, false },
+    { "Decay Slope", &EnvelopeModel::decaySlope, false },
+    { "Release Slope", &EnvelopeModel::releaseSlope, false },
 } };
 
 // The schema fields that each EnvelopeNode changes, in the order of the EnvelopeNode values.
-const std::array<std::vector<std::string_view>, 5> nodeFields { {
+const std::array<std::vector<std::string_view>, 7> nodeFields { {
     {},
     { "Attack" },
     { "Decay", "Sustain" },
     { "Sustain" },
+    { "Pluck Off Width", "Pluck Off Level" },
+    {},
     { "Release" },
 } };
 
@@ -86,15 +91,19 @@ void EnvelopeEditor::syncGraph()
     envelope.id = specText(editor_.sections()[static_cast<std::size_t>(instance)]);
     envelope.label = envelope.id;
     envelope.enabled = editor_.model().enabled;
-    
+    const auto* mode = editor_.findSpec(instance, "Repeat Type");
+    const auto modeValue = mode != nullptr ? fieldValue(editor_.model().values, *mode) : FieldValue {};
+    envelope.mode = envelopeMode(modeValue.present ? modeValue.raw : 0.0);
+
     for (const auto& field : fields)
     {
         const auto* spec = editor_.findSpec(instance, field.label);
         const auto value = spec != nullptr ? fieldValue(editor_.model().values, *spec) : FieldValue {};
 
-        // A missing field gives no value, so the graph draws no shape from a substitute.
+        // A missing field gives no value, so the graph draws no shape from a substitute. Only ADS-PR draws the pluck
+        // fields.
         if (spec == nullptr || !value.present)
-            envelope.complete = false;
+            envelope.complete = envelope.complete && field.pluck && envelope.mode != EnvelopeMode::AdsPr;
         else
             envelope.*field.member = value.raw;
     }
@@ -109,6 +118,8 @@ void EnvelopeEditor::syncGraph()
     envelope.decayAccess = access("Decay");
     envelope.sustainAccess = access("Sustain");
     envelope.releaseAccess = access("Release");
+    envelope.pluckLevelAccess = access("Pluck Off Level");
+    envelope.pluckWidthAccess = access("Pluck Off Width");
     envelope.attackSlopeAccess = access("Attack Slope");
     envelope.decaySlopeAccess = access("Decay Slope");
     envelope.releaseSlopeAccess = access("Release Slope");
@@ -128,7 +139,7 @@ void EnvelopeEditor::moveNode(const NodeEvent& event)
     if (event.change == NodeChange::Bend)
     {
         // A bend changes only the slope field of its stage.
-        const auto label = envelopeSlopeField(event.node);
+        const auto label = envelopeSlopeField(event.node, graph_->model().mode);
         const auto next = envelopeWithBend(graph_->model(), event.node, event.bend);
         if (const auto* spec = label.empty() ? nullptr : editor_.findSpec(instance, label);
             spec != nullptr && fieldEditable(*spec, fieldValue(editor_.model().values, *spec)))

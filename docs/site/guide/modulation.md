@@ -28,9 +28,14 @@ In `ADS-R`, `Attack` sets the time to rise to the peak. `Decay` sets the time to
 
 The slope controls bend each timed stage. At zero slope, a stage moves in a straight line. Negative `Attack` or `Decay` slope places the curve below that line. Positive slope places it above the line. With the same attack time, a positive slope gives more level early in the note. To change a slope, drag up or down anywhere over the `Attack`, `Decay` or `Release` segment, as in Equator2. A drag up raises the curve. A drag of the full graph height changes the slope by 2. The square handle on each segment shows the middle of the curve. You can also select the handle with Tab and press Up or Down. Press Home or double-click the handle to make the stage straight again. A stage with zero time has no handle.
 
-The envelope mode changes the sequence. `ADR` goes straight from decay to release. `ADADR` repeats attack and decay while the note stays on. In `ADS-PR`, note-off adds a pluck accent between sustain and release. Pluck Off Level sets the accent level. Pluck Off Width sets its duration.
+The envelope mode changes the sequence, the knobs, and the graph. All modes show the `A`, `D`, `S`, `R`, and `Level` knobs and `SYNC`.
 
-`SYNC` relates envelope stage timing to tempo instead of seconds.
+- `ADS-R` holds `Sustain` until note-off. The graph shows the attack, the decay, a flat sustain stage, and the release.
+- `ADR` goes straight from decay to release. `Decay` falls to the `Sustain` level, but the envelope does not hold it. The graph has no sustain stage, so the release starts at the decay end.
+- `ADADR` repeats attack and decay while the note stays on. The graph shows one attack and decay cycle and the release, the same as `ADR`.
+- `ADS-PR` adds a pluck accent between sustain and release at note-off. The `A`, `D`, `S`, and `R` knobs move up, and `PO` and `Width` appear under `D` and `S`. `PO` (Pluck Off Level) sets how far the accent rises from the sustain level toward full level. `Width` (Pluck Off Width) sets the time of the accent rise and fall. The graph shows the accent after the sustain stage. Drag its peak up or down to change `PO`, or left or right to change `Width`.
+
+`SYNC` relates envelope stage timing to tempo instead of seconds. In each mode, `SYNC` changes `A` and `D` to beat divisions. `R` and `Width` keep their times in seconds.
 
 ## LFO speed, phase, and sample and hold
 

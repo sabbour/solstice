@@ -258,9 +258,10 @@ TEST_CASE("Envelope controls and graph nodes send events with the schema ID")
     actions.clear();
     editor.selectInstance(1);
     CHECK(graph.getComponentID() == "Envelope 2");
-    // The Start node never moves, so it is read-only.
+    // The Start node never moves, so it is read-only. ADS-R hides the pluck nodes.
     for (std::size_t node = static_cast<std::size_t>(EnvelopeNode::Attack); node < graph.model().nodes.size(); ++node)
-        CHECK_FALSE(graph.model().nodes[node].readOnly);
+        if (!graph.model().nodes[node].hidden)
+            CHECK_FALSE(graph.model().nodes[node].readOnly);
     graph.selectNode(static_cast<int>(EnvelopeNode::Decay));
     CHECK(graph.moveSelected(0.0, -0.1));
     events = controlEvents(actions);

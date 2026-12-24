@@ -441,7 +441,7 @@ TEST_CASE("An envelope node moves its stage values and the next nodes follow")
     model.release = 0.5;
 
     const auto curve = envelopeCurve(model);
-    REQUIRE(curve.nodes.size() == 5);
+    REQUIRE(curve.nodes.size() == 7);
     const auto decay = curve.nodes[static_cast<std::size_t>(EnvelopeNode::Decay)].position;
     CHECK(near(decay, { 0.2, 0.6 }));
 
@@ -474,6 +474,81 @@ TEST_CASE("An envelope node moves its stage values and the next nodes follow")
     CHECK(recorder.events[0].id == "Amp Envelope");
     CHECK(envelopeWithNode(model, recorder.events[0].node, recorder.events[0].position).attack
           == doctest::Approx(0.09 / 0.25));
+}
+
+TEST_CASE("Each envelope mode shows its own stages, labels, and release bend")
+{
+    EnvelopeModel model;
+    model.attack = 0.4;
+    model.decay = 0.4;
+    model.sustain = 0.6;
+    model.release = 0.5;
+    model.pluckLevel = 0.5;
+    model.pluckWidth = 0.5;
+    model.releaseSlope = 0.3;
+
+    const auto hidden = [](const CurveModel& curve, EnvelopeNode node)
+    { return curve.nodes[static_cast<std::size_t>(node)].hidden; };
+    const auto labels = [](const CurveModel& curve)
+    {
+        std::vector<juce::String> result;
+        for (const auto& label : curve.xLabels)
+            result.push_back(label.text);
+        return result;
+    };
+    const auto at = [](const CurveModel& curve, EnvelopeNode node)
+    { return curve.nodes[static_cast<std::size_t>(node)].position; };
+
+    CHECK(envelopeMode(0.0) == EnvelopeMode::AdsR);
+    CHECK(envelopeMode(1.0) == EnvelopeMode::Adr);
+    CHECK(envelopeMode(2.0) == EnvelopeMode::AdAdr);
+    CHECK(envelopeMode(3.0) == EnvelopeMode::AdsPr);
+    CHECK(envelopeMode(7.0) == EnvelopeMode::AdsR);
+
+    const auto adsr = envelopeCurve(model);
+    CHECK_FALSE(hidden(adsr, EnvelopeNode::Sustain));
+    CHECK(hidden(adsr, EnvelopeNode::Pluck));
+    CHECK(hidden(adsr, EnvelopeNode::PluckEnd));
+    CHECK(labels(adsr) == std::vector<juce::String> { "A", "D", "S", "R" });
+
+    // ADR and ADADR have no held Sustain stage, so Release starts at the decay end and takes the release bend.
+    for (const auto mode : { EnvelopeMode::Adr, EnvelopeMode::AdAdr })
+    {
+        model.mode = mode;
+        const auto curve = envelopeCurve(model);
+        CHECK(hidden(curve, EnvelopeNode::Sustain));
+        CHECK(hidden(curve, EnvelopeNode::Pluck));
+        CHECK(labels(curve) == std::vector<juce::String> { "A", "D", "R" });
+        CHECK(near(at(curve, EnvelopeNode::Decay), { 0.4 / 3.0 + 0.4 / 3.0, 0.6 }));
+        CHECK(at(curve, EnvelopeNode::Release).x == doctest::Approx(0.8 / 3.0 + 0.5 / 3.0));
+        CHECK(curve.nodes[static_cast<std::size_t>(EnvelopeNode::Decay)].bend == doctest::Approx(0.3));
+        CHECK(envelopeSlopeField(static_cast<int>(EnvelopeNode::Decay), mode) == "Release Slope");
+        CHECK(envelopeWithBend(model, static_cast<int>(EnvelopeNode::Decay), -0.2).releaseSlope
+              == doctest::Approx(-0.2));
+        CHECK(envelopeWithNode(model, static_cast<int>(EnvelopeNode::Release), { 0.8 / 3.0 + 0.1, 0.0 }).release
+              == doctest::Approx(0.3));
+    }
+
+    // ADS-PR rises from the sustain level toward full level by the pluck level, and falls back over the pluck width.
+    model.mode = EnvelopeMode::AdsPr;
+    const auto pluck = envelopeCurve(model);
+    CHECK_FALSE(hidden(pluck, EnvelopeNode::Sustain));
+    CHECK_FALSE(hidden(pluck, EnvelopeNode::Pluck));
+    CHECK_FALSE(hidden(pluck, EnvelopeNode::PluckEnd));
+    const auto sustainEnd = at(pluck, EnvelopeNode::Sustain);
+    CHECK(near(sustainEnd, { 0.08 + 0.08 + 0.2, 0.6 }));
+    CHECK(near(at(pluck, EnvelopeNode::Pluck), { sustainEnd.x + 0.05, 0.8 }));
+    CHECK(near(at(pluck, EnvelopeNode::PluckEnd), { sustainEnd.x + 0.1, 0.6 }));
+    CHECK(at(pluck, EnvelopeNode::Release).x == doctest::Approx(sustainEnd.x + 0.1 + 0.1));
+    CHECK(pluck.nodes[static_cast<std::size_t>(EnvelopeNode::PluckEnd)].bend == doctest::Approx(0.3));
+    CHECK(pluck.nodes[static_cast<std::size_t>(EnvelopeNode::Sustain)].fixedBend);
+    CHECK(envelopeSlopeField(static_cast<int>(EnvelopeNode::PluckEnd), EnvelopeMode::AdsPr) == "Release Slope");
+    CHECK(envelopeSlopeField(static_cast<int>(EnvelopeNode::Sustain), EnvelopeMode::AdsPr).empty());
+
+    const auto moved = envelopeWithNode(model, static_cast<int>(EnvelopeNode::Pluck), { sustainEnd.x + 0.02, 0.9 });
+    CHECK(moved.pluckWidth == doctest::Approx(0.2));
+    CHECK(moved.pluckLevel == doctest::Approx(0.75));
+    CHECK(moved.sustain == model.sustain);
 }
 
 TEST_CASE("An envelope bend handle changes only its slope, and reset and cancel restore it")

@@ -220,7 +220,7 @@
       "match": "* Sustain",
       "title": "S",
       "summary": "Sets the level that the envelope holds after Decay while you hold the note.",
-      "detail": "Sustain is a level, not a time. The ADR and ADADR modes have no held Sustain stage.",
+      "detail": "Sustain is a level, not a time. In the ADR and ADADR modes, Decay falls to this level, but the envelope does not hold it.",
       "lowEffect": "The lowest value lets the sound fade out after Decay, like a pluck.",
       "highEffect": "The highest value holds the peak level until release, like an organ."
     },

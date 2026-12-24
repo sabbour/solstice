@@ -827,8 +827,11 @@ inline constexpr Bounds envelopeInstance { 4, 717, 724, 170 };
 inline constexpr Bounds envelopeMode { 10, 723, 122, 24 };
 inline constexpr Bounds envelopeSync { 140, 723, 80, 24 };
 inline constexpr Bounds envelopeGraph { 332, 719, 394, 166 };
-/** The knob row. Each shown knob gets an equal part of the width less knobGap. */
+/** The knob row: A, D, S, R, and Level. Each knob gets a fifth of the width less knobGap. */
 inline constexpr Bounds envelopeKnobs { 8, 800, 320, 64 };
+/** The first ADS-PR knob row: A, D, S, and R in the first four columns. PO and Width follow at envelopePluckRowStep. */
+inline constexpr Bounds envelopePluckKnobs { 8, 754, 320, 64 };
+inline constexpr int envelopePluckRowStep { 66 };
 inline constexpr int knobGap { 2 };
 
 /** The row of an expanded envelope or LFO group, and its header. */
