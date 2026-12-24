@@ -172,6 +172,24 @@ EXPECTED_MODULATION_398_MATH_QUANTISE_CASE_IDS = (
     "modulation-398-group-math-quantise-control",
     "modulation-398-group-math-quantise-active",
 )
+EXPECTED_MODULATION_398_ROUTE_CASE_IDS = tuple(
+    f"modulation-398-{name}-{state}"
+    for name in (
+        "group-filter2-dry-gain",
+        "route-envelope2-attack",
+        "route-envelope3-release",
+        "route-envelope5-level",
+        "route-amp-pluck-level",
+        "route-filter2-cutoff",
+        "route-slot-filter-cutoff",
+        "route-slot-utility-pan",
+        "route-slot-equalizer-gain",
+        "route-noise-width",
+        "route-ring-dry",
+        "route-amp-wavetable-position",
+    )
+    for state in ("control", "active")
+)
 EXPECTED_MODULATION_398_LFO_FADE_CASE_IDS = (
     "modulation-398-lfo-fade-control",
     "modulation-398-lfo-fade-static",
@@ -907,6 +925,7 @@ def validate_campaign(campaign, filtered=False):
     | set(EXPECTED_MODULATION_398_MATH_QUANTISE_CASE_IDS)
     | set(EXPECTED_MODULATION_398_LFO_FADE_CASE_IDS)
     | set(EXPECTED_MODULATION_583_ATTACK_CASE_IDS)
+    | set(EXPECTED_MODULATION_398_ROUTE_CASE_IDS)
                | set(EXPECTED_CHORUS_CASE_IDS)
                | set(EXPECTED_ROOM_REVERB_CASE_IDS)
                | set(EXPECTED_MODEL_DISTORTION_CASE_IDS)

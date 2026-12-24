@@ -232,6 +232,12 @@ Compare the same zero-depth FM preset at Macro 1 values 0 and 1. Source 2 modula
 python tools\differential\parity_run.py --filter modulation-398-group-fm-zero --no-web-audio
 ```
 
+The `modulation-398-route-*` pairs give one Equator2 control and active pair for each #398 route group that had only native tests. Run one pair at a time. In a run of all 11 pairs, two Equator2 renders were 3.5 dB louder than the same pairs in their own runs.
+
+```powershell
+python tools\differential\parity_run.py --filter modulation-398-route-envelope2-attack --no-web-audio
+```
+
 Run the isolated Flanger transfer proof and its end-to-end proof:
 
 ```powershell

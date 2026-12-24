@@ -385,6 +385,72 @@ std::vector<DifferentialCase> makeManifest()
          {"Math 1:0", "Source 1:3", "0.8"}},
         MidiFixture::Press, PerformanceFixture {1, 0, 0, 0, 0});
 
+    // One Equator2 pair for each #398 route group that has only native tests.
+    const PerformanceFixture routeMacro {1, 0, 0, 0, 0};
+    const auto routePair = [&] (
+        std::string name, std::vector<std::string> fields,
+        std::vector<ParameterEdit> parameters, std::vector<RouteEdit> routes,
+        CaseSource source = CaseSource::Wavetable, CaseEffect effect = CaseEffect::None,
+        bool macroGate = true)
+    {
+        // A macro-gated pair turns Macro 1 off in the control. Other pairs set the first route
+        // weight to 0 in the control.
+        closePair ("modulation-398-route-" + name, std::move (fields), std::move (parameters),
+                   std::move (routes), MidiFixture::Velocity,
+                   macroGate ? std::optional {routeMacro} : std::nullopt);
+        for (auto* item : {&cases[cases.size() - 2], &cases.back()})
+        {
+            item->source = source;
+            item->effect = effect;
+        }
+    };
+    routePair ("envelope2-attack", {"Envelope 2 Attack", "Source 1 Level"},
+               {{"Source 1 Level", "0"}, {"Envelope 2 Level", "1"},
+                {"Envelope 2 Attack", "0.25"}},
+               {{"Macro:0", "Envelope 2:0", "0.5"}, {"Envelope 2:0", "Source 1:0"}});
+    routePair ("envelope3-release", {"Envelope 3 Release", "Source 1 Level"},
+               {{"Source 1 Level", "0"}, {"Envelope 3 Level", "1"},
+                {"Envelope 3 Release", "0.25"}},
+               {{"Macro:0", "Envelope 3:3", "0.5"}, {"Envelope 3:0", "Source 1:0"}});
+    routePair ("envelope5-level", {"Envelope 5 Level", "Source 1 Level"},
+               {{"Source 1 Level", "0"}, {"Envelope 5 Level", "0.5"}},
+               {{"Macro:0", "Envelope 5:4", "0.5"}, {"Envelope 5:0", "Source 1:0"}});
+    routePair ("amp-pluck-level", {"Amp Envelope Pluck Off Level"},
+               {{"Amp Envelope Repeat Type", "3"}, {"Amp Envelope Decay", "0"},
+                {"Amp Envelope Sustain", "0.25"},
+                {"Amp Envelope Pluck Off Level", "0.25"}},
+               {{"Macro:0", "Amp Envelope:5", "0.5"}});
+    routePair ("filter2-cutoff", {"Filter 2 Cutoff"},
+               {{"Source 1 to Dry Mixer Gain", "0"}, {"Source 1 to Filter 2 Mixer Gain", "1"},
+                {"Filter 2 Enabled", "1"}, {"Filter 2 Cutoff", "0.5"},
+                {"Input 2 to Dry Mixer Gain", "1"}},
+               {{"Macro:0", "Filter 2:0", "0.25"}});
+    const std::vector<ParameterEdit> effectInput {
+        {"Source 1 to Dry Mixer Gain", "0"}, {"Source 1 to FX 1 Mixer Gain", "1"},
+        {"Output to FX 1 Mixer Gain", "1"}, {"Output to FX 2 Mixer Gain", "0"},
+        {"Output to Dry Mixer Gain", "0"}, {"Effect Routing Type", "1"}};
+    routePair ("slot-filter-cutoff", {"Effect 1 Type"}, effectInput,
+               {{"Macro:0", "Effect 1:58", "-0.5"}}, CaseSource::Wavetable, CaseEffect::Filter);
+    routePair ("slot-utility-pan", {"Effect 1 Type"}, effectInput,
+               {{"Macro:0", "Effect 1:119", "0.5"}}, CaseSource::Wavetable,
+               CaseEffect::UtilityGain);
+    routePair ("slot-equalizer-gain", {"Effect 1 Type"}, effectInput,
+               {{"Macro:0", "Effect 1:82", "0.5"}}, CaseSource::Wavetable,
+               CaseEffect::Equalizer);
+    routePair ("noise-width", {"Source 1 Noise Width"}, {{"Source 1 Noise Width", "0"}},
+               {{"Macro:0", "Source 1:13", "0.5"}}, CaseSource::WhiteNoise);
+    routePair ("ring-dry", {"Ring Mod to Dry Mixer Gain"},
+               {{"Source 2 Enabled", "1"}, {"Source 1 to Dry Mixer Gain", "0"},
+                {"Source 2 to Dry Mixer Gain", "0"}, {"Ring Mod Enabled", "1"},
+                {"Source 1 Ring Mod Source", "1"}, {"Source 1 Ring Mod Amount", "1"},
+                {"Ring Mod to Dry Mixer Gain", "0.25"}},
+               {{"Macro:0", "Ring Modulator Mixer Gain:4", "0.5"}});
+    routePair ("amp-wavetable-position", {"Source 1 Wavetable Position"},
+               {{"Source 1 Wavetable Position", "0"}},
+               {{"Amp Envelope:0", "Source 1:4", "0.5"},
+                {"Amp Envelope:0", "Output Mixer Gain:2", "1"}}, CaseSource::Wavetable,
+               CaseEffect::None, false);
+
     {
         const PerformanceFixture macro1 {1, 0, 0, 0, 0};
         const std::vector<ParameterEdit> settings {
