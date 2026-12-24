@@ -266,7 +266,7 @@ def enrich_report(folder):
     final = dict(chosen["prediction"], edits={})
     for op in evidence["final_ops"]:
         if op[0] == "param":
-            final["edits"][op[1]] = float(op[2]) - float(fields[op[1]])
+            final["edits"][op[1]] = float(op[2]) - float(fields.get(op[1], 0))
     final["asset"] = next((row["prediction"]["asset"] for row in evidence["trials"]
                            if row["name"] == evidence["chosen"] and row["mode"] == "predicted"), None)
     if not any(op[0] in ("wavetable", "sampler") for op in evidence["final_ops"]):
@@ -428,6 +428,10 @@ def run(args):
                 raise ValueError("missing target " + target)
             folder = output / target
             folder.mkdir(exist_ok=True)
+            if args.skip_existing and (folder / "evidence.json").exists() and (folder / "4-match.equatorpreset").exists():
+                enrich_report(folder)
+                print(target, "cached", flush=True)
+                continue
             ref = read_audio(paths[target])
             shutil.copyfile(paths[target], folder / "1-reference.wav")
             cached = folder / "notes.json"
@@ -546,6 +550,7 @@ def main():
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--targets", nargs="+")
     parser.add_argument("--no-refine", dest="refine", action="store_false")
+    parser.add_argument("--skip-existing", action="store_true")
     args = parser.parse_args()
     lab.PROBE = args.render_probe or args.probe
     run(args)
