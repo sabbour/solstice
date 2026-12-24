@@ -128,7 +128,7 @@ Other numeric attributes keep their existing grammar. New values and replacement
 
 An alias is a stored ID for a current field in the same slot. Solstice matches complete, case-sensitive IDs on direct, self-closing `PARAM` children of `EQUATOR_PRESET`. It validates each record before selection. A valid current ID takes priority over its alias in either order. An invalid current value stops the load instead of exposing the alias. If neither ID exists, the original format sets the default. An absent optional record stays absent unless conversion needs an explicit value to preserve the sound.
 
-These mappings retain the raw number except for Unison. `N` is the original source number from 1 to 6 or effect number from 1 to 12. `S` represents one exact suffix from the corresponding row.
+These mappings retain the raw number except for Unison. Equator2 plays a pre-2.0.9 Bitcrusher `Blend` of 0 as fully dry, so `Blend` maps to `Dry / Wet`. The older Phaser `Mix` and Flanger `Mix` do not map: Equator2 plays the current default for them. `N` is the original source number from 1 to 6 or effect number from 1 to 12. `S` represents one exact suffix from the corresponding row.
 
 | Original format | Stored ID | Current ID | Suffixes |
 | --- | --- | --- | --- |
@@ -142,6 +142,7 @@ These mappings retain the raw number except for Unison. `N` is the original sour
 | `2.0.6` through `2.0.8` | `Effect N Reverb S` | `Effect N Room Reverb S` | `Wet` to `Dry / Wet`, `Pre Delay` to `Delay`, `Size`, `Damping` |
 | `2.0.6` through `2.0.8` | `Effect N Reverb2 S` | `Effect N Big Reverb S` | `Room Size`, `Decay`, `Density`, `Damping Gain`, `Damping Frequency`, `Pre Delay`, `Early Gain`, `Late Gain`, `Stereo Width`, `Mix` to `Dry / Wet` |
 | `2.0.6` through `2.0.8` | `Effect N Compressor S` | `Effect N Compressor S` | `Mix` to `Dry / Wet` |
+| `2.0.6` through `2.0.8` | `Effect N Bitcrusher S` | `Effect N Bitcrusher S` | `Blend` to `Dry / Wet` |
 | `2.0.6` through `2.0.9` | `Modifier N S` | `Math N S` | `Mode`, `Quantise Resolution`, `Source 1 Amount`, `Source 2 Amount`, `Scale Factor`, `Lag Amount` |
 
 The [structural defaults](../../src/preset/StructuralDefaults.inc) and the 2.0.11 schema own each current default. Formats `2.0.6` and `2.0.7` use the following active-slot defaults instead. Format `2.0.8` uses the current defaults. A `2.0.6` or `2.0.7` upgrade inserts only these exceptions. Other absent aliases stay absent and use the current default.

@@ -353,6 +353,9 @@ std::string compatibilityId(std::string_view version, std::string_view id)
     static constexpr std::array<std::pair<std::string_view, std::string_view>, 1> compressorSettings {{
         {"Compressor Mix", "Compressor Dry / Wet"},
     }};
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 1> bitcrusherSettings {{
+        {"Bitcrusher Blend", "Bitcrusher Dry / Wet"},
+    }};
     static constexpr std::array<std::pair<std::string_view, std::string_view>, 6> mathSettings {{
         {"Mode", "Mode"},
         {"Quantise Resolution", "Quantise Resolution"},
@@ -392,6 +395,8 @@ std::string compatibilityId(std::string_view version, std::string_view id)
             if (auto current = select(bigReverbSettings); !current.empty())
                 return current;
             if (auto current = select(compressorSettings); !current.empty())
+                return current;
+            if (auto current = select(bitcrusherSettings); !current.empty())
                 return current;
         }
     }
