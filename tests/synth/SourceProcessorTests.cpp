@@ -9,6 +9,7 @@
 #include "SourceProcessor.h"
 
 #include <algorithm>
+#include <numeric>
 #include <array>
 #include <cmath>
 #include <complex>
@@ -1835,6 +1836,43 @@ TEST_CASE("a pitched grain fades within the playable region in either direction"
     }
 }
 
+TEST_CASE("Grain Shape bends the window and keeps its area up to a gain of 3")
+{
+    auto audio = rampSample (1000.0);
+    audio.channels = {std::vector<float> (400, 1.0F)};
+    SampleRegion region {&audio};
+    region.endFrame = 400;
+    SourceProcessorConfig config;
+    config.source = SourceType::Granular;
+    config.sampleRegions = &region;
+    config.sampleRegionCount = 1;
+    config.grainRateHz = 5.0F;
+    config.grainSizeSeconds = 0.1F;
+    config.level = 1.0F;
+    config.pan = -1.0F;
+    const std::vector<MidiEvent> on {{MidiEvent::Type::NoteOn, 0, 72, 127}};
+    const auto grain = [&] (float shape, float tilt)
+    {
+        config.grainShape = shape;
+        config.grainTilt = tilt;
+        return render (config, on, 150, 1000.0).left;
+    };
+    const auto area = [] (const std::vector<float>& samples)
+    {
+        return std::accumulate (samples.begin(), samples.end(), 0.0);
+    };
+    const auto triangle = area (grain (0.5F, 0.5F));
+    REQUIRE(triangle > 0.0);
+    for (const auto shape : {0.0F, 0.25F, 0.75F})
+        CHECK(area (grain (shape, 0.5F)) == doctest::Approx (triangle).epsilon (0.03));
+    // A narrow window reaches the gain limit of 3 and loses area.
+    CHECK(area (grain (0.95F, 0.5F)) < 0.7 * triangle);
+    // Tilt 0 puts the peak at the start of the grain.
+    const auto early = grain (0.5F, 0.0F);
+    const auto first = std::find_if (early.begin(), early.end(), [] (float v) { return v > 0.0F; });
+    REQUIRE(first != early.end());
+    CHECK(*first == *std::max_element (early.begin(), early.end()));
+}
 TEST_CASE("the grain pool reuses a slot at the next scheduled launch")
 {
     for (const auto frames : {40U, 42U})
@@ -8591,14 +8629,14 @@ TEST_CASE("grain size scales with the time between launches")
     };
     const auto standard = atMinimumSize ("0.1515151560306549", 3400);
     CHECK(standard.left[150] > 0.0F);
-    CHECK(standard.left[350] == doctest::Approx (1.91277));
-    CHECK(standard.left[1585] == doctest::Approx (0.785676));
+    CHECK(standard.left[350] == doctest::Approx (2.255));
+    CHECK(standard.left[1585] == doctest::Approx (0.934491));
     CHECK(standard.left[3150] > 0.0F);
 
     const auto fastest = atMinimumSize ("1", 550);
     CHECK(fastest.left[24] > 0.0F);
-    CHECK(fastest.left[60] == doctest::Approx (0.377367));
-    CHECK(fastest.left[240] == doctest::Approx (0.333754));
+    CHECK(fastest.left[60] == doctest::Approx (0.444939));
+    CHECK(fastest.left[240] == doctest::Approx (0.39226));
     CHECK(fastest.left[504] > 0.0F);
 }
 
