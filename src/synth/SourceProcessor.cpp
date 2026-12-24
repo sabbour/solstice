@@ -39,6 +39,28 @@ inline constexpr float noiseBinWidth = 2.0F / 16777216.0F;
 inline constexpr double fmDepthCycles = 16.0;
 inline constexpr float granularLevelGain = 3.3F;
 inline constexpr float granularSideGain = 2.8F;
+
+// Equator2 bends each side of a grain window toward its Tilt peak with the expression curve of
+// 1 - 2 x Shape: Shape 0 is close to a rectangle, 0.5 is a triangle, and 1 is a narrow spike.
+// The result is the curve scale r / (r + (1 - r) x scale) for a triangle value r.
+float grainWindowBend (float shape) noexcept
+{
+    const auto bend = 1.0F - 2.0F * std::clamp (shape, 0.0F, 1.0F);
+    const auto magnitude = std::abs (bend);
+    const auto ratio = (1.0F - 0.9F * magnitude) / (1.0F + magnitude);
+    return bend >= 0.0F ? ratio : 1.0F / ratio;
+}
+
+// Equator2 divides the window by its area, with a gain of at most 3. The result is relative to
+// the triangle of Shape 0.5, which has area 0.5, so the default shape keeps its level.
+float grainWindowGain (float scale) noexcept
+{
+    const auto d = 1.0 - static_cast<double> (scale);
+    const auto area = std::abs (d) < 1.0e-6
+        ? 0.5 : (1.0 + static_cast<double> (scale) / d * std::log (static_cast<double> (scale))) / d;
+    return static_cast<float> (std::min (1.0 / area, 3.0) * 0.5);
+}
+
 inline constexpr float crackleGain = 0.433F;
 inline constexpr std::size_t crackleStartupFrames = 192;
 
@@ -3111,7 +3133,11 @@ private:
 
     StereoFrame renderGrains (Voice& voice, float ampLevel) const noexcept
     {
-        const auto grainPeak = 0.1 + 0.8 * std::clamp (config.grainTilt + voice.sourceOffset, 0.0F, 1.0F);
+        const auto grainPeak = static_cast<double> (std::clamp (config.grainTilt + voice.sourceOffset, 0.0F, 1.0F));
+        const auto grainShape = voice.inPreset
+            ? voice.granularShape : config.grainShape;
+        const auto bend = grainWindowBend (grainShape);
+        const auto bendGain = grainWindowGain (bend);
         const auto noteGrainRate = voice.inPreset
             ? std::min (
                 sampleRate,
@@ -3149,11 +3175,9 @@ private:
             const auto ramp = static_cast<float> (phase < grainPeak
                 ? phase / grainPeak
                 : (1.0 - phase) / (1.0 - grainPeak));
-            const auto grainShape = voice.inPreset
-                ? voice.granularShape : config.grainShape;
             const auto grainWidth = voice.inPreset
                 ? voice.granularStereoWidth : config.grainWidth;
-            const auto window = interpolate (ramp, ramp * ramp, grainShape) * gain;
+            const auto window = ramp / (ramp + (1.0F - ramp) * bend) * bendGain * gain;
             const auto frame = readFrames (region, position, false);
             const auto mid = (frame.left + frame.right) * 0.5F;
             const auto side = (frame.left - frame.right)

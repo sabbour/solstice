@@ -172,8 +172,8 @@ struct SourceProcessorConfig
     float grainRateHz = 20.0F; // Grains per second (0 to 200).
     float grainSizeSeconds = 0.08F; // Requested grain duration in seconds (0.001 to 16).
     bool grainBpmSync = false; // Grain Rate and Size use musical launch intervals.
-    float grainTilt = 0.5F; // Early to late envelope peak (0 to 1).
-    float grainShape = 0.0F; // Triangle to squared triangle (0 to 1).
+    float grainTilt = 0.5F; // Position of the window peak in the grain (0 to 1).
+    float grainShape = 0.5F; // Near rectangle (0), triangle (0.5), narrow spike (1).
     float grainRandomDepth = 0.0F; // No pitch variation to one octave in either direction (0 to 1).
     bool updateGrainPitch = false; // Off keeps each grain at its launch pitch.
     float grainWidth = 0.0F; // Mono to stereo with random per-grain pan (0 to 1).
