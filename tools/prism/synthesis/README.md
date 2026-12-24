@@ -59,6 +59,9 @@ variations per preset are reserved for validation. Shards do not overlap across
 machines; give each machine an exclusive range and the same seed.
 The script records the seed, source roots, and probe version in its manifest.
 Factory files and generated audio stay outside Git.
+MPE and Standard copies share one class ID. The generator scans the installed
+factory files with the current native probe and writes skipped presets to
+`skipped.json` and `skipped.jsonl`.
 
 Train on Linux with PyTorch and export ONNX:
 
