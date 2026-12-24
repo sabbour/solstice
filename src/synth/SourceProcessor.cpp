@@ -2312,6 +2312,8 @@ private:
         bool scaled = false, limitedMin = false, limitedMax = false;
         bool added = existingOffset != 0.0F;
         bool combined = added;
+        const bool gate = config.legacyLevelGate
+            && destination == RuntimeModulationDestination::SourceLevel;
         for (std::size_t position = first; position < last; ++position)
         {
             const auto& route = config.noteModulationRoutes[routeGroups.route (position)];
@@ -2322,7 +2324,16 @@ private:
                 && route.target == (sourceSpecific (destination)
                     ? config.noteModulationTarget : target)
                 && route.parameter == parameter)
-                added = combined = true;
+            {
+                added = true;
+                // An Equator 1 level gate multiplies by a positive envelope route.
+                // Equator2 does not compare that gate with a Keytracking limit.
+                const bool envelope = route.source == RuntimeModulationSource::AmpEnvelope
+                    || route.source == RuntimeModulationSource::Envelope2
+                    || route.source == RuntimeModulationSource::Envelope;
+                if (! (gate && envelope && route.weight > 0.0F))
+                    combined = true;
+            }
             const bool ampInput =
                 destination == RuntimeModulationDestination::AmpAttack
                 || destination == RuntimeModulationDestination::AmpEnvelopeDecay
@@ -2405,9 +2416,7 @@ private:
             offset = combined ? std::min (static_cast<double> (maximum), offset) : maximum;
         if (limitedMin)
             offset = combined ? std::max (static_cast<double> (minimum), offset) : minimum;
-        const auto result =
-            config.legacyLevelGate
-                && destination == RuntimeModulationDestination::SourceLevel
+        const auto result = gate
             ? static_cast<double> (base) * offset
             : static_cast<double> (base) + offset;
         const auto limited = static_cast<float> (result);
