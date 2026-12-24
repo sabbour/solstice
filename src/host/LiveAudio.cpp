@@ -700,6 +700,16 @@ void LiveAudio::stopPreview() noexcept
     impl->preview.stop();
 }
 
+void LiveAudio::seekPreview (const std::size_t frame) noexcept
+{
+    impl->preview.seek (frame);
+}
+
+void LiveAudio::pausePreview (const bool paused) noexcept
+{
+    impl->preview.pause (paused);
+}
+
 LivePreviewStatus LiveAudio::previewStatus() noexcept
 {
     return impl->preview.status();

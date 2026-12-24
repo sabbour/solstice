@@ -452,6 +452,10 @@ public:
         std::unique_ptr<const host::LivePreviewClip> clip, std::size_t startFrame, bool loop = false);
     /** Message thread. Stops the preview clip. Closed live audio does nothing. It cannot fail. */
     void stopPreview() noexcept;
+    /** Message thread. Moves the preview clip to a device frame. Closed live audio does nothing. It cannot fail. */
+    void seekPreview(std::size_t frame) noexcept;
+    /** Message thread. Pauses or continues the preview clip. Closed live audio does nothing. It cannot fail. */
+    void pausePreview(bool paused) noexcept;
     /** Message thread. Returns the preview state. Closed live audio gives the stopped state. */
     [[nodiscard]] host::LivePreviewStatus previewStatus();
     /**

@@ -195,3 +195,52 @@ TEST_CASE("The live preview reports the start frame of a new clip as soon as the
     CHECK(player.status().playing);
     CHECK(player.status().frame == 3);
 }
+TEST_CASE("A paused live preview keeps its frame, lets the live output through, and seeks without a new clip")
+{
+    host::LivePreviewPlayer player;
+    // Without a clip, seek and pause change nothing.
+    player.seek(3);
+    player.pause(true);
+    player.pause(false);
+    CHECK_FALSE(player.status().playing);
+
+    REQUIRE(player.play(ramp(10), 0).empty());
+    Block first(2);
+    CHECK(player.render(first.pointers.data(), 3, 2, 48000.0));
+    CHECK(first.channels[0] == std::vector<float> { 1.0F, 2.0F });
+
+    player.pause(true);
+    Block paused(2);
+    CHECK_FALSE(player.render(paused.pointers.data(), 3, 2, 48000.0));
+    CHECK(paused.channels[0] == std::vector<float>(2, 0.5F));
+    CHECK(player.status().playing);
+    CHECK(player.status().frame == 2);
+
+    // The status shows a seek at once. The next block takes it, also while paused.
+    player.seek(6);
+    CHECK(player.status().frame == 6);
+    Block still(2);
+    CHECK_FALSE(player.render(still.pointers.data(), 3, 2, 48000.0));
+    CHECK(player.status().frame == 6);
+
+    player.pause(false);
+    Block resumed(2);
+    CHECK(player.render(resumed.pointers.data(), 3, 2, 48000.0));
+    CHECK(resumed.channels[0] == std::vector<float> { 7.0F, 8.0F });
+
+    // A seek past the end goes to the last frame. A seek back from there plays again.
+    player.seek(99);
+    CHECK(player.status().frame == 9);
+    player.seek(1);
+    Block back(2);
+    CHECK(player.render(back.pointers.data(), 3, 2, 48000.0));
+    CHECK(back.channels[0] == std::vector<float> { 2.0F, 3.0F });
+
+    // A new play clears the pause and ignores a seek of the earlier clip.
+    player.pause(true);
+    player.seek(5);
+    REQUIRE(player.play(ramp(4), 1).empty());
+    Block next(2);
+    CHECK(player.render(next.pointers.data(), 3, 2, 48000.0));
+    CHECK(next.channels[0] == std::vector<float> { 2.0F, 3.0F });
+}
