@@ -197,34 +197,44 @@ TEST_CASE("A filter card draws the response from its Cutoff value")
     CHECK(actions[0].id == "Filter 1 Cutoff");
 }
 
-TEST_CASE("A source filter that is off is dimmed, and it still sends edits")
+TEST_CASE("A filter that is off is dimmed, and it still sends edits")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
-    FilterCard card(FilterCard::Style::Source, 1);
-    std::vector<ControlEvent> actions;
-    card.setActionCallback([&actions](const ControlEvent& event) { actions.push_back(event); });
-    card.setSize(tokens::canvas::synthCenter.width, 200);
+    for (const auto style : { FilterCard::Style::Source, FilterCard::Style::Shared })
+        for (const int number : { 1, 2 })
+        {
+            const auto prefix = style == FilterCard::Style::Source ? "Source " + juce::String(number) + " Filter "
+                                                                   : "Filter " + juce::String(number) + " ";
+            CAPTURE(prefix);
+            FilterCard card(style, number);
+            std::vector<ControlEvent> actions;
+            card.setActionCallback([&actions](const ControlEvent& event) { actions.push_back(event); });
+            if (style == FilterCard::Style::Source)
+                card.setSize(tokens::canvas::synthCenter.width, 200);
+            else
+                card.setSize(tokens::canvas::filter1.width, tokens::canvas::filter1.height);
 
-    const auto brightness = [&card](double enabled)
-    {
-        FilterCardModel model;
-        model.values["Source 1 Filter Enabled"] = enabled;
-        card.setModel(model);
-        const auto image = card.createComponentSnapshot(card.getLocalBounds(), true, 1.0f);
-        auto sum = 0.0f;
-        for (int y = 0; y < image.getHeight(); y += 4)
-            for (int x = 0; x < image.getWidth(); x += 4)
-                sum += image.getPixelAt(x, y).getBrightness();
-        return sum;
-    };
-    const auto on = brightness(1.0);
-    CHECK(brightness(0.0) < on * 0.9f);
+            const auto brightness = [&card, &prefix](double enabled)
+            {
+                FilterCardModel model;
+                model.values[prefix + "Enabled"] = enabled;
+                card.setModel(model);
+                const auto image = card.createComponentSnapshot(card.getLocalBounds(), true, 1.0f);
+                auto sum = 0.0f;
+                for (int y = 0; y < image.getHeight(); y += 4)
+                    for (int x = 0; x < image.getWidth(); x += 4)
+                        sum += image.getPixelAt(x, y).getBrightness();
+                return sum;
+            };
+            const auto on = brightness(1.0);
+            CHECK(brightness(0.0) < on * 0.9f);
 
-    auto* cutoff = card.control("Source 1 Filter Cutoff");
-    REQUIRE(cutoff != nullptr);
-    CHECK(cutoff->keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
-    REQUIRE(actions.size() == 1);
-    CHECK(actions[0].id == "Source 1 Filter Cutoff");
+            auto* cutoff = card.control(prefix + "Cutoff");
+            REQUIRE(cutoff != nullptr);
+            CHECK(cutoff->keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+            REQUIRE(actions.size() == 1);
+            CHECK(actions[0].id == prefix + "Cutoff");
+        }
 }
 
 TEST_CASE("Each source row and its expanded panel make one control for each visible spec of the source")
