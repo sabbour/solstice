@@ -1,4 +1,5 @@
 #include "AssetDecoder.h"
+#include "ContentImport.h"
 
 #include <doctest/doctest.h>
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -10,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -466,4 +468,127 @@ TEST_CASE("asset decoders reject truncated and oversized fields")
     const auto parsed = synth::decodeRoliInstrument(instrumentFile);
     CHECK(!parsed.ok());
     CHECK(parsed.error != synth::AssetDecodeError::None);
+}
+
+namespace
+{
+void writeWav(const std::filesystem::path& file, const std::vector<std::vector<float>>& channels, double sampleRate)
+{
+    std::filesystem::create_directories(file.parent_path());
+    juce::WavAudioFormat format;
+    std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream>(juce::File(file.wstring().c_str()));
+    const auto writer = format.createWriterFor(stream, juce::AudioFormatWriterOptions {}
+                                                           .withSampleRate(sampleRate)
+                                                           .withNumChannels(static_cast<int>(channels.size()))
+                                                           .withBitsPerSample(24));
+    REQUIRE(writer != nullptr);
+    juce::AudioBuffer<float> buffer(static_cast<int>(channels.size()), static_cast<int>(channels.front().size()));
+    for (std::size_t channel = 0; channel < channels.size(); ++channel)
+        for (std::size_t frame = 0; frame < channels[channel].size(); ++frame)
+            buffer.setSample(static_cast<int>(channel), static_cast<int>(frame), channels[channel][frame]);
+    REQUIRE(writer->writeFromAudioSampleBuffer(buffer, 0, buffer.getNumSamples()));
+}
+} // namespace
+
+TEST_CASE("encoded wavetables, audio, and instruments decode to the same values")
+{
+    TempAssetRoot root;
+    std::vector<float> cycles(4096);
+    for (std::size_t index = 0; index < cycles.size(); ++index)
+        cycles[index] = std::sin(static_cast<float>(index) * 0.01F) * 0.9F;
+    cycles[7] = 2.0F;
+    const auto table = root.path() / "table.equatorwavetable";
+    const auto tableBytes = synth::encodeEquatorWavetable("0123456789abcdef0123456789abcdef", "User", 2048, 44100,
+                                                          cycles);
+    std::ofstream(table, std::ios::binary).write(reinterpret_cast<const char*>(tableBytes.data()),
+                                                 static_cast<std::streamsize>(tableBytes.size()));
+    const auto decodedTable = synth::decodeEquatorWavetable(table);
+    REQUIRE(decodedTable.ok());
+    CHECK(decodedTable.value.id == "0123456789abcdef0123456789abcdef");
+    CHECK(decodedTable.value.category == "User");
+    CHECK(decodedTable.value.cycleLength == 2048);
+    CHECK(decodedTable.value.waveformCount() == 2);
+    CHECK(decodedTable.value.samples[100] == doctest::Approx(cycles[100]).epsilon(0.0001));
+    CHECK(decodedTable.value.samples[7] == doctest::Approx(32767.0F / 32768.0F));
+
+    const std::vector<std::vector<float>> channels { { 0.5F, -0.25F, 0.0F }, { -1.0F, 0.125F, 0.75F } };
+    const auto audio = root.path() / "Set" / "Set.roliaudio";
+    std::filesystem::create_directories(audio.parent_path());
+    const auto audioBytes = synth::encodeRoliAudio(channels, 48000);
+    std::ofstream(audio, std::ios::binary).write(reinterpret_cast<const char*>(audioBytes.data()),
+                                                 static_cast<std::streamsize>(audioBytes.size()));
+    const auto decodedAudio = synth::decodeRoliAudio(audio);
+    REQUIRE(decodedAudio.ok());
+    CHECK(decodedAudio.value.sampleRate == 48000.0);
+    REQUIRE(decodedAudio.value.channels.size() == 2);
+    CHECK(decodedAudio.value.channels[0] == channels[0]);
+    CHECK(decodedAudio.value.channels[1] == channels[1]);
+
+    const auto instrument = root.path() / "Set" / "Set.roliinstrument";
+    const auto instrumentBytes = synth::encodeRoliInstrument("abcdef0123456789abcdef0123456789", "Set.roliaudio", 60);
+    std::ofstream(instrument, std::ios::binary).write(reinterpret_cast<const char*>(instrumentBytes.data()),
+                                                      static_cast<std::streamsize>(instrumentBytes.size()));
+    const auto decodedInstrument = synth::decodeRoliInstrument(instrument);
+    REQUIRE(decodedInstrument.ok());
+    CHECK(decodedInstrument.value.uuid == "abcdef0123456789abcdef0123456789");
+    REQUIRE(decodedInstrument.value.regions.size() == 1);
+    const auto& region = decodedInstrument.value.regions.front();
+    CHECK(region.sampleName == "Set.roliaudio");
+    CHECK(region.lowKey == 0);
+    CHECK(region.highKey == 127);
+    CHECK(region.pitchKeyCenter == 60);
+    CHECK(region.loopMode == 0);
+
+    CHECK_THROWS_AS(synth::encodeRoliInstrument("abcdef0123456789abcdef0123456789", "..\\x.roliaudio", 60),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(synth::encodeEquatorWavetable("bad", "User", 2048, 44100, cycles), std::invalid_argument);
+}
+
+TEST_CASE("user imports convert audio files into Equator2 wavetables and sample sets")
+{
+    TempAssetRoot root;
+    std::vector<float> cycle(512);
+    for (std::size_t index = 0; index < cycle.size(); ++index)
+        cycle[index] = std::sin(6.2831853F * static_cast<float>(index) / 512.0F) * 0.5F;
+    const auto wav = root.path() / "in" / "My Wave.wav";
+    writeWav(wav, { cycle }, 44100.0);
+
+    const auto folder = root.path() / "User" / "Wavetables";
+    const auto first = synth::importUserWavetable(wav, folder);
+    REQUIRE(first.ok);
+    CHECK(first.name == "My Wave");
+    CHECK(first.file == folder / "My Wave.equatorwavetable");
+    const auto decoded = synth::decodeEquatorWavetable(first.file);
+    REQUIRE(decoded.ok());
+    CHECK(decoded.value.id == first.id);
+    CHECK(decoded.value.cycleLength == 2048);
+    CHECK(decoded.value.waveformCount() == 1);
+    CHECK(decoded.value.samples[512] == doctest::Approx(0.5F).epsilon(0.001));
+
+    // A second import keeps the first file and gets a new name and ID.
+    const auto second = synth::importUserWavetable(wav, folder);
+    REQUIRE(second.ok);
+    CHECK(second.name == "My Wave 2");
+    CHECK(second.id != first.id);
+
+    const auto odd = root.path() / "in" / "Odd.wav";
+    writeWav(odd, { std::vector<float>(3000, 0.1F) }, 44100.0);
+    const auto rejected = synth::importUserWavetable(odd, folder);
+    CHECK_FALSE(rejected.ok);
+    CHECK_FALSE(rejected.message.empty());
+    CHECK_FALSE(std::filesystem::exists(folder / "Odd.equatorwavetable"));
+    CHECK_FALSE(synth::importUserWavetable(root.path() / "in" / "notes.txt", folder).ok);
+
+    const auto samples = root.path() / "User";
+    const auto set = synth::importUserSample(wav, samples);
+    REQUIRE(set.ok);
+    CHECK(set.file == samples / "My Wave" / "My Wave.roliinstrument");
+    CHECK(set.id.size() == 36);
+    const auto instrument = synth::decodeRoliInstrument(set.file);
+    REQUIRE(instrument.ok());
+    REQUIRE(instrument.value.regions.size() == 1);
+    const auto sampleAudio = synth::decodeRoliAudio(samples / "My Wave" / "My Wave.roliaudio");
+    REQUIRE(sampleAudio.ok());
+    REQUIRE(sampleAudio.value.channels.size() == 1);
+    CHECK(sampleAudio.value.channels[0][128] == doctest::Approx(0.5F).epsilon(0.001));
 }

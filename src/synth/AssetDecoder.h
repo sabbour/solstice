@@ -177,4 +177,39 @@ AssetDecodeResult<DecodedWavetable> decodeEquatorWavetable(
  */
 AssetDecodeResult<DecodedInstrument> decodeRoliInstrument(
     const std::filesystem::path& file);
+
+/**
+ * Encodes one .equatorwavetable version 1 file with one 16-bit mono audio block.
+ * id must be 32 hexadecimal digits. samples holds whole cycles of cycleLength frames, from -1 to 1.
+ * Values outside that range are clipped. decodeEquatorWavetable reads the result back.
+ * The caller owns the bytes. Any thread off the audio thread can call it.
+ * An invalid argument throws std::invalid_argument. Allocation can throw an exception.
+ */
+std::vector<std::uint8_t> encodeEquatorWavetable(
+    const std::string& id,
+    const std::string& category,
+    std::uint32_t cycleLength,
+    std::uint32_t sampleRate,
+    const std::vector<float>& samples);
+
+/**
+ * Encodes one .roliaudio version 1 file with 16-bit samples and no loop.
+ * Each channel must have the same frame count, from 1 to the decoder limit. Values outside -1 to 1 are clipped.
+ * decodeRoliAudio reads the result back. The caller owns the bytes. Any thread off the audio thread can call it.
+ * An invalid argument throws std::invalid_argument. Allocation can throw an exception.
+ */
+std::vector<std::uint8_t> encodeRoliAudio(
+    const std::vector<std::vector<float>>& channels,
+    std::uint32_t sampleRate);
+
+/**
+ * Encodes one .roliinstrument version 1 file with one Region. The Region plays sampleName over all keys and
+ * velocities, with its root at pitchKeyCenter and no loop. id must be 32 hexadecimal digits. sampleName must be a
+ * plain file name. decodeRoliInstrument reads the result back. The caller owns the bytes. Any thread off the audio
+ * thread can call it. An invalid argument throws std::invalid_argument. Allocation can throw an exception.
+ */
+std::vector<std::uint8_t> encodeRoliInstrument(
+    const std::string& id,
+    const std::string& sampleName,
+    int pitchKeyCenter);
 } // namespace solstice::synth
