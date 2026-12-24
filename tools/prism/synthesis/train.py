@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 
 import factory_dataset as data
+import settings
 
 
 def rows(dataset):
@@ -28,9 +29,11 @@ def asset_key(asset):
     return "%s:%s" % (asset[1], asset[2]) if asset else "keep"
 
 
-def model_setup(classes, assets):
+def model_setup(classes, assets, control_count=None, categorical=None):
     import torch
     from torch import nn
+    control_count = len(data.FIELDS) if control_count is None else control_count
+    categorical = settings.CATEGORICAL if categorical is None else categorical
 
     class Model(nn.Module):
         def __init__(self):
@@ -43,14 +46,20 @@ def model_setup(classes, assets):
             self.class_embedding = nn.Embedding(classes, 16)
             self.slot = nn.Linear(368, 7)
             self.asset = nn.Linear(368, assets)
-            self.edits = nn.Linear(368, 6)
+            self.edits = nn.Linear(368, control_count)
+            self.register_buffer("limits", torch.tensor([min(.8, .2 * (settings.bounds(f)[1]-settings.bounds(f)[0]))
+                                                         for f in data.FIELDS[:control_count]]))
+            self.choices = nn.Linear(368, len(categorical) * max([len(v) for v in categorical.values()] or [1]))
 
         def forward(self, features, grid, proposed):
             audio = self.encoder(features.transpose(1, 2)).flatten(1)
             notes = self.notes(grid).mean(1)
             shared = torch.cat((audio, notes), 1)
             context = torch.cat((shared, self.class_embedding(proposed)), 1)
-            return self.class_head(shared), self.slot(context), self.asset(context), self.edits(context).tanh() * .2
+            choices = self.choices(context).reshape(-1, len(categorical), max([len(v) for v in categorical.values()] or [1]))
+            lengths = torch.tensor([len(v) for v in categorical.values()], device=choices.device)
+            choices = choices.masked_fill(torch.arange(choices.shape[-1], device=choices.device)[None, None, :] >= lengths[None, :, None], -torch.inf)
+            return self.class_head(shared), self.slot(context), self.asset(context), self.edits(context).tanh() * self.limits, choices
 
     return Model()
 
@@ -58,11 +67,17 @@ def model_setup(classes, assets):
 def targets(row, asset_ids):
     label = row[0]
     asset = label.get("asset")
-    changes = np.zeros(6, dtype=np.float32)
-    for i, field in enumerate(data.FIELDS):
+    controls = label.get("controls", [True] * len(data.FIELDS))
+    changes = np.zeros(len(controls), dtype=np.float32)
+    for i, field in enumerate(data.FIELDS[:len(controls)]):
         changes[i] = label.get("changes", {}).get(field, 0)
+    choices, choice_masks = [], []
+    for field, options in settings.CATEGORICAL.items():
+        choice = label.get("choices", {}).get(field, 0)
+        choices.append(options.index(choice) if choice in options else 0)
+        choice_masks.append(label.get("categorical", {}).get(field, False))
     return (label.get("class_id", label["preset"]), asset[0] if asset else 0, asset_ids[asset_key(asset)],
-            changes, np.asarray(label.get("controls", [True] * 6), dtype=np.float32))
+            changes, np.asarray(controls, dtype=np.float32), np.asarray(choices), np.asarray(choice_masks))
 
 
 def augment_feature(feature, other, rng):
@@ -77,7 +92,7 @@ def augment_feature(feature, other, rng):
 
 
 def batch(examples, indices, asset_ids, augment=False, rng=None, bleed_indices=None):
-    features, grids, classes, slots, assets, edits, masks, slot_masks = [], [], [], [], [], [], [], []
+    features, grids, classes, slots, assets, edits, masks, slot_masks, choices, choice_masks = [], [], [], [], [], [], [], [], [], []
     for index in indices:
         label, feature, grid = examples[index]
         feature = feature.astype(np.float32)
@@ -86,18 +101,78 @@ def batch(examples, indices, asset_ids, augment=False, rng=None, bleed_indices=N
             feature = augment_feature(feature, other, rng)
         features.append(feature)
         grids.append(np.unpackbits(grid, axis=1).astype(np.float32))
-        cls, slot, asset, delta, mask = targets((label, feature, grid), asset_ids)
+        cls, slot, asset, delta, mask, choice, choice_mask = targets((label, feature, grid), asset_ids)
         classes.append(cls)
         slots.append(slot)
         assets.append(asset)
         edits.append(delta)
         masks.append(mask)
+        choices.append(choice)
+        choice_masks.append(choice_mask)
         slot_mask = np.zeros(7, dtype=bool)
         slot_mask[0] = True
         slot_mask[label.get("slots", list(range(1, 7)))] = True
         slot_masks.append(slot_mask)
     return (np.asarray(features, dtype=np.float32), np.asarray(grids), np.asarray(classes), np.asarray(slots),
-            np.asarray(assets), np.asarray(edits), np.asarray(masks), np.asarray(slot_masks))
+            np.asarray(assets), np.asarray(edits), np.asarray(masks), np.asarray(slot_masks),
+            np.asarray(choices), np.asarray(choice_masks))
+
+
+def loss(outputs, values):
+    import torch
+    from torch import nn
+    logits, slot_logits, asset_logits, delta, choices = outputs
+    _, _, cls, slot, asset, edits, mask, slot_mask, choice, choice_mask = values
+    cls, slot, asset, choice = cls.long(), slot.long(), asset.long(), choice.long()
+    slot_logits = slot_logits.masked_fill(~slot_mask.bool(), -torch.inf)
+    scales = torch.ones_like(mask, dtype=edits.dtype)
+    for i, field in enumerate(data.FIELDS[:mask.shape[1]]):
+        low, high = settings.bounds(field)
+        scales[:, i] = 1 / (high-low)
+    edit_loss = ((delta - edits).abs() * mask * scales).sum() / mask.sum().clamp_min(1)
+    category_loss = torch.tensor(0., device=delta.device)
+    if choice_mask.any() and choices.shape[1]:
+        for i in range(choices.shape[1]):
+            active = choice_mask[:, i].bool()
+            if active.any():
+                category_loss = category_loss + nn.functional.cross_entropy(choices[active, i], choice[active, i])
+    return (nn.functional.cross_entropy(logits, cls) + nn.functional.cross_entropy(slot_logits, slot)
+            + nn.functional.cross_entropy(asset_logits, asset) + edit_loss + category_loss)
+
+
+def evaluate(model, examples, indices, asset_ids, device, batch_size):
+    import torch
+    sums = np.zeros(len(data.FIELDS))
+    counts = np.zeros(len(data.FIELDS))
+    categorical = {field: [0, 0] for field in settings.CATEGORICAL}
+    totals = np.zeros(4)
+    for start in range(0, len(indices), batch_size):
+        values = batch(examples, indices[start:start+batch_size], asset_ids)
+        tensors = [torch.as_tensor(v, device=device) for v in values]
+        features, grid, cls, slot, asset, edits, mask, slot_mask, choice, choice_mask = tensors
+        cls, slot, asset = cls.long(), slot.long(), asset.long()
+        logits, slot_logits, asset_logits, delta, choices = model(features, grid, cls)
+        slot_logits = slot_logits.masked_fill(~slot_mask.bool(), -torch.inf)
+        totals += len(cls) * np.asarray([float(loss((logits, slot_logits, asset_logits, delta, choices), tensors)),
+                    float((logits.argmax(1) == cls).float().mean()),
+                    float((slot_logits.argmax(1) == slot).float().mean()),
+                    float((asset_logits.argmax(1) == asset).float().mean())])
+        error = ((delta - edits).abs() * mask).detach().cpu().numpy()
+        active = mask.detach().cpu().numpy()
+        sums[:error.shape[1]] += error.sum(axis=0)
+        counts[:error.shape[1]] += active.sum(axis=0)
+        for i, field in enumerate(settings.CATEGORICAL):
+            if not choice_mask[:, i].any():
+                continue
+            active = choice_mask[:, i].bool()
+            categorical[field][0] += int((choices[:, i].argmax(1)[active] == choice[active, i]).sum())
+            categorical[field][1] += int(active.sum())
+    totals /= max(len(indices), 1)
+    return dict(loss=float(totals[0]), class_accuracy=float(totals[1]), slot_accuracy=float(totals[2]),
+                asset_accuracy=float(totals[3]), settings={field: dict(mae=float(sums[i]/counts[i]) if counts[i] else None,
+                count=int(counts[i])) for i, field in enumerate(data.FIELDS)},
+                categorical={field: dict(accuracy=correct/total if total else None, count=total)
+                             for field, (correct, total) in categorical.items()})
 
 
 def main():
@@ -109,6 +184,7 @@ def main():
     parser.add_argument("--learning-rate", type=float, default=.001)
     parser.add_argument("--seed", type=int, default=68)
     parser.add_argument("--device", default="auto")
+    parser.add_argument("--augmentation", type=Path)
     args = parser.parse_args()
     if args.epochs <= 0 or args.batch_size <= 0 or args.learning_rate <= 0:
         parser.error("epochs, batch size and learning rate must be positive")
@@ -121,9 +197,21 @@ def main():
     if device == "auto":
         device = "cpu"
     examples = rows(args.dataset)
+    if args.augmentation:
+        augmented = rows(args.augmentation)
+        clean = {(row[0]["preset"], row[0]["variant"]): i for i, row in enumerate(examples)}
+        examples.extend(augmented)
+        for row, _, _ in augmented:
+            if (row["preset"], row["variant"]) not in clean:
+                raise ValueError("augmentation has no clean training clip")
+    else:
+        clean = {}
     manifest = args.dataset / "manifest.json"
-    count = json.loads(manifest.read_text()).get("count", 0) if manifest.exists() else 0
+    metadata = json.loads(manifest.read_text()) if manifest.exists() else {}
+    data.configure(metadata.get("bands"), metadata.get("feature_hop"), metadata.get("feature_window"))
+    count = metadata.get("count", 0)
     classes = max(count, max(row[0]["preset"] for row in examples) + 1)
+    control_count = len(metadata.get("controls", data.FIELDS))
     asset_ids = {"keep": 0}
     presets = {}
     for label, _, _ in examples:
@@ -131,10 +219,12 @@ def main():
         presets.setdefault(class_id, dict(name=label.get("preset_name"), sha256=label.get("original_sha256")))
         if label.get("asset"):
             asset_ids.setdefault(asset_key(label["asset"]), len(asset_ids))
-    model = model_setup(classes, len(asset_ids)).to(device)
+    model = model_setup(classes, len(asset_ids), control_count).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.learning_rate)
     args.output.mkdir(parents=True, exist_ok=True)
-    train = [i for i, row in enumerate(examples) if not row[0]["validation"]]
+    separated_keys = {(r[0]["preset"], r[0]["variant"]) for r in examples if r[0].get("separated")}
+    train = [i for i, row in enumerate(examples) if not row[0]["validation"] and
+             (row[0].get("separated") or (row[0]["preset"], row[0]["variant"]) not in separated_keys)]
     valid = [i for i, row in enumerate(examples) if row[0]["validation"]]
     if not train or not valid:
         raise ValueError("both training and validation clips are required")
@@ -144,49 +234,45 @@ def main():
         totals = np.zeros(4)
         for start in range(0, len(train), args.batch_size):
             values = batch(examples, train[start:start+args.batch_size], asset_ids, True, rng, train)
-            features, grid, cls, slot, asset, edits, mask, slot_mask = [torch.as_tensor(v, device=device) for v in values]
+            features, grid, cls, slot, asset, edits, mask, slot_mask, choice, choice_mask = [torch.as_tensor(v, device=device) for v in values]
             cls, slot, asset = cls.long(), slot.long(), asset.long()
-            logits, slot_logits, asset_logits, delta = model(features, grid, cls)
+            logits, slot_logits, asset_logits, delta, choices = model(features, grid, cls)
             slot_logits = slot_logits.masked_fill(~slot_mask, -torch.inf)
-            loss = (nn.functional.cross_entropy(logits, cls) + nn.functional.cross_entropy(slot_logits, slot)
-                    + nn.functional.cross_entropy(asset_logits, asset)
-                    + ((delta - edits).abs() * mask).sum() / mask.sum().clamp_min(1))
+            loss_value = loss((logits, slot_logits, asset_logits, delta, choices),
+                              (features, grid, cls, slot, asset, edits, mask, slot_mask, choice, choice_mask))
             optimizer.zero_grad()
-            loss.backward()
+            loss_value.backward()
             optimizer.step()
-            totals += len(cls) * np.asarray([float(loss.detach()), float((logits.argmax(1) == cls).float().mean()),
+            totals += len(cls) * np.asarray([float(loss_value.detach()), float((logits.argmax(1) == cls).float().mean()),
                        float((slot_logits.argmax(1) == slot).float().mean()),
                        float((asset_logits.argmax(1) == asset).float().mean())])
         totals /= len(train)
         model.eval()
         with torch.no_grad():
-            metrics = np.zeros(4)
-            for start in range(0, len(valid), args.batch_size):
-                values = batch(examples, valid[start:start+args.batch_size], asset_ids)
-                features, grid, cls, slot, asset, edits, mask, slot_mask = [torch.as_tensor(v, device=device) for v in values]
-                cls, slot, asset = cls.long(), slot.long(), asset.long()
-                logits, slot_logits, asset_logits, delta = model(features, grid, cls)
-                slot_logits = slot_logits.masked_fill(~slot_mask, -torch.inf)
-                metrics += len(cls) * np.asarray([float(nn.functional.cross_entropy(logits, cls)),
-                            float((logits.argmax(1) == cls).float().mean()),
-                            float((slot_logits.argmax(1) == slot).float().mean()),
-                            float(((delta - edits).abs() * mask).sum() / mask.sum().clamp_min(1))])
-            metrics /= len(valid)
-        record = dict(epoch=epoch+1, train=totals.tolist(), validation=metrics.tolist())
+            metrics = evaluate(model, examples, valid, asset_ids, device, args.batch_size)
+            held = {split: evaluate(model, examples, [i for i in valid if examples[i][0].get("split") == split],
+                                    asset_ids, device, args.batch_size) for split in ("preset", "phrase")}
+            separated = evaluate(model, examples, [i for i in valid if examples[i][0].get("separated")],
+                                 asset_ids, device, args.batch_size)
+        record = dict(epoch=epoch+1, train=totals.tolist(), validation=metrics, held=held, separated=separated)
         with (args.output / "metrics.jsonl").open("a") as f:
             f.write(json.dumps(record) + "\n")
         print(json.dumps(record), flush=True)
         torch.save(dict(model=model.state_dict(), epoch=epoch+1, classes=classes, assets=asset_ids,
-                        presets=presets, controls=data.FIELDS), args.output / "checkpoint.pt")
+                        presets=presets, controls=data.FIELDS[:control_count], categorical=settings.CATEGORICAL), args.output / "checkpoint.pt")
     model.cpu().eval()
-    torch.onnx.export(model, (torch.zeros(1, 40, 2, 64), torch.zeros(1, 40, 128), torch.zeros(1, dtype=torch.long)),
+    torch.onnx.export(model, (torch.zeros(1, data.feature_frames(), 2, data.BANDS),
+                              torch.zeros(1, data.feature_frames(), 128), torch.zeros(1, dtype=torch.long)),
                       str(args.output / "model.onnx"), input_names=["features", "notes", "proposed_class"],
-                      output_names=["class_logits", "slot_logits", "asset_logits", "edits"],
-                      dynamic_axes={name: {0: "batch"} for name in
-                                    ("features", "notes", "proposed_class", "class_logits", "slot_logits", "asset_logits", "edits")},
+                      output_names=["class_logits", "slot_logits", "asset_logits", "edits", "choices"],
+                      dynamic_axes={name: ({0: "batch", 1: "frames"} if name in ("features", "notes") else {0: "batch"})
+                                    for name in ("features", "notes", "proposed_class", "class_logits", "slot_logits",
+                                                 "asset_logits", "edits", "choices")},
                       opset_version=17, dynamo=False)
     (args.output / "labels.json").write_text(json.dumps(dict(classes=classes, assets=asset_ids,
-                                                              presets=presets, controls=data.FIELDS)))
+                                                              presets=presets, controls=data.FIELDS[:control_count],
+                                                              categorical=settings.CATEGORICAL, feature_bands=data.BANDS,
+                                                              feature_hop=data.HOP, feature_window=data.WINDOW)))
 
 
 if __name__ == "__main__":
