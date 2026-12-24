@@ -189,8 +189,9 @@ def prediction(session, inputs, ident, fields, catalog, labels):
             asset = [slot, choice, ident, name]
     choices = {}
     if len(outputs) > 4:
+        active = settings.active(fields, "")
         for i, (field, options) in enumerate(settings.CATEGORICAL.items()):
-            if field in labels.get("categorical", {}):
+            if field in labels.get("categorical", {}) and active.get(field, False):
                 choice = int(np.argmax(outputs[4][0, i, :len(options)]))
                 choices[field] = options[choice]
     return dict(slot=slot, asset=asset, controls=labels["controls"], choices=choices,
@@ -366,7 +367,7 @@ def refine(renderer, path, notes, reference, prediction, baseline):
     operations = []
     tail = len(reference) / lab.RATE - max(note[2] for note in notes)
     for step in (.1, .05, .02):
-        for field, available in zip(data.FIELDS, active):
+        for field, available in zip(prediction.get("controls", data.BASE_FIELDS), active):
             if not available or field not in fields or (field == "Amp Envelope Release" and tail < .1):
                 continue
             if field in current:
@@ -407,7 +408,10 @@ def run(args):
     root, output = Path(args.candidates), Path(args.output)
     output.mkdir(parents=True, exist_ok=True)
     labels = json.loads(Path(args.model).joinpath("labels.json").read_text())
-    data.configure(labels.get("feature_bands"), labels.get("feature_hop"), labels.get("feature_window"))
+    if "feature_bands" in labels:
+        data.configure(labels["feature_bands"], labels["feature_hop"], labels["feature_window"])
+    else:
+        data.configure(data.POOLED_BANDS, data.POOLED_HOP, data.POOLED_WINDOW)
     options = ort.SessionOptions()
     options.intra_op_num_threads = 2
     options.inter_op_num_threads = 1
