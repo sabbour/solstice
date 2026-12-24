@@ -659,6 +659,8 @@ void FieldControls::apply(Entry& entry, const ControlValues& values, bool enable
     model.compact = true;
     model.enabled = model.enabled && enabled;
     entry.present = field.present || field.settable;
+    if (entry.adjust)
+        entry.adjust(model, values);
     // A selector clip holds a primitive that is its own help target, so only the glyph buttons need help here.
     if (auto* knob = dynamic_cast<Knob*>(entry.control))
         knob->setModel(std::move(model));
@@ -682,6 +684,14 @@ void FieldControls::setValues(const ControlValues& values, bool enabled, const j
 {
     for (auto& entry : entries_)
         apply(entry, values, enabled && !unavailable.contains(specLabel(entry.spec->schemaId)));
+}
+
+void FieldControls::setModelAdjuster(const juce::String& id,
+                                     std::function<void(ControlModel&, const ControlValues&)> adjust)
+{
+    for (auto& entry : entries_)
+        if (specLabel(entry.spec->schemaId) == id)
+            entry.adjust = adjust;
 }
 
 void FieldControls::show(const juce::String& id, bool shown)

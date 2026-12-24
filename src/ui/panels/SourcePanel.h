@@ -43,13 +43,19 @@ struct SourcePanelModel
  *   local filter.
  * - Noise: the noise display, the noise type, Width, and Density, then the
  *   local filter.
- * - Sampler or Granular: the sample group with the type title, the content
- *   name, the display, and the stored fields of the type from
- *   sourceTypeControls, then the local filter. A Sampler source shows the
- *   display across the group, and the Start Offset knob and the +12DB BOOST
- *   switch under it, as in Equator2. The switch sets Sampler Normalisation
- *   Gain. A Granular source shows its grain fields in a scroll area. A ReadOnly spec stays read-only, and the preset fields that
- *   are not present stay hidden.
+ * - Sampler or Granular: the sample group with the display and the stored
+ *   fields of the type, then the local filter. The display shows the
+ *   content name at its lower right, as in Equator2. A Sampler source shows
+ *   the display across the group, with a line at Start Offset, and the Start
+ *   Offset knob and the +12DB BOOST switch under it. The switch sets Sampler
+ *   Normalisation Gain. A Granular source shows a short display with the
+ *   grain window, the range from Position minus Rnd. Pos. to Position plus
+ *   Rnd. Pos. Under it are three columns, as in Equator2: Sample Index, MODE
+ *   (NOTE or INDEX), and Direction at the left; Scan Rate, Position, Rnd.
+ *   Pos., Rate, SYNC, Size, Shape, the grain shape preview, and Tilt in the
+ *   middle; Stereo Width, UPDATE PITCH, and Rnd. Pitch at the right. While
+ *   SYNC is on, Rate shows its beat division. A ReadOnly spec stays
+ *   read-only, and the preset fields that are not present stay hidden.
  * - An unknown type: the type and the content in the read-only state, a
  *   READ-ONLY badge, and the reason.
  *
@@ -124,8 +130,17 @@ public:
     juce::Component& sampleGroup() noexcept { return sample_; }
     /** Returns the display of the sample group. */
     CurveGraph& sampleDisplay() noexcept { return sampleDisplay_; }
-    /** Returns the stored field grid of a Granular source. */
-    SchemaControlGrid& granularGrid() noexcept { return *granularGrid_; }
+    /** Returns the Granular control columns in the sample group. */
+    juce::Component& granularGroup() noexcept { return granular_; }
+    /** Returns the grain shape preview of a Granular source. It shows Shape and Tilt and takes no input. */
+    CurveGraph& grainShape() noexcept { return grainShape_; }
+    /**
+     * Returns the grain window of a Granular source in graph space, from 0 at
+     * the left of the display to 1 at the right. It is empty for another source type.
+     */
+    juce::Range<double> grainWindow() const;
+    /** Returns the content name line in the sample display. */
+    TextLine& contentLine() noexcept { return contentLine_; }
     /** Returns true if the last model stores 0 in "Source N Enabled". The panel then draws dimmed. */
     bool isPoweredOff() const;
     /** Returns the read-only group of an unknown source type. */
@@ -155,6 +170,8 @@ public:
     void resized() override;
     /** Draws the group surfaces and titles. JUCE calls it on the message thread. */
     void paint(juce::Graphics&) override;
+    /** Draws the grain window and the Start Offset line over the sample display. JUCE calls it on the message thread. */
+    void paintOverChildren(juce::Graphics&) override;
 
 private:
     class MoreArea;
@@ -162,6 +179,7 @@ private:
     void send(const ControlEvent& event);
     void updateKind();
     void setMoreOpen(bool open);
+    void layoutGranular(int knobs);
 
     juce::String section_;
     SourcePanelModel model_;
@@ -176,13 +194,15 @@ private:
     juce::Component noise_;
     juce::Component sample_;
     juce::Component sampler_;
+    juce::Component granular_;
     juce::Component readOnly_;
     FieldControls fields_;
     CurveGraph wavetableDisplay_;
     CurveGraph noiseDisplay_;
     CurveGraph sampleDisplay_;
     CurveGraph readOnlyDisplay_;
-    TextLine contentLine_ { tokens::type::detail };
+    CurveGraph grainShape_;
+    TextLine contentLine_ { tokens::type::detail, juce::Justification::centredRight };
     ComboBox* content_ { nullptr };
     std::unique_ptr<LabelClip> contentClip_;
     StatusBadge readOnlyBadge_;
@@ -193,10 +213,9 @@ private:
     HelpZone badgeHelp_ { readOnlyBadge_ };
     HelpZone reasonHelp_ { reason_ };
     HelpZone sampleHelp_ { sampleDisplay_ };
+    HelpZone grainShapeHelp_ { grainShape_ };
     std::array<HelpZone*, 6> helpZones_ { &wavetableHelp_, &noiseHelp_,  &readOnlyHelp_,
                                           &badgeHelp_,     &reasonHelp_, &sampleHelp_ };
-    std::unique_ptr<SchemaControlGrid> granularGrid_;
-    std::unique_ptr<ScrollPanel> granularView_;
     FilterCard filter_;
     ActionButton moreButton_ { "MORE", ActionButton::Variant::Secondary };
     HelpFrame moreHelp_ { moreButton_ };

@@ -738,11 +738,12 @@ TEST_CASE("A Sampler or Granular panel edits the per-source fields, and a powere
     REQUIRE(events.size() == 1);
     CHECK(events[0].id == "Source 1 Granular Rate");
 
-    // A ReadOnly spec stays read-only, and a field that the preset does not have stays hidden.
+    // MODE has the Note and Index choices, so it is editable. A field that the preset does not have stays hidden.
     auto* note = panel.control("Source 1 Granular Note or Index");
     REQUIRE(note != nullptr);
-    REQUIRE(controlModel(*note) != nullptr);
-    CHECK(controlModel(*note)->readOnly);
+    auto* mode = dynamic_cast<SegmentedSelector*>(&dynamic_cast<LabelClip*>(note)->control());
+    REQUIRE(mode != nullptr);
+    CHECK_FALSE(mode->model().readOnly);
     auto* scan = panel.control("Source 1 Granular Scan Rate");
     REQUIRE(scan != nullptr);
     CHECK_FALSE(scan->isVisible());
@@ -783,4 +784,143 @@ TEST_CASE("A Sampler or Granular panel edits the per-source fields, and a powere
     REQUIRE(events.size() == 3);
     CHECK(events[2].id == "Source 1 Sampler Normalisation Gain");
     CHECK(events[2].value == 1.0);
+}
+
+TEST_CASE("A Granular panel has the Equator2 columns, units, grain window, and grain shape")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    SourcePanel panel(2);
+    std::vector<ControlEvent> events;
+    panel.setActionCallback([&events](const ControlEvent& event) { events.push_back(event); });
+    panel.setSize(tokens::canvas::synthCenter.width, tokens::canvas::synthCenter.height);
+
+    SourcePanelModel model;
+    model.values = { { "Source 2 Type", 3.0 },
+                     { "Source 2 Enabled", 1.0 },
+                     { "Source 2 Granular Sampler Index", 0.5 },
+                     { "Source 2 Granular Note or Index", 0.0 },
+                     { "Source 2 Granular Grain Direction", 0.25 },
+                     { "Source 2 Granular Scan Rate", 0.75 },
+                     { "Source 2 Granular Position", 0.3 },
+                     { "Source 2 Granular Start Position Random Depth", 0.1 },
+                     { "Source 2 Granular Rate", 15.0 / 99.0 },
+                     { "Source 2 Granular BPM Sync Enabled", 0.0 },
+                     { "Source 2 Granular Grain Size", 7.9 / 15.9 },
+                     { "Source 2 Granular Grain Shape", 0.5 },
+                     { "Source 2 Granular Grain Tilt", 0.0 },
+                     { "Source 2 Granular Stereo Width", 1.0 },
+                     { "Source 2 Granular Update Grain Pitch", 0.0 },
+                     { "Source 2 Granular Pitch Random Depth", 1.0 / 240.0 } };
+    model.contentName = "Nylon Guitar";
+    panel.setModel(model);
+    REQUIRE(panel.granularGroup().isVisible());
+
+    const auto bounds = [&panel](const char* suffix)
+    {
+        auto* control = panel.control(juce::String("Source 2 Granular ") + suffix);
+        REQUIRE(control != nullptr);
+        CHECK(shows(*control, panel));
+        return panel.getLocalArea(control->getParentComponent(), control->getBounds());
+    };
+    const auto column = [](tokens::canvas::Bounds area)
+    {
+        return juce::Rectangle<int>(area.x, area.y, area.width, area.height)
+            - juce::Point<int>(tokens::canvas::synthCenter.x, tokens::canvas::synthCenter.y);
+    };
+    // Each control sits in its Equator2 column, from top to bottom.
+    const std::pair<tokens::canvas::Bounds, std::vector<std::vector<const char*>>> columns[] {
+        { tokens::canvas::granularLeft, { { "Sampler Index" }, { "Note or Index" }, { "Grain Direction" } } },
+        { tokens::canvas::granularMiddle,
+          { { "Scan Rate", "Position", "Start Position Random Depth" },
+            { "Rate", "BPM Sync Enabled", "Grain Size" },
+            { "Grain Shape", "Grain Tilt" } } },
+        { tokens::canvas::granularRight, { { "Stereo Width" }, { "Update Grain Pitch" }, { "Pitch Random Depth" } } },
+    };
+    for (const auto& [area, rows] : columns)
+    {
+        const auto box = column(area);
+        auto previous = box.getY() - 1;
+        for (const auto& row : rows)
+        {
+            auto left = box.getX() - 1;
+            for (const auto* suffix : row)
+            {
+                CAPTURE(suffix);
+                const auto control = bounds(suffix);
+                CHECK(box.contains(control.getCentre()));
+                CHECK(control.getCentreY() > previous);
+                CHECK(control.getCentreX() > left);
+                left = control.getCentreX();
+            }
+            previous = bounds(row.front()).getCentreY();
+        }
+    }
+    // The display is above the columns and the grain shape preview is between Shape and Tilt.
+    const auto display = panel.getLocalArea(&panel.sampleDisplay(), panel.sampleDisplay().getLocalBounds());
+    CHECK(display.getBottom() <= column(tokens::canvas::granularLeft).getY());
+    const auto preview = panel.getLocalArea(&panel.grainShape(), panel.grainShape().getLocalBounds());
+    CHECK(preview.getX() > bounds("Grain Shape").getCentreX());
+    CHECK(preview.getRight() < bounds("Grain Tilt").getCentreX());
+    CHECK(panel.contentLine().getText() == "Nylon Guitar");
+    CHECK(display.contains(panel.getLocalArea(&panel.contentLine(), panel.contentLine().getLocalBounds())));
+
+    // The values use the Equator2 units.
+    const auto value = [&panel](const char* suffix)
+    {
+        const auto* model = controlModel(*panel.control(juce::String("Source 2 Granular ") + suffix));
+        REQUIRE(model != nullptr);
+        CHECK_FALSE(model->readOnly);
+        return model->valueText;
+    };
+    CHECK(value("Rate") == "16.00 Hz");
+    CHECK(value("Grain Size") == "x8.00");
+    CHECK(value("Scan Rate") == "+1.00");
+    CHECK(value("Grain Direction") == "75:25");
+    CHECK(value("Pitch Random Depth") == "0.10 st");
+    CHECK(value("Position") == "30%");
+
+    // The grain window covers Position minus Rnd. Pos. to Position plus Rnd. Pos.
+    CHECK(panel.grainWindow().getStart() == doctest::Approx(0.2));
+    CHECK(panel.grainWindow().getEnd() == doctest::Approx(0.4));
+
+    // Tilt 0 puts the grain peak at the start, and Shape 0.5 gives a straight fall.
+    const auto peak = [&panel]
+    {
+        const auto& trace = panel.grainShape().model().trace;
+        REQUIRE_FALSE(trace.empty());
+        return std::max_element(trace.begin(), trace.end(), [](auto a, auto b) { return a.y < b.y; })->x;
+    };
+    CHECK(peak() == doctest::Approx(0.0));
+    const auto& straight = panel.grainShape().model().trace;
+    const auto middle = std::find_if(straight.begin(), straight.end(), [](auto point) { return point.x >= 0.5; });
+    REQUIRE(middle != straight.end());
+    CHECK(middle->y == doctest::Approx(1.0 - middle->x));
+
+    // With SYNC on, Rate shows its beat division. Rate 1 gives 1/32 beat and Rate 0 gives 4 beats.
+    model.values["Source 2 Granular BPM Sync Enabled"] = 1.0;
+    model.values["Source 2 Granular Rate"] = 1.0;
+    model.values["Source 2 Granular Grain Tilt"] = 1.0;
+    panel.setModel(model);
+    CHECK(value("Rate") == "1/32 beats");
+    CHECK(peak() == doctest::Approx(1.0));
+    model.values["Source 2 Granular Rate"] = 0.0;
+    panel.setModel(model);
+    CHECK(value("Rate") == "4 beats");
+
+    // MODE sends Index, and the SYNC and UPDATE PITCH switches send their fields.
+    auto* mode = dynamic_cast<SegmentedSelector*>(
+        &dynamic_cast<LabelClip*>(panel.control("Source 2 Granular Note or Index"))->control());
+    REQUIRE(mode != nullptr);
+    CHECK(mode->keyPressed(juce::KeyPress(juce::KeyPress::rightKey)));
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].id == "Source 2 Granular Note or Index");
+    CHECK(events[0].value == 1.0);
+    for (const auto* suffix : { "Update Grain Pitch", "BPM Sync Enabled" })
+    {
+        CAPTURE(suffix);
+        auto* toggle = panel.control(juce::String("Source 2 Granular ") + suffix);
+        REQUIRE(toggle != nullptr);
+        CHECK(toggle->keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+        CHECK(events.back().id == juce::String("Source 2 Granular ") + suffix);
+    }
 }

@@ -10,6 +10,7 @@ const std::vector<SynthFixture>& synthFixtures()
     static const std::vector<SynthFixture> fixtures { { "page-synth", SynthState::ExpandedWavetable },
                                                       { "page-synth-noise", SynthState::ExpandedNoise },
                                                       { "page-synth-sampler", SynthState::ExpandedSampler },
+                                                      { "page-synth-granular", SynthState::ExpandedGranular },
                                                       { "page-synth-analyzer", SynthState::Analyzer } };
     return fixtures;
 }
@@ -47,6 +48,7 @@ void applySynthFixture(ui::SynthPage& page, SynthState state)
         case SynthState::ExpandedWavetable: selected = 0; break;
         case SynthState::ExpandedNoise: selected = 5; break;
         case SynthState::ExpandedSampler: selected = 3; break;
+        case SynthState::ExpandedGranular: selected = 2; break;
         case SynthState::Analyzer: break;
     }
 

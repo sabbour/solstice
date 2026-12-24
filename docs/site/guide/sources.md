@@ -46,22 +46,24 @@ The ring modulator has a separate output row on [Routing](/guide/routing). Direc
 
 ## Samples, grains, and noise
 
-A Sampler reads a recording. `Start Offset` skips part of the recording at note-on. `Normalisation Gain` selects 0 dB or a 12 dB boost for the sample. A Granular source plays many short pieces of a recording, called grains.
+A Sampler reads a recording. The expanded Sampler shows the recording across the panel, with the instrument name at the lower right and a line at `Start Offset`. `Start Offset` skips part of the recording at note-on. `+12DB BOOST` raises the sample level by 12 dB when it is on.
 
-`Position` selects where grains start in the recording. Scan rate moves that position while a note plays. Random start depth scatters the start points around that position. `Rate` sets how often a new grain starts. Grain size sets the length of a grain relative to the time between starts. Longer grains overlap more at the same rate.
+A Granular source plays many short pieces of a recording, called grains. The expanded Granular source has the same layout as in Equator2. The recording is at the top. A light band on it shows the grain window, the part of the recording where new grains start. Under the recording are three columns of controls.
 
-Grain shape sets the amplitude contour of each grain. Smooth edges reduce clicks at grain boundaries. Grain tilt shifts the peak earlier or later within that contour. Stereo width changes the spread of the grains.
+`Position` selects where grains start in the recording. `Rnd. Pos.` scatters the start points to each side of that position, so the grain window gets wider. `Scan Rate` moves the position while a note plays, from `-2.00` (backward at double speed) through `0.00` (no movement) to `+2.00` (forward at double speed). `Rate` sets how often a new grain starts, from `1.00 Hz` to `100.00 Hz`. With `SYNC` on, `Rate` shows a beat division from `4 beats` to `1/32 beats`. `Size` sets the length of a grain as a multiple of the time between starts, from `x0.10` to `x16.00`. At 10 Hz and `x8.00`, each grain is 800 ms long, so eight grains overlap.
 
-Pitch random depth varies the pitch of each new grain. Grain pitch update controls whether an active grain follows pitch bend or keeps the bend that it had at its start. Grain direction sets the balance of forward and reverse grains. `SYNC` ties the grain rate to the beat.
+`Shape` and `Tilt` set the volume contour of each grain. The small graph between them shows the contour. `Shape` goes from a round peak through a straight line at 50% to a sharp peak. `Tilt` moves the peak from the start of the grain at 0% to the end of the grain at 100%. `Stereo Width` changes the spread of the grains.
 
-In a recording with several samples, `Note or Index` determines how the source selects one. In Note mode, the played note selects the sample. In Index mode, the sampler index selects one sample for the entire keyboard.
+`Rnd. Pitch` varies the pitch of each new grain, up to 24 semitones to each side of the played note. With `UPDATE PITCH` on, an active grain follows pitch bend. With it off, each grain keeps the bend that it had at its start. `Direction` sets the ratio of reverse grains to forward grains, from `100:0` (all reverse) to `0:100` (all forward).
+
+In a recording with several samples, `MODE` selects how the source picks one. With `NOTE`, the played note picks the sample. With `INDEX`, `Sample Index` picks one sample for the entire keyboard.
 
 The noise type sets the character of the signal. `White` has equal average power per hertz and sounds bright. `Pink` has equal average power per octave and sounds softer. `Crackle` adds short pops. `Width` spreads the texture across the stereo field. `Density` controls how much noise passes.
 
 ## Control access in 0.1.0
 
-- **Editable:** Source power, mute, solo, pitch, wavetable position, morph, symmetry, unison, mix, FM, ring modulation, and noise controls.
-- **Read-only:** Source type, wavetable choice, Pulse Width, and the sample or grain settings. Start from a preset with the source type or wavetable you want.
+- **Editable:** Source power, mute, solo, pitch, wavetable position, morph, symmetry, unison, mix, FM, ring modulation, noise, Sampler, and Granular controls.
+- **Read-only:** Source type, wavetable choice, and Pulse Width. Start from a preset with the source type or wavetable you want.
 - **Live:** Controls such as macros affect playback and leave the preset file unchanged.
 - **Disabled:** The `Pitch Bend or Glide` switch and dimmed controls for inactive modes.
 

@@ -210,8 +210,8 @@ The type-specific panel keeps the source row in view. The content selector takes
 | Source type | Controls in order | Types and actions |
 | --- | --- | --- |
 | `NOISE` | Noise graph, noise type, `Width`, `Density`, `FILTER` | The graph shows the source signal. A selector chooses the noise type. Two knobs set its width and density. The source filter uses the same controls as the wavetable source filter. |
-| `SAMPLER` | Content name, sample graph, `Normalisation`, `Start Offset`, `FILTER` | The graph shows the selected local sample. The content selector in the source row changes the instrument. The `Normalisation` selector changes the sample gain, and the `Start Offset` knob changes the sample start. |
-| `GRANULAR` | Content name, sample graph, Rate, Position, Grain controls, random controls, Stereo Width, `FILTER` | The graph shows the selected local sample. The content selector in the source row changes the instrument. The Granular controls are in a scroll area under the graph. Each control changes the corresponding Granular setting. `Note or Index` is read-only. |
+| `SAMPLER` | Sample graph with the content name, `Start Offset`, `+12DB BOOST`, `FILTER` | The graph shows the selected local sample across the group, with the content name at its lower right and a line at Start Offset, as in Equator2. The content selector in the source row changes the instrument. The `Start Offset` knob changes the sample start. The `+12DB BOOST` switch sets Normalisation Gain to `+12dB` when it is on and to `0dB` when it is off. |
+| `GRANULAR` | Sample graph with the grain window and the content name; left column `Sample Index`, `MODE` (`NOTE`, `INDEX`), `Direction`; middle column `Scan Rate`, `Position`, `Rnd. Pos.`, `Rate`, `SYNC`, `Size`, `Shape`, grain shape preview, `Tilt`; right column `Stereo Width`, `UPDATE PITCH`, `Rnd. Pitch`; `FILTER` | The layout follows the Equator2 Granular panel. The graph shows the selected local sample. A light band marks the grain window, from Position minus Rnd. Pos. to Position plus Rnd. Pos., where new grains start. The content selector in the source row changes the instrument. Each knob and switch changes its Granular setting and shows the Equator2 unit: Rate from `1.00 Hz` to `100.00 Hz`, or a beat division from `4 beats` to `1/32 beats` while `SYNC` is on; Size from `x0.10` to `x16.00`; Scan Rate from `-2.00` to `+2.00`; Direction from `100:0` (all grains in reverse) to `0:100` (all grains forward); Rnd. Pitch from `0.00 st` to `24.00 st` to each side of the note; and the other knobs in percent. `MODE` selects whether the played note or `Sample Index` picks the sample of a multisampled instrument. The grain shape preview draws the grain volume envelope from Shape and Tilt and takes no input. |
 
 A Sampler or Granular source shows only the fields that the preset stores. A source of a type that Solstice does not know shows its type and content in the read-only state, a `READ-ONLY` badge, and the reason. Solstice keeps its stored settings. A powered-off source draws its expanded panel with the disabled colors. Its controls keep the stored values and still accept edits.
 
@@ -987,7 +987,7 @@ The left source stack, center panel, and right source stack keep that order at b
 
 ### SYNTH center and filter strips
 
-The `Analyzer` state replaces the expanded source. The source filter appears in every expanded source state: wavetable, Noise, Sampler, Granular, and read-only. The Granular state uses the Sampler layout with its own fields in a scroll area, so the table does not repeat it. The two shared filter strips remain below the top panel in every state.
+The `Analyzer` state replaces the expanded source. The source filter appears in every expanded source state: wavetable, Noise, Sampler, Granular, and read-only. The Granular state has its own rows. Its filter rows are the same as those of the other states. The two shared filter strips remain below the top panel in every state.
 
 | Page | State | Region | Side | Occurrence | Label | Type |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -1020,10 +1020,28 @@ The `Analyzer` state replaces the expanded source. The source filter appears in 
 | SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded read-only source | Expanded source/Filter | Center | — | Next tone position | Icon button |
 | SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded read-only source | Expanded source/Filter | Center | — | `HPF` | Knob |
 | SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded read-only source | Expanded source/Filter | Center | — | `LPF` | Knob |
-| SYNTH | Expanded Sampler | Expanded source/Sample | Center | — | Content name | Read-only text |
 | SYNTH | Expanded Sampler | Expanded source/Sample | Center | — | Sample waveform | Read-only graph |
+| SYNTH | Expanded Sampler | Expanded source/Sample | Center | — | Content name | Read-only text |
 | SYNTH | Expanded Sampler | Expanded source/Sample | Center | — | `Start Offset` | Knob |
 | SYNTH | Expanded Sampler | Expanded source/Sample | Center | — | `+12dB boost` | Toggle |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Sample waveform | Read-only graph |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Content name | Read-only text |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | `Sample Index` | Knob |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | `NOTE` | Segment button |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | `INDEX` | Segment button |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | `Direction` | Knob |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | `Scan Rate` | Knob |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | `Position` | Knob |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | `Rnd. Pos.` | Knob |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | `Rate` | Knob |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | `SYNC` | Toggle |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | `Size` | Knob |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | `Shape` | Knob |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Grain shape | Read-only graph |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | `Tilt` | Knob |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | `Stereo Width` | Knob |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | `UPDATE PITCH` | Toggle |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | `Rnd. Pitch` | Knob |
 | SYNTH | Expanded read-only source | Expanded source/Read-only | Center | — | Source type | Read-only selector |
 | SYNTH | Expanded read-only source | Expanded source/Read-only | Center | — | Content name | Read-only selector |
 | SYNTH | Expanded read-only source | Expanded source/Read-only | Center | — | `READ-ONLY` | Status badge |

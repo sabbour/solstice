@@ -305,6 +305,18 @@ TEST_CASE("Each SYNTH center state matches the layout contract")
         CHECK_FALSE(panel.noiseGroup().isVisible());
     }
 
+    SUBCASE("expanded Granular source")
+    {
+        SynthCanvas canvas(1.0, SynthState::ExpandedGranular);
+        auto& panel = canvas.synth.expanded(2);
+        REQUIRE(panel.kind() == ui::SourceKind::Granular);
+        const std::initializer_list<std::string_view> state { "Expanded Granular" };
+        checkRegion(panel.sampleGroup(), expected("Expanded source/Granular", "Center", noSide, state));
+        checkRegion(panel.filter(), expected("Expanded source/Filter", "Center", noSide, { "Expanded Sampler" }));
+        CHECK_FALSE(panel.readOnlyGroup().isVisible());
+        CHECK_FALSE(panel.wavetableGroup().isVisible());
+    }
+
     SUBCASE("expanded read-only source")
     {
         // Solstice does not know the stored type 7, so the source shows the read-only group.

@@ -405,6 +405,13 @@ public:
      * makeControlModel, with the value text of the model.
      */
     void setValues(const ControlValues& values, bool enabled, const juce::StringArray& unavailable = {});
+    /**
+     * Sets a function that changes the model of the control of an ID after
+     * makeControlModel and before the control gets it. setValues calls it with
+     * the same values. For example, a rate shows a beat division while its
+     * SYNC field is on. An unknown ID does nothing.
+     */
+    void setModelAdjuster(const juce::String& id, std::function<void(ControlModel&, const ControlValues&)> adjust);
     /** Shows or hides each control of an ID. The control of a missing field stays hidden. */
     void show(const juce::String& id, bool shown);
     /** Returns the first placed component of an ID: the control, or its LabelClip. Returns nullptr for an unknown ID. */
@@ -421,6 +428,7 @@ private:
         juce::Component* placed;
         bool shown;
         bool present;
+        std::function<void(ControlModel&, const ControlValues&)> adjust;
     };
 
     Entry* add(const juce::String& id, const juce::String& label);
