@@ -19,7 +19,7 @@ The preview also includes Rast and Bayati tuning, five additional Smart Chord sh
 - **Arp start:** Start on the key press, or wait for the next step on the DAW grid in the VST3 when Sync is on and transport is running.
 - **LFO rate:** Edit the rate in beat divisions with **SYNC** on or in Hz with **SYNC** off.
 - **Sound:** Wavetable and Sampler sources keep their envelope tails after a fast key release. Noise with an Amp Envelope output route no longer gets a second gain change from note velocity.
-- **Equator 1:** The native engine accepts more legacy Keytracking values and expression curves stored in scientific notation. The expression fix recovered 19 of 24 affected files in the local audit. The audit left the original files unchanged.
+- **Equator 1:** The native engine plays 667 of the 675 installed Equator 1 presets. It plays the Equator 1 digital waveform codes from the installed plug-in, the Ring Mod, and Keytracking in all four modes, including stored amounts outside 0 to 1. Expression curves stored in scientific notation also play. The audit left the original files unchanged.
 - **Listening report:** The source tools render four short sounds in Equator2 and Solstice for listening. The audio stays local, and the results stay separate from the sound comparison counts.
 
 ## Core features

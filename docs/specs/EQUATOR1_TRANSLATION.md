@@ -32,6 +32,31 @@ Legacy MPE Expression curves accept finite scientific notation in `X`, `Y`, and 
 
 When the sound is ready, Solstice changes processors at an audio block boundary and shows `Solstice Ready`. Native playback uses the [Solstice engine](SYNTH_ENGINE.md) without a Studio Player session.
 
+### What plays
+
+The local audit of 2026-12-24 opened all 675 installed Equator 1 presets. 667 of them compile and play a plain note. Three more compile, but a plain note is silent. Five need a wavetable that is not installed. All 675 keep their original bytes. All 360 Factory presets compile, and all except Crickets FX play a plain note.
+
+The native engine plays these Equator 1 features with the rules that Studio Player uses:
+
+- All six sources in their fixed positions, with their levels, pans, tuning and sends.
+- The oscillator waveform codes, including codes 6, 15 to 22 and 40 to 48. Code `n` among these 18 codes plays `digital_(n-4)` from the installed Equator2 or ROLI Studio Player plug-in. Solstice ships no copy of these cycles.
+- The installed sampler instruments, the Noise source and the source filters.
+- The FM configurations and both FM depths.
+- The Ring Mod. Studio Player plays Source 2 times Source 1, and the Ring Mod sends set where the result goes.
+- Keytracking in all four modes. Mode `0` adds, mode `1` scales, mode `2` sets a ceiling and mode `3` sets a floor on the other modulation. Amounts below 0 or above 1 change the curve slope, and the result stays between 0 and 1. An empty curve follows the key position.
+- MPE Expression curves, including numbers in scientific notation.
+- The effects, the macros and the modulation connections that the [native compiler](SYNTH_ENGINE.md) supports.
+
+These presets fail the audit:
+
+| Preset | Copies | Reason |
+| --- | ---: | --- |
+| Hammond Jazz 1, Elf Chimes, Happy Bass, Happy EP, Happy Vox | 1 each | A wavetable named in the preset is not in the installed content. The top bar shows `Asset unavailable`. |
+| Crickets FX | 2 | The preset plays, but a plain note at velocity 100 is silent in Solstice and in Studio Player. Its routes raise the levels from Press and Slide. |
+| Angelic Choir | 1 | The preset plays, but a plain note is silent in Solstice. Its Amp Envelope Level is 0, and only Slide raises it. A Studio Player render of this preset is necessary to confirm the result. |
+
+The native sound can still differ from Studio Player. For example, some Sampler presets play more quietly. [#271](https://github.com/sabbour/solstice/issues/271) tracks the level comparison.
+
 ### Recover from a load error
 
 If Solstice cannot read the file, the current document stays open. If a readable preset cannot play, the top bar shows `Solstice Error`. The message identifies the unsupported version, sound setting or connection. For a connection, the message includes its position and both original endpoints. For a missing asset, `Asset unavailable` identifies the source and the missing reference.

@@ -49,7 +49,7 @@ Select `SAVE` to write the open preset. Select `SAVE AS` to set the name, the ty
 | Older preset | 2.0.6 to 2.0.10 | Editable | Opens as format 2.0.11. A setting that the older format does not store has no value until you set it. `SAVE` writes the file in format 2.0.11. `SAVE AS` writes a 2.0.11 copy and keeps the original. |
 | Supported older preset | Before 2.0.6 | Play-only | Plays with read-only controls. |
 
-Solstice translates supported Equator 1 presets for native playback. A preset that needs an unsupported waveform or a missing asset gives a reason in the top bar.
+Solstice translates supported Equator 1 presets for native playback. In the local audit, 667 of the 675 installed Equator 1 presets play. The native engine plays the Equator 1 oscillator waveforms, samplers, FM, Ring Mod, Keytracking and Expression curves. Some oscillator waveforms come from the installed Equator2 or ROLI Studio Player plug-in. [Play Equator 1 presets](https://github.com/sabbour/solstice/blob/main/docs/specs/EQUATOR1_TRANSLATION.md#what-plays) lists the presets that do not play and the reasons. A preset that needs an unsupported setting or a missing asset gives a reason in the top bar. To hear the Studio Player sound, select **Select VST3**.
 
 ## Use presets from your own archive
 
