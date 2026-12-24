@@ -73,7 +73,7 @@ def augment_feature(feature, other, rng):
     centers = start + slope * np.arange(40)
     mask = np.abs(np.arange(64)[None, :] - centers[:, None]) < width / 2
     feature = np.where(mask[:, None, :], np.log(1e-5), feature)
-    return np.logaddexp(feature, other + np.log(rng.uniform(.01, .1)))
+    return np.logaddexp(feature, other + np.log(rng.uniform(.01, .1))).astype(np.float32)
 
 
 def batch(examples, indices, asset_ids, augment=False, rng=None, bleed_indices=None):
@@ -96,7 +96,7 @@ def batch(examples, indices, asset_ids, augment=False, rng=None, bleed_indices=N
         slot_mask[0] = True
         slot_mask[label.get("slots", list(range(1, 7)))] = True
         slot_masks.append(slot_mask)
-    return (np.asarray(features), np.asarray(grids), np.asarray(classes), np.asarray(slots),
+    return (np.asarray(features, dtype=np.float32), np.asarray(grids), np.asarray(classes), np.asarray(slots),
             np.asarray(assets), np.asarray(edits), np.asarray(masks), np.asarray(slot_masks))
 
 
@@ -154,8 +154,10 @@ def main():
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
-            totals += [float(loss.detach()), float((logits.argmax(1) == cls).float().mean()),
-                       float((slot_logits.argmax(1) == slot).float().mean()), float((asset_logits.argmax(1) == asset).float().mean())]
+            totals += len(cls) * np.asarray([float(loss.detach()), float((logits.argmax(1) == cls).float().mean()),
+                       float((slot_logits.argmax(1) == slot).float().mean()),
+                       float((asset_logits.argmax(1) == asset).float().mean())])
+        totals /= len(train)
         model.eval()
         with torch.no_grad():
             metrics = np.zeros(4)
@@ -165,11 +167,11 @@ def main():
                 cls, slot, asset = cls.long(), slot.long(), asset.long()
                 logits, slot_logits, asset_logits, delta = model(features, grid, cls)
                 slot_logits = slot_logits.masked_fill(~slot_mask, -torch.inf)
-                metrics += [float(nn.functional.cross_entropy(logits, cls)),
+                metrics += len(cls) * np.asarray([float(nn.functional.cross_entropy(logits, cls)),
                             float((logits.argmax(1) == cls).float().mean()),
                             float((slot_logits.argmax(1) == slot).float().mean()),
-                            float(((delta - edits).abs() * mask).sum() / mask.sum().clamp_min(1))]
-            metrics /= max(1, (len(valid) + args.batch_size - 1) // args.batch_size)
+                            float(((delta - edits).abs() * mask).sum() / mask.sum().clamp_min(1))])
+            metrics /= len(valid)
         record = dict(epoch=epoch+1, train=totals.tolist(), validation=metrics.tolist())
         with (args.output / "metrics.jsonl").open("a") as f:
             f.write(json.dumps(record) + "\n")
