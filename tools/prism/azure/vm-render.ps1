@@ -23,6 +23,8 @@ Add-Content `$log "`$(Get-Date -Format s) start shards `$start..`$(`$end - 1) in
 `$procs = for (`$p = 0; `$p -lt `$parts; `$p++) {
     `$a = `$start + `$p * `$step; `$b = [math]::Min(`$end, `$a + `$step)
     if (`$a -ge `$b) { continue }
+    # The processes share manifest.json and skipped.json, so the first one writes them alone.
+    if (`$p) { Start-Sleep 30 }
     Start-Process "`$root\python\python.exe" -PassThru -WindowStyle Hidden ``
         -RedirectStandardOutput "`$root\render-`$p.log" -RedirectStandardError "`$root\render-`$p.err" ``
         -ArgumentList "`$root\synthesis\factory_dataset.py", 'generate', '--output', "`$root\out", ``
@@ -31,11 +33,17 @@ Add-Content `$log "`$(Get-Date -Format s) start shards `$start..`$(`$end - 1) in
 while (@(`$procs | Where-Object { -not `$_.HasExited }).Count) {
     Start-Sleep 600
     Send-Out
-    `$done = @(Get-ChildItem "`$root\out" -Filter *.json | Where-Object Name -notmatch 'tmp').Count
+    `$done = @(Get-ChildItem "`$root\out" -Filter 0*.npz).Count
     Add-Content `$log "`$(Get-Date -Format s) shards=`$done running=`$(@(`$procs | Where-Object { -not `$_.HasExited }).Count)"
 }
+# One process renders any shard that a stopped process did not finish.
+Add-Content `$log "`$(Get-Date -Format s) final pass"
+Start-Process "`$root\python\python.exe" -Wait -WindowStyle Hidden ``
+    -RedirectStandardOutput "`$root\render-final.log" -RedirectStandardError "`$root\render-final.err" ``
+    -ArgumentList "`$root\synthesis\factory_dataset.py", 'generate', '--output', "`$root\out", ``
+    '--shard-start', `$start, '--shard-end', `$end, '--workers', $Workers, '--seed', $Seed
 Send-Out
-`$done = @(Get-ChildItem "`$root\out" -Filter *.json | Where-Object Name -notmatch 'tmp').Count
+`$done = @(Get-ChildItem "`$root\out" -Filter 0*.npz).Count
 Add-Content `$log "`$(Get-Date -Format s) done shards=`$done"
 "@
 Set-Content "$root\render-task.ps1" $task
