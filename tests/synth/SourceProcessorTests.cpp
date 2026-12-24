@@ -6613,6 +6613,32 @@ TEST_CASE("without an Amp Envelope output route the voice plays at full level")
     CHECK(render (127, {{"Amp Envelope Attack", "0.5"}}) == full);
 }
 
+TEST_CASE("an Equator 2 Sampler without a Strike route plays at unity velocity")
+{
+    // Equator2 gave the same level at velocity 40, 100 and 127 for a Sampler with an output route.
+    const GeneratedAssets assets;
+    const auto base = graphDocument (0x08U, "0", "0", "0", {
+        {"Source 4 to FX 2 Mixer Gain", "0"},
+        {"Source 4 to Dry Mixer Gain", "1"},
+        {"Output to Dry Mixer Gain", "0"},
+        {"Amp Envelope Sustain", "1"},
+    });
+    const auto document = preset::parse (withAmpEnvelopeRoute (*base->bytes(), 2, "1"));
+    REQUIRE(document.valid());
+    const auto compiled = compileRuntimePreset (*document.document, assets);
+    REQUIRE(compiled.preset);
+    const auto renderAt = [&] (int velocity)
+    {
+        const MidiEvent note {MidiEvent::Type::NoteOn, 16, 60, velocity};
+        const auto output = renderGraph (*compiled.preset, &note, 1);
+        return rms (std::vector<float> (output.left.begin(), output.left.end()));
+    };
+    const auto full = renderAt (127);
+    REQUIRE(full > 0.0);
+    CHECK(renderAt (40) / full == doctest::Approx (1.0).epsilon (0.00001));
+    CHECK(renderAt (100) / full == doctest::Approx (1.0).epsilon (0.00001));
+}
+
 TEST_CASE("Wavetable velocity is unity without changing Saw or other sources")
 {
     auto table = twoCycleTable();
