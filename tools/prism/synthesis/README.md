@@ -112,9 +112,9 @@ Metrics include per-field mean absolute error, categorical accuracy, held-out
 preset results, held-out phrase results, and separated validation results.
 The main metric is top-1 accuracy on separated validation. The trainer also
 reports separated top-4. It applies random gain from -15 to +15 dB.
-The trainer loads only the selected feature array and keeps four shards in
-memory. Set `--shard-cache` to change that limit. It shuffles shards and clips
-within each shard to keep disk reads local.
+The trainer loads only the selected feature array and caches up to 384 shards.
+The default keeps all factory shards in memory, about 20 GB for round 2.
+It shuffles clips across all shards so each batch sees many preset classes.
 Set `--time-limit 200` to cap training at 200 minutes. The trainer finishes
 the current epoch, then exports ONNX and labels before the limit.
 

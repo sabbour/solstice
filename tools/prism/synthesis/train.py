@@ -72,19 +72,7 @@ def rows(dataset, feature_mode="fine", stem_set="other"):
 
 
 def shuffle_indices(indices, examples, rng):
-    groups = OrderedDict()
-    for index in indices:
-        feature = examples[index][1]
-        shard = feature.shard if isinstance(feature, Feature) else None
-        groups.setdefault(shard, []).append(index)
-    keys = list(groups)
-    keys = [keys[i] for i in rng.permutation(len(keys))]
-    result = []
-    for key in keys:
-        group = groups[key]
-        rng.shuffle(group)
-        result.extend(group)
-    return result
+    return [indices[i] for i in rng.permutation(len(indices))]
 
 
 def time_limit_reached(elapsed, limit_minutes, epoch_seconds, reserve_seconds=60):
@@ -259,7 +247,7 @@ def main():
     parser.add_argument("--augmentation", type=Path)
     parser.add_argument("--feature-mode", choices=("fine", "pooled"), default="fine")
     parser.add_argument("--stem-set", choices=("other", "combined"), default="other")
-    parser.add_argument("--shard-cache", type=int, default=4)
+    parser.add_argument("--shard-cache", type=int, default=384)
     parser.add_argument("--time-limit", type=float, help="maximum minutes including ONNX export")
     args = parser.parse_args()
     if args.epochs <= 0 or args.batch_size <= 0 or args.learning_rate <= 0:
