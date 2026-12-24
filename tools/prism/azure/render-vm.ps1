@@ -21,6 +21,8 @@ param(
     [int]$Processes = 4,
     [int]$ParityShards = 2,
     [int]$Seed = 68,
+    # Extra factory_dataset.py generate flags, for example feature bands and hop.
+    [string]$GeneratorArgs = '',
     # The render must end within this many hours. Azure deallocates the VM at that time.
     [int]$MaxHours = 4,
     # Stage only the probe, scripts, and tools. Use it after a probe or script change.
@@ -148,7 +150,8 @@ switch ($Action) {
         # The VM and this computer render the same first shards. The labels must match
         # exactly, and the features must match to float16 rounding.
         Invoke-Vm (Get-Content (Join-Path $PSScriptRoot 'vm-parity.ps1') -Raw) @{
-            Blob = $blob; Seed = $Seed; ShardStart = 0; ShardEnd = $ParityShards; Workers = $Workers }
+            Blob = $blob; Seed = $Seed; ShardStart = 0; ShardEnd = $ParityShards; Workers = $Workers
+            GeneratorArgs = $GeneratorArgs }
         $vmFolder = Join-Path $StageFolder 'parity-vm'
         $localFolder = Join-Path $StageFolder 'parity-local'
         Use-OpenStorage {
@@ -157,7 +160,7 @@ switch ($Action) {
         }
         $env:PRISM_PROBE = Join-Path $ImplFolder 'build\prism-vm-probe\solstice_prism_synth_probe.exe'
         python (Join-Path $ImplFolder 'tools\prism\synthesis\factory_dataset.py') generate --output $localFolder `
-            --shard-start 0 --shard-end $ParityShards --workers 8 --seed $Seed
+            --shard-start 0 --shard-end $ParityShards --workers 8 --seed $Seed @(-split $GeneratorArgs | Where-Object { $_ })
         @'
 import json, sys
 from pathlib import Path
@@ -201,7 +204,7 @@ print("parity pass")
         Write-Host "Backstop: Azure deallocates $vm at $stop UTC."
         Invoke-Vm (Get-Content (Join-Path $PSScriptRoot 'vm-render.ps1') -Raw) @{
             Blob = $blob; ShardStart = $ShardStart; ShardEnd = $ShardEnd; Workers = $Workers
-            Processes = $Processes; Seed = $Seed }
+            Processes = $Processes; Seed = $Seed; GeneratorArgs = $GeneratorArgs }
     }
     'Status' {
         $power = az vm get-instance-view -g $ResourceGroup -n $vm --query "instanceView.statuses[1].code" -o tsv

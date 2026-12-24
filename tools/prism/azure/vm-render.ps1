@@ -1,11 +1,13 @@
 # Runs on the render VM through az vm run-command as SYSTEM. render-vm.ps1 puts
-# $Blob, $ShardStart, $ShardEnd, $Workers, $Processes, and $Seed in front of
+# $Blob, $ShardStart, $ShardEnd, $Workers, $Processes, $Seed, and $GeneratorArgs in front of
 # this script. A run command stops after 90 minutes, so this script writes
 # C:\prism\render-task.ps1 and starts it as a scheduled task. The task also
 # starts at boot, so it continues after a spot eviction and a VM start. The
 # generator skips shards that are already complete.
 $ErrorActionPreference = 'Stop'
 $root = 'C:\prism'
+# Extra generator flags, such as feature bands and hop, go to every process.
+$extra = (-split $GeneratorArgs | Where-Object { $_ } | ForEach-Object { ", '$_'" }) -join ''
 $task = @"
 `$root = '$root'
 `$env:PRISM_PROBE = "`$root\probe\solstice_prism_synth_probe.exe"
@@ -28,7 +30,7 @@ Add-Content `$log "`$(Get-Date -Format s) start shards `$start..`$(`$end - 1) in
     Start-Process "`$root\python\python.exe" -PassThru -WindowStyle Hidden ``
         -RedirectStandardOutput "`$root\render-`$p.log" -RedirectStandardError "`$root\render-`$p.err" ``
         -ArgumentList "`$root\synthesis\factory_dataset.py", 'generate', '--output', "`$root\out", ``
-        '--shard-start', `$a, '--shard-end', `$b, '--workers', $([math]::Max(1, [int]($Workers / $Processes))), '--seed', $Seed
+        '--shard-start', `$a, '--shard-end', `$b, '--workers', $([math]::Max(1, [int]($Workers / $Processes))), '--seed', $Seed$extra
 }
 while (@(`$procs | Where-Object { -not `$_.HasExited }).Count) {
     Start-Sleep 600
@@ -41,7 +43,7 @@ Add-Content `$log "`$(Get-Date -Format s) final pass"
 Start-Process "`$root\python\python.exe" -Wait -WindowStyle Hidden ``
     -RedirectStandardOutput "`$root\render-final.log" -RedirectStandardError "`$root\render-final.err" ``
     -ArgumentList "`$root\synthesis\factory_dataset.py", 'generate', '--output', "`$root\out", ``
-    '--shard-start', `$start, '--shard-end', `$end, '--workers', $Workers, '--seed', $Seed
+    '--shard-start', `$start, '--shard-end', `$end, '--workers', $Workers, '--seed', $Seed$extra
 Send-Out
 `$done = @(Get-ChildItem "`$root\out" -Filter 0*.npz).Count
 Add-Content `$log "`$(Get-Date -Format s) done shards=`$done"
