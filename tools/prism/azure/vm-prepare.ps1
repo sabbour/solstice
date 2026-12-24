@@ -9,6 +9,9 @@ $root = 'C:\prism'
 $roli = 'C:\Users\Public\Documents\ROLI'
 New-Item -ItemType Directory -Force $root, "$root\lab", "$root\out", $roli | Out-Null
 Add-MpPreference -ExclusionPath $root, $roli -ErrorAction SilentlyContinue
+# The image partition fills only 127 GB of the OS disk. Raw separation clips need the rest.
+$max = (Get-PartitionSupportedSize -DriveLetter C).SizeMax
+if ((Get-Partition -DriveLetter C).Size -lt $max) { Resize-Partition -DriveLetter C -Size $max }
 # The local computer allows long paths too, and some factory sample paths are long.
 Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem LongPathsEnabled 1
 
