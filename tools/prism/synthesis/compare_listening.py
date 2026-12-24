@@ -41,7 +41,10 @@ def main():
     parser.add_argument("--v2", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    results = {}
+    results = {"preprocessing": {
+        "v1": "Exact diagnosis pooled features: 40 frames, 64 bands, hop 4800, window 1200.",
+        "v2": "Approximate: diagnosis fine features are centered with 175 frames; the model uses 200 frames and uncentered features. The last 25 frames are silence; no raw separated audio remains locally."
+    }}
     for name, path in (("v1", args.v1), ("v2", args.v2)):
         labels = json.loads((path / "labels.json").read_text())
         allowed = sorted(int(k) for k in labels["presets"])
