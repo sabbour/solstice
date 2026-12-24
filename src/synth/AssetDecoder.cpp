@@ -13,6 +13,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <stdexcept>
 #include <string_view>
 #include <utility>
 
@@ -1174,5 +1175,161 @@ AssetDecodeResult<DecodedInstrument> decodeRoliInstrument(
             AssetDecodeError::InvalidFormat,
             "The ROLI instrument contains no Regions.");
     return { std::move(result), AssetDecodeError::None, {} };
+}
+namespace
+{
+class ByteWriter final
+{
+public:
+    void text(std::string_view value)
+    {
+        bytes.insert(bytes.end(), value.begin(), value.end());
+    }
+
+    void cString(std::string_view value)
+    {
+        text(value);
+        bytes.push_back(0U);
+    }
+
+    void byte(std::uint8_t value) { bytes.push_back(value); }
+
+    void u16(std::uint16_t value)
+    {
+        bytes.push_back(static_cast<std::uint8_t>(value & 0xFFU));
+        bytes.push_back(static_cast<std::uint8_t>(value >> 8U));
+    }
+
+    void u32(std::uint32_t value)
+    {
+        for (unsigned shift = 0; shift < 32U; shift += 8U)
+            bytes.push_back(static_cast<std::uint8_t>((value >> shift) & 0xFFU));
+    }
+
+    void u64(std::uint64_t value)
+    {
+        u32(static_cast<std::uint32_t>(value & 0xFFFFFFFFU));
+        u32(static_cast<std::uint32_t>(value >> 32U));
+    }
+
+    std::vector<std::uint8_t> bytes;
+};
+
+std::uint16_t encodedSample(float value, std::uint16_t key)
+{
+    const auto clipped = std::clamp(std::isfinite(value) ? value : 0.0F, -1.0F, 32767.0F / 32768.0F);
+    const auto integer = static_cast<std::int16_t>(std::lround(clipped * 32768.0F));
+    std::uint16_t bits {};
+    std::memcpy(&bits, &integer, sizeof(bits));
+    return static_cast<std::uint16_t>(bits ^ key);
+}
+
+bool plainFileName(const std::string& name)
+{
+    return !name.empty() && name.size() < 256U && name.find_first_of("/\\:\"<>|?*") == std::string::npos
+        && name != "." && name != "..";
+}
+} // namespace
+
+std::vector<std::uint8_t> encodeEquatorWavetable(
+    const std::string& id,
+    const std::string& category,
+    const std::uint32_t cycleLength,
+    const std::uint32_t sampleRate,
+    const std::vector<float>& samples)
+{
+    if (!validUuid(id) || category.find('\0') != std::string::npos || category.size() > 255U || cycleLength == 0U
+        || samples.empty() || samples.size() % cycleLength != 0U || samples.size() > kMaxDecodedFrames
+        || sampleRate == 0U || sampleRate > 384'000U)
+        throw std::invalid_argument("The wavetable cannot be encoded.");
+
+    ByteWriter writer;
+    writer.text("ROLI");
+    writer.u32(1U);
+    writer.cString(id);
+    writer.u32(1U);
+    writer.cString(category);
+    writer.u32(cycleLength);
+    writer.text("ROLI");
+    writer.u32(1U);
+    writer.u32(1U);
+    writer.u32(16U);
+    writer.u32(sampleRate);
+    writer.u32(static_cast<std::uint32_t>(samples.size()));
+    writer.u32(0U);
+    writer.u32(0U);
+    writer.u32(0U);
+    for (std::size_t frame = 0; frame < samples.size(); ++frame)
+        writer.u16(encodedSample(samples[frame],
+                                 static_cast<std::uint16_t>(installedMask(static_cast<std::uint32_t>(frame)) >> 16U)));
+    return std::move(writer.bytes);
+}
+
+std::vector<std::uint8_t> encodeRoliAudio(
+    const std::vector<std::vector<float>>& channels,
+    const std::uint32_t sampleRate)
+{
+    if (channels.empty() || channels.size() > 8U || channels.front().empty()
+        || channels.front().size() > kMaxDecodedFrames || sampleRate == 0U || sampleRate > 384'000U
+        || std::any_of(channels.begin(), channels.end(),
+                       [&channels](const auto& channel) { return channel.size() != channels.front().size(); }))
+        throw std::invalid_argument("The audio cannot be encoded.");
+
+    const auto frames = channels.front().size();
+    ByteWriter writer;
+    writer.bytes.reserve(36U + frames * channels.size() * 2U);
+    writer.text("ROLI");
+    writer.u32(1U);
+    writer.u32(static_cast<std::uint32_t>(channels.size()));
+    writer.u32(16U);
+    writer.u32(sampleRate);
+    writer.u64(frames);
+    writer.u32(0U);
+    writer.u32(0U);
+    for (std::size_t frame = 0; frame < frames; ++frame)
+    {
+        const auto key = static_cast<std::uint16_t>(mask(static_cast<std::uint32_t>(frame)) >> 16U);
+        for (const auto& channel : channels)
+            writer.u16(encodedSample(channel[frame], key));
+    }
+    return std::move(writer.bytes);
+}
+
+std::vector<std::uint8_t> encodeRoliInstrument(
+    const std::string& id,
+    const std::string& sampleName,
+    const int pitchKeyCenter)
+{
+    if (!validUuid(id) || !plainFileName(sampleName) || sampleName.size() > 250U || pitchKeyCenter < 0
+        || pitchKeyCenter > 127)
+        throw std::invalid_argument("The instrument cannot be encoded.");
+
+    ByteWriter writer;
+    writer.text("ROLI");
+    writer.u32(1U);
+    writer.cString(id);
+    writer.u32(4U);
+    writer.cString("Region");
+    writer.byte(1U);
+    writer.byte(5U);
+    writer.cString("sample");
+    writer.byte(1U);
+    writer.byte(static_cast<std::uint8_t>(sampleName.size() + 2U));
+    writer.byte(5U);
+    writer.cString(sampleName);
+    const auto integer = [&writer](std::string_view name, std::uint32_t value)
+    {
+        writer.cString(name);
+        writer.byte(1U);
+        writer.byte(5U);
+        writer.byte(1U);
+        writer.u32(value);
+    };
+    integer("lokey", 0U);
+    integer("hikey", 127U);
+    integer("pitch_keycenter", static_cast<std::uint32_t>(pitchKeyCenter));
+    integer("loop_mode", 0U);
+    writer.byte(0U);
+    return std::move(writer.bytes);
 }
 } // namespace solstice::synth

@@ -518,6 +518,15 @@ InstalledRoots installedRoots()
         {
             return left.generic_u8string() < right.generic_u8string();
         });
+    // The content browser adds user files under Documents\ROLI\Equator2\Samples. They come after the installed
+    // content, so an installed copy of the same ID keeps priority.
+    const auto user = solstice::win::knownFolder(solstice::win::KnownFolder::Documents);
+    if (user.status.ok)
+    {
+        const auto samples = user.path / "ROLI" / "Equator2" / "Samples";
+        roots.wavetable.push_back(samples / "Wavetables");
+        roots.instrument.push_back(samples);
+    }
     return roots;
 }
 
@@ -534,6 +543,24 @@ bool vendorDigitalCode(std::string_view id)
         "6", "15", "16", "17", "18", "19", "20", "21", "22",
         "40", "41", "42", "43", "44", "45", "46", "47", "48"};
     return std::find(codes.begin(), codes.end(), id) != codes.end();
+}
+
+// Returns the vendor table index of a digital_N ID with N from 1 to 44, or no value.
+std::optional<std::size_t> vendorDigitalTable(std::string_view id)
+{
+    constexpr std::string_view prefix {"digital_"};
+    if (id.substr(0, prefix.size()) != prefix || id.size() == prefix.size() || id.size() > prefix.size() + 2U)
+        return std::nullopt;
+    std::size_t number = 0;
+    for (const auto digit : id.substr(prefix.size()))
+    {
+        if (digit < '0' || digit > '9')
+            return std::nullopt;
+        number = number * 10U + static_cast<std::size_t>(digit - '0');
+    }
+    if (number < 1U || number > digitalTableCount || id[prefix.size()] == '0')
+        return std::nullopt;
+    return number - 1U;
 }
 
 std::vector<std::filesystem::path> installedVendorPlugins()
@@ -765,7 +792,7 @@ const DecodedWavetable* LocalAssetResolver::resolveWavetable(std::string_view id
         return result;
     }
 
-    if (vendorDigitalCode(id))
+    const auto vendorTable = [&catalog, &key, this] (const std::size_t table) -> const DecodedWavetable*
     {
         if (!catalog.vendorDigitalRead)
         {
@@ -779,7 +806,6 @@ const DecodedWavetable* LocalAssetResolver::resolveWavetable(std::string_view id
         }
         if (catalog.vendorDigital.empty())
             return nullptr;
-        const auto table = static_cast<std::size_t>(std::stoi(key)) - 5U;
         auto decoded = std::make_shared<DecodedWavetable>();
         decoded->id = key;
         decoded->cycleLength = digitalCycleLength;
@@ -791,14 +817,23 @@ const DecodedWavetable* LocalAssetResolver::resolveWavetable(std::string_view id
         catalog.wavetables[key] = owned;
         impl_->wavetables.emplace(key, std::move(owned));
         return result;
-    }
+    };
+
+    if (vendorDigitalCode(id))
+        return vendorTable(static_cast<std::size_t>(std::stoi(key)) - 5U);
 
     const auto primary = usableIndexEntry(catalog.wavetableFiles, id);
     const auto legacy = primary ? std::optional<IndexedFile> {}
                                 : usableIndexEntry(catalog.wavetableAliases, id);
     const auto file = primary ? primary : legacy;
     if (!file)
+    {
+        // The content browser offers each Equator1 cycle by its digital_N ID. A cycle with no built-in formula and no
+        // installed file plays the vendor table.
+        if (const auto table = vendorDigitalTable(id))
+            return vendorTable(*table);
         return nullptr;
+    }
     auto decoded = decodeEquatorWavetable(file->file);
     if (!decoded.ok() || (!legacy && decoded.value.id != id))
         return nullptr;
@@ -809,7 +844,6 @@ const DecodedWavetable* LocalAssetResolver::resolveWavetable(std::string_view id
     impl_->wavetables.emplace(key, std::move(owned));
     return result;
 }
-
 ResolvedSample LocalAssetResolver::resolveSample(std::string_view id) const
 {
     const auto key = validHexUuid(id) ? hyphenateUuid(id) : std::string(id);

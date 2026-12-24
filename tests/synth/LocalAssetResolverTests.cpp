@@ -425,6 +425,15 @@ TEST_CASE("Equator 1 digital codes read cycle n-4 from the vendor plugin block")
         const auto* code6 = resolver.resolveWavetable("6");
         REQUIRE(code6 != nullptr);
         CHECK(code6->samples[100] == 0.25F);
+        // The content browser offers each cycle by its digital_N ID: digital_44 is table 43, and digital_2 is table 1.
+        const auto* digital44 = resolver.resolveWavetable("digital_44");
+        REQUIRE(digital44 != nullptr);
+        CHECK(digital44->samples[1023] == 1023.0F / 2048.0F);
+        const auto* digital2 = resolver.resolveWavetable("digital_2");
+        REQUIRE(digital2 != nullptr);
+        CHECK(digital2->samples[100] == 0.25F);
+        CHECK(resolver.resolveWavetable("digital_45") == nullptr);
+        CHECK(resolver.resolveWavetable("digital_02") == nullptr);
     }
 
     synth::LocalAssetResolver missing(std::make_shared<synth::LocalAssetCatalog>(
