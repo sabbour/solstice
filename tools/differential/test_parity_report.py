@@ -6,6 +6,7 @@ import contextlib
 import copy
 import ctypes
 import io
+import itertools
 import json
 import math
 import os
@@ -2131,6 +2132,27 @@ class ParityRunTests(unittest.TestCase):
                 parity_run.subprocess.TimeoutExpired("runner", 0.05),
                 0,
             ]
+            process.poll.return_value = 0
+            with (
+                mock.patch.object(
+                    parity_run.subprocess, "Popen", return_value=process),
+                mock.patch.object(
+                    Path, "read_text",
+                    side_effect=PermissionError("access is denied")),
+                mock.patch.object(parity_run.time, "sleep"),
+            ):
+                self.assertEqual(
+                    parity_run.run_bounded_reference_process(
+                        ["runner"], {}, run_dir),
+                    0)
+
+            def wait(timeout):
+                if timeout == 5:
+                    return 0
+                raise parity_run.subprocess.TimeoutExpired("runner", timeout)
+
+            process = mock.Mock()
+            process.wait.side_effect = wait
             process.poll.return_value = None
             with (
                 mock.patch.object(
@@ -2139,13 +2161,17 @@ class ParityRunTests(unittest.TestCase):
                     Path, "read_text",
                     side_effect=PermissionError("access is denied")),
                 mock.patch.object(parity_run.time, "sleep"),
+                mock.patch.object(
+                    parity_run.time, "monotonic",
+                    side_effect=itertools.count(1.0, 0.04).__next__),
                 self.assertRaisesRegex(
                     RuntimeError,
                     r"Cannot read reference stage marker .* after 20 "
                     r"permission failures: access is denied"),
             ):
                 parity_run.run_bounded_reference_process(
-                    ["runner"], {}, run_dir)
+                    ["runner"],
+                    {"SOLSTICE_REFERENCE_RENDER_TIMEOUT_MS": "80"}, run_dir)
             process.terminate.assert_called_once_with()
             process.kill.assert_not_called()
 

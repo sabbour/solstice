@@ -2630,12 +2630,26 @@ def run_bounded_reference_process(command, environment, run_dir):
         timeout = reference_stage_timeout(environment)
         active = None
         started = None
+        last = None
+        unreadable_since = None
         while True:
             try:
                 return process.wait(timeout=0.05)
             except subprocess.TimeoutExpired:
                 pass
-            marker = reference_stage_marker(run_dir)
+            try:
+                marker = reference_stage_marker(run_dir)
+                unreadable_since = None
+            except RuntimeError:
+                # Another process can hold the marker for a short time. Keep
+                # the last stage and its deadline while the marker is locked.
+                now = time.monotonic()
+                if unreadable_since is None:
+                    unreadable_since = now
+                if (now - unreadable_since) * 1000 >= timeout:
+                    raise
+                marker = last
+            last = marker
             identity = None if marker is None else (
                 marker["stage"], marker["caseId"], marker["run"])
             if identity != active:
@@ -2852,7 +2866,8 @@ def main(argv=None):
         else:
             code = run_bounded_reference_process(
                 [str(executable), CAMPAIGN_TEST], environment, run_dir)
-    except (OSError, ValueError, json.JSONDecodeError) as error:
+    except (OSError, RuntimeError, ValueError,
+                json.JSONDecodeError) as error:
         print(f"The reference process watchdog is incomplete: {error}",
               file=sys.stderr)
         return 1
@@ -2884,7 +2899,8 @@ def main(argv=None):
             try:
                 code = resume_source_timeout(
                     executable, environment, run_dir, attempt)
-            except (OSError, ValueError, json.JSONDecodeError) as error:
+            except (OSError, RuntimeError, ValueError,
+                    json.JSONDecodeError) as error:
                 print(f"The source resume proof is incomplete: {error}",
                       file=sys.stderr)
                 return 1
