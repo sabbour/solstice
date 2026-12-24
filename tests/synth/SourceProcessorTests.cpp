@@ -3933,6 +3933,63 @@ TEST_CASE("Granular Index selects the first, middle and last sample independentl
     CHECK(rms (end) == doctest::Approx (3.0 * rms (center)));
 }
 
+TEST_CASE("each Granular panel field changes the compiled Granular render")
+{
+    GeneratedAssets assets;
+    std::array<DecodedAudio, 3> audio {assets.audio, assets.audio, assets.audio};
+    for (std::size_t region = 0; region < audio.size(); ++region)
+        for (auto& channel : audio[region].channels)
+        {
+            channel.resize (48000);
+            for (std::size_t i = 0; i < channel.size(); ++i)
+                channel[i] = static_cast<float> (
+                    std::sin ((0.02 + 0.01 * static_cast<double> (region)) * static_cast<double> (i))
+                    * (0.2 + 0.8 * static_cast<double> (i) / static_cast<double> (channel.size())));
+        }
+    std::array<SampleRegion, 3> regions {{
+        {&audio[0], 60, 0, 59}, {&audio[1], 60, 60, 60}, {&audio[2], 60, 61, 127}}};
+    const std::vector<std::pair<const char*, const char*>> base {
+        {"Source 3 Granular Sampler Index", "0"}, {"Source 3 Granular Note or Index", "1"},
+        {"Source 3 Granular Grain Direction", "1"}, {"Source 3 Granular Scan Rate", "0.5"},
+        {"Source 3 Granular Position", "0"}, {"Source 3 Granular Start Position Random Depth", "0"},
+        {"Source 3 Granular Rate", "0.25"}, {"Source 3 Granular BPM Sync Enabled", "0"},
+        {"Source 3 Granular Grain Size", "0.3"}, {"Source 3 Granular Grain Shape", "0"},
+        {"Source 3 Granular Grain Tilt", "0"}, {"Source 3 Granular Stereo Width", "0"},
+        {"Source 3 Granular Update Grain Pitch", "0"}, {"Source 3 Granular Pitch Random Depth", "0"}};
+    auto document = graphDocument (0x04U, "0", "0", "0");
+    for (const auto& [id, value] : base)
+        document = graphEdit (*document, id, value);
+
+    const auto play = [&] (const char* id, const char* value)
+    {
+        const auto doc = graphEdit (*document, id, value);
+        auto compiled = compileRuntimePreset (*doc, assets);
+        REQUIRE(compiled.preset);
+        auto& config = compiled.preset->sources[2].config;
+        config.sampleRegions = regions.data();
+        config.sampleRegionCount = regions.size();
+        return render (config, {{MidiEvent::Type::NoteOn, 0, 60, 127}}, 12000);
+    };
+    // "a pitch bend changes the next grain when Update Grain Pitch is off" covers UPDATE PITCH, which needs a bend route.
+    const auto reference = play ("Source 3 Granular Pitch Random Depth", "0");
+    REQUIRE(rms (reference.left) > 0.0);
+    const std::pair<const char*, const char*> changes[] {
+        {"Source 3 Granular Sampler Index", "1"}, {"Source 3 Granular Note or Index", "0"},
+        {"Source 3 Granular Grain Direction", "0"}, {"Source 3 Granular Scan Rate", "1"},
+        {"Source 3 Granular Position", "0.6"}, {"Source 3 Granular Start Position Random Depth", "0.5"},
+        {"Source 3 Granular Rate", "0.8"}, {"Source 3 Granular BPM Sync Enabled", "1"},
+        {"Source 3 Granular Grain Size", "0.8"}, {"Source 3 Granular Grain Shape", "1"},
+        {"Source 3 Granular Grain Tilt", "1"}, {"Source 3 Granular Stereo Width", "1"},
+        {"Source 3 Granular Pitch Random Depth", "0.5"}};
+    for (const auto& [id, value] : changes)
+    {
+        const std::string field {id};
+        CAPTURE(field);
+        const auto changed = play (id, value);
+        CHECK((changed.left != reference.left || changed.right != reference.right));
+    }
+}
+
 TEST_CASE("Granular Index plays a Granular instrument region with middle C as its root")
 {
     GeneratedAssets assets;
