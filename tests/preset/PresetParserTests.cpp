@@ -1375,6 +1375,7 @@ TEST_CASE("upgradeTo2011 maps every reviewed source, effect and modulation alias
             {"Oscillator Wavetable Morph", "Wavetable Morph"},
         };
         const std::pair<const char*, const char*> effectAliases[] {
+            {"Bitcrusher Blend", "Bitcrusher Dry / Wet"},
             {"Chorus Wet", "Chorus Dry / Wet"},
             {"Chorus Width", "Chorus Stereo Width"},
             {"Compressor Mix", "Compressor Dry / Wet"},
