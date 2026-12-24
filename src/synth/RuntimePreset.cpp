@@ -21,6 +21,8 @@ namespace
 constexpr std::array<std::string_view, 5> busNames {"Filter 1", "Filter 2", "FX 1", "FX 2", "Dry"};
 constexpr std::size_t outputStart = 2;
 constexpr std::size_t performanceControlCount = 5;
+// Equator2 moves voice envelopes on a grid of 109 frames at 48 kHz from note-on.
+constexpr double envelopeTickSeconds = 109.0 / 48000.0;
 constexpr std::array<double, 17> multiModSyncBeats {
     1.0 / 128.0, 1.0 / 96.0, 1.0 / 64.0, 1.0 / 48.0, 1.0 / 32.0,
     1.0 / 24.0, 1.0 / 16.0, 1.0 / 12.0, 1.0 / 8.0, 1.0 / 6.0,
@@ -4627,6 +4629,23 @@ PresetProcessor::modulationFrames (
         frame.lift = mpe.values[4];
         frame.glideTracking = voice.glide;
 
+        // Equator2 moves Envelope 2 to 5 on the voice tick grid. Release and Pluck start at the
+        // second tick after note-off, and they last a whole number of ticks.
+        const auto tick = static_cast<std::uint32_t> (
+            std::max (1.0, std::round (envelopeTickSeconds * rate)));
+        if (voice.release && voice.envelopeReleaseDelay < 0)
+            voice.envelopeReleaseDelay = static_cast<std::int32_t> (
+                (tick - voice.tickFrame % tick) % tick + tick);
+        const bool envelopeRelease = voice.release && voice.envelopeReleaseDelay == 0;
+        if (voice.envelopeReleaseDelay > 0)
+            --voice.envelopeReleaseDelay;
+        voice.tickFrame = (voice.tickFrame + 1) % tick;
+        const auto wholeTicks = [tickSeconds = static_cast<double> (tick) / rate] (float seconds)
+        {
+            return seconds < tickSeconds ? seconds
+                : static_cast<float> (std::floor (seconds / tickSeconds) * tickSeconds);
+        };
+
         const auto routeSum = [&] (
             const RuntimeModulationDestination destination,
             const std::size_t lane)
@@ -4685,10 +4704,10 @@ PresetProcessor::modulationFrames (
                         RuntimeModulationDestination::EnvelopePluckWidth, lane), 0.0F, 1.0F);
                 settings.attackSeconds = 0.0001F
                     + 31.9999F * settings.normalizedAttack * settings.normalizedAttack;
-                settings.releaseSeconds = 0.005F
-                    + 31.995F * settings.normalizedRelease * settings.normalizedRelease;
-                settings.pluckWidthSeconds = 0.0001F
-                    + 1.9999F * settings.normalizedPluckWidth * settings.normalizedPluckWidth;
+                settings.releaseSeconds = wholeTicks (0.005F
+                    + 31.995F * settings.normalizedRelease * settings.normalizedRelease);
+                settings.pluckWidthSeconds = wholeTicks (0.0001F
+                    + 1.9999F * settings.normalizedPluckWidth * settings.normalizedPluckWidth);
                 if (settings.sync)
                 {
                     settings.attackSeconds = static_cast<float> (
@@ -4704,7 +4723,7 @@ PresetProcessor::modulationFrames (
                             * settings.normalizedDecay * settings.normalizedDecay;
                 frame.envelopes[lane] = settings.level
                     * voice.envelopes[lane].next (
-                        settings, rate, voice.release);
+                        settings, rate, envelopeRelease);
                 continue;
             }
             if (stage.kind == RuntimeModulationModuleKind::Lfo)
