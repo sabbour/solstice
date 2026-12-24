@@ -20,12 +20,25 @@ FIELDS = ("Filter 1 Cutoff", "Filter 1 Resonance", "Amp Envelope Attack",
           "Amp Envelope Decay", "Amp Envelope Sustain", "Amp Envelope Release")
 SHARD_SIZE = 10
 PARAM = re.compile(r'<PARAM id="([^"]+)" value="([^"]+)"')
-VERSION = "factory-stereo-logmel-64-v1"
+VERSION = "factory-stereo-logmel-64-v2"
 
 
 def preset_paths(root):
     return sorted(Path(root).rglob("*.equatorpreset"),
                   key=lambda p: p.relative_to(root).as_posix().casefold())
+
+
+def class_ids(paths):
+    classes = {}
+    for index, path in enumerate(paths):
+        if path.parent.name.casefold() in ("mpe", "standard"):
+            key = (path.parent.parent.name.casefold(), path.stem.casefold())
+        else:
+            key = path.as_posix().casefold()
+        classes.setdefault(key, index)
+    return [classes[(path.parent.parent.name.casefold(), path.stem.casefold())
+                    if path.parent.name.casefold() in ("mpe", "standard")
+                    else path.as_posix().casefold()] for path in paths]
 
 
 def params(path):
@@ -283,6 +296,7 @@ def generate(args):
     paths = preset_paths(args.preset_root)
     if not paths:
         raise ValueError("no factory presets found")
+    classes = class_ids(paths)
     catalog = assets(args.asset_root)
     os.makedirs(args.output, exist_ok=True)
     skipped_report = Path(args.output) / "skipped.json"
@@ -292,17 +306,21 @@ def generate(args):
     meta = dict(version=VERSION, seed=args.seed, preset_root=str(Path(args.preset_root).resolve()),
                 asset_root=str(Path(args.asset_root).resolve()), shard_size=SHARD_SIZE,
                 frames=FRAMES, rate=lab.RATE, bands=64, feature_frames=40,
-                feature_hop=4800, controls=FIELDS, count=len(paths))
+                feature_hop=4800, controls=FIELDS, count=len(paths),
+                class_count=len(set(classes)), duplicate_names=len(paths)-len(set(classes)))
     if Path(lab.PROBE).exists():
         with open(lab.PROBE, "rb") as f:
             meta["probe_sha256"] = hashlib.file_digest(f, "sha256").hexdigest()
     if manifest.exists():
         previous = json.loads(manifest.read_text())
         if previous != meta:
-            if "probe_sha256" not in previous and previous == {k: v for k, v in meta.items() if k != "probe_sha256"}:
-                write_json(manifest, meta)
-            else:
+            previous.setdefault("class_count", meta["class_count"])
+            previous.setdefault("duplicate_names", meta["duplicate_names"])
+            if previous.get("version") == "factory-stereo-logmel-64-v1":
+                previous["version"] = VERSION
+            if previous != meta:
                 raise ValueError("dataset manifest changed; use a new output folder")
+            write_json(manifest, meta)
     else:
         write_json(manifest, meta)
     renderer = lab.Renderer(workers=args.workers)
@@ -364,7 +382,7 @@ def generate(args):
                     grids.append(result.pop("grid"))
                     result.update(original_sha256=original, preset_name=path.stem,
                                   validation=12+24*2 <= result["variant"] < 72,
-                                  controls=controls, slots=slots)
+                                  controls=controls, slots=slots, class_id=classes[index])
                     rows.append(result)
             temporary = str(prefix) + ".tmp"
             np.savez(temporary, features=np.asarray(features), grids=np.asarray(grids))
@@ -402,6 +420,7 @@ def verify(args):
     manifest = json.loads((Path(args.output) / "manifest.json").read_text())
     if manifest["version"] != VERSION:
         raise ValueError("feature version mismatch")
+    classes = class_ids(preset_paths(args.preset_root))
     found, replayed = {}, 0
     for shard in range(args.shard_start, args.shard_end):
         prefix = Path(args.output) / ("%04d" % shard)
@@ -415,6 +434,8 @@ def verify(args):
                 key = row["preset"], row["variant"]
                 if key in found or not 0 <= row["variant"] < 72:
                     raise ValueError("duplicate or invalid variant")
+                if row.get("class_id") != classes[row["preset"]]:
+                    raise ValueError("class label mismatch")
                 if data["features"][i].shape != (40, 2, 64) or data["features"][i].dtype != np.float16:
                     raise ValueError("feature shape or type mismatch")
                 if not np.isfinite(data["features"][i]).all():

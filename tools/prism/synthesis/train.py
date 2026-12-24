@@ -61,7 +61,7 @@ def targets(row, asset_ids):
     changes = np.zeros(6, dtype=np.float32)
     for i, field in enumerate(data.FIELDS):
         changes[i] = label.get("changes", {}).get(field, 0)
-    return (label["preset"], asset[0] if asset else 0, asset_ids[asset_key(asset)],
+    return (label.get("class_id", label["preset"]), asset[0] if asset else 0, asset_ids[asset_key(asset)],
             changes, np.asarray(label.get("controls", [True] * 6), dtype=np.float32))
 
 
@@ -119,7 +119,8 @@ def main():
     asset_ids = {"keep": 0}
     presets = {}
     for label, _, _ in examples:
-        presets[label["preset"]] = dict(name=label.get("preset_name"), sha256=label.get("original_sha256"))
+        class_id = label.get("class_id", label["preset"])
+        presets.setdefault(class_id, dict(name=label.get("preset_name"), sha256=label.get("original_sha256")))
         if label.get("asset"):
             asset_ids.setdefault(asset_key(label["asset"]), len(asset_ids))
     model = model_setup(classes, len(asset_ids)).to(device)

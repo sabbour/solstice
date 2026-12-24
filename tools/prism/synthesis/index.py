@@ -91,8 +91,7 @@ def index(args):
     os.makedirs(args.output, exist_ok=True)
     existing = read_index(args.output)
     presets = paths(args.root)
-    presets = [p for p in presets if str(p) not in existing or
-               (args.retry_errors and "features" not in existing[str(p)])]
+    presets = [p for p in presets if str(p) not in existing or "features" not in existing[str(p)]]
     if args.limit:
         presets = presets[:args.limit]
     renderer = lab.Renderer(workers=args.workers)

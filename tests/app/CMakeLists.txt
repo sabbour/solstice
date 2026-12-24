@@ -65,7 +65,3 @@ add_executable(solstice_prism_render_probe PrismSynthProbe.cpp ${PROJECT_SOURCE_
 target_compile_definitions(solstice_prism_render_probe PRIVATE SOLSTICE_PRISM_RENDER_ONLY=1)
 target_include_directories(solstice_prism_render_probe PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
 target_link_libraries(solstice_prism_render_probe PRIVATE solstice_host solstice_synth solstice_preset solstice_juce)
-
-# Local PRISM diagnosis: renders an installed preset in Equator2.vst3.
-add_executable(solstice_prism_vendor_probe PrismVendorProbe.cpp)
-target_link_libraries(solstice_prism_vendor_probe PRIVATE solstice_app solstice_juce)

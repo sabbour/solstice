@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 
 import numpy as np
 
@@ -47,6 +48,12 @@ class FactoryDataTests(unittest.TestCase):
         notes = [[48, .1, .5], [60, .6, 1.0]]
         self.assertEqual(data.move_notes(notes, {60, 72}), [[60, .1, .5], [60, .6, 1.0]])
         self.assertEqual(data.move_notes(notes, {48, 60, 72}), notes)
+
+    def test_mpe_and_standard_share_one_class(self):
+        paths = [Path("Presets/A/MPE/Sound.equatorpreset"),
+                 Path("Presets/A/Standard/Sound.equatorpreset"),
+                 Path("Presets/B/Standard/Sound.equatorpreset")]
+        self.assertEqual(data.class_ids(paths), [0, 0, 2])
 
 
 if __name__ == "__main__":
