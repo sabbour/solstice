@@ -26,6 +26,8 @@ param(
     # When set, the VM also sends features and raw separation clips to data/<prefix> in the training account.
     [string]$TrainPrefix = '',
     # Separation processes on the VM after the render. 0 sends the raw clips to the GPU job instead.
+    # Each process commits about 5 GB. Windows stops new allocations at the commit limit
+    # (about 144 GB on Standard_F64als_v6), so 32 processes failed and 20 work.
     [int]$SeparateProcesses = 0,
     # Extra separate.py flags, for example --threads 2.
     [string]$SeparateArgs = '',
