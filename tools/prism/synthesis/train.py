@@ -113,7 +113,9 @@ def main():
     if device == "auto":
         device = "cpu"
     examples = rows(args.dataset)
-    classes = max(row[0]["preset"] for row in examples) + 1
+    manifest = args.dataset / "manifest.json"
+    count = json.loads(manifest.read_text()).get("count", 0) if manifest.exists() else 0
+    classes = max(count, max(row[0]["preset"] for row in examples) + 1)
     asset_ids = {"keep": 0}
     presets = {}
     for label, _, _ in examples:

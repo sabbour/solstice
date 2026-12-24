@@ -179,8 +179,41 @@ def masks(path):
 def render(renderer, path, notes, velocity, ops=None):
     audio = lab.render_preset(renderer, path, notes, FRAMES, velocity, ops)
     if audio.shape != (FRAMES, 2) or not np.isfinite(audio).all() or np.max(np.abs(audio)) <= 1e-5:
-        raise ValueError("silent or invalid render")
+        raise ValueError("silent render" if audio.shape == (FRAMES, 2) and np.isfinite(audio).all()
+                         else "invalid render")
     return audio
+
+
+def playable(renderer, path):
+    audible = set()
+    failure = None
+    for pitch in (48, 60, 72):
+        try:
+            render(renderer, path, [[pitch, .1, .7]], 80)
+            audible.add(pitch)
+        except RuntimeError as error:
+            return set(), error
+        except ValueError as error:
+            failure = error
+    if not audible:
+        for pitch in range(36, 85):
+            if pitch in (48, 60, 72):
+                continue
+            try:
+                render(renderer, path, [[pitch, .1, .7]], 80)
+                audible.add(pitch)
+                break
+            except RuntimeError as error:
+                return set(), error
+            except ValueError as error:
+                failure = error
+    return audible, failure
+
+
+def move_notes(notes, audible):
+    if not audible or len(audible) == 3:
+        return notes
+    return [[min(audible, key=lambda p: abs(p - n[0])), n[1], n[2]] for n in notes]
 
 
 def examples(renderer, path, variant, notes, velocity, ops, changes, asset, index, verify=False):
@@ -278,32 +311,23 @@ def generate(args):
             if prefix.with_suffix(".npz").exists() and prefix.with_suffix(".json").exists():
                 continue
             rows, features, grids = [], [], []
+            skipped = 0
             for index in range(shard*SHARD_SIZE, min(len(paths), (shard+1)*SHARD_SIZE)):
                 path = paths[index]
                 original = hashlib.sha256(path.read_bytes()).hexdigest()
                 controls, slots = masks(path)
-                jobs = [(v, notes, velocity, [], {}, None)
+                audible, failure = playable(renderer, path)
+                if not audible:
+                    skip(args.output, index, path, failure)
+                    skipped += 1
+                    continue
+                jobs = [(v, move_notes(notes, audible), velocity, [], {}, None)
                         for v, (notes, velocity) in enumerate(base_notes())]
                 for variant in range(30):
                     ops, changes, asset = variation(path, args.seed, index, variant, catalog)
                     for p in range(2):
                         notes, velocity = phrase(args.seed, index, variant, p)
                         jobs.append((12 + variant*2 + p, notes, velocity, ops, changes, asset))
-                try:
-                    failure = None
-                    for _, notes, velocity, _, _, _ in jobs[:9]:
-                        try:
-                            render(renderer, path, notes, velocity)
-                            break
-                        except (RuntimeError, ValueError) as error:
-                            failure = error
-                            continue
-                    else:
-                        raise ValueError("no audible base note: " + str(failure))
-                except (RuntimeError, ValueError) as error:
-                    with open(Path(args.output) / "errors.jsonl", "a") as f:
-                        f.write(json.dumps(dict(preset=index, path=str(path), error=str(error))) + "\n")
-                    continue
                 with ThreadPoolExecutor(max_workers=args.workers) as pool:
                     futures = [pool.submit(examples, renderer, path, *j, index, args.verify) for j in jobs]
                     results = []
@@ -314,6 +338,15 @@ def generate(args):
                             log_error(args.output, index, path, job[0], error)
                             if job[0] < 12:
                                 continue
+                            if str(error) == "silent render" and len(audible) < 3:
+                                moved = move_notes(job[1], audible)
+                                if moved != job[1]:
+                                    try:
+                                        results.append(examples(renderer, path, job[0], moved, job[2],
+                                                                job[3], job[4], job[5], index, args.verify))
+                                        continue
+                                    except (RuntimeError, ValueError) as moved_error:
+                                        log_error(args.output, index, path, job[0], moved_error)
                             clean = [op for op in job[3] if op[0] == "param"]
                             if not clean:
                                 continue
@@ -337,7 +370,7 @@ def generate(args):
             produced += len(rows)
             print(json.dumps(dict(shard=shard, clips=len(rows), elapsed=time.monotonic()-started,
                                   clips_per_second=produced/max(time.monotonic()-started, 1e-9),
-                                  bytes=os.path.getsize(str(prefix)+".npz"))), flush=True)
+                                  bytes=os.path.getsize(str(prefix)+".npz"), skipped=skipped)), flush=True)
     finally:
         renderer.close()
 
@@ -352,6 +385,14 @@ def write_json(path, value):
 def log_error(output, index, path, variant, error):
     with open(Path(output) / "errors.jsonl", "a") as f:
         f.write(json.dumps(dict(preset=index, path=str(path), variant=variant, error=str(error))) + "\n")
+
+
+def skip(output, index, path, error):
+    row = dict(preset=index, path=str(path), name=path.stem, reason=str(error))
+    with open(Path(output) / "skipped.jsonl", "a") as f:
+        f.write(json.dumps(row) + "\n")
+    rows = [json.loads(line) for line in (Path(output) / "skipped.jsonl").read_text().splitlines() if line]
+    write_json(Path(output) / "skipped.json", dict(count=len(rows), presets=rows))
 
 
 def verify(args):
@@ -386,7 +427,9 @@ def verify(args):
         raise ValueError("no generated clips found")
     if args.verify and replayed != len(found):
         raise ValueError("only %d of %d clips were replayed" % (replayed, len(found)))
-    return dict(clips=len(found), presets=len({key[0] for key in found}), replayed=replayed)
+    skipped = Path(args.output) / "skipped.jsonl"
+    count = len(skipped.read_text().splitlines()) if skipped.exists() else 0
+    return dict(clips=len(found), presets=len({key[0] for key in found}), replayed=replayed, skipped=count)
 
 
 def main():

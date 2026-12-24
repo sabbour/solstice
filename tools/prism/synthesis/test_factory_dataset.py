@@ -43,6 +43,11 @@ class FactoryDataTests(unittest.TestCase):
         self.assertNotEqual(data.phrase(68, 3, 23, 0), data.phrase(68, 3, 24, 0))
         self.assertNotEqual(data.phrase(68, 3, 24, 0), data.phrase(69, 3, 24, 0))
 
+    def test_moves_silent_split_notes_to_playable_pitch(self):
+        notes = [[48, .1, .5], [60, .6, 1.0]]
+        self.assertEqual(data.move_notes(notes, {60, 72}), [[60, .1, .5], [60, .6, 1.0]])
+        self.assertEqual(data.move_notes(notes, {48, 60, 72}), notes)
+
 
 if __name__ == "__main__":
     unittest.main()
