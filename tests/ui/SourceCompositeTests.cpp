@@ -906,6 +906,23 @@ TEST_CASE("A Granular panel has the Equator2 columns, units, grain window, and g
     REQUIRE(middle != straight.end());
     CHECK(middle->y == doctest::Approx(1.0 - middle->x));
 
+    // The preview uses the engine window: Shape 0 is close to a rectangle and Shape 1 is a narrow spike.
+    const auto middleOfFall = [&panel]
+    {
+        const auto& trace = panel.grainShape().model().trace;
+        const auto point = std::find_if(trace.begin(), trace.end(), [](auto p) { return p.x >= 0.5; });
+        REQUIRE(point != trace.end());
+        REQUIRE(point->x == doctest::Approx(0.5));
+        return point->y;
+    };
+    model.values["Source 2 Granular Grain Shape"] = 0.0;
+    panel.setModel(model);
+    CHECK(middleOfFall() == doctest::Approx(0.5 / (0.5 + 0.5 * 0.05)).epsilon(1.0e-5));
+    model.values["Source 2 Granular Grain Shape"] = 1.0;
+    panel.setModel(model);
+    CHECK(middleOfFall() == doctest::Approx(0.5 / (0.5 + 0.5 * 20.0)).epsilon(1.0e-5));
+    model.values["Source 2 Granular Grain Shape"] = 0.5;
+
     // With SYNC on, Rate shows its beat division. Rate 1 gives 1/32 beat and Rate 0 gives 4 beats.
     model.values["Source 2 Granular BPM Sync Enabled"] = 1.0;
     model.values["Source 2 Granular Rate"] = 1.0;
