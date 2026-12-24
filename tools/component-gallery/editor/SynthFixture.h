@@ -12,6 +12,7 @@ enum class SynthState
     ExpandedWavetable, // Source 1 is expanded, as in mock 01
     ExpandedNoise,     // Source 6 is a Noise source, as in mock 13
     ExpandedSampler,   // Source 4 is a Sampler source with its stored fields, as in mock 13
+    ExpandedGranular,  // Source 3 is a Granular source with the Equator2 columns, as in mock 13b
     Analyzer           // no source is selected, as in mock 59
 };
 

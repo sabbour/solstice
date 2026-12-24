@@ -35,22 +35,49 @@ juce::String kindName(SourceKind kind)
 
 constexpr auto boostCaption { "+12DB BOOST" };
 
+// The Granular Rate beat divisions with SYNC on, from Rate 1 to Rate 0. The engine uses the same order.
+constexpr const char* granularDivisions[] { "1/32", "1/24", "3/64", "1/16", "1/12", "3/32", "1/8", "1/6",
+                                            "3/16", "1/4",  "1/3",  "3/8",  "1/2",  "2/3",  "3/4", "1",
+                                            "4/3",  "3/2",  "2",    "8/3",  "3",    "4" };
+
+juce::String granularDivision(double raw)
+{
+    const auto unit = std::isfinite(raw) ? juce::jlimit(0.0, 1.0, raw) : 0.0;
+    const auto last = static_cast<double>(std::size(granularDivisions) - 1);
+    // Equator2 rounds a half step to the even division.
+    const auto index = static_cast<std::size_t>(std::nearbyint((1.0 - unit) * last));
+    return juce::String(granularDivisions[index]) + " beats";
+}
+
+// The grain volume envelope for the preview. Tilt puts the peak from the start to the end of the grain. Shape bends
+// both ramps: 0 gives a round peak, 0.5 a straight line, and 1 a sharp peak, as the Equator2 manual describes.
+std::vector<GraphPoint> grainShapeTrace(double shape, double tilt)
+{
+    constexpr int points { 48 };
+    const auto peak = juce::jlimit(0.0, 1.0, tilt);
+    const auto power = std::exp2(4.0 * (juce::jlimit(0.0, 1.0, shape) - 0.5));
+    std::vector<GraphPoint> trace { { 0.0, 0.0 } };
+    for (int i = 0; i <= points; ++i)
+    {
+        const auto x = static_cast<double>(i) / points;
+        const auto ramp = x <= peak ? (peak > 0.0 ? x / peak : 1.0) : (1.0 - x) / (1.0 - peak);
+        trace.push_back({ x, std::pow(juce::jlimit(0.0, 1.0, ramp), power) });
+    }
+    trace.push_back({ 1.0, 0.0 });
+    return trace;
+}
+
+double storedRaw(const ControlValues& values, const juce::String& id, double fallback)
+{
+    const auto* spec = findSourceControl(id.toStdString());
+    if (spec == nullptr)
+        return fallback;
+    const auto field = fieldValue(values, *spec);
+    return field.present ? field.raw : fallback;
+}
+
 // The stored source types that have their own fields in the catalog.
 constexpr const char* storedTypes[] { "Noise", "Sampler", "Granular" };
-
-// The grid labels drop the source type and the unit words, for example "Rate" for "Granular Rate".
-ControlLabel sampleLabel(const juce::String& type)
-{
-    return [type](const ControlSpec& spec)
-    {
-        return specText(spec.label)
-            .replace(type + " ", "")
-            .replace(" Gain", "")
-            .replace(" Enabled", "")
-            .replace("Start Position", "Start")
-            .replace(" Depth", "");
-    };
-}
 
 int knobHeight(const juce::Component* knob)
 {
@@ -168,6 +195,38 @@ SourcePanel::SourcePanel(int source)
         // Equator2 shows Sampler Normalisation Gain as the +12DB BOOST switch: 0dB is off and +12dB is on.
         fields_.knob(sampler_, id("Sampler Start Offset"), "Start Offset");
         fields_.toggle(sampler_, id("Sampler Normalisation Gain"), "+12dB boost");
+
+        // The Granular columns in the Equator2 order. The panel draws the MODE, SYNC, and UPDATE PITCH captions.
+        fields_.knob(granular_, id("Granular Sampler Index"), "Sample Index");
+        fields_.segments(granular_, id("Granular Note or Index"), "Mode", { "NOTE", "INDEX" });
+        fields_.knob(granular_, id("Granular Grain Direction"), "Direction");
+        fields_.knob(granular_, id("Granular Scan Rate"), "Scan Rate");
+        fields_.knob(granular_, id("Granular Position"), "Position");
+        fields_.knob(granular_, id("Granular Start Position Random Depth"), "Rnd. Pos.");
+        fields_.knob(granular_, id("Granular Rate"), "Rate");
+        fields_.toggle(granular_, id("Granular BPM Sync Enabled"), "SYNC");
+        fields_.knob(granular_, id("Granular Grain Size"), "Size");
+        fields_.knob(granular_, id("Granular Grain Shape"), "Shape");
+        granular_.addAndMakeVisible(grainShape_);
+        granular_.addAndMakeVisible(grainShapeHelp_);
+        fields_.knob(granular_, id("Granular Grain Tilt"), "Tilt");
+        fields_.knob(granular_, id("Granular Stereo Width"), "Stereo Width");
+        fields_.toggle(granular_, id("Granular Update Grain Pitch"), "UPDATE PITCH");
+        fields_.knob(granular_, id("Granular Pitch Random Depth"), "Rnd. Pitch");
+        fields_.setModelAdjuster(id("Granular Rate"),
+                                 [sync = id("Granular BPM Sync Enabled")](ControlModel& model, const ControlValues& values)
+                                 {
+                                     const auto* spec = findSourceControl(sync.toStdString());
+                                     const auto on = spec != nullptr && fieldValue(values, *spec).present
+                                         && fieldValue(values, *spec).raw >= 0.5;
+                                     if (!on || !model.format)
+                                         return;
+                                     model.valueText = granularDivision(model.value);
+                                     model.exactText = model.valueText;
+                                     model.unit.clear();
+                                     model.format = granularDivision;
+                                     model.step = 1.0 / static_cast<double>(std::size(granularDivisions) - 1);
+                                 });
     }
 
     auto content = std::make_unique<ComboBox>();
@@ -183,24 +242,25 @@ SourcePanel::SourcePanel(int source)
     addChildComponent(readOnlyDisplay_);
     addChildComponent(readOnlyHelp_);
 
-    // The sample group shows the stored fields of the Granular type. sourceTypeControls gives a spec for each field of
-    // Source N. The other leftover fields go to MORE. The mixer sends are on ROUTING.
+    // The sample group shows the display and the fields of the Sampler or Granular type. sourceTypeControls gives a
+    // spec for each field of Source N. The other leftover fields go to MORE. The mixer sends are on ROUTING.
     const auto forward = [this](const ControlEvent& event) { send(event); };
     const auto typeControls = [valid, source](const char* type)
     {
         return valid ? sourceTypeControls(source, type) : std::vector<const ControlSpec*> {};
     };
-    granularGrid_ = std::make_unique<SchemaControlGrid>(typeControls("Granular"), forward, sampleLabel("Granular"));
-
-    granularView_ = std::make_unique<ScrollPanel>(*granularGrid_,
-                                                  [this](int width) { return granularGrid_->heightForWidth(width); });
+    // The content name sits over the lower right of the display, as in Equator2. It takes no input.
     contentLine_.setName("Content name");
-    sample_.addAndMakeVisible(contentLine_);
+    contentLine_.setInterceptsMouseClicks(false, false);
     sample_.addAndMakeVisible(sampleDisplay_);
     sample_.addAndMakeVisible(sampleHelp_);
+    sample_.addAndMakeVisible(contentLine_);
     sampler_.setInterceptsMouseClicks(false, true);
     sample_.addChildComponent(sampler_);
-    sample_.addChildComponent(*granularView_);
+    granular_.setInterceptsMouseClicks(false, true);
+    grainShape_.setWantsKeyboardFocus(false);
+    grainShape_.setInterceptsMouseClicks(false, false);
+    sample_.addChildComponent(granular_);
 
     std::vector<const ControlSpec*> more;
     const auto placed = fields_.ids();
@@ -255,7 +315,6 @@ void SourcePanel::setModel(SourcePanelModel model)
     // A powered-off source keeps its controls enabled, so the user can edit it before turning it on.
     fields_.setValues(model_.values, model_.enabled);
 
-    granularGrid_->setValues(model_.values, model_.enabled);
     moreGrid_->setValues(model_.values, model_.enabled);
     moreButton_.setEnabled(model_.enabled);
     updateKind();
@@ -281,6 +340,15 @@ void SourcePanel::setModel(SourcePanelModel model)
     display(sampleDisplay_, "Sample Display", "Sample waveform");
     display(readOnlyDisplay_, "Stored Display", "Source waveform");
     contentLine_.setText(model_.contentName);
+
+    CurveModel grain;
+    grain.id = section_ + " Grain Shape Preview";
+    grain.label = "Grain shape";
+    grain.trace = grainShapeTrace(storedRaw(model_.values, section_ + " Granular Grain Shape", 0.5),
+                                  storedRaw(model_.values, section_ + " Granular Grain Tilt", 0.5));
+    grain.readOnly = true;
+    grain.enabled = model_.enabled && !off;
+    grainShape_.setModel(std::move(grain));
 
     reason_.setText("Solstice does not know this source type. It keeps the stored settings.");
 
@@ -308,6 +376,7 @@ void SourcePanel::setModel(SourcePanelModel model)
     wavetableHelp_.setHelp(catalogHelp(section_ + " Wavetable Position", {}, power));
     noiseHelp_.setHelp(catalogHelp(findSourceHelp(noiseType.toStdString()) != nullptr ? noiseType : type, {}, power));
     sampleHelp_.setHelp(catalogHelp(juce::String("synth.source-content"), model_.contentName, power));
+    grainShapeHelp_.setHelp(catalogHelp(section_ + " Granular Grain Shape", {}, power));
     readOnlyHelp_.setHelp(catalogHelp(type, kindName(kind_), stored));
     badgeHelp_.setHelp(catalogHelp(type, kindName(kind_), stored));
     reasonHelp_.setHelp(catalogHelp(type, kindName(kind_), stored));
@@ -331,7 +400,7 @@ void SourcePanel::updateKind()
     noise_.setVisible(noise);
     sample_.setVisible(sample);
     sampler_.setVisible(kind_ == SourceKind::Sampler);
-    granularView_->setVisible(kind_ == SourceKind::Granular);
+    granular_.setVisible(kind_ == SourceKind::Granular);
     readOnly_.setVisible(unknown);
     readOnlyDisplay_.setVisible(unknown);
 }
@@ -355,8 +424,6 @@ juce::Component* SourcePanel::control(const juce::String& schemaId) const
     if (auto* found = filter_.control(schemaId))
         return found;
 
-    if (auto* found = granularGrid_->control(schemaId))
-        return found;
     return moreGrid_->control(schemaId);
 }
 
@@ -458,29 +525,27 @@ void SourcePanel::resized()
     column.removeFromTop(gap * 2);
     placeRow({ { id("Noise Width"), cell }, { id("Noise Density"), cell } }, column.withHeight(knobs), knobs);
 
-    // Sampler and Granular: the title and the content name on the top line. A Sampler source shows the display across
-    // the group and its two stored fields in one row under it, as in Equator2. A Granular source has more fields, so
-    // they go under a short display and scroll if they need more height.
+    // Sampler and Granular: the display at the top with the content name at its lower right, as in Equator2. A Sampler
+    // source shows its two fields in one row under a tall display. A Granular source shows a short display and three
+    // control columns.
     sample_.setBounds(local(canvas::sourceDisplay));
     {
-        auto area = sample_.getLocalBounds().reduced(pad);
-        const auto heading = kind_ == SourceKind::Granular ? "GRANULAR" : "SAMPLER";
-        const auto headingWidth = static_cast<int>(std::ceil(textWidth(heading, tokens::type::sectionTitle)));
-        contentLine_.setBounds(area.removeFromTop(title).withTrimmedLeft(headingWidth + gap * 2).withTrimmedRight(button + gap));
-        area.removeFromTop(gap);
+        const auto inGroup = [this](canvas::Bounds bounds) { return local(bounds) - sample_.getPosition(); };
         if (kind_ == SourceKind::Granular)
         {
-            const auto split = local(canvas::granularDisplay).getBottom() - sample_.getY();
-            sampleDisplay_.setBounds(area.withBottom(split - pad));
-            granularView_->setBounds(area.withTop(split));
+            sampleDisplay_.setBounds(inGroup(canvas::granularDisplay).reduced(pad));
+            const auto columns = inGroup(canvas::granularLeft).getUnion(inGroup(canvas::granularRight));
+            granular_.setBounds(columns);
             sampler_.setBounds({});
+            layoutGranular(knobs);
         }
         else
         {
+            sampleDisplay_.setBounds(inGroup(canvas::samplerDisplay).reduced(pad));
+            sampler_.setBounds(inGroup(canvas::samplerControls));
+            granular_.setBounds({});
             // The caption of the switch sits above it, so the row is one caption taller than the knob.
             const auto rowHeight = knobs + tokens::type::caption.lineHeight;
-            sampler_.setBounds(area.removeFromBottom(rowHeight));
-            sampleDisplay_.setBounds(area.withTrimmedBottom(gap));
             const auto boost = static_cast<int>(std::ceil(textWidth(boostCaption, tokens::type::caption)));
             const auto offsetWidth = std::max(cell, static_cast<int>(std::ceil(textWidth("Start Offset", tokens::type::caption))));
             auto samplerRow = sampler_.getLocalBounds().withSizeKeepingCentre(offsetWidth + gap * 4 + boost, rowHeight);
@@ -491,9 +556,10 @@ void SourcePanel::resized()
                 toggle->setBounds(samplerRow.withTrimmedTop(tokens::type::caption.lineHeight + tokens::space::xs)
                                       .withHeight(tokens::size::switchHeight)
                                       .withSizeKeepingCentre(tokens::size::switchWidth, tokens::size::switchHeight));
-            granularView_->setBounds({});
         }
-        granularView_->relayout();
+        const auto display = sampleDisplay_.getBounds().reduced(tokens::space::sm, tokens::space::xs);
+        contentLine_.setBounds(display.withTrimmedLeft(display.getWidth() / 2)
+                                   .removeFromBottom(tokens::type::detail.lineHeight));
     }
 
     // Read-only: the type, the content, and the badge on the top line, the display, and the reason on the bottom line.
@@ -510,6 +576,67 @@ void SourcePanel::resized()
 
     moreView_->setBounds(getLocalBounds().withTrimmedTop(moreHelp_.getBottom() + gap));
     moreView_->relayout();
+}
+
+void SourcePanel::layoutGranular(int knobs)
+{
+    const auto id = [this](const juce::String& suffix) { return fields_.placed(section_ + " Granular " + suffix); };
+    const auto column = [this](canvas::Bounds bounds)
+    { return local(bounds) - sample_.getPosition() - granular_.getPosition(); };
+    // Three rows in each column. A slot is one row of a column, or one third of a row of the middle column.
+    const auto rows = [](juce::Rectangle<int> area)
+    {
+        const auto height = area.getHeight() / 3;
+        return std::array<juce::Rectangle<int>, 3> { area.removeFromTop(height), area.removeFromTop(height), area };
+    };
+    const auto thirds = [](juce::Rectangle<int> row)
+    {
+        const auto width = row.getWidth() / 3;
+        return std::array<juce::Rectangle<int>, 3> { row.removeFromLeft(width), row.removeFromLeft(width), row };
+    };
+    const auto knob = [knobs](juce::Component* control, juce::Rectangle<int> slot)
+    {
+        if (control != nullptr)
+            control->setBounds(slot.withSizeKeepingCentre(slot.getWidth(), knobs));
+    };
+    // A switch or a segment strip sits under its caption, which the panel draws.
+    const auto captioned = [](juce::Component* control, juce::Rectangle<int> slot, int width, int height)
+    {
+        if (control == nullptr)
+            return;
+        const auto caption = tokens::type::caption.lineHeight + tokens::space::xs;
+        auto block = slot.withSizeKeepingCentre(slot.getWidth(), caption + height);
+        block.removeFromTop(caption);
+        control->setBounds(block.withSizeKeepingCentre(width, height));
+    };
+
+    const auto left = rows(column(canvas::granularLeft).reduced(tokens::editor::panelPaddingX, 0));
+    knob(id("Sampler Index"), left[0]);
+    captioned(id("Note or Index"), left[1], left[1].getWidth() - tokens::space::md * 2,
+              tokens::size::compactControlHeight);
+    knob(id("Grain Direction"), left[2]);
+
+    const auto middle = rows(column(canvas::granularMiddle));
+    const auto scan = thirds(middle[0]);
+    knob(id("Scan Rate"), scan[0]);
+    knob(id("Position"), scan[1]);
+    knob(id("Start Position Random Depth"), scan[2]);
+    const auto rate = thirds(middle[1]);
+    knob(id("Rate"), rate[0]);
+    captioned(id("BPM Sync Enabled"), rate[1], tokens::size::switchWidth, tokens::size::switchHeight);
+    knob(id("Grain Size"), rate[2]);
+    const auto shape = thirds(middle[2]);
+    knob(id("Grain Shape"), shape[0]);
+    // The preview sits at the height of the dials beside it.
+    const auto dialCentre = shape[0].getCentreY() - knobs / 2 + tokens::size::compactKnobDiameter / 2;
+    grainShape_.setBounds(juce::Rectangle<int>(canvas::grainShapeWidth, canvas::grainShapeHeight)
+                              .withCentre({ shape[1].getCentreX(), dialCentre }));
+    knob(id("Grain Tilt"), shape[2]);
+
+    const auto right = rows(column(canvas::granularRight).reduced(tokens::editor::panelPaddingX, 0));
+    knob(id("Stereo Width"), right[0]);
+    captioned(id("Update Grain Pitch"), right[1], tokens::size::switchWidth, tokens::size::switchHeight);
+    knob(id("Pitch Random Depth"), right[2]);
 }
 
 void SourcePanel::paint(juce::Graphics& graphics)
@@ -555,20 +682,78 @@ void SourcePanel::paint(juce::Graphics& graphics)
 
     if (noise_.isVisible())
         caption(noise_, "NOISE", 0);
-    if (sample_.isVisible())
-        caption(sample_, kind_ == SourceKind::Granular ? "GRANULAR" : "SAMPLER", 0);
-    if (const auto* boost = fields_.placed(section_ + " Sampler Normalisation Gain");
-        boost != nullptr && sampler_.isVisible() && boost->isVisible())
+    // The caption of a switch or a segment strip sits centred above it.
+    const auto above = [&](const juce::String& suffix, const juce::String& text)
     {
-        const auto area = getLocalArea(&sampler_, boost->getBounds());
-        drawText(graphics, boostCaption,
-                 juce::Rectangle<int>(area.getCentreX() - getWidth() / 2, area.getY() - tokens::space::xs - tokens::type::caption.lineHeight,
-                                      getWidth(), tokens::type::caption.lineHeight),
+        const auto* control = fields_.placed(section_ + " " + suffix);
+        for (auto* part = control; part != nullptr && part != this; part = part->getParentComponent())
+            if (!part->isVisible())
+                return;
+        if (control == nullptr)
+            return;
+        const auto area = getLocalArea(control->getParentComponent(), control->getBounds());
+        drawText(graphics, text,
+                 juce::Rectangle<int>(area.getCentreX() - getWidth() / 2,
+                                      area.getY() - tokens::space::xs - tokens::type::caption.lineHeight, getWidth(),
+                                      tokens::type::caption.lineHeight),
                  tokens::type::caption, ink, juce::Justification::centred);
+    };
+    above("Sampler Normalisation Gain", boostCaption);
+    above("Granular Note or Index", "MODE");
+    above("Granular BPM Sync Enabled", "SYNC");
+    above("Granular Update Grain Pitch", "UPDATE PITCH");
+
+    // Hairlines part the Granular display and its three columns, as in Equator2.
+    if (granular_.isVisible() && sample_.isVisible())
+    {
+        graphics.setColour(colour(tokens::colour::hairline));
+        const auto columns = getLocalArea(&sample_, granular_.getBounds()).toFloat();
+        graphics.fillRect(columns.withHeight(tokens::size::hairline));
+        for (const auto bounds : { canvas::granularMiddle, canvas::granularRight })
+            graphics.fillRect(columns.withX(static_cast<float>(local(bounds).getX()) - tokens::size::hairline)
+                                  .withWidth(tokens::size::hairline));
     }
 
     // The accent line marks the top of the center while a source is expanded.
     graphics.setColour(colour(tokens::colour::primaryInk));
     graphics.fillRect(getLocalBounds().removeFromTop(tokens::editor::selectionAccent));
+}
+
+juce::Range<double> SourcePanel::grainWindow() const
+{
+    if (kind_ != SourceKind::Granular)
+        return {};
+    // Each grain starts a random amount up to Rnd. Pos. to each side of Position. The engine uses the same limits.
+    const auto position = juce::jlimit(0.0, 1.0, storedRaw(model_.values, section_ + " Granular Position", 0.0));
+    const auto random = juce::jlimit(0.0, 1.0,
+                                     storedRaw(model_.values, section_ + " Granular Start Position Random Depth", 0.1));
+    return { std::max(0.0, position - random), std::min(1.0, position + random) };
+}
+
+void SourcePanel::paintOverChildren(juce::Graphics& graphics)
+{
+    if (!sample_.isVisible() || !sampleDisplay_.isVisible())
+        return;
+    const auto plot = getLocalArea(&sampleDisplay_, sampleDisplay_.plotBounds());
+    const auto x = [&plot](double position)
+    { return plot.getX() + plot.getWidth() * static_cast<float>(juce::jlimit(0.0, 1.0, position)); };
+    const auto dimmed = !model_.enabled || isPoweredOff();
+
+    if (kind_ == SourceKind::Granular)
+    {
+        // The grain window covers the part of the sample where grains can start, as in Equator2.
+        const auto window = grainWindow();
+        const auto left = x(window.getStart());
+        const auto width = std::max(x(window.getEnd()) - left, tokens::size::hairline * 2.0f);
+        graphics.setColour(colour(tokens::colour::grainWindow));
+        graphics.fillRect(plot.withX(left).withWidth(width));
+    }
+    else if (kind_ == SourceKind::Sampler)
+    {
+        // The line marks Start Offset, where each note starts in the sample.
+        const auto offset = storedRaw(model_.values, section_ + " Sampler Start Offset", 0.0);
+        graphics.setColour(colour(dimmed ? tokens::colour::disabledInk : tokens::colour::secondaryInk));
+        graphics.fillRect(plot.withX(x(offset)).withWidth(tokens::size::hairline));
+    }
 }
 } // namespace solstice::ui

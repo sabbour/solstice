@@ -61,6 +61,8 @@ inline constexpr std::uint32_t information { press };
 inline constexpr std::uint32_t focus { press };
 /** Press at 20% opacity. It fills the marked clip on the PRISM waveform. */
 inline constexpr std::uint32_t clipFill { 0x3327cbdd };
+/** Primary ink at 12% opacity. It marks the grain window on the Granular sample display, as in Equator2. */
+inline constexpr std::uint32_t grainWindow { 0x1ff2f2ef };
 inline constexpr std::uint32_t selected { activeTrack };
 inline constexpr std::uint32_t disabledInk { caption };
 } // namespace colour
@@ -369,8 +371,22 @@ inline constexpr Bounds sourceFilter { 493, 268, 473, 100 };
 /** The display of an expanded Noise, Sampler, or Granular source, and the local filter under it. */
 inline constexpr Bounds sourceDisplay { 493, 33, 474, 233 };
 inline constexpr Bounds displaySourceFilter { 493, 267, 474, 101 };
-/** The title and display part of an expanded Granular source. The stored Granular fields fill the rest of sourceDisplay. */
+/** The sample display of an expanded Granular source. The Granular control columns fill the rest of sourceDisplay. */
 inline constexpr Bounds granularDisplay { 493, 33, 474, 73 };
+/**
+ * The three control columns of an expanded Granular source under granularDisplay, as in Equator2. The left column has
+ * Sample Index, MODE, and Direction. The middle column has the scan, rate, and grain shape rows. The right column has
+ * Stereo Width, UPDATE PITCH, and Rnd. Pitch.
+ */
+inline constexpr Bounds granularLeft { 493, 107, 115, 160 };
+inline constexpr Bounds granularMiddle { 609, 107, 245, 160 };
+inline constexpr Bounds granularRight { 855, 107, 112, 160 };
+/** The grain shape preview between Shape and Tilt in the middle Granular column. */
+inline constexpr int grainShapeWidth { 56 };
+inline constexpr int grainShapeHeight { 34 };
+/** The display and the control strip of an expanded Sampler source. */
+inline constexpr Bounds samplerDisplay { 493, 33, 474, 139 };
+inline constexpr Bounds samplerControls { 493, 173, 474, 94 };
 /** Parts of the Filter 2 strip. Filter 1 uses the same offsets from its own corner. */
 inline constexpr int filterHeaderHeight { 20 };
 inline constexpr Bounds filterResponse { 737, 391, 142, 84 };
