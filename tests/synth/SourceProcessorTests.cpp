@@ -8629,17 +8629,43 @@ TEST_CASE("grain size scales with the time between launches")
     };
     const auto standard = atMinimumSize ("0.1515151560306549", 3400);
     CHECK(standard.left[150] > 0.0F);
-    CHECK(standard.left[350] == doctest::Approx (2.255));
-    CHECK(standard.left[1585] == doctest::Approx (0.934491));
+    CHECK(standard.left[350] == doctest::Approx (1.271));
+    CHECK(standard.left[1585] == doctest::Approx (0.526713));
     CHECK(standard.left[3150] > 0.0F);
 
     const auto fastest = atMinimumSize ("1", 550);
     CHECK(fastest.left[24] > 0.0F);
-    CHECK(fastest.left[60] == doctest::Approx (0.444939));
-    CHECK(fastest.left[240] == doctest::Approx (0.39226));
+    CHECK(fastest.left[60] == doctest::Approx (0.250784));
+    CHECK(fastest.left[240] == doctest::Approx (0.221092));
     CHECK(fastest.left[504] > 0.0F);
 }
 
+TEST_CASE("Granular divides by the overlap only above two grains")
+{
+    const GeneratedAssets assets;
+    const std::vector<MidiEvent> on {{MidiEvent::Type::NoteOn, 0, 60, 127}};
+    // Grain Size gives 0.1 + 15.9 x Size launch intervals per grain.
+    const auto firstGrainPeak = [&] (const char* size)
+    {
+        const auto document = graphDocument (0x04U, "1", "1", "0", {
+            {"Source 3 Granular Rate", "0.1515151560306549"},
+            {"Source 3 Granular Grain Size", size},
+            {"Source 3 Granular Grain Tilt", "0"},
+            {"Source 3 Granular Grain Direction", "1"},
+            {"Source 3 Granular Start Position Random Depth", "0"},
+            {"Source 3 Granular Position", "0.5"},
+        });
+        const auto compiled = compileRuntimePreset (*document, assets);
+        REQUIRE(compiled.preset);
+        const auto output = render (compiled.preset->sources[2].config, on, 3400);
+        return *std::max_element (output.left.begin(), output.left.begin() + 3000,
+            [] (float a, float b) { return std::abs (a) < std::abs (b); });
+    };
+    const auto one = std::abs (firstGrainPeak ("0.0566038"));
+    REQUIRE(one > 0.0F);
+    CHECK(std::abs (firstGrainPeak ("0.1194969")) == doctest::Approx (one).epsilon (0.05));
+    CHECK(std::abs (firstGrainPeak ("0.2452830")) == doctest::Approx (0.5F * one).epsilon (0.05));
+}
 TEST_CASE("mute and solo exclude sources from asset resolution and the mix")
 {
     GeneratedAssets assets;
