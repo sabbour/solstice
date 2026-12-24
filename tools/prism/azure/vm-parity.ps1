@@ -14,7 +14,7 @@ $started = Get-Date
 # Windows PowerShell 5.1 stops on the first stderr line, so the output goes to a file.
 $ErrorActionPreference = 'Continue'
 & "$root\python\python.exe" "$root\synthesis\factory_dataset.py" generate --output $out `
-    --shard-start $ShardStart --shard-end $ShardEnd --workers $Workers --seed $Seed @(-split $GeneratorArgs | Where-Object { $_ }) *> "$root\parity.log"
+    --shard-start $ShardStart --shard-end $ShardEnd --workers $Workers --seed $Seed @(-split $GeneratorArgs.Replace('C:\prism\raw', 'C:\prism\parity-raw') | Where-Object { $_ }) *> "$root\parity.log"
 $code = $LASTEXITCODE
 $ErrorActionPreference = 'Stop'
 Get-Content "$root\parity.log" -Tail 12
