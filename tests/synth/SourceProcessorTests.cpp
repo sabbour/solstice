@@ -2450,6 +2450,31 @@ TEST_CASE("a bipolar LFO route with a negative weight plays a source with zero L
     REQUIRE(unipolar.preset);
     CHECK_FALSE(hasAudio (renderGraph (*unipolar.preset).left));
 }
+TEST_CASE("a Random LFO holds its lowest value for the first half cycle and then glides")
+{
+    // Equator2 starts Random at its lowest value and moves to a new value each half cycle.
+    const GeneratedAssets assets;
+    const auto lfo = graphDocument (0x01U, "1", "0", "0", {
+        {"Source 1 Level", "0"}, {"LFO 1 Level", "1"}, {"LFO 1 Frequency", "0.05"},
+        {"LFO 1 Wave Shape", "5"}, {"LFO 1 Polarity", "0"}, {"LFO 1 Trigger", "1"},
+        {"LFO 1 Fade", "0"}, {"LFO 1 BPM Sync Enabled", "0"}});
+    const auto routed = compileRuntimePreset (
+        *withRoute (*lfo, "LFO 1:0", "Source 1:0", "1"), assets);
+    REQUIRE(routed.preset);
+    // 2 Hz gives a half cycle of 12000 frames.
+    constexpr std::size_t frames = 24000;
+    const auto timeline = routeTimeline (*routed.preset, frames, {graphNote});
+    const auto peakIn = [&] (std::size_t begin, std::size_t end)
+    {
+        float peak = 0.0F;
+        for (auto frame = begin; frame < end; ++frame)
+            peak = std::max (peak, std::abs (timeline.left[frame]));
+        return peak;
+    };
+    CHECK(peakIn (0, 11000) < 0.000001F);
+    CHECK(peakIn (13000, 18000) < peakIn (18000, frames));
+}
+
 TEST_CASE("an LFO route moves Source Level on 109-frame ticks and holds at the block end")
 {
     // Equator2 ramps the routed gain over each tick that starts at note-on. When a tick

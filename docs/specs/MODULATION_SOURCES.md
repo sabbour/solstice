@@ -112,7 +112,7 @@ The [matrix](#live-connection-matrix) destinations use `[0,1]` after the sum, ex
 | Source Fine | `v` in `[-1,1]` replaces the base Fine contribution with `99 × v³` cents before pitch calculation. Coarse stays unchanged. |
 | Source Level | The source gain curve converts `v` to gain before the sends. A positive offset can open a zero base. The asset must be ready before playback. |
 
-A triggered LFO starts a phase per note. A free LFO shares one phase per lane across notes and through silence. Slide changes the level for its own voice even on a shared clock. A level, frequency or tempo change preserves phase. The clock advances after the sample. Controlled exports at two tempos must establish each sync division before playback uses it.
+A triggered LFO starts a phase per note. A free LFO shares one phase per lane across notes and through silence. Slide changes the level for its own voice even on a shared clock. A level, frequency or tempo change preserves phase. The clock advances after the sample. Controlled exports at two tempos must establish each sync division before playback uses it. The Random shape starts at its lowest value and holds it for the first half cycle. At each half cycle after that, it moves in a straight line to a new random value. Sample and Hold also starts at its lowest value, and it takes a new random value at the start of each later cycle. Equator2 renders of a pitch route give these shapes for triggered and free LFOs.
 
 ### Edit a connection
 
