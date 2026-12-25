@@ -3561,7 +3561,7 @@ TEST_CASE("preset tuning adds to the source pitch without changing the note")
     CHECK(renderGraph (*tuned.preset).left == expected.left);
 }
 
-TEST_CASE("Octave Shift and Transpose move the note that filter keytracking follows")
+TEST_CASE("Octave Shift and Transpose move the note that filter keytracking and Keytracking routes follow")
 {
     const GeneratedAssets assets;
     const auto shifted = graphDocument (0x01U, "1", "0", "0", {
@@ -3570,6 +3570,11 @@ TEST_CASE("Octave Shift and Transpose move the note that filter keytracking foll
     REQUIRE(compiled.preset);
     CHECK(compiled.preset->filters[0].keytrackingShift == -9);
     CHECK(compiled.preset->filters[1].keytrackingShift == -9);
+
+    const auto routed = withRoute (*shifted, "Keytracking 1:0", "Source 1:0");
+    const auto route = compileRuntimePreset (*routed, assets);
+    REQUIRE(route.preset);
+    CHECK(route.preset->noteSources->keytracking[0].noteShift == -9);
 }
 
 TEST_CASE("Filter 2 sums Slide with the live macro on the note channel")

@@ -178,6 +178,15 @@ double number (const Parameters& parameters, const std::string& name, double fal
     return preset::parseStoredNumber (token).value_or (fallback);
 }
 
+int presetKeyShift (const Parameters& parameters)
+{
+    const auto whole = [&parameters] (const char* field, double limit)
+    {
+        return std::round (std::clamp (number (parameters, field, 0.0), -limit, limit));
+    };
+    return static_cast<int> (12.0 * whole ("Octave Shift", 3.0) + whole ("Transpose", 11.0));
+}
+
 void copyLegacy (
     const Parameters& legacy, Parameters& parameters,
     const std::string& target, const std::string& source,
@@ -2566,8 +2575,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         runtime.filters[i] = compileFilter (
             parameters, "Filter " + std::to_string (i + 1) + " ", ! legacy && i == 0);
         if (! legacy)
-            runtime.filters[i].keytrackingShift = static_cast<int> (
-                12.0 * tuning ("Octave Shift", 3.0) + tuning ("Transpose", 11.0));
+            runtime.filters[i].keytrackingShift = presetKeyShift (parameters);
         for (std::size_t output = 0; output < runtime.filterSends[i].size(); ++output)
         {
             runtime.filterSendValues[i][output] = static_cast<float> (std::clamp (
@@ -3738,9 +3746,15 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         if (source == RuntimeModulationSource::Keytracking)
         {
             if (! keytrackingCompiled[sourceTarget])
+            {
                 keytrackingCompiled[sourceTarget] = compileKeytrackingLane (
                     document, sourceTarget,
                     runtime.noteSources->keytracking[sourceTarget]);
+                // Equator2 reads the key after Octave Shift and Transpose.
+                if (! preset::isEquator1Version (document.version().value))
+                    runtime.noteSources->keytracking[sourceTarget].noteShift =
+                        presetKeyShift (parameters);
+            }
             if (! keytrackingCompiled[sourceTarget])
             {
                 result.diagnostics.push_back ({
@@ -4526,7 +4540,8 @@ float PresetProcessor::modulationSourceValue (
         return voice == nullptr ? 0.0F
             : std::clamp (evaluateModulationCurve (
                 keytracking[route.sourceTarget].curve,
-                std::min (static_cast<float> (voice->note) / 120.0F, 1.0F)),
+                std::clamp (static_cast<float> (
+                    voice->note + keytracking[route.sourceTarget].noteShift) / 120.0F, 0.0F, 1.0F)),
                 0.0F, 1.0F);
     case RuntimeModulationSource::Randomise:
         if (voice == nullptr)

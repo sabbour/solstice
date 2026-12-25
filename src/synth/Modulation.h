@@ -379,6 +379,8 @@ struct RuntimeKeytracking
 {
     KeytrackingMode mode = KeytrackingMode::Add;
     ModulationCurve curve;
+    /** Semitones that Octave Shift and Transpose add to the played note before the curve. */
+    int noteShift = 0;
 };
 
 /** Selects the playback state of one Multi-mod lane. */
