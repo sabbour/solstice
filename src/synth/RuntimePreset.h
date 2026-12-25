@@ -354,6 +354,7 @@ private:
         double age = 0.0;
         float sample = 0.0F;
         std::uint32_t random = 1;
+        float previous = 0.0F;
     };
     struct MathState
     {

@@ -1723,6 +1723,19 @@ float lfoWave (const RuntimeLfo::Shape shape, const double phase) noexcept
     }
 }
 
+// Random moves in a straight line from the previous value to the next value over each half cycle.
+float lfoValue (const RuntimeLfo::Shape shape, const double phase, const float previous,
+                const float next) noexcept
+{
+    if (shape == RuntimeLfo::Shape::SampleHold)
+        return next;
+    if (shape == RuntimeLfo::Shape::Random)
+    {
+        const auto part = static_cast<float> (2.0 * (phase < 0.5 ? phase : phase - 0.5));
+        return previous + (next - previous) * part;
+    }
+    return lfoWave (shape, phase);
+}
 // A zero Fade control plays the LFO at full depth from note-on. Equator2 renders with Fade at 0
 // reach the full LFO depth in the first 109-frame tick.
 float lfoFade (const double age, const float fadeControl) noexcept
@@ -4414,8 +4427,9 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
     {
         selected->lfos[lane].random =
             0x6D2B79F5U ^ static_cast<std::uint32_t> (selected->serial * (lane + 1));
-        selected->lfos[lane].sample =
-            detail::noteRandomiseValue (selected->lfos[lane].random);
+        // Equator2 starts Random and Sample and Hold at the lowest value.
+        selected->lfos[lane].sample = 0.0F;
+        selected->lfos[lane].previous = 0.0F;
     }
     for (std::size_t lane = 0; lane < stream.randomise.size(); ++lane)
     {
@@ -4570,9 +4584,7 @@ float PresetProcessor::modulationSourceValue (
         {
             const auto& config = lfos[target];
             const auto& playhead = freeLfos[target];
-            const auto raw = config.shape == RuntimeLfo::Shape::Random
-                    || config.shape == RuntimeLfo::Shape::SampleHold
-                ? playhead.sample : lfoWave (config.shape, playhead.phase);
+            const auto raw = lfoValue (config.shape, playhead.phase, playhead.previous, playhead.sample);
             float fadeOffset = 0.0F;
             constexpr auto fadeDestination = RuntimeModulationDestination::LfoFade;
             for (auto position = routeGroups.begin (fadeDestination);
@@ -4770,9 +4782,7 @@ PresetProcessor::modulationFrames (
                 const auto& config = lfos[lane];
                 const auto& playhead = config.trigger
                     ? voice.lfos[lane] : freeLfos[lane];
-                const auto raw = config.shape == RuntimeLfo::Shape::Random
-                        || config.shape == RuntimeLfo::Shape::SampleHold
-                        ? playhead.sample : lfoWave (config.shape, playhead.phase);
+                const auto raw = lfoValue (config.shape, playhead.phase, playhead.previous, playhead.sample);
                 const auto fadeBase = (config.fadeSeconds - 0.0001F) / 4.9999F;
                 const auto fadeControl = std::clamp (
                     fadeBase + routeSum (RuntimeModulationDestination::LfoFade, lane),
@@ -4899,14 +4909,18 @@ void PresetProcessor::advanceModulation (
         const auto& config = lfos[lane];
         const auto frequency = std::clamp (requestedFrequency, 0.0F, 1.0F);
         playhead.age += 1.0 / rate;
+        const auto before = playhead.phase;
         const auto syncBeats = config.sync ? lfoSyncBeats (frequency) : 0.0;
         playhead.phase += config.sync
             ? (syncBeats > 0.0 ? lastTempoBpm / (60.0 * syncBeats * rate) : 0.0)
             : 40.0 * static_cast<double> (frequency) / rate;
         const bool wrapped = playhead.phase >= 1.0;
+        const bool halfway = before < 0.5 && playhead.phase >= 0.5;
         playhead.phase -= std::floor (playhead.phase);
-        if (config.shape == RuntimeLfo::Shape::Random || wrapped)
+        // Random glides to a new value each half cycle. Sample and Hold steps once per cycle.
+        if (wrapped || (halfway && config.shape == RuntimeLfo::Shape::Random))
         {
+            playhead.previous = playhead.sample;
             playhead.random =
                 detail::nextNoteRandomise (playhead.random);
             playhead.sample =
