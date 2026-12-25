@@ -68,7 +68,7 @@ Each mode determines how the position changes during a note:
 
 | Mode | Position during a note | At release |
 | --- | --- | --- |
-| `0` One-Shot | Each strike starts at the first point and stops at the last. | Playback continues to the last point. |
+| `0` One-Shot | Each strike starts at the first point and stops at the last. Trigger off does not change this. | Playback continues to the last point. |
 | `1` Sustain | Each strike starts at the first point and holds at Sustain. | Playback continues from the current position to the end. |
 | `2` Loop | Trigger on starts a separate pass per strike. Trigger off follows one free clock per lane, even through silence. The position wraps from Loop End to Loop Start. | With Release on, the voice leaves the loop at Loop End and plays the tail. Otherwise it continues to loop. |
 | `3` Manual | The position control selects a point on the curve instead of a clock. | The position still controls the value. |
