@@ -158,6 +158,32 @@ std::string defaultMultiModInstanceBlock(std::string_view name, const std::strin
     return out;
 }
 
+// A 2.0.6 file keeps the Multi-mod N shape in RAMP_N. Equator2 plays that shape, so
+// the upgrade copies it into MM_INSTANCEN and keeps RAMP_N unchanged.
+std::string multiModInstanceBlock(const PresetDocument& document, int instance,
+    const std::string& indent, const std::string& lineEnd)
+{
+    const std::string name = "MM_INSTANCE" + std::to_string(instance);
+    const std::string ramp = "RAMP_" + std::to_string(instance);
+    const std::string open = "<" + ramp + ">";
+    const std::string close = "</" + ramp + ">";
+    const std::string& bytes = *document.bytes();
+    for (const TopLevelBlock& block : document.blocks())
+    {
+        if (block.name != ramp)
+            continue;
+        const std::string_view text(bytes.data() + block.span.start, block.span.end - block.span.start);
+        if (text.size() < open.size() + close.size() || text.substr(0, open.size()) != open
+            || text.substr(text.size() - close.size()) != close
+            || text.find("<CURVE_STATE>") == std::string_view::npos)
+            break;
+        return indent + "<" + name + ">"
+            + std::string(text.substr(open.size(), text.size() - open.size() - close.size()))
+            + "</" + name + ">" + lineEnd;
+    }
+    return defaultMultiModInstanceBlock(name, indent, lineEnd);
+}
+
 std::string defaultMultiModBlock(const std::string& indent, const std::string& lineEnd)
 {
     std::string out;
@@ -723,9 +749,9 @@ UpgradeResult upgradeTo2011(const PresetDocument& document)
     if (allowMissingMultiMod)
     {
         if (!hasBlock(document, "MM_INSTANCE1"))
-            tailInsertions += defaultMultiModInstanceBlock("MM_INSTANCE1", indent, lineEnd);
+            tailInsertions += multiModInstanceBlock(document, 1, indent, lineEnd);
         if (!hasBlock(document, "MM_INSTANCE2"))
-            tailInsertions += defaultMultiModInstanceBlock("MM_INSTANCE2", indent, lineEnd);
+            tailInsertions += multiModInstanceBlock(document, 2, indent, lineEnd);
         if (!hasBlock(document, "MULTI_MOD"))
             tailInsertions += defaultMultiModBlock(indent, lineEnd);
     }
