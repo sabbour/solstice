@@ -1650,9 +1650,12 @@ bool compileMultiModLane (
         || *loopStart < 0.0F || *loopEnd > 1.0F || *loopStart >= *loopEnd
         || ! sustain || *sustain < 0.0F || *sustain > 1.0F)
         return false;
+    const auto playback = static_cast<MultiModMode> (static_cast<int> (*mode));
+    // Equator2 starts a One-Shot pass at each strike, also when Trigger is off.
     runtime = {
-        static_cast<MultiModMode> (static_cast<int> (*mode)),
-        curve.curve, *trigger > 0.5F, *release > 0.5F, *sync > 0.5F,
+        playback, curve.curve,
+        *trigger > 0.5F || playback == MultiModMode::OneShot,
+        *release > 0.5F, *sync > 0.5F,
         *polarity > 0.5F, *level, *frequency, *loopStart, *loopEnd, *sustain};
     return true;
 }

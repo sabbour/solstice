@@ -9972,7 +9972,7 @@ TEST_CASE("Multi-mod compiler accepts proven modes and rejects unproven state")
             *freeBase, "Multi-mod 1:0", "Filter 1:0");
         const auto free = compileRuntimePreset (*freeDocument, assets);
         REQUIRE_MESSAGE(free.preset, free.errorMessage (*freeDocument));
-        CHECK_FALSE(free.preset->noteSources->multiMods[0].trigger);
+        CHECK(free.preset->noteSources->multiMods[0].trigger == (std::string (mode) == "0"));
     }
     for (const auto* mode : {"3", "4"})
     {
