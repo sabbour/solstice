@@ -2090,6 +2090,48 @@ TEST_CASE("upgradeTo2011 converts 2.0.6 with missing multi-mod blocks and effect
     CHECK(upgraded.document->bytes()->find("<PARAM id=\"Effects Bypass\" value=\"0.0\"/>") != std::string::npos);
 }
 
+TEST_CASE("upgradeTo2011 copies each 2.0.6 RAMP shape into its Multi-mod instance")
+{
+    std::string source = replaceOnce(readFixture(), "version=\"2.0.11\"", "version=\"2.0.6\"");
+    const std::size_t mm1 = source.find("  <MM_INSTANCE1>");
+    const std::size_t closeRoot = source.rfind("</EQUATOR_PRESET>");
+    REQUIRE(mm1 != std::string::npos);
+    REQUIRE(closeRoot != std::string::npos);
+    const std::string ramp2 =
+        "  <RAMP_2>\r\n    <CURVE_STATE>\r\n"
+        "      <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\r\n"
+        "      <NODE x=\"1.0\" y=\"1.0\"/>\r\n"
+        "    </CURVE_STATE>\r\n  </RAMP_2>\r\n";
+    const std::string ramp1 =
+        "  <RAMP_1>\r\n    <CURVE_STATE>\r\n"
+        "      <NODE x=\"0.0\" y=\"1.0\" coef=\"-0.5\"/>\r\n"
+        "      <NODE x=\"0.56\" y=\"0.0\" coef=\"0.0\"/>\r\n"
+        "      <NODE x=\"1.0\" y=\"0.0\"/>\r\n"
+        "    </CURVE_STATE>\r\n  </RAMP_1>\r\n";
+    source.replace(mm1, closeRoot - mm1, ramp2 + ramp1);
+
+    const auto upgraded = solstice::preset::upgradeTo2011(*solstice::preset::parse(source).document);
+    REQUIRE(upgraded.valid());
+    CHECK(upgraded.document->bytes()->find(ramp2 + ramp1) != std::string::npos);
+    const auto& curves = upgraded.document->multiModCurves();
+    REQUIRE(curves.size() == 2);
+    for (const auto& curve : curves)
+    {
+        if (curve.instance == 1)
+        {
+            REQUIRE(curve.points.size() == 3);
+            CHECK(curve.points[0].y.value == "1.0");
+            CHECK(curve.points[1].x.value == "0.56");
+        }
+        else
+        {
+            CHECK(curve.instance == 2);
+            REQUIRE(curve.points.size() == 2);
+            CHECK(curve.points[1].y.value == "1.0");
+        }
+    }
+}
+
 TEST_CASE("upgradeTo2011 and editors preserve multi-node routes byte for byte")
 {
     const std::string multiNodeRoute =
