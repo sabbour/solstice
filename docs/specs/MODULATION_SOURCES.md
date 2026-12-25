@@ -46,7 +46,7 @@ Note-off and Note-on with zero velocity start release. All Notes Off releases th
 
 ### Keytracking
 
-Each of `Keytracking 1:0` through `Keytracking 4:0` reads its own `KEYTRACKING` curve. The played key selects a position on the [piano axis](EDITOR_UI.md#lower-workspace). The target positions for MIDI notes 0, 60 and 120 are 0, 0.5 and 1. Higher notes use the end position. Glide, oscillator tuning, source Pitch Keytracking and filter Keytracking do not move that position.
+Each of `Keytracking 1:0` through `Keytracking 4:0` reads its own `KEYTRACKING` curve. The played key selects a position on the [piano axis](EDITOR_UI.md#lower-workspace). The target positions for MIDI notes 0, 60 and 120 are 0, 0.5 and 1. Higher notes use the end position. In an Equator2 preset, Octave Shift and Transpose move the key before it selects the position, so Octave Shift 1 on key 48 gives the position of key 60. Equator 1 presets use the played key. Glide, source tuning, source Pitch Keytracking and filter Keytracking do not move that position.
 
 The curve gives the amount at each stored pitch. Between pitches the amount changes linearly. Outside the points it holds the nearest end value. The result is then limited to 0 to 1, so an Equator 1 amount below zero or above one changes only the slope next to that point. An Equator 1 curve with fewer than two points gives the key position. The route then shapes this amount.
 
