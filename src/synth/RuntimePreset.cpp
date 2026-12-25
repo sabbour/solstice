@@ -4899,12 +4899,9 @@ void PresetProcessor::advanceModulation (
         const auto& config = lfos[lane];
         const auto frequency = std::clamp (requestedFrequency, 0.0F, 1.0F);
         playhead.age += 1.0 / rate;
+        const auto syncBeats = config.sync ? lfoSyncBeats (frequency) : 0.0;
         playhead.phase += config.sync
-            ? lastTempoBpm / (
-                60.0 * multiModSyncBeats[static_cast<std::size_t> (
-                    std::round (
-                        frequency * static_cast<double> (
-                            multiModSyncBeats.size() - 1)))] * rate)
+            ? (syncBeats > 0.0 ? lastTempoBpm / (60.0 * syncBeats * rate) : 0.0)
             : 40.0 * static_cast<double> (frequency) / rate;
         const bool wrapped = playhead.phase >= 1.0;
         playhead.phase -= std::floor (playhead.phase);

@@ -135,8 +135,8 @@ The LFO table gives the fields repeated across the five LFO slots in the schema.
 | --- | --- | --- | --- | --- | --- |
 | `LFO N BPM Sync Enabled`, N = 1 to 5 | Toggle `0..1` | 1 | 0 | Off, On | — |
 | `LFO N Trigger`, N = 1 to 5 | Toggle `0..1` | 1 | 1 | Off, On | — |
-| `LFO 1 Frequency` | Float `0..1` | — | 0.09999999403953552 | `40 × v` Hz when Sync is Off; a 17-step beat division when Sync is On | [mpe-init-lfo-1](../../test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/) |
-| `LFO N Frequency`, N = 2 to 5 | Float `0..1` | — | 0.5 | `40 × v` Hz when Sync is Off; a 17-step beat division when Sync is On | — |
+| `LFO 1 Frequency` | Float `0..1` | — | 0.09999999403953552 | `40 × v` Hz when Sync is Off; a [beat division](#lfo-sync-divisions) when Sync is On | [mpe-init-lfo-1](../../test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/) |
+| `LFO N Frequency`, N = 2 to 5 | Float `0..1` | — | 0.5 | `40 × v` Hz when Sync is Off; a [beat division](#lfo-sync-divisions) when Sync is On | — |
 | `LFO N Fade`, N = 1 to 5 | Float `0..1` | — | 0 | `0.0001 + 4.9999 × v` s | — |
 | `LFO N Level`, N = 1 to 5 | Float `0..1` | — | 1 | Percent | — |
 | `LFO N Polarity`, N = 1 to 5 | Enum `0..1` | 1 | 0 | Unipolar, Bipolar | — |
@@ -156,6 +156,10 @@ The Multi-mod table gives the fields repeated across the two Multi-mod slots in 
 | `Multi-mod N Polarity`, N = 1 to 2 | Enum `0..1` | 1 | 0 | Unipolar, Bipolar |
 
 The free-running frequency display uses two decimals from `0.01 Hz`, three from `0.001 Hz` to less than `0.01 Hz`, and four below `0.001 Hz`. In `init MPE`, all five LFOs use Sine instead of Square. Their frequency values differ from `0.5` and round to `0.100000`, `0.100000`, `0.099929`, `0.100134`, and `0.100155` in slot order.
+
+### LFO sync divisions
+
+With BPM Sync Enabled On, an LFO Frequency `v` selects step `n = floor(34 × (1 − v) + 0.5)`. Steps 0 to 33 set one LFO cycle to these lengths in beats: 1/32, 1/24, 3/64, 1/16, 1/12, 3/32, 1/8, 1/6, 3/16, 1/4, 1/3, 3/8, 1/2, 2/3, 3/4, 1, 4/3, 3/2, 2, 8/3, 3, 4, 16/3, 6, 8, 32/3, 12, 16, 64/3, 24, 32, 128/3, 48 and 64. Each power of two has a straight, a triplet and a dotted length. Step 34 (`v` below about 0.015) holds the phase. Equator2 renders of a Square LFO at 40, 90, 120 and 300 BPM give these lengths. The cycle in seconds is the length in beats × 60 / tempo. Multi-mod sync divisions are not measured yet.
 
 ## Macros, Math, and Random
 

@@ -598,6 +598,15 @@ struct EnvelopeSettings
  */
 [[nodiscard]] double modulationSyncBeats (double raw) noexcept;
 
+/**
+ * Returns the cycle length in beats for a BPM-synced LFO Frequency.
+ * Frequency 1 selects 1/32 beat and Frequency 0.03 selects 64 beats. Each power of two
+ * has three steps: straight, triplet and dotted. A Frequency below about 0.015 returns 0,
+ * which holds the phase. Any thread can call it. It clamps finite values to 0 through 1,
+ * treats a nonfinite value as 0, and cannot fail or allocate.
+ */
+[[nodiscard]] double lfoSyncBeats (double frequency) noexcept;
+
 /** One note owns this envelope. A new note starts with a fresh value. */
 class VoiceEnvelope
 {
