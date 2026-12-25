@@ -72,6 +72,22 @@ double modulationSyncBeats (const double raw) noexcept
     return static_cast<double> (division.numerator) / division.denominator;
 }
 
+double lfoSyncBeats (const double frequency) noexcept
+{
+    // Equator2 renders at two tempos give these cycle lengths, from Frequency 1 down.
+    static constexpr std::array<double, 34> beats {
+        1.0 / 32.0, 1.0 / 24.0, 3.0 / 64.0, 1.0 / 16.0, 1.0 / 12.0, 3.0 / 32.0,
+        1.0 / 8.0, 1.0 / 6.0, 3.0 / 16.0, 1.0 / 4.0, 1.0 / 3.0, 3.0 / 8.0,
+        1.0 / 2.0, 2.0 / 3.0, 3.0 / 4.0, 1.0, 4.0 / 3.0, 3.0 / 2.0,
+        2.0, 8.0 / 3.0, 3.0, 4.0, 16.0 / 3.0, 6.0,
+        8.0, 32.0 / 3.0, 12.0, 16.0, 64.0 / 3.0, 24.0,
+        32.0, 128.0 / 3.0, 48.0, 64.0};
+    const auto unit = detail::isFinite (frequency) ? std::clamp (frequency, 0.0, 1.0) : 0.0;
+    // A half step selects the slower division.
+    const auto step = static_cast<std::size_t> (std::floor ((1.0 - unit) * 34.0 + 0.5));
+    return step < beats.size() ? beats[step] : 0.0;
+}
+
 float VoiceEnvelope::next (const EnvelopeSettings& settings, double rate, bool released) noexcept
 {
     if (! detail::isFinite (rate) || rate <= 0.0)
