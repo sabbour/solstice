@@ -2430,6 +2430,26 @@ TEST_CASE("a released voice stops when its output stays silent, as in Equator2")
     CHECK(peak (loud, gapEnd, frames) > 0.01F);
 }
 
+TEST_CASE("a bipolar LFO route with a negative weight plays a source with zero Level")
+{
+    // Equator2 plays the source while the LFO is below zero, because the route then raises
+    // the level. A bipolar triangle starts at its minimum.
+    const GeneratedAssets assets;
+    const auto lfo = graphDocument (0x01U, "1", "0", "0", {
+        {"Source 1 Level", "0"}, {"LFO 1 Level", "1"}, {"LFO 1 Frequency", "0.001"},
+        {"LFO 1 Wave Shape", "4"}, {"LFO 1 Polarity", "1"}, {"LFO 1 Trigger", "1"},
+        {"LFO 1 Fade", "0"}, {"LFO 1 BPM Sync Enabled", "0"}});
+    const auto negative = compileRuntimePreset (
+        *withRoute (*lfo, "LFO 1:0", "Source 1:0", "-0.5"), assets);
+    REQUIRE(negative.preset);
+    CHECK(hasAudio (renderGraph (*negative.preset).left));
+    const auto unipolar = compileRuntimePreset (
+        *withRoute (*graphDocument (0x01U, "1", "0", "0", {
+            {"Source 1 Level", "0"}, {"LFO 1 Polarity", "0"}}), "LFO 1:0", "Source 1:0", "-0.5"),
+        assets);
+    REQUIRE(unipolar.preset);
+    CHECK_FALSE(hasAudio (renderGraph (*unipolar.preset).left));
+}
 TEST_CASE("an LFO route moves Source Level on 109-frame ticks and holds at the block end")
 {
     // Equator2 ramps the routed gain over each tick that starts at note-on. When a tick

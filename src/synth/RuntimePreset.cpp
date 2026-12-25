@@ -618,12 +618,17 @@ bool hasSolo (const RuntimePreset& preset) noexcept
     });
 }
 
+bool routeCanRaiseZero (const RuntimePreset& preset, std::size_t target,
+                        RuntimeModulationDestination destination) noexcept;
+
 bool hasSend (const RuntimePreset& preset, std::size_t index, bool soloActive) noexcept
 {
     const auto& source = preset.sources[index];
     if (! source.enabled || source.muted || (soloActive && ! source.solo))
         return false;
-    bool levelCanSound = source.config.level > 0.0F;
+    // A bipolar route with a negative weight raises a zero level at the negative end.
+    bool levelCanSound = source.config.level > 0.0F
+        || routeCanRaiseZero (preset, index, RuntimeModulationDestination::SourceLevel);
     auto maximumAmpEnvelope = source.config.envelopeLevel;
     for (std::size_t route = 0; route < preset.modulationRouteCount; ++route)
     {
@@ -638,14 +643,7 @@ bool hasSend (const RuntimePreset& preset, std::size_t index, bool soloActive) n
                 routeMaximum,
                 modulation.weight * modulation.curve.points[point].y);
         if (sourceLevel)
-        {
-            levelCanSound |= routeMaximum > 0.0F
-                || (modulation.source == RuntimeModulationSource::Randomise
-                    || modulation.source == RuntimeModulationSource::MultiMod
-                    || modulation.source == RuntimeModulationSource::FlipFlop)
-                    && std::abs (modulation.weight) > 0.0F;
             continue;
-        }
         maximumAmpEnvelope = std::max (
             maximumAmpEnvelope,
             std::clamp (
