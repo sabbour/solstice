@@ -3109,8 +3109,12 @@ private:
         const auto age = 1.0;
         voice.firstGrain = false;
         *grain = {age, span, position, (reverse ? -pitch : pitch) * regionRatio, voice.sampleStep,
-                  panRandom * (voice.inPreset
-                      ? voice.granularStereoWidth : config.grainWidth),
+                  // Equator2 pans a grain fully to one side by Stereo Width, but only when a
+                  // start position or pitch random depth is above 0.
+                  (startRandom > 0.0F || depth > 0.0F)
+                      ? (panRandom < 0.0F ? -1.0F : 1.0F) * (voice.inPreset
+                          ? voice.granularStereoWidth : config.grainWidth)
+                      : 0.0F,
                   &region};
     }
 
@@ -3168,10 +3172,9 @@ private:
             const auto mid = (frame.left + frame.right) * 0.5F;
             const auto side = (frame.left - frame.right)
                 * (0.5F * grainWidth * granularSideGain);
-            output.left += granularLevelGain * (mid + side)
-                * (1.0F - std::max (grain.pan, 0.0F)) * window;
-            output.right += granularLevelGain * (mid - side)
-                * (1.0F + std::min (grain.pan, 0.0F)) * window;
+            // The pan moves level from one side to the other and keeps the mid level.
+            output.left += granularLevelGain * (mid + side) * (1.0F - grain.pan) * window;
+            output.right += granularLevelGain * (mid - side) * (1.0F + grain.pan) * window;
 
             grain.age += 1.0;
         }

@@ -4094,8 +4094,7 @@ TEST_CASE("each Granular panel field changes the compiled Granular render")
         {"Source 3 Granular Position", "0.6"}, {"Source 3 Granular Start Position Random Depth", "0.5"},
         {"Source 3 Granular Rate", "0.8"}, {"Source 3 Granular BPM Sync Enabled", "1"},
         {"Source 3 Granular Grain Size", "0.8"}, {"Source 3 Granular Grain Shape", "1"},
-        {"Source 3 Granular Grain Tilt", "1"}, {"Source 3 Granular Stereo Width", "1"},
-        {"Source 3 Granular Pitch Random Depth", "0.5"}};
+        {"Source 3 Granular Grain Tilt", "1"}, {"Source 3 Granular Pitch Random Depth", "0.5"}};
     for (const auto& [id, value] : changes)
     {
         const std::string field {id};
@@ -4103,6 +4102,48 @@ TEST_CASE("each Granular panel field changes the compiled Granular render")
         const auto changed = play (id, value);
         CHECK((changed.left != reference.left || changed.right != reference.right));
     }
+}
+
+TEST_CASE("Granular Stereo Width pans grains only with a random depth and keeps the mid level")
+{
+    GeneratedAssets assets;
+    for (auto& channel : assets.audio.channels)
+    {
+        channel.resize (65536);
+        for (std::size_t i = 0; i < channel.size(); ++i)
+            channel[i] = static_cast<float> (std::sin (0.031 * static_cast<double> (i)));
+    }
+    std::array<SampleRegion, 1> regions {{{&assets.audio, 60, 0, 127}}};
+    const auto play = [&] (const char* width, const char* startRandom)
+    {
+        auto doc = graphDocument (0x04U, "0", "0", "0", {
+            {"Source 3 Granular Grain Direction", "1"}, {"Source 3 Granular Pitch Random Depth", "0"},
+            {"Source 3 Granular Start Position Random Depth", startRandom},
+            {"Source 3 Granular Stereo Width", width}});
+        auto compiled = compileRuntimePreset (*doc, assets);
+        REQUIRE(compiled.preset);
+        auto& config = compiled.preset->sources[2].config;
+        config.sampleRegions = regions.data();
+        config.sampleRegionCount = regions.size();
+        return render (config, {{MidiEvent::Type::NoteOn, 0, 60, 127}}, 24000);
+    };
+    // Equator2 keeps every grain in the center when no random depth is set.
+    const auto still = play ("1", "0");
+    REQUIRE(rms (still.left) > 0.0);
+    CHECK(still.left == still.right);
+
+    const auto center = play ("0", "0.5");
+    const auto wide = play ("1", "0.5");
+    CHECK(wide.left != wide.right);
+    double sideEnergy = 0.0, midError = 0.0;
+    for (std::size_t i = 0; i < wide.left.size(); ++i)
+    {
+        sideEnergy += std::pow (wide.left[i] - wide.right[i], 2.0);
+        midError = std::max (midError, static_cast<double> (std::abs (
+            (wide.left[i] + wide.right[i]) - (center.left[i] + center.right[i]))));
+    }
+    CHECK(sideEnergy > 0.0);
+    CHECK(midError < 1.0e-5);
 }
 
 TEST_CASE("Granular Index plays a Granular instrument region with middle C as its root")
@@ -4454,8 +4495,14 @@ TEST_CASE("the compiler configures six source slots that each reach the mix")
         for (std::size_t other = 0; other < types.size(); ++other)
             solo.sources[other].enabled = other == i;
         const auto block = renderGraph (solo);
-        CHECK(hasAudio (block.left));
-        CHECK(hasAudio (block.right));
+        // A Granular grain with a random start goes fully to one side.
+        if (types[i] == SourceType::Granular)
+            CHECK((hasAudio (block.left) || hasAudio (block.right)));
+        else
+        {
+            CHECK(hasAudio (block.left));
+            CHECK(hasAudio (block.right));
+        }
         CHECK(block.left[graphNote.sampleOffset - 1] == 0.0F);
         for (std::size_t sample = 0; sample < StereoBlock::frames; ++sample)
         {
@@ -8669,15 +8716,16 @@ TEST_CASE("grain size scales with the time between launches")
     };
     const auto standard = atMinimumSize ("0.1515151560306549", 3400);
     CHECK(standard.left[150] > 0.0F);
-    CHECK(standard.left[350] == doctest::Approx (0.898732));
-    CHECK(standard.left[1585] == doctest::Approx (0.372443));
+    // The default Start Position Random Depth pans each grain fully to one side.
+    CHECK(standard.left[350] == doctest::Approx (1.79746));
+    CHECK(standard.left[1585] == doctest::Approx (0.744885));
     CHECK(standard.left[3150] > 0.0F);
 
     const auto fastest = atMinimumSize ("1", 550);
     CHECK(fastest.left[24] > 0.0F);
-    CHECK(fastest.left[60] == doctest::Approx (0.177331));
-    CHECK(fastest.left[240] == doctest::Approx (0.156336));
-    CHECK(fastest.left[504] > 0.0F);
+    CHECK(fastest.left[60] == doctest::Approx (0.354662));
+    CHECK(fastest.left[240] == doctest::Approx (0.312672));
+    CHECK(fastest.left[504] != 0.0F);
 }
 
 TEST_CASE("any Start Position Random Depth lowers Granular grains by 3 dB")
