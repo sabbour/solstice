@@ -265,6 +265,24 @@ TEST_CASE("HP24 and LP24 keep the measured gain at low Drive")
     CHECK(gain (250.0) / low == doctest::Approx (1.244).epsilon (0.01));
 }
 
+TEST_CASE("LP12, LP24, HP12 and HP24 share the measured Drive stage")
+{
+    // Equator2 sine sweeps give the same Drive gain and the same soft-clip limit for all four types.
+    for (const auto& [type, hz] : std::initializer_list<std::pair<FilterType, double>> {
+             {FilterType::LP12, 250.0}, {FilterType::LP24, 250.0},
+             {FilterType::HP12, 4000.0}, {FilterType::HP24, 4000.0}})
+    {
+        CAPTURE(static_cast<int> (type));
+        auto config = enabled (type);
+        const auto clean = response (config, hz, hz, 0.001);
+        config.drive = 1.0;
+        CHECK(response (config, hz, hz, 0.001) / clean == doctest::Approx (13.28).epsilon (0.01));
+        // A full-level input clips to a near-square wave of peak 2/3 * 0.659.
+        CHECK(response (config, hz, hz, 1.0) / clean
+              == doctest::Approx (4.0 / pi * 2.0 / 3.0 * 0.659).epsilon (0.05));
+    }
+}
+
 TEST_CASE("an integer Comb delay clears the fractional return on both channels")
 {
     auto config = enabled (FilterType::Comb);

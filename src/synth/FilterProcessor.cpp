@@ -123,11 +123,12 @@ double fold (double input) noexcept
     return 1.0 - std::abs ((phase < 0.0 ? phase + 4.0 : phase) - 2.0);
 }
 
-double fourPoleDrive (double drive) noexcept
+double ladderDrive (double drive) noexcept
 {
-    // Small-signal gain from the HP24 and LP24 sweeps. Keep the full-drive endpoint.
-    constexpr std::array positions {0.0, 0.1, 0.2, 0.3, 0.5, 0.75, 1.0};
-    constexpr std::array gains {1.0, 0.995, 1.15, 1.47, 2.65, 5.8, 16.0};
+    // Small-signal gain of the LP12, LP24, HP12 and HP24 Drive stage. Equator2 uses one
+    // stage for all four types. The points from 0.5 come from sine sweeps through LP24.
+    constexpr std::array positions {0.0, 0.1, 0.2, 0.3, 0.5, 0.75, 0.9, 1.0};
+    constexpr std::array gains {1.0, 0.995, 1.15, 1.47, 2.75, 6.23, 9.94, 13.28};
     for (std::size_t i = 1; i < positions.size(); ++i)
         if (drive <= positions[i])
         {
@@ -135,6 +136,14 @@ double fourPoleDrive (double drive) noexcept
             return gains[i - 1] + fraction * (gains[i] - gains[i - 1]);
         }
     return gains.back();
+}
+
+// The Drive stage is a cubic soft clip. Its output stops at 2/3 of driveClip.
+double ladderClip (double input) noexcept
+{
+    constexpr double driveClip = 0.659;
+    const double z = std::clamp (input / driveClip, -1.0, 1.0);
+    return driveClip * (z - z * z * z / 3.0);
 }
 
 } // namespace
@@ -449,7 +458,7 @@ struct FilterProcessor::State
         else
         {
             if (driveGain != 1.0)
-                value = std::tanh (driveGain * value);
+                value = ladderClip (driveGain * value);
             if (ladder.feedback != 0.0)
                 value = ladder.process (type, value, channel.ladder);
             else if (stateVariable)
@@ -568,10 +577,9 @@ private:
             driveGain = 1.0 + 15.0 * drive;
         else if (type == FilterType::Wavefolder)
             driveGain = std::pow (10.0, 2.0 * drive);
-        else if (type == FilterType::HP24 || type == FilterType::LP24)
-            driveGain = fourPoleDrive (drive);
-        else if (type == FilterType::LP12 || type == FilterType::HP12)
-            driveGain = std::exp2 (4.0 * drive);
+        else if (type == FilterType::HP24 || type == FilterType::LP24
+                 || type == FilterType::LP12 || type == FilterType::HP12)
+            driveGain = ladderDrive (drive);
         else
             // Equator2 Drive has no effect on band-pass, notch, comb or state-variable filters.
             driveGain = 1.0;
