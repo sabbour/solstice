@@ -5941,6 +5941,44 @@ TEST_CASE("an Equator 1 voice with no output route ends with its Amp Envelope")
                        [] (float value) { return value == 0.0F; }));
 }
 
+TEST_CASE("Equator 1 envelope times use the Equator 1 time range")
+{
+    // Equator2 plays an Equator 1 time at 5/32 of the Equator2 time for the same value.
+    // A synced Attack keeps its beat division. Release ignores BPM Sync.
+    const auto compile = [] (const char* sync)
+    {
+        const auto bytes = std::string (
+            "<EQUATOR_PRESET version=\"1.9.3\" uuid=\"00000000000000000000000000000053\" tags=\"fixture\">\n"
+            "  <MODMATRIX>\n"
+            "    <CONNECTION source=\"Strike 1:0\" dest=\"Envelope 4:1\" weight=\"0.5\" mapping=\"0\"/>\n"
+            "  </MODMATRIX>\n"
+            "  <PARAM id=\"OSC 1Enabled\" value=\"1\"/>\n"
+            "  <PARAM id=\"OSC 1Waveform\" value=\"7\"/>\n"
+            "  <PARAM id=\"OSC 1Dry\" value=\"1\"/>\n"
+            "  <PARAM id=\"Amp EnvelopeAttack\" value=\"0.4\"/>\n"
+            "  <PARAM id=\"Amp EnvelopeRelease\" value=\"0.4\"/>\n"
+            "  <PARAM id=\"Amp EnvelopeBPM Sync Enabled\" value=\"") + sync + "\"/>\n"
+            "</EQUATOR_PRESET>\n";
+        const auto parsed = preset::parse (bytes);
+        REQUIRE(parsed.document);
+        Equator1Assets assets;
+        auto compiled = compileRuntimePreset (*parsed.document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
+        return std::move (compiled.preset);
+    };
+    const auto free = compile ("0");
+    const auto synced = compile ("1");
+    // 0.0001 + 31.9999 * (0.4 * sqrt (5 / 32))^2 is about 5 * 0.4^2 seconds.
+    CHECK(free->sources[0].config.attackSeconds == doctest::Approx (0.8F).epsilon (0.01));
+    CHECK(free->sources[0].config.releaseSeconds == doctest::Approx (0.805F).epsilon (0.01));
+    CHECK(synced->sources[0].config.releaseSeconds
+          == doctest::Approx (free->sources[0].config.releaseSeconds));
+    CHECK(synced->sources[0].config.attackSeconds
+          != doctest::Approx (free->sources[0].config.attackSeconds));
+    REQUIRE(free->modulationRouteCount == 1);
+    CHECK(free->modulationRoutes[0].weight == doctest::Approx (0.5F * 0.3952847F));
+}
+
 TEST_CASE("Equator 1 Keytracking points accept stored-number exponents")
 {
     const auto legacyDocument = [] (const std::string& point)
