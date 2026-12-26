@@ -6016,6 +6016,42 @@ TEST_CASE("Equator 1 Amp Envelope Level sets the gain once through the level rou
     CHECK(lowered == doctest::Approx (weighted).epsilon (0.01));
 }
 
+TEST_CASE("Equator 1 Noise plays at the same level for each note velocity")
+{
+    // Equator2 renders an Equator 1 Noise or Sampler source at the same level at velocity 50 and 100.
+    const std::string bytes =
+        "<EQUATOR_PRESET version=\"1.9.3\" uuid=\"00000000000000000000000000000054\" tags=\"fixture\">\n"
+        "  <MODMATRIX>\n"
+        "    <CONNECTION source=\"Amp Envelope:0\" dest=\"Noise Level:0\" weight=\"1\" mapping=\"0\"/>\n"
+        "  </MODMATRIX>\n"
+        "  <PARAM id=\"NoiseEnabled\" value=\"1\"/>\n"
+        "  <PARAM id=\"NoiseLevel\" value=\"1\"/>\n"
+        "  <PARAM id=\"NoiseDry\" value=\"1\"/>\n"
+        "  <PARAM id=\"Amp EnvelopeSustain\" value=\"1\"/>\n"
+        "  <PARAM id=\"Amp EnvelopeLevel\" value=\"1\"/>\n"
+        "</EQUATOR_PRESET>\n";
+    const auto parsed = preset::parse (bytes);
+    REQUIRE(parsed.document);
+    Equator1Assets assets;
+    const auto compiled = compileRuntimePreset (*parsed.document, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
+    const auto render = [&compiled] (int velocity)
+    {
+        PresetProcessor processor (*compiled.preset, 48000.0);
+        const MidiEvent note {MidiEvent::Type::NoteOn, 16, 60, velocity};
+        std::vector<StereoBlock> blocks (8);
+        for (std::size_t block = 0; block < blocks.size(); ++block)
+            processor.processBlock (blocks[block], block == 0 ? &note : nullptr, block == 0 ? 1 : 0);
+        double sum = 0.0;
+        for (const auto& block : blocks)
+            sum += rms (block.left);
+        return sum;
+    };
+    const auto loud = render (100);
+    REQUIRE(loud > 0.0);
+    CHECK(render (50) == doctest::Approx (loud).epsilon (0.01));
+}
+
 TEST_CASE("Equator 1 Keytracking points accept stored-number exponents")
 {
     const auto legacyDocument = [] (const std::string& point)

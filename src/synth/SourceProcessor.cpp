@@ -1164,10 +1164,11 @@ public:
             }
             const auto frame = renderFilteredVoice (
                 voice, audible, level, phaseModulation);
-            // Equator2 plays an Equator 2 preset at unity velocity unless Strike routes to the Amp Envelope.
-            // The reference also plays Noise at unity velocity. An Equator 1 preset keeps the velocity gain.
+            // Equator2 plays a preset at unity velocity unless Strike routes to the Amp Envelope.
+            // This includes Equator 1 Sampler and Noise sources. The reference also plays Noise at
+            // unity velocity.
             const auto velocity = config.mpe.strikeAmpEnvelopeRouted
-                    || (voice.inPreset && ! config.legacyOutputEnvelope)
+                    || voice.inPreset
                     || ((hasRoutes || fullLevel) && config.source == SourceType::Noise)
                 ? 1.0F : voice.velocityGain;
             auto& out = output[i];
