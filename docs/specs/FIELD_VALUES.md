@@ -75,7 +75,7 @@ The two shared filters and the six source filters use the same ranges and displa
 
 LP12 takes the output of the second stage in a four-stage feedback filter. At resonance `0.1`, a 523.25 Hz sine has gain `1.239` at 1046.5 Hz cutoff and `0.933` at 523.25 Hz cutoff. The peak moves with the cutoff.
 
-LP24 takes the fourth stage. HP12 and HP24 combine the same stages to remove low frequencies. Band-pass gain increases with resonance. The 24 dB state-variable filters use two stages with the same response.
+LP24 takes the fourth stage. HP12 and HP24 combine the same stages to remove low frequencies. Band-pass gain increases with resonance. The 24 dB state-variable filters use two stages with the same response. For SV LP12, SV BP12 and SV HP12, Equator2 sweeps at seven Resonance values give one damping `1/Q = 2.034 − 1.937 × Resonance` for all three types. Q is 0.49 at Resonance 0, 0.54 at 0.1, 0.94 at 0.5 and 10.3 at 1. The SV BP12 peak gain is `2.049 × Q`.
 
 The 48 kHz Creep Bell test uses the Source 2 sine with one oscillator, no cutoff modulation, and a constant Amp Envelope. LP12 alone changes its level by −5.74 dB. With SV HP12 in series, the change is −5.73 dB. Both values use frames 4800 through 22999 of MIDI note 60.
 
