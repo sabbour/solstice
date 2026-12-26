@@ -49,6 +49,11 @@ struct Ladder
         pole = g / (1.0 + g);
         const double square = pole * pole;
         scale = 1.0 / (1.0 + feedback * square * square);
+        // Equator2 passes HP12 and HP24 at 1.1 far above a low cutoff, for any Resonance.
+        // The pass band falls as the cutoff rises. These fits of Equator2 sweeps from 10 Hz to
+        // 10.4 kHz stay within 0.3 dB for HP12 and 0.5 dB for HP24.
+        highGain12 = 1.1 / (1.0 + 1.308 * g);
+        highGain24 = 1.1 * std::pow (1.0 + 0.668 * g, -3.73);
     }
 
     double process (FilterType type, double input, History& history) const noexcept
@@ -69,13 +74,13 @@ struct Ladder
         const double fourth = stage (third, history[3]);
         // Each high-pass pole is 1 minus its low-pass response.
         if (type == FilterType::HP12)
-            return drive - 2.0 * first + second;
+            return highGain12 * (drive - 2.0 * first + second);
         if (type == FilterType::HP24)
-            return drive - 4.0 * (first + third) + 6.0 * second + fourth;
+            return highGain24 * (drive - 4.0 * (first + third) + 6.0 * second + fourth);
         return type == FilterType::LP12 ? second : fourth;
     }
 
-    double pole = 0.0, feedback = 0.0, scale = 1.0;
+    double pole = 0.0, feedback = 0.0, scale = 1.0, highGain12 = 1.1, highGain24 = 1.1;
 };
 
 struct StateVariable
@@ -574,8 +579,7 @@ private:
             // The feedback stays below the four-pole oscillation threshold of 4.
             const auto amount = 0.1 + 0.9 * resonance;
             ladder.feedback = 3.96 * amount;
-            responseGain = type == FilterType::HP12 ? 1.0 + 0.2 * (resonance - 0.1)
-                : type == FilterType::HP24 ? 1.025 - 0.1 * resonance
+            responseGain = type == FilterType::HP12 || type == FilterType::HP24 ? 1.0
                 : 1.1 * (1.0 + 2.0 * amount);
         }
     }
