@@ -45,6 +45,7 @@ The native engine plays these Equator 1 features with the rules that Studio Play
 - The Ring Mod. Studio Player plays Source 2 times Source 1, and the Ring Mod sends set where the result goes.
 - Keytracking in all four modes. Mode `0` adds, mode `1` scales, mode `2` sets a ceiling and mode `3` sets a floor on the other modulation. Amounts below 0 or above 1 change the curve slope, and the result stays between 0 and 1. An empty curve follows the key position.
 - MPE Expression curves, including numbers in scientific notation.
+- Envelope times in the Equator 1 range. For the same value, an Attack, Decay or Release takes 5/32 of the Equator2 time, about `5 × v²` seconds. Solstice multiplies the stored value and the weights of routes to these times by `√(5/32)`. A synced Attack or Decay keeps its Equator2 beat division. Release uses the Equator 1 range in both Sync states.
 - The effects, the macros and the modulation connections that the [native compiler](SYNTH_ENGINE.md) supports.
 
 These presets fail the audit:

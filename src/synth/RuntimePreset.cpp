@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cstdint>
+#include <cstdio>
 #include <cmath>
 #include <limits>
 #include <optional>
@@ -197,6 +198,45 @@ void copyLegacy (
         parameters[target] = found->second;
     else if (fallback != nullptr)
         parameters[target] = *fallback;
+}
+
+// Equator2 plays an Equator 1 envelope time at 5/32 of the current time for the same
+// normalized value when BPM Sync is off. Times grow with the square of the value, so the
+// value and its route weights scale by the square root. Release ignores BPM Sync.
+constexpr double legacyEnvelopeTimeScale = 0.39528470752104744;
+
+std::string scaledLegacyNumber (std::string_view token)
+{
+    const auto value = preset::parseStoredNumber (token);
+    if (! value)
+        return std::string (token);
+    std::array<char, 32> text {};
+    const auto size = std::snprintf (
+        text.data(), text.size(), "%.9f", *value * legacyEnvelopeTimeScale);
+    return std::string (text.data(), static_cast<std::size_t> (size));
+}
+
+// Returns true when an Equator 1 route destination is a free envelope time.
+// The parameters are the translated Equator2 names.
+bool legacyEnvelopeTimeDestination (
+    std::string_view destination, const Parameters& parameters)
+{
+    const auto colon = destination.find (':');
+    if (colon == std::string_view::npos || colon + 2 != destination.size())
+        return false;
+    const auto envelope = std::string (destination.substr (0, colon));
+    if (envelope != "Amp Envelope"
+        && (envelope.size() != 10 || envelope.rfind ("Envelope ", 0) != 0
+            || envelope[9] < '2' || envelope[9] > '5'))
+        return false;
+    const auto field = destination.back();
+    if (field == '3')
+        return true;
+    if (field != '0' && field != '1')
+        return false;
+    const auto sync = parameters.find (envelope + " BPM Sync Enabled");
+    return sync == parameters.end()
+        || preset::parseStoredNumber (sync->second).value_or (0.0) <= 0.5;
 }
 
 // One measured Equator 1 FM path: the carrier slot (one-based), its FM amount number and the modulator slot.
@@ -399,6 +439,14 @@ Parameters legacyParameters (const preset::PresetDocument& document)
             parameters[current + "Repeat Type"] = "0";
         if (parameters.find (current + "BPM Sync Enabled") == parameters.end())
             parameters[current + "BPM Sync Enabled"] = "0";
+        const bool sync = number (parameters, current + "BPM Sync Enabled") > 0.5;
+        for (const char* field : {"Attack", "Decay", "Release"})
+        {
+            const auto time = parameters.find (current + field);
+            if (time != parameters.end()
+                && (! sync || std::string_view (field) == "Release"))
+                time->second = scaledLegacyNumber (time->second);
+        }
     }
 
     for (std::size_t lfo = 1; lfo <= 2; ++lfo)
@@ -2755,6 +2803,8 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                     RuntimePresetError::UnsupportedRoute, 0, {}, 0, route + 1, "dest"});
                 continue;
             }
+            if (legacyEnvelopeTimeDestination (connection.destination, parameters))
+                connection.weight.value = scaledLegacyNumber (connection.weight.value);
         }
         RuntimeModulationSource source {};
         RuntimeModulationDestination destination {};
