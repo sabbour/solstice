@@ -1617,10 +1617,16 @@ private:
         return voice.attackStartEnvelope + (1.0 - voice.attackStartEnvelope) * progress;
     }
 
+    // In ADADR, Equator2 ignores Sustain. Each Decay falls to zero before the next Attack.
+    static double decayEnd (const Voice& voice) noexcept
+    {
+        return voice.envelopeRepeat == EnvelopeRepeat::AdAdr ? 0.0 : voice.sustainLevel;
+    }
+
     double decayLevel (const Voice& voice) const noexcept
     {
         const auto progress = voice.decayPosition / voice.decaySamples;
-        return 1.0 + (voice.sustainLevel - 1.0)
+        return 1.0 + (decayEnd (voice) - 1.0)
             * config.decayCurve.progress (progress);
     }
 
@@ -1746,7 +1752,7 @@ private:
                 voice.sustainLevel = config.sustainLevel;
             voice.envelope = voice.decaySamples > 0.0
                 ? decayLevel (voice)
-                : voice.sustainLevel;
+                : decayEnd (voice);
         }
         else
             voice.envelope = voice.sustainLevel;
@@ -2533,7 +2539,7 @@ private:
             voice.decaySamples = decayDuration (voice, decaySeconds);
             if (voice.decayPosition >= 0.0)
                 voice.decayPosition = std::clamp (progress, 0.0, 1.0) * voice.decaySamples;
-            voice.envelope = voice.decaySamples > 0.0 ? decayLevel (voice) : voice.sustainLevel;
+            voice.envelope = voice.decaySamples > 0.0 ? decayLevel (voice) : decayEnd (voice);
         }
         else
         {
@@ -2938,7 +2944,7 @@ private:
             voice.decayPosition += 1.0;
             if (voice.decayPosition >= voice.decaySamples)
             {
-                voice.envelope = voice.sustainLevel;
+                voice.envelope = decayEnd (voice);
                 voice.decayPosition = 0.0;
                 voice.envelopeStage = afterDecayStage (voice);
                 if (voice.envelopeStage == EnvelopeStage::Attack)
