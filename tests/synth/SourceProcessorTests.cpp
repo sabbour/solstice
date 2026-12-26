@@ -6052,6 +6052,27 @@ TEST_CASE("Equator 1 Noise plays at the same level for each note velocity")
     CHECK(render (50) == doctest::Approx (loud).epsilon (0.01));
 }
 
+TEST_CASE("Equator 1 Samplers use the +12 dB boost")
+{
+    // Equator2 turns on Sampler Normalisation Gain when it opens an Equator 1 preset.
+    const std::string bytes =
+        "<EQUATOR_PRESET version=\"1.9.3\" uuid=\"00000000000000000000000000000055\" tags=\"fixture\">\n"
+        "  <MODMATRIX>\n"
+        "  </MODMATRIX>\n"
+        "  <PARAM id=\"OSC 1Enabled\" value=\"1\"/>\n"
+        "  <PARAM id=\"OSC 1Waveform\" value=\"7\"/>\n"
+        "  <PARAM id=\"Sampler 1Enabled\" value=\"0\"/>\n"
+        "</EQUATOR_PRESET>\n";
+    const auto parsed = preset::parse (bytes);
+    REQUIRE(parsed.document);
+    Equator1Assets assets;
+    const auto compiled = compileRuntimePreset (*parsed.document, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
+    CHECK(compiled.preset->sources[3].config.normalizeSample);
+    CHECK(compiled.preset->sources[4].config.normalizeSample);
+    CHECK_FALSE(compiled.preset->sources[0].config.normalizeSample);
+}
+
 TEST_CASE("Equator 1 Keytracking points accept stored-number exponents")
 {
     const auto legacyDocument = [] (const std::string& point)
