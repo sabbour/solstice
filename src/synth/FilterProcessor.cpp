@@ -89,6 +89,8 @@ struct StateVariable
         midpoint = cascade;
         feedthrough = cascade ? 0.0 : g * g / (1.0 + g * g);
         damping = 1.0 / q;
+        // The Equator2 single-stage high-pass output rises with the cutoff and the damping.
+        highGain = cascade ? 1.0 : 1.0 + g * damping;
         a1 = 1.0 / (1.0 + g * (g + damping));
         a2 = g * a1;
         a3 = g * a2;
@@ -109,11 +111,11 @@ struct StateVariable
             return low - feedthrough * high;
         if (response == Response::Bandpass)
             return damping * (midpoint ? band : history.band);
-        return high;
+        return highGain * high;
     }
 
     double damping = 0.0, a1 = 0.0, a2 = 0.0, a3 = 0.0;
-    double feedthrough = 0.0;
+    double feedthrough = 0.0, highGain = 1.0;
     bool midpoint = false;
 };
 
@@ -554,8 +556,6 @@ private:
             q = 1.0 / (2.034 - 1.937 * std::clamp (resonance, 0.0, 1.0));
             if (response == Response::Bandpass)
                 responseGain = 2.049 * q;
-            else if (type == FilterType::SvHP12)
-                responseGain = 1.0 + 0.2 * (resonance - 0.1);
         }
         else if (stateVariable || type == FilterType::BP)
         {

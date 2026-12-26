@@ -105,7 +105,7 @@ TEST_CASE("linear filter types have the expected pass bands and slopes")
         {FilterType::HP12, Band::High, false, 0.616}, {FilterType::HP24, Band::High, true, 0.313},
         {FilterType::SvLP12, Band::Low, false, 0.543}, {FilterType::SvLP24, Band::Low, true, 0.527},
         {FilterType::SvBP12, Band::Middle, false, 1.113}, {FilterType::SvBP24, Band::Middle, true, 0.759},
-        {FilterType::SvHP12, Band::High, false, 0.543}, {FilterType::SvHP24, Band::High, true, 0.527}
+        {FilterType::SvHP12, Band::High, false, 0.609}, {FilterType::SvHP24, Band::High, true, 0.527}
     };
     for (const auto& item : cases)
     {
@@ -280,6 +280,22 @@ TEST_CASE("LP12, LP24, HP12 and HP24 share the measured Drive stage")
         // A full-level input clips to a near-square wave of peak 2/3 * 0.659.
         CHECK(response (config, hz, hz, 1.0) / clean
               == doctest::Approx (4.0 / pi * 2.0 / 3.0 * 0.659).epsilon (0.05));
+    }
+}
+
+TEST_CASE("SV HP12 pass band rises with cutoff and damping as in Equator2")
+{
+    // Equator2 passes SV HP12 far above cutoff at 1.0 for Cutoff 0. At 530 Hz it gives
+    // 1.065 at Resonance 0.1, 1.039 at 0.5 and 1.005 at 1.
+    auto config = enabled (FilterType::SvHP12);
+    config.cutoffHz = 10.0;
+    CHECK(response (config, 12000.0) == doctest::Approx (1.0).epsilon (0.01));
+    config.cutoffHz = 530.0;
+    for (const auto& [resonance, gain] : std::initializer_list<std::pair<double, double>> {
+             {0.1, 1.065}, {0.5, 1.039}, {1.0, 1.005}})
+    {
+        config.resonance = resonance;
+        CHECK(response (config, 12000.0) == doctest::Approx (gain).epsilon (0.01));
     }
 }
 
