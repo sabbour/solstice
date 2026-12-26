@@ -184,8 +184,8 @@ const DecodedWavetable* builtInWavetable(std::string_view id)
             }
             result.emplace(table.id, std::move(table));
         }
-        // Studio Player renders of each Equator 1 oscillator code give these cycles and levels.
-        // Codes 0 to 4 play the basic shapes at half the level of the digital tables.
+        // Studio Player renders of each Equator 1 oscillator code give these cycles. Equator2 renders
+        // give the levels. Codes 0 to 4 play the basic shapes at the level of the named tables.
         struct LegacyCopy
         {
             std::string_view code;
@@ -193,8 +193,8 @@ const DecodedWavetable* builtInWavetable(std::string_view id)
             float gain;
         };
         constexpr std::array<LegacyCopy, 14> legacyCopies {{
-            {"0", "pulse", 0.5F}, {"1", "sine", 0.5F}, {"2", "square", 0.5F},
-            {"3", "triangle", 0.5F}, {"4", "sawtooth", 0.5F}, {"7", "digital_3", 1.0F},
+            {"0", "pulse", 1.0F}, {"1", "sine", 1.0F}, {"2", "square", 1.0F},
+            {"3", "triangle", 1.0F}, {"4", "sawtooth", 1.0F}, {"7", "digital_3", 1.0F},
             {"8", "digital_4", 1.0F}, {"12", "digital_8", 1.0F}, {"13", "digital_9", 1.0F},
             {"23", "digital_19", 1.0F}, {"25", "digital_21", 1.0F},
             {"26", "digital_22", 1.0F}, {"27", "digital_23", 1.0F},
