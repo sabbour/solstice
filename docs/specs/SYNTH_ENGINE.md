@@ -80,7 +80,7 @@ The shared filters accept all 15 types in the [filter table](FIELD_VALUES.md#fil
 
 Equator2 Filter 1 adds the Comb return to the dry signal. Comb Mix sets the signed return level. The delay increases linearly from 0.2 to 20 ms, plus one sample for the return path. At 48 kHz, a stored delay of 0.25 gives the first echo at frame 248. A Macro offset of 0.5 moves it to frame 723, as does a stored delay of 0.75. Filter 2, source filters and Equator 1 retain the 0.5 to 50 ms conversion.
 
-HP24 and LP24 use the measured gain curve for Drive. In a low-level wavetable test, HP24 at Drive `0.2012` increased RMS by a factor of `1.148`. LP24 at Drive `0.232` increased RMS by a factor of `1.244`. Each comparison uses the same filter at zero Drive.
+Drive acts only on the LP12, LP24, HP12 and HP24 filters. In Equator2 renders of noise, Drive from 0 to 1 does not change the level of the BP, NOTCH, COMB or state-variable filters, so the engine leaves them unchanged. HP24 and LP24 use the measured gain curve for Drive. In a low-level wavetable test, HP24 at Drive `0.2012` increased RMS by a factor of `1.148`. LP24 at Drive `0.232` increased RMS by a factor of `1.244`. Each comparison uses the same filter at zero Drive.
 
 A modulation connection has an amount and an ordered transfer curve. The current source value moves through that curve. The amount moves the destination around its base value by the proven range for that destination. A destination knob shows its base value, the active movement span, and the current modulated value.
 

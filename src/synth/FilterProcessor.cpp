@@ -570,8 +570,11 @@ private:
             driveGain = std::pow (10.0, 2.0 * drive);
         else if (type == FilterType::HP24 || type == FilterType::LP24)
             driveGain = fourPoleDrive (drive);
-        else
+        else if (type == FilterType::LP12 || type == FilterType::HP12)
             driveGain = std::exp2 (4.0 * drive);
+        else
+            // Equator2 Drive has no effect on band-pass, notch, comb or state-variable filters.
+            driveGain = 1.0;
     }
 
     FilterType type;
