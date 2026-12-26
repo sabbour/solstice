@@ -337,7 +337,11 @@ Parameters legacyParameters (const preset::PresetDocument& document)
             parameters[target + "Legacy Pulse Width"] = "1";
         }
         else if (source < 5)
+        {
             copy (target + "Sampler Start Offset", prefix + "Offset", "0");
+            // Equator2 turns on the +12 dB boost when it opens an Equator 1 Sampler.
+            parameters[target + "Sampler Normalisation Gain"] = "1";
+        }
         else
         {
             copy (target + "Noise Type", prefix + "Waveform", "1");

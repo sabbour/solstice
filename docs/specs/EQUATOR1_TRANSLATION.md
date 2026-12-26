@@ -40,7 +40,7 @@ The native engine plays these Equator 1 features with the rules that Studio Play
 
 - All six sources in their fixed positions, with their levels, pans, tuning and sends.
 - The oscillator waveform codes, including codes 6, 15 to 22 and 40 to 48. Code `n` among these 18 codes plays `digital_(n-4)` from the installed Equator2 or ROLI Studio Player plug-in. Solstice ships no copy of these cycles.
-- The installed sampler instruments, the Noise source and the source filters.
+- The installed sampler instruments, the Noise source and the source filters. Equator2 turns on the Sampler +12 dB boost (`Sampler Normalisation Gain`) for an Equator 1 Sampler, and Solstice does the same.
 - The FM configurations and both FM depths.
 - The Ring Mod. Studio Player plays Source 2 times Source 1, and the Ring Mod sends set where the result goes.
 - Keytracking in all four modes. Mode `0` adds, mode `1` scales, mode `2` sets a ceiling and mode `3` sets a floor on the other modulation. Amounts below 0 or above 1 change the curve slope, and the result stays between 0 and 1. An empty curve follows the key position.
