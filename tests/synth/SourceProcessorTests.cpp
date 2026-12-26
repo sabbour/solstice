@@ -4740,6 +4740,8 @@ TEST_CASE("Amp Envelope repeat modes keep independent stage and gate state")
         {{MidiEvent::Type::NoteOn, 0, 60, 127}}, 61, 1000.0);
     CHECK(loop.left[21] < loop.left[30]);
     CHECK(loop.left[41] < loop.left[50]);
+    // Each ADADR Decay falls to zero and ignores Sustain 0.4.
+    CHECK(*std::min_element (loop.left.begin() + 15, loop.left.begin() + 26) < 0.15F);
 
     const auto pluck = render (make (EnvelopeRepeat::AdsPr),
         {{MidiEvent::Type::NoteOn, 0, 60, 127},

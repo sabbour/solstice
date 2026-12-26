@@ -190,7 +190,7 @@ Repeat Type controls what follows Decay and what happens when you release a key:
 | --- | --- | --- | --- |
 | 0 | ADS-R | Attack and Decay lead to a steady Sustain level. | Release starts at the current level. |
 | 1 | ADR | Release follows Decay without a hold. | An early note-off starts Release. A later note-off cannot restart it. |
-| 2 | ADADR | Attack and Decay repeat until note-off. | The loop stops and Release starts at the current level. |
+| 2 | ADADR | Attack and Decay repeat until note-off. Each Decay falls to zero, and Sustain has no effect. | The loop stops and Release starts at the current level. |
 | 3 | ADS-PR | Attack and Decay lead to Sustain. | One Pluck stage precedes Release. Pluck Off Level sets its peak and Pluck Off Width sets its duration. |
 
 Each new note starts a fresh Attack. A repeat changes the envelope without restarting the source or triggering a new note. A stolen voice loses its old loop and release. Reset stops all envelopes immediately.

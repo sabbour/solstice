@@ -206,9 +206,12 @@ float VoiceEnvelope::next (const EnvelopeSettings& settings, double rate, bool r
     }
     case Stage::Decay:
     {
+        // In ADADR, Equator2 ignores Sustain. Each Decay falls to zero before the next Attack.
+        const double decayEnd = settings.repeat == EnvelopeRepeat::AdAdr
+            ? 0.0 : static_cast<double> (settings.sustainLevel);
         if (settings.decaySeconds <= 0.0)
         {
-            value = settings.sustainLevel;
+            value = decayEnd;
             elapsed = 0.0;
             stage = settings.repeat == EnvelopeRepeat::Adr ? Stage::Release
                 : settings.repeat == EnvelopeRepeat::AdAdr ? Stage::Attack
@@ -221,11 +224,11 @@ float VoiceEnvelope::next (const EnvelopeSettings& settings, double rate, bool r
         }
         const auto fraction = std::clamp (
             elapsed / static_cast<double> (settings.decaySeconds), 0.0, 1.0);
-        value = 1.0 + (settings.sustainLevel - 1.0)
+        value = 1.0 + (decayEnd - 1.0)
             * settings.decayCurve.progress (fraction);
         if (fraction >= 1.0)
         {
-            value = settings.sustainLevel;
+            value = decayEnd;
             elapsed = 0.0;
             stage = settings.repeat == EnvelopeRepeat::Adr ? Stage::Release
                 : settings.repeat == EnvelopeRepeat::AdAdr ? Stage::Attack
