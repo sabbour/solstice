@@ -132,8 +132,9 @@ struct SourceProcessorConfig
     SourceType source = SourceType::Sine;
     float level = 0.2F; // 0 to 1.
     bool legacyLevelGate = false;
-    // Equator 1 presets have no output routes. Studio Player still shapes and ends each voice
-    // with the Amp Envelope. Other presets play at full level without an output route.
+    // Equator 1 presets have no output routes. Studio Player ends each voice with the Amp
+    // Envelope, but only the level routes set its gain. Other presets play at full level
+    // without an output route.
     bool legacyOutputEnvelope = false;
     float pan = 0.0F; // -1 to 1.
     // Shared envelope values. Times are 0 to 60 seconds.
