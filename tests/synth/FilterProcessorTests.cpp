@@ -236,6 +236,21 @@ TEST_CASE("cutoff and resonance move the pass band and drive adds harmonics")
     CHECK(response (config, 300.0, 900.0) > 0.1);
 }
 
+TEST_CASE("Drive leaves band-pass, notch and state-variable filters unchanged")
+{
+    // Equator2 renders of noise through these filters give the same level at Drive 0 and 1.
+    for (const auto type : {FilterType::BP, FilterType::Notch, FilterType::SvLP12, FilterType::SvBP12,
+                            FilterType::SvHP12, FilterType::SvLP24, FilterType::SvBP24, FilterType::SvHP24})
+    {
+        CAPTURE(static_cast<int> (type));
+        auto config = enabled (type);
+        const auto clean = response (config, 700.0);
+        config.drive = 1.0;
+        CHECK(response (config, 700.0) == doctest::Approx (clean));
+        CHECK(response (config, 300.0, 900.0) < 0.00001);
+    }
+}
+
 TEST_CASE("HP24 and LP24 keep the measured gain at low Drive")
 {
     auto config = enabled (FilterType::HP24);
