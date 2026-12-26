@@ -1142,8 +1142,9 @@ public:
                             destination, filter, send, values, config.filterSendValues[filter][send], 0.0F, level)
                             - config.filterSendValues[filter][send];
                 }
-            // Without an Amp Envelope output route, Equator2 plays the voice at full level.
-            // The Amp Envelope and its Level do not change the output.
+            // Without an Amp Envelope output route, the Amp Envelope and its Level do not change
+            // the output gain. A current preset plays at full level. An Equator 1 voice is audible
+            // until its Amp Envelope ends.
             const auto fullLevel = ! hasRoutes && ! config.legacyOutputEnvelope;
             const auto audible = fullLevel || envelope > 0.0
                 || (voice.attackPosition <= 0.0 && routedAttackHold (
@@ -1211,8 +1212,6 @@ public:
                             + voice.outputValues[bus]) + routedBase,
                         0.0F, 1.0F);
                 }
-                if (! hasRoutes && ! fullLevel)
-                    gain *= level;
                 out.outputGains[bus] = velocity * gain;
             }
             out.ringModAmount = std::clamp (
