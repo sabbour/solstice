@@ -273,7 +273,7 @@ TEST_CASE("all named built-in tables have stable distinct cycles without a catal
         const auto& named = resolver.resolveWavetable(id)->samples;
         REQUIRE(legacy.size() == named.size());
         for (std::size_t index = 0; index < legacy.size(); ++index)
-            CHECK(legacy[index] == doctest::Approx(0.5F * named[index]));
+            CHECK(legacy[index] == doctest::Approx(named[index]));
     }
     for (const auto& [code, id] : std::initializer_list<std::pair<const char*, const char*>> {
              {"7", "digital_3"}, {"8", "digital_4"}, {"12", "digital_8"}, {"13", "digital_9"},
