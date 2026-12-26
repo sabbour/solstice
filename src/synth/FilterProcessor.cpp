@@ -547,6 +547,16 @@ private:
         if (type == FilterType::Notch)
             q = 0.28 * (butterworth + resonance * (4.0 - butterworth))
                 / (butterworth + 0.1 * (4.0 - butterworth));
+        else if (stateVariable && ! cascade)
+        {
+            // Equator2 sweeps of SV LP12, BP12 and HP12 give one damping 1/Q that falls
+            // linearly with Resonance, from Q 0.49 at 0 to Q 10.3 at 1.
+            q = 1.0 / (2.034 - 1.937 * std::clamp (resonance, 0.0, 1.0));
+            if (response == Response::Bandpass)
+                responseGain = 2.049 * q;
+            else if (type == FilterType::SvHP12)
+                responseGain = 1.0 + 0.2 * (resonance - 0.1);
+        }
         else if (stateVariable || type == FilterType::BP)
         {
             // The band output grows with resonance. A unity-peak bandpass loses this gain.

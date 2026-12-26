@@ -103,9 +103,9 @@ TEST_CASE("linear filter types have the expected pass bands and slopes")
         {FilterType::LP12, Band::Low, false, 0.935}, {FilterType::LP24, Band::Low, true, 0.465},
         {FilterType::BP, Band::Middle, false, 1.056}, {FilterType::Notch, Band::Notch, false, 0.0},
         {FilterType::HP12, Band::High, false, 0.616}, {FilterType::HP24, Band::High, true, 0.313},
-        {FilterType::SvLP12, Band::Low, false, 0.500}, {FilterType::SvLP24, Band::Low, true, 0.527},
-        {FilterType::SvBP12, Band::Middle, false, 1.055}, {FilterType::SvBP24, Band::Middle, true, 0.759},
-        {FilterType::SvHP12, Band::High, false, 0.524}, {FilterType::SvHP24, Band::High, true, 0.527}
+        {FilterType::SvLP12, Band::Low, false, 0.543}, {FilterType::SvLP24, Band::Low, true, 0.527},
+        {FilterType::SvBP12, Band::Middle, false, 1.113}, {FilterType::SvBP24, Band::Middle, true, 0.759},
+        {FilterType::SvHP12, Band::High, false, 0.543}, {FilterType::SvHP24, Band::High, true, 0.527}
     };
     for (const auto& item : cases)
     {
