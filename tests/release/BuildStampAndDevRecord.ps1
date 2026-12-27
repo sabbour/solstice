@@ -97,9 +97,28 @@ $release = [ordered] @{
 }
 
 $fixtureDirectory = Join-Path $SourceDirectory 'tests\release\fixtures'
-$oldPath = $env:PATH
+$oldLoadOnly = $env:SOLSTICE_TEST_FIXTURE_LOAD_ONLY
+$env:SOLSTICE_TEST_FIXTURE_LOAD_ONLY = '1'
+try {
+    . (Join-Path $fixtureDirectory 'gh-fixture.ps1')
+    . (Join-Path $fixtureDirectory 'git-fixture.ps1')
+} finally {
+    if ($null -eq $oldLoadOnly) {
+        Remove-Item Env:SOLSTICE_TEST_FIXTURE_LOAD_ONLY -ErrorAction SilentlyContinue
+    } else {
+        $env:SOLSTICE_TEST_FIXTURE_LOAD_ONLY = $oldLoadOnly
+    }
+}
+function gh {
+    $global:LASTEXITCODE = 0
+    Invoke-MockGh -Arguments @($args)
+}
+function git {
+    $global:LASTEXITCODE = 0
+    Invoke-MockGit -Arguments @($args)
+}
+
 $oldResponse = $env:MOCK_GH_RELEASE_JSON
-$env:PATH = "$fixtureDirectory;$oldPath"
 try {
     $env:MOCK_GH_RELEASE_JSON = $release | ConvertTo-Json -Compress -Depth 5
     $installer = Get-DevInstallerRecord `
@@ -494,7 +513,6 @@ try {
         throw 'A remote stable tag with a different commit was accepted.'
     }
 } finally {
-    $env:PATH = $oldPath
     if ($null -eq $oldResponse) {
         Remove-Item Env:MOCK_GH_RELEASE_JSON -ErrorAction SilentlyContinue
     } else {
