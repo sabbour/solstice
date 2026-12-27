@@ -554,6 +554,7 @@ public:
         std::size_t layerCount = 0;
         double grainClock = 0.0;
         double grainScanOffset = 0.0;
+        double grainScanRange = 0.0; // Start range of the last grain in frames. Zero before the first grain.
         double lfoPhase = 0.0;
         float slideValue = 0.0F;
         bool firstGrain = true;
@@ -3188,6 +3189,7 @@ private:
         // Skip launches when all eight grain pairs are active.
         if (found < free.size())
             return;
+        voice.firstGrain = false;
         // Each grain of the pair takes its own random pitch, direction, and start position.
         // The first grain reads the left sample channel and the second grain reads the right
         // channel. Stereo Width moves the first grain to the left and the second to the right.
@@ -3245,21 +3247,42 @@ private:
                     / routedGrainRate)
                 * sampleRate + 1.0);
         const auto voiceSpan = voice.inPreset ? routedGrainSpan : grainSpan;
-        const auto travel = std::min (last, step * voiceSpan);
+        // Equator2 moves the grain start over the sample minus the grain size at the grain pitch.
+        const auto travel = voice.inPreset
+            ? std::min (last, (voiceSpan - 1.0) * step * sampleRate / region.sampleRate)
+            : std::min (last, step * voiceSpan);
         auto start = voice.inPreset ? voice.granularPosition : config.grainPosition;
         const auto startRandom = voice.inPreset
             ? voice.granularStartRandom : config.grainStartRandomDepth;
         if (startRandom > 0.0F)
         {
-            const auto lower = std::max (0.0F, start - startRandom);
-            const auto upper = std::min (1.0F, start + startRandom);
-            start = interpolate (lower, upper, 0.5F * (noiseSample (voice.grainStartSeed) + 1.0F));
+            const auto unit = 0.5F * (noiseSample (voice.grainStartSeed) + 1.0F);
+            // Equator2 moves a grain only forward from Position, by up to the random depth.
+            if (voice.inPreset)
+                start += startRandom * unit;
+            else
+                start = interpolate (std::max (0.0F, start - startRandom),
+                                     std::min (1.0F, start + startRandom), unit);
         }
-        auto offset = start * (last - travel) + (reverse ? travel : 0.0) + voice.grainScanOffset;
-        if (offset < 0.0)
-            offset += last + 1.0;
-        else if (offset >= last + 1.0)
-            offset -= last + 1.0;
+        const auto range = last - travel;
+        double offset = 0.0;
+        if (voice.inPreset)
+        {
+            voice.grainScanRange = range;
+            // Equator2 plays no grain that starts outside the scan range.
+            const auto base = start * range + voice.grainScanOffset;
+            if (base < 0.0 || base > range)
+                return;
+            offset = base + (reverse ? travel : 0.0);
+        }
+        else
+        {
+            offset = start * range + (reverse ? travel : 0.0) + voice.grainScanOffset;
+            if (offset < 0.0)
+                offset += last + 1.0;
+            else if (offset >= last + 1.0)
+                offset -= last + 1.0;
+        }
         const auto position = static_cast<double> (region.start) + offset;
         const auto available = reverse ? offset : last - offset;
         const auto span = available >= step * voiceSpan
@@ -3309,6 +3332,14 @@ private:
             : grainGain;
         const bool running = voice.active && noteGrainRate > 0.0;
         const bool launch = running && voice.grainClock <= 0.0;
+        const auto scanStep = running
+            ? 4.0 * (std::clamp ((voice.inPreset ? voice.granularScanRate : config.grainScanRate)
+                                     + config.ampEnvelopeScan.offset (ampLevel), 0.0F, 1.0F) - 0.5)
+            : 0.0;
+        // Equator2 moves the scan before it starts a grain in the same frame. A start outside
+        // the scan range plays no grain; after that grain, the scan wraps around the range.
+        if (voice.inPreset && running)
+            voice.grainScanOffset += scanStep;
         // The first grain starts after the silent onset. Later grains sound on the clock tick.
         const bool onTick = sampleRate >= 40000.0 && ! voice.firstGrain;
         if (launch && onTick)
@@ -3365,15 +3396,26 @@ private:
                 voice.lfoPhase += config.mpe.lfoHz / sampleRate;
                 voice.lfoPhase -= std::floor (voice.lfoPhase);
             }
-            const auto scan = std::clamp (
-                (voice.inPreset ? voice.granularScanRate : config.grainScanRate)
-                    + config.ampEnvelopeScan.offset (ampLevel),
-                0.0F, 1.0F);
-            voice.grainScanOffset += 4.0 * (scan - 0.5);
-            const auto length = static_cast<double> (
-                voice.sample->end - voice.sample->start);
-            if (std::abs (voice.grainScanOffset) >= length)
-                voice.grainScanOffset = std::fmod (voice.grainScanOffset, length);
+            if (voice.inPreset)
+            {
+                if (voice.grainScanRange > 0.0)
+                {
+                    const auto base = static_cast<double> (voice.granularPosition) * voice.grainScanRange
+                        + voice.grainScanOffset;
+                    if (base < 0.0)
+                        voice.grainScanOffset += voice.grainScanRange + 1.0;
+                    else if (base > voice.grainScanRange)
+                        voice.grainScanOffset -= voice.grainScanRange + 1.0;
+                }
+            }
+            else
+            {
+                voice.grainScanOffset += scanStep;
+                const auto length = static_cast<double> (
+                    voice.sample->end - voice.sample->start);
+                if (std::abs (voice.grainScanOffset) >= length)
+                    voice.grainScanOffset = std::fmod (voice.grainScanOffset, length);
+            }
         }
         return output;
     }

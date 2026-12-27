@@ -9276,6 +9276,59 @@ TEST_CASE("the two grains of a launch read the left and right sample channels")
     REQUIRE(*std::max_element (narrow.left.begin(), narrow.left.end()) > 0.0F);
     CHECK(narrow.left == narrow.right);
 }
+TEST_CASE("Granular grain starts follow the Equator2 scan range")
+{
+    GeneratedAssets assets;
+    for (auto& channel : assets.audio.channels)
+    {
+        channel.resize (96000);
+        for (std::size_t i = 0; i < channel.size(); ++i)
+            channel[i] = static_cast<float> (i) / static_cast<float> (channel.size());
+    }
+    // A ramp sample, so each output value shows the read position of the grain.
+    const auto play = [&] (const char* position, const char* scan, const char* depth)
+    {
+        const auto document = graphDocument (0x04U, "1", "1", "0", {
+            {"Source 3 Granular Rate", "0.1515151560306549"}, {"Source 3 Granular Grain Size", "0"},
+            {"Source 3 Granular Grain Tilt", "0"}, {"Source 3 Granular Grain Shape", "0"},
+            {"Source 3 Granular Grain Direction", "1"}, {"Source 3 Granular Position", position},
+            {"Source 3 Granular Scan Rate", scan},
+            {"Source 3 Granular Start Position Random Depth", depth},
+            {"Source 3 Granular Pitch Random Depth", "0"}, {"Source 3 Granular Stereo Width", "1"}});
+        const auto compiled = compileRuntimePreset (*document, assets);
+        REQUIRE(compiled.preset);
+        PresetProcessor processor (*compiled.preset, 48000.0);
+        std::vector<float> left;
+        for (int block = 0; block < 40; ++block)
+        {
+            StereoBlock output;
+            const MidiEvent note {MidiEvent::Type::NoteOn, 0, 60, 127, 2};
+            processor.processBlock (output, &note, block == 0 ? 1 : 0);
+            left.insert (left.end(), output.left.begin(), output.left.end());
+        }
+        return left;
+    };
+    // At Position 1, Scan Rate 1 moves the first start past the range, so Equator2 plays no
+    // first grain. The scan then wraps to the start of the sample.
+    const auto wrapped = play ("1", "1", "0");
+    CHECK(std::all_of (wrapped.begin(), wrapped.begin() + 2999, [] (float v) { return v == 0.0F; }));
+    CHECK(wrapped[3000 + 48] > 0.0F);
+    // Start Position Random Depth moves each grain only forward from Position.
+    const auto fixed = play ("0.5", "0.5", "0");
+    const auto random = play ("0.5", "0.5", "0.4");
+    double widest = 0.0;
+    for (std::size_t grain = 0; grain < 6; ++grain)
+    {
+        const auto frame = 1 + 2999 * grain + 48;
+        REQUIRE(fixed[frame] > 0.0F);
+        if (random[frame] == 0.0F)
+            continue;
+        const auto ratio = static_cast<double> (random[frame]) / fixed[frame];
+        CHECK(ratio > 0.999);
+        widest = std::max (widest, ratio);
+    }
+    CHECK(widest > 1.2);
+}
 TEST_CASE("Granular launches on the Equator2 frame grid with a 1 ms minimum window side")
 {
     GeneratedAssets assets;
