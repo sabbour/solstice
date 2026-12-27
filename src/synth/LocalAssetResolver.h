@@ -106,6 +106,13 @@ public:
      */
     [[nodiscard]] ResolvedSample resolveSample(std::string_view id) const override;
 
+    /**
+     * Returns the first instrument in scan order whose .roliinstrument or .sfz file name, without the extension,
+     * equals name. It loads that file through its own UUID, as resolveSample does. An unknown name returns an
+     * empty value. Call this off the audio thread. Allocation and decoder exceptions propagate.
+     */
+    [[nodiscard]] ResolvedSample resolveSampleByName(std::string_view name) const override;
+
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

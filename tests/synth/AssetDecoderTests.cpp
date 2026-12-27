@@ -1,5 +1,6 @@
 #include "AssetDecoder.h"
 #include "ContentImport.h"
+#include "LocalAssetResolver.h"
 
 #include <doctest/doctest.h>
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -451,6 +452,94 @@ TEST_CASE("decodeRoliInstrument reads Regions and confines sample paths")
     std::filesystem::remove(bareFile, removeError);
     CHECK(!emptyRoot.ok());
     CHECK(emptyRoot.error == synth::AssetDecodeError::PathEscape);
+}
+
+void writeText(const std::filesystem::path& file, std::string_view text)
+{
+    writeBytes(file, std::vector<std::uint8_t>(text.begin(), text.end()));
+}
+
+TEST_CASE("decodeSfzInstrument reads Soundpack Regions in the ROLI converter form")
+{
+    TempAssetRoot root;
+    const auto file = root.path() / "Voice.sfz";
+    writeText(root.path() / "Voice.uuid", "0123456789abcdef0123456789abcdef \r\n");
+    writeText(file,
+        "// comment\r\n"
+        "<group> // ff\r\nlovel=0\r\nhivel=90\r\n\r\n"
+        "<region> sample=Voice Low-036.flac\r\nlokey=0\r\nhikey=40\r\npitch_keycenter=36\r\n"
+        "loop_start=2\r\nloop_end=6\r\n"
+        "<region> sample=Voice High.flac\r\nlokey=41\r\nhikey=127\r\npitch_keycenter=48\r\nloop_mode=no_loop\r\n"
+        "<group>\r\n<region> sample=Voice Low-036.flac\r\n");
+
+    const auto result = synth::decodeSfzInstrument(file);
+    REQUIRE_MESSAGE(result.ok(), result.message);
+    CHECK(result.value.uuid == "0123456789abcdef0123456789abcdef");
+    REQUIRE(result.value.regions.size() == 3);
+    const auto& low = result.value.regions[0];
+    CHECK(low.sampleFile == root.path() / "Voice Low-036.flac");
+    CHECK(low.lowKey == 0);
+    CHECK(low.highKey == 40);
+    CHECK(low.pitchKeyCenter == 36);
+    CHECK(low.lowVelocity == 0);
+    CHECK(low.highVelocity == 90);
+    // The ROLI converter keeps the SFZ loop points and writes loop_mode 2.
+    CHECK(low.loopMode == 2);
+    CHECK(low.loopStart == 2);
+    CHECK(low.loopEnd == 6);
+    CHECK(result.value.regions[1].loopMode == 0);
+    CHECK(result.value.regions[1].highVelocity == 90);
+    const auto& defaults = result.value.regions[2];
+    CHECK(defaults.lowKey == 0);
+    CHECK(defaults.highKey == 127);
+    CHECK(defaults.pitchKeyCenter == 60);
+    CHECK(defaults.highVelocity == 127);
+    CHECK(defaults.loopMode == 0);
+
+    for (const auto* text : {"<region> sample=Voice.flac\nvolume=-3\n",
+                             "<control>\n<region> sample=Voice.flac\n",
+                             "<region> sample=Voice.flac\nloop_mode=one_shot\n"})
+    {
+        CAPTURE(text);
+        writeText(file, text);
+        CHECK(synth::decodeSfzInstrument(file).error == synth::AssetDecodeError::Unsupported);
+    }
+    writeText(file, "<region> sample=../Voice.flac\n");
+    CHECK(synth::decodeSfzInstrument(file).error == synth::AssetDecodeError::PathEscape);
+    writeText(file, "<region> sample=Voice.flac\nlokey=c4\n");
+    CHECK(synth::decodeSfzInstrument(file).error == synth::AssetDecodeError::InvalidFormat);
+    std::filesystem::remove(root.path() / "Voice.uuid");
+    writeText(file, "<region> sample=Voice.flac\n");
+    CHECK(synth::decodeSfzInstrument(file).error == synth::AssetDecodeError::Io);
+}
+
+TEST_CASE("the local resolver plays a Soundpack SFZ instrument by UUID and an instrument by its file name")
+{
+    TempAssetRoot root;
+    const auto pack = root.path() / "Pack" / "Equator" / "Samples";
+    const auto folder = pack / "Festive Voice";
+    std::filesystem::create_directories(folder);
+    makeFlac(folder / "Voice 60.flac", {0.25F, -0.25F, 0.5F, -0.5F});
+    // Soundpack UUID files end with a NUL byte.
+    writeText(folder / "Festive Voice.uuid", std::string_view("00112233445566778899aabbccddeeff\0", 33));
+    writeText(folder / "Festive Voice.sfz", "<region> sample=Voice 60.flac\nlokey=0\nhikey=127\npitch_keycenter=60\nloop_start=1\nloop_end=3\n");
+
+    const synth::LocalAssetResolver resolver({}, {pack});
+    const auto byId = resolver.resolveSample("00112233-4455-6677-8899-aabbccddeeff");
+    REQUIRE(byId.regionCount == 1);
+    CHECK(byId.regions[0].loop);
+    CHECK(byId.regions[0].loopStart == 1);
+    CHECK(byId.regions[0].loopEnd == 3);
+    REQUIRE(byId.regions[0].audio != nullptr);
+    CHECK(byId.regions[0].audio->sampleRate == doctest::Approx(48'000.0));
+    REQUIRE(byId.regions[0].audio->channels.size() == 1);
+    CHECK(byId.regions[0].audio->channels[0][2] == doctest::Approx(0.5F).epsilon(0.001));
+
+    const auto byName = resolver.resolveSampleByName("Festive Voice");
+    REQUIRE(byName.regionCount == 1);
+    CHECK(byName.regions == byId.regions);
+    CHECK(resolver.resolveSampleByName("Festive").regionCount == 0);
+    CHECK(resolver.resolveSample("ffffffff-4455-6677-8899-aabbccddeeff").regionCount == 0);
 }
 
 TEST_CASE("asset decoders reject truncated and oversized fields")

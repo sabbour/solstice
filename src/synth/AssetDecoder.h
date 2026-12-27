@@ -179,6 +179,22 @@ AssetDecodeResult<DecodedInstrument> decodeRoliInstrument(
     const std::filesystem::path& file);
 
 /**
+ * Decodes a Soundpack .sfz instrument and the UUID in the .uuid file next to it.
+ * It reads <group> and <region> headers and the opcodes sample, lokey, hikey, lovel, hivel, pitch_keycenter,
+ * loop_start, loop_end and loop_mode=no_loop. A Region with loop points and no loop_mode loops, as in the ROLI
+ * converter. Each sample must be a .flac file in the instrument folder. The caller owns the returned paths and
+ * values. Call it on a worker thread. It rejects other headers and opcodes, a missing UUID, and unsafe paths.
+ */
+AssetDecodeResult<DecodedInstrument> decodeSfzInstrument(
+    const std::filesystem::path& file);
+
+/**
+ * Decodes a plain FLAC file with no loop points. The caller owns the returned buffers.
+ * Call it on a worker thread, never the audio thread. It returns an error for a missing, invalid or corrupt file.
+ */
+AssetDecodeResult<DecodedAudio> decodeFlacFile(const std::filesystem::path& file);
+
+/**
  * Encodes one .equatorwavetable version 1 file with one 16-bit mono audio block.
  * id must be 32 hexadecimal digits. samples holds whole cycles of cycleLength frames, from -1 to 1.
  * Values outside that range are clipped. decodeEquatorWavetable reads the result back.
