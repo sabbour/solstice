@@ -1201,12 +1201,62 @@ TEST_CASE("Basic Triplets uses three independent clocks and only hits advance a 
     CHECK(first[0].frame == 0);
     CHECK(first[2].frame == 8000);
     CHECK(first[4].frame == 16000);
-    CHECK(second[0].frame == 6000);
-    CHECK(second[1].frame == 9000);
-    CHECK(second[2].frame == 18000);
+    // Layer 2 plays straight sixteenths on a 16-position ring. 12 Hits with Offset 1 rest on
+    // positions 2, 6, 10 and 14.
+    std::vector<std::uint64_t> strikes;
+    for (const auto& event : second)
+        if (event.event.type == MidiEvent::Type::NoteOn)
+            strikes.push_back (event.frame);
+    CHECK(strikes == std::vector<std::uint64_t> {0, 6000, 18000});
     CHECK(second[0].event.note == 60);
     CHECK(h.notes (2).empty());
     CHECK(first[0].event.performanceSerial != second[0].event.performanceSerial);
+}
+
+// Returns the ring positions that strike in one cycle of a held key on Layer 1.
+std::vector<int> ringHits (int rate, ArpFeel feel, int hits, int offset)
+{
+    Harness h;
+    h.config = chords (true);
+    h.config.chords.enabled = false;
+    h.config.layers[0].rate = rate;
+    h.config.layers[0].feel = feel;
+    h.config.layers[0].hits = hits;
+    h.config.layers[0].offset = offset;
+    const auto division = performanceDivision (h.config.layers[0]);
+    const auto interval = 24000U * static_cast<unsigned> (division.numerator) / static_cast<unsigned> (division.denominator);
+    const auto ring = static_cast<unsigned> (performanceRingLength (h.config.layers[0]));
+    h.begin();
+    h.input (note (0, 60));
+    h.run (interval * ring);
+    std::vector<int> result;
+    for (const auto strike : h.strikes())
+        result.push_back (static_cast<int> (strike / interval));
+    return result;
+}
+
+// Studio Player 1.4.1 at 120 BPM, counted from a ring start of its clock (#676 Hits probe).
+TEST_CASE("Hits and Offset use the Studio Player ring of 16 or 24 positions")
+{
+    using V = std::vector<int>;
+    CHECK(ringHits (8, ArpFeel::Straight, 1, 0) == V {0});
+    CHECK(ringHits (8, ArpFeel::Straight, 3, 0) == V {0, 6, 11});
+    CHECK(ringHits (8, ArpFeel::Straight, 5, 0) == V {0, 4, 7, 10, 13});
+    CHECK(ringHits (8, ArpFeel::Straight, 7, 0) == V {0, 3, 5, 7, 10, 12, 14});
+    CHECK(ringHits (8, ArpFeel::Straight, 12, 0) == V {0, 2, 3, 4, 6, 7, 8, 10, 11, 12, 14, 15});
+    CHECK(ringHits (8, ArpFeel::Straight, 15, 0) == V {0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15});
+    CHECK(ringHits (8, ArpFeel::Straight, 20, 0) == V {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15});
+    CHECK(ringHits (8, ArpFeel::Straight, 5, 1) == V {1, 5, 8, 11, 14});
+    CHECK(ringHits (8, ArpFeel::Straight, 5, 3) == V {0, 3, 7, 10, 13});
+    CHECK(ringHits (8, ArpFeel::Straight, 5, 20) == V {1, 4, 8, 11, 14});
+    CHECK(ringHits (4, ArpFeel::Straight, 3, 0) == V {0, 6, 11});
+    CHECK(ringHits (16, ArpFeel::Straight, 5, 0) == V {0, 4, 7, 10, 13});
+    CHECK(ringHits (32, ArpFeel::Straight, 5, 0) == V {0, 4, 7, 10, 13});
+    CHECK(ringHits (8, ArpFeel::Dotted, 5, 0) == V {0, 4, 7, 10, 13});
+    CHECK(ringHits (8, ArpFeel::Triplet, 1, 0) == V {0});
+    CHECK(ringHits (8, ArpFeel::Triplet, 5, 0) == V {0, 5, 10, 15, 20});
+    CHECK(ringHits (8, ArpFeel::Triplet, 20, 0)
+          == V {0, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 14, 15, 16, 17, 18, 20, 21, 22, 23});
 }
 
 TEST_CASE("a silent layer keeps its phase until Hits are enabled")

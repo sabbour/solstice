@@ -10,7 +10,6 @@ namespace solstice::ui
 {
 namespace
 {
-constexpr int ringPositions { 24 };
 constexpr int macroX { 3 };
 constexpr int macroY { 4 };
 constexpr int degreeCount { 7 };
@@ -24,6 +23,11 @@ constexpr std::array<const char*, 8> orderNames { "As played", "Up", "Down", "Up
                                                   "Down Down Up", "Random" };
 // Plain rates first, then the fine divisions.
 constexpr int rateChoiceCount { static_cast<int>(performanceRates.size()) + performanceDivisionCount };
+// Numerator and denominator in beats, in the order of synth::performanceDivisions.
+constexpr std::array<std::array<int, 2>, performanceDivisionCount> divisions {
+    { { 1, 128 }, { 1, 96 }, { 1, 64 }, { 1, 48 }, { 1, 32 }, { 1, 24 }, { 1, 16 }, { 1, 12 }, { 1, 8 },
+      { 1, 6 }, { 1, 4 }, { 1, 3 }, { 1, 2 }, { 2, 3 }, { 1, 1 }, { 3, 2 }, { 2, 1 } }
+};
 constexpr std::array<std::array<int, degreeCount>, 2> scaleSteps { { { 0, 2, 4, 5, 7, 9, 11 }, { 0, 2, 3, 5, 7, 8, 10 } } };
 
 int headerHeight()
@@ -99,15 +103,6 @@ void setRateChoice(PerformanceLayerSettings& layer, int choice)
     {
         layer.fineSubdivision = juce::jmin(performanceDivisionCount - 1, choice - rates);
     }
-}
-
-// Spreads the hits over the positions as evenly as possible, then rotates the pattern by the offset.
-bool isHit(const PerformanceLayerSettings& layer, int position)
-{
-    if (layer.hits <= 0)
-        return false;
-    const auto index = (position - layer.offset + ringPositions) % ringPositions;
-    return (index * layer.hits) % ringPositions < layer.hits;
 }
 
 juce::String degreeName(const PerformanceSettings& settings, int degree)
@@ -215,14 +210,14 @@ public:
         graphics.setColour(colour(tokens::colour::display));
         graphics.fillEllipse(juce::Rectangle<float>(outer * 2.0f, outer * 2.0f).withCentre(centre).expanded(tokens::size::statusDot));
 
-        const auto angleFor = [](int position)
-        { return juce::MathConstants<float>::twoPi * static_cast<float>(position) / static_cast<float>(ringPositions); };
-
         for (int layer = performanceLayerCount - 1; layer >= 0; --layer)
         {
             const auto radius = outer - ringGap * static_cast<float>(layer);
             const auto selected = layer == selected_;
             const auto& pattern = layers_[static_cast<std::size_t>(layer)];
+            const auto positions = performanceRingLength(pattern);
+            const auto angleFor = [positions](int position)
+            { return juce::MathConstants<float>::twoPi * static_cast<float>(position) / static_cast<float>(positions); };
 
             graphics.setColour(colour(selected ? tokens::colour::activeTrack : tokens::colour::hairline));
             graphics.drawEllipse(juce::Rectangle<float>(radius * 2.0f, radius * 2.0f).withCentre(centre),
@@ -230,10 +225,10 @@ public:
             if (pattern.hits == 0)
                 continue;
 
-            for (int position = 0; position < ringPositions; ++position)
+            for (int position = 0; position < positions; ++position)
             {
                 const auto point = centre.getPointOnCircumference(radius, angleFor(position));
-                if (!isHit(pattern, position))
+                if (!performanceIsHit(pattern, position))
                 {
                     const auto rest = tokens::size::indicatorWidth * 2.0f;
                     graphics.setColour(colour(tokens::colour::raisedControl));
@@ -250,7 +245,7 @@ public:
             const auto step = steps_[static_cast<std::size_t>(layer)];
             if (step >= 0)
             {
-                const auto point = centre.getPointOnCircumference(radius, angleFor(step));
+                const auto point = centre.getPointOnCircumference(radius, angleFor(step % positions));
                 const auto ring = (selected ? tokens::size::graphNodeDiameter : tokens::size::graphNodeDiameter * 0.5f)
                                 + tokens::size::focusRingOffset * 2.0f;
                 graphics.setColour(colour(selected ? tokens::colour::primaryInk : tokens::colour::secondaryInk));
@@ -332,12 +327,26 @@ const std::array<const char*, 19>& performanceScaleNames()
     return names;
 }
 
+int performanceRingLength(const PerformanceLayerSettings& layer)
+{
+    if (layer.fineSubdivision >= 0 && layer.fineSubdivision < performanceDivisionCount)
+        return divisions[static_cast<std::size_t>(layer.fineSubdivision)][1] % 3 == 0 ? 24 : 16;
+    // A plain rate has a triplet interval only with the Triplet feel. An unknown rate plays 1/2 beat.
+    const auto plain = std::find(performanceRates.begin(), performanceRates.end(), layer.rate) != performanceRates.end();
+    return plain && layer.feel == 2 ? 24 : 16;
+}
+
+bool performanceIsHit(const PerformanceLayerSettings& layer, int position)
+{
+    if (layer.hits <= 0)
+        return false;
+    const auto length = performanceRingLength(layer);
+    const auto index = ((position - layer.offset % length) % length + length) % length;
+    return (index * layer.hits) % length < layer.hits;
+}
+
 juce::String performanceDivisionText(int index)
 {
-    static constexpr std::array<std::array<int, 2>, performanceDivisionCount> divisions {
-        { { 1, 128 }, { 1, 96 }, { 1, 64 }, { 1, 48 }, { 1, 32 }, { 1, 24 }, { 1, 16 }, { 1, 12 }, { 1, 8 },
-          { 1, 6 }, { 1, 4 }, { 1, 3 }, { 1, 2 }, { 2, 3 }, { 1, 1 }, { 3, 2 }, { 2, 1 } }
-    };
     const auto& division = divisions[static_cast<std::size_t>(juce::jlimit(0, performanceDivisionCount - 1, index))];
     if (division[1] == 1)
         return juce::String(division[0]) + (division[0] == 1 ? " beat" : " beats");
@@ -600,8 +609,8 @@ PerformancePanel::PerformancePanel() : parts_(std::make_unique<Parts>())
             send(settings);
         };
     };
-    p.hits.setEventCallback(editLayer([](PerformanceLayerSettings& layer, int value) { layer.hits = juce::jlimit(0, 24, value); }));
-    p.offset.setEventCallback(editLayer([](PerformanceLayerSettings& layer, int value) { layer.offset = juce::jlimit(0, 23, value); }));
+    p.hits.setEventCallback(editLayer([](PerformanceLayerSettings& layer, int value) { layer.hits = juce::jlimit(0, 32, value); }));
+    p.offset.setEventCallback(editLayer([](PerformanceLayerSettings& layer, int value) { layer.offset = juce::jlimit(0, 32, value); }));
     p.rate.setEventCallback(editLayer([](PerformanceLayerSettings& layer, int value) { setRateChoice(layer, value); }));
     p.octave.setEventCallback(editLayer([](PerformanceLayerSettings& layer, int value) { layer.octaves = juce::jlimit(1, 4, value); }));
     p.feel.setOptions({ feelNames[0], feelNames[1], feelNames[2] });
@@ -896,8 +905,8 @@ void PerformancePanel::update()
         model.capText = text;
         return model;
     };
-    p.hits.setModel(dial("perform.hits", "Hits", layer.hits, 0.0, 24.0, juce::String(layer.hits)));
-    p.offset.setModel(dial("perform.offset", "Offset", layer.offset, 0.0, 23.0, juce::String(layer.offset)));
+    p.hits.setModel(dial("perform.hits", "Hits", layer.hits, 0.0, 32.0, juce::String(layer.hits)));
+    p.offset.setModel(dial("perform.offset", "Offset", layer.offset, 0.0, 32.0, juce::String(layer.offset)));
     const auto rate = rateChoice(layer);
     p.rate.setModel(dial("perform.rate", "Rate", rate, 0.0, rateChoiceCount - 1, rateText(rate)));
     p.octave.setModel(dial("perform.octave", "Octave", layer.octaves, 1.0, 4.0, juce::String(layer.octaves)));

@@ -223,8 +223,25 @@
     "finding": "Key 60 plays 48 on Layer 2 and 72 on Layer 3. Solstice plays 60 on every layer."
   },
   "hits": {
-    "settings": "Rate 1/8 Straight, Layer 1",
-    "finding": "Hits 8 plays every second step. Hits 16, 24 and 32 play every step. The Hits and Offset controls read 0 to 32. Solstice uses a 24-position ring, so Hits 8 plays every third step."
+    "settings": "Single key 60, Up, 120 BPM. Ring position k is the clock line at frame k x step - 512.",
+    "ringLength": {"1/4": 16, "1/8": 16, "1/16": 16, "1/32": 16, "1/8 Dotted": 16, "1/8 Triplet": 24},
+    "positions": [
+      {"rate": "1/8", "hits": 1, "offset": 0, "ring": [0]},
+      {"rate": "1/8", "hits": 3, "offset": 0, "ring": [0, 6, 11]},
+      {"rate": "1/8", "hits": 5, "offset": 0, "ring": [0, 4, 7, 10, 13]},
+      {"rate": "1/8", "hits": 7, "offset": 0, "ring": [0, 3, 5, 7, 10, 12, 14]},
+      {"rate": "1/8", "hits": 12, "offset": 0, "rests": [1, 5, 9, 13]},
+      {"rate": "1/8", "hits": 15, "offset": 0, "rests": [1]},
+      {"rate": "1/8", "hits": 20, "offset": 0, "rests": []},
+      {"rate": "1/8", "hits": 5, "offset": 1, "ring": [1, 5, 8, 11, 14]},
+      {"rate": "1/8", "hits": 5, "offset": 3, "ring": [0, 3, 7, 10, 13]},
+      {"rate": "1/8", "hits": 5, "offset": 20, "ring": [1, 4, 8, 11, 14]},
+      {"rate": "1/8 Triplet", "hits": 5, "offset": 0, "ring": [0, 5, 10, 15, 20]},
+      {"rate": "1/8 Triplet", "hits": 20, "offset": 0, "rests": [1, 7, 13, 19]}
+    ],
+    "rule": "Position p strikes when ((p - Offset) modulo N) x Hits modulo N is less than Hits. N is 24 for a triplet rate and 16 for all others. Hits and Offset read 0 to 32.",
+    "clock": "The ring positions follow the Studio Player clock lines, so a key at frame 28352 gives the same frames as a key at 4352. Solstice starts the ring at the first step.",
+    "nativeTest": "Hits and Offset use the Studio Player ring of 16 or 24 positions"
   },
   "acceptance13Controls": {
     "source": "Studio Player 1.4.1 host parameters, display text at 17 normalized points, and the StudioArpeggiator and StudioChordGenerator state",
@@ -235,7 +252,6 @@
       "Five macros, with X and Y as Synth Macro 4 and 5"
     ],
     "different": [
-      "Hits and Offset read 0 to 32 in Studio Player. Solstice uses 0 to 24 and 0 to 23.",
       "Studio Player Rate has 1/2, 1/4, 1/8, 1/16 and 1/32. Solstice also has Rate 1, 64 and 128 and 17 fine divisions.",
       "Studio Player chord faders start at 5th. Solstice adds Off below 5th.",
       "Studio Player has no Gate parameter. Its state stores a note length and a legato switch for each layer.",
