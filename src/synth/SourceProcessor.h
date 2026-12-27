@@ -73,6 +73,7 @@ struct SampleRegion
     float volume = 0.0F;
     float pan = 0.0F;
     bool granularInstrument = false; // Granular Index mode plays this region as if its root were middle C.
+    int sequencePosition = 0; // Round-robin position. Only regions at the same position play together.
 };
 
 /**

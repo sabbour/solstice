@@ -912,6 +912,7 @@ ResolvedSample LocalAssetResolver::resolveSample(std::string_view id) const
             region.volume = static_cast<float>(sourceRegion.volume);
             region.pan = static_cast<float>(sourceRegion.pan);
             region.granularInstrument = decoded.value.granular;
+            region.sequencePosition = sourceRegion.sequenceLength > 1 ? sourceRegion.sequencePosition : 0;
             owned->regions.push_back(region);
         }
         if (owned->regions.size() != decoded.value.regions.size())
