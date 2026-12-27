@@ -3651,6 +3651,50 @@
         "../../docs/design/prism.md#source-transport"
       ],
       "spec": "../../docs/specs/PRISM.md#mark-clips-and-start-a-match"
+    },
+    {
+      "id": "prism-changes",
+      "title": "PRISM: the Changes list and the marked controls",
+      "file": "84-prism-changes.png",
+      "issue": 68,
+      "mode": "operate",
+      "goal": "Tell the user why each control changed, take the user to the real control, and keep the values that the user sets in an open candidate.",
+      "regions": [
+        "MATCH with the score and the audition buttons",
+        "CHANGES with one row for each changed control, the reason, and the clear or estimate badge",
+        "FILTER 1 and AMP ENV controls of SYNTH with the PRISM diamond and the pin"
+      ],
+      "states": [
+        "better Cut and R with one clear and one estimate change",
+        "open candidate with two changed controls and one pinned control"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "SEABOARD",
+        "<",
+        ">",
+        "preset type icon and name",
+        "SAVE AS",
+        "NEW",
+        "undo",
+        "redo",
+        "waveform",
+        "MASTER",
+        "MIDI reset",
+        "menu",
+        "PRISM",
+        "INSTALL",
+        "VST3 Ready"
+      ],
+      "specs": [
+        "../../docs/specs/PRISM.md#play-and-refine-the-candidate",
+        "../../docs/specs/HELP.md#see-what-prism-changed"
+      ],
+      "spec": "../../docs/specs/PRISM.md#play-and-refine-the-candidate"
     }
   ]
 }

@@ -49,6 +49,10 @@ Help identifies the reason a control is read-only or disabled and gives the next
 
 If a preset has a format that Solstice cannot edit, help gives the play-only reason and does not offer **Save As**. If a field stays read-only in an editable copy, help gives the field reason too. The help text remains available even when the control cannot accept an edit.
 
+### See what PRISM changed
+
+When a [PRISM](PRISM.md#play-and-refine-the-candidate) candidate is open in the editor, each control that PRISM changed shows a small diamond before its label. Its tooltip and the Help strip start with "PRISM." and give the old value, the new value, the reason, and the strength of the evidence. This is the same text as the line in the PRISM **CHANGES** list. When you set a control of the open candidate, a pin replaces the diamond, and the help reads "You set this. PRISM keeps it." The PRISM line uses the information color, because it explains a change and does not block an edit.
+
 ### Play live controls
 
 The macro knobs and X/Y pad show their live values. Their help explains that these controls change the sound you hear through the modulation connections in the preset. Moving them leaves the saved preset and the unsaved marker unchanged.
