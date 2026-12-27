@@ -9107,6 +9107,28 @@ TEST_CASE("grain size scales with the time between launches")
     CHECK(fastest.left[504] != 0.0F);
 }
 
+TEST_CASE("the two grains of a launch read the left and right sample channels")
+{
+    auto audio = rampSample (48000.0);
+    audio.channels = {std::vector<float> (48000, 1.0F), std::vector<float> (48000, 0.0F)};
+    SampleRegion region {&audio};
+    SourceProcessorConfig config;
+    config.source = SourceType::Granular;
+    config.sampleRegions = &region;
+    config.sampleRegionCount = 1;
+    config.grainRateHz = 20.0F;
+    config.grainSizeSeconds = 0.04F;
+    config.level = 1.0F;
+    const std::vector<MidiEvent> on {{MidiEvent::Type::NoteOn, 0, 60, 127}};
+    config.grainWidth = 1.0F;
+    const auto wide = render (config, on, 9600);
+    REQUIRE(*std::max_element (wide.left.begin(), wide.left.end()) > 0.0F);
+    CHECK(std::all_of (wide.right.begin(), wide.right.end(), [] (float v) { return v == 0.0F; }));
+    config.grainWidth = 0.0F;
+    const auto narrow = render (config, on, 9600);
+    REQUIRE(*std::max_element (narrow.left.begin(), narrow.left.end()) > 0.0F);
+    CHECK(narrow.left == narrow.right);
+}
 TEST_CASE("Granular plays a pair of grains with their own random pitch on each launch")
 {
     // A 1 kHz sine at the region root, so each grain plays at 1 kHz times its random pitch.

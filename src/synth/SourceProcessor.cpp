@@ -40,7 +40,6 @@ inline constexpr float wavetableDcStep = 0.001308068F;
 inline constexpr float noiseBinWidth = 2.0F / 16777216.0F;
 // One unit of FM input moves the read phase by 16 cycles.
 inline constexpr double fmDepthCycles = 16.0;
-inline constexpr float granularSideGain = 2.8F;
 
 inline constexpr float crackleGain = 0.433F;
 inline constexpr std::size_t crackleStartupFrames = 192;
@@ -394,6 +393,7 @@ public:
         double launchStep = 0.0;
         float pan = 0.0F;
         const PreparedRegion* sample = nullptr;
+        bool rightChannel = false;
     };
 
     struct WavetableOscillator
@@ -3116,10 +3116,13 @@ private:
         if (found < free.size())
             return;
         // Each grain of the pair takes its own random pitch, direction, and start position.
-        // Stereo Width moves the first grain to the left and the second grain to the right.
+        // The first grain reads the left sample channel and the second grain reads the right
+        // channel. Stereo Width moves the first grain to the left and the second to the right.
         const auto width = voice.inPreset ? voice.granularStereoWidth : config.grainWidth;
         launchGrain (voice, *free[0], -width);
         launchGrain (voice, *free[1], width);
+        free[0]->rightChannel = false;
+        free[1]->rightChannel = true;
     }
 
     void launchGrain (Voice& voice, Grain& grain, float pan) const noexcept
@@ -3237,17 +3240,13 @@ private:
 
             const auto phase = grain.age / grain.span;
             const auto ramp = preset::grainWindowRamp (phase, grainPeak);
-            const auto grainWidth = voice.inPreset
-                ? voice.granularStereoWidth : config.grainWidth;
             const auto window = preset::grainWindowValue (ramp, bend) * bendGain * gain;
             const auto frame = readFrames (region, position, false);
-            const auto mid = (frame.left + frame.right) * 0.5F;
-            const auto side = (frame.left - frame.right)
-                * (0.5F * grainWidth * granularSideGain);
+            const auto sample = grain.rightChannel ? frame.right : frame.left;
             // Each grain of a pair plays at half level. The pan moves level from one side to the
             // other and keeps the mid level.
-            output.left += 0.5F * (mid + side) * (1.0F - grain.pan) * window;
-            output.right += 0.5F * (mid - side) * (1.0F + grain.pan) * window;
+            output.left += 0.5F * sample * (1.0F - grain.pan) * window;
+            output.right += 0.5F * sample * (1.0F + grain.pan) * window;
 
             grain.age += 1.0;
         }
