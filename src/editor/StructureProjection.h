@@ -120,7 +120,9 @@ struct StructureChoices
  * It sets the modulation span of each field in values that a route modulates.
  * Each route adds its amount times the lowest and the highest curve output in
  * the source's reachable range, in knob travel. Level and polarity settings
- * limit LFO, envelope, and Multi-mod ranges. The span has the dimension of its
+ * limit LFO, envelope, and Multi-mod ranges. A source that the engine reads as
+ * bipolar, for example a bipolar LFO or Glide, uses 2 * curve - 1, so the span
+ * matches the live marker. The span has the dimension of its
  * gesture sources, or None for a mix of dimensions or a source that is not a
  * gesture. A field that no route modulates has no span.
  * wavetables and instruments are the local catalogs that the content selector
