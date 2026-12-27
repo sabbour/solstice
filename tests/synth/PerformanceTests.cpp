@@ -1336,20 +1336,53 @@ TEST_CASE("bypass is exact and generated strikes reapply the held finger gesture
     CHECK(last.performanceSerial != 0);
 }
 
-TEST_CASE("Swing preserves each pair")
+std::vector<std::uint64_t> swungStrikes (int rate, ArpFeel feel, int swing, std::uint64_t until)
 {
     Harness h;
     h.config = chords (true);
-    h.config.swing = 50;
+    h.config.chords.enabled = false;
+    h.config.layers[0].rate = rate;
+    h.config.layers[0].feel = feel;
+    h.config.swing = swing;
     h.begin();
     h.input (note (0, 60));
-    h.run (48001);
-    const auto result = h.notes (0);
-    REQUIRE(result.size() >= 8);
-    CHECK(result[0].frame == 0);
-    CHECK(result[2].frame == 15000);
-    CHECK(result[4].frame == 24000);
-    CHECK(result[6].frame == 39000);
+    h.run (until);
+    return h.strikes();
+}
+
+// Studio Player 1.4.1 at 48 kHz and 120 BPM, from an even sixteenth line of its clock (#379 Swing probe).
+TEST_CASE("Swing delays only the steps on odd sixteenth lines, as in Studio Player")
+{
+    CHECK(swungStrikes (8, ArpFeel::Straight, 50, 36001) == std::vector<std::uint64_t> {0, 12000, 24000, 36000});
+    CHECK(swungStrikes (8, ArpFeel::Straight, 100, 36001) == std::vector<std::uint64_t> {0, 12000, 24000, 36000});
+    CHECK(swungStrikes (8, ArpFeel::Triplet, 100, 24001) == std::vector<std::uint64_t> {0, 8000, 16000, 24000});
+    CHECK(swungStrikes (4, ArpFeel::Straight, 100, 48001) == std::vector<std::uint64_t> {0, 24000, 48000});
+    CHECK(swungStrikes (16, ArpFeel::Straight, 50, 24001) == std::vector<std::uint64_t> {0, 7000, 12000, 19000, 24000});
+    CHECK(swungStrikes (16, ArpFeel::Straight, 100, 24001) == std::vector<std::uint64_t> {0, 8000, 12000, 20000, 24000});
+    CHECK(swungStrikes (32, ArpFeel::Straight, 50, 12001) == std::vector<std::uint64_t> {0, 3000, 7000, 9000, 12000});
+    CHECK(swungStrikes (32, ArpFeel::Straight, 100, 12001) == std::vector<std::uint64_t> {0, 3000, 8000, 9000, 12000});
+    CHECK(swungStrikes (8, ArpFeel::Dotted, 100, 54001) == std::vector<std::uint64_t> {0, 20000, 36000});
+}
+
+// Studio Player 1.4.1 with legato off: each note lasts its stored note length times the step (#379 Gate probe).
+TEST_CASE("Gate ends each step at the Studio Player note length")
+{
+    for (const auto& [gate, length] : {std::pair {25, 3000}, std::pair {50, 6000}, std::pair {99, 11880}})
+    {
+        Harness h;
+        h.config = chords (true);
+        h.config.chords.enabled = false;
+        h.config.layers[0].gate = gate;
+        h.begin();
+        h.input (note (0, 60));
+        h.run (24001);
+        const auto result = h.notes (0);
+        REQUIRE(result.size() >= 3);
+        CHECK(result[0].frame == 0);
+        CHECK(result[1].event.type == MidiEvent::Type::NoteOff);
+        CHECK(result[1].frame == static_cast<std::uint64_t> (length));
+        CHECK(result[2].frame == 12000);
+    }
 }
 
 TEST_CASE("the audio callback allocates nothing and refuses a seventeenth key")
@@ -1673,4 +1706,15 @@ TEST_CASE("a pending DAW grid start is placed again at a block that begins on it
     slower.ppqOrigin = 0.95 - 24000.0 / 48000.0;
     slower.play (30000, 480);
     CHECK(slower.strikes() == std::vector<std::uint64_t> {26400});
+}
+
+TEST_CASE("DAW grid delays a first step on an odd sixteenth line by Swing")
+{
+    auto h = gridHarness();
+    h.config.layers[0].rate = 16;
+    h.config.swing = 50;
+    h.play (1);
+    h.key (note (0, 60), 1);
+    h.play (24001);
+    CHECK(h.strikes() == std::vector<std::uint64_t> {7000, 12000, 19000, 24000});
 }
