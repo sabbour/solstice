@@ -10,6 +10,8 @@ A source makes the signal at the start of a voice. A wavetable repeats a stored 
 
 A source number on `SYNTH` opens the controls for that source. The same number returns the center panel to `WAVEFORM` and `SPECTRUM`. The source type identifies the playback method, while the content name identifies the waveform, recording, or noise color.
 
+While a note plays through the Solstice engine, the graph of each powered-on source shows the live output of that source only, before the filters. Thus a sine in Source 1 and a saw in Source 2 show their own shapes. The graph follows the most recent note. A source that plays no note shows its stored shape. The `WAVEFORM` analyzer shows the mix of all sources after the effects.
+
 Power starts or stops the source. `M` mutes its direct sound. `S` isolates its direct sound while FM and ring modulation connections stay active. `Level` scales its signal before the mix. `Pan` sets its position between the left and right outputs.
 
 Pitch Keytracking makes the source follow the keyboard. With Pitch Keytracking off, the source keeps the same base pitch across keys. `Coarse` shifts the pitch by semitones. `Fine` shifts it by cents, with 100 cents per semitone. The `Pitch Bend or Glide` icon represents a per-source switch, separate from the automatic portamento setting in [Global settings](/guide/global-settings).

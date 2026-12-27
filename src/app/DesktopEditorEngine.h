@@ -45,6 +45,7 @@ public:
     void resetNotes() override;
     solstice::editor::EngineFeedback feedback() const override;
     synth::LiveOutputSnapshot output() const override;
+    bool sourceOutput(synth::LiveSourceSnapshot& out) const override { return host_.readSources(out); }
     solstice::editor::MpeLayout mpe() const override;
     solstice::editor::CommitResult setMpe(
         const solstice::editor::MpeLayout& layout) override;

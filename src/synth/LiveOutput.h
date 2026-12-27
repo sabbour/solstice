@@ -96,12 +96,21 @@ struct LiveEffectMixValue
 };
 
 /**
+ * The number of route source lanes in LiveDestinationValue::routeInputs. The
+ * lane order is defined by liveRouteLane in RuntimePreset.h.
+ */
+inline constexpr std::size_t liveRouteInputCount { 51 };
+
+/**
  * The live destination values of one native chunk. Each value is the
  * normalized position from 0 to 1 that the consumer of voiceSerial last
  * applied. Effect slots hold the shared value from their own control and
  * voice selection, including tail holds. A value is empty when its consumer
  * or route is unavailable. voiceSerial is 0 when no per-voice value is
- * present. A fixed-size value type. Any thread can make and copy it. It cannot
+ * present. routeInputs holds the current value of each route source lane for
+ * the most recent voice that renders, as the routes read it, and
+ * routeInputBipolar holds its polarity. The lanes are empty when no voice
+ * renders. A fixed-size value type. Any thread can make and copy it. It cannot
  * fail.
  */
 struct LiveDestinationValue
@@ -120,6 +129,8 @@ struct LiveDestinationValue
     std::array<std::optional<float>, 6> sourceWavetablePositions {};
     std::array<std::optional<float>, 6> sourceWavetableSymmetries {};
     std::array<LiveEffectMixValue, 12> effectMixes {};
+    std::array<std::optional<float>, liveRouteInputCount> routeInputs {};
+    std::array<bool, liveRouteInputCount> routeInputBipolar {};
     std::uint64_t voiceSerial { 0 };
 };
 
@@ -186,6 +197,57 @@ private:
     unsigned back_ { 0 };
     unsigned front_ { 2 };
     std::array<LiveDestinationSnapshot, 3> buffers_ {};
+    std::atomic<unsigned> middle_ { 1 };
+};
+
+/**
+ * The latest trace of each source. samples[source] holds the mono output of
+ * the source before the filters for the most recent voice that the source
+ * renders, oldest sample first. A frame without such a voice is zero. peaks
+ * holds the largest absolute sample of each trace. sequence is 0 until the
+ * first publish and then grows with each publish. A fixed-size value type.
+ * Any thread can make and copy it. It cannot fail.
+ */
+struct LiveSourceSnapshot
+{
+    static constexpr std::size_t sources { 6 };
+    static constexpr std::size_t capacity { LiveOutputSnapshot::capacity };
+
+    std::array<std::array<float, capacity>, sources> samples {};
+    std::array<float, sources> peaks {};
+    std::uint64_t sequence { 0 };
+};
+
+/**
+ * Sends the latest source traces from the audio thread to the message thread
+ * without a lock or an allocation. It uses the triple buffer of
+ * LiveOutputCapture, so a read never mixes two publishes. The audio thread is
+ * the one writer: it fills writeSlot and then calls commit. The message thread
+ * is the one reader. The owner keeps it alive while the audio callback runs.
+ * Its functions cannot fail.
+ */
+class LiveSourceExchange
+{
+public:
+    /** Audio thread. Returns the free slot. Its content is undefined until the writer fills it. */
+    LiveSourceSnapshot& writeSlot() noexcept { return buffers_[back_]; }
+    /** Audio thread. Publishes the filled slot with the next sequence. */
+    void commit() noexcept;
+    /**
+     * Message thread. Copies the latest snapshot into out. Returns false and
+     * leaves out unchanged before the first publish.
+     */
+    bool read(LiveSourceSnapshot& out) noexcept;
+
+private:
+    static constexpr unsigned freshBit { 4U };
+    static constexpr unsigned indexMask { 3U };
+
+    // The audio thread owns back_ and published_. The message thread owns front_.
+    std::uint64_t published_ { 0 };
+    unsigned back_ { 0 };
+    unsigned front_ { 2 };
+    std::array<LiveSourceSnapshot, 3> buffers_ {};
     std::atomic<unsigned> middle_ { 1 };
 };
 } // namespace solstice::synth

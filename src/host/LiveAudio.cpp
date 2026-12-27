@@ -78,6 +78,8 @@ public:
                         synth::LiveDestinationValue destination;
                         engine->liveDestination (destination);
                         owner.destinations.publish (destination, {owner.handoff.generation(), 0});
+                        if (engine->liveSources (owner.sources.writeSlot()))
+                            owner.sources.commit();
                     }
                 }
                 else
@@ -211,6 +213,7 @@ public:
     LiveOutputCapture output;
     synth::PerformanceActivityBuffer activity;
     synth::LiveDestinationExchange destinations;
+    synth::LiveSourceExchange sources;
     std::uint64_t replayAfterBlock = 0;
     std::uint64_t replayGeneration = 0;
     bool configurationQueued = false;
@@ -863,6 +866,11 @@ std::optional<synth::LiveDestinationSnapshot> LiveAudio::destinationSnapshot()
     if (! impl->destinations.read(snapshot))
         return std::nullopt;
     return snapshot;
+}
+
+bool LiveAudio::readSources(synth::LiveSourceSnapshot& out)
+{
+    return impl->sources.read(out);
 }
 
 std::uint64_t LiveAudio::midiReplayCount() const noexcept

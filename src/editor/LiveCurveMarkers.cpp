@@ -87,6 +87,25 @@ std::optional<double> routeMarker(const std::array<std::optional<double>, 5>& ex
     return std::clamp(*output, 0.0, 1.0);
 }
 
+std::optional<double> liveRouteOffset(const std::vector<LiveRoute>& routes, const std::string& field,
+                                      const synth::LiveDestinationValue& value) noexcept
+{
+    std::optional<double> offset;
+    for (const auto& route : routes)
+    {
+        if (route.field != field)
+            continue;
+        if (route.input >= value.routeInputs.size() || !value.routeInputs[route.input])
+            return std::nullopt;
+        const auto input = *value.routeInputs[route.input];
+        const auto output = value.routeInputBipolar[route.input]
+            ? synth::evaluateBipolarModulationRoute(route.curve, 1.0F, input)
+            : synth::evaluateModulationRoute(route.curve, 1.0F, input);
+        offset = offset.value_or(0.0) + route.amount * static_cast<double>(output);
+    }
+    return offset;
+}
+
 std::optional<synth::LiveDestinationValue> LiveDestinationGate::value(
     const LiveDestinationFeedback& feedback, const double nowMs) noexcept
 {

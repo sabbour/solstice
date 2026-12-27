@@ -171,6 +171,12 @@ public:
     virtual EngineFeedback feedback() const = 0;
     /** Copies the latest output snapshot, or an empty snapshot. */
     virtual synth::LiveOutputSnapshot output() const = 0;
+    /**
+     * Copies the latest source traces of the native engine into out. Returns
+     * false and leaves out unchanged when the engine has no traces, for
+     * example a hosted engine. The default returns false.
+     */
+    virtual bool sourceOutput(synth::LiveSourceSnapshot&) const { return false; }
     /** Copies the active MPE layout. It cannot fail. */
     virtual MpeLayout mpe() const = 0;
     /** Stores one MPE layout and returns an engine failure. */

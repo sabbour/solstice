@@ -104,21 +104,29 @@ public:
     /** Returns the last model. The reference is valid until the next setModel. */
     const SynthPageModel& model() const noexcept { return model_; }
     /**
-     * Shows the live output of the engine. The app timer calls it on the
-     * message thread. An empty waveform means idle: each graph shows its
-     * static shape. While the waveform is not empty, the analyzer shows the
-     * live waveform and spectrum in place of model().analyzer, and the
-     * waveform of each source row and of the expanded source shows the live
-     * waveform in place of its preview. A powered-off source keeps its
-     * preview. The output is one mono mix, so each source shows the same
-     * trace. The waveform is a trigger-aligned window of the output in graph
-     * space, with Y from 0 to 1. A value equal to the last one returns
-     * at once and does no UI work. It changes only graph traces and sends no
-     * accessibility event. It cannot fail. Allocation can throw an exception.
+     * Shows the live output of the engine in the analyzer. The app timer calls
+     * it on the message thread. An empty waveform means idle: the analyzer
+     * shows model().analyzer. While the waveform is not empty, the analyzer
+     * shows the live waveform and spectrum. The source graphs use
+     * setLiveSources. A value equal to the last one returns at once and does
+     * no UI work. It changes only graph traces and sends no accessibility
+     * event. It cannot fail. Allocation can throw an exception.
      */
     void setLiveOutput(AnalyzerSnapshot live);
     /** Returns the last live output. An empty waveform means idle. */
     const AnalyzerSnapshot& liveOutput() const noexcept { return live_; }
+    /**
+     * Shows the live trace of each source: index 0 is Source 1. The row and
+     * the expanded panel of each source show its own trace in place of the
+     * preview. An empty trace shows the static shape, and a powered-off
+     * source keeps its preview. Each trace is a trigger-aligned window in
+     * graph space, with Y from 0 to 1. The app timer calls it on the message
+     * thread. A value equal to the last one returns at once and does no UI
+     * work. It cannot fail. Allocation can throw an exception.
+     */
+    void setLiveSources(std::array<std::vector<GraphPoint>, 6> traces);
+    /** Returns the last source traces. */
+    const std::array<std::vector<GraphPoint>, 6>& liveSources() const noexcept { return sourceTraces_; }
     /** Sets the one callback for all preset edits. An empty callback drops each edit. */
     void setActionCallback(SynthPageCallback callback);
     /** Sets the callback for source selections. An empty callback makes the page keep its own selection. */
@@ -189,12 +197,13 @@ private:
     void updateComposites();
     bool playing() const noexcept;
     const AnalyzerSnapshot& shownAnalyzer() const noexcept;
-    const std::vector<GraphPoint>& liveTrace() const noexcept;
+    const std::vector<GraphPoint>& liveTrace(std::size_t source) const noexcept;
     void send(const SynthPageAction& action);
     void sendPanel(const EditorPanelAction& action);
 
     SynthPageModel model_;
     AnalyzerSnapshot live_;
+    std::array<std::vector<GraphPoint>, 6> sourceTraces_;
     SynthPageCallback callback_;
     EditorPanelCallback panelCallback_;
     std::function<void(const ContentEvent&)> contentCallback_;

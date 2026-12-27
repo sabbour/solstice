@@ -63,6 +63,7 @@ public:
     void releaseInput() noexcept override;
     editor::EngineFeedback feedback() const override;
     synth::LiveOutputSnapshot output() const override;
+    bool sourceOutput (synth::LiveSourceSnapshot& out) const override { return processor_.readSources (out); }
     editor::MpeLayout mpe() const override;
     editor::CommitResult setMpe (const editor::MpeLayout& layout) override;
     synth::TuningSettings tuning() const override;

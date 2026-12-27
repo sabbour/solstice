@@ -207,6 +207,9 @@ private:
     PresetWiring wiring_;
     PianoFeedbackMapper pianoFeedback_;
     LiveOutputMapper liveOutput_;
+    LiveSourceMapper liveSources_;
+    // The source traces hold 48 KB, so the controller keeps one copy on the heap for the timer.
+    std::unique_ptr<synth::LiveSourceSnapshot> sourceSnapshot_ { std::make_unique<synth::LiveSourceSnapshot>() };
     LiveDestinationGate liveDestination_;
     std::unique_ptr<PresetCollections> collections_;
     bool libraryOpened_ { false };

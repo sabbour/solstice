@@ -189,6 +189,11 @@ public:
      */
     bool readLiveDestination (synth::LiveDestinationSnapshot& out) noexcept;
     /**
+     * Message thread. Copies the latest source traces of the native engine.
+     * Returns false and leaves out unchanged before the first publish.
+     */
+    bool readSources (synth::LiveSourceSnapshot& out) noexcept;
+    /**
      * Any thread. Returns the stamp that a snapshot has when the audio plays
      * the latest requested preset after the latest reset. A waiting,
      * rejected, or canceled compile gives a stamp that no snapshot has yet.

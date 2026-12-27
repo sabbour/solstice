@@ -583,6 +583,7 @@ private:
         inspectRoliSetup(false);
         startEditorHost();
         view_.synth().setLiveOutput({});
+        view_.synth().setLiveSources({});
     }
 
     bool setupVisible() const noexcept

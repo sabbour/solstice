@@ -83,7 +83,7 @@ In MPE, the global channel carries messages that apply to the whole zone. `NUMBE
 
 ## See modulation on a knob
 
-While a note sounds through the native engine, the live marker shows the applied value on supported knobs. The knob still shows the stored value. Markers include filter Cutoff, Resonance, and Drive, source Level and Pan, Wavetable Position and Symmetry, and effect Mix. The hosted VST3 path shows the stored value without a live marker.
+While a note sounds through the native engine, the live marker shows the current value on every routed knob. The knob still shows the stored value. Filter Cutoff, Resonance, and Drive, source Level and Pan, Wavetable Position and Symmetry, and effect Mix show the value that the sound uses. Each other routed knob, for example Coarse, an envelope time, or an LFO Rate, shows the sum of its routes at the current source values. The marker follows the most recent note through its release and goes away when that note ends. The hosted VST3 path shows the stored value without a live marker.
 
 ## Control access in 0.1.0
 

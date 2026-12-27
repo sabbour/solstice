@@ -77,6 +77,9 @@ public:
     // Audio thread, after processBlock. Returns the destination value of the last chunk.
     // It cannot fail or allocate.
     [[nodiscard]] LiveDestinationValue liveDestination() const noexcept;
+    // Audio thread, after processBlock. Copies the source traces when enough new
+    // frames rendered, as PresetProcessor::liveSources does. It cannot fail or allocate.
+    bool liveSources (LiveSourceSnapshot& out) noexcept { return processor_.liveSources (out); }
     // Test control. Returns counts from the latest audio call. The test must
     // read this after that call.
     [[nodiscard]] ProcessedMidiEventCounts

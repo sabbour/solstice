@@ -21,9 +21,8 @@ constexpr double lowHertz = 20.0;
 constexpr double highHertz = 20000.0;
 constexpr double fallbackSampleRate = 48000.0;
 
-std::vector<ui::GraphPoint> waveform(const synth::LiveOutputSnapshot& snapshot)
+std::vector<ui::GraphPoint> waveform(const std::array<float, capacity>& samples)
 {
-    const auto& samples = snapshot.samples;
     // The latest rising zero crossing that leaves a full window after it.
     auto start = capacity - waveformWindow;
     for (auto index = start; index > 0; --index)
@@ -153,7 +152,40 @@ ui::AnalyzerSnapshot analyzeOutput(const synth::LiveOutputSnapshot& snapshot)
 {
     if (snapshot.sequence == 0 || ! (snapshot.peak >= silencePeak))
         return {};
-    return { waveform(snapshot), spectrum(snapshot) };
+    return { waveform(snapshot.samples), spectrum(snapshot) };
+}
+
+SourceTraces sourceTraces(const synth::LiveSourceSnapshot& snapshot)
+{
+    static_assert(synth::LiveSourceSnapshot::capacity == capacity);
+    SourceTraces traces;
+    if (snapshot.sequence == 0)
+        return traces;
+    for (std::size_t source = 0; source < traces.size(); ++source)
+        if (snapshot.peaks[source] >= silencePeak)
+            traces[source] = waveform(snapshot.samples[source]);
+    return traces;
+}
+
+const SourceTraces& LiveSourceMapper::map(const synth::LiveSourceSnapshot& snapshot)
+{
+    if (snapshot.sequence == 0)
+    {
+        current_ = {};
+        sequence_ = 0;
+        unchanged_ = 0;
+        return current_;
+    }
+    if (snapshot.sequence == sequence_)
+    {
+        if (++unchanged_ >= LiveOutputMapper::staleTicks)
+            current_ = {};
+        return current_;
+    }
+    sequence_ = snapshot.sequence;
+    unchanged_ = 0;
+    current_ = sourceTraces(snapshot);
+    return current_;
 }
 
 const ui::AnalyzerSnapshot& LiveOutputMapper::map(const std::optional<synth::LiveOutputSnapshot>& snapshot)
