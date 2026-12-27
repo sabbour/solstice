@@ -137,6 +137,9 @@ struct SourceProcessorConfig
     // Envelope, but only the level routes set its gain. Other presets play at full level
     // without an output route.
     bool legacyOutputEnvelope = false;
+    // The preset stops a released voice after its output stays silent. A voice whose Amp
+    // Envelope has ended then keeps playing on each output bus that no envelope route controls.
+    bool releaseGate = false;
     float pan = 0.0F; // -1 to 1.
     // Shared envelope values. Times are 0 to 60 seconds.
     float envelopeLevel = 1.0F; // 0 to 1.
@@ -453,6 +456,10 @@ private:
     // Audio thread. Stops one preset voice slot at once, with no release. An index out of range does nothing.
     // It cannot fail or allocate.
     void stopPresetVoice (std::size_t voice) noexcept;
+
+    // Audio thread. Returns true when the preset voice slot is free or its routed Amp Envelope
+    // has ended. An index out of range returns true. It cannot fail or allocate.
+    [[nodiscard]] bool presetVoiceEnvelopeEnded (std::size_t voice) const noexcept;
 
     // Audio thread. Returns the last Amp Envelope output of a preset voice, or zero for an inactive voice.
     [[nodiscard]] float presetAmpEnvelope (std::size_t voice) const noexcept;

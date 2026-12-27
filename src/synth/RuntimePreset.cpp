@@ -5588,12 +5588,18 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
     }
     const bool soloActive = hasSolo (preset);
     const auto active = activeSourceSlots (preset, soloActive);
+    // The release gate does not stop the voices of a preset with a Granular source.
+    bool granularActive = false;
+    for (std::size_t i = 0; i < sources.size(); ++i)
+        granularActive = granularActive
+            || (active[i] && preset.sources[i].config.source == SourceType::Granular);
     for (std::size_t i = 0; i < sources.size(); ++i)
     {
         const auto& source = preset.sources[i];
         if (active[i])
         {
             auto config = source.config;
+            config.releaseGate = ! granularActive;
             config.noiseSeedSalt = static_cast<std::uint32_t> (i) * 0x9E3779B9U;
             config.mpeSlideRelative = preset.mpeSlideRelative;
             config.mpePitchBendRange = preset.mpePitchBendRange;
@@ -6688,6 +6694,23 @@ void PresetProcessor::processBlock (
                 voiceRight += right;
             }
             auto& gate = releaseGates[voice];
+            // A routed Amp Envelope ends the voice when no output bus still carries it.
+            if (mix.serial != 0 && voiceLeft == 0.0F && voiceRight == 0.0F)
+            {
+                bool ended = true;
+                for (std::size_t source = 0; source < sources.size() && ended; ++source)
+                    if (sourceActive (source))
+                        ended = sources[source].presetVoiceEnvelopeEnded (voice);
+                if (ended && noteModulation[voice].release)
+                {
+                    for (std::size_t source = 0; source < sources.size(); ++source)
+                        if (sourceActive (source))
+                            sources[source].stopPresetVoice (voice);
+                    noteModulation[voice] = {};
+                    gate.quietFrames = 0;
+                    continue;
+                }
+            }
             if (granularSource || ! noteModulation[voice].release
                 || noteModulation[voice].serial != mix.serial)
             {
