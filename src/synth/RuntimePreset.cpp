@@ -5619,18 +5619,23 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
     }
     const bool soloActive = hasSolo (preset);
     const auto active = activeSourceSlots (preset, soloActive);
-    // The release gate does not stop the voices of a preset with a Granular source.
+    // A routed voice outlives its Amp Envelope only on an output bus that no envelope route
+    // controls. The release gate does not stop the voices of a preset with a Granular source.
     bool granularActive = false;
     for (std::size_t i = 0; i < sources.size(); ++i)
         granularActive = granularActive
             || (active[i] && preset.sources[i].config.source == SourceType::Granular);
+    bool unroutedBus = false;
+    for (std::size_t bus = 0; bus < outputModulation.bases.size(); ++bus)
+        unroutedBus = unroutedBus
+            || (! outputModulation.routed[bus] && outputModulation.bases[bus] > 0.0F);
     for (std::size_t i = 0; i < sources.size(); ++i)
     {
         const auto& source = preset.sources[i];
         if (active[i])
         {
             auto config = source.config;
-            config.releaseGate = ! granularActive;
+            config.holdAfterEnvelope = ! granularActive && unroutedBus;
             config.noiseSeedSalt = static_cast<std::uint32_t> (i) * 0x9E3779B9U;
             config.mpeSlideRelative = preset.mpeSlideRelative;
             config.mpePitchBendRange = preset.mpePitchBendRange;

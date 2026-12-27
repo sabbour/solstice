@@ -137,9 +137,9 @@ struct SourceProcessorConfig
     // Envelope, but only the level routes set its gain. Other presets play at full level
     // without an output route.
     bool legacyOutputEnvelope = false;
-    // The preset stops a released voice after its output stays silent. A voice whose Amp
-    // Envelope has ended then keeps playing on each output bus that no envelope route controls.
-    bool releaseGate = false;
+    // A voice keeps playing after its routed Amp Envelope ends when an output bus with a nonzero
+    // gain has no Amp Envelope route. The preset then stops the voice when its output is silent.
+    bool holdAfterEnvelope = false;
     float pan = 0.0F; // -1 to 1.
     // Shared envelope values. Times are 0 to 60 seconds.
     float envelopeLevel = 1.0F; // 0 to 1.

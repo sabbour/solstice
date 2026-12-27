@@ -2226,7 +2226,7 @@ private:
     {
         voice.envelope = 0.0;
         if (voice.inPreset && ! config.legacyOutputEnvelope
-            && (! voice.routedEnvelope || config.releaseGate))
+            && (! voice.routedEnvelope || config.holdAfterEnvelope))
         {
             voice.envelopeStage = EnvelopeStage::Release;
             voice.releasePosition = std::max (voice.releaseSamples, 0.0);
