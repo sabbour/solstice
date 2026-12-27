@@ -6,8 +6,10 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <limits>
+#include <thread>
 #include <utility>
 
 namespace solstice::host
@@ -378,12 +380,13 @@ private:
 RenderResult HostSession::renderTimeline (
     const std::vector<MidiRenderEvent>& events,
     const std::size_t frames,
-    const double beatsPerMinute)
+    const double beatsPerMinute,
+    const bool realTime)
 {
     if (! (beatsPerMinute > 0.0) || ! std::isfinite (beatsPerMinute))
         return {{"Render needs a positive tempo."}, 0, 0, 0, {}};
     TimelinePlayHead playHead (beatsPerMinute);
-    return renderBlocks (events, frames, false, &playHead);
+    return renderBlocks (events, frames, false, &playHead, realTime);
 }
 
 int HostSession::latencyFrames() const noexcept
@@ -396,7 +399,8 @@ RenderResult HostSession::renderBlocks (
     const std::vector<MidiRenderEvent>& events,
     const std::size_t frames,
     const bool silentFirstBlock,
-    juce::AudioPlayHead* playHead)
+    juce::AudioPlayHead* playHead,
+    const bool realTime)
 {
     if (isLive())
         return {{"Render needs an offline host. Close live audio first."},
@@ -446,8 +450,13 @@ RenderResult HostSession::renderBlocks (
         }
 
         std::size_t position = 0;
+        const auto started = std::chrono::steady_clock::now();
         while (position < frames)
         {
+            if (realTime)
+                std::this_thread::sleep_until (
+                    started + std::chrono::duration_cast<std::chrono::steady_clock::duration> (
+                        std::chrono::duration<double> (static_cast<double> (position) / sampleRate)));
             const auto blockFrames = std::min (
                 static_cast<std::size_t> (blockSize), frames - position);
             buffer.clear();

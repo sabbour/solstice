@@ -220,12 +220,12 @@ RenderResult renderReferenceTimeline (
     HostSession& session,
     const std::vector<solstice::host::MidiRenderEvent>& events,
     std::size_t frameCount, std::string_view caseId, std::size_t run,
-    std::string_view stage = "render")
+    std::string_view stage = "render", bool realTime = false)
 {
     referenceStage (caseId, run, stage, "start");
     auto future = std::async (std::launch::async, [&]
     {
-        return session.renderTimeline (events, frameCount, beatsPerMinute);
+        return session.renderTimeline (events, frameCount, beatsPerMinute, realTime);
     });
     const auto timeout = referenceRenderTimeout();
     auto rendered = awaitReferenceFuture (future, timeout);
@@ -2356,6 +2356,9 @@ RenderBatch renderReferenceBatch (
         const bool chorusNoise = definition.effect == differential::CaseEffect::Chorus
             && definition.source == differential::CaseSource::PinkNoise;
         const bool primeSource = referenceSourceNeedsPrime (definition.source) || chorusNoise;
+        // Equator2 streams Sampler audio from disk. A render that goes faster than
+        // the audio plays can end a note before its release ends.
+        const bool streamsSamples = definition.source == differential::CaseSource::Sampler;
         referenceStage (definition.id, repeatNumber, "state", "start");
         if (primeSource)
             solstice::host::makeHostSessionEngine (*loaded.session)->reset();
@@ -2595,7 +2598,7 @@ RenderBatch renderReferenceBatch (
         }
         auto rendered = renderReferenceTimeline (
             *loaded.session, renderEvents, remainingFrames,
-            definition.id, repeatNumber);
+            definition.id, repeatNumber, "render", streamsSamples);
         if (! rendered.ok())
         {
             referenceStage (

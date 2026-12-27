@@ -47,6 +47,10 @@ $env:SOLSTICE_DIFFERENTIAL_ARTIFACT_ROOT = Join-Path $env:USERPROFILE 'SolsticeL
 
 If it reports `sample-bank`, keep the source matrix blocked and trace the OBXa asset request before changing synth code. If it reports `state-load`, trace the complete preset state replacement first. If the healthy anchors fail, trace the shared host state and render path before either source path.
 
+### Render Sampler references in real time
+
+Equator2 streams Sampler audio from disk. An offline render goes many times faster than the audio plays, and the stream can then fall behind the note. In the source matrix, the Nylon Guitar release stopped at exact zero at render frame 40,448, 11,776 frames after note-off, in some repeats. Other repeats kept the full release, which matches Solstice. Slots 2, 4, 5 and 6 failed because both of their repeats stopped early, and slots 1 and 3 passed because one repeat kept the tail. A wait of 3 seconds before the rest of the render did not help: it ran the message loop, and Equator2 cut the voice in the next block. When the harness waits so that each block starts no earlier than its audio time, slot 2 gives a metric pass in two repeats. Thus the harness renders the reference for each Sampler case in real time after the sample-readiness prefix. A Sampler render then takes about 2 seconds. Other sources keep the offline speed.
+
 The campaign runs a fixed anchor case before the first case, after every 10 cases, and after the last case. The anchor is a default Wavetable preset with the same MIDI. Equator2 loads assets, compiles code, and fills caches during a campaign, so its output can change with load history. The spread of each metric over all anchor renders measures that change for each engine.
 
 A missing asset, rejected state, changed hash, wrong render length, or different repeat count gives a blocked case, not a metric result. This prevents a stale preset or substituted asset from counting as a match.

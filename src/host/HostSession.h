@@ -175,11 +175,14 @@ public:
     // Dedicated offline thread. Renders timed MIDI from timeline frame 0 with a
     // stopped-transport play head at the given tempo and 4/4 time. It does not add
     // a silent block, so the caller owns pre-roll. A live or unloaded session and
-    // invalid event offsets return an error.
+    // invalid event offsets return an error. With realTime set, the render waits so
+    // that it does not go faster than the audio plays. A plugin that streams
+    // samples from disk can then read them in time.
     [[nodiscard]] RenderResult renderTimeline (
         const std::vector<MidiRenderEvent>& events,
         std::size_t frames,
-        double beatsPerMinute = 120.0);
+        double beatsPerMinute = 120.0,
+        bool realTime = false);
 
     // Any thread when no render runs. Returns the plugin-reported latency in
     // frames, or 0 for an unloaded session.
@@ -199,7 +202,7 @@ private:
                                       std::string_view expectedName);
     RenderResult renderBlocks (const std::vector<MidiRenderEvent>& events,
                                std::size_t frames, bool silentFirstBlock,
-                               juce::AudioPlayHead* playHead);
+                               juce::AudioPlayHead* playHead, bool realTime = false);
     juce::AudioProcessor* audioProcessor() const noexcept;
     void setLive (bool live) noexcept;
     std::unique_ptr<Impl> impl;
