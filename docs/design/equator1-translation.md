@@ -208,7 +208,7 @@ Bitcrusher and Distortion destinations use their parameter names with `:0`. Chor
 
 | Location relative to `ROLI` | Installed files |
 | --- | --- |
-| `Soundpacks\<pack>\Equator\Samples\<instrument>` | 128 `.roliinstrument` files and 4,051 `.roliaudio` files across the packs |
+| `Soundpacks\<pack>\Equator\Samples\<instrument>` | 128 `.roliinstrument` files and 4,051 `.roliaudio` files across the packs, and 8 `.sfz` instruments with FLAC samples in Express your Elf and Happy |
 | `Equator2\Factory Library\Samples` | 341 `.roliinstrument` files |
 | `Soundpacks\<pack>\Equator2\Samples` | 109 `.roliinstrument` files and 37 `.equatorwavetable` files |
 | `Equator2\Factory Library\Wavetables` | 488 `.equatorwavetable` files, including 244 under the nested `wavetables` folder |
@@ -217,7 +217,11 @@ Bitcrusher and Distortion destinations use their parameter names with `:0`. Chor
 
 The 1,350 module references contain 102 distinct IDs. Seven IDs have no matching installed instrument header. Six of those IDs occur in seven enabled modules across five files. This count measures header matches, not failed renders.
 
-The compiler checks reachability after it builds the sends and modulation routes. For a missing required instrument, it reports the module and UUID. A matching name cannot replace the missing ID.
+The compiler checks reachability after it builds the sends and modulation routes. For a missing required instrument, it reports the module and UUID.
+
+Five Soundpack presets failed with a missing instrument, although Studio Player plays all five. Elf Chimes, Happy Bass, Happy EP and Happy Vox use an `.sfz` instrument. Its UUID is in a `.uuid` file next to it, as 32 hexadecimal digits and a NUL byte, and its samples are FLAC files in the same folder. Studio Player gives the same render when the preset names the instrument only by its UUID or only by its name, and the sampler goes silent when both are unknown. The eight installed `.sfz` files use `<group>`, `<region>` and only the opcodes `sample`, `lokey`, `hikey`, `lovel`, `hivel`, `pitch_keycenter`, `loop_start`, `loop_end` and `loop_mode=no_loop`. Choir Ahh exists both as an `.sfz` file and as a factory `.roliinstrument` with the same UUID. The ROLI converter kept each loop point value and wrote `loop_mode` 2 where the SFZ Region has loop points and no `loop_mode`. A held Happy Vox note in Studio Player sustains past the end of its sample, so the loop plays. The resolver indexes each `.sfz` file by its `.uuid` file, decodes it into the same Region values with these rules, and rejects every other header and opcode. Thus an unknown opcode reports the missing asset and never plays a changed sound.
+
+Hammond Jazz 1 names `Hammond Jazz NoVibSlowLes` and `Hammond Jazz NoVibFASTLes`, but no installed file has either UUID. The installed `.roliinstrument` files with these file names have other UUIDs. In Studio Player the original preset and a copy with the installed UUIDs give identical renders. A copy with an unknown UUID still plays, and a copy with an unknown name loses the sampler. Studio Player therefore finds the instrument by its file name when no file has the UUID. For an Equator 1 preset, the compiler does the same: when no installed file has the UUID, it plays the first instrument in scan order whose file name without the extension equals `Instrument.Name`. An Equator2 preset still needs the exact UUID.
 
 All three oscillator selectors together use 46 codes: 0 to 21, 23 to 34, 36 to 38 and 40 to 48. No `1.x` file supplies a wavetable path or ID. A single-oscillator comparison must associate each code with a measured built-in waveform or an exact catalog ID. The resolver never uses directory order, a guessed file name or an arbitrary sine wave. An unresolved active code reports `OSC nWaveform` and its value.
 

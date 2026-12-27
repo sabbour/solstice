@@ -415,30 +415,54 @@ std::vector<std::filesystem::path> filesUnder(
     return files;
 }
 
+// A Soundpack .sfz instrument keeps its UUID in the .uuid file next to it.
+std::optional<std::string> sfzIndexedId(const std::filesystem::path& file)
+{
+    auto uuidFile = file;
+    uuidFile.replace_extension(".uuid");
+    if (!hasNoReparsePoint(uuidFile))
+        return std::nullopt;
+    std::ifstream input(uuidFile, std::ios::binary);
+    std::string text(64, '\0');
+    input.read(text.data(), static_cast<std::streamsize>(text.size()));
+    text.resize(static_cast<std::size_t>(input.gcount()));
+    const auto first = text.find_first_not_of(std::string_view(" \t\r\n\0", 5));
+    const auto last = text.find_last_not_of(std::string_view(" \t\r\n\0", 5));
+    if (first == std::string::npos)
+        return std::nullopt;
+    const auto id = text.substr(first, last - first + 1U);
+    return validHexUuid(id) ? std::optional<std::string>(hyphenateUuid(id)) : std::nullopt;
+}
+
 template <class Index>
 void indexRoots(
     const std::vector<std::filesystem::path>& roots,
     AssetKind kind,
     Index& index,
-    std::unordered_map<std::string, IndexedFile>* aliases = nullptr)
+    std::unordered_map<std::string, IndexedFile>* aliases = nullptr,
+    std::unordered_map<std::string, std::vector<IndexedFile>>* names = nullptr)
 {
-    const std::string_view extension = kind == AssetKind::Wavetable
-        ? ".equatorwavetable" : ".roliinstrument";
+    const std::vector<std::string_view> extensions = kind == AssetKind::Wavetable
+        ? std::vector<std::string_view> {".equatorwavetable"}
+        : std::vector<std::string_view> {".roliinstrument", ".sfz"};
     for (const auto& requestedRoot : roots)
     {
         const auto root = canonicalRoot(requestedRoot);
         if (!root)
             continue;
+        for (const auto extension : extensions)
         for (const auto& file : filesUnder(*root, extension))
         {
             std::error_code error;
             const auto canonical = std::filesystem::weakly_canonical(file, error);
             if (error || !confined(canonical, *root) || !hasNoReparsePoint(file))
                 continue;
-            auto id = indexedId(canonical, kind);
+            auto id = extension == ".sfz" ? sfzIndexedId(canonical) : indexedId(canonical, kind);
             if (! id)
                 continue;
             indexFile(index, std::move(*id), IndexedFile {canonical, *root});
+            if (names != nullptr)
+                (*names)[canonical.stem().u8string()].push_back(IndexedFile {canonical, *root});
             if (kind == AssetKind::Wavetable && aliases != nullptr)
             {
                 auto stem = canonical.stem().u8string();
@@ -678,6 +702,8 @@ struct LocalAssetCatalog::Impl
     std::unordered_map<std::string, IndexedFile> wavetableFiles;
     // Factory and Soundpack copies can share a UUID but use different instrument formats.
     std::unordered_map<std::string, std::vector<IndexedFile>> instrumentFiles;
+    // Studio Player finds an Equator 1 instrument by its file name when no file has its UUID.
+    std::unordered_map<std::string, std::vector<IndexedFile>> instrumentNames;
     std::unordered_map<std::string, IndexedFile> wavetableAliases;
     std::vector<std::filesystem::path> vendorPlugins;
     std::mutex mutex;
@@ -724,7 +750,8 @@ LocalAssetCatalog::LocalAssetCatalog()
     const auto roots = installedRoots();
     indexRoots(roots.wavetable, AssetKind::Wavetable,
                impl_->wavetableFiles, &impl_->wavetableAliases);
-    indexRoots(roots.instrument, AssetKind::Instrument, impl_->instrumentFiles);
+    indexRoots(roots.instrument, AssetKind::Instrument, impl_->instrumentFiles,
+               nullptr, &impl_->instrumentNames);
     impl_->vendorPlugins = installedVendorPlugins();
 }
 
@@ -739,7 +766,8 @@ LocalAssetCatalog::LocalAssetCatalog(
     impl_->vendorPlugins = std::move(vendorPlugins);
     indexRoots(wavetableRoots, AssetKind::Wavetable,
                impl_->wavetableFiles, &impl_->wavetableAliases);
-    indexRoots(instrumentRoots, AssetKind::Instrument, impl_->instrumentFiles);
+    indexRoots(instrumentRoots, AssetKind::Instrument, impl_->instrumentFiles,
+               nullptr, &impl_->instrumentNames);
 }
 
 LocalAssetCatalog::~LocalAssetCatalog() = default;
@@ -844,6 +872,32 @@ const DecodedWavetable* LocalAssetResolver::resolveWavetable(std::string_view id
     impl_->wavetables.emplace(key, std::move(owned));
     return result;
 }
+ResolvedSample LocalAssetResolver::resolveSampleByName(std::string_view name) const
+{
+    std::vector<IndexedFile> files;
+    {
+        auto& catalog = *impl_->catalog->impl_;
+        std::lock_guard lock(catalog.mutex);
+        const auto found = catalog.instrumentNames.find(std::string(name));
+        if (found == catalog.instrumentNames.end())
+            return {};
+        files = found->second;
+    }
+    for (const auto& entry : files)
+    {
+        const auto file = usableIndexEntry(entry);
+        if (!file)
+            continue;
+        const auto id = lowercaseExtension(file->file) == ".sfz"
+            ? sfzIndexedId(file->file) : indexedId(file->file, AssetKind::Instrument);
+        if (!id)
+            continue;
+        if (const auto result = resolveSample(*id); result.regionCount != 0)
+            return result;
+    }
+    return {};
+}
+
 ResolvedSample LocalAssetResolver::resolveSample(std::string_view id) const
 {
     const auto key = validHexUuid(id) ? hyphenateUuid(id) : std::string(id);
@@ -869,7 +923,8 @@ ResolvedSample LocalAssetResolver::resolveSample(std::string_view id) const
         const auto file = usableIndexEntry(entry);
         if (!file)
             continue;
-        auto decoded = decodeRoliInstrument(file->file);
+        const bool sfz = lowercaseExtension(file->file) == ".sfz";
+        auto decoded = sfz ? decodeSfzInstrument(file->file) : decodeRoliInstrument(file->file);
         if (!decoded.ok() || hyphenateUuid(decoded.value.uuid) != key)
             continue;
 
@@ -886,7 +941,7 @@ ResolvedSample LocalAssetResolver::resolveSample(std::string_view id) const
             auto audio = decodedFiles.find(pathKey);
             if (audio == decodedFiles.end())
             {
-                auto sample = decodeRoliAudio(*sampleFile);
+                auto sample = sfz ? decodeFlacFile(*sampleFile) : decodeRoliAudio(*sampleFile);
                 if (!sample.ok())
                     break;
                 auto sampleOwner = std::make_unique<DecodedAudio>(std::move(sample.value));

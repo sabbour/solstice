@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -15,6 +16,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 namespace solstice::synth
@@ -473,6 +475,7 @@ std::string lowercaseExtension(const std::filesystem::path& path)
 bool confinedPath(
     const std::filesystem::path& instrumentFile,
     const std::filesystem::path& sampleName,
+    std::string_view extension,
     std::filesystem::path& resolved)
 {
     if (sampleName.empty()
@@ -480,7 +483,7 @@ bool confinedPath(
         || sampleName.has_root_name()
         || sampleName.has_root_directory()
         || sampleName.has_parent_path()
-        || lowercaseExtension(sampleName) != ".roliaudio")
+        || lowercaseExtension(sampleName) != extension)
         return false;
 
     std::error_code error;
@@ -879,6 +882,195 @@ AssetDecodeResult<DecodedWavetable> decodeEquatorWavetable(
     return { std::move(result), AssetDecodeError::None, {} };
 }
 
+namespace
+{
+// Validates one Region from its properties. A .roliinstrument and an .sfz file use the same property names.
+AssetDecodeResult<InstrumentRegion> regionFromProperties(
+    const std::filesystem::path& file,
+    const std::map<std::string, InstrumentProperty>& properties,
+    std::string_view sampleExtension)
+{
+    const auto sample = properties.find("sample");
+    std::int64_t lowKey = 0;
+    std::int64_t highKey = 0;
+    std::int64_t pitchKeyCenter = 0;
+    std::int64_t loopMode = 0;
+    if (sample == properties.end()
+        || sample->second.type != InstrumentPropertyType::String
+        || !integerProperty(properties, "lokey", 0, 127, lowKey)
+        || !integerProperty(properties, "hikey", 0, 127, highKey)
+        || !integerProperty(properties, "pitch_keycenter", 0, 127, pitchKeyCenter)
+        || !integerProperty(properties, "loop_mode", 0, 3, loopMode)
+        || lowKey > highKey)
+    {
+        return fail<InstrumentRegion>(
+            AssetDecodeError::InvalidFormat,
+            "The ROLI instrument Region values are invalid.");
+    }
+
+    InstrumentRegion region;
+    region.properties = properties;
+    region.sampleName = sample->second.text;
+    if (!confinedPath(file, sample->second.text, sampleExtension, region.sampleFile))
+        return fail<InstrumentRegion>(
+            AssetDecodeError::PathEscape,
+            "The Region sample path leaves the instrument folder.");
+    region.lowKey = static_cast<std::int32_t>(lowKey);
+    region.highKey = static_cast<std::int32_t>(highKey);
+    region.pitchKeyCenter = static_cast<std::int32_t>(pitchKeyCenter);
+    region.loopMode = static_cast<std::int32_t>(loopMode);
+
+    std::int64_t lowVelocity = 0;
+    std::int64_t highVelocity = 127;
+    std::int64_t tune = 0;
+    std::int64_t transpose = 0;
+    std::int64_t offset = 0;
+    std::int64_t loopCrossfadeMode = 0;
+    std::int64_t loopCrossfadeLength = 0;
+    std::int64_t sequencePosition = 0;
+    std::int64_t sequenceLength = 0;
+    std::int64_t roundRobinGroup = 0;
+    std::int64_t roundRobinPosition = 0;
+    std::int64_t roundRobinLength = 0;
+    double volume = 0.0;
+    double pan = 0.0;
+    double lowRandom = 0.0;
+    double highRandom = 1.0;
+    const auto layer = properties.find("layer_name");
+    if ((layer != properties.end()
+            && layer->second.type != InstrumentPropertyType::String)
+        || !optionalIntegerProperty(properties, "lovel", 0, 127, lowVelocity)
+        || !optionalIntegerProperty(properties, "hivel", 0, 127, highVelocity)
+        || !optionalIntegerProperty(properties, "tune", -10'000, 10'000, tune)
+        || !optionalIntegerProperty(properties, "transpose", -127, 127, transpose)
+        || !optionalIntegerProperty(
+            properties,
+            "offset",
+            0,
+            std::numeric_limits<std::int64_t>::max(),
+            offset)
+        || !optionalDoubleProperty(properties, "volume", -144.0, 48.0, volume)
+        || !optionalDoubleProperty(properties, "pan", -100.0, 100.0, pan)
+        || !optionalIntegerProperty(
+            properties,
+            "loop_crossfade_mode",
+            0,
+            3,
+            loopCrossfadeMode)
+        || !optionalIntegerProperty(
+            properties,
+            "loop_crossfade_length",
+            0,
+            std::numeric_limits<std::int64_t>::max(),
+            loopCrossfadeLength)
+        || !optionalIntegerProperty(
+            properties,
+            "seq_position",
+            0,
+            65'535,
+            sequencePosition)
+        || !optionalIntegerProperty(
+            properties,
+            "seq_length",
+            0,
+            65'535,
+            sequenceLength)
+        || !optionalIntegerProperty(
+            properties,
+            "rr_group",
+            0,
+            65'535,
+            roundRobinGroup)
+        || !optionalIntegerProperty(
+            properties,
+            "rr_position",
+            0,
+            65'535,
+            roundRobinPosition)
+        || !optionalIntegerProperty(
+            properties,
+            "rr_length",
+            0,
+            65'535,
+            roundRobinLength)
+        || !optionalDoubleProperty(properties, "lorand", 0.0, 1.0, lowRandom)
+        || !optionalDoubleProperty(properties, "hirand", 0.0, 1.0, highRandom)
+        || lowVelocity > highVelocity
+        || lowRandom > highRandom)
+    {
+        return fail<InstrumentRegion>(
+            AssetDecodeError::InvalidFormat,
+            "The ROLI instrument Region scalar values are invalid.");
+    }
+    region.lowVelocity = static_cast<std::int32_t>(lowVelocity);
+    region.highVelocity = static_cast<std::int32_t>(highVelocity);
+    region.tune = static_cast<std::int32_t>(tune);
+    region.transpose = static_cast<std::int32_t>(transpose);
+    region.volume = volume;
+    region.pan = pan;
+    region.offset = static_cast<std::uint64_t>(offset);
+    region.loopCrossfadeMode = static_cast<std::int32_t>(loopCrossfadeMode);
+    region.loopCrossfadeLength = static_cast<std::uint64_t>(loopCrossfadeLength);
+    region.sequencePosition = static_cast<std::int32_t>(sequencePosition);
+    region.sequenceLength = static_cast<std::int32_t>(sequenceLength);
+    region.roundRobinGroup = static_cast<std::int32_t>(roundRobinGroup);
+    region.roundRobinPosition = static_cast<std::int32_t>(roundRobinPosition);
+    region.roundRobinLength = static_cast<std::int32_t>(roundRobinLength);
+    region.lowRandom = lowRandom;
+    region.highRandom = highRandom;
+    if (layer != properties.end())
+        region.layerName = layer->second.text;
+
+    std::int64_t loopStart = 0;
+    std::int64_t loopEnd = 0;
+    std::int64_t end = 0;
+    const bool hasLoopStart = properties.find("loop_start") != properties.end();
+    const bool hasLoopEnd = properties.find("loop_end") != properties.end();
+    const bool hasEnd = properties.find("end") != properties.end();
+    if (hasLoopStart != hasLoopEnd
+        || (hasLoopStart
+            && (!integerProperty(
+                    properties,
+                    "loop_start",
+                    0,
+                    std::numeric_limits<std::int64_t>::max(),
+                    loopStart)
+                || !integerProperty(
+                    properties,
+                    "loop_end",
+                    0,
+                    std::numeric_limits<std::int64_t>::max(),
+                    loopEnd)
+                || loopStart > loopEnd)))
+    {
+        return fail<InstrumentRegion>(
+            AssetDecodeError::InvalidFormat,
+            "The Region loop points are invalid.");
+    }
+    if (hasEnd
+        && !integerProperty(
+            properties,
+            "end",
+            0,
+            std::numeric_limits<std::int64_t>::max(),
+            end))
+    {
+        return fail<InstrumentRegion>(
+            AssetDecodeError::InvalidFormat,
+            "The Region end point is invalid.");
+    }
+    if (hasEnd && hasLoopEnd && loopEnd > end)
+        return fail<InstrumentRegion>(
+            AssetDecodeError::InvalidFormat,
+            "The Region loop point exceeds the end point.");
+
+    region.loopStart = static_cast<std::uint64_t>(loopStart);
+    region.loopEnd = static_cast<std::uint64_t>(loopEnd);
+    region.end = static_cast<std::uint64_t>(end);
+    return { std::move(region), AssetDecodeError::None, {} };
+}
+} // namespace
+
 AssetDecodeResult<DecodedInstrument> decodeRoliInstrument(
     const std::filesystem::path& file)
 {
@@ -990,184 +1182,10 @@ AssetDecodeResult<DecodedInstrument> decodeRoliInstrument(
                 AssetDecodeError::Unsupported,
                 "Nested ROLI instrument Regions are not supported.");
 
-        const auto sample = properties.find("sample");
-        std::int64_t lowKey = 0;
-        std::int64_t highKey = 0;
-        std::int64_t pitchKeyCenter = 0;
-        std::int64_t loopMode = 0;
-        if (sample == properties.end()
-            || sample->second.type != InstrumentPropertyType::String
-            || !integerProperty(properties, "lokey", 0, 127, lowKey)
-            || !integerProperty(properties, "hikey", 0, 127, highKey)
-            || !integerProperty(properties, "pitch_keycenter", 0, 127, pitchKeyCenter)
-            || !integerProperty(properties, "loop_mode", 0, 3, loopMode)
-            || lowKey > highKey)
-        {
-            return fail<DecodedInstrument>(
-                AssetDecodeError::InvalidFormat,
-                "The ROLI instrument Region values are invalid.");
-        }
-
-        InstrumentRegion region;
-        region.properties = properties;
-        region.sampleName = sample->second.text;
-        if (!confinedPath(file, sample->second.text, region.sampleFile))
-            return fail<DecodedInstrument>(
-                AssetDecodeError::PathEscape,
-                "The Region sample path leaves the instrument folder.");
-        region.lowKey = static_cast<std::int32_t>(lowKey);
-        region.highKey = static_cast<std::int32_t>(highKey);
-        region.pitchKeyCenter = static_cast<std::int32_t>(pitchKeyCenter);
-        region.loopMode = static_cast<std::int32_t>(loopMode);
-
-        std::int64_t lowVelocity = 0;
-        std::int64_t highVelocity = 127;
-        std::int64_t tune = 0;
-        std::int64_t transpose = 0;
-        std::int64_t offset = 0;
-        std::int64_t loopCrossfadeMode = 0;
-        std::int64_t loopCrossfadeLength = 0;
-        std::int64_t sequencePosition = 0;
-        std::int64_t sequenceLength = 0;
-        std::int64_t roundRobinGroup = 0;
-        std::int64_t roundRobinPosition = 0;
-        std::int64_t roundRobinLength = 0;
-        double volume = 0.0;
-        double pan = 0.0;
-        double lowRandom = 0.0;
-        double highRandom = 1.0;
-        const auto layer = properties.find("layer_name");
-        if ((layer != properties.end()
-                && layer->second.type != InstrumentPropertyType::String)
-            || !optionalIntegerProperty(properties, "lovel", 0, 127, lowVelocity)
-            || !optionalIntegerProperty(properties, "hivel", 0, 127, highVelocity)
-            || !optionalIntegerProperty(properties, "tune", -10'000, 10'000, tune)
-            || !optionalIntegerProperty(properties, "transpose", -127, 127, transpose)
-            || !optionalIntegerProperty(
-                properties,
-                "offset",
-                0,
-                std::numeric_limits<std::int64_t>::max(),
-                offset)
-            || !optionalDoubleProperty(properties, "volume", -144.0, 48.0, volume)
-            || !optionalDoubleProperty(properties, "pan", -100.0, 100.0, pan)
-            || !optionalIntegerProperty(
-                properties,
-                "loop_crossfade_mode",
-                0,
-                3,
-                loopCrossfadeMode)
-            || !optionalIntegerProperty(
-                properties,
-                "loop_crossfade_length",
-                0,
-                std::numeric_limits<std::int64_t>::max(),
-                loopCrossfadeLength)
-            || !optionalIntegerProperty(
-                properties,
-                "seq_position",
-                0,
-                65'535,
-                sequencePosition)
-            || !optionalIntegerProperty(
-                properties,
-                "seq_length",
-                0,
-                65'535,
-                sequenceLength)
-            || !optionalIntegerProperty(
-                properties,
-                "rr_group",
-                0,
-                65'535,
-                roundRobinGroup)
-            || !optionalIntegerProperty(
-                properties,
-                "rr_position",
-                0,
-                65'535,
-                roundRobinPosition)
-            || !optionalIntegerProperty(
-                properties,
-                "rr_length",
-                0,
-                65'535,
-                roundRobinLength)
-            || !optionalDoubleProperty(properties, "lorand", 0.0, 1.0, lowRandom)
-            || !optionalDoubleProperty(properties, "hirand", 0.0, 1.0, highRandom)
-            || lowVelocity > highVelocity
-            || lowRandom > highRandom)
-        {
-            return fail<DecodedInstrument>(
-                AssetDecodeError::InvalidFormat,
-                "The ROLI instrument Region scalar values are invalid.");
-        }
-        region.lowVelocity = static_cast<std::int32_t>(lowVelocity);
-        region.highVelocity = static_cast<std::int32_t>(highVelocity);
-        region.tune = static_cast<std::int32_t>(tune);
-        region.transpose = static_cast<std::int32_t>(transpose);
-        region.volume = volume;
-        region.pan = pan;
-        region.offset = static_cast<std::uint64_t>(offset);
-        region.loopCrossfadeMode = static_cast<std::int32_t>(loopCrossfadeMode);
-        region.loopCrossfadeLength = static_cast<std::uint64_t>(loopCrossfadeLength);
-        region.sequencePosition = static_cast<std::int32_t>(sequencePosition);
-        region.sequenceLength = static_cast<std::int32_t>(sequenceLength);
-        region.roundRobinGroup = static_cast<std::int32_t>(roundRobinGroup);
-        region.roundRobinPosition = static_cast<std::int32_t>(roundRobinPosition);
-        region.roundRobinLength = static_cast<std::int32_t>(roundRobinLength);
-        region.lowRandom = lowRandom;
-        region.highRandom = highRandom;
-        if (layer != properties.end())
-            region.layerName = layer->second.text;
-
-        std::int64_t loopStart = 0;
-        std::int64_t loopEnd = 0;
-        std::int64_t end = 0;
-        const bool hasLoopStart = properties.find("loop_start") != properties.end();
-        const bool hasLoopEnd = properties.find("loop_end") != properties.end();
-        const bool hasEnd = properties.find("end") != properties.end();
-        if (hasLoopStart != hasLoopEnd
-            || (hasLoopStart
-                && (!integerProperty(
-                        properties,
-                        "loop_start",
-                        0,
-                        std::numeric_limits<std::int64_t>::max(),
-                        loopStart)
-                    || !integerProperty(
-                        properties,
-                        "loop_end",
-                        0,
-                        std::numeric_limits<std::int64_t>::max(),
-                        loopEnd)
-                    || loopStart > loopEnd)))
-        {
-            return fail<DecodedInstrument>(
-                AssetDecodeError::InvalidFormat,
-                "The Region loop points are invalid.");
-        }
-        if (hasEnd
-            && !integerProperty(
-                properties,
-                "end",
-                0,
-                std::numeric_limits<std::int64_t>::max(),
-                end))
-        {
-            return fail<DecodedInstrument>(
-                AssetDecodeError::InvalidFormat,
-                "The Region end point is invalid.");
-        }
-        if (hasEnd && hasLoopEnd && loopEnd > end)
-            return fail<DecodedInstrument>(
-                AssetDecodeError::InvalidFormat,
-                "The Region loop point exceeds the end point.");
-
-        region.loopStart = static_cast<std::uint64_t>(loopStart);
-        region.loopEnd = static_cast<std::uint64_t>(loopEnd);
-        region.end = static_cast<std::uint64_t>(end);
-        result.regions.push_back(std::move(region));
+        auto region = regionFromProperties(file, properties, ".roliaudio");
+        if (!region.ok())
+            return fail<DecodedInstrument>(region.error, std::move(region.message));
+        result.regions.push_back(std::move(region.value));
     }
 
     if (result.regions.empty())
@@ -1175,6 +1193,144 @@ AssetDecodeResult<DecodedInstrument> decodeRoliInstrument(
             AssetDecodeError::InvalidFormat,
             "The ROLI instrument contains no Regions.");
     return { std::move(result), AssetDecodeError::None, {} };
+}
+
+AssetDecodeResult<DecodedInstrument> decodeSfzInstrument(
+    const std::filesystem::path& file)
+{
+    std::vector<std::uint8_t> uuidBytes;
+    std::string message;
+    auto uuidFile = file;
+    uuidFile.replace_extension(".uuid");
+    if (!readFile(uuidFile, 1024U, uuidBytes, message))
+        return fail<DecodedInstrument>(AssetDecodeError::Io, "The SFZ instrument has no UUID file.");
+    std::string uuid(uuidBytes.begin(), uuidBytes.end());
+    const auto first = uuid.find_first_not_of(std::string_view(" \t\r\n\0", 5));
+    const auto last = uuid.find_last_not_of(std::string_view(" \t\r\n\0", 5));
+    uuid = first == std::string::npos ? std::string() : uuid.substr(first, last - first + 1U);
+    if (!validUuid(uuid))
+        return fail<DecodedInstrument>(AssetDecodeError::InvalidFormat, "The SFZ instrument UUID is invalid.");
+
+    std::vector<std::uint8_t> bytes;
+    if (!readFile(file, kMaxInstrumentBytes, bytes, message))
+        return fail<DecodedInstrument>(AssetDecodeError::Io, std::move(message));
+
+    using Properties = std::map<std::string, InstrumentProperty>;
+    Properties group;
+    std::vector<Properties> regions;
+    Properties* target = nullptr;
+    const std::string text(bytes.begin(), bytes.end());
+    std::size_t lineStart = 0;
+    while (lineStart < text.size())
+    {
+        auto lineEnd = text.find('\n', lineStart);
+        if (lineEnd == std::string::npos)
+            lineEnd = text.size();
+        auto line = text.substr(lineStart, lineEnd - lineStart);
+        lineStart = lineEnd + 1U;
+        if (const auto comment = line.find("//"); comment != std::string::npos)
+            line.resize(comment);
+        std::size_t at = 0;
+        while (true)
+        {
+            at = line.find_first_not_of(" \t\r", at);
+            if (at == std::string::npos)
+                break;
+            if (line[at] == '<')
+            {
+                const auto close = line.find('>', at);
+                if (close == std::string::npos)
+                    return fail<DecodedInstrument>(AssetDecodeError::InvalidFormat, "An SFZ header is incomplete.");
+                const auto header = line.substr(at, close + 1U - at);
+                at = close + 1U;
+                if (header == "<group>")
+                {
+                    group.clear();
+                    target = &group;
+                }
+                else if (header == "<region>")
+                {
+                    if (regions.size() >= kMaxRegions)
+                        return fail<DecodedInstrument>(AssetDecodeError::OutOfBounds, "The SFZ instrument has too many Regions.");
+                    regions.push_back(group);
+                    target = &regions.back();
+                }
+                else
+                {
+                    return fail<DecodedInstrument>(AssetDecodeError::Unsupported, "The SFZ header " + header + " is not supported.");
+                }
+                continue;
+            }
+            const auto equals = line.find('=', at);
+            if (equals == std::string::npos || target == nullptr)
+                return fail<DecodedInstrument>(AssetDecodeError::InvalidFormat, "An SFZ opcode is invalid.");
+            const auto name = line.substr(at, equals - at);
+            // A sample name can contain spaces, so it continues to the end of the line.
+            const auto valueEnd = name == "sample" ? line.find_last_not_of(" \t\r") + 1U
+                                                   : std::min(line.find_first_of(" \t\r", equals), line.size());
+            const auto value = line.substr(equals + 1U, valueEnd - equals - 1U);
+            at = valueEnd;
+            InstrumentProperty property;
+            if (name == "sample")
+            {
+                property.type = InstrumentPropertyType::String;
+                property.text = value;
+            }
+            else if (name == "loop_mode")
+            {
+                if (value != "no_loop")
+                    return fail<DecodedInstrument>(AssetDecodeError::Unsupported, "The SFZ loop_mode " + value + " is not supported.");
+                property.integer = 0;
+            }
+            else if (name == "lokey" || name == "hikey" || name == "lovel" || name == "hivel"
+                     || name == "pitch_keycenter" || name == "loop_start" || name == "loop_end")
+            {
+                const auto parsed = std::from_chars(value.data(), value.data() + value.size(), property.integer);
+                if (value.empty() || parsed.ec != std::errc() || parsed.ptr != value.data() + value.size())
+                    return fail<DecodedInstrument>(AssetDecodeError::InvalidFormat, "The SFZ opcode " + name + " has an invalid value.");
+            }
+            else
+            {
+                return fail<DecodedInstrument>(AssetDecodeError::Unsupported, "The SFZ opcode " + name + " is not supported.");
+            }
+            (*target)[name] = std::move(property);
+        }
+    }
+    if (regions.empty())
+        return fail<DecodedInstrument>(AssetDecodeError::InvalidFormat, "The SFZ instrument contains no Regions.");
+
+    DecodedInstrument result;
+    result.uuid = std::move(uuid);
+    for (auto& properties : regions)
+    {
+        const auto setDefault = [&properties] (const char* name, std::int64_t value)
+        {
+            InstrumentProperty property;
+            property.integer = value;
+            properties.emplace(name, property);
+        };
+        setDefault("lokey", 0);
+        setDefault("hikey", 127);
+        setDefault("pitch_keycenter", 60);
+        // The ROLI converter writes loop_mode 2 when an SFZ Region has loop points and no loop_mode.
+        setDefault("loop_mode", properties.count("loop_start") != 0U ? 2 : 0);
+        auto region = regionFromProperties(file, properties, ".flac");
+        if (!region.ok())
+            return fail<DecodedInstrument>(region.error, std::move(region.message));
+        result.regions.push_back(std::move(region.value));
+    }
+    return { std::move(result), AssetDecodeError::None, {} };
+}
+
+AssetDecodeResult<DecodedAudio> decodeFlacFile(const std::filesystem::path& file)
+{
+    std::vector<std::uint8_t> bytes;
+    std::string message;
+    if (!readFile(file, kMaxAudioBytes, bytes, message))
+        return fail<DecodedAudio>(AssetDecodeError::Io, std::move(message));
+    if (!looksLikeFlac(bytes))
+        return fail<DecodedAudio>(AssetDecodeError::InvalidFormat, "The file is not FLAC audio.");
+    return decodeFlac(bytes, 0U, 0U);
 }
 namespace
 {

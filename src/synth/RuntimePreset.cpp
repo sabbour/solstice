@@ -2616,7 +2616,10 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             runtime.sources[slot.source].wavetableId = slot.id.value;
     for (const auto& instrument : document.samplerInstruments())
         if (instrument.source < runtime.sources.size())
+        {
             runtime.sources[instrument.source].instrumentId = instrument.uuid.value;
+            runtime.sources[instrument.source].instrumentName = instrument.name.value;
+        }
     if (legacy)
         for (std::size_t oscillator = 0; oscillator < 3; ++oscillator)
         {
@@ -3983,7 +3986,10 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                 config.wavetable = assets->resolveWavetable (assetId);
             else if (config.source == SourceType::Sampler || config.source == SourceType::Granular)
             {
-                const auto sample = assets->resolveSample (assetId);
+                auto sample = assets->resolveSample (assetId);
+                // Studio Player plays an Equator 1 instrument by its name when no installed file has its UUID.
+                if (legacy && sample.regionCount == 0 && ! source.instrumentName.empty())
+                    sample = assets->resolveSampleByName (source.instrumentName);
                 config.sampleAudio = sample.audio;
                 config.sampleRegions = sample.regions;
                 config.sampleRegionCount = sample.regionCount;

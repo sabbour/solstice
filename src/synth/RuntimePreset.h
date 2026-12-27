@@ -46,6 +46,8 @@ public:
     // The resolver must not retain the ID views. Resolver exceptions propagate to the control thread.
     [[nodiscard]] virtual const DecodedWavetable* resolveWavetable (std::string_view id) const = 0;
     [[nodiscard]] virtual ResolvedSample resolveSample (std::string_view instrumentId) const = 0;
+    // Finds an installed instrument by its file name. The default finds none.
+    [[nodiscard]] virtual ResolvedSample resolveSampleByName (std::string_view) const { return {}; }
 };
 
 /**
@@ -63,6 +65,7 @@ struct RuntimeSource
     float fineCents = 0.0F;
     std::string wavetableId;
     std::string instrumentId;
+    std::string instrumentName;
     std::array<float, 5> sends {};
     std::array<float, 5> sendValues {};
 };
