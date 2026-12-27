@@ -700,6 +700,18 @@ The image is the gallery render with DeFormer selected. The **SEPARATOR** row sh
 
 The image is the gallery render while the source plays. The time strip at the top of the waveform holds the playhead handle, and a thin line runs down from it. Space set a clip start at 0:37.0, so a focus line marks it and the tint runs to the playhead. **Pause** has the primary style while the source plays, and the time shows the playhead and the length. The caption at the end of the row tells that the next Space sets the end and that Escape drops the start. Both clips wait, so **Separate 2 clips** shows beside the clip chips. After separation, **Play stem** shows beside **Play clip**, and the audio that plays shows **Stop clip** or **Stop stem**.
 
+<a id="prism-changes"></a>
+## PRISM: the Changes list and the marked controls
+
+![PRISM: the Changes list and the marked controls](84-prism-changes.png)
+
+- **Goal:** Tell the user why each control changed, take the user to the real control, and keep the values that the user sets in an open candidate.
+- **Issue:** #68
+- **Spec:** [PRISM.md](../../docs/specs/PRISM.md#play-and-refine-the-candidate)
+- **Regions:** MATCH with the score and the audition buttons, CHANGES with one row for each changed control, the reason, and the clear or estimate badge, the FILTER 1 and AMP ENV controls of SYNTH with the PRISM diamond and the pin
+- **States:** better Cut and R with one clear and one estimate change, open candidate with two changed controls and one pinned control
+
+The image puts two gallery renders side by side. At the left, **CHANGES** follows the audition buttons. Each row gives the control with its old and new value, the reason, and a badge. A row is a list row, so a click or Return opens the editor page of the control and gives it focus. At the right, the open candidate shows a diamond before **Cut** and **R**, because PRISM changed them, and a pin before **Res**, because the user set it. The tooltip and the Help strip of a marked control start with "PRISM." and give the same reason as the row. Differences from mock 33: the rows have no pin button, the list follows the audition buttons, and the evidence is a badge in place of a word after the reason.
 <a id="prism-discard-pins"></a>
 ## PRISM: confirm before discarding pinned edits
 
