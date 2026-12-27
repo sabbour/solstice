@@ -3,6 +3,8 @@
 #include "panels/PerformancePanel.h"
 #include "theme/Tokens.h"
 
+#include <algorithm>
+#include <functional>
 #include <vector>
 
 namespace
@@ -322,4 +324,64 @@ TEST_CASE("PERFORM Arp start chooses Key press or DAW grid and is off in Free")
     CHECK(panel.arpStart().model().value == 1.0);
     CHECK_FALSE(panel.arpStart().model().enabled);
     CHECK(panel.arpStart().model().note.isNotEmpty());
+}
+
+TEST_CASE("PERFORM reaches each setting by keyboard and names it")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    std::vector<juce::String> reached;
+    // Sync dims Free beat, and Free dims Arp start, so each clock mode checks the controls that it enables.
+    for (const bool sync : { true, false })
+    {
+        PerformancePanel panel;
+        panel.setBounds(0, 0, tokens::canvas::width, tokens::canvas::height - tokens::size::topBarHeight);
+        auto model = basicModel();
+        model.settings.chords = true;
+        model.settings.arpeggiator = true;
+        model.settings.effects = true;
+        model.settings.sync = sync;
+        panel.setModel(model);
+
+        std::vector<juce::Component*> controls;
+        std::function<void(juce::Component&)> collect = [&](juce::Component& component)
+        {
+            for (auto* child : component.getChildren())
+            {
+                if (! child->isVisible())
+                    continue;
+                if (const auto handler = child->createAccessibilityHandler())
+                {
+                    const auto role = handler->getRole();
+                    if (child->isEnabled()
+                        && (role == juce::AccessibilityRole::slider || role == juce::AccessibilityRole::button
+                            || role == juce::AccessibilityRole::toggleButton || role == juce::AccessibilityRole::radioButton
+                            || role == juce::AccessibilityRole::comboBox))
+                    {
+                        // A control owns its parts, such as the pointer buttons of a Stepper.
+                        controls.push_back(child);
+                        continue;
+                    }
+                }
+                collect(*child);
+            }
+        };
+        collect(panel);
+        REQUIRE(controls.size() > 30);
+
+        // The Tab order holds every enabled control that takes a value, and each control has a spoken name.
+        const auto reachable = juce::KeyboardFocusTraverser().getAllComponents(&panel);
+        for (auto* control : controls)
+        {
+            INFO(control->getTitle());
+            CHECK(control->getTitle().isNotEmpty());
+            CHECK(control->getWantsKeyboardFocus());
+            CHECK(std::find(reachable.begin(), reachable.end(), control) != reachable.end());
+            reached.push_back(control->getTitle());
+        }
+    }
+    for (const auto* title : { "Free beat", "Arp start", "Pattern Hold", "Reverb Hold", "Swing", "Gate", "Strum" })
+    {
+        INFO(title);
+        CHECK(std::find(reached.begin(), reached.end(), juce::String(title)) != reached.end());
+    }
 }
