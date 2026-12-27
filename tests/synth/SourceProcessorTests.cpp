@@ -193,6 +193,37 @@ Render renderInBlocks (
     return output;
 }
 
+TEST_CASE("a wavetable keeps the DC of its cycle at a high pitch")
+{
+    DecodedWavetable table;
+    table.cycleLength = 2048;
+    table.samples.resize (table.cycleLength);
+    for (std::size_t index = 0; index < table.cycleLength; ++index)
+        table.samples[index] = 0.25F + 0.5F * static_cast<float> (
+            std::sin (6.283185307179586 * static_cast<double> (index) / table.cycleLength));
+    SourceProcessorConfig config;
+    config.source = SourceType::WavetableAsset;
+    config.wavetable = &table;
+    config.level = 1.0F;
+    config.envelopeLevel = 1.0F;
+    const auto meanAndPeak = [&] (int note)
+    {
+        const auto output = render (config, {{MidiEvent::Type::NoteOn, 0, note, 100}}, 48000);
+        double sum = 0.0, peak = 0.0;
+        for (std::size_t i = 24000; i < output.left.size(); ++i)
+        {
+            sum += output.left[i];
+            peak = std::max (peak, static_cast<double> (std::abs (output.left[i])));
+        }
+        return std::pair {sum / 24000.0, peak};
+    };
+    const auto [lowMean, lowPeak] = meanAndPeak (48);
+    const auto [highMean, highPeak] = meanAndPeak (108);
+    // The cycle mean is a third of its peak, at a low and at a high pitch.
+    CHECK(lowMean / lowPeak == doctest::Approx (1.0 / 3.0).epsilon (0.01));
+    CHECK(highMean / highPeak == doctest::Approx (1.0 / 3.0).epsilon (0.02));
+}
+
 TEST_CASE("the pulse wavetable keeps its duty cycle live")
 {
     DecodedWavetable pulse;
