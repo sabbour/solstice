@@ -24,6 +24,13 @@ struct PrismCacheWriteResult {
     std::string error;
 };
 
+enum class PrismCacheRemove {
+    Removed,
+    Missing,
+    InvalidId,
+    IoError
+};
+
 /** The caller owns the bytes and result. Missing files return an empty vector. */
 struct PrismCacheReadResult {
     bool found = false;
@@ -66,6 +73,18 @@ public:
         const std::filesystem::path& relativePath) const;
     /** A worker can remove restart staging files. The count omits failed removals. */
     [[nodiscard]] std::size_t removeStagingFiles() const;
+    /**
+     * A worker can remove the cached data of one source: the folder
+     * sources/sourceId with its audio copy, clips, stems, mix, and notes. It
+     * first renames the folder below removed in one atomic step, so the source
+     * is either complete or gone. A file that another handle holds makes the
+     * rename fail with IoError, and the folder stays unchanged. Then it
+     * deletes the removed folder and each earlier folder there. A file that
+     * stays there is never listed as a source, and the next removal tries it
+     * again. sourceId must be 64 uppercase hex characters, or the result is
+     * InvalidId and nothing changes. A missing folder gives Missing.
+     */
+    [[nodiscard]] PrismCacheRemove removeSource(std::string_view sourceId) const;
     /** Code on any thread can read the owned root path. */
     [[nodiscard]] const std::filesystem::path& root() const noexcept;
 

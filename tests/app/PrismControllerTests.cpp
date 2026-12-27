@@ -4554,3 +4554,223 @@ TEST_CASE("PRISM plays the selected stem of a separated clip at its place in the
     CHECK(model.listen.playing == ui::PrismListenState::None);
     CHECK_FALSE(status.playing);
 }
+
+namespace
+{
+// A separation that runs until the test releases it. It notes Cancel but does not stop for it, so the test can see
+// the state between the removal and the end of the job.
+struct HeldSeparation
+{
+    std::atomic<bool> release { false };
+    std::atomic<bool> running { false };
+    std::atomic<bool> sawCancel { false };
+
+    app::PrismSeparator separator()
+    {
+        return [this](app::PrismCache&, std::string_view, app::PrismSeparationClip,
+                      const std::function<bool()>& cancelled, const app::PrismProgress&) {
+            running = true;
+            while (!release)
+            {
+                if (cancelled())
+                    sawCancel = true;
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            }
+            running = false;
+            return app::PrismSeparationResult { app::PrismSeparationStatus::Cancelled, {}, {}, {} };
+        };
+    }
+};
+
+// A remove prompt that keeps the text and the confirm function. The test confirms or declines.
+struct RemovePrompt
+{
+    std::vector<juce::String> messages;
+    std::function<void()> accept;
+
+    app::PrismRemovePrompt prompt()
+    {
+        return [this](const juce::String& message, std::function<void()> confirm) {
+            messages.push_back(message);
+            accept = std::move(confirm);
+        };
+    }
+};
+
+// Each cache file below the folder of one source.
+std::map<std::string, std::string> sourceFiles(const std::filesystem::path& cacheRoot, const juce::String& sourceId)
+{
+    std::map<std::string, std::string> files;
+    for (const auto& [name, bytes] : cacheFiles(cacheRoot))
+        if (name.rfind("sources/" + sourceId.toStdString() + "/", 0) == 0)
+            files.emplace(name, bytes);
+    return files;
+}
+
+bool listed(const ui::PrismPanelModel& model, const juce::String& sourceId)
+{
+    return std::any_of(model.recent.begin(), model.recent.end(),
+                       [&sourceId](const ui::PrismSourceRow& row) { return row.id == sourceId; });
+}
+
+void drainFor(app::PrismController& prism, int turns)
+{
+    for (int turn = 0; turn < turns; ++turn)
+    {
+        prism.drain();
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+}
+} // namespace
+
+TEST_CASE("PRISM removes a source during a separation, turns off Retry at once, and deletes its records and cache after the job stops")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto lead = directory.path() / "lead.wav";
+    const auto pad = directory.path() / "pad.wav";
+    writeWav(lead);
+    writeWav(pad, 9600);
+    const auto presetPath = directory.path() / "lead.equatorpreset";
+    writeText(presetPath, solstice::preset::emitInitMpe("00000000000000000000000000006803"));
+    const auto leadBytes = fileBytes(lead);
+    const auto presetBytes = fileBytes(presetPath);
+    const auto cacheRoot = directory.path() / "cache";
+
+    // A separation of lead.wav stopped when an earlier Solstice closed, so its row can retry.
+    FakeSeparator first;
+    first.hold = true;
+    const auto leadId = interruptSeparation(cacheRoot, lead, first.separator(), [&first] { return first.running.load(); });
+    REQUIRE(jobRecords(cacheRoot).size() == 1);
+
+    juce::String padId;
+    std::map<std::string, std::string> padFiles;
+    {
+        HeldSeparation held;
+        RemovePrompt prompt;
+        ui::AppShell shell;
+        prepare(shell);
+        app::PrismController prism(shell, cacheRoot, {}, {}, held.separator(), {}, {}, {}, {}, {}, {}, {}, {},
+                                   shippedModelId());
+        prism.setRemovePrompt(prompt.prompt());
+        auto& tray = prism.jobTray();
+        const auto& trayModel = tray.model();
+        const auto& model = prism.panel().model();
+        waitFor(prism, [&trayModel] { return trayModel.interrupted.has_value(); });
+        REQUIRE(trayModel.interruptedRetry);
+        importSource(prism, pad);
+        padId = model.sourceId;
+        padFiles = sourceFiles(cacheRoot, padId);
+        REQUIRE_FALSE(padFiles.empty());
+        waitFor(prism, [&model, &leadId] { return listed(model, leadId); });
+        prism.act({ ui::PrismActionKind::SelectSource, leadId });
+        waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+        REQUIRE(model.sourceId == leadId);
+        markAndSeparate(prism, "2400-3600");
+        waitFor(prism, [&held] { return held.running.load(); });
+        // The Interrupted record and the record of the running separation.
+        REQUIRE(jobRecords(cacheRoot).size() == 2);
+        const auto leadFiles = sourceFiles(cacheRoot, leadId);
+        REQUIRE_FALSE(leadFiles.empty());
+
+        // A decline keeps the source, its job, its records, and Retry.
+        prism.act({ ui::PrismActionKind::RemoveSource, leadId });
+        REQUIRE(prompt.messages.size() == 1);
+        CHECK(prompt.messages.back().startsWith("Remove lead.wav from PRISM?"));
+        prompt.accept = {};
+        drainFor(prism, 10);
+        CHECK(listed(model, leadId));
+        CHECK(model.sourceId == leadId);
+        CHECK(trayModel.interruptedRetry);
+        CHECK(trayModel.current.has_value());
+        CHECK_FALSE(held.sawCancel);
+        CHECK(sourceFiles(cacheRoot, leadId) == leadFiles);
+        CHECK(jobRecords(cacheRoot).size() == 2);
+
+        // A confirm turns off Retry, cancels the job, and closes the source at once.
+        prism.act({ ui::PrismActionKind::RemoveSource, leadId });
+        REQUIRE(prompt.accept);
+        prompt.accept();
+        CHECK_FALSE(listed(model, leadId));
+        CHECK(listed(model, padId));
+        CHECK_FALSE(trayModel.interruptedRetry);
+        CHECK_FALSE(tray.retryButton().isVisible());
+        CHECK(model.sourceId.isEmpty());
+        CHECK(model.clips.empty());
+        CHECK(model.stems.empty());
+        CHECK(model.waveform.empty());
+        waitFor(prism, [&held] { return held.sawCancel.load(); });
+        // The records and the cache stay while the job runs.
+        drainFor(prism, 10);
+        CHECK(trayModel.current.has_value());
+        CHECK(sourceFiles(cacheRoot, leadId) == leadFiles);
+        CHECK(jobRecords(cacheRoot).size() == 2);
+
+        held.release = true;
+        waitFor(prism, [&trayModel, &cacheRoot, &leadId] {
+            return !trayModel.current.has_value() && !std::filesystem::exists(cacheRoot / "sources" / leadId.toStdString())
+                && jobRecords(cacheRoot).empty();
+        });
+        CHECK_FALSE(trayModel.interrupted.has_value());
+        REQUIRE(trayModel.last.has_value());
+        CHECK(trayModel.last->state == ui::PrismJobState::Stopped);
+        CHECK(trayModel.last->detail == "You removed the source of this job.");
+        CHECK(model.sourceId.isEmpty());
+        CHECK(model.error.isEmpty());
+        CHECK(listed(model, padId));
+        CHECK(sourceFiles(cacheRoot, padId) == padFiles);
+        CHECK(std::filesystem::is_empty(cacheRoot / "removed"));
+    }
+    CHECK(fileBytes(lead) == leadBytes);
+    CHECK(fileBytes(presetPath) == presetBytes);
+
+    // A restart lists only the other source and shows no Interrupted row.
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, cacheRoot, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, shippedModelId());
+    prism.open();
+    const auto& model = prism.panel().model();
+    waitFor(prism, [&model] { return !model.recent.empty(); });
+    drainFor(prism, 20);
+    REQUIRE(model.recent.size() == 1);
+    CHECK(model.recent.front().id == padId);
+    CHECK_FALSE(prism.jobTray().model().interrupted.has_value());
+}
+
+TEST_CASE("PRISM keeps a source whose files another program holds and removes it on the next try")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto lead = directory.path() / "lead.wav";
+    writeWav(lead);
+    const auto cacheRoot = directory.path() / "cache";
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, cacheRoot);
+    prism.setRemovePrompt([](const juce::String&, std::function<void()> accept) { accept(); });
+    importSource(prism, lead);
+    const auto& model = prism.panel().model();
+    const auto leadId = model.sourceId;
+    const auto folder = cacheRoot / "sources" / leadId.toStdString();
+    const auto files = sourceFiles(cacheRoot, leadId);
+    REQUIRE_FALSE(files.empty());
+
+    {
+        std::ifstream holder(folder / "audio" / "source.wav", std::ios::binary);
+        REQUIRE(holder);
+        prism.act({ ui::PrismActionKind::RemoveSource, leadId });
+        CHECK_FALSE(listed(model, leadId));
+        waitFor(prism, [&model] { return model.state == ui::PrismImportState::Failed; });
+        CHECK(model.error
+              == "Solstice cannot remove lead.wav. Another program uses its files. Close that program, then remove the "
+                 "source again.");
+        CHECK(listed(model, leadId));
+        CHECK(sourceFiles(cacheRoot, leadId) == files);
+    }
+
+    prism.act({ ui::PrismActionKind::RemoveSource, leadId });
+    waitFor(prism, [&folder] { return !std::filesystem::exists(folder); });
+    drainFor(prism, 5);
+    CHECK_FALSE(listed(model, leadId));
+    CHECK(std::filesystem::exists(lead));
+}

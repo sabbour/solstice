@@ -393,7 +393,8 @@ enum class PrismActionKind
     PlayClip,         // Play clip. value has the clip index. It plays the source frames of that clip once.
     PlayStem,         // Play stem. It plays the selected stem of the selected clip once.
     SeparateClips,    // Separate. It separates each marked clip that has no stems for its range and model.
-    HighlightControl  // a line of the Changes list. value has the schema ID of its control.
+    HighlightControl, // a line of the Changes list. value has the schema ID of its control.
+    RemoveSource      // Remove on a recent source row. value has the source ID. The owner asks before it removes the source.
 };
 
 /** One action and its value. A value type. Copy can throw an allocation exception. */
@@ -432,7 +433,8 @@ struct PrismAction
  * result row shows the thumbnail, the title, the channel and duration, a source badge, and Import. A row without a
  * thumbnail shows an empty well in its place. With a selected row, the
  * permission checkbox shows below the rows. Below the YOUTUBE title, the sign-in line shows the saved sign-in with
- * Sign in to YouTube or Sign out. Recent rows that do not fit in their column stay hidden.
+ * Sign in to YouTube or Sign out. Recent rows that do not fit in their column stay hidden. Each recent row has a
+ * Remove button at its right end. It stays enabled during a job and sends RemoveSource with the source ID.
  *
  * A drag across the waveform marks one clip of at most maximumClipSeconds.
  * The waveform shows the clip during the drag and sends MarkClip on release.
@@ -531,6 +533,8 @@ public:
     MessageBanner& errorBanner() noexcept { return error_; }
     /** Returns the recent source row at an index below maximumRecentRows. The panel owns it. */
     ListRow& recentRow(std::size_t index) noexcept { return *recent_[index]; }
+    /** Returns the Remove button of the recent source row at an index below maximumRecentRows. The panel owns it. */
+    IconButton& recentRemoveButton(std::size_t index) noexcept { return *recentRemove_[index]; }
     /** Returns the waveform view. It shows only with a source. The panel owns it. */
     juce::Component& waveformView() noexcept;
     /** Returns the YouTube search field. It shows only while YouTube is ready. The panel owns it. */
@@ -653,6 +657,7 @@ private:
     MessageBanner error_;
     std::unique_ptr<Waveform> waveform_;
     std::vector<std::unique_ptr<ListRow>> recent_;
+    std::vector<std::unique_ptr<IconButton>> recentRemove_;
     SearchField search_;
     ActionButton searchButton_ { "Search", ActionButton::Variant::Secondary };
     std::vector<std::unique_ptr<ListRow>> results_;

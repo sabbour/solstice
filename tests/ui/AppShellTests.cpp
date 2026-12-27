@@ -928,6 +928,38 @@ TEST_CASE("The PRISM YouTube section shows the search at once and sends typed ro
     CHECK_FALSE(panel.searchButton().isEnabled());
 }
 
+TEST_CASE("Each PRISM recent source row has a Remove button that names the source and works during a job")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PrismPanel panel;
+    std::vector<PrismAction> actions;
+    panel.setActionCallback([&actions](const PrismAction& action) { actions.push_back(action); });
+    PrismPanelModel model;
+    model.recent = { { "a1", "Lead.wav", "0:48, 44.1 kHz, stereo, cached" },
+                     { "b2", "Pad.wav", "0:12, 48.0 kHz, mono, cached" } };
+    panel.setModel(model);
+    panel.setSize(tokens::canvas::width, tokens::canvas::height - tokens::editor::topBarHeight);
+
+    auto& row = panel.recentRow(1);
+    auto& remove = panel.recentRemoveButton(1);
+    REQUIRE(row.isVisible());
+    REQUIRE(remove.isVisible());
+    CHECK(remove.model().label == "Remove Pad.wav");
+    // The button sits in the trailing area of its row, so it never covers the title or the detail.
+    CHECK(row.getBounds().contains(remove.getBounds()));
+    CHECK(remove.getX() >= row.getRight() - row.model().trailingWidth);
+    CHECK_FALSE(panel.recentRemoveButton(2).isVisible());
+
+    // A row cannot open a source during a job, but Remove still works.
+    model.state = PrismImportState::Importing;
+    panel.setModel(model);
+    CHECK_FALSE(row.model().enabled);
+    remove.press();
+    REQUIRE(actions.size() == 1);
+    CHECK(actions.back().kind == PrismActionKind::RemoveSource);
+    CHECK(actions.back().value == "b2");
+}
+
 TEST_CASE("The PRISM panel shows the notes of the selected stem as readable static text")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

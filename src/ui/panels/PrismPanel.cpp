@@ -704,6 +704,14 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
         });
         addChildComponent(*row);
         recent_.push_back(std::move(row));
+        auto remove = std::make_unique<IconButton>();
+        remove->setEventCallback([this, index](const ItemEvent&)
+        {
+            if (static_cast<std::size_t>(index) < model_.recent.size())
+                send({ PrismActionKind::RemoveSource, model_.recent[static_cast<std::size_t>(index)].id });
+        });
+        addChildComponent(*remove);
+        recentRemove_.push_back(std::move(remove));
     }
     update();
 }
@@ -884,18 +892,24 @@ void PrismPanel::update()
     for (std::size_t index = 0; index < recent_.size(); ++index)
     {
         auto& row = *recent_[index];
+        auto& remove = *recentRemove_[index];
         if (index >= model_.recent.size())
         {
             row.setVisible(false);
+            remove.setVisible(false);
             continue;
         }
         const auto& source = model_.recent[index];
+        // Remove stays enabled during a job, because the owner stops the jobs of the source first.
+        remove.setModel({ "prism.recent.remove." + source.id, "Remove " + source.name, Icon::Remove, false, true, false,
+                          false, true });
         ListRowModel rowModel;
         rowModel.id = source.id;
         rowModel.title = source.name;
         rowModel.detail = source.detail;
         rowModel.selected = source.id == model_.sourceId;
         rowModel.enabled = !importing;
+        rowModel.trailingWidth = remove.preferredSize() + tokens::space::md;
         row.setModel(rowModel);
         row.setVisible(true);
     }
@@ -1440,6 +1454,11 @@ void PrismPanel::layoutRecent(juce::Rectangle<int>& area)
         const auto bounds = area.removeFromTop(row.preferredHeight());
         row.setBounds(bounds);
         row.setVisible(bounds.getBottom() <= limit);
+        auto& remove = *recentRemove_[index];
+        const auto size = remove.preferredSize();
+        remove.setBounds(bounds.withTrimmedRight(tokens::space::md).removeFromRight(size).withSizeKeepingCentre(size, size));
+        // A row that the column cut to zero height keeps no room for its button.
+        remove.setVisible(row.isVisible() && bounds.getHeight() >= size);
     }
 }
 

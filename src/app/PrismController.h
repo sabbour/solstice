@@ -101,6 +101,15 @@ using PrismPresetSource = std::function<PrismStartingPreset()>;
 using PrismCandidateSaver = std::function<void(CandidateSaveAs)>;
 
 /**
+ * Asks the user to confirm the removal of a source. The controller calls it on
+ * the message thread with the prompt text. The function calls accept on the
+ * message thread only when the user confirms. A decline calls nothing. Tests
+ * can give a fake. Without one, the controller shows a native OK and Cancel
+ * box over the shell, as the editor does before it discards a candidate.
+ */
+using PrismRemovePrompt = std::function<void(const juce::String& message, std::function<void()> accept)>;
+
+/**
  * Opens a candidate in the editor and leaves it again. The controller calls
  * each function on the message thread. open puts the candidate in the editor
  * as an unsaved draft and keeps the earlier editor preset. It returns an
@@ -286,6 +295,24 @@ struct PrismCandidateEditor
  * the WAV held until the separator returns. A retry changes no source, clip
  * slot, stem, note result, match, or editor preset. The stems stay in the
  * cache for the next mark of the clip.
+ *
+ * Remove on a recent source row asks through the remove prompt, which names
+ * the source. A decline changes nothing. On confirm, the row goes away, and an
+ * Interrupted row of that source loses Retry at once. The controller cancels
+ * the active job when it belongs to the source: a reopen, a separation, a
+ * stem choice, a note analysis, a match, a pair match, a note render, or a
+ * retry. If the source is open, the page closes it: the audio stops, and the
+ * clips, the waiting separations, the stems, the notes, the match, and the
+ * pair result go away. A candidate that is open in the editor stays there as
+ * an unsaved draft. When the job of the source, the source and stem reads,
+ * each catalog read, and each import have stopped, the controller removes the
+ * Interrupted row and the exited records of the source, and a worker removes
+ * the cached source folder with PrismCache::removeSource. A job of the source
+ * that ends after the removal shows as Stopped and changes nothing on the
+ * page. An import that gives the source while it is removed does not open it.
+ * If the folder cannot be removed, the error banner names the source, the row
+ * comes back, and the cache keeps the whole source. The controller never
+ * touches the original file, a preset, a model, or another source.
  */
 class PrismController final : private juce::Timer
 {
@@ -362,6 +389,8 @@ public:
     const PrismFieldMatchResult& matchResult() const noexcept { return match_; }
     /** The controller owns the last pair result that the panel shows. The message thread can read it. */
     const PrismPairMatchResult& pairMatchResult() const noexcept { return pair_; }
+    /** Replaces the remove prompt. Call it on the message thread. An empty prompt uses the native box. */
+    void setRemovePrompt(PrismRemovePrompt prompt) { removePrompt_ = std::move(prompt); }
 
 private:
     enum class JobKind
@@ -507,6 +536,12 @@ private:
     void apply(PrismLocalImportResult result);
     void remember(const PrismLocalSource& source, bool front);
     void show(const PrismLocalSource& source);
+    // Stops the audio and drops the clips, stems, notes, match, and pair result of the open source.
+    void clearSourceWork();
+    void askRemove(const juce::String& sourceId);
+    void removeSource(const juce::String& sourceId);
+    void finishRemovals();
+    bool removing(const std::string& sourceId) const;
     void publish();
 
     ui::AppShell& shell_;
@@ -647,6 +682,23 @@ private:
     std::optional<PrismSeparationRetry> interruptedRetry_;
     std::optional<ui::PrismJobRow> retryingRow_;
     bool scanning_ = false;
+    // The source of the active job, or empty when the job belongs to no source, as an import or a search.
+    std::string activeSource_;
+    // A source that the user removed. Its folder goes away when the jobs that can use it have stopped.
+    struct Removal
+    {
+        PrismLocalSource source;
+        // The active job of the source when the user removed it, or zero.
+        std::uint64_t job = 0;
+        // The outcome tokens of the source and stem reads that must stop first.
+        std::vector<std::uint64_t> reads;
+        // The outcome token of the folder removal, or zero until it starts.
+        std::uint64_t token = 0;
+    };
+    std::vector<Removal> removals_;
+    PrismRemovePrompt removePrompt_;
+    // The source ID of the Interrupted row or of its running retry, or empty for a version 1 record.
+    std::string interruptedSource_;
 };
 
 } // namespace solstice::app

@@ -135,6 +135,15 @@ public:
     /** Queues the removal of one record file. An empty name or a missing file does nothing. */
     void clear(std::string name);
     /**
+     * Queues the removal of each version 2 record of the source sourceId whose
+     * owner has exited. The PRISM controller calls it on the message thread
+     * when the user removes a source and its jobs have stopped. It reads and
+     * removes only exact records. It leaves version 1 records, which have no
+     * source, and each record of a running owner or of an owner that Windows
+     * cannot check. An invalid source ID does nothing.
+     */
+    void clearSource(std::string sourceId);
+    /**
      * Queues one read of the folder. The read finds the newest separation
      * record whose owner has exited. It reads only files with the exact
      * ASCII record name and at most 320 bytes of the exact text of record
@@ -150,6 +159,7 @@ private:
     void post(std::function<void()> task);
     void run();
     std::optional<PrismInterruptedJob> findInterrupted() const;
+    void removeSourceRecords(const std::string& sourceId) const;
 
     PrismCache cache_;
     PrismJobOwner owner_;

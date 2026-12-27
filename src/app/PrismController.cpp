@@ -41,6 +41,7 @@ const juce::String kRetryModel { "The separation model changed. Open the source 
 const juce::String kRetryAudio { "The audio of this source changed. Open the source and mark the clip again." };
 const juce::String kRetryTaken { "Another Solstice process took this job." };
 const juce::String kRetryRecord { "Solstice cannot take the record of this job." };
+const juce::String kSourceRemoved { "You removed the source of this job." };
 
 juce::String fromUtf8(const std::string& text)
 {
@@ -402,8 +403,12 @@ void PrismController::act(const ui::PrismAction& action)
             records_.clear(interrupted_->id.toStdString());
             interrupted_.reset();
             interruptedRetry_.reset();
+            interruptedSource_.clear();
             updateTray();
         }
+        return;
+    case ui::PrismActionKind::RemoveSource:
+        askRemove(action.value);
         return;
     case ui::PrismActionKind::RetryInterrupted:
         startRetry(action.value);
@@ -555,6 +560,9 @@ std::uint64_t PrismController::submit(JobKind kind, std::function<Outcome(const 
         activeJob_ = id == 0 ? kRefusedJob : id;
         activeKind_ = kind;
         activeToken_ = token;
+        const bool sourceJob = kind == JobKind::Separate || kind == JobKind::Choose || kind == JobKind::Analyze
+            || kind == JobKind::Match || kind == JobKind::Pair || kind == JobKind::Note;
+        activeSource_ = sourceJob ? model_.sourceId.toStdString() : std::string();
     }
     startTimer(kDrainIntervalMs);
     return token;
@@ -1126,6 +1134,7 @@ void PrismController::startRetry(const juce::String& name)
             return outcome;
         },
         PrismJobClass::Heavy);
+    activeSource_ = retry.sourceId;
     begin(JobKind::Retry, juce::String(std::string(PrismJobRecords::separationLabel)),
           "Retrying the separation that stopped when Solstice closed.");
 }
@@ -2149,6 +2158,7 @@ void PrismController::startImport(const std::filesystem::path& path)
         return;
     activeJob_ = importer_.import(path);
     activeKind_ = JobKind::Local;
+    activeSource_.clear();
     model_.activityDetail.clear();
     model_.state = ui::PrismImportState::Importing;
     model_.activity = "Importing " + juce::String(path.filename().wstring().c_str());
@@ -2166,6 +2176,7 @@ void PrismController::startReopen(const juce::String& sourceId, const juce::Stri
         return;
     activeJob_ = importer_.reopen(sourceId.toStdString());
     activeKind_ = JobKind::Local;
+    activeSource_ = sourceId.toStdString();
     model_.activityDetail.clear();
     model_.state = ui::PrismImportState::Importing;
     model_.activity = "Opening " + name;
@@ -2224,10 +2235,12 @@ void PrismController::drain()
     if (scanning_) {
         if (auto scan = records_.takeScan()) {
             scanning_ = false;
-            if (*scan) {
+            // A record of a source that the user removes goes away with the source, so it shows no row.
+            if (*scan && !((*scan)->retry && removing((*scan)->retry->sourceId))) {
                 interrupted_ = ui::PrismJobRow { juce::String((*scan)->name), juce::String(std::string(PrismJobRecords::separationLabel)),
                                                  kJobInterrupted, ui::PrismJobState::Interrupted };
                 interruptedRetry_ = separationModel_ || deformerModel_ ? (*scan)->retry : std::nullopt;
+                interruptedSource_ = (*scan)->retry ? (*scan)->retry->sourceId : std::string();
                 updateTray();
             }
         }
@@ -2330,8 +2343,10 @@ void PrismController::drain()
             terminal.error = kJobStopped;
         applyOutcome(std::move(terminal));
     }
+    finishRemovals();
     if (!scanning_ && activeJob_ == 0 && catalogJobs_.empty() && checkToken_ == 0 && jobTokens_.empty() && !showsMatchResult()
-        && model_.match.state != ui::PrismMatchState::Opened && model_.listen.playing == ui::PrismListenState::None)
+        && removals_.empty() && model_.match.state != ui::PrismMatchState::Opened
+        && model_.listen.playing == ui::PrismListenState::None)
         stopTimer();
 }
 
@@ -2441,6 +2456,31 @@ void PrismController::applyOutcome(Outcome outcome)
         publish();
         return;
     }
+    if (const auto removal = std::find_if(removals_.begin(), removals_.end(),
+                                          [&outcome](const Removal& entry) { return entry.token != 0 && entry.token == outcome.token; });
+        removal != removals_.end()) {
+        if (!outcome.ready) {
+            // The rename failed, so the cache still holds the whole source, and its row comes back.
+            remember(removal->source, false);
+            // A running job of another source keeps its activity row.
+            if (!busy())
+                model_.state = ui::PrismImportState::Failed;
+            model_.error = "Solstice cannot remove " + fromUtf8(removal->source.displayName)
+                + ". Another program uses its files. Close that program, then remove the source again.";
+        } else {
+            // The source is gone, so its job records and its Interrupted row go too.
+            const auto& id = removal->source.sourceId;
+            records_.clearSource(id);
+            if (interrupted_ && interruptedSource_ == id) {
+                interrupted_.reset();
+                interruptedRetry_.reset();
+                interruptedSource_.clear();
+            }
+        }
+        removals_.erase(removal);
+        publish();
+        return;
+    }
     if (outcome.token != activeToken_ || activeJob_ == 0)
         return;
 
@@ -2448,12 +2488,30 @@ void PrismController::applyOutcome(Outcome outcome)
     // The controller accepted the end of this separation, so a restart must not show it as interrupted.
     if (kind == JobKind::Separate || (kind == JobKind::Retry && outcome.claimed))
         records_.clear(std::exchange(separationRecord_, {}));
+    const bool removed = removing(activeSource_)
+        || (kind == JobKind::YouTube && outcome.source != nullptr && removing(outcome.source->sourceId));
     if (kind == JobKind::Retry) {
         separationRecord_.clear();
         // A retry that did not claim its record leaves the record, so its row comes back without Retry.
-        if (!outcome.claimed && !outcome.claimLost)
+        if (!outcome.claimed && !outcome.claimLost && !removed)
             interrupted_ = retryingRow_;
         retryingRow_.reset();
+    }
+    // The user removed the source of this job. Its result never reaches the page, and the removal can go on.
+    if (removed) {
+        activeJob_ = 0;
+        activeKind_ = JobKind::None;
+        activeToken_ = 0;
+        activeSource_.clear();
+        noteToken_ = 0;
+        pendingStem_.clear();
+        separationQueue_.clear();
+        model_.activity.clear();
+        model_.activityDetail.clear();
+        model_.state = ui::PrismImportState::Idle;
+        finishJob(ui::PrismJobState::Stopped, kSourceRemoved);
+        publish();
+        return;
     }
     // The tray result uses the outcome after the stop rules below, so a dropped note shows as Stopped.
     juce::String failure;
@@ -2635,8 +2693,8 @@ void PrismController::applyOutcome(Outcome outcome)
 void PrismController::apply(PrismLocalImportResult result)
 {
     if (catalogJobs_.erase(result.jobId) != 0) {
-        // A cached source that cannot open stays out of the list.
-        if (result.status == PrismLocalImportStatus::Ready && result.source != nullptr)
+        // A cached source that cannot open stays out of the list, and so does a source that the user removes.
+        if (result.status == PrismLocalImportStatus::Ready && result.source != nullptr && !removing(result.source->sourceId))
             remember(*result.source, false);
         publish();
         return;
@@ -2648,6 +2706,16 @@ void PrismController::apply(PrismLocalImportResult result)
     activeKind_ = JobKind::None;
     model_.activity.clear();
     model_.activityDetail.clear();
+    // An import or a reopen that gives a source while the user removes it does not open it.
+    const bool removed = removing(activeSource_)
+        || (result.status == PrismLocalImportStatus::Ready && result.source != nullptr && removing(result.source->sourceId));
+    activeSource_.clear();
+    if (removed) {
+        model_.state = ui::PrismImportState::Idle;
+        finishJob(ui::PrismJobState::Stopped, kSourceRemoved);
+        publish();
+        return;
+    }
     switch (result.status) {
     case PrismLocalImportStatus::Ready:
         model_.state = ui::PrismImportState::Idle;
@@ -2722,19 +2790,35 @@ void PrismController::remember(const PrismLocalSource& source, bool front)
 
 void PrismController::show(const PrismLocalSource& source)
 {
+    clearSourceWork();
     model_.sourceId = fromUtf8(source.sourceId);
     model_.sourceName = fromUtf8(source.displayName);
     model_.sourceDetail = detailText(source);
     model_.durationSeconds = durationSeconds(source);
     model_.sampleRate = source.sampleRate;
     model_.frameCount = source.frameCount;
-    model_.clipStart = 0;
-    model_.clipEnd = 0;
+    loadSourceAudio(source.audioPath);
+    model_.waveform.reserve(source.waveform.size());
+    for (const auto& point : source.waveform)
+        model_.waveform.push_back({ point.minimum, point.maximum });
+}
+
+void PrismController::clearSourceWork()
+{
     stopAudition();
     stopListening();
     model_.listen = {};
     separationQueue_.clear();
-    loadSourceAudio(source.audioPath);
+    sourceAudio_.reset();
+    sourceToken_ = 0;
+    model_.sourceId.clear();
+    model_.sourceName.clear();
+    model_.sourceDetail.clear();
+    model_.durationSeconds = 0.0;
+    model_.sampleRate = 0.0;
+    model_.frameCount = 0;
+    model_.clipStart = 0;
+    model_.clipEnd = 0;
     pairShown_ = false;
     pairStart_ = {};
     pair_ = {};
@@ -2749,9 +2833,108 @@ void PrismController::show(const PrismLocalSource& source)
     clearMatch();
     showNotes(ui::PrismNotesState::None);
     model_.waveform.clear();
-    model_.waveform.reserve(source.waveform.size());
-    for (const auto& point : source.waveform)
-        model_.waveform.push_back({ point.minimum, point.maximum });
+}
+
+void PrismController::askRemove(const juce::String& sourceId)
+{
+    const auto found = std::find_if(recent_.begin(), recent_.end(), [&sourceId](const PrismLocalSource& source) {
+        return fromUtf8(source.sourceId) == sourceId;
+    });
+    if (found == recent_.end())
+        return;
+    const auto message = "Remove " + fromUtf8(found->displayName)
+        + " from PRISM? Solstice stops its jobs and deletes its cached audio, stems, and notes. The original file "
+          "and your saved presets stay.";
+    // The prompt can answer after the controller goes away, so the accept function holds a weak copy of its life.
+    auto accept = [this, life = std::weak_ptr<char>(life_), sourceId] {
+        if (life.lock() != nullptr)
+            removeSource(sourceId);
+    };
+    if (removePrompt_) {
+        removePrompt_(message, std::move(accept));
+        return;
+    }
+    auto options = juce::MessageBoxOptions::makeOptionsOkCancel(juce::MessageBoxIconType::WarningIcon, "Solstice",
+                                                                 message, "Remove", "Cancel", &shell_);
+    juce::NativeMessageBox::showAsync(options, [accept = std::move(accept)](int result) {
+        if (result == 1)
+            accept();
+    });
+}
+
+// The row goes away and Retry turns off at once. The folder goes away in finishRemovals when no job can use it.
+void PrismController::removeSource(const juce::String& sourceId)
+{
+    const auto found = std::find_if(recent_.begin(), recent_.end(), [&sourceId](const PrismLocalSource& source) {
+        return fromUtf8(source.sourceId) == sourceId;
+    });
+    if (found == recent_.end() || removing(found->sourceId))
+        return;
+    Removal removal { *found };
+    recent_.erase(found);
+    const auto& id = removal.source.sourceId;
+    if (interruptedSource_ == id)
+        interruptedRetry_.reset();
+    if (activeJob_ != 0 && activeSource_ == id) {
+        removal.job = activeJob_;
+        pendingStem_.clear();
+        noteToken_ = 0;
+        if (activeKind_ == JobKind::Local)
+            importer_.cancel(activeJob_);
+        else
+            runner_.cancel(activeJob_);
+        jobCancelling_ = true;
+        model_.activity = "Cancelling";
+    }
+    if (model_.sourceId == sourceId) {
+        // The source and stem reads hold the files open, so the folder waits until they stop.
+        for (const auto token : { sourceToken_, stemToken_ }) {
+            if (token == 0)
+                continue;
+            removal.reads.push_back(token);
+            for (const auto& [job, jobToken] : jobTokens_)
+                if (jobToken == token)
+                    runner_.cancel(job);
+        }
+        clearSourceWork();
+    }
+    removals_.push_back(std::move(removal));
+    finishRemovals();
+    publish();
+    startTimer(kDrainIntervalMs);
+}
+
+// Each removal waits for the job of its source, its reads, the catalog reads, and each import, because each of them
+// can hold or write a file in the source folder.
+void PrismController::finishRemovals()
+{
+    for (auto& removal : removals_) {
+        if (removal.token != 0)
+            continue;
+        if (activeJob_ != 0
+            && (activeJob_ == removal.job || activeKind_ == JobKind::Local || activeKind_ == JobKind::YouTube))
+            continue;
+        if (!catalogJobs_.empty())
+            continue;
+        if (std::any_of(jobTokens_.begin(), jobTokens_.end(), [&removal](const auto& entry) {
+                return std::find(removal.reads.begin(), removal.reads.end(), entry.second) != removal.reads.end();
+            }))
+            continue;
+        auto* cache = &cache_;
+        removal.token = submit(JobKind::None, [cache, id = removal.source.sourceId](const std::function<bool()>&) {
+            Outcome outcome;
+            const auto result = cache->removeSource(id);
+            outcome.ready = result == PrismCacheRemove::Removed || result == PrismCacheRemove::Missing;
+            return outcome;
+        });
+    }
+}
+
+bool PrismController::removing(const std::string& sourceId) const
+{
+    return !sourceId.empty() && std::any_of(removals_.begin(), removals_.end(), [&sourceId](const Removal& removal) {
+        return removal.source.sourceId == sourceId;
+    });
 }
 
 // The model notes come only from noteAnalysis_, so a cleared or stale result shows no notes.
