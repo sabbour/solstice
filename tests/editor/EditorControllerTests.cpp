@@ -110,6 +110,31 @@ void pumpMessages()
         juce::Thread::sleep(1);
     } while (juce::Time::getMillisecondCounter() < end);
 }
+
+void pumpMessagesUntil(const std::function<bool()>& done)
+{
+    const auto deadline = juce::Time::getMillisecondCounter() + 5000;
+    do
+    {
+        MSG message;
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE) != 0)
+        {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+        juce::Thread::sleep(1);
+    } while (!done() && juce::Time::getMillisecondCounter() < deadline);
+    REQUIRE(done());
+}
+
+void pumpDestinationMessages(
+    RecordingEngine& engine, const std::function<bool()>& done)
+{
+    const auto sequence = engine.feedbackValue.destination.snapshot.sequence;
+    pumpMessagesUntil([&] {
+        return engine.feedbackValue.destination.snapshot.sequence > sequence && done();
+    });
+}
 } // namespace
 
 TEST_CASE("controller owns shared session history state and wiring")
@@ -1297,7 +1322,7 @@ TEST_CASE("The effects page uses the existing dial marker for a current shared m
         static_cast<std::uint8_t>(solstice::preset::EffectType::BigReverb);
     destination.snapshot.value.effectMixes[0].mix = 0.8F;
     engine.destinationAdvances = true;
-    pumpMessages();
+    pumpDestinationMessages(engine, [mix] { return mix->modulationCurrent().has_value(); });
     REQUIRE(mix->modulationCurrent().has_value());
     CHECK(*mix->modulationCurrent() == doctest::Approx(0.8 - base).epsilon(0.0001));
     CHECK(mix->model().value == doctest::Approx(base));
@@ -1307,27 +1332,27 @@ TEST_CASE("The effects page uses the existing dial marker for a current shared m
 
     destination.snapshot.value.effectMixes[0].type =
         static_cast<std::uint8_t>(solstice::preset::EffectType::RoomReverb);
-    pumpMessages();
+    pumpDestinationMessages(engine, [mix] { return !mix->modulationCurrent().has_value(); });
     CHECK_FALSE(mix->modulationCurrent().has_value());
 
     destination.snapshot.value.effectMixes[0].type =
         static_cast<std::uint8_t>(solstice::preset::EffectType::BigReverb);
-    pumpMessages();
+    pumpDestinationMessages(engine, [mix] { return mix->modulationCurrent().has_value(); });
     REQUIRE(mix->modulationCurrent().has_value());
     destination.current = solstice::synth::LiveDestinationStamp { 4, 1 };
-    pumpMessages();
+    pumpDestinationMessages(engine, [mix] { return !mix->modulationCurrent().has_value(); });
     CHECK_FALSE(mix->modulationCurrent().has_value());
 
     destination.current = solstice::synth::LiveDestinationStamp { 4, 0 };
-    pumpMessages();
+    pumpDestinationMessages(engine, [mix] { return mix->modulationCurrent().has_value(); });
     REQUIRE(mix->modulationCurrent().has_value());
     destination.snapshot.value.effectMixes[0].mix.reset();
-    pumpMessages();
+    pumpDestinationMessages(engine, [mix] { return !mix->modulationCurrent().has_value(); });
     CHECK_FALSE(mix->modulationCurrent().has_value());
 
     destination.current.reset();
     destination.snapshot.value.effectMixes[0].mix = 0.8F;
-    pumpMessages();
+    pumpDestinationMessages(engine, [mix] { return !mix->modulationCurrent().has_value(); });
     CHECK_FALSE(mix->modulationCurrent().has_value());
     CHECK(engine.commits.empty());
 
