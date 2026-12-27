@@ -516,6 +516,8 @@ struct VoiceModulationFrame
     bool flipFlop = false;
     std::array<float, 2> multiMod {};
     std::array<float, 4> envelopes {};
+    // Envelope 2 to 5 at the end of the current 109-frame tick. Source Level ramps to them.
+    std::array<float, 4> envelopeTicks {};
     std::array<float, 5> lfos {};
     std::array<float, 4> maths {};
     std::array<float, 5> lfoFrequencies {};

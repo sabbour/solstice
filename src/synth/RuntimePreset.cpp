@@ -4750,6 +4750,11 @@ PresetProcessor::modulationFrames (
         if (voice.envelopeReleaseDelay > 0)
             --voice.envelopeReleaseDelay;
         voice.tickFrame = (voice.tickFrame + 1) % tick;
+        const bool tickStart = voice.tickFrame == 1U % tick;
+        const auto holdFramesBefore = voice.attackHoldFrames;
+        const bool attackHold = voice.attackHoldFrames < tick;
+        if (attackHold)
+            ++voice.attackHoldFrames;
         const auto wholeTicks = [tickSeconds = static_cast<double> (tick) / rate] (float seconds)
         {
             return seconds < tickSeconds ? seconds
@@ -4814,6 +4819,9 @@ PresetProcessor::modulationFrames (
                         RuntimeModulationDestination::EnvelopePluckWidth, lane), 0.0F, 1.0F);
                 settings.attackSeconds = 0.0001F
                     + 31.9999F * settings.normalizedAttack * settings.normalizedAttack;
+                // As for a routed Amp Envelope, an attack longer than 2.3 ms starts one tick
+                // after note-on.
+                const bool holds = ! settings.sync && settings.attackSeconds > 0.0023F;
                 settings.releaseSeconds = wholeTicks (0.005F
                     + 31.995F * settings.normalizedRelease * settings.normalizedRelease);
                 settings.pluckWidthSeconds = wholeTicks (0.0001F
@@ -4831,6 +4839,29 @@ PresetProcessor::modulationFrames (
                     settings.decaySeconds = 0.0001F
                         + (32.0F - 0.0001F)
                             * settings.normalizedDecay * settings.normalizedDecay;
+                if (tickStart)
+                {
+                    // Equator2 ramps Source Level over each tick to the envelope value at the
+                    // end of the tick. Run a copy of the envelope through the tick.
+                    auto ahead = voice.envelopes[lane];
+                    float value = 0.0F;
+                    const auto delay = envelopeRelease ? 0 : voice.envelopeReleaseDelay + 1;
+                    for (std::uint32_t step = 0; step <= tick; ++step)
+                    {
+                        if (holds && holdFramesBefore + step < tick)
+                            continue;
+                        value = ahead.next (settings, rate, voice.release
+                            && static_cast<std::int64_t> (delay) <= static_cast<std::int64_t> (step));
+                    }
+                    // A release ends at a tick end. Float time steps can leave a trace above zero.
+                    voice.envelopeTickValues[lane] = value < 1.0e-6F ? 0.0F : settings.level * value;
+                }
+                frame.envelopeTicks[lane] = voice.envelopeTickValues[lane];
+                if (holds && attackHold)
+                {
+                    frame.envelopes[lane] = 0.0F;
+                    continue;
+                }
                 frame.envelopes[lane] = settings.level
                     * voice.envelopes[lane].next (
                         settings, rate, envelopeRelease);

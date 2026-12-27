@@ -8703,6 +8703,43 @@ TEST_CASE("Envelope 5 releases on the voice timing grid, as in Equator2")
     CHECK(ratio (800, 830) == 0.0F);
 }
 
+TEST_CASE("Envelope 5 moves Source Level to its value at the end of each tick, as in Equator2")
+{
+    // A short attack reaches full level in the first tick, so the gain ramps over that tick.
+    // A longer attack starts one tick after note-on, so the first tick stays silent.
+    const GeneratedAssets assets;
+    const auto render = [&] (const char* attack)
+    {
+        const auto base = graphDocument (0x01U, "1", "0", "0", {
+            {"Source 1 Level", "0"}, {"Envelope 5 Attack", attack}, {"Envelope 5 Decay", "0"},
+            {"Envelope 5 Sustain", "1"}, {"Envelope 5 Level", "1"}});
+        const auto compiled = compileRuntimePreset (
+            *withRoute (*base, "Envelope 5:0", "Source 1:0"), assets);
+        REQUIRE(compiled.preset);
+        return routeTimeline (*compiled.preset, 1024, {{MidiEvent::Type::NoteOn, 16, 60, 127}});
+    };
+    const auto fixedPreset = compileRuntimePreset (*graphDocument (0x01U, "1", "0", "0", {
+        {"Source 1 Level", "1"}}), assets);
+    REQUIRE(fixedPreset.preset);
+    const auto fixed = routeTimeline (*fixedPreset.preset, 1024, {{MidiEvent::Type::NoteOn, 16, 60, 127}});
+    const auto ratio = [&] (const Render& moving, std::size_t begin, std::size_t end)
+    {
+        float movingSum = 0.0F, fixedSum = 0.0F;
+        for (auto frame = begin; frame < end; ++frame)
+        {
+            movingSum += std::abs (moving.left[frame]);
+            fixedSum += std::abs (fixed.left[frame]);
+        }
+        REQUIRE(fixedSum > 0.0F);
+        return movingSum / fixedSum;
+    };
+    const auto shortAttack = render ("0");
+    CHECK(ratio (shortAttack, 16 + 44, 16 + 64) == doctest::Approx (0.5).epsilon (0.05));
+    CHECK(ratio (shortAttack, 16 + 109, 16 + 218) == doctest::Approx (1.0).epsilon (0.001));
+    const auto longAttack = render ("0.02");
+    CHECK(ratio (longAttack, 16, 16 + 109) == 0.0F);
+    CHECK(ratio (longAttack, 16 + 109, 16 + 218) > 0.0F);
+}
 TEST_CASE("Amp Envelope Decay and Pluck routes change live output")
 {
     const GeneratedAssets assets;
