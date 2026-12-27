@@ -256,6 +256,7 @@ struct PreparedRegion
     float leftGain;
     float rightGain;
     bool granularInstrument;
+    int sequencePosition;
 };
 
 std::optional<PreparedRegion> prepareRegion (const SampleRegion& region) noexcept
@@ -301,7 +302,8 @@ std::optional<PreparedRegion> prepareRegion (const SampleRegion& region) noexcep
             * (region.pan <= 0.0F ? 1.0F : 1.0F - region.pan / 100.0F),
         static_cast<float> (std::pow (10.0, static_cast<double> (region.volume) / 20.0))
             * (region.pan >= 0.0F ? 1.0F : 1.0F + region.pan / 100.0F),
-        region.granularInstrument
+        region.granularInstrument,
+        region.sequencePosition
     };
 }
 
@@ -523,6 +525,18 @@ public:
         double samplePosition = 0.0;
         double sampleStep = 0.0;
         bool looping = false;
+        // Equator2 plays every region whose key and velocity ranges hold the note. The first
+        // match uses the fields above. Other matches play here with the same gain.
+        struct SampleLayer
+        {
+            const PreparedRegion* sample = nullptr;
+            double position = 0.0;
+            double step = 0.0;
+            bool looping = false;
+            bool ended = false;
+        };
+        std::array<SampleLayer, 3> layers {};
+        std::size_t layerCount = 0;
         double grainClock = 0.0;
         double grainScanOffset = 0.0;
         double lfoPhase = 0.0;
@@ -1292,6 +1306,9 @@ public:
                 voice.pitchValid = false;
                 if (voice.sample != nullptr)
                     voice.sample = &regions[static_cast<std::size_t> (voice.sample - same->regions.data())];
+                for (std::size_t i = 0; i < voice.layerCount; ++i)
+                    voice.layers[i].sample = &regions[static_cast<std::size_t> (
+                        voice.layers[i].sample - same->regions.data())];
                 if (filters)
                 {
                     auto& filter = *(*filters)[slot];
@@ -1583,6 +1600,16 @@ private:
             if (config.pitchKeytracking && voice.tuningCents)
                 voice.sampleStep *= std::exp2 (
                     static_cast<double> (voice.tuningCents) / 1200.0);
+            for (std::size_t i = 0; i < voice.layerCount; ++i)
+            {
+                auto& layer = voice.layers[i];
+                const auto layerKey = config.pitchKeytracking ? voice.note - layer.sample->rootNote : 0;
+                const auto layerSemitones = layerKey + static_cast<double> (config.pitchSemitones)
+                    + key + layer.sample->pitchSemitones + pitchBend;
+                layer.step = (layer.sample->sampleRate / sampleRate) * std::exp2 (layerSemitones / 12.0);
+                if (config.pitchKeytracking && voice.tuningCents)
+                    layer.step *= std::exp2 (static_cast<double> (voice.tuningCents) / 1200.0);
+            }
         }
     }
 
@@ -2003,6 +2030,17 @@ private:
         selected->mpe.press =
             channelPress[static_cast<std::size_t> (channel - 1)];
         selected->sample = sample;
+        if (config.source == SourceType::Sampler && sample != nullptr)
+            for (const auto& region : regions)
+            {
+                if (selected->layerCount == selected->layers.size())
+                    break;
+                // A region at another sequence position is a round-robin alternative, not a layer.
+                if (&region != sample && region.sequencePosition == sample->sequencePosition
+                    && note >= region.lowNote && note <= region.highNote
+                    && velocity >= region.lowVelocity && velocity <= region.highVelocity)
+                    selected->layers[selected->layerCount++].sample = &region;
+            }
         selected->inPreset = inPreset;
         selected->routedAttack = routedAttack;
         if (config.source == SourceType::WavetableAsset)
@@ -2016,6 +2054,14 @@ private:
             selected->samplePosition = static_cast<double> (sample->start)
                 + config.sampleStartOffset * static_cast<double> (sample->end - sample->start - 1);
             selected->looping = selected->samplePosition < static_cast<double> (sample->loopEnd);
+            for (std::size_t i = 0; i < selected->layerCount; ++i)
+            {
+                auto& layer = selected->layers[i];
+                layer.position = static_cast<double> (layer.sample->start)
+                    + config.sampleStartOffset
+                        * static_cast<double> (layer.sample->end - layer.sample->start - 1);
+                layer.looping = layer.position < static_cast<double> (layer.sample->loopEnd);
+            }
         }
         selected->routedEnvelope = routedEnvelope;
         selected->attackStartEnvelope = 0.0;
@@ -2755,6 +2801,13 @@ private:
                     + voice.sampleStartOffset
                         * static_cast<double> (
                             voice.sample->end - voice.sample->start - 1);
+                for (std::size_t i = 0; i < voice.layerCount; ++i)
+                {
+                    auto& layer = voice.layers[i];
+                    layer.position = static_cast<double> (layer.sample->start)
+                        + voice.sampleStartOffset
+                            * static_cast<double> (layer.sample->end - layer.sample->start - 1);
+                }
                 voice.sampleStartApplied = true;
             }
         }
@@ -2975,6 +3028,22 @@ private:
         voice.attackPosition = 0.0;
         voice.decayPosition = 0.0;
         voice.attackSamples = attackDuration (voice);
+    }
+
+    static StereoFrame renderLayer (Voice::SampleLayer& layer) noexcept
+    {
+        if (layer.ended)
+            return {};
+        const auto& region = *layer.sample;
+        const auto frame = readFrames (region, layer.position, layer.looping);
+        layer.position += layer.step;
+        if (layer.looping && layer.position >= static_cast<double> (region.loopEnd))
+            layer.position = static_cast<double> (region.loopStart)
+                + std::fmod (layer.position - static_cast<double> (region.loopEnd),
+                             static_cast<double> (region.loopEnd - region.loopStart));
+        else if (layer.position >= static_cast<double> (region.end))
+            layer.ended = true;
+        return frame;
     }
 
     static StereoFrame renderSample (Voice& voice) noexcept
@@ -3510,7 +3579,16 @@ private:
         switch (config.source)
         {
         case SourceType::Sampler:
-            return voice.sample != nullptr && ! voice.sampleEnded ? renderSample (voice) : StereoFrame {};
+        {
+            auto frame = voice.sample != nullptr && ! voice.sampleEnded ? renderSample (voice) : StereoFrame {};
+            for (std::size_t i = 0; i < voice.layerCount; ++i)
+            {
+                const auto layer = renderLayer (voice.layers[i]);
+                frame.left += layer.left;
+                frame.right += layer.right;
+            }
+            return frame;
+        }
         case SourceType::Granular:
             return voice.sample != nullptr ? renderGrains (voice, ampLevel) : StereoFrame {};
         case SourceType::Noise:

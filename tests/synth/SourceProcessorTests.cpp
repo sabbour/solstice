@@ -4708,6 +4708,38 @@ TEST_CASE("the shared Amp Envelope applies the measured attack curve to every so
     CHECK(output.left[9] > output.left[5]);
 }
 
+TEST_CASE("a Sampler note plays every region whose ranges hold it")
+{
+    // Equator2 sums overlapping velocity layers. At velocity 90, Attack - Mallets plays the
+    // 53-102 and 79-122 layers together, and its level is the sum of both layers.
+    DecodedAudio loud, soft;
+    loud.sampleRate = soft.sampleRate = 1000.0;
+    loud.channels = {std::vector<float> (200, 1.0F)};
+    soft.channels = {std::vector<float> (200, 0.5F)};
+    std::array<SampleRegion, 3> regions {};
+    regions[0].audio = &loud;
+    regions[0].lowVelocity = 53;
+    regions[0].highVelocity = 102;
+    regions[1].audio = &soft;
+    regions[1].lowVelocity = 79;
+    regions[1].highVelocity = 122;
+    regions[2].audio = &soft;
+    regions[2].lowVelocity = 123;
+    const auto make = [&] (std::size_t count)
+    {
+        SourceProcessorConfig config;
+        config.source = SourceType::Sampler;
+        config.sampleRegions = regions.data();
+        config.sampleRegionCount = count;
+        config.level = 1.0F;
+        return config;
+    };
+    const auto all = render (make (3), {{MidiEvent::Type::NoteOn, 0, 60, 90}}, 20, 1000.0);
+    const auto first = render (make (1), {{MidiEvent::Type::NoteOn, 0, 60, 90}}, 20, 1000.0);
+    REQUIRE(first.left[10] > 0.0F);
+    CHECK(all.left[10] == doctest::Approx (1.5F * first.left[10]));
+}
+
 TEST_CASE("Amp Envelope repeat modes keep independent stage and gate state")
 {
     DecodedAudio audio;
