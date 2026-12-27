@@ -252,7 +252,11 @@ void MidiTransformer::placeOnGrid (Clock& clock) noexcept
 {
     // The host PPQ carries rounding, so a key on a line keeps that line.
     const auto perBeat = static_cast<long double> (rate) * 60.0L / tempo;
-    const auto offset = std::ceil ((clock.gridBeat - static_cast<long double> (transport.ppq)) * perBeat - 1.0e-6L);
+    clock.phaseStep = clock.step;
+    clock.phaseBeat = std::fmod (clock.gridBeat, 0.5L);
+    clock.anchorShift = swingShift (clock, clock.step, clock.swing, perBeat);
+    const auto offset = std::ceil ((clock.gridBeat - static_cast<long double> (transport.ppq)) * perBeat
+                                   + clock.anchorShift - 1.0e-6L);
     const auto planned = static_cast<std::int64_t> (blockStart) + static_cast<std::int64_t> (std::max (0.0L, offset));
     clock.start = std::max (planned, static_cast<std::int64_t> (now));
     clock.anchor = clock.start;
@@ -355,15 +359,21 @@ void MidiTransformer::beginBlockImpl (double sampleRate, double newTempo, const 
                     const auto fraction = elapsed / clock.duration;
                     const auto oldTempo = tempo;
                     tempo = targetTempo;
-                    clock.duration = duration (clock.settings, clock.step, clock.swing);
+                    clock.duration = duration (clock, clock.step, clock.swing);
+                    const auto shift = swingShift (clock, clock.step, clock.swing, beatSamples());
                     tempo = oldTempo;
                     if (static_cast<std::int64_t> (frameNumber) >= stepDeadline (clock) && clock.started)
                     {
                         clock.boundary = true;
                         clock.start = static_cast<std::int64_t> (frameNumber);
+                        clock.anchorShift = 0.0L;
                     }
                     else
+                    {
                         clock.start = static_cast<std::int64_t> (frameNumber) - static_cast<std::int64_t> (fraction * clock.duration);
+                        if (clock.started)
+                            clock.anchorShift = shift;
+                    }
                     clock.anchor = clock.start;
                     clock.anchorStep = clock.step;
                     const auto division = performanceDivision (clock.settings);
@@ -384,6 +394,7 @@ void MidiTransformer::beginBlockImpl (double sampleRate, double newTempo, const 
             {
                 clock.grid = false;
                 clock.start = clock.anchor = static_cast<std::int64_t> (now);
+                clock.phaseBeat = clock.anchorShift = 0.0L;
                 continue;
             }
             const auto division = performanceDivision (clock.settings);
@@ -392,7 +403,7 @@ void MidiTransformer::beginBlockImpl (double sampleRate, double newTempo, const 
             const auto sample = tempo / (static_cast<long double> (rate) * 60.0L);
             // Place the start again from the current beat, also when the old start is this sample.
             // A jump of the DAW position takes the next line after the new position.
-            if (ppq > clock.gridBeat + sample || clock.gridBeat - ppq > interval + 1.0e-9L)
+            if (ppq > clock.gridBeat + (clock.anchorShift + 1.0L) * sample || clock.gridBeat - ppq > interval + 1.0e-9L)
                 clock.gridBeat = std::ceil (ppq / interval - 1.0e-9L) * interval;
             placeOnGrid (clock);
         }
@@ -808,7 +819,7 @@ void MidiTransformer::rebuild (Emit emit) noexcept
                         clock.layer = static_cast<std::int8_t> (layer);
                         clock.settings = config.layers[layer];
                         clock.swing = config.swing;
-                        clock.duration = duration (clock.settings, 0, clock.swing);
+                        clock.duration = duration (clock, 0, clock.swing);
                         const auto division = performanceDivision (clock.settings);
                         const auto beat = config.sync ? 60.0L / tempo : static_cast<long double> (config.freeBeatMs) / 1000.0L;
                         clock.base = static_cast<long double> (rate) * beat * division.numerator / division.denominator;
@@ -959,7 +970,7 @@ void MidiTransformer::keyEvent (const MidiEvent& event, Emit emit) noexcept
             clock.layer = static_cast<std::int8_t> (layer);
             clock.settings = config.layers[layer];
             clock.swing = config.swing;
-            clock.duration = duration (clock.settings, 0, clock.swing);
+            clock.duration = duration (clock, 0, clock.swing);
             const auto division = performanceDivision (clock.settings);
             const auto beat = config.sync ? 60.0L / tempo : static_cast<long double> (config.freeBeatMs) / 1000.0L;
             clock.base = static_cast<long double> (rate) * beat * division.numerator / division.denominator;
@@ -1145,22 +1156,43 @@ MidiTransformer::Choice MidiTransformer::choice (std::size_t stream, std::size_t
     return expanded[static_cast<std::size_t> (available - 2 - backwards)];
 }
 
-long double MidiTransformer::duration (const ArpLayer& layer, std::uint64_t step, int swingPercent) const noexcept
+long double MidiTransformer::beatSamples() const noexcept
 {
-    const auto division = performanceDivision (layer);
     const auto beat = config.sync ? 60.0L / tempo : static_cast<long double> (config.freeBeatMs) / 1000.0L;
-    const auto base = static_cast<long double> (rate) * beat * division.numerator / division.denominator;
-    const auto swing = static_cast<long double> (swingPercent) / 200.0L;
-    return base * (step % 2 == 0 ? 1.0L + swing : 1.0L - swing);
+    return static_cast<long double> (rate) * beat;
+}
+
+long double MidiTransformer::swingShift (const Clock& clock, std::uint64_t step, int swing, long double beat) const noexcept
+{
+    // Studio Player delays only the steps on odd sixteenth lines, by Swing x 1/12 beat. Other steps stay straight.
+    if (swing == 0 || step < clock.phaseStep)
+        return 0.0L;
+    const auto division = performanceDivision (clock.settings);
+    const auto sixteenths = 4.0L * (clock.phaseBeat + static_cast<long double> (step - clock.phaseStep)
+                                    * division.numerator / division.denominator);
+    const auto line = std::round (sixteenths);
+    if (std::abs (sixteenths - line) > 1.0e-6L || std::fmod (std::abs (line), 2.0L) < 0.5L)
+        return 0.0L;
+    const auto delay = beat * static_cast<long double> (swing) / 1200.0L;
+    // Studio Player has no step shorter than 1/32. A finer step keeps its order and plays straight.
+    return delay < beat * division.numerator / division.denominator ? delay : 0.0L;
+}
+
+long double MidiTransformer::duration (const Clock& clock, std::uint64_t step, int swing) const noexcept
+{
+    const auto division = performanceDivision (clock.settings);
+    const auto beat = beatSamples();
+    return beat * division.numerator / division.denominator
+        + swingShift (clock, step + 1, swing, beat) - swingShift (clock, step, swing, beat);
 }
 
 std::int64_t MidiTransformer::stepDeadline (const Clock& clock) const noexcept
 {
     const auto n = clock.step - clock.anchorStep + 1;
-    const auto swing = static_cast<long double> (clock.swing) / 200.0L;
-    const auto even = (clock.anchorStep % 2 == 0 ? n + 1 : n) / 2;
-    const auto odd = n - even;
-    const auto span = clock.base * (static_cast<long double> (n) + (static_cast<long double> (even) - odd) * swing);
+    const auto division = performanceDivision (clock.settings);
+    const auto beat = clock.base * division.denominator / division.numerator;
+    const auto span = clock.base * static_cast<long double> (n) - clock.anchorShift
+        + swingShift (clock, clock.step + 1, clock.swing, beat);
     return deadline (clock.anchor, span);
 }
 
@@ -1182,10 +1214,14 @@ void MidiTransformer::advance (std::size_t stream, std::size_t layer, Emit emit)
     clock.start = boundary ? static_cast<std::int64_t> (now) : end;
     clock.boundary = false;
     ++clock.step;
+    const auto division = performanceDivision (clock.settings);
+    const auto applied = boundary ? 0.0L
+        : swingShift (clock, clock.step, clock.swing, clock.base * division.denominator / division.numerator);
     if (boundary)
     {
         clock.anchor = clock.start;
         clock.anchorStep = clock.step;
+        clock.anchorShift = 0.0L;
     }
     const bool changed = selected.rate != clock.settings.rate || selected.feel != clock.settings.feel
         || selected.fineSubdivision != clock.settings.fineSubdivision || selected.gate != clock.settings.gate
@@ -1193,15 +1229,23 @@ void MidiTransformer::advance (std::size_t stream, std::size_t layer, Emit emit)
         || config.swing != clock.swing;
     if (changed)
     {
+        const bool grid = selected.rate != clock.settings.rate || selected.feel != clock.settings.feel
+            || selected.fineSubdivision != clock.settings.fineSubdivision;
         clock.settings = selected;
         clock.swing = config.swing;
         clock.anchor = clock.start;
         clock.anchorStep = clock.step;
-        const auto division = performanceDivision (clock.settings);
-        const auto beat = config.sync ? 60.0L / tempo : static_cast<long double> (config.freeBeatMs) / 1000.0L;
-        clock.base = static_cast<long double> (rate) * beat * division.numerator / division.denominator;
+        clock.anchorShift = applied;
+        // A new step length starts a new straight grid at this step.
+        if (grid)
+        {
+            clock.phaseStep = clock.step;
+            clock.phaseBeat = clock.anchorShift = 0.0L;
+        }
+        const auto next = performanceDivision (clock.settings);
+        clock.base = beatSamples() * next.numerator / next.denominator;
     }
-    clock.duration = duration (clock.settings, clock.step, clock.swing);
+    clock.duration = duration (clock, clock.step, clock.swing);
     if (selected.hits == 0)
         return;
     const auto position = (clock.step + 24 - static_cast<std::uint64_t> (selected.offset)) % 24;

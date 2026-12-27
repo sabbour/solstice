@@ -117,6 +117,10 @@ private:
         long double gridBeat = 0.0L;
         long double duration = 1.0L;
         long double base = 1.0L;
+        // Swing reads the beat of each step from phaseStep, which sits at phaseBeat.
+        // anchorShift is the Swing delay of the anchor step when it started.
+        std::uint64_t phaseStep = 0;
+        long double phaseBeat = 0.0L, anchorShift = 0.0L;
         ArpLayer settings;
         std::uint32_t random = 1;
     };
@@ -154,7 +158,9 @@ private:
     void pitches (Key& key) noexcept;
     [[nodiscard]] std::size_t choices (std::size_t stream, std::array<Choice, toneCapacity>& output) const noexcept;
     [[nodiscard]] Choice choice (std::size_t stream, std::size_t layer, const ArpLayer& settings) noexcept;
-    [[nodiscard]] long double duration (const ArpLayer& layer, std::uint64_t step, int swing) const noexcept;
+    [[nodiscard]] long double beatSamples() const noexcept;
+    [[nodiscard]] long double swingShift (const Clock& clock, std::uint64_t step, int swing, long double beat) const noexcept;
+    [[nodiscard]] long double duration (const Clock& clock, std::uint64_t step, int swing) const noexcept;
     [[nodiscard]] std::int64_t stepDeadline (const Clock& clock) const noexcept;
     void strike (Tone& tone, const Key& key, int layer, Emit emit) noexcept;
     void release (const Tone& tone, int velocity, Emit emit) noexcept;
