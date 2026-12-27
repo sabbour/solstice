@@ -4946,9 +4946,14 @@ TEST_CASE("a routed Amp Envelope releases on the voice timing grid")
         CHECK(output (0) == 0.0F);
         CHECK(output (attack / 2) == doctest::Approx (0.25F * output (off - 1)));
         CHECK(output (attack) == output (off - 1));
-        CHECK(output (off + hold) == output (off - 1));
+        // The tick before Release crosses the end of the first block. It holds, then ramps to the
+        // first Release value at the tick end.
+        CHECK(output (off + hold) == doctest::Approx (output (off - 1)).epsilon (0.005));
+        CHECK(output (off + hold) < output (off - 1));
         CHECK(output (off + hold + 1) < output (off + hold));
-        CHECK(output (off + hold + release / 2) == doctest::Approx (0.5F * output (off - 1)));
+        // A Release tick that crosses the 512-frame grid holds, so the midpoint moves by less than one step.
+        CHECK(output (off + hold + release / 2)
+              == doctest::Approx (0.5F * output (off - 1)).epsilon (0.001));
         CHECK(output (off + hold + release - 1) > 0.0F);
         CHECK(output (off + hold + release) == 0.0F);
     }
@@ -5017,6 +5022,23 @@ TEST_CASE("a routed Amp Envelope Pluck ramps on the voice timing grid and holds 
     CHECK(output (1030) < output (1010));
     CHECK(output (1198) == doctest::Approx (level (0.5)));
     CHECK(output (1416) == doctest::Approx (level (0.0)));
+    // A ten-tick Pluck ends at 1635. Its last tick crosses the 512-frame grid at 1536 and holds.
+    // Release starts at 1635, and its first tick ramps from the held gain without a jump.
+    config.pluckWidthSeconds = 1100.0F / 48000.0F;
+    PresetProcessor held (preset, 48000.0);
+    std::vector<float> heldOutput;
+    for (const std::size_t frames : {512, 512, 512, 512})
+    {
+        StereoBlock block;
+        held.processBlock (block, heldOutput.empty() ? events.data() : nullptr,
+                           heldOutput.empty() ? events.size() : 0, frames);
+        heldOutput.insert (heldOutput.end(), block.left.begin(), block.left.begin() + frames);
+    }
+    CHECK(heldOutput[1535] == heldOutput[1526]);
+    CHECK(heldOutput[1537] < heldOutput[1536]);
+    CHECK(heldOutput[1636] < heldOutput[1635]);
+    CHECK(heldOutput[1635] - heldOutput[1636] < 0.01F);
+    CHECK(heldOutput[1744] < heldOutput[1635]);
 }
 
 TEST_CASE("a Macro-routed Amp Attack plays like the same fixed Attack")
@@ -5049,6 +5071,58 @@ TEST_CASE("a Macro-routed Amp Attack plays like the same fixed Attack")
     CHECK(routedRender.right == fixedRender.right);
 }
 
+TEST_CASE("a routed Amp Envelope tick that crosses the block end holds until the block ends")
+{
+    // In Equator2 the gain holds from the last tick of a block to the block end. The next whole
+    // tick then catches up with the envelope.
+    const std::array<ModulationCurveInput, 2> points {{
+        {0.0F, 0.0F, 0.0F}, {1.0F, 1.0F, 0.0F}
+    }};
+    const auto curve = compileModulationCurve (points.data(), points.size());
+    REQUIRE(curve.valid());
+    solstice::synth::RuntimePreset preset;
+    preset.modulationRoutes[0] = {solstice::synth::RuntimeModulationSource::AmpEnvelope,
+        solstice::synth::RuntimeModulationDestination::OutputDry, 0, 1.0F, curve.curve};
+    preset.modulationRouteCount = 1;
+    auto& source = preset.sources[0];
+    source.enabled = true;
+    source.sends[4] = 1.0F;
+    source.config.source = SourceType::Sampler;
+    source.config.normalizedAttack = 0.1F;
+    source.config.attackSeconds = 0.0001F + 31.9999F * 0.1F * 0.1F;
+    DecodedAudio audio;
+    audio.sampleRate = 48000;
+    audio.channels = {std::vector<float> (4096, 1.0F)};
+    source.config.sampleAudio = &audio;
+    constexpr MidiEvent on {MidiEvent::Type::NoteOn, 0, 60, 127};
+    const auto render = [&] (std::size_t firstBlock)
+    {
+        PresetProcessor processor (preset, 48000.0);
+        std::vector<float> output;
+        for (std::size_t frames = firstBlock; output.size() < 1024; frames = StereoBlock::frames)
+        {
+            StereoBlock block;
+            processor.processBlock (block, output.empty() ? &on : nullptr,
+                                    output.empty() ? 1 : 0, frames);
+            output.insert (output.end(), block.left.begin(), block.left.begin() + frames);
+        }
+        return output;
+    };
+    // Ticks start at 436, 545, and 654. The tick at 436 crosses the 512-frame grid, so it holds.
+    // The next tick catches up. A different host block size gives the same output.
+    const auto even = render (StereoBlock::frames);
+    const auto split = render (400);
+    REQUIRE(even[436] > 0.0F);
+    for (std::size_t frame = 437; frame <= 512; ++frame)
+        CHECK(even[frame] == even[436]);
+    CHECK(even[513] > even[512]);
+    const auto step = even[600] - even[599];
+    CHECK(even[700] - even[699] < step);
+    CHECK(even[700] - even[699] > 0.0F);
+    REQUIRE(split.size() >= even.size());
+    CHECK(std::equal (even.begin(), even.end(), split.begin()));
+}
+
 TEST_CASE("a routed long attack starts 109 frames at 48 kHz after note-on")
 {
     // Equator2 renders a fixed Attack, the same Attack from a Macro route, and the fixed Attack
@@ -5078,8 +5152,10 @@ TEST_CASE("a routed long attack starts 109 frames at 48 kHz after note-on")
         audio.channels = {std::vector<float> (StereoBlock::frames, 1.0F)};
         source.config.sampleAudio = &audio;
         const auto lastSilent = static_cast<std::size_t> (rate * 109 / 48000 - 1);
+        // A routed Attack of one tick or more lasts a whole number of ticks.
+        const auto tick = static_cast<std::size_t> (rate * 109 / 48000);
         const auto attack = static_cast<std::size_t> (
-            std::ceil (source.config.attackSeconds * static_cast<float> (rate)));
+            source.config.attackSeconds * static_cast<float> (rate)) / tick * tick;
         for (const auto otherBase : {0.0F, 0.5F})
         {
             CAPTURE(otherBase);
@@ -8901,10 +8977,11 @@ TEST_CASE("a tempo step keeps the Amp Envelope stage position")
     }
     // The routed attack plays its first step 109 frames after note-on. The tempo step comes with
     // the block at frame 12288. The attack keeps its progress, and the rest of it takes twice as long.
+    // Frame 23980 starts a tick, where the ticked gain equals the attack value.
     const auto step = 12288.0F;
     CHECK(envelope[12000] == doctest::Approx ((12000.0F - 108.0F) / 24000.0F * envelope.back()));
-    CHECK(envelope[24000] == doctest::Approx (
-        ((step - 108.0F) / 24000.0F + (24000.0F - step) / 48000.0F) * envelope.back()));
+    CHECK(envelope[23980] == doctest::Approx (
+        ((step - 108.0F) / 24000.0F + (23980.0F - step) / 48000.0F) * envelope.back()));
     CHECK(envelope[36000] == doctest::Approx (envelope.back()).epsilon (0.02));
 }
 

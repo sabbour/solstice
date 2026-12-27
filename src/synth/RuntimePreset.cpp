@@ -5969,8 +5969,7 @@ void PresetProcessor::processBlock (
         if (sourceActive (source))
         {
             activeSources[sourceCount++] = source;
-            sources[source].beginPresetBlock (
-                performanceValues, performance.tempoBpm, frameCount);
+            sources[source].beginPresetBlock (performanceValues, performance.tempoBpm);
         }
     const bool hasRoutes = std::any_of (outputModulation.routed.begin(), outputModulation.routed.end(),
                                         [] (bool routed) { return routed; });

@@ -515,7 +515,18 @@ public:
         double pluckTickStep = 0.0;
         std::size_t pluckTickCountdown = 0;
         bool pluckTickHeld = false;
-        bool pluckTickLate = false;
+        // A routed Amp Envelope ramps over each tick from note-on. A tick that crosses the end of
+        // the block holds the gain until the block ends, and the next tick catches up.
+        std::size_t ampTickPosition = 0;
+        double ampTickGain = 0.0;
+        double ampTickStep = 0.0;
+        bool ampTickRamp = false;
+        bool ampTickHeld = false;
+        bool ampTickHeldTick = false;
+        // After a routed Pluck, the first tick ramps from the Pluck gain.
+        bool ampTickResume = false;
+        // The first tick of a note does not hold, so the note starts on time.
+        bool ampTickFirst = true;
         std::uint32_t noiseState = 1;
         std::uint32_t grainStartSeed = 1;
         NoiseGenerator pinkLeft;
@@ -751,10 +762,6 @@ public:
         if (left == nullptr || right == nullptr)
             return;
 
-        presetBlockFrames = sampleCount;
-        presetBlockPosition = 0;
-        for (auto& voice : voices)
-            voice.levelTickHeld = voice.pluckTickHeld = false;
         std::size_t eventIndex = 0;
         for (std::size_t sample = 0;
              sample < sampleCount;
@@ -787,7 +794,7 @@ public:
 
                 voice.noiseWidth = config.noiseWidth;
                 voice.noiseDensity = config.noiseDensity;
-                const double envelope = advanceEnvelope (voice);
+                const double envelope = advanceAmpEnvelope (voice);
                 const double voiceLevel = ampEnvelopeLevel (voice);
                 const auto frame = renderFilteredVoice (voice, envelope > 0.0, static_cast<float> (envelope * voiceLevel));
                 const auto velocity = config.mpe.strikeAmpEnvelopeRouted
@@ -813,13 +820,8 @@ public:
     }
 
     void beginPresetBlock (
-        const std::array<float, 5>& performance, const double tempoBpm,
-        const std::size_t blockFrames) noexcept
+        const std::array<float, 5>& performance, const double tempoBpm) noexcept
     {
-        presetBlockFrames = blockFrames;
-        presetBlockPosition = 0;
-        for (auto& voice : voices)
-            voice.levelTickHeld = voice.pluckTickHeld = false;
         for (std::size_t i = 0; i < performanceValues.size(); ++i)
         {
             const auto value = std::isfinite (performance[i])
@@ -985,7 +987,7 @@ public:
             const auto continuousSourceOffset =
                 config.sourceControl.offset (voice.strikeValue, envelope2);
             voice.sourceOffset += continuousSourceOffset;
-            const auto envelope = advanceEnvelope (voice);
+            const auto envelope = advanceAmpEnvelope (voice);
             const auto level = static_cast<float> (envelope * ampEnvelopeLevel (voice));
             const auto values = noteValues[i];
             const auto ampRouted = [&] (
@@ -1631,8 +1633,14 @@ private:
     {
         if (config.envelopeSync && voice.ampAttackSeconds <= 0.0)
             return 1.0;
-        return (usesRoutedMinimumAttack (voice) ? routedMinimumAttackSeconds
-            : voice.ampAttackSeconds) * sampleRate;
+        if (usesRoutedMinimumAttack (voice))
+            return routedMinimumAttackSeconds * sampleRate;
+        // Equator2 plays an unsynced routed Attack of one tick or more for a whole number of ticks.
+        // ADADR keeps the full Attack time.
+        const auto samples = voice.ampAttackSeconds * sampleRate;
+        return voice.routedEnvelope && ! config.envelopeSync && samples >= routedEnvelopeStep
+            && voice.envelopeRepeat != EnvelopeRepeat::AdAdr
+            ? std::floor (samples / routedEnvelopeStep) * routedEnvelopeStep : samples;
     }
 
     double attackLevel (const Voice& voice) const noexcept
@@ -1691,13 +1699,19 @@ private:
             : std::floor (samples / routedEnvelopeStep) * routedEnvelopeStep;
     }
 
-    // Equator2 ramps a routed Decay that is shorter than one tick over one whole tick.
+    // Equator2 ramps a routed Decay that is shorter than one tick over one whole tick. A longer
+    // unsynced routed Decay lasts a whole number of ticks, except in ADADR.
     double decayDuration (const Voice& voice, double seconds) const noexcept
     {
         const auto samples = seconds * sampleRate;
         if (config.envelopeSync && samples <= 0.0)
             return 1.0;
-        return voice.routedEnvelope && samples > 0.0 ? std::max (samples, routedEnvelopeStep) : samples;
+        if (! voice.routedEnvelope || samples <= 0.0)
+            return samples;
+        if (config.envelopeSync || voice.envelopeRepeat == EnvelopeRepeat::AdAdr)
+            return std::max (samples, routedEnvelopeStep);
+        return samples < routedEnvelopeStep ? routedEnvelopeStep
+            : std::floor (samples / routedEnvelopeStep) * routedEnvelopeStep;
     }
 
     double pluckDuration (const Voice& voice) const noexcept
@@ -2065,6 +2079,10 @@ private:
             }
         }
         selected->routedEnvelope = routedEnvelope;
+        selected->ampTickPosition = 0;
+        selected->ampTickRamp = selected->ampTickHeld = selected->ampTickHeldTick = false;
+        selected->ampTickResume = false;
+        selected->ampTickFirst = true;
         selected->attackStartEnvelope = 0.0;
         selected->ampAttackSeconds = config.attackSeconds;
         selected->ampReleaseSeconds = config.releaseSeconds;
@@ -2158,7 +2176,7 @@ private:
             // Equator2 starts a routed Pluck at the second tick after note-off, as a routed release.
             voice.pluckDelay = 0.0;
             voice.pluckTickCountdown = 0;
-            voice.pluckTickHeld = voice.pluckTickLate = false;
+            voice.pluckTickHeld = false;
             if (voice.routedEnvelope)
                 voice.pluckDelay = (voice.envelopeStepPosition == 0.0 ? 0.0
                     : routedEnvelopeStep - voice.envelopeStepPosition) + routedEnvelopeStep - 1.0;
@@ -2183,7 +2201,9 @@ private:
             voice.active = false;
     }
 
-    void beginRelease (Voice& voice) const noexcept
+    // A routed Release after note-off waits for the second tick. A Release that follows Decay or
+    // Pluck starts at once, on the tick where that stage ends.
+    void beginRelease (Voice& voice, bool waitForTick = true) const noexcept
     {
         voice.releaseSamples = releaseDuration (voice);
         if (voice.releaseSamples <= 0.0
@@ -2195,7 +2215,7 @@ private:
         voice.envelopeStage = EnvelopeStage::Release;
         const auto toNextStep = voice.envelopeStepPosition == 0.0 ? 0.0
             : routedEnvelopeStep - voice.envelopeStepPosition;
-        voice.releasePosition = voice.routedEnvelope
+        voice.releasePosition = voice.routedEnvelope && waitForTick
             ? -(toNextStep + routedEnvelopeStep - 1.0) : 0.0;
         voice.releaseStartEnvelope = voice.envelope;
     }
@@ -2915,11 +2935,11 @@ private:
         }
         if (voice.pluckTickCountdown == 0)
         {
-            // A held tick ends below its value, so one more tick catches up before Release.
-            if (voice.pluckPosition >= voice.pluckSamples && ! voice.pluckTickLate)
+            // Release starts at once. The Amp Envelope tick ramp catches up a held last tick.
+            if (voice.pluckPosition >= voice.pluckSamples)
             {
                 voice.envelope = voice.pluckStartEnvelope;
-                beginRelease (voice);
+                beginRelease (voice, false);
                 return;
             }
             const auto tick = std::max<std::size_t> (
@@ -2929,13 +2949,65 @@ private:
             voice.pluckTickStep = (pluckLevel (voice) - voice.envelope) / static_cast<double> (tick);
             voice.pluckTickCountdown = tick;
             // This update sets the gain of the next frame.
-            const auto next = presetBlockPosition + 1;
-            voice.pluckTickHeld = next < presetBlockFrames && presetBlockFrames - next < tick;
-            voice.pluckTickLate = voice.pluckTickHeld;
+            const auto next = holdGridPosition + 1;
+            voice.pluckTickHeld = next < holdGridFrames && holdGridFrames - next < tick;
         }
         --voice.pluckTickCountdown;
         if (! voice.pluckTickHeld)
             voice.envelope += voice.pluckTickStep;
+    }
+
+    // Equator2 ramps a routed Amp Envelope gain to the envelope value at the end of each tick.
+    // A tick that crosses the end of the block holds its gain until the block ends. The next
+    // tick then ramps to the envelope value again. Pluck has its own tick ramp.
+    [[nodiscard]] double advanceAmpEnvelope (Voice& voice) const noexcept
+    {
+        const double generated = advanceEnvelope (voice);
+        const auto tick = std::max<std::size_t> (
+            1, static_cast<std::size_t> (routedEnvelopeStep));
+        const auto position = voice.ampTickPosition;
+        voice.ampTickPosition = (position + 1) % tick;
+        if (! voice.routedEnvelope || voice.envelopeStage == EnvelopeStage::Pluck)
+        {
+            voice.ampTickRamp = false;
+            voice.ampTickResume = voice.routedEnvelope;
+            voice.ampTickGain = generated;
+            return generated;
+        }
+        if (position == 0)
+        {
+            const bool held = ! voice.ampTickFirst && holdGridFrames - holdGridPosition < tick;
+            voice.ampTickFirst = false;
+            // Decay and Release move in straight lines between ticks. The Attack follows its
+            // curve unless a held tick must catch up.
+            const bool ramp = held || voice.ampTickHeldTick
+                || voice.envelopeStage != EnvelopeStage::Attack;
+            if (! ramp)
+                voice.ampTickRamp = false;
+            else
+            {
+                if (! voice.ampTickRamp && ! voice.ampTickResume)
+                    voice.ampTickGain = generated;
+                voice.ampTickResume = false;
+                // The voice already holds the next frame, so the copy needs tick - 1 more frames.
+                auto ahead = voice;
+                for (std::size_t frame = 1; frame < tick; ++frame)
+                    (void) advanceEnvelope (ahead);
+                voice.ampTickStep = (ahead.envelope - voice.ampTickGain) / static_cast<double> (tick);
+                voice.ampTickRamp = true;
+                voice.ampTickHeld = voice.ampTickHeldTick = held;
+            }
+        }
+        if (! voice.ampTickRamp)
+        {
+            if (voice.ampTickResume)
+                voice.ampTickGain = generated;
+            return generated;
+        }
+        const double output = voice.ampTickGain;
+        if (! voice.ampTickHeld)
+            voice.ampTickGain += voice.ampTickStep;
+        return output;
     }
 
     [[nodiscard]] double advanceEnvelope (Voice& voice) const noexcept
@@ -2983,7 +3055,7 @@ private:
                     restartAttack (voice);
                 else if (voice.envelopeStage == EnvelopeStage::Release)
                 {
-                    beginRelease (voice);
+                    beginRelease (voice, false);
                     return output;
                 }
             }
@@ -3001,7 +3073,7 @@ private:
                 if (voice.envelopeStage == EnvelopeStage::Attack)
                     restartAttack (voice);
                 else if (voice.envelopeStage == EnvelopeStage::Release)
-                    beginRelease (voice);
+                    beginRelease (voice, false);
             }
             else
                 voice.envelope = decayLevel (voice);
@@ -3472,7 +3544,12 @@ private:
 
     void advanceFrame() noexcept
     {
-        ++presetBlockPosition;
+        if (++holdGridPosition >= holdGridFrames)
+        {
+            holdGridPosition = 0;
+            for (auto& voice : voices)
+                voice.levelTickHeld = voice.pluckTickHeld = voice.ampTickHeld = false;
+        }
         for (auto& position : sineWarmupPositions)
             if (position != 0 && static_cast<double> (position++) >= 4.0 * routedEnvelopeStep)
                 position = 0;
@@ -3495,8 +3572,7 @@ private:
                     normalizedLevel + voice.normalizedLevelOffset, 0.0F, 1.0F));
                 voice.levelTickStep = (target - voice.levelTickGain) / static_cast<float> (tick);
                 voice.levelTickCountdown = tick;
-                voice.levelTickHeld = presetBlockPosition < presetBlockFrames
-                    && presetBlockFrames - presetBlockPosition < tick;
+                voice.levelTickHeld = holdGridFrames - holdGridPosition < tick;
             }
             --voice.levelTickCountdown;
             if (! voice.levelTickHeld)
@@ -3639,8 +3715,10 @@ private:
     std::array<bool, runtimeDestinationCount> dynamicRoutes {};
     std::array<bool, runtimeDestinationCount> sampleEnvelopeRoutes {};
     bool lfoLevelTicks = false;
-    std::size_t presetBlockFrames = 0;
-    std::size_t presetBlockPosition = 0;
+    // Equator2 holds a tick that crosses the end of a 512-frame host block. Solstice uses a fixed
+    // 512-frame grid from the processor start, so any host block size gives the same output.
+    static constexpr std::size_t holdGridFrames = 512;
+    std::size_t holdGridPosition = 0;
     // Frames into the first note on each voice after configure for the built-in Sine table.
     // 0 means not started.
     std::array<std::size_t, voiceCount> sineWarmupPositions {};
@@ -3734,10 +3812,9 @@ void SourceProcessor::processBlock (
 }
 
 void SourceProcessor::beginPresetBlock (
-    const std::array<float, 5>& performance, const double tempoBpm,
-    const std::size_t blockFrames) noexcept
+    const std::array<float, 5>& performance, const double tempoBpm) noexcept
 {
-    impl->beginPresetBlock (performance, tempoBpm, blockFrames);
+    impl->beginPresetBlock (performance, tempoBpm);
 }
 
 void SourceProcessor::processPresetEvent (
