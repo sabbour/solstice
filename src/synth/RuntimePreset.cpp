@@ -2636,7 +2636,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
     for (std::size_t i = 0; i < runtime.filterSends.size(); ++i)
     {
         runtime.filters[i] = compileFilter (
-            parameters, "Filter " + std::to_string (i + 1) + " ", ! legacy && i == 0);
+            parameters, "Filter " + std::to_string (i + 1) + " ", ! legacy);
         if (! legacy)
             runtime.filters[i].keytrackingShift = presetKeyShift (parameters);
         for (std::size_t output = 0; output < runtime.filterSends[i].size(); ++output)
@@ -2664,8 +2664,9 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         runtime.sources[i].config.legacyLevelGate =
             number (parameters, "Legacy Level Gate") > 0.5;
         runtime.sources[i].config.legacyOutputEnvelope = legacy;
+        // Equator2 uses the same additive Comb for Filter 1, Filter 2 and the source filters.
         runtime.sources[i].config.filter = compileFilter (
-            parameters, "Source " + std::to_string (i + 1) + " Filter ");
+            parameters, "Source " + std::to_string (i + 1) + " Filter ", ! legacy);
     }
     if (legacy
         && number (parameters, "Legacy FM Enabled") > 0.5
@@ -4063,7 +4064,7 @@ bool runtimeFilterEnabled (const preset::PresetDocument& document, std::size_t f
     Parameters parameters;
     for (const auto& parameter : document.parameters())
         parameters.emplace (parameter.id, parameter.value.value);
-    return compileFilter (parameters, prefix, filter == 0).enabled;
+    return compileFilter (parameters, prefix, true).enabled;
 }
 
 std::vector<std::string> runtimePresetParameterIds (const preset::PresetDocument& document)

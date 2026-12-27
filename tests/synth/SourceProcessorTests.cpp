@@ -9473,6 +9473,14 @@ TEST_CASE("half source sends produce half output on each destination")
     }
 }
 
+// Equator 1 presets keep the 5 ms delay Comb. At Comb Mix 1 it passes only the delayed
+// signal, so these routing tests use it to mark a filter lane.
+void useDelayComb (solstice::synth::FilterConfig& filter)
+{
+    filter.additiveComb = false;
+    filter.combDelaySeconds = 0.005;
+}
+
 TEST_CASE("the source filter processes both direct and shared filter sends")
 {
     const GeneratedAssets assets;
@@ -9481,10 +9489,11 @@ TEST_CASE("the source filter processes both direct and shared filter sends")
         {"Source 2 Filter Enabled", "1"}, {"Source 2 Filter Type", "6"},
         {"Source 2 Filter Comb Delay", "0.5"}, {"Source 2 Filter Comb Mix", "1"}
     });
-    const auto dry = compileRuntimePreset (*document, assets);
+    auto dry = compileRuntimePreset (*document, assets);
     const auto bypass = compileRuntimePreset (*graphEdit (*document, "Source 2 Filter Enabled", "0"), assets);
     REQUIRE(dry.preset);
     REQUIRE(bypass.preset);
+    useDelayComb (dry.preset->sources[1].config.filter);
 
     const auto direct = renderGraph (*dry.preset);
     const auto unfiltered = renderGraph (*bypass.preset);
@@ -9536,7 +9545,9 @@ TEST_CASE("both compiled filter lanes process their sends without changing the d
     CHECK(comb.cutoffHz == doctest::Approx (547.7225575));
     CHECK(comb.resonance == 0.75);
 
-    auto branch = config;
+    auto delayConfig = config;
+    useDelayComb (delayConfig.filters[1]);
+    auto branch = delayConfig;
     branch.filterSends = {};
     const auto direct = renderGraph (branch);
     REQUIRE(hasAudio (direct.left));
@@ -9552,7 +9563,7 @@ TEST_CASE("both compiled filter lanes process their sends without changing the d
     CHECK(delayed.left[graphNote.sampleOffset + 240]
           == doctest::Approx (std::sqrt (2.0) * direct.left[graphNote.sampleOffset]));
 
-    const auto mixed = renderGraph (config);
+    const auto mixed = renderGraph (delayConfig);
     constexpr float sendGain = 0.33387048F;
     for (std::size_t i = 0; i < StereoBlock::frames; ++i)
     {
@@ -9589,8 +9600,9 @@ TEST_CASE("a new shared comb voice starts without delay history")
         {"Filter 2 Comb Delay", "0.5"}, {"Filter 2 Comb Mix", "1"},
         {"Amp Envelope Attack", "0"}, {"Amp Envelope Sustain", "1"}
     });
-    const auto compiled = compileRuntimePreset (*document, assets);
+    auto compiled = compileRuntimePreset (*document, assets);
     REQUIRE(compiled.preset);
+    useDelayComb (compiled.preset->filters[1]);
     PresetProcessor processor (*compiled.preset, 48000.0);
     StereoBlock first;
     processor.processBlock (first, &graphNote, 1);
@@ -9663,8 +9675,9 @@ TEST_CASE("serial filters cascade on the first filter mixer path")
         {"Filter 1 Comb Delay", "0.1"},
         {"Filter 2 Enabled", "1"}, {"Filter 2 Type", "6"}, {"Filter 2 Comb Mix", "1"}
     });
-    const auto compiled = compileRuntimePreset (*document, assets);
+    auto compiled = compileRuntimePreset (*document, assets);
     REQUIRE(compiled.preset);
+    useDelayComb (compiled.preset->filters[1]);
     const auto block = renderGraph (*compiled.preset);
     REQUIRE(hasAudio (block.left));
     auto secondOnly = *compiled.preset;
@@ -9704,7 +9717,9 @@ TEST_CASE("summed and mixed filters route audio to the correct mixer input")
         {"Filter 2 Enabled", "1"}, {"Filter 2 Type", "6"}, {"Filter 2 Comb Mix", "1"}
     }), assets);
     REQUIRE(mixed.preset);
-    const auto delayed = renderGraph (*mixed.preset);
+    auto mixedDelay = *mixed.preset;
+    useDelayComb (mixedDelay.filters[1]);
+    const auto delayed = renderGraph (mixedDelay);
     REQUIRE(hasAudio (delayed.left));
     CHECK(std::all_of (delayed.left.begin(), delayed.left.begin() + 240,
                        [] (float value) { return value == 0.0F; }));
