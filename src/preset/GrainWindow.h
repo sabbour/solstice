@@ -23,15 +23,15 @@ inline float grainWindowScale(float shape) noexcept
 }
 
 /**
- * Equator2 divides the window by its area, with a gain of at most 3. The result is relative to
- * the triangle of Shape 0.5, which has area 0.5, so the default shape keeps its level.
+ * Equator2 divides the window by its area, with a gain of at most 3. The triangle of Shape 0.5
+ * has area 0.5, so its peak plays at twice the sample level.
  */
 inline float grainWindowGain(float scale) noexcept
 {
     const auto d = 1.0 - static_cast<double>(scale);
     const auto area = std::abs(d) < 1.0e-6
         ? 0.5 : (1.0 + static_cast<double>(scale) / d * std::log(static_cast<double>(scale))) / d;
-    return static_cast<float>(std::min(1.0 / area, 3.0) * 0.5);
+    return static_cast<float>(std::min(1.0 / area, 3.0));
 }
 
 /**

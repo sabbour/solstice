@@ -53,7 +53,7 @@ The next table covers fields specific to the source types and source modulation 
 | `Source 3 Granular Stereo Width` | Float `0..1` | — | 1 | Percent |
 | `Source 3 Granular Rate` | Float `0..1` | — | — | `1 + 99 × v` Hz, from 1 Hz to 100 Hz. With `Source 3 Granular BPM Sync Enabled` on, a beat division from 4 beats to 1/32 beat |
 | `Source 3 Granular Grain Size` | Float `0..1` | — | — | `x` and `0.1 + 15.9 × v`, a multiple of the time between grains, from x0.10 to x16.0 |
-| `Source 3 Granular Pitch Random Depth` | Float `0..1` | — | 0.0041667 | `24 × v` semitones to each side of the played pitch |
+| `Source 3 Granular Pitch Random Depth` | Float `0..1` | — | 0.0041667 | The knob shows `24 × v` semitones. The grains spread over `12 × log2(1 + v)` semitones to each side of the played pitch |
 | `Source 3 Granular Note or Index` | Enum `0..1` | 1 | 0 | Note, Index |
 | `Source 3 Granular Scan Rate` | Float `0..1` | — | 0.5 | `4 × v − 2`, from -2.0 to +2.0. At 0, the scan holds Position |
 | `Source 3 Granular Grain Direction` | Float `0..1` | — | 0.5 | Reverse to forward ratio `round(100 × (1 − v))` : `round(100 × v)`, from 100:0 to 0:100 |
@@ -63,7 +63,7 @@ The next table covers fields specific to the source types and source modulation 
 | `Source 6 Noise Width` | Float `0..1` | — | 0.5 | Percent |
 | `Source 6 Noise Density` | Float `0..1` | — | 1 | Percent |
 
-The Equator2 manual and the Equator2 2.0.11 tooltips give the Granular ranges. Rate goes from 1 Hz to 100 Hz, Size from x0.10 to x16.0, Scan Rate from -2.0 to +2.0, and Direction from 100:0 to 0:100. Rnd. Pitch reaches 24 semitones to each side of the played pitch. The Solstice engine plays the Rate, Size, Scan Rate, and Direction values with these ranges. Issue #623 tracks the engine ranges of Rnd. Pitch, Shape, and Tilt.
+The Equator2 manual and the Equator2 2.0.11 tooltips give the Granular ranges. Rate goes from 1 Hz to 100 Hz, Size from x0.10 to x16.0, Scan Rate from -2.0 to +2.0, and Direction from 100:0 to 0:100. The Rnd. Pitch knob shows up to 24 semitones to each side of the played pitch. Equator2 2.0.11 renders show a smaller spread: `12 × log2(1 + v)` semitones, which is 12 semitones at the maximum. The Solstice engine plays the Rate, Size, Scan Rate, Direction, Rnd. Pitch, Shape, and Tilt values as Equator2 renders them.
 
 Wavetable Unison is an Equator2 value, and Equator2 shows `1.0` as 10 voices. Studio Player 1.4.1 VST3 divides a loaded Wavetable Unison value by 2.25. It reads `1.0` as `0.444` and `0.5` as `0.222`. Thus Studio Player plays a maximum of 5 unison voices, also for a factory preset that stores `1.0`. Solstice lets you set the full Equator2 range of 1 to 10 voices. The proof for this field comes from Equator2, as [Display and write permission](#display-and-write-permission) describes. The `Unison` tooltip tells you that ROLI Studio Player plays a maximum of 5 unison voices.
 

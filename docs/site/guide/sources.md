@@ -71,7 +71,7 @@ A Granular source plays many short pieces of a recording, called grains. The exp
 
 `Shape` and `Tilt` set the volume contour of each grain. The small graph between them shows the contour. `Shape` goes from an almost flat top at 0% through straight sides at 50% to a narrow spike at 100%. `Tilt` moves the peak from the start of the grain at 0% to the end of the grain at 100%. `Stereo Width` changes the spread of the grains.
 
-`Rnd. Pitch` varies the pitch of each new grain, up to 24 semitones to each side of the played note. With `UPDATE PITCH` on, an active grain follows pitch bend. With it off, each grain keeps the bend that it had at its start. `Direction` sets the ratio of reverse grains to forward grains, from `100:0` (all reverse) to `0:100` (all forward).
+`Rnd. Pitch` varies the pitch of each new grain. As in Equator2, the knob shows up to 24 semitones, and at the maximum the grains spread over 12 semitones to each side of the played note. With `UPDATE PITCH` on, an active grain follows pitch bend. With it off, each grain keeps the bend that it had at its start. `Direction` sets the ratio of reverse grains to forward grains, from `100:0` (all reverse) to `0:100` (all forward).
 
 In a recording with several samples, `MODE` selects how the source picks one. With `NOTE`, the played note picks the sample. With `INDEX`, `Sample Index` picks one sample for the entire keyboard.
 
