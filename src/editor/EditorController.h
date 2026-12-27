@@ -145,6 +145,28 @@ public:
      */
     void discardCandidate(std::uint64_t attachment);
     /**
+     * Puts the PRISM marks on the controls of the open candidate of this attachment, and sends new models to the
+     * views. Each marked control shows a marker, and its tooltip and Help strip give the reason. Another attachment
+     * changes nothing.
+     */
+    void markCandidate(std::uint64_t attachment, std::vector<CandidateMark> marks);
+    /**
+     * Replaces the open candidate of this attachment with a candidate of a new match that started from it. The pins,
+     * the attachment, and the preset from before the first open stay. Returns false and shows the reason when the
+     * candidate of this attachment does not own the editor or the document cannot open.
+     */
+    bool updateCandidate(std::uint64_t attachment, std::shared_ptr<const preset::PresetDocument> document,
+                         std::vector<CandidateMark> marks);
+    /** Returns the sorted field IDs that the user set in the open candidate, or nothing. It cannot fail. */
+    [[nodiscard]] std::vector<std::string> pinnedFields() const;
+    /**
+     * Shows the control with this schema ID on its editor page and gives it the keyboard focus. It first selects the
+     * source or the envelope of the field, then shows the page that has the control, and scrolls the control into
+     * view. A control of the lower workspace keeps the shown editor page, or shows SYNTH. Returns the control, or
+     * null when no editor page has it or no view is attached.
+     */
+    juce::Component* focusControl(const std::string& fieldId);
+    /**
      * Scans the content catalogs of platform.content on a worker thread. The result goes to PresetWiring on the
      * message thread, and the views refresh. Without platform.content it does nothing. A scan error shows a message.
      */

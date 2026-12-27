@@ -832,45 +832,53 @@ struct CutReleaseOutcome {
 // lowest mean loss wins, and the Cut and R candidate wins a tie.
 CutReleaseOutcome searchCutRelease(Searcher& searcher,
                                    const SweepPoint& starting,
-                                   const FieldSearch& cutSearch,
-                                   const FieldSearch& releaseSearch,
+                                   const FieldSearch* cutSearch,
+                                   const FieldSearch* releaseSearch,
                                    const FieldSearch* levelSearch,
                                    const std::size_t levelBudget)
 {
     CutReleaseOutcome outcome;
-    auto from = starting;
-    from.value = cutSearch.start;
-    auto cut = searcher.sweep(cutSearch, from, prismMaximumCandidateRenders);
-    if (searcher.failure) {
-        return outcome;
+    // A pinned Cut or R stays at its starting value, so its search is left out.
+    auto cut = starting;
+    if (cutSearch != nullptr) {
+        auto from = starting;
+        from.value = cutSearch->start;
+        cut = searcher.sweep(*cutSearch, from, prismMaximumCandidateRenders);
+        if (searcher.failure) {
+            return outcome;
+        }
     }
-    from = cut;
-    from.value = releaseSearch.start;
-    auto release =
-        searcher.sweep(releaseSearch, from, prismMaximumCandidateRenders);
-    if (searcher.failure) {
-        return outcome;
+    auto release = cut;
+    if (releaseSearch != nullptr) {
+        auto from = cut;
+        from.value = releaseSearch->start;
+        release =
+            searcher.sweep(*releaseSearch, from, prismMaximumCandidateRenders);
+        if (searcher.failure) {
+            return outcome;
+        }
     }
     auto last = release;
     auto cutValue = cut.value;
     // The best Cut depends on R, because a longer release adds filtered tail
     // energy. Search Cut again only when R changed.
-    if (release.score.loss < cut.score.loss) {
-        from = release;
+    if (cutSearch != nullptr && releaseSearch != nullptr
+        && release.score.loss < cut.score.loss) {
+        auto from = release;
         from.value = cut.value;
-        last = searcher.sweep(cutSearch, from, prismMaximumCandidateRenders);
+        last = searcher.sweep(*cutSearch, from, prismMaximumCandidateRenders);
         if (searcher.failure) {
             return outcome;
         }
         cutValue = last.value;
     }
     std::vector<PrismFieldChange> changes;
-    if (cutValue != cutSearch.start) {
-        changes.push_back({cutSearch.id, cutSearch.start, cutValue});
+    if (cutSearch != nullptr && cutValue != cutSearch->start) {
+        changes.push_back({cutSearch->id, cutSearch->start, cutValue});
     }
-    if (release.value != releaseSearch.start) {
+    if (releaseSearch != nullptr && release.value != releaseSearch->start) {
         changes.push_back(
-            {releaseSearch.id, releaseSearch.start, release.value});
+            {releaseSearch->id, releaseSearch->start, release.value});
     }
 
     struct Candidate {
@@ -934,6 +942,63 @@ CutReleaseOutcome searchCutRelease(Searcher& searcher,
     return outcome;
 }
 
+bool pinnedField(const std::vector<std::string>& pinned, const std::string& fieldId)
+{
+    return std::find(pinned.begin(), pinned.end(), fieldId) != pinned.end();
+}
+
+// The evidence that a clip set gives: the total note time of the weakest
+// clip and the shortest time after the last note.
+struct ChangeEvidence {
+    double noteSeconds = 0.0;
+    std::size_t tailFrames = 0;
+};
+
+ChangeEvidence clipEvidence(const MatchClip& clip)
+{
+    ChangeEvidence evidence;
+    for (const auto& note : clip.render.notes) {
+        evidence.noteSeconds += note.endSeconds - note.startSeconds;
+    }
+    evidence.tailFrames = clip.reference->frames - clip.beforeTail;
+    return evidence;
+}
+
+// Gives each change its reason and its evidence label. The reason names the
+// direction that scored closer to the reference.
+void describeChanges(std::vector<PrismFieldChange>& changes,
+                     const ChangeEvidence& evidence)
+{
+    const auto endsWith = [](const std::string& text, const std::string& end) {
+        return text.size() >= end.size()
+            && text.compare(text.size() - end.size(), end.size(), end) == 0;
+    };
+    const auto notesClear = evidence.noteSeconds >= prismClearNoteSeconds;
+    for (auto& change : changes) {
+        const auto up = change.value > change.startValue;
+        if (change.fieldId == prismMatchFieldId) {
+            change.reason = up
+                ? "More highs bring the sound closer to the reference."
+                : "Fewer highs bring the sound closer to the reference.";
+            change.clear = notesClear;
+        } else if (change.fieldId == prismReleaseFieldId) {
+            change.reason = up
+                ? "A longer release matches the sound after the notes end."
+                : "A shorter release matches the sound after the notes end.";
+            change.clear = evidence.tailFrames >= prismClearReleaseTailFrames;
+        } else if (change.fieldId.compare(0, 7, "Source ") == 0
+                   && endsWith(change.fieldId, " Level")) {
+            change.reason = up
+                ? "A higher level matches the loudness of the reference."
+                : "A lower level matches the loudness of the reference.";
+            change.clear = notesClear;
+        } else {
+            change.reason = "This value scores closer to the reference.";
+            change.clear = false;
+        }
+    }
+}
+
 } // namespace
 
 PrismFieldMatchResult runPrismFieldMatch(
@@ -971,12 +1036,22 @@ PrismFieldMatchResult runPrismFieldMatch(
 
     FieldSearch requestedSearch;
     std::vector<std::string> fieldIds;
+    // A field that the user set stays out of the search.
+    bool pinSkipped = false;
+    const auto searchable = [&](const std::string& fieldId) {
+        if (! pinnedField(request.pinned, fieldId)) {
+            return true;
+        }
+        pinSkipped = true;
+        return false;
+    };
+    const auto filterOn = synth::runtimeFilterEnabled(document, 0);
     if (combinedSearch) {
-        if (synth::runtimeFilterEnabled(document, 0)) {
+        if (filterOn && searchable(prismMatchFieldId)) {
             fieldIds.push_back(prismMatchFieldId);
         }
         const auto sourceField = activeSourceLevelField(document);
-        if (! sourceField.empty()) {
+        if (! sourceField.empty() && searchable(sourceField)) {
             fieldIds.push_back(sourceField);
         }
     } else {
@@ -1005,7 +1080,7 @@ PrismFieldMatchResult runPrismFieldMatch(
             && activeSourceLevelField(document) != request.fieldId) {
             active = false;
         }
-        if (active) {
+        if (active && searchable(request.fieldId)) {
             fieldIds.push_back(request.fieldId);
         }
     }
@@ -1024,7 +1099,19 @@ PrismFieldMatchResult runPrismFieldMatch(
         }
         searches.push_back(std::move(search));
     }
-    if (searches.empty()) {
+    const auto cutFound = ! searches.empty()
+        && searches.front().id == prismMatchFieldId;
+    const auto cutPinned = combinedSearch && filterOn
+        && pinnedField(request.pinned, prismMatchFieldId);
+    FieldSearch releaseSearch;
+    const auto releaseReady = combinedSearch && (cutFound || cutPinned)
+        && searchable(prismReleaseFieldId)
+        && findField(document, prismReleaseFieldId, true, releaseSearch);
+    if (searches.empty() && ! releaseReady) {
+        if (pinSkipped) {
+            return fail(PrismFieldMatchStatus::InvalidInput,
+                        prismAllPinnedError);
+        }
         result.status = PrismFieldMatchStatus::FieldInactive;
         return result;
     }
@@ -1036,6 +1123,15 @@ PrismFieldMatchResult runPrismFieldMatch(
     }
     const auto frames = request.reference.frames;
     const auto beforeTail = clip.beforeTail;
+    // A release changes only the sound after note-off. Without enough clip
+    // after the last note, the reference has no evidence for R, so the match
+    // keeps the single-field search.
+    const auto releasePath = releaseReady
+        && frames - beforeTail >= prismMinimumReleaseTailFrames;
+    if (searches.empty() && ! releasePath) {
+        return fail(PrismFieldMatchStatus::InvalidInput, prismAllPinnedError);
+    }
+    const auto evidence = clipEvidence(clip);
     result.render = clip.render;
     Searcher searcher({clip}, renderer, current, cancelled);
     const auto failed = [&] {
@@ -1050,32 +1146,31 @@ PrismFieldMatchResult runPrismFieldMatch(
     result.before = starting.score;
     result.after = result.before;
 
-    // A release changes only the sound after note-off. Without enough clip
-    // after the last note, the reference has no evidence for R, so the match
-    // keeps the single-field search.
-    FieldSearch releaseSearch;
-    const auto releasePath = combinedSearch
-        && searches.front().id == prismMatchFieldId
-        && frames - beforeTail >= prismMinimumReleaseTailFrames
-        && findField(document, prismReleaseFieldId, true, releaseSearch);
     if (releasePath) {
-        const auto& cutSearch = searches.front();
-        const auto* levelSearch = searches.size() > 1 ? &searches[1] : nullptr;
+        const auto* cutSearch = cutFound ? &searches.front() : nullptr;
+        const FieldSearch* levelSearch = nullptr;
+        for (const auto& search : searches) {
+            if (search.id != prismMatchFieldId) {
+                levelSearch = &search;
+            }
+        }
         auto outcome = searchCutRelease(
-            searcher, starting, cutSearch, releaseSearch, levelSearch,
-            prismMaximumCandidateRenders / searches.size());
+            searcher, starting, cutSearch, &releaseSearch, levelSearch,
+            prismMaximumCandidateRenders / 2);
         if (searcher.failure) {
             return failed();
         }
         result.renders = searcher.renders;
         if (outcome.changes.empty()) {
-            result.fieldId = cutSearch.id;
-            result.startValue = cutSearch.start;
-            result.value = cutSearch.start;
+            const auto& first = cutSearch != nullptr ? *cutSearch : releaseSearch;
+            result.fieldId = first.id;
+            result.startValue = first.start;
+            result.value = first.start;
             result.status = PrismFieldMatchStatus::NoImprovement;
             return result;
         }
         result.changes = std::move(outcome.changes);
+        describeChanges(result.changes, evidence);
         result.fieldId = result.changes.front().fieldId;
         result.startValue = result.changes.front().startValue;
         result.value = result.changes.front().value;
@@ -1122,6 +1217,7 @@ PrismFieldMatchResult runPrismFieldMatch(
         return result;
     }
     result.changes.push_back({result.fieldId, result.startValue, result.value});
+    describeChanges(result.changes, evidence);
     result.status = PrismFieldMatchStatus::Improved;
     result.candidateDocument = best;
     return result;
@@ -1204,7 +1300,19 @@ PrismPairMatchResult runPrismPairMatch(
     FieldSearch levelSearch;
     const auto levelField = activeSourceLevelField(document);
     const auto hasLevel = ! levelField.empty()
+        && ! pinnedField(request.pinned, levelField)
         && findField(document, levelField, true, levelSearch);
+    const auto cutFree = ! pinnedField(request.pinned, prismMatchFieldId);
+    const auto releaseFree = ! pinnedField(request.pinned, prismReleaseFieldId);
+    if (! cutFree && ! releaseFree && ! hasLevel) {
+        return fail(PrismFieldMatchStatus::InvalidInput, prismAllPinnedError);
+    }
+    auto evidence = clipEvidence(clips.front());
+    for (const auto& clip : clips) {
+        const auto each = clipEvidence(clip);
+        evidence.noteSeconds = std::min(evidence.noteSeconds, each.noteSeconds);
+        evidence.tailFrames = std::min(evidence.tailFrames, each.tailFrames);
+    }
 
     Searcher searcher(std::move(clips), renderer, current, cancelled);
     const auto failed = [&] {
@@ -1222,7 +1330,8 @@ PrismPairMatchResult runPrismPairMatch(
         result.clipAfter[index] = starting.clips[index];
     }
     auto outcome = searchCutRelease(
-        searcher, starting, cutSearch, releaseSearch,
+        searcher, starting, cutFree ? &cutSearch : nullptr,
+        releaseFree ? &releaseSearch : nullptr,
         hasLevel ? &levelSearch : nullptr,
         prismMaximumCandidateRenders / 2);
     if (searcher.failure) {
@@ -1235,6 +1344,7 @@ PrismPairMatchResult runPrismPairMatch(
         return result;
     }
     result.changes = std::move(outcome.changes);
+    describeChanges(result.changes, evidence);
     result.fieldId = result.changes.front().fieldId;
     result.startValue = result.changes.front().startValue;
     result.value = result.changes.front().value;

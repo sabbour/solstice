@@ -166,14 +166,28 @@ struct PrismFieldMatchRequest {
     std::vector<PrismNote> notes;
     /** Empty starts the active-field search. A non-empty ID is validated strictly. */
     std::string fieldId;
+    /** Field IDs that the user set in the open candidate. The search never changes them. */
+    std::vector<std::string> pinned;
 };
 
-/** One control that the candidate changes, with raw start and end values. */
+/**
+ * One control that the candidate changes, with raw start and end values.
+ * reason tells in one sentence why the new value matches the reference
+ * better. clear is true when the clip gives enough evidence for the field:
+ * at least prismClearNoteSeconds of notes for a level or tone field, and at
+ * least prismClearReleaseTailFrames after the last note for the release.
+ * Otherwise the change is an estimate.
+ */
 struct PrismFieldChange {
     std::string fieldId;
     double startValue = 0.0;
     double value = 0.0;
+    std::string reason;
+    bool clear = false;
 };
+
+/** The shortest total note time that makes a level or tone change clear: 0.2 s. */
+inline constexpr double prismClearNoteSeconds = 0.2;
 
 /**
  * The result of one bounded match. Only an Improved result owns a
@@ -208,6 +222,13 @@ inline constexpr const char* prismReleaseFieldId = "Amp Envelope Release";
 /** The shortest clip after the last note-off that gives evidence for R: 100 ms. */
 inline constexpr std::size_t prismMinimumReleaseTailFrames = 4800;
 
+/** The shortest clip after the last note-off that makes a release change clear: 300 ms. */
+inline constexpr std::size_t prismClearReleaseTailFrames = 3 * prismMinimumReleaseTailFrames;
+
+/** The error of a match that has no field to search, because the user pinned each one. */
+inline constexpr const char* prismAllPinnedError =
+    "You set each control that PRISM can change, so PRISM keeps them all.";
+
 /**
  * The most candidate renders of a Cut and R match, after the starting render:
  * Cut, then R, then Cut again, and the Source Level competitor with half of
@@ -240,6 +261,12 @@ inline constexpr std::size_t prismMaximumCutReleaseCandidateRenders =
  * A cancel or a stale input returns no candidate. A note end after the
  * reference end moves to the end. A missing requested field, no note inside
  * the reference, and render or score failures return an error and no candidate.
+ *
+ * A pinned field never changes. A pinned Cutoff leaves the Release search, a
+ * pinned Release leaves the Cutoff search, and a pinned Source Level has no
+ * competitor. If each field that the request can search is pinned, the
+ * result is InvalidInput with prismAllPinnedError before any render. Each
+ * change gets its reason and its evidence label.
  */
 [[nodiscard]] PrismFieldMatchResult runPrismFieldMatch(
     const PrismFieldMatchRequest& request,
@@ -257,6 +284,8 @@ struct PrismPairMatchClip {
 struct PrismPairMatchRequest {
     std::shared_ptr<const preset::PresetDocument> document;
     std::array<PrismPairMatchClip, 2> clips;
+    /** Field IDs that the user set in the open candidate. The search never changes them. */
+    std::vector<std::string> pinned;
 };
 
 /** The most renders of a pair match: the start and each Cut and R candidate, once for each clip. */
@@ -303,7 +332,8 @@ struct PrismPairMatchResult {
  * FieldInactive before any render. A clip without a note or with less than
  * prismMinimumReleaseTailFrames after its last note returns InvalidInput with
  * the clip number before any render. A cancel or a stale input returns no
- * candidate.
+ * candidate. Pinned fields follow the rules of runPrismFieldMatch, and the
+ * evidence label of a change uses the weaker clip.
  */
 [[nodiscard]] PrismPairMatchResult runPrismPairMatch(
     const PrismPairMatchRequest& request,

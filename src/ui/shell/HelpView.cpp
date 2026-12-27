@@ -37,8 +37,9 @@ juce::AttributedString attributed(const HelpModel& model)
         auto line = noticeName(notice.kind) + ". " + notice.reason;
         if (notice.nextAction.isNotEmpty())
             line << " " << notice.nextAction;
-        // The notice name is in the text, so the warning ink is not the only cue.
-        append(text, line, tokens::type::detail, tokens::colour::warning);
+        // The notice name is in the text, so the ink is not the only cue. A PRISM notice is not a warning.
+        append(text, line, tokens::type::detail,
+               notice.kind == HelpNoticeKind::Prism ? tokens::colour::information : tokens::colour::warning);
     }
     append(text, model.summary, tokens::type::detail, tokens::colour::primaryInk);
     append(text, model.detail, tokens::type::detail, tokens::colour::secondaryInk);

@@ -50,6 +50,9 @@ struct FieldValue
     std::vector<HelpNotice> notices;
     // The movement span of the modulation routes that name this field as their destination. No value: no route.
     std::optional<ModulationVisual> modulation;
+    // The PRISM marker of the field in an open candidate, and its reason. The help shows the reason as a notice.
+    PrismMark prism { PrismMark::None };
+    juce::String prismReason;
 };
 
 /**

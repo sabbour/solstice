@@ -642,7 +642,17 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
     addChildComponent(noNotes_);
     addChildComponent(matchScore_);
     addChildComponent(matchChange_);
-    addChildComponent(matchSecondChange_);
+    for (int index = 0; index < maximumChangeRows; ++index)
+    {
+        auto row = std::make_unique<ListRow>();
+        row->setEventCallback([this](const ItemEvent& event)
+        {
+            if (event.gesture == ItemGesture::Select)
+                send({ PrismActionKind::HighlightControl, event.id });
+        });
+        addChildComponent(*row);
+        changes_.push_back(std::move(row));
+    }
     addChildComponent(matchClipScores_);
     addChildComponent(matchCaption_);
     matchCaption_.setMaximumLines(2);
@@ -1008,14 +1018,12 @@ void PrismPanel::updateMatch(bool shown, bool busy)
 
     juce::String score;
     juce::String change;
-    juce::String secondChange;
     juce::String caption;
     if (shown && match.state == PrismMatchState::Improved)
     {
         score = "Score " + juce::String(match.beforeScore) + " " + arrow + " " + juce::String(match.afterScore);
-        change = match.control + " " + match.before + " " + arrow + " " + match.after;
-        if (match.secondControl.isNotEmpty())
-            secondChange = match.secondControl + " " + match.secondBefore + " " + arrow + " " + match.secondAfter;
+        if (match.changes.empty())
+            change = match.control + " " + match.before + " " + arrow + " " + match.after;
         caption = match.savedName.isNotEmpty() ? "Saved to My presets as " + match.savedName + ". " + kept
                                                : "This is a candidate. " + kept;
         if (match.playError.isNotEmpty())
@@ -1052,9 +1060,8 @@ void PrismPanel::updateMatch(bool shown, bool busy)
     else if (shown && match.state == PrismMatchState::Opened)
     {
         score = "Score " + juce::String(match.beforeScore) + " " + arrow + " " + juce::String(match.afterScore);
-        change = match.control + " " + match.before + " " + arrow + " " + match.after;
-        if (match.secondControl.isNotEmpty())
-            secondChange = match.secondControl + " " + match.secondBefore + " " + arrow + " " + match.secondAfter;
+        if (match.changes.empty())
+            change = match.control + " " + match.before + " " + arrow + " " + match.after;
         caption = "The candidate is open in the editor. SAVE AS keeps it as a new preset. Discard opens the earlier preset again.";
     }
     juce::String clipScores;
@@ -1089,8 +1096,33 @@ void PrismPanel::updateMatch(bool shown, bool busy)
     matchScore_.setVisible(score.isNotEmpty());
     matchChange_.setText(change);
     matchChange_.setVisible(change.isNotEmpty());
-    matchSecondChange_.setText(secondChange);
-    matchSecondChange_.setVisible(secondChange.isNotEmpty());
+    const auto listed = shown && (match.state == PrismMatchState::Improved || match.state == PrismMatchState::Opened);
+    for (std::size_t index = 0; index < changes_.size(); ++index)
+    {
+        auto& row = *changes_[index];
+        if (!listed || index >= match.changes.size())
+        {
+            row.setVisible(false);
+            continue;
+        }
+        const auto& line = match.changes[index];
+        ListRowModel rowModel;
+        rowModel.id = line.fieldId;
+        rowModel.title = line.control + " " + line.before + " " + arrow + " " + line.after;
+        rowModel.detail = line.reason;
+        rowModel.statusText = line.clear ? "clear" : "estimate";
+        rowModel.statusTone = line.clear ? StatusTone::Success : StatusTone::Caption;
+        HelpModel help;
+        help.id = "prism.change";
+        help.title = rowModel.title;
+        help.summary = line.reason;
+        help.detail = line.clear ? juce::String("The clip gives clear evidence for this change.")
+                                 : juce::String("The clip gives weak evidence, so this change is an estimate.");
+        help.detail << " Select the line to show the control in the editor.";
+        rowModel.help = help;
+        row.setModel(std::move(rowModel));
+        row.setVisible(true);
+    }
     matchCaption_.setText(caption);
     matchCaption_.setVisible(caption.isNotEmpty());
     saveCandidate_.setVisible(shown && match.state == PrismMatchState::Improved && match.canSave);
@@ -1333,6 +1365,7 @@ void PrismPanel::layoutStems(juce::Rectangle<int>& area)
 void PrismPanel::layoutMatch(juce::Rectangle<int>& area)
 {
     matchTitle_ = {};
+    changesTitle_ = {};
     if (!matchCaption_.isVisible())
         return;
     matchTitle_ = takeSection(area);
@@ -1359,8 +1392,6 @@ void PrismPanel::layoutMatch(juce::Rectangle<int>& area)
         matchClipScores_.setBounds(area.removeFromTop(tokens::type::detail.lineHeight));
     if (matchChange_.isVisible())
         matchChange_.setBounds(area.removeFromTop(tokens::type::detail.lineHeight));
-    if (matchSecondChange_.isVisible())
-        matchSecondChange_.setBounds(area.removeFromTop(tokens::type::detail.lineHeight));
     if (playReference_.isVisible())
     {
         area.removeFromTop(tokens::space::xs);
@@ -1384,6 +1415,14 @@ void PrismPanel::layoutMatch(juce::Rectangle<int>& area)
             button.setBounds(line.removeFromLeft(width));
             line.removeFromLeft(tokens::space::xs);
         }
+        area.removeFromTop(tokens::space::xs);
+    }
+    if (changes_.front()->isVisible())
+    {
+        changesTitle_ = takeSection(area);
+        for (auto& row : changes_)
+            if (row->isVisible())
+                row->setBounds(area.removeFromTop(row->preferredHeight()));
         area.removeFromTop(tokens::space::xs);
     }
     matchCaption_.setBounds(area.removeFromTop(tokens::type::caption.lineHeight * 2));
@@ -1517,6 +1556,8 @@ void PrismPanel::paint(juce::Graphics& graphics)
         drawText(graphics, "NOTES", notesTitle_, tokens::type::sectionTitle);
     if (!matchTitle_.isEmpty())
         drawText(graphics, "MATCH", matchTitle_, tokens::type::sectionTitle);
+    if (!changesTitle_.isEmpty())
+        drawText(graphics, "CHANGES", changesTitle_, tokens::type::sectionTitle);
 
     drawText(graphics, "RECENT SOURCES", recentTitle_, tokens::type::sectionTitle);
     if (!emptyRecent_.isEmpty())

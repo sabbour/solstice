@@ -233,6 +233,8 @@ void PresetWiring::sync()
                 field.notices.push_back(notice);
             }
     }
+    if (marks_)
+        marks_(editorState_.values);
     editorState_.unsaved = session_.unsaved();
 }
 

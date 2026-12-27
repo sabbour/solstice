@@ -116,6 +116,17 @@ struct PrismCandidateEditor
     std::function<std::uint64_t(std::shared_ptr<const preset::PresetDocument>)> open;
     std::function<bool(std::uint64_t)> owns;
     std::function<void(std::uint64_t)> discard;
+    /** Puts the PRISM marks on the changed controls of the open candidate of that attachment. Empty: no marks. */
+    std::function<void(std::uint64_t, std::vector<CandidateMark>)> mark;
+    /**
+     * Replaces the open candidate of that attachment with a candidate of a match that started from it, and keeps
+     * the pins. It returns false when the editor refused it. Empty: Open Candidate refuses while a candidate is open.
+     */
+    std::function<bool(std::uint64_t, std::shared_ptr<const preset::PresetDocument>, std::vector<CandidateMark>)> update;
+    /** Returns the field IDs that the user set in the open candidate, or nothing. Empty: no pins. */
+    std::function<std::vector<std::string>()> pinned;
+    /** Shows a control on its editor page and gives it the focus. Empty: a Changes line does nothing. */
+    std::function<void(const std::string&)> focus;
 };
 
 /**
@@ -176,6 +187,13 @@ struct PrismCandidateEditor
  * Opened state with Discard and gets no more updates for that result. Discard
  * sends the attachment of that open to the editor. When the editor no longer
  * shows that candidate, the panel shows the result as old.
+ *
+ * MATCH lists each change with its reason and evidence label. A Changes line
+ * sends the field ID to the focus function of the editor. After an open, the
+ * controller sends the marks of the changes to the editor. Each match asks the
+ * editor for the pinned fields and leaves them out of the search. The same stem
+ * runs the match again from an open candidate. While the editor still owns the
+ * last candidate that PRISM opened, Open Candidate replaces it through update.
  *
  * After an Improved match, the match job renders the candidate once more and
  * sets it and the reference stem to the same level. Play Reference and Play
@@ -464,6 +482,8 @@ private:
     void clearMatch();
     void saveCandidate();
     void openCandidate();
+    // The marks of the shown match: each change with the reason that the editor shows.
+    std::vector<CandidateMark> candidateMarks() const;
     void setLoop(bool on);
     void play(ui::PrismAuditionState which, bool restart = false);
     void playNote(const juce::String& semitones);
@@ -513,6 +533,9 @@ private:
     PrismSeparationModelId deformerModel_;
     // The editor attachment of the candidate that Open Candidate opened for the selected clip, or zero.
     std::uint64_t opened_ = 0;
+    // The editor attachment of the last candidate that PRISM opened. A new match keeps it, so Open Candidate can
+    // replace a candidate that the editor still owns.
+    std::uint64_t editorCandidate_ = 0;
     // The leveled 48 kHz audio of the shown Improved match. Both are null without a playable result.
     std::shared_ptr<const PrismRenderAudio> referenceAudio_;
     std::shared_ptr<const PrismRenderAudio> candidateAudio_;

@@ -819,6 +819,56 @@ TEST_CASE("A second candidate is refused while an edited candidate owns the edit
     REQUIRE(candidate.open(session, candidateDocument()).ok);
     CHECK(candidate.attachment() != first);
 }
+
+TEST_CASE("A candidate pins the fields that the user sets and keeps the pins when a new match replaces it")
+{
+    TempDirectory directory("candidate-pins");
+    const auto path = fixtureFile(directory, "Earlier.equatorpreset");
+    app::PresetSession session(directory.path() / "Factory");
+    REQUIRE(session.open(path).ok);
+    const auto earlier = *session.document()->bytes();
+
+    solstice::editor::PresetCandidate candidate;
+    CHECK(candidate.pinned(session).empty());
+    REQUIRE(candidate.open(session, candidateDocument()).ok);
+    const auto attachment = candidate.attachment();
+    candidate.setMarks({ { "Filter 1 Cutoff", "PRISM changed this from 105 Hz to 1.5 kHz." } });
+    CHECK(candidate.pinned(session).empty());
+
+    // A user edit pins the field. The marks show the PRISM change and the pin.
+    editLevel(session, "0.3");
+    CHECK(candidate.pinned(session) == std::vector<std::string> { "Preset Level" });
+    solstice::ui::ControlValues values;
+    values[juce::String("Filter 1 Cutoff")] = solstice::ui::FieldValue {};
+    values[juce::String("Preset Level")] = solstice::ui::FieldValue {};
+    values[juce::String("Amp Envelope Release")] = solstice::ui::FieldValue {};
+    candidate.markFields(session, values);
+    CHECK(values[juce::String("Filter 1 Cutoff")].prism == solstice::ui::PrismMark::Changed);
+    CHECK(values[juce::String("Filter 1 Cutoff")].prismReason == "PRISM changed this from 105 Hz to 1.5 kHz.");
+    CHECK(values[juce::String("Preset Level")].prism == solstice::ui::PrismMark::Pinned);
+    CHECK(values[juce::String("Preset Level")].prismReason == "You set this. PRISM keeps it.");
+    CHECK(values[juce::String("Amp Envelope Release")].prism == solstice::ui::PrismMark::None);
+
+    // Another attachment cannot replace the candidate.
+    CHECK_FALSE(candidate.update(session, attachment + 1, candidateDocument(), {}).ok);
+
+    // A new candidate of a match from the edited draft keeps the pin and the attachment.
+    REQUIRE(candidate.update(session, attachment, candidateDocument(), {}).ok);
+    CHECK(candidate.owns(session, attachment));
+    CHECK(candidate.pinned(session) == std::vector<std::string> { "Preset Level" });
+    CHECK(candidate.edited(session));
+
+    // Discard still gives back the preset from before the first open, and the marks go away.
+    REQUIRE(candidate.restore(session).ok);
+    CHECK(session.path() == path);
+    CHECK(*session.document()->bytes() == earlier);
+    CHECK(candidate.pinned(session).empty());
+    solstice::ui::ControlValues after;
+    after[juce::String("Filter 1 Cutoff")] = solstice::ui::FieldValue {};
+    candidate.markFields(session, after);
+    CHECK(after[juce::String("Filter 1 Cutoff")].prism == solstice::ui::PrismMark::None);
+}
+
 TEST_CASE("A candidate gives back an unedited older preset exactly, and a newer document stays untouched")
 {
     TempDirectory directory("candidate-older");

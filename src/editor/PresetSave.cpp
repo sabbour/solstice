@@ -7,6 +7,7 @@
 #include <cctype>
 #include <cstddef>
 #include <exception>
+#include <map>
 #include <system_error>
 #include <utility>
 
@@ -190,6 +191,29 @@ PresetSessionResult PresetCandidate::open(
     generation_ = session.documentGeneration();
     ++attachment_;
     attached_ = true;
+    baseline_ = session.document();
+    marks_.clear();
+    pins_.clear();
+    return result;
+}
+
+PresetSessionResult PresetCandidate::update(PresetSession& session, const std::uint64_t attachment,
+                                            std::shared_ptr<const preset::PresetDocument> candidate,
+                                            std::vector<CandidateMark> marks)
+{
+    if (!owns(session, attachment))
+        return { false, "The candidate is not open in the editor.", {}, {} };
+    if (candidate == nullptr || presetAccess(*candidate) != PresetAccess::Editable)
+        return { false, "The candidate cannot open in the editor.", {}, {} };
+    auto pins = pinned(session);
+    const auto result = session.newFromTemplate(std::move(candidate));
+    if (!result.ok)
+        return result;
+    revision_ = session.revision();
+    generation_ = session.documentGeneration();
+    baseline_ = session.document();
+    marks_ = std::move(marks);
+    pins_ = std::move(pins);
     return result;
 }
 
@@ -205,7 +229,53 @@ bool PresetCandidate::owns(const PresetSession& session, const std::uint64_t att
 
 bool PresetCandidate::edited(const PresetSession& session) const noexcept
 {
-    return owns(session) && session.documentGeneration() != generation_;
+    return owns(session) && (session.documentGeneration() != generation_ || !pins_.empty());
+}
+
+std::vector<std::string> PresetCandidate::pinned(const PresetSession& session) const
+{
+    if (!owns(session) || baseline_ == nullptr)
+        return {};
+    auto pins = pins_;
+    const auto document = session.document();
+    if (document != nullptr && document != baseline_)
+    {
+        // A field is pinned when its stored value differs from the document that PRISM put in the editor.
+        std::map<std::string, std::string> before;
+        for (const auto& parameter : baseline_->parameters())
+            before.emplace(parameter.id, parameter.value.value);
+        for (const auto& parameter : document->parameters())
+        {
+            const auto found = before.find(parameter.id);
+            if (found == before.end() || found->second != parameter.value.value)
+                pins.push_back(parameter.id);
+            if (found != before.end())
+                before.erase(found);
+        }
+        for (const auto& removed : before)
+            pins.push_back(removed.first);
+    }
+    std::sort(pins.begin(), pins.end());
+    pins.erase(std::unique(pins.begin(), pins.end()), pins.end());
+    return pins;
+}
+
+void PresetCandidate::markFields(const PresetSession& session, ui::ControlValues& values) const
+{
+    if (!owns(session))
+        return;
+    for (const auto& mark : marks_)
+        if (const auto found = values.find(juce::String::fromUTF8(mark.fieldId.c_str())); found != values.end())
+        {
+            found->second.prism = ui::PrismMark::Changed;
+            found->second.prismReason = juce::String::fromUTF8(mark.reason.c_str());
+        }
+    for (const auto& pin : pinned(session))
+        if (const auto found = values.find(juce::String::fromUTF8(pin.c_str())); found != values.end())
+        {
+            found->second.prism = ui::PrismMark::Pinned;
+            found->second.prismReason = candidatePinnedText;
+        }
 }
 
 std::optional<std::filesystem::path> PresetCandidate::earlierPath() const
@@ -222,6 +292,9 @@ PresetSessionResult PresetCandidate::restore(PresetSession& session)
         return result;
     attached_ = false;
     earlier_.reset();
+    baseline_.reset();
+    marks_.clear();
+    pins_.clear();
     return result;
 }
 

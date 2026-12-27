@@ -191,13 +191,32 @@ inline constexpr std::array<int, 4> prismNoteOffsets { 0, 4, 7, 12 };
 inline constexpr int prismHighestNote = 127;
 
 /**
+ * One line of the Changes list: a control that the candidate changes. fieldId
+ * is the schema ID that HighlightControl sends. control is the Equator2
+ * control name, and before and after are its display values. reason tells why
+ * the new value matches the reference better. clear is true when the clip
+ * gives enough evidence, else the line shows "estimate". A value type. Any
+ * thread can copy it. Copy can throw an allocation exception.
+ */
+struct PrismChangeRow
+{
+    juce::String fieldId;
+    juce::String control;
+    juce::String before;
+    juce::String after;
+    juce::String reason;
+    bool clear { false };
+};
+
+/**
  * The bounded match of the selected stem. beforeScore is the score of the
  * editor preset and afterScore is the score of the candidate, both from 0 to
  * 100. control is the Equator2 control name, and before and after are its
  * display values, for example "1.0 kHz". owner names the part that must be on
  * for the control to change the sound, for example "Filter 1". The candidate
- * is not in the editor. secondControl, secondBefore, and secondAfter give a
- * second control that the same candidate changes, or secondControl is empty.
+ * is not in the editor. changes lists each control that the candidate
+ * changes, in display order. An Improved or Opened result shows it as the
+ * Changes list. Without changes, the change line shows control.
  * canSave shows Save As with an Improved result. canOpen shows Open Candidate
  * with an Improved result.
  * savedName is the name of the last saved copy in My presets, or empty.
@@ -221,9 +240,7 @@ struct PrismMatchModel
     juce::String before;
     juce::String after;
     juce::String owner;
-    juce::String secondControl;
-    juce::String secondBefore;
-    juce::String secondAfter;
+    std::vector<PrismChangeRow> changes;
     bool canSave { false };
     bool canOpen { false };
     juce::String savedName;
@@ -375,7 +392,8 @@ enum class PrismActionKind
     CancelMark,       // Escape while a clip start waits for its end
     PlayClip,         // Play clip. value has the clip index. It plays the source frames of that clip once.
     PlayStem,         // Play stem. It plays the selected stem of the selected clip once.
-    SeparateClips     // Separate. It separates each marked clip that has no stems for its range and model.
+    SeparateClips,    // Separate. It separates each marked clip that has no stems for its range and model.
+    HighlightControl  // a line of the Changes list. value has the schema ID of its control.
 };
 
 /** One action and its value. A value type. Copy can throw an allocation exception. */
@@ -400,7 +418,10 @@ struct PrismAction
  * example "A4, 440.0 Hz, 0:12.10 to 0:12.90". The lines are static text, so
  * a screen reader reads them. The MATCH section shows the score of the
  * editor preset and of the best candidate, and the control that the
- * candidate changes, for example "Filter 1 Cutoff 1.0 kHz → 3.2 kHz". The
+ * candidate changes. The CHANGES list below the score has one row for each
+ * changed control: the control and its values, for example "Filter 1 Cutoff
+ * 1.0 kHz → 3.2 kHz", the reason, and a clear or estimate badge. A row sends
+ * HighlightControl with the schema ID of its control. The
  * candidate stays out of the editor until the user selects Open Candidate,
  * which sends OpenCandidate. Save As beside the score sends SaveCandidate.
  * Both are disabled while a job runs. While the candidate is open in the
@@ -481,6 +502,7 @@ public:
     static constexpr int maximumStems { 12 };
     static constexpr int maximumNoteRows { 6 };
     static constexpr int maximumClips { 2 };
+    static constexpr int maximumChangeRows { 4 };
     static constexpr double maximumClipSeconds { 4.0 };
 
     /** Makes the panel with an empty model. */
@@ -566,9 +588,13 @@ public:
     MessageBanner& noNotesBanner() noexcept { return noNotes_; }
     /** Returns the score line of the match. It shows with a match result. The panel owns it. */
     TextLine& matchScoreLine() noexcept { return matchScore_; }
-    /** Returns the changed-control line of the match. It shows with a match result. The panel owns it. */
+    /** Returns the change line of the match. It shows a result without a Changes list. The panel owns it. */
     TextLine& matchChangeLine() noexcept { return matchChange_; }
-    TextLine& matchSecondChangeLine() noexcept { return matchSecondChange_; }
+    /**
+     * Returns the Changes line at an index below maximumChangeRows. It shows for each change of an Improved or
+     * Opened result. A click or Return sends HighlightControl with the schema ID. The panel owns it.
+     */
+    ListRow& changeRow(std::size_t index) noexcept { return *changes_[index]; }
     /** Returns the line with the score of each clip. It shows with a pair result. The panel owns it. */
     TextLine& matchClipScoresLine() noexcept { return matchClipScores_; }
     /** Returns the caption of the match. It shows with each match state except None. The panel owns it. */
@@ -650,7 +676,7 @@ private:
     MessageBanner noNotes_;
     TextLine matchScore_ { tokens::type::itemTitle };
     TextLine matchChange_ { tokens::type::detail };
-    TextLine matchSecondChange_ { tokens::type::detail };
+    std::vector<std::unique_ptr<ListRow>> changes_;
     TextLine matchClipScores_ { tokens::type::detail };
     TextLine matchCaption_ { tokens::type::caption };
     ActionButton saveCandidate_ { "Save As", ActionButton::Variant::Secondary };
@@ -683,6 +709,7 @@ private:
     juce::Rectangle<int> stemCaption_;
     juce::Rectangle<int> notesTitle_;
     juce::Rectangle<int> matchTitle_;
+    juce::Rectangle<int> changesTitle_;
     juce::Rectangle<int> recentTitle_;
     juce::Rectangle<int> emptyRecent_;
     bool dragging_ { false };
