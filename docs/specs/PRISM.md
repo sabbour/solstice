@@ -54,7 +54,7 @@ DeFormer and its weights use the [CC BY-NC 4.0 license](https://huggingface.co/f
 
 ### Play and refine the candidate
 
-Solstice starts from the current format 2.0.11 preset or `init MPE` if no preset is open. PRISM works with active built-in Wavetable and Noise sources. If an active source uses Sampler or Granular, choose a different preset. Solstice changes an unsaved copy and preserves read-only values and unknown bytes.
+Solstice starts from the current format 2.0.11 preset or `init MPE` if no preset is open. A trained match model can also start from a copy of an installed factory preset that sounds close to the clips. PRISM does not need an empty starting preset, because a factory sound gives the search a playable source, filter, and effects to refine. The starting preset file stays unchanged, and **Save As** always writes a new preset. PRISM works with active built-in Wavetable and Noise sources. If an active source uses Sampler or Granular, choose a different preset. Solstice changes an unsaved copy and preserves read-only values and unknown bytes.
 
 The search first tries several starting combinations. Then it improves the best combinations by changing their controls together. After each round, the real **SYNTH**, **ROUTING**, and **EFFECTS** controls show the best completed candidate. The preset name shows `*` while PRISM changes the preset. When you edit a control during the match, a pin icon shows that PRISM keeps your value. Its help reads “You set this. PRISM keeps it.”
 
