@@ -19,6 +19,7 @@
 
 #include <juce_events/juce_events.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -1238,6 +1239,130 @@ TEST_CASE("real host measures audible Equator 1 sampler Keytracking control")
     const auto hashAfter = solstice::win::sha256File (path);
     REQUIRE(hashAfter.status.ok);
     CHECK(hashAfter.sha256 == sourceHash.sha256);
+}
+
+TEST_CASE("real host and Solstice agree which Equator 1 presets need Press and Slide")
+{
+    // Crickets FX raises its levels only from Press and Slide. Angelic Choir also plays a plain note.
+    const auto roli = factoryLibraryPath().parent_path().parent_path();
+    struct Case
+    {
+        std::filesystem::path path;
+        bool gestureOnly;
+    };
+    const std::array<Case, 3> cases {{
+        {factoryLibraryPath() / "Presets" / "equator1" / "BLOCKS" / "Crickets FX.equatorpreset", true},
+        {roli / "Soundpacks" / "Video Games" / "Equator" / "Presets" / "Crickets FX.equatorpreset", true},
+        {roli / "Soundpacks" / "Express your Elf" / "Equator" / "Presets" / "Angelic Choir.equatorpreset", false}}};
+    if (! std::filesystem::exists (pluginPath)
+        || ! std::all_of (cases.begin(), cases.end(),
+                          [] (const Case& item) { return std::filesystem::is_regular_file (item.path); }))
+    {
+        MESSAGE("The Studio Player gesture inputs are missing. This test case is skipped.");
+        return;
+    }
+    juce::ScopedJuceInitialiser_GUI initializer;
+    const auto loaded = solstice::host::HostSession::load (pluginPath);
+    REQUIRE_MESSAGE(loaded.ok(), loaded.error);
+    const solstice::synth::LocalAssetResolver assets;
+    constexpr std::size_t release = 48000;
+    constexpr std::size_t frames = 2 * release;
+    const auto peakOf = [] (const std::vector<float>& samples)
+    {
+        float peak = 0.0F;
+        for (const auto sample : samples)
+            peak = std::max (peak, std::abs (sample));
+        return peak;
+    };
+    for (const auto& [path, gestureOnly] : cases)
+    {
+        CAPTURE(path.u8string());
+        const auto bytes = readFile (path);
+        const auto before = solstice::win::sha256File (path);
+        const auto parsed = solstice::preset::parse (bytes);
+        REQUIRE(parsed.document);
+        const auto reload = solstice::host::reloadBlocking (
+            *loaded.session, *parsed.document, solstice::host::presetReloadFirstLoadSettlePolls, {});
+        REQUIRE_MESSAGE(reload.ok(), reload.error);
+        const auto reference = [&] (const bool gestures)
+        {
+            std::vector<solstice::host::MidiRenderEvent> events {
+                {0, juce::MidiMessage::noteOn (2, 60, juce::uint8 (100))}};
+            if (gestures)
+            {
+                events.push_back ({0, juce::MidiMessage::channelPressureChange (2, 64)});
+                events.push_back ({0, juce::MidiMessage::controllerEvent (2, 74, 64)});
+            }
+            events.push_back ({release, juce::MidiMessage::noteOff (2, 60)});
+            const auto audio = loaded.session->renderMidi (events, frames);
+            REQUIRE_MESSAGE(audio.ok(), audio.error);
+            return audio.interleavedSamples;
+        };
+        // Studio Player loads sample sets in the background. A cold SFZ set of Angelic Choir takes about a minute,
+        // and its oscillators sound at a steady level before that. Wait 90 s, then for four equal gesture renders.
+        for (int wait = 0; wait < 45; ++wait)
+            solstice::host::pumpMessages (2000);
+        auto gestured = reference (true);
+        for (int attempt = 0, stable = 0; attempt < 90 && stable < 3; ++attempt)
+        {
+            solstice::host::pumpMessages (2000);
+            const auto again = reference (true);
+            stable = peakOf (gestured) > 1.0e-4F
+                    && std::abs (peakOf (again) - peakOf (gestured)) <= 0.15F * peakOf (again)
+                ? stable + 1 : 0;
+            gestured = again;
+        }
+        // Load the preset again so that no voice, gesture or effect tail of the gesture renders remains.
+        const auto again = solstice::host::reloadBlocking (
+            *loaded.session, *parsed.document, solstice::host::presetReloadFirstLoadSettlePolls, {});
+        REQUIRE_MESSAGE(again.ok(), again.error);
+        bool quiet = false;
+        for (int attempt = 0; attempt < 20 && ! quiet; ++attempt)
+        {
+            const auto tail = loaded.session->renderMidi ({}, frames);
+            REQUIRE_MESSAGE(tail.ok(), tail.error);
+            quiet = peakOf (tail.interleavedSamples) <= 1.0e-6F;
+        }
+        CHECK(quiet);
+        const auto plain = reference (false);
+        std::cout << "gesture-only\t" << path.stem().u8string() << "\tstudio plain peak=" << peakOf (plain)
+                  << "\tgesture peak=" << peakOf (gestured) << '\n';
+        CHECK(peakOf (gestured) > 1.0e-4F);
+        CHECK((peakOf (plain) <= 1.0e-6F) == gestureOnly);
+
+        const auto compiled = solstice::synth::compileRuntimePreset (*parsed.document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
+        const auto native = [&] (const bool gestures)
+        {
+            solstice::synth::PresetProcessor processor (*compiled.preset, 48000.0);
+            solstice::synth::StereoBlock block;
+            const std::array<solstice::synth::MidiEvent, 3> start {{
+                {solstice::synth::MidiEvent::Type::NoteOn, 0, 60, 100, 1},
+                {solstice::synth::MidiEvent::Type::ChannelPressure, 0, 60, 100, 1, 0, 64},
+                {solstice::synth::MidiEvent::Type::ControlChange, 0, 60, 100, 1, 74, 64}}};
+            const solstice::synth::MidiEvent off {
+                solstice::synth::MidiEvent::Type::NoteOff, release % block.frames, 60, 0, 1};
+            std::vector<float> samples;
+            for (std::size_t begin = 0; begin < frames; begin += block.frames)
+            {
+                const auto count = std::min (block.frames, frames - begin);
+                const auto* event = begin == 0 ? start.data()
+                    : begin <= release && release < begin + count ? &off : nullptr;
+                const auto events = event == nullptr ? 0U : begin == 0 && gestures ? 3U : 1U;
+                processor.processBlock (block, event, events, count);
+                for (std::size_t i = 0; i < count; ++i)
+                {
+                    samples.push_back (block.left[i]);
+                    samples.push_back (block.right[i]);
+                }
+            }
+            return samples;
+        };
+        CHECK((peakOf (native (false)) <= 1.0F / 32768.0F) == gestureOnly);
+        CHECK(peakOf (native (true)) > 1.0e-4F);
+        const auto after = solstice::win::sha256File (path);
+        CHECK(after.sha256 == before.sha256);
+    }
 }
 
 TEST_CASE("real host round trips 2.x through Equator 1")

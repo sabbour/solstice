@@ -9,6 +9,7 @@
 #include <juce_core/juce_core.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <fstream>
 
@@ -132,28 +133,31 @@ void render(juce::DynamicObject& row, const synth::RuntimePreset& preset)
         double peakRight = 0.0;
         bool finite = true;
     };
-    const auto measure = [&] (const synth::PerformanceSnapshot* performance)
+    const auto measure = [&] (const synth::PerformanceSnapshot* performance, bool gestures)
     {
         synth::PresetProcessor processor(preset, 48000.0);
         synth::StereoBlock block;
         constexpr std::size_t release = 48000;
         constexpr std::size_t frames = 2 * release;
-        const synth::MidiEvent on {synth::MidiEvent::Type::NoteOn, 0, 60, 100, 1};
+        // Press and Slide at half range follow the note-on at the same frame.
+        const std::array<synth::MidiEvent, 3> start {{
+            {synth::MidiEvent::Type::NoteOn, 0, 60, 100, 1},
+            {synth::MidiEvent::Type::ChannelPressure, 0, 60, 100, 1, 0, 64},
+            {synth::MidiEvent::Type::ControlChange, 0, 60, 100, 1, 74, 64}}};
         const synth::MidiEvent off {
             synth::MidiEvent::Type::NoteOff, release % block.frames, 60, 0, 1};
         Metrics result;
         double energy = 0.0;
-        for (std::size_t start = 0; start < frames; start += block.frames)
+        for (std::size_t begin = 0; begin < frames; begin += block.frames)
         {
-            const auto count = std::min(block.frames, frames - start);
-            const auto* event = start == 0 ? &on
-                : start <= release && release < start + count ? &off : nullptr;
+            const auto count = std::min(block.frames, frames - begin);
+            const auto* event = begin == 0 ? start.data()
+                : begin <= release && release < begin + count ? &off : nullptr;
+            const auto events = event == nullptr ? 0U : begin == 0 && gestures ? 3U : 1U;
             if (performance)
-                processor.processBlock (
-                    block, event, event ? 1U : 0U, count, *performance);
+                processor.processBlock (block, event, events, count, *performance);
             else
-                processor.processBlock (
-                    block, event, event ? 1U : 0U, count);
+                processor.processBlock (block, event, events, count);
             for (std::size_t i = 0; i < count; ++i)
             {
                 const double left = block.left[i], right = block.right[i];
@@ -168,15 +172,35 @@ void render(juce::DynamicObject& row, const synth::RuntimePreset& preset)
         return result;
     };
     constexpr std::size_t frames = 2 * 48000;
-    auto result = measure (nullptr);
-    if (result.finite && result.rms == 0.0)
+    // A peak at or below one 16-bit step is inaudible, as for Big Trance Stack in preset_audit.py.
+    const auto audible = [] (const Metrics& metrics)
     {
-        const synth::PerformanceSnapshot performance {
-            0.5F, 0.5F, 0.5F, 0.5F, 0.5F};
-        const auto controlled = measure (&performance);
-        if (controlled.finite && controlled.rms > 0.0)
-            result = controlled;
+        return metrics.finite && std::max (metrics.peakLeft, metrics.peakRight) > 1.0 / 32768.0;
+    };
+    auto result = measure (nullptr, false);
+    const char* input = "note";
+    const synth::PerformanceSnapshot performance {
+        0.5F, 0.5F, 0.5F, 0.5F, 0.5F};
+    // Crickets FX is silent for a plain note in Studio Player too. Press and Slide raise its levels.
+    if (result.finite && ! audible (result))
+    {
+        const auto gestured = measure (nullptr, true);
+        if (audible (gestured))
+        {
+            result = gestured;
+            input = "Press and Slide";
+        }
     }
+    if (result.finite && ! audible (result))
+    {
+        const auto controlled = measure (&performance, false);
+        if (audible (controlled))
+        {
+            result = controlled;
+            input = "performance controls";
+        }
+    }
+    row.setProperty("renderInput", input);
     row.setProperty("renderFrames", static_cast<int>(frames));
     row.setProperty("renderFinite", result.finite);
     if (result.finite)
