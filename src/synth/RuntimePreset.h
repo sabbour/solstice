@@ -334,6 +334,11 @@ public:
     {
         return liveSourceWavetableSymmetryReads_;
     }
+    // Audio thread, after a block. When a quarter of LiveSourceSnapshot::capacity new
+    // frames rendered since the last copy, it copies the trace of each source into out,
+    // oldest frame first, and returns true. Otherwise it leaves out unchanged and returns
+    // false. reset clears the traces. It cannot fail or allocate.
+    bool liveSources (LiveSourceSnapshot& out) noexcept;
 
 private:
     bool sourceActive (std::size_t source) const noexcept;
@@ -548,5 +553,33 @@ private:
     std::size_t liveSourceWavetablePositionReads_ { 0 };
     std::size_t liveSourceWavetableSymmetryReads_ { 0 };
     LiveDestinationValue stagedDestination;
+    // The last LiveSourceSnapshot::capacity frames of each source trace, written at sourceTraceWrite.
+    std::unique_ptr<std::array<std::array<float, LiveSourceSnapshot::capacity>, 6>> sourceTraces;
+    std::size_t sourceTraceWrite = 0;
+    std::size_t sourceTracePending = 0;
 };
+
+/** One route source lane of LiveDestinationValue::routeInputs. Any thread can copy it. */
+struct LiveRouteLane
+{
+    RuntimeModulationSource source = RuntimeModulationSource::AmpEnvelope;
+    std::size_t target = 0;
+};
+
+/**
+ * Returns the source of a route lane. The lanes are, in order: Amp Envelope,
+ * Envelope 2 to 5, LFO 1 to 5, Multi-mod 1 and 2, Math 1 to 4, Strike 1 to 4,
+ * Glide 1 to 4, Slide 1 to 4, Press 1 to 4, Lift 1 to 4, Glidetracking,
+ * Macro 1 to 5, Keytracking 1 to 4, Note On Randomise 1 to 4, and Note On
+ * Flip Flop 1. A lane outside the range gives the Amp Envelope. Any thread can
+ * call it. It cannot fail or allocate.
+ */
+[[nodiscard]] LiveRouteLane liveRouteLane (std::size_t lane) noexcept;
+
+/**
+ * Returns the route lane of a stored MODMATRIX source, for example 7 for
+ * "LFO 3:0". It uses the source parser of the compiler. An unknown source
+ * gives no value. Any thread can call it. It cannot fail or allocate.
+ */
+[[nodiscard]] std::optional<std::size_t> liveRouteInput (std::string_view source) noexcept;
 } // namespace solstice::synth

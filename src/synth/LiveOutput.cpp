@@ -104,4 +104,21 @@ bool LiveDestinationExchange::read(LiveDestinationSnapshot& out) noexcept
     out = latest;
     return true;
 }
+
+void LiveSourceExchange::commit() noexcept
+{
+    buffers_[back_].sequence = ++published_;
+    back_ = middle_.exchange(back_ | freshBit, std::memory_order_acq_rel) & indexMask;
+}
+
+bool LiveSourceExchange::read(LiveSourceSnapshot& out) noexcept
+{
+    if ((middle_.load(std::memory_order_acquire) & freshBit) != 0)
+        front_ = middle_.exchange(front_, std::memory_order_acq_rel) & indexMask;
+    const auto& latest = buffers_[front_];
+    if (latest.sequence == 0)
+        return false;
+    out = latest;
+    return true;
+}
 } // namespace solstice::synth

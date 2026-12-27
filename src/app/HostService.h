@@ -437,6 +437,12 @@ public:
      */
     [[nodiscard]] std::optional<synth::LiveDestinationSnapshot> destinationSnapshot();
     /**
+     * Copies the latest source traces of the audio callback into out. Closed
+     * live audio, or no native publish yet, returns false and leaves out
+     * unchanged. The message thread calls it. It cannot fail.
+     */
+    bool readSources(synth::LiveSourceSnapshot& out);
+    /**
      * Message thread. Returns the rate of the open audio device, or no value
      * while live audio is closed. A preview clip must use this rate.
      */

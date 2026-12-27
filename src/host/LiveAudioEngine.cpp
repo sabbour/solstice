@@ -349,6 +349,11 @@ public:
         out = adapter->liveDestination();
     }
 
+    bool liveSources (synth::LiveSourceSnapshot& out) noexcept override
+    {
+        return adapter->liveSources (out);
+    }
+
     void processBlockWithLocal (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi,
         const synth::AdditionalMidiEvent* local, const std::size_t count,
         const synth::TuningSettings* blockTuning) noexcept override

@@ -3,8 +3,10 @@
 #include "LiveOutput.h"
 #include "panels/SynthPage.h"
 
+#include <array>
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 namespace solstice::editor
 {
@@ -38,6 +40,35 @@ public:
 
 private:
     ui::AnalyzerSnapshot current_;
+    std::uint64_t sequence_ = 0;
+    int unchanged_ = 0;
+};
+
+/** The live trace of each source. An empty trace means that the source shows its static shape. */
+using SourceTraces = std::array<std::vector<ui::GraphPoint>, synth::LiveSourceSnapshot::sources>;
+
+/**
+ * Returns the trace of each source in one snapshot, with the waveform rules of
+ * analyzeOutput. A source under the silence floor gives an empty trace. Pure
+ * function. Any thread except the audio thread can call it. Allocation can
+ * throw an exception.
+ */
+SourceTraces sourceTraces(const synth::LiveSourceSnapshot& snapshot);
+
+/**
+ * Turns the source snapshots of the editor timer into source traces, with the
+ * stale rule of LiveOutputMapper. A sequence of 0 means no snapshot. The editor
+ * owns one mapper. Only the message thread uses it. Allocation can throw an
+ * exception.
+ */
+class LiveSourceMapper
+{
+public:
+    /** Returns the traces for the latest snapshot. The reference is valid until the next call. */
+    const SourceTraces& map(const synth::LiveSourceSnapshot& snapshot);
+
+private:
+    SourceTraces current_;
     std::uint64_t sequence_ = 0;
     int unchanged_ = 0;
 };

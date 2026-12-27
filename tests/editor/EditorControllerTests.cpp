@@ -1272,6 +1272,111 @@ TEST_CASE("The 30 Hz feedback timer moves only the live destination markers")
     std::filesystem::remove(path);
 }
 
+TEST_CASE("Every other routed knob shows the route sum of its live source lanes")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    RecordingEngine engine;
+    editor::EditorController controller(engine, {});
+    auto bytes = *controller.session().document()->bytes();
+    const auto matrix = bytes.find("</MODMATRIX>");
+    REQUIRE(matrix != std::string::npos);
+    std::string routes;
+    for (const auto* destination : { "Source 1:1", "LFO 1:1" })
+        routes += "    <CONNECTION source=\"Envelope 2:0\" dest=\"" + std::string(destination)
+            + "\" weight=\"0.5\">\r\n"
+              "      <CURVE_STATE>\r\n"
+              "        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\r\n"
+              "        <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>\r\n"
+              "      </CURVE_STATE>\r\n"
+              "    </CONNECTION>\r\n";
+    bytes.insert(matrix, routes);
+    const auto path = writePreset("coarse-route.equatorpreset", bytes);
+    REQUIRE(controller.session().open(path).ok);
+    controller.documentReplaced();
+    engine.commits.clear();
+
+    const auto coarse = solstice::preset::routeDestinationField("Source 1:1");
+    const auto rate = solstice::preset::routeDestinationField("LFO 1:1");
+    REQUIRE(coarse);
+    REQUIRE(rate);
+    const auto& live = controller.wiring().structureChoices().liveRoutes;
+    REQUIRE(std::count_if(live.begin(), live.end(), [&](const editor::LiveRoute& route)
+                          { return route.field == coarse->field && route.input == 1; }) == 1);
+    REQUIRE(std::count_if(live.begin(), live.end(), [&](const editor::LiveRoute& route)
+                          { return route.field == rate->field && route.input == 1; }) == 1);
+
+    editor::EditorView view;
+    controller.attach(view);
+    controller.showPage(ui::EditorTab::Synth);
+    std::function<ui::Knob*(juce::Component&)> find = [&](juce::Component& root) -> ui::Knob*
+    {
+        for (auto* child : root.getChildren())
+        {
+            if (!child->isVisible())
+                continue;
+            if (auto* knob = dynamic_cast<ui::Knob*>(child); knob != nullptr && knob->model().id == juce::String(coarse->field))
+                return knob;
+            if (auto* found = find(*child))
+                return found;
+        }
+        return nullptr;
+    };
+    auto* knob = find(view.synth());
+    REQUIRE(knob != nullptr);
+    REQUIRE(knob->model().modulation.has_value());
+    const auto base = knob->model().value;
+    const auto span = *knob->model().modulation;
+
+    auto& destination = engine.feedbackValue.destination;
+    destination.current = solstice::synth::LiveDestinationStamp { 4, 0 };
+    destination.snapshot.stamp = { 4, 0 };
+    const auto amount = std::find_if(live.begin(), live.end(), [&](const editor::LiveRoute& route)
+                                     { return route.field == coarse->field && route.input == 1; })->amount;
+    CHECK(amount != 0.0);
+    // Each lane of a playing voice has a value. The template may route other sources to Coarse too.
+    for (auto& input : destination.snapshot.value.routeInputs)
+        input = 0.0F;
+    destination.snapshot.value.routeInputs[1] = 1.0F;
+    engine.destinationAdvances = true;
+    pumpMessages();
+    REQUIRE(knob->modulationCurrent().has_value());
+    const auto peak = *knob->modulationCurrent();
+
+    destination.snapshot.value.routeInputs[1] = 0.5F;
+    pumpMessages();
+    REQUIRE(knob->modulationCurrent().has_value());
+    CHECK(peak - *knob->modulationCurrent() == doctest::Approx(amount * 0.5));
+    CHECK(knob->model().value == base);
+    CHECK(knob->model().modulation == span);
+    CHECK(engine.commits.empty());
+
+    // The voice ends, so the lane is empty and the marker clears.
+    destination.snapshot.value.routeInputs[1].reset();
+    pumpMessages();
+    CHECK_FALSE(knob->modulationCurrent().has_value());
+
+    // A hidden page clears the marker.
+    destination.snapshot.value.routeInputs[1] = 0.5F;
+    pumpMessages();
+    REQUIRE(knob->modulationCurrent().has_value());
+    controller.showPage(ui::EditorTab::Routing);
+    pumpMessages();
+    CHECK_FALSE(knob->modulationCurrent().has_value());
+
+    // A bipolar lane uses the bipolar route rule of the engine.
+    solstice::synth::LiveDestinationValue bipolar;
+    bipolar.routeInputs[1] = 0.0F;
+    bipolar.routeInputBipolar[1] = true;
+    const auto offset = editor::liveRouteOffset(live, rate->field, bipolar);
+    REQUIRE(offset.has_value());
+    CHECK(*offset == doctest::Approx(0.0).epsilon(1.0e-6));
+    bipolar.routeInputs[1].reset();
+    CHECK_FALSE(editor::liveRouteOffset(live, rate->field, bipolar).has_value());
+    CHECK_FALSE(editor::liveRouteOffset(live, "Unrouted", bipolar).has_value());
+    controller.detach();
+    std::filesystem::remove(path);
+}
+
 TEST_CASE("The effects page uses the existing dial marker for a current shared mix")
 {
     const juce::ScopedJuceInitialiser_GUI juce;

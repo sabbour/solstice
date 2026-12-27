@@ -7397,6 +7397,102 @@ TEST_CASE("the Filter 1 Cutoff destination value follows the applied envelope of
     CHECK(*clipped[11] == 1.0F);
 }
 
+TEST_CASE("route source lanes follow the newest voice through release and clear when it ends")
+{
+    const GeneratedAssets assets;
+    auto bytes = withAmpEnvelopeRoutes (*graphDocument (0x01U, "1", "1", "0", {
+        {"Source 1 Wavetable Morph", "1"}, {"Envelope 2 Level", "1"}, {"Envelope 2 Attack", "0.04"},
+        {"Envelope 2 Decay", "0.02"}, {"Envelope 2 Sustain", "0.6"}, {"Envelope 2 Release", "0.05"},
+        {"Amp Envelope Release", "0.05"}
+    })->bytes());
+    bytes.insert (bytes.find ("</MODMATRIX>"),
+        connection ("Envelope 2:0", "Source 1:1", "0.5") + connection ("Envelope 2:0", "LFO 1:1", "0.5"));
+    const auto parsed = preset::parse (std::move (bytes));
+    REQUIRE(parsed.valid());
+    const auto compiled = compileRuntimePreset (*parsed.document, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
+    const auto lane = solstice::synth::liveRouteInput ("Envelope 2:0");
+    REQUIRE(lane == std::optional<std::size_t> {1});
+    CHECK(solstice::synth::liveRouteInput ("LFO 3:0") == std::optional<std::size_t> {7});
+    CHECK(solstice::synth::liveRouteInput ("Glidetracking:0") == std::optional<std::size_t> {36});
+    CHECK(solstice::synth::liveRouteInput ("Macro:4") == std::optional<std::size_t> {41});
+    CHECK(solstice::synth::liveRouteInput ("Note On Flip Flop 1:0") == std::optional<std::size_t> {50});
+    CHECK_FALSE(solstice::synth::liveRouteInput ("Unknown:0").has_value());
+
+    PresetProcessor processor (*compiled.preset, 48000.0);
+    PresetProcessor untapped (*compiled.preset, 48000.0);
+    constexpr MidiEvent note {MidiEvent::Type::NoteOn, 0, 60, 100, 2};
+    constexpr MidiEvent off {MidiEvent::Type::NoteOff, 0, 60, 0, 2};
+    std::vector<std::optional<float>> values;
+    solstice::synth::LiveSourceSnapshot traces;
+    for (std::size_t block = 0; block < 80; ++block)
+    {
+        const auto* event = block == 0 ? &note : block == 20 ? &off : nullptr;
+        StereoBlock output, reference;
+        allocationCount = 0;
+        countAllocations = true;
+        processor.processBlock (output, event, event != nullptr ? 1 : 0, StereoBlock::frames, PerformanceSnapshot {});
+        const auto value = processor.liveDestination();
+        (void) processor.liveSources (traces);
+        countAllocations = false;
+        CHECK(allocationCount == 0);
+        untapped.processBlock (reference, event, event != nullptr ? 1 : 0, StereoBlock::frames, PerformanceSnapshot {});
+        CHECK(output.left == reference.left);
+        values.push_back (value.routeInputs[*lane]);
+        CHECK_FALSE(value.routeInputBipolar[*lane]);
+    }
+    for (std::size_t block = 1; block < 4; ++block)
+    {
+        CAPTURE(block);
+        REQUIRE(values[block].has_value());
+        CHECK(*values[block] > *values[block - 1]);
+    }
+    REQUIRE(values[15].has_value());
+    CHECK(*values[15] == doctest::Approx (0.6).epsilon (0.002));
+    REQUIRE(values[22].has_value());
+    CHECK(*values[22] < *values[15]);
+    // The lanes stay with the voice until its release ends.
+    bool cleared = false;
+    for (std::size_t block = 0; block < 4000 && ! cleared; ++block)
+    {
+        StereoBlock output;
+        processor.processBlock (output, nullptr, 0, StereoBlock::frames, PerformanceSnapshot {});
+        cleared = ! processor.liveDestination().routeInputs[*lane].has_value();
+    }
+    CHECK(cleared);
+}
+
+TEST_CASE("each source trace shows only its own output")
+{
+    const GeneratedAssets assets;
+    // Source 1 plays the generated wavetable and Source 2 plays nothing, so only the first trace moves.
+    const auto document = graphDocument (0x01U, "1", "1", "0", {{"Source 1 Wavetable Morph", "1"}});
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE(compiled.preset);
+    PresetProcessor processor (*compiled.preset, 48000.0);
+    constexpr MidiEvent note {MidiEvent::Type::NoteOn, 0, 60, 100, 2};
+    solstice::synth::LiveSourceSnapshot traces;
+    StereoBlock output;
+    processor.processBlock (output, &note, 1, StereoBlock::frames, PerformanceSnapshot {});
+    for (std::size_t block = 0; block < 4; ++block)
+        processor.processBlock (output, nullptr, 0, StereoBlock::frames, PerformanceSnapshot {});
+    allocationCount = 0;
+    countAllocations = true;
+    REQUIRE(processor.liveSources (traces));
+    countAllocations = false;
+    CHECK(allocationCount == 0);
+    CHECK(traces.peaks[0] > 0.01F);
+    for (std::size_t source = 1; source < traces.peaks.size(); ++source)
+        CHECK(traces.peaks[source] == 0.0F);
+    // A second copy waits for new frames.
+    CHECK_FALSE(processor.liveSources (traces));
+    processor.reset();
+    for (std::size_t block = 0; block < 2; ++block)
+        processor.processBlock (output, nullptr, 0, StereoBlock::frames, PerformanceSnapshot {});
+    REQUIRE(processor.liveSources (traces));
+    CHECK(traces.peaks[0] == 0.0F);
+}
+
 TEST_CASE("cutoff destinations publish the applied envelope and macro coordinates without allocations")
 {
     const GeneratedAssets assets;

@@ -657,6 +657,7 @@ public:
         synth::PerformanceActivity played;
         synth::LiveDestinationValue destination;
         synth::LiveDestinationStamp stamp;
+        bool sourcesReady = false;
         // The audio thread reads the engine through the same atomic pointer as renderBlock. The message thread owns
         // and frees the unique_ptr.
         if (auto* engine = activePointer.load (std::memory_order_acquire);
@@ -665,8 +666,11 @@ public:
             engine->processor->performanceActivity (played);
             destination = engine->adapter->liveDestination();
             stamp = {engine->compileRevision, appliedResetRevision_};
+            sourcesReady = engine->adapter->liveSources (sources.writeSlot());
         }
         activity.publish (played);
+        if (sourcesReady)
+            sources.commit();
         if (buffer.getNumSamples() > 0)
             destinations.publish (destination, stamp);
         if (hostRate != captureRate_)
@@ -1213,6 +1217,7 @@ public:
     synth::TuningSettingsBuffer tuning;
     synth::PerformanceActivityBuffer activity;
     synth::LiveDestinationExchange destinations;
+    synth::LiveSourceExchange sources;
     double captureRate_ = 0.0;
     std::atomic<std::uint64_t> restoreCount {0};
     std::unique_ptr<PreparedPreset> active;
@@ -1437,6 +1442,11 @@ bool SolsticeAudioProcessor::readLiveDestination (
     synth::LiveDestinationSnapshot& out) noexcept
 {
     return impl_->destinations.read (out);
+}
+
+bool SolsticeAudioProcessor::readSources (synth::LiveSourceSnapshot& out) noexcept
+{
+    return impl_->sources.read (out);
 }
 
 synth::LiveDestinationStamp SolsticeAudioProcessor::liveDestinationStamp() const noexcept

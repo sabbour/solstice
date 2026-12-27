@@ -5211,7 +5211,8 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
       modulationOrder (preset.modulationOrder),
       modulationOrderCount (preset.modulationOrderCount),
       globalRouteCache (std::make_unique<RuntimeRouteCache>()),
-      mpeCache (std::make_unique<std::array<MpeCache, mpeVoiceCount>>())
+      mpeCache (std::make_unique<std::array<MpeCache, mpeVoiceCount>>()),
+      sourceTraces (std::make_unique<std::array<std::array<float, LiveSourceSnapshot::capacity>, 6>>())
 {
     if (! std::isfinite (sampleRate) || sampleRate < 1.0 || sampleRate > 384000.0)
         sampleRate = 48000.0;
@@ -5734,6 +5735,9 @@ void PresetProcessor::reset() noexcept
     liveSourcePanReads_ = 0;
     liveSourceWavetablePositionReads_ = 0;
     liveSourceWavetableSymmetryReads_ = 0;
+    *sourceTraces = {};
+    sourceTraceWrite = 0;
+    sourceTracePending = 0;
     channelSlide.fill (detail::defaultMpeSlide);
     channelGlide = {};
     channelPress = {};
@@ -6512,6 +6516,15 @@ void PresetProcessor::processBlock (
             const auto frames = sources[source].renderPresetFrame (
                 outputModulation, hasRoutes, noteValues, fmSources);
             sourceFrames[source] = frames;
+            std::uint64_t traceSerial = 0;
+            auto& trace = (*sourceTraces)[source][sourceTraceWrite];
+            trace = 0.0F;
+            for (const auto& input : frames)
+                if (input.sourceRendered && input.serial > traceSerial)
+                {
+                    traceSerial = input.serial;
+                    trace = 0.5F * (input.left + input.right);
+                }
             for (std::size_t voice = 0; voice < frames.size(); ++voice)
             {
                 const auto& input = frames[voice];
@@ -6536,6 +6549,8 @@ void PresetProcessor::processBlock (
                 }
             }
         }
+        sourceTraceWrite = (sourceTraceWrite + 1) % LiveSourceSnapshot::capacity;
+        ++sourceTracePending;
         for (std::size_t target = 0; target < configuredSources.size(); ++target)
         {
             if (! configuredSources[target] || ringModSources[target] == target
@@ -6701,6 +6716,22 @@ void PresetProcessor::processBlock (
                     newest = voice;
             if (newest < voices.size())
             {
+                if (noteModulation[newest].active && noteModulation[newest].serial == voices[newest].serial)
+                {
+                    for (std::size_t lane = 0; lane < liveRouteInputCount; ++lane)
+                    {
+                        const auto source = liveRouteLane (lane);
+                        RuntimeModulationRoute probe;
+                        probe.source = source.source;
+                        probe.sourceTarget = source.target;
+                        // A shared destination lets the Amp Envelope lane read the voice envelope.
+                        probe.destination = RuntimeModulationDestination::RingModSend;
+                        bool bipolar = false;
+                        stagedDestination.routeInputs[lane] = modulationSourceValue (
+                            probe, &noteModulation[newest], noteValues[newest], performance, bipolar);
+                        stagedDestination.routeInputBipolar[lane] = bipolar;
+                    }
+                }
                 if (filterCutoffRouted[0] && filters[newest][0])
                     stagedDestination.filter1Cutoff = filters[newest][0]->cutoffPosition();
                 if (filterCutoffRouted[1] && filters[newest][1])
@@ -6821,5 +6852,70 @@ void PresetProcessor::processBlock (
         output.right[frame] *= outputGain;
     }
     performanceFrame += frameCount;
+}
+
+bool PresetProcessor::liveSources (LiveSourceSnapshot& out) noexcept
+{
+    constexpr auto capacity = LiveSourceSnapshot::capacity;
+    if (sourceTracePending < capacity / 4)
+        return false;
+    sourceTracePending = 0;
+    for (std::size_t source = 0; source < out.samples.size(); ++source)
+    {
+        const auto& ring = (*sourceTraces)[source];
+        auto peak = 0.0F;
+        for (std::size_t index = 0; index < capacity; ++index)
+        {
+            const auto value = ring[(sourceTraceWrite + index) % capacity];
+            out.samples[source][index] = value;
+            peak = std::max (peak, std::abs (value));
+        }
+        out.peaks[source] = peak;
+    }
+    return true;
+}
+
+LiveRouteLane liveRouteLane (const std::size_t lane) noexcept
+{
+    using Source = RuntimeModulationSource;
+    // Each group gives its first lane, its source, and its instance count.
+    struct Group
+    {
+        std::size_t first;
+        Source source;
+        std::size_t count;
+    };
+    constexpr std::array<Group, 15> groups {{
+        {0, Source::AmpEnvelope, 1}, {1, Source::Envelope, 4}, {5, Source::Lfo, 5},
+        {10, Source::MultiMod, 2}, {12, Source::Math, 4}, {16, Source::Strike, 4},
+        {20, Source::Glide, 4}, {24, Source::Slide, 4}, {28, Source::Press, 4},
+        {32, Source::Lift, 4}, {36, Source::Glide, 1}, {37, Source::Macro1, 5},
+        {42, Source::Keytracking, 4}, {46, Source::Randomise, 4}, {50, Source::FlipFlop, 1}}};
+    for (const auto& group : groups)
+        if (lane >= group.first && lane < group.first + group.count)
+        {
+            const auto offset = lane - group.first;
+            if (group.source == Source::Macro1)
+                return {static_cast<Source> (static_cast<int> (Source::Macro1) + static_cast<int> (offset)), 0};
+            // Glidetracking reads the note glide as Glide instance 4.
+            return {group.source, group.first == 36 ? std::size_t {4} : offset};
+        }
+    return {};
+}
+
+std::optional<std::size_t> liveRouteInput (const std::string_view source) noexcept
+{
+    if (source == "Amp Envelope:0")
+        return 0;
+    const auto indexed = indexedAmpSource (source);
+    if (! indexed)
+        return std::nullopt;
+    for (std::size_t lane = 0; lane < liveRouteInputCount; ++lane)
+    {
+        const auto candidate = liveRouteLane (lane);
+        if (candidate.source == indexed->kind && candidate.target == indexed->target)
+            return lane;
+    }
+    return std::nullopt;
 }
 } // namespace solstice::synth

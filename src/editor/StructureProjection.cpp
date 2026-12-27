@@ -1,6 +1,7 @@
 #include "StructureProjection.h"
 
 #include "Modulation.h"
+#include "RuntimePreset.h"
 
 #include <algorithm>
 #include <array>
@@ -259,6 +260,23 @@ void projectRoutes(const preset::PresetDocument& document, const ui::ControlValu
                 node.coef
                     ? juce::jlimit(-1.0, 1.0, number(node.coef->value))
                     : 0.0);
+        }
+        if (const auto input = synth::liveRouteInput(connection.source); input && field)
+        {
+            // The static span reads an empty curve as a straight line, so the marker does too.
+            auto points = row.curve.empty() ? std::vector<ui::GraphPoint> { { 0.0, 0.0 }, { 1.0, 1.0 } } : row.curve;
+            if (points.size() <= synth::maxCurvePoints)
+            {
+                std::array<synth::ModulationCurveInput, synth::maxCurvePoints> nodes {};
+                for (std::size_t point = 0; point < points.size(); ++point)
+                    nodes[point] = { static_cast<float>(points[point].x), static_cast<float>(points[point].y),
+                                     point + 1 < points.size() && point < row.bends.size()
+                                         ? static_cast<float>(row.bends[point]) : 0.0F };
+                const auto compiled = synth::compileModulationCurve(nodes.data(), points.size());
+                if (compiled.valid())
+                    choices.liveRoutes.push_back(
+                        { field->field, *input, compiled.curve, number(connection.weight.value) * scale });
+            }
         }
         modulation.connections.push_back(std::move(row));
     }

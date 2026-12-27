@@ -44,6 +44,18 @@ namespace solstice::editor
                                                 const ui::ModulationSourceId& source);
 
 /**
+ * Returns the live marker offset of the knob with schema ID field, in knob
+ * travel from its base. It adds the curve output times the amount of each
+ * route of the knob at the live value of its source lane, with the polarity
+ * that the engine reports. A knob without a route, or a route whose lane has
+ * no value, gives no value. Pure function. Call it on the message thread. It
+ * cannot fail.
+ */
+[[nodiscard]] std::optional<double> liveRouteOffset(const std::vector<LiveRoute>& routes,
+                                                    const std::string& field,
+                                                    const synth::LiveDestinationValue& value) noexcept;
+
+/**
  * Decides on each editor tick if the live destination values can show. Values show
  * only when their snapshot has the current engine stamp, its
  * sequence advanced in the last staleMs, and it is newer than the snapshot

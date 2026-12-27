@@ -3,6 +3,7 @@
 #include "InstrumentCatalog.h"
 #include "WavetableCatalog.h"
 
+#include "Modulation.h"
 #include "Preset.h"
 #include "panels/EditorPanelState.h"
 #include "panels/SchemaControls.h"
@@ -82,6 +83,19 @@ struct ExpressionChoice
                                                      const std::vector<double>& bends, bool expression = false);
 
 /**
+ * One stored connection that the live marker can follow: the schema ID of its
+ * destination knob, its route source lane in synth::LiveDestinationValue::routeInputs,
+ * its compiled curve, and its amount in knob travel. Plain data. Any thread can copy it.
+ */
+struct LiveRoute
+{
+    std::string field;
+    std::size_t input = 0;
+    synth::ModulationCurve curve;
+    double amount = 0.0;
+};
+
+/**
  * The document text behind each structural choice of the SYNTH structure. The
  * index of an entry is the choice index that the views send. Plain data. The
  * caller owns it. Allocation can throw an exception.
@@ -94,6 +108,7 @@ struct StructureChoices
     std::vector<WavetableChoice> wavetables; // one entry for each content choice
     std::vector<InstrumentChoice> instruments; // one entry for each instrument choice
     std::vector<ExpressionChoice> expression;  // one entry for each 5D curve, in the order of modulation.curves
+    std::vector<LiveRoute> liveRoutes;         // each connection with a known source lane and destination knob
 };
 
 /**

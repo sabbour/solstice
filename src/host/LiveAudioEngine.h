@@ -76,6 +76,12 @@ public:
      * last rendered chunk. A foreign engine reports no value.
      */
     virtual void liveDestination (synth::LiveDestinationValue& out) const noexcept { out = {}; }
+    /**
+     * Audio thread, after a block. Copies the source traces into out and
+     * returns true when enough new frames rendered. A foreign engine returns
+     * false and leaves out unchanged.
+     */
+    virtual bool liveSources (synth::LiveSourceSnapshot&) noexcept { return false; }
     /** Any thread. Returns true when the engine owns local MIDI separately. */
     virtual bool nativeMidi() const noexcept { return false; }
     /**

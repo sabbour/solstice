@@ -426,11 +426,18 @@ void SynthPage::setLiveOutput(AnalyzerSnapshot live)
     live_ = std::move(live);
     if (!selected_)
         analyzer_->setSnapshot(shownAnalyzer(), model_.enabled);
-    const auto& trace = liveTrace();
+}
+
+void SynthPage::setLiveSources(std::array<std::vector<GraphPoint>, 6> traces)
+{
+    if (traces == sourceTraces_)
+        return;
+
+    sourceTraces_ = std::move(traces);
     for (std::size_t index = 0; index < sources_.size(); ++index)
     {
-        sources_[index]->setLiveTrace(trace);
-        panels_[index]->setLiveTrace(trace);
+        sources_[index]->setLiveTrace(liveTrace(index));
+        panels_[index]->setLiveTrace(liveTrace(index));
     }
 }
 
@@ -444,10 +451,10 @@ const AnalyzerSnapshot& SynthPage::shownAnalyzer() const noexcept
     return playing() ? live_ : model_.analyzer;
 }
 
-const std::vector<GraphPoint>& SynthPage::liveTrace() const noexcept
+const std::vector<GraphPoint>& SynthPage::liveTrace(std::size_t source) const noexcept
 {
     static const std::vector<GraphPoint> idle;
-    return playing() ? live_.waveform : idle;
+    return model_.enabled ? sourceTraces_[source] : idle;
 }
 
 int SynthPage::contentIndex(int source) const
@@ -569,7 +576,7 @@ void SynthPage::updateComposites()
         card.content = contentIndex(source);
         if (!instrument && card.content >= 0)
             card.preview = structure.wavetableSlots[static_cast<std::size_t>(card.content)].preview;
-        sources_[index]->setLiveTrace(liveTrace());
+        sources_[index]->setLiveTrace(liveTrace(index));
         sources_[index]->setModel(card);
 
         SourcePanelModel panel;
@@ -577,7 +584,7 @@ void SynthPage::updateComposites()
         panel.enabled = model_.enabled;
         panel.display = card.preview;
         panel.contentName = card.contentName;
-        panels_[index]->setLiveTrace(liveTrace());
+        panels_[index]->setLiveTrace(liveTrace(index));
         panels_[index]->setModel(std::move(panel));
         panels_[index]->setVisible(card.selected);
     }

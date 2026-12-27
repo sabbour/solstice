@@ -1212,6 +1212,11 @@ std::optional<synth::LiveDestinationSnapshot> HostService::destinationSnapshot()
     return liveAudio_->destinationSnapshot();
 }
 
+bool HostService::readSources(synth::LiveSourceSnapshot& out)
+{
+    return audioOpen_ && liveAudio_ != nullptr && liveAudio_->readSources(out);
+}
+
 std::optional<double> HostService::previewSampleRate() const noexcept
 {
     if (! audioOpen_ || liveAudio_ == nullptr)

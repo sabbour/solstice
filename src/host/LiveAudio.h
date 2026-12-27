@@ -198,6 +198,9 @@ public:
     // block with an engine. Each nonempty callback publishes one snapshot with the active state
     // generation as its candidate. A hosted engine publishes snapshots without a value. It cannot fail.
     [[nodiscard]] std::optional<synth::LiveDestinationSnapshot> destinationSnapshot();
+    // Message thread. Copies the latest source traces into out. Returns false and leaves out
+    // unchanged before the first publish. Only a native engine publishes them. It cannot fail.
+    bool readSources(synth::LiveSourceSnapshot& out);
     // Any thread. Returns what the native note tools played in the latest block. It cannot fail.
     [[nodiscard]] synth::PerformanceActivity performanceActivity() const;
 
