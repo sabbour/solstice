@@ -2443,6 +2443,26 @@ Render routeTimeline (const solstice::synth::RuntimePreset& preset,
 }
 } // namespace
 
+TEST_CASE("a voice keeps playing after its Amp Envelope on a bus without an envelope route")
+{
+    const GeneratedAssets assets;
+    const auto base = graphDocument (0x01U, "0", "0", "0", {
+        {"Source 1 to Filter 1 Mixer Gain", "0"}, {"Source 1 to FX 1 Mixer Gain", "1"},
+        {"Output to Dry Mixer Gain", "0"}, {"Output to FX 1 Mixer Gain", "1"},
+        {"Output to FX 2 Mixer Gain", "0"}, {"Amp Envelope Release", "0"}});
+    const auto parsed = preset::parse (withAmpEnvelopeRoute (*base->bytes(), 2, "1"));
+    REQUIRE(parsed.valid());
+    const auto compiled = compileRuntimePreset (*parsed.document, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
+    // The envelope routes only to the Dry bus, and the source plays on FX 1.
+    const std::array<MidiEvent, 2> events {{
+        MidiEvent {MidiEvent::Type::NoteOn, 0, 60, 100},
+        MidiEvent {MidiEvent::Type::NoteOff, 128, 60, 0}}};
+    const auto released = routeTimeline (*compiled.preset, 48000, {events[0], events[1]});
+    const auto held = routeTimeline (*compiled.preset, 48000, {events[0]});
+    CHECK(std::abs (held.left[47000]) > 0.0F);
+    CHECK(released.left == held.left);
+}
 TEST_CASE("a released voice stops when its output stays silent, as in Equator2")
 {
     // Source 1 Level follows a unipolar LFO, so the held note has silent gaps.
@@ -2625,7 +2645,9 @@ TEST_CASE("the first note on the built-in Sine table starts at a quarter gain, a
         solstice::synth::LocalAssetResolver local;
     };
     const SineAssets assets;
-    auto document = graphDocument (0x01U, "1", "0", "0", {{"Amp Envelope Release", "0"}});
+    auto document = graphDocument (0x01U, "1", "0", "0", {{"Amp Envelope Release", "0"},
+        {"Output to Dry Mixer Gain", "0"}, {"Output to FX 1 Mixer Gain", "0"},
+        {"Output to FX 2 Mixer Gain", "0"}});
     auto choice = preset::planWavetableChoice (*document, 1, "sine", std::string ("Sine"));
     REQUIRE(choice.diagnostics.empty());
     const auto sine = preset::apply (*document, std::move (choice.plan));
@@ -2677,7 +2699,9 @@ TEST_CASE("the first note on each voice on the built-in Sine table starts at a q
         solstice::synth::LocalAssetResolver local;
     };
     const SineAssets assets;
-    auto document = graphDocument (0x01U, "1", "0", "0", {{"Amp Envelope Release", "0"}});
+    auto document = graphDocument (0x01U, "1", "0", "0", {{"Amp Envelope Release", "0"},
+        {"Output to Dry Mixer Gain", "0"}, {"Output to FX 1 Mixer Gain", "0"},
+        {"Output to FX 2 Mixer Gain", "0"}});
     auto choice = preset::planWavetableChoice (*document, 1, "sine", std::string ("Sine"));
     REQUIRE(choice.diagnostics.empty());
     const auto sine = preset::apply (*document, std::move (choice.plan));
@@ -7600,7 +7624,8 @@ TEST_CASE("route source lanes follow the newest voice through release and clear 
     auto bytes = withAmpEnvelopeRoutes (*graphDocument (0x01U, "1", "1", "0", {
         {"Source 1 Wavetable Morph", "1"}, {"Envelope 2 Level", "1"}, {"Envelope 2 Attack", "0.04"},
         {"Envelope 2 Decay", "0.02"}, {"Envelope 2 Sustain", "0.6"}, {"Envelope 2 Release", "0.05"},
-        {"Amp Envelope Release", "0.05"}
+        {"Amp Envelope Release", "0.05"}, {"Output to Dry Mixer Gain", "0"},
+        {"Output to FX 1 Mixer Gain", "0"}, {"Output to FX 2 Mixer Gain", "0"}
     })->bytes());
     bytes.insert (bytes.find ("</MODMATRIX>"),
         connection ("Envelope 2:0", "Source 1:1", "0.5") + connection ("Envelope 2:0", "LFO 1:1", "0.5"));
@@ -12296,3 +12321,4 @@ TEST_CASE("mixer gain table matches the pow formula across a sweep")
     CHECK(solstice::synth::mixerGain (std::numeric_limits<float>::infinity()) == 0.0F);
     CHECK(solstice::synth::mixerGain (-std::numeric_limits<float>::infinity()) == 0.0F);
 }
+

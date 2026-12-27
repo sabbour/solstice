@@ -497,6 +497,8 @@ public:
         int tuningCents = 0;
         double envelope = 0.0;
         bool routedEnvelope = false;
+        // A routed voice outlives its Amp Envelope until no output bus carries it.
+        bool heldAfterEnvelope = false;
         double envelopeStepPosition = 0.0;
         double attackStartEnvelope = 0.0;
         double attackSamples = 0.0;
@@ -887,6 +889,11 @@ public:
         voices[index] = {};
     }
 
+    [[nodiscard]] bool presetVoiceEnvelopeEnded (const std::size_t index) const noexcept
+    {
+        return index >= voices.size() || ! voices[index].active || voices[index].heldAfterEnvelope;
+    }
+
     [[nodiscard]] float presetAmpEnvelope (const std::size_t index) const noexcept
     {
         if (index >= voices.size())
@@ -1170,7 +1177,7 @@ public:
             // the output gain. A current preset plays at full level. An Equator 1 voice is audible
             // until its Amp Envelope ends.
             const auto fullLevel = ! hasRoutes && ! config.legacyOutputEnvelope;
-            const auto audible = fullLevel || envelope > 0.0
+            const auto audible = fullLevel || envelope > 0.0 || voice.heldAfterEnvelope
                 || (voice.attackPosition <= 0.0 && routedAttackHold (
                     static_cast<float> (voice.ampAttackSeconds), voice.routedAttack) > 0.0);
             // Under FM, the reference renders the carrier stack in mono, even with a silent modulator.
@@ -2193,10 +2200,12 @@ private:
     void endEnvelope (Voice& voice) const noexcept
     {
         voice.envelope = 0.0;
-        if (voice.inPreset && ! voice.routedEnvelope && ! config.legacyOutputEnvelope)
+        if (voice.inPreset && ! config.legacyOutputEnvelope
+            && (! voice.routedEnvelope || config.releaseGate))
         {
             voice.envelopeStage = EnvelopeStage::Release;
             voice.releasePosition = std::max (voice.releaseSamples, 0.0);
+            voice.heldAfterEnvelope = voice.routedEnvelope;
         }
         else
             voice.active = false;
@@ -3883,6 +3892,11 @@ bool SourceProcessor::voiceSnapshot (
 void SourceProcessor::stopPresetVoice (const std::size_t voice) noexcept
 {
     impl->stopPresetVoice (voice);
+}
+
+bool SourceProcessor::presetVoiceEnvelopeEnded (const std::size_t voice) const noexcept
+{
+    return impl->presetVoiceEnvelopeEnded (voice);
 }
 
 float SourceProcessor::presetAmpEnvelope (const std::size_t voice) const noexcept
