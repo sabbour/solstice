@@ -538,11 +538,14 @@ TEST_CASE("While the synth plays, the analyzer follows the live output and each 
 {
     SynthCanvas canvas;
     auto& synth = canvas.synth;
-    // Sources 2 and 3 are off in the fixture.
+    // Only Source 1 plays in the fixture. Source 2 is a wavetable source too.
+    auto model = synth.model();
+    model.values["Source 2 Enabled"] = 1.0;
+    synth.setModel(model);
     REQUIRE(synth.selectedSource() == 0);
     const auto preview = synth.source(0).waveform().model().trace;
     const auto display = synth.expanded(0).wavetableDisplay().model().trace;
-    const auto secondPreview = synth.source(3).waveform().model().trace;
+    const auto secondPreview = synth.source(1).waveform().model().trace;
     const auto offPreview = synth.source(2).waveform().model().trace;
     const auto quietPreview = synth.source(4).waveform().model().trace;
 
@@ -553,17 +556,17 @@ TEST_CASE("While the synth plays, the analyzer follows the live output and each 
     // The mixed output does not replace a source graph.
     CHECK(synth.source(0).waveform().model().trace == preview);
 
-    // A sine in Source 1 and a saw in Source 4 show their own shapes.
+    // A sine in Source 1 and a saw in Source 2 show their own shapes.
     const std::vector<ui::GraphPoint> sine { { 0.0, 0.5 }, { 0.25, 0.9 }, { 0.5, 0.5 }, { 0.75, 0.1 }, { 1.0, 0.5 } };
     const std::vector<ui::GraphPoint> saw { { 0.0, 0.1 }, { 0.5, 0.9 }, { 0.5, 0.1 }, { 1.0, 0.9 } };
     std::array<std::vector<ui::GraphPoint>, 6> traces;
     traces[0] = sine;
+    traces[1] = saw;
     traces[2] = saw;
-    traces[3] = saw;
     synth.setLiveSources(traces);
     CHECK(synth.source(0).waveform().model().trace == sine);
     CHECK(synth.expanded(0).wavetableDisplay().model().trace == sine);
-    CHECK(synth.source(3).waveform().model().trace == saw);
+    CHECK(synth.source(1).waveform().model().trace == saw);
     CHECK(synth.source(2).waveform().model().trace == offPreview);
     // A source without a trace keeps its static shape.
     CHECK(synth.source(4).waveform().model().trace == quietPreview);
@@ -571,7 +574,7 @@ TEST_CASE("While the synth plays, the analyzer follows the live output and each 
     // A new model keeps the live traces until the next feedback tick.
     synth.setModel(synth.model());
     CHECK(synth.source(0).waveform().model().trace == sine);
-    CHECK(synth.source(3).waveform().model().trace == saw);
+    CHECK(synth.source(1).waveform().model().trace == saw);
 
     // The analyzer shows the live waveform and spectrum.
     synth.source(0).badge().onClick();
@@ -584,7 +587,7 @@ TEST_CASE("While the synth plays, the analyzer follows the live output and each 
     synth.setLiveSources({});
     CHECK(synth.source(0).waveform().model().trace == preview);
     CHECK(synth.expanded(0).wavetableDisplay().model().trace == display);
-    CHECK(synth.source(3).waveform().model().trace == secondPreview);
+    CHECK(synth.source(1).waveform().model().trace == secondPreview);
     CHECK(synth.analyzerGraph(0).model().trace == synth.model().analyzer.waveform);
 }
 

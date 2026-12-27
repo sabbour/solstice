@@ -22,6 +22,7 @@ namespace solstice::synth
 struct LiveOutputSnapshot;
 struct LiveDestinationSnapshot;
 struct LiveDestinationStamp;
+struct LiveSourceSnapshot;
 }
 
 namespace solstice::plugin

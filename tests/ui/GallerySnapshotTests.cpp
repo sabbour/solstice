@@ -532,6 +532,37 @@ ui::PrismPanelModel prismFixture(ui::PrismImportState state)
     return model;
 }
 
+TEST_CASE("The SYNTH page shows a live trace for each source on the full canvas")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto update = updateSnapshots();
+    ui::SynthPage synth;
+    gallery::editor::applySynthFixture(synth, gallery::editor::SynthState::ExpandedWavetable);
+    auto model = synth.model();
+    model.values["Source 2 Enabled"] = 1.0;
+    synth.setModel(model);
+    // A sine in Source 1 and a saw in Source 2, as the trace of each source shows them during a note.
+    std::array<std::vector<ui::GraphPoint>, 6> traces;
+    for (int point = 0; point <= 128; ++point)
+    {
+        const auto x = point / 128.0;
+        const auto cycles = 2.0 * x;
+        traces[0].push_back({ x, 0.5 + 0.42 * std::sin(2.0 * juce::MathConstants<double>::pi * cycles) });
+        traces[1].push_back({ x, 0.5 + 0.42 * (2.0 * (cycles - std::floor(cycles)) - 1.0) });
+    }
+    synth.setLiveSources(traces);
+    ui::LowerWorkspace lower;
+    ui::AppShell shell;
+    shell.setFixedCanvas(true);
+    shell.setNavigationVisible(true);
+    shell.setHostStatus({ ui::HostState::Ready, "VST3 Ready", {} });
+    shell.setSelectedTab(ui::EditorTab::Synth);
+    shell.setPage(&synth, "SYNTH", &lower);
+    shell.setSize(ui::tokens::canvas::width, ui::tokens::canvas::height);
+    checkSnapshot(shell, "page-synth-live-sources-canvas", update);
+    shell.setPage(nullptr, {});
+}
+
 TEST_CASE("The PRISM local source panel matches the committed snapshots on the full canvas and at 75%")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
