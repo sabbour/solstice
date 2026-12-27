@@ -7139,6 +7139,18 @@ TEST_CASE("run the cross-family differential campaign")
                 juce::String (built.value->document->wavetableSlots().front().id.value));
         auto resolved = assetEvidence (*built.value->document, definition.source,
             definition.sourceFixture ? definition.sourceFixture->slot - 1 : 0);
+        if (definition.sourceFixture)
+        {
+            // A source that cannot sound loads no asset. The frozen sweep lists none for it.
+            const auto prefix = "Source " + std::to_string (definition.sourceFixture->slot) + " ";
+            const auto number = [&] (const std::string& field)
+            {
+                const auto* record = parameterValue (*built.value->document, prefix + field);
+                return record != nullptr ? juce::String (record->value.value).getDoubleValue() : -1.0;
+            };
+            if (number ("Enabled") == 0.0 || number ("Mute") == 1.0 || number ("Level") == 0.0)
+                resolved = juce::Array<juce::var> {};
+        }
         if (((definition.sourceFixture && definition.sourceFixture->slot == 1)
              || definition.id.rfind ("modulation-398-group-fm-zero-", 0) == 0)
             && std::find (definition.fieldIds.begin(), definition.fieldIds.end(),
