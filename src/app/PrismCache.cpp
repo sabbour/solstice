@@ -3,8 +3,12 @@
 #include "Win.h"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdint>
 #include <fstream>
 #include <iterator>
+#include <string>
 #include <system_error>
 #include <utility>
 
@@ -127,6 +131,32 @@ std::size_t PrismCache::removeStagingFiles() const
 const std::filesystem::path& PrismCache::root() const noexcept
 {
     return root_;
+}
+
+PrismCacheRemove PrismCache::removeSource(std::string_view sourceId) const
+{
+    const auto hex = [](const char value) { return (value >= '0' && value <= '9') || (value >= 'A' && value <= 'F'); };
+    if (root_.empty() || sourceId.size() != 64 || !std::all_of(sourceId.begin(), sourceId.end(), hex))
+        return PrismCacheRemove::InvalidId;
+    std::error_code error;
+    const auto folder = root_ / "sources" / std::string(sourceId);
+    if (!std::filesystem::exists(folder, error))
+        return error ? PrismCacheRemove::IoError : PrismCacheRemove::Missing;
+    const auto removed = root_ / "removed";
+    std::filesystem::create_directories(removed, error);
+    if (error)
+        return PrismCacheRemove::IoError;
+    static std::atomic<std::uint64_t> next { 0 };
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    std::filesystem::rename(folder, removed / (std::string(sourceId) + "-" + std::to_string(stamp) + "-"
+                                               + std::to_string(++next)), error);
+    if (error)
+        return PrismCacheRemove::IoError;
+    for (std::filesystem::directory_iterator entry(removed, error), end; !error && entry != end; entry.increment(error)) {
+        std::error_code entryError;
+        std::filesystem::remove_all(entry->path(), entryError);
+    }
+    return PrismCacheRemove::Removed;
 }
 
 } // namespace solstice::app

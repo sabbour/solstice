@@ -214,6 +214,30 @@ std::optional<Record> readRecord(const std::filesystem::path& path, std::string_
     return Record { *owner, std::move(retry) };
 }
 
+// Calls visit with each exact record in folder whose owner has exited.
+template <typename Visit>
+void forEachExitedRecord(const std::filesystem::path& folder, Visit visit)
+{
+    std::error_code error;
+    for (std::filesystem::directory_iterator entry(folder, error), end; !error && entry != end; entry.increment(error)) {
+        const auto& path = entry->path();
+        const auto& native = path.native();
+        const auto separator = native.find_last_of(L"\\/");
+        const auto name = std::wstring_view(native).substr(separator == std::wstring::npos ? 0 : separator + 1);
+        std::error_code fileError;
+        if (!recordName(name) || !entry->is_regular_file(fileError) || fileError)
+            continue;
+        // The name passed the ASCII check, so each character converts as it is.
+        std::string ascii;
+        for (const auto character : name)
+            ascii.push_back(static_cast<char>(character));
+        auto record = readRecord(path, ascii);
+        if (!record || prismJobOwnerState(record->owner) != PrismJobOwnerState::Exited)
+            continue;
+        visit(*entry, std::move(ascii), std::move(*record));
+    }
+}
+
 } // namespace
 
 bool PrismSeparationRetry::valid() const
@@ -327,6 +351,13 @@ void PrismJobRecords::clear(std::string name)
     });
 }
 
+void PrismJobRecords::clearSource(std::string sourceId)
+{
+    if (!hexText(sourceId, 'A', 'F'))
+        return;
+    post([this, sourceId = std::move(sourceId)] { removeSourceRecords(sourceId); });
+}
+
 void PrismJobRecords::scan()
 {
     post([this] {
@@ -378,32 +409,30 @@ std::optional<PrismInterruptedJob> PrismJobRecords::findInterrupted() const
 {
     std::optional<PrismInterruptedJob> newest;
     std::filesystem::file_time_type newestTime {};
-    std::error_code error;
-    const auto folder = cache_.root() / "jobs";
-    for (std::filesystem::directory_iterator entry(folder, error), end; !error && entry != end; entry.increment(error)) {
-        const auto& path = entry->path();
-        const auto& native = path.native();
-        const auto separator = native.find_last_of(L"\\/");
-        const auto name = std::wstring_view(native).substr(separator == std::wstring::npos ? 0 : separator + 1);
+    forEachExitedRecord(cache_.root() / "jobs", [&](const std::filesystem::directory_entry& entry, std::string name, Record record) {
         std::error_code fileError;
-        if (!recordName(name) || !entry->is_regular_file(fileError) || fileError)
-            continue;
-        // The name passed the ASCII check, so each character converts as it is.
-        std::string ascii;
-        for (const auto character : name)
-            ascii.push_back(static_cast<char>(character));
-        auto record = readRecord(path, ascii);
-        if (!record || prismJobOwnerState(record->owner) != PrismJobOwnerState::Exited)
-            continue;
-        const auto time = entry->last_write_time(fileError);
+        const auto time = entry.last_write_time(fileError);
         if (fileError)
-            continue;
+            return;
         if (!newest || time > newestTime) {
-            newest = PrismInterruptedJob { std::move(ascii), std::move(record->retry) };
+            newest = PrismInterruptedJob { std::move(name), std::move(record.retry) };
             newestTime = time;
         }
-    }
+    });
     return newest;
+}
+
+void PrismJobRecords::removeSourceRecords(const std::string& sourceId) const
+{
+    std::vector<std::filesystem::path> matches;
+    forEachExitedRecord(cache_.root() / "jobs", [&](const std::filesystem::directory_entry& entry, const std::string&, const Record& record) {
+        if (record.retry && record.retry->sourceId == sourceId)
+            matches.push_back(entry.path());
+    });
+    for (const auto& path : matches) {
+        std::error_code error;
+        std::filesystem::remove(path, error);
+    }
 }
 
 } // namespace solstice::app
