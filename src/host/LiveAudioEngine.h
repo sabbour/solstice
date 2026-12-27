@@ -93,7 +93,10 @@ public:
         const synth::AdditionalMidiEvent* local, std::size_t count,
         const synth::TuningSettings* blockTuning = nullptr) noexcept;
 
-    /** Control thread. Releases prepared audio resources after callbacks stop. */
+    /**
+     * Control thread. Releases prepared audio resources after callbacks stop. A VST3 engine then
+     * prepares the plugin again at the fixed offline session format.
+     */
     virtual void release() = 0;
 
     /**

@@ -281,7 +281,11 @@ public:
         {
             auto* processor = session->audioProcessor();
             if (processor != nullptr)
+            {
                 processor->releaseResources();
+                // Offline renders use the fixed session format. Without this, Equator2 renders silence.
+                processor->prepareToPlay (HostSession::sampleRate, HostSession::blockSize);
+            }
         }
         prepared = false;
         session->setLive (false);
