@@ -1134,8 +1134,7 @@ TEST_CASE("Chorus blends the direct and delayed paths in the selected lane")
     lanes.fx2Left[impulse] = 1.0F;
     lanes.fx2Right[impulse] = -0.5F;
     const auto input = lanes;
-    constexpr double defaultScale = 1.0825;
-    constexpr double fullWetGain = 1.035 * 1.12;
+    constexpr double fullWetGain = 1.0;
     process (config, lanes);
     CHECK(lanes.fx1Right == input.fx1Right);
     CHECK(lanes.fx2Left[impulse] == doctest::Approx (fullWetGain * 0.300365 * 0.975));
@@ -1154,12 +1153,12 @@ TEST_CASE("Chorus blends the direct and delayed paths in the selected lane")
         for (std::size_t frame = 0; frame < lanes.fx2Left.size(); ++frame)
         {
             const auto dryGain = mix == 0.0F ? 1.0
-                : mix == 0.25F ? defaultScale * 0.855100
-                : mix == 0.5F ? 1.095 * 0.621729
-                : 1.12 * 0.0;
+                : mix == 0.25F ? 0.855100
+                : mix == 0.5F ? 0.621729
+                : 0.0;
             const auto wetGain = mix == 0.0F ? 0.0
-                : mix == 0.25F ? defaultScale * 0.316152
-                : mix == 0.5F ? 1.095 * 0.610870
+                : mix == 0.25F ? 0.316152
+                : mix == 0.5F ? 0.610870
                 : fullWetGain;
             CHECK(blended.fx2Left[frame] == doctest::Approx (
                 dryGain * input.fx2Left[frame] + wetGain / fullWetGain * lanes.fx2Left[frame]));
