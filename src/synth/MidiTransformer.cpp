@@ -118,7 +118,7 @@ bool validPerformanceConfig (const PerformanceConfig& config) noexcept
             return false;
     for (const auto& layer : config.layers)
     {
-        if (layer.hits < 0 || layer.hits > 24 || layer.offset < 0 || layer.offset > 23
+        if (layer.hits < 0 || layer.hits > 32 || layer.offset < 0 || layer.offset > 32
             || layer.octaves < 1 || layer.octaves > 4 || layer.gate < 1 || layer.gate > 100
             || layer.feel < ArpFeel::Straight || layer.feel > ArpFeel::Triplet
             || layer.order < ArpOrder::AsPlayed || layer.order > ArpOrder::Random)
@@ -150,6 +150,11 @@ BeatDivision performanceDivision (const ArpLayer& layer) noexcept
     const int n = 4 * numerator, d = layer.rate * denominator;
     const int gcd = std::gcd (n, d);
     return {n / gcd, d / gcd};
+}
+
+int performanceRingLength (const ArpLayer& layer) noexcept
+{
+    return performanceDivision (layer).denominator % 3 == 0 ? 24 : 16;
 }
 
 bool samePerformanceConfig (const PerformanceConfig& a, const PerformanceConfig& b) noexcept
@@ -1248,8 +1253,9 @@ void MidiTransformer::advance (std::size_t stream, std::size_t layer, Emit emit)
     clock.duration = duration (clock, clock.step, clock.swing);
     if (selected.hits == 0)
         return;
-    const auto position = (clock.step + 24 - static_cast<std::uint64_t> (selected.offset)) % 24;
-    if ((position * static_cast<std::uint64_t> (selected.hits)) % 24 >= static_cast<std::uint64_t> (selected.hits))
+    const auto ring = static_cast<std::uint64_t> (performanceRingLength (selected));
+    const auto position = (clock.step + 2 * ring - static_cast<std::uint64_t> (selected.offset) % ring) % ring;
+    if ((position * static_cast<std::uint64_t> (selected.hits)) % ring >= static_cast<std::uint64_t> (selected.hits))
         return;
     const auto found = choice (stream, layer, clock.settings);
     if (found.key == nullptr)
@@ -1307,8 +1313,9 @@ void MidiTransformer::frameImpl (std::uint64_t frameNumber, Emit emit) noexcept
                 clock.started = true;
                 clock.grid = false;
                 const auto& settings = config.layers[layer];
-                const auto pos = (24 - static_cast<std::uint64_t> (settings.offset)) % 24;
-                if (settings.hits > 0 && (pos * static_cast<std::uint64_t> (settings.hits)) % 24
+                const auto ring = static_cast<std::uint64_t> (performanceRingLength (settings));
+                const auto pos = (ring - static_cast<std::uint64_t> (settings.offset) % ring) % ring;
+                if (settings.hits > 0 && (pos * static_cast<std::uint64_t> (settings.hits)) % ring
                     < static_cast<std::uint64_t> (settings.hits))
                 {
                     const auto found = choice (stream, layer, clock.settings);
@@ -1352,7 +1359,8 @@ void MidiTransformer::activity (PerformanceActivity& out) const noexcept
                 && (newest == nullptr || stream[layer].start > newest->start))
                 newest = &stream[layer];
         if (newest != nullptr && config.layers[layer].hits > 0)
-            out.steps[layer] = static_cast<int> (newest->step % 24);
+            out.steps[layer] = static_cast<int> (newest->step
+                % static_cast<std::uint64_t> (performanceRingLength (config.layers[layer])));
     }
     const auto mark = [&out] (int pitch) {
         if (pitch >= 0 && pitch < 128)

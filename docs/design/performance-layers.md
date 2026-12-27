@@ -79,7 +79,7 @@ The following values cross the native boundary:
 | --- | --- |
 | `PerformanceConfig` | One `SmartChordConfig`, Arpeggiator power, pattern ID, three `ArpLayer` records, shared Swing 0–100%, Hold, Sync or Free, free beat 50–2,000 ms, Arp start, Audio Effects power and four pad assignments. Defaults: all modules off, Basic Triplets, Swing 0, Hold off, Sync, 500 ms, Key press. |
 | `SmartChordConfig` | Power, root pitch class 0–11, scale ID, one shape per scale degree up to 12, Add Bass, Auto Invert, signed Strum percent and subdivision. Defaults: A Minor, seven fifths, bass on, inversion off, 0%, 1/2 beat. |
-| `ArpLayer` | Hits 0–24, Offset 0–23, Rate, feel, octave count 1–4, order and gate percent 1–100. The first pattern uses the three rows in the spec with 50% gates. |
+| `ArpLayer` | Hits 0–32, Offset 0–32, Rate, feel, octave count 1–4, order and gate percent 1–100. The first pattern uses the three rows in the spec with 50% gates. |
 | Pad assignment | Typed setting ID and finite X and Y in `[0,1]`, Hold and a transient contact flag. Hold starts off. |
 | `PerformanceSnapshot` | Existing Macro 1–3, X, Y, Master, master enable and tempo, plus one copy of `PerformanceConfig` and one `PerformanceTransport` per host block. |
 | `MidiEvent` | Chunk offset, kind, key, velocity, channel, local flag, stream, controller and value. The caller lends the ordered input for one call. |
@@ -228,7 +228,7 @@ The synth, host and plug-in tests repeat the timeline across splits at 511, 512 
 
 The fine-grid A/B fixture uses 1/128 beat at 48 kHz and 120 BPM. Full Strum starts the triad at relative frames 0, 188 and 375. The Arpeggiator adds steps at 563 and 750. At frame 375, a change to 60 BPM moves the next synchronized strike to 750. The free control uses 500 ms per beat and keeps the strike at 563. An early key release at 187 cancels both later Strum tones.
 
-Basic Triplets gives Layer 1 strikes at 0, 8,000 and 16,000. Set Layer 2 to 12 Hits with Offset 1. Its straight sixteenth positions give strikes at 6,000 and 18,000. Layer 3 stays silent. Repeat with equal pitches and coincident strikes. Check independent gate releases, zero Hits, Hold, Swing and restored settings. Compare the selected layer and ring in both editors before and after collapse. Verify that no view action changes an event.
+Basic Triplets gives Layer 1 strikes at 0, 8,000 and 16,000. Set Layer 2 to 12 Hits with Offset 1. Its straight sixteenth positions use a 16-position ring and give strikes at 0, 6,000 and 18,000. Layer 3 stays silent. Repeat with equal pitches and coincident strikes. Check independent gate releases, zero Hits, Hold, Swing and restored settings. Compare the selected layer and ring in both editors before and after collapse. Verify that no view action changes an event.
 
 The DAW grid fixture uses 48 kHz, 120 BPM, Layer 1 Rate 8 Straight and a running transport that starts at PPQ 0. A key at frame 12,000 strikes at 12,000. A key at 12,001 strikes at 24,000, and the next step follows at 36,000. The adapter repeats both cases with host blocks of 700 and 1,024 frames, so the chunk PPQ carries the line. A release at 18,000 before the line gives no strike. Key press, Free and a stopped transport each strike on the key. A plug-in state of version 5 restores Key press, and a version 6 state keeps DAW grid.
 

@@ -230,7 +230,7 @@ TEST_CASE ("The plug-in editor sets performance parameters and plays the piano t
     REQUIRE(processor.editorController().setPerformanceConfig(config).ok());
     CHECK(solstice::synth::samePerformanceConfig(processor.editorController().performanceConfig(), config));
     auto invalid = config;
-    invalid.layers[0].hits = 25;
+    invalid.layers[0].hits = 33;
     CHECK_FALSE(processor.editorController().setPerformanceConfig(invalid).ok());
     CHECK(solstice::synth::samePerformanceConfig(processor.editorController().performanceConfig(), config));
     config.pads[0].hold = true;

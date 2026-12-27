@@ -35,8 +35,8 @@ inline constexpr std::array<int, 8> performanceRates { 1, 2, 4, 8, 16, 32, 64, 1
 /** One Arpeggiator layer as the panel shows it. Choice fields use the synth enum order. Any thread can copy it. */
 struct PerformanceLayerSettings
 {
-    int hits { 0 };              // 0 to 24. Zero silences the layer.
-    int offset { 0 };            // 0 to 23
+    int hits { 0 };              // 0 to 32. Zero silences the layer. Hits at or above the ring length play every position.
+    int offset { 0 };            // 0 to 32. The ring uses the offset modulo its length.
     int rate { 16 };             // one of performanceRates when fineSubdivision is -1
     int fineSubdivision { -1 };  // -1, or a division index that replaces the rate
     int feel { 0 };              // Straight, Dotted, Triplet
@@ -91,6 +91,16 @@ bool operator==(const PerformanceSettings& a, const PerformanceSettings& b) noex
 const std::array<const char*, 19>& performanceScaleNames();
 /** The text of one beat division, for example "1/2 beat". Any thread can call it. It cannot fail. */
 juce::String performanceDivisionText(int index);
+/**
+ * The number of ring positions of one layer: 24 when the layer interval is a triplet interval, and 16 for all other
+ * intervals. It uses the same rule as synth::performanceRingLength. Any thread can call it. It cannot fail.
+ */
+int performanceRingLength(const PerformanceLayerSettings& layer);
+/**
+ * Returns true when the layer plays at a ring position. The hits spread over the ring as evenly as possible, and the
+ * offset rotates the pattern. Any thread can call it. It cannot fail.
+ */
+bool performanceIsHit(const PerformanceLayerSettings& layer, int position);
 /** The family, preset, and axis names of each Audio Effects row. Static data. Any thread can read it. */
 struct PerformancePadNames
 {

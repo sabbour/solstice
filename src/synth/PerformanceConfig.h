@@ -93,8 +93,8 @@ struct SmartChordConfig
 /** One pattern layer. The caller owns it. Any thread can copy it without failure. */
 struct ArpLayer
 {
-    int hits = 0;
-    int offset = 0;
+    int hits = 0;    // 0 to 32. A value at or above the ring length plays every position.
+    int offset = 0;  // 0 to 32. The ring length wraps it.
     int rate = 16;
     ArpFeel feel = ArpFeel::Straight;
     int fineSubdivision = -1;
@@ -144,12 +144,17 @@ struct PerformanceTransport
 }
 /** Audio thread. Invalid timing uses the default half beat. The result owns no state. */
 [[nodiscard]] BeatDivision performanceDivision (const ArpLayer& layer) noexcept;
+/**
+ * Any thread. The number of ring positions that Hits and Offset use: 24 for a triplet interval and 16 for all other
+ * intervals, as in Studio Player. It cannot fail.
+ */
+[[nodiscard]] int performanceRingLength (const ArpLayer& layer) noexcept;
 /** Any thread. Returns true when the copied setting is identical. */
 [[nodiscard]] bool samePerformanceConfig (const PerformanceConfig& a, const PerformanceConfig& b) noexcept;
 
 /**
  * What the note tools play now, for the editor display. The caller owns it. Any thread can copy it without failure.
- * A step is the position 0 to 23 of the newest running clock of a layer, or -1 while the layer plays nothing.
+ * A step is the ring position, 0 to 23, of the newest running clock of a layer, or -1 while the layer plays nothing.
  * The note mask has one bit for each MIDI pitch that a scheduled tone sounds now.
  */
 struct PerformanceActivity

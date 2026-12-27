@@ -101,6 +101,35 @@ TEST_CASE("PERFORM marks a changed pattern with a star and reads the Hits of the
     CHECK(accessibleValue(panel.ring()) == "Layer 2 Hits, 12");
 }
 
+TEST_CASE("PERFORM draws 16 positions for a Straight layer and 24 for a Triplet layer")
+{
+    PerformanceLayerSettings layer;
+    layer.hits = 5;
+    layer.feel = 0;
+    REQUIRE(performanceRingLength(layer) == 16);
+    std::vector<int> hits;
+    for (int position = 0; position < performanceRingLength(layer); ++position)
+        if (performanceIsHit(layer, position))
+            hits.push_back(position);
+    CHECK(hits == std::vector<int> { 0, 4, 7, 10, 13 });
+
+    // Offset 16 on a 16-position ring is no rotation. Hits at or above the length play every position.
+    layer.offset = 16;
+    CHECK(performanceIsHit(layer, 0));
+    layer.hits = 32;
+    for (int position = 0; position < 16; ++position)
+        CHECK(performanceIsHit(layer, position));
+
+    layer.feel = 2;
+    CHECK(performanceRingLength(layer) == 24);
+    layer.feel = 1;
+    CHECK(performanceRingLength(layer) == 16);
+    layer.fineSubdivision = 7; // 1/12 beat
+    CHECK(performanceRingLength(layer) == 24);
+    layer.fineSubdivision = 6; // 1/16 beat
+    CHECK(performanceRingLength(layer) == 16);
+}
+
 TEST_CASE("PERFORM collapses the Arpeggiator to its title row and keeps the pattern playing")
 {
     const juce::ScopedJuceInitialiser_GUI juce;

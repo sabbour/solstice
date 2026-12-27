@@ -763,6 +763,9 @@ struct ArpProbe
     float hits = 0.75F;
     std::string legato;
     int layer = 1;
+    // Normalized Offset and Octaves, and the render length. The key releases 10,000 frames before the end.
+    float offset = 0.0F, octaves = 0.0F;
+    std::size_t frames = 120000;
 };
 
 solstice::host::RenderResult runArpProbe (const std::string& expectedHash, const ArpProbe& run)
@@ -783,8 +786,8 @@ solstice::host::RenderResult runArpProbe (const std::string& expectedHash, const
         set (*session, parameters, prefix + "Hits", layer == run.layer ? run.hits : 0.0F);
         if (layer != run.layer)
             continue;
-        set (*session, parameters, prefix + "Octaves", 0.0F);
-        set (*session, parameters, prefix + "Offset", 0.0F);
+        set (*session, parameters, prefix + "Octaves", run.octaves);
+        set (*session, parameters, prefix + "Offset", run.offset);
         set (*session, parameters, prefix + "Rate", run.rate);
         set (*session, parameters, prefix + "Tuplet", run.tuplet);
         set (*session, parameters, prefix + "Pattern", 0.125F);
@@ -824,7 +827,9 @@ solstice::host::RenderResult runArpProbe (const std::string& expectedHash, const
               << " stateTuplet=" << xmlParameter (*arp, "Layer1tuplet")
               << " noteLen=" << xmlParameter (*arp, "Layer1noteLen")
               << " stateSwing=" << xmlParameter (*arp, "swingAmount")
-              << " hits=" << xmlParameter (*arp, "Layer1numHits")
+              << " hits=" << xmlParameter (*arp, "Layer" + std::to_string (run.layer) + "numHits")
+              << " offset=" << xmlParameter (*arp, "Layer" + std::to_string (run.layer) + "offset")
+              << " octaves=" << xmlParameter (*arp, "Layer" + std::to_string (run.layer) + "octaves")
               << " layer=" << run.layer << " transpose=" << xmlParameter (*arp, "Layer" + std::to_string (run.layer) + "transpose")
               << " legato=" << xmlParameter (*arp, "legato") << " bypass=" << xmlParameter (*arp, "bypass") << '\n';
     for (const auto& [frames, tempo] : run.preroll)
@@ -836,8 +841,9 @@ solstice::host::RenderResult runArpProbe (const std::string& expectedHash, const
     }
     const std::vector<solstice::host::MidiRenderEvent> input {
         {run.key, juce::MidiMessage::noteOn (2, 60, static_cast<std::uint8_t> (96))},
-        {96000, juce::MidiMessage::noteOff (2, 60, static_cast<std::uint8_t> (80))}};
-    auto rendered = session->renderTimeline (input, 120000, run.tempo);
+        {run.frames == 120000 ? 96000 : run.frames - 10000,
+         juce::MidiMessage::noteOff (2, 60, static_cast<std::uint8_t> (80))}};
+    auto rendered = session->renderTimeline (input, run.frames, run.tempo);
     REQUIRE_MESSAGE(rendered.ok(), rendered.error);
     std::cout << "PERFORMANCE probe-ons " << quote (run.id);
     for (const auto& event : rendered.midiEvents)
@@ -1010,5 +1016,50 @@ TEST_CASE("performance probes the Studio Player layer transpose")
         const auto rendered = runArpProbe (expected, run);
         CHECK(firstPitch (rendered) == pitch);
         CHECK(noteOnFrames (rendered, 2) == std::vector<std::size_t> {11488, 23488});
+    }
+}
+
+// Ring position k of the clock line at frame 12000 k - 512 for Rate 1/8. Each case needs a fresh instance.
+TEST_CASE("performance probes the Studio Player Hits ring")
+{
+    const auto expected = probeHash();
+    juce::ScopedJuceInitialiser_GUI initializer;
+    // Rate 0.25 is 1/4, 0.5 is 1/8, 0.75 is 1/16 and 1 is 1/32. Tuplet 0 is Dotted and 1 is Triplet.
+    // Hits and Offset read 32 x the normalized value.
+    struct RingCase
+    {
+        const char* id;
+        float rate, tuplet;
+        int hits, offset;
+        std::size_t key, frames;
+        std::vector<std::size_t> ons;
+    };
+    for (const auto& c : std::vector<RingCase> {
+             {"8-h1", 0.5F, 0.5F, 1, 0, 4352, 400000, {191487, 383488}},
+             {"8-h3", 0.5F, 0.5F, 3, 0, 4352, 400000, {71488, 131488, 191487, 263488}},
+             {"8-h5", 0.5F, 0.5F, 5, 0, 4352, 400000, {47488, 83488, 119488, 155488, 191487, 239488}},
+             {"8-h7", 0.5F, 0.5F, 7, 0, 4352, 400000, {35488, 59488, 83488, 119488, 143488, 167488, 191487}},
+             {"8-h12", 0.5F, 0.5F, 12, 0, 4352, 400000, {23488, 35488, 47488, 71488, 83488, 95488, 119488}},
+             {"8-h15", 0.5F, 0.5F, 15, 0, 4352, 400000, {23488, 35488, 47488, 59488}},
+             {"8-h20", 0.5F, 0.5F, 20, 0, 4352, 400000, {11488, 23488, 35488, 47488}},
+             {"8-h5-o1", 0.5F, 0.5F, 5, 1, 4352, 400000, {11488, 59488, 95488, 131488, 167488, 203488}},
+             {"8-h5-o3", 0.5F, 0.5F, 5, 3, 4352, 400000, {35488, 83488, 119488, 155488, 191487}},
+             {"8-h5-o20", 0.5F, 0.5F, 5, 20, 4352, 400000, {11488, 47488, 95488, 131488, 167488}},
+             {"8-h5-key28352", 0.5F, 0.5F, 5, 0, 28352, 400000, {47488, 83488, 119488, 155488, 191487}},
+             {"4-h3", 0.25F, 0.5F, 3, 0, 4352, 400000, {143488, 263488, 383488}},
+             {"16-h1", 0.75F, 0.5F, 1, 0, 4352, 400000, {95488, 191487, 287488}},
+             {"16-h5", 0.75F, 0.5F, 5, 0, 4352, 400000, {23488, 41488, 59488, 77488, 95488, 119488}},
+             {"32-h5", 1.0F, 0.5F, 5, 0, 4352, 400000, {11488, 20488, 29488, 38488, 47488, 59488}},
+             {"8t-h1", 0.5F, 1.0F, 1, 0, 4352, 400000, {191487, 383488}},
+             {"8t-h5", 0.5F, 1.0F, 5, 0, 4352, 400000, {39488, 79488, 119488, 159488, 191487}},
+             {"8t-h20", 0.5F, 1.0F, 20, 0, 4352, 400000, {15488, 23488, 31488, 39488, 47488, 63488}},
+             {"8d-h5", 0.5F, 0.0F, 5, 0, 4352, 400000, {71488, 125488, 179488, 233488, 287488, 359488}}})
+    {
+        ArpProbe run {std::string ("ring-") + c.id, {}, 120.0, c.rate, c.tuplet, 0.0F, {}, c.key};
+        run.hits = static_cast<float> (c.hits) / 32.0F;
+        run.offset = static_cast<float> (c.offset) / 32.0F;
+        run.frames = c.frames;
+        INFO(run.id);
+        CHECK(noteOnFrames (runArpProbe (expected, run), c.ons.size()) == c.ons);
     }
 }
