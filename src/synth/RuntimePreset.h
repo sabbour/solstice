@@ -399,6 +399,10 @@ private:
         std::array<MathState, 4> maths;
         // Frames since the last 109-frame tick at 48 kHz, counted from note-on.
         std::uint32_t tickFrame = 0;
+        // Frames since note-on, up to one tick. A long Envelope 2 to 5 attack waits one tick.
+        std::uint32_t attackHoldFrames = 0;
+        // Envelope 2 to 5 at the end of the current tick, from the last tick start.
+        std::array<float, 4> envelopeTickValues {};
         // Frames until Envelope 2 to 5 see the note-off. A negative value means no note-off yet.
         std::int32_t envelopeReleaseDelay = -1;
     };

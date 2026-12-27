@@ -455,11 +455,15 @@ public:
         float ampPluckLevel = 1.0F;
         bool ampDecayInitialized = false;
         float normalizedLevelOffset = 0.0F;
-        // LFO routes to Source Level move the gain on a tick grid that starts at note-on.
+        // LFO and Envelope 2 to 5 routes to Source Level move the gain on a tick grid that starts at note-on.
         float levelTickGain = 0.0F;
         float levelTickStep = 0.0F;
         std::size_t levelTickCountdown = 0;
         bool levelTickHeld = false;
+        // The Source Level offset at the end of the tick that starts in this frame.
+        float levelTickOffset = 0.0F;
+        // The gain at the end of a tick that does not hold, or -1.
+        float levelTickTarget = -1.0F;
         float cutoffOffset = 0.0F;
         float sourceFilterOffset = 0.0F;
         float sourceFilterResonance = 0.0F;
@@ -670,12 +674,20 @@ public:
         if (builtInSine (requested) && ! configuredBuiltInSine)
             sineWarmupPending.fill (true);
         configuredBuiltInSine = builtInSine (requested);
-        lfoLevelTicks = std::any_of (newRoutes.begin(), newRoutes.end(), [] (const auto& route)
+        const auto levelRoute = [&] (const bool envelopeSource)
         {
-            return route.destination == RuntimeModulationDestination::SourceLevel
-                && (route.source == RuntimeModulationSource::Lfo1
-                    || route.source == RuntimeModulationSource::Lfo);
-        }) && ! newAmpRoutes[static_cast<std::size_t> (RuntimeModulationDestination::SourceLevel)];
+            return std::any_of (newRoutes.begin(), newRoutes.end(), [envelopeSource] (const auto& route)
+            {
+                return route.destination == RuntimeModulationDestination::SourceLevel
+                    && (envelopeSource
+                        ? route.source == RuntimeModulationSource::Envelope2
+                            || route.source == RuntimeModulationSource::Envelope
+                        : route.source == RuntimeModulationSource::Lfo1
+                            || route.source == RuntimeModulationSource::Lfo);
+            }) && ! newAmpRoutes[static_cast<std::size_t> (RuntimeModulationDestination::SourceLevel)];
+        };
+        envelopeLevelTicks = levelRoute (true);
+        lfoLevelTicks = envelopeLevelTicks || levelRoute (false);
         regions = std::move (newRegions);
         filters = std::move (newFilters);
         const bool newNoiseSeed = requested.noiseSeedSalt != config.noiseSeedSalt;
@@ -984,6 +996,19 @@ public:
                 continue;
             routeVoice = &voice;
             updateNoteModulation (voice, noteValues[i], modulation);
+            if (envelopeLevelTicks && voice.levelTickCountdown == 0)
+            {
+                // Equator2 ramps an envelope-routed Source Level to the value at the end of the tick.
+                auto ahead = noteValues[i];
+                ahead.envelopes = ahead.envelopeTicks;
+                const auto base = config.performance.normalizedLevel;
+                routeVoice = nullptr;
+                voice.levelTickOffset = ahead.active
+                    ? std::clamp (routedValue (RuntimeModulationDestination::SourceLevel,
+                                               0, 0, ahead, base), 0.0F, 1.0F) - base
+                    : voice.normalizedLevelOffset;
+                routeVoice = &voice;
+            }
             float envelope2 = 0.0F;
             if (modulation.usesEnvelope2)
             {
@@ -3613,21 +3638,27 @@ private:
         auto frame = renderVoice (voice, audible, ampLevel, phaseModulation);
         if (lfoLevelTicks)
         {
-            // Equator2 moves an LFO-routed Source Level gain once per tick and ramps to it over
+            // Equator2 moves an LFO- or envelope-routed Source Level gain once per tick and ramps to it over
             // the tick. A tick that crosses the end of the block holds its gain until the block ends.
             const auto tick = std::max<std::size_t> (
                 1, static_cast<std::size_t> (routedEnvelopeStep));
             if (voice.levelTickCountdown == 0)
             {
+                const auto offset = envelopeLevelTicks
+                    ? voice.levelTickOffset : voice.normalizedLevelOffset;
                 const auto target = mixerGain (std::clamp (
-                    normalizedLevel + voice.normalizedLevelOffset, 0.0F, 1.0F));
+                    normalizedLevel + offset, 0.0F, 1.0F));
                 voice.levelTickStep = (target - voice.levelTickGain) / static_cast<float> (tick);
                 voice.levelTickCountdown = tick;
                 voice.levelTickHeld = holdGridFrames - holdGridPosition < tick;
+                voice.levelTickTarget = voice.levelTickHeld ? -1.0F : target;
             }
             --voice.levelTickCountdown;
             if (! voice.levelTickHeld)
                 voice.levelTickGain += voice.levelTickStep;
+            // An envelope tick that does not hold ends exactly on its target.
+            if (envelopeLevelTicks && voice.levelTickCountdown == 0 && voice.levelTickTarget >= 0.0F)
+                voice.levelTickGain = voice.levelTickTarget;
             auto level = voice.levelTickGain * sineWarmupGain (voice);
             if (config.source == SourceType::Sampler && config.normalizeSample)
                 level *= 3.9810717F;
@@ -3770,6 +3801,7 @@ private:
     // 512-frame grid from the processor start, so any host block size gives the same output.
     static constexpr std::size_t holdGridFrames = 512;
     std::size_t holdGridPosition = 0;
+    bool envelopeLevelTicks = false;
     // Frames into the first note on each voice after configure for the built-in Sine table.
     // 0 means not started.
     std::array<std::size_t, voiceCount> sineWarmupPositions {};
