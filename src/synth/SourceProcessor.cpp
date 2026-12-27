@@ -394,6 +394,7 @@ public:
         float pan = 0.0F;
         const PreparedRegion* sample = nullptr;
         bool rightChannel = false;
+        double length = 0.0; // Window length in frames. Zero uses the span as the window.
     };
 
     struct WavetableOscillator
@@ -596,6 +597,7 @@ public:
                     {
                         grain.age *= scale;
                         grain.span *= scale;
+                        grain.length *= scale;
                         grain.launchStep /= scale;
                     }
             }
@@ -3163,12 +3165,13 @@ private:
         const auto routedGrainRate = config.grainBpmSync
             ? granularRateHz (voice.granularRate, currentTempoBpm, true)
             : 1.0 + 99.0 * static_cast<double> (voice.granularRate);
+        // Equator2 plays a window of one frame more than the grain size.
         const auto routedGrainSpan = std::max (
-            2.0, std::round ((config.grainBpmSync
+            2.0, (config.grainBpmSync
                 ? grainSpanSeconds (voice.granularSize, routedGrainRate)
                 : (0.1 + 15.9 * static_cast<double> (voice.granularSize))
                     / routedGrainRate)
-                * sampleRate) - 1.0);
+                * sampleRate + 1.0);
         const auto voiceSpan = voice.inPreset ? routedGrainSpan : grainSpan;
         const auto travel = std::min (last, step * voiceSpan);
         auto start = voice.inPreset ? voice.granularPosition : config.grainPosition;
@@ -3194,11 +3197,27 @@ private:
         const auto age = 1.0;
         voice.firstGrain = false;
         grain = {age, span, position, (reverse ? -pitch : pitch) * regionRatio, voice.sampleStep, pan, &region};
+        if (voice.inPreset)
+        {
+            grain.length = span;
+            grain.span = preset::grainWindowEnd (span, grainTilt (voice), minimumGrainRampFrames());
+        }
+    }
+
+    [[nodiscard]] double grainTilt (const Voice& voice) const noexcept
+    {
+        return static_cast<double> (std::clamp (config.grainTilt + voice.sourceOffset, 0.0F, 1.0F));
+    }
+
+    // Equator2 2.0.11 gives each side of a grain window at least 48 frames at 48 kHz.
+    [[nodiscard]] double minimumGrainRampFrames() const noexcept
+    {
+        return 0.001 * sampleRate;
     }
 
     StereoFrame renderGrains (Voice& voice, float ampLevel) const noexcept
     {
-        const auto grainPeak = static_cast<double> (std::clamp (config.grainTilt + voice.sourceOffset, 0.0F, 1.0F));
+        const auto grainPeak = grainTilt (voice);
         const auto grainShape = voice.inPreset
             ? voice.granularShape : config.grainShape;
         const auto bend = preset::grainWindowScale (grainShape);
@@ -3237,8 +3256,9 @@ private:
                 continue;
             }
 
-            const auto phase = grain.age / grain.span;
-            const auto ramp = preset::grainWindowRamp (phase, grainPeak);
+            const auto ramp = grain.length > 0.0
+                ? preset::grainWindowRampFrames (grain.age, grain.length, grainPeak, minimumGrainRampFrames())
+                : preset::grainWindowRamp (grain.age / grain.span, grainPeak);
             const auto window = preset::grainWindowValue (ramp, bend) * bendGain * gain;
             const auto frame = readFrames (region, position, false);
             const auto sample = grain.rightChannel ? frame.right : frame.left;
@@ -3252,14 +3272,22 @@ private:
 
         if (running)
         {
+            // Equator2 counts whole frames between free-running launches: one frame less than
+            // the sample rate divided by the 32-bit Rate in Hz, rounded down.
+            const bool wholeFrames = voice.inPreset && ! config.grainBpmSync;
             if (launch)
             {
                 if (! onTick)
                     startGrain (voice);
-                voice.grainClock += sampleRate;
+                // The first grain sounds one frame after its launch, so the next launch waits one
+                // frame more.
+                voice.grainClock += wholeFrames
+                    ? std::max (1.0, std::floor (sampleRate / static_cast<double> (
+                                         1.0F + 99.0F * voice.granularRate)) - 1.0) + (onTick ? 0.0 : 1.0)
+                    : sampleRate;
             }
             // Count in rate units. Adding 16 / 48000 to a fraction can miss frame 3000.
-            voice.grainClock -= noteGrainRate;
+            voice.grainClock -= wholeFrames ? 1.0 : noteGrainRate;
             if (config.mpe.lfoPitch.weight != 0.0F)
             {
                 voice.lfoPhase += config.mpe.lfoHz / sampleRate;

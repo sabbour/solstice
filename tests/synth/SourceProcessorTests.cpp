@@ -4377,6 +4377,7 @@ TEST_CASE("a pitch bend changes the next grain when Update Grain Pitch is off")
         if (update)
             CHECK(change < 3000);
         else
+            // The first grain sounds at frame 1. Equator2 starts the next 16 Hz grain 2999 frames later.
             CHECK(change == 3000);
     }
 }
@@ -4412,7 +4413,8 @@ TEST_CASE("Slide and Press change the next grain on their own channel")
         CHECK(renderGraph (runtime, events, 2).left == unmodulated.left);
         events[1].channel = 1;
         const auto changed = renderGraph (runtime, events, 2);
-        CHECK(std::equal (changed.left.begin(), changed.left.begin() + 496, unmodulated.left.begin()));
+        // Equator2 launches the next 100 Hz grain 479 frames after the first.
+        CHECK(std::equal (changed.left.begin(), changed.left.begin() + 479, unmodulated.left.begin()));
         CHECK(changed.left != unmodulated.left);
         if (type == MidiEvent::Type::ControlChange)
         {
@@ -9136,7 +9138,7 @@ TEST_CASE("the Amp Envelope moves Granular Scan Rate before each new grain")
     const auto moving = play (false);
     const auto slowed = play (true);
     REQUIRE(hasAudio (moving));
-    CHECK(std::equal (moving.begin(), moving.begin() + 496, slowed.begin()));
+    CHECK(std::equal (moving.begin(), moving.begin() + 479, slowed.begin()));
     CHECK(moving[508] > slowed[508]);
 }
 
@@ -9196,6 +9198,57 @@ TEST_CASE("the two grains of a launch read the left and right sample channels")
     const auto narrow = render (config, on, 9600);
     REQUIRE(*std::max_element (narrow.left.begin(), narrow.left.end()) > 0.0F);
     CHECK(narrow.left == narrow.right);
+}
+TEST_CASE("Granular launches on the Equator2 frame grid with a 1 ms minimum window side")
+{
+    GeneratedAssets assets;
+    for (auto& channel : assets.audio.channels)
+        std::fill (channel.begin(), channel.end(), 1.0F);
+
+    // Returns the start and length of each sounding run of frames.
+    const auto grains = [&] (const char* tilt)
+    {
+        const auto document = graphDocument (0x04U, "1", "1", "0", {
+            {"Source 3 Granular Rate", "0.1515151560306549"}, {"Source 3 Granular Grain Size", "0"},
+            {"Source 3 Granular Grain Tilt", tilt}, {"Source 3 Granular Grain Shape", "0"},
+            {"Source 3 Granular Grain Direction", "1"}, {"Source 3 Granular Position", "0.5"},
+            {"Source 3 Granular Start Position Random Depth", "0"},
+            {"Source 3 Granular Pitch Random Depth", "0"}});
+        const auto compiled = compileRuntimePreset (*document, assets);
+        REQUIRE(compiled.preset);
+        PresetProcessor processor (*compiled.preset, 48000.0);
+        std::vector<float> left;
+        for (int block = 0; block < 14; ++block)
+        {
+            StereoBlock output;
+            const MidiEvent note {MidiEvent::Type::NoteOn, 0, 60, 127, 2};
+            processor.processBlock (output, &note, block == 0 ? 1 : 0);
+            left.insert (left.end(), output.left.begin(), output.left.end());
+        }
+        const auto& output = left;
+        std::vector<std::pair<std::size_t, std::size_t>> runs;
+        for (std::size_t i = 0; i < output.size(); ++i)
+            if (output[i] != 0.0F && (i == 0 || output[i - 1] == 0.0F))
+            {
+                auto end = i;
+                while (end < output.size() && output[end] != 0.0F)
+                    ++end;
+                runs.push_back ({i, end - i});
+            }
+        return std::make_pair (runs, left);
+    };
+    const auto [early, earlyLevels] = grains ("0");
+    REQUIRE(early.size() >= 3);
+    // Equator2 launches a 16 Hz grain every 2999 frames at 48 kHz, and the first grain sounds at frame 1.
+    CHECK(early[0].first == 1);
+    CHECK(early[1].first - early[0].first == 2999);
+    CHECK(early[2].first - early[1].first == 2999);
+    // Tilt 0 still rises over 48 frames.
+    CHECK(earlyLevels[1] < 0.5F * earlyLevels[48]);
+    const auto [late, lateLevels] = grains ("1");
+    REQUIRE(late.size() >= 2);
+    // Tilt 1 adds a 48-frame fall after the grain size.
+    CHECK(late[0].second == early[0].second + 48);
 }
 TEST_CASE("Granular plays a pair of grains with their own random pitch on each launch")
 {

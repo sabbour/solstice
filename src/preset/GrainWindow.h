@@ -50,4 +50,26 @@ inline float grainWindowValue(float ramp, float scale) noexcept
 {
     return ramp / (ramp + (1.0F - ramp) * scale);
 }
+
+/**
+ * Equator2 gives each side of a grain window at least `minimumFrames` frames. The rise lasts
+ * max(Tilt x length, minimum) frames. The fall lasts the rest of the length, or the minimum when
+ * less is left, so Tilt 1 extends the grain by the minimum. Returns the frame where the window
+ * ends. Arguments are frame counts and a peak position in [0, 1].
+ */
+inline double grainWindowEnd(double length, double peak, double minimumFrames) noexcept
+{
+    const auto rise = std::max(peak * length, minimumFrames);
+    return rise + std::max(length - rise, minimumFrames);
+}
+
+/** The triangle value at `frame` of a window from `grainWindowEnd`, with the same arguments. */
+inline float grainWindowRampFrames(double frame, double length, double peak, double minimumFrames) noexcept
+{
+    const auto rise = std::max(peak * length, minimumFrames);
+    if (frame < rise)
+        return static_cast<float>(std::max(0.0, frame / rise));
+    const auto fall = std::max(length - rise, minimumFrames);
+    return static_cast<float>(std::clamp((rise + fall - frame) / fall, 0.0, 1.0));
+}
 } // namespace solstice::preset
