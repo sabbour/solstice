@@ -2317,7 +2317,7 @@ TEST_CASE("PRISM stops and retries an active Source Level match and saves that e
     const auto& result = prism.matchResult();
     REQUIRE(result.candidateDocument != nullptr);
     CHECK(result.fieldId == "Source 1 Level");
-    CHECK(result.renders == app::prismMaximumCandidateRenders + 1);
+    CHECK(result.renders <= app::prismMaximumCandidateRenders + 1);
     CHECK(result.after.loss < result.before.loss);
     CHECK(model.match.control == "Source 1 Level");
     CHECK(model.match.owner == "Source 1");

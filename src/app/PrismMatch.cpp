@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iomanip>
+#include <map>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -689,6 +690,12 @@ public:
         auto best = std::move(from);
         auto step = 0.2;
         std::size_t candidates = 0;
+        // A step back after a move gives the earlier best again. The same
+        // stored value gives the same document and score, so the sweep
+        // reuses the earlier point and does not render it again. The point
+        // still counts against the budget, so the search path stays the same.
+        std::map<std::string, SweepPoint> tried {
+            {rawValue(best.value), best}};
         while (step >= 0.05 && candidates < budget) {
             std::optional<SweepPoint> chosen;
             for (const auto direction : {1.0, -1.0}) {
@@ -703,16 +710,23 @@ public:
                     continue;
                 }
                 ++candidates;
-                SweepPoint tried;
-                const auto improved =
-                    trial(*best.document, search.id, value,
-                          best.score.loss, tried);
-                if (failure) {
-                    return {};
+                const auto key = rawValue(value);
+                SweepPoint point;
+                bool improved = false;
+                if (const auto known = tried.find(key); known != tried.end()) {
+                    point = known->second;
+                    improved = point.score.loss < best.score.loss;
+                } else {
+                    improved = trial(*best.document, search.id, value,
+                                     best.score.loss, point);
+                    if (failure) {
+                        return {};
+                    }
+                    tried.emplace(key, point);
                 }
                 if (improved
-                    && (! chosen || tried.score.loss < chosen->score.loss)) {
-                    chosen = std::move(tried);
+                    && (! chosen || point.score.loss < chosen->score.loss)) {
+                    chosen = std::move(point);
                 }
             }
             if (chosen) {
