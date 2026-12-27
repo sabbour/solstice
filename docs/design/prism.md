@@ -122,9 +122,9 @@ Jobs stage files beside their destination. Once a clip has all six valid stems, 
 
 A note correction invalidates the comparison, not the stems. Choosing another stem keeps the six-stem entry.
 
-Removing a source marks it deleted with a tombstone. The app hides the source, disables **Retry** for its jobs, and cancels its queued and running work. The cache checks the tombstone before it publishes job output. The app waits for terminal job updates without blocking a pool slot. A worker saves the tombstone outside the source folder before cleanup.
+Removing a source hides its row and disables **Retry** for its **Interrupted** row at once. The app cancels the running job of that source and drops its waiting separations. It waits for the terminal job update on the timer, so it never blocks a pool slot or the message thread. Until then, a late result of that job does not reach the page, and an import that gives the same source does not open it.
 
-After the drain, the deletion job removes the source job records, renders, analysis, stems, working audio, and source folder. It removes the tombstone last. On restart, Solstice finishes tombstoned deletions before it restores the tray or source list. The original local file and saved presets stay intact.
+After the drain, a worker renames the source folder into a `removed` folder beside `sources` and then deletes it. The rename is one atomic step, so the source list sees a complete source or no source, and a restart never lists a removed source. A file that stays in `removed` after a failed delete is not a source, and the next removal deletes it. If another program holds a file, the rename fails, the source stays complete, and the row comes back with an error. After the rename, the record thread removes the job records of that source whose owner exited. The original local file and saved presets stay intact.
 
 ## Separate clips before analysis
 
@@ -465,6 +465,8 @@ Tests: Select a change on another page and focus its control. Keep a manual valu
 Branch `app/prism-workflow`. Depends on B, F, G, H, and the [preset library save flow](../specs/PRESET_LIBRARY.md#edit-and-save). Connect the panel and editor to the job sequence. Add the architecture entry and Changeset.
 
 Tests: Mark clips to start the full job sequence. Change the stem during analysis and reject results from the old choice. Cover local import, permitted YouTube download, and live editing during a job. Stop or discard a match, and save a result. Check offline replay, cache deletion, and the original file hashes.
+
+The **Remove** slice completes spec acceptance 10. Each recent source row gets a Remove icon button in its trailing area, and the controller asks through a remove prompt before it changes anything. The app uses a native OK and Cancel box, as the editor does before it discards a candidate, so the page needs no new modal. Tests give a fake prompt. The controller does not use a tombstone file. The atomic rename of the source folder already gives a restart a complete source or no source, so a second record would only add a state that can disagree with the folder. An open candidate stays in the editor as an unsaved draft, because it can hold user edits and the editor already owns its prompts. Version 1 job records hold no source ID, so they stay until the user closes their row. The controller test removes a source during a held separation. It checks that a decline keeps everything, that Retry turns off at once, that the records and the folder stay until the job stops and then go, that the other source and the original file keep their bytes, and that a restart lists only the other source. A second test holds a file of the source open and checks the error, the complete cache, and a later removal.
 
 ## Not in this release
 
