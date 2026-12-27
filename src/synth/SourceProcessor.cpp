@@ -415,6 +415,9 @@ public:
     struct Voice
     {
         bool active = false;
+        // A fast release of a Noise or built-in source mutes the output at once.
+        // The voice still feeds FM in its release.
+        bool outputMuted = false;
         EnvelopeStage envelopeStage = EnvelopeStage::Sustain;
         EnvelopeRepeat envelopeRepeat = EnvelopeRepeat::AdsR;
         bool gate = false;
@@ -774,6 +777,11 @@ public:
             {
                 if (! voice.active)
                     continue;
+                if (voice.outputMuted)
+                {
+                    voice.active = false;
+                    continue;
+                }
 
                 voice.noiseWidth = config.noiseWidth;
                 voice.noiseDensity = config.noiseDensity;
@@ -1195,8 +1203,8 @@ public:
             out.filterOffsets = voice.filterOffsets;
             out.cutoffOffsets[1] = routedValue (
                 RuntimeModulationDestination::Filter2Cutoff, 1, 0, noteValues[i], 0.0F, 0.0F, level);
-            out.left = frame.left;
-            out.right = frame.right;
+            out.left = voice.outputMuted ? 0.0F : frame.left;
+            out.right = voice.outputMuted ? 0.0F : frame.right;
             const auto leftPan = sourcePanGain (-voice.pan);
             // The reference reads FM from the first channel of the modulator before pan.
             out.fmInput = audible && leftPan > 0.0F ? frame.left / leftPan : 0.0F;
@@ -2137,10 +2145,7 @@ private:
             && config.source != SourceType::Granular
             && config.pitchKeytracking && config.mpe.strikeAmpEnvelopeRouted
             && static_cast<float> (velocity) >= voice.velocity * 127.0F)
-        {
-            voice.active = false;
-            return;
-        }
+            voice.outputMuted = true;
         if (voice.envelopeRepeat == EnvelopeRepeat::AdsPr)
         {
             voice.pluckSamples = pluckDuration (voice);
