@@ -591,6 +591,40 @@ TEST_CASE("While the synth plays, the analyzer follows the live output and each 
     CHECK(synth.analyzerGraph(0).model().trace == synth.model().analyzer.waveform);
 }
 
+TEST_CASE("A powered-on Sampler and Granular source show their own live traces in the row and the expanded panel")
+{
+    SynthCanvas canvas;
+    auto& synth = canvas.synth;
+    // The fixture powers on only Source 1, so a Sampler or Granular row keeps its preview until its source is on.
+    auto model = synth.model();
+    model.values["Source 3 Enabled"] = 1.0;
+    model.values["Source 4 Enabled"] = 1.0;
+    synth.setModel(model);
+    REQUIRE(synth.source(2).kind() == ui::SourceKind::Granular);
+    REQUIRE(synth.source(3).kind() == ui::SourceKind::Sampler);
+    const auto granularPreview = synth.source(2).waveform().model().trace;
+    const auto samplerPreview = synth.source(3).waveform().model().trace;
+
+    const std::vector<ui::GraphPoint> grains { { 0.0, 0.5 }, { 0.2, 0.8 }, { 0.4, 0.3 }, { 1.0, 0.5 } };
+    const std::vector<ui::GraphPoint> sample { { 0.0, 0.1 }, { 0.5, 0.9 }, { 1.0, 0.1 } };
+    std::array<std::vector<ui::GraphPoint>, 6> traces;
+    traces[2] = grains;
+    traces[3] = sample;
+    synth.setLiveSources(traces);
+    CHECK(synth.source(2).waveform().model().trace == grains);
+    CHECK(synth.source(3).waveform().model().trace == sample);
+    for (const auto source : { 2, 3 })
+    {
+        CAPTURE(source);
+        synth.setSelectedSource(source);
+        CHECK(synth.expanded(source).sampleDisplay().model().trace == traces[static_cast<std::size_t>(source)]);
+    }
+
+    synth.setLiveSources({});
+    CHECK(synth.source(2).waveform().model().trace == granularPreview);
+    CHECK(synth.source(3).waveform().model().trace == samplerPreview);
+}
+
 TEST_CASE("CP03: a filter type change updates its response and keeps the expanded source in the center")
 {
     SynthCanvas canvas;

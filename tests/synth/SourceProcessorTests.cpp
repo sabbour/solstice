@@ -7493,6 +7493,42 @@ TEST_CASE("each source trace shows only its own output")
     CHECK(traces.peaks[0] == 0.0F);
 }
 
+TEST_CASE("Sampler and Granular sources publish their own traces")
+{
+    const GeneratedAssets assets;
+    // Source 1 is a wavetable, Source 3 is Granular, and Source 4 is a Sampler in the generated graph.
+    const auto document = graphDocument (0x0DU, "1", "1", "0", {
+        {"Source 1 Wavetable Morph", "1"},
+        {"Source 3 Granular Rate", "1"}, {"Source 3 Granular Grain Size", "1"},
+        {"Source 3 Granular Start Position Random Depth", "0"}});
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE(compiled.preset);
+    REQUIRE(compiled.preset->sources[2].config.source == SourceType::Granular);
+    REQUIRE(compiled.preset->sources[3].config.source == SourceType::Sampler);
+    PresetProcessor processor (*compiled.preset, 48000.0);
+    constexpr MidiEvent note {MidiEvent::Type::NoteOn, 0, 60, 100, 2};
+    solstice::synth::LiveSourceSnapshot traces;
+    StereoBlock output;
+    processor.processBlock (output, &note, 1, StereoBlock::frames, PerformanceSnapshot {});
+    for (std::size_t block = 0; block < 4; ++block)
+        processor.processBlock (output, nullptr, 0, StereoBlock::frames, PerformanceSnapshot {});
+    allocationCount = 0;
+    countAllocations = true;
+    REQUIRE(processor.liveSources (traces));
+    countAllocations = false;
+    CHECK(allocationCount == 0);
+    for (const std::size_t source : {0U, 2U, 3U})
+    {
+        CAPTURE(source);
+        CHECK(traces.peaks[source] > 0.001F);
+    }
+    for (const std::size_t source : {1U, 4U, 5U})
+        CHECK(traces.peaks[source] == 0.0F);
+    // Each trace holds its own source, not a copy of another source.
+    CHECK(traces.samples[2] != traces.samples[3]);
+    CHECK(traces.samples[0] != traces.samples[3]);
+}
+
 TEST_CASE("cutoff destinations publish the applied envelope and macro coordinates without allocations")
 {
     const GeneratedAssets assets;

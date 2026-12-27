@@ -502,6 +502,58 @@ TEST_CASE("route spans use the reachable range set by the modulation source leve
     CHECK(span->maximum == doctest::Approx(0.125));
 }
 
+TEST_CASE("a bipolar source spans both sides of the base and matches the live marker")
+{
+    app::PresetSession session;
+    auto bytes = *session.document()->bytes();
+    const auto endMatrix = bytes.find("</MODMATRIX>");
+    REQUIRE(endMatrix != std::string::npos);
+    bytes.insert(
+        endMatrix,
+        "    <CONNECTION source=\"LFO 1:0\" dest=\"Source 1:3\" weight=\"0.5\">\n"
+        "      <CURVE_STATE>\n"
+        "        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\n"
+        "        <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>\n"
+        "      </CURVE_STATE>\n"
+        "    </CONNECTION>\n"
+        "    <CONNECTION source=\"Glidetracking:0\" dest=\"Source 2:3\" weight=\"0.5\">\n"
+        "      <CURVE_STATE>\n"
+        "        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\n"
+        "        <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>\n"
+        "      </CURVE_STATE>\n"
+        "    </CONNECTION>\n");
+    const auto parsed = preset::parse(bytes);
+    REQUIRE(parsed.valid());
+    auto values = ui::documentControlValues(*parsed.document);
+    REQUIRE(values.count("LFO 1 Polarity") == 1);
+    values.at("LFO 1 Polarity").raw = 1.0;
+    values.at("LFO 1 Level").raw = 1.0;
+    ui::SynthStructure structure;
+
+    const auto choices = app::projectStructure(*parsed.document, {}, {}, true, structure, values);
+
+    for (const auto* field : { "Source 1 Pan", "Source 2 Pan" })
+    {
+        CAPTURE(field);
+        const auto& span = values.at(field).modulation;
+        REQUIRE(span.has_value());
+        CHECK(span->minimum < 0.0);
+        CHECK(span->minimum == doctest::Approx(-span->maximum));
+        // The marker at each end of the bipolar source sits on the end of the range.
+        solstice::synth::LiveDestinationValue live;
+        const auto lane = std::string(field) == "Source 1 Pan" ? 5 : 36;
+        live.routeInputBipolar[lane] = true;
+        live.routeInputs[lane] = -1.0F;
+        const auto low = solstice::editor::liveRouteOffset(choices.liveRoutes, field, live);
+        live.routeInputs[lane] = 1.0F;
+        const auto high = solstice::editor::liveRouteOffset(choices.liveRoutes, field, live);
+        REQUIRE(low.has_value());
+        REQUIRE(high.has_value());
+        CHECK(*low == doctest::Approx(span->minimum));
+        CHECK(*high == doctest::Approx(span->maximum));
+    }
+}
+
 TEST_CASE("a loaded preset gives its stored macro names to the macro knobs")
 {
     app::PresetSession session;

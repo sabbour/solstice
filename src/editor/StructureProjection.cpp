@@ -166,6 +166,32 @@ std::pair<double, double> reachableCurveRange(const std::vector<ui::GraphPoint>&
     return result;
 }
 
+// Returns true when the engine reads the route source as bipolar, as PresetProcessor::modulationSourceValue does.
+// A bipolar source gives 2 * curve(x) - 1, so its span reaches below zero.
+bool bipolarSource(const std::string& source, const ui::ControlValues& values)
+{
+    const auto lane = synth::liveRouteInput(source);
+    if (!lane)
+        return false;
+    const auto raw = [&values](const juce::String& id, double fallback)
+    {
+        const auto found = values.find(id);
+        return found == values.end() ? fallback : found->second.raw;
+    };
+    const auto route = synth::liveRouteLane(*lane);
+    const auto number = juce::String(static_cast<int>(route.target) + 1);
+    switch (route.source)
+    {
+    case synth::RuntimeModulationSource::Glide: return true;
+    case synth::RuntimeModulationSource::Slide: return raw("Slide Absolute To Relative Mode Enabled", 1.0) > 0.5;
+    case synth::RuntimeModulationSource::Lfo: return raw("LFO " + number + " Polarity", 0.0) > 0.5;
+    case synth::RuntimeModulationSource::MultiMod: return raw("Multi-mod " + number + " Polarity", 0.0) > 0.5;
+    case synth::RuntimeModulationSource::Randomise: return raw("Randomise " + number, 1.0) == 0.0;
+    case synth::RuntimeModulationSource::FlipFlop: return raw("Flip Flop 1", 1.0) == 0.0;
+    default: return false;
+    }
+}
+
 // Sets the static movement span of each routed destination field. Each route adds the amount times the lowest and
 // the highest curve output in the source's reachable range. Routes from different dimensions give None.
 void projectSpans(const preset::PresetDocument& document, const ui::SynthStructure& structure,
@@ -190,8 +216,11 @@ void projectSpans(const preset::PresetDocument& document, const ui::SynthStructu
         const auto input = row.source >= 0 && row.source < modulation.sources.size()
             ? sourceInputRange(modulation.sources[row.source], values)
             : std::pair { 0.0, 1.0 };
-        const auto [low, high] = reachableCurveRange(row.curve, input.first, input.second);
+        const auto [curveLow, curveHigh] = reachableCurveRange(row.curve, input.first, input.second);
         const auto& connection = document.connections()[index];
+        const auto bipolar = bipolarSource(connection.source, values);
+        const auto low = bipolar ? 2.0 * curveLow - 1.0 : curveLow;
+        const auto high = bipolar ? 2.0 * curveHigh - 1.0 : curveHigh;
         const auto field = preset::routeDestinationField(connection.destination);
         const auto weight = number(connection.weight.value) * (field ? field->amountScale : 1.0);
 
