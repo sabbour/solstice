@@ -212,7 +212,7 @@ The host proof requires the target and dry renders to report the same latency. I
 
 Branch `ui/source-feedback`. Add dimmed disabled panels, animated source waveforms, and knob modulation spans. Update the visual contract and snapshots.
 
-The [live destination design](phase-470-live-modulation.md) defines the handoff from the native engine to the existing knob marker.
+The [live destination design](phase-470-live-modulation.md) defines the handoff from the native engine to the existing knob marker. The [live source feedback design](live-source-feedback.md) adds a trace for each source and the marker on every routed knob.
 
 ## Not in this phase
 

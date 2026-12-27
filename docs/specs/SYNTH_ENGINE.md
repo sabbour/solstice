@@ -419,9 +419,9 @@ The desktop application and Solstice VST3 must play Noise Gate (type 15) in eith
 
 ### Show source playback
 
-The selected source display shows a static shape for the current asset while no note plays. During playback, the display moves a playhead or phase trace at a bounded UI rate. The display uses audio feedback snapshots. It does not read the preset or the audio buffer on the message-thread paint path.
+Each source display shows a static shape for the current asset while no note plays. During playback, the row of each powered-on source and the expanded source show a live trace of that source only, at a bounded UI rate. The trace is the output of the source before the filters for the most recent voice that the source renders. Thus a sine in Source 1 and a saw in Source 2 show a sine and a saw. A source that renders no voice shows its static shape. The display uses audio feedback snapshots. It does not read the preset or the audio buffer on the message-thread paint path.
 
-The Solstice audio callback writes fixed-size, allocation-free snapshots with the selected voice's source phase and destination values. The UI timer copies the latest snapshot and updates only the selected source display and modulation marker. The VST3 path shows the static route span and no live destination marker because that plugin does not expose the internal value. A powered-off source stays dim and shows no moving trace.
+The Solstice audio callback writes fixed-size, allocation-free snapshots with the source traces and the destination values of the selected voice. The UI timer copies the latest snapshots and updates only the source displays and the modulation markers. The VST3 path shows the static route span and no live destination marker because that plugin does not expose the internal value. A powered-off source stays dim and shows no moving trace.
 
 ## Rules
 
