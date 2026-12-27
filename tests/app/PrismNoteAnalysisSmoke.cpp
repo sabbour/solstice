@@ -3,6 +3,10 @@
 #include "PrismController.h"
 #include "PrismLocalImport.h"
 #include "PrismStemChoice.h"
+#include "PrismAudition.h"
+#include "PrismMatch.h"
+#include "PrismSeparation.h"
+#include "Preset.h"
 
 #include <doctest/doctest.h>
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -403,4 +407,114 @@ TEST_CASE("PRISM chooses the quiet on-pitch stem from real Basic Pitch notes of 
     REQUIRE(noteNear(mixNotes, 69) != nullptr);
     CHECK(choice.status == app::PrismStemChoiceStatus::Measured);
     CHECK(choice.stem == 5);
+}
+
+// Opt-in: SOLSTICE_PRISM_OFFLINE_CACHE names a persistent PRISM cache. The first run downloads HTDemucs and Basic
+// Pitch to it. Later runs must work with the network off: spec acceptance 10. The test runs the app flow from a local
+// WAV file to separation, the automatic stem choice, notes, a match, and candidate playback.
+TEST_CASE("PRISM separates, finds notes, matches, and plays a local file from the cached models")
+{
+    char* value = nullptr;
+    std::size_t length = 0;
+    if (_dupenv_s(&value, &length, "SOLSTICE_PRISM_OFFLINE_CACHE") != 0 || value == nullptr) {
+        MESSAGE("SOLSTICE_PRISM_OFFLINE_CACHE is not set, so the offline smoke does not run.");
+        return;
+    }
+    const std::filesystem::path cacheRoot(value);
+    std::free(value);
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    namespace ui = solstice::ui;
+    namespace preset = solstice::preset;
+    SmokeDirectory directory;
+    // A C4 with harmonics from 0.5 s to 1.5 s in a 3 s source, so the clip has a tail after the note.
+    const auto song = directory.path() / "song.wav";
+    writeTone(song, { 261.6256, 523.2511, 784.8767 }, 3.0);
+    juce::MemoryBlock songBytes;
+    REQUIRE(juce::File(song.wstring().c_str()).loadFileAsData(songBytes));
+    const auto tools = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism";
+    app::PrismSeparator separator = [manifest = tools / "separation-model.json"](
+                                        app::PrismCache& cache, std::string_view sourceId,
+                                        app::PrismSeparationClip clip, const std::function<bool()>& cancelled,
+                                        const app::PrismProgress&) {
+        return app::separatePrismClip(cache, manifest, sourceId, clip, cancelled);
+    };
+    app::PrismNoteAnalyzer analyzer = [manifest = tools / "note-model.json"](
+                                          app::PrismCache& cache, std::string_view sourceId,
+                                          const app::PrismNoteAnalysisInput& input,
+                                          const std::function<bool()>& cancelled) {
+        return app::analyzePrismStem(cache, manifest, sourceId, input, cancelled);
+    };
+    app::PrismStemChooser chooser = [analyzer](app::PrismCache& cache, std::string_view sourceId,
+                                               app::PrismSeparationClip clip,
+                                               const std::vector<std::filesystem::path>& stems,
+                                               const std::function<bool()>& cancelled) {
+        return app::choosePrismStemForClip(cache, sourceId, clip, stems, analyzer, cancelled);
+    };
+    auto parsed = preset::parse(preset::emitInitMpe("00000000000000000000000000006810"));
+    REQUIRE(parsed.valid());
+    const auto starting = parsed.document;
+    app::PrismPresetSource presetSource = [starting] { return app::PrismStartingPreset { starting, 1 }; };
+    std::vector<std::size_t> played;
+    solstice::host::LivePreviewStatus status;
+    app::PrismAuditionOutput output;
+    output.play = [&](const app::PrismRenderAudio& audio, std::size_t start, bool) {
+        played.push_back(audio.frames);
+        status = { true, start };
+        return std::string();
+    };
+    output.stop = [&status] { status = {}; };
+    output.status = [&status] { return status; };
+
+    ui::AppShell shell;
+    shell.setFixedCanvas(true);
+    shell.setNavigationVisible(true);
+    shell.setSize(1200, 800);
+    app::PrismController prism(shell, cacheRoot, {}, {}, separator, analyzer, presetSource,
+                               app::renderPrismNotes, {}, output, chooser);
+    const auto& model = prism.panel().model();
+    const auto settle = [&prism, &model](const std::function<bool()>& done) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(600);
+        do {
+            prism.drain();
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        } while (! done() && std::chrono::steady_clock::now() < deadline);
+        INFO(model.error);
+        REQUIRE(done());
+    };
+
+    prism.open();
+    prism.act({ ui::PrismActionKind::DropFile, juce::String(song.wstring().c_str()) });
+    settle([&model] { return model.state != ui::PrismImportState::Importing; });
+    REQUIRE(model.state == ui::PrismImportState::Idle);
+    prism.act({ ui::PrismActionKind::MarkClip, "0-66150" });
+    prism.act({ ui::PrismActionKind::SeparateClips, {} });
+    settle([&model] {
+        return model.state == ui::PrismImportState::Failed
+            || (model.state == ui::PrismImportState::Idle && model.match.state != ui::PrismMatchState::None);
+    });
+    REQUIRE(model.stems.size() == 6);
+    REQUIRE(model.notesState == ui::PrismNotesState::Ready);
+    REQUIRE_FALSE(model.notes.empty());
+    MESSAGE("Stem " << prism.selectedStemPath().filename().string() << ", " << model.notes.size()
+                    << " notes, first MIDI " << model.notes.front().midiNote << ", match "
+                    << model.match.beforeScore << " to " << model.match.afterScore);
+    CHECK(std::abs(model.notes.front().midiNote - 60) <= 1);
+    CHECK((model.match.state == ui::PrismMatchState::Improved
+           || model.match.state == ui::PrismMatchState::NoImprovement));
+
+    if (model.match.state == ui::PrismMatchState::Improved) {
+        REQUIRE(model.match.canPlay);
+        // Mark plays the new clip once. Only A/B counts here.
+        played.clear();
+        prism.act({ ui::PrismActionKind::PlayReference, {} });
+        prism.act({ ui::PrismActionKind::PlayCandidate, {} });
+        REQUIRE(played.size() == 2);
+        CHECK(played[0] > 0);
+        CHECK(played[1] == played[0]);
+        prism.act({ ui::PrismActionKind::StopPlayback, {} });
+    }
+    juce::MemoryBlock songAfter;
+    REQUIRE(juce::File(song.wstring().c_str()).loadFileAsData(songAfter));
+    CHECK(songAfter == songBytes);
+    CHECK(*starting->bytes() == *parsed.document->bytes());
 }
