@@ -524,6 +524,52 @@ std::vector<DifferentialCase> makeManifest()
     }
 
     {
+        // Each envelope mode case uses the ADS-R case of its envelope as the control.
+        // Each ADS-R case uses the default Amp Envelope as the control.
+        const auto mode = [&] (std::string id, const std::string& prefix, int repeat,
+                               std::vector<ParameterEdit> extra, std::string control)
+        {
+            auto item = base ("modulation-629-" + id, CaseFamily::Modulation,
+                              {prefix + " Repeat Type"});
+            item.source = CaseSource::Sine;
+            item.parameters = {
+                {prefix + " Attack", "0.04"}, {prefix + " Decay", "0.07"},
+                {prefix + " Sustain", "0.55"}, {prefix + " Release", "0.075"},
+                {prefix + " Repeat Type", std::to_string (repeat)}};
+            if (prefix != "Amp Envelope")
+            {
+                item.parameters.push_back ({"Source 1 Level", "0"});
+                item.parameters.push_back ({prefix + " Level", "1"});
+                item.routes = {{prefix + ":0", "Source 1:0"}};
+            }
+            for (auto& edit : extra)
+            {
+                item.fieldIds.push_back (edit.id);
+                item.parameters.push_back (std::move (edit));
+            }
+            item.controlCaseId = "modulation-629-" + control;
+            cases.push_back (std::move (item));
+        };
+        auto defaults = base ("modulation-629-amp-default", CaseFamily::Modulation,
+                              {"Amp Envelope Repeat Type"});
+        defaults.source = CaseSource::Sine;
+        cases.push_back (std::move (defaults));
+        for (const auto& [name, prefix] : {std::pair {"amp", "Amp Envelope"},
+                                           std::pair {"env2", "Envelope 2"}})
+        {
+            const std::string key = name;
+            mode (key + "-ads-r", prefix, 0, {}, "amp-default");
+            mode (key + "-adr", prefix, 1, {}, key + "-ads-r");
+            mode (key + "-adadr", prefix, 2, {}, key + "-ads-r");
+            mode (key + "-ads-pr", prefix, 3, {}, key + "-ads-r");
+            mode (key + "-pluck-level-0", prefix, 3,
+                  {{std::string (prefix) + " Pluck Off Level", "0"}}, key + "-ads-pr");
+            mode (key + "-pluck-width-0.5", prefix, 3,
+                  {{std::string (prefix) + " Pluck Off Width", "0.5"}}, key + "-ads-pr");
+        }
+    }
+
+    {
         auto item = base ("global-preset-level", CaseFamily::Global,
                           {"Preset Level"});
         item.parameters = {{"Preset Level", "0.5"}};
