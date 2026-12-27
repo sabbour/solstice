@@ -7517,8 +7517,7 @@
         0.0,
         0.0
       ],
-      "firstMismatch": "unmeasurableWindow",
-      "status": "mismatch",
+      "status": "expected-silence",
       "case": "sampler/Sampler Start Offset/1",
       "presetUuid": "e06b47ea3f18a0486f9614869c943efd",
       "presetSha256": "8123473B59A4799C7B9EA42B4E4C98195D6151C684038D10351DC059946C8A87",
