@@ -1435,15 +1435,9 @@ private:
 
     static void prepareBands (float* bands, CyclePair pair)
     {
-        double mean = 0.0;
+        // Equator2 keeps the DC of each cycle in every pitch band.
         for (std::size_t i = 0; i < storedCycleSize; ++i)
-        {
             bands[i] = interpolate (pair.first[i], pair.next[i], pair.blend);
-            mean += bands[i];
-        }
-        mean /= static_cast<double> (storedCycleSize);
-        for (std::size_t i = 0; i < storedCycleSize; ++i)
-            bands[i] -= static_cast<float> (mean);
 
         std::vector<std::complex<double>> spectrum (bands, bands + storedCycleSize);
         transformCycle (spectrum, false);
