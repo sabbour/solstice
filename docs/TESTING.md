@@ -160,6 +160,16 @@ ffmpeg writes a 320 kbps MP3 copy of each WAV file for the report players. The p
 
 Other tools use their own local roots. The isolated transfer campaigns write under `SOLSTICE_DIFFERENTIAL_ARTIFACT_ROOT`. The `solstice-dsp-parity` skill writes under `~\SolsticeLocal\Parity`, and the `vst3-dsp-trace` skill writes under `~\SolsticeLocal\Blocks`. Host acceptance writes to `build\<preset>\host-acceptance`, and the audit writes to `build\x64-release\preset-audit`.
 
+## Prove that PRISM works offline
+
+PRISM keeps audio on the computer, and it must work without a network after its models download. Spec acceptance 10 asks for proof of both rules. `tools\prism\offline-check.ps1` gives that proof with the opt-in smoke test `PRISM separates, finds notes, matches, and plays a local file from the cached models` in `solstice_tests_prism_note_analysis_smoke`.
+
+The script runs the test twice. The first run can use the network. It downloads HTDemucs and Basic Pitch to a model cache, and the script lists the remote TCP addresses of the test process. Each PRISM model and tool download is an HTTPS GET without a request body, so no request can contain audio or stems. The second run copies only the models to a new cache and runs the same test in Windows Sandbox with networking disabled. That run imports a local WAV file, separates it, chooses the stem, finds the notes, matches, and plays the reference and the candidate. The test also checks that the source file and the starting preset keep their bytes. Windows Sandbox must be on, and the run folder stays under `%USERPROFILE%\SolsticeLocal\prism-offline`.
+
+```powershell
+.\tools\prism\offline-check.ps1 -Preset x64-release
+```
+
 ## Read the #237 status table
 
 [#237](https://github.com/sabbour/solstice/issues/237) keeps one status comment for the parity work. Its effect table has one row for each family:
