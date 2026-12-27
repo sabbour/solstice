@@ -19,6 +19,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <utility>
@@ -816,21 +817,27 @@ TEST_CASE("PRISM field match moves an active Source Level while Filter 1 is off"
     CHECK(value(*starting, "Filter 1 Cutoff").empty());
 
     std::size_t renders = 0;
+    std::set<std::string> rendered;
+    bool renderedTwice = false;
     const auto result = app::runPrismFieldMatch(
         {starting, reference, notes},
         [&](const preset::PresetDocument& document,
             const app::PrismRenderRequest& request,
             const std::function<bool()>& cancelled) {
             ++renders;
+            // A step back to an earlier value reuses its score.
+            renderedTwice = renderedTwice || ! rendered.insert(*document.bytes()).second;
             return renderNative(document, request, cancelled);
         },
         [] { return true; });
     REQUIRE_MESSAGE(result.status == app::PrismFieldMatchStatus::Improved,
                     result.error);
     CHECK(result.fieldId == "Source 1 Level");
+    CHECK_FALSE(renderedTwice);
     CHECK(result.startValue == doctest::Approx(0.25));
     CHECK(std::abs(result.value - 0.62) < std::abs(0.25 - 0.62));
-    CHECK(renders == app::prismMaximumCandidateRenders + 1);
+    CHECK(renders < app::prismMaximumCandidateRenders + 1);
+    CHECK(result.renders == renders);
     REQUIRE(result.candidateDocument != nullptr);
     CHECK(result.after.loss < result.before.loss);
     CHECK(result.after.score > result.before.score);
