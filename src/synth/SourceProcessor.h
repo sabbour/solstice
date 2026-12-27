@@ -176,9 +176,9 @@ struct SourceProcessorConfig
     bool grainBpmSync = false; // Grain Rate and Size use musical launch intervals.
     float grainTilt = 0.5F; // Position of the window peak in the grain (0 to 1).
     float grainShape = 0.5F; // Near rectangle (0), triangle (0.5), narrow spike (1).
-    float grainRandomDepth = 0.0F; // No pitch variation to one octave in either direction (0 to 1).
+    float grainRandomDepth = 0.0F; // Pitch spread of 12 x log2(1 + depth) semitones to each side (0 to 1).
     bool updateGrainPitch = false; // Off keeps each grain at its launch pitch.
-    float grainWidth = 0.0F; // Mono to stereo with random per-grain pan (0 to 1).
+    float grainWidth = 0.0F; // Mono to the two grains of each launch on opposite sides (0 to 1).
     GrainDirection grainDirection = GrainDirection::Forward;
     float grainReverseChance = 0.5F; // Reverse probability in Random mode (0 to 1).
     const DecodedAudio* sampleAudio = nullptr; // Full-range sample when there is no region map.

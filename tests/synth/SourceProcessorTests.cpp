@@ -1873,6 +1873,49 @@ TEST_CASE("Grain Shape bends the window and keeps its area up to a gain of 3")
     REQUIRE(first != early.end());
     CHECK(*first == *std::max_element (early.begin(), early.end()));
 }
+TEST_CASE("the grain window matches Equator2 renders at Shape 0, 0.5 and 1 and Tilt 0 and 1")
+{
+    auto audio = rampSample (48000.0);
+    audio.channels = {std::vector<float> (96000, 1.0F)};
+    SampleRegion region {&audio};
+    SourceProcessorConfig config;
+    config.source = SourceType::Granular;
+    config.sampleRegions = &region;
+    config.sampleRegionCount = 1;
+    config.grainRateHz = 5.0F;
+    config.grainSizeSeconds = 0.08F;
+    config.level = 1.0F;
+    const std::vector<MidiEvent> on {{MidiEvent::Type::NoteOn, 0, 60, 127}};
+    // Equator2 2.0.11 grain level divided by the sample level, at 25% and 75% of the grain.
+    // Each value is the RMS of one cycle of a steady sawtooth sample in nine grains.
+    struct Point { float shape, tilt; double early, late; };
+    const std::array<Point, 6> measured {{
+        {0.0F, 0.0F, 1.070, 0.933}, {0.0F, 1.0F, 0.950, 1.056},
+        {0.5F, 0.0F, 1.451, 0.475}, {0.5F, 1.0F, 0.497, 1.436},
+        {1.0F, 0.0F, 0.384, 0.047}, {1.0F, 1.0F, 0.049, 0.382}}};
+    std::vector<double> ratios;
+    for (const auto& point : measured)
+    {
+        CAPTURE(point.shape);
+        CAPTURE(point.tilt);
+        config.grainShape = point.shape;
+        config.grainTilt = point.tilt;
+        const auto output = render (config, on, 14400).left;
+        // Measure the second grain, which starts at the launch one interval after the first.
+        std::size_t start = 9000;
+        while (start < output.size() && output[start] == 0.0F)
+            ++start;
+        REQUIRE(start < 10000);
+        const auto span = 0.08 * 48000.0;
+        ratios.push_back (output[start + static_cast<std::size_t> (0.25 * span)] / point.early);
+        ratios.push_back (output[start + static_cast<std::size_t> (0.75 * span)] / point.late);
+    }
+    // One common scale relates the render to the sample level. Every point must agree with it.
+    const auto scale = std::accumulate (ratios.begin(), ratios.end(), 0.0) / ratios.size();
+    REQUIRE(scale > 0.0);
+    for (const auto ratio : ratios)
+        CHECK(ratio == doctest::Approx (scale).epsilon (0.06));
+}
 TEST_CASE("the grain pool reuses a slot at the next scheduled launch")
 {
     for (const auto frames : {40U, 42U})
@@ -4186,7 +4229,7 @@ TEST_CASE("Granular Index plays a Granular instrument region with middle C as it
         {"Source 3 Granular Pitch Random Depth", "0"}, {"Source 3 Granular Start Position Random Depth", "0"},
         {"Source 3 Granular Position", "0"}, {"Source 3 Granular Stereo Width", "0"}
     });
-    const auto crossings = [&] (bool useIndex, bool granularInstrument)
+    const auto halfPeriod = [&] (bool useIndex, bool granularInstrument)
     {
         regions[0].granularInstrument = granularInstrument;
         const auto doc = graphEdit (*base, "Source 3 Granular Note or Index", useIndex ? "1" : "0");
@@ -4196,17 +4239,25 @@ TEST_CASE("Granular Index plays a Granular instrument region with middle C as it
         config.sampleRegions = regions.data();
         config.sampleRegionCount = regions.size();
         const auto left = render (config, {{MidiEvent::Type::NoteOn, 0, 60, 127}}, 8192).left;
-        int count = 0;
+        // Use the median distance between sign changes, so gaps between grains do not count.
+        std::vector<std::size_t> gaps;
+        std::size_t previous = 0;
         for (std::size_t i = 1; i < left.size(); ++i)
-            count += (left[i - 1] < 0.0F) != (left[i] < 0.0F) ? 1 : 0;
-        return count;
+            if ((left[i - 1] < 0.0F) != (left[i] < 0.0F))
+            {
+                if (previous != 0)
+                    gaps.push_back (i - previous);
+                previous = i;
+            }
+        REQUIRE(gaps.size() > 20);
+        std::nth_element (gaps.begin(), gaps.begin() + gaps.size() / 2, gaps.end());
+        return static_cast<double> (gaps[gaps.size() / 2]);
     };
     // Note mode plays note 60 an octave below the region root of 72.
     // Index mode does not for a Granular instrument. A Sampler instrument keeps its root.
-    const auto note = crossings (false, true);
-    REQUIRE(note > 20);
-    CHECK(static_cast<double> (crossings (true, true)) == doctest::Approx (2.0 * note).epsilon (0.1));
-    CHECK(static_cast<double> (crossings (true, false)) == doctest::Approx (note).epsilon (0.1));
+    const auto note = halfPeriod (false, true);
+    CHECK(halfPeriod (true, true) == doctest::Approx (0.5 * note).epsilon (0.1));
+    CHECK(halfPeriod (true, false) == doctest::Approx (note).epsilon (0.1));
 }
 
 TEST_CASE("a routed Granular index plays its region at the note pitch")
@@ -9035,73 +9086,134 @@ TEST_CASE("grain size scales with the time between launches")
         });
         const auto compiled = compileRuntimePreset (*document, assets);
         REQUIRE(compiled.preset);
-        return render (compiled.preset->sources[2].config, on, frames);
+        auto output = render (compiled.preset->sources[2].config, on, frames);
+        // The default Stereo Width puts the two grains of each launch on opposite sides.
+        for (std::size_t i = 0; i < output.left.size(); ++i)
+            output.left[i] += output.right[i];
+        return output;
     };
     const auto standard = atMinimumSize ("0.1515151560306549", 3400);
+    // Grain Size 0 makes each grain one tenth of the launch interval, so the output is silent
+    // between grains.
     CHECK(standard.left[150] > 0.0F);
-    // The default Start Position Random Depth pans each grain fully to one side.
-    CHECK(standard.left[350] == doctest::Approx (1.79746));
-    CHECK(standard.left[1585] == doctest::Approx (0.744885));
+    CHECK(standard.left[350] == 0.0F);
+    CHECK(standard.left[1585] == 0.0F);
     CHECK(standard.left[3150] > 0.0F);
 
     const auto fastest = atMinimumSize ("1", 550);
     CHECK(fastest.left[24] > 0.0F);
-    CHECK(fastest.left[60] == doctest::Approx (0.354662));
-    CHECK(fastest.left[240] == doctest::Approx (0.312672));
+    CHECK(fastest.left[60] == 0.0F);
+    CHECK(fastest.left[240] == 0.0F);
     CHECK(fastest.left[504] != 0.0F);
 }
 
-TEST_CASE("any Start Position Random Depth lowers Granular grains by 3 dB")
+TEST_CASE("Granular plays a pair of grains with their own random pitch on each launch")
 {
-    auto audio = rampSample (1000.0);
-    audio.channels = {std::vector<float> (400, 1.0F)};
+    // A 1 kHz sine at the region root, so each grain plays at 1 kHz times its random pitch.
+    DecodedAudio audio;
+    audio.sampleRate = 48000.0;
+    audio.channels = {std::vector<float> (96000)};
+    for (std::size_t i = 0; i < audio.channels[0].size(); ++i)
+        audio.channels[0][i] = static_cast<float> (std::sin (2.0 * 3.14159265358979323846 * 1000.0 * i / 48000.0));
     SampleRegion region {&audio};
-    region.endFrame = 400;
     SourceProcessorConfig config;
     config.source = SourceType::Granular;
     config.sampleRegions = &region;
     config.sampleRegionCount = 1;
-    config.grainRateHz = 5.0F;
-    config.grainSizeSeconds = 0.1F;
+    config.grainRateHz = 20.0F;
+    config.grainSizeSeconds = 0.04F;
+    config.grainShape = 0.0F;
+    config.grainPosition = 0.25F;
+    config.grainWidth = 1.0F;
     config.level = 1.0F;
-    config.pan = -1.0F;
-    const std::vector<MidiEvent> on {{MidiEvent::Type::NoteOn, 0, 72, 127}};
-    const auto peak = [&] (float depth)
+    const std::vector<MidiEvent> on {{MidiEvent::Type::NoteOn, 0, 60, 127}};
+    // Returns the pitch of each grain in semitones from 1 kHz. Stereo Width 1 puts the first
+    // grain of each pair only in the left channel and the second grain only in the right channel.
+    const auto grainPitches = [] (const std::vector<float>& channel)
     {
-        config.grainStartRandomDepth = depth;
-        const auto output = render (config, on, 150, 1000.0).left;
-        return *std::max_element (output.begin(), output.end());
+        std::vector<double> pitches;
+        std::size_t index = 0;
+        while (index < channel.size())
+        {
+            while (index < channel.size() && channel[index] == 0.0F)
+                ++index;
+            const auto begin = index;
+            while (index < channel.size() && channel[index] != 0.0F)
+                ++index;
+            double first = -1.0, last = -1.0;
+            int crossings = 0;
+            for (auto i = begin + 1; i < index; ++i)
+                if ((channel[i - 1] < 0.0F) != (channel[i] < 0.0F))
+                {
+                    const auto at = static_cast<double> (i - 1)
+                        + channel[i - 1] / (channel[i - 1] - channel[i]);
+                    first = first < 0.0 ? at : first;
+                    last = at;
+                    ++crossings;
+                }
+            if (index - begin > 1500 && crossings > 10)
+                pitches.push_back (12.0 * std::log2 (
+                    0.5 * (crossings - 1) / (last - first) * 48000.0 / 1000.0));
+        }
+        return pitches;
     };
-    const auto fixed = peak (0.0F);
-    REQUIRE(fixed > 0.0F);
-    for (const auto depth : {0.02F, 0.5F, 1.0F})
-        CHECK(peak (depth) == doctest::Approx (fixed / std::sqrt (2.0F)).epsilon (0.001));
+    const auto spread = [&] (float depth)
+    {
+        config.grainRandomDepth = depth;
+        const auto output = render (config, on, 96000);
+        const auto left = grainPitches (output.left);
+        const auto right = grainPitches (output.right);
+        REQUIRE(left.size() > 30);
+        REQUIRE(left.size() == right.size());
+        double widest = 0.0;
+        bool differ = false;
+        for (std::size_t i = 0; i < left.size(); ++i)
+        {
+            widest = std::max ({widest, std::abs (left[i]), std::abs (right[i])});
+            differ = differ || std::abs (left[i] - right[i]) > 1.0;
+        }
+        CHECK(differ == (depth > 0.0F));
+        return widest;
+    };
+    CHECK(spread (0.0F) < 0.01);
+    // Equator2 2.0.11 renders reach 3.83, 6.97 and 11.93 semitones at depth 0.25, 0.5 and 1.
+    const auto quarter = spread (0.25F);
+    CHECK(quarter <= 12.0 * std::log2 (1.25) + 0.05);
+    CHECK(quarter > 3.3);
+    const auto half = spread (0.5F);
+    CHECK(half <= 12.0 * std::log2 (1.5) + 0.05);
+    CHECK(half > 6.3);
+    const auto full = spread (1.0F);
+    CHECK(full <= 12.05);
+    CHECK(full > 10.5);
 }
 TEST_CASE("Granular divides by the overlap only above two grains")
 {
-    const GeneratedAssets assets;
+    auto audio = rampSample (48000.0);
+    audio.channels = {std::vector<float> (96000, 1.0F)};
+    SampleRegion region {&audio};
+    SourceProcessorConfig config;
+    config.source = SourceType::Granular;
+    config.sampleRegions = &region;
+    config.sampleRegionCount = 1;
+    config.grainRateHz = 50.0F;
+    config.level = 1.0F;
     const std::vector<MidiEvent> on {{MidiEvent::Type::NoteOn, 0, 60, 127}};
-    // Grain Size gives 0.1 + 15.9 x Size launch intervals per grain.
-    const auto firstGrainPeak = [&] (const char* size)
+    // Mean level over ten launch intervals after the grains reach their steady overlap.
+    const auto level = [&] (float intervals)
     {
-        const auto document = graphDocument (0x04U, "1", "1", "0", {
-            {"Source 3 Granular Rate", "0.1515151560306549"},
-            {"Source 3 Granular Grain Size", size},
-            {"Source 3 Granular Grain Tilt", "0"},
-            {"Source 3 Granular Grain Direction", "1"},
-            {"Source 3 Granular Start Position Random Depth", "0"},
-            {"Source 3 Granular Position", "0.5"},
-        });
-        const auto compiled = compileRuntimePreset (*document, assets);
-        REQUIRE(compiled.preset);
-        const auto output = render (compiled.preset->sources[2].config, on, 3400);
-        return *std::max_element (output.left.begin(), output.left.begin() + 3000,
-            [] (float a, float b) { return std::abs (a) < std::abs (b); });
+        config.grainSizeSeconds = intervals / config.grainRateHz;
+        const auto output = render (config, on, 24000).left;
+        double sum = 0.0;
+        for (std::size_t i = 14400; i < 24000; ++i)
+            sum += output[i];
+        return sum / 9600.0;
     };
-    const auto one = std::abs (firstGrainPeak ("0.0566038"));
-    REQUIRE(one > 0.0F);
-    CHECK(std::abs (firstGrainPeak ("0.1194969")) == doctest::Approx (one).epsilon (0.05));
-    CHECK(std::abs (firstGrainPeak ("0.2452830")) == doctest::Approx (0.5F * one).epsilon (0.05));
+    const auto one = level (1.0F);
+    REQUIRE(one > 0.0);
+    CHECK(level (2.0F) == doctest::Approx (2.0 * one).epsilon (0.01));
+    CHECK(level (4.0F) == doctest::Approx (2.0 * one).epsilon (0.01));
+    CHECK(level (8.0F) == doctest::Approx (2.0 * one).epsilon (0.01));
 }
 TEST_CASE("mute and solo exclude sources from asset resolution and the mix")
 {

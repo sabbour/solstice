@@ -20,6 +20,8 @@ namespace
 {
 inline constexpr std::size_t voiceCount = mpeVoiceCount;
 inline constexpr std::size_t grainsPerVoice = 8;
+// Equator2 starts two grains on each launch, one for each side of the stereo field.
+inline constexpr std::size_t grainsPerLaunch = 2;
 inline constexpr int maxUnison = 5;
 // Built-in wavetable cycles peak at 0.5 in the reference.
 inline constexpr float singleWavetableGain = 0.5F;
@@ -38,8 +40,6 @@ inline constexpr float wavetableDcStep = 0.001308068F;
 inline constexpr float noiseBinWidth = 2.0F / 16777216.0F;
 // One unit of FM input moves the read phase by 16 cycles.
 inline constexpr double fmDepthCycles = 16.0;
-// Measured against Equator2 with one triangle grain at a time from a steady sample.
-inline constexpr float granularLevelGain = 1.86F;
 inline constexpr float granularSideGain = 2.8F;
 
 inline constexpr float crackleGain = 0.433F;
@@ -542,11 +542,10 @@ public:
         double lfoPhase = 0.0;
         float slideValue = 0.0F;
         bool firstGrain = true;
-        std::array<Grain, grainsPerVoice> grains {};
+        std::array<Grain, grainsPerVoice * grainsPerLaunch> grains {};
         std::size_t crackleFrames = 0;
         std::size_t noiseFrames = 0;
         std::array<detail::Biquad::History, 4> wavetableShape {};
-        std::array<detail::Biquad::History, 6> granularLow {};
     };
 
     using VoiceFilters = std::array<std::optional<FilterProcessor>, voiceCount>;
@@ -569,7 +568,6 @@ public:
         for (std::size_t note = 0; note < noteFrequencies.size(); ++note)
             noteFrequencies[note] = 440.0 * std::pow (
                 2.0, (static_cast<double> (note) - 69.0) / 12.0);
-        prepareGranularLowFilters();
         prepareWavetableShapeFilters();
         updatePreparedState();
     }
@@ -612,7 +610,6 @@ public:
         }
         routedEnvelopeStep = nextEnvelopeStep;
         sampleRate = nextRate;
-        prepareGranularLowFilters();
         prepareWavetableShapeFilters();
         updatePreparedState (true);
     }
@@ -3108,16 +3105,26 @@ private:
         return voice.sample;
     }
 
-    void startGrain (Voice& voice, double grainPeak) const noexcept
+    void startGrain (Voice& voice) const noexcept
     {
-        const auto grain = std::find_if (voice.grains.begin(), voice.grains.end(),
-                                        [] (const Grain& g) { return g.age >= g.span; });
-        // Skip launches when all eight grains are active.
-        if (grain == voice.grains.end())
+        std::array<Grain*, grainsPerLaunch> free {};
+        std::size_t found = 0;
+        for (auto& grain : voice.grains)
+            if (grain.age >= grain.span && found < free.size())
+                free[found++] = &grain;
+        // Skip launches when all eight grain pairs are active.
+        if (found < free.size())
             return;
+        // Each grain of the pair takes its own random pitch, direction, and start position.
+        // Stereo Width moves the first grain to the left and the second grain to the right.
+        const auto width = voice.inPreset ? voice.granularStereoWidth : config.grainWidth;
+        launchGrain (voice, *free[0], -width);
+        launchGrain (voice, *free[1], width);
+    }
 
+    void launchGrain (Voice& voice, Grain& grain, float pan) const noexcept
+    {
         const auto pitchRandom = noiseSample (voice.noiseState) + noiseBinWidth * 0.5F;
-        const auto panRandom = noiseSample (voice.noiseState);
         const auto reverseChance = 1.0F - voice.granularDirection;
         const bool reverse = voice.inPreset
             ? reverseChance >= 1.0F
@@ -3130,7 +3137,8 @@ private:
                         < 2.0F * config.grainReverseChance - 1.0F);
         const auto depth = voice.inPreset
             ? voice.granularPitchRandom : config.grainRandomDepth;
-        double octaves = pitchRandom * depth;
+        // At depth d, Equator2 spreads grain pitches over 12 x log2(1 + d) semitones to each side.
+        double octaves = pitchRandom * std::log2 (1.0 + static_cast<double> (depth));
         if (config.mpe.lfoPitch.weight != 0.0F)
         {
             // With Update Grain Pitch off, each launch keeps the current pitch through its window.
@@ -3183,14 +3191,7 @@ private:
             return;
         const auto age = 1.0;
         voice.firstGrain = false;
-        *grain = {age, span, position, (reverse ? -pitch : pitch) * regionRatio, voice.sampleStep,
-                  // Equator2 pans a grain fully to one side by Stereo Width, but only when a
-                  // start position or pitch random depth is above 0.
-                  (startRandom > 0.0F || depth > 0.0F)
-                      ? (panRandom < 0.0F ? -1.0F : 1.0F) * (voice.inPreset
-                          ? voice.granularStereoWidth : config.grainWidth)
-                      : 0.0F,
-                  &region};
+        grain = {age, span, position, (reverse ? -pitch : pitch) * regionRatio, voice.sampleStep, pan, &region};
     }
 
     StereoFrame renderGrains (Voice& voice, float ampLevel) const noexcept
@@ -3199,11 +3200,7 @@ private:
         const auto grainShape = voice.inPreset
             ? voice.granularShape : config.grainShape;
         const auto bend = preset::grainWindowScale (grainShape);
-        const auto startRandom = voice.inPreset
-            ? voice.granularStartRandom : config.grainStartRandomDepth;
-        // Equator2 plays grains 3 dB lower when Start Position Random Depth is above 0, at any depth.
-        const auto bendGain = preset::grainWindowGain (bend)
-            * (startRandom > 0.0F ? static_cast<float> (1.0 / std::sqrt (2.0)) : 1.0F);
+        const auto bendGain = preset::grainWindowGain (bend);
         const auto noteGrainRate = voice.inPreset
             ? std::min (
                 sampleRate,
@@ -3222,7 +3219,7 @@ private:
         // The first grain starts after the silent onset. Later grains sound on the clock tick.
         const bool onTick = sampleRate >= 40000.0 && ! voice.firstGrain;
         if (launch && onTick)
-            startGrain (voice, grainPeak);
+            startGrain (voice);
         StereoFrame output;
         for (auto& grain : voice.grains)
         {
@@ -3247,9 +3244,10 @@ private:
             const auto mid = (frame.left + frame.right) * 0.5F;
             const auto side = (frame.left - frame.right)
                 * (0.5F * grainWidth * granularSideGain);
-            // The pan moves level from one side to the other and keeps the mid level.
-            output.left += granularLevelGain * (mid + side) * (1.0F - grain.pan) * window;
-            output.right += granularLevelGain * (mid - side) * (1.0F + grain.pan) * window;
+            // Each grain of a pair plays at half level. The pan moves level from one side to the
+            // other and keeps the mid level.
+            output.left += 0.5F * (mid + side) * (1.0F - grain.pan) * window;
+            output.right += 0.5F * (mid - side) * (1.0F + grain.pan) * window;
 
             grain.age += 1.0;
         }
@@ -3259,7 +3257,7 @@ private:
             if (launch)
             {
                 if (! onTick)
-                    startGrain (voice, grainPeak);
+                    startGrain (voice);
                 voice.grainClock += sampleRate;
             }
             // Count in rate units. Adding 16 / 48000 to a fraction can miss frame 3000.
@@ -3519,14 +3517,6 @@ private:
                 frame.right = static_cast<float> (wavetableShape[filter].process (
                     frame.right, voice.wavetableShape[filter * 2 + 1]));
             }
-        if (config.source == SourceType::Granular && sampleRate >= 40000.0)
-            for (std::size_t filter = 0; filter < granularLow.size(); ++filter)
-            {
-                frame.left = static_cast<float> (granularLow[filter].process (
-                    frame.left, voice.granularLow[filter * 2]));
-                frame.right = static_cast<float> (granularLow[filter].process (
-                    frame.right, voice.granularLow[filter * 2 + 1]));
-            }
         if (filters)
         {
             auto& filter =
@@ -3546,19 +3536,6 @@ private:
             filter.processBlock (&frame.left, &frame.right, 1);
         }
         return frame;
-    }
-
-    void prepareGranularLowFilters() noexcept
-    {
-        granularLow[0] = detail::Biquad (
-            detail::BiquadResponse::Peaking,
-            detail::frequencyAngle (17.0, sampleRate), 1.414, 19.0);
-        granularLow[1] = detail::Biquad (
-            detail::BiquadResponse::Peaking,
-            detail::frequencyAngle (34.0, sampleRate), 1.414, 21.0);
-        granularLow[2] = detail::Biquad (
-            detail::BiquadResponse::Peaking,
-            detail::frequencyAngle (2200.0, sampleRate), 1.414, 3.0);
     }
 
     void prepareWavetableShapeFilters() noexcept
@@ -3684,7 +3661,6 @@ private:
     std::array<float, 16> channelPress {};
     std::unique_ptr<VoiceFilters> filters;
     std::array<detail::Biquad, 2> wavetableShape;
-    std::array<detail::Biquad, 3> granularLow;
     std::array<float, 5> performanceValues {};
     double currentTempoBpm = 120.0;
     float leftBaseGain = 0.0F;
