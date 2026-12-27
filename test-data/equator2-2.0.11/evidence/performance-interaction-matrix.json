@@ -220,7 +220,15 @@
   "layerTranspose": {
     "state": {"Layer1transpose": 0, "Layer2transpose": -12, "Layer3transpose": 12},
     "noteOns": {"layer2": 48, "layer3": 72},
-    "finding": "Key 60 plays 48 on Layer 2 and 72 on Layer 3. Solstice plays 60 on every layer."
+    "twoOctaves": {
+      "settings": "Octaves 2, Up, Rate 1/8, key 60",
+      "layer2": [60, 48, 60, 48],
+      "layer2Chord": [52, 55, 60, 64, 67, 48],
+      "layer3": [84, 72, 84, 72],
+      "layer3Chord": [76, 79, 84, 88, 91, 72]
+    },
+    "finding": "Layer 2 plays its tones and octaves 12 semitones down and Layer 3 12 semitones up. The octaves extend up from the transposed tone.",
+    "nativeTest": "Layer 2 plays one octave down and Layer 3 one octave up"
   },
   "hits": {
     "settings": "Single key 60, Up, 120 BPM. Ring position k is the clock line at frame k x step - 512.",
@@ -255,7 +263,6 @@
       "Studio Player Rate has 1/2, 1/4, 1/8, 1/16 and 1/32. Solstice also has Rate 1, 64 and 128 and 17 fine divisions.",
       "Studio Player chord faders start at 5th. Solstice adds Off below 5th.",
       "Studio Player has no Gate parameter. Its state stores a note length and a legato switch for each layer.",
-      "Studio Player stores a transpose of 0, -12 and +12 semitones for Layers 1, 2 and 3. Solstice has none.",
       "Studio Player state stores humanise position and velocity. Solstice has none.",
       "Each Studio Player Audio Effects pad has X, Y and Z parameters. Solstice pads have X and Y."
     ],

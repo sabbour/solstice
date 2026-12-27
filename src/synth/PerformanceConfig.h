@@ -149,6 +149,8 @@ struct PerformanceTransport
  * intervals, as in Studio Player. It cannot fail.
  */
 [[nodiscard]] int performanceRingLength (const ArpLayer& layer) noexcept;
+/** The Studio Player transpose of Layers 1, 2 and 3 in semitones. Any thread can read it without failure. */
+inline constexpr std::array<int, 3> performanceLayerTranspose {{0, -12, 12}};
 /** Any thread. Returns true when the copied setting is identical. */
 [[nodiscard]] bool samePerformanceConfig (const PerformanceConfig& a, const PerformanceConfig& b) noexcept;
 
