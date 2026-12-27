@@ -1133,11 +1133,12 @@ MidiTransformer::Choice MidiTransformer::choice (std::size_t stream, std::size_t
             std::swap (list[j], list[j - 1]);
     std::size_t available = 0;
     std::array<Choice, toneCapacity * 4> expanded {};
+    // Studio Player plays Layer 2 one octave down and Layer 3 one octave up.
+    const auto transpose = performanceLayerTranspose[layer];
     for (int octave = 0; octave < settings.octaves; ++octave)
         for (std::size_t i = 0; i < count; ++i)
-            if (list[i].pitch + 12 * octave <= 127)
-                expanded[available++] = {
-                    list[i].key, list[i].pitch + 12 * octave, list[i].tuningCents};
+            if (const auto pitch = list[i].pitch + 12 * octave + transpose; pitch >= 0 && pitch <= 127)
+                expanded[available++] = {list[i].key, pitch, list[i].tuningCents};
     if (available == 0)
         return {};
     if (settings.order == ArpOrder::Random)

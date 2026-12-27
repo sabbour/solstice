@@ -1063,3 +1063,28 @@ TEST_CASE("performance probes the Studio Player Hits ring")
         CHECK(noteOnFrames (runArpProbe (expected, run), c.ons.size()) == c.ons);
     }
 }
+
+TEST_CASE("performance probes the Studio Player layer octaves")
+{
+    const auto expected = probeHash();
+    juce::ScopedJuceInitialiser_GUI initializer;
+    // Two octaves, Up, Rate 1/8. Each step plays the tone at its clock step modulo the number of tones.
+    for (const auto& [layer, chords, pitches] : {
+             std::tuple {2, false, std::vector<int> {60, 48, 60, 48}},
+             std::tuple {2, true, std::vector<int> {52, 55, 60, 64, 67, 48}},
+             std::tuple {3, false, std::vector<int> {84, 72, 84, 72}},
+             std::tuple {3, true, std::vector<int> {76, 79, 84, 88, 91, 72}}})
+    {
+        ArpProbe run {"octaves-layer-" + std::to_string (layer) + (chords ? "-chord" : "")};
+        run.layer = layer;
+        run.chords = chords;
+        run.octaves = 0.25F;
+        INFO(run.id);
+        const auto rendered = runArpProbe (expected, run);
+        std::vector<int> actual;
+        for (const auto& event : rendered.midiEvents)
+            if (event.message.isNoteOn() && actual.size() < pitches.size())
+                actual.push_back (event.message.getNoteNumber());
+        CHECK(actual == pitches);
+    }
+}

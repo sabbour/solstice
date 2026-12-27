@@ -1201,14 +1201,14 @@ TEST_CASE("Basic Triplets uses three independent clocks and only hits advance a 
     CHECK(first[0].frame == 0);
     CHECK(first[2].frame == 8000);
     CHECK(first[4].frame == 16000);
-    // Layer 2 plays straight sixteenths on a 16-position ring. 12 Hits with Offset 1 rest on
+    // Layer 2 plays straight sixteenths on a 16-position ring, one octave down. 12 Hits with Offset 1 rest on
     // positions 2, 6, 10 and 14.
     std::vector<std::uint64_t> strikes;
     for (const auto& event : second)
         if (event.event.type == MidiEvent::Type::NoteOn)
             strikes.push_back (event.frame);
     CHECK(strikes == std::vector<std::uint64_t> {0, 6000, 18000});
-    CHECK(second[0].event.note == 60);
+    CHECK(second[0].event.note == 48);
     CHECK(h.notes (2).empty());
     CHECK(first[0].event.performanceSerial != second[0].event.performanceSerial);
 }
@@ -1257,6 +1257,34 @@ TEST_CASE("Hits and Offset use the Studio Player ring of 16 or 24 positions")
     CHECK(ringHits (8, ArpFeel::Triplet, 5, 0) == V {0, 5, 10, 15, 20});
     CHECK(ringHits (8, ArpFeel::Triplet, 20, 0)
           == V {0, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 14, 15, 16, 17, 18, 20, 21, 22, 23});
+}
+
+// Studio Player 1.4.1 stores a transpose of -12 for Layer 2 and +12 for Layer 3 (#675 octave probe).
+TEST_CASE("Layer 2 plays one octave down and Layer 3 one octave up")
+{
+    const auto pitches = [] (std::size_t layer, bool chord)
+    {
+        Harness h;
+        h.config = chords (true);
+        h.config.chords.enabled = chord;
+        h.config.layers[0].hits = 0;
+        h.config.layers[layer].hits = 16;
+        h.config.layers[layer].rate = 8;
+        h.config.layers[layer].octaves = 2;
+        h.config.layers[layer].order = ArpOrder::Up;
+        h.begin();
+        h.input (note (0, 60));
+        h.run (chord ? 72000 : 24000);
+        std::vector<int> result;
+        for (const auto& event : h.notes (static_cast<int> (layer)))
+            if (event.event.type == MidiEvent::Type::NoteOn)
+                result.push_back (event.event.note);
+        return result;
+    };
+    CHECK(pitches (1, false) == std::vector<int> {48, 60});
+    CHECK(pitches (2, false) == std::vector<int> {72, 84});
+    CHECK(pitches (1, true) == std::vector<int> {48, 52, 55, 60, 64, 67});
+    CHECK(pitches (2, true) == std::vector<int> {72, 76, 79, 84, 88, 91});
 }
 
 TEST_CASE("a silent layer keeps its phase until Hits are enabled")
@@ -1319,7 +1347,7 @@ TEST_CASE("coincident layers own distinct strikes and independent gates")
     REQUIRE(first.size() >= 3);
     REQUIRE(second.size() >= 3);
     CHECK(first[0].frame == second[0].frame);
-    CHECK(first[0].event.note == second[0].event.note);
+    CHECK(second[0].event.note == first[0].event.note - 12);
     CHECK(first[0].event.performanceSerial != second[0].event.performanceSerial);
     CHECK(first[1].frame == 6000);
     CHECK(second[1].frame == 12000);
