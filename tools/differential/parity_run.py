@@ -205,6 +205,12 @@ EXPECTED_MODULATION_583_ATTACK_CASE_IDS = (
     "modulation-583-attack-fixed-fx1-base",
     "modulation-583-attack-zero",
 )
+EXPECTED_MODULATION_629_ENVELOPE_CASE_IDS = ("modulation-629-amp-default",) + tuple(
+    f"modulation-629-{envelope}-{name}"
+    for envelope in ("amp", "env2")
+    for name in (
+        "ads-r", "adr", "adadr", "ads-pr", "pluck-level-0", "pluck-width-0.5")
+)
 EXPECTED_CHORUS_CASE_IDS = (
     "Chorus/slot-1/Effect 1 Type/4",
     "Chorus/slot-1/Effect 1 Chorus Depth/0",
@@ -929,6 +935,7 @@ def validate_campaign(campaign, filtered=False):
     | set(EXPECTED_MODULATION_398_LFO_FADE_CASE_IDS)
     | set(EXPECTED_MODULATION_583_ATTACK_CASE_IDS)
     | set(EXPECTED_MODULATION_398_ROUTE_CASE_IDS)
+    | set(EXPECTED_MODULATION_629_ENVELOPE_CASE_IDS)
                | set(EXPECTED_CHORUS_CASE_IDS)
                | set(EXPECTED_ROOM_REVERB_CASE_IDS)
                | set(EXPECTED_MODEL_DISTORTION_CASE_IDS)
