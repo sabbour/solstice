@@ -727,6 +727,8 @@ TEST_CASE("The PRISM clip and stem states match the committed snapshots on the f
     // The match of the notes of Other: a better candidate, no better value, Filter 1 off, and a preset edit.
     auto matched = notes;
     matched.match = { ui::PrismMatchState::Improved, 48, 96, "Filter 1 Cutoff", "105 Hz", "1.5 kHz" };
+    matched.match.changes = { { "Filter 1 Cutoff", "Filter 1 Cutoff", "105 Hz", "1.5 kHz",
+                                "More highs bring the sound closer to the reference.", true } };
 
     // The same candidate with Save As, and after a save to My presets.
     auto saveable = matched;
@@ -755,9 +757,10 @@ TEST_CASE("The PRISM clip and stem states match the committed snapshots on the f
     auto release = audition;
     release.match.afterScore = 100;
     release.match.after = "1.1 kHz";
-    release.match.secondControl = "Amp Envelope Release";
-    release.match.secondBefore = "8 ms";
-    release.match.secondAfter = "0.39 s";
+    release.match.changes = { { "Filter 1 Cutoff", "Filter 1 Cutoff", "105 Hz", "1.1 kHz",
+                                "More highs bring the sound closer to the reference.", true },
+                              { "Amp Envelope Release", "Amp Envelope Release", "8 ms", "0.39 s",
+                                "A longer release matches the sound after the notes end.", false } };
 
     auto unchanged = notes;
     unchanged.match = { ui::PrismMatchState::NoImprovement, 48, 48, "Filter 1 Cutoff", "1.0 kHz", "1.0 kHz" };
@@ -912,6 +915,46 @@ TEST_CASE("The PRISM job tray matches the committed snapshots on the full canvas
     }
 }
 
+// An open PRISM candidate on SYNTH. Filter 1 Cutoff and Amp Envelope Release show the PRISM diamond, and Filter 1
+// Resonance shows the pin of a value that the user set.
+TEST_CASE("The PRISM change markers match the committed snapshot on the full canvas")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto update = updateSnapshots();
+    const ui::HostStatusModel readyStatus { ui::HostState::Ready, "VST3 Ready", {} };
+
+    const auto mark = [](ui::ControlValues& values, const char* id, ui::PrismMark state, const char* reason)
+    {
+        const auto* spec = ui::findControl(id);
+        REQUIRE(spec != nullptr);
+        auto field = ui::fieldValue(values, *spec);
+        field.prism = state;
+        field.prismReason = reason;
+        values[juce::String(id)] = field;
+    };
+    ui::SynthPage synth;
+    gallery::editor::applySynthFixture(synth, gallery::editor::SynthState::ExpandedWavetable);
+    auto marked = synth.model();
+    mark(marked.values, "Filter 1 Cutoff", ui::PrismMark::Changed,
+         "PRISM changed this from 105 Hz to 1.1 kHz. More highs bring the sound closer to the reference.");
+    mark(marked.values, "Filter 1 Resonance", ui::PrismMark::Pinned, "You set this. PRISM keeps it.");
+    synth.setModel(marked);
+    ui::LowerWorkspace lower;
+    auto workspace = lower.model();
+    mark(workspace.values, "Amp Envelope Release", ui::PrismMark::Changed,
+         "PRISM changed this from 8 ms to 0.39 s. A longer release matches the sound after the notes end.");
+    lower.setModel(workspace);
+    ui::AppShell shell;
+    shell.setFixedCanvas(true);
+    shell.setNavigationVisible(true);
+    shell.setHostStatus(readyStatus);
+    shell.setPrismCallback([] {});
+    shell.setSelectedTab(ui::EditorTab::Synth);
+    shell.setPage(&synth, "SYNTH", &lower);
+    shell.setSize(ui::tokens::canvas::width, ui::tokens::canvas::height);
+    checkSnapshot(shell, "prism-markers-canvas", update);
+    shell.setPage(nullptr, {});
+}
 // After a restart, the job tray shows a separation that stopped when Solstice closed. No job runs, so the top bar
 // has no badge. The row of a version 1 record has only its close button, and a version 2 row adds Retry.
 TEST_CASE("The PRISM interrupted job tray matches the committed snapshot on the full canvas")
@@ -982,9 +1025,10 @@ TEST_CASE("The PRISM two-clip states match the committed snapshots on the full c
     auto matchBoth = twoClips;
     matchBoth.canMatchBoth = true;
     matchBoth.match = { ui::PrismMatchState::Improved, 47, 100, "Filter 1 Cutoff", "105 Hz", "1.1 kHz" };
-    matchBoth.match.secondControl = "Amp Envelope Release";
-    matchBoth.match.secondBefore = "8 ms";
-    matchBoth.match.secondAfter = "0.39 s";
+    matchBoth.match.changes = { { "Filter 1 Cutoff", "Filter 1 Cutoff", "105 Hz", "1.1 kHz",
+                                  "More highs bring the sound closer to the reference.", true },
+                                { "Amp Envelope Release", "Amp Envelope Release", "8 ms", "0.39 s",
+                                  "A longer release matches the sound after the notes end.", true } };
     matchBoth.match.canSave = true;
     matchBoth.match.canPlay = true;
     matchBoth.match.pair = true;

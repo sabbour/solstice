@@ -354,6 +354,35 @@ ControlState primitiveState(const juce::Component& primitive, const juce::Compon
     return state;
 }
 
+namespace
+{
+// A diamond for a value that PRISM set, and a pin for a value that the user set in a PRISM candidate. Each shape
+// differs, so the state does not rely on color alone.
+void drawPrismMark(juce::Graphics& graphics, PrismMark mark, juce::Point<float> centre)
+{
+    const auto size = tokens::size::statusDot;
+    const auto half = size / 2.0f;
+    juce::Path path;
+    if (mark == PrismMark::Changed)
+    {
+        path.startNewSubPath(centre.x, centre.y - half);
+        path.lineTo(centre.x + half, centre.y);
+        path.lineTo(centre.x, centre.y + half);
+        path.lineTo(centre.x - half, centre.y);
+        path.closeSubPath();
+        graphics.setColour(colour(tokens::colour::information));
+    }
+    else
+    {
+        const auto head = size * 0.625f;
+        path.addEllipse(juce::Rectangle<float>(head, head).withCentre({ centre.x, centre.y - half + head / 2.0f }));
+        path.addTriangle(centre.x - head / 4.0f, centre.y, centre.x + head / 4.0f, centre.y, centre.x, centre.y + half);
+        graphics.setColour(colour(tokens::colour::primaryInk));
+    }
+    graphics.fillPath(path);
+}
+} // namespace
+
 void drawControlLabel(juce::Graphics& graphics,
                       const ControlModel& model,
                       juce::Rectangle<int> area,
@@ -361,15 +390,17 @@ void drawControlLabel(juce::Graphics& graphics,
                       juce::Colour ink,
                       juce::Justification justification)
 {
-    if (!model.busy)
+    const auto marked = model.prism != PrismMark::None;
+    if (!model.busy && !marked)
     {
         drawText(graphics, model.label, area, role, ink, justification);
         return;
     }
 
     const auto dot = static_cast<int>(tokens::size::statusDot);
+    const auto marks = (model.busy ? 1 : 0) + (marked ? 1 : 0);
     const auto width = juce::jmin(area.getWidth(),
-                                  dot + tokens::space::xs + static_cast<int>(std::ceil(textWidth(model.label, role))));
+                                  marks * (dot + tokens::space::xs) + static_cast<int>(std::ceil(textWidth(model.label, role))));
     auto line = area;
 
     if (justification.testFlags(juce::Justification::horizontallyCentred))
@@ -377,9 +408,18 @@ void drawControlLabel(juce::Graphics& graphics,
     else if (justification.testFlags(juce::Justification::right))
         line = line.withTrimmedLeft(line.getWidth() - width);
 
-    const auto dotArea = line.removeFromLeft(dot);
-    drawStatusDot(graphics, dotArea.getCentre().toFloat(), StatusTone::Information);
-    line.removeFromLeft(tokens::space::xs);
+    if (model.busy)
+    {
+        const auto dotArea = line.removeFromLeft(dot);
+        drawStatusDot(graphics, dotArea.getCentre().toFloat(), StatusTone::Information);
+        line.removeFromLeft(tokens::space::xs);
+    }
+    if (marked)
+    {
+        const auto markArea = line.removeFromLeft(dot);
+        drawPrismMark(graphics, model.prism, markArea.getCentre().toFloat());
+        line.removeFromLeft(tokens::space::xs);
+    }
     drawText(graphics, model.label, line, role, ink, juce::Justification::centredLeft);
 }
 

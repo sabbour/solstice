@@ -111,6 +111,7 @@ juce::String noticeName(HelpNoticeKind kind)
         case HelpNoticeKind::DisabledDependency: return "Unavailable";
         case HelpNoticeKind::LivePerformance: return "Live control";
         case HelpNoticeKind::InvalidInput: return "Invalid entry";
+        case HelpNoticeKind::Prism: return "PRISM";
     }
     return {};
 }

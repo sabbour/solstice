@@ -491,6 +491,10 @@ void PrismController::act(const ui::PrismAction& action)
     case ui::PrismActionKind::OpenCandidate:
         openCandidate();
         return;
+    case ui::PrismActionKind::HighlightControl:
+        if (editor_.focus && action.value.isNotEmpty())
+            editor_.focus(action.value.toStdString());
+        return;
     case ui::PrismActionKind::DiscardCandidate:
         // The editor ignores an attachment that no longer owns it, so a late click leaves a newer preset alone.
         if (model_.match.state == ui::PrismMatchState::Opened && editor_.discard)
@@ -1181,8 +1185,10 @@ void PrismController::selectStem(const juce::String& id)
     leavePair();
     if (listed) {
         if (model_.selectedStem == id && noteAnalysis_.status == PrismNoteAnalysisStatus::Ready) {
-            // The same stem runs a stopped or stale match again with its notes.
-            if (model_.match.state == ui::PrismMatchState::Stopped || model_.match.state == ui::PrismMatchState::Stale) {
+            // The same stem runs a stopped or stale match again with its notes. With an open candidate, the new
+            // match starts from that candidate and keeps the controls that the user set in it.
+            if (model_.match.state == ui::PrismMatchState::Stopped || model_.match.state == ui::PrismMatchState::Stale
+                || model_.match.state == ui::PrismMatchState::Opened) {
                 clearMatch();
                 startMatch();
             }
@@ -1720,13 +1726,24 @@ void PrismController::openCandidate()
         return;
     }
     stopAudition();
-    const auto attachment = editor_.open(match_.candidateDocument);
+    // A current result of a match that started while a PRISM candidate owned the editor started from that
+    // candidate and its pins, so it replaces the candidate in place.
+    std::uint64_t attachment = 0;
+    if (editorCandidate_ != 0 && editor_.owns && editor_.owns(editorCandidate_) && editor_.update) {
+        if (editor_.update(editorCandidate_, match_.candidateDocument, candidateMarks()))
+            attachment = editorCandidate_;
+    } else {
+        attachment = editor_.open(match_.candidateDocument);
+        if (attachment != 0 && editor_.mark)
+            editor_.mark(attachment, candidateMarks());
+    }
     if (attachment == 0) {
         publish();
         return;
     }
     // The editor now holds the candidate. The result gets no more updates, and A/B and Save As leave the panel.
     opened_ = attachment;
+    editorCandidate_ = attachment;
     referenceAudio_.reset();
     candidateAudio_.reset();
     model_.match.state = ui::PrismMatchState::Opened;
@@ -1736,6 +1753,17 @@ void PrismController::openCandidate()
     model_.match.playError.clear();
     publish();
     startTimer(kDrainIntervalMs);
+}
+
+std::vector<CandidateMark> PrismController::candidateMarks() const
+{
+    std::vector<CandidateMark> marks;
+    for (const auto& row : model_.match.changes) {
+        const auto reason = "PRISM changed this from " + row.before + " to " + row.after + ". " + row.reason
+            + (row.clear ? " The evidence is clear." : " This is an estimate.");
+        marks.push_back({ row.fieldId.toStdString(), reason.toStdString() });
+    }
+    return marks;
 }
 
 void PrismController::startMatch()
@@ -1756,6 +1784,8 @@ void PrismController::startMatch()
     PrismFieldMatchRequest request;
     request.document = start.document;
     request.notes = noteAnalysis_.notes;
+    if (editor_.pinned)
+        request.pinned = editor_.pinned();
     submit(
         JobKind::Match,
         [stemPath, renderer, audition, request = std::move(request), shared, revision](const std::function<bool()>& cancelled) mutable {
@@ -1913,6 +1943,8 @@ void PrismController::startPairMatch()
     request.document = start.preset.document;
     for (std::size_t index = 0; index < stems.size(); ++index)
         request.clips[index].notes = notesOf(index).notes;
+    if (editor_.pinned)
+        request.pinned = editor_.pinned();
     submit(
         JobKind::Pair,
         [stems, renderer, audition, launch, request = std::move(request), shared, revision](
@@ -2043,15 +2075,20 @@ void PrismController::showMatch(const PrismStartingPreset& start)
     match.before = fromUtf8(ui::formatDisplayValue(*start.document, *spec, match_.startValue));
     const auto& after = match_.candidateDocument != nullptr ? *match_.candidateDocument : *start.document;
     match.after = fromUtf8(ui::formatDisplayValue(after, *spec, match_.value));
-    if (match_.changes.size() > 1)
+    match.changes.clear();
+    for (const auto& change : match_.changes)
     {
-        const auto& second = match_.changes[1];
-        if (const auto* secondSpec = ui::findControl(second.fieldId))
-        {
-            match.secondControl = fromUtf8(std::string(secondSpec->schemaId));
-            match.secondBefore = fromUtf8(ui::formatDisplayValue(*start.document, *secondSpec, second.startValue));
-            match.secondAfter = fromUtf8(ui::formatDisplayValue(after, *secondSpec, second.value));
-        }
+        const auto* changeSpec = ui::findControl(change.fieldId);
+        if (changeSpec == nullptr)
+            continue;
+        ui::PrismChangeRow row;
+        row.fieldId = fromUtf8(change.fieldId);
+        row.control = fromUtf8(std::string(changeSpec->schemaId));
+        row.before = fromUtf8(ui::formatDisplayValue(*start.document, *changeSpec, change.startValue));
+        row.after = fromUtf8(ui::formatDisplayValue(after, *changeSpec, change.value));
+        row.reason = fromUtf8(change.reason);
+        row.clear = change.clear;
+        match.changes.push_back(std::move(row));
     }
     match.canSave = saver_ && match_.candidateDocument != nullptr;
     match.canOpen = editor_.open && match_.candidateDocument != nullptr;

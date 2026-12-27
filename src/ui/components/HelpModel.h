@@ -35,10 +35,11 @@ enum class HelpNoticeKind
     Unsupported,
     DisabledDependency,
     LivePerformance,
-    InvalidInput
+    InvalidInput,
+    Prism
 };
 
-/** One reason why a control is read-only, disabled, or live. The owner of the state supplies the text. */
+/** One reason why a control is read-only, disabled, live, or marked by PRISM. The owner of the state supplies the text. */
 struct HelpNotice
 {
     HelpNoticeKind kind { HelpNoticeKind::DisabledDependency };

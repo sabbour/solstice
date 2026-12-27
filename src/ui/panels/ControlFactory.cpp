@@ -259,6 +259,8 @@ std::optional<HelpModel> controlHelp(const ControlSpec& spec, const FieldValue& 
     }
 
     help.notices = field.notices;
+    if (field.prism != PrismMark::None && field.prismReason.isNotEmpty())
+        help.notices.push_back({ HelpNoticeKind::Prism, field.prismReason, {} });
     if (spec.editability == Editability::ReadOnly)
         help.notices.push_back({ HelpNoticeKind::Unsupported, "Solstice keeps the stored setting and does not edit this field yet.",
                                  "You can still edit the supported fields in an editable preset." });
@@ -289,6 +291,7 @@ std::optional<HelpModel> controlHelp(const ControlSpec& spec, const FieldValue& 
 ControlModel makeControlModel(const ControlSpec& spec, const FieldValue& field)
 {
     auto model = valueModel(spec, field);
+    model.prism = field.prism;
     model.help = controlHelp(spec, field, model);
     return model;
 }

@@ -170,7 +170,8 @@ ControlState primitiveState(const juce::Component& primitive, const juce::Compon
 
 /**
  * Draws the label of a model. A busy model gets an information dot before the
- * label. Call it on the message thread. It cannot fail.
+ * label. A model with a PRISM mark gets a diamond for Changed or a pin for
+ * Pinned before the label. Call it on the message thread. It cannot fail.
  */
 void drawControlLabel(juce::Graphics& graphics,
                       const ControlModel& model,

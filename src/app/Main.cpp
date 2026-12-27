@@ -1014,7 +1014,14 @@ private:
             [this](std::shared_ptr<const preset::PresetDocument> document)
             { return editorController_.openCandidate(std::move(document)); },
             [this](std::uint64_t attachment) { return editorController_.candidateOpen(attachment); },
-            [this](std::uint64_t attachment) { editorController_.discardCandidate(attachment); }
+            [this](std::uint64_t attachment) { editorController_.discardCandidate(attachment); },
+            [this](std::uint64_t attachment, std::vector<editor::CandidateMark> marks)
+            { editorController_.markCandidate(attachment, std::move(marks)); },
+            [this](std::uint64_t attachment, std::shared_ptr<const preset::PresetDocument> document,
+                   std::vector<editor::CandidateMark> marks)
+            { return editorController_.updateCandidate(attachment, std::move(document), std::move(marks)); },
+            [this] { return editorController_.pinnedFields(); },
+            [this](const std::string& fieldId) { editorController_.focusControl(fieldId); }
         },
         {},
         [manifest = prismToolManifest().parent_path() / "separation-model.json"]

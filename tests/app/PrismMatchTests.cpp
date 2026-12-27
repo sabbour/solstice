@@ -565,6 +565,13 @@ TEST_CASE("PRISM field match recovers Filter 1 Cut and Amp Envelope R from a kno
     CHECK(result.changes[1].startValue == doctest::Approx(startRelease));
     CHECK(result.changes[1].value
           == doctest::Approx(release).epsilon(1.0e-12));
+    // Each change names the direction that scored closer and its evidence.
+    CHECK(result.changes[0].reason
+          == "More highs bring the sound closer to the reference.");
+    CHECK(result.changes[0].clear);
+    CHECK(result.changes[1].reason
+          == "A longer release matches the sound after the notes end.");
+    CHECK(result.changes[1].clear);
     CHECK(result.fieldId == "Filter 1 Cutoff");
     CHECK(value(*result.candidateDocument, "Source 1 Level")
           == value(*starting, "Source 1 Level"));
@@ -606,6 +613,54 @@ TEST_CASE("PRISM field match recovers Filter 1 Cut and Amp Envelope R from a kno
               == 1);
     }
     CHECK(*starting->bytes() == startingBytes);
+}
+
+TEST_CASE("PRISM field match keeps each pinned field and searches the others")
+{
+    const auto starting = proofDocument(0.25, 0.01);
+    const auto startingBytes = std::string(*starting->bytes());
+    const auto target = proofDocument(0.60, 0.11);
+    const std::vector<app::PrismNote> notes {
+        {0.10, 0.45, 60, 261.6256, 0.95F}
+    };
+    const auto reference = renderNative(
+        *target, {notes, 0, 48000, 96000}, {});
+    REQUIRE(reference.ok());
+    std::size_t renders = 0;
+    const app::PrismCandidateRenderer renderer =
+        [&](const preset::PresetDocument& document,
+            const app::PrismRenderRequest& request,
+            const std::function<bool()>& cancelled) {
+            ++renders;
+            return renderNative(document, request, cancelled);
+        };
+
+    // A pinned Cut keeps its value. The match still finds R.
+    app::PrismFieldMatchRequest request {starting, reference, notes};
+    request.pinned = {"Filter 1 Cutoff"};
+    const auto result = app::runPrismFieldMatch(
+        request, renderer, [] { return true; });
+    REQUIRE_MESSAGE(result.status == app::PrismFieldMatchStatus::Improved,
+                    result.error);
+    REQUIRE(result.candidateDocument != nullptr);
+    CHECK(value(*result.candidateDocument, "Filter 1 Cutoff")
+          == value(*starting, "Filter 1 Cutoff"));
+    for (const auto& change : result.changes) {
+        CHECK(change.fieldId != "Filter 1 Cutoff");
+        CHECK_FALSE(change.reason.empty());
+    }
+    CHECK(*starting->bytes() == startingBytes);
+
+    // With every searchable field pinned, nothing renders.
+    renders = 0;
+    request.pinned = {
+        "Filter 1 Cutoff", "Amp Envelope Release", "Source 1 Level"};
+    const auto none = app::runPrismFieldMatch(
+        request, renderer, [] { return true; });
+    CHECK(none.status == app::PrismFieldMatchStatus::InvalidInput);
+    CHECK(none.error == app::prismAllPinnedError);
+    CHECK(none.candidateDocument == nullptr);
+    CHECK(renders == 0);
 }
 
 TEST_CASE("PRISM Cut and R match still finds a Source Level change with Filter 1 on and a long tail")

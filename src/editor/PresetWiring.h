@@ -66,6 +66,12 @@ public:
      */
     void sync();
     /**
+     * Sets the function that adds PRISM marks to the projected fields at the
+     * end of each sync. EditorController gives the open candidate. An empty
+     * function adds no mark. Call it on the message thread.
+     */
+    void setFieldMarks(std::function<void(ui::ControlValues&)> marks) { marks_ = std::move(marks); }
+    /**
      * Calls sync when the engine changed between the native synth and a
      * hosted engine since the last sync. Returns true if it called sync.
      * Allocation can throw an exception.
@@ -359,6 +365,7 @@ private:
     bool nativeAudioShown_ { false };
     std::vector<std::string> heardKeys_;
     std::vector<std::string> heard_;
+    std::function<void(ui::ControlValues&)> marks_;
 };
 
 /**

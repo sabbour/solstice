@@ -2,6 +2,7 @@
 #include "EditorView.h"
 #include "LiveCurveMarkers.h"
 #include "PerformanceSettings.h"
+#include "Preset.h"
 #include "PresetFolder.h"
 #include "Win.h"
 #include "components/IconButton.h"
@@ -1358,4 +1359,69 @@ TEST_CASE("The effects page uses the existing dial marker for a current shared m
 
     controller.detach();
     std::filesystem::remove(path);
+}
+
+TEST_CASE("An open PRISM candidate marks its changes, pins a user edit, and a Changes line focuses the control")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    RecordingEngine engine;
+    editor::EditorController controller(engine, {});
+    editor::EditorView view;
+    controller.attach(view);
+    controller.showPage(ui::EditorTab::Effects);
+
+    const auto start = controller.session().document();
+    auto planned = solstice::preset::planParamValue(*start, "Source 1 Level", "0.5");
+    REQUIRE(planned.valid());
+    const auto applied = solstice::preset::apply(*start, planned.plan);
+    REQUIRE(applied.valid());
+    const auto attachment = controller.openCandidate(applied.document);
+    REQUIRE(attachment != 0);
+    const std::string reason = "PRISM changed this from 50% to 70%. A higher level matches the loudness of the reference.";
+    controller.markCandidate(attachment, { { "Source 1 Level", reason } });
+    controller.markCandidate(attachment + 1, {});
+
+    const auto notice = [](const ui::ControlModel& model) -> const ui::HelpNotice* {
+        if (!model.help)
+            return nullptr;
+        for (const auto& entry : model.help->notices)
+            if (entry.kind == ui::HelpNoticeKind::Prism)
+                return &entry;
+        return nullptr;
+    };
+
+    // The Changes line shows the page of the control and gives the control the focus target. The marker, the
+    // tooltip, and the help give the same reason.
+    auto* level = controller.focusControl("Source 1 Level");
+    REQUIRE(level != nullptr);
+    CHECK(view.shell().selectedTab() == ui::EditorTab::Synth);
+    CHECK(level->getComponentID() == "Source 1 Level");
+    const auto* levelModel = ui::controlModel(*level);
+    REQUIRE(levelModel != nullptr);
+    CHECK(levelModel->prism == ui::PrismMark::Changed);
+    REQUIRE(notice(*levelModel) != nullptr);
+    CHECK(notice(*levelModel)->reason == juce::String(reason));
+    CHECK(ui::tooltipText(*levelModel->help).contains(juce::String("PRISM. ") + juce::String(reason)));
+
+    // A field on another source selects that source first.
+    REQUIRE(controller.focusControl("Source 2 Level") != nullptr);
+    CHECK(view.synth().selectedSource() == std::optional<int>(1));
+
+    // A user edit pins the control. Its help says that PRISM keeps it.
+    CHECK(controller.pinnedFields().empty());
+    static_cast<void>(controller.wiring().control({ "Amp Envelope Release", ui::ControlGesture::Commit, 0.2 }));
+    controller.refresh();
+    const auto pins = controller.pinnedFields();
+    CHECK(std::find(pins.begin(), pins.end(), "Amp Envelope Release") != pins.end());
+    auto* release = controller.focusControl("Amp Envelope Release");
+    REQUIRE(release != nullptr);
+    const auto* releaseModel = ui::controlModel(*release);
+    REQUIRE(releaseModel != nullptr);
+    CHECK(releaseModel->prism == ui::PrismMark::Pinned);
+    REQUIRE(notice(*releaseModel) != nullptr);
+    CHECK(notice(*releaseModel)->reason == "You set this. PRISM keeps it.");
+
+    // An unknown field focuses nothing.
+    CHECK(controller.focusControl("No Such Field") == nullptr);
+    controller.detach();
 }

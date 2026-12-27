@@ -20,6 +20,47 @@ namespace solstice::editor
 {
 namespace
 {
+// Returns the first descendant of root with this component ID that shows when root shows, else the first one.
+juce::Component* findById(juce::Component& root, const juce::String& id)
+{
+    juce::Component* hidden = nullptr;
+    std::vector<juce::Component*> pending { &root };
+    while (!pending.empty())
+    {
+        auto* component = pending.back();
+        pending.pop_back();
+        if (component != &root && component->getComponentID() == id)
+        {
+            auto shown = true;
+            for (auto* parent = component; parent != nullptr && parent != &root; parent = parent->getParentComponent())
+                shown = shown && parent->isVisible();
+            if (shown)
+                return component;
+            if (hidden == nullptr)
+                hidden = component;
+        }
+        for (int index = component->getNumChildComponents(); --index >= 0;)
+            pending.push_back(component->getChildComponent(index));
+    }
+    return hidden;
+}
+
+// Moves each viewport above the control so that the control shows in it.
+void scrollIntoView(juce::Component& control)
+{
+    for (auto* parent = control.getParentComponent(); parent != nullptr; parent = parent->getParentComponent())
+    {
+        auto* viewport = dynamic_cast<juce::Viewport*>(parent);
+        if (viewport == nullptr || viewport->getViewedComponent() == nullptr)
+            continue;
+        const auto area = viewport->getViewedComponent()->getLocalArea(&control, control.getLocalBounds());
+        const auto view = viewport->getViewArea();
+        if (view.contains(area))
+            continue;
+        viewport->setViewPosition(area.getCentreX() - view.getWidth() / 2, area.getCentreY() - view.getHeight() / 2);
+    }
+}
+
 // The result of one content job on the worker thread.
 struct ContentJob
 {
@@ -243,6 +284,7 @@ EditorController::EditorController(
       wiring_(session_, state_, engine_),
       library_({ {}, {}, [this] { libraryChanged(); }, log })
 {
+    wiring_.setFieldMarks([this](ui::ControlValues& values) { candidate_.markFields(session_, values); });
     history_.observe(session_);
     if (!platform_.paths.favorites.empty())
         collections_ = std::make_unique<PresetCollections>(
@@ -753,6 +795,87 @@ void EditorController::discardCandidate(const std::uint64_t attachment)
                     restoreEarlierPreset();
             },
             "Discard");
+}
+
+void EditorController::markCandidate(const std::uint64_t attachment, std::vector<CandidateMark> marks)
+{
+    if (!candidate_.owns(session_, attachment))
+        return;
+    candidate_.setMarks(std::move(marks));
+    wiring_.sync();
+    refresh();
+}
+
+bool EditorController::updateCandidate(const std::uint64_t attachment,
+                                       std::shared_ptr<const preset::PresetDocument> document,
+                                       std::vector<CandidateMark> marks)
+{
+    const auto result = candidate_.update(session_, attachment, std::move(document), std::move(marks));
+    reportSessionResult(result);
+    if (!result.ok)
+        return false;
+    wiring_.documentReplaced();
+    pianoFeedback_.clear();
+    refresh();
+    return true;
+}
+
+std::vector<std::string> EditorController::pinnedFields() const
+{
+    return candidate_.pinned(session_);
+}
+
+juce::Component* EditorController::focusControl(const std::string& fieldId)
+{
+    if (attachment_ == nullptr || fieldId.empty())
+        return nullptr;
+    auto& view = attachment_->view;
+    auto& panel = attachment_->parts.panel;
+    const auto id = juce::String::fromUTF8(fieldId.c_str());
+    // SYNTH shows the controls of one source and the workspace shows one envelope, so select the section first.
+    const auto number = [&id](const juce::String& prefix)
+    {
+        return id.startsWith(prefix) ? id.fromFirstOccurrenceOf(prefix, false, false).getIntValue() : 0;
+    };
+    auto changed = false;
+    if (const auto source = number("Source "); source >= 1 && source <= ui::editorSourceCount
+                                                 && panel.source != std::optional<int>(source - 1))
+    {
+        panel.source = source - 1;
+        panel.lastSource = source - 1;
+        changed = true;
+    }
+    const auto envelope = id.startsWith("Amp Envelope ") ? 1 : number("Envelope ");
+    if (envelope >= 1 && envelope <= ui::editorEnvelopeCount && panel.envelope != envelope - 1)
+    {
+        panel.envelope = envelope - 1;
+        changed = true;
+    }
+    if (changed)
+        refresh();
+
+    const auto shown = page_ == ui::EditorTab::Routing || page_ == ui::EditorTab::Effects ? page_ : ui::EditorTab::Synth;
+    const std::array<std::pair<ui::EditorTab, juce::Component*>, 3> pages {
+        { { ui::EditorTab::Synth, &view.synth() }, { ui::EditorTab::Routing, &view.routing() },
+          { ui::EditorTab::Effects, &view.effects() } }
+    };
+    juce::Component* control = nullptr;
+    auto tab = shown;
+    for (const auto& [page, root] : pages)
+        if (page == shown)
+            control = findById(*root, id);
+    for (const auto& [page, root] : pages)
+        if (control == nullptr && page != shown)
+            if ((control = findById(*root, id)) != nullptr)
+                tab = page;
+    if (control == nullptr)
+        control = view.workspace().findControl(id);
+    if (control == nullptr)
+        return nullptr;
+    showPage(tab);
+    scrollIntoView(*control);
+    control->grabKeyboardFocus();
+    return control;
 }
 
 void EditorController::restoreEarlierPreset()

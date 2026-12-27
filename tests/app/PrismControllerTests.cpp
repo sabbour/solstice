@@ -1597,7 +1597,7 @@ TEST_CASE("PRISM matches the notes of a selected stem and keeps the editor prese
     CHECK(flow.renders.load() == result.renders);
     CHECK(result.renders <= app::prismMaximumCutReleaseCandidateRenders + 1);
     CHECK(result.changes.size() == 1);
-    CHECK_FALSE(prism.panel().matchSecondChangeLine().isVisible());
+    CHECK_FALSE(prism.panel().changeRow(1).isVisible());
     CHECK(result.after.loss < result.before.loss);
     CHECK(model.match.afterScore > model.match.beforeScore);
     CHECK(std::abs(result.value - 0.62) < std::abs(0.25 - 0.62));
@@ -1607,8 +1607,11 @@ TEST_CASE("PRISM matches the notes of a selected stem and keeps the editor prese
     const juce::String arrow { juce::CharPointer_UTF8("\xe2\x86\x92") };
     CHECK(prism.panel().matchScoreLine().getText()
           == "Score " + juce::String(model.match.beforeScore) + " " + arrow + " " + juce::String(model.match.afterScore));
-    CHECK(prism.panel().matchChangeLine().getText()
+    CHECK_FALSE(prism.panel().matchChangeLine().isVisible());
+    REQUIRE(prism.panel().changeRow(0).isVisible());
+    CHECK(prism.panel().changeRow(0).model().title
           == "Filter 1 Cutoff " + model.match.before + " " + arrow + " " + model.match.after);
+    CHECK(prism.panel().changeRow(0).model().detail.isNotEmpty());
     CHECK(prism.panel().matchCaption().getText() == "This is a candidate. The editor preset did not change.");
     CHECK(prism.panel().matchScoreLine().isVisible());
 
@@ -1794,6 +1797,109 @@ TEST_CASE("PRISM opens only a current candidate in the editor and sends Discard 
     CHECK_FALSE(prism.panel().discardCandidateButton().isVisible());
     prism.act({ ui::PrismActionKind::DiscardCandidate, {} });
     CHECK(discards.size() == 1);
+}
+
+TEST_CASE("PRISM lists the changes with reasons, marks the open candidate, and keeps the pins in the next match")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, MatchFlow::frames);
+    MissingLevelMatchFlow flow;
+    std::vector<std::shared_ptr<const preset::PresetDocument>> opened;
+    std::vector<std::pair<std::uint64_t, std::vector<app::CandidateMark>>> marks;
+    std::vector<std::shared_ptr<const preset::PresetDocument>> updates;
+    std::vector<std::string> focused;
+    std::vector<std::string> pins;
+    bool owning = false;
+    app::PrismCandidateEditor editor {
+        [&](std::shared_ptr<const preset::PresetDocument> document) {
+            opened.push_back(std::move(document));
+            owning = true;
+            ++flow.generation;
+            return static_cast<std::uint64_t>(opened.size());
+        },
+        [&](std::uint64_t attachment) { return owning && attachment == opened.size(); },
+        [&](std::uint64_t) { owning = false; },
+        [&](std::uint64_t attachment, std::vector<app::CandidateMark> list) {
+            marks.emplace_back(attachment, std::move(list));
+        },
+        [&](std::uint64_t attachment, std::shared_ptr<const preset::PresetDocument> document,
+            std::vector<app::CandidateMark>) {
+            if (!owning || attachment != opened.size())
+                return false;
+            updates.push_back(std::move(document));
+            ++flow.generation;
+            return true;
+        },
+        [&] { return pins; },
+        [&](const std::string& fieldId) { focused.push_back(fieldId); }
+    };
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
+                               flow.presetSource(), flow.renderer(), {}, {}, {}, editor);
+    importSource(prism, source);
+    markAndSeparate(prism, "0-57600");
+    const auto& model = prism.panel().model();
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    waitForMatch(prism);
+    REQUIRE(model.match.state == ui::PrismMatchState::Improved);
+    const auto result = prism.matchResult();
+    REQUIRE_FALSE(result.changes.empty());
+
+    // The Changes list has one row for each change with its reason and its evidence label.
+    REQUIRE(model.match.changes.size() == result.changes.size());
+    auto& row = prism.panel().changeRow(0);
+    REQUIRE(row.isVisible());
+    CHECK(row.model().id == juce::String(result.changes[0].fieldId));
+    CHECK(row.model().detail == juce::String(result.changes[0].reason));
+    CHECK(row.model().statusText == (result.changes[0].clear ? "clear" : "estimate"));
+
+    // A row asks the editor to show and focus its control.
+    row.select();
+    CHECK(focused == std::vector<std::string> { result.changes[0].fieldId });
+
+    // Open Candidate marks each changed control with the same reason as the list.
+    prism.act({ ui::PrismActionKind::OpenCandidate, {} });
+    REQUIRE(opened.size() == 1);
+    REQUIRE(marks.size() == 1);
+    CHECK(marks[0].first == 1);
+    REQUIRE(marks[0].second.size() == result.changes.size());
+    CHECK(marks[0].second[0].fieldId == result.changes[0].fieldId);
+    CHECK(marks[0].second[0].reason.find(result.changes[0].reason) != std::string::npos);
+    CHECK(model.match.state == ui::PrismMatchState::Opened);
+    REQUIRE(prism.panel().changeRow(0).isVisible());
+
+    // The user sets another control. A new match from the open candidate replaces it in place.
+    pins = { "Source 1 Level" };
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    waitForMatch(prism);
+    REQUIRE(model.match.state == ui::PrismMatchState::Improved);
+    const auto next = prism.matchResult().candidateDocument;
+    prism.act({ ui::PrismActionKind::OpenCandidate, {} });
+    CHECK(opened.size() == 1);
+    REQUIRE(updates.size() == 1);
+    CHECK(updates[0] == next);
+    CHECK(model.match.state == ui::PrismMatchState::Opened);
+
+    // The user sets the changed control. The next match never changes it.
+    pins = { result.changes[0].fieldId };
+    const auto pinnedValue = presetValue(*flow.live, result.changes[0].fieldId);
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    waitForMatch(prism);
+    INFO(static_cast<int>(model.match.state) << " " << model.error.toStdString());
+    if (model.match.state == ui::PrismMatchState::Improved) {
+        const auto& pinned = prism.matchResult();
+        REQUIRE(pinned.candidateDocument != nullptr);
+        CHECK(presetValue(*pinned.candidateDocument, result.changes[0].fieldId) == pinnedValue);
+        for (const auto& change : pinned.changes)
+            CHECK(change.fieldId != result.changes[0].fieldId);
+    } else {
+        CHECK((model.match.state == ui::PrismMatchState::NoImprovement
+               || model.error.contains(app::prismAllPinnedError)));
+    }
 }
 TEST_CASE("PRISM plays the reference and the candidate only on request and stops for each state change")
 {
@@ -2235,12 +2341,13 @@ TEST_CASE("PRISM shows a Cut and R candidate and binds A/B and Save As to that d
         return juce::String(juce::CharPointer_UTF8(ui::formatDisplayValue(document, spec, raw).c_str()));
     };
     const juce::String arrow { juce::CharPointer_UTF8("\xe2\x86\x92") };
-    CHECK(prism.panel().matchChangeLine().getText()
+    CHECK(prism.panel().changeRow(0).model().title
           == "Filter 1 Cutoff " + display(*flow.live, *cutSpec, result.changes[0].startValue) + " " + arrow + " "
               + display(*candidate, *cutSpec, result.changes[0].value));
-    MESSAGE(prism.panel().matchChangeLine().getText() << " | " << prism.panel().matchSecondChangeLine().getText());
-    CHECK(prism.panel().matchSecondChangeLine().isVisible());
-    CHECK(prism.panel().matchSecondChangeLine().getText()
+    MESSAGE(prism.panel().changeRow(0).model().title << " | " << prism.panel().changeRow(1).model().title);
+    CHECK(prism.panel().changeRow(1).isVisible());
+    CHECK(prism.panel().changeRow(1).model().id == "Amp Envelope Release");
+    CHECK(prism.panel().changeRow(1).model().title
           == "Amp Envelope Release " + display(*flow.live, *releaseSpec, result.changes[1].startValue) + " " + arrow
               + " " + display(*candidate, *releaseSpec, result.changes[1].value));
 
@@ -2265,8 +2372,8 @@ TEST_CASE("PRISM shows a Cut and R candidate and binds A/B and Save As to that d
     ++flow.generation;
     prism.drain();
     CHECK(model.match.state == ui::PrismMatchState::Stale);
-    CHECK_FALSE(prism.panel().matchChangeLine().isVisible());
-    CHECK_FALSE(prism.panel().matchSecondChangeLine().isVisible());
+    CHECK_FALSE(prism.panel().changeRow(0).isVisible());
+    CHECK_FALSE(prism.panel().changeRow(1).isVisible());
     CHECK_FALSE(requests[0].current());
 }
 

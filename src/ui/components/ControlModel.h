@@ -43,6 +43,18 @@ inline bool operator!=(const ModulationVisual& a, const ModulationVisual& b) noe
 }
 
 /**
+ * The PRISM state of one control in an open PRISM candidate. Changed means
+ * that PRISM set the value. Pinned means that the user set the value, so a
+ * new match keeps it. Any thread can read it. It cannot fail.
+ */
+enum class PrismMark
+{
+    None,
+    Changed,
+    Pinned
+};
+
+/**
  * View model for one value primitive. The owner makes a copy for each update
  * and sends it with setModel. The primitive keeps its copy until the next
  * update. It is plain data. Any thread can make or copy it. Copy can throw an
@@ -81,6 +93,8 @@ struct ControlModel
     // The movement span of the modulation routes to this control. A Knob draws it. Other primitives ignore it. No
     // value: no route modulates the control.
     std::optional<ModulationVisual> modulation;
+    // The PRISM marker before the label. The help gives its reason.
+    PrismMark prism { PrismMark::None };
 };
 
 /** Kind of user gesture in a ControlEvent. */
