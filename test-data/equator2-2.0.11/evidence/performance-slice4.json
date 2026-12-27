@@ -36,17 +36,23 @@
       "id": "source",
       "macro1": 1,
       "y": 0,
-      "native": {"peak": 0.178899362683, "rms": 0.0365823689933, "side": 0.0120556231037, "tail": 0.0283942748284},
-      "reference": {"peak": 0.711001455784, "rms": 0.145403067988, "side": 0.0517925989546, "tail": 0.15459469409}
+      "native": {"peak": 0.642638921738, "rms": 0.152386742584, "side": 0.0562791558943, "tail": 0.153272452371},
+      "reference": {"peak": 0.711001455784, "rms": 0.145403067988, "side": 0.0517925989546, "tail": 0.15459469409},
+      "referenceMinusNativeDb": {"peak": 0.878, "rms": -0.407, "side": -0.722, "tail": 0.075}
     },
     {
       "id": "chorus",
       "macro1": 1,
       "y": 0.5,
-      "native": {"peak": 0.181897699833, "rms": 0.0381262938096, "side": 0.0168775811771, "tail": 0.0294390076461},
-      "reference": {"peak": 0.735864579678, "rms": 0.158467773774, "side": 0.0707195919554, "tail": 0.165046712117}
+      "native": {"peak": 0.793147146702, "rms": 0.16823670856, "side": 0.0769915800287, "tail": 0.168497086215},
+      "reference": {"peak": 0.735864579678, "rms": 0.158467773774, "side": 0.0707195919554, "tail": 0.165046712117},
+      "referenceMinusNativeDb": {"peak": -0.651, "rms": -0.52, "side": -0.738, "tail": -0.18}
     }
   ],
+  "rerun": {
+    "sourceRevision": "261ae87f",
+    "finding": "Rerun after #581, #597 and #605 with the same reference settings. The reference values did not change. Native Source and Chorus are now within 0.52 dB RMS and 0.88 dB peak of the reference. The 0.05 dB peak limit fails first."
+  },
   "firstReferenceChangeMetric": "Audio peak",
   "firstNativeReferenceMismatch": "Audio peak",
   "parameters": {"macro1": 659925057, "y": 659925061, "master": 1335647034},
