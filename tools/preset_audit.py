@@ -82,6 +82,8 @@ def cause(d):
         asset = d["assetId"]
         if not asset:
             return "missing asset: empty reference"
+        if re.fullmatch("[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", asset):
+            return "missing asset: sampler instrument"
         if float(d.get("value", 0)) == 0 and not re.fullmatch("[a-fA-F0-9]{32}", asset):
             return "missing asset: named wavetable"
         return "missing asset: " + asset

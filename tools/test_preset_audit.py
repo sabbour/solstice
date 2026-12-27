@@ -119,6 +119,8 @@ class PresetAuditTests(unittest.TestCase):
         data = preset_audit.report([row])
         self.assertEqual(data["causes"][0]["cause"], "missing asset: named wavetable")
         self.assertNotIn("error", data["presets"][0])
+        row["first"]["assetId"] = "282a18ee-8311-456d-b190-0e127761715d"
+        self.assertEqual(preset_audit.report([row])["causes"][0]["cause"], "missing asset: sampler instrument")
 
     def test_flanger_acceptance_reports_the_installed_path_and_render(self):
         data = preset_audit.report([{

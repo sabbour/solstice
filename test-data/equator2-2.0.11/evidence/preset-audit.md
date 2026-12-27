@@ -1,5 +1,33 @@
 # Native preset compatibility
 
+## Full audit on 2026-12-26
+
+The native audit of the #380 closing pull request scanned all 2,434 installed paths on top of `080cbf39`. All 2,434 paths pass, and all keep their unedited bytes and digest. Against the audit of 2026-12-24, 8 paths change from fail to pass, and no path changes from pass to fail. All 675 Equator 1 paths pass: 360 in the Factory Library and 315 in Soundpacks.
+
+| Equator 1 version | Files | Pass | Fail |
+|---|---:|---:|---:|
+| `1.9.0` | 206 | 206 | 0 |
+| `1.9.1` | 2 | 2 | 0 |
+| `1.9.3` | 136 | 136 | 0 |
+| `1.9.4` | 106 | 106 | 0 |
+| `1.9.6` | 68 | 68 | 0 |
+| `1.9.7` | 48 | 48 | 0 |
+| `1.10.2` | 2 | 2 | 0 |
+| `1.11.0` | 11 | 11 | 0 |
+| `1.12.1` | 96 | 96 | 0 |
+| **All** | **675** | **675** | **0** |
+
+The 8 paths that changed are these:
+
+| Preset | Copies | Change |
+|---|---:|---|
+| Hammond Jazz 1 | 1 | Solstice finds the instrument by its file name, as Studio Player does, because no installed file has its UUID. |
+| Elf Chimes, Happy Bass, Happy EP, Happy Vox | 1 each | Solstice reads the Soundpack `.sfz` instrument and its FLAC samples. |
+| Angelic Choir | 1 | A plain note now plays in Solstice and in Studio Player. |
+| Crickets FX | 2 | A plain note is silent in both engines. With Press and Slide at 64, it plays in both engines. |
+
+A plain note plays in 2,432 paths. The two Crickets FX paths play with Press and Slide. The smallest peak of all 2,434 renders is 0.00068, above one 16-bit step.
+
 ## Equator 1 audit on 2026-12-19
 
 The current-main native audit scanned all 2,434 installed paths at `10579cb0972133fe58366ea0d1a6723fa9b6aefe`. The 675-path Equator 1 manifest has SHA-256 `dabc292f3031e9f6733c3bdb4fff8e9e83e2dfd685955a9e34f169fa5a82cc1c`.
