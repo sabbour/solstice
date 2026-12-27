@@ -3695,6 +3695,29 @@
         "../../docs/specs/HELP.md#see-what-prism-changed"
       ],
       "spec": "../../docs/specs/PRISM.md#play-and-refine-the-candidate"
-    }
+    },
+    {
+      "id": "live-source-trace",
+      "title": "Live trace for each source",
+      "file": "85-live-source-trace.png",
+      "issue": 237,
+      "mode": "operate",
+      "goal": "See what each source plays while a note sounds.",
+      "regions": [
+        "top bar",
+        "sources 1-3",
+        "expanded WAVETABLE",
+        "sources 4-6 mirrored",
+        "FILTER 1",
+        "FILTER 2",
+        "lower workspace"
+      ],
+      "states": [
+        "note playing",
+        "Source 1 and Source 2 on",
+        "other sources off"
+      ],
+      "spec": "../../docs/specs/SYNTH_ENGINE.md#show-source-playback"
+  }
   ]
 }

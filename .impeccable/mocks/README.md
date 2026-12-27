@@ -963,6 +963,19 @@ The sheet shows the two states of the expanded LFO and Multi-mod panel, one abov
 
 The waveform toggle in the top bar is on, so the center of the `SYNTH` top panel shows the analyzer and not an expanded source. No source row has the accent. The `WAVEFORM` well shows the output trace. The `SPECTRUM` well shows the level from `20 Hz` to `20 kHz` and from `0 dB` to `-72 dB`. Click a source number badge to expand that source in the center again.
 
+<a id="live-source-trace"></a>
+## Live trace for each source
+
+![Live trace for each source](85-live-source-trace.png)
+
+- **Goal:** See what each source plays while a note sounds.
+- **Issue:** #237
+- **Spec:** [SYNTH_ENGINE.md](../../docs/specs/SYNTH_ENGINE.md#show-source-playback)
+- **Regions:** top bar, sources 1-3, expanded WAVETABLE, sources 4-6 mirrored, FILTER 1, FILTER 2, lower workspace
+- **States:** note playing, Source 1 and Source 2 on, other sources off
+
+A note plays through the Solstice engine. Source 1 plays a sine and Source 2 plays a saw, so the row of Source 1 and the expanded panel show a sine and the row of Source 2 shows a saw. Each trace comes from that source only, before the filters. A source that plays no note, or a powered-off source, keeps its static shape. The `WAVEFORM` analyzer still shows the mix of all sources.
+
 <a id="plugin-shell"></a>
 ## VST3 plug-in shell
 
