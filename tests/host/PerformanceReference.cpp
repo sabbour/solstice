@@ -9,10 +9,12 @@
 #include "Win.h"
 
 #include <juce_events/juce_events.h>
+#include <windows.h>
 #include <juce_data_structures/juce_data_structures.h>
 
 #include <array>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <iomanip>
 #include <iostream>
@@ -20,6 +22,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace
@@ -34,6 +37,22 @@ const std::filesystem::path pluginPath = []
         : std::filesystem::path (LR"(C:\Program Files\Common Files\VST3\ROLI Studio Player.vst3)");
 }();
 const std::filesystem::path pluginBinary = pluginPath / "Contents" / "x86_64-win" / "ROLI Studio Player.vst3";
+
+// Studio Player applies a changed Arpeggiator setting on the message thread. Pump messages before the render.
+void settleMessages()
+{
+    const auto end = GetTickCount64() + 1500;
+    while (GetTickCount64() < end)
+    {
+        MSG message;
+        while (PeekMessageW (&message, nullptr, 0, 0, PM_REMOVE))
+        {
+            TranslateMessage (&message);
+            DispatchMessageW (&message);
+        }
+        Sleep (5);
+    }
+}
 
 std::string text (const Scalars& value)
 {
@@ -138,6 +157,7 @@ std::vector<float> reference (HostSession& session, const Case& run, const std::
     set (performance.macro1, run.macro1);
     set (performance.y, run.y);
     set (performance.level, 0.5F);
+    settleMessages();
     CHECK(parameterDifference ({expected.begin(), expected.end()}, actual).empty());
     CHECK(actual[0].observed == doctest::Approx (run.macro1).epsilon (0.001));
     CHECK(actual[1].observed == doctest::Approx (run.y).epsilon (0.001));
@@ -365,24 +385,6 @@ void expectEdges (
     }
 }
 
-void expectPitchOnset (
-    const std::vector<solstice::host::MidiRenderEvent>& actual,
-    const ExpectedEdge& expected)
-{
-    const auto found = std::find_if (
-        actual.begin(), actual.end(),
-        [expected] (const auto& event)
-        {
-            return event.message.getNoteNumber() == expected.pitch;
-        });
-    REQUIRE_MESSAGE(
-        found != actual.end(),
-        ("MIDI missing first pitch " + std::to_string (expected.pitch)));
-    CHECK(found->sampleOffset == expected.frame);
-    CHECK(found->message.getVelocity() == expected.velocity);
-    CHECK(found->message.getChannel() == expected.channel);
-}
-
 void expectInteraction (
     const InteractionCase& run, const solstice::host::RenderResult& rendered)
 {
@@ -405,13 +407,16 @@ void expectInteraction (
     }
     else if (run.id == "strum-0-arp-on")
     {
-        expectEdges (ons, {{5488, 64, 96, 2}, {11488, 67, 96, 3}, {17488, 60, 96, 4}});
+        expectEdges (ons, {{11488, 64, 96, 2}, {23488, 67, 96, 3}, {35488, 60, 96, 4}, {47488, 64, 96, 2},
+                           {59488, 67, 96, 3}, {71488, 60, 96, 4}});
     }
     else if (run.id == "strum-plus-100-arp-on")
     {
-        expectEdges (ons, {{5488, 60, 96, 2}, {11488, 60, 96, 2}, {17488, 60, 96, 2}});
-        expectPitchOnset (ons, {53488, 64, 96, 4});
-        expectPitchOnset (ons, {101488, 67, 96, 3});
+        // E joins after its Strum time. G joins at frame 100096, but the next two steps play C and E.
+        expectEdges (ons, {{11488, 60, 96, 2}, {23488, 60, 96, 3}, {35488, 60, 96, 2}, {47488, 60, 96, 3},
+                           {59488, 64, 96, 4}, {71488, 60, 96, 2}, {83488, 64, 96, 4}, {95488, 60, 96, 2},
+                           {107488, 60, 96, 3}, {119488, 64, 96, 4}});
+        CHECK(ons.size() == 10);
     }
     else
         FAIL("Unknown interaction case");
@@ -539,6 +544,7 @@ TEST_CASE("performance captures bounded Studio Player Strum and Arpeggiator inte
         auto session = loadChecked (expectedHash);
         loadFixture (*session, fixture());
         configureInteraction (*session, run);
+        settleMessages();
         const auto state = session->getState();
         REQUIRE(state.ok());
         const auto chord = graphNodeState (state, "StudioChordGenerator");
@@ -665,5 +671,344 @@ TEST_CASE("performance captures bounded Studio Player Strum and Arpeggiator inte
         }
         // Equator2 Noise notes that start together add in phase, so a chord is three times one note.
         CHECK(nativeRms[0] / nativeRms[1] == doctest::Approx (referenceRms[0] / referenceRms[1]).epsilon (0.05));
+    }
+}
+
+namespace
+{
+// Replaces the stateData of one PluginGraph node. It is the inverse of graphNodeState.
+std::optional<solstice::host::PluginStateBlob> withGraphNodeState (
+    const solstice::host::PluginStateBlob& state, const juce::String& type, const std::string& nodeXml)
+{
+    constexpr auto hostMagic = 0x21324356U;
+    if (state.bytes.size() < 8 || juce::ByteOrder::littleEndianInt (state.bytes.data()) != hostMagic)
+        return {};
+    const auto xmlSize = static_cast<std::size_t> (juce::ByteOrder::littleEndianInt (state.bytes.data() + 4));
+    if (xmlSize > state.bytes.size() - 8)
+        return {};
+    const auto xml = juce::String::fromUTF8 (
+        reinterpret_cast<const char*> (state.bytes.data() + 8), static_cast<int> (xmlSize));
+    const auto open = xml.indexOf ("<IComponent>");
+    const auto close = xml.indexOf ("</IComponent>");
+    if (open < 0 || close < open)
+        return {};
+    juce::MemoryBlock component;
+    if (! component.fromBase64Encoding (xml.substring (open + 12, close)) || component.getSize() < 0xB0)
+        return {};
+    const auto* bytes = static_cast<const std::uint8_t*> (component.getData());
+    const auto chunkSize = (static_cast<std::uint32_t> (bytes[0xAC]) << 24U)
+        | (static_cast<std::uint32_t> (bytes[0xAD]) << 16U)
+        | (static_cast<std::uint32_t> (bytes[0xAE]) << 8U) | static_cast<std::uint32_t> (bytes[0xAF]);
+    if (chunkSize > component.getSize() - 0xB0)
+        return {};
+    juce::MemoryInputStream stream (bytes + 0xB0, chunkSize, false);
+    auto player = juce::ValueTree::readFromStream (stream);
+    auto node = player.getChildWithName ("PluginGraph").getChildWithName (type);
+    if (! node.isValid())
+        return {};
+    juce::MemoryBlock data (nodeXml.data(), nodeXml.size());
+    node.setProperty ("stateData", data.toBase64Encoding(), nullptr);
+    juce::MemoryOutputStream chunk;
+    player.writeToStream (chunk);
+    juce::MemoryBlock rebuilt (bytes, 0xAC);
+    const auto newSize = static_cast<std::uint32_t> (chunk.getDataSize());
+    const std::uint8_t size[] {static_cast<std::uint8_t> (newSize >> 24U), static_cast<std::uint8_t> (newSize >> 16U),
+                               static_cast<std::uint8_t> (newSize >> 8U), static_cast<std::uint8_t> (newSize)};
+    rebuilt.append (size, 4);
+    rebuilt.append (chunk.getData(), chunk.getDataSize());
+    rebuilt.append (bytes + 0xB0 + chunkSize, component.getSize() - 0xB0 - chunkSize);
+    const auto newXml = (xml.substring (0, open + 12) + rebuilt.toBase64Encoding() + xml.substring (close)).toStdString();
+    solstice::host::PluginStateBlob result;
+    result.bytes.resize (8);
+    std::memcpy (result.bytes.data(), state.bytes.data(), 4);
+    const auto outerSize = juce::ByteOrder::swapIfBigEndian (static_cast<std::uint32_t> (newXml.size()));
+    std::memcpy (result.bytes.data() + 4, &outerSize, 4);
+    for (const auto c : newXml)
+        result.bytes.push_back (static_cast<std::byte> (c));
+    result.bytes.insert (result.bytes.end(), state.bytes.begin() + static_cast<std::ptrdiff_t> (8 + xmlSize), state.bytes.end());
+    return result;
+}
+
+std::string withXmlParameter (std::string xml, const std::string_view id, const std::string& value)
+{
+    const auto tag = "<PARAM id=\"" + std::string (id) + "\"";
+    const auto begin = xml.find (tag);
+    REQUIRE_MESSAGE(begin != std::string::npos, std::string (id));
+    const auto end = xml.find ("/>", begin);
+    xml.replace (begin, end - begin, tag + " value=\"" + value + "\"");
+    return xml;
+}
+
+std::vector<std::string> xmlParameterIds (const std::string& xml)
+{
+    std::vector<std::string> ids;
+    for (auto at = xml.find ("<PARAM id=\""); at != std::string::npos; at = xml.find ("<PARAM id=\"", at + 1))
+    {
+        const auto first = at + 11;
+        ids.push_back (xml.substr (first, xml.find ('"', first) - first));
+    }
+    return ids;
+}
+
+struct ArpProbe
+{
+    std::string id;
+    // Silent blocks before the measured render. A tempo of 0 renders without a play head.
+    std::vector<std::pair<std::size_t, double>> preroll;
+    double tempo = 120.0;
+    float rate = 0.5F, tuplet = 0.5F, swing = 0.0F;
+    std::string noteLength;
+    std::size_t key = 4352;
+    bool chords = false;
+    float hits = 0.75F;
+    std::string legato;
+    int layer = 1;
+};
+
+solstice::host::RenderResult runArpProbe (const std::string& expectedHash, const ArpProbe& run)
+{
+    auto session = loadChecked (expectedHash);
+    loadFixture (*session, fixture());
+    const auto parameters = session->listParameters();
+    REQUIRE_MESSAGE(parameters.ok(), parameters.error);
+    configureMpe (*session, parameters);
+    set (*session, parameters, "Smart Chords Enabled", run.chords ? 1.0F : 0.0F);
+    set (*session, parameters, "Synth Macro 1", 1.0F);
+    set (*session, parameters, "Arp Enabled", 1.0F);
+    set (*session, parameters, "Arp Latched", 0.0F);
+    set (*session, parameters, "Arp Swing", run.swing);
+    for (int layer = 1; layer <= 3; ++layer)
+    {
+        const auto prefix = "Arp Layer " + std::to_string (layer) + " ";
+        set (*session, parameters, prefix + "Hits", layer == run.layer ? run.hits : 0.0F);
+        if (layer != run.layer)
+            continue;
+        set (*session, parameters, prefix + "Octaves", 0.0F);
+        set (*session, parameters, prefix + "Offset", 0.0F);
+        set (*session, parameters, prefix + "Rate", run.rate);
+        set (*session, parameters, prefix + "Tuplet", run.tuplet);
+        set (*session, parameters, prefix + "Pattern", 0.125F);
+    }
+    settleMessages();
+    if (! run.noteLength.empty() || ! run.legato.empty())
+    {
+        const auto before = session->getState();
+        REQUIRE(before.ok());
+        const auto arp = graphNodeState (before, "StudioArpeggiator");
+        REQUIRE(arp.has_value());
+        auto edited = *arp;
+        if (! run.noteLength.empty())
+            edited = withXmlParameter (edited, "Layer1noteLen", run.noteLength);
+        if (! run.legato.empty())
+            edited = withXmlParameter (edited, "legato", run.legato);
+        const auto written = withGraphNodeState (before, "StudioArpeggiator", edited);
+        REQUIRE(written.has_value());
+        const auto applied = session->setState (*written);
+        REQUIRE_MESSAGE(applied.ok(), applied.error);
+    }
+    settleMessages();
+    const auto state = session->getState();
+    REQUIRE(state.ok());
+    const auto arp = graphNodeState (state, "StudioArpeggiator");
+    REQUIRE(arp.has_value());
+    const auto after = session->listParameters();
+    REQUIRE_MESSAGE(after.ok(), after.error);
+    std::cout << "PERFORMANCE probe " << quote (run.id) << " tempo=" << run.tempo << " key=" << run.key
+              << " preroll=";
+    for (const auto& [frames, tempo] : run.preroll)
+        std::cout << frames << "@" << tempo << ";";
+    std::cout << " rate=" << quote (text (*session, after, "Arp Layer 1 Rate"))
+              << " tuplet=" << quote (text (*session, after, "Arp Layer 1 Tuplet"))
+              << " swing=" << quote (text (*session, after, "Arp Swing"))
+              << " division=" << xmlParameter (*arp, "Layer1division")
+              << " stateTuplet=" << xmlParameter (*arp, "Layer1tuplet")
+              << " noteLen=" << xmlParameter (*arp, "Layer1noteLen")
+              << " stateSwing=" << xmlParameter (*arp, "swingAmount")
+              << " hits=" << xmlParameter (*arp, "Layer1numHits")
+              << " layer=" << run.layer << " transpose=" << xmlParameter (*arp, "Layer" + std::to_string (run.layer) + "transpose")
+              << " legato=" << xmlParameter (*arp, "legato") << " bypass=" << xmlParameter (*arp, "bypass") << '\n';
+    for (const auto& [frames, tempo] : run.preroll)
+    {
+        const auto silent = tempo > 0.0 ? session->renderTimeline ({}, frames, tempo)
+                                        : session->renderMidi ({}, frames);
+        REQUIRE_MESSAGE(silent.ok(), silent.error);
+        CHECK(silent.midiEvents.empty());
+    }
+    const std::vector<solstice::host::MidiRenderEvent> input {
+        {run.key, juce::MidiMessage::noteOn (2, 60, static_cast<std::uint8_t> (96))},
+        {96000, juce::MidiMessage::noteOff (2, 60, static_cast<std::uint8_t> (80))}};
+    auto rendered = session->renderTimeline (input, 120000, run.tempo);
+    REQUIRE_MESSAGE(rendered.ok(), rendered.error);
+    std::cout << "PERFORMANCE probe-ons " << quote (run.id);
+    for (const auto& event : rendered.midiEvents)
+        if (event.message.isNoteOn())
+            std::cout << " " << event.sampleOffset << ":" << event.message.getNoteNumber();
+    std::cout << "\nPERFORMANCE probe-offs " << quote (run.id);
+    for (const auto& event : rendered.midiEvents)
+        if (event.message.isNoteOff())
+            std::cout << " " << event.sampleOffset;
+    std::cout << '\n';
+    return rendered;
+}
+
+std::string probeHash()
+{
+    if (! std::filesystem::is_regular_file (pluginBinary))
+    {
+        std::cout << "ROLI Studio Player 1.4.1 is absent. Skipping with code 77.\n";
+        std::exit (77);
+    }
+    const auto hash = solstice::win::sha256File (pluginBinary);
+    REQUIRE(hash.status.ok);
+    const auto expected = std::string (solstice::setup::kCompatibilityTable[1].patchedHash);
+    REQUIRE(hash.sha256 == expected);
+    return expected;
+}
+}
+
+TEST_CASE("performance lists the Studio Player performance controls")
+{
+    const auto expected = probeHash();
+    juce::ScopedJuceInitialiser_GUI initializer;
+    auto session = loadChecked (expected);
+    loadFixture (*session, fixture());
+    const auto parameters = session->listParameters();
+    REQUIRE_MESSAGE(parameters.ok(), parameters.error);
+    for (const auto& parameter : parameters.parameters)
+    {
+        const auto name = juce::String (parameter.name);
+        if (! (name.startsWith ("Arp") || name.startsWith ("Smart Chords") || name.startsWith ("Chord ")
+               || name.startsWith ("Synth Macro") || name.containsIgnoreCase ("Effect") || name.containsIgnoreCase ("FX")))
+            continue;
+        std::cout << "PERFORMANCE control " << quote (parameter.name) << " id=" << parameter.id
+                  << " default=" << parameter.value << " texts=";
+        for (int step = 0; step <= 16; ++step)
+        {
+            const auto display = session->parameterText ({parameter.index, parameter.id}, static_cast<float> (step) / 16.0F);
+            std::cout << (step == 0 ? "" : "|") << (display.ok() ? display.text : "?");
+        }
+        std::cout << '\n';
+    }
+    const auto state = session->getState();
+    REQUIRE(state.ok());
+    for (const auto* type : {"StudioArpeggiator", "StudioChordGenerator"})
+    {
+        const auto node = graphNodeState (state, type);
+        REQUIRE(node.has_value());
+        std::cout << "PERFORMANCE node " << type << " params=";
+        for (const auto& id : xmlParameterIds (*node))
+            std::cout << id << "=" << xmlParameter (*node, id) << ";";
+        std::cout << '\n';
+    }
+}
+
+namespace
+{
+std::vector<std::size_t> noteOnFrames (const solstice::host::RenderResult& rendered, const std::size_t count)
+{
+    std::vector<std::size_t> result;
+    for (const auto& event : rendered.midiEvents)
+        if (event.message.isNoteOn() && result.size() < count)
+            result.push_back (event.sampleOffset);
+    return result;
+}
+
+int firstPitch (const solstice::host::RenderResult& rendered)
+{
+    for (const auto& event : rendered.midiEvents)
+        if (event.message.isNoteOn())
+            return event.message.getNoteNumber();
+    return -1;
+}
+
+std::size_t firstLength (const solstice::host::RenderResult& rendered)
+{
+    const auto ons = noteOnFrames (rendered, 1);
+    for (const auto& event : rendered.midiEvents)
+        if (event.message.isNoteOff() && ! ons.empty() && event.sampleOffset > ons.front())
+            return event.sampleOffset - ons.front();
+    return 0;
+}
+} // namespace
+
+// The Studio Player clock starts at the first processed block. Each case needs a fresh instance.
+TEST_CASE("performance probes the Studio Player stopped-transport Arpeggiator clock")
+{
+    const auto expected = probeHash();
+    juce::ScopedJuceInitialiser_GUI initializer;
+    const std::vector<std::pair<ArpProbe, std::vector<std::size_t>>> cases {
+        {{"phase-preroll-0", {}}, {11488, 23488}},
+        {{"phase-preroll-512", {{512, 120.0}}}, {10976, 22976}},
+        {{"phase-preroll-1024", {{1024, 120.0}}}, {10464, 22464}},
+        {{"phase-preroll-256", {{256, 120.0}}}, {10976, 22976}},
+        {{"phase-preroll-512-at-60", {{512, 60.0}}}, {11232, 23232}},
+        {{"phase-preroll-512-no-playhead", {{512, 0.0}}}, {10464, 22464}},
+        {{"phase-key-8576", {}, 120.0, 0.5F, 0.5F, 0.0F, {}, 8576}, {11488, 23488}},
+        {{"phase-tempo-60", {}, 60.0}, {22976, 46976}},
+        {{"phase-hits-32", {}, 120.0, 0.5F, 0.5F, 0.0F, {}, 4352, false, 1.0F}, {11488, 23488}},
+        {{"phase-hits-16", {}, 120.0, 0.5F, 0.5F, 0.0F, {}, 4352, false, 0.5F}, {11488, 23488}},
+        {{"phase-hits-8", {}, 120.0, 0.5F, 0.5F, 0.0F, {}, 4352, false, 0.25F}, {23488, 47488}},
+        {{"phase-chords", {}, 120.0, 0.5F, 0.5F, 0.0F, {}, 4352, true}, {11488, 23488}}};
+    for (const auto& [run, ons] : cases)
+    {
+        INFO(run.id);
+        const auto rendered = runArpProbe (expected, run);
+        CHECK(noteOnFrames (rendered, ons.size()) == ons);
+        CHECK(firstPitch (rendered) == (run.chords ? 64 : 60));
+    }
+}
+
+TEST_CASE("performance probes the Studio Player Swing")
+{
+    const auto expected = probeHash();
+    juce::ScopedJuceInitialiser_GUI initializer;
+    // Rate 0 is 1/2, 0.25 is 1/4, 0.5 is 1/8, 0.75 is 1/16 and 1 is 1/32. Tuplet 0 is Dotted and 1 is Triplet.
+    const std::vector<std::pair<ArpProbe, std::vector<std::size_t>>> cases {
+        {{"swing-1/2-100", {}, 120.0, 0.0F, 0.5F, 1.0F}, {47488, 95488}},
+        {{"swing-1/4-100", {}, 120.0, 0.25F, 0.5F, 1.0F}, {23488, 47488, 71488}},
+        {{"swing-1/8-50", {}, 120.0, 0.5F, 0.5F, 0.5F}, {11488, 23488, 35488}},
+        {{"swing-1/8-100", {}, 120.0, 0.5F, 0.5F, 1.0F}, {11488, 23488, 35488}},
+        {{"swing-1/16-0", {}, 120.0, 0.75F, 0.5F, 0.0F}, {5488, 11488, 17488, 23488}},
+        {{"swing-1/16-50", {}, 120.0, 0.75F, 0.5F, 0.5F}, {6488, 11488, 18488, 23488}},
+        {{"swing-1/16-100", {}, 120.0, 0.75F, 0.5F, 1.0F}, {7488, 11488, 19488, 23488}},
+        {{"swing-1/32-50", {}, 120.0, 1.0F, 0.5F, 0.5F}, {6488, 8488, 11488, 14488, 18488, 20488}},
+        {{"swing-1/32-100", {}, 120.0, 1.0F, 0.5F, 1.0F}, {7488, 8488, 11488, 14488, 19488, 20488}},
+        {{"swing-1/8-triplet-100", {}, 120.0, 0.5F, 1.0F, 1.0F}, {7488, 15488, 23488, 31488}},
+        {{"swing-1/8-dotted-100", {}, 120.0, 0.5F, 0.0F, 1.0F}, {19488, 35488, 55488, 71488}}};
+    for (const auto& [run, ons] : cases)
+    {
+        INFO(run.id);
+        CHECK(noteOnFrames (runArpProbe (expected, run), ons.size()) == ons);
+    }
+}
+
+TEST_CASE("performance probes the Studio Player Arpeggiator gate")
+{
+    const auto expected = probeHash();
+    juce::ScopedJuceInitialiser_GUI initializer;
+    // Rate 1/8 steps are 12,000 frames. Legato on ends each note 360 frames before the next note-on.
+    for (const auto& [legato, length, frames] : {std::tuple {"1.0", "0.25", 11640}, std::tuple {"1.0", "0.99", 11640},
+                                                 std::tuple {"0.0", "0.25", 3000}, std::tuple {"0.0", "0.5", 6000},
+                                                 std::tuple {"0.0", "0.99", 11880}})
+    {
+        ArpProbe run {std::string ("gate-") + length + "-legato-" + legato, {}, 120.0, 0.5F, 0.5F, 0.0F, length};
+        run.legato = legato;
+        INFO(run.id);
+        CHECK(firstLength (runArpProbe (expected, run)) == static_cast<std::size_t> (frames));
+    }
+}
+
+TEST_CASE("performance probes the Studio Player layer transpose")
+{
+    const auto expected = probeHash();
+    juce::ScopedJuceInitialiser_GUI initializer;
+    for (const auto& [layer, pitch] : {std::pair {2, 48}, std::pair {3, 72}})
+    {
+        ArpProbe run {"layer-" + std::to_string (layer)};
+        run.layer = layer;
+        INFO(run.id);
+        const auto rendered = runArpProbe (expected, run);
+        CHECK(firstPitch (rendered) == pitch);
+        CHECK(noteOnFrames (rendered, 2) == std::vector<std::size_t> {11488, 23488});
     }
 }

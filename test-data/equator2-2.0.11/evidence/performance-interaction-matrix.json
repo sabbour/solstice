@@ -107,21 +107,21 @@
         "id": "strum-0-arp-on",
         "strumReadback": "0%",
         "strumTime": "default",
-        "firstNoteOns": [[5488, 64, 96, 2], [11488, 67, 96, 3], [17488, 60, 96, 4]],
-        "noteOnFrames": [5488, 11488, 17488, 23488, 29488, 35488, 41488, 47488, 53488, 59488, 65488, 71488, 77488, 83488, 89488, 95488, 101488, 107488, 113488, 119488],
+        "firstNoteOns": [[11488, 64, 96, 2], [23488, 67, 96, 3], [35488, 60, 96, 4]],
+        "noteOnFrames": [11488, 23488, 35488, 47488, 59488, 71488, 83488, 95488, 107488, 119488],
         "pitchCycle": [64, 67, 60],
-        "noteOffGapFrames": 5640,
-        "audio": {"peak": 1.25543296337, "rms": 0.232239015331, "side": 0.0833010483936, "tail": 0.260785350823}
+        "noteOffGapFrames": 360,
+        "audio": {"peak": 0.978844285011, "rms": 0.171918624611, "side": 0.0605124798765, "tail": 0.193755501367}
       },
       {
         "id": "strum-plus-100-arp-on",
         "strumReadback": "100%",
         "strumTime": "1.0",
-        "firstNoteOns": [[5488, 60, 96, 2], [11488, 60, 96, 2], [17488, 60, 96, 2]],
-        "noteOnFrames": [5488, 11488, 17488, 23488, 29488, 35488, 41488, 47488, 53488, 59488, 65488, 71488, 77488, 83488, 89488, 95488, 101488, 107488, 113488, 119488],
-        "pitches": [60, 60, 60, 60, 60, 60, 60, 60, 64, 60, 64, 60, 64, 60, 64, 60, 67, 60, 64, 67],
-        "noteOffGapFrames": 5640,
-        "audio": {"peak": 1.2947794199, "rms": 0.232159596058, "side": 0.0835070340176, "tail": 0.260691048824}
+        "firstNoteOns": [[11488, 60, 96, 2], [23488, 60, 96, 3], [35488, 60, 96, 2]],
+        "noteOnFrames": [11488, 23488, 35488, 47488, 59488, 71488, 83488, 95488, 107488, 119488],
+        "pitches": [60, 60, 60, 60, 64, 60, 64, 60, 60, 64],
+        "noteOffGapFrames": 360,
+        "audio": {"peak": 0.978844285011, "rms": 0.171918624611, "side": 0.0605124798765, "tail": 0.193755501367}
       }
     ],
     "state": {
@@ -133,7 +133,8 @@
       "pattern": 2.0,
       "noteLength": 0.98999994993209838867
     },
-    "finding": "The fixed input places the C-major chord before Strum and the Arpeggiator. Positive Strum makes only C available until frame 52064, so the Arpeggiator repeats C. E becomes available at frame 53488 and G at frame 101488."
+    "finding": "The fixed input places the C-major chord before Strum and the Arpeggiator. Positive Strum makes only C available until frame 52064, so the Arpeggiator repeats C. E joins at the next step, and the steps alternate C and E. G is available from frame 100096, but the two steps before the release play C and E. Each step plays the available tone at its clock step number modulo the number of available tones.",
+    "settledRerun": "The first replay of #573 rendered before Studio Player applied the Arpeggiator settings on its message thread, so it played the default Rate 1/16. This replay pumps Windows messages for 1.5 s after the settings. It plays Rate 1/8 at 12,000-frame steps."
   },
   "sourceLevel1Baseline": {
     "invalidFirstRun": {
@@ -157,6 +158,93 @@
       "deltaDb": {"peak": 0.717934, "rms": -0.328086, "side": -0.0348791, "tail": -0.0896096}
     },
     "finding": "A single note matches within 0.33 dB RMS. The remaining chord difference comes from Noise voice correlation. Native seeds each voice from its note and serial, so the three voices add as independent noise."
+  },
+  "noiseChordAfter605": {
+    "sourceRevision": "261ae87f",
+    "white": {
+      "chordDeltaDb": {"peak": 0.305, "rms": -0.191, "side": -0.234, "tail": 1.188},
+      "singleDeltaDb": {"peak": 0.077, "rms": -0.135, "side": -0.114, "tail": 1.182}
+    },
+    "pink": {
+      "chordDeltaDb": {"peak": -0.502, "rms": 0.015, "side": -0.255, "tail": 1.997},
+      "singleDeltaDb": {"peak": -0.46, "rms": 0.107, "side": -0.155, "tail": 1.088}
+    },
+    "finding": "The Pink chord matches within 0.02 dB RMS, inside the 0.11 dB single-note difference. The chord-to-single RMS ratio check passes for White and Pink."
+  },
+  "stoppedTransportClock": {
+    "settings": "Rate 1/8 Straight, Up, Smart Chords off, key 60 at frame 4352, 512-frame blocks, play head time follows the render, settings applied before the first block",
+    "firstNoteOn": [
+      {"case": "no block before the render", "tempo": 120, "frame": 11488},
+      {"case": "key at 8576", "tempo": 120, "frame": 11488},
+      {"case": "one 512-frame block at 120 BPM before", "tempo": 120, "frame": 10976},
+      {"case": "two 512-frame blocks at 120 BPM before", "tempo": 120, "frame": 10464},
+      {"case": "one 256-frame block at 120 BPM before", "tempo": 120, "frame": 10976},
+      {"case": "one 512-frame block at 60 BPM before", "tempo": 120, "frame": 11232},
+      {"case": "two blocks without a play head before", "tempo": 120, "frame": 10464},
+      {"case": "no block before the render", "tempo": 60, "frame": 22976}
+    ],
+    "rule": "The clock starts 512 frames at 120 BPM ahead of the first processed block. Each processed block adds 512 frames at its own tempo, also a 256-frame block. The first step waits for the next line of the layer on this clock. The play head position does not move it.",
+    "native": "Solstice strikes at the key. The spec keeps that choice."
+  },
+  "swing": {
+    "settings": "Single key 60, Up, legato on, 120 BPM. Frames are the Studio Player note-ons.",
+    "cases": [
+      {"rate": "1/2", "swing": [0, 50, 100], "noteOns": [47488, 95488]},
+      {"rate": "1/4", "swing": [0, 50, 100], "noteOns": [23488, 47488, 71488, 95488]},
+      {"rate": "1/8", "swing": [0, 50, 100], "noteOns": [11488, 23488, 35488, 47488]},
+      {"rate": "1/8 Triplet", "swing": [100], "noteOns": [7488, 15488, 23488, 31488]},
+      {"rate": "1/16", "swing": [0], "noteOns": [5488, 11488, 17488, 23488]},
+      {"rate": "1/16", "swing": [50], "noteOns": [6488, 11488, 18488, 23488]},
+      {"rate": "1/16", "swing": [100], "noteOns": [7488, 11488, 19488, 23488]},
+      {"rate": "1/32", "swing": [50], "noteOns": [6488, 8488, 11488, 14488, 18488, 20488]},
+      {"rate": "1/32", "swing": [100], "noteOns": [7488, 8488, 11488, 14488, 19488, 20488]},
+      {"rate": "1/8 Dotted", "swing": [100], "noteOns": [19488, 35488, 55488, 71488, 91488]}
+    ],
+    "rule": "A step on an odd sixteenth line of the clock starts later by Swing x 1/12 beat. All other steps stay on their lines.",
+    "nativeTest": "Swing delays only the steps on odd sixteenth lines, as in Studio Player"
+  },
+  "gate": {
+    "writer": "StudioArpeggiator stateData through setState: Layer1noteLen and legato",
+    "settings": "Rate 1/8 Straight, 120 BPM, note-ons every 12000 frames from 11488",
+    "noteLengthFrames": [
+      {"noteLen": 0.25, "legato": 0, "frames": 3000},
+      {"noteLen": 0.5, "legato": 0, "frames": 6000},
+      {"noteLen": 0.99, "legato": 0, "frames": 11880},
+      {"noteLen": 0.25, "legato": 1, "frames": 11640},
+      {"noteLen": 0.5, "legato": 1, "frames": 11640},
+      {"noteLen": 0.99, "legato": 1, "frames": 11640}
+    ],
+    "legatoGap": "With legato on, the default, each note ends 360 frames at 120 BPM and 720 frames at 60 BPM before the next note-on, which is 0.015 beat.",
+    "nativeTest": "Gate ends each step at the Studio Player note length"
+  },
+  "layerTranspose": {
+    "state": {"Layer1transpose": 0, "Layer2transpose": -12, "Layer3transpose": 12},
+    "noteOns": {"layer2": 48, "layer3": 72},
+    "finding": "Key 60 plays 48 on Layer 2 and 72 on Layer 3. Solstice plays 60 on every layer."
+  },
+  "hits": {
+    "settings": "Rate 1/8 Straight, Layer 1",
+    "finding": "Hits 8 plays every second step. Hits 16, 24 and 32 play every step. The Hits and Offset controls read 0 to 32. Solstice uses a 24-position ring, so Hits 8 plays every third step."
+  },
+  "acceptance13Controls": {
+    "source": "Studio Player 1.4.1 host parameters, display text at 17 normalized points, and the StudioArpeggiator and StudioChordGenerator state",
+    "same": [
+      "Smart Chords power, Add Bass, Auto Invert as Adaptive Voicing, and Strum from -100% to 100%",
+      "Arpeggiator power, Pattern Hold as Arp Latched, and Swing from 0% to 100% for all layers",
+      "Octaves 1 to 4, Feel Dotted, Straight or Triplet, and the eight order names for each layer",
+      "Five macros, with X and Y as Synth Macro 4 and 5"
+    ],
+    "different": [
+      "Hits and Offset read 0 to 32 in Studio Player. Solstice uses 0 to 24 and 0 to 23.",
+      "Studio Player Rate has 1/2, 1/4, 1/8, 1/16 and 1/32. Solstice also has Rate 1, 64 and 128 and 17 fine divisions.",
+      "Studio Player chord faders start at 5th. Solstice adds Off below 5th.",
+      "Studio Player has no Gate parameter. Its state stores a note length and a legato switch for each layer.",
+      "Studio Player stores a transpose of 0, -12 and +12 semitones for Layers 1, 2 and 3. Solstice has none.",
+      "Studio Player state stores humanise position and velocity. Solstice has none.",
+      "Each Studio Player Audio Effects pad has X, Y and Z parameters. Solstice pads have X and Y."
+    ],
+    "keyboard": "solstice_tests_ui case PERFORM reaches each setting by keyboard and names it: every enabled PERFORM control is in the Tab order and has a spoken name, in Sync and in Free.",
+    "notChecked": "A pixel comparison of the expanded view, the ring, the selected tab, the four rows and the dimmed state against the Studio Player window. That check needs the Studio Player window on the desktop."
   },
   "capture": [
     "returned note-on frame, pitch, velocity, channel and order",
