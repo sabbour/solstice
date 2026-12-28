@@ -133,6 +133,8 @@ Describe 'final upload' {
         $render | Should -Match 'Add-GeneratorRootArgs'
         $render | Should -Not -Match '\.\.\\\.\.\\\.\.\\\.\.\\68-impl'
         $render | Should -Match 'PRISM generator source is missing'
+        $render | Should -Match 'outside the staged ROLI preset folder'
+        $render | Should -Match 'outside the staged ROLI library'
     }
 }
 
