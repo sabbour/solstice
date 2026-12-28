@@ -55,6 +55,8 @@ def make_model(checkpoint):
         len(checkpoint["controls"]),
         categorical=checkpoint["categorical"],
         encoder=checkpoint["encoder"])
+    if checkpoint.get("pool") == "exact-bin":
+        make_exportable(model)
     model.load_state_dict(checkpoint["model"])
     return model.eval()
 
@@ -141,6 +143,7 @@ def write_labels(checkpoint, output):
         "notes": "off",
         "stem_set": checkpoint["stem_set"],
         "encoder": checkpoint["encoder"],
+        "pool": checkpoint.get("pool", "adaptive"),
     }
     (output / "labels.json").write_text(json.dumps(labels) + "\n")
 
