@@ -561,6 +561,8 @@ void SynthPage::updateComposites()
         card.enabled = model_.enabled;
         card.selected = selected_ == source;
         card.typeEditable = structure.structuralEdits;
+        card.glide = index < structure.sourceGlide.size() && structure.sourceGlide[index];
+        card.glideEditable = structure.structuralEdits;
         card.contents = instrument ? instruments.names : contents;
         card.contentItems = instrument ? instruments.items : wavetables;
         card.userFolder = instrument ? structure.userInstrumentFolder : structure.userWavetableFolder;

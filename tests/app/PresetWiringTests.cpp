@@ -1907,6 +1907,56 @@ TEST_CASE("page events reach the structural plans: effect settings, routes, keyt
     REQUIRE(wiring.synth(ui::ControlEvent { "Source 1 Type", ui::ControlGesture::Commit, 2.0 }).changed);
     CHECK(parameter(*session.document(), "Source 1 Type").rfind("2", 0) == 0);
 }
+
+TEST_CASE("the Pitch Bend or Glide switch writes the Glidetracking connection of its source")
+{
+    app::PresetSession session;
+    auto editor = app::makeEditorViewState();
+    int reloads = 0;
+    int macroCalls = 0;
+    std::uint64_t generation = 1;
+    std::vector<host::PresetReadbackField> fields;
+    bool preserve = false;
+    app::PresetWiring wiring(
+        session, editor,
+        testHost(reloads, macroCalls, generation, fields, preserve));
+    REQUIRE(editor.synth.structuralEdits);
+
+    const std::string glide = "Glidetracking:0";
+    const std::string pitch = "Source 2:1";
+    const auto event = [](double value, ui::ControlGesture gesture = ui::ControlGesture::Commit)
+    { return ui::ControlEvent { "Source 2 Pitch Bend", gesture, value }; };
+
+    // Start from on, so the test does not depend on the start preset.
+    if (! wiring.findConnection(glide, pitch))
+        REQUIRE(wiring.synth(event(1.0)).changed);
+    REQUIRE(editor.synth.sourceGlide.size() == 6);
+    CHECK(editor.synth.sourceGlide[1]);
+    const auto routes = session.document()->connections().size();
+
+    // A preview writes nothing. Off removes the connection, and a second off does nothing.
+    CHECK_FALSE(wiring.synth(event(0.0, ui::ControlGesture::Preview)).changed);
+    REQUIRE(wiring.findConnection(glide, pitch).has_value());
+    const auto off = wiring.synth(event(0.0));
+    INFO(off.error);
+    REQUIRE(off.changed);
+    CHECK_FALSE(wiring.findConnection(glide, pitch).has_value());
+    CHECK(session.document()->connections().size() == routes - 1);
+    CHECK_FALSE(editor.synth.sourceGlide[1]);
+    const auto again = wiring.synth(event(0.0));
+    CHECK(again.ok());
+    CHECK_FALSE(again.changed);
+
+    // On adds the connection back with the full amount.
+    const auto on = wiring.synth(event(1.0));
+    INFO(on.error);
+    REQUIRE(on.changed);
+    const auto found = wiring.findConnection(glide, pitch);
+    REQUIRE(found.has_value());
+    CHECK(std::stod(session.document()->connections()[*found].weight.value) == doctest::Approx(1.0));
+    CHECK(editor.synth.sourceGlide[1]);
+    CHECK(session.document()->connections().size() == routes);
+}
 TEST_CASE("a transfer function node move writes only the node values, and a stale or locked edit keeps the bytes")
 {
     app::PresetSession session;

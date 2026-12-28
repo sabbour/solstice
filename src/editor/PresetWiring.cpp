@@ -367,6 +367,21 @@ PresetWiringResult PresetWiring::synth(
             return { false, "The source type is not known." };
         return sourceType(*source, static_cast<preset::SourceType>(code), documentGeneration());
     }
+    if (source && *source >= 1 && *source <= 6
+        && control->id == "Source " + juce::String(static_cast<int>(*source)) + " Pitch Bend")
+    {
+        if (! stores(control->gesture))
+            return {};
+        if (! session_.editable())
+            return { false, "This preset is read-only." };
+        // Equator2 stores the switch as the Glidetracking:0 connection to the coarse pitch of the source.
+        const std::string glide = "Glidetracking:0";
+        const auto pitch = "Source " + std::to_string(*source) + ":1";
+        const auto found = findConnection(glide, pitch);
+        if (control->value >= 0.5)
+            return found ? PresetWiringResult {} : addConnection(glide, pitch, documentGeneration());
+        return found ? removeConnection(*found, documentGeneration()) : PresetWiringResult {};
+    }
     return this->control(*control);
 }
 

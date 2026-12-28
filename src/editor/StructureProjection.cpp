@@ -713,6 +713,13 @@ StructureChoices projectStructure(const preset::PresetDocument& document,
     projectKeytracking(document, structure);
     projectWavetables(document, wavetables, structure, choices);
     projectInstruments(document, instruments, structure, choices);
+    // Equator2 stores the per-source Pitch Bend or Glide switch as the Glidetracking:0 -> Source N:1 connection.
+    structure.sourceGlide.assign(6, false);
+    for (const auto& connection : document.connections())
+        for (int source = 1; source <= 6; ++source)
+            if (connection.source == "Glidetracking:0"
+                && connection.destination == "Source " + std::to_string(source) + ":1")
+                structure.sourceGlide[static_cast<std::size_t>(source - 1)] = true;
     structure.structuralEdits = editable;
     return choices;
 }

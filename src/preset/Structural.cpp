@@ -44,6 +44,14 @@ bool provenRoute(std::string_view destination)
         });
 }
 
+// The Pitch Bend or Glide switch of Source N is the Glidetracking:0 -> Source N:1 connection. init-mpe.equatorpreset
+// stores it for each of the six sources, and Equator2 writes the same connection when it upgrades a legacy preset.
+bool provenGlideRoute(std::string_view source, std::string_view destination)
+{
+    return source == "Glidetracking:0" && destination.size() == 10 && destination.substr(0, 7) == "Source "
+        && destination[7] >= '1' && destination[7] <= '6' && destination.substr(8) == ":1";
+}
+
 Diagnostic blocked(std::string message, std::size_t offset = 0)
 {
     return {"blocked-plan", std::move(message), offset};
@@ -856,7 +864,7 @@ PlanResult planModMatrixAdd(const PresetDocument& document, std::string source, 
             return {{}, {blocked("The effect route index is not proven for the effect type in slot "
                 + std::to_string(slot) + ".")}};
     }
-    else if (!provenRoute(destination))
+    else if (!provenRoute(destination) && !provenGlideRoute(source, destination))
         return {{}, {blocked("The destination \"" + destination + "\" is not proven in route evidence.")}};
     if (routePairExists(document, source, destination))
         return plan(document, {});

@@ -175,6 +175,7 @@ SourceCard::SourceCard(int source, Style style)
         badge_.onClick = [this] { send(SelectSource { index_, SourceClick::Badge, poweredOff() }); };
     header_.addAndMakeVisible(badge_);
 
+    pitchBend_.setEventCallback([this](const ControlEvent& event) { send(event); });
     sound_.addAndMakeVisible(pitchBend_);
     // The source waveform is display only. A click on it selects the row.
     waveform_.setWantsKeyboardFocus(false);
@@ -449,7 +450,8 @@ void SourceCard::setModel(SourceCardModel model)
     bend.id = section_ + " Pitch Bend";
     bend.label = "Pitch Bend or Glide";
     bend.compact = true;
-    bend.enabled = false;
+    bend.value = model_.glide ? 1.0 : 0.0;
+    bend.enabled = model_.enabled && model_.glideEditable;
     pitchBend_.setModel(std::move(bend));
 
     CurveModel wave;
@@ -462,10 +464,12 @@ void SourceCard::setModel(SourceCardModel model)
 
     badge_.setHelp(catalogHelp(type, {}, row));
     waveformHelp_.setHelp(catalogHelp(type, name, row));
-    pitchBend_.setHelp(catalogHelp(juce::String("synth.pitch-bend"), {},
-                                   { { HelpNoticeKind::Unsupported,
-                                       "The preset format has no field for Pitch Bend or Glide, so Solstice cannot change it.",
-                                       "Set the glide time in GLOBAL." } }));
+    auto bendNotices = row;
+    if (!model_.glideEditable)
+        bendNotices.push_back({ HelpNoticeKind::Unsupported,
+                                "Solstice cannot change the routing of this preset.",
+                                "Use a preset that Solstice can edit." });
+    pitchBend_.setHelp(catalogHelp(juce::String("synth.pitch-bend"), {}, std::move(bendNotices)));
 
     // An open browser shows the new list, for example after a scan or an import. A row with no list closes it.
     if (auto* browser = contentBrowser())

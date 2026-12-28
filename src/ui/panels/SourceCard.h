@@ -44,6 +44,10 @@ struct SourceCardModel
     // true: the type selector offers the four source types and sends "Source N Type". The owner plans the change, and
     // the preset planner can block it.
     bool typeEditable { false };
+    // true: the preset routes Pitch Bend or Glide (Glidetracking) to the pitch of this source.
+    bool glide { false };
+    // true: the Pitch Bend or Glide switch is usable and sends "Source N Pitch Bend" with 1 for on and 0 for off.
+    bool glideEditable { false };
     // One flag for each entry of contents. false marks a stored instrument that has no local file. An empty vector
     // marks each entry available.
     std::vector<bool> contentAvailable;
@@ -94,7 +98,8 @@ using SourceCardCallback = std::function<void(const SourceCardAction&)>;
  * the Synth style, a click on the badge sends a SelectSource with the Badge
  * click. A click on the row background, or any click in a powered-off row,
  * sends a SelectSource with the Row click. The
- * Pitch Bend or Glide switch has no preset field, so it stays disabled. A
+ * Pitch Bend or Glide switch shows glide. With glideEditable, it sends
+ * "Source N Pitch Bend". Without it, the switch is disabled. A
  * disabled model sends no event. The row does not store a committed value.
  * The owner sends a new model.
  *
@@ -102,7 +107,8 @@ using SourceCardCallback = std::function<void(const SourceCardAction&)>;
  * "synth.source-content" topic with the content name. A content arrow at the
  * end of the list gives a notice that names that end. The badge and the
  * waveform give the "Source N Type" topic. The Pitch Bend or Glide switch
- * gives the "synth.pitch-bend" topic and an Unsupported notice. In a
+ * gives the "synth.pitch-bend" topic. Without glideEditable, it also gives
+ * an Unsupported notice. In a
  * powered-off row, these controls also give a notice with the click that
  * turns the source on. A stored instrument that is not available gives a
  * notice that its sample set is not on this computer. A read-only row with no
