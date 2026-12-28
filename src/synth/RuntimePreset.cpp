@@ -6088,7 +6088,6 @@ void PresetProcessor::processBlock (
                 || (route.source == RuntimeModulationSource::MultiMod
                     && route.sourceTarget < multiMods.size() && ! multiMods[route.sourceTarget].trigger);
         };
-        bool roomSlideOnly = destination == RuntimeModulationDestination::RoomReverbMix;
         double global = 0.0;
         bool hasGlobalRoute = false;
         for (auto position = first; position < last; ++position)
@@ -6099,9 +6098,6 @@ void PresetProcessor::processBlock (
                 continue;
             if (! globalSource (route))
             {
-                if (route.weight != 0.0F
-                    && (route.source != RuntimeModulationSource::Slide || route.sourceTarget != 0))
-                    roomSlideOnly = false;
                 continue;
             }
             hasGlobalRoute = true;
@@ -6155,28 +6151,30 @@ void PresetProcessor::processBlock (
             }
             const auto serial = noteModulation[voice].serial;
             const auto newer = serial >= selectedSerial;
-            bool prefer = ! found;
-            if (roomSlideOnly
-                || effectModulationMode == EffectModulationMode::MostRecentNote)
-                prefer = ! found || newer;
-            else if (effectModulationMode == EffectModulationMode::LowestNote)
-                prefer = ! found || noteModulation[voice].note < selectedNote
-                    || (noteModulation[voice].note == selectedNote && newer);
-            else if (effectModulationMode == EffectModulationMode::HighestNote)
-                prefer = ! found || noteModulation[voice].note > selectedNote
-                    || (noteModulation[voice].note == selectedNote && newer);
-            else
+            if (effectModulationMode == EffectModulationMode::Average)
             {
                 selected += candidate;
                 ++selectedCount;
                 found = true;
             }
-            if (effectModulationMode != EffectModulationMode::Average && prefer)
+            else
             {
-                selected = candidate;
-                selectedSerial = serial;
-                selectedNote = noteModulation[voice].note;
-                found = true;
+                bool prefer = ! found;
+                if (effectModulationMode == EffectModulationMode::MostRecentNote)
+                    prefer = ! found || newer;
+                else if (effectModulationMode == EffectModulationMode::LowestNote)
+                    prefer = ! found || noteModulation[voice].note < selectedNote
+                        || (noteModulation[voice].note == selectedNote && newer);
+                else
+                    prefer = ! found || noteModulation[voice].note > selectedNote
+                        || (noteModulation[voice].note == selectedNote && newer);
+                if (prefer)
+                {
+                    selected = candidate;
+                    selectedSerial = serial;
+                    selectedNote = noteModulation[voice].note;
+                    found = true;
+                }
             }
         }
         if (effectModulationMode == EffectModulationMode::Average
