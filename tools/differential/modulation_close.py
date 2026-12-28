@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check route response parity for the #274 modulation pairs."""
+"""Check route response parity for modulation pairs."""
 
 import json
 import math
@@ -97,14 +97,31 @@ def check_pair(active, control):
     }, failures
 
 
+def select_active_ids(cases):
+    route_ids = sorted(
+        case_id for case_id in cases
+        if case_id.startswith("modulation-274-") and case_id.endswith("-active"))
+    envelope_ids = sorted(
+        case_id for case_id in cases
+        if case_id.startswith(("modulation-629-amp-", "modulation-629-env2-"))
+        and cases[case_id].get("controlCaseId"))
+    if route_ids and envelope_ids:
+        raise ValueError("The close campaign contains the #274 and #629 groups.")
+    if route_ids:
+        if len(route_ids) != 11:
+            raise ValueError(
+                "The #274 close campaign does not contain 11 active pairs.")
+        return route_ids
+    if len(envelope_ids) != 12:
+        raise ValueError(
+            "The #629 close campaign does not contain 12 envelope pairs.")
+    return envelope_ids
+
+
 def check(run_dir):
     campaign = json.loads((run_dir / "campaign.json").read_text(encoding="utf-8"))
     cases = {case["id"]: case for case in campaign["cases"]}
-    active_ids = sorted(
-        case_id for case_id in cases
-        if case_id.startswith("modulation-274-") and case_id.endswith("-active"))
-    if len(active_ids) != 11:
-        raise ValueError("The #274 close campaign does not contain 11 active pairs.")
+    active_ids = select_active_ids(cases)
 
     results = []
     failures = []

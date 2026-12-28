@@ -251,7 +251,8 @@ python tools\differential\parity_run.py --filter modulation-398-route-envelope2-
 The `modulation-629-*` cases play the four envelope modes, ADS-R, ADR, ADADR, and ADS-PR, with Pluck Off Level and Pluck Off Width. The `amp-*` cases use the Amp Envelope. The `env2-*` cases route Envelope 2 to Source 1 Level. Each mode uses the ADS-R case of its envelope as its control. Equator2 sometimes renders the same case 1.8 dB louder with a wider spectrum. Check that both Equator2 repeats have the same peak before you compare a run.
 
 ```powershell
-python tools\differential\parity_run.py --filter modulation-629-amp --no-web-audio
+python tools\differential\parity_run.py --filter modulation-629 --no-web-audio
+python tools\differential\modulation_close.py <run folder>
 ```
 
 Run the isolated Flanger transfer proof and its end-to-end proof:
