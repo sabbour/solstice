@@ -12,6 +12,7 @@ from unittest import mock
 import numpy as np
 
 from local_label_map import digest, save
+from hydrate_labels import hydrate
 from sanitize_dataset import sanitize
 
 
@@ -355,6 +356,69 @@ class TransferTests(unittest.TestCase):
         saved = json.loads(map_path.read_text())
         sanitize(data, self.root / "transfer",
                  label_map=map_path, binding=saved["binding"])
+
+    def test_sparse_generated_labels_survive_sanitize_and_hydrate(self):
+        data = self.root / "data"
+        transfer = self.root / "transfer"
+        roots = [self.root / "presets-a", self.root / "presets-b"]
+        asset_root = self.root / "assets"
+        data.mkdir()
+        (asset_root / "Samples").mkdir(parents=True)
+        for root in roots:
+            root.mkdir()
+        (roots[0] / "A.equatorpreset").write_bytes(b"A")
+        (roots[0] / "B.equatorpreset").write_bytes(b"B")
+        (roots[1] / "C.equatorpreset").write_bytes(b"C")
+        map_path = self.root / "map.json"
+        save(map_path, roots, asset_root)
+        saved = json.loads(map_path.read_text())
+        rows = []
+        for preset_id, root, name in (
+                (0, roots[0], "A"),
+                (2, roots[1], "C")):
+            rows.append({
+                "preset": preset_id,
+                "class_id": preset_id,
+                "variant": 0,
+                "original_sha256": digest(
+                    root / f"{name}.equatorpreset"),
+            })
+        np.savez(data / "0000.npz", pooled=np.ones((2, 40, 2, 64)))
+        (data / "0000.json").write_text(json.dumps(rows))
+        (data / "manifest.json").write_text(json.dumps({
+            "preset_root": [str(root) for root in roots],
+            "asset_root": str(asset_root),
+        }))
+
+        sanitize(data, transfer, label_map=map_path,
+                 binding=saved["binding"])
+        transferred = json.loads(
+            (transfer / "0000.json").read_text())
+        representatives = {}
+        for row in transferred:
+            representatives.setdefault(
+                str(row.get("class_id", row["preset"])),
+                {"preset": row["preset"]})
+        labels_path = self.root / "labels.json"
+        labels_path.write_text(json.dumps({
+            "classes": 3,
+            "dataset_binding": saved["binding"],
+            "presets": representatives,
+            "assets": {"keep": 0},
+        }))
+
+        hydrate(labels_path, map_path, roots, asset_root)
+
+        labels = json.loads(labels_path.read_text())["presets"]
+        self.assertEqual(
+            {"A", "C"},
+            {labels["0"]["name"], labels["2"]["name"]})
+        self.assertEqual(
+            saved["preset_files"]["0"]["sha256"],
+            labels["0"]["sha256"])
+        self.assertEqual(
+            saved["preset_files"]["2"]["sha256"],
+            labels["2"]["sha256"])
 
 
 if __name__ == "__main__":

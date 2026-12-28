@@ -56,6 +56,7 @@ def validate_rows(source, metadata, saved, binding):
         raise ValueError("dataset preset roots differ from the render map")
     asset_root = metadata.get("asset_root")
     local_label_map.current_or_fail(saved, current_roots, asset_root)
+    representatives = {}
     for path in sorted(Path(source).glob("[0-9][0-9][0-9][0-9].json")):
         for row in json.loads(path.read_text()):
             preset = str(row["preset"])
@@ -65,6 +66,15 @@ def validate_rows(source, metadata, saved, binding):
             if row.get("original_sha256") != expected:
                 raise ValueError(
                     f"preset {preset} changed after the dataset was rendered")
+            class_id = str(row.get("class_id", row["preset"]))
+            preset_id = int(preset)
+            if saved["preset_files"][preset].get("class_id") != int(class_id):
+                raise ValueError(
+                    f"class {class_id} has conflicting preset file {preset}")
+            previous = representatives.setdefault(class_id, preset_id)
+            if previous != preset_id:
+                continue
+    return {"binding": binding, "presets": representatives}
 
 
 def sanitize(source, target, manifest_path=None, label_map=None, binding=None):
@@ -90,7 +100,8 @@ def sanitize(source, target, manifest_path=None, label_map=None, binding=None):
     if label_map:
         saved = json.loads(Path(label_map).read_text())
         binding = binding or saved["binding"]
-        validate_rows(source, metadata, saved, binding)
+        representative_map = validate_rows(
+            source, metadata, saved, binding)
     else:
         raise ValueError("sanitization requires the render-time label map")
     write_json(target / "manifest.json", transfer_manifest(metadata, binding))
