@@ -29,7 +29,8 @@ enum class ModulatorKind
     Expression, // index 0 to 4 is Strike, Glide, Slide, Press, and Lift
     Math,       // index 0 to 3 is Math 1 to Math 4
     Random,     // index 0 to 3 is Random 1 to Random 4
-    Keytracking
+    FlipFlop,
+    Keytracking // index 0 to 3 is Keytracking 1 to Keytracking 4
 };
 
 /**
@@ -183,6 +184,12 @@ struct SelectModulator
     ModulationSourceId modulator;
 };
 
+/** A shown Keytracking curve. The index is the stored one-based instance minus one. */
+struct SelectKeytrackingCurve
+{
+    int curve { 0 };
+};
+
 /** A click on an expression curve tab. */
 struct SelectCurve
 {
@@ -282,10 +289,10 @@ struct PlayNote
  * One typed action from an editor view to the shared state. A view sends it
  * on the JUCE message thread. The action is a copy. The receiver can keep it.
  */
-using EditorPanelAction = std::variant<SelectSource, ShowAnalyzer, SelectModulator, SelectCurve, SelectMathTab,
-                                       ToggleExpansion, SelectEffectSlot, SelectPage, ToggleGlobal, OpenModulation,
-                                       CloseOverlay, PointControl, FocusControl, RingDrag, EditPreset, EditConnection,
-                                       MoveMacro, PlayNote>;
+using EditorPanelAction = std::variant<SelectSource, ShowAnalyzer, SelectModulator, SelectKeytrackingCurve, SelectCurve,
+                                       SelectMathTab, ToggleExpansion, SelectEffectSlot, SelectPage, ToggleGlobal,
+                                       OpenModulation, CloseOverlay, PointControl, FocusControl, RingDrag, EditPreset,
+                                       EditConnection, MoveMacro, PlayNote>;
 /** Receives each typed action of an editor view. The callback must not delete the view. */
 using EditorPanelCallback = std::function<void(const EditorPanelAction&)>;
 
@@ -314,8 +321,10 @@ struct EditorPanelResult
  * analyzer button toggles between the analyzer and the last selected source.
  * It restores Source 1 if no source was selected. An envelope or LFO tab
  * click selects the tab and makes it the active source. A second click on
- * the active tab clears the active source and keeps the tab. A macro dot or
- * an expression source keeps the active source as it is. A committed ring
+ * the active tab clears the active source and keeps the tab. A Random,
+ * Flip Flop, or Keytracking dot uses the same select and clear action. A
+ * curve change follows an active Keytracking source. A macro dot or an
+ * expression source keeps the active source as it is. A committed ring
  * drag with an active source requests a connection. Without an active source,
  * the knob handles the drag as a value change, so the state ignores it.
  *

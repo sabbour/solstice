@@ -1563,7 +1563,7 @@
       "id": "workspace.random.dot",
       "title": "Random source",
       "summary": "Marks this Random source as a modulation source.",
-      "detail": "A filled dot marks the active source. The selector in the same row sets the output range."
+      "detail": "A filled dot marks the active source. Click it again to clear the source. The row selector sets the output range."
     },
     {
       "id": "workspace.envelope.tab",
@@ -1647,7 +1647,7 @@
       "id": "workspace.keytracking.dot",
       "title": "Keytracking source",
       "summary": "Marks Keytracking as a modulation source.",
-      "detail": "Keytracking gives a modulation value from the note that you play."
+      "detail": "The source uses the shown curve. A filled dot marks the active source. Click it again to clear the source."
     },
     {
       "id": "workspace.keytracking.square",

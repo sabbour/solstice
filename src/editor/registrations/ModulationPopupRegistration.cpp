@@ -26,8 +26,13 @@ std::optional<ui::ModulationSourceId> sourceId(const juce::String& name)
 {
     for (const auto& category : ui::modulationSourceCategories())
         for (const auto& source : category.instances)
+        {
             if (ui::modulationSourceName(source).equalsIgnoreCase(name))
                 return source;
+            const auto stored = routeSourceText(source);
+            if (stored && juce::String(*stored).upToLastOccurrenceOf(":", false, false).equalsIgnoreCase(name))
+                return source;
+        }
     return std::nullopt;
 }
 

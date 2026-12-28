@@ -326,6 +326,42 @@ TEST_CASE("A ring drag adds a route that the pop-up shows, and a delete removes 
     CHECK(fixture.bytes() == before);
 }
 
+TEST_CASE("A ring drag maps each Random, Flip Flop, and Keytracking instance through the shared writer")
+{
+    const std::array<std::pair<ui::ModulationSourceId, const char*>, 9> sources { {
+        { { ui::ModulatorKind::Random, 0 }, "Note On Randomise 1:0" },
+        { { ui::ModulatorKind::Random, 1 }, "Note On Randomise 2:0" },
+        { { ui::ModulatorKind::Random, 2 }, "Note On Randomise 3:0" },
+        { { ui::ModulatorKind::Random, 3 }, "Note On Randomise 4:0" },
+        { { ui::ModulatorKind::FlipFlop, 0 }, "Note On Flip Flop 1:0" },
+        { { ui::ModulatorKind::Keytracking, 0 }, "Keytracking 1:0" },
+        { { ui::ModulatorKind::Keytracking, 1 }, "Keytracking 2:0" },
+        { { ui::ModulatorKind::Keytracking, 2 }, "Keytracking 3:0" },
+        { { ui::ModulatorKind::Keytracking, 3 }, "Keytracking 4:0" },
+    } };
+    for (const auto& [source, stored] : sources)
+    {
+        CAPTURE(stored);
+        Fixture fixture(true);
+        const auto count = fixture.session.document()->connections().size();
+        fixture.parts.panelAction(ui::SelectModulator { source });
+        fixture.parts.panelAction(ui::RingDrag { "Source 1 Level", 35.0, ui::ControlGesture::Commit });
+        REQUIRE(fixture.messages.empty());
+        REQUIRE(fixture.session.document()->connections().size() == count + 1);
+        const auto added = fixture.wiring.findConnection(stored, "Source 1:0");
+        REQUIRE(added.has_value());
+        CHECK(std::stod(fixture.session.document()->connections()[*added].weight.value) == doctest::Approx(0.35));
+        CHECK(fixture.reloads == 1);
+        fixture.parts.panelAction(ui::OpenModulation { { ui::FocusArea::Page, "Source 1 Level" } });
+        REQUIRE(fixture.popup() != nullptr);
+        const auto row = std::find_if(
+            fixture.popup()->model().rows.begin(), fixture.popup()->model().rows.end(),
+            [&source](const auto& shown) { return shown.id && *shown.id == source; });
+        REQUIRE(row != fixture.popup()->model().rows.end());
+        CHECK(row->amount == doctest::Approx(35.0));
+    }
+}
+
 TEST_CASE("The app pop-up adds a route and a duplicate add selects the existing route")
 {
     Fixture fixture(true);

@@ -309,7 +309,10 @@ TEST_CASE("every advertised modulation source has native preset route text")
     CHECK(app::routeSourceText({ ui::ModulatorKind::Expression, 2 }) == "Slide 1:0");
     CHECK(app::routeSourceText({ ui::ModulatorKind::Macro, 4 }) == "Macro:4");
     CHECK(app::routeSourceText({ ui::ModulatorKind::Random, 3 }) == "Note On Randomise 4:0");
-    CHECK(app::routeSourceText({ ui::ModulatorKind::Keytracking, 0 }) == "Keytracking 1:0");
+    CHECK(app::routeSourceText({ ui::ModulatorKind::FlipFlop, 0 }) == "Note On Flip Flop 1:0");
+    CHECK(app::routeSourceText({ ui::ModulatorKind::Keytracking, 3 }) == "Keytracking 4:0");
+    CHECK_FALSE(app::routeSourceText({ ui::ModulatorKind::FlipFlop, 1 }).has_value());
+    CHECK_FALSE(app::routeSourceText({ ui::ModulatorKind::Keytracking, 4 }).has_value());
 }
 
 TEST_CASE("previews make one edit and one reload while an unchanged commit reloads nothing")

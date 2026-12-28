@@ -713,3 +713,38 @@ TEST_CASE("Selection and focus alone make no preset write and no host call")
     CHECK(fixture->state().lfo == 6);
     CHECK_FALSE(fixture->state().activeSource.has_value());
 }
+
+TEST_CASE("Random, Flip Flop, and Keytracking selection follows typed source and curve actions")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    auto fixture = makeFixture(1.0);
+
+    for (const auto& source : {
+             ui::ModulationSourceId { ui::ModulatorKind::Random, 0 },
+             ui::ModulationSourceId { ui::ModulatorKind::Random, 3 },
+             ui::ModulationSourceId { ui::ModulatorKind::FlipFlop, 0 },
+             ui::ModulationSourceId { ui::ModulatorKind::Keytracking, 2 },
+         })
+    {
+        fixture->send(ui::SelectModulator { source });
+        REQUIRE(fixture->state().activeSource.has_value());
+        CHECK(*fixture->state().activeSource == source);
+        fixture->send(ui::SelectModulator { source });
+        CHECK_FALSE(fixture->state().activeSource.has_value());
+    }
+
+    fixture->send(ui::SelectModulator { { ui::ModulatorKind::Keytracking, 0 } });
+    fixture->send(ui::SelectKeytrackingCurve { 3 });
+    CHECK(fixture->state().activeSource
+          == std::optional<ui::ModulationSourceId> { { ui::ModulatorKind::Keytracking, 3 } });
+    fixture->send(ui::SelectKeytrackingCurve { 3 });
+    fixture->send(ui::SelectKeytrackingCurve { -1 });
+    CHECK(fixture->state().activeSource
+          == std::optional<ui::ModulationSourceId> { { ui::ModulatorKind::Keytracking, 3 } });
+    fixture->send(ui::SelectModulator { { ui::ModulatorKind::Random, 4 } });
+    fixture->send(ui::SelectModulator { { ui::ModulatorKind::FlipFlop, 1 } });
+    CHECK(fixture->state().activeSource
+          == std::optional<ui::ModulationSourceId> { { ui::ModulatorKind::Keytracking, 3 } });
+    CHECK(fixture->presetWrites() == 0);
+    CHECK(fixture->hostCalls() == 0);
+}

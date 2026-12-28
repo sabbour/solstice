@@ -1552,7 +1552,7 @@ private:
 class RandomRow
 {
 public:
-    RandomRow(int index, SchemaControls& controls)
+    RandomRow(int index, SchemaControls& controls, EditorPanelCallback panel)
         : index_(index),
           dot_(WorkspaceButton::Style::SourceDot, "workspace.random.dot." + juce::String(index),
                index < 4 ? "RANDOM " + juce::String(index + 1) : juce::String("FLIP FLOP")),
@@ -1564,11 +1564,10 @@ public:
             polarity_.getProperties().set(fieldsKey, "Flip Flop 1");
         region_.setRegion("Math and Random/Random", "Right", juce::String(index + 1));
         setChildren(region_, { &dot_, &polarity_ });
-        // The editor state has no Random source yet, so the dot cannot become the active source.
-        dot_.setEnabled(false);
-        attachHelp(dot_, workspaceHelp("workspace.random.dot",
-                                       { unsupported("The editor cannot select a Random source as the active source.",
-                                                     "Set the output polarity in the selector of this row.") }));
+        const auto source = index < 4 ? ModulationSourceId { ModulatorKind::Random, index }
+                                      : ModulationSourceId { ModulatorKind::FlipFlop, 0 };
+        dot_.onClick = [panel, source] { panel(SelectModulator { source }); };
+        attachHelp(dot_, workspaceHelp("workspace.random.dot"));
     }
 
     Box& region() noexcept { return region_; }
@@ -1579,6 +1578,14 @@ public:
         panel.place(region_, row);
         region_.place(dot_, offset(geometry::randomDot, 0, row.getY()));
         region_.place(polarity_, offset(geometry::randomPolarity, 0, row.getY()));
+    }
+
+    void update(bool enabled, const EditorPanelState& state)
+    {
+        const auto source = index_ < 4 ? ModulationSourceId { ModulatorKind::Random, index_ }
+                                       : ModulationSourceId { ModulatorKind::FlipFlop, 0 };
+        dot_.setEnabled(enabled);
+        dot_.setState(false, state.activeSource && *state.activeSource == source);
     }
 
 private:
@@ -1803,7 +1810,8 @@ struct LowerWorkspace::Parts
     void showMacros(const LowerWorkspaceModel& model, const std::array<double, liveMacroCount>& macros);
     void updateMatrix(const LowerWorkspaceModel& model);
     const ModulationConnectionModel* workspaceTransferRoute() const;
-    void updateKeytracking(const LowerWorkspaceModel& model, const WorkspaceView& view);
+    void updateKeytracking(const LowerWorkspaceModel& model, const EditorPanelState& state, const WorkspaceView& view);
+    std::optional<int> shownKeytrackingInstance() const;
 
     LowerWorkspace& owner;
     SchemaControls controls;
@@ -1922,6 +1930,7 @@ struct LowerWorkspace::Parts
     };
     std::optional<Arrangement> arranged;
     std::vector<std::vector<GraphPoint>> keytrackingPoints;
+    int shownKeytrackingSource { -1 };
 };
 
 LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
@@ -2164,7 +2173,7 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
     }
     for (int index = 0; index < randomCount; ++index)
     {
-        randoms.push_back(std::make_unique<RandomRow>(index, controls));
+        randoms.push_back(std::make_unique<RandomRow>(index, controls, panel));
         math.addAndMakeVisible(randoms.back()->region());
         randoms.back()->layout(math);
     }
@@ -2269,8 +2278,6 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
     keytrackingRegion.setRegion("Footer/Keytracking", "Right");
     keytracking.addAndMakeVisible(keytrackingRegion);
     keytracking.place(keytrackingRegion, rect(tokens::canvas::keytracking));
-    // The editor state has no Keytracking source yet, so the dot cannot become the active source.
-    keytrackingDot.setEnabled(false);
     for (int index = 0; index < squareCount; ++index)
     {
         auto button = std::make_unique<WorkspaceButton>(WorkspaceButton::Style::Square,
@@ -2284,6 +2291,11 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
         };
         keytrackingSquares[static_cast<std::size_t>(index)] = std::move(button);
     }
+    keytrackingDot.onClick = [this]
+    {
+        if (shownKeytrackingSource >= 0)
+            owner.sendPanel(SelectModulator { { ModulatorKind::Keytracking, shownKeytrackingSource } });
+    };
     {
         // The Keytracking mode is in the structural block that Solstice does not read yet. It shows the fixture choice.
         ControlModel mode;
@@ -2441,10 +2453,7 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
     attachHelp(multiModTab2, workspaceHelp("workspace.multimod.tab"));
     attachHelp(expandLfos, workspaceHelp("workspace.lfos.expand"));
     attachHelp(collapseLfos, workspaceHelp("workspace.lfos.collapse"));
-    attachHelp(keytrackingDot,
-               workspaceHelp("workspace.keytracking.dot",
-                             { unsupported("The editor cannot select Keytracking as the active source.",
-                                           "Use the curve squares to show a keytracking curve.") }));
+    attachHelp(keytrackingDot, workspaceHelp("workspace.keytracking.dot"));
     attachHelp(noteMpe, workspaceHelp("workspace.notes.mpe"));
     attachHelp(noteStandard, workspaceHelp("workspace.notes.standard"));
     attachHelp(noteClose, workspaceHelp("workspace.notes.close"));
@@ -2822,11 +2831,37 @@ void LowerWorkspace::Parts::updateMatrix(const LowerWorkspaceModel& model)
     attachHelp(transferClose, workspaceHelp("workspace.matrix.curve"));
 }
 
-void LowerWorkspace::Parts::updateKeytracking(const LowerWorkspaceModel& model, const WorkspaceView& view)
+std::optional<int> LowerWorkspace::Parts::shownKeytrackingInstance() const
+{
+    const auto shown = juce::jlimit(0, juce::jmax(0, static_cast<int>(owner.model().structure.keytracking.size()) - 1),
+                                    owner.view().keytrackingCurve);
+    if (shown >= static_cast<int>(owner.model().structure.keytracking.size()))
+        return std::nullopt;
+    const auto instance = owner.model().structure.keytracking[static_cast<std::size_t>(shown)].instance;
+    return instance >= 0 && instance < 4 ? std::optional<int> { instance } : std::nullopt;
+}
+
+void LowerWorkspace::Parts::updateKeytracking(const LowerWorkspaceModel& model, const EditorPanelState& state,
+                                              const WorkspaceView& view)
 {
     const auto& curvesData = model.structure.keytracking;
     const auto count = static_cast<int>(curvesData.size());
     const auto shown = juce::jlimit(0, juce::jmax(0, count - 1), view.keytrackingCurve);
+    shownKeytrackingSource = -1;
+    if (shown < count && curvesData[static_cast<std::size_t>(shown)].instance >= 0
+        && curvesData[static_cast<std::size_t>(shown)].instance < 4)
+        shownKeytrackingSource = curvesData[static_cast<std::size_t>(shown)].instance;
+    keytrackingDot.setEnabled(model.enabled && shownKeytrackingSource >= 0);
+    keytrackingDot.setState(false,
+                            state.activeSource
+                                && *state.activeSource
+                                       == ModulationSourceId { ModulatorKind::Keytracking, shownKeytrackingSource });
+    std::vector<HelpNotice> dotNotices;
+    if (model.enabled && shownKeytrackingSource < 0)
+        dotNotices.push_back({ HelpNoticeKind::DisabledDependency,
+                               "The preset stores no available Keytracking curve.",
+                               "Open a preset that stores a Keytracking curve." });
+    attachHelp(keytrackingDot, workspaceHelp("workspace.keytracking.dot", std::move(dotNotices)));
     for (int index = 0; index < squareCount; ++index)
     {
         auto& square = *keytrackingSquares[static_cast<std::size_t>(index)];
@@ -2941,7 +2976,10 @@ void LowerWorkspace::Parts::update(const LowerWorkspaceModel& model, const Edito
         maths[static_cast<std::size_t>(index)]->update(model.values);
     }
     for (auto& row : randoms)
+    {
         row->region().setVisible(random);
+        row->update(enabled, state);
+    }
 
     const auto active = [&state](ModulatorKind kind, int index)
     { return state.activeSource && *state.activeSource == ModulationSourceId { kind, index }; };
@@ -2968,7 +3006,7 @@ void LowerWorkspace::Parts::update(const LowerWorkspaceModel& model, const Edito
 
     voiceMode.setValue(choiceText(model.values, "Voice Mode"));
     slideMode.setValue(choiceText(model.values, "Slide Absolute To Relative Mode Enabled"));
-    updateKeytracking(model, view);
+    updateKeytracking(model, state, view);
 
     noteCard.setVisible(view.noteConfiguration);
     noteMpe.setState(view.noteMode == ExpressionBank::Mpe);
@@ -2993,6 +3031,13 @@ void LowerWorkspace::setModel(LowerWorkspaceModel model)
     model_ = std::move(model);
     shownMacros_ = model_.liveMacros.values;
     update();
+    if (state_.activeSource && state_.activeSource->kind == ModulatorKind::Keytracking)
+    {
+        if (const auto instance = parts_->shownKeytrackingInstance())
+            sendPanel(SelectKeytrackingCurve { *instance });
+        else
+            sendPanel(SelectModulator { *state_.activeSource });
+    }
 }
 
 void LowerWorkspace::setPanelState(const EditorPanelState& state)
@@ -3197,6 +3242,8 @@ void LowerWorkspace::changeView(WorkspaceView view)
         return;
     view_ = view;
     update();
+    if (const auto instance = parts_->shownKeytrackingInstance())
+        sendPanel(SelectKeytrackingCurve { *instance });
 }
 
 void LowerWorkspace::update()
