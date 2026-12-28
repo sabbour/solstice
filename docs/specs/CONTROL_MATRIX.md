@@ -21,7 +21,7 @@ Parameters: 20
 | `Strike Mapping Coef` | `0` | `read-only` | `observed-decimal` |  |  |  | raw |
 | `Pitch Bend Mapping Coef` | `0` | `read-only` | `observed-decimal` |  |  |  | raw |
 | `Octave Shift` | `0` | `editable` | `integer` | -3.0 to 3.0 | 1.0 | Oct | raw |
-| `Filter Routing Type` | `0.0` | `read-only` | `enum` | 0: Serial, 1: Parallel, 2: Summed, 3: Mixed | 1.0 |  | choice |
+| `Filter Routing Type` | `0.0` | `editable` | `enum` | 0: Serial, 1: Parallel, 2: Summed, 3: Mixed | 1.0 |  | choice |
 | `Modulation Legacy Mode` | `0.0` | `read-only` | `enum` | 0: Off, 1: On | 1.0 |  | choice |
 | `Preset Level` | `0.6615158319473267` | `editable` | `float` | 0.0 to 1.0 |  | dB | gainDb |
 | `Slide Absolute To Relative Mode Enabled` | `1.0` | `editable` | `enum` | 0: Absolute, 1: Relative | 1.0 |  | choice |

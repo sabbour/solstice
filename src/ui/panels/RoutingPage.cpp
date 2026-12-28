@@ -306,8 +306,7 @@ void ConfigurationTile::setModel(ControlModel model)
     // JUCE sends no pointer events and no focus to a disabled component, so the tile stays enabled to give its help.
     model_ = std::move(model);
     setToggleState(selected(), juce::dontSendNotification);
-    // The tile only shows the stored choice, so it always uses the read-only state.
-    setControlFlags(*this, true, model_.invalid, model_.busy, model_.compact);
+    setControlFlags(*this, model_.readOnly, model_.invalid, model_.busy, model_.compact);
     const auto help = helpModel();
     setDescription(help.has_value() ? describe(*help) : juce::String());
     repaint();
@@ -502,6 +501,13 @@ RoutingPage::RoutingPage()
             auto& tile = tiles_[index];
             tile = std::make_unique<ConfigurationTile>(diagrams[index], specText(choice.label).toUpperCase(),
                                                        specText(choice.raw).getDoubleValue());
+            tile->onClick = [this, index]
+            {
+                const auto& selected = *tiles_[index];
+                const auto& model = selected.model();
+                if (model.enabled && !model.readOnly && !model.invalid && !model.busy)
+                    send({ model.id, ControlGesture::Commit, selected.raw() });
+            };
             configuration_.addAndMakeVisible(*tile);
         }
     }

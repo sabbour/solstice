@@ -196,6 +196,8 @@ ui::Knob& sendKnob(ui::SendCell& cell)
     return *knob;
 }
 
+void dispatchPostedMessages();
+
 // The nearest help above a component, in the same order as the shell finds it.
 std::optional<ui::HelpModel> nearestHelp(juce::Component& component)
 {
@@ -386,7 +388,7 @@ TEST_CASE("Each ROUTING send is bound to its own field in reference order and sh
     CHECK(sendKnob(source.sendCell(2)).model().valueText.endsWith(" dB"));
 }
 
-TEST_CASE("A filter configuration tile shows the stored choice and sends no event")
+TEST_CASE("A filter configuration tile commits its selected topology")
 {
     RoutingCanvas canvas;
     auto& routing = canvas.routing;
@@ -404,18 +406,30 @@ TEST_CASE("A filter configuration tile shows the stored choice and sends no even
     CHECK(routing.tile(2).selected());
     CHECK_FALSE(routing.tile(0).selected());
 
-    // The schema has no writer and no Equator2 evidence for this field, so the tiles only show it. They keep the focus
-    // so the keyboard can read their help.
     for (int index = 0; index < 4; ++index)
     {
         CAPTURE(index);
         auto& tile = routing.tile(index);
         CHECK(tile.getWantsKeyboardFocus());
-        CHECK(static_cast<bool>(tile.getProperties()[ui::property::readOnly]));
-        static_cast<juce::Component&>(tile).keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
-        CHECK(tile.selected() == (index == 2));
+        CHECK(tile.model().enabled);
+        CHECK_FALSE(tile.model().readOnly);
+        CHECK_FALSE(tile.model().invalid);
+        CHECK_FALSE(tile.model().busy);
+        tile.triggerClick();
+        dispatchPostedMessages();
+        REQUIRE(canvas.edits.size() == static_cast<std::size_t>(index + 1));
+        CHECK(canvas.edits.back().id == "Filter Routing Type");
+        CHECK(canvas.edits.back().gesture == ui::ControlGesture::Commit);
+        CHECK(canvas.edits.back().value == doctest::Approx(index));
+        CHECK(tile.selected());
     }
-    CHECK(canvas.edits.empty());
+
+    CHECK(static_cast<juce::Component&>(routing.tile(2))
+              .keyPressed(juce::KeyPress(juce::KeyPress::returnKey)));
+    dispatchPostedMessages();
+    REQUIRE(canvas.edits.size() == 5);
+    CHECK(canvas.edits.back().value == 2.0);
+    CHECK(routing.tile(2).selected());
 }
 
 TEST_CASE("In Serial, the sends to Filter 2 show the disabled state and send no event")
@@ -865,14 +879,9 @@ TEST_CASE("C-routing: a ROUTING control that is off gives the reason and the nex
         CHECK(help->notices.empty());
     }
 
-    // The tiles only show the field, so each tile gives the read-only reason and the next action.
     const auto help = routing.tile(0).helpModel();
     REQUIRE(help.has_value());
-    REQUIRE_FALSE(help->notices.empty());
-    CHECK(help->notices.front().kind == ui::HelpNoticeKind::Unsupported);
-    CHECK(help->notices.front().reason.isNotEmpty());
-    CHECK(help->notices.front().nextAction.isNotEmpty());
-    CHECK(routing.tile(0).getDescription().contains(help->notices.front().reason));
+    CHECK(help->notices.empty());
     CHECK(routing.tile(0).getDescription().contains(help->summary));
     CHECK(canvas.edits.empty());
 }
@@ -1008,10 +1017,13 @@ TEST_CASE("C-routing: a locked preset or a page with no edits keeps tile help an
             CHECK(tile.isEnabled());
             CHECK(tile.getWantsKeyboardFocus());
             CHECK_FALSE(tile.model().enabled);
+            tile.triggerClick();
+            dispatchPostedMessages();
             shell.setPointerTarget(&tile);
             REQUIRE(shell.helpTopic().has_value());
             checkCatalogHelp(*shell.helpTopic(), "Filter Routing Type");
         }
+        CHECK(canvas.edits.empty());
 
         // Without edits, the Serial, source-off, and filter-off next actions cannot help.
         for (auto* knob : { &sendKnob(routing.source(0).sendCell(1)), &sendKnob(routing.ringModCell(1)),

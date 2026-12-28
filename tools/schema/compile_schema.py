@@ -456,7 +456,7 @@ def apply_field(field, field_value, proof, confirmed_fields, confirmed_facts, re
         or "Granular" in field_id
         or re.fullmatch(r"Source [1-6] Type", field_id)
         or re.fullmatch(r"Effect [0-9]+ Type", field_id)
-        or field_id in ("Filter Routing Type", "Effect Routing Type")
+        or field_id == "Effect Routing Type"
     )
     vst3 = vst3_proven(field_id, field_value, proof)
     equator2 = (
