@@ -94,6 +94,36 @@ class ExportCheckpointTests(unittest.TestCase):
             sys.path.remove(str(synthesis))
             sys.modules.pop("train", None)
 
+    def test_legacy_checkpoint_reconstructs_adaptive_pool(self):
+        from torch import nn
+
+        synthesis = Path(__file__).parents[1] / "synthesis"
+        sys.path.insert(0, str(synthesis))
+        try:
+            import train
+            checkpoint = {
+                "classes": 1,
+                "assets": {"keep": 0},
+                "controls": [],
+                "categorical": {},
+                "model": train.model_setup(
+                    1, 1, control_count=0, categorical={},
+                    encoder="baseline", pool="adaptive").state_dict(),
+            }
+            self.assertIsInstance(
+                self.export.make_model(checkpoint).encoder[-1],
+                nn.AdaptiveAvgPool2d)
+            checkpoint["pool"] = "adaptive"
+            self.assertIsInstance(
+                self.export.make_model(checkpoint).encoder[-1],
+                nn.AdaptiveAvgPool2d)
+            checkpoint["pool"] = "unknown"
+            with self.assertRaisesRegex(ValueError, "unknown pool"):
+                self.export.make_model(checkpoint)
+        finally:
+            sys.path.remove(str(synthesis))
+            sys.modules.pop("train", None)
+
     def test_labels_keep_render_binding_and_preset_index(self):
         import types
 
@@ -121,6 +151,26 @@ class ExportCheckpointTests(unittest.TestCase):
                 (Path(directory) / "labels.json").read_text())
         self.assertEqual("render-binding", labels["dataset_binding"])
         self.assertEqual(17, labels["presets"]["2"]["preset"])
+
+    def test_labels_legacy_preset_map_uses_class_index(self):
+        import types
+
+        train = types.SimpleNamespace(data=types.SimpleNamespace(
+            BANDS=128, POOLED_BANDS=64, HOP=960, POOLED_HOP=4800,
+            WINDOW=2048, POOLED_WINDOW=1200))
+        checkpoint = {
+            "classes": 1, "assets": {"keep": 0},
+            "presets": {7: {"name": "Legacy", "sha256": "hash"}},
+            "controls": [], "categorical": {}, "feature_mode": "fine",
+            "stem_set": "other",
+        }
+        with tempfile.TemporaryDirectory(
+                dir=Path(__file__).parent) as directory:
+            with mock.patch.dict(sys.modules, {"train": train}):
+                self.export.write_labels(checkpoint, Path(directory), {})
+            labels = json.loads(
+                (Path(directory) / "labels.json").read_text())
+        self.assertEqual(7, labels["presets"]["7"]["preset"])
 
     def test_labels_allow_local_metadata_without_dataset_binding(self):
         import types

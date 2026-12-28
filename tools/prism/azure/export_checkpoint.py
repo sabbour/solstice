@@ -50,12 +50,14 @@ def load_checkpoint(path):
 
 def make_model(checkpoint):
     import train
+    pool = checkpoint.get("pool", "adaptive")
+    encoder = checkpoint.get("encoder", "baseline")
     model = train.model_setup(
         checkpoint["classes"], len(checkpoint["assets"]),
         len(checkpoint["controls"]),
         categorical=checkpoint["categorical"],
-        encoder=checkpoint["encoder"])
-    if checkpoint.get("pool") == "exact-bin":
+        encoder=encoder, pool=pool)
+    if pool == "exact-bin":
         make_exportable(model)
     model.load_state_dict(checkpoint["model"])
     return model.eval()
@@ -132,7 +134,7 @@ def write_labels(checkpoint, output, metadata):
         },
         "presets": {
             str(class_id): {
-                "preset": row["preset"],
+                "preset": row.get("preset", class_id),
                 "name": None,
                 "sha256": None,
             }
@@ -146,7 +148,7 @@ def write_labels(checkpoint, output, metadata):
         "feature_mode": mode,
         "notes": "off",
         "stem_set": checkpoint["stem_set"],
-        "encoder": checkpoint["encoder"],
+        "encoder": checkpoint.get("encoder", "baseline"),
         "pool": checkpoint.get("pool", "adaptive"),
     }
     if "dataset_binding" in metadata:
@@ -229,7 +231,7 @@ def export(checkpoint_path, dataset, output, threshold=1e-4):
         "model_sha256": hashlib.sha256(
             model_path.read_bytes()).hexdigest(),
         "checkpoint_epoch": checkpoint["epoch"],
-        "encoder": checkpoint["encoder"],
+        "encoder": checkpoint.get("encoder", "baseline"),
         "native_export_max_abs": native_delta,
         "export_onnx_max_abs": runtime_delta,
         "threshold": threshold,
