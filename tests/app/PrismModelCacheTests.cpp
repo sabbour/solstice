@@ -4,6 +4,7 @@
 #include <juce_core/juce_core.h>
 
 #include <array>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -150,4 +151,31 @@ TEST_CASE("PRISM model retry reuses a verified cached file")
     CHECK(result.status == app::PrismModelInstallStatus::Ready);
     CHECK(result.path == target);
     CHECK(result.error.empty());
+}
+
+TEST_CASE("PRISM live HTDemucs redirect names the CDN that rejects the pinned size")
+{
+    if (std::getenv("SOLSTICE_PRISM_LIVE_REDIRECT_PROOF") == nullptr)
+        return;
+
+    ModelDirectory directory;
+    app::PrismCache cache(directory.path() / "cache");
+    const app::PrismModelPin model {
+        "htdemucs-live-proof",
+        "v1",
+        "model.onnx",
+        "https://huggingface.co/StemSplitio/htdemucs-6s-onnx/resolve/"
+        "49df9b6989cf2150840ea65b0bef77a2e471b678/"
+        "htdemucs_6s_fp16weights.onnx",
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        1
+    };
+
+    const auto result = app::ensurePrismModel(cache, model);
+
+    MESSAGE(result.error);
+    CHECK(result.status == app::PrismModelInstallStatus::Unavailable);
+    CHECK(result.error.find("huggingface.co") == std::string::npos);
+    CHECK(result.error.find(".hf.co sent more data than the pinned size.")
+          != std::string::npos);
 }
