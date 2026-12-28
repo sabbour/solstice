@@ -36,7 +36,7 @@ class HydrateLabelsTests(unittest.TestCase):
             "classes": len(saved["presets"]) + 1,
             "dataset_binding": saved["binding"],
             "presets": {
-                key: {"name": None, "sha256": None}
+                key: {"preset": int(key), "name": None, "sha256": None}
                 for key in saved["presets"]
             },
             "assets": {"keep": 0, **{
@@ -114,7 +114,7 @@ class HydrateLabelsTests(unittest.TestCase):
         labels_path.write_text(json.dumps({
             "classes": 3,
             "dataset_binding": saved["binding"],
-            "presets": {"0": {}, "2": {}},
+            "presets": {"0": {"preset": 0}, "2": {"preset": 2}},
             "assets": {"keep": 0},
         }))
 
@@ -125,6 +125,41 @@ class HydrateLabelsTests(unittest.TestCase):
         self.assertEqual(
             [row["name"] for row in expected],
             [labels["presets"][str(index)]["name"] for index in (0, 2)])
+
+    def test_fails_without_rendered_preset_index(self):
+        labels_path = self.labels()
+        labels = json.loads(labels_path.read_text())
+        next(iter(labels["presets"].values())).pop("preset")
+        labels_path.write_text(json.dumps(labels))
+
+        with self.assertRaisesRegex(ValueError, "no rendered preset index"):
+            hydrate(labels_path, self.map_path, self.roots, self.assets)
+
+    def test_hydrates_duplicate_class_from_rendered_standard_file(self):
+        root = self.root / "presets-duplicates"
+        mpe = root / "Pack" / "MPE"
+        standard = root / "Pack" / "Standard"
+        mpe.mkdir(parents=True)
+        standard.mkdir(parents=True)
+        (mpe / "Shared.equatorpreset").write_bytes(b"mpe")
+        (standard / "Shared.equatorpreset").write_bytes(b"standard")
+        map_path = self.root / "duplicate-map.json"
+        save(map_path, [root], self.assets)
+        saved = json.loads(map_path.read_text())
+        labels_path = self.root / "duplicate-labels.json"
+        labels_path.write_text(json.dumps({
+            "classes": 1,
+            "dataset_binding": saved["binding"],
+            "presets": {"0": {"preset": 1}},
+            "assets": {"keep": 0},
+        }))
+
+        hydrate(labels_path, map_path, [root], self.assets)
+
+        hydrated = json.loads(labels_path.read_text())["presets"]["0"]
+        self.assertEqual("Shared", hydrated["name"])
+        self.assertEqual(
+            saved["preset_files"]["1"]["sha256"], hydrated["sha256"])
 
 
 if __name__ == "__main__":

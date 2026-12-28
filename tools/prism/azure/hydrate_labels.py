@@ -14,13 +14,21 @@ def hydrate(labels_path, label_map_path, preset_roots, asset_root):
     if labels.get("dataset_binding") != saved.get("binding"):
         raise ValueError("model labels do not match the render label map")
     presets = {}
-    for class_id in labels["presets"]:
-        original_id = int(class_id)
+    for class_id, model_label in labels["presets"].items():
+        if "preset" not in model_label:
+            raise ValueError(
+                f"model class {class_id} has no rendered preset index")
+        preset_id = str(model_label["preset"])
         try:
-            row = saved["presets"][str(original_id)]
+            row = saved["preset_files"][preset_id]
         except KeyError as error:
             raise ValueError(
-                f"original class {original_id} is outside the render map") from error
+                f"class {class_id} representative preset {preset_id} "
+                "is outside the render map") from error
+        if row.get("class_id") != int(class_id):
+            raise ValueError(
+                f"class {class_id} representative preset {preset_id} "
+                "has a different render class")
         presets[class_id] = {"name": row["name"], "sha256": row["sha256"]}
     assets = {}
     for key, value in labels.get("assets", {}).items():

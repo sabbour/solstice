@@ -53,16 +53,17 @@ def snapshot(preset_roots, asset_root, binding=None):
             preset_paths(preset_roots),
             key=lambda item: (item[2].casefold(), str(item[1]).casefold()))):
         root_index, path, relative = row
+        identity = class_key(row)
+        class_id = classes.get(identity, index)
         preset_files[str(index)] = {
             "root": root_index,
             "relative": relative,
             "name": path.stem,
             "sha256": digest(path),
+            "class_id": class_id,
         }
-        identity = class_key(row)
         if identity in classes:
             continue
-        class_id = index
         classes[identity] = class_id
         presets[str(class_id)] = {
             "root": root_index,
@@ -127,7 +128,8 @@ def verify_privacy(value, saved):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("snapshot", "validate", "verify-dataset"))
+    parser.add_argument("action", choices=(
+        "snapshot", "validate", "verify-dataset"))
     parser.add_argument("--output", type=Path)
     parser.add_argument("--map", type=Path)
     parser.add_argument("--preset-root", action="append")
