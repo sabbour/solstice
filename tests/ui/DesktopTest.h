@@ -12,6 +12,13 @@ inline bool desktopTestsEnabled()
     return juce::SystemStats::getEnvironmentVariable("SOLSTICE_DESKTOP_TESTS", {}) == "1";
 }
 
+/** Real cursor cases need SOLSTICE_DESKTOP_TESTS=1 and SOLSTICE_NATIVE_POINTER_TESTS=1. */
+inline bool nativePointerTestsEnabled()
+{
+    return desktopTestsEnabled()
+        && juce::SystemStats::getEnvironmentVariable("SOLSTICE_NATIVE_POINTER_TESTS", {}) == "1";
+}
+
 /**
  * A top-level component for desktop integration tests. The owner must enable
  * SOLSTICE_DESKTOP_TESTS before construction. Construct and destroy it on the
