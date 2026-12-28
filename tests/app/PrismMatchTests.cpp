@@ -1398,10 +1398,31 @@ TEST_CASE("PRISM local matcher model renders a complete proposal")
 
 TEST_CASE("PRISM native matcher matches exported fine features and ONNX")
 {
+    char* modelOverride = nullptr;
+    char* probeOverride = nullptr;
+    std::size_t modelLength = 0;
+    std::size_t probeLength = 0;
+    const auto modelError = _dupenv_s(
+        &modelOverride, &modelLength, "SOLSTICE_PRISM_MATCH_MODEL");
+    const auto probeError = _dupenv_s(
+        &probeOverride, &probeLength, "SOLSTICE_PRISM_NATIVE_PROBE");
+    const auto modelOptedIn = modelError == 0
+        && modelOverride != nullptr && modelLength != 0;
+    const auto probeOptedIn = probeError == 0
+        && probeOverride != nullptr && probeLength != 0;
+    std::free(modelOverride);
+    std::free(probeOverride);
+    if (! modelOptedIn && ! probeOptedIn)
+        return;
+    REQUIRE(modelError == 0);
+    REQUIRE(probeError == 0);
+    REQUIRE(modelOptedIn);
+    REQUIRE(probeOptedIn);
     const auto model = app::findPrismJointModel({});
     const auto* expectedPath = std::getenv("SOLSTICE_PRISM_NATIVE_PROBE");
-    if (! model || expectedPath == nullptr || std::strlen(expectedPath) == 0)
-        return;
+    REQUIRE(model.has_value());
+    REQUIRE(expectedPath != nullptr);
+    REQUIRE(std::strlen(expectedPath) != 0);
     std::ifstream stream(expectedPath, std::ios::binary);
     REQUIRE(stream.good());
     const std::string bytes {
