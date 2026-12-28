@@ -60,6 +60,8 @@ CTest skips tests labeled `realhost` unless `SOLSTICE_REAL_HOST=1`. A real-host 
 
 Tests run without desktop windows by default. Tests that prove native desktop integration run when `SOLSTICE_DESKTOP_TESTS=1`.
 CI sets this variable. The headless test check rejects desktop APIs outside `tests/ui/DesktopTest.h`.
+The deterministic GLOBAL scrim case uses a pointer peer without cursor movement. With `SOLSTICE_DESKTOP_TESTS=1`, set `SOLSTICE_NATIVE_POINTER_TESTS=1` to run the separate real-pointer check.
+The real-pointer check requires an unlocked and unobstructed desktop. Without the opt-in, doctest reports the check as skipped. Do not pass `--no-skip` to the ordinary desktop suite.
 
 ### Local preset compatibility
 

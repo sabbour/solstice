@@ -27,6 +27,8 @@ The comparison logic has its own portable tests. `DifferentialMetricTests.cpp`, 
 
 Some entries need local software. CTest skips an entry labeled `realhost` unless `SOLSTICE_REAL_HOST=1`. The `localassets` entries also skip when the ROLI assets are absent. A skipped executable returns 77. Tests that open desktop windows run only when `SOLSTICE_DESKTOP_TESTS=1`. CI sets that variable and reports the `realhost` entries as skips.
 
+The `GLOBAL scrim shows the dialog topic on a deterministic pointer move` case uses a deterministic pointer peer. It does not move the cursor or depend on other desktop windows. The `GLOBAL scrim handles a native Windows pointer move` case is a separate real-pointer check. With `SOLSTICE_DESKTOP_TESTS=1`, set `SOLSTICE_NATIVE_POINTER_TESTS=1` to run it. Without that opt-in, doctest reports the check as skipped. Do not pass `--no-skip` to the ordinary desktop suite because that option runs the skipped native case without the opt-in. An explicit native run needs an unlocked and unobstructed desktop. It fails with a precondition message if `WindowFromPoint` does not return the exact test window.
+
 Two executables are not CTest entries. `solstice_tests_ui_gallery` compares UI snapshots during development. `solstice_tests_host_differential` runs the real-host campaigns. CTest runs only its frozen fixture check, as the `host_effect_matrix` entry.
 
 ## Frozen preset fixtures

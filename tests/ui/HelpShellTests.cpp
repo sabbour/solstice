@@ -87,14 +87,15 @@ private:
     juce::Point<int> previous_;
 };
 
-void sendNativeMouseMove(juce::Component& shell, juce::Point<int> position)
+bool nativePointerCanReach(juce::Component& shell, juce::Point<int> position)
 {
     const auto physical = juce::Desktop::getInstance().getDisplays().logicalToPhysical(position);
     auto* native = static_cast<HWND>(shell.getWindowHandle());
-    POINT local { physical.x, physical.y };
-    REQUIRE(native != nullptr);
-    REQUIRE(ScreenToClient(native, &local) != 0);
-    SendMessageW(native, WM_MOUSEMOVE, 0, MAKELPARAM(local.x, local.y));
+    if (native == nullptr)
+        return false;
+
+    const POINT point { physical.x, physical.y };
+    return WindowFromPoint(point) == native;
 }
 
 juce::Rectangle<int> canvasArea(ui::AppShell& shell, juce::Component& component)
@@ -679,10 +680,35 @@ TEST_CASE("GLOBAL: F1 puts HelpView above the scrim with focus and F1 returns to
     CHECK_FALSE(view.isVisible());
 }
 
-TEST_CASE("GLOBAL scrim shows the dialog topic when Windows moves the pointer over the open modal")
+TEST_CASE("GLOBAL scrim shows the dialog topic on a deterministic pointer move")
 {
     if (!test::desktopTestsEnabled())
         return;
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    HelpFixture fixture(HelpFixtureView::Control, 1.0);
+    auto& shell = fixture.shell();
+    auto& view = shell.helpView();
+    ui::GlobalPanel global;
+    test::PointerHost host(shell, true);
+    shell.setPointerTarget(nullptr);
+
+    shell.showModal(&global, &shell.globalButton());
+    dispatchPostedMessages();
+    CHECK_FALSE(view.isVisible());
+
+    const auto point = global.getLocalArea(&shell.globalButton(), shell.globalButton().getLocalBounds()).getCentre().toFloat();
+    REQUIRE(host.send(global, point, false));
+    dispatchPostedMessages();
+    REQUIRE(shell.helpTopic().has_value());
+    CHECK(shell.helpTopic()->id == "dialog.global");
+    CHECK(view.isVisible());
+
+    shell.closeModal();
+}
+
+TEST_CASE("GLOBAL scrim handles a native Windows pointer move"
+          * doctest::skip(!test::nativePointerTestsEnabled()))
+{
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     HelpFixture fixture(HelpFixtureView::Control, 1.0);
     auto& shell = fixture.shell();
@@ -702,8 +728,17 @@ TEST_CASE("GLOBAL scrim shows the dialog topic when Windows moves the pointer ov
     shell.showModal(&global, &shell.globalButton());
     CHECK_FALSE(view.isVisible());
 
-    // The modal covers the same point as GLOBAL. A Windows mouse move selects the scrim.
-    sendNativeMouseMove(shell, position);
+    if (!nativePointerCanReach(shell, position))
+        FAIL("Native pointer test unavailable: WindowFromPoint did not return the test window. "
+             "Run the test on an unlocked, unobstructed desktop.");
+
+    // The modal covers the same point as GLOBAL. Move the native cursor away and back to select the scrim.
+    cursor.moveTo(position + juce::Point<int> { 1, 1 });
+    dispatchPostedMessages();
+    if (!nativePointerCanReach(shell, position))
+        FAIL("Native pointer test unavailable: the test window lost the exact pointer window. "
+             "Run the test on an unlocked, unobstructed desktop.");
+    cursor.moveTo(position);
     dispatchPostedMessages();
     REQUIRE(shell.helpTopic().has_value());
     CHECK(shell.helpTopic()->id == "dialog.global");
