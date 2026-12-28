@@ -12,7 +12,7 @@ param(
     [string]$ResourceGroup = 'rg-solstice-prism-train',
     [string]$Location = 'westus3',
     [string]$Size = 'Standard_F64als_v6',
-    [string]$ImplFolder = (Join-Path $PSScriptRoot '..\..\..\..\68-impl'),
+    [string]$ImplFolder = (Join-Path $PSScriptRoot '..\..\..'),
     [string]$StageFolder = 'C:\Users\asabbour\SolsticeLocal\prism-vm-stage',
     [string]$OutputFolder = 'C:\Users\asabbour\SolsticeLocal\prism-synthesis\factory-data',
     [int]$ShardStart = 10,
@@ -72,6 +72,23 @@ function Get-OptionValues([string]$name, [string]$value, [string[]]$fallback) {
     if ($found.Count) { @($found) } else { @($fallback) }
 }
 
+function Add-GeneratorRootArgs(
+    [string]$arguments, [string[]]$presetRoots, [string]$assetRoot) {
+    $rootArgs = [Collections.Generic.List[string]]::new()
+    foreach ($root in $presetRoots) {
+        $rootArgs.Add('--preset-root')
+        $rootArgs.Add($root)
+    }
+    if ($assetRoot) {
+        $rootArgs.Add('--asset-root')
+        $rootArgs.Add($assetRoot)
+    }
+    $encoded = $rootArgs | ForEach-Object {
+        if ($_ -match '\s') { '"' + $_ + '"' } else { $_ }
+    }
+    return ((@($arguments) + @($encoded)) -join ' ').Trim()
+}
+
 $renderPresetRoots = if ($PresetRoot.Count) {
     @($PresetRoot)
 } else {
@@ -89,13 +106,7 @@ if (($PresetRoot.Count -or $AssetRoot) -and
     throw 'Pass preset roots and asset root either in GeneratorArgs or as script parameters, not both.'
 }
 if ($PresetRoot.Count -or $AssetRoot) {
-    $generatorRootArgs = @(
-        @($PresetRoot | ForEach-Object { '--preset-root', $_ }),
-        @(if ($AssetRoot) { '--asset-root', $AssetRoot })
-    )
-    $GeneratorArgs += ' ' + (($generatorRootArgs | ForEach-Object {
-        if ($_ -match '\s') { '"' + $_ + '"' } else { $_ }
-    }) -join ' ')
+    $GeneratorArgs = Add-GeneratorRootArgs $GeneratorArgs $PresetRoot $AssetRoot
 }
 
 function Invoke-Vm([string]$script, [hashtable]$parameters = @{}) {
@@ -189,6 +200,10 @@ switch ($Action) {
         Write-Host "Created $vm ($Size spot) and $storage. Wait a few minutes for the roles, then run Stage."
     }
     'Stage' {
+        $generatorSource = Join-Path $ImplFolder 'tools\prism\synthesis\factory_dataset.py'
+        if (-not (Test-Path $generatorSource)) {
+            throw "PRISM generator source is missing: $generatorSource"
+        }
         New-Item -ItemType Directory -Force (Split-Path $labelMap) | Out-Null
         if ($CodeOnly) {
             python (Join-Path $PSScriptRoot 'local_label_map.py') validate --map $labelMap `
@@ -321,6 +336,14 @@ Get-ChildItem C:\prism\render-*.err | Where-Object Length | ForEach-Object { Get
         Use-OpenStorage {
             & $azcopy copy (Get-Url 'out/*') $vmOut --recursive --include-pattern '*.npz;*.json;*.jsonl' --log-level ERROR
             if ($LASTEXITCODE) { throw 'azcopy download failed' }
+        }
+        Copy-Item $labelMap (Join-Path $vmOut 'render-label-map.json')
+        foreach ($folder in 'factory-data', 'factory-separated') {
+            if (Test-Path (Join-Path $vmOut $folder)) {
+                python (Join-Path $PSScriptRoot 'local_label_map.py') record `
+                    --map $labelMap --output (Join-Path $vmOut $folder)
+                if ($LASTEXITCODE) { throw "Could not record the render map for $folder." }
+            }
         }
         # A render with -TrainPrefix sends fine transfer folders here and to
         # training storage. Collect does not merge them with local fine features.

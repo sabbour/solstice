@@ -56,8 +56,21 @@ if ($DatasetPrefix) {
         Remove-Item $privacyFile -Force -ErrorAction SilentlyContinue
     }
 } else {
+    if (-not $LabelMap) {
+        $candidate = Join-Path $DataFolder 'render-label-map.json'
+        if (Test-Path $candidate) { $LabelMap = $candidate }
+    }
     if (-not $LabelMap -or -not (Test-Path $LabelMap)) {
         throw 'A render-time -LabelMap is required for a new dataset upload.'
+    }
+    $sources = if (Test-Path (Join-Path $DataFolder 'factory-data')) {
+        @(Join-Path $DataFolder 'factory-data')
+    } else {
+        @($DataFolder)
+    }
+    foreach ($source in $sources) {
+        & $python -c "import sys; sys.path.insert(0, r'$PSScriptRoot'); import local_label_map as m; m.validate_record(r'$LabelMap', r'$source')"
+        if ($LASTEXITCODE) { throw "Dataset $source has no matching render-time label map record." }
     }
     $transfer = Join-Path (Split-Path $DataFolder -Parent) ".prism-cloud-$RunId"
     $map = $LabelMap

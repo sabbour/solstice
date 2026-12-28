@@ -126,10 +126,33 @@ def verify_privacy(value, saved):
         raise ValueError("dataset is not a sanitized PRISM training dataset")
 
 
+def record(map_path, dataset):
+    map_path, dataset = Path(map_path), Path(dataset)
+    value = json.loads(map_path.read_text())
+    (dataset / "render-binding.json").write_text(json.dumps({
+        "binding": value["binding"],
+        "map_sha256": digest(map_path),
+    }, indent=2) + "\n")
+
+
+def validate_record(map_path, dataset):
+    map_path, dataset = Path(map_path), Path(dataset)
+    record_path = dataset / "render-binding.json"
+    if not record_path.exists():
+        raise ValueError("dataset has no render-time label map record")
+    saved = json.loads(map_path.read_text())
+    recorded = json.loads(record_path.read_text())
+    if recorded.get("binding") != saved.get("binding"):
+        raise ValueError("dataset render binding differs from the label map")
+    if recorded.get("map_sha256") != digest(map_path):
+        raise ValueError("label map changed after the dataset render")
+    return saved
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=(
-        "snapshot", "validate", "verify-dataset"))
+        "snapshot", "validate", "verify-dataset", "record"))
     parser.add_argument("--output", type=Path)
     parser.add_argument("--map", type=Path)
     parser.add_argument("--preset-root", action="append")
@@ -158,13 +181,17 @@ def main():
         if args.privacy:
             verify_privacy(json.loads(args.privacy.read_text()), saved)
         print(f"validated {len(saved['presets'])} classes and {len(saved['assets'])} assets")
-    else:
+    elif args.action == "verify-dataset":
         if not args.map or not args.privacy:
             parser.error("verify-dataset requires --map and --privacy")
         saved = json.loads(args.map.read_text())
         current_or_fail(saved, saved["preset_roots"], saved["asset_root"])
         verify_privacy(json.loads(args.privacy.read_text()), saved)
         print(f"verified dataset binding {saved['binding']}")
+    else:
+        if not args.map or not args.output:
+            parser.error("record requires --map and --output")
+        record(args.map, args.output)
 
 
 if __name__ == "__main__":

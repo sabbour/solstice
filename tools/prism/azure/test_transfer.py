@@ -1,9 +1,11 @@
 import json
 import importlib.util
 import ast
+import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,13 +13,16 @@ from unittest import mock
 
 import numpy as np
 
-from local_label_map import digest, save
+from local_label_map import digest, save, record
 from hydrate_labels import hydrate
 from sanitize_dataset import sanitize
 
 
 def generator_module():
-    impl = Path(__file__).resolve().parents[3].parent / "68-impl"
+    impl = Path(
+        os.environ.get(
+            "PRISM_IMPL_FOLDER",
+            Path(__file__).resolve().parents[3]))
     path = impl / "tools" / "prism" / "synthesis" / "factory_dataset.py"
     spec = importlib.util.spec_from_file_location("prism_factory_dataset", path)
     module = importlib.util.module_from_spec(spec)
@@ -45,12 +50,12 @@ class DummyRenderer:
 
 class TransferTests(unittest.TestCase):
     def setUp(self):
-        self.root = Path(__file__).with_name(".test-transfer")
-        shutil.rmtree(self.root, ignore_errors=True)
-        self.root.mkdir()
+        self.temporary = tempfile.TemporaryDirectory(
+            prefix="prism-transfer-", dir=Path(__file__).parent)
+        self.root = Path(self.temporary.name)
 
     def tearDown(self):
-        shutil.rmtree(self.root, ignore_errors=True)
+        self.temporary.cleanup()
 
     def test_transfers_only_fine_arrays_and_training_metadata(self):
         source = self.root / "source"
@@ -65,6 +70,7 @@ class TransferTests(unittest.TestCase):
                 f"preset-{index}".encode())
         map_path = self.root / "map.json"
         save(map_path, [preset_root], asset_root)
+        record(map_path, source)
         np.savez(
             source / "0000.npz",
             features=np.ones((1, 200, 2, 128), dtype=np.float16),
@@ -180,6 +186,7 @@ class TransferTests(unittest.TestCase):
         preset.write_bytes(b"rendered A")
         map_path = self.root / "map.json"
         save(map_path, [preset_root], asset_root)
+        record(map_path, source)
         rendered_hash = digest(preset)
         np.savez(source / "0000.npz", features=np.ones((1, 200, 2, 128)))
         (source / "0000.json").write_text(json.dumps([{
@@ -207,6 +214,7 @@ class TransferTests(unittest.TestCase):
         preset.write_bytes(b"rendered A")
         map_path = self.root / "map.json"
         save(map_path, [preset_root], asset_root)
+        record(map_path, source)
         np.savez(source / "0000.npz", features=np.ones((1, 200, 2, 128)))
         (source / "0000.json").write_text(json.dumps([{
             "preset": 0, "class_id": 0, "original_sha256": digest(preset),
@@ -243,6 +251,7 @@ class TransferTests(unittest.TestCase):
         wrong_map = self.root / "wrong-map.json"
         save(render_map, [preset_root], asset_root)
         save(wrong_map, [preset_root], asset_root)
+        record(render_map, source)
         np.savez(source / "0000.npz", features=np.ones((1, 200, 2, 128)))
         (source / "0000.json").write_text(json.dumps([{
             "preset": 0, "class_id": 0, "original_sha256": digest(preset),
@@ -254,7 +263,8 @@ class TransferTests(unittest.TestCase):
             **fine_fields(),
         }))
 
-        with self.assertRaisesRegex(ValueError, "does not match"):
+        with self.assertRaisesRegex(
+                ValueError, "render binding differs|does not match"):
             sanitize(
                 source, self.root / "target", label_map=wrong_map,
                 binding=json.loads(render_map.read_text())["binding"])
@@ -270,6 +280,7 @@ class TransferTests(unittest.TestCase):
         preset.write_bytes(b"A")
         map_path = self.root / "map.json"
         save(map_path, [preset_root], asset_root)
+        record(map_path, source)
         np.savez(source / "0000.npz", features=np.ones((1, 200, 2, 128)))
         (source / "0000.json").write_text(json.dumps([{
             "preset": 0, "class_id": 0, "original_sha256": "other-render",
@@ -284,6 +295,12 @@ class TransferTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "changed after"):
             sanitize(source, self.root / "target", label_map=map_path)
 
+    @unittest.skipUnless(
+        (Path(os.environ.get(
+            "PRISM_IMPL_FOLDER",
+            Path(__file__).resolve().parents[3])) /
+         "tools" / "prism" / "synthesis" / "factory_dataset.py").exists(),
+        "requires the repository PRISM generator source")
     def test_periodic_sanitize_and_restart_preserve_generator_manifest(self):
         data = self.root / "data"
         transfer = self.root / "transfer"
@@ -312,6 +329,7 @@ class TransferTests(unittest.TestCase):
         }))
         map_path = self.root / "map.json"
         save(map_path, [preset_root], asset_root)
+        record(map_path, data)
         module = generator_module()
         args = SimpleNamespace(
             preset_root=str(preset_root), asset_root=str(asset_root),
@@ -332,6 +350,12 @@ class TransferTests(unittest.TestCase):
             module.generate(args)
         self.assertEqual(original, (data / "manifest.json").read_bytes())
 
+    @unittest.skipUnless(
+        (Path(os.environ.get(
+            "PRISM_IMPL_FOLDER",
+            Path(__file__).resolve().parents[3])) /
+         "tools" / "prism" / "synthesis" / "factory_dataset.py").exists(),
+        "requires the repository PRISM generator source")
     def test_actual_generator_uses_multiple_roots_unchanged(self):
         data = self.root / "data"
         roots = [self.root / "presets-a", self.root / "presets-b"]
@@ -375,6 +399,7 @@ class TransferTests(unittest.TestCase):
             ast.literal_eval(manifest["preset_root"]))
         map_path = self.root / "map.json"
         save(map_path, roots, asset_root)
+        record(map_path, data)
         self.assertEqual(
             [str(root.resolve()) for root in roots],
             json.loads(map_path.read_text())["preset_roots"])
@@ -396,6 +421,7 @@ class TransferTests(unittest.TestCase):
         (roots[1] / "C.equatorpreset").write_bytes(b"C")
         map_path = self.root / "map.json"
         save(map_path, roots, asset_root)
+        record(map_path, data)
         saved = json.loads(map_path.read_text())
         rows = []
         for preset_id, root, name in (
@@ -457,6 +483,7 @@ class TransferTests(unittest.TestCase):
         preset.write_bytes(b"A")
         map_path = self.root / "map.json"
         save(map_path, [preset_root], asset_root)
+        record(map_path, source)
         np.savez(source / "0000.npz", pooled=np.ones((1, 40, 2, 64)))
         (source / "0000.json").write_text(json.dumps([{
             "preset": 0, "class_id": 0,
@@ -470,6 +497,40 @@ class TransferTests(unittest.TestCase):
         }))
 
         with self.assertRaisesRegex(ValueError, "no fine features"):
+            sanitize(source, self.root / "target", label_map=map_path)
+
+    def test_rejects_new_map_after_rendered_asset_changes(self):
+        preset_root = self.root / "presets"
+        asset_root = self.root / "assets"
+        source = self.root / "source"
+        preset_root.mkdir()
+        samples = asset_root / "Samples"
+        samples.mkdir(parents=True)
+        source.mkdir()
+        preset = preset_root / "A.equatorpreset"
+        preset.write_bytes(b"A")
+        asset = samples / "A.roliinstrument"
+        ident = "0123456789abcdef0123456789abcdef"
+        asset.write_bytes(b"ROLI" + b"\0" * 4 + ident.encode())
+        map_path = self.root / "map.json"
+        save(map_path, [preset_root], asset_root)
+        record(map_path, source)
+        np.savez(source / "0000.npz",
+                 features=np.ones((1, 200, 2, 128)))
+        (source / "0000.json").write_text(json.dumps([{
+            "preset": 0, "class_id": 0,
+            "original_sha256": digest(preset),
+        }]))
+        (source / "manifest.json").write_text(json.dumps({
+            "preset_root": str(preset_root),
+            "asset_root": str(asset_root),
+            **fine_fields(),
+        }))
+        asset.write_bytes(asset.read_bytes() + b"changed")
+        save(map_path, [preset_root], asset_root)
+
+        with self.assertRaisesRegex(
+                ValueError, "render binding differs|map changed"):
             sanitize(source, self.root / "target", label_map=map_path)
 
 

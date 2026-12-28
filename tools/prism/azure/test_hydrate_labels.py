@@ -1,5 +1,5 @@
 import json
-import shutil
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -9,9 +9,9 @@ from local_label_map import current_or_fail, save, verify_privacy
 
 class HydrateLabelsTests(unittest.TestCase):
     def setUp(self):
-        self.root = Path(__file__).with_name(".test-hydrate")
-        shutil.rmtree(self.root, ignore_errors=True)
-        self.root.mkdir()
+        self.temporary = tempfile.TemporaryDirectory(
+            prefix="prism-hydrate-", dir=Path(__file__).parent)
+        self.root = Path(self.temporary.name)
         self.roots = [self.root / "presets-a", self.root / "presets-b"]
         for root in self.roots:
             root.mkdir()
@@ -27,7 +27,7 @@ class HydrateLabelsTests(unittest.TestCase):
         save(self.map_path, self.roots, self.assets)
 
     def tearDown(self):
-        shutil.rmtree(self.root, ignore_errors=True)
+        self.temporary.cleanup()
 
     def labels(self):
         saved = json.loads(self.map_path.read_text())
