@@ -59,7 +59,7 @@ if ($DatasetPrefix) {
     if (Join-Path $DataFolder 'factory-data\privacy.json' | Test-Path) {
         $candidate = Join-Path $DataFolder 'render-label-map.json'
         if (-not (Test-Path $candidate)) {
-            throw 'Collected VM data requires render-label-map.json beside it.'
+            throw 'Collected sanitized data requires render-label-map.json beside it.'
         }
         $LabelMap = $candidate
     } elseif (-not $LabelMap) {

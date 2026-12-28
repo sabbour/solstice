@@ -1,4 +1,4 @@
-"""Runs PRISM training from features rendered and separated on the VM.
+"""Runs PRISM training from features rendered and separated locally.
 
 runner.py starts this script with --data and --out. Extra arguments go to
 train.py.
