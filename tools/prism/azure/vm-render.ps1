@@ -1,6 +1,7 @@
 # Runs on the render VM through az vm run-command as SYSTEM. render-vm.ps1 puts
 # $Blob, $TrainUrl, $ShardStart, $ShardEnd, $Workers, $Processes, $Seed,
-# $GeneratorArgs, $SeparateProcesses, and $SeparateArgs in front of this script.
+# $GeneratorArgs, $SeparateProcesses, $SeparateArgs, $Binding, $PresetRoots,
+# and $AssetRoot in front of this script.
 # A run command stops after 90 minutes, so this script writes the settings to
 # C:\prism\render-config.json and starts C:\prism\render-task.ps1 as a
 # scheduled task. The task also starts at boot, so it continues after a spot
@@ -8,11 +9,14 @@
 # already complete. At the end the task uploads the results and deallocates the VM.
 $ErrorActionPreference = 'Stop'
 $root = 'C:\prism'
+$generatorArguments = @([regex]::Matches($GeneratorArgs, '(?:[^\s"'']+|"[^"]*"|''[^'']*'')+') |
+    ForEach-Object { $_.Value.Trim('"', "'") })
 @{
     blob = $Blob; train = $TrainUrl; start = [int]$ShardStart; end = [int]$ShardEnd
     workers = [int]$Workers; processes = [int]$Processes; seed = [int]$Seed
-    generator = @(-split $GeneratorArgs | Where-Object { $_ })
+    generator = $generatorArguments
     separateProcesses = [int]$SeparateProcesses; separate = @(-split $SeparateArgs | Where-Object { $_ })
+    binding = $Binding; presetRoots = @($PresetRoots -split ';'); assetRoot = $AssetRoot
 } | ConvertTo-Json | Set-Content "$root\render-config.json"
 
 Set-Content "$root\render-task.ps1" @'
@@ -20,6 +24,12 @@ $root = 'C:\prism'
 $config = Get-Content "$root\render-config.json" -Raw | ConvertFrom-Json
 $ErrorActionPreference = 'Stop'
 Remove-Item "$root\pooled" -Recurse -Force -ErrorAction SilentlyContinue
+$rootFlags = @()
+foreach ($path in $config.presetRoots) { $rootFlags += @('--preset-root', $path) }
+& "$root\python\python.exe" "$root\tools\local_label_map.py" snapshot `
+    --output "$root\render-label-map.json" --binding $config.binding `
+    @rootFlags --asset-root $config.assetRoot
+if ($LASTEXITCODE) { throw 'Could not validate the VM render label map.' }
 $env:PRISM_PROBE = "$root\probe\solstice_prism_synth_probe.exe"
 $env:PRISM_LAB_DIR = "$root\lab"
 $env:AZCOPY_AUTO_LOGIN_TYPE = 'MSI'
@@ -51,6 +61,22 @@ function Pool-Features([switch]$Final) {
     if ($Final -and $config.separateProcesses -gt 0 -and -not (Test-Path "$root\sep")) {
         throw 'Missing separated feature folder.'
     }
+    $manifest = "$root\out\manifest.json"
+    if (Test-Path $manifest) {
+        $metadata = Get-Content $manifest -Raw | ConvertFrom-Json
+        $metadata | Add-Member dataset_binding $config.binding -Force
+        $metadata.preset_root = if ($config.presetRoots.Count -eq 1) {
+            $config.presetRoots[0]
+        } else {
+            @($config.presetRoots)
+        }
+        $metadata.asset_root = $config.assetRoot
+        $metadata | ConvertTo-Json -Depth 20 | Set-Content $manifest
+    } elseif (-not $Final) {
+        return
+    } else {
+        throw 'Missing factory manifest.'
+    }
     $target = "$root\pooled\factory-data"
     Remove-Item $target -Recurse -Force -ErrorAction SilentlyContinue
     & $python "$root\tools\sanitize_dataset.py" --source "$root\out" --target $target `
@@ -60,7 +86,7 @@ function Pool-Features([switch]$Final) {
         $separated = "$root\pooled\factory-separated"
         Remove-Item $separated -Recurse -Force -ErrorAction SilentlyContinue
         & $python "$root\tools\sanitize_dataset.py" --source "$root\sep" --target $separated `
-            --manifest "$root\out\manifest.json" --map "$root\separated-label-map.json"
+            --manifest "$root\out\manifest.json" --map "$root\render-label-map.json"
         if ($LASTEXITCODE) { throw 'Could not sanitize separated features.' }
     }
 }
@@ -68,6 +94,7 @@ function Pool-Features([switch]$Final) {
 function Send-Train([switch]$Final) {
     if (-not $config.train -and -not $Final) { return }
     Pool-Features -Final:$Final
+    if (-not (Test-Path "$root\pooled\factory-data\privacy.json")) { return }
     if (-not $config.train) { return }
     $pattern = if ($Final) { '*.npz;*.json;*.jsonl' } else { '0*.npz;0*.json;1*.npz;1*.json' }
     Copy-Out "$root\pooled\factory-data\*" "$($config.train)/factory-data" $pattern -Required:$Final
@@ -130,6 +157,15 @@ function Invoke-Shards([string]$name, [string[]]$arguments, [string]$output, [in
 
 $generate = @("$root\synthesis\factory_dataset.py", 'generate', '--output', "$root\out", '--seed', $config.seed) + @($config.generator)
 Invoke-Shards 'render' $generate "$root\out" $config.processes ([math]::Max(1, [int]($config.workers / $config.processes)))
+$renderManifest = Get-Content "$root\out\manifest.json" -Raw | ConvertFrom-Json
+$renderManifest | Add-Member dataset_binding $config.binding -Force
+$renderManifest.preset_root = if ($config.presetRoots.Count -eq 1) {
+    $config.presetRoots[0]
+} else {
+    @($config.presetRoots)
+}
+$renderManifest.asset_root = $config.assetRoot
+$renderManifest | ConvertTo-Json -Depth 20 | Set-Content "$root\out\manifest.json"
 if ($config.separateProcesses -gt 0) {
     $separate = @("$root\synthesis\separate.py", '--input', "$root\out", '--raw', "$root\raw", '--output', "$root\sep",
         '--model', "$root\tools\htdemucs_6s_fp16weights.onnx", '--device', 'cpu') + @($config.separate)

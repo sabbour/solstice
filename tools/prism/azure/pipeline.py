@@ -4,6 +4,7 @@ runner.py starts this script with --data and --out. Extra arguments go to
 train.py.
 """
 import argparse
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -36,6 +37,11 @@ def main(argv=None):
     if separated:
         command.extend(("--augmentation", separated))
     run(*command, *train_args)
+    privacy = json.loads((features / "privacy.json").read_text())
+    labels_path = args.out / "labels.json"
+    labels = json.loads(labels_path.read_text())
+    labels["dataset_binding"] = privacy["binding"]
+    labels_path.write_text(json.dumps(labels))
 
 
 if __name__ == "__main__":

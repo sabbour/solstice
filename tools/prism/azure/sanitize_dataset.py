@@ -33,12 +33,29 @@ def transfer_manifest(value):
         "feature_frames", "feature_hop", "feature_window", "pooled_bands",
         "pooled_hop", "pooled_window", "controls", "categorical", "count",
         "separation_fraction", "dense_fraction", "splits", "class_count",
-        "duplicate_names",
+        "duplicate_names", "dataset_binding",
     )
     return {key: value[key] for key in allowed if key in value}
 
 
-def sanitize(source, target, manifest_path=None):
+def validate_rows(source, metadata, saved):
+    if metadata.get("dataset_binding") != saved.get("binding"):
+        raise ValueError("dataset does not match the render label map")
+    roots = metadata.get("preset_root")
+    roots = roots if isinstance(roots, list) else [roots]
+    local_label_map.current_or_fail(saved, roots, metadata.get("asset_root"))
+    for path in sorted(Path(source).glob("[0-9][0-9][0-9][0-9].json")):
+        for row in json.loads(path.read_text()):
+            preset = str(row["preset"])
+            if preset not in saved["preset_files"]:
+                raise ValueError(f"row preset {preset} is outside the render map")
+            expected = saved["preset_files"][preset]["sha256"]
+            if row.get("original_sha256") != expected:
+                raise ValueError(
+                    f"preset {preset} changed after the dataset was rendered")
+
+
+def sanitize(source, target, manifest_path=None, label_map=None):
     source, target = Path(source), Path(target)
     target.mkdir(parents=True, exist_ok=False)
     for path in sorted(source.glob("[0-9][0-9][0-9][0-9].npz")):
@@ -58,6 +75,12 @@ def sanitize(source, target, manifest_path=None):
     if not manifest.exists():
         raise ValueError("missing manifest.json")
     metadata = json.loads(manifest.read_text())
+    if label_map:
+        saved = json.loads(Path(label_map).read_text())
+        validate_rows(source, metadata, saved)
+        binding = saved["binding"]
+    else:
+        raise ValueError("sanitization requires the render-time label map")
     write_json(target / "manifest.json", transfer_manifest(metadata))
     skipped = source / "skipped.json"
     if skipped.exists():
@@ -79,6 +102,7 @@ def sanitize(source, target, manifest_path=None):
     write_json(target / "privacy.json", {
         "version": 1,
         "artifact": "prism-pooled-training",
+        "binding": binding,
     })
     return metadata
 
@@ -90,12 +114,7 @@ def main():
     parser.add_argument("--map", type=Path, required=True)
     parser.add_argument("--manifest", type=Path)
     args = parser.parse_args()
-    metadata = sanitize(args.source, args.target, args.manifest)
-    roots = metadata.get("preset_root")
-    roots = roots if isinstance(roots, list) else [roots]
-    if not roots or not metadata.get("asset_root"):
-        raise ValueError("manifest lacks local preset or asset roots")
-    local_label_map.save(args.map, roots, metadata["asset_root"])
+    sanitize(args.source, args.target, args.manifest, args.map)
 
 
 if __name__ == "__main__":

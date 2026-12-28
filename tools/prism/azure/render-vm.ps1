@@ -23,6 +23,8 @@ param(
     [int]$Seed = 68,
     # Extra factory_dataset.py generate flags, for example feature bands and hop.
     [string]$GeneratorArgs = '',
+    [string[]]$PresetRoot = @(),
+    [string]$AssetRoot = '',
     # When set, the VM also sends full and separated features to data/<prefix> in the training account.
     [string]$TrainPrefix = '',
     # Separation processes on the VM after the render. Raw WAV audio stays on the VM.
@@ -54,6 +56,32 @@ $trainUrl = if ($TrainPrefix) { "https://$trainStorage.blob.core.windows.net/dat
 $roli = 'C:\Users\Public\Documents\ROLI'
 $azcopy = Join-Path $StageFolder 'azcopy.exe'
 $labelMap = "$OutputFolder-vm-label-map.json"
+
+function Get-OptionValues([string]$name, [string]$value, [string[]]$fallback) {
+    $items = @([regex]::Matches($value, '(?:[^\s"'']+|"[^"]*"|''[^'']*'')+') |
+        ForEach-Object { $_.Value.Trim('"', "'") })
+    $found = @()
+    for ($i = 0; $i -lt $items.Count; $i++) {
+        if ($items[$i] -eq $name -and $i + 1 -lt $items.Count) {
+            $found += $items[$i + 1]
+            $i++
+        } elseif ($items[$i].StartsWith("$name=")) {
+            $found += $items[$i].Substring($name.Length + 1)
+        }
+    }
+    if ($found.Count) { @($found) } else { @($fallback) }
+}
+
+$renderPresetRoots = if ($PresetRoot.Count) {
+    @($PresetRoot)
+} else {
+    Get-OptionValues '--preset-root' $GeneratorArgs @("$roli\Equator2\Factory Library\Presets")
+}
+$renderAssetRoot = if ($AssetRoot) {
+    $AssetRoot
+} else {
+    @(Get-OptionValues '--asset-root' $GeneratorArgs @("$roli\Equator2\Factory Library"))[0]
+}
 
 function Invoke-Vm([string]$script, [hashtable]$parameters = @{}) {
     $file = Join-Path $StageFolder "run-$([guid]::NewGuid()).ps1"
@@ -147,10 +175,18 @@ switch ($Action) {
     }
     'Stage' {
         New-Item -ItemType Directory -Force (Split-Path $labelMap) | Out-Null
-        python (Join-Path $PSScriptRoot 'local_label_map.py') snapshot `
-            --output $labelMap --preset-root "$roli\Equator2\Factory Library\Presets" `
-            --asset-root "$roli\Equator2\Factory Library"
-        if ($LASTEXITCODE) { throw 'Could not save the local render label map.' }
+        if ($CodeOnly) {
+            python (Join-Path $PSScriptRoot 'local_label_map.py') validate --map $labelMap `
+                @($renderPresetRoots | ForEach-Object { '--preset-root', $_ }) `
+                --asset-root $renderAssetRoot
+            if ($LASTEXITCODE) { throw 'CodeOnly requires the unchanged render label map.' }
+        } else {
+            python (Join-Path $PSScriptRoot 'local_label_map.py') snapshot `
+                --output $labelMap `
+                @($renderPresetRoots | ForEach-Object { '--preset-root', $_ }) `
+                --asset-root $renderAssetRoot
+            if ($LASTEXITCODE) { throw 'Could not save the local render label map.' }
+        }
         # The data container gets factory content and tools. It never goes to Git or to the training account.
         Use-OpenStorage {
             az storage container create --account-name $storage -n stage --auth-mode login -o none
@@ -171,6 +207,10 @@ switch ($Action) {
                 Copy-Up (Join-Path $StageFolder $f) "stage/tools/$f"
             }
         }
+        python (Join-Path $PSScriptRoot 'local_label_map.py') validate --map $labelMap `
+            @($renderPresetRoots | ForEach-Object { '--preset-root', $_ }) `
+            --asset-root $renderAssetRoot
+        if ($LASTEXITCODE) { throw 'Factory inputs changed while Stage was running.' }
     }
     'Prepare' {
         Invoke-Vm (Get-Content (Join-Path $PSScriptRoot 'vm-prepare.ps1') -Raw) @{ Blob = $blob }
@@ -228,6 +268,12 @@ print("parity pass")
         if ($LASTEXITCODE) { throw 'Parity failed. Do not run Render.' }
     }
     'Render' {
+        if (-not (Test-Path $labelMap)) { throw 'Stage must create the render label map.' }
+        python (Join-Path $PSScriptRoot 'local_label_map.py') validate --map $labelMap `
+            @($renderPresetRoots | ForEach-Object { '--preset-root', $_ }) `
+            --asset-root $renderAssetRoot
+        if ($LASTEXITCODE) { throw 'The factory library no longer matches the render label map.' }
+        $binding = (Get-Content $labelMap -Raw | ConvertFrom-Json).binding
         # Azure deallocates the VM at this UTC time even if the render task cannot.
         $stop = (Get-Date).ToUniversalTime().AddHours($MaxHours).ToString('HHmm')
         az vm auto-shutdown -g $ResourceGroup -n $vm --time $stop --location $Location -o none
@@ -235,7 +281,8 @@ print("parity pass")
         Invoke-Vm (Get-Content (Join-Path $PSScriptRoot 'vm-render.ps1') -Raw) @{
             Blob = $blob; ShardStart = $ShardStart; ShardEnd = $ShardEnd; Workers = $Workers
             Processes = $Processes; Seed = $Seed; GeneratorArgs = $GeneratorArgs; TrainUrl = $trainUrl
-            SeparateProcesses = $SeparateProcesses; SeparateArgs = $SeparateArgs }
+            SeparateProcesses = $SeparateProcesses; SeparateArgs = $SeparateArgs
+            Binding = $binding; PresetRoots = ($renderPresetRoots -join ';'); AssetRoot = $renderAssetRoot }
     }
     'Status' {
         $power = az vm get-instance-view -g $ResourceGroup -n $vm --query "instanceView.statuses[1].code" -o tsv

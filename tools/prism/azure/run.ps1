@@ -40,9 +40,27 @@ if ($DatasetPrefix) {
     if ($marked -ne 'true' -and $nested -ne 'true') {
         throw "Dataset $DatasetPrefix is not a sanitized upload."
     }
+    $privacyPath = if ($marked -eq 'true') {
+        "$DatasetPrefix/privacy.json"
+    } else {
+        "$DatasetPrefix/factory-data/privacy.json"
+    }
+    $privacyFile = Join-Path (Split-Path $LabelMap -Parent) ".prism-$RunId-privacy.json"
+    az storage blob download --account-name $storage --auth-mode login `
+        -c data -n $privacyPath -f $privacyFile --overwrite -o none
+    try {
+        & $python (Join-Path $PSScriptRoot 'local_label_map.py') verify-dataset `
+            --map $LabelMap --privacy $privacyFile
+        if ($LASTEXITCODE) { throw "Dataset $DatasetPrefix does not match -LabelMap." }
+    } finally {
+        Remove-Item $privacyFile -Force -ErrorAction SilentlyContinue
+    }
 } else {
+    if (-not $LabelMap -or -not (Test-Path $LabelMap)) {
+        throw 'A render-time -LabelMap is required for a new dataset upload.'
+    }
     $transfer = Join-Path (Split-Path $DataFolder -Parent) ".prism-cloud-$RunId"
-    $map = if ($LabelMap) { $LabelMap } else { "$DataFolder-$RunId.label-map.json" }
+    $map = $LabelMap
     if (Test-Path $transfer) { throw "Transfer folder already exists: $transfer" }
     try {
         if (Test-Path (Join-Path $DataFolder 'factory-data')) {

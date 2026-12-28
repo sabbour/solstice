@@ -111,4 +111,16 @@ Describe 'final upload' {
         $run | Should -Match 'DatasetPrefix requires the local -LabelMap'
         $run | Should -Not -Match 'upload-batch.*-s \$DataFolder'
     }
+
+    It 'preserves a validated Stage map and binds each render' {
+        $render = Get-Content (Join-Path $PSScriptRoot 'render-vm.ps1') -Raw
+        $vm = Get-Content (Join-Path $PSScriptRoot 'vm-render.ps1') -Raw
+
+        $render | Should -Match 'if \(\$CodeOnly\)'
+        $render | Should -Match 'validate --map \$labelMap'
+        $render | Should -Match 'Get-OptionValues.*--preset-root'
+        $render | Should -Match 'Binding = \$binding'
+        $vm | Should -Match 'dataset_binding'
+        $vm | Should -Match '--map "\$root\\render-label-map\.json"'
+    }
 }

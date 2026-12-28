@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from hydrate_labels import hydrate
-from local_label_map import save, snapshot
+from local_label_map import current_or_fail, save, verify_privacy
 
 
 class HydrateLabelsTests(unittest.TestCase):
@@ -34,6 +34,7 @@ class HydrateLabelsTests(unittest.TestCase):
         labels_path = self.root / "labels.json"
         labels_path.write_text(json.dumps({
             "classes": len(saved["presets"]) + 1,
+            "dataset_binding": saved["binding"],
             "presets": {
                 key: {"name": None, "sha256": None}
                 for key in saved["presets"]
@@ -73,8 +74,36 @@ class HydrateLabelsTests(unittest.TestCase):
         path = self.assets / "Samples" / "Asset.roliinstrument"
         path.write_bytes(path.read_bytes() + b"changed")
 
-        with self.assertRaisesRegex(ValueError, "factory asset changed"):
+        with self.assertRaisesRegex(ValueError, "factory asset library changed"):
             hydrate(self.labels(), self.map_path, self.roots, self.assets)
+
+    def test_rejects_wrong_dataset_binding(self):
+        labels_path = self.labels()
+        labels = json.loads(labels_path.read_text())
+        labels["dataset_binding"] = "wrong"
+        labels_path.write_text(json.dumps(labels))
+
+        with self.assertRaisesRegex(ValueError, "labels do not match"):
+            hydrate(labels_path, self.map_path, self.roots, self.assets)
+
+    def test_rejects_wrong_roots_for_same_files(self):
+        with self.assertRaisesRegex(ValueError, "roots differ"):
+            hydrate(self.labels(), self.map_path, list(reversed(self.roots)),
+                    self.assets)
+
+    def test_reused_dataset_requires_matching_privacy_binding(self):
+        saved = json.loads(self.map_path.read_text())
+        current_or_fail(saved, self.roots, self.assets)
+        verify_privacy({
+            "artifact": "prism-pooled-training",
+            "binding": saved["binding"],
+        }, saved)
+
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            verify_privacy({
+                "artifact": "prism-pooled-training",
+                "binding": "wrong",
+            }, saved)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,6 @@
 import importlib.util
+import json
+import shutil
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -11,13 +13,26 @@ spec.loader.exec_module(pipeline)
 
 
 class PipelineTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(__file__).with_name(".test-pipeline")
+        shutil.rmtree(self.root, ignore_errors=True)
+        (self.root / "dataset" / "factory-data").mkdir(parents=True)
+        (self.root / "output").mkdir()
+        (self.root / "dataset" / "factory-data" / "privacy.json").write_text(
+            json.dumps({"binding": "binding-a"}))
+
+    def tearDown(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def complete(self, *args):
+        (self.root / "output" / "labels.json").write_text("{}")
+
     def test_trains_from_pooled_features_without_separation(self):
-        data = Path("dataset")
+        data = self.root / "dataset"
         features = data / "factory-data"
-        output = Path("output")
-        with mock.patch.object(Path, "is_dir", side_effect=[True, False]):
-            with mock.patch.object(pipeline, "run") as run:
-                pipeline.main(["--data", str(data), "--out", str(output)])
+        output = self.root / "output"
+        with mock.patch.object(pipeline, "run", side_effect=self.complete) as run:
+            pipeline.main(["--data", str(data), "--out", str(output)])
         run.assert_called_once_with(
             Path(__file__).with_name("train.py"),
             "--dataset", features,
@@ -25,15 +40,21 @@ class PipelineTests(unittest.TestCase):
             "--output", output)
 
     def test_uses_separated_features_when_present(self):
-        with mock.patch.object(Path, "is_dir", side_effect=[True, True]):
-            with mock.patch.object(pipeline, "run") as run:
-                pipeline.main(["--data", "dataset", "--out", "output"])
+        data = self.root / "dataset"
+        (data / "factory-separated").mkdir()
+        with mock.patch.object(pipeline, "run", side_effect=self.complete) as run:
+            pipeline.main(["--data", str(data), "--out",
+                           str(self.root / "output")])
         run.assert_called_once_with(
             Path(__file__).with_name("train.py"),
-            "--dataset", Path("dataset") / "factory-data",
+            "--dataset", data / "factory-data",
             "--feature-mode", "pooled",
-            "--output", Path("output"),
-            "--augmentation", Path("dataset") / "factory-separated")
+            "--output", self.root / "output",
+            "--augmentation", data / "factory-separated")
+        self.assertEqual(
+            "binding-a",
+            json.loads((self.root / "output" / "labels.json").read_text())[
+                "dataset_binding"])
 
     def test_missing_feature_folder_is_explicit(self):
         with mock.patch.object(Path, "is_dir", return_value=False):

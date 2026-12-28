@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import secrets
 from pathlib import Path
 
 
@@ -44,18 +45,25 @@ def class_key(row):
     return root_index, relative.casefold()
 
 
-def snapshot(preset_roots, asset_root):
+def snapshot(preset_roots, asset_root, binding=None):
     classes = {}
     presets = {}
+    preset_files = {}
     for index, row in enumerate(sorted(
             preset_paths(preset_roots),
             key=lambda item: (item[2].casefold(), str(item[1]).casefold()))):
+        root_index, path, relative = row
+        preset_files[str(index)] = {
+            "root": root_index,
+            "relative": relative,
+            "name": path.stem,
+            "sha256": digest(path),
+        }
         identity = class_key(row)
         if identity in classes:
             continue
         class_id = index
         classes[identity] = class_id
-        root_index, path, relative = row
         presets[str(class_id)] = {
             "root": root_index,
             "relative": relative,
@@ -78,17 +86,30 @@ def snapshot(preset_roots, asset_root):
                     "identity": identity,
                     "sha256": digest(path),
                 }
-    return {"version": 1, "presets": presets, "assets": assets}
+    return {
+        "version": 2,
+        "binding": binding or secrets.token_hex(16),
+        "preset_roots": [str(Path(root).resolve()) for root in preset_roots],
+        "asset_root": str(Path(asset_root).resolve()),
+        "presets": presets,
+        "preset_files": preset_files,
+        "assets": assets,
+    }
 
 
 def current_or_fail(saved, preset_roots, asset_root):
-    current = snapshot(preset_roots, asset_root)
-    if current["presets"] != saved["presets"]:
+    roots = [str(Path(root).resolve()) for root in preset_roots]
+    asset = str(Path(asset_root).resolve())
+    if saved.get("preset_roots") != roots or saved.get("asset_root") != asset:
+        raise ValueError("label map roots differ from the supplied library")
+    current = snapshot(preset_roots, asset_root, saved.get("binding"))
+    if current["binding"] != saved.get("binding"):
+        raise ValueError("label map has no valid binding")
+    if (current["presets"] != saved["presets"]
+            or current["preset_files"] != saved.get("preset_files")):
         raise ValueError("factory preset library changed after the render")
-    for key, row in saved["assets"].items():
-        found = current["assets"].get(key)
-        if found != row:
-            raise ValueError(f"factory asset changed after the render: {key}")
+    if current["assets"] != saved["assets"]:
+        raise ValueError("factory asset library changed after the render")
     return saved
 
 
@@ -97,24 +118,51 @@ def save(path, preset_roots, asset_root):
     Path(path).write_text(json.dumps(value, indent=2) + "\n")
 
 
+def verify_privacy(value, saved):
+    if value.get("binding") != saved.get("binding"):
+        raise ValueError("dataset does not match the local render label map")
+    if value.get("artifact") != "prism-pooled-training":
+        raise ValueError("dataset is not a sanitized PRISM training dataset")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("snapshot", "validate"))
+    parser.add_argument("action", choices=("snapshot", "validate", "verify-dataset"))
     parser.add_argument("--output", type=Path)
     parser.add_argument("--map", type=Path)
-    parser.add_argument("--preset-root", action="append", required=True)
-    parser.add_argument("--asset-root", type=Path, required=True)
+    parser.add_argument("--preset-root", action="append")
+    parser.add_argument("--asset-root", type=Path)
+    parser.add_argument("--privacy", type=Path)
+    parser.add_argument("--binding")
     args = parser.parse_args()
     if args.action == "snapshot":
+        if not args.preset_root or not args.asset_root:
+            parser.error("snapshot requires --preset-root and --asset-root")
         if not args.output:
             parser.error("snapshot requires --output")
-        save(args.output, args.preset_root, args.asset_root)
-    else:
+        if args.binding:
+            Path(args.output).write_text(json.dumps(
+                snapshot(args.preset_root, args.asset_root, args.binding),
+                indent=2) + "\n")
+        else:
+            save(args.output, args.preset_root, args.asset_root)
+    elif args.action == "validate":
+        if not args.preset_root or not args.asset_root:
+            parser.error("validate requires --preset-root and --asset-root")
         if not args.map:
             parser.error("validate requires --map")
         saved = json.loads(args.map.read_text())
         current_or_fail(saved, args.preset_root, args.asset_root)
+        if args.privacy:
+            verify_privacy(json.loads(args.privacy.read_text()), saved)
         print(f"validated {len(saved['presets'])} classes and {len(saved['assets'])} assets")
+    else:
+        if not args.map or not args.privacy:
+            parser.error("verify-dataset requires --map and --privacy")
+        saved = json.loads(args.map.read_text())
+        current_or_fail(saved, saved["preset_roots"], saved["asset_root"])
+        verify_privacy(json.loads(args.privacy.read_text()), saved)
+        print(f"verified dataset binding {saved['binding']}")
 
 
 if __name__ == "__main__":
