@@ -3743,6 +3743,73 @@
         "BITCRUSHER tile current"
       ],
       "spec": "../../docs/specs/EDITOR_UI.md#effects"
+    },
+    {
+      "id": "seaboard-tuning-button",
+      "title": "Seaboard view with the Tuning button",
+      "file": "87-seaboard-tuning-button.png",
+      "issue": 704,
+      "mode": "operate",
+      "goal": "Find the tuning settings from the Seaboard view with the keyboard.",
+      "regions": [
+        "top bar",
+        "View switch",
+        "Tuning button",
+        "preset selector",
+        "Seaboard Block"
+      ],
+      "states": [
+        "Maqam",
+        "Tuning button in keyboard focus"
+      ],
+      "spec": "../../docs/specs/MAQAM_TUNING.md#find-tuning-from-the-playing-view"
+    },
+    {
+      "id": "perform-tuning-button",
+      "title": "PERFORM view with the Tuning button",
+      "file": "88-perform-tuning-button.png",
+      "issue": 704,
+      "mode": "operate",
+      "goal": "Find the tuning settings from the PERFORM view.",
+      "regions": [
+        "top bar",
+        "View switch",
+        "Tuning button",
+        "Key",
+        "Scale",
+        "MACROS",
+        "SMART CHORDS",
+        "ARPEGGIATOR",
+        "AUDIO EFFECTS",
+        "piano"
+      ],
+      "states": [
+        "Maqam",
+        "C Rast labels"
+      ],
+      "spec": "../../docs/specs/MAQAM_TUNING.md#find-tuning-from-the-playing-view"
+    },
+    {
+      "id": "audio-midi-from-tuning",
+      "title": "Audio and MIDI settings opened from the Tuning button",
+      "file": "89-audio-midi-from-tuning.png",
+      "issue": 704,
+      "mode": "operate",
+      "goal": "Change the tuning mode at once after the Tuning button opens the settings.",
+      "regions": [
+        "scrim",
+        "AUDIO OUTPUT",
+        "MIDI INPUTS",
+        "Tuning mode",
+        "Maqam profile",
+        "Tonic",
+        "Done"
+      ],
+      "states": [
+        "Maqam",
+        "focus on Tuning mode"
+      ],
+      "spec": "../../docs/specs/MAQAM_TUNING.md#find-tuning-from-the-playing-view"
     }
   ]
 }

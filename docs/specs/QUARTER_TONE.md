@@ -10,7 +10,7 @@ A piano divides each octave into 12 equal steps of 100 cents. Quarter-tone mode 
 
 ### Enable quarter-tone mode
 
-Select **Quarter-tone keys** in **Tuning mode** under **Audio and MIDI Settings** in the desktop application or **MIDI Settings** in Solstice VST3. The mode starts in **Standard**. **Reset to Defaults** selects **Standard** in either native player.
+Select **Quarter-tone keys** in **Tuning mode** under **Audio and MIDI Settings** in the desktop application or **MIDI Settings** in Solstice VST3. The mode starts in **Standard**. **Reset to Defaults** selects **Standard** in either native player. The **Tuning** button on the SEABOARD tab opens the same settings, as [Maqam tuning](MAQAM_TUNING.md#find-tuning-from-the-playing-view) describes.
 
 Quarter-tone mode works in both native players. If you select the [hosted ROLI Studio Player](VST3_HOST.md#change-the-engine), the setting becomes unavailable and shows **Tuning modes require the Solstice engine**. Studio Player receives the usual MIDI and keeps its normal pitch and bend behavior. If you switch back, the Solstice engine uses your saved setting.
 

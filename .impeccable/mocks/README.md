@@ -1090,3 +1090,20 @@ In Maqam, `Maqam profile` and `Tonic` show under `Tuning mode`, and `50-cent app
 - **States:** Maqam, Rast (Upper Rast), C, held notes
 
 The piano shows `−50¢` over each E and B in one caption line above the keys. The keys keep their size and move down by the line height. The line is not a target. Each Seaboard E and B keywave shows `−50¢` at the top of its field, under the gesture marks and clear of the glide ribbons. In Standard, every PERFORM and SEABOARD snapshot stays the same. The [Quarter-tone mocks](#quarter-tones-on-screen) show Quarter-tone keys.
+
+<a id="tuning-button"></a>
+## Tuning button
+
+![Seaboard view with the Tuning button in focus](87-seaboard-tuning-button.png)
+
+![PERFORM view with the Tuning button](88-perform-tuning-button.png)
+
+![Audio and MIDI settings opened from the Tuning button](89-audio-midi-from-tuning.png)
+
+- **Goal:** Find and open the tuning settings from the place where notes play.
+- **Issue:** #704
+- **Specs:** [MAQAM_TUNING.md](../../docs/specs/MAQAM_TUNING.md#find-tuning-from-the-playing-view)
+- **Regions:** View switch, Tuning caption and button, Tuning mode selector, Done
+- **States:** Maqam, Tuning button in keyboard focus, settings opened from the button with focus on Tuning mode
+
+The `Tuning` button sits 12 px to the right of the `View` switch, at the same place on the Seaboard view and the PERFORM view. Its caption is on the `View` caption line, and its 24 px button is on the switch line. The button shows the mode, here `Maqam`. The first mock shows the button after Tab from the switch, with the focus ring. The PERFORM controls keep their places, because the button ends 12 px before `Key`. The third mock shows the desktop card that Enter opens, with the focus ring on `Tuning mode`. Solstice VST3 opens [its MIDI settings](#plugin-midi-settings) in the same way. Escape and `Done` give the focus back to the button.
