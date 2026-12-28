@@ -30,6 +30,7 @@ Describe 'local training upload boundary' {
         $render | Should -Match 'Invoke-Map ''record'''
         $render | Should -Match 'Invoke-Map ''validate-record'''
         $render | Should -Match 'run\.ps1'
+        $render | Should -Match 'ValidateSet\(''pipeline\.py''\)'
     }
 
     It 'limits uploads to sanitized data and Python or JSON code' {

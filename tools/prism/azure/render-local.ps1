@@ -10,7 +10,7 @@ param(
     [string]$SeparateArgs = '',
     [switch]$Upload,
     [string]$CodeFolder = '',
-    [string]$Entry = '',
+    [ValidateSet('pipeline.py')][string]$Entry = 'pipeline.py',
     [string]$TrainingArguments = '',
     [string]$RunId = (Get-Date -Format 'yyyyMMdd-HHmmss'),
     [string]$ResourceGroup = 'rg-solstice-prism-train'
@@ -51,8 +51,8 @@ if ($Separate -and -not (Test-Path $separator)) {
 if ($Separate -and -not $SeparationModel) {
     throw 'Local separation requires -SeparationModel.'
 }
-if ($Upload -and (-not $CodeFolder -or -not $Entry)) {
-    throw 'Upload requires -CodeFolder and -Entry.'
+if ($Upload -and -not $CodeFolder) {
+    throw 'Upload requires -CodeFolder.'
 }
 
 New-Item -ItemType Directory -Force $DataFolder | Out-Null
@@ -61,9 +61,22 @@ $factoryData = Join-Path $DataFolder 'factory-data'
 $factorySeparated = Join-Path $DataFolder 'factory-separated'
 $raw = Join-Path $DataFolder 'raw'
 $map = Join-Path $DataFolder 'render-label-map.json'
+function Test-HasShards([string]$folder) {
+    return @(Get-ChildItem $folder -File -ErrorAction SilentlyContinue |
+        Where-Object Name -match '^\d{4}\.(npz|json)$').Count -gt 0
+}
+foreach ($folder in @($factoryData, $factorySeparated)) {
+    if ((Test-HasShards $folder) -and
+            -not (Test-Path (Join-Path $folder 'render-binding.json'))) {
+        throw "Existing shards have no render binding: $folder"
+    }
+}
 if (Test-Path $map) {
     Invoke-Map 'validate'
 } else {
+    if ((Test-HasShards $factoryData) -or (Test-HasShards $factorySeparated)) {
+        throw 'Existing shards have no local render label map.'
+    }
     $temporaryMap = "$map.new"
     $snapshot = @(
         (Join-Path $PSScriptRoot 'local_label_map.py'), 'snapshot',
