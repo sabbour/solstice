@@ -62,7 +62,7 @@ PRISM can change a factory wavetable or sample instrument. If no compatible fact
 
 **Match both clips** finds one preset for both passages. Each clip counts equally. PRISM plays the clips separately and shows each score beside the combined result. An edit must improve the combined result without a loss on either clip. If no edit helps, PRISM keeps a copy of the closest starting sound.
 
-The match column shows the overall match score from 0 to 100. A higher score means a closer match to the full reference audio. Once the match reaches 90, PRISM favors fewer and smaller changes as long as the score stays in that range.
+The match column shows the overall match score from 0 to 100. A higher score means a closer match to the full reference audio. Each clip counts equally. PRISM keeps the result with the lowest mean distance. It keeps the unedited copy first when distances tie.
 
 While you play a candidate in A/B or audition, Solstice pauses live preview so it does not play over the candidate. The page explains the pause. Live preview resumes when candidate playback stops.
 
