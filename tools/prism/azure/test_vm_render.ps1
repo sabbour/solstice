@@ -22,7 +22,7 @@ Describe 'Invoke-Shards' {
         $start = $task.IndexOf('function Invoke-Shards')
         $end = $task.IndexOf("`r`n`r`n`$generate =", $start)
         Invoke-Expression $task.Substring($start, $end - $start)
-        $startComplete = $task.IndexOf('function Test-ShardComplete')
+        $startComplete = $task.IndexOf('function Test-RenderShardComplete')
         $endComplete = $task.IndexOf("`r`n`r`n# Runs one Python", $startComplete)
         Invoke-Expression $task.Substring($startComplete, $endComplete - $startComplete)
 
@@ -36,7 +36,7 @@ Describe 'Invoke-Shards' {
     It 'throws after four attempts when a shard never produces output' {
         Mock Write-Log {}
         Mock Test-Path { $false }
-        Mock Test-ShardComplete { $false }
+        Mock Test-RenderShardComplete { $false }
         Mock Start-Sleep {}
         Mock Get-Date { [datetime]::new(2026, 1, 1) }
         Mock Start-Process {
@@ -58,13 +58,41 @@ Describe 'Invoke-Shards' {
             '{"version":"factory-v6","count":80}'
         Set-Content (Join-Path $output '0007.npz') 'partial'
         Set-Content (Join-Path $output '0007.json') '[]'
-        Test-ShardComplete $output 7 | Should -BeFalse
+        Test-RenderShardComplete $output 7 | Should -BeFalse
         Set-Content (Join-Path $output '0007.complete.json') `
             '{"version":"factory-v6","presets":[70,71,72,73,74,75,76,77,78,79],"clips":0}'
-        Test-ShardComplete $output 7 | Should -BeTrue
+        Test-RenderShardComplete $output 7 | Should -BeTrue
         Set-Content (Join-Path $output '0007.complete.json') `
             '{"version":"wrong","presets":[70,71,72,73,74,75,76,77,78,79],"clips":0}'
-        Test-ShardComplete $output 7 | Should -BeFalse
+        Test-RenderShardComplete $output 7 | Should -BeFalse
+    }
+
+    It 'checks the separate worker NPZ and rows without a render marker' {
+        $output = Join-Path $TestDrive 'separate'
+        New-Item -ItemType Directory $output | Out-Null
+        Set-Content (Join-Path $output '0007.json') `
+            '[{"preset":70,"variant":1}]'
+        & $script:python -c `
+            "import numpy as np; np.savez(r'$output\0007.npz', features=np.ones((1, 2)), grids=np.ones((1, 3)), pooled=np.ones((1, 4)))"
+        Test-SeparateShardComplete $output 7 | Should -BeTrue
+        & $script:python -c `
+            "import numpy as np; np.savez(r'$output\0007.npz', features=np.ones((1, 2)), grids=np.ones((2, 3)))"
+        Test-SeparateShardComplete $output 7 | Should -BeFalse
+    }
+
+    It 'uses the separation completion check for separation shards' {
+        Mock Test-SeparateShardComplete { $true }
+        Mock Test-RenderShardComplete { $false }
+        Mock Start-Sleep {}
+        Mock Get-Date { [datetime]::new(2026, 1, 1) }
+        Mock Start-Process {
+            [pscustomobject]@{ HasExited = $true }
+        }
+
+        { Invoke-Shards 'separate' @('worker.py') 'C:\separate' 1 0 } |
+            Should -Not -Throw
+        Should -Invoke Test-SeparateShardComplete -Times 1 -Exactly
+        Should -Invoke Test-RenderShardComplete -Times 0 -Exactly
     }
 }
 
@@ -91,7 +119,7 @@ Describe 'final upload' {
         $shardComplete = $taskAst.Find({
             param($node)
             $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-                $node.Name -eq 'Test-ShardComplete'
+                $node.Name -eq 'Test-RenderShardComplete'
         }, $true)
         Invoke-Expression $shardComplete.Extent.Text
         function Write-Log {}

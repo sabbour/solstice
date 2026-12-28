@@ -75,6 +75,7 @@ class TransferTests(unittest.TestCase):
             source / "0000.npz",
             features=np.ones((1, 200, 2, 128), dtype=np.float16),
             grids=np.ones((1, 128), dtype=np.uint8),
+            features_other=np.ones((1, 200, 2, 128), dtype=np.float16),
             pooled=np.full((1, 40, 2, 64), 1.25, dtype=np.float16),
             pooled_grids=np.ones((1, 40, 128), dtype=np.uint8),
         )
@@ -488,6 +489,7 @@ class TransferTests(unittest.TestCase):
         (source / "0000.json").write_text(json.dumps([{
             "preset": 0, "class_id": 0,
             "original_sha256": digest(preset),
+            "asset": [3, "sampler", "private-asset-id"],
         }]))
         (source / "manifest.json").write_text(json.dumps({
             "preset_root": str(preset_root),
@@ -519,6 +521,46 @@ class TransferTests(unittest.TestCase):
         self.assertFalse(any(
             key in json.loads((collected / "factory-data" / "0000.json").read_text())[0]
             for key in ("original_sha256", "preset_name")))
+        safe = self.root / "safe-upload"
+        copy_sanitized(
+            collected / "factory-data", safe,
+            collected / "render-label-map.json")
+        collected_row = json.loads(
+            (collected / "factory-data" / "0000.json").read_text())[0]
+        copied_row = json.loads((safe / "0000.json").read_text())[0]
+        self.assertEqual(collected_row["asset"], copied_row["asset"])
+        with np.load(safe / "0000.npz") as archive:
+            self.assertEqual(["features"], archive.files)
+
+        with np.load(collected / "factory-data" / "0000.npz") as archive:
+            np.savez(
+                collected / "factory-data" / "0000.npz",
+                **{key: archive[key] for key in archive.files},
+                injected=np.ones((1, 1)))
+        with self.assertRaisesRegex(
+                ValueError, "unexpected fields"):
+            copy_sanitized(
+                collected / "factory-data",
+                self.root / "unsafe-npz",
+                collected / "render-label-map.json")
+        (collected / "factory-data" / "0000.npz").unlink()
+        np.savez(
+            collected / "factory-data" / "0000.npz",
+            features=np.ones((1, 200, 2, 128)))
+
+        manifest_path = collected / "factory-data" / "manifest.json"
+        manifest = json.loads(manifest_path.read_text())
+        manifest["private_path"] = r"C:\private\Presets"
+        manifest_path.write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(
+                ValueError, "manifest contains private or unknown metadata"):
+            copy_sanitized(
+                collected / "factory-data",
+                self.root / "unsafe-manifest",
+                collected / "render-label-map.json")
+        manifest.pop("private_path")
+        manifest_path.write_text(json.dumps(manifest))
+
         edited = json.loads(
             (collected / "factory-data" / "0000.json").read_text())
         edited[0]["preset_name"] = "Injected Private Name"
@@ -527,7 +569,7 @@ class TransferTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "private or unknown fields"):
             copy_sanitized(
                 collected / "factory-data",
-                self.root / "safe-upload",
+                self.root / "unsafe-row",
                 collected / "render-label-map.json")
 
     def test_restart_rejects_changed_assets_before_overwriting_binding(self):

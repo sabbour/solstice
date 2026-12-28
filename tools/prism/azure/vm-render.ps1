@@ -119,7 +119,7 @@ function Get-Count([string]$folder) {
     @(Get-ChildItem $folder -Filter *.npz -ErrorAction SilentlyContinue | Where-Object Name -match '^\d{4}\.npz$').Count
 }
 
-function Test-ShardComplete([string]$output, [int]$shard) {
+function Test-RenderShardComplete([string]$output, [int]$shard) {
     $prefix = Join-Path $output ("{0:D4}" -f $shard)
     if (-not (Test-Path "$prefix.complete.json") -or
             -not (Test-Path "$prefix.npz") -or
@@ -128,18 +128,33 @@ function Test-ShardComplete([string]$output, [int]$shard) {
         $marker = Get-Content "$prefix.complete.json" -Raw | ConvertFrom-Json
         $rows = Get-Content "$prefix.json" -Raw | ConvertFrom-Json
         $firstPreset = $shard * 10
-        $lastPreset = (($shard + 1) * 10) - 1
-        $expected = @($firstPreset..$lastPreset)
         if (-not $marker.version -or $marker.clips -ne $rows.Count) { return $false }
         $manifest = Get-Content (Join-Path $output 'manifest.json') -Raw | ConvertFrom-Json
         $expectedCount = [math]::Min(10, [int]$manifest.count - ($shard * 10))
         if ($expectedCount -le 0 -or @($marker.presets).Count -ne $expectedCount) { return $false }
         if ($marker.version -ne $manifest.version) { return $false }
-        $actual = @($marker.presets | Sort-Object)
-        foreach ($preset in $actual) {
-            if ([int]$preset -notin $expected) { return $false }
+        $expected = @($firstPreset..($firstPreset + $expectedCount - 1))
+        $actual = @($marker.presets)
+        for ($index = 0; $index -lt $expected.Count; $index++) {
+            if ([int]$actual[$index] -ne [int]$expected[$index]) { return $false }
         }
         return $true
+    } catch {
+        return $false
+    }
+}
+
+function Test-SeparateShardComplete([string]$output, [int]$shard) {
+    $prefix = Join-Path $output ("{0:D4}" -f $shard)
+    if (-not (Test-Path "$prefix.npz") -or -not (Test-Path "$prefix.json")) {
+        return $false
+    }
+    try {
+        $rows = Get-Content "$prefix.json" -Raw | ConvertFrom-Json
+        & $python -c `
+            "import numpy as np; z=np.load(r'$prefix.npz'); assert len(z['features']) == len(z['grids']) == $($rows.Count) > 0" `
+            2>$null | Out-Null
+        return -not $LASTEXITCODE
     } catch {
         return $false
     }
@@ -161,7 +176,12 @@ function Invoke-Shards([string]$name, [string[]]$arguments, [string]$output, [in
         foreach ($shard in @($running.Keys)) {
             if (-not $running[$shard].HasExited) { continue }
             $running.Remove($shard)
-            if (Test-ShardComplete $output $shard) { continue }
+            $complete = if ($name -eq 'separate') {
+                Test-SeparateShardComplete $output $shard
+            } else {
+                Test-RenderShardComplete $output $shard
+            }
+            if ($complete) { continue }
             if ($tries[$shard] -lt 4) {
                 $queue.Enqueue($shard)
             } else {

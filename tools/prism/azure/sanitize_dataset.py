@@ -3,6 +3,7 @@ import argparse
 import ast
 import hashlib
 import json
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -31,12 +32,14 @@ def write_json(path, value):
     Path(path).write_text(json.dumps(value))
 
 
-def transfer_row(row):
+def transfer_row(row, opaque=False):
     value = {key: item for key, item in row.items()
              if key not in PRIVATE_FIELDS}
     if value.get("asset"):
         slot, kind, identity = value["asset"][:3]
-        value["asset"] = [slot, kind, hashlib.sha256(identity.encode()).hexdigest()]
+        if not opaque:
+            identity = hashlib.sha256(identity.encode()).hexdigest()
+        value["asset"] = [slot, kind, identity]
     return value
 
 
@@ -99,10 +102,7 @@ def sanitize(source, target, manifest_path=None, label_map=None, binding=None):
     target.mkdir(parents=True, exist_ok=False)
     for path in sorted(source.glob("[0-9][0-9][0-9][0-9].npz")):
         with np.load(path) as archive:
-            arrays = {
-                key: archive[key] for key in archive.files
-                if key.startswith("features") or key == "grids"
-            }
+            arrays = sanitize_arrays(archive)
             if "features" not in arrays:
                 raise ValueError(f"{path} has no fine features")
         np.savez(target / path.name, **arrays)
@@ -146,8 +146,21 @@ def sanitize(source, target, manifest_path=None, label_map=None, binding=None):
         "binding": binding,
     })
     record = json.loads((source / "render-binding.json").read_text())
-    write_json(target / "render-binding.json", record)
+    write_json(target / "render-binding.json", {
+        "binding": record["binding"],
+        "map_sha256": record["map_sha256"],
+    })
     return metadata
+
+
+def sanitize_arrays(archive, strict=False):
+    arrays = {key: archive[key] for key in ("features", "grids")
+              if key in archive.files}
+    if "features" not in arrays:
+        raise ValueError("feature archive has no fine features")
+    if strict and set(archive.files) - set(arrays):
+        raise ValueError("feature archive has unexpected fields")
+    return arrays
 
 
 def copy_sanitized(source, target, label_map):
@@ -158,14 +171,23 @@ def copy_sanitized(source, target, label_map):
     privacy = json.loads((source / "privacy.json").read_text())
     local_label_map.verify_privacy(privacy, saved)
     manifest = json.loads((source / "manifest.json").read_text())
-    write_json(target / "manifest.json",
-               transfer_manifest(manifest, saved["binding"]))
+    expected_manifest = transfer_manifest(manifest, saved["binding"])
+    if manifest != expected_manifest:
+        raise ValueError("sanitized manifest contains private or unknown metadata")
+    expected_privacy = {
+        "version": 1, "artifact": "prism-training",
+        "binding": saved["binding"],
+    }
+    if privacy != expected_privacy:
+        raise ValueError("sanitized privacy record contains unknown metadata")
+    write_json(target / "manifest.json", expected_manifest)
     allowed_files = {
         "manifest.json", "privacy.json", "render-binding.json",
         "skipped.json",
     }
     for path in sorted(source.glob("[0-9][0-9][0-9][0-9].json")):
-        for row in json.loads(path.read_text()):
+        rows = json.loads(path.read_text())
+        for row in rows:
             if set(row) - ROW_FIELDS:
                 private = sorted(set(row) - ROW_FIELDS)
                 raise ValueError(
@@ -173,16 +195,20 @@ def copy_sanitized(source, target, label_map):
             asset = row.get("asset")
             if asset and (len(asset) != 3
                           or not isinstance(asset[2], str)
-                          or len(asset[2]) != 64):
+                          or len(asset[2]) != 64
+                          or any(value not in "0123456789abcdef"
+                                 for value in asset[2])):
                 raise ValueError(f"{path} contains a private asset name or ID")
         write_json(
             target / path.name,
-            [transfer_row(row) for row in json.loads(path.read_text())])
+            [transfer_row(row, opaque=True) for row in rows])
         allowed_files.add(path.name)
         archive = path.with_suffix(".npz")
         if not archive.exists():
             raise ValueError(f"{path} has no matching feature shard")
-        shutil.copy2(archive, target / archive.name)
+        with np.load(archive) as loaded:
+            np.savez(target / archive.name,
+                     **sanitize_arrays(loaded, strict=True))
         allowed_files.add(archive.name)
     for path in sorted(source.glob("*.jsonl")):
         for line in path.read_text().splitlines():
@@ -193,12 +219,27 @@ def copy_sanitized(source, target, label_map):
         allowed_files.add(path.name)
     skipped = source / "skipped.json"
     if skipped.exists():
-        write_json(target / "skipped.json", json.loads(skipped.read_text()))
-    shutil.copy2(source / "privacy.json", target / "privacy.json")
-    shutil.copy2(source / "render-binding.json",
-                 target / "render-binding.json")
+        value = json.loads(skipped.read_text())
+        if set(value) != {"count", "presets"}:
+            raise ValueError("skipped records contain private or unknown metadata")
+        rows = [{"preset": int(row["preset"])}
+                for row in value.get("presets", [])]
+        if (value["count"] != len(rows)
+                or any(set(row) != {"preset"} for row in value["presets"])):
+            raise ValueError("skipped records contain private or unknown metadata")
+        write_json(target / "skipped.json",
+                   {"count": len(rows), "presets": rows})
+    write_json(target / "privacy.json", expected_privacy)
+    record = json.loads((source / "render-binding.json").read_text())
+    expected_record = {
+        "binding": record["binding"],
+        "map_sha256": record["map_sha256"],
+    }
+    if record != expected_record:
+        raise ValueError("render binding contains unknown metadata")
+    write_json(target / "render-binding.json", expected_record)
     unknown = [path.name for path in source.iterdir()
-               if path.is_file() and path.name not in allowed_files]
+               if path.name not in allowed_files]
     if unknown:
         raise ValueError(f"collected folder has unknown files: {unknown}")
     return privacy
