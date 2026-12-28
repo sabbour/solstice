@@ -22,6 +22,9 @@ Describe 'Invoke-Shards' {
         $start = $task.IndexOf('function Invoke-Shards')
         $end = $task.IndexOf("`r`n`r`n`$generate =", $start)
         Invoke-Expression $task.Substring($start, $end - $start)
+        $startComplete = $task.IndexOf('function Test-ShardComplete')
+        $endComplete = $task.IndexOf("`r`n`r`n# Runs one Python", $startComplete)
+        Invoke-Expression $task.Substring($startComplete, $endComplete - $startComplete)
 
         $script:config = @{ start = 7; end = 8; processes = 1 }
         $script:root = 'C:\prism'
@@ -33,17 +36,35 @@ Describe 'Invoke-Shards' {
     It 'throws after four attempts when a shard never produces output' {
         Mock Write-Log {}
         Mock Test-Path { $false }
+        Mock Test-ShardComplete { $false }
         Mock Start-Sleep {}
         Mock Get-Date { [datetime]::new(2026, 1, 1) }
         Mock Start-Process {
             [pscustomobject]@{ HasExited = $true }
         }
+
         Mock Send-Train {}
 
         { Invoke-Shards 'render' @('worker.py') 'C:\missing' 1 0 } |
             Should -Throw 'render failed for shards 7 after four attempts'
         Should -Invoke Start-Process -Times 4 -Exactly
         Should -Invoke Send-Train -Times 0 -Exactly
+    }
+
+    It 'requires a matching completion marker, not a shard archive alone' {
+        $output = Join-Path $TestDrive 'out'
+        New-Item -ItemType Directory $output | Out-Null
+        Set-Content (Join-Path $output 'manifest.json') `
+            '{"version":"factory-v6","count":80}'
+        Set-Content (Join-Path $output '0007.npz') 'partial'
+        Set-Content (Join-Path $output '0007.json') '[]'
+        Test-ShardComplete $output 7 | Should -BeFalse
+        Set-Content (Join-Path $output '0007.complete.json') `
+            '{"version":"factory-v6","presets":[70,71,72,73,74,75,76,77,78,79],"clips":0}'
+        Test-ShardComplete $output 7 | Should -BeTrue
+        Set-Content (Join-Path $output '0007.complete.json') `
+            '{"version":"wrong","presets":[70,71,72,73,74,75,76,77,78,79],"clips":0}'
+        Test-ShardComplete $output 7 | Should -BeFalse
     }
 }
 
@@ -67,6 +88,12 @@ Describe 'final upload' {
             }, $true)
             Invoke-Expression $function.Extent.Text
         }
+        $shardComplete = $taskAst.Find({
+            param($node)
+            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+                $node.Name -eq 'Test-ShardComplete'
+        }, $true)
+        Invoke-Expression $shardComplete.Extent.Text
         function Write-Log {}
     }
 
@@ -111,7 +138,7 @@ Describe 'final upload' {
         $run | Should -Match 'DatasetPrefix requires the local -LabelMap'
         $run | Should -Not -Match 'upload-batch.*-s \$DataFolder'
         $run | Should -Match 'factory-data\\privacy\.json'
-        $run | Should -Match '\$uploadSource = \$DataFolder'
+        $run | Should -Match '--copy-sanitized'
     }
 
     It 'preserves a validated Stage map and binds each render' {
@@ -164,5 +191,21 @@ Describe 'generator root arguments' {
         $assets | Should -Be @('C:\Factory Library')
         $actual | Should -Not -Match '"--preset-root .*--preset-root'
         $actual | Should -Not -Match '"--asset-root .*"'
+    }
+
+    It 'rejects a sibling path outside the staged preset root' {
+        $function = [System.Management.Automation.Language.Parser]::ParseFile(
+            (Join-Path $PSScriptRoot 'render-vm.ps1'), [ref]$null, [ref]$null
+        ).Find({
+            param($node)
+            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+                $node.Name -eq 'Test-PathInside'
+        }, $true)
+        Invoke-Expression $function.Extent.Text
+
+        Test-PathInside 'C:\ROLI\Equator2\Factory Library\Presets-private' `
+            'C:\ROLI\Equator2\Factory Library\Presets' | Should -BeFalse
+        Test-PathInside 'C:\ROLI\Equator2\Factory Library\Presets\Standard' `
+            'C:\ROLI\Equator2\Factory Library\Presets' | Should -BeTrue
     }
 }
