@@ -15,61 +15,6 @@ $root = 'C:\prism'
     separateProcesses = [int]$SeparateProcesses; separate = @(-split $SeparateArgs | Where-Object { $_ })
 } | ConvertTo-Json | Set-Content "$root\render-config.json"
 
-Set-Content "$root\pooled.py" @'
-"""Writes transfer shards with pooled features and training metadata."""
-import hashlib, json, sys
-from pathlib import Path
-import numpy as np
-source, target = Path(sys.argv[1]), Path(sys.argv[2])
-target.mkdir(parents=True, exist_ok=True)
-
-def write_json(path, value):
-    path.write_text(json.dumps(value))
-
-def transfer_row(row):
-    row = {key: value for key, value in row.items()
-           if key not in ("audio_sha256", "original_sha256", "preset_name", "replayed")}
-    if row.get("asset"):
-        slot, kind, ident = row["asset"][:3]
-        row["asset"] = [slot, kind, hashlib.sha256(ident.encode()).hexdigest()]
-    return row
-
-def transfer_manifest(value):
-    allowed = ("version", "seed", "shard_size", "frames", "rate", "bands",
-               "feature_frames", "feature_hop", "feature_window", "pooled_bands",
-               "pooled_hop", "pooled_window", "controls", "categorical", "count",
-               "separation_fraction", "dense_fraction", "splits", "class_count",
-               "duplicate_names")
-    return {key: value[key] for key in allowed if key in value}
-
-for path in sorted(source.glob("[0-9][0-9][0-9][0-9].npz")):
-    out = target / path.name
-    if out.exists() and out.stat().st_mtime >= path.stat().st_mtime:
-        continue
-    with np.load(path) as z:
-        keep = {k: z[k] for k in z.files if k.startswith("pooled") or k == "features" and "pooled" not in z.files}
-    np.savez(out, **keep)
-for path in sorted(source.glob("[0-9][0-9][0-9][0-9].json")):
-    write_json(target / path.name, [transfer_row(row) for row in json.loads(path.read_text())])
-manifest = source / "manifest.json"
-if manifest.exists():
-    write_json(target / manifest.name, transfer_manifest(json.loads(manifest.read_text())))
-skipped = source / "skipped.json"
-if skipped.exists():
-    source_value = json.loads(skipped.read_text())
-    presets = [{key: row[key] for key in ("preset", "reason") if key in row}
-               for row in source_value.get("presets", [])]
-    write_json(target / skipped.name, dict(count=len(presets), presets=presets))
-for path in sorted(source.glob("*.jsonl")):
-    allowed = ("preset", "variant", "reason", "error")
-    rows = []
-    for line in path.read_text().splitlines():
-        if line:
-            row = json.loads(line)
-            rows.append({key: row[key] for key in allowed if key in row})
-    (target / path.name).write_text("".join(json.dumps(row) + "\n" for row in rows))
-'@
-
 Set-Content "$root\render-task.ps1" @'
 $root = 'C:\prism'
 $config = Get-Content "$root\render-config.json" -Raw | ConvertFrom-Json
@@ -106,11 +51,17 @@ function Pool-Features([switch]$Final) {
     if ($Final -and $config.separateProcesses -gt 0 -and -not (Test-Path "$root\sep")) {
         throw 'Missing separated feature folder.'
     }
-    & $python "$root\pooled.py" "$root\out" "$root\pooled\factory-data"
-    if ($LASTEXITCODE) { throw 'Could not pool factory features.' }
+    $target = "$root\pooled\factory-data"
+    Remove-Item $target -Recurse -Force -ErrorAction SilentlyContinue
+    & $python "$root\tools\sanitize_dataset.py" --source "$root\out" --target $target `
+        --map "$root\render-label-map.json"
+    if ($LASTEXITCODE) { throw 'Could not sanitize factory features.' }
     if (Test-Path "$root\sep") {
-        & $python "$root\pooled.py" "$root\sep" "$root\pooled\factory-separated"
-        if ($LASTEXITCODE) { throw 'Could not pool separated features.' }
+        $separated = "$root\pooled\factory-separated"
+        Remove-Item $separated -Recurse -Force -ErrorAction SilentlyContinue
+        & $python "$root\tools\sanitize_dataset.py" --source "$root\sep" --target $separated `
+            --manifest "$root\out\manifest.json" --map "$root\separated-label-map.json"
+        if ($LASTEXITCODE) { throw 'Could not sanitize separated features.' }
     }
 }
 
