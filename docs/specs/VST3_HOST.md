@@ -55,6 +55,7 @@ The host must meet these results for a generated preset and for repeated reloads
 3. An unsupported host returns an explicit error.
 4. A rejected full-state update keeps the last accepted preset audible. The edit shows the host error without a full audio-device close. New notes stay blocked until another candidate is ready.
 5. The app menu changes from the Solstice engine to a loaded VST3 and back without a file dialog, a new hash check, or a change to the open preset. `Solstice Engine` during a VST3 load cancels that load.
+6. With both filters enabled, all four filter topologies and all five Ring Mod send values survive a reload. State readback matches the preset. A change from Serial to Mixed, and each Ring Mod send change, changes a fixed-MIDI render.
 
 ## Delivery
 

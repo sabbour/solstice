@@ -31,11 +31,11 @@ struct RoutingPageModel
  * connect Filter 1 and Filter 2, with its name under the diagram. The tile
  * of the stored choice shows the selected state.
  *
- * The model is the model of the "Filter Routing Type" field. The tile only
- * shows the stored choice. It sends no event, because Solstice has no
- * writer and no Equator2 evidence for this field. The tile stays enabled
- * and takes keyboard focus in each state, so the pointer and the keyboard
- * can read its help. A disabled model only changes the paint.
+ * The model is the model of the "Filter Routing Type" field. When the field
+ * is editable, selecting a tile sends a commit for its raw choice. Otherwise
+ * the tile only shows the stored choice. The tile stays enabled and takes
+ * keyboard focus in each state, so the pointer and the keyboard can read its
+ * help. A disabled model prevents edits but does not remove its help target.
  *
  * The tile is a help target. Its help is the catalog topic of the field with
  * the stored choice as the value, a line that names the tile and the stored
@@ -75,8 +75,8 @@ public:
     void paintButton(juce::Graphics&, bool isMouseOver, bool isButtonDown) override;
     /**
      * Returns the help of the field for this tile, or nothing if the field
-     * has no catalog topic. Call it on the JUCE message thread. It sends no
-     * event. Allocation can throw an exception.
+     * has no catalog topic. Call it on the JUCE message thread. Allocation can
+     * throw an exception.
      */
     std::optional<HelpModel> helpModel() const override;
 

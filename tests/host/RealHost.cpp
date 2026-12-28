@@ -2882,6 +2882,139 @@ TEST_CASE("real host proves structural edits")
     }
 }
 
+TEST_CASE("real host reads back filter topology and all Ring Mod sends")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    const auto loaded = solstice::host::HostSession::load (pluginPath);
+    REQUIRE_MESSAGE(loaded.ok(), loaded.error);
+
+    const auto uuidFor = [] (int value)
+    {
+        const auto text = std::to_string (value);
+        return std::string (32 - text.size(), '0') + text;
+    };
+    const std::array<std::string, 5> sends {
+        "Ring Mod to Filter 1 Mixer Gain",
+        "Ring Mod to Filter 2 Mixer Gain",
+        "Ring Mod to FX 1 Mixer Gain",
+        "Ring Mod to FX 2 Mixer Gain",
+        "Ring Mod to Dry Mixer Gain",
+    };
+    auto base = initMpeDocument();
+    base = setParam (base, "Filter 1 Enabled", "1.0");
+    base = setParam (base, "Filter 2 Enabled", "1.0");
+    base = setParam (base, "Filter 1 Cutoff", "0.3");
+    base = setParam (base, "Filter 2 Type", "4.0");
+    base = setParam (base, "Filter 2 Cutoff", "0.7");
+    base = setParam (base, "Ring Mod Enabled", "1.0");
+    base = setParam (base, "Source 1 Ring Mod Source", "1.0");
+    base = setParam (base, "Source 1 Ring Mod Amount", "1.0");
+    base = setParam (base, "Source 2 Enabled", "1.0");
+    base = setParam (base, "Source 2 to Filter 1 Mixer Gain", "0.0");
+    base = setParam (base, "Source 2 to Filter 2 Mixer Gain", "0.0");
+    base = applyChecked (
+        base,
+        solstice::preset::planEffectType (
+            *base, 1, solstice::preset::EffectType::UtilityGain));
+    base = setParam (base, "Effect 1 Utility Gain", "0.5");
+    base = applyChecked (
+        base,
+        solstice::preset::planEffectType (
+            *base, 2, solstice::preset::EffectType::UtilityGain));
+    base = setParam (base, "Effect 2 Utility Gain", "0.5");
+    for (const auto& id : sends)
+        base = setParam (base, id, "0.0");
+    base = setParam (base, "Filter Routing Type", "1.0");
+    base = withUuid (base, uuidFor (1));
+    CHECK(std::stod (parameterValue (*base, "Filter 1 Enabled"))
+          == doctest::Approx (1.0));
+    CHECK(std::stod (parameterValue (*base, "Filter 2 Enabled"))
+          == doctest::Approx (1.0));
+
+    const auto loadedBase = solstice::host::reloadBlocking (
+        *loaded.session,
+        *base,
+        solstice::host::presetReloadFirstLoadSettlePolls);
+    REQUIRE_MESSAGE(loadedBase.ok(), loadedBase.error);
+    const auto readBase =
+        solstice::host::PresetStateAdapter::readLoadedPreset (loadedBase.state);
+    REQUIRE(readBase.error.empty());
+    const auto value = [] (const solstice::host::LoadedPreset& state,
+                           const std::string& id)
+    {
+        return std::stod (state.values.at ("PARAM." + id + ".value"));
+    };
+    CHECK(value (readBase, "Filter 1 Enabled") == doctest::Approx (1.0));
+    CHECK(value (readBase, "Filter 2 Enabled") == doctest::Approx (1.0));
+    const auto renderBase = loaded.session->renderFixedMidi();
+    REQUIRE(renderBase.ok());
+
+    auto combined = base;
+    constexpr std::array<double, 5> combinedValues { 0.2, 0.35, 0.5, 0.65, 0.8 };
+    for (std::size_t index = 0; index < sends.size(); ++index)
+        combined = setParam (combined, sends[index], std::to_string (combinedValues[index]));
+    combined = withUuid (combined, uuidFor (2));
+    const auto loadedCombined = solstice::host::reloadBlocking (*loaded.session, *combined, 0);
+    REQUIRE_MESSAGE(loadedCombined.ok(), loadedCombined.error);
+    const auto readCombined =
+        solstice::host::PresetStateAdapter::readLoadedPreset (loadedCombined.state);
+    REQUIRE(readCombined.error.empty());
+    for (std::size_t index = 0; index < sends.size(); ++index)
+    {
+        CAPTURE(sends[index]);
+        CHECK(value (readCombined, sends[index]) == doctest::Approx (combinedValues[index]));
+        CHECK(std::stod (parameterValue (*combined, sends[index]))
+              == doctest::Approx (combinedValues[index]));
+    }
+    CHECK(value (readCombined, "Filter 1 Enabled") == doctest::Approx (1.0));
+    CHECK(value (readCombined, "Filter 2 Enabled") == doctest::Approx (1.0));
+    const auto renderCombined = loaded.session->renderFixedMidi();
+    REQUIRE(renderCombined.ok());
+    CHECK(differenceRms (renderBase, renderCombined) > 0.001);
+
+    for (int topology = 0; topology < 4; ++topology)
+    {
+        CAPTURE(topology);
+        auto preset = setParam (base, "Filter Routing Type", std::to_string (topology));
+        preset = withUuid (preset, uuidFor (3 + topology));
+        const auto reloaded = solstice::host::reloadBlocking (*loaded.session, *preset, 0);
+        REQUIRE_MESSAGE(reloaded.ok(), reloaded.error);
+        const auto read = solstice::host::PresetStateAdapter::readLoadedPreset (reloaded.state);
+        REQUIRE(read.error.empty());
+        CHECK(std::stod (parameterValue (*preset, "Filter Routing Type"))
+              == doctest::Approx (topology));
+        CHECK(value (read, "Filter Routing Type") == doctest::Approx (topology));
+        CHECK(value (read, "Filter 1 Enabled") == doctest::Approx (1.0));
+        CHECK(value (read, "Filter 2 Enabled") == doctest::Approx (1.0));
+        for (std::size_t index = 0; index < sends.size(); ++index)
+            CHECK(value (read, sends[index]) == doctest::Approx (0.0));
+
+        const auto render = loaded.session->renderFixedMidi();
+        REQUIRE(render.ok());
+        if (topology == 0 || topology == 3)
+            CHECK(differenceRms (renderBase, render) > 0.0001);
+    }
+
+    for (std::size_t changed = 0; changed < sends.size(); ++changed)
+    {
+        CAPTURE(sends[changed]);
+        auto preset = setParam (base, sends[changed], "0.5");
+        preset = withUuid (preset, uuidFor (7 + static_cast<int> (changed)));
+        const auto reloaded = solstice::host::reloadBlocking (*loaded.session, *preset, 0);
+        REQUIRE_MESSAGE(reloaded.ok(), reloaded.error);
+        const auto read = solstice::host::PresetStateAdapter::readLoadedPreset (reloaded.state);
+        REQUIRE(read.error.empty());
+        CHECK(value (read, "Filter 1 Enabled") == doctest::Approx (1.0));
+        CHECK(value (read, "Filter 2 Enabled") == doctest::Approx (1.0));
+        CHECK(value (read, "Filter Routing Type") == doctest::Approx (1.0));
+        for (std::size_t index = 0; index < sends.size(); ++index)
+            CHECK(value (read, sends[index]) == doctest::Approx (index == changed ? 0.5 : 0.0));
+        const auto render = loaded.session->renderFixedMidi();
+        REQUIRE(render.ok());
+        CHECK(differenceRms (renderBase, render) > 0.001);
+    }
+}
+
 TEST_CASE("real host plays MPE Expression curve edits")
 {
     juce::ScopedJuceInitialiser_GUI initializer;
