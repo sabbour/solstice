@@ -73,10 +73,15 @@ void writeWav(const std::filesystem::path& path, std::size_t frames = 4800)
     REQUIRE(writer->writeFromFloatArrays(channels, 1, static_cast<int>(samples.size())));
 }
 
+// A Cut and R match renders about 24 times, and a match of both clips about 46 times. In the x64 Debug build on
+// ARM64, each render takes about 1.3 s, so these waits get more time than the others.
+constexpr auto slowMatchDeadline = std::chrono::seconds(120);
+
 // The deadline leaves room for a loaded build machine. A passing wait ends as soon as done() is true.
-void waitFor(app::PrismController& prism, const std::function<bool()>& done)
+void waitFor(app::PrismController& prism, const std::function<bool()>& done,
+             const std::chrono::seconds deadlineLength = std::chrono::seconds(30))
 {
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    const auto deadline = std::chrono::steady_clock::now() + deadlineLength;
     while (!done() && std::chrono::steady_clock::now() < deadline)
     {
         prism.drain();
@@ -1574,12 +1579,12 @@ struct MissingLevelMatchFlow : MatchFlow
               withoutLevel(filterPreset(0.62))) {}
 };
 
-void waitForMatch(app::PrismController& prism)
+void waitForMatch(app::PrismController& prism, const std::chrono::seconds deadlineLength = std::chrono::seconds(30))
 {
     const auto& model = prism.panel().model();
     waitFor(prism, [&model] {
         return model.state != ui::PrismImportState::Importing && model.match.state != ui::PrismMatchState::None;
-    });
+    }, deadlineLength);
 }
 } // namespace
 
@@ -2339,7 +2344,7 @@ TEST_CASE("PRISM shows a Cut and R candidate and binds A/B and Save As to that d
     const auto& model = prism.panel().model();
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
-    waitForMatch(prism);
+    waitForMatch(prism, slowMatchDeadline);
     INFO(model.error);
     REQUIRE(model.match.state == ui::PrismMatchState::Improved);
     const auto& result = prism.matchResult();
@@ -2872,12 +2877,12 @@ void markBothClips(app::PrismController& prism)
     markAndSeparate(prism, "0-57600");
     waitFor(prism, idle);
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
-    waitForMatch(prism);
+    waitForMatch(prism, slowMatchDeadline);
     prism.act({ ui::PrismActionKind::AddClip, {} });
     markAndSeparate(prism, "72000-129600");
     waitFor(prism, idle);
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
-    waitForMatch(prism);
+    waitForMatch(prism, slowMatchDeadline);
     waitFor(prism, idle);
 }
 } // namespace
@@ -2933,7 +2938,7 @@ TEST_CASE("PRISM matches both clips with one candidate and keeps the result of e
     prism.act({ ui::PrismActionKind::MatchBothClips, {} });
     CHECK(model.activity == "Matching both clips");
     CHECK_FALSE(model.canMatchBoth);
-    waitFor(prism, idle);
+    waitFor(prism, idle, slowMatchDeadline);
     REQUIRE(model.match.state == ui::PrismMatchState::Improved);
     CHECK(model.match.pair);
     const auto& pair = prism.pairMatchResult();
@@ -3002,7 +3007,7 @@ TEST_CASE("PRISM matches both clips with one candidate and keeps the result of e
     // A Cancel after the runner completed the job, but before the controller drains its result, also wins.
     prism.act({ ui::PrismActionKind::MatchBothClips, {} });
     REQUIRE(model.state == ui::PrismImportState::Importing);
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    const auto deadline = std::chrono::steady_clock::now() + slowMatchDeadline;
     bool completed = false;
     while (!completed && std::chrono::steady_clock::now() < deadline) {
         for (const auto& update : prism.runner().drainUpdates(64))
