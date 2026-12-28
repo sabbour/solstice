@@ -1,4 +1,5 @@
 import os
+import tempfile
 from pathlib import Path
 import unittest
 
@@ -57,13 +58,11 @@ class SettingsTests(unittest.TestCase):
             data.configure(*old)
 
     def test_raw_audio_keeps_float32_peaks(self):
-        path = Path("test-settings-raw.wav")
-        try:
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "test-settings-raw.wav"
             audio = np.asarray([[1.25, -1.5], [.125, -.25]], dtype=np.float32)
             data.write_raw(path, audio)
             np.testing.assert_array_equal(separate.read(path), audio)
-        finally:
-            path.unlink(missing_ok=True)
 
     def test_song_density_and_polyphony(self):
         for seed in range(100):
