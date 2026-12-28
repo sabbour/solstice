@@ -383,7 +383,7 @@ PluginStateDecode decodePluginState (
         {
             const auto* const tuning = bytes + documentEnd + 2 + recordSize;
             if (tuning[0] > static_cast<std::uint8_t> (synth::TuningMode::Maqam)
-                || tuning[1] > static_cast<std::uint8_t> (synth::MaqamProfile::BayatiNahawand)
+                || ! synth::validMaqamProfile (static_cast<int> (tuning[1]))
                 || tuning[2] >= 12)
                 return corrupt ("The Solstice tuning settings are not valid.");
             state.tuningMode = static_cast<synth::TuningMode> (tuning[0]);

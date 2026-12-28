@@ -64,7 +64,10 @@ juce::StringArray tuningModeNames()
 
 juce::StringArray maqamProfileNames()
 {
-    return { "Rast (Upper Rast)", "Bayati (Nahawand)" };
+    return {
+        "Rast (Upper Rast)", "Bayati (Nahawand)", "Hijaz (Rast)",
+        "Suznak", "Bayati (Rast)", "Nairuz"
+    };
 }
 
 juce::StringArray tonicNames()

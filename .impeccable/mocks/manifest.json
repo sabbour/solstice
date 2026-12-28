@@ -3457,6 +3457,61 @@
       "spec": "../../docs/specs/MAQAM_TUNING.md#play-a-profile"
     },
     {
+      "id": "maqam-profile-selector",
+      "title": "Open Maqam profile selector",
+      "file": "75-maqam-profile-selector.png",
+      "issue": 705,
+      "relatedIssues": [
+        488
+      ],
+      "mode": "operate",
+      "goal": "Select one of the six fixed Maqam profiles in the existing desktop settings selector.",
+      "regions": [
+        "AUDIO OUTPUT",
+        "MIDI INPUTS",
+        "Tuning mode",
+        "open Maqam profile selector",
+        "Tonic",
+        "50-cent approximation",
+        "Reset to Defaults",
+        "Done"
+      ],
+      "states": [
+        "modal open",
+        "Maqam",
+        "profile menu open",
+        "all six profiles in ID order",
+        "Rast (Upper Rast) selected",
+        "Tonic C"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "<",
+        ">",
+        "preset type icon and name",
+        "SAVE",
+        "SAVE AS",
+        "NEW",
+        "undo",
+        "redo",
+        "waveform",
+        "MASTER",
+        "MIDI reset",
+        "menu",
+        "INSTALL",
+        "VST3 Ready"
+      ],
+      "specs": [
+        "../../docs/specs/MAQAM_TUNING.md#select-a-tuning-mode",
+        "../../docs/design/phase-705-maqam-profiles.md#use-the-existing-selector-and-labels"
+      ],
+      "spec": "../../docs/specs/MAQAM_TUNING.md#select-a-tuning-mode"
+    },
+    {
       "id": "prism-full-page",
       "title": "PRISM full page",
       "file": "79-prism-full-page.png",

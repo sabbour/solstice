@@ -1209,19 +1209,37 @@ TEST_CASE ("VST3 MIDI Settings selects Maqam, labels the existing keys, and keep
     REQUIRE (settings != nullptr);
     CHECK (settings->model().tuning.mode == solstice::ui::TuningModeChoice::Standard);
     // The panel gets each new model after the control callback returns. The test shows it at once.
-    const auto showTuning = [settings] (solstice::ui::TuningModeChoice mode, int tonic)
+    const auto showTuning = [settings] (
+        solstice::ui::TuningModeChoice mode, int profile, int tonic)
     {
         solstice::ui::MidiSettingsModel model = settings->model();
-        model.tuning = { mode, 0, tonic };
+        model.tuning = { mode, profile, tonic };
         settings->setModel (model);
     };
     REQUIRE (settings->tuningModeSelector().keyPressed (juce::KeyPress (juce::KeyPress::downKey)));
-    showTuning (solstice::ui::TuningModeChoice::QuarterToneKeys, 0);
+    showTuning (solstice::ui::TuningModeChoice::QuarterToneKeys, 0, 0);
     REQUIRE (settings->tuningModeSelector().keyPressed (juce::KeyPress (juce::KeyPress::downKey)));
     auto tuning = processor.tuning();
     CHECK (tuning.mode == solstice::synth::TuningMode::Maqam);
     CHECK (tuning.profile == solstice::synth::MaqamProfile::RastUpperRast);
     CHECK (tuning.tonic == 0);
+
+    for (int profile = 1; profile <= 5; ++profile)
+    {
+        showTuning (
+            solstice::ui::TuningModeChoice::Maqam, profile - 1, 0);
+        REQUIRE (settings->maqamProfileSelector().keyPressed (
+            juce::KeyPress (juce::KeyPress::downKey)));
+        CHECK (static_cast<int> (processor.tuning().profile) == profile);
+    }
+    for (int profile = 4; profile >= 0; --profile)
+    {
+        showTuning (
+            solstice::ui::TuningModeChoice::Maqam, profile + 1, 0);
+        REQUIRE (settings->maqamProfileSelector().keyPressed (
+            juce::KeyPress (juce::KeyPress::upKey)));
+        CHECK (static_cast<int> (processor.tuning().profile) == profile);
+    }
 
     // C Rast labels E and B on the same keys. Maqam shows no +50 cent row or strip.
     controller.refresh();
@@ -1286,7 +1304,7 @@ TEST_CASE ("VST3 MIDI Settings selects Maqam, labels the existing keys, and keep
     CHECK (power[0] > power[1] * 20.0);
 
     // D Rast leaves E at its usual pitch. The held E keeps its strike pitch, and a new E strike uses D Rast.
-    showTuning (solstice::ui::TuningModeChoice::Maqam, 1);
+    showTuning (solstice::ui::TuningModeChoice::Maqam, 0, 1);
     REQUIRE (settings->maqamTonicSelector().keyPressed (juce::KeyPress (juce::KeyPress::downKey)));
     CHECK (processor.tuning().tonic == 2);
     controller.refresh();
@@ -1300,6 +1318,19 @@ TEST_CASE ("VST3 MIDI Settings selects Maqam, labels the existing keys, and keep
     CHECK (power[1] > power[0] * 0.05);
     REQUIRE (engine.pianoGesture (touch (1, Phase::End)).ok());
     REQUIRE (engine.pianoGesture (touch (2, Phase::End)).ok());
+
+    const auto bSuznak = solstice::synth::makeTuningSettings (
+        solstice::synth::TuningMode::Maqam,
+        solstice::synth::MaqamProfile::Suznak, 11);
+    REQUIRE (processor.setStoredTuning (bSuznak));
+    controller.refresh();
+    CHECK (piano.model().keyCents[3] == -50);
+    CHECK (surface.model().keyboard.keyCents[3] == -50);
+    piano.setSelectedNote (63);
+    CHECK (piano.announcement().startsWith ("D#3, minus 50 cents"));
+    surface.setSelectedNote (63);
+    CHECK (surface.announcement().contains (
+        "D#3, minus 50 cents, note 63"));
 
     // Reset to Defaults restores Standard and the keys. The preset bytes never change.
     settings->resetButton().onClick();

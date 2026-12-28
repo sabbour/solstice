@@ -25,6 +25,7 @@ enum class TopBarView
     UpdateAppMenu, // the desktop app menu of a release build with an update offer
     AudioMidi, // Audio and MIDI Settings over SYNTH, as in mock 22
     AudioMidiMaqam, // Audio and MIDI Settings with Maqam, Rast (Upper Rast), and C
+    AudioMidiMaqamProfiles, // Audio and MIDI Settings with all Maqam profiles open
     NewPreset, // the New preset chooser over an edited preset, as in mock 23
     PluginShell,        // the plug-in profile with Engine Ready, as in mock 60
     PluginShellLoading, // the plug-in profile with Engine Loading, as in mock 60

@@ -803,6 +803,37 @@ TEST_CASE("native live engine resolves C and transposed Rast at block entry")
           == doctest::Approx (285.3047).epsilon (0.0003));
     engine.reset();
 
+    const auto cSuznak = solstice::synth::makeTuningSettings (
+        solstice::synth::TuningMode::Maqam,
+        solstice::synth::MaqamProfile::Suznak, 0, 3);
+    REQUIRE(engine.setTuning (cSuznak));
+    CHECK(block (strike (64))
+          == doctest::Approx (320.2437).epsilon (0.0003));
+    const auto cHijaz = solstice::synth::makeTuningSettings (
+        solstice::synth::TuningMode::Maqam,
+        solstice::synth::MaqamProfile::HijazRast, 0, 4);
+    REQUIRE(engine.setTuning (cHijaz));
+    CHECK(block ({})
+          == doctest::Approx (320.2437).epsilon (0.0003));
+    CHECK(block (strike (64))
+          == doctest::Approx (329.6276).epsilon (0.0003));
+    engine.reset();
+    REQUIRE(engine.setTuning (cSuznak));
+    CHECK(block (strike (64))
+          == doctest::Approx (320.2437).epsilon (0.0003));
+    const auto bSuznak = solstice::synth::makeTuningSettings (
+        solstice::synth::TuningMode::Maqam,
+        solstice::synth::MaqamProfile::Suznak, 11, 4);
+    REQUIRE(engine.setTuning (bSuznak));
+    CHECK(block ({})
+          == doctest::Approx (320.2437).epsilon (0.0003));
+    CHECK(block (strike (64))
+          == doctest::Approx (329.6276).epsilon (0.0003));
+    engine.reset();
+    CHECK(block (strike (63))
+          == doctest::Approx (302.2688).epsilon (0.0003));
+    engine.reset();
+
     auto adopted = solstice::host::compilePresetEngine (
         *edited.document, 48000.0, {}, {});
     REQUIRE(adopted.ok());

@@ -816,6 +816,30 @@ TEST_CASE("Smart Chords resolve every output pitch from the held Maqam strike")
         }
 }
 
+TEST_CASE("new Maqam profiles resolve all tonic-relative pitch classes")
+{
+    const std::array<std::pair<MaqamProfile, std::array<int, 12>>, 4> profiles {{
+        {MaqamProfile::HijazRast, {{0, 0, 0, 0, 0, 0, 0, 0, 0, -50, 0, 0}}},
+        {MaqamProfile::Suznak, {{0, 0, 0, 0, -50, 0, 0, 0, 0, 0, 0, 0}}},
+        {MaqamProfile::BayatiRast, {{0, 0, -50, 0, 0, 0, 0, 0, 0, -50, 0, 0}}},
+        {MaqamProfile::Nairuz, {{0, 0, 0, 0, -50, 0, 0, 0, 0, -50, 0, 0}}},
+    }};
+    for (const auto& [profile, expected] : profiles)
+        for (const int tonic : {0, 11})
+        {
+            const auto settings = makeTuningSettings (
+                TuningMode::Maqam, profile, tonic, 1);
+            REQUIRE(validTuningSettings (settings));
+            for (std::size_t pitchClass = 0; pitchClass < expected.size(); ++pitchClass)
+                CHECK(settings.cents[(static_cast<std::size_t> (tonic) + pitchClass) % 12]
+                      == expected[pitchClass]);
+        }
+
+    const auto invalid = makeTuningSettings (
+        TuningMode::Maqam, static_cast<MaqamProfile> (6), 0);
+    CHECK_FALSE(validTuningSettings (invalid));
+}
+
 TEST_CASE("Bayati Strum keeps the held profile for a pending tone")
 {
     Harness h;
