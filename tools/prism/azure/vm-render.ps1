@@ -78,6 +78,7 @@ function Get-Count([string]$folder) {
 function Invoke-Shards([string]$name, [string[]]$arguments, [string]$output, [int]$parts, [int]$threads) {
     $queue = [System.Collections.Generic.Queue[int]]::new()
     $tries = @{}
+    $failed = @{}
     for ($s = $config.start; $s -lt $config.end; $s++) { $queue.Enqueue($s); $tries[$s] = 0 }
     Write-Log "$name shards $($config.start)..$($config.end - 1) with $parts processes"
     $running = @{}
@@ -86,7 +87,13 @@ function Invoke-Shards([string]$name, [string[]]$arguments, [string]$output, [in
         foreach ($shard in @($running.Keys)) {
             if (-not $running[$shard].HasExited) { continue }
             $running.Remove($shard)
-            if (-not (Test-Path ("$output\{0:D4}.npz" -f $shard)) -and $tries[$shard] -lt 4) { $queue.Enqueue($shard) }
+            if (Test-Path ("$output\{0:D4}.npz" -f $shard)) { continue }
+            if ($tries[$shard] -lt 4) {
+                $queue.Enqueue($shard)
+            } else {
+                $failed[$shard] = $true
+                Write-Log "$name shard $shard failed after $($tries[$shard]) attempts"
+            }
         }
         while ($queue.Count -and $running.Count -lt $parts) {
             $shard = $queue.Dequeue()
@@ -104,6 +111,9 @@ function Invoke-Shards([string]$name, [string[]]$arguments, [string]$output, [in
             Write-Log "$name running=$($running.Count) queued=$($queue.Count) out=$(Get-Count "$root\out") sep=$(Get-Count "$root\sep")"
             $last = Get-Date
         }
+    }
+    if ($failed.Count) {
+        throw "$name failed for shards $((@($failed.Keys) | Sort-Object) -join ',') after four attempts"
     }
 }
 
