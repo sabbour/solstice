@@ -271,7 +271,9 @@ PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cach
                                  PrismStemChooser chooser, PrismCandidateEditor editor, PrismJobOwner owner,
                                  PrismSeparationModelId separationModel, PrismYouTubeHttpsTransport httpsTransport,
                                  PrismYouTubeBrowser browser, PrismSeparator deformerSeparator,
-                                 PrismSeparationModelId deformerModel)
+                                 PrismSeparationModelId deformerModel,
+                                 PrismFactoryPresetSource factoryPresets,
+                                 PrismJointMatchers jointMatchers)
     : shell_(shell),
       cache_(std::move(cacheRoot)),
       records_(cache_.root(), owner.known() ? owner : currentPrismJobOwner()),
@@ -290,6 +292,8 @@ PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cach
       separationModel_(std::move(separationModel)),
       deformerSeparator_(std::move(deformerSeparator)),
       deformerModel_(std::move(deformerModel)),
+      factoryPresets_(std::move(factoryPresets)),
+      jointMatchers_(std::move(jointMatchers)),
       inbox_(std::make_shared<Inbox>()),
       httpsTransport_(std::move(httpsTransport)),
       account_(std::make_shared<const PrismYouTubeAccount>(cache_.root())),
@@ -1795,9 +1799,15 @@ void PrismController::startMatch()
     request.notes = noteAnalysis_.notes;
     if (editor_.pinned)
         request.pinned = editor_.pinned();
+    std::vector<std::filesystem::path> factoryPresets;
+    if (factoryPresets_)
+        factoryPresets = factoryPresets_();
+    const auto joint = jointMatchers_.field;
     submit(
         JobKind::Match,
-        [stemPath, renderer, audition, request = std::move(request), shared, revision](const std::function<bool()>& cancelled) mutable {
+        [stemPath, renderer, audition, request = std::move(request), shared, revision,
+         factoryPresets = std::move(factoryPresets), joint]
+        (const std::function<bool()>& cancelled) mutable {
             Outcome outcome;
             const auto current = [shared, revision] { return shared->load() == revision; };
             request.reference = readPrismReference(stemPath, cancelled);
@@ -1809,7 +1819,16 @@ void PrismController::startMatch()
                 outcome.error = fromUtf8(request.reference.error);
                 return outcome;
             }
-            outcome.match = runPrismFieldMatch(request, renderer, current, cancelled);
+            if (joint) {
+                const auto proposed =
+                    joint(request, factoryPresets, renderer, current, cancelled);
+                if (proposed)
+                    outcome.match = *proposed;
+            }
+            if (outcome.match.status == PrismFieldMatchStatus::InvalidInput
+                && outcome.match.error.empty())
+                outcome.match = runPrismFieldMatch(
+                    request, renderer, current, cancelled);
             // A/B needs the candidate audio. The match keeps only scores, so the job renders the candidate once more.
             if (audition && outcome.match.status == PrismFieldMatchStatus::Improved) {
                 auto candidate = renderer(*outcome.match.candidateDocument, outcome.match.render, cancelled);
@@ -1954,9 +1973,14 @@ void PrismController::startPairMatch()
         request.clips[index].notes = notesOf(index).notes;
     if (editor_.pinned)
         request.pinned = editor_.pinned();
+    std::vector<std::filesystem::path> factoryPresets;
+    if (factoryPresets_)
+        factoryPresets = factoryPresets_();
+    const auto joint = jointMatchers_.pair;
     submit(
         JobKind::Pair,
-        [stems, renderer, audition, launch, request = std::move(request), shared, revision](
+        [stems, renderer, audition, launch, request = std::move(request), shared, revision,
+         factoryPresets = std::move(factoryPresets), joint](
             const std::function<bool()>& cancelled) mutable {
             Outcome outcome;
             const auto current = [shared, revision] { return shared->load() == revision; };
@@ -1972,7 +1996,16 @@ void PrismController::startPairMatch()
                     return outcome;
                 }
             }
-            outcome.pair = runPrismPairMatch(request, renderer, current, cancelled);
+            if (joint) {
+                const auto proposed =
+                    joint(request, factoryPresets, renderer, current, cancelled);
+                if (proposed)
+                    outcome.pair = *proposed;
+            }
+            if (outcome.pair.status == PrismFieldMatchStatus::InvalidInput
+                && outcome.pair.error.empty())
+                outcome.pair = runPrismPairMatch(
+                    request, renderer, current, cancelled);
             // A/B plays the clip that was selected at the start, so the job renders the candidate for that clip.
             if (audition && outcome.pair.status == PrismFieldMatchStatus::Improved) {
                 auto candidate = renderer(*outcome.pair.candidateDocument, outcome.pair.render[launch], cancelled);

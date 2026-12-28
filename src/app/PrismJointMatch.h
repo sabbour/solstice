@@ -1,0 +1,92 @@
+#pragma once
+
+#include "PrismMatch.h"
+
+#include <array>
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace solstice::app
+{
+
+/** One local, verified matcher model folder. Any thread can own and read it. */
+struct PrismJointModel
+{
+    std::filesystem::path onnx;
+    std::filesystem::path labels;
+};
+
+/** Finds local matcher weights. It checks the explicit environment override first. */
+[[nodiscard]] std::optional<PrismJointModel> findPrismJointModel(
+    const std::filesystem::path& cacheRoot);
+
+/**
+ * One complete proposal for joint render-and-score search.
+ *
+ * The proposal owns its document and change list. A worker calls the
+ * search. A renderer or search failure leaves the source proposal unchanged.
+ */
+struct PrismMatchProposal
+{
+    std::shared_ptr<const preset::PresetDocument> document;
+    std::vector<std::string> searchFields;
+    std::vector<PrismFieldChange> changes;
+    std::string source;
+};
+
+/**
+ * Runs a bounded joint search from complete proposals.
+ *
+ * It renders the current document and every proposal, chooses from complete
+ * audio only, then refines the selected document. Each move keeps pins and
+ * every clip must improve. Model confidence is not an input.
+ */
+struct PrismProposalMatchRequest
+{
+    std::shared_ptr<const preset::PresetDocument> document;
+    std::array<PrismPairMatchClip, 2> clips {};
+    std::size_t clipCount = 1;
+    std::vector<PrismMatchProposal> proposals;
+    std::vector<std::string> pinned;
+    std::size_t maximumRenders = 44;
+};
+
+/** The pair-shaped result of one local proposal search. */
+[[nodiscard]] PrismPairMatchResult runPrismProposalMatch(
+    const PrismProposalMatchRequest& request,
+    const PrismCandidateRenderer& renderer,
+    const std::function<bool()>& current,
+    const std::function<bool()>& cancelled = {});
+
+/**
+ * Runs the local ONNX proposal path and joint render search for one clip.
+ *
+ * The worker owns all files read during the call. It never downloads or
+ * trains weights. Missing local weights return no optional result so the
+ * controller can use its bounded field fallback.
+ */
+[[nodiscard]] std::optional<PrismFieldMatchResult> runPrismJointFieldMatch(
+    const PrismFieldMatchRequest& request,
+    const std::vector<std::filesystem::path>& factoryPresets,
+    const PrismJointModel& model,
+    const PrismCandidateRenderer& renderer,
+    const std::function<bool()>& current,
+    const std::function<bool()>& cancelled = {});
+
+/**
+ * Runs the local ONNX proposal path and joint render search for two clips.
+ * The worker returns no result when the local model cannot supply a usable
+ * proposal. It never treats model scores as a match result.
+ */
+[[nodiscard]] std::optional<PrismPairMatchResult> runPrismJointPairMatch(
+    const PrismPairMatchRequest& request,
+    const std::vector<std::filesystem::path>& factoryPresets,
+    const PrismJointModel& model,
+    const PrismCandidateRenderer& renderer,
+    const std::function<bool()>& current,
+    const std::function<bool()>& cancelled = {});
+
+} // namespace solstice::app

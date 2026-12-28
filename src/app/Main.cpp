@@ -1031,7 +1031,43 @@ private:
         app::openPrismWebView2Session,
         prismDeFormerSeparator(),
         [manifest = prismToolManifest().parent_path() / "deformer-runtime.json"]
-        { return app::prismDeFormerModelId(manifest); }
+        { return app::prismDeFormerModelId(manifest); },
+        [this] {
+            ui::PresetQuery query;
+            query.locations = { ui::PresetLocation::Factory };
+            std::vector<std::filesystem::path> paths;
+            for (const auto& row : editorController_.library().visibleRows(query))
+                paths.emplace_back(std::filesystem::u8path(row.id));
+            return paths;
+        },
+        {
+            [](const app::PrismFieldMatchRequest& request,
+               const std::vector<std::filesystem::path>& factory,
+               const app::PrismCandidateRenderer& renderer,
+               const std::function<bool()>& current,
+               const std::function<bool()>& cancelled) {
+                const auto model =
+                    app::findPrismJointModel(prismCacheRoot());
+                return model
+                    ? app::runPrismJointFieldMatch(
+                          request, factory, *model, renderer,
+                          current, cancelled)
+                    : std::nullopt;
+            },
+            [](const app::PrismPairMatchRequest& request,
+               const std::vector<std::filesystem::path>& factory,
+               const app::PrismCandidateRenderer& renderer,
+               const std::function<bool()>& current,
+               const std::function<bool()>& cancelled) {
+                const auto model =
+                    app::findPrismJointModel(prismCacheRoot());
+                return model
+                    ? app::runPrismJointPairMatch(
+                          request, factory, *model, renderer,
+                          current, cancelled)
+                    : std::nullopt;
+            }
+        }
     };
     std::unique_ptr<juce::FileChooser> soundpackChooser_;
     bool updateCheckScheduled_ { false };

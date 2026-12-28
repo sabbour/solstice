@@ -14,6 +14,7 @@ add_library(solstice_app STATIC
     PrismController.cpp
     PrismJobRecords.cpp
     PrismJobRunner.cpp
+    PrismJointMatch.cpp
     PrismLocalImport.cpp
     PrismMatch.cpp
     PrismDeFormer.cpp
