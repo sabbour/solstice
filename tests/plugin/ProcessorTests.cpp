@@ -428,6 +428,66 @@ TEST_CASE("plugin restores Bayati per instance without changing preset bytes")
     CHECK(separate.requestedPresetBytes() == requested);
 }
 
+TEST_CASE("plugin Suznak keeps a held E and applies the new B tuning to new strikes")
+{
+    Processor processor;
+    processor.prepareToPlay (48000.0, 8192);
+    const auto sine = solstice::plugin::test::assetFreeSinePreset (
+        processor.requestedPresetBytes());
+    REQUIRE(processor.loadPresetBytes (sine));
+    waitForReadyCandidate (processor);
+    {
+        juce::AudioBuffer<float> output (2, 1);
+        juce::MidiBuffer midi;
+        processor.processBlock (output, midi);
+    }
+    const auto block = [&] (const juce::MidiBuffer& midi)
+    {
+        juce::AudioBuffer<float> output (2, 8192);
+        auto copy = midi;
+        processor.processBlock (output, copy);
+        return frequency (output);
+    };
+    const auto strike = [] (int note)
+    {
+        juce::MidiBuffer midi;
+        midi.addEvent (juce::MidiMessage::noteOn (2, note, 1.0F), 0);
+        return midi;
+    };
+    const auto cSuznak = solstice::synth::makeTuningSettings (
+        solstice::synth::TuningMode::Maqam,
+        solstice::synth::MaqamProfile::Suznak, 0, 1);
+    REQUIRE(processor.setTuning (cSuznak));
+    CHECK(block (strike (64))
+          == doctest::Approx (320.2437).epsilon (0.0003));
+
+    const auto cHijaz = solstice::synth::makeTuningSettings (
+        solstice::synth::TuningMode::Maqam,
+        solstice::synth::MaqamProfile::HijazRast, 0, 2);
+    REQUIRE(processor.setTuning (cHijaz));
+    CHECK(block ({})
+          == doctest::Approx (320.2437).epsilon (0.0003));
+    CHECK(block (strike (64))
+          == doctest::Approx (329.6276).epsilon (0.0003));
+    processor.reset();
+    REQUIRE(processor.setTuning (cSuznak));
+    CHECK(block (strike (64))
+          == doctest::Approx (320.2437).epsilon (0.0003));
+
+    const auto bSuznak = solstice::synth::makeTuningSettings (
+        solstice::synth::TuningMode::Maqam,
+        solstice::synth::MaqamProfile::Suznak, 11, 2);
+    REQUIRE(processor.setTuning (bSuznak));
+    CHECK(block ({})
+          == doctest::Approx (320.2437).epsilon (0.0003));
+    CHECK(block (strike (64))
+          == doctest::Approx (329.6276).epsilon (0.0003));
+    processor.reset();
+    CHECK(block (strike (63))
+          == doctest::Approx (302.2688).epsilon (0.0003));
+    CHECK(processor.requestedPresetBytes() == sine);
+}
+
 TEST_CASE("plugin resolves C and transposed Rast without changing project state")
 {
     Processor processor;
@@ -988,6 +1048,20 @@ TEST_CASE("plugin corrupt state before prepare keeps the accepted engine")
 {
     Processor processor;
     const auto accepted = processor.requestedPresetBytes();
+    const auto tuning = solstice::synth::makeTuningSettings (
+        solstice::synth::TuningMode::Maqam,
+        solstice::synth::MaqamProfile::Nairuz, 11);
+    REQUIRE(processor.setStoredTuning (tuning));
+    const auto acceptedTuning = processor.tuning();
+    juce::MemoryBlock state;
+    processor.getStateInformation (state);
+    auto invalid = state;
+    static_cast<std::uint8_t*> (
+        invalid.getData())[invalid.getSize() - 2] = 6;
+    processor.setStateInformation (
+        invalid.getData(), static_cast<int> (invalid.getSize()));
+    CHECK(solstice::synth::sameTuningSettings (
+        processor.tuning(), acceptedTuning));
     processor.setStateInformation ("corrupt", 7);
     CHECK(processor.requestedPresetBytes() == accepted);
 

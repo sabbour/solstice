@@ -1084,6 +1084,8 @@ This diagram shows the label state for **Rast (Upper Rast)** in C. The [Maqam de
 
 ![VST3 plug-in MIDI settings in Maqam](72-plugin-midi-settings-maqam.png)
 
+![Open Maqam profile selector with all six fixed profiles](75-maqam-profile-selector.png)
+
 - **Goal:** Select a Maqam profile and tonic in either native player.
 - **Issue:** #488
 - **Specs:** [MAQAM_TUNING.md](../../docs/specs/MAQAM_TUNING.md#select-a-tuning-mode)
@@ -1102,7 +1104,7 @@ In Maqam, `Maqam profile` and `Tonic` show under `Tuning mode`, and `50-cent app
 - **Regions:** tuning label line, piano, Seaboard keywave labels
 - **States:** Maqam, Rast (Upper Rast), C, held notes
 
-The piano shows `−50¢` over each E and B in one caption line above the keys. The keys keep their size and move down by the line height. The line is not a target. Each Seaboard E and B keywave shows `−50¢` at the top of its field, under the gesture marks and clear of the glide ribbons. In Standard, every PERFORM and SEABOARD snapshot stays the same. The [Quarter-tone mocks](#quarter-tones-on-screen) show Quarter-tone keys.
+The profile menu keeps the existing selector and shows six fixed profiles in ID order. The piano shows `−50¢` over each E and B in one caption line above the keys. The keys keep their size and move down by the line height. The line is not a target. Each Seaboard E and B keywave shows `−50¢` at the top of its field, under the gesture marks and clear of the glide ribbons. In Standard, every PERFORM and SEABOARD snapshot stays the same. The [Quarter-tone mocks](#quarter-tones-on-screen) show Quarter-tone keys.
 
 <a id="tuning-button"></a>
 ## Tuning button

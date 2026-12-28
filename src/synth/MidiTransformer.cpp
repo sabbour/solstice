@@ -10,6 +10,14 @@ namespace
 {
 constexpr std::array<int, 7> major {{0, 2, 4, 5, 7, 9, 11}};
 constexpr std::array<int, 7> minor {{0, 2, 3, 5, 7, 8, 10}};
+constexpr std::array<std::array<std::int16_t, 12>, 6> maqamOffsets {{
+    {{0, 0, 0, 0, -50, 0, 0, 0, 0, 0, 0, -50}},
+    {{0, 0, -50, 0, 0, 0, 0, 0, 0, 0, 0, 0}},
+    {{0, 0, 0, 0, 0, 0, 0, 0, 0, -50, 0, 0}},
+    {{0, 0, 0, 0, -50, 0, 0, 0, 0, 0, 0, 0}},
+    {{0, 0, -50, 0, 0, 0, 0, 0, 0, -50, 0, 0}},
+    {{0, 0, 0, 0, -50, 0, 0, 0, 0, -50, 0, 0}},
+}};
 
 // Scale steps above the held degree, in ChordShape order. A 9th or 11th adds one tone to the triad.
 struct ShapeSteps
@@ -68,15 +76,13 @@ TuningSettings makeTuningSettings (
     settings.profile = profile;
     settings.tonic = tonic;
     settings.modeRevision = modeRevision;
-    if (mode != TuningMode::Maqam || tonic < 0 || tonic >= 12)
+    const auto profileId = static_cast<int> (profile);
+    if (mode != TuningMode::Maqam || !validMaqamProfile (profileId)
+        || tonic < 0 || tonic >= 12)
         return settings;
-    if (profile == MaqamProfile::RastUpperRast)
-    {
-        settings.cents[static_cast<std::size_t> ((tonic + 4) % 12)] = -50;
-        settings.cents[static_cast<std::size_t> ((tonic + 11) % 12)] = -50;
-    }
-    else if (profile == MaqamProfile::BayatiNahawand)
-        settings.cents[static_cast<std::size_t> ((tonic + 2) % 12)] = -50;
+    for (std::size_t pitchClass = 0; pitchClass < settings.cents.size(); ++pitchClass)
+        settings.cents[(static_cast<std::size_t> (tonic) + pitchClass) % settings.cents.size()]
+            = maqamOffsets[static_cast<std::size_t> (profileId)][pitchClass];
     return settings;
 }
 
@@ -86,8 +92,7 @@ bool validTuningSettings (const TuningSettings& settings) noexcept
         && settings.mode != TuningMode::QuarterToneKeys
         && settings.mode != TuningMode::Maqam)
         return false;
-    if ((settings.profile != MaqamProfile::RastUpperRast
-         && settings.profile != MaqamProfile::BayatiNahawand)
+    if (!validMaqamProfile (static_cast<int> (settings.profile))
         || settings.tonic < 0 || settings.tonic >= 12)
         return false;
     return settings.cents == makeTuningSettings (

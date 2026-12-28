@@ -948,7 +948,8 @@ synth::TuningSettings HostService::tuning() const
     };
     int mode = 0, profile = 0, tonic = 0;
     if (! read(tuningModeKey, 0, 2, mode)
-        || ! read(maqamProfileKey, 0, 1, profile)
+        || ! read(maqamProfileKey, 0, static_cast<int>(synth::MaqamProfile::Nairuz), profile)
+        || ! synth::validMaqamProfile (profile)
         || ! read(maqamTonicKey, 0, 11, tonic))
         return {};
     if (! file->containsKey(tuningModeKey) && file->containsKey(quarterTonesKey))

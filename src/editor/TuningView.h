@@ -39,7 +39,7 @@ inline std::optional<synth::TuningSettings> applyTuningAction(const synth::Tunin
             mode = static_cast<synth::TuningMode>(action.index);
             break;
         case ui::AudioMidiAction::Kind::MaqamProfile:
-            if (action.index < 0 || action.index > static_cast<int>(synth::MaqamProfile::BayatiNahawand))
+            if (!synth::validMaqamProfile (action.index))
                 return std::nullopt;
             profile = static_cast<synth::MaqamProfile>(action.index);
             break;

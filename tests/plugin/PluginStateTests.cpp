@@ -327,6 +327,38 @@ TEST_CASE("plugin state stores Bayati and tonic without changing preset bytes")
     CHECK(solstice::plugin::encodePluginState (decoded.state) == bytes);
 }
 
+TEST_CASE("plugin state stores every new Maqam profile and rejects an unknown ID")
+{
+    solstice::plugin::PluginState state;
+    state.requestedPreset = "<opaque requested>\r\n";
+    state.acceptedPreset = "<opaque accepted>";
+    state.tuningMode = solstice::synth::TuningMode::Maqam;
+    state.maqamTonic = 11;
+    for (const auto profile : {
+             solstice::synth::MaqamProfile::HijazRast,
+             solstice::synth::MaqamProfile::Suznak,
+             solstice::synth::MaqamProfile::BayatiRast,
+             solstice::synth::MaqamProfile::Nairuz})
+    {
+        state.maqamProfile = profile;
+        const auto bytes = solstice::plugin::encodePluginState (state);
+        const auto decoded =
+            solstice::plugin::decodePluginState (bytes.data(), bytes.size());
+        REQUIRE(decoded.valid());
+        CHECK(decoded.state.maqamProfile == profile);
+        CHECK(decoded.state.maqamTonic == 11);
+        CHECK(decoded.state.requestedPreset == state.requestedPreset);
+        CHECK(decoded.state.acceptedPreset == state.acceptedPreset);
+        CHECK(solstice::plugin::encodePluginState (decoded.state) == bytes);
+    }
+
+    auto invalid = solstice::plugin::encodePluginState (state);
+    invalid[invalid.size() - 2] = 6;
+    CHECK(solstice::plugin::decodePluginState (
+              invalid.data(), invalid.size()).status
+          == solstice::plugin::PluginStateDecode::Status::Corrupt);
+}
+
 TEST_CASE("plugin state stores Arp start and older states restore Key press")
 {
     solstice::plugin::PluginState state;

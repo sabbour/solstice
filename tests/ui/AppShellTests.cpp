@@ -1618,7 +1618,11 @@ TEST_CASE("MIDI Settings sends one typed action for each edit and Escape sends D
     CHECK(tonic.isVisible());
     CHECK(profile.model().label == "Maqam profile");
     CHECK(profile.selectedIndex() == 1);
-    CHECK(profile.choices().size() == 2);
+    REQUIRE(profile.choices().size() == 6);
+    CHECK(profile.choices()[2].label == "Hijaz (Rast)");
+    CHECK(profile.choices()[3].label == "Suznak");
+    CHECK(profile.choices()[4].label == "Bayati (Rast)");
+    CHECK(profile.choices()[5].label == "Nairuz");
     CHECK(tonic.model().label == "Tonic");
     CHECK(tonic.selectedIndex() == 2);
     CHECK(tonic.choices().size() == 12);
@@ -1636,6 +1640,13 @@ TEST_CASE("MIDI Settings sends one typed action for each edit and Escape sends D
     REQUIRE(actions.size() == 2);
     CHECK((actions[0].kind == Kind::MaqamProfile && actions[0].index == 0));
     CHECK((actions[1].kind == Kind::MaqamTonic && actions[1].index == 3));
+
+    maqam.tuning = { TuningModeChoice::Maqam, 5, 2 };
+    panel.setModel(maqam);
+    CHECK(profile.selectedIndex() == 5);
+    CHECK(profile.keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    REQUIRE(actions.size() == 3);
+    CHECK((actions[2].kind == Kind::MaqamProfile && actions[2].index == 4));
 
     // Standard hides the Maqam selectors again and keeps the card of the first model.
     panel.setModel({});

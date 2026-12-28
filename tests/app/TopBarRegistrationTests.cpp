@@ -456,20 +456,30 @@ TEST_CASE("Audio and MIDI Settings stores the tuning in the app settings, and Re
     CHECK(tuning.profile == solstice::synth::MaqamProfile::BayatiNahawand);
     CHECK(tuning.tonic == 1);
     CHECK(tuning.cents[3] == -50);
-    CHECK(file->getIntValue("midi.maqamProfile") == 1);
     CHECK(file->getIntValue("midi.maqamTonic") == 1);
 
+    for (int profile = 2; profile <= 5; ++profile)
+    {
+        showTuning(ui::TuningModeChoice::Maqam, profile - 1, 1);
+        CHECK(settings->maqamProfileSelector().keyPressed(
+            juce::KeyPress(juce::KeyPress::downKey)));
+        tuning = fixture.hostService.tuning();
+        CHECK(static_cast<int>(tuning.profile) == profile);
+        CHECK(tuning.tonic == 1);
+        CHECK(file->getIntValue("midi.maqamProfile") == profile);
+    }
+
     // Standard keeps the last profile and tonic for the next Maqam selection.
-    showTuning(ui::TuningModeChoice::Maqam, 1, 1);
+    showTuning(ui::TuningModeChoice::Maqam, 5, 1);
     CHECK(settings->tuningModeSelector().keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
-    showTuning(ui::TuningModeChoice::QuarterToneKeys, 1, 1);
+    showTuning(ui::TuningModeChoice::QuarterToneKeys, 5, 1);
     CHECK(settings->tuningModeSelector().keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
     CHECK(fixture.hostService.tuning().mode == solstice::synth::TuningMode::Standard);
-    CHECK(fixture.hostService.tuning().profile == solstice::synth::MaqamProfile::BayatiNahawand);
+    CHECK(fixture.hostService.tuning().profile == solstice::synth::MaqamProfile::Nairuz);
     CHECK(fixture.hostService.tuning().tonic == 1);
-    showTuning(ui::TuningModeChoice::Standard, 1, 1);
+    showTuning(ui::TuningModeChoice::Standard, 5, 1);
     CHECK(settings->tuningModeSelector().keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
-    showTuning(ui::TuningModeChoice::QuarterToneKeys, 1, 1);
+    showTuning(ui::TuningModeChoice::QuarterToneKeys, 5, 1);
     CHECK(settings->tuningModeSelector().keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
     CHECK(fixture.hostService.tuning().mode == solstice::synth::TuningMode::Maqam);
     CHECK(fixture.hostService.tuning().tonic == 1);
@@ -510,6 +520,25 @@ TEST_CASE("desktop tuning stores Bayati and migrates legacy and malformed settin
     CHECK(fixture.bytes() == before);
     CHECK_FALSE(fixture.session.unsaved());
 
+    for (const auto profile : {
+             solstice::synth::MaqamProfile::HijazRast,
+             solstice::synth::MaqamProfile::Suznak,
+             solstice::synth::MaqamProfile::BayatiRast,
+             solstice::synth::MaqamProfile::Nairuz})
+    {
+        const auto settings = solstice::synth::makeTuningSettings (
+            solstice::synth::TuningMode::Maqam, profile, 11);
+        REQUIRE(fixture.hostService.setTuning (settings));
+        app::HostService profileRestarted { fixture.settings.get() };
+        CHECK(solstice::synth::sameTuningSettings (
+                  profileRestarted.tuning(), settings));
+        CHECK(file->getIntValue("midi.maqamProfile") == static_cast<int> (profile));
+        CHECK(file->getIntValue("midi.maqamTonic") == 11);
+        CHECK(fixture.bytes() == before);
+        CHECK_FALSE(fixture.session.unsaved());
+    }
+
+    REQUIRE(fixture.hostService.setTuning (bayati));
     fixture.hostService.setQuarterTones(true);
     const auto quarter = fixture.hostService.tuning();
     CHECK(quarter.mode == solstice::synth::TuningMode::QuarterToneKeys);
@@ -537,6 +566,11 @@ TEST_CASE("desktop tuning stores Bayati and migrates legacy and malformed settin
     CHECK(restarted.tuning().mode == solstice::synth::TuningMode::Standard);
     file->setValue("midi.tuningMode", "invalid");
     CHECK(restarted.tuning().mode == solstice::synth::TuningMode::Standard);
+    file->setValue("midi.tuningMode", 2);
+    file->setValue("midi.maqamProfile", 6);
+    CHECK(restarted.tuning().profile
+          == solstice::synth::MaqamProfile::RastUpperRast);
+    CHECK(restarted.tuning().tonic == 0);
 }
 
 TEST_CASE("The app menu marks the engine that plays and opens About Solstice")

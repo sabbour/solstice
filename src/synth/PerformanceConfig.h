@@ -22,8 +22,14 @@ enum class PerformanceEffect { None, LowPass, Variverb, Fragments, Emulsion };
 
 /** Stable pitch modes for the native players. Any thread can copy these values without failure. */
 enum class TuningMode { Standard, QuarterToneKeys, Maqam };
-/** Stable Maqam profiles. Any thread can copy them without failure. */
-enum class MaqamProfile { RastUpperRast, BayatiNahawand };
+/** Stable Maqam profiles in selector and saved-state order. Any thread can copy them without failure. */
+enum class MaqamProfile { RastUpperRast, BayatiNahawand, HijazRast, Suznak, BayatiRast, Nairuz };
+/** Any thread. Returns true when the numeric ID identifies a stored Maqam profile. */
+[[nodiscard]] inline constexpr bool validMaqamProfile(const int id) noexcept
+{
+    return id >= static_cast<int> (MaqamProfile::RastUpperRast)
+        && id <= static_cast<int> (MaqamProfile::Nairuz);
+}
 
 /**
  * One resolved pitch setting. The owner provides the complete profile table.

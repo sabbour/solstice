@@ -29,6 +29,7 @@ const std::vector<TopBarViewEntry>& topBarViews()
         { "shell-vst3-tooltip", TopBarView::HostErrorTooltip }, { "shell-plugin", TopBarView::PluginShell },
         { "dialog-midi-settings", TopBarView::MidiSettings },
         { "dialog-audio-midi-maqam", TopBarView::AudioMidiMaqam },
+        { "dialog-audio-midi-maqam-profiles", TopBarView::AudioMidiMaqamProfiles },
         { "dialog-midi-settings-maqam", TopBarView::MidiSettingsMaqam },
     };
     return views;
@@ -98,7 +99,8 @@ TopBarFixture::TopBarFixture(TopBarView view, double scale, ui::ShellProfile pro
     // The Maqam states select Rast (Upper Rast) on C, the first Maqam choice.
     const ui::TuningModel maqam { ui::TuningModeChoice::Maqam, 0, 0 };
     auto audio = audioMidiFixture();
-    if (view == TopBarView::AudioMidiMaqam)
+    if (view == TopBarView::AudioMidiMaqam
+        || view == TopBarView::AudioMidiMaqamProfiles)
         audio.tuning = maqam;
     audio_.setModel(audio);
     newPreset_.setModel(newPresetFixture());
@@ -130,6 +132,7 @@ TopBarFixture::TopBarFixture(TopBarView view, double scale, ui::ShellProfile pro
             break;
         case TopBarView::AudioMidi:
         case TopBarView::AudioMidiMaqam:
+        case TopBarView::AudioMidiMaqamProfiles:
             shell_.showModal(&audio_, &shell_.menuButton());
             break;
         case TopBarView::NewPreset:
@@ -140,6 +143,8 @@ TopBarFixture::TopBarFixture(TopBarView view, double scale, ui::ShellProfile pro
             shell_.showModal(&midiSettings_, &shell_.menuButton());
             break;
     }
+    if (view == TopBarView::AudioMidiMaqamProfiles)
+        audio_.maqamProfileSelector().showMenu();
 }
 
 TopBarFixture::~TopBarFixture()
