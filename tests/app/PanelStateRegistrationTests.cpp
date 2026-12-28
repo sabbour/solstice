@@ -359,6 +359,12 @@ TEST_CASE("A ring drag maps each Random, Flip Flop, and Keytracking instance thr
             [&source](const auto& shown) { return shown.id && *shown.id == source; });
         REQUIRE(row != fixture.popup()->model().rows.end());
         CHECK(row->amount == doctest::Approx(35.0));
+        if (source.kind == ui::ModulatorKind::FlipFlop)
+        {
+            CHECK(row->source == "Flip Flop");
+            REQUIRE(row->id.has_value());
+            CHECK(*row->id == source);
+        }
     }
 }
 

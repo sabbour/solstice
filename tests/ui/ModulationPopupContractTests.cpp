@@ -442,6 +442,22 @@ TEST_CASE("C-mod-popup: the SOURCE submenu gives the selector help and a chosen 
     CHECK(pointerTopic(shell, selector)->value.value_or(juce::String()).isNotEmpty());
 }
 
+TEST_CASE("C-mod-popup: the SOURCE menu keeps the recorded category list")
+{
+    const std::array<std::pair<const char*, std::size_t>, 12> expected { {
+        { "Envelope", 5 }, { "Glide", 1 }, { "Keytracking", 1 }, { "LFO", 5 },
+        { "Lift", 1 }, { "Macro", 5 }, { "Math", 4 }, { "Multi-mod", 2 },
+        { "Press", 1 }, { "Random", 4 }, { "Slide", 1 }, { "Strike", 1 },
+    } };
+    const auto& categories = ui::modulationSourceCategories();
+    REQUIRE(categories.size() == expected.size());
+    for (std::size_t index = 0; index < expected.size(); ++index)
+    {
+        CHECK(categories[index].name == expected[index].first);
+        CHECK(categories[index].instances.size() == expected[index].second);
+    }
+}
+
 TEST_CASE("C-mod-popup: an unavailable control gives the reason of its state and the next action")
 {
     juce::ScopedJuceInitialiser_GUI initialiser;
