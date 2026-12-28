@@ -266,13 +266,15 @@ The top panel puts chain settings along the top, lane inputs on the left, slots 
 
 | Section | Controls in order | Types and actions |
 | --- | --- | --- |
-| Chain header | `EFFECTS BYPASS`, `CONFIGURATION`, `Load...`, save icon | Toggle bypass for all effects. Select the chain routing. Click `Load...` or the icon to load or save a chain preset. |
+| Chain header | `EFFECTS BYPASS`, `CONFIGURATION`, `Load...`, save icon | Toggle bypass for all effects. Select the chain routing. The chain preset file actions are disabled. |
 | Lane inputs | `FX 1`, `FX 2`, `DRY` | Three gain knobs. Use the [routing value format](FIELD_VALUES.md#routing). |
 | Slots | `1` to `6` in the `FX 1` row, `7` to `12` in the `FX 2` and dry row | Select a slot to show its effect in the inspector. Each slot shows its effect name or `EMPTY` and a chevron. Its small power toggle enables or bypasses that slot. |
 | Selected slot | Power, effect type, `Load...`, save icon, effect controls | The power toggle controls the selected slot. Choose a type to load its settings or `Empty` to remove the effect. The load selector and save icon act on one effect preset. |
 | `Bitcrusher` controls | `Drive`, `Reduce`, `Crush`, `Tone`, `Level`, `Dry / Wet` | Knobs for saturation, sample-rate reduction, bit depth, low-pass tone, output level, and blend. |
 
 The Bitcrusher knobs form three staggered rows on the right. Other types show their own controls in the same slot panel. [Field values](FIELD_VALUES.md#effects) gives the effect type order. The [routing table](FIELD_VALUES.md#routing) gives the chain choices, including the two feedback modes.
+
+The chain `Load...` selector and save icon are disabled. [#708](https://github.com/sabbour/solstice/issues/708) tracks chain preset files. A saved chain must restore the slot types and settings in another editable preset. Cancellation or an invalid file must leave the preset unchanged. The file format and reference behavior need evidence before implementation.
 
 To change the order of the effects, drag a loaded slot to another position in either lane. The drop highlight shows the destination. A drop on an empty slot moves the effect. A drop on a loaded slot swaps the two effects. The slot menu gives the same move from the keyboard. After the move, the selection and the keyboard focus follow the effect.
 
