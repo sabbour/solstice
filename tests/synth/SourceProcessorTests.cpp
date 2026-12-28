@@ -3736,6 +3736,26 @@ TEST_CASE("Portamento Duration changes mono retrigger pitch motion")
     CHECK_FALSE(noGlide.left == glide.left);
 }
 
+TEST_CASE("standalone source processing keeps portamento ramp behavior")
+{
+    SourceProcessorConfig config;
+    config.level = 1.0F;
+    config.envelopeLevel = 1.0F;
+    const auto renderPortamento = [&] (const float duration)
+    {
+        config.portamentoDuration = duration;
+        auto transfer = MidiEvent {MidiEvent::Type::NoteOn, 12000, 72, 100};
+        transfer.presetVoice = 0;
+        transfer.monoTransfer = true;
+        return render (config, {
+            {MidiEvent::Type::NoteOn, 0, 60, 100}, transfer}, 48000);
+    };
+
+    const auto noGlide = renderPortamento (0.0F);
+    const auto glide = renderPortamento (0.5F);
+    CHECK_FALSE(noGlide.left == glide.left);
+}
+
 TEST_CASE("Portamento Sync follows the host tempo")
 {
     const GeneratedAssets assets;
@@ -3752,13 +3772,24 @@ TEST_CASE("Portamento Sync follows the host tempo")
     };
     const auto synced = compile ("1");
     const auto free = compile ("0");
-    const auto at120 = portamentoSyncSeconds (0.5, 120.0);
-    const auto at60 = portamentoSyncSeconds (0.5, 60.0);
+    const std::vector<MidiEvent> events {
+        {MidiEvent::Type::NoteOn, 0, 60, 100},
+        {MidiEvent::Type::NoteOn, 12000, 72, 100}};
+    PerformanceSnapshot at120Tempo;
+    at120Tempo.tempoBpm = 120.0;
+    auto at60Tempo = at120Tempo;
+    at60Tempo.tempoBpm = 60.0;
+    const auto at120 = routeTimeline (synced, 96000, events, at120Tempo);
+    const auto at60 = routeTimeline (synced, 96000, events, at60Tempo);
+    const auto unsynced = routeTimeline (free, 96000, events, at120Tempo);
 
     CHECK(synced.sources[0].config.portamentoSync);
     CHECK_FALSE(free.sources[0].config.portamentoSync);
-    CHECK(at60 == doctest::Approx (at120 * 2.0));
-    CHECK(at120 != doctest::Approx (10.0 * 0.5 * 0.5 * 0.5));
+    CHECK_FALSE(at120.left == at60.left);
+    CHECK_FALSE(at120.left == unsynced.left);
+    CHECK_FALSE(at60.left == unsynced.left);
+    CHECK(portamentoSyncSeconds (0.5, 60.0)
+          == doctest::Approx (portamentoSyncSeconds (0.5, 120.0) * 2.0));
     CHECK(portamentoSyncSeconds (0.0, 120.0) == doctest::Approx (60.0 / (120.0 * 32.0)));
     CHECK(portamentoSyncSeconds (1.0, 120.0) == doctest::Approx (16.0 * 60.0 / 120.0));
 }

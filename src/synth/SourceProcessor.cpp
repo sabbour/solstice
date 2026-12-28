@@ -812,14 +812,8 @@ public:
 
                 voice.noiseWidth = config.noiseWidth;
                 voice.noiseDensity = config.noiseDensity;
-                if (voice.portamentoFramesRemaining > 0)
-                {
-                    voice.portamentoOffsetSemitones *=
-                        static_cast<double> (voice.portamentoFramesRemaining - 1)
-                        / static_cast<double> (voice.portamentoFramesRemaining);
-                    --voice.portamentoFramesRemaining;
+                if (advancePortamento (voice))
                     updateVoicePitch (voice);
-                }
                 const double envelope = advanceAmpEnvelope (voice);
                 const double voiceLevel = ampEnvelopeLevel (voice);
                 const auto frame = renderFilteredVoice (voice, envelope > 0.0, static_cast<float> (envelope * voiceLevel));
@@ -1005,6 +999,7 @@ public:
             voice.slideOriginPending = false;
             if (! voice.active)
                 continue;
+            (void) advancePortamento (voice);
             routeVoice = &voice;
             updateNoteModulation (voice, noteValues[i], modulation);
             if (envelopeLevelTicks && voice.levelTickCountdown == 0)
@@ -1659,6 +1654,17 @@ private:
                     layer.step *= std::exp2 (static_cast<double> (voice.tuningCents) / 1200.0);
             }
         }
+    }
+
+    [[nodiscard]] bool advancePortamento (Voice& voice) const noexcept
+    {
+        if (voice.portamentoFramesRemaining == 0)
+            return false;
+        voice.portamentoOffsetSemitones *=
+            static_cast<double> (voice.portamentoFramesRemaining - 1)
+            / static_cast<double> (voice.portamentoFramesRemaining);
+        --voice.portamentoFramesRemaining;
+        return true;
     }
 
     bool usesRoutedMinimumAttack (const Voice& voice) const noexcept
