@@ -94,7 +94,7 @@ Alt+click on an editable Solstice knob resets the value to its default, as in Eq
 
 A powered-off source shows its stored controls and values. It uses the disabled surface, trace, text, and icon tokens as one dimmed unit. On `SYNTH` and `ROUTING`, the `inactiveVeil` token covers the whole source row except its power switch, as Equator2 dims a powered-off source. The controls under the veil still take a click. A dependent route or asset control that cannot work stays dim and rejects input. The source can still be selected, turned on, and edited where its stored value remains valid.
 
-A knob with an active modulation route shows a movement span. The span starts and ends at the values that the route amount and transfer curve can produce. The base value stays visible as a tick. The Solstice engine shows a moving marker for the selected voice's current value on every routed knob. The VST3 engine shows only the static span because it exposes no per-destination value. The span uses the route source's dimension color and the existing control-state tokens.
+A knob with an active modulation route shows a movement span. The span starts and ends at the values that the route amount and transfer curve can produce. The base value stays visible as a tick. The Solstice engine shows a moving marker on supported destination knobs. [#237](https://github.com/sabbour/solstice/issues/237) tracks the remaining knobs. The VST3 engine shows only the static span because it exposes no per-destination value. The span uses the route source's dimension color and the existing control-state tokens.
 
 An assistive tool, for example a screen reader, can read and set the text of each editable text field through the Windows UI Automation Value pattern. A new value acts like typed text and then Return, so the owner of the field gets the same commit. A read-only or disabled field reports a read-only value and keeps its text. A click from an assistive tool gives the field keyboard focus.
 
@@ -252,13 +252,15 @@ The source rows reuse the [source header](#source-rows) without its expansion co
 | Section | Controls in order | Types and actions |
 | --- | --- | --- |
 | Source rows | Power, type, content, `<`, `>`, source number, `M`, `S` on the left. `M`, `S`, source number, power, type, content, `<`, `>` on the right. Each row has `Filter 1`, `Filter 2`, `FX 1`, `FX 2`, `Dry`. | Use the header as in `SYNTH`. Drag the five send knobs to set the level into each path. |
-| `FILTER CONFIGURATION` | `SERIAL`, `PARALLEL`, `SUMMED`, `MIXED` | Four diagrams that show how the two filters connect. The tile of the stored choice is selected. The tiles accept no click. |
+| `FILTER CONFIGURATION` | `SERIAL`, `PARALLEL`, `SUMMED`, `MIXED` | Four diagrams that show how the two filters connect. Click a tile to select a configuration. |
 | `RING MOD` | `Filter 1`, `Filter 2`, `FX 1`, `FX 2`, `Dry` | Five knobs for the summed ring mod signal. |
 | `FILTER 1` | `FX 1`, `FX 2`, `Dry` | Three knobs for the first filter output. |
 | `OUTPUTS (VCAS)` | `FX 1`, `FX 2`, `Dry` | Three knobs for the levels of the summed signals before the effects or dry output. |
 | `FILTER 2` | `FX 1`, `FX 2`, `Dry` | Three knobs for the second filter output. The section dims when the filter is off. |
 
-A filter send draws its value arc in the bright ink, and an FX or dry send draws a grey arc, as the ROUTING mock shows. These colors come from the Solstice tokens. A send with a modulation connection has a dashed ring outside its dial. The sends of a source that is off and the outputs of a filter that is off use the disabled state and accept no edit. Their power switches stay live. In the `SERIAL` configuration, Filter 1 feeds Filter 2, so the `Filter 2` sends of the six sources and the ring mod use the disabled state and accept no edit. The Equator2 manual says: "All sends to Filter 2 are disabled." The other configurations keep these sends live. The `RING MOD` title has no power switch, because Equator2 shows no control for the stored `Ring Mod Enabled` field. Solstice keeps the stored bytes of that field. The `FILTER CONFIGURATION` tiles show the stored choice and accept no click or key. In Equator2, a click on a tile changes the configuration, as the [interaction record](#equator2-interaction-record) shows. Solstice cannot do this yet, because the schema has no writer and no Equator2 round-trip evidence for `Filter Routing Type`. The [routing values](FIELD_VALUES.md#routing) give the gain scale for every send. `Input 1` and `Input 2` in the field IDs are the `FILTER 1` and `FILTER 2` outputs.
+A filter send draws its value arc in the bright ink, and an FX or dry send draws a grey arc, as the ROUTING mock shows. These colors come from the Solstice tokens. A send with a modulation connection has a dashed ring outside its dial. The sends of a source that is off and the outputs of a filter that is off use the disabled state and accept no edit. Their power switches stay live. In the `SERIAL` configuration, Filter 1 feeds Filter 2, so the `Filter 2` sends of the six sources and the ring mod use the disabled state and accept no edit. The Equator2 manual says: "All sends to Filter 2 are disabled." The other configurations keep these sends live. The `RING MOD` title has no power switch, because Equator2 shows no control for the stored `Ring Mod Enabled` field. Solstice keeps the stored bytes of that field. The `FILTER CONFIGURATION` tiles show and edit the stored choice, as in the [interaction record](#equator2-interaction-record). [#691](https://github.com/sabbour/solstice/issues/691) tracks the completed playback work. The [routing values](FIELD_VALUES.md#routing) give the gain scale for every send. `Input 1` and `Input 2` in the field IDs are the `FILTER 1` and `FILTER 2` outputs.
+
+The send dials show static modulation rings without live markers. [#237](https://github.com/sabbour/solstice/issues/237) tracks live markers for the remaining destination knobs.
 
 ### EFFECTS
 
@@ -266,15 +268,19 @@ The top panel puts chain settings along the top, lane inputs on the left, slots 
 
 | Section | Controls in order | Types and actions |
 | --- | --- | --- |
-| Chain header | `EFFECTS BYPASS`, `CONFIGURATION`, `Load...`, save icon | Toggle bypass for all effects. Select the chain routing. The chain preset file actions are disabled. |
+| Chain header | `EFFECTS BYPASS`, `CONFIGURATION`, `Load...`, save icon | Toggle bypass for all effects. The routing choice is read-only. The chain preset file actions are disabled. |
 | Lane inputs | `FX 1`, `FX 2`, `DRY` | Three gain knobs. Use the [routing value format](FIELD_VALUES.md#routing). |
 | Slots | `1` to `6` in the `FX 1` row, `7` to `12` in the `FX 2` and dry row | Select a slot to show its effect in the inspector. Each slot shows its effect name or `EMPTY` and a chevron. Its small power toggle enables or bypasses that slot. |
-| Selected slot | Power, effect type, `Load...`, save icon, effect controls | The power toggle controls the selected slot. Choose a type to load its settings or `Empty` to remove the effect. The load selector and save icon act on one effect preset. |
+| Selected slot | Power, effect type, `Load...`, save icon, effect controls | The power toggle controls the selected slot. Choose a type to load its settings or `Empty` to remove the effect. The effect preset file actions are disabled. |
 | `Bitcrusher` controls | `Drive`, `Reduce`, `Crush`, `Tone`, `Level`, `Dry / Wet` | Knobs for saturation, sample-rate reduction, bit depth, low-pass tone, output level, and blend. |
 
 The Bitcrusher knobs form three staggered rows on the right. Other types show their own controls in the same slot panel. [Field values](FIELD_VALUES.md#effects) gives the effect type order. The [routing table](FIELD_VALUES.md#routing) gives the chain choices, including the two feedback modes.
 
 The chain `Load...` selector and save icon are disabled. [#708](https://github.com/sabbour/solstice/issues/708) tracks chain preset files. A saved chain must restore the slot types and settings in another editable preset. Cancellation or an invalid file must leave the preset unchanged. The file format and reference behavior need evidence before implementation.
+
+The selected effect has separate disabled load and save controls. [#710](https://github.com/sabbour/solstice/issues/710) tracks effect preset files. A saved effect must restore its type and settings in another editable slot. Cancellation or an invalid file must leave the preset unchanged. The file format and reference behavior need evidence before implementation.
+
+The `CONFIGURATION` selector shows the stored routing choice but does not accept edits. [#713](https://github.com/sabbour/solstice/issues/713) tracks selection and playback of the proven choices. A change must survive save and reopen and preserve unrelated preset data.
 
 To change the order of the effects, drag a loaded slot to another position in either lane. The drop highlight shows the destination. A drop on an empty slot moves the effect. A drop on a loaded slot swaps the two effects. The slot menu gives the same move from the keyboard. After the move, the selection and the keyboard focus follow the effect.
 
@@ -303,6 +309,8 @@ One lower workspace stays under `SYNTH`, `ROUTING`, and `EFFECTS`. It keeps the 
 | Math controls | Operation selector, `Source 1`, `Source 2`, `Scale Factor` | Choose the operation, such as `Add`. Turn the three knobs to set the two inputs and the output scale. |
 | Random controls | `RANDOM 1`, `RANDOM 2`, `RANDOM 3`, `RANDOM 4`, `FLIP FLOP` | Each source has a source dot and a polarity selector. The choices are `Bipolar` and `Unipolar`. |
 
+The expression curve load and save icons are disabled. [#711](https://github.com/sabbour/solstice/issues/711) tracks separate curve files. A saved curve must restore its points and bends in another editable curve. Cancellation or an invalid file must leave the preset unchanged. The file format and reference behavior need evidence before implementation.
+
 The fader layout replaces the five macro knobs with vertical faders. Each fader shows its value above the control. The X/Y pad stays in the same control group.
 
 The `STANDARD` curves use neutral colors. The curve groups read `VELOCITY`, `PITCHBEND`, `MOD WHEEL`, `PRESSURE`, and `NOTE OFF`. They use the same control types and order as the MPE curves.
@@ -315,9 +323,11 @@ The gear opens `NOTE CONFIGURATION`. The panel has these controls:
 | `GLOBAL CHANNEL`, `NUMBER OF CHANNELS`, `PER NOTE PITCHBEND RANGE`, `GLOBAL PITCHBEND RANGE` | Selectors in the `MPE` tab |
 | Close | Icon button |
 
+The four selectors show fixed MPE defaults and accept no edits. They do not read configuration state. [#715](https://github.com/sabbour/solstice/issues/715) tracks reading, editing, and playback of proven settings. The owner and persistence of these settings need reference evidence.
+
 The expanded expression view covers the first and second rows of the lower workspace. It keeps the modulation tabs, mode tabs, gear, and curve controls. Larger graphs take the place of the small graphs. A collapse button takes the place of the expand button. The footer stays visible.
 
-Select a modulation source with its dot or handle. Then drag the outer ring of a destination control to set the amount. The dot marks the active source. [Field values](FIELD_VALUES.md#macros-math-and-random) defines Math choices and macro and Random values. The five macros respond to MIDI CC 107, 109, 111, 113, and 114 in order. The pad and `Macro X` and `Macro Y` show the same live positions.
+Select a supported modulation source with its dot or handle. Then drag the outer ring of a destination control to set the amount. The dot marks the active source. The Random, Flip Flop, and Keytracking dots are disabled. [Field values](FIELD_VALUES.md#macros-math-and-random) defines Math choices and macro and Random values. The five macros respond to MIDI CC 107, 109, 111, 113, and 114 in order. The pad and `Macro X` and `Macro Y` show the same live positions.
 
 #### Second row
 
@@ -330,6 +340,10 @@ The envelope group is on the left, and the LFO and Multi-mod group is on the rig
 | LFO and Multi-mod tabs | `LFO 1`, `LFO 2`, `LFO 3`, `LFO 4`, `LFO 5`, `MULTI-MOD 1`, `MULTI-MOD 2`, expand icon | Select an instance or open its larger view. The colored dot selects a modulation source. |
 | LFO controls | Wave selector, `SYNC`, `TRIGGER`, `POLARITY` with `UNI` and `BI`, `Fade`, `Freq`, `Level`, waveform graph | Click to open the wave menu. `SYNC` selects rate in time or beat divisions. `TRIGGER` restarts the LFO for each new note. `UNI` and `BI` select the output polarity. The three knobs set fade, rate, and level. |
 | Multi-mod controls | Mode selector, `SYNC`, `TRIGGER`, `RELEASE`, `POLARITY` with `UNI` and `BI`, `Freq`, `Level`, node graph, `LOOP START`, `SUSTAIN`, `LOOP END` | The three switches set sync, trigger, and release. The polarity buttons set the output polarity. The knobs set frequency and level. The graph has handles for the three named positions. |
+
+The Multi-mod graph shows three position handles but not the stored shape. [#719](https://github.com/sabbour/solstice/issues/719) tracks the shape display and edits. The normal and expanded views must show the selected instance's stored shape. A proven node edit must survive save and reopen and change native playback.
+
+The Equator2 Multi-mod panel has preset load and save controls. The Solstice panel has no corresponding controls. [#720](https://github.com/sabbour/solstice/issues/720) tracks these actions. A saved Multi-mod preset must restore its proven settings and shape in another editable instance. The file format and reference behavior need evidence before implementation.
 
 The wave menu shows seven waveform buttons in [wave order](FIELD_VALUES.md#lfos-and-multi-mod), with the selected wave marked. The waveform graph shows two cycles of each built-in shape. The preview does not change the LFO rate. Equator2 shows two cycles for Sine and Triangle. Sine starts at zero and rises, and Triangle starts at its minimum. The other shapes use the same two-cycle preview. The envelope graph shows a square bend handle on the Attack, Decay and Release segments. The handle follows the Equator2 editor, as the Equator2 binary defines it. Equator2 puts its handle at the middle of the curve length, with the stage time and the stage change both scaled to 1. Thus a straight stage has its handle at the middle of its time, and a strongly bent stage has its handle near the bend. A press anywhere over a stage with a handle starts a drag of that stage, as in Equator2. The drag is relative: each plot height that the pointer moves up adds 2 to the slope, and each plot height down subtracts 2, limited to -1 through 1. Thus up raises the curve of each stage. A drag sends previews and one commit, Escape cancels, Up and Down change the slope by 0.05 (Shift gives 0.01), and Home or a double click on the handle sets zero. In Equator2, a double click on the handle also sets zero. A handle above the straight line is a positive slope on each stage. This is the direction of the measured sound and of the Equator2 curve, `expm1(10·s·t)/expm1(10·s)` for a fall and its mirror for a rise. A handle changes only the `Attack Slope`, `Decay Slope` or `Release Slope` field of its stage. A stage with zero time, a slope field that cannot be edited and the flat sustain segment show no handle. The start node is a fixed point at zero level. Equator2 shows its handle only while the pointer is over a stage that is not flat, and it turns the handle along the curve. Solstice always shows an upright handle, so the keyboard focus stays visible. A run of Equator2 confirmed the drag direction: a drag up over the release stage, or over the attack stage away from its line, raised the curve of that stage. A second run read the stored value back from the Equator2 app state. A drag down of 28 pixels over the release stage changed `Amp Envelope Release Slope` from -0.0641 to -0.4231. Both values are whole steps of 2/156, and the plot is 156 pixels high. Thus Equator2 stores a change of 2 for each plot height, the same as Solstice. [Field values](FIELD_VALUES.md#envelopes) defines envelope display units and mode values.
 
@@ -344,9 +358,11 @@ The left footer tells you which voice and slide modes are active. The right foot
 | Section | Controls in order | Types and actions |
 | --- | --- | --- |
 | Info panel | `VOICE MODE`, `PRESET SLIDE MODE` | Read-only mode values. When you point to a control, the panel shows its help instead. |
-| `KEYTRACKING` | Source dot, four instance squares, mode selector, curve and piano | Select the source or the curve instance. Choose a mode, such as `Add`. Edit the curve over the `C-2` to `C8` note span. Play the keys with the pointer or press Space on a focused key. |
+| `KEYTRACKING` | Source dot, four instance squares, mode selector, curve and piano | Select the curve instance. Edit the curve over the `C-2` to `C8` note span. Play the keys with the pointer or press Space on a focused key. The source dot and mode selector accept no edits. |
 
 The [MPE piano](MPE_PIANO.md) defines note input and feedback. Its notes and gesture marks stay available in a read-only preset. A curve edit is separate from a piano gesture.
+
+The mode selector always shows `Add` and does not read the stored mode. [#716](https://github.com/sabbour/solstice/issues/716) tracks the mode selector. It must show the selected curve's mode and save a proven choice without changing unrelated preset data. Native playback must use the selected mode.
 
 The curve and the piano share the note axis, but each has its own hit area. Thus a key press plays a note, and a gesture on the curve edits the curve. Double-click the curve to add a point. Drag a point to move it. Escape cancels a drag.
 
@@ -387,14 +403,18 @@ The screen reader announces the range and the selected note. On the selected not
 
 | Row | Controls in order | Types and actions |
 | --- | --- | --- |
-| 1 | `CLOCK` with `EXTERNAL` and `INTERNAL`, `TEMPO` with `<` and `>`, `TAP` | Select the clock source. Drag the tempo value or use the arrow buttons to set the internal rate. Click `TAP` repeatedly at the beat to set that rate. |
+| 1 | `CLOCK` with `EXTERNAL` and `INTERNAL`, `TEMPO` with `<` and `>`, `TAP` | These clock controls are disabled. |
 | 2 | `OCTAVE SWITCH` with `<` and `>`, `GLOBAL PRESET ADJUSTMENTS` with `Fine`, `Coarse`, `Level` | Step the octave for all sources. Use the three knobs to change cents, semitones, and preset output level. |
-| 3 | `VOICE MODE`, `FX MOD`, `PRESET SLIDE MODE`, voice count | Select the voice behavior, which notes drive FX modulation, the slide behavior, and how many voices play in `Poly`. |
+| 3 | `VOICE MODE`, `FX MOD`, `PRESET SLIDE MODE`, voice count | Select the voice behavior, which notes drive FX modulation, and the slide behavior. Voice count is read-only. |
 | 4 | `PORTAMENTO DURATION` with `Time`, `TIME SYNC` | Use the knob to set the glide time. Toggle between seconds and beat divisions. Both controls dim in `Poly`. |
 
 In `Poly`, the voice count shows a choice such as `16 Voices`. Press Down on `Poly` to select `Mono Retrigger`. The voice count disappears in mono mode and the portamento controls become available. [Global values](FIELD_VALUES.md#global) gives the preset value formats. Click `X`, press Escape, or click outside the card to close the modal and return focus to `GLOBAL`.
 
-Preset format 2.0.11 has no clock or tempo field. Solstice shows `CLOCK`, `TEMPO`, and `TAP` at their Equator2 places, but the controls are disabled, and their tooltip gives the reason. The format marks `FX MOD` and the voice count as read-only, so they show the stored value and do not open a menu. The Global fields `FMEnabled`, `Pressure Mapping Coef`, `Strike Mapping Coef`, `Pitch Bend Mapping Coef`, `Filter Routing Type`, `Modulation Legacy Mode`, and `Effect Routing Feedback` have no place in the Equator2 pages or in this card. The editor does not show them, and a save keeps their preset bytes.
+Preset format 2.0.11 has no clock or tempo field. Solstice shows `CLOCK`, `TEMPO`, and `TAP` at their Equator2 places, but the controls are disabled, and their tooltip gives the reason. [#717](https://github.com/sabbour/solstice/issues/717) tracks clock and tap controls. Internal tempo must drive synced standalone playback. External clock and VST3 behavior need reference evidence. [#692](https://github.com/sabbour/solstice/issues/692) tracks tempo in hosted playback.
+
+The schema marks voice count as read-only, so it shows the stored value and does not open a menu. [#714](https://github.com/sabbour/solstice/issues/714) tracks voice count selection. A supported count must survive save and reopen and limit native Poly voices. The Equator2 choices and stored range need evidence. `FX MOD` accepts edits. [#692](https://github.com/sabbour/solstice/issues/692) tracks its playback behavior.
+
+The Global fields `FMEnabled`, `Pressure Mapping Coef`, `Strike Mapping Coef`, `Pitch Bend Mapping Coef`, `Modulation Legacy Mode`, and `Effect Routing Feedback` have no place in the Equator2 pages or in this card. The editor does not show them, and a save keeps their preset bytes. `Filter Routing Type` appears on the `ROUTING` page.
 
 ### Preset browser
 
@@ -480,7 +500,7 @@ Switching to `MOD PANELS` restores the selected source tabs, active source, MPE 
 
 `Edit` opens one card over the matrix rows. Its title reads `TRANSFER FUNCTION` followed by the destination name. Keep the source, destination and signed amount visible with the [two-dimensional graph](#edit-a-transfer-curve). Show the endpoint handles, interior points and segment handles. The source and destination pop-ups use the same card inside their own frame. Only the owning view changes.
 
-`Reset curve` restores the straight identity line for this route in one undo step. A handle reset changes just one bend. `Copy curve` copies the ordered points and bends without the endpoints of the connection or its amount. Read-only routes allow inspection and copying. Disable changes that would discard unknown data. The reference shows file-action icons. Label them `Export curve` and `Import curve` and keep them disabled with an explanation until Solstice supports separate curve files.
+`Reset curve` restores the straight identity line for this route in one undo step. A handle reset changes just one bend. `Copy curve` copies the ordered points and bends without the endpoints of the connection or its amount. Read-only routes allow inspection and copying. Disable changes that would discard unknown data. The `Export curve` and `Import curve` icons are disabled. [#712](https://github.com/sabbour/solstice/issues/712) tracks separate curve files. An exported curve must restore its points and bends in another editable route. Import must keep the route source, destination, and amount. Cancellation or an invalid file must leave the preset unchanged. The file format and reference behavior need evidence before implementation.
 
 Collapse, close `X` or a second `Edit` returns to the same route and restores focus to `Edit`. Escape first dismisses a menu or cancels a drag. Otherwise it closes the card. Closing the card or switching views cancels an unfinished gesture. If you switch views with the card open, restore it on return for the same visible route. If the route disappeared, close the card and focus the next visible route or the add row.
 
