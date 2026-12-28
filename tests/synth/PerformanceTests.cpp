@@ -826,7 +826,7 @@ TEST_CASE("Bayati Strum keeps the held profile for a pending tone")
     const auto bayati = makeTuningSettings (
         TuningMode::Maqam, MaqamProfile::BayatiNahawand, 0, 1);
     h.input (maqam (0, 62, bayati));
-    h.run (400);
+    h.run (96001);
     const auto notes = h.notes();
     REQUIRE(notes.size() == 3);
     CHECK(notes[0].event.note == 62);
@@ -875,7 +875,7 @@ TEST_CASE("Smart Chords use bass and exact full and reverse Strum")
         h.config.chords.subdivision = 0;
         h.begin();
         h.input (note (0, 57));
-        h.run (600);
+        h.run (144001);
         const auto result = h.notes();
         REQUIRE(result.size() == 4);
         const std::array<int, 4> forward {{45, 57, 60, 64}};
@@ -883,7 +883,7 @@ TEST_CASE("Smart Chords use bass and exact full and reverse Strum")
         for (std::size_t i = 0; i < result.size(); ++i)
         {
             CHECK(result[i].event.note == (strum < 0 ? reverse[i] : forward[i]));
-            CHECK(result[i].frame == (strum == 0 ? 0 : i == 0 ? 0 : i == 1 ? 188 : i == 2 ? 375 : 563));
+            CHECK(result[i].frame == (strum == 0 ? 0 : i * 48000));
         }
     }
     Harness h;
@@ -892,10 +892,72 @@ TEST_CASE("Smart Chords use bass and exact full and reverse Strum")
     h.config.chords.subdivision = 0;
     h.begin();
     h.input (note (0, 60));
-    h.run (187);
-    h.input (off (187, 60));
-    h.run (400);
+    h.run (47999);
+    h.input (off (47999, 60));
+    h.run (100001);
     CHECK(h.notes().size() == 2);
+}
+
+TEST_CASE("Smart Chords Strum follows the measured Studio Player curve")
+{
+    struct Point
+    {
+        int strum;
+        std::uint64_t measuredGap;
+    };
+    constexpr std::array<Point, 5> points {{
+        {0, 0}, {25, 464}, {50, 4752}, {75, 18384}, {100, 48000}
+    }};
+    for (const auto& point : points)
+    {
+        Harness h;
+        h.config = chords();
+        h.config.chords.strum = point.strum;
+        h.begin();
+        h.input (note (0, 60));
+        h.run (100001);
+        const auto result = h.notes();
+        REQUIRE(result.size() == 3);
+        REQUIRE(result[0].frame == 0);
+        for (std::size_t i = 1; i < result.size(); ++i)
+        {
+            const auto gap = result[i].frame - result[i - 1].frame;
+            const auto curve = 48000.0L * std::pow (
+                static_cast<long double> (point.strum) / 100.0L, 10.0L / 3.0L);
+            CHECK(result[i].frame == static_cast<std::uint64_t> (
+                std::ceil (static_cast<long double> (i) * curve - 1.0e-9L)));
+            if (point.measuredGap == 0 || point.measuredGap == 48000)
+                CHECK(gap == point.measuredGap);
+            else
+                CHECK(std::abs (static_cast<std::int64_t> (gap)
+                    - static_cast<std::int64_t> (point.measuredGap)) <= 16);
+        }
+    }
+}
+
+TEST_CASE("Smart Chords Strum timing ignores tempo and subdivision")
+{
+    for (const int strum : {25, 75})
+    {
+        std::vector<std::uint64_t> expected;
+        for (const double tempo : {60.0, 120.0})
+        {
+            Harness h;
+            h.config = chords();
+            h.config.chords.strum = strum;
+            h.config.chords.subdivision = tempo == 60.0 ? 0 : 16;
+            h.tempo = tempo;
+            h.begin();
+            h.input (note (0, 60));
+            h.run (20000);
+            auto strikes = h.strikes();
+            REQUIRE(strikes.size() >= 2);
+            if (expected.empty())
+                expected = std::move (strikes);
+            else
+                CHECK(strikes == expected);
+        }
+    }
 }
 
 TEST_CASE("Strum keeps a raised note after block entry and a mode change")
@@ -908,7 +970,7 @@ TEST_CASE("Strum keeps a raised note after block entry and a mode change")
     h.input (raised (0, 60));
     h.run (100);
     h.begin (100);
-    h.run (400);
+    h.run (96001);
     const auto result = h.notes();
     REQUIRE(result.size() == 3);
     for (std::size_t i = 0; i < result.size(); ++i)
@@ -916,7 +978,7 @@ TEST_CASE("Strum keeps a raised note after block entry and a mode change")
         CHECK(result[i].event.type == MidiEvent::Type::NoteOn);
         CHECK(result[i].event.tuningCents);
         CHECK(result[i].event.note == (i == 0 ? 60 : i == 1 ? 64 : 67));
-        CHECK(result[i].frame == (i == 0 ? 0 : i == 1 ? 188 : 375));
+        CHECK(result[i].frame == i * 48000);
     }
 }
 
