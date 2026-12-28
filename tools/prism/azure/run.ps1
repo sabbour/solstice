@@ -87,15 +87,14 @@ if ($DatasetPrefix) {
                 $collected = Join-Path $DataFolder $folder
                 if (Test-Path $collected) {
                     & $python (Join-Path $PSScriptRoot 'sanitize_dataset.py') `
-                        --source $collected --target $transfer --map $map `
-                        --binding $binding --validate-only
+                        --source $collected --target (Join-Path $transfer $folder) `
+                        --map $map --binding $binding --copy-sanitized
                     if ($LASTEXITCODE) {
                         throw "Collected folder $folder failed privacy validation."
                     }
                 }
             }
-            $uploadSource = $DataFolder
-            $pattern = 'factory-*/*'
+            $uploadSource = $transfer
         } elseif (Test-Path (Join-Path $DataFolder 'factory-data')) {
             New-Item -ItemType Directory $transfer | Out-Null
             & $python (Join-Path $PSScriptRoot 'sanitize_dataset.py') `

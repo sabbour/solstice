@@ -15,7 +15,7 @@ import numpy as np
 
 from local_label_map import digest, save, record
 from hydrate_labels import hydrate
-from sanitize_dataset import sanitize, validate_sanitized
+from sanitize_dataset import sanitize, copy_sanitized
 
 
 def generator_module():
@@ -525,8 +525,9 @@ class TransferTests(unittest.TestCase):
         (collected / "factory-data" / "0000.json").write_text(
             json.dumps(edited))
         with self.assertRaisesRegex(ValueError, "private or unknown fields"):
-            validate_sanitized(
+            copy_sanitized(
                 collected / "factory-data",
+                self.root / "safe-upload",
                 collected / "render-label-map.json")
 
     def test_restart_rejects_changed_assets_before_overwriting_binding(self):

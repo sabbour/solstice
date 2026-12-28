@@ -40,6 +40,7 @@ if (Test-Path "$root\out\render-binding.json") {
         --map "$root\render-label-map.json" --output "$root\out"
     if ($LASTEXITCODE) { throw 'Could not record the VM render label map.' }
 }
+Move-Item "$root\render-label-map.current.json" "$root\render-label-map.json" -Force -ErrorAction SilentlyContinue
 $env:PRISM_PROBE = "$root\probe\solstice_prism_synth_probe.exe"
 $env:PRISM_LAB_DIR = "$root\lab"
 $env:AZCOPY_AUTO_LOGIN_TYPE = 'MSI'
@@ -118,6 +119,32 @@ function Get-Count([string]$folder) {
     @(Get-ChildItem $folder -Filter *.npz -ErrorAction SilentlyContinue | Where-Object Name -match '^\d{4}\.npz$').Count
 }
 
+function Test-ShardComplete([string]$output, [int]$shard) {
+    $prefix = Join-Path $output ("{0:D4}" -f $shard)
+    if (-not (Test-Path "$prefix.complete.json") -or
+            -not (Test-Path "$prefix.npz") -or
+            -not (Test-Path "$prefix.json")) { return $false }
+    try {
+        $marker = Get-Content "$prefix.complete.json" -Raw | ConvertFrom-Json
+        $rows = Get-Content "$prefix.json" -Raw | ConvertFrom-Json
+        $firstPreset = $shard * 10
+        $lastPreset = (($shard + 1) * 10) - 1
+        $expected = @($firstPreset..$lastPreset)
+        if (-not $marker.version -or $marker.clips -ne $rows.Count) { return $false }
+        $manifest = Get-Content (Join-Path $output 'manifest.json') -Raw | ConvertFrom-Json
+        $expectedCount = [math]::Min(10, [int]$manifest.count - ($shard * 10))
+        if ($expectedCount -le 0 -or @($marker.presets).Count -ne $expectedCount) { return $false }
+        if ($marker.version -ne $manifest.version) { return $false }
+        $actual = @($marker.presets | Sort-Object)
+        foreach ($preset in $actual) {
+            if ([int]$preset -notin $expected) { return $false }
+        }
+        return $true
+    } catch {
+        return $false
+    }
+}
+
 # Runs one Python script per shard, with up to $parts processes at a time. Each
 # process takes the next shard from a queue, so no process waits at the end with
 # a long range. A shard whose output is missing after its process ends goes back
@@ -134,7 +161,7 @@ function Invoke-Shards([string]$name, [string[]]$arguments, [string]$output, [in
         foreach ($shard in @($running.Keys)) {
             if (-not $running[$shard].HasExited) { continue }
             $running.Remove($shard)
-            if (Test-Path ("$output\{0:D4}.npz" -f $shard)) { continue }
+            if (Test-ShardComplete $output $shard) { continue }
             if ($tries[$shard] -lt 4) {
                 $queue.Enqueue($shard)
             } else {

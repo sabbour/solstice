@@ -150,13 +150,20 @@ def sanitize(source, target, manifest_path=None, label_map=None, binding=None):
     return metadata
 
 
-def validate_sanitized(source, label_map):
+def copy_sanitized(source, target, label_map):
+    source, target = Path(source), Path(target)
+    target.mkdir(parents=True, exist_ok=False)
     source, label_map = Path(source), Path(label_map)
     saved = local_label_map.validate_record(label_map, source)
     privacy = json.loads((source / "privacy.json").read_text())
     local_label_map.verify_privacy(privacy, saved)
     manifest = json.loads((source / "manifest.json").read_text())
-    transfer_manifest(manifest, saved["binding"])
+    write_json(target / "manifest.json",
+               transfer_manifest(manifest, saved["binding"]))
+    allowed_files = {
+        "manifest.json", "privacy.json", "render-binding.json",
+        "skipped.json",
+    }
     for path in sorted(source.glob("[0-9][0-9][0-9][0-9].json")):
         for row in json.loads(path.read_text()):
             if set(row) - ROW_FIELDS:
@@ -168,11 +175,32 @@ def validate_sanitized(source, label_map):
                           or not isinstance(asset[2], str)
                           or len(asset[2]) != 64):
                 raise ValueError(f"{path} contains a private asset name or ID")
+        write_json(
+            target / path.name,
+            [transfer_row(row) for row in json.loads(path.read_text())])
+        allowed_files.add(path.name)
+        archive = path.with_suffix(".npz")
+        if not archive.exists():
+            raise ValueError(f"{path} has no matching feature shard")
+        shutil.copy2(archive, target / archive.name)
+        allowed_files.add(archive.name)
     for path in sorted(source.glob("*.jsonl")):
         for line in path.read_text().splitlines():
             row = json.loads(line)
             if set(row) - {"preset", "variant"}:
                 raise ValueError(f"{path} contains private metadata")
+        shutil.copy2(path, target / path.name)
+        allowed_files.add(path.name)
+    skipped = source / "skipped.json"
+    if skipped.exists():
+        write_json(target / "skipped.json", json.loads(skipped.read_text()))
+    shutil.copy2(source / "privacy.json", target / "privacy.json")
+    shutil.copy2(source / "render-binding.json",
+                 target / "render-binding.json")
+    unknown = [path.name for path in source.iterdir()
+               if path.is_file() and path.name not in allowed_files]
+    if unknown:
+        raise ValueError(f"collected folder has unknown files: {unknown}")
     return privacy
 
 
@@ -183,10 +211,10 @@ def main():
     parser.add_argument("--map", type=Path, required=True)
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--binding", required=True)
-    parser.add_argument("--validate-only", action="store_true")
+    parser.add_argument("--copy-sanitized", action="store_true")
     args = parser.parse_args()
-    if args.validate_only:
-        validate_sanitized(args.source, args.map)
+    if args.copy_sanitized:
+        copy_sanitized(args.source, args.target, args.map)
     else:
         sanitize(args.source, args.target, args.manifest, args.map, args.binding)
 

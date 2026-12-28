@@ -89,6 +89,13 @@ function Add-GeneratorRootArgs(
     return ((@($arguments) + @($encoded)) -join ' ').Trim()
 }
 
+function Test-PathInside([string]$path, [string]$parent) {
+    $path = [IO.Path]::GetFullPath($path).TrimEnd('\')
+    $parent = [IO.Path]::GetFullPath($parent).TrimEnd('\')
+    return $path.Equals($parent, [StringComparison]::OrdinalIgnoreCase) -or
+        $path.StartsWith($parent + '\', [StringComparison]::OrdinalIgnoreCase)
+}
+
 $renderPresetRoots = if ($PresetRoot.Count) {
     @($PresetRoot)
 } else {
@@ -207,15 +214,13 @@ switch ($Action) {
         $roliPresetRoot = "$roli\Equator2\Factory Library\Presets"
         $roliAssetRoot = "$roli\Equator2\Factory Library"
         foreach ($root in $renderPresetRoots) {
-            if (-not ((Resolve-Path $root).Path.StartsWith(
-                    (Resolve-Path $roliPresetRoot).Path,
-                    [StringComparison]::OrdinalIgnoreCase))) {
+            if (-not (Test-PathInside (Resolve-Path $root).Path
+                    (Resolve-Path $roliPresetRoot).Path)) {
                 throw "Preset root is outside the staged ROLI preset folder: $root"
             }
         }
-        if (-not ((Resolve-Path $renderAssetRoot).Path.StartsWith(
-                (Resolve-Path $roliAssetRoot).Path,
-                [StringComparison]::OrdinalIgnoreCase))) {
+        if (-not (Test-PathInside (Resolve-Path $renderAssetRoot).Path
+                (Resolve-Path $roliAssetRoot).Path)) {
             throw "Asset root is outside the staged ROLI library: $renderAssetRoot"
         }
         New-Item -ItemType Directory -Force (Split-Path $labelMap) | Out-Null
