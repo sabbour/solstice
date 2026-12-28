@@ -27,12 +27,19 @@ Remove-Item "$root\transfer" -Recurse -Force -ErrorAction SilentlyContinue
 $rootFlags = @()
 foreach ($path in $config.presetRoots) { $rootFlags += @('--preset-root', $path) }
 & "$root\python\python.exe" "$root\tools\local_label_map.py" snapshot `
-    --output "$root\render-label-map.json" --binding $config.binding `
+    --output "$root\render-label-map.current.json" --binding $config.binding `
     @rootFlags --asset-root $config.assetRoot
-if ($LASTEXITCODE) { throw 'Could not validate the VM render label map.' }
-& "$root\python\python.exe" "$root\tools\local_label_map.py" record `
-    --map "$root\render-label-map.json" --output "$root\out"
-if ($LASTEXITCODE) { throw 'Could not record the VM render label map.' }
+if ($LASTEXITCODE) { throw 'Could not inspect the VM render label map.' }
+if (Test-Path "$root\out\render-binding.json") {
+    & "$root\python\python.exe" "$root\tools\local_label_map.py" validate-record `
+        --map "$root\render-label-map.current.json" --output "$root\out"
+    if ($LASTEXITCODE) { throw 'The resumed factory data no longer matches its render map.' }
+} else {
+    Move-Item "$root\render-label-map.current.json" "$root\render-label-map.json"
+    & "$root\python\python.exe" "$root\tools\local_label_map.py" record `
+        --map "$root\render-label-map.json" --output "$root\out"
+    if ($LASTEXITCODE) { throw 'Could not record the VM render label map.' }
+}
 $env:PRISM_PROBE = "$root\probe\solstice_prism_synth_probe.exe"
 $env:PRISM_LAB_DIR = "$root\lab"
 $env:AZCOPY_AUTO_LOGIN_TYPE = 'MSI'
@@ -76,9 +83,14 @@ function Sanitize-Features([switch]$Final) {
         --map "$root\render-label-map.json" --binding $config.binding
     if ($LASTEXITCODE) { throw 'Could not sanitize factory features.' }
     if (Test-Path "$root\sep") {
-        & $python "$root\tools\local_label_map.py" record `
-            --map "$root\render-label-map.json" --output "$root\sep"
-        if ($LASTEXITCODE) { throw 'Could not record the separated render label map.' }
+        if (Test-Path "$root\sep\render-binding.json") {
+            & $python "$root\tools\local_label_map.py" validate-record `
+                --map "$root\render-label-map.json" --output "$root\sep"
+        } else {
+            & $python "$root\tools\local_label_map.py" record `
+                --map "$root\render-label-map.json" --output "$root\sep"
+        }
+        if ($LASTEXITCODE) { throw 'The separated data render map is invalid.' }
         $separated = "$root\transfer\factory-separated"
         Remove-Item $separated -Recurse -Force -ErrorAction SilentlyContinue
         & $python "$root\tools\sanitize_dataset.py" --source "$root\sep" --target $separated `

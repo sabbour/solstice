@@ -204,6 +204,20 @@ switch ($Action) {
         if (-not (Test-Path $generatorSource)) {
             throw "PRISM generator source is missing: $generatorSource"
         }
+        $roliPresetRoot = "$roli\Equator2\Factory Library\Presets"
+        $roliAssetRoot = "$roli\Equator2\Factory Library"
+        foreach ($root in $renderPresetRoots) {
+            if (-not ((Resolve-Path $root).Path.StartsWith(
+                    (Resolve-Path $roliPresetRoot).Path,
+                    [StringComparison]::OrdinalIgnoreCase))) {
+                throw "Preset root is outside the staged ROLI preset folder: $root"
+            }
+        }
+        if (-not ((Resolve-Path $renderAssetRoot).Path.StartsWith(
+                (Resolve-Path $roliAssetRoot).Path,
+                [StringComparison]::OrdinalIgnoreCase))) {
+            throw "Asset root is outside the staged ROLI library: $renderAssetRoot"
+        }
         New-Item -ItemType Directory -Force (Split-Path $labelMap) | Out-Null
         if ($CodeOnly) {
             python (Join-Path $PSScriptRoot 'local_label_map.py') validate --map $labelMap `

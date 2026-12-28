@@ -152,7 +152,7 @@ def validate_record(map_path, dataset):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=(
-        "snapshot", "validate", "verify-dataset", "record"))
+        "snapshot", "validate", "verify-dataset", "record", "validate-record"))
     parser.add_argument("--output", type=Path)
     parser.add_argument("--map", type=Path)
     parser.add_argument("--preset-root", action="append")
@@ -188,10 +188,15 @@ def main():
         current_or_fail(saved, saved["preset_roots"], saved["asset_root"])
         verify_privacy(json.loads(args.privacy.read_text()), saved)
         print(f"verified dataset binding {saved['binding']}")
-    else:
+    elif args.action == "record":
         if not args.map or not args.output:
             parser.error("record requires --map and --output")
         record(args.map, args.output)
+    else:
+        if not args.map or not args.output:
+            parser.error("validate-record requires --map and --output")
+        saved = validate_record(args.map, args.output)
+        print(f"validated render binding {saved['binding']}")
 
 
 if __name__ == "__main__":

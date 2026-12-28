@@ -83,6 +83,17 @@ if ($DatasetPrefix) {
     if (Test-Path $transfer) { throw "Transfer folder already exists: $transfer" }
     try {
         if (Test-Path (Join-Path $DataFolder 'factory-data\privacy.json')) {
+            foreach ($folder in 'factory-data', 'factory-separated') {
+                $collected = Join-Path $DataFolder $folder
+                if (Test-Path $collected) {
+                    & $python (Join-Path $PSScriptRoot 'sanitize_dataset.py') `
+                        --source $collected --target $transfer --map $map `
+                        --binding $binding --validate-only
+                    if ($LASTEXITCODE) {
+                        throw "Collected folder $folder failed privacy validation."
+                    }
+                }
+            }
             $uploadSource = $DataFolder
             $pattern = 'factory-*/*'
         } elseif (Test-Path (Join-Path $DataFolder 'factory-data')) {

@@ -15,7 +15,7 @@ import numpy as np
 
 from local_label_map import digest, save, record
 from hydrate_labels import hydrate
-from sanitize_dataset import sanitize
+from sanitize_dataset import sanitize, validate_sanitized
 
 
 def generator_module():
@@ -519,6 +519,39 @@ class TransferTests(unittest.TestCase):
         self.assertFalse(any(
             key in json.loads((collected / "factory-data" / "0000.json").read_text())[0]
             for key in ("original_sha256", "preset_name")))
+        edited = json.loads(
+            (collected / "factory-data" / "0000.json").read_text())
+        edited[0]["preset_name"] = "Injected Private Name"
+        (collected / "factory-data" / "0000.json").write_text(
+            json.dumps(edited))
+        with self.assertRaisesRegex(ValueError, "private or unknown fields"):
+            validate_sanitized(
+                collected / "factory-data",
+                collected / "render-label-map.json")
+
+    def test_restart_rejects_changed_assets_before_overwriting_binding(self):
+        from local_label_map import validate_record
+        source = self.root / "vm-out"
+        preset_root = self.root / "presets"
+        asset_root = self.root / "assets"
+        source.mkdir()
+        preset_root.mkdir()
+        samples = asset_root / "Samples"
+        samples.mkdir(parents=True)
+        (preset_root / "A.equatorpreset").write_bytes(b"A")
+        asset = samples / "A.roliinstrument"
+        asset.write_bytes(
+            b"ROLI" + b"\0" * 4
+            + b"0123456789abcdef0123456789abcdef")
+        map_path = self.root / "render-label-map.json"
+        save(map_path, [preset_root], asset_root)
+        record(map_path, source)
+        asset.write_bytes(asset.read_bytes() + b"changed")
+        current = self.root / "render-label-map.current.json"
+        save(current, [preset_root], asset_root)
+
+        with self.assertRaisesRegex(ValueError, "render binding differs"):
+            validate_record(current, source)
 
     def test_rejects_pooled_feature_contract(self):
         preset_root = self.root / "presets"
