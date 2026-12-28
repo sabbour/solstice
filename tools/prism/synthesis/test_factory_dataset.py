@@ -1,6 +1,9 @@
 import unittest
 import json
+import os
 import queue
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
@@ -20,11 +23,14 @@ class FactoryDataTests(unittest.TestCase):
         self.assertNotEqual(meta, json.loads(json.dumps(meta)))
 
     def test_training_loads_only_selected_shard_features_lazily(self):
-        folder = Path("test-train-shards")
-        folder.mkdir(exist_ok=True)
-        try:
-            (folder / "0000.json").write_text(json.dumps([{"preset": 0}, {"preset": 1}]))
-            np.savez(folder / "0000.npz", features=np.zeros((2, 1, 2, 3), dtype=np.float16),
+        self.addCleanup(train.Shard.cache.clear)
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary) / "test-train-shards"
+            folder.mkdir()
+            (folder / "0000.json").write_text(
+                json.dumps([{"preset": 0}, {"preset": 1}]))
+            np.savez(folder / "0000.npz",
+                     features=np.zeros((2, 1, 2, 3), dtype=np.float16),
                      features_other=np.ones((2, 1, 2, 3), dtype=np.float16),
                      features_combined=np.full((2, 1, 2, 3), 2, dtype=np.float16),
                      grids=np.zeros((2, 1, 16), dtype=np.uint8))
@@ -36,11 +42,6 @@ class FactoryDataTests(unittest.TestCase):
             self.assertEqual(rows[0][1].get()[0, 0, 0], 2)
             self.assertEqual(len(train.Shard.cache), 1)
             self.assertEqual(next(iter(train.Shard.cache)).key, "features_combined")
-        finally:
-            for path in folder.iterdir():
-                path.unlink()
-            folder.rmdir()
-            train.Shard.cache.clear()
 
     def test_time_limit_keeps_export_reserve(self):
         self.assertFalse(train.time_limit_reached(59, 3, 60))
@@ -101,6 +102,7 @@ class FactoryDataTests(unittest.TestCase):
             def write(self, line):
                 self.request = json.loads(line)
                 np.zeros((2, 2), dtype=np.float32).tofile(self.request["out"])
+                Path(self.request["save"]).write_bytes(b"rendered")
 
             def flush(self):
                 pass
@@ -115,11 +117,13 @@ class FactoryDataTests(unittest.TestCase):
         renderer.procs.put((0, type("Process", (), {"stdin": input_, "stdout": Output()})()))
         renderer.lock = lab.threading.Lock()
         renderer.count = 0
-        target = Path("test-renderer-save.equatorpreset")
-        audio = renderer.render([], [[60, .1, .2]], 2, save=target)
-        self.assertEqual(input_.request["save"], str(target))
-        self.assertEqual(audio.shape, (2, 2))
-        Path(input_.request["out"]).unlink(missing_ok=True)
+        with tempfile.TemporaryDirectory() as temporary:
+            Path(temporary, "scratch").mkdir()
+            with patch.object(lab, "LAB", temporary):
+                target = Path(temporary) / "test-renderer-save.equatorpreset"
+                audio = renderer.render([], [[60, .1, .2]], 2, save=target)
+            self.assertEqual(input_.request["save"], str(target))
+            self.assertEqual(audio.shape, (2, 2))
 
     def test_base_phrases_and_variation_notes(self):
         base = data.base_notes()
@@ -203,6 +207,46 @@ class FactoryDataTests(unittest.TestCase):
             rows, features, grids, pooled, pooled_grids, complete = data.load_shard(prefix, expected)
             self.assertEqual(rows, [])
             self.assertFalse(complete)
+
+    def test_tests_preserve_preexisting_cwd_paths(self):
+        tests = [
+            "test_factory_dataset.FactoryDataTests."
+            "test_training_loads_only_selected_shard_features_lazily",
+            "test_factory_dataset.FactoryDataTests."
+            "test_renderer_serializes_path_save_target",
+            "test_listening.ListeningTests.test_wav_peak_limit_keeps_the_matched_rms",
+            "test_listening.ListeningTests."
+            "test_saved_copy_preserves_source_version_and_gets_its_own_uuid",
+            "test_listening.ListeningTests.test_report_accepts_a_new_effect_parameter",
+            "test_settings.SettingsTests.test_raw_audio_keeps_float32_peaks",
+        ]
+        files = {
+            "test-renderer-save.equatorpreset": b"renderer",
+            "listening-test.wav": b"listening",
+            "listening-source.equatorpreset": b"source",
+            "listening-saved.equatorpreset": b"saved",
+            "test-settings-raw.wav": b"raw",
+            "test-train-shards/sentinel": b"shards",
+            "listening-report-test/sentinel": b"report",
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name, content in files.items():
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(content)
+            environment = os.environ.copy()
+            environment["PYTHONPATH"] = str(Path(__file__).parent) + os.pathsep + \
+                environment.get("PYTHONPATH", "")
+            result = subprocess.run(
+                [sys.executable, "-m", "unittest", "-q", *tests],
+                cwd=root,
+                env=environment,
+                capture_output=True,
+                text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            for name, content in files.items():
+                self.assertEqual((root / name).read_bytes(), content, name)
 
     def test_mpe_and_standard_share_one_class(self):
         paths = [Path("Presets/A/MPE/Sound.equatorpreset"),
