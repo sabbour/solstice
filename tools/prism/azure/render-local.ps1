@@ -65,6 +65,10 @@ function Test-HasShards([string]$folder) {
     return @(Get-ChildItem $folder -File -ErrorAction SilentlyContinue |
         Where-Object Name -match '^\d{4}\.(npz|json)$').Count -gt 0
 }
+function Test-HasRawClips([string]$folder) {
+    return @(Get-ChildItem $folder -Recurse -File -Filter '*.wav' `
+        -ErrorAction SilentlyContinue).Count -gt 0
+}
 foreach ($folder in @($factoryData, $factorySeparated)) {
     if ((Test-HasShards $folder) -and
             -not (Test-Path (Join-Path $folder 'render-binding.json'))) {
@@ -73,9 +77,14 @@ foreach ($folder in @($factoryData, $factorySeparated)) {
 }
 if (Test-Path $map) {
     Invoke-Map 'validate'
+    if ((Test-HasRawClips $raw) -and
+            -not (Test-Path (Join-Path $factoryData 'render-binding.json'))) {
+        throw 'Existing raw clips have no factory render binding.'
+    }
 } else {
-    if ((Test-HasShards $factoryData) -or (Test-HasShards $factorySeparated)) {
-        throw 'Existing shards have no local render label map.'
+    if ((Test-HasShards $factoryData) -or
+            (Test-HasShards $factorySeparated) -or (Test-HasRawClips $raw)) {
+        throw 'Existing render artifacts have no local render label map.'
     }
     $temporaryMap = "$map.new"
     $snapshot = @(
