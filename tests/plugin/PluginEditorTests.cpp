@@ -1037,7 +1037,7 @@ TEST_CASE ("The VST3 Tuning button gives the keyboard focus to Tuning mode in MI
         REQUIRE (button.isShowing());
         solstice::test::focus (button);
         REQUIRE (button.hasKeyboardFocus (false));
-        REQUIRE (button.keyPressed (juce::KeyPress (juce::KeyPress::returnKey)));
+        REQUIRE (static_cast<juce::Component&> (button).keyPressed (juce::KeyPress (juce::KeyPress::returnKey)));
         auto* settings = dynamic_cast<solstice::ui::MidiSettingsPanel*> (shell.modal());
         REQUIRE (settings != nullptr);
         // The plug-in plays its own engine, so Tuning mode is enabled and has the focus.
