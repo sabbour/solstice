@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <map>
 #include <set>
 #include <string_view>
@@ -320,6 +321,26 @@ void projectRoutes(const preset::PresetDocument& document, const ui::ControlValu
     }
 }
 
+// The mode of a stored Keytracking token. Only a complete number from 0 to 3 has a known meaning. Other text stays
+// Unknown, so the view shows the token and does not show Add in its place.
+ui::KeytrackingMode keytrackingMode(const std::string& token)
+{
+    double value = 0.0;
+    const auto* end = token.data() + token.size();
+    const auto [stop, error] = std::from_chars(token.data(), end, value);
+    if (token.empty() || error != std::errc {} || stop != end)
+        return ui::KeytrackingMode::Unknown;
+    if (value == 0.0)
+        return ui::KeytrackingMode::Add;
+    if (value == 1.0)
+        return ui::KeytrackingMode::Scale;
+    if (value == 2.0)
+        return ui::KeytrackingMode::LimitMax;
+    if (value == 3.0)
+        return ui::KeytrackingMode::LimitMin;
+    return ui::KeytrackingMode::Unknown;
+}
+
 void projectKeytracking(const preset::PresetDocument& document, ui::SynthStructure& structure)
 {
     std::map<std::size_t, std::vector<ui::GraphPoint>> curves;
@@ -330,9 +351,18 @@ void projectKeytracking(const preset::PresetDocument& document, ui::SynthStructu
     for (auto& [curve, points] : curves)
     {
         const auto number = juce::String(static_cast<int>(curve));
-        const auto instance = static_cast<int>(curve) - 1;
-        structure.keytracking.push_back(
-            { "keytracking." + number, "Curve " + number, std::move(points), instance });
+        ui::KeytrackingCurve item { "keytracking." + number, "Curve " + number, std::move(points),
+                                    static_cast<int>(curve) - 1 };
+        const auto& stored = document.keytrackingCurves();
+        const auto block = std::find_if(stored.begin(), stored.end(),
+                                        [index = curve](const preset::KeytrackingCurve& entry)
+                                        { return entry.curve == index; });
+        if (block != stored.end())
+        {
+            item.modeToken = juce::String(block->mode.value);
+            item.mode = keytrackingMode(block->mode.value);
+        }
+        structure.keytracking.push_back(std::move(item));
     }
 }
 

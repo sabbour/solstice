@@ -1659,7 +1659,7 @@
       "id": "workspace.keytracking.mode",
       "title": "Keytracking mode",
       "summary": "Shows how the Keytracking curve applies its value.",
-      "detail": "Add adds the curve value to the modulation of the note."
+      "detail": "The selector shows the stored mode of the selected curve. Add adds the curve value. Scale multiplies the other routes. Limit MAX sets a ceiling and Limit MIN sets a floor. An unknown stored mode shows its stored number."
     },
     {
       "id": "workspace.keytracking.graph",

@@ -335,6 +335,38 @@ TEST_CASE("A sparse Keytracking projection keeps its stored source identity and 
     CHECK(fixture->presetWrites() == 0);
 }
 
+TEST_CASE("The Keytracking dot of a sparse projection selects the stored curve of the shown square")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    auto fixture = makeFixture();
+    auto model = fixture->workspace().model();
+    const auto line = std::vector<ui::GraphPoint> { { 0.0, 0.0 }, { 1.0, 1.0 } };
+    model.structure.keytracking = { { "keytracking.1", "Curve 1", line, 0 }, { "keytracking.3", "Curve 3", line, 2 } };
+    fixture->workspace().setModel(model);
+    auto& graph = dynamic_cast<ui::CurveGraph&>(control(*fixture, "workspace.keytracking.graph"));
+    CHECK_FALSE(control(*fixture, "workspace.keytracking.curve.2").isEnabled());
+
+    // Square 3 shows stored curve 3, and its dot selects Keytracking 3, not the second projected curve.
+    click(*fixture, "workspace.keytracking.curve.3");
+    CHECK(graph.model().id == "keytracking.3");
+    click(*fixture, "workspace.keytracking.dot");
+    REQUIRE(fixture->state().activeSource.has_value());
+    CHECK(*fixture->state().activeSource == ui::ModulationSourceId { ui::ModulatorKind::Keytracking, 2 });
+
+    // A view on the absent square 2 shows curve 1, and the active source follows it.
+    auto view = fixture->workspace().view();
+    view.keytrackingCurve = 1;
+    fixture->workspace().setView(view);
+    CHECK(graph.model().id == "keytracking.1");
+    REQUIRE(fixture->state().activeSource.has_value());
+    CHECK(*fixture->state().activeSource == ui::ModulationSourceId { ui::ModulatorKind::Keytracking, 0 });
+
+    click(*fixture, "workspace.keytracking.dot");
+    CHECK_FALSE(fixture->state().activeSource.has_value());
+    CHECK(fixture->presetWrites() == 0);
+    CHECK(fixture->edits().empty());
+}
+
 TEST_CASE("CP08 an expanded view replaces its rows, collapse restores the tabs, and the footer stays in place")
 {
     juce::ScopedJuceInitialiser_GUI initialiser;
@@ -1359,6 +1391,57 @@ TEST_CASE("C-workspace each visible lower workspace control resolves to its cata
         CHECK(fixture->state().lfo == panel.lfo);
         CHECK(fixture->state().curve == panel.curve);
     }
+}
+
+TEST_CASE("The Keytracking mode shows the stored mode of the selected curve and keeps an unknown token")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    auto fixture = makeFixture();
+    auto& workspace = fixture->workspace();
+    auto& box = dynamic_cast<ui::ComboBox&>(control(*fixture, "workspace.keytracking.mode"));
+    auto& graph = dynamic_cast<ui::CurveGraph&>(control(*fixture, "workspace.keytracking.graph"));
+    const auto square = [&](int curve) -> juce::Button&
+    { return dynamic_cast<juce::Button&>(control(*fixture, "workspace.keytracking.curve." + juce::String(curve))); };
+    const auto line = std::vector<ui::GraphPoint> { { 0.0, 0.0 }, { 1.0, 1.0 } };
+
+    // A preset can store curves 1 and 3 only. Square 3 shows curve 3, and square 2 takes no input.
+    auto model = workspace.model();
+    model.structure.keytracking = {
+        { "keytracking.1", "Curve 1", line, 0, ui::KeytrackingMode::Scale, "1" },
+        { "keytracking.3", "Curve 3", line, 2, ui::KeytrackingMode::Unknown, "7" },
+    };
+    workspace.setModel(model);
+    CHECK(box.shownText() == "Scale");
+    CHECK(box.model().readOnly);
+    CHECK(square(1).isEnabled());
+    CHECK_FALSE(square(2).isEnabled());
+    CHECK(square(3).isEnabled());
+    CHECK_FALSE(square(4).isEnabled());
+
+    // An unknown token shows as itself. It does not show as Add.
+    square(3).onClick();
+    CHECK(graph.model().id == "keytracking.3");
+    CHECK(box.selectedIndex() < 0);
+    CHECK(box.shownText() == "Mode 7");
+    const auto help = workspaceHelpAt(box);
+    REQUIRE(help.has_value());
+    REQUIRE(help->notices.size() == 1);
+    CHECK(help->notices.front().reason.contains("7"));
+
+    // A view that selects an absent square shows the nearest stored curve below it.
+    auto view = workspace.view();
+    view.keytrackingCurve = 1;
+    workspace.setView(view);
+    CHECK(graph.model().id == "keytracking.1");
+    CHECK(box.shownText() == "Scale");
+
+    // A preset with no keytracking curve shows no mode.
+    model.structure.keytracking.clear();
+    workspace.setModel(model);
+    CHECK_FALSE(box.model().enabled);
+    CHECK(box.shownText() == "None");
+    CHECK(fixture->edits().empty());
+    CHECK(fixture->presetWrites() == 0);
 }
 
 TEST_CASE("C-workspace unavailable workspace controls give the reason and the next action")

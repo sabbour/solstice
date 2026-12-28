@@ -15,9 +15,27 @@
 namespace solstice::ui
 {
 /**
+ * How a keytracking curve combines with the other routes to a destination.
+ * Equator2 stores Add, Scale, Limit MAX, and Limit MIN as the mode tokens 0
+ * to 3. Unknown is a stored token with no known meaning.
+ */
+enum class KeytrackingMode
+{
+    Add,
+    Scale,
+    LimitMax,
+    LimitMin,
+    Unknown
+};
+
+/**
  * One keytracking curve. X goes from note 0 (C-2) to note 120 (C8). Y is the
  * curve output from 0 to 1. The ID is the ID of the graph and of its node
- * events. Plain data. Any thread can make or copy it. It cannot fail.
+ * events. instance is the zero-based stored curve instance, 0 to 3. The
+ * lower workspace shows it on square instance + 1, and its source dot selects
+ * Keytracking instance + 1. modeToken is the stored mode text. The view shows
+ * it when mode is Unknown. Plain data. Any thread can make or copy it. It
+ * cannot fail.
  */
 struct KeytrackingCurve
 {
@@ -25,6 +43,8 @@ struct KeytrackingCurve
     juce::String name;
     std::vector<GraphPoint> points;
     int instance { 0 }; // zero-based stored curve instance
+    KeytrackingMode mode { KeytrackingMode::Add };
+    juce::String modeToken { "0" };
 };
 
 /**
