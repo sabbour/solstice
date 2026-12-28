@@ -903,13 +903,26 @@ The expand icon changes the `MOD PANELS` area into one panel that covers both ro
 
 ![RANDOM tab](55-random-tab.png)
 
-- **Goal:** Choose the output polarity of the four random sources and the flip flop.
-- **Issue:** #66
+- **Goal:** Choose the output polarity of the four random sources and the flip flop, and select a Random source for the destination rings.
+- **Issue:** #66, #725
 - **Specs:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#first-row), [FIELD_VALUES.md](../../docs/specs/FIELD_VALUES.md#macros-math-and-random)
 - **Regions:** top bar, sources 1-3, expanded source, sources 4-6 mirrored, FILTER 1, FILTER 2, MACROS, MOD PANELS, MATH 1-4 tabs, RANDOM tab, RANDOM 1, RANDOM 2, RANDOM 3, RANDOM 4, FLIP FLOP, AMP ENV, ENV 2-5, LFO 1-5, MULTI-MOD 1-2, info panel, KEYTRACKING piano
-- **States:** RANDOM selected, RANDOM 1 selected as source, Bipolar
+- **States:** RANDOM selected, RANDOM 1 active source, Bipolar
 
-The `RANDOM` tab is selected in the Math and Random group. The panel shows five sources: `RANDOM 1` to `RANDOM 4` take a new random value for each note, and `FLIP FLOP` changes between low and high for each note. Each source has its source dot and a selector with `Bipolar` and `Unipolar`. All five show the default, `Bipolar`. `RANDOM 1` is the selected modulation source.
+The `RANDOM` tab is selected in the Math and Random group. The panel shows five sources: `RANDOM 1` to `RANDOM 4` take a new random value for each note, and `FLIP FLOP` changes between low and high for each note. Each source has its source dot and a selector with `Bipolar` and `Unipolar`. All five show the default, `Bipolar`. `RANDOM 1` is the active modulation source. Its dot is filled and its name uses the primary ink. The other four dots are outlines in the secondary ink. This is the planned state of [#725](https://github.com/sabbour/solstice/issues/725). A second click on the filled dot clears the source, and a click on another dot moves the fill to that source. The destination rings then accept a connection drag for the active source.
+
+<a id="keytracking-source"></a>
+## KEYTRACKING source
+
+![KEYTRACKING source](55b-keytracking-source.png)
+
+- **Goal:** Select the shown Keytracking curve as the active modulation source.
+- **Issue:** #725
+- **Specs:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#first-row), [MODULATION_CONNECTIONS.md](../../docs/specs/MODULATION_CONNECTIONS.md#read-the-two-roles)
+- **Regions:** top bar, sources 1-3, expanded source, sources 4-6 mirrored, FILTER 1, FILTER 2, MACROS, MOD PANELS, RANDOM tab, AMP ENV, LFO 1, info panel, KEYTRACKING source dot, KEYTRACKING curve squares, KEYTRACKING piano
+- **States:** KEYTRACKING active source, curve 1 shown, RANDOM 1 not active
+
+The workspace is the same as the RANDOM tab sheet. The `KEYTRACKING` source dot in the footer is filled, so Keytracking is the active modulation source. The first curve square is filled, so the source is `Keytracking 1:0`. A click on another curve square keeps Keytracking active and changes the source to that curve. A second click on the filled dot clears the source. The `RANDOM 1` dot is an outline, because one source is active at a time. This is the planned state of [#725](https://github.com/sabbour/solstice/issues/725).
 
 <a id="envelope-expanded"></a>
 ## Expanded envelopes

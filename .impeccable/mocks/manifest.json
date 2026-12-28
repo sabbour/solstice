@@ -2441,7 +2441,7 @@
       "file": "55-random-tab.png",
       "issue": 66,
       "mode": "operate",
-      "goal": "Choose the output polarity of the four random sources and the flip flop.",
+      "goal": "Choose the output polarity of the four random sources and the flip flop, and select a Random source for the destination rings.",
       "regions": [
         "top bar",
         "sources 1-3",
@@ -2467,7 +2467,7 @@
       ],
       "states": [
         "RANDOM selected",
-        "RANDOM 1 selected as source",
+        "RANDOM 1 active source",
         "Bipolar"
       ],
       "sharedHeader": [
@@ -2492,6 +2492,58 @@
         "VST3 Ready"
       ],
       "spec": "../../docs/specs/FIELD_VALUES.md#macros-math-and-random"
+    },
+    {
+      "id": "keytracking-source",
+      "title": "KEYTRACKING source",
+      "file": "55b-keytracking-source.png",
+      "issue": 725,
+      "mode": "operate",
+      "goal": "Select the shown Keytracking curve as the active modulation source.",
+      "regions": [
+        "top bar",
+        "sources 1-3",
+        "expanded source",
+        "sources 4-6 mirrored",
+        "FILTER 1",
+        "FILTER 2",
+        "MACROS",
+        "MOD PANELS",
+        "RANDOM tab",
+        "AMP ENV",
+        "LFO 1",
+        "info panel",
+        "KEYTRACKING source dot",
+        "KEYTRACKING curve squares",
+        "KEYTRACKING piano"
+      ],
+      "states": [
+        "KEYTRACKING active source",
+        "curve 1 shown",
+        "RANDOM 1 not active"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "<",
+        ">",
+        "preset type icon and name",
+        "SAVE",
+        "SAVE AS",
+        "NEW",
+        "undo",
+        "redo",
+        "waveform",
+        "MASTER",
+        "MIDI reset",
+        "menu",
+        "INSTALL",
+        "VST3 Ready"
+      ],
+      "spec": "../../docs/specs/MODULATION_CONNECTIONS.md#read-the-two-roles"
     },
     {
       "id": "envelope-expanded",

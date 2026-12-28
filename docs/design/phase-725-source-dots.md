@@ -1,6 +1,6 @@
 # Design: Random and Keytracking source dots
 
-Issue: [#725](https://github.com/sabbour/solstice/issues/725). Spec: [Editor interface](../specs/EDITOR_UI.md#equator2-source-selector-analysis), [Modulation connections](../specs/MODULATION_CONNECTIONS.md#read-the-two-roles), and [Preset editing](../specs/PRESET_EDITING.md#change-the-preset-structure). Architecture: [UI state](../ARCHITECTURE.md#ui-state). Visual contract: [Random tab](../../.impeccable/mocks/README.md#random-tab).
+Issue: [#725](https://github.com/sabbour/solstice/issues/725). Spec: [Editor interface](../specs/EDITOR_UI.md#equator2-source-selector-analysis), [Modulation connections](../specs/MODULATION_CONNECTIONS.md#read-the-two-roles), and [Preset editing](../specs/PRESET_EDITING.md#change-the-preset-structure). Architecture: [UI state](../ARCHITECTURE.md#ui-state). Visual contract: [Random tab](../../.impeccable/mocks/README.md#random-tab) and [Keytracking source](../../.impeccable/mocks/README.md#keytracking-source).
 
 ## What this phase delivers
 
@@ -50,7 +50,7 @@ Selection and source IDs -> Dot wiring and ring projection -> Focused tests
 
 ### Slice A: Source dots and route edits
 
-Create a fresh implementation branch and worktree after this design lands. Update the source-dot help and add a Changeset for the user-visible change. Keep the existing layout and use the current source-dot states. Update the gallery snapshots and the matching mock only if the shown composition or visual contract changes.
+Create a fresh implementation branch and worktree after this design lands. Update the source-dot help and add a Changeset for the user-visible change. Keep the existing layout and the current source-dot drawing. The [Random tab](../../.impeccable/mocks/README.md#random-tab) mock shows `RANDOM 1` as the active source, and the [Keytracking source](../../.impeccable/mocks/README.md#keytracking-source) mock shows the active Keytracking dot for curve 1. Update the `mod-random` gallery snapshots and add the `mod-keytracking-source` snapshots to match these mocks.
 
 The focused tests cover these results:
 
