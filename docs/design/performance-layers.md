@@ -101,7 +101,7 @@ The transformer retains a fixed table of 16 held or latched keys across chunks, 
 
 Major uses pitch classes `(0, 2, 4, 5, 7, 9, 11)` from the root and Minor uses `(0, 2, 3, 5, 7, 8, 10)`. A fifth takes degrees `i` and `i+4`. A triad adds `i+2`. Sus4 takes `i`, `i+3` and `i+4`. The 6th, 7th, 9th and 11th add one degree to the triad: `i+5`, `i+6`, `i+8` and `i+10`. Wrap degrees into the next octave. The 9th and 11th have no seventh, because Studio Player gave C, E, G, D and C, E, G, F on the C Major tonic. All 98 held chords on the seven degrees of C Major and A Minor matched these degree steps. Shape IDs 0 to 2 keep `Off`, `5th` and `Triad`. IDs 3 to 7 are `Sus4`, `6th`, `7th`, `9th` and `11th`. A key holds up to five pitches, the bass and four chord tones, so 80 tone slots cover 16 keys. For Auto Invert on a Triad, compare root position and each upward inversion against the preceding voicing on that stream. Minimize the sum of absolute pitch changes over matching sorted voices. Auto Invert leaves the other shapes in their measured root position, because the live evidence covers no inversion of them. A preceding voicing with more than three pitches drops its lowest pitch from the comparison. A 5th with bass has three pitches, so its bass stays in the comparison. Break ties in favor of fewer inversions. Add Bass uses the original root minus 12. Omit pitches outside 0–127.
 
-Without the Arpeggiator, group equal pitches on the same channel and origin with a 16-bit owner mask. The first owner starts a tone and the last release ends it. A repeated strike replaces the old key. At zero Strum, emit all tones at once. Otherwise sort by pitch in the selected direction. The first tone starts immediately. Multiply the selected interval by `abs(strum) / 100` for each later deadline. Release or replacement cancels remaining tones by serial.
+Without the Arpeggiator, group equal pitches on the same channel and origin with a 16-bit owner mask. The first owner starts a tone and the last release ends it. A repeated strike replaces the old key. At zero Strum, emit all tones at once. Otherwise sort by pitch in the selected direction. The first tone starts immediately. Each later deadline advances by `1 second × abs(Strum / 100)^(10/3)`. This gap is independent of Tempo, Free beat and Subdivision. Release or replacement cancels remaining tones by serial.
 
 With the Arpeggiator on, a chord tone becomes a choice for each layer at its Strum deadline, so Strum runs before the Arpeggiator as it does in Studio Player. Each layer emits its own notes. For the native 24-position cycle, let `p = (step + 24 − offset) mod 24`. Strike when `(p × hits) mod 24 < hits`. This spaces hits evenly and gives silence for zero. Only a hit advances the note cursor. A change to zero releases that layer's current strike and cancels its gate.
 
@@ -115,7 +115,7 @@ At each frame, the transformer consumes input events in order before it tests th
 
 ### Use one rational grid
 
-`Subdivision` selects one reduced pair of positive integers `{numerator, denominator}`. The table reuses the 17 beat values of [modulationSyncBeats](../../src/synth/Modulation.cpp) in their existing order. That function can read the same pairs without a change to its normalized input. A quarter note is one beat. The stable indexes start at zero:
+The Arpeggiator `Subdivision` selects one reduced pair of positive integers `{numerator, denominator}`. The table reuses the 17 beat values of [modulationSyncBeats](../../src/synth/Modulation.cpp) in their existing order. That function can read the same pairs without a change to its normalized input. A quarter note is one beat. The stable indexes start at zero:
 
 ```text
 1/128  1/96  1/64  1/48  1/32  1/24  1/16  1/12  1/8
@@ -124,7 +124,7 @@ At each frame, the transformer consumes input events in order before it tests th
 
 Rate stores either a fine grid index or a note denominator with a feel. The note selector uses `4 / denominator` beats, times `1`, `3/2` or `2/3` for Straight, Dotted or Triplet. Reduce the result before use. A direct fine selection bypasses the feel multiplier. Double-click reset selects index 12. Reject invalid indexes, unsupported denominators and free beats outside 50–2,000 whole milliseconds.
 
-Both tools use the same clock calculation. Sync uses `beatSeconds = 60 / BPM`. A nonfinite or nonpositive tempo uses 120 BPM. Free mode uses `beatSeconds = freeBeatMs / 1000` and ignores host tempo. A step lasts `sampleRate × beatSeconds × numerator / denominator` frames.
+Each Arpeggiator layer uses the same clock calculation. Sync uses `beatSeconds = 60 / BPM`. A nonfinite or nonpositive tempo uses 120 BPM. Free mode uses `beatSeconds = freeBeatMs / 1000` and ignores host tempo. A step lasts `sampleRate × beatSeconds × numerator / denominator` frames.
 
 Each clock starts at phase zero and advances by the reciprocal of that duration per sample. The gate deadline is `gatePercent / 100` and the step deadline is one. The first sample at or past a deadline emits the event. The clock carries the division remainder across intervals and chunk boundaries. For a constant rate, event `n` falls at `start + ceil(n × stepFrames)`, never `start + n × ceil(stepFrames)`.
 
@@ -258,7 +258,7 @@ The [scalar evidence](../../test-data/equator2-2.0.11/evidence/performance-slice
 
 Studio Player applies Strum before the Arpeggiator. The bounded [interaction fixture](../../test-data/equator2-2.0.11/evidence/performance-interaction-matrix.json) keeps the reference timings and the next controls in one record. The fixture uses the C Major triad, one Rate 8 Straight layer, 24 Hits and Up.
 
-Studio Player read 100% Strum and stored `StrumTime` as 1.0. The strummed chord tones started about 48,000 frames apart at 48 kHz. With the Arpeggiator active, the first three steps played C. E first appeared at frame 71,488, and G first appeared at frame 107,488.
+Studio Player read 100% Strum and stored `StrumTime` as 1.0. At 48 kHz, the adjacent-tone gaps at 0%, 25%, 50%, 75% and 100% were 0, 464, 4,752, 18,384 and 48,000 frames. The curve is independent of tempo. Solstice uses `1 second × abs(Strum / 100)^(10/3)`, so zero stays exact and 100% stays at one second. With the Arpeggiator active, the first three steps played C. E first appeared at frame 71,488, and G first appeared at frame 107,488.
 
 The reference replay in that record gives the order directly. With 100% Strum and the Arpeggiator on, the steps play C until E starts at frame 52,064. The pattern then alternates C and E, and G becomes available at frame 100,096. Thus each layer can choose only the tones that Strum has started. `MidiTransformer::choices` now skips a chord tone before its Strum deadline, and `MidiTransformer::strumDeadline` gives the Strum-only path and the Arpeggiator path one deadline. A release removes the key with its pending tones, and Hold keeps the key and its deadlines. The portable test `full Strum delays each chord tone before the Arpeggiator can choose it` checks the full timeline and the reverse and 0% controls.
 

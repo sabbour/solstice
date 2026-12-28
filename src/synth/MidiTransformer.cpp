@@ -671,10 +671,8 @@ std::uint64_t MidiTransformer::strumDeadline (const Key& key, int pitch, int tun
     for (std::size_t i = 0; i < count; ++i)
         if (sorted[i] == tunedPitch (pitch, tuningCents))
             position = config.chords.strum < 0 ? count - 1 - i : i;
-    const auto division = performanceDivisions[static_cast<std::size_t> (config.chords.subdivision)];
-    const auto beat = config.sync ? 60.0L / tempo : static_cast<long double> (config.freeBeatMs) / 1000.0L;
-    const auto gap = static_cast<long double> (rate) * beat * division.numerator / division.denominator
-        * std::abs (config.chords.strum) / 100.0L;
+    const auto amount = static_cast<long double> (std::abs (config.chords.strum)) / 100.0L;
+    const auto gap = static_cast<long double> (rate) * std::pow (amount, 10.0L / 3.0L);
     return static_cast<std::uint64_t> (deadline (static_cast<std::int64_t> (key.frame), gap * position));
 }
 

@@ -40,7 +40,15 @@
       "value": 100,
       "readback": "100%",
       "storedStrumTime": 1.0,
-      "toneGapFramesApprox": 48000
+      "adjacentToneGapFrames48k": {
+        "0": 0,
+        "25": 464,
+        "50": 4752,
+        "75": 18384,
+        "100": 48000
+      },
+      "gapSecondsRule": "abs(Strum / 100)^(10/3)",
+      "tempoIndependent": true
     },
     "combined": {
       "firstThreePitch": 60,
@@ -58,7 +66,7 @@
     "keyOnFrame": 4352,
     "releaseFrame": 120000,
     "strum": 100,
-    "strumSubdivision": "2/1 beat",
+    "strumGapRule": "abs(Strum / 100)^(10/3) seconds",
     "strumOnlyNoteOns": [[0, 60], [48000, 64], [96000, 67]],
     "combinedNoteOns": [[0, 60], [12000, 60], [24000, 60], [36000, 60], [48000, 60], [60000, 64], [72000, 60], [84000, 64], [96000, 67], [108000, 60]],
     "source": "src/synth/MidiTransformer.cpp",
