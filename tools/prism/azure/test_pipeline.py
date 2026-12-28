@@ -37,7 +37,7 @@ class PipelineTests(unittest.TestCase):
         run.assert_called_once_with(
             Path(__file__).with_name("train.py"),
             "--dataset", features,
-            "--feature-mode", "pooled",
+            "--feature-mode", "fine",
             "--output", output)
 
     def test_uses_separated_features_when_present(self):
@@ -49,7 +49,7 @@ class PipelineTests(unittest.TestCase):
         run.assert_called_once_with(
             Path(__file__).with_name("train.py"),
             "--dataset", data / "factory-data",
-            "--feature-mode", "pooled",
+            "--feature-mode", "fine",
             "--output", self.root / "output",
             "--augmentation", data / "factory-separated")
         self.assertEqual(

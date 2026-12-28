@@ -23,7 +23,7 @@ Set-Content "$root\render-task.ps1" @'
 $root = 'C:\prism'
 $config = Get-Content "$root\render-config.json" -Raw | ConvertFrom-Json
 $ErrorActionPreference = 'Stop'
-Remove-Item "$root\pooled" -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item "$root\transfer" -Recurse -Force -ErrorAction SilentlyContinue
 $rootFlags = @()
 foreach ($path in $config.presetRoots) { $rootFlags += @('--preset-root', $path) }
 & "$root\python\python.exe" "$root\tools\local_label_map.py" snapshot `
@@ -53,11 +53,11 @@ function Copy-Out([string]$source, [string]$target, [string]$pattern, [switch]$R
     }
 }
 
-# Only pooled features and labels go to the training account. Raw audio stays
+# Only fine features and labels go to the training account. Raw audio stays
 # on the VM and never reaches cloud storage.
 # While Python runs, only finished shard files go: an upload holds a file open,
 # and Windows then stops Python from appending to errors.jsonl or replacing skipped.json.
-function Pool-Features([switch]$Final) {
+function Sanitize-Features([switch]$Final) {
     if ($Final -and $config.separateProcesses -gt 0 -and -not (Test-Path "$root\sep")) {
         throw 'Missing separated feature folder.'
     }
@@ -67,13 +67,13 @@ function Pool-Features([switch]$Final) {
     } elseif (-not (Test-Path $manifest)) {
         throw 'Missing factory manifest.'
     }
-    $target = "$root\pooled\factory-data"
+    $target = "$root\transfer\factory-data"
     Remove-Item $target -Recurse -Force -ErrorAction SilentlyContinue
     & $python "$root\tools\sanitize_dataset.py" --source "$root\out" --target $target `
         --map "$root\render-label-map.json" --binding $config.binding
     if ($LASTEXITCODE) { throw 'Could not sanitize factory features.' }
     if (Test-Path "$root\sep") {
-        $separated = "$root\pooled\factory-separated"
+        $separated = "$root\transfer\factory-separated"
         Remove-Item $separated -Recurse -Force -ErrorAction SilentlyContinue
         & $python "$root\tools\sanitize_dataset.py" --source "$root\sep" --target $separated `
             --manifest "$root\out\manifest.json" --map "$root\render-label-map.json" `
@@ -84,14 +84,14 @@ function Pool-Features([switch]$Final) {
 
 function Send-Train([switch]$Final) {
     if (-not $config.train -and -not $Final) { return }
-    Pool-Features -Final:$Final
-    if (-not (Test-Path "$root\pooled\factory-data\privacy.json")) { return }
+    Sanitize-Features -Final:$Final
+    if (-not (Test-Path "$root\transfer\factory-data\privacy.json")) { return }
     if (-not $config.train) { return }
     $pattern = if ($Final) { '*.npz;*.json;*.jsonl' } else { '0*.npz;0*.json;1*.npz;1*.json' }
-    Copy-Out "$root\pooled\factory-data\*" "$($config.train)/factory-data" $pattern -Required:$Final
+    Copy-Out "$root\transfer\factory-data\*" "$($config.train)/factory-data" $pattern -Required:$Final
     if ($config.separateProcesses -gt 0) {
-        if (Test-Path "$root\pooled\factory-separated") {
-            Copy-Out "$root\pooled\factory-separated\*" "$($config.train)/factory-separated" $pattern -Required:$Final
+        if (Test-Path "$root\transfer\factory-separated") {
+            Copy-Out "$root\transfer\factory-separated\*" "$($config.train)/factory-separated" $pattern -Required:$Final
         }
     }
 }
@@ -154,7 +154,7 @@ if ($config.separateProcesses -gt 0) {
     Invoke-Shards 'separate' $separate "$root\sep" $config.separateProcesses 0
 }
 Send-Train -Final
-Copy-Out "$root\pooled\*" "$($config.blob)/out" '*.npz;*.json;*.jsonl' -Recursive -Required
+Copy-Out "$root\transfer\*" "$($config.blob)/out" '*.npz;*.json;*.jsonl' -Recursive -Required
 $done = "$root\render-done.log"
 @((Get-Content $log) + "done out=$(Get-Count "$root\out") sep=$(Get-Count "$root\sep")") |
     Set-Content $done

@@ -13,6 +13,12 @@ import local_label_map
 PRIVATE_FIELDS = {
     "audio_sha256", "original_sha256", "preset_name", "replayed",
 }
+FEATURE_CONTRACT = {
+    "bands": 128,
+    "feature_frames": 200,
+    "feature_hop": 960,
+    "feature_window": 2048,
+}
 
 
 def write_json(path, value):
@@ -29,15 +35,20 @@ def transfer_row(row):
 
 
 def transfer_manifest(value, binding):
+    for key, expected in FEATURE_CONTRACT.items():
+        if int(value.get(key, 0)) != expected:
+            raise ValueError(
+                f"dataset {key} must be {expected} for native compatibility")
     allowed = (
         "version", "seed", "shard_size", "frames", "rate", "bands",
-        "feature_frames", "feature_hop", "feature_window", "pooled_bands",
-        "pooled_hop", "pooled_window", "controls", "categorical", "count",
+        "feature_frames", "feature_hop", "feature_window",
+        "controls", "categorical", "count",
         "separation_fraction", "dense_fraction", "splits", "class_count",
         "duplicate_names",
     )
     output = {key: value[key] for key in allowed if key in value}
     output["dataset_binding"] = binding
+    output["feature_mode"] = "fine"
     return output
 
 
@@ -84,10 +95,10 @@ def sanitize(source, target, manifest_path=None, label_map=None, binding=None):
         with np.load(path) as archive:
             arrays = {
                 key: archive[key] for key in archive.files
-                if key.startswith("pooled")
+                if key.startswith("features") or key == "grids"
             }
-            if "pooled" not in arrays:
-                raise ValueError(f"{path} has no pooled features")
+            if "features" not in arrays:
+                raise ValueError(f"{path} has no fine features")
         np.savez(target / path.name, **arrays)
     for path in sorted(source.glob("[0-9][0-9][0-9][0-9].json")):
         write_json(
@@ -124,7 +135,7 @@ def sanitize(source, target, manifest_path=None, label_map=None, binding=None):
             "".join(json.dumps(row) + "\n" for row in rows))
     write_json(target / "privacy.json", {
         "version": 1,
-        "artifact": "prism-pooled-training",
+        "artifact": "prism-training",
         "binding": binding,
     })
     return metadata
