@@ -312,6 +312,27 @@ HelpNotice unsupported(juce::String reason, juce::String nextAction)
     return { HelpNoticeKind::Unsupported, std::move(reason), std::move(nextAction) };
 }
 
+// The stored Keytracking curve that square shows, or null. Square N shows the stored curve N, so a preset with
+// curves 1 and 3 only shows curve 3 on square 3, not on square 2.
+const KeytrackingCurve* keytrackingAt(const std::vector<KeytrackingCurve>& curves, int square)
+{
+    for (const auto& curve : curves)
+        if (curve.instance == square)
+            return &curve;
+    return nullptr;
+}
+
+// The square that shows a stored curve for the selected square, or -1 with no stored curve. An absent square gives
+// the nearest stored curve below it, or else the first stored curve.
+int shownKeytrackingSquare(const std::vector<KeytrackingCurve>& curves, int selected)
+{
+    auto shown = -1;
+    for (int square = 0; square < 4; ++square)
+        if (keytrackingAt(curves, square) != nullptr && (shown < 0 || square <= selected))
+            shown = square;
+    return shown;
+}
+
 HelpNotice connectionNotice(juce::String reason)
 {
     return unsupported(std::move(reason), "Open the preset in Equator2 to change its connections.");
@@ -2296,20 +2317,7 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
         if (shownKeytrackingSource >= 0)
             owner.sendPanel(SelectModulator { { ModulatorKind::Keytracking, shownKeytrackingSource } });
     };
-    {
-        // The Keytracking mode is in the structural block that Solstice does not read yet. It shows the fixture choice.
-        ControlModel mode;
-        mode.id = "workspace.keytracking.mode";
-        mode.label = "Keytracking mode";
-        mode.compact = true;
-        mode.readOnly = true;
-        mode.help = workspaceHelp("workspace.keytracking.mode",
-                                  { unsupported("Solstice does not read the keytracking mode from the preset. The selector "
-                                                "shows the default choice.",
-                                                "Play the piano to hear the stored curve.") });
-        keytrackingMode.control.setOptions({ "Add" });
-        keytrackingMode.control.setModel(std::move(mode));
-    }
+    keytrackingMode.control.setOptions({ "Add", "Scale", "Limit MAX", "Limit MIN" });
     keytrackingCurve.setComponentID("workspace.keytracking.graph");
     keytrackingCurve.getProperties().set(controlKey, "Editable graph");
     keytrackingCurve.setEventCallback([this](const NodeEvent& event)
@@ -2833,12 +2841,8 @@ void LowerWorkspace::Parts::updateMatrix(const LowerWorkspaceModel& model)
 
 std::optional<int> LowerWorkspace::Parts::shownKeytrackingInstance() const
 {
-    const auto shown = juce::jlimit(0, juce::jmax(0, static_cast<int>(owner.model().structure.keytracking.size()) - 1),
-                                    owner.view().keytrackingCurve);
-    if (shown >= static_cast<int>(owner.model().structure.keytracking.size()))
-        return std::nullopt;
-    const auto instance = owner.model().structure.keytracking[static_cast<std::size_t>(shown)].instance;
-    return instance >= 0 && instance < 4 ? std::optional<int> { instance } : std::nullopt;
+    const auto shown = shownKeytrackingSquare(owner.model().structure.keytracking, owner.view().keytrackingCurve);
+    return shown >= 0 ? std::optional<int> { shown } : std::nullopt;
 }
 
 void LowerWorkspace::Parts::updateKeytracking(const LowerWorkspaceModel& model, const EditorPanelState& state,
@@ -2846,11 +2850,9 @@ void LowerWorkspace::Parts::updateKeytracking(const LowerWorkspaceModel& model, 
 {
     const auto& curvesData = model.structure.keytracking;
     const auto count = static_cast<int>(curvesData.size());
-    const auto shown = juce::jlimit(0, juce::jmax(0, count - 1), view.keytrackingCurve);
-    shownKeytrackingSource = -1;
-    if (shown < count && curvesData[static_cast<std::size_t>(shown)].instance >= 0
-        && curvesData[static_cast<std::size_t>(shown)].instance < 4)
-        shownKeytrackingSource = curvesData[static_cast<std::size_t>(shown)].instance;
+    const auto shown = shownKeytrackingSquare(curvesData, view.keytrackingCurve);
+    const auto* data = keytrackingAt(curvesData, shown);
+    shownKeytrackingSource = shown;
     keytrackingDot.setEnabled(model.enabled && shownKeytrackingSource >= 0);
     keytrackingDot.setState(false,
                             state.activeSource
@@ -2865,17 +2867,56 @@ void LowerWorkspace::Parts::updateKeytracking(const LowerWorkspaceModel& model, 
     for (int index = 0; index < squareCount; ++index)
     {
         auto& square = *keytrackingSquares[static_cast<std::size_t>(index)];
+        const auto present = keytrackingAt(curvesData, index) != nullptr;
         square.setState(index == shown);
-        square.setEnabled(model.enabled && index < count);
+        square.setEnabled(model.enabled && present);
         std::vector<HelpNotice> notices;
-        if (model.enabled && index >= count)
+        if (model.enabled && !present)
             notices.push_back({ HelpNoticeKind::DisabledDependency,
-                                count == 0   ? juce::String("The preset stores no keytracking curve.")
-                                : count == 1 ? juce::String("The preset stores one keytracking curve.")
-                                             : "The preset stores " + juce::String(count) + " keytracking curves.",
+                                count == 0 ? juce::String("The preset stores no keytracking curve.")
+                                           : "The preset stores no Curve " + juce::String(index + 1) + ".",
                                 count == 0 ? juce::String("Open a preset that stores a keytracking curve.")
-                                           : "Use Curve 1 to Curve " + juce::String(count) + "." });
+                                           : juce::String("Use the square of a stored curve.") });
         attachHelp(square, workspaceHelp("workspace.keytracking.square", std::move(notices)));
+    }
+
+    {
+        // The mode shows the stored token of the selected curve. Solstice does not write the mode yet.
+        ControlModel mode;
+        mode.id = "workspace.keytracking.mode";
+        mode.label = "Keytracking mode";
+        mode.maximum = 3.0;
+        mode.compact = true;
+        mode.readOnly = true;
+        mode.enabled = model.enabled && data != nullptr;
+        std::vector<HelpNotice> notices;
+        if (data != nullptr)
+        {
+            if (data->mode == KeytrackingMode::Unknown)
+            {
+                // A value that matches no choice shows the stored token, so an unknown mode never shows as Add.
+                mode.value = -1.0;
+                mode.valueText = "Mode " + data->modeToken;
+                notices.push_back(unsupported("The preset stores the unknown keytracking mode " + data->modeToken
+                                                  + ". Solstice keeps this value in the preset.",
+                                              "Open the preset in Equator2 to change the mode."));
+            }
+            else
+            {
+                mode.value = static_cast<double>(static_cast<int>(data->mode));
+                notices.push_back(unsupported("Solstice shows the stored keytracking mode but cannot change it.",
+                                              "Open the preset in Equator2 to change the mode."));
+            }
+        }
+        else
+        {
+            mode.value = -1.0;
+            mode.valueText = "None";
+            notices.push_back(unsupported("The preset stores no keytracking curve.",
+                                          "Open a preset that stores a keytracking curve."));
+        }
+        mode.help = workspaceHelp("workspace.keytracking.mode", std::move(notices));
+        keytrackingMode.control.setModel(std::move(mode));
     }
 
     CurveModel curve;
@@ -2884,16 +2925,15 @@ void LowerWorkspace::Parts::updateKeytracking(const LowerWorkspaceModel& model, 
     const auto editsPoints = model.structure.structureEditable || model.structure.structuralEdits;
     curve.readOnly = !editsPoints;
     curve.editsNodes = editsPoints;
-    if (shown < count)
+    if (data != nullptr)
     {
-        const auto& data = curvesData[static_cast<std::size_t>(shown)];
-        curve.id = data.id;
+        curve.id = data->id;
         std::vector<GraphPoint> axis;
-        for (const auto& point : data.points)
+        for (const auto& point : data->points)
             axis.push_back({ noteToAxis(piano, point.x * pianoHighestNote), point.y });
         for (std::size_t index = 0; index < axis.size(); ++index)
         {
-            curve.nodes.push_back({ data.name + " point " + juce::String(static_cast<int>(index) + 1),
+            curve.nodes.push_back({ data->name + " point " + juce::String(static_cast<int>(index) + 1),
                                     axis[index],
                                     { index > 0 ? axis[index - 1].x : 0.0, 0.0 },
                                     { index + 1 < axis.size() ? axis[index + 1].x : 1.0, 1.0 } });

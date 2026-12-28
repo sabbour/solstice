@@ -597,6 +597,51 @@ TEST_CASE("a loaded preset gives its stored macro names to the macro knobs")
     CHECK(structure.macroDescriptions.empty());
 }
 
+TEST_CASE("Keytracking projection gives the stored mode of each curve and keeps an unknown token")
+{
+    app::PresetSession session;
+    auto bytes = *session.document()->bytes();
+    const auto block = bytes.find("<KEYTRACKING3");
+    REQUIRE(block != std::string::npos);
+    const auto value = bytes.find("mode=\"", block) + 6;
+    const auto end = bytes.find('"', value);
+    REQUIRE(end < bytes.find('>', block));
+    bytes.replace(value, end - value, "7");
+    const auto parsed = preset::parse(bytes);
+    REQUIRE(parsed.valid());
+
+    ui::SynthStructure structure;
+    auto values = ui::documentControlValues(*parsed.document);
+    (void) app::projectStructure(*parsed.document, {}, {}, true, structure, values);
+
+    REQUIRE(structure.keytracking.size() == 4);
+    CHECK(structure.keytracking[0].id == "keytracking.1");
+    CHECK(structure.keytracking[0].mode == ui::KeytrackingMode::Add);
+    CHECK(structure.keytracking[1].mode == ui::KeytrackingMode::LimitMax);
+    CHECK(structure.keytracking[2].mode == ui::KeytrackingMode::Unknown);
+    CHECK(structure.keytracking[2].modeToken == "7");
+    CHECK(structure.keytracking[3].mode == ui::KeytrackingMode::LimitMax);
+    for (int index = 0; index < 4; ++index)
+        CHECK(structure.keytracking[static_cast<std::size_t>(index)].instance == index);
+    CHECK(*parsed.document->bytes() == bytes);
+
+    // A KEYTRACKING2 block with no points gives no curve 2. The other curves keep their stored numbers.
+    const auto second = bytes.find("<KEYTRACKING2");
+    const auto close = bytes.find("</KEYTRACKING2>");
+    REQUIRE(second != std::string::npos);
+    REQUIRE(close != std::string::npos);
+    bytes.replace(second, close + std::string("</KEYTRACKING2>").size() - second, "<KEYTRACKING2 mode=\"2\"/>");
+    const auto sparse = preset::parse(bytes);
+    REQUIRE(sparse.valid());
+    (void) app::projectStructure(*sparse.document, {}, {}, true, structure, values);
+    REQUIRE(structure.keytracking.size() == 3);
+    CHECK(structure.keytracking[0].instance == 0);
+    CHECK(structure.keytracking[1].instance == 2);
+    CHECK(structure.keytracking[1].id == "keytracking.3");
+    CHECK(structure.keytracking[1].mode == ui::KeytrackingMode::Unknown);
+    CHECK(structure.keytracking[2].instance == 3);
+}
+
 TEST_CASE("an off-grid knob commit writes the nearest step")
 {
     app::PresetSession session;
