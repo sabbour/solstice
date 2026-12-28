@@ -1775,8 +1775,8 @@ TEST_CASE("The Tuning button shows the mode and gives the full setting to the sc
     button.setCallback([&presses] { ++presses; });
     REQUIRE(button.button().onClick != nullptr);
     button.button().onClick();
-    CHECK(button.button().keyPressed(juce::KeyPress(juce::KeyPress::returnKey)));
-    CHECK(button.button().keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    CHECK(static_cast<juce::Component&>(button.button()).keyPressed(juce::KeyPress(juce::KeyPress::returnKey)));
+    CHECK(static_cast<juce::Component&>(button.button()).keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
     CHECK(presses == 3);
 }
 

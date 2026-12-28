@@ -375,6 +375,7 @@ private:
         parts_.shell.showModal(&midi_, &parts_.shell.menuButton());
     }
 
+public:
     // The Tuning button opens the same settings as the menu, with the focus on Tuning mode or on the card.
     void showTuning(juce::Component& opener)
     {
@@ -386,6 +387,8 @@ private:
         midi_.setModel(midiModel());
         parts_.shell.showModal(&midi_, &opener, &midi_.tuningFocusTarget());
     }
+
+private:
 
     ui::MidiSettingsModel midiModel() const
     {

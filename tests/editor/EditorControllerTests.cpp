@@ -824,7 +824,7 @@ TEST_CASE("The Tuning button on both SEABOARD views opens the tuning settings wi
     CHECK(performTuning.button().getButtonText() == "Maqam");
 
     // Return opens the settings of the editor without an audio device: the MIDI settings, at Tuning mode.
-    CHECK(seaboardTuning.button().keyPressed(juce::KeyPress(juce::KeyPress::returnKey)));
+    CHECK(static_cast<juce::Component&>(seaboardTuning.button()).keyPressed(juce::KeyPress(juce::KeyPress::returnKey)));
     auto* settings = dynamic_cast<ui::MidiSettingsPanel*>(view.shell().modal());
     REQUIRE(settings != nullptr);
     CHECK(&settings->tuningFocusTarget() == &settings->tuningModeSelector());
@@ -844,7 +844,7 @@ TEST_CASE("The Tuning button on both SEABOARD views opens the tuning settings wi
     CHECK(seaboardTuning.button().getButtonText() == "Unavailable");
     CHECK(seaboardTuning.button().isEnabled());
     controller.showPerform();
-    CHECK(performTuning.button().keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    CHECK(static_cast<juce::Component&>(performTuning.button()).keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
     settings = dynamic_cast<ui::MidiSettingsPanel*>(view.shell().modal());
     REQUIRE(settings != nullptr);
     CHECK(settings->getWantsKeyboardFocus());
