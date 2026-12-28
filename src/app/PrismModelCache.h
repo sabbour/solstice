@@ -45,6 +45,15 @@ enum class PrismModelDownload
 };
 
 /**
+ * Test hook for the current request URL. Production leaves it empty and reads
+ * the URL from WinHTTP. A test can supply the URL that a redirect selected.
+ */
+struct PrismModelDownloadTestHooks
+{
+    std::function<std::string()> requestUrl;
+};
+
+/**
  * Downloads and verifies one pinned model below the PRISM cache.
  *
  * Worker code can call this function. The cache must outlive the call. A valid
@@ -58,6 +67,7 @@ enum class PrismModelDownload
     PrismCache& cache,
     const PrismModelPin& pin,
     const std::function<bool()>& cancellation = {},
-    PrismModelDownload download = PrismModelDownload::Allowed);
+    PrismModelDownload download = PrismModelDownload::Allowed,
+    const PrismModelDownloadTestHooks& test = {});
 
 } // namespace solstice::app
