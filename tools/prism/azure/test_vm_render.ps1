@@ -125,6 +125,37 @@ Describe 'final upload' {
         $vm | Should -Match '--binding \$config\.binding'
         $vm | Should -Match '--map "\$root\\render-label-map\.json"'
         $vm | Should -Not -Match 'Add-Member dataset_binding'
-        $render | Should -Match '\$GeneratorArgs \+='
+        $render | Should -Match 'Add-GeneratorRootArgs'
+        $render | Should -Not -Match '\.\.\\\.\.\\\.\.\\\.\.\\68-impl'
+        $render | Should -Match 'PRISM generator source is missing'
+    }
+}
+
+Describe 'generator root arguments' {
+    BeforeAll {
+        $source = Get-Content (Join-Path $PSScriptRoot 'render-vm.ps1') -Raw
+        $ast = [System.Management.Automation.Language.Parser]::ParseInput(
+            $source, [ref]$null, [ref]$null)
+        foreach ($name in 'Get-OptionValues', 'Add-GeneratorRootArgs') {
+            $function = $ast.Find({
+                param($node)
+                $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+                    $node.Name -eq $name
+            }, $true)
+            Invoke-Expression $function.Extent.Text
+        }
+    }
+
+    It 'passes two roots and one asset root as separate generator arguments' {
+        $actual = Add-GeneratorRootArgs '--workers 4' `
+            @('C:\Factory Library\Presets', 'D:\Other Presets') `
+            'C:\Factory Library'
+        $roots = @(Get-OptionValues '--preset-root' $actual @())
+        $assets = @(Get-OptionValues '--asset-root' $actual @())
+
+        $roots | Should -Be @('C:\Factory Library\Presets', 'D:\Other Presets')
+        $assets | Should -Be @('C:\Factory Library')
+        $actual | Should -Not -Match '"--preset-root .*--preset-root'
+        $actual | Should -Not -Match '"--asset-root .*"'
     }
 }

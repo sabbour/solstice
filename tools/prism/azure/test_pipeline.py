@@ -1,6 +1,6 @@
 import importlib.util
 import json
-import shutil
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -14,15 +14,16 @@ spec.loader.exec_module(pipeline)
 
 class PipelineTests(unittest.TestCase):
     def setUp(self):
-        self.root = Path(__file__).with_name(".test-pipeline")
-        shutil.rmtree(self.root, ignore_errors=True)
+        self.temporary = tempfile.TemporaryDirectory(
+            prefix="prism-pipeline-", dir=Path(__file__).parent)
+        self.root = Path(self.temporary.name)
         (self.root / "dataset" / "factory-data").mkdir(parents=True)
         (self.root / "output").mkdir()
         (self.root / "dataset" / "factory-data" / "privacy.json").write_text(
             json.dumps({"binding": "binding-a"}))
 
     def tearDown(self):
-        shutil.rmtree(self.root, ignore_errors=True)
+        self.temporary.cleanup()
 
     def complete(self, *args):
         (self.root / "output" / "labels.json").write_text(

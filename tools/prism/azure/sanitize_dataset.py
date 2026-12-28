@@ -109,6 +109,7 @@ def sanitize(source, target, manifest_path=None, label_map=None, binding=None):
         raise ValueError("missing manifest.json")
     metadata = json.loads(manifest.read_text())
     if label_map:
+        local_label_map.validate_record(label_map, source)
         saved = json.loads(Path(label_map).read_text())
         binding = binding or saved["binding"]
         representative_map = validate_rows(
