@@ -159,6 +159,14 @@ The first session locked two times. A locked session covers every screen point, 
 
 Hardware MPE behavior needs a separate test with a compatible controller. These desktop actions do not give hardware evidence.
 
+### Equator2 source-selector analysis
+
+The Equator2 2.5.1 binary connects the four Random rows and the Flip Flop row to the shared modulation source selector. Each Random row supplies its own instance. Flip Flop supplies its own source. A click requests that source, and a second click requests that the selection clear.
+
+The Keytracking selector uses the selected curve instance. When Keytracking is active, a change of curve instance requests the new source instance. The selector uses the same select and clear path as the Random rows.
+
+These results come from static analysis, not a desktop gesture test. [#722](https://github.com/sabbour/solstice/issues/722) keeps the live source-dot and destination-ring spot-check open. A destination-ring amount for these sources remains unmeasured.
+
 ### SYNTH
 
 The top panel has three columns. Sources `1` to `3` sit at the left. The center holds the selected source or the waveform and spectrum analyzer. Sources `4` to `6` sit at the right. `FILTER 1` and `FILTER 2` run below the three columns.
@@ -327,7 +335,7 @@ The four selectors show fixed MPE defaults and accept no edits. They do not read
 
 The expanded expression view covers the first and second rows of the lower workspace. It keeps the modulation tabs, mode tabs, gear, and curve controls. Larger graphs take the place of the small graphs. A collapse button takes the place of the expand button. The footer stays visible.
 
-Select a supported modulation source with its dot or handle. Then drag the outer ring of a destination control to set the amount. The dot marks the active source. The Random, Flip Flop, and Keytracking dots are disabled. [#722](https://github.com/sabbour/solstice/issues/722) tracks the reference gestures for these dots. [Field values](FIELD_VALUES.md#macros-math-and-random) defines Math choices and macro and Random values. The five macros respond to MIDI CC 107, 109, 111, 113, and 114 in order. The pad and `Macro X` and `Macro Y` show the same live positions.
+Select a supported modulation source with its dot or handle. Then drag the outer ring of a destination control to set the amount. The dot marks the active source. The Random, Flip Flop, and Keytracking dots are disabled. [#725](https://github.com/sabbour/solstice/issues/725) tracks their selection behavior. [Field values](FIELD_VALUES.md#macros-math-and-random) defines Math choices and macro and Random values. The five macros respond to MIDI CC 107, 109, 111, 113, and 114 in order. The pad and `Macro X` and `Macro Y` show the same live positions.
 
 #### Second row
 
