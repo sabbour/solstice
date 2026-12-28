@@ -3144,12 +3144,13 @@ TEST_CASE("Ring Modulator Mixer Gain routes each bus and keeps per-voice send va
     }
 }
 
-TEST_CASE("per-note Big Reverb mix holds the last active voice through the effect release tail")
+TEST_CASE("per-note Big Reverb mix averages voices through the effect release tail")
 {
     const GeneratedAssets assets;
     auto base = graphDocument (0x01U, "1", "0", "0", {
         {"Source 1 to Filter 1 Mixer Gain", "0"}, {"Source 1 to FX 1 Mixer Gain", "1"},
-        {"Slide Absolute To Relative Mode Enabled", "0"}, {"Amp Envelope Release", "0"}});
+        {"Slide Absolute To Relative Mode Enabled", "0"}, {"Amp Envelope Release", "0"},
+        {"Effect Modulation Mode", "3"}});
     base = graphEffect (*base, 1, preset::EffectType::BigReverb);
     base = graphEdit (*base, "Effect 1 Big Reverb Dry / Wet", "0");
     const auto route = withRoute (*base, "Slide 1:0", "Effect 1:57");
@@ -3296,12 +3297,48 @@ TEST_CASE("Room Reverb mix follows the newest Slide and holds it through release
     CHECK_FALSE(std::equal (quarter.left.begin() + 24576, quarter.left.end(), zero.left.begin() + 24576));
 }
 
-TEST_CASE("Room Reverb keeps the stronger Press with or without a Slide route")
+TEST_CASE("Room Reverb Slide-only Mix honors every effect modulation mode")
+{
+    const GeneratedAssets assets;
+    const auto compile = [&] (const char* mode, const char* weight)
+    {
+        auto base = graphDocument (0x01U, "1", "0", "0", {
+            {"Source 1 to Filter 1 Mixer Gain", "0"},
+            {"Source 1 to FX 1 Mixer Gain", "1"},
+            {"Slide Absolute To Relative Mode Enabled", "1"},
+            {"Effect Modulation Mode", mode}});
+        base = graphEffect (*base, 1, preset::EffectType::RoomReverb);
+        base = graphEdit (*base, "Effect 1 Room Reverb Dry / Wet", "0.25");
+        const auto route = withRoute (*base, "Slide 1:0", "Effect 1:47", weight);
+        const auto compiled = compileRuntimePreset (*route, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*route));
+        return *compiled.preset;
+    };
+    const std::vector<MidiEvent> events {
+        {MidiEvent::Type::NoteOn, 0, 60, 100, 2},
+        {MidiEvent::Type::ControlChange, 1, 0, 0, 2, 74, 112},
+        {MidiEvent::Type::NoteOn, 4096, 67, 100, 3},
+        {MidiEvent::Type::ControlChange, 4097, 0, 0, 3, 74, 32}};
+    const auto recent = routeTimeline (compile ("0", "0.5"), 8192, events);
+    const auto lowest = routeTimeline (compile ("1", "0.5"), 8192, events);
+    const auto highest = routeTimeline (compile ("2", "0.5"), 8192, events);
+    const auto average = routeTimeline (compile ("3", "0.5"), 8192, events);
+    const auto neutral = routeTimeline (compile ("3", "0"), 8192, events);
+
+    CHECK_FALSE(recent.left == lowest.left);
+    CHECK(recent.left == highest.left);
+    CHECK_FALSE(average.left == recent.left);
+    CHECK_FALSE(average.left == lowest.left);
+    CHECK_FALSE(average.left == neutral.left);
+}
+
+TEST_CASE("Room Reverb selects the lower note's Press with or without a Slide route")
 {
     const GeneratedAssets assets;
     auto base = graphDocument (0x01U, "1", "0", "0", {
         {"Source 1 to Filter 1 Mixer Gain", "0"}, {"Source 1 to FX 1 Mixer Gain", "1"},
-        {"Slide Absolute To Relative Mode Enabled", "1"}});
+        {"Slide Absolute To Relative Mode Enabled", "1"},
+        {"Effect Modulation Mode", "1"}});
     base = graphEffect (*base, 1, preset::EffectType::RoomReverb);
     base = graphEdit (*base, "Effect 1 Room Reverb Dry / Wet", "0.25");
     const auto press = withRoute (*base, "Press 1:0", "Effect 1:47", "0.5");
