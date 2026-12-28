@@ -141,28 +141,29 @@ int stageIndex(const PrismPanelModel& model)
     return 2;
 }
 
-// The selected source, clip, and stem in one line, for example "Song.wav, clip 0:12.0 to 0:13.8, Other stem".
+// The selected clip, stem, and source in one line, for example "Clip 0:12.0 to 0:13.8, Other stem, in Song.wav".
+// The source name is last, so a long name is the part that the line cuts.
 juce::String selectionText(const PrismPanelModel& model)
 {
     if (model.sourceId.isEmpty())
         return "No audio selected";
     if (!clipMarked(model))
-        return model.sourceName + ", no clip marked";
-    juce::String text { model.sourceName + ", " };
+        return "No clip marked in " + model.sourceName;
+    juce::String text;
     if (model.match.pair && model.match.state != PrismMatchState::None)
-        text << "clips 1 and 2";
+        text << "Clips 1 and 2";
     else
     {
         const auto start = static_cast<double>(model.clipStart) / model.sampleRate;
         const auto end = static_cast<double>(model.clipEnd) / model.sampleRate;
-        text << (model.clips.size() > 1 ? "clip " + juce::String(static_cast<int>(model.selectedClip) + 1) + " "
-                                        : juce::String("clip "))
+        text << (model.clips.size() > 1 ? "Clip " + juce::String(static_cast<int>(model.selectedClip) + 1) + " "
+                                        : juce::String("Clip "))
              << tenthsText(start) << " to " << tenthsText(end);
     }
     const auto stem = selectedStemName(model);
     if (stem.isNotEmpty())
         text << ", " << stem << " stem";
-    return text;
+    return text + ", in " + model.sourceName;
 }
 
 // The next action for the match result of the selected stem.
