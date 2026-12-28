@@ -642,6 +642,37 @@ TEST_CASE("Keytracking projection gives the stored mode of each curve and keeps 
     CHECK(structure.keytracking[2].instance == 3);
 }
 
+TEST_CASE("Keytracking projection accepts only the fixed decimal mode tokens that playback accepts")
+{
+    app::PresetSession session;
+    auto bytes = *session.document()->bytes();
+    const auto setMode = [&bytes](const std::string& block, const std::string& token)
+    {
+        const auto at = bytes.find("<" + block);
+        REQUIRE(at != std::string::npos);
+        const auto value = bytes.find("mode=\"", at) + 6;
+        const auto end = bytes.find('"', value);
+        REQUIRE(end < bytes.find('>', at));
+        bytes.replace(value, end - value, token);
+    };
+    setMode("KEYTRACKING2", "2e0");
+    setMode("KEYTRACKING4", "2.0");
+    // The parser reports 2e0 as an invalid decimal. An older preset with this diagnostic still opens, so the projection
+    // must not show a mode that playback rejects.
+    const auto parsed = preset::parse(bytes);
+    REQUIRE(parsed.document != nullptr);
+
+    ui::SynthStructure structure;
+    auto values = ui::documentControlValues(*parsed.document);
+    (void) app::projectStructure(*parsed.document, {}, {}, true, structure, values);
+
+    REQUIRE(structure.keytracking.size() == 4);
+    CHECK(structure.keytracking[1].mode == ui::KeytrackingMode::Unknown);
+    CHECK(structure.keytracking[1].modeToken == "2e0");
+    CHECK(structure.keytracking[3].mode == ui::KeytrackingMode::LimitMax);
+    CHECK(*parsed.document->bytes() == bytes);
+}
+
 TEST_CASE("an off-grid knob commit writes the nearest step")
 {
     app::PresetSession session;

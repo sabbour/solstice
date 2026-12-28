@@ -321,13 +321,14 @@ void projectRoutes(const preset::PresetDocument& document, const ui::ControlValu
     }
 }
 
-// The mode of a stored Keytracking token. Only a complete number from 0 to 3 has a known meaning. Other text stays
-// Unknown, so the view shows the token and does not show Add in its place.
+// The mode of a stored Keytracking token. Only a complete fixed-format number from 0 to 3 has a known meaning. The
+// native compiler accepts the same format, so a token such as 2e0 stays Unknown here and the view does not show a mode
+// that playback rejects.
 ui::KeytrackingMode keytrackingMode(const std::string& token)
 {
     double value = 0.0;
     const auto* end = token.data() + token.size();
-    const auto [stop, error] = std::from_chars(token.data(), end, value);
+    const auto [stop, error] = std::from_chars(token.data(), end, value, std::chars_format::fixed);
     if (token.empty() || error != std::errc {} || stop != end)
         return ui::KeytrackingMode::Unknown;
     if (value == 0.0)
