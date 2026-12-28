@@ -73,8 +73,8 @@ void writeWav(const std::filesystem::path& path, std::size_t frames = 4800)
     REQUIRE(writer->writeFromFloatArrays(channels, 1, static_cast<int>(samples.size())));
 }
 
-// A Cut and R match renders about 24 times, and a match of both clips about 46 times. In the x64 Debug build on
-// ARM64, each render takes about 1.3 s, so these waits get more time than the others.
+// In the x64 Debug build on ARM64, each render takes about 1.3 s. A Cut and R match renders about 24 times, and a
+// match of both clips about 46 times. The match waits that went past 30 s in that build get more time.
 constexpr auto slowMatchDeadline = std::chrono::seconds(120);
 
 // The deadline leaves room for a loaded build machine. A passing wait ends as soon as done() is true.
@@ -1775,7 +1775,7 @@ TEST_CASE("PRISM opens only a current candidate in the editor and sends Discard 
     const auto& model = prism.panel().model();
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
-    waitForMatch(prism);
+    waitForMatch(prism, slowMatchDeadline);
     REQUIRE(model.match.state == ui::PrismMatchState::Improved);
     CHECK(prism.panel().openCandidateButton().isVisible());
 
@@ -1786,7 +1786,7 @@ TEST_CASE("PRISM opens only a current candidate in the editor and sends Discard 
     CHECK(model.match.state == ui::PrismMatchState::Stale);
 
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
-    waitForMatch(prism);
+    waitForMatch(prism, slowMatchDeadline);
     REQUIRE(model.match.state == ui::PrismMatchState::Improved);
     const auto candidate = prism.matchResult().candidateDocument;
     prism.act({ ui::PrismActionKind::OpenCandidate, {} });
@@ -1809,7 +1809,7 @@ TEST_CASE("PRISM opens only a current candidate in the editor and sends Discard 
 
     // When the editor leaves the candidate, for example after Save As, the panel stops offering Discard.
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
-    waitForMatch(prism);
+    waitForMatch(prism, slowMatchDeadline);
     REQUIRE(model.match.state == ui::PrismMatchState::Improved);
     prism.act({ ui::PrismActionKind::OpenCandidate, {} });
     REQUIRE(opened.size() == 2);
