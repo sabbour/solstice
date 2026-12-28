@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for the #274 route close gate."""
+"""Unit tests for the modulation close gate."""
 
 import unittest
 
@@ -39,6 +39,21 @@ def pair(case_id, equator2, solstice, repeat_noise=0.0):
 
 
 class ModulationCloseTests(unittest.TestCase):
+    def test_selects_all_twelve_envelope_pairs(self):
+        cases = {"modulation-629-amp-default": {}}
+        for envelope in ("amp", "env2"):
+            for mode in (
+                "ads-r", "adr", "adadr", "ads-pr",
+                "pluck-level-0", "pluck-width-0.5",
+            ):
+                cases[f"modulation-629-{envelope}-{mode}"] = {
+                    "controlCaseId": "modulation-629-amp-default"}
+
+        self.assertEqual(
+            modulation_close.select_active_ids(cases),
+            sorted(case_id for case_id in cases if case_id
+                   != "modulation-629-amp-default"))
+
     def test_close_response_uses_active_and_control_differences(self):
         result, failures = modulation_close.check_pair(
             *pair("modulation-274-macro-source-level-active", 6.0, 5.0))
