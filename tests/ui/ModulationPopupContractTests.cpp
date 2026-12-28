@@ -456,6 +456,12 @@ TEST_CASE("C-mod-popup: the SOURCE menu keeps the recorded category list")
         CHECK(categories[index].name == expected[index].first);
         CHECK(categories[index].instances.size() == expected[index].second);
     }
+    const auto keytracking = std::find_if(
+        categories.begin(), categories.end(),
+        [](const auto& category) { return category.name == "Keytracking"; });
+    REQUIRE(keytracking != categories.end());
+    REQUIRE(keytracking->instances.size() == 1);
+    CHECK(ui::modulationSourceName(keytracking->instances.front()) == "Keytracking");
 }
 
 TEST_CASE("C-mod-popup: an unavailable control gives the reason of its state and the next action")
