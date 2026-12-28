@@ -338,13 +338,6 @@ Get-ChildItem C:\prism\render-*.err | Where-Object Length | ForEach-Object { Get
             if ($LASTEXITCODE) { throw 'azcopy download failed' }
         }
         Copy-Item $labelMap (Join-Path $vmOut 'render-label-map.json')
-        foreach ($folder in 'factory-data', 'factory-separated') {
-            if (Test-Path (Join-Path $vmOut $folder)) {
-                python (Join-Path $PSScriptRoot 'local_label_map.py') record `
-                    --map $labelMap --output (Join-Path $vmOut $folder)
-                if ($LASTEXITCODE) { throw "Could not record the render map for $folder." }
-            }
-        }
         # A render with -TrainPrefix sends fine transfer folders here and to
         # training storage. Collect does not merge them with local fine features.
         if (Test-Path "$vmOut\factory-data") {

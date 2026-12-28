@@ -56,9 +56,14 @@ if ($DatasetPrefix) {
         Remove-Item $privacyFile -Force -ErrorAction SilentlyContinue
     }
 } else {
-    if (-not $LabelMap) {
+    if (Join-Path $DataFolder 'factory-data\privacy.json' | Test-Path) {
         $candidate = Join-Path $DataFolder 'render-label-map.json'
-        if (Test-Path $candidate) { $LabelMap = $candidate }
+        if (-not (Test-Path $candidate)) {
+            throw 'Collected VM data requires render-label-map.json beside it.'
+        }
+        $LabelMap = $candidate
+    } elseif (-not $LabelMap) {
+        $LabelMap = Join-Path $DataFolder 'render-label-map.json'
     }
     if (-not $LabelMap -or -not (Test-Path $LabelMap)) {
         throw 'A render-time -LabelMap is required for a new dataset upload.'
@@ -77,7 +82,10 @@ if ($DatasetPrefix) {
     $binding = (Get-Content $map -Raw | ConvertFrom-Json).binding
     if (Test-Path $transfer) { throw "Transfer folder already exists: $transfer" }
     try {
-        if (Test-Path (Join-Path $DataFolder 'factory-data')) {
+        if (Test-Path (Join-Path $DataFolder 'factory-data\privacy.json')) {
+            $uploadSource = $DataFolder
+            $pattern = 'factory-*/*'
+        } elseif (Test-Path (Join-Path $DataFolder 'factory-data')) {
             New-Item -ItemType Directory $transfer | Out-Null
             & $python (Join-Path $PSScriptRoot 'sanitize_dataset.py') `
                 --source (Join-Path $DataFolder 'factory-data') `
@@ -91,17 +99,21 @@ if ($DatasetPrefix) {
                     --binding $binding
                 if ($LASTEXITCODE) { throw 'Separated data sanitization failed.' }
             }
+            $uploadSource = $transfer
         } else {
             New-Item -ItemType Directory $transfer | Out-Null
             & $python (Join-Path $PSScriptRoot 'sanitize_dataset.py') `
                 --source $DataFolder --target (Join-Path $transfer 'factory-data') --map $map `
                 --binding $binding
+            $uploadSource = $transfer
         }
         if ($LASTEXITCODE) { throw 'Dataset sanitization failed.' }
         $LabelMap = $map
+        $uploadArgs = @()
+        if ($pattern) { $uploadArgs += @('--pattern', $pattern) }
         az storage blob upload-batch --account-name $storage --auth-mode login `
-            -d data --destination-path $dataPrefix -s $transfer --overwrite `
-            -o none --only-show-errors
+            -d data --destination-path $dataPrefix -s $uploadSource --overwrite `
+            @uploadArgs -o none --only-show-errors
     } finally {
         Remove-Item $transfer -Recurse -Force -ErrorAction SilentlyContinue
     }

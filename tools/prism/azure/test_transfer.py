@@ -472,6 +472,54 @@ class TransferTests(unittest.TestCase):
             saved["preset_files"]["2"]["sha256"],
             labels["2"]["sha256"])
 
+    def test_vm_record_sanitize_collect_and_run_flow(self):
+        source = self.root / "vm-out"
+        transfer = self.root / "vm-transfer"
+        collected = self.root / "collected"
+        preset_root = self.root / "presets"
+        asset_root = self.root / "assets"
+        source.mkdir()
+        preset_root.mkdir()
+        (asset_root / "Samples").mkdir(parents=True)
+        preset = preset_root / "A.equatorpreset"
+        preset.write_bytes(b"A")
+        np.savez(source / "0000.npz",
+                 features=np.ones((1, 200, 2, 128)))
+        (source / "0000.json").write_text(json.dumps([{
+            "preset": 0, "class_id": 0,
+            "original_sha256": digest(preset),
+        }]))
+        (source / "manifest.json").write_text(json.dumps({
+            "preset_root": str(preset_root),
+            "asset_root": str(asset_root),
+            **fine_fields(),
+        }))
+        map_path = self.root / "render-label-map.json"
+        save(map_path, [preset_root], asset_root)
+        saved = json.loads(map_path.read_text())
+
+        record(map_path, source)
+        sanitize(source, transfer, label_map=map_path,
+                 binding=saved["binding"])
+        collected.mkdir()
+        shutil.copy2(map_path, collected / "render-label-map.json")
+        shutil.copytree(transfer, collected / "factory-data")
+
+        validate_map = json.loads(
+            (collected / "render-label-map.json").read_text())
+        self.assertEqual(
+            saved["binding"],
+            validate_map["binding"])
+        self.assertTrue(
+            (collected / "factory-data" / "render-binding.json").exists())
+        from local_label_map import validate_record
+        validate_record(
+            collected / "render-label-map.json",
+            collected / "factory-data")
+        self.assertFalse(any(
+            key in json.loads((collected / "factory-data" / "0000.json").read_text())[0]
+            for key in ("original_sha256", "preset_name")))
+
     def test_rejects_pooled_feature_contract(self):
         preset_root = self.root / "presets"
         asset_root = self.root / "assets"
