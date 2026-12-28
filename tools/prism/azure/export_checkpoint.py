@@ -126,7 +126,6 @@ def write_labels(checkpoint, output, metadata):
     window = train.data.WINDOW if mode == "fine" else train.data.POOLED_WINDOW
     labels = {
         "classes": checkpoint["classes"],
-        "dataset_binding": metadata["dataset_binding"],
         "assets": {
             key: value
             for key, value in sanitized_assets(checkpoint["assets"]).items()
@@ -150,6 +149,8 @@ def write_labels(checkpoint, output, metadata):
         "encoder": checkpoint["encoder"],
         "pool": checkpoint.get("pool", "adaptive"),
     }
+    if "dataset_binding" in metadata:
+        labels["dataset_binding"] = metadata["dataset_binding"]
     (output / "labels.json").write_text(json.dumps(labels) + "\n")
 
 
