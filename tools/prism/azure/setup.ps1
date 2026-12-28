@@ -13,8 +13,8 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 
 $sub = az account show --query id -o tsv
-$suffix = (az group show -n $ResourceGroup --query id -o tsv 2>$null)
-if (-not $suffix) {
+$groupExists = az group exists -n $ResourceGroup | ConvertFrom-Json
+if (-not $groupExists) {
     az group create -n $ResourceGroup -l $Location --tags project=solstice issue=68 purpose=prism-training -o none
 }
 # A stable short suffix makes the global names unique and repeatable.
