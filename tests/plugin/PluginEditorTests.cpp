@@ -13,6 +13,7 @@
 #include "panels/AppMenu.h"
 #include "panels/MidiSettingsPanel.h"
 #include "theme/Tokens.h"
+#include "../ui/DesktopTest.h"
 
 #include <juce_data_structures/juce_data_structures.h>
 #include <juce_events/juce_events.h>
@@ -1013,6 +1014,60 @@ double seaboardNoteRms (Processor& processor, solstice::editor::EditorParts& par
     return std::sqrt (sum / (8.0 * 256.0));
 }
 } // namespace
+
+TEST_CASE ("The VST3 Tuning button gives the keyboard focus to Tuning mode in MIDI Settings on both views")
+{
+    if (! solstice::test::desktopTestsEnabled())
+        return;
+    const juce::ScopedJuceInitialiser_GUI juce;
+    Processor processor;
+    processor.prepareToPlay (48000.0, 256);
+    auto window = openWindow (processor);
+    // The focused test peer lets JUCE give the focus without a native window. It goes before the window.
+    auto host = std::make_unique<solstice::test::PointerHost> (*window, true);
+    auto& controller = processor.editorController();
+    auto* parts = controller.parts();
+    REQUIRE (parts != nullptr);
+    REQUIRE (parts->seaboard != nullptr);
+    REQUIRE (parts->perform != nullptr);
+    auto& shell = window->view().shell();
+
+    const auto openFrom = [&] (juce::Button& button)
+    {
+        REQUIRE (button.isShowing());
+        solstice::test::focus (button);
+        REQUIRE (button.hasKeyboardFocus (false));
+        REQUIRE (button.keyPressed (juce::KeyPress (juce::KeyPress::returnKey)));
+        auto* settings = dynamic_cast<solstice::ui::MidiSettingsPanel*> (shell.modal());
+        REQUIRE (settings != nullptr);
+        // The plug-in plays its own engine, so Tuning mode is enabled and has the focus.
+        REQUIRE (settings->tuningModeSelector().model().enabled);
+        CHECK (settings->tuningModeSelector().hasKeyboardFocus (true));
+        CHECK_FALSE (settings->hasKeyboardFocus (false));
+        settings->doneButton().onClick();
+        CHECK (shell.modal() == nullptr);
+        CHECK (button.hasKeyboardFocus (false));
+    };
+
+    controller.showPage (solstice::ui::EditorTab::Seaboard);
+    openFrom (parts->seaboard->tuningButton().button());
+    controller.showPerform();
+    openFrom (parts->perform->tuningButton().button());
+
+    // The app menu keeps its focus on the first control, the MPE switch.
+    shell.menuButton().press();
+    auto* menu = dynamic_cast<solstice::ui::AppMenu*> (shell.modal());
+    REQUIRE (menu != nullptr);
+    menu->row (solstice::ui::AppMenuCommand::AudioMidiSettings).onClick();
+    auto* settings = dynamic_cast<solstice::ui::MidiSettingsPanel*> (shell.modal());
+    REQUIRE (settings != nullptr);
+    CHECK (settings->mpeToggle().hasKeyboardFocus (true));
+    CHECK_FALSE (settings->tuningModeSelector().hasKeyboardFocus (true));
+    shell.closeModal();
+    host.reset();
+    window.reset();
+    processor.releaseResources();
+}
 
 TEST_CASE ("The VST3 PERFORM view turns Smart Chords on, and the SEABOARD surface then plays the chord")
 {

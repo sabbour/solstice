@@ -118,8 +118,11 @@ void TuningButton::update()
     // While the mode cannot change, the reason replaces the setting, so the screen reader reads it first.
     const auto value = model_.unavailableText.isEmpty() ? std::optional<juce::String>(model_.setting) : std::nullopt;
     auto help = catalogHelp("seaboard.tuning", value, std::move(notices));
+    // While the mode cannot change, the card takes the focus in place of the disabled Tuning mode.
     if (help.has_value())
-        help->summary = "Opens " + model_.settingsName + " with the focus on Tuning mode.";
+        help->summary = model_.unavailableText.isEmpty()
+                          ? "Opens " + model_.settingsName + " with the focus on Tuning mode."
+                          : "Opens " + model_.settingsName + ". The card takes the focus and gives the reason.";
     attachHelp(*button_, help);
     repaint();
 }

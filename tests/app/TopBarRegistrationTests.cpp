@@ -7,6 +7,7 @@
 #include "panels/AppMenu.h"
 #include "panels/AudioMidiSettings.h"
 #include "panels/NewPresetPanel.h"
+#include "../ui/DesktopTest.h"
 
 #include <doctest/doctest.h>
 
@@ -428,6 +429,43 @@ TEST_CASE("The Tuning button opens Audio and MIDI Settings, and Done gives the f
     menu->row(ui::AppMenuCommand::AudioMidiSettings).onClick();
     CHECK(fixture.shell.modal() == settings);
     CHECK_FALSE(settings->getWantsKeyboardFocus());
+    fixture.shell.closeModal();
+    fixture.shell.canvas().removeChildComponent(&opener);
+}
+
+TEST_CASE("The Tuning button gives the keyboard focus to Tuning mode in Audio and MIDI Settings")
+{
+    if (!solstice::test::desktopTestsEnabled())
+        return;
+    Fixture fixture;
+    // The focused test peer lets JUCE give the focus without a native window.
+    solstice::test::PointerHost host(fixture.shell, true);
+    juce::TextButton opener("Tuning");
+    fixture.shell.canvas().addAndMakeVisible(opener);
+    opener.setBounds(216, 72, 100, 24);
+    solstice::test::focus(opener);
+    REQUIRE(opener.hasKeyboardFocus(false));
+
+    fixture.parts.showTuning(opener);
+    auto* settings = dynamic_cast<ui::AudioMidiSettings*>(fixture.shell.modal());
+    REQUIRE(settings != nullptr);
+    REQUIRE(settings->tuningModeSelector().model().enabled);
+    CHECK(settings->tuningModeSelector().hasKeyboardFocus(true));
+    CHECK_FALSE(settings->hasKeyboardFocus(false));
+
+    // Done closes the card and gives the focus back to the Tuning button.
+    settings->doneButton().onClick();
+    CHECK(fixture.shell.modal() == nullptr);
+    CHECK(opener.hasKeyboardFocus(false));
+
+    // The app menu keeps its focus on the first control, not on Tuning mode.
+    fixture.shell.menuButton().press();
+    auto* menu = dynamic_cast<ui::AppMenu*>(fixture.shell.modal());
+    REQUIRE(menu != nullptr);
+    menu->row(ui::AppMenuCommand::AudioMidiSettings).onClick();
+    REQUIRE(fixture.shell.modal() == settings);
+    CHECK(settings->selector(0).hasKeyboardFocus(true));
+    CHECK_FALSE(settings->tuningModeSelector().hasKeyboardFocus(true));
     fixture.shell.closeModal();
     fixture.shell.canvas().removeChildComponent(&opener);
 }

@@ -42,8 +42,10 @@ TuningButtonModel tuningButtonModel(const TuningModel& tuning, const juce::Strin
  * switch on the Seaboard view and the PERFORM view. The button shows the mode
  * and has no tuning control of its own. A click, Return, or Space calls the
  * callback, and the owner opens the settings card with the focus on Tuning
- * mode. The button gives the full setting and the card name as its help and
- * accessible description. The accessible title is "Tuning".
+ * mode. While the tuning is unavailable, the card takes the focus. The help
+ * and the accessible description give the full setting, or the reason while
+ * the tuning is unavailable, and the card name and its focus. The accessible
+ * title is "Tuning".
  *
  * Its owner owns it. Construct, update, and use it on the JUCE message
  * thread. It sends no action except the callback and cannot fail.
