@@ -1205,7 +1205,7 @@ TabButton& AppShell::tabButton(EditorTab tab) noexcept
     return tabButtons_[static_cast<std::size_t>(tab == EditorTab::Install || tab == EditorTab::Prism ? EditorTab::Synth : tab)];
 }
 
-void AppShell::showModal(juce::Component* modal, juce::Component* opener)
+void AppShell::showModal(juce::Component* modal, juce::Component* opener, juce::Component* focus)
 {
     if (modal == nullptr)
         return;
@@ -1224,7 +1224,8 @@ void AppShell::showModal(juce::Component* modal, juce::Component* opener)
     modal->setBounds(canvas_->getLocalBounds());
     modal->toFront(false);
     raiseHelp();
-    auto* focus = modal->createKeyboardFocusTraverser()->getDefaultComponent(modal);
+    if (focus != modal && (focus == nullptr || !modal->isParentOf(focus)))
+        focus = modal->createKeyboardFocusTraverser()->getDefaultComponent(modal);
     if (focus == nullptr)
         focus = modal;
     moveFocus(*focus);

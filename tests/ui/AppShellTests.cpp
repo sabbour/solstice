@@ -5,6 +5,7 @@
 #include "panels/MidiSettingsPanel.h"
 #include "panels/PrismJobTray.h"
 #include "panels/PrismPanel.h"
+#include "panels/TuningButton.h"
 #include "shell/AppShell.h"
 
 #include <algorithm>
@@ -1714,4 +1715,131 @@ TEST_CASE("Audio and MIDI Settings disables Tuning mode while Studio Player play
     REQUIRE(mode.model().help.has_value());
     REQUIRE(mode.model().help->notices.size() == 1);
     CHECK(mode.model().help->notices[0].reason == juce::String("Tuning modes require the Solstice engine"));
+}
+
+TEST_CASE("The Tuning button shows the mode and gives the full setting to the screen reader")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TuningModel tuning;
+    auto model = tuningButtonModel(tuning, "Audio and MIDI Settings");
+    CHECK(model.text == "Standard");
+    CHECK(model.setting == "Standard");
+
+    tuning.mode = TuningModeChoice::QuarterToneKeys;
+    CHECK(tuningButtonModel(tuning, "MIDI Settings").text == "Quarter tones");
+    CHECK(tuningButtonModel(tuning, "MIDI Settings").setting == "Quarter-tone keys");
+
+    tuning.mode = TuningModeChoice::Maqam;
+    model = tuningButtonModel(tuning, "Audio and MIDI Settings");
+    CHECK(model.text == "Maqam");
+    CHECK(model.setting == "Maqam, Rast (Upper Rast), C");
+    CHECK(model.unavailableText.isEmpty());
+
+    TuningButton button;
+    button.setSize(100, button.preferredHeight());
+    button.setModel(model);
+    CHECK(button.button().getButtonText() == "Maqam");
+    CHECK(button.button().getTitle() == "Tuning");
+    CHECK(button.button().getDescription().contains("Maqam, Rast (Upper Rast), C"));
+    CHECK(button.button().getDescription().contains("Opens Audio and MIDI Settings with the focus on Tuning mode."));
+
+    // While Studio Player plays, the button stays enabled, shows Unavailable, and reads the reason first.
+    tuning.available = false;
+    tuning.unavailableText = "Tuning modes require the Solstice engine";
+    model = tuningButtonModel(tuning, "Audio and MIDI Settings");
+    CHECK(model.text == "Unavailable");
+    button.setModel(model);
+    CHECK(button.button().isEnabled());
+    const auto description = button.button().getDescription();
+    CHECK(description.contains("Tuning modes require the Solstice engine"));
+    CHECK_FALSE(description.contains("Rast"));
+
+    // A click, Return, and Space each call the callback once.
+    auto presses = 0;
+    button.setCallback([&presses] { ++presses; });
+    REQUIRE(button.button().onClick != nullptr);
+    button.button().onClick();
+    CHECK(button.button().keyPressed(juce::KeyPress(juce::KeyPress::returnKey)));
+    CHECK(button.button().keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    CHECK(presses == 3);
+}
+
+TEST_CASE("The Tuning button focus target is Tuning mode, or the card with the reason while Studio Player plays")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    AudioMidiSettings panel;
+    panel.setSize(1461, 972);
+    AudioMidiModel model;
+    panel.setModel(model);
+    CHECK(&panel.tuningFocusTarget() == &panel.tuningModeSelector());
+    CHECK_FALSE(panel.getWantsKeyboardFocus());
+    CHECK(panel.getDescription().isEmpty());
+
+    model.tuning.available = false;
+    model.tuning.unavailableText = "Tuning modes require the Solstice engine";
+    panel.setModel(model);
+    CHECK(&panel.tuningFocusTarget() == &panel);
+    CHECK(panel.getWantsKeyboardFocus());
+    CHECK(panel.getDescription() == "Tuning modes require the Solstice engine. Select the Solstice engine in the app menu.");
+    CHECK(panel.getTitle() == "Audio and MIDI Settings");
+    // The disabled selector keeps the same reason in its help for a screen reader that browses the card.
+    const auto& help = panel.tuningModeSelector().model().help;
+    REQUIRE(help.has_value());
+    REQUIRE_FALSE(help->notices.empty());
+    CHECK(help->notices.front().reason == "Tuning modes require the Solstice engine");
+
+    MidiSettingsPanel midi;
+    midi.setSize(1461, 972);
+    midi.setModel({});
+    CHECK(&midi.tuningFocusTarget() == &midi.tuningModeSelector());
+    CHECK_FALSE(midi.getWantsKeyboardFocus());
+}
+
+TEST_CASE("The settings card takes the focus while Studio Player plays, and Tab and Escape leave it")
+{
+    if (!solstice::test::desktopTestsEnabled())
+        return;
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    Fixture fixture;
+    auto& shell = fixture.shell;
+    shell.setSize(1461, 972);
+    solstice::test::PointerHost host(shell, true);
+    AudioMidiSettings panel;
+    std::vector<AudioMidiAction> actions;
+    panel.setActionCallback([&](const AudioMidiAction& action)
+    {
+        actions.push_back(action);
+        if (action.kind == AudioMidiAction::Kind::Done)
+            shell.closeModal();
+    });
+    AudioMidiModel model;
+    model.tuning.available = false;
+    model.tuning.unavailableText = "Tuning modes require the Solstice engine";
+    panel.setModel(model);
+    TuningButton opener;
+    opener.setCallback([] {});
+    shell.canvas().addAndMakeVisible(opener);
+    opener.setBounds(216, 72, 100, opener.preferredHeight());
+
+    shell.showModal(&panel, &opener.button(), &panel.tuningFocusTarget());
+    CHECK(panel.hasKeyboardFocus(false));
+    CHECK(panel.getDescription().startsWith("Tuning modes require the Solstice engine"));
+
+    // Tab moves to the first control and ends the card focus.
+    CHECK(panel.keyPressed(juce::KeyPress(juce::KeyPress::tabKey)));
+    CHECK(panel.selector(0).hasKeyboardFocus(true));
+    CHECK_FALSE(panel.getWantsKeyboardFocus());
+    CHECK(panel.getDescription().isEmpty());
+
+    // Escape from the card closes it and gives the focus back to the Tuning button.
+    shell.showModal(&panel, &opener.button(), &panel.tuningFocusTarget());
+    REQUIRE(panel.hasKeyboardFocus(false));
+    CHECK(panel.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
+    CHECK(shell.modal() == nullptr);
+    CHECK(opener.button().hasKeyboardFocus(false));
+
+    // The menu path keeps its first-control focus in the same state.
+    shell.showModal(&panel, &shell.menuButton());
+    CHECK_FALSE(panel.hasKeyboardFocus(false));
+    shell.closeModal();
 }

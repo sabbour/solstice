@@ -1698,6 +1698,12 @@
       "detail": "The list has the presets of the < and > buttons, in the same order. Up and Down load the previous or next preset. A load ends the notes that you hold on the screen."
     },
     {
+      "id": "seaboard.tuning",
+      "title": "Tuning",
+      "summary": "Opens the tuning settings with the focus on Tuning mode.",
+      "detail": "The value is the tuning that plays now. Standard plays the usual pitches. Quarter-tone keys adds the +50 cent row and strip. Maqam plays the selected profile from the selected tonic. The button has no tuning control of its own. The settings are in Audio and MIDI Settings in the desktop app and in MIDI Settings in Solstice VST3."
+    },
+    {
       "id": "workspace.notes.mpe",
       "title": "MPE",
       "summary": "Shows the note settings for MPE input.",

@@ -34,7 +34,7 @@ A **Tuning** button sits at the right of the **Seaboard** and **Perform** switch
 
 A click, Enter, or Space opens desktop **Audio and MIDI Settings** or plug-in **MIDI Settings** with the keyboard focus on **Tuning mode**. The button has no tuning control of its own, so each setting keeps one owner and the app menu path stays the same. A change in the settings shows on the button at once. When **Done** or Escape closes the settings, the focus goes back to the button.
 
-While hosted ROLI Studio Player plays, the desktop disables **Tuning mode**, and a disabled control cannot take the keyboard focus. The button then gives the focus to the settings card itself. A screen reader reads the card title and the reason **Tuning modes require the Solstice engine. Select Solstice Engine in the app menu.** The focus ring shows on the reason next to the selector. Tab moves to the first enabled control, and Escape returns the focus to the button. The app menu opens the settings with its current focus in every state.
+While hosted ROLI Studio Player plays, the desktop disables **Tuning mode**, and a disabled control cannot take the keyboard focus. The button then gives the focus to the settings card itself. A screen reader reads the card title and the reason **Tuning modes require the Solstice engine. Select the Solstice engine in the app menu.** The focus ring shows on the reason next to the selector. Tab moves to the first enabled control, and Escape returns the focus to the button. The app menu opens the settings with its current focus in every state.
 
 On both views, Tab moves from the view switch to **Tuning**. The Seaboard view still gives the focus to the playing surface when it opens.
 

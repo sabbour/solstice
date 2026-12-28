@@ -11,6 +11,7 @@
 #include "PresetSession.h"
 #include "PresetWiring.h"
 
+#include "panels/AudioMidiSettings.h"
 #include "panels/ContentBrowserModel.h"
 #include "shell/AppShell.h"
 
@@ -99,6 +100,12 @@ public:
      * each view returns to the other. Without an attached view, it does nothing.
      */
     void showPerform();
+    /**
+     * Opens the tuning settings for a Tuning button: Audio and MIDI Settings on the desktop or MIDI Settings in the
+     * plug-in. Tuning mode gets the focus, or the card while hosted Studio Player plays. The opener gets the focus
+     * back when the settings close and must stay alive while they show. Without an attached view, it does nothing.
+     */
+    void openTuning(juce::Component& opener);
     /** Returns true while the PERFORM view shows. It cannot fail. */
     [[nodiscard]] bool performShown() const noexcept { return performShown_; }
     /** Returns the last page that showPage showed, or SYNTH. It cannot fail. */
@@ -217,13 +224,17 @@ private:
     ui::EditorTab page_ { ui::EditorTab::Synth };
     bool performShown_ { false };
     // What the piano and the Seaboard Block show for the native tuning: the +50 cent targets or the Maqam key labels.
+    // Settings is the stored tuning for the Tuning button, with available false while hosted Studio Player plays.
     struct KeyTuning
     {
         bool quarterToneKeys { false };
         std::array<int, 12> keyCents {};
+        ui::TuningModel settings;
         bool operator!=(const KeyTuning& other) const noexcept
         {
-            return quarterToneKeys != other.quarterToneKeys || keyCents != other.keyCents;
+            return quarterToneKeys != other.quarterToneKeys || keyCents != other.keyCents
+                || settings.mode != other.settings.mode || settings.profile != other.settings.profile
+                || settings.tonic != other.settings.tonic || settings.available != other.settings.available;
         }
     };
     KeyTuning keyTuning() const;

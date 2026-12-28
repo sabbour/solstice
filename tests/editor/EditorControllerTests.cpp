@@ -9,6 +9,7 @@
 #include "components/Knob.h"
 #include "components/VerticalSlider.h"
 #include "panels/ControlFactory.h"
+#include "panels/MidiSettingsPanel.h"
 
 #include <doctest/doctest.h>
 
@@ -83,6 +84,13 @@ public:
     editor::CommitResult setMpe(
         const editor::MpeLayout&) override { return {}; }
     std::uint64_t generation() const noexcept override { return 7; }
+    solstice::synth::TuningSettings tuning() const override { return tuningValue; }
+    editor::CommitResult setTuning(const solstice::synth::TuningSettings& value) override
+    {
+        tuningValue = value;
+        return {};
+    }
+    bool nativeAudio() const override { return native; }
 
     std::vector<editor::DocumentCommit> commits;
     std::vector<std::vector<std::string>> fields;
@@ -94,6 +102,8 @@ public:
     solstice::synth::PerformanceActivity activity;
     int performanceWrites { 0 };
     bool ready { false };
+    solstice::synth::TuningSettings tuningValue;
+    bool native { false };
 };
 
 // Runs the Windows message loop for 100 ms, so the 30 Hz feedback timer ticks.
@@ -786,6 +796,60 @@ TEST_CASE("The SEABOARD switch shows PERFORM, which sends native settings and pl
     CHECK(controller.performanceConfig().chords.enabled);
     controller.showPerform();
     CHECK(view.perform().model().settings.chords);
+    controller.detach();
+}
+
+TEST_CASE("The Tuning button on both SEABOARD views opens the tuning settings with the focus on Tuning mode")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    RecordingEngine engine;
+    engine.ready = true;
+    engine.native = true;
+    engine.tuningValue = solstice::synth::makeTuningSettings(solstice::synth::TuningMode::Maqam,
+                                                            solstice::synth::MaqamProfile::RastUpperRast, 0);
+    editor::EditorController controller(engine, {});
+    editor::EditorView view;
+    view.shell().setBounds(0, 0, ui::tokens::canvas::width, ui::tokens::canvas::height);
+    controller.attach(view);
+    controller.showPage(ui::EditorTab::Seaboard);
+
+    // The button sits right of the switch on both views and shows the mode.
+    auto& seaboardTuning = view.seaboard().tuningButton();
+    REQUIRE(seaboardTuning.isVisible());
+    CHECK(seaboardTuning.button().getButtonText() == "Maqam");
+    CHECK(seaboardTuning.getX() == view.seaboard().viewSwitch().getRight() + 12);
+    CHECK(seaboardTuning.button().getDescription().contains("Maqam, Rast (Upper Rast), C"));
+    auto& performTuning = view.perform().tuningButton();
+    REQUIRE(performTuning.isVisible());
+    CHECK(performTuning.button().getButtonText() == "Maqam");
+
+    // Return opens the settings of the editor without an audio device: the MIDI settings, at Tuning mode.
+    CHECK(seaboardTuning.button().keyPressed(juce::KeyPress(juce::KeyPress::returnKey)));
+    auto* settings = dynamic_cast<ui::MidiSettingsPanel*>(view.shell().modal());
+    REQUIRE(settings != nullptr);
+    CHECK(&settings->tuningFocusTarget() == &settings->tuningModeSelector());
+
+    // A change in the settings shows on the button.
+    CHECK(settings->tuningModeSelector().keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    CHECK(engine.tuningValue.mode == solstice::synth::TuningMode::QuarterToneKeys);
+    controller.refresh();
+    CHECK(seaboardTuning.button().getButtonText() == "Quarter tones");
+    CHECK(performTuning.button().getButtonText() == "Quarter tones");
+    settings->doneButton().onClick();
+    CHECK(view.shell().modal() == nullptr);
+
+    // While hosted Studio Player plays, the button shows Unavailable and the card takes the focus.
+    engine.native = false;
+    controller.refresh();
+    CHECK(seaboardTuning.button().getButtonText() == "Unavailable");
+    CHECK(seaboardTuning.button().isEnabled());
+    controller.showPerform();
+    CHECK(performTuning.button().keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    settings = dynamic_cast<ui::MidiSettingsPanel*>(view.shell().modal());
+    REQUIRE(settings != nullptr);
+    CHECK(settings->getWantsKeyboardFocus());
+    CHECK(settings->getDescription().startsWith("Tuning modes require the Solstice engine"));
+    view.shell().closeModal();
     controller.detach();
 }
 

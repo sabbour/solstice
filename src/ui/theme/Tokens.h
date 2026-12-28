@@ -703,6 +703,11 @@ inline constexpr Bounds quarterTones { 98, 833, 1264, 56 };
  * moves between the instrument and its performance settings. It is the temporary link between the two views.
  */
 inline constexpr Bounds viewSwitch { 12, 42, 192, 44 };
+/**
+ * The Tuning caption and button, 12 px right of the view switch on both views. It ends 12 px before Key on the
+ * PERFORM view, so no PERFORM control moves.
+ */
+inline constexpr Bounds tuningButton { 216, 42, 100, 44 };
 } // namespace canvas::seaboard
 
 /**

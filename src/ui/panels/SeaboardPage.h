@@ -6,6 +6,7 @@
 #include "components/SegmentedSelector.h"
 #include "components/SeaboardSurface.h"
 #include "panels/PresetBrowserModel.h"
+#include "panels/TuningButton.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -92,6 +93,10 @@ struct SeaboardPresetsModel
  * focus stop after Octave up. A click on it keeps the focus on the surface, so a
  * held keywave continues.
  *
+ * Tuning. The Tuning button sits at the right of the view switch. It shows
+ * the tuning mode and asks its owner to open the tuning settings. The Tab
+ * order is the switch, the Tuning button, and then the preset selector.
+ *
  * The page sends each gesture to its callback, as the surface does. A page
  * that leaves its parent ends each local gesture, because a page change does
  * not always move the keyboard focus. Hardware notes stay in the feedback.
@@ -133,6 +138,15 @@ public:
     void setPerformCallback(std::function<void()> callback);
     /** Returns the Seaboard and Perform switch. The page owns it. */
     SegmentedSelector& viewSwitch() noexcept { return viewSwitch_; }
+    /**
+     * Shows the Tuning button at the right of the switch and sets its callback. The button calls it for a click,
+     * Return, or Space. An empty callback hides the button.
+     */
+    void setTuningCallback(std::function<void()> callback);
+    /** Shows the tuning mode on the Tuning button. */
+    void setTuningButton(TuningButtonModel model);
+    /** Returns the Tuning button. The page owns it. */
+    TuningButton& tuningButton() noexcept { return tuning_; }
 
     /** Returns the first note of the range. */
     int firstNote() const noexcept { return surface_.firstNote(); }
@@ -179,6 +193,7 @@ private:
     QuarterToneRow strip_;
     SegmentedSelector viewSwitch_;
     std::function<void()> performCallback_;
+    TuningButton tuning_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SeaboardPage)
 };

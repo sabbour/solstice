@@ -508,9 +508,10 @@ public:
      * focus. The shell does not own the panel or the opener. The opener gets
      * the focus back when the modal closes. A nullptr opener uses the control
      * that has the focus now. A second call replaces the modal and keeps the
-     * first opener.
+     * first opener. A focus component inside the modal gets the focus in
+     * place of the first control. A nullptr focus uses the first control.
      */
-    void showModal(juce::Component* modal, juce::Component* opener);
+    void showModal(juce::Component* modal, juce::Component* opener, juce::Component* focus = nullptr);
     /** Removes the modal and gives the focus back to the opener if it still shows. Without a modal, it does nothing. */
     void closeModal();
     /** Returns the modal panel, or nullptr. */
