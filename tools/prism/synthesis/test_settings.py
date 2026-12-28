@@ -48,6 +48,13 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(data.split(next(i for i in range(100) if i not in held), 60, 68), "phrase")
         self.assertEqual(data.split(next(i for i in range(100) if i not in held), 59, 68), "train")
 
+    def test_mpe_and_standard_copies_share_the_preset_split(self):
+        paths = [Path("Presets/A/MPE/Sound.equatorpreset"),
+                 Path("Presets/A/Standard/Sound.equatorpreset")]
+        classes = data.class_ids(paths)
+        self.assertEqual(data.split(0, 0, 68, classes[0]),
+                         data.split(1, 0, 68, classes[1]))
+
     def test_feature_parameters_change_bands_and_grid_resolution(self):
         old = data.BANDS, data.HOP, data.WINDOW
         try:
