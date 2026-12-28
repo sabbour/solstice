@@ -31,7 +31,7 @@ def main(argv=None):
     features = args.data / "factory-data"
     if not features.is_dir():
         raise SystemExit("missing required dataset folder: factory-data")
-    command = [code / "train.py", "--dataset", features,
+    command = [code / "train_and_export.py", "--dataset", features,
                "--feature-mode", args.feature_mode, "--output", args.out]
     separated = optional_directory(args.data, "factory-separated")
     if separated:

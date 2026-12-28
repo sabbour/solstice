@@ -112,6 +112,17 @@ def time_limit_reached(elapsed, limit_minutes, epoch_seconds, reserve_seconds=60
         elapsed + epoch_seconds + reserve_seconds >= limit_minutes * 60)
 
 
+def save_epoch_checkpoints(output, state, record, best_top4):
+    import torch
+    torch.save(state, output / "checkpoint.pt")
+    score = record["main_top4"]
+    if score >= best_top4:
+        torch.save(state, output / "best_checkpoint.pt")
+        (output / "best_metrics.json").write_text(json.dumps(record))
+        return score
+    return best_top4
+
+
 def asset_key(asset):
     return "%s:%s" % (asset[1], asset[2]) if asset else "keep"
 
@@ -413,12 +424,8 @@ def main():
             feature_mode=args.feature_mode, notes="off",
             stem_set=args.stem_set, encoder=args.encoder,
             pool="exact-bin")
-        torch.save(state, args.output / "checkpoint.pt")
-        if record["main_top4"] >= best_top4:
-            best_top4 = record["main_top4"]
-            torch.save(state, args.output / "best_checkpoint.pt")
-            (args.output / "best_metrics.json").write_text(
-                json.dumps(record))
+        best_top4 = save_epoch_checkpoints(
+            args.output, state, record, best_top4)
         duration = time.monotonic() - started
         epoch_seconds = duration if epoch_seconds is None else max(epoch_seconds, duration)
         if time_limit_reached(time.monotonic()-run_started, args.time_limit, epoch_seconds):
@@ -444,13 +451,15 @@ def main():
                                     for name in ("features", "notes", "proposed_class", "class_logits", "slot_logits",
                                                  "asset_logits", "edits", "choices")},
                       opset_version=17, dynamo=False)
-    (args.output / "labels.json").write_text(json.dumps(dict(classes=classes, assets=asset_ids,
-                                                              dataset_binding=metadata["dataset_binding"],
-                                                              presets=presets, controls=data.FIELDS[:control_count],
-                                                              categorical=settings.CATEGORICAL, feature_bands=bands,
-                                                              feature_hop=hop, feature_window=data.WINDOW if args.feature_mode == "fine" else data.POOLED_WINDOW,
-                                                              feature_mode=args.feature_mode, notes="off", stem_set=args.stem_set,
-                                                              encoder=args.encoder, pool="exact-bin")))
+    labels = dict(classes=classes, assets=asset_ids,
+                  presets=presets, controls=data.FIELDS[:control_count],
+                  categorical=settings.CATEGORICAL, feature_bands=bands,
+                  feature_hop=hop, feature_window=data.WINDOW if args.feature_mode == "fine" else data.POOLED_WINDOW,
+                  feature_mode=args.feature_mode, notes="off", stem_set=args.stem_set,
+                  encoder=args.encoder, pool="exact-bin")
+    if "dataset_binding" in metadata:
+        labels["dataset_binding"] = metadata["dataset_binding"]
+    (args.output / "labels.json").write_text(json.dumps(labels))
 
 
 if __name__ == "__main__":

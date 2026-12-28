@@ -122,6 +122,27 @@ class ExportCheckpointTests(unittest.TestCase):
         self.assertEqual("render-binding", labels["dataset_binding"])
         self.assertEqual(17, labels["presets"]["2"]["preset"])
 
+    def test_labels_allow_local_metadata_without_dataset_binding(self):
+        import types
+
+        train = types.SimpleNamespace(data=types.SimpleNamespace(
+            BANDS=128, POOLED_BANDS=64, HOP=960, POOLED_HOP=4800,
+            WINDOW=2048, POOLED_WINDOW=1200))
+        checkpoint = {
+            "classes": 1, "assets": {"keep": 0},
+            "presets": {0: {"preset": 0}}, "controls": [],
+            "categorical": {}, "feature_mode": "fine",
+            "stem_set": "other", "encoder": "baseline",
+        }
+        with tempfile.TemporaryDirectory(
+                dir=Path(__file__).parent) as directory:
+            with mock.patch.dict(sys.modules, {"train": train}):
+                self.export.write_labels(
+                    checkpoint, Path(directory), {})
+            labels = json.loads(
+                (Path(directory) / "labels.json").read_text())
+        self.assertNotIn("dataset_binding", labels)
+
 
 if __name__ == "__main__":
     unittest.main()

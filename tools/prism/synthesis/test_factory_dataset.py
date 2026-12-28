@@ -1,3 +1,4 @@
+import importlib.util
 import unittest
 import json
 import os
@@ -6,7 +7,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 import numpy as np
 
@@ -48,6 +50,73 @@ class FactoryDataTests(unittest.TestCase):
         self.assertTrue(train.time_limit_reached(60, 3, 60))
         self.assertFalse(train.time_limit_reached(100, None, 1000))
         self.assertFalse(train.time_limit_reached(100, 3, None))
+
+    def test_best_checkpoint_keeps_score_and_uses_latest_tie(self):
+        with tempfile.TemporaryDirectory(
+                dir=Path(__file__).parent) as temporary:
+            output = Path(temporary)
+            state = {"epoch": 1}
+            save = Mock()
+            with patch.dict(
+                    sys.modules, {"torch": SimpleNamespace(save=save)}):
+                best = train.save_epoch_checkpoints(
+                    output, state, {"epoch": 1, "main_top4": .5}, -1)
+                self.assertEqual(.5, best)
+                self.assertEqual(
+                    ["checkpoint.pt", "best_checkpoint.pt"],
+                    [call.args[1].name for call in save.call_args_list])
+
+                save.reset_mock()
+                best = train.save_epoch_checkpoints(
+                    output, {"epoch": 2},
+                    {"epoch": 2, "main_top4": .4}, best)
+                self.assertEqual(.5, best)
+                self.assertEqual(
+                    ["checkpoint.pt"],
+                    [call.args[1].name for call in save.call_args_list])
+
+                save.reset_mock()
+                best = train.save_epoch_checkpoints(
+                    output, {"epoch": 3},
+                    {"epoch": 3, "main_top4": .5}, best)
+                self.assertEqual(.5, best)
+                self.assertEqual(
+                    ["checkpoint.pt", "best_checkpoint.pt"],
+                    [call.args[1].name for call in save.call_args_list])
+            self.assertEqual(
+                3, json.loads(
+                    (output / "best_metrics.json").read_text())["epoch"])
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("torch"),
+        "requires PyTorch")
+    def test_local_training_without_manifest_keeps_unbound_labels(self):
+        with tempfile.TemporaryDirectory(
+                dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            dataset = root / "dataset"
+            output = root / "output"
+            dataset.mkdir()
+            labels = [
+                {"preset": 0, "variant": index,
+                 "validation": index >= 2}
+                for index in range(4)
+            ]
+            (dataset / "0000.json").write_text(json.dumps(labels))
+            np.savez(
+                dataset / "0000.npz",
+                features=np.zeros(
+                    (4, data.feature_frames(data.HOP), 2, data.BANDS),
+                    dtype=np.float16))
+            with patch.object(sys, "argv", [
+                    "train.py", "--dataset", str(dataset),
+                    "--output", str(output), "--epochs", "1",
+                    "--batch-size", "2", "--device", "cpu"]):
+                train.main()
+            exported = json.loads(
+                (output / "labels.json").read_text())
+            self.assertNotIn("dataset_binding", exported)
+            self.assertTrue((output / "model.onnx").is_file())
 
     def test_training_shuffle_mixes_shards_and_classes(self):
         shards = [train.Shard(str(i), "features") for i in range(10)]

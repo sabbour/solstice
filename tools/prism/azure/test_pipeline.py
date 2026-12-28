@@ -42,7 +42,7 @@ class PipelineTests(unittest.TestCase):
         with mock.patch.object(pipeline, "run", side_effect=self.complete) as run:
             pipeline.main(["--data", str(data), "--out", str(output)])
         run.assert_called_once_with(
-            Path(__file__).with_name("train.py"),
+            Path(__file__).with_name("train_and_export.py"),
             "--dataset", features,
             "--feature-mode", "fine",
             "--output", output)
@@ -54,7 +54,7 @@ class PipelineTests(unittest.TestCase):
             pipeline.main(["--data", str(data), "--out",
                            str(self.root / "output")])
         run.assert_called_once_with(
-            Path(__file__).with_name("train.py"),
+            Path(__file__).with_name("train_and_export.py"),
             "--dataset", data / "factory-data",
             "--feature-mode", "fine",
             "--output", self.root / "output",
@@ -121,22 +121,37 @@ class PipelineTests(unittest.TestCase):
         code_source.mkdir(parents=True)
         shutil.copy2(Path(__file__).with_name("pipeline.py"),
                      code_source / "pipeline.py")
+        shutil.copy2(Path(__file__).with_name("train_and_export.py"),
+                     code_source / "train_and_export.py")
+        (code_source / "export_checkpoint.py").write_text(
+            "import json\n"
+            "from pathlib import Path\n"
+            "def export(checkpoint, dataset, output):\n"
+            "    target = Path(output) / 'parity.json'\n"
+            "    target.write_text(json.dumps({'checkpoint': str(checkpoint), "
+            "'dataset': str(dataset), 'verified': True}))\n")
         (code_source / "train.py").write_text(
-            "import argparse, json, sys\n"
+            "import argparse, importlib.util, json, sys\n"
             "from pathlib import Path\n"
             f"sys.path.insert(0, {str(train_source)!r})\n"
-            "import train\n"
-            "parser = argparse.ArgumentParser()\n"
-            "parser.add_argument('--dataset', type=Path, required=True)\n"
-            "parser.add_argument('--output', type=Path, required=True)\n"
-            "parser.add_argument('--feature-mode', default='fine')\n"
-            "parser.add_argument('--stem-set', default='other')\n"
-            "parser.add_argument('--augmentation', type=Path)\n"
-            "args = parser.parse_args()\n"
-            "rows = train.rows(args.dataset, args.feature_mode, args.stem_set)\n"
-            "feature = rows[0][1].get().tolist()\n"
-            "args.output.mkdir(parents=True, exist_ok=True)\n"
-            "(args.output / 'labels.json').write_text(json.dumps({"
+            "spec = importlib.util.spec_from_file_location("
+            "'real_prism_train', Path(" + repr(str(train_source)) +
+            ") / 'train.py')\n"
+            "real_train = importlib.util.module_from_spec(spec)\n"
+            "spec.loader.exec_module(real_train)\n"
+            "def main():\n"
+            "    parser = argparse.ArgumentParser()\n"
+            "    parser.add_argument('--dataset', type=Path, required=True)\n"
+            "    parser.add_argument('--output', type=Path, required=True)\n"
+            "    parser.add_argument('--feature-mode', default='fine')\n"
+            "    parser.add_argument('--stem-set', default='other')\n"
+            "    parser.add_argument('--augmentation', type=Path)\n"
+            "    args = parser.parse_args()\n"
+            "    rows = real_train.rows("
+            "args.dataset, args.feature_mode, args.stem_set)\n"
+            "    feature = rows[0][1].get().tolist()\n"
+            "    args.output.mkdir(parents=True, exist_ok=True)\n"
+            "    (args.output / 'labels.json').write_text(json.dumps({"
             "'classes': 1, 'presets': {'0': {}}, 'assets': {}, "
             "'feature': feature, 'dataset': str(args.dataset)}))\n")
 
@@ -170,6 +185,10 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(
             str(work / "data" / "factory-data"), labels["dataset"])
         self.assertEqual(3, labels["feature"][0][0][0])
+        parity = json.loads((work / "out" / "parity.json").read_text())
+        self.assertTrue(parity["verified"])
+        self.assertEqual(
+            str(work / "data" / "factory-data"), parity["dataset"])
 
 
 if __name__ == "__main__":
