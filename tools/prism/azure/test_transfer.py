@@ -1,14 +1,36 @@
 import json
+import importlib.util
+import ast
 import shutil
 import subprocess
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 import numpy as np
 
 from local_label_map import digest, save
 from sanitize_dataset import sanitize
+
+
+def generator_module():
+    impl = Path(__file__).resolve().parents[3].parent / "68-impl"
+    path = impl / "tools" / "prism" / "synthesis" / "factory_dataset.py"
+    spec = importlib.util.spec_from_file_location("prism_factory_dataset", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.path.insert(0, str(path.parent))
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.pop(0)
+    return module
+
+
+class DummyRenderer:
+    def close(self):
+        pass
 
 
 class TransferTests(unittest.TestCase):
@@ -178,6 +200,7 @@ class TransferTests(unittest.TestCase):
             Path(__file__).with_name("sanitize_dataset.py"),
             "--source", source, "--target", self.root / "target",
             "--map", map_path,
+            "--binding", json.loads(map_path.read_text())["binding"],
         ], capture_output=True, text=True)
 
         self.assertNotEqual(0, result.returncode)
@@ -207,7 +230,9 @@ class TransferTests(unittest.TestCase):
         }))
 
         with self.assertRaisesRegex(ValueError, "does not match"):
-            sanitize(source, self.root / "target", label_map=wrong_map)
+            sanitize(
+                source, self.root / "target", label_map=wrong_map,
+                binding=json.loads(render_map.read_text())["binding"])
 
     def test_rejects_rendered_hash_without_changed_library(self):
         preset_root = self.root / "presets"
@@ -232,6 +257,104 @@ class TransferTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "changed after"):
             sanitize(source, self.root / "target", label_map=map_path)
+
+    def test_periodic_sanitize_and_restart_preserve_generator_manifest(self):
+        data = self.root / "data"
+        transfer = self.root / "transfer"
+        preset_root = self.root / "presets"
+        asset_root = self.root / "assets"
+        data.mkdir()
+        preset_root.mkdir()
+        (asset_root / "Samples").mkdir(parents=True)
+        preset = preset_root / "A.equatorpreset"
+        preset.write_bytes(b"A")
+        rows = [{
+            "preset": 0, "variant": variant, "class_id": 0,
+            "original_sha256": digest(preset),
+        } for variant in range(72)]
+        np.savez(
+            data / "0000.npz",
+            features=np.ones((72, 2, 3)),
+            grids=np.ones((72, 128)),
+            pooled=np.ones((72, 40, 2, 64)),
+            pooled_grids=np.ones((72, 40, 128)))
+        (data / "0000.json").write_text(json.dumps(rows))
+        (data / "0000.complete.json").write_text(json.dumps({
+            "version": generator_module().VERSION,
+            "presets": [0],
+            "clips": 72,
+        }))
+        map_path = self.root / "map.json"
+        save(map_path, [preset_root], asset_root)
+        module = generator_module()
+        args = SimpleNamespace(
+            preset_root=str(preset_root), asset_root=str(asset_root),
+            preset_index=[], output=str(data), seed=68,
+            shard_start=0, shard_end=1, workers=1, separation_fraction=.5,
+            dense_fraction=.85, verify=False, raw_output=None,
+        )
+        with mock.patch.object(module.lab, "Renderer",
+                               return_value=DummyRenderer()):
+            module.generate(args)
+        original = (data / "manifest.json").read_bytes()
+        saved = json.loads(map_path.read_text())
+
+        sanitize(data, transfer, label_map=map_path, binding=saved["binding"])
+        self.assertEqual(original, (data / "manifest.json").read_bytes())
+        with mock.patch.object(module.lab, "Renderer",
+                               return_value=DummyRenderer()):
+            module.generate(args)
+        self.assertEqual(original, (data / "manifest.json").read_bytes())
+
+    def test_actual_generator_uses_multiple_roots_unchanged(self):
+        data = self.root / "data"
+        roots = [self.root / "presets-a", self.root / "presets-b"]
+        asset_root = self.root / "assets"
+        data.mkdir()
+        for root, name in zip(roots, ("A", "B")):
+            root.mkdir()
+            (root / f"{name}.equatorpreset").write_bytes(name.encode())
+        (asset_root / "Samples").mkdir(parents=True)
+        rows = [{
+            "preset": index, "variant": variant, "class_id": index,
+            "original_sha256": digest(root / f"{name}.equatorpreset"),
+        } for index, (root, name) in enumerate(zip(roots, ("A", "B")))
+            for variant in range(72)]
+        np.savez(
+            data / "0000.npz",
+            features=np.ones((144, 2, 3)),
+            grids=np.ones((144, 128)),
+            pooled=np.ones((144, 40, 2, 64)),
+            pooled_grids=np.ones((144, 40, 128)))
+        (data / "0000.complete.json").write_text(json.dumps({
+            "version": generator_module().VERSION,
+            "presets": [0, 1],
+            "clips": 144,
+        }))
+        (data / "0000.json").write_text(json.dumps(rows))
+        module = generator_module()
+        args = SimpleNamespace(
+            preset_root=[str(root) for root in roots],
+            asset_root=str(asset_root), preset_index=[], output=str(data),
+            seed=68, shard_start=0, shard_end=1, workers=1,
+            separation_fraction=.5, dense_fraction=.85, verify=False,
+            raw_output=None,
+        )
+        with mock.patch.object(module.lab, "Renderer",
+                               return_value=DummyRenderer()):
+            module.generate(args)
+        manifest = json.loads((data / "manifest.json").read_text())
+        self.assertEqual(
+            [str(root) for root in roots],
+            ast.literal_eval(manifest["preset_root"]))
+        map_path = self.root / "map.json"
+        save(map_path, roots, asset_root)
+        self.assertEqual(
+            [str(root.resolve()) for root in roots],
+            json.loads(map_path.read_text())["preset_roots"])
+        saved = json.loads(map_path.read_text())
+        sanitize(data, self.root / "transfer",
+                 label_map=map_path, binding=saved["binding"])
 
 
 if __name__ == "__main__":

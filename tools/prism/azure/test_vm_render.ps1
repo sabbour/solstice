@@ -115,12 +115,16 @@ Describe 'final upload' {
     It 'preserves a validated Stage map and binds each render' {
         $render = Get-Content (Join-Path $PSScriptRoot 'render-vm.ps1') -Raw
         $vm = Get-Content (Join-Path $PSScriptRoot 'vm-render.ps1') -Raw
+        $sanitize = Get-Content (Join-Path $PSScriptRoot 'sanitize_dataset.py') -Raw
 
         $render | Should -Match 'if \(\$CodeOnly\)'
         $render | Should -Match 'validate --map \$labelMap'
         $render | Should -Match 'Get-OptionValues.*--preset-root'
         $render | Should -Match 'Binding = \$binding'
-        $vm | Should -Match 'dataset_binding'
+        $sanitize | Should -Match 'dataset_binding'
+        $vm | Should -Match '--binding \$config\.binding'
         $vm | Should -Match '--map "\$root\\render-label-map\.json"'
+        $vm | Should -Not -Match 'Add-Member dataset_binding'
+        $render | Should -Match '\$GeneratorArgs \+='
     }
 }

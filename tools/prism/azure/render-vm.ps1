@@ -82,6 +82,21 @@ $renderAssetRoot = if ($AssetRoot) {
 } else {
     @(Get-OptionValues '--asset-root' $GeneratorArgs @("$roli\Equator2\Factory Library"))[0]
 }
+$configuredPresetRoots = @(Get-OptionValues '--preset-root' $GeneratorArgs @())
+$configuredAssetRoot = @(Get-OptionValues '--asset-root' $GeneratorArgs @())
+if (($PresetRoot.Count -or $AssetRoot) -and
+        ($configuredPresetRoots.Count -or $configuredAssetRoot.Count)) {
+    throw 'Pass preset roots and asset root either in GeneratorArgs or as script parameters, not both.'
+}
+if ($PresetRoot.Count -or $AssetRoot) {
+    $generatorRootArgs = @(
+        @($PresetRoot | ForEach-Object { '--preset-root', $_ }),
+        @(if ($AssetRoot) { '--asset-root', $AssetRoot })
+    )
+    $GeneratorArgs += ' ' + (($generatorRootArgs | ForEach-Object {
+        if ($_ -match '\s') { '"' + $_ + '"' } else { $_ }
+    }) -join ' ')
+}
 
 function Invoke-Vm([string]$script, [hashtable]$parameters = @{}) {
     $file = Join-Path $StageFolder "run-$([guid]::NewGuid()).ps1"

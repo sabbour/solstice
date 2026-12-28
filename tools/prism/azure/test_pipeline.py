@@ -25,7 +25,8 @@ class PipelineTests(unittest.TestCase):
         shutil.rmtree(self.root, ignore_errors=True)
 
     def complete(self, *args):
-        (self.root / "output" / "labels.json").write_text("{}")
+        (self.root / "output" / "labels.json").write_text(
+            json.dumps({"classes": 3, "presets": {"0": {}, "2": {}}}))
 
     def test_trains_from_pooled_features_without_separation(self):
         data = self.root / "dataset"

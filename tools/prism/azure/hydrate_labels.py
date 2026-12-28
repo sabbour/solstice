@@ -15,10 +15,12 @@ def hydrate(labels_path, label_map_path, preset_roots, asset_root):
         raise ValueError("model labels do not match the render label map")
     presets = {}
     for class_id in labels["presets"]:
+        original_id = int(class_id)
         try:
-            row = saved["presets"][str(class_id)]
+            row = saved["presets"][str(original_id)]
         except KeyError as error:
-            raise ValueError(f"class {class_id} is outside the render map") from error
+            raise ValueError(
+                f"original class {original_id} is outside the render map") from error
         presets[class_id] = {"name": row["name"], "sha256": row["sha256"]}
     assets = {}
     for key, value in labels.get("assets", {}).items():

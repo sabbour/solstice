@@ -105,6 +105,27 @@ class HydrateLabelsTests(unittest.TestCase):
                 "binding": "wrong",
             }, saved)
 
+    def test_hydrates_noncontiguous_original_class_ids(self):
+        saved = json.loads(self.map_path.read_text())
+        (self.roots[0] / "Two.equatorpreset").write_bytes(b"two-a")
+        save(self.map_path, self.roots, self.assets)
+        saved = json.loads(self.map_path.read_text())
+        labels_path = self.root / "labels.json"
+        labels_path.write_text(json.dumps({
+            "classes": 3,
+            "dataset_binding": saved["binding"],
+            "presets": {"0": {}, "2": {}},
+            "assets": {"keep": 0},
+        }))
+
+        hydrate(labels_path, self.map_path, self.roots, self.assets)
+
+        labels = json.loads(labels_path.read_text())
+        expected = [saved["presets"]["0"], saved["presets"]["2"]]
+        self.assertEqual(
+            [row["name"] for row in expected],
+            [labels["presets"][str(index)]["name"] for index in (0, 2)])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -62,31 +62,22 @@ function Pool-Features([switch]$Final) {
         throw 'Missing separated feature folder.'
     }
     $manifest = "$root\out\manifest.json"
-    if (Test-Path $manifest) {
-        $metadata = Get-Content $manifest -Raw | ConvertFrom-Json
-        $metadata | Add-Member dataset_binding $config.binding -Force
-        $metadata.preset_root = if ($config.presetRoots.Count -eq 1) {
-            $config.presetRoots[0]
-        } else {
-            @($config.presetRoots)
-        }
-        $metadata.asset_root = $config.assetRoot
-        $metadata | ConvertTo-Json -Depth 20 | Set-Content $manifest
-    } elseif (-not $Final) {
+    if (-not (Test-Path $manifest) -and -not $Final) {
         return
-    } else {
+    } elseif (-not (Test-Path $manifest)) {
         throw 'Missing factory manifest.'
     }
     $target = "$root\pooled\factory-data"
     Remove-Item $target -Recurse -Force -ErrorAction SilentlyContinue
     & $python "$root\tools\sanitize_dataset.py" --source "$root\out" --target $target `
-        --map "$root\render-label-map.json"
+        --map "$root\render-label-map.json" --binding $config.binding
     if ($LASTEXITCODE) { throw 'Could not sanitize factory features.' }
     if (Test-Path "$root\sep") {
         $separated = "$root\pooled\factory-separated"
         Remove-Item $separated -Recurse -Force -ErrorAction SilentlyContinue
         & $python "$root\tools\sanitize_dataset.py" --source "$root\sep" --target $separated `
-            --manifest "$root\out\manifest.json" --map "$root\render-label-map.json"
+            --manifest "$root\out\manifest.json" --map "$root\render-label-map.json" `
+            --binding $config.binding
         if ($LASTEXITCODE) { throw 'Could not sanitize separated features.' }
     }
 }
@@ -157,15 +148,6 @@ function Invoke-Shards([string]$name, [string[]]$arguments, [string]$output, [in
 
 $generate = @("$root\synthesis\factory_dataset.py", 'generate', '--output', "$root\out", '--seed', $config.seed) + @($config.generator)
 Invoke-Shards 'render' $generate "$root\out" $config.processes ([math]::Max(1, [int]($config.workers / $config.processes)))
-$renderManifest = Get-Content "$root\out\manifest.json" -Raw | ConvertFrom-Json
-$renderManifest | Add-Member dataset_binding $config.binding -Force
-$renderManifest.preset_root = if ($config.presetRoots.Count -eq 1) {
-    $config.presetRoots[0]
-} else {
-    @($config.presetRoots)
-}
-$renderManifest.asset_root = $config.assetRoot
-$renderManifest | ConvertTo-Json -Depth 20 | Set-Content "$root\out\manifest.json"
 if ($config.separateProcesses -gt 0) {
     $separate = @("$root\synthesis\separate.py", '--input', "$root\out", '--raw', "$root\raw", '--output', "$root\sep",
         '--model', "$root\tools\htdemucs_6s_fp16weights.onnx", '--device', 'cpu') + @($config.separate)
