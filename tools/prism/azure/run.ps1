@@ -138,6 +138,7 @@ az storage blob upload-batch --account-name $storage --auth-mode login -d code -
 az storage blob upload --account-name $storage --auth-mode login -c code -n "$codePrefix/pipeline.py" -f (Join-Path $PSScriptRoot 'pipeline.py') --overwrite -o none --only-show-errors
 az storage blob upload --account-name $storage --auth-mode login -c code -n "$codePrefix/export_checkpoint.py" -f (Join-Path $PSScriptRoot 'export_checkpoint.py') --overwrite -o none --only-show-errors
 az storage blob upload --account-name $storage --auth-mode login -c code -n "$codePrefix/train_and_export.py" -f (Join-Path $PSScriptRoot 'train_and_export.py') --overwrite -o none --only-show-errors
+az storage blob upload --account-name $storage --auth-mode login -c code -n "$codePrefix/train_valid.py" -f (Join-Path $PSScriptRoot 'train_valid.py') --overwrite -o none --only-show-errors
 # A start override replaces the container env, so pass the fixed values too.
 $environment = @(
     "AZURE_CLIENT_ID=$clientId"
