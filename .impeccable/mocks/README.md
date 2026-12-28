@@ -204,7 +204,7 @@ The page is `SYNTH`. The `MOD MATRIX` tab is selected, so the center of the firs
 - **Regions:** SOURCE TYPE, NOISE TYPE, VOICE MODE, PRESET SLIDE MODE, FILTER TYPE tile grid, LFO WAVE SHAPE, EFFECT TYPE, CHAIN CONFIGURATION, FX MOD, ENVELOPE MODE, MATH OPERATION, FM MODULATOR, keyboard note
 - **States:** closed, open, selected choice, focus
 
-Each tile names the selector and the control that owns it. The closed selector is above its open menu. The selected choice has a lighter row, a cyan bar, and a check. The source type shows `WAVETABLE` in upper case when closed and `Wavetable`, `Sampler`, `Noise`, `Granular` in the menu. The filter type opens as a grid of 15 tiles, five in each row, from `LP12` to `WAVEFOLDER`. The LFO wave menu shows seven waveform buttons from `Square` to `Random SH`, with `Sine` selected. The effect type menu lists 17 choices from `Empty` to `Utility Gain`. `FX MOD` uses the same menu style and lists its four choices as text.
+Each tile names the selector and the control that owns it. The closed selector is above its open menu. The selected choice has a lighter row, a cyan bar, and a check. The source type shows `WAVETABLE` in upper case when closed and `Wavetable`, `Sampler`, `Noise`, `Granular` in the menu. The filter type opens as a grid of 15 tiles, five in each row, from `LP12` to `WAVEFOLDER`. The LFO wave menu shows seven waveform buttons from `Square` to `Random SH`, with `Sine` selected. The effect type menu lists 17 choices from `Empty` to `Utility Gain`. On EFFECTS, the same field opens the [effect type panel](#effect-type-panel) of tiles. `FX MOD` uses the same menu style and lists its four choices as text.
 
 <a id="source-expanded"></a>
 ## Expanded Noise and Sampler sources
@@ -975,6 +975,19 @@ The waveform toggle in the top bar is on, so the center of the `SYNTH` top panel
 - **States:** note playing, Source 1 and Source 2 on, other sources off
 
 A note plays through the Solstice engine. Source 1 plays a sine and Source 2 plays a saw, so the row of Source 1 and the expanded panel show a sine and the row of Source 2 shows a saw. Each trace comes from that source only, before the filters. A source that plays no note, or a powered-off source, keeps its static shape. The `WAVEFORM` analyzer still shows the mix of all sources.
+
+<a id="effect-type-panel"></a>
+## Effect type panel
+
+![Effect type panel](86-effect-type-panel.png)
+
+- **Goal:** Choose the effect type of a slot from one panel of tiles.
+- **Issue:** #690
+- **Spec:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#effects)
+- **Regions:** top bar, effects header, lanes, `SELECT EFFECT TYPE` panel, slot inspector, lower workspace
+- **States:** Bitcrusher slot selected, panel open, `BITCRUSHER` tile current
+
+The `SELECT EFFECT TYPE` panel opens over the lanes. It shows one tile for each of the 16 effect types and a wide `EMPTY` tile in the last row. Each tile shows the icon of the type over its name. The tile of the current type has the accent fill. A click on a tile loads that type into the selected slot and closes the panel. `EMPTY` removes the effect from the slot.
 
 <a id="plugin-shell"></a>
 ## VST3 plug-in shell

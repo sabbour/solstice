@@ -129,6 +129,11 @@ void ComboBox::setMenuGridOrigin(juce::Point<int> origin)
     gridOrigin_ = origin;
 }
 
+void ComboBox::setMenuHeading(juce::String heading)
+{
+    heading_ = std::move(heading);
+}
+
 void ComboBox::setUppercaseText(bool uppercase)
 {
     uppercase_ = uppercase;
@@ -231,7 +236,7 @@ void ComboBox::showMenu()
             const auto& choice = choices_[static_cast<std::size_t>(index)];
             // A screen reader names the marker, as on a preset browser row.
             const auto description = box_->getDescription();
-            menu->choice(index).setDescription(!choice.marker.has_value() ? description
+            menu->choice(index).setDescription(!choice.marker.has_value() || choice.marker->label.isEmpty() ? description
                                                : description.isEmpty()    ? choice.marker->label
                                                                           : choice.marker->label + "\n" + description);
             menu->choice(index).setEnabled(choice.enabled);
@@ -240,6 +245,7 @@ void ComboBox::showMenu()
         }
         if (gridOrigin_)
             menu->setGridOrigin(*gridOrigin_);
+        menu->setHeading(heading_);
         const auto area = menuArea_ ? box_->getLocalArea(this, menuArea_()) : juce::Rectangle<int> {};
         popup_ = std::make_unique<SelectorPopup>(*box_, std::move(menu), area);
         // juce::ComboBox marks its menu as active when it asks for a menu. hidePopup clears that mark.

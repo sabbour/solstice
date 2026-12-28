@@ -70,7 +70,10 @@ using EffectStructureCallback = std::function<void(const EffectStructureAction&)
  * "Effect N <setting>", for example "Effect 3 Chorus Depth".
  *
  * A structural model makes the effect type selector, the setting knobs, and
- * the slot moves editable. A type choice sends EffectTypeChange. A drag of a
+ * the slot moves editable. The type selector opens the SELECT EFFECT TYPE
+ * panel over the lanes: one tile for each type and a wide EMPTY tile. A
+ * click on the type name in a card header, or Alt+Down on a card, selects
+ * the slot and opens the same panel. A type choice sends EffectTypeChange. A drag of a
  * loaded card onto another card, or Ctrl+Left and Ctrl+Right on a loaded
  * card, sends EffectSlotMove and selects the target slot. Without a
  * structural model, the type and the settings are read-only and show the

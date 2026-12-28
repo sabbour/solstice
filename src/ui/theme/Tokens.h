@@ -268,11 +268,16 @@ inline constexpr int xyPad { 77 };
 inline constexpr int menuRowHeight { 22 };
 /** The maximum height of an open selector menu: 20 rows and the menu padding. A longer menu scrolls. */
 inline constexpr int menuMaxHeight { 20 * menuRowHeight + 2 * space::xs };
-/** One tile of the filter type panel, and the distance from one tile to the next in a row and in a column. */
+/**
+ * One tile of the filter type panel and the effect type panel, and the distance from one tile to the next in a row
+ * and in a column.
+ */
 inline constexpr int filterTileWidth { 114 };
 inline constexpr int filterTileHeight { 74 };
 inline constexpr int filterTileStepX { 118 };
 inline constexpr int filterTileStepY { 79 };
+/** The effect icon on an effect type tile. It has the size of the icon on a slot card. */
+inline constexpr int effectTileIcon { 24 };
 /** Square button in a source header: the arrows, the number badge, M, and S. */
 inline constexpr int headerButton { 20 };
 /** Accent line at the top of the SYNTH center and at the left edge of the expanded source row. */
@@ -513,6 +518,10 @@ inline constexpr int settingStepX { 103 };
 inline constexpr int settingStepY { 64 };
 /** The cells of the setting grid: three columns and six rows. Model Delay has the most settings, 16. */
 inline constexpr int settingCount { 18 };
+/** The SELECT EFFECT TYPE panel over the lanes, measured. Its title is in the space above the first tile. */
+inline constexpr Bounds typePanel { 733, 149, 372, 507 };
+/** The first tile of the effect type panel, measured. The other tiles follow at editor::filterTileStepX and Y. */
+inline constexpr Bounds typeTile { 743, 178, 114, 74 };
 } // namespace canvas::effects
 
 /**

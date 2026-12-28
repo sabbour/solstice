@@ -352,6 +352,23 @@ TEST_CASE("Editor pages match the committed snapshots on the full canvas and at 
             shell.setPage(nullptr, {});
         }
 
+        {
+            // The SELECT EFFECT TYPE panel of the selected Bitcrusher slot, over the lanes, as in mock 86.
+            ui::EffectsPage typePanel;
+            typePanel.setModel({ gallery::editor::effectsLoadedValues(), true, true });
+            ui::AppShell shell;
+            shell.setFixedCanvas(true);
+            shell.setNavigationVisible(true);
+            shell.setHostStatus(readyStatus);
+            shell.setSelectedTab(ui::EditorTab::Effects);
+            shell.setPage(&typePanel, "EFFECTS", &lower);
+            shell.setSize(width, height);
+            typePanel.inspectorType().showMenu();
+            REQUIRE(typePanel.inspectorType().openMenu() != nullptr);
+            checkSnapshot(shell, juce::String("effect-type-panel-") + suffix, update);
+            shell.setPage(nullptr, {});
+        }
+
         // The other SYNTH states: the Noise and Sampler sources of mock 13 and the analyzer of mock 59.
         for (const auto& fixture : gallery::editor::synthFixtures())
         {
