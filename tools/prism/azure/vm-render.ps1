@@ -37,6 +37,7 @@ for path in list(source.glob("[0-9][0-9][0-9][0-9].json")) + list(source.glob("*
 Set-Content "$root\render-task.ps1" @'
 $root = 'C:\prism'
 $config = Get-Content "$root\render-config.json" -Raw | ConvertFrom-Json
+$ErrorActionPreference = 'Stop'
 $env:PRISM_PROBE = "$root\probe\solstice_prism_synth_probe.exe"
 $env:PRISM_LAB_DIR = "$root\lab"
 $env:AZCOPY_AUTO_LOGIN_TYPE = 'MSI'
@@ -44,26 +45,46 @@ $python = "$root\python\python.exe"
 $log = "$root\render.log"
 function Write-Log([string]$text) { Add-Content $log "$(Get-Date -Format s) $text" }
 
-function Copy-Out([string]$source, [string]$target, [string]$pattern, [switch]$Recursive) {
+function Invoke-AzCopy([string]$source, [string]$target, [string[]]$flags) {
+    & "$root\azcopy.exe" copy $source $target @flags | Out-Null
+    return $LASTEXITCODE
+}
+
+function Copy-Out([string]$source, [string]$target, [string]$pattern, [switch]$Recursive, [switch]$Required) {
     $flags = @('--overwrite', 'ifSourceNewer', '--include-pattern', $pattern, '--exclude-pattern', '*.tmp*',
         '--log-level', 'ERROR', '--output-level', 'quiet')
     if ($Recursive) { $flags += '--recursive' }
-    & "$root\azcopy.exe" copy $source $target @flags
-    if ($LASTEXITCODE) { Write-Log "upload failed: $source" }
+    if (Invoke-AzCopy $source $target $flags) {
+        $message = "upload failed: $source"
+        Write-Log $message
+        if ($Required) { throw $message }
+    }
 }
 
-# The full features go to the training account. The raw clips go there only when
-# the GPU job separates them. Raw audio never comes to the local computer.
+# Only pooled features and labels go to the training account. Raw audio stays
+# on the VM and never reaches cloud storage.
 # While Python runs, only finished shard files go: an upload holds a file open,
 # and Windows then stops Python from appending to errors.jsonl or replacing skipped.json.
+function Pool-Features([switch]$Final) {
+    if ($Final -and $config.separateProcesses -gt 0 -and -not (Test-Path "$root\sep")) {
+        throw 'Missing separated feature folder.'
+    }
+    & $python "$root\pooled.py" "$root\out" "$root\pooled\factory-data"
+    if ($LASTEXITCODE) { throw 'Could not pool factory features.' }
+    if (Test-Path "$root\sep") {
+        & $python "$root\pooled.py" "$root\sep" "$root\pooled\factory-separated"
+        if ($LASTEXITCODE) { throw 'Could not pool separated features.' }
+    }
+}
+
 function Send-Train([switch]$Final) {
+    if (-not $config.train -and -not $Final) { return }
+    Pool-Features -Final:$Final
     if (-not $config.train) { return }
     $pattern = if ($Final) { '*.npz;*.json;*.jsonl' } else { '0*.npz;0*.json;1*.npz;1*.json' }
-    Copy-Out "$root\out\*" "$($config.train)/factory-data" $pattern
+    Copy-Out "$root\pooled\factory-data\*" "$($config.train)/factory-data" $pattern -Required:$Final
     if ($config.separateProcesses -gt 0) {
-        if (Test-Path "$root\sep") { Copy-Out "$root\sep\*" "$($config.train)/factory-separated" $pattern }
-    } elseif (Test-Path "$root\raw") {
-        Copy-Out "$root\raw\*" "$($config.train)/raw" '*.wav' -Recursive
+        Copy-Out "$root\pooled\factory-separated\*" "$($config.train)/factory-separated" $pattern -Required:$Final
     }
 }
 
@@ -125,11 +146,12 @@ if ($config.separateProcesses -gt 0) {
     Invoke-Shards 'separate' $separate "$root\sep" $config.separateProcesses 0
 }
 Send-Train -Final
-& $python "$root\pooled.py" "$root\out" "$root\pooled\factory-data"
-if (Test-Path "$root\sep") { & $python "$root\pooled.py" "$root\sep" "$root\pooled\factory-separated" }
-Copy-Out "$root\pooled\*" "$($config.blob)/out" '*.npz;*.json;*.jsonl' -Recursive
+Copy-Out "$root\pooled\*" "$($config.blob)/out" '*.npz;*.json;*.jsonl' -Recursive -Required
+$done = "$root\render-done.log"
+@((Get-Content $log) + "done out=$(Get-Count "$root\out") sep=$(Get-Count "$root\sep")") |
+    Set-Content $done
+Copy-Out $done "$($config.blob)/out/render-done.log" '*' -Required
 Write-Log "done out=$(Get-Count "$root\out") sep=$(Get-Count "$root\sep")"
-& "$root\azcopy.exe" copy $log "$($config.blob)/out/render-done.log" --log-level ERROR --output-level quiet
 
 # The VM deallocates itself, so it stops billing even when nobody is watching.
 # Its identity has Virtual Machine Contributor on this VM only.

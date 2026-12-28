@@ -1,5 +1,14 @@
 $ErrorActionPreference = 'Stop'
 
+Describe 'resource group probe' {
+    It 'uses a successful command for the missing resource group state' {
+        $source = Get-Content (Join-Path $PSScriptRoot 'setup.ps1') -Raw
+
+        $source | Should -Match 'az group exists -n \$ResourceGroup'
+        $source | Should -Not -Match 'az group show -n \$ResourceGroup'
+    }
+}
+
 Describe 'Invoke-Shards' {
     BeforeAll {
         $source = Get-Content (Join-Path $PSScriptRoot 'vm-render.ps1') -Raw
@@ -35,5 +44,55 @@ Describe 'Invoke-Shards' {
             Should -Throw 'render failed for shards 7 after four attempts'
         Should -Invoke Start-Process -Times 4 -Exactly
         Should -Invoke Send-Train -Times 0 -Exactly
+    }
+}
+
+Describe 'final upload' {
+    BeforeAll {
+        $source = Get-Content (Join-Path $PSScriptRoot 'vm-render.ps1') -Raw
+        $ast = [System.Management.Automation.Language.Parser]::ParseInput(
+            $source, [ref]$null, [ref]$null)
+        $task = $ast.FindAll({
+            param($node)
+            $node -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
+                $node.Value.StartsWith('$root = ''C:\prism''')
+        }, $true)[0].Value
+        $taskAst = [System.Management.Automation.Language.Parser]::ParseInput(
+            $task, [ref]$null, [ref]$null)
+        foreach ($name in 'Invoke-AzCopy', 'Copy-Out') {
+            $function = $taskAst.Find({
+                param($node)
+                $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+                    $node.Name -eq $name
+            }, $true)
+            Invoke-Expression $function.Extent.Text
+        }
+        function Write-Log {}
+    }
+
+    It 'throws when a required upload fails' {
+        Mock Write-Log {}
+        Mock Invoke-AzCopy { 1 }
+
+        { Copy-Out 'source' 'target' '*.npz' -Required } |
+            Should -Throw 'upload failed: source'
+        Should -Invoke Write-Log -Times 1 -Exactly
+    }
+
+    It 'keeps a periodic upload failure nonfatal' {
+        Mock Write-Log {}
+        Mock Invoke-AzCopy { 1 }
+
+        { Copy-Out 'source' 'target' '*.npz' } | Should -Not -Throw
+        Should -Invoke Write-Log -Times 1 -Exactly
+    }
+
+    It 'uploads pooled folders to the training account' {
+        $source = Get-Content (Join-Path $PSScriptRoot 'vm-render.ps1') -Raw
+
+        $source | Should -Match '\$root\\pooled\\factory-data\\\*'
+        $source | Should -Match '\$root\\pooled\\factory-separated\\\*'
+        $source | Should -Not -Match 'Copy-Out "\$root\\raw'
+        $source | Should -Not -Match 'Copy-Out "\$root\\out\\\*" "\$\(\$config\.train\)'
     }
 }

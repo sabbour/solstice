@@ -23,9 +23,9 @@ param(
     [int]$Seed = 68,
     # Extra factory_dataset.py generate flags, for example feature bands and hop.
     [string]$GeneratorArgs = '',
-    # When set, the VM also sends features and raw separation clips to data/<prefix> in the training account.
+    # When set, the VM also sends full and separated features to data/<prefix> in the training account.
     [string]$TrainPrefix = '',
-    # Separation processes on the VM after the render. 0 sends the raw clips to the GPU job instead.
+    # Separation processes on the VM after the render. Raw WAV audio stays on the VM.
     # Each process commits about 5 GB. Windows stops new allocations at the commit limit
     # (about 144 GB on Standard_F64als_v6), so 32 processes failed and 20 work.
     [int]$SeparateProcesses = 0,
@@ -233,7 +233,7 @@ print("parity pass")
         $power = az vm get-instance-view -g $ResourceGroup -n $vm --query "instanceView.statuses[1].code" -o tsv
         Write-Host $power
         if ($power -ne 'PowerState/running') {
-            Write-Host 'The VM is not running. A deallocated VM after Render means the render ended; run Collect.'
+            Write-Host "VM state: $power. After Render finishes, run Collect."
             return
         }
         Invoke-Vm @'
