@@ -4,7 +4,9 @@ Select a maqam profile and tonic to change the pitch of selected keys on the pia
 
 ## Background
 
-[MaqamWorld](https://www.maqamworld.com/en/maqam.php) describes Arabic maqam as a melodic practice with scale fragments, characteristic phrases, modulation, and ornamentation. A scale joins fragments called [ajnas](https://www.maqamworld.com/en/jins.php), starting with a root jins on the tonic. The next jins starts at the first fragment's modulation point. A Solstice profile covers one fixed, octave-repeating pitch pattern. It does not teach or reproduce a maqam's melodic course.
+[MaqamWorld](https://www.maqamworld.com/en/maqam.php) describes Arabic maqam as a melodic practice with scale fragments, characteristic phrases, modulation, and ornamentation. A scale joins fragments called [ajnas](https://www.maqamworld.com/en/jins.php). The root jins starts on the tonic. The next jins starts at the first fragment's modulation point. See Johnny Farraj and Sami Abu Shumays, [*Inside Arabic Music*](https://global.oup.com/academic/product/inside-arabic-music-9780190658366), for the role of these fragments in performance.
+
+A Solstice profile fixes one pitch pattern across octaves. The player supplies the melodic course (_sayr_), modulation, and ornamentation. The profiles use the written notes as a guide. For example, players often narrow the interval between [Jins Hijaz](https://www.maqamworld.com/en/jins/hijaz.php) degrees 2 and 3. Solstice keeps the written pitches on its fixed grid.
 
 [Quarter-tone mode](QUARTER_TONE.md) offers pitches between keys. Maqam tuning instead changes the pitch of selected existing keys. The two modes serve different playing tasks.
 
@@ -26,14 +28,22 @@ The desktop disables **Tuning mode** while hosted ROLI Studio Player plays. It s
 
 ### Play a profile
 
-The table gives the existing keys for each profile relative to its tonic. Each entry is `semitones from tonic / added cents`. These are Solstice's fixed 50-cent approximations, not exact performance intonation. The links describe the maqam structures that inform the profiles.
+The profile selector currently offers Rast (Upper Rast) and Bayati (Nahawand). The [profile expansion](https://github.com/sabbour/solstice/issues/705) adds four choices in the same selector. Bayati (Rast) and Hijaz (Rast) select the Rast upper fragment in their source charts. Suznak and Nairuz use different upper fragments over a Rast root.
+
+The table gives the keys for each profile relative to its tonic. Each entry is `semitones from tonic / added cents`. A half-flat lowers the corresponding key by 50 cents on this grid. A written flat or sharp uses its existing key without an offset.
 
 | Profile | Chosen structure | Keys and offsets within one octave |
 | --- | --- | --- |
 | **Rast (Upper Rast)** | [Rast](https://www.maqamworld.com/en/maqam/rast.php) with Jins Rast at degree 1 and [Jins Upper Rast](https://www.maqamworld.com/en/jins/upper_rast.php) from degree 5. | `0/0, 2/0, 4/−50, 5/0, 7/0, 9/0, 11/−50` |
 | **Bayati (Nahawand)** | [Bayati](https://www.maqamworld.com/en/maqam/bayati.php) with Jins Bayati at degree 1 and [Jins Nahawand](https://www.maqamworld.com/en/jins/nahawand.php) from degree 4. | `0/0, 2/−50, 3/0, 5/0, 7/0, 8/0, 10/0` |
+| **Hijaz (Rast)** | [Hijaz](https://www.maqamworld.com/en/maqam/hijaz.php) with Jins Hijaz at degree 1 and Jins Rast from degree 4. | `0/0, 1/0, 4/0, 5/0, 7/0, 9/−50, 10/0` |
+| **Suznak** | [Suznak](https://www.maqamworld.com/en/maqam/suznak.php) with Jins Rast at degree 1 and Jins Hijaz from degree 5. | `0/0, 2/0, 4/−50, 5/0, 7/0, 8/0, 11/0` |
+| **Bayati (Rast)** | [Bayati](https://www.maqamworld.com/en/maqam/bayati.php) with Jins Bayati at degree 1 and Jins Rast from degree 4. | `0/0, 2/−50, 3/0, 5/0, 7/0, 9/−50, 10/0` |
+| **Nairuz** | [Nairuz](https://www.maqamworld.com/en/maqam/nairuz.php) with Jins Rast at degree 1 and Jins Bayati from degree 5. | `0/0, 2/0, 4/−50, 5/0, 7/0, 9/−50, 10/0` |
 
-In C Rast, E and B play 50 cents lower in each octave. A key outside the profile plays at its usual pitch. Solstice neither mutes it nor moves it to another note. Transposing the tonic moves the whole pattern, including across the octave boundary.
+The tonic always sounds at its usual pitch. The table repeats every 12 keys in both directions. A key outside the profile plays at its usual pitch. For example, C Suznak lowers E by 50 cents. B Suznak lowers D♯ by 50 cents in the next octave and leaves E at its usual pitch.
+
+An all-zero pattern gives the same pitches as Standard because every key still plays. For that reason, the expansion does not add [Kurd](https://www.maqamworld.com/en/maqam/kurd.php), [Nahawand](https://www.maqamworld.com/en/maqam/nahawand.php), or [Ajam](https://www.maqamworld.com/en/maqam/ajam.php) from their written semitone scales. [Saba](https://www.maqamworld.com/en/maqam/saba.php) needs a rule for its lowered eighth degree. [Sikah](https://www.maqamworld.com/en/maqam/sikah.php) needs a rule for its half-flat tonic. The expansion keeps the 12 unaltered tonics and defines neither profile.
 
 On the PERFORM piano and SEABOARD page, each visible altered key has a small signed label such as `−50¢`. The key or keywave keeps its current size and input area. While the key has focus, its accessible name includes the note and offset, such as **E4, minus 50 cents**. Labels show the tuning for the next strike. After a setting change, a held-note mark still belongs to the original key, even when its sounding pitch differs from the new label.
 
@@ -65,12 +75,16 @@ Tuning settings do not write to an `.equatorpreset` file, change preset undo his
 4. Play a C Major triad in C Rast. Check C/E/G offsets of `0/−50/0`. Change tonic during Strum and Arpeggiator Hold. Check that later notes from the held key use its original profile and tonic.
 5. Send CC 119 in Maqam, then switch to **Quarter-tone keys**. Check that the first external strike starts at zero and the next responds to a new CC 119. Check that the existing `+50¢` targets still work.
 6. Restore two DAW instances with different settings and restart the desktop application. Check restored settings, silence until a new strike, and exact unchanged preset bytes. Check that hosted Studio Player keeps its usual pitch and that a version 4 project keeps its old Quarter-tone choice.
+7. Select each new profile in both native players. Compare all 12 pitch classes with the table at C and B across two octaves. Check the labels on the altered keys. Check that the tonic and unlisted keys keep their usual pitches.
+8. Hold E in C Suznak. Select B as the tonic. Check that the held E keeps its offset through release. Check that a new E has no offset. Check that a new D♯ plays 50 cents lower.
+9. Save each new profile and its tonic in desktop settings and in a DAW project. Restart the desktop app. Reopen the project. Check that each profile and tonic return. Check that existing Rast and Bayati settings and the default selection stay the same.
 
 ## Delivery
 
 | Phase | Issue | Design | What it adds |
 | --- | --- | --- | --- |
 | Maqam tuning | [#488](https://github.com/sabbour/solstice/issues/488) | [Maqam tuning design](../design/maqam-tuning.md) | Shared native tuning, existing-key feedback, and per-instance settings. |
+| Profile expansion | [#705](https://github.com/sabbour/solstice/issues/705) | [Existing profile rules](../design/maqam-tuning.md#resolve-tuning-once-at-strike) | Four fixed profiles in the existing selector. |
 
 ## Related documents
 
