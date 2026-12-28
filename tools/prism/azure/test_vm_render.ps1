@@ -95,4 +95,11 @@ Describe 'final upload' {
         $source | Should -Not -Match 'Copy-Out "\$root\\raw'
         $source | Should -Not -Match 'Copy-Out "\$root\\out\\\*" "\$\(\$config\.train\)'
     }
+
+    It 'checks the rendered and separated folder layout with pooled mode' {
+        $pipeline = Get-Content (Join-Path $PSScriptRoot 'pipeline.py') -Raw
+        $pipeline | Should -Match '"--feature-mode", args\.feature_mode'
+        $pipeline | Should -Match 'optional_directory\(args\.data, "factory-separated"\)'
+        $pipeline | Should -Not -Match 'require_directory'
+    }
 }

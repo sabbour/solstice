@@ -11,31 +11,35 @@ spec.loader.exec_module(pipeline)
 
 
 class PipelineTests(unittest.TestCase):
-    def test_trains_from_rendered_feature_folders(self):
+    def test_trains_from_pooled_features_without_separation(self):
         data = Path("dataset")
         features = data / "factory-data"
-        separated = data / "factory-separated"
         output = Path("output")
-        with mock.patch.object(
-                pipeline, "require_directory",
-                side_effect=[features, separated]) as require:
+        with mock.patch.object(Path, "is_dir", side_effect=[True, False]):
             with mock.patch.object(pipeline, "run") as run:
                 pipeline.main(["--data", str(data), "--out", str(output)])
-        self.assertEqual(
-            [mock.call(data, "factory-data"),
-             mock.call(data, "factory-separated")],
-            require.call_args_list)
         run.assert_called_once_with(
             Path(__file__).with_name("train.py"),
             "--dataset", features,
-            "--augmentation", separated,
+            "--feature-mode", "pooled",
             "--output", output)
 
-    def test_missing_separated_features_is_explicit(self):
-        with mock.patch.object(Path, "is_dir", side_effect=[True, False]):
+    def test_uses_separated_features_when_present(self):
+        with mock.patch.object(Path, "is_dir", side_effect=[True, True]):
+            with mock.patch.object(pipeline, "run") as run:
+                pipeline.main(["--data", "dataset", "--out", "output"])
+        run.assert_called_once_with(
+            Path(__file__).with_name("train.py"),
+            "--dataset", Path("dataset") / "factory-data",
+            "--feature-mode", "pooled",
+            "--output", Path("output"),
+            "--augmentation", Path("dataset") / "factory-separated")
+
+    def test_missing_feature_folder_is_explicit(self):
+        with mock.patch.object(Path, "is_dir", return_value=False):
             with self.assertRaisesRegex(
                     SystemExit,
-                    "missing required dataset folder: factory-separated"):
+                    "missing required dataset folder: factory-data"):
                 pipeline.main(["--data", "dataset", "--out", "output"])
 
 

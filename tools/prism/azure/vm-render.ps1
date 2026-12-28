@@ -16,12 +16,32 @@ $root = 'C:\prism'
 } | ConvertTo-Json | Set-Content "$root\render-config.json"
 
 Set-Content "$root\pooled.py" @'
-"""Writes small copies of each shard with only the pooled features, for the local computer."""
-import shutil, sys
+"""Writes transfer shards with pooled features and training metadata."""
+import hashlib, json, sys
 from pathlib import Path
 import numpy as np
 source, target = Path(sys.argv[1]), Path(sys.argv[2])
 target.mkdir(parents=True, exist_ok=True)
+
+def write_json(path, value):
+    path.write_text(json.dumps(value))
+
+def transfer_row(row):
+    row = {key: value for key, value in row.items()
+           if key not in ("audio_sha256", "original_sha256", "preset_name", "replayed")}
+    if row.get("asset"):
+        slot, kind, ident = row["asset"][:3]
+        row["asset"] = [slot, kind, hashlib.sha256(ident.encode()).hexdigest()]
+    return row
+
+def transfer_manifest(value):
+    allowed = ("version", "seed", "shard_size", "frames", "rate", "bands",
+               "feature_frames", "feature_hop", "feature_window", "pooled_bands",
+               "pooled_hop", "pooled_window", "controls", "categorical", "count",
+               "separation_fraction", "dense_fraction", "splits", "class_count",
+               "duplicate_names")
+    return {key: value[key] for key in allowed if key in value}
+
 for path in sorted(source.glob("[0-9][0-9][0-9][0-9].npz")):
     out = target / path.name
     if out.exists() and out.stat().st_mtime >= path.stat().st_mtime:
@@ -29,15 +49,32 @@ for path in sorted(source.glob("[0-9][0-9][0-9][0-9].npz")):
     with np.load(path) as z:
         keep = {k: z[k] for k in z.files if k.startswith("pooled") or k == "features" and "pooled" not in z.files}
     np.savez(out, **keep)
-for path in list(source.glob("[0-9][0-9][0-9][0-9].json")) + list(source.glob("*.jsonl")) + [source / "manifest.json", source / "skipped.json"]:
-    if path.exists():
-        shutil.copy2(path, target / path.name)
+for path in sorted(source.glob("[0-9][0-9][0-9][0-9].json")):
+    write_json(target / path.name, [transfer_row(row) for row in json.loads(path.read_text())])
+manifest = source / "manifest.json"
+if manifest.exists():
+    write_json(target / manifest.name, transfer_manifest(json.loads(manifest.read_text())))
+skipped = source / "skipped.json"
+if skipped.exists():
+    source_value = json.loads(skipped.read_text())
+    presets = [{key: row[key] for key in ("preset", "reason") if key in row}
+               for row in source_value.get("presets", [])]
+    write_json(target / skipped.name, dict(count=len(presets), presets=presets))
+for path in sorted(source.glob("*.jsonl")):
+    allowed = ("preset", "variant", "reason", "error")
+    rows = []
+    for line in path.read_text().splitlines():
+        if line:
+            row = json.loads(line)
+            rows.append({key: row[key] for key in allowed if key in row})
+    (target / path.name).write_text("".join(json.dumps(row) + "\n" for row in rows))
 '@
 
 Set-Content "$root\render-task.ps1" @'
 $root = 'C:\prism'
 $config = Get-Content "$root\render-config.json" -Raw | ConvertFrom-Json
 $ErrorActionPreference = 'Stop'
+Remove-Item "$root\pooled" -Recurse -Force -ErrorAction SilentlyContinue
 $env:PRISM_PROBE = "$root\probe\solstice_prism_synth_probe.exe"
 $env:PRISM_LAB_DIR = "$root\lab"
 $env:AZCOPY_AUTO_LOGIN_TYPE = 'MSI'
@@ -84,7 +121,9 @@ function Send-Train([switch]$Final) {
     $pattern = if ($Final) { '*.npz;*.json;*.jsonl' } else { '0*.npz;0*.json;1*.npz;1*.json' }
     Copy-Out "$root\pooled\factory-data\*" "$($config.train)/factory-data" $pattern -Required:$Final
     if ($config.separateProcesses -gt 0) {
-        Copy-Out "$root\pooled\factory-separated\*" "$($config.train)/factory-separated" $pattern -Required:$Final
+        if (Test-Path "$root\pooled\factory-separated") {
+            Copy-Out "$root\pooled\factory-separated\*" "$($config.train)/factory-separated" $pattern -Required:$Final
+        }
     }
 }
 
