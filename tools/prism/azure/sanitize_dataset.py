@@ -1,5 +1,6 @@
 """Creates sanitized pooled transfer data and a local label map."""
 import argparse
+import ast
 import hashlib
 import json
 from pathlib import Path
@@ -27,23 +28,34 @@ def transfer_row(row):
     return value
 
 
-def transfer_manifest(value):
+def transfer_manifest(value, binding):
     allowed = (
         "version", "seed", "shard_size", "frames", "rate", "bands",
         "feature_frames", "feature_hop", "feature_window", "pooled_bands",
         "pooled_hop", "pooled_window", "controls", "categorical", "count",
         "separation_fraction", "dense_fraction", "splits", "class_count",
-        "duplicate_names", "dataset_binding",
+        "duplicate_names",
     )
-    return {key: value[key] for key in allowed if key in value}
+    output = {key: value[key] for key in allowed if key in value}
+    output["dataset_binding"] = binding
+    return output
 
 
-def validate_rows(source, metadata, saved):
-    if metadata.get("dataset_binding") != saved.get("binding"):
+def validate_rows(source, metadata, saved, binding):
+    if binding != saved.get("binding"):
         raise ValueError("dataset does not match the render label map")
     roots = metadata.get("preset_root")
+    if isinstance(roots, str) and roots.startswith("["):
+        try:
+            roots = ast.literal_eval(roots)
+        except (SyntaxError, ValueError) as error:
+            raise ValueError("invalid rendered preset roots") from error
     roots = roots if isinstance(roots, list) else [roots]
-    local_label_map.current_or_fail(saved, roots, metadata.get("asset_root"))
+    current_roots = saved["preset_roots"]
+    if [str(Path(root).resolve()) for root in roots] != current_roots:
+        raise ValueError("dataset preset roots differ from the render map")
+    asset_root = metadata.get("asset_root")
+    local_label_map.current_or_fail(saved, current_roots, asset_root)
     for path in sorted(Path(source).glob("[0-9][0-9][0-9][0-9].json")):
         for row in json.loads(path.read_text()):
             preset = str(row["preset"])
@@ -55,7 +67,7 @@ def validate_rows(source, metadata, saved):
                     f"preset {preset} changed after the dataset was rendered")
 
 
-def sanitize(source, target, manifest_path=None, label_map=None):
+def sanitize(source, target, manifest_path=None, label_map=None, binding=None):
     source, target = Path(source), Path(target)
     target.mkdir(parents=True, exist_ok=False)
     for path in sorted(source.glob("[0-9][0-9][0-9][0-9].npz")):
@@ -77,11 +89,11 @@ def sanitize(source, target, manifest_path=None, label_map=None):
     metadata = json.loads(manifest.read_text())
     if label_map:
         saved = json.loads(Path(label_map).read_text())
-        validate_rows(source, metadata, saved)
-        binding = saved["binding"]
+        binding = binding or saved["binding"]
+        validate_rows(source, metadata, saved, binding)
     else:
         raise ValueError("sanitization requires the render-time label map")
-    write_json(target / "manifest.json", transfer_manifest(metadata))
+    write_json(target / "manifest.json", transfer_manifest(metadata, binding))
     skipped = source / "skipped.json"
     if skipped.exists():
         value = json.loads(skipped.read_text())
@@ -113,8 +125,9 @@ def main():
     parser.add_argument("--target", type=Path, required=True)
     parser.add_argument("--map", type=Path, required=True)
     parser.add_argument("--manifest", type=Path)
+    parser.add_argument("--binding", required=True)
     args = parser.parse_args()
-    sanitize(args.source, args.target, args.manifest, args.map)
+    sanitize(args.source, args.target, args.manifest, args.map, args.binding)
 
 
 if __name__ == "__main__":

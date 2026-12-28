@@ -61,25 +61,28 @@ if ($DatasetPrefix) {
     }
     $transfer = Join-Path (Split-Path $DataFolder -Parent) ".prism-cloud-$RunId"
     $map = $LabelMap
+    $binding = (Get-Content $map -Raw | ConvertFrom-Json).binding
     if (Test-Path $transfer) { throw "Transfer folder already exists: $transfer" }
     try {
         if (Test-Path (Join-Path $DataFolder 'factory-data')) {
             New-Item -ItemType Directory $transfer | Out-Null
             & $python (Join-Path $PSScriptRoot 'sanitize_dataset.py') `
                 --source (Join-Path $DataFolder 'factory-data') `
-                --target (Join-Path $transfer 'factory-data') --map $map
+                --target (Join-Path $transfer 'factory-data') --map $map --binding $binding
             if ($LASTEXITCODE) { throw 'Factory data sanitization failed.' }
             if (Test-Path (Join-Path $DataFolder 'factory-separated')) {
                 & $python (Join-Path $PSScriptRoot 'sanitize_dataset.py') `
                     --source (Join-Path $DataFolder 'factory-separated') `
                     --target (Join-Path $transfer 'factory-separated') `
-                    --manifest (Join-Path $DataFolder 'factory-data\manifest.json') --map $map
+                    --manifest (Join-Path $DataFolder 'factory-data\manifest.json') --map $map `
+                    --binding $binding
                 if ($LASTEXITCODE) { throw 'Separated data sanitization failed.' }
             }
         } else {
             New-Item -ItemType Directory $transfer | Out-Null
             & $python (Join-Path $PSScriptRoot 'sanitize_dataset.py') `
-                --source $DataFolder --target (Join-Path $transfer 'factory-data') --map $map
+                --source $DataFolder --target (Join-Path $transfer 'factory-data') --map $map `
+                --binding $binding
         }
         if ($LASTEXITCODE) { throw 'Dataset sanitization failed.' }
         $LabelMap = $map
