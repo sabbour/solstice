@@ -118,7 +118,7 @@ def to_numpy(values):
     return [value.detach().cpu().numpy() for value in values]
 
 
-def write_labels(checkpoint, output):
+def write_labels(checkpoint, output, metadata):
     import train
     mode = checkpoint["feature_mode"]
     bands = train.data.BANDS if mode == "fine" else train.data.POOLED_BANDS
@@ -126,13 +126,18 @@ def write_labels(checkpoint, output):
     window = train.data.WINDOW if mode == "fine" else train.data.POOLED_WINDOW
     labels = {
         "classes": checkpoint["classes"],
+        "dataset_binding": metadata["dataset_binding"],
         "assets": {
             key: value
             for key, value in sanitized_assets(checkpoint["assets"]).items()
         },
         "presets": {
-            str(class_id): {"name": None, "sha256": None}
-            for class_id in checkpoint["presets"]
+            str(class_id): {
+                "preset": row["preset"],
+                "name": None,
+                "sha256": None,
+            }
+            for class_id, row in checkpoint["presets"].items()
         },
         "controls": checkpoint["controls"],
         "categorical": checkpoint["categorical"],
@@ -170,6 +175,8 @@ def export(checkpoint_path, dataset, output, threshold=1e-4):
     checkpoint_path, output = Path(checkpoint_path), Path(output)
     output.mkdir(parents=True, exist_ok=True)
     checkpoint = load_checkpoint(checkpoint_path)
+    metadata = json.loads(
+        (Path(dataset) / "manifest.json").read_text())
     inputs = sample_inputs(checkpoint, dataset)
     native = make_model(checkpoint)
     exportable = make_exportable(copy.deepcopy(native)).eval()
@@ -214,7 +221,7 @@ def export(checkpoint_path, dataset, output, threshold=1e-4):
     if runtime_delta > threshold:
         raise ValueError(
             f"ONNX runtime differs from checkpoint: {runtime_delta}")
-    write_labels(checkpoint, output)
+    write_labels(checkpoint, output, metadata)
     parity = {
         "checkpoint_sha256": hashlib.sha256(
             checkpoint_path.read_bytes()).hexdigest(),
