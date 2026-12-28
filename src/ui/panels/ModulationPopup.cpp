@@ -442,7 +442,9 @@ juce::String modulationSourceName(const ModulationSourceId& source)
         case ModulatorKind::FlipFlop:
             return source.index == 0 ? "Flip Flop" : juce::String();
         case ModulatorKind::Keytracking:
-            return source.index >= 0 && source.index < 4 ? "Keytracking " + number : juce::String();
+            if (source.index == 0)
+                return "Keytracking";
+            return source.index > 0 && source.index < 4 ? "Keytracking " + number : juce::String();
     }
     return {};
 }
