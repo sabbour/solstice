@@ -201,20 +201,21 @@ def loss(outputs, values):
     logits, slot_logits, asset_logits, delta, choices = outputs
     _, _, cls, slot, asset, edits, mask, slot_mask, choice, choice_mask, secondary = values
     cls, slot, asset, choice = cls.long(), slot.long(), asset.long(), choice.long()
+    secondary = secondary.bool()
     slot_logits = slot_logits.masked_fill(~slot_mask.bool(), -torch.inf)
-    scales = torch.ones_like(mask, dtype=edits.dtype)
+    valid_mask = mask * secondary[:, None]
+    scales = torch.ones_like(valid_mask, dtype=edits.dtype)
     for i, field in enumerate(data.FIELDS[:mask.shape[1]]):
         low, high = settings.bounds(field)
         scales[:, i] = 1 / (high-low)
-    edit_loss = ((delta - edits).abs() * mask * scales).sum() / mask.sum().clamp_min(1)
+    edit_loss = ((delta - edits).abs() * valid_mask * scales).sum() / valid_mask.sum().clamp_min(1)
     category_loss = torch.tensor(0., device=delta.device)
     if choice_mask.any() and choices.shape[1]:
         for i in range(choices.shape[1]):
-            active = choice_mask[:, i].bool()
+            active = choice_mask[:, i].bool() & secondary
             if active.any():
                 category_loss = category_loss + nn.functional.cross_entropy(choices[active, i], choice[active, i])
     class_loss = nn.functional.cross_entropy(logits, cls)
-    secondary = secondary.bool()
     if not secondary.any():
         return class_loss + edit_loss
     slot_loss = nn.functional.cross_entropy(
@@ -230,6 +231,7 @@ def evaluate(model, examples, indices, asset_ids, device, batch_size):
     counts = np.zeros(len(data.FIELDS))
     categorical = {field: [0, 0] for field in settings.CATEGORICAL}
     totals = np.zeros(4)
+    secondary_count = 0
     top4 = 0
     for start in range(0, len(indices), batch_size):
         values = batch(examples, indices[start:start+batch_size], asset_ids)
@@ -238,22 +240,30 @@ def evaluate(model, examples, indices, asset_ids, device, batch_size):
         cls, slot, asset = cls.long(), slot.long(), asset.long()
         logits, slot_logits, asset_logits, delta, choices = model(features, grid, cls)
         slot_logits = slot_logits.masked_fill(~slot_mask.bool(), -torch.inf)
-        totals += len(cls) * np.asarray([float(loss((logits, slot_logits, asset_logits, delta, choices), tensors).detach()),
-                    float((logits.argmax(1) == cls).float().mean()),
-                    float((slot_logits.argmax(1) == slot).float().mean()),
-                    float((asset_logits.argmax(1) == asset).float().mean())])
+        secondary = secondary.bool()
+        totals[0] += len(cls) * float(
+            loss((logits, slot_logits, asset_logits, delta, choices),
+                 tensors).detach())
+        totals[1] += int((logits.argmax(1) == cls).sum())
+        if secondary.any():
+            totals[2] += int(
+                (slot_logits.argmax(1)[secondary] == slot[secondary]).sum())
+            totals[3] += int(
+                (asset_logits.argmax(1)[secondary] == asset[secondary]).sum())
+            secondary_count += int(secondary.sum())
         top4 += int((logits.topk(min(4, logits.shape[1]), dim=1).indices == cls[:, None]).any(1).sum())
-        error = ((delta - edits).abs() * mask).detach().cpu().numpy()
-        active = mask.detach().cpu().numpy()
+        error = ((delta - edits).abs() * mask * secondary[:, None]).detach().cpu().numpy()
+        active = (mask * secondary[:, None]).detach().cpu().numpy()
         sums[:error.shape[1]] += error.sum(axis=0)
         counts[:error.shape[1]] += active.sum(axis=0)
         for i, field in enumerate(settings.CATEGORICAL):
             if not choice_mask[:, i].any():
                 continue
-            active = choice_mask[:, i].bool()
+            active = choice_mask[:, i].bool() & secondary
             categorical[field][0] += int((choices[:, i].argmax(1)[active] == choice[active, i]).sum())
             categorical[field][1] += int(active.sum())
-    totals /= max(len(indices), 1)
+    totals[0:2] /= max(len(indices), 1)
+    totals[2:4] /= max(secondary_count, 1)
     return dict(loss=float(totals[0]), class_accuracy=float(totals[1]), class_top4=top4/max(len(indices), 1), slot_accuracy=float(totals[2]),
                 asset_accuracy=float(totals[3]), settings={field: dict(mae=float(sums[i]/counts[i]) if counts[i] else None,
                 count=int(counts[i])) for i, field in enumerate(data.FIELDS)},
