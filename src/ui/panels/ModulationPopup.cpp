@@ -69,9 +69,8 @@ std::vector<ModulationSourceCategory> makeCategories()
 {
     return {
         { "Envelope", instances(ModulatorKind::Envelope, 0, 5) },
-        { "Flip Flop", instances(ModulatorKind::FlipFlop, 0, 1) },
         { "Glide", instances(ModulatorKind::Expression, 1, 1) },
-        { "Keytracking", instances(ModulatorKind::Keytracking, 0, 4) },
+        { "Keytracking", instances(ModulatorKind::Keytracking, 0, 1) },
         { "LFO", instances(ModulatorKind::Lfo, 0, 5) },
         { "Lift", instances(ModulatorKind::Expression, 4, 1) },
         { "Macro", instances(ModulatorKind::Macro, 0, 5) },

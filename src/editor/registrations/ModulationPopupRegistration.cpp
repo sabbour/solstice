@@ -24,15 +24,25 @@ const juce::String structuralAction { "Change the amount of a connection that th
 
 std::optional<ui::ModulationSourceId> sourceId(const juce::String& name)
 {
+    const auto matches = [&name](const ui::ModulationSourceId& source)
+    {
+        if (ui::modulationSourceName(source).equalsIgnoreCase(name))
+            return true;
+        const auto stored = routeSourceText(source);
+        return stored
+            && juce::String(*stored).upToLastOccurrenceOf(":", false, false).equalsIgnoreCase(name);
+    };
     for (const auto& category : ui::modulationSourceCategories())
         for (const auto& source : category.instances)
-        {
-            if (ui::modulationSourceName(source).equalsIgnoreCase(name))
+            if (matches(source))
                 return source;
-            const auto stored = routeSourceText(source);
-            if (stored && juce::String(*stored).upToLastOccurrenceOf(":", false, false).equalsIgnoreCase(name))
-                return source;
-        }
+
+    for (int index = 0; index < 4; ++index)
+        if (const ui::ModulationSourceId source { ui::ModulatorKind::Keytracking, index }; matches(source))
+            return source;
+    const ui::ModulationSourceId flipFlop { ui::ModulatorKind::FlipFlop, 0 };
+    if (matches(flipFlop))
+        return flipFlop;
     return std::nullopt;
 }
 
