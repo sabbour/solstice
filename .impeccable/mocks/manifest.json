@@ -3718,6 +3718,28 @@
         "other sources off"
       ],
       "spec": "../../docs/specs/SYNTH_ENGINE.md#show-source-playback"
-  }
+    },
+    {
+      "id": "effect-type-panel",
+      "title": "Effect type panel",
+      "file": "86-effect-type-panel.png",
+      "issue": 690,
+      "mode": "operate",
+      "goal": "Choose the effect type of a slot from one panel of tiles.",
+      "regions": [
+        "top bar",
+        "effects header",
+        "lanes",
+        "SELECT EFFECT TYPE panel",
+        "slot inspector",
+        "lower workspace"
+      ],
+      "states": [
+        "Bitcrusher slot selected",
+        "panel open",
+        "BITCRUSHER tile current"
+      ],
+      "spec": "../../docs/specs/EDITOR_UI.md#effects"
+    }
   ]
 }

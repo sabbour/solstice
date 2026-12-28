@@ -183,6 +183,25 @@ public:
                 drawText(graphics, getButtonText(), inner, tokens::type::controlValue, ink);
                 return;
             }
+            case SelectorMenuStyle::EffectGrid:
+            {
+                paintFrame(graphics, area, fill, selected);
+                auto inner = getLocalBounds().reduced(tokens::space::sm, tokens::space::xs);
+                const auto& marker = owner_.markers_[static_cast<std::size_t>(index_)];
+                if (!marker.has_value())
+                {
+                    drawText(graphics, getButtonText().toUpperCase(), inner, tokens::type::caption, ink,
+                             juce::Justification::centred);
+                    return;
+                }
+                const auto label = inner.removeFromBottom(tokens::type::caption.lineHeight);
+                inner.removeFromBottom(tokens::space::xs);
+                const auto size = editor::effectTileIcon;
+                drawIcon(graphics, marker->icon, inner.withSizeKeepingCentre(size, size).toFloat(), ink);
+                drawText(graphics, getButtonText().toUpperCase(), label, tokens::type::caption, ink,
+                         juce::Justification::centred);
+                return;
+            }
         }
     }
 
@@ -307,7 +326,7 @@ void ChoiceMenu::setMarker(int index, std::optional<RowMarker> marker)
 
 int ChoiceMenu::preferredWidth(int gridColumns) const
 {
-    if (style_ == SelectorMenuStyle::FilterGrid)
+    if (isGrid())
         return padding * 2 + editor::filterTileStepX * (juce::jmax(1, gridColumns) - 1) + editor::filterTileWidth;
 
     auto widest = 0.0f;
@@ -337,9 +356,20 @@ void ChoiceMenu::setGridOrigin(juce::Point<int> origin)
     resized();
 }
 
+void ChoiceMenu::setHeading(const juce::String& heading)
+{
+    heading_ = heading;
+    repaint();
+}
+
+bool ChoiceMenu::isGrid() const noexcept
+{
+    return style_ == SelectorMenuStyle::FilterGrid || style_ == SelectorMenuStyle::EffectGrid;
+}
+
 int ChoiceMenu::columns(int width) const
 {
-    if (style_ != SelectorMenuStyle::FilterGrid)
+    if (!isGrid())
         return 1;
 
     const auto gap = editor::filterTileStepX - editor::filterTileWidth;
@@ -353,11 +383,15 @@ juce::Rectangle<int> ChoiceMenu::choiceBounds(int index, int width) const
         case SelectorMenuStyle::List:
             return { padding, padding + index * editor::menuRowHeight, width - padding * 2, editor::menuRowHeight };
         case SelectorMenuStyle::FilterGrid:
+        case SelectorMenuStyle::EffectGrid:
         {
             const auto count = columns(width);
-            return { gridOrigin_.x + (index % count) * editor::filterTileStepX,
+            const auto column = index % count;
+            // The last effect tile, EMPTY, fills the rest of its row.
+            const auto span = style_ == SelectorMenuStyle::EffectGrid && index == choiceCount() - 1 ? count - column : 1;
+            return { gridOrigin_.x + column * editor::filterTileStepX,
                      gridOrigin_.y + (index / count) * editor::filterTileStepY,
-                     editor::filterTileWidth,
+                     editor::filterTileWidth + (span - 1) * editor::filterTileStepX,
                      editor::filterTileHeight };
         }
         case SelectorMenuStyle::Waveforms:
@@ -409,6 +443,13 @@ void ChoiceMenu::paint(juce::Graphics& graphics)
     graphics.setColour(colour(tokens::colour::panel));
     graphics.fillRoundedRectangle(getLocalBounds().toFloat().reduced(tokens::size::hairline * 0.5f),
                                   tokens::size::controlRadius);
+    if (heading_.isNotEmpty())
+    {
+        // The title sits in the space above the first tile, aligned with the left tile edge.
+        const juce::Rectangle<int> area { gridOrigin_.x, 0, getWidth() - gridOrigin_.x * 2, gridOrigin_.y };
+        drawText(graphics, heading_, area, tokens::type::compactButton, colour(tokens::colour::secondaryInk),
+                 juce::Justification::centredLeft);
+    }
 }
 
 void ChoiceMenu::paintOverChildren(juce::Graphics& graphics)
@@ -453,7 +494,12 @@ bool ChoiceMenu::handleChoiceKey(int index, const juce::KeyPress& key)
     if (code == juce::KeyPress::upKey)
         next -= row;
     else if (code == juce::KeyPress::downKey)
+    {
         next += row;
+        // A short last row has no choice under some tiles. Down then goes to the last choice.
+        if (next >= choiceCount() && index / row < (choiceCount() - 1) / row)
+            next = choiceCount() - 1;
+    }
     else if (code == juce::KeyPress::leftKey)
         next -= 1;
     else if (code == juce::KeyPress::rightKey)

@@ -256,6 +256,24 @@ std::optional<Icon> effectIcon(int type)
     return static_cast<Icon>(static_cast<int>(Icon::EffectBitcrusher) + type - bitcrusherType);
 }
 
+// The effect types in the tile order of the SELECT EFFECT TYPE panel. Empty is the wide tile at the end.
+constexpr std::array<int, lastEffectType + 1> typeTileOrder { 11, 15, 1, 2, 12, 3, 10, 4, 13, 14, 5, 6, 7, 8, 9, 16, 0 };
+
+// The choices of the effect type selector. A loaded type has its icon over the label. Empty has no icon.
+std::vector<SelectorChoice> typeChoices(const ControlSpec& spec)
+{
+    const auto labels = choiceLabels(spec);
+    std::vector<SelectorChoice> result;
+    for (const auto type : typeTileOrder)
+    {
+        SelectorChoice choice { labels[type], static_cast<double>(type) };
+        if (const auto icon = effectIcon(type))
+            choice.marker = RowMarker { *icon, {}, tokens::colour::primaryInk };
+        result.push_back(std::move(choice));
+    }
+    return result;
+}
+
 HelpNotice storedOnlyNotice()
 {
     return { HelpNoticeKind::Unsupported,
@@ -489,8 +507,9 @@ public:
  * sits at the left of the header. A loaded slot has the effect icon in the
  * middle. The slot number is in a badge at the bottom, and the badge lights
  * on the selected slot. A bypassed slot shows the name in the disabled ink. A click,
- * Return, or Space selects the slot. A movable card sends a drop at the
- * pointer and Ctrl+Left or Ctrl+Right as a move to the next slot.
+ * Return, or Space selects the slot. A click on the type name in the header,
+ * or Alt+Down, also opens the effect type panel. A movable card sends a drop
+ * at the pointer and Ctrl+Left or Ctrl+Right as a move to the next slot.
  */
 class SlotCard final : public juce::Button, public HelpTarget
 {
@@ -523,24 +542,43 @@ public:
 
     std::function<void(juce::Point<int>)> onDrop;
     std::function<void(int)> onMove;
+    std::function<void()> onOpenType;
+
+    void mouseDown(const juce::MouseEvent& event) override
+    {
+        headerPress_ = rect(geometry::loadedType).contains(event.getPosition());
+        juce::Button::mouseDown(event);
+    }
 
     void mouseDrag(const juce::MouseEvent& event) override
     {
         juce::Button::mouseDrag(event);
         if (movable_ && event.getDistanceFromDragStart() > tokens::space::xs)
+        {
             dragging_ = true;
+            headerPress_ = false;
+        }
     }
 
     void mouseUp(const juce::MouseEvent& event) override
     {
         const auto dropped = std::exchange(dragging_, false);
         juce::Button::mouseUp(event);
+        headerPress_ = false;
         if (dropped && movable_ && onDrop)
             onDrop(event.getScreenPosition());
     }
 
+    /** Returns true if the current click started on the header type name. onClick reads it. */
+    bool headerClick() const noexcept { return headerPress_; }
+
     bool keyPressed(const juce::KeyPress& key) override
     {
+        if (onOpenType && key.getKeyCode() == juce::KeyPress::downKey && key.getModifiers().isAltDown())
+        {
+            onOpenType();
+            return true;
+        }
         if (movable_ && onMove && key.getModifiers().isCtrlDown())
         {
             if (key.getKeyCode() == juce::KeyPress::leftKey)
@@ -610,6 +648,7 @@ private:
     bool on_ { false };
     bool movable_ { false };
     bool dragging_ { false };
+    bool headerPress_ { false };
     std::optional<HelpModel> help_;
 };
 
@@ -825,7 +864,23 @@ EffectsPage::EffectsPage() : parts_(std::make_unique<Parts>())
         auto& area = parts.slots[static_cast<std::size_t>(slot)];
         area.setRegion(lane == 0 ? "FX 1/Slot" : "FX 2 and dry/Slot", "Center", juce::String(slot + 1));
         parts.cards.push_back(std::make_unique<SlotCard>(slot));
-        parts.cards.back()->onClick = [this, slot] { select(slot); };
+        // The card header opens the type panel of the selected slot, so the panel and the inspector agree.
+        const auto openType = [this, slot]
+        {
+            if (selectedSlot() == slot)
+                parts_->inspectorType.control.showMenu();
+        };
+        parts.cards.back()->onClick = [this, slot, openType]
+        {
+            select(slot);
+            if (parts_->cards[static_cast<std::size_t>(slot)]->headerClick())
+                openType();
+        };
+        parts.cards.back()->onOpenType = [this, slot, openType]
+        {
+            select(slot);
+            openType();
+        };
         parts.cards.back()->onMove = [this, slot](int target) { moveSlot(slot, target); };
         parts.cards.back()->onDrop = [this, slot](juce::Point<int> point)
         {
@@ -854,7 +909,16 @@ EffectsPage::EffectsPage() : parts_(std::make_unique<Parts>())
         field.id = slotField(selectedSlot(), "Enabled");
         send(field);
     });
-    parts.inspectorType.control.setOptions(choiceLabels(catalogSpec(slotField(0, "Type"))));
+    auto& typeBox = parts.inspectorType.control;
+    typeBox.setChoices(typeChoices(catalogSpec(slotField(0, "Type"))));
+    typeBox.setMenuStyle(SelectorMenuStyle::EffectGrid);
+    typeBox.setMenuHeading("SELECT EFFECT TYPE");
+    typeBox.setMenuGridOrigin(rect(geometry::typeTile).getPosition() - rect(geometry::typePanel).getPosition());
+    typeBox.setMenuArea([this, &typeBox]
+    {
+        // The tile panel opens over the lanes at its measured place, not under the selector.
+        return typeBox.getLocalArea(this, rect(geometry::typePanel) - rect(tokens::canvas::topPanel).getPosition());
+    });
     parts.inspectorType.control.setEventCallback([this](const ControlEvent& event)
     {
         if (event.gesture != ControlGesture::Commit || !structureCallback_ || !model_.enabled || !model_.structural)

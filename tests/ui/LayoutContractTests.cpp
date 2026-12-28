@@ -565,6 +565,8 @@ std::string typeOf(ui::SelectorMenuStyle style)
             return "Menu item";
         case ui::SelectorMenuStyle::FilterGrid:
             return "Filter tile";
+        case ui::SelectorMenuStyle::EffectGrid:
+            return "Effect tile";
         case ui::SelectorMenuStyle::Waveforms:
             break;
     }

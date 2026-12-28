@@ -16,14 +16,17 @@ namespace solstice::ui
 /**
  * The open view of a selector. List gives one menu item for each choice.
  * FilterGrid gives one filter tile with a response icon for each choice.
- * Waveforms gives one waveform button for each choice. Any thread can read
+ * Waveforms gives one waveform button for each choice. EffectGrid gives one
+ * effect tile with the marker icon over the label in upper case for each
+ * choice, and the last tile fills the rest of its row. Any thread can read
  * the values. Conversion cannot fail.
  */
 enum class SelectorMenuStyle
 {
     List,
     FilterGrid,
-    Waveforms
+    Waveforms,
+    EffectGrid
 };
 
 /**
@@ -31,7 +34,7 @@ enum class SelectorMenuStyle
  * choice command sends. A choice that is not enabled shows in the disabled
  * ink, takes no focus, and sends no choice command. A List choice with a
  * marker shows its icon before the label, in the open menu and in the closed
- * box. Plain data. Any thread can make or copy it. Copy can throw an
+ * box. An EffectGrid choice shows its marker icon over the label. Plain data. Any thread can make or copy it. Copy can throw an
  * allocation exception.
  */
 struct SelectorChoice
@@ -46,8 +49,9 @@ struct SelectorChoice
  * The open choices of a selector in choice order. It shows the selected
  * choice with the accent mark and a check. One click on a choice calls the
  * choose callback with the choice index. Up and Down move the focus through
- * the choices and stop at the first and last choices. A filter grid also uses
- * Left and Right. Return or Space on a focused choice chooses it. Escape
+ * the choices and stop at the first and last choices. A grid also uses Left
+ * and Right. Down from a row above the last row goes to the last choice if
+ * the choice under the focus is missing. Return or Space on a focused choice chooses it. Escape
  * calls the dismiss callback. The component name is "menu". The opener sets
  * the help of its control, so each choice shows the help of the selector.
  * The choices are in an inner scroll view. A menu with more choices than
@@ -91,22 +95,31 @@ public:
     void setDetail(int index, const juce::String& detail);
     /**
      * List style: sets the icon before the label of a choice and adds the
-     * icon width to preferredWidth. The index must be less than choiceCount.
+     * icon width to preferredWidth. EffectGrid style: sets the icon over the
+     * label. The index must be less than choiceCount.
      */
     void setMarker(int index, std::optional<RowMarker> marker);
 
     /**
-     * Sets the top-left corner of the first filter tile, in menu coordinates.
+     * Sets the top-left corner of the first grid tile, in menu coordinates.
      * The other tiles follow at the tile steps of Tokens.h. The default is the
-     * menu padding. Other styles ignore it.
+     * menu padding. The List and Waveforms styles ignore it.
      */
     void setGridOrigin(juce::Point<int> origin);
+    /**
+     * Sets the title text at the top-left of the menu, above the first grid
+     * tile. Give the title room with setGridOrigin. An empty text shows no
+     * title. The default is empty.
+     */
+    void setHeading(const juce::String& heading);
+    /** Returns the title text. */
+    const juce::String& heading() const noexcept { return heading_; }
 
-    /** Returns the width that shows each label in full. A filter grid gets the count of tiles in a row. */
+    /** Returns the width that shows each label in full. A grid gets the count of tiles in a row. */
     int preferredWidth(int gridColumns = 3) const;
     /**
      * Returns the height for a width, not more than the menuMaxHeight token.
-     * A filter grid puts as many tiles in a row as the width holds.
+     * A grid puts as many tiles in a row as the width holds.
      */
     int preferredHeight(int width) const;
     /** Scrolls the selected choice, or the first enabled choice, into view and gives it the keyboard focus. */
@@ -124,6 +137,7 @@ public:
 private:
     class Choice;
 
+    bool isGrid() const noexcept;
     int columns(int width) const;
     juce::Rectangle<int> choiceBounds(int index, int width) const;
     int contentHeight(int width) const;
@@ -134,6 +148,7 @@ private:
     SelectorMenuStyle style_;
     int selected_;
     juce::Point<int> gridOrigin_;
+    juce::String heading_;
     std::vector<std::unique_ptr<Choice>> choices_;
     std::vector<juce::String> details_;
     std::vector<std::optional<RowMarker>> markers_;

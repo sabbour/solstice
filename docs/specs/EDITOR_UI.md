@@ -276,6 +276,8 @@ The Bitcrusher knobs form three staggered rows on the right. Other types show th
 
 To change the order of the effects, drag a loaded slot to another position in either lane. The drop highlight shows the destination. A drop on an empty slot moves the effect. A drop on a loaded slot swaps the two effects. The slot menu gives the same move from the keyboard. After the move, the selection and the keyboard focus follow the effect.
 
+To change the type, click the effect name on a slot card or the type selector in the inspector. A `SELECT EFFECT TYPE` panel of tiles opens over the lanes, and the tile of the current type has the accent fill. Click a tile to load that type into the slot, or click `EMPTY` to remove the effect. From the keyboard, press Alt+Down on a focused card, or Return or Space on the inspector selector. Use the arrow keys to move between tiles and Return to choose one. Esc closes the panel and keeps the type.
+
 When you change the type of the selected slot, the slot stays selected. The new type can remove settings that routes use. In that case, the inspector names the affected routes and offers **Apply** and **Cancel**.
 
 The lane grid and the inspector keep their fixed positions on the [#66 canvas](https://github.com/sabbour/solstice/pull/102). A type choice replaces only the inspector controls. The surrounding panels do not move. The editor keeps the same arrangement at full scale and at the 75% floor. The type menu, the route pop-up, and the curve gestures use the same canvas coordinates as their controls.
