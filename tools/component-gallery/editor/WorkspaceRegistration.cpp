@@ -282,6 +282,7 @@ const std::vector<WorkspaceState>& workspaceStates()
         { "mod-keytracking-source",
           [](WorkspaceFixture& fixture)
           {
+              fixture.send(ui::SelectMathTab { ui::MathTab::Random });
               auto view = fixture.workspace().view();
               view.keytrackingCurve = 0;
               fixture.workspace().setView(view);
