@@ -149,6 +149,9 @@ class TransferTests(unittest.TestCase):
             "error": private_error,
         }) + "\n")
         (source / "raw.wav").write_bytes(b"RIFF-private-audio")
+        (source / "0000.complete.json").write_text(json.dumps({
+            "version": "factory-v6", "presets": [7], "clips": 1,
+        }))
 
         sanitize(source, target, label_map=map_path)
 
@@ -167,6 +170,7 @@ class TransferTests(unittest.TestCase):
         self.assertEqual(row["asset"][:2], transferred["asset"][:2])
         self.assertEqual(64, len(transferred["asset"][2]))
         self.assertFalse((target / "raw.wav").exists())
+        self.assertFalse((target / "0000.complete.json").exists())
         manifest = json.loads((target / "manifest.json").read_text())
         for private in ("preset_root", "asset_root", "probe_sha256"):
             self.assertNotIn(private, manifest)
@@ -635,9 +639,9 @@ class TransferTests(unittest.TestCase):
                 "sampler:01234567-89ab-cdef-0123-456789abcdef"])
         self.assertEqual(saved["binding"], labels["dataset_binding"])
 
-    def test_vm_record_sanitize_collect_and_run_flow(self):
-        source = self.root / "vm-out"
-        transfer = self.root / "vm-transfer"
+    def test_local_record_sanitize_collect_and_run_flow(self):
+        source = self.root / "render-out"
+        transfer = self.root / "transfer"
         collected = self.root / "collected"
         preset_root = self.root / "presets"
         asset_root = self.root / "assets"
@@ -736,7 +740,7 @@ class TransferTests(unittest.TestCase):
 
     def test_restart_rejects_changed_assets_before_overwriting_binding(self):
         from local_label_map import validate_record
-        source = self.root / "vm-out"
+        source = self.root / "render-out"
         preset_root = self.root / "presets"
         asset_root = self.root / "assets"
         source.mkdir()
