@@ -1734,6 +1734,8 @@ TEST_CASE("The Tuning button shows the mode and gives the full setting to the sc
     CHECK(model.text == "Maqam");
     CHECK(model.setting == "Maqam, Rast (Upper Rast), C");
     CHECK(model.unavailableText.isEmpty());
+    // Each profile of the existing selector names itself on the button, for example the later Suznak in B.
+    CHECK(tuningButtonModel({ TuningModeChoice::Maqam, 3, 11 }, "MIDI Settings").setting == "Maqam, Suznak, B");
 
     TuningButton button;
     button.setSize(100, button.preferredHeight());
