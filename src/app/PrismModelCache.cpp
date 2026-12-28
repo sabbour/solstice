@@ -109,11 +109,45 @@ std::string requestError(const std::string& host, DWORD code)
     }
 }
 
+std::string hostNameFromUrl(
+    std::string_view url, std::string_view fallback)
+{
+    const juce::String urlText(url.data(), static_cast<int>(url.size()));
+    URL_COMPONENTS parts {};
+    parts.dwStructSize = sizeof(parts);
+    std::array<wchar_t, 256> host {};
+    parts.lpszHostName = host.data();
+    parts.dwHostNameLength = static_cast<DWORD>(host.size());
+    if (! WinHttpCrackUrl(urlText.toWideCharPointer(), 0, 0, &parts)
+        || parts.dwHostNameLength == 0)
+        return std::string(fallback);
+    return juce::String(parts.lpszHostName, parts.dwHostNameLength)
+        .toStdString();
+}
+
+std::string requestHost(
+    HINTERNET request,
+    const std::string& fallback,
+    const PrismModelDownloadTestHooks& test)
+{
+    if (test.requestUrl)
+        return hostNameFromUrl(test.requestUrl(), fallback);
+    std::array<wchar_t, 8192> url {};
+    DWORD bytes = static_cast<DWORD>(url.size() * sizeof(wchar_t));
+    if (request == nullptr
+        || ! WinHttpQueryOption(
+            request, WINHTTP_OPTION_URL, url.data(), &bytes))
+        return fallback;
+    const juce::String urlText(url.data(), static_cast<int>(bytes / sizeof(wchar_t)));
+    return hostNameFromUrl(urlText.toStdString(), fallback);
+}
+
 bool download(
     const PrismModelPin& pin,
     const std::filesystem::path& target,
     const std::function<bool()>& cancellation,
-    std::string& errorText)
+    std::string& errorText,
+    const PrismModelDownloadTestHooks& test)
 {
     URL_COMPONENTS parts {};
     parts.dwStructSize = sizeof(parts);
@@ -171,9 +205,13 @@ bool download(
             request.get(), WINHTTP_NO_ADDITIONAL_HEADERS, 0,
             WINHTTP_NO_REQUEST_DATA, 0, 0, 0)
         || ! WinHttpReceiveResponse(request.get(), nullptr)) {
-        errorText = requestError(hostName, GetLastError());
+        const auto code = GetLastError();
+        errorText = requestError(
+            requestHost(request.get(), hostName, test), code);
         return false;
     }
+    const auto responseHost =
+        requestHost(request.get(), hostName, test);
 
     DWORD status = 0;
     DWORD statusSize = sizeof(status);
@@ -184,8 +222,8 @@ bool download(
             WINHTTP_NO_HEADER_INDEX)
         || status != 200) {
         errorText = status == 0
-            ? hostName + " did not return a readable HTTP status."
-            : hostName + " returned HTTP " + std::to_string(status) + ".";
+            ? responseHost + " did not return a readable HTTP status."
+            : responseHost + " returned HTTP " + std::to_string(status) + ".";
         return false;
     }
 
@@ -213,13 +251,15 @@ bool download(
         }
         DWORD available = 0;
         if (! WinHttpQueryDataAvailable(request.get(), &available)) {
-            errorText = requestError(hostName, GetLastError());
+            const auto code = GetLastError();
+            errorText = requestError(
+                requestHost(request.get(), responseHost, test), code);
             return false;
         }
         if (available == 0)
             break;
         if (written + available > pin.sizeBytes) {
-            errorText = hostName + " sent more data than the pinned size.";
+            errorText = responseHost + " sent more data than the pinned size.";
             return false;
         }
         DWORD read = 0;
@@ -228,7 +268,9 @@ bool download(
                 static_cast<DWORD>(std::min<std::size_t>(
                     available, buffer.size())), &read)
             || read == 0) {
-            errorText = requestError(hostName, GetLastError());
+            const auto code = GetLastError();
+            errorText = requestError(
+                requestHost(request.get(), responseHost, test), code);
             return false;
         }
         output.write(
@@ -242,7 +284,7 @@ bool download(
     }
     output.close();
     if (! output.good() || written != pin.sizeBytes) {
-        errorText = "The download from " + hostName + " is incomplete.";
+        errorText = "The download from " + responseHost + " is incomplete.";
         return false;
     }
     return true;
@@ -254,7 +296,8 @@ PrismModelInstallResult ensurePrismModel(
     PrismCache& cache,
     const PrismModelPin& pin,
     const std::function<bool()>& cancellation,
-    PrismModelDownload network)
+    PrismModelDownload network,
+    const PrismModelDownloadTestHooks& test)
 {
     if (cancelled(cancellation))
         return failure(PrismModelInstallStatus::Cancelled);
@@ -275,7 +318,7 @@ PrismModelInstallResult ensurePrismModel(
     std::error_code error;
     std::filesystem::remove(target, error);
     std::string downloadError;
-    if (! download(pin, staged, cancellation, downloadError)) {
+    if (! download(pin, staged, cancellation, downloadError, test)) {
         error.clear();
         std::filesystem::remove(staged, error);
         return failure(

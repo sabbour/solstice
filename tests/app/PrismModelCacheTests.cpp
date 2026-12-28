@@ -3,9 +3,9 @@
 #include <doctest/doctest.h>
 #include <juce_core/juce_core.h>
 
+#include <array>
 #include <filesystem>
 #include <fstream>
-#include <array>
 #include <memory>
 #include <process.h>
 #include <string>
@@ -75,7 +75,29 @@ TEST_CASE("PRISM model download names an unknown host")
         targetFor(cache, pin("https://solstice.invalid/model.onnx"))));
 }
 
-TEST_CASE("PRISM model download names a host that blocks TLS")
+TEST_CASE("PRISM model download names a host after a request redirect fails")
+{
+    ModelDirectory directory;
+    app::PrismCache cache(directory.path() / "cache");
+    app::PrismModelDownloadTestHooks redirected {
+        [] {
+            return std::string(
+                "https://us.aws.cdn.hf.co/objects/model.onnx");
+        }
+    };
+
+    const auto result = app::ensurePrismModel(
+        cache,
+        pin("https://solstice.invalid/model.onnx"),
+        {},
+        app::PrismModelDownload::Allowed,
+        redirected);
+
+    CHECK(result.status == app::PrismModelInstallStatus::Unavailable);
+    CHECK(result.error == "us.aws.cdn.hf.co cannot be found.");
+}
+
+TEST_CASE("PRISM model download names a host when TLS times out")
 {
     juce::StreamingSocket listener;
     REQUIRE(listener.createListener(0, "127.0.0.1"));
