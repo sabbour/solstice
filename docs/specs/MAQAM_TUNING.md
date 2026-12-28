@@ -26,6 +26,16 @@ A Solstice profile fixes one pitch pattern across octaves. The player supplies t
 
 The desktop disables **Tuning mode** while hosted ROLI Studio Player plays. It shows **Tuning modes require the Solstice engine**. Studio Player plays the usual MIDI and does not get Solstice tuning offsets. Returning to the native engine restores the saved settings.
 
+### Find tuning from the playing view
+
+A player looks for tuning where notes play. The names **Audio and MIDI Settings** and **MIDI Settings** describe devices and channels, so the SEABOARD tab gives a direct path to the same controls.
+
+A **Tuning** button sits at the right of the **Seaboard** and **Perform** switch, at the same place in both views of the SEABOARD tab. The button shows the current mode as `Standard`, `Quarter tones`, or `Maqam`. While hosted ROLI Studio Player plays, it shows `Unavailable`. Its tooltip and accessible name give the full setting and the action, such as **Tuning: Maqam, Rast (Upper Rast), C. Opens Audio and MIDI Settings.**
+
+A click, Enter, or Space opens desktop **Audio and MIDI Settings** or plug-in **MIDI Settings** with the keyboard focus on **Tuning mode**. The button has no tuning control of its own, so each setting keeps one owner and the app menu path stays the same. A change in the settings shows on the button at once. When **Done** or Escape closes the settings, the focus goes back to the button.
+
+On both views, Tab moves from the view switch to **Tuning**. The Seaboard view still gives the focus to the playing surface when it opens.
+
 ### Play a profile
 
 The profile selector currently offers Rast (Upper Rast) and Bayati (Nahawand). The [profile expansion](https://github.com/sabbour/solstice/issues/705) adds four choices in the same selector. Bayati (Rast) and Hijaz (Rast) select the Rast upper fragment in their source charts. Suznak and Nairuz use different upper fragments over a Rast root.
@@ -78,6 +88,7 @@ Tuning settings do not write to an `.equatorpreset` file, change preset undo his
 7. Select each new profile in both native players. Compare all 12 pitch classes with the table at C and B across two octaves. Check the labels on the altered keys. Check that the tonic and unlisted keys keep their usual pitches.
 8. Hold E in C Suznak. Select B as the tonic. Check that the held E keeps its offset through release. Check that a new E has no offset. Check that a new D♯ plays 50 cents lower.
 9. Save each new profile and its tonic in desktop settings and in a DAW project. Restart the desktop app. Reopen the project. Check that each profile and tonic return. Check that existing Rast and Bayati settings and the default selection stay the same.
+10. In both native players, open the Seaboard view and the PERFORM view. Use only the keyboard. Press Tab from the view switch to **Tuning** and press Enter. Check that the settings open with the focus on **Tuning mode**. Select **Maqam** and check that the button shows `Maqam`. Press Escape and check that the focus is on the button. Check that the app menu opens the same settings as before.
 
 ## Delivery
 
@@ -85,6 +96,7 @@ Tuning settings do not write to an `.equatorpreset` file, change preset undo his
 | --- | --- | --- | --- |
 | Maqam tuning | [#488](https://github.com/sabbour/solstice/issues/488) | [Maqam tuning design](../design/maqam-tuning.md) | Shared native tuning, existing-key feedback, and per-instance settings. |
 | Profile expansion | [#705](https://github.com/sabbour/solstice/issues/705) | [Existing profile rules](../design/maqam-tuning.md#resolve-tuning-once-at-strike) | Four fixed profiles in the existing selector. |
+| Tuning button | [#704](https://github.com/sabbour/solstice/issues/704) | [Tuning button design](../design/phase-704-tuning-button.md) | A keyboard path from the SEABOARD tab to the existing tuning settings. |
 
 ## Related documents
 
