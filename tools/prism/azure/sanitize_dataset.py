@@ -139,6 +139,8 @@ def sanitize(source, target, manifest_path=None, label_map=None, binding=None):
         "artifact": "prism-training",
         "binding": binding,
     })
+    record = json.loads((source / "render-binding.json").read_text())
+    write_json(target / "render-binding.json", record)
     return metadata
 
 

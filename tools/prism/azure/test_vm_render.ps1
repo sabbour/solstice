@@ -110,6 +110,8 @@ Describe 'final upload' {
         $run | Should -Match 'privacy\.json'
         $run | Should -Match 'DatasetPrefix requires the local -LabelMap'
         $run | Should -Not -Match 'upload-batch.*-s \$DataFolder'
+        $run | Should -Match 'factory-data\\privacy\.json'
+        $run | Should -Match '\$uploadSource = \$DataFolder'
     }
 
     It 'preserves a validated Stage map and binds each render' {
@@ -125,6 +127,9 @@ Describe 'final upload' {
         $vm | Should -Match '--binding \$config\.binding'
         $vm | Should -Match '--map "\$root\\render-label-map\.json"'
         $vm | Should -Not -Match 'Add-Member dataset_binding'
+        $vm | Should -Match 'local_label_map\.py.*record'
+        $vm | Should -Match '--output "\$root\\out"'
+        $vm | Should -Match '--output "\$root\\sep"'
         $render | Should -Match 'Add-GeneratorRootArgs'
         $render | Should -Not -Match '\.\.\\\.\.\\\.\.\\\.\.\\68-impl'
         $render | Should -Match 'PRISM generator source is missing'
