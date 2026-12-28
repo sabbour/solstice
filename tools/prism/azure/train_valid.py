@@ -88,6 +88,7 @@ def asset_key(asset):
 def model_setup(classes, assets, control_count=None, categorical=None, use_notes=False, encoder="baseline"):
     import torch
     from torch import nn
+    from export_checkpoint import ExportAdaptiveAvgPool2d
     control_count = len(data.FIELDS) if control_count is None else control_count
     categorical = settings.CATEGORICAL if categorical is None else categorical
 
@@ -95,7 +96,6 @@ def model_setup(classes, assets, control_count=None, categorical=None, use_notes
         def __init__(self):
             super().__init__()
             if encoder == "deep":
-                from export_checkpoint import ExportAdaptiveAvgPool2d
                 self.encoder = nn.Sequential(
                     nn.Conv2d(2, 32, 3, padding=1), nn.BatchNorm2d(32), nn.ReLU(), nn.MaxPool2d(2),
                     nn.Conv2d(32, 64, 3, padding=1), nn.BatchNorm2d(64), nn.ReLU(), nn.MaxPool2d(2),
@@ -106,7 +106,7 @@ def model_setup(classes, assets, control_count=None, categorical=None, use_notes
             elif encoder == "baseline":
                 self.encoder = nn.Sequential(nn.Conv2d(2, 16, 3, padding=1), nn.ReLU(),
                                              nn.Conv2d(16, 32, 3, padding=1), nn.ReLU(),
-                                             nn.AdaptiveAvgPool2d((10, 1)))
+                                             ExportAdaptiveAvgPool2d(10))
                 audio_size = 320
             else:
                 raise ValueError("unknown encoder: " + encoder)
@@ -398,7 +398,8 @@ def main():
             controls=data.FIELDS[:control_count],
             categorical=settings.CATEGORICAL,
             feature_mode=args.feature_mode, notes="off",
-            stem_set=args.stem_set, encoder=args.encoder)
+            stem_set=args.stem_set, encoder=args.encoder,
+            pool="exact-bin")
         torch.save(state, args.output / "checkpoint.pt")
         if record["main_top4"] >= best_top4:
             best_top4 = record["main_top4"]
