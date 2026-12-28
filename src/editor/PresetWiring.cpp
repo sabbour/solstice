@@ -485,23 +485,13 @@ PresetWiringResult PresetWiring::setConnection(
     std::string destination,
     const std::optional<double> weight)
 {
-    PresetWiringResult result;
     auto index = findConnection(source, destination);
     if (! index)
-    {
-        result = addConnection(source, destination, documentGeneration());
-        if (! result.ok() || ! result.changed)
-            return result;
-        index = findConnection(source, destination);
-        if (! index)
-            return { false, "The new connection is not in the preset." };
-    }
+        return addConnection(std::move(source), std::move(destination), documentGeneration(), weight);
     if (! weight)
-        return result;
+        return {};
     auto changed = connectionWeight(*index, session_.revision(), *weight);
-    if (! changed.ok())
-        return changed;
-    return { result.changed || changed.changed, {}, result.warnings };
+    return changed;
 }
 
 PresetWiringResult PresetWiring::effectSetting(

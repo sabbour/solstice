@@ -1373,8 +1373,9 @@ TEST_CASE("C-workspace unavailable workspace controls give the reason and the ne
     };
 
     CHECK(notices("workspace.expression.0.curve.1").empty());
+    CHECK(notices("workspace.keytracking.dot").empty());
     for (const auto* id : { "workspace.expression.0.curve.2", "workspace.expression.load.0", "workspace.expression.save.0",
-                            "workspace.keytracking.dot", "workspace.notes.0", "workspace.keytracking.mode" })
+                            "workspace.notes.0", "workspace.keytracking.mode" })
     {
         CAPTURE(id);
         const auto found = notices(id);
