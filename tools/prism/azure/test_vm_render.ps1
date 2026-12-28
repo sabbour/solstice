@@ -102,4 +102,13 @@ Describe 'final upload' {
         $pipeline | Should -Match 'optional_directory\(args\.data, "factory-separated"\)'
         $pipeline | Should -Not -Match 'require_directory'
     }
+
+    It 'sanitizes direct uploads and verifies reused dataset prefixes' {
+        $run = Get-Content (Join-Path $PSScriptRoot 'run.ps1') -Raw
+
+        $run | Should -Match 'sanitize_dataset\.py'
+        $run | Should -Match 'privacy\.json'
+        $run | Should -Match 'DatasetPrefix requires the local -LabelMap'
+        $run | Should -Not -Match 'upload-batch.*-s \$DataFolder'
+    }
 }

@@ -53,6 +53,7 @@ $trainStorage = 'stprism' + [BitConverter]::ToString([Security.Cryptography.SHA2
 $trainUrl = if ($TrainPrefix) { "https://$trainStorage.blob.core.windows.net/data/$TrainPrefix" } else { '' }
 $roli = 'C:\Users\Public\Documents\ROLI'
 $azcopy = Join-Path $StageFolder 'azcopy.exe'
+$labelMap = "$OutputFolder-vm-label-map.json"
 
 function Invoke-Vm([string]$script, [hashtable]$parameters = @{}) {
     $file = Join-Path $StageFolder "run-$([guid]::NewGuid()).ps1"
@@ -145,6 +146,11 @@ switch ($Action) {
         Write-Host "Created $vm ($Size spot) and $storage. Wait a few minutes for the roles, then run Stage."
     }
     'Stage' {
+        New-Item -ItemType Directory -Force (Split-Path $labelMap) | Out-Null
+        python (Join-Path $PSScriptRoot 'local_label_map.py') snapshot `
+            --output $labelMap --preset-root "$roli\Equator2\Factory Library\Presets" `
+            --asset-root "$roli\Equator2\Factory Library"
+        if ($LASTEXITCODE) { throw 'Could not save the local render label map.' }
         # The data container gets factory content and tools. It never goes to Git or to the training account.
         Use-OpenStorage {
             az storage container create --account-name $storage -n stage --auth-mode login -o none
@@ -158,6 +164,8 @@ switch ($Action) {
             foreach ($f in 'solstice_prism_synth_probe.exe', 'onnxruntime.dll') { Copy-Up (Join-Path $probe $f) "stage/probe/$f" }
             Copy-Up (Join-Path $ImplFolder 'tools\prism\synthesis\*.py') 'stage/synthesis'
             Copy-Up (Join-Path $StageFolder 'wheels') 'stage/tools'
+            Copy-Up (Join-Path $PSScriptRoot 'sanitize_dataset.py') 'stage/tools/sanitize_dataset.py'
+            Copy-Up (Join-Path $PSScriptRoot 'local_label_map.py') 'stage/tools/local_label_map.py'
             # The separation model is the app model. The note patterns hold note lists only, no audio.
             foreach ($f in 'python-embed.zip', 'vc_redist.x64.exe', 'azcopy.exe', 'htdemucs_6s_fp16weights.onnx', 'round2-note-patterns.json') {
                 Copy-Up (Join-Path $StageFolder $f) "stage/tools/$f"
@@ -256,6 +264,7 @@ Get-ChildItem C:\prism\render-*.err | Where-Object Length | ForEach-Object { Get
         # training storage. Collect does not merge them with local fine features.
         if (Test-Path "$vmOut\factory-data") {
             Write-Host "Pooled transfer folders are in $vmOut and in the training account."
+            Write-Host "Local render label map: $labelMap"
             return
         }
         @'
