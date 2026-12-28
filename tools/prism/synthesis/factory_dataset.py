@@ -22,7 +22,7 @@ FIELDS = settings.FIELDS
 BASE_FIELDS = settings.BASE
 SHARD_SIZE = 10
 PARAM = re.compile(r'<PARAM id="([^"]+)" value="([^"]+)"')
-VERSION = "factory-stereo-logmel-128-v4"
+VERSION = "factory-stereo-logmel-128-v5"
 BANDS = int(os.environ.get("PRISM_FEATURE_BANDS", "128"))
 HOP = int(os.environ.get("PRISM_FEATURE_HOP", "960"))
 WINDOW = int(os.environ.get("PRISM_FEATURE_WINDOW", "2048"))
@@ -322,10 +322,10 @@ def masks(path):
     return controls, slots, categorical
 
 
-def render(renderer, path, notes, velocity, ops=None):
+def render(renderer, path, notes, velocity, ops=None, save=None):
     preroll = .5 if any(n[1] < 0 for n in notes) else 0
     native = [[n[0], n[1]+preroll, n[2]+preroll] for n in notes]
-    audio = lab.render_preset(renderer, path, native, FRAMES + int(preroll*lab.RATE), velocity, ops)
+    audio = lab.render_preset(renderer, path, native, FRAMES + int(preroll*lab.RATE), velocity, ops, save)
     if preroll:
         audio = audio[int(preroll*lab.RATE):]
     if audio.shape != (FRAMES, 2) or not np.isfinite(audio).all() or np.max(np.abs(audio)) <= 1e-5:
@@ -334,12 +334,12 @@ def render(renderer, path, notes, velocity, ops=None):
     return audio
 
 
-def playable(renderer, path):
+def playable(renderer, path, save=None):
     audible = set()
     failure = None
     for pitch in (48, 60, 72):
         try:
-            render(renderer, path, [[pitch, .1, .7]], 80)
+            render(renderer, path, [[pitch, .1, .7]], 80, save=save)
             audible.add(pitch)
         except RuntimeError as error:
             return set(), error
@@ -350,7 +350,7 @@ def playable(renderer, path):
             if pitch in (48, 60, 72):
                 continue
             try:
-                render(renderer, path, [[pitch, .1, .7]], 80)
+                render(renderer, path, [[pitch, .1, .7]], 80, save=save)
                 audible.add(pitch)
                 break
             except RuntimeError as error:
@@ -358,6 +358,25 @@ def playable(renderer, path):
             except ValueError as error:
                 failure = error
     return audible, failure
+
+
+def inspect_preset(renderer, path, save):
+    save = Path(save)
+    save.unlink(missing_ok=True)
+    audible, failure = playable(renderer, path, save)
+    if not audible:
+        return dict(audible=audible, failure=failure)
+    if not save.exists():
+        raise ValueError("probe did not save the upgraded preset")
+    controls, slots, categorical = masks(save)
+    fields = params(save)
+    text = save.read_text(encoding="utf-8", errors="replace")
+    choices = {}
+    for field in settings.CATEGORICAL:
+        current = settings.value(field, fields, text)
+        choices[field] = (1 + int(round(current * 4))) if field.endswith("Unison") else int(round(current))
+    return dict(path=save, audible=audible, failure=failure, fields=fields, text=text,
+                controls=controls, slots=slots, categorical=categorical, choices=choices)
 
 
 def move_notes(notes, audible):
@@ -379,10 +398,7 @@ def examples(renderer, path, variant, notes, velocity, ops, changes, asset, inde
                 replayed=verify), audio
 
 
-def split(index, variant, seed, class_id=None):
-    preset_id = index if class_id is None else class_id
-    if int(hashlib.sha256(("%d:%d:preset" % (seed, preset_id)).encode()).hexdigest()[:8], 16) % 10 == 0:
-        return "preset"
+def split(index, variant, seed):
     if variant >= 60:
         return "phrase"
     return "train"
@@ -458,6 +474,56 @@ def manifest_value(meta):
     return json.loads(json.dumps(meta))
 
 
+def completion_path(prefix):
+    return Path(str(prefix) + ".complete.json")
+
+
+def shard_indices(shard, count):
+    return list(range(shard * SHARD_SIZE, min(count, (shard + 1) * SHARD_SIZE)))
+
+
+def pending_presets(indices, rows):
+    present = {row["preset"] for row in rows}
+    return [index for index in indices if index not in present]
+
+
+def load_shard(prefix, expected):
+    rows, features, grids, pooled_features, pooled_grids = [], [], [], [], []
+    complete = False
+    if prefix.with_suffix(".npz").exists() and prefix.with_suffix(".json").exists():
+        try:
+            rows = json.loads(prefix.with_suffix(".json").read_text())
+            with np.load(prefix.with_suffix(".npz")) as archive:
+                features = list(archive["features"])
+                grids = list(archive["grids"])
+                pooled_features = list(archive["pooled"])
+                pooled_grids = list(archive["pooled_grids"])
+            if not all(len(value) == len(rows) for value in
+                       (features, grids, pooled_features, pooled_grids)):
+                raise ValueError("incomplete shard files")
+            marker = completion_path(prefix)
+            if marker.exists():
+                saved = json.loads(marker.read_text())
+                complete = saved.get("version") == VERSION and saved.get("presets") == expected and (
+                    saved.get("clips") == len(rows))
+        except (OSError, ValueError, KeyError, json.JSONDecodeError):
+            rows, features, grids, pooled_features, pooled_grids = [], [], [], [], []
+            complete = False
+    return rows, features, grids, pooled_features, pooled_grids, complete
+
+
+def save_shard(prefix, rows, features, grids, pooled_features, pooled_grids, expected, complete):
+    completion = completion_path(prefix)
+    completion.unlink(missing_ok=True)
+    temporary = str(prefix) + ".%d.tmp" % os.getpid()
+    np.savez(temporary, features=np.asarray(features), grids=np.asarray(grids),
+             pooled=np.asarray(pooled_features), pooled_grids=np.asarray(pooled_grids))
+    os.replace(temporary + ".npz", str(prefix) + ".npz")
+    write_json(str(prefix) + ".json", rows)
+    if complete:
+        write_json(completion, dict(version=VERSION, presets=expected, clips=len(rows)))
+
+
 def generate(args):
     paths = preset_paths(args.preset_root)
     if not paths:
@@ -479,7 +545,7 @@ def generate(args):
                 pooled_hop=POOLED_HOP, pooled_window=POOLED_WINDOW,
                 controls=list(FIELDS), categorical=settings.CATEGORICAL, count=len(paths),
                 separation_fraction=args.separation_fraction, dense_fraction=args.dense_fraction,
-                splits=["train", "phrase", "preset"],
+                splits=["train", "phrase"],
                 class_count=len(set(classes)), duplicate_names=len(paths)-len(set(classes)))
     if Path(lab.PROBE).exists():
         with open(lab.PROBE, "rb") as f:
@@ -503,43 +569,37 @@ def generate(args):
                   range(args.shard_start, min(args.shard_end, (len(paths)+SHARD_SIZE-1)//SHARD_SIZE)))
         for shard in shards:
             prefix = Path(args.output) / ("%04d" % shard)
-            rows, features, grids, pooled_features, pooled_grids = [], [], [], [], []
-            if prefix.with_suffix(".npz").exists() and prefix.with_suffix(".json").exists():
-                if not targets:
-                    continue
-                rows = json.loads(prefix.with_suffix(".json").read_text())
-                with np.load(prefix.with_suffix(".npz")) as previous:
-                    features = list(previous["features"])
-                    grids = list(previous["grids"])
-                    pooled_features = list(previous["pooled"])
-                    pooled_grids = list(previous["pooled_grids"])
+            expected = shard_indices(shard, len(paths))
+            rows, features, grids, pooled_features, pooled_grids, complete = load_shard(prefix, expected)
+            if complete:
+                continue
             skipped = 0
-            for index in range(shard*SHARD_SIZE, min(len(paths), (shard+1)*SHARD_SIZE)):
+            for index in pending_presets(expected, rows):
                 if targets and index not in targets:
-                    continue
-                if targets and any(row["preset"] == index for row in rows):
                     continue
                 path = paths[index]
                 original = hashlib.sha256(path.read_bytes()).hexdigest()
-                controls, slots, categorical = masks(path)
-                fields = params(path)
-                text = path.read_text(encoding="utf-8", errors="replace")
-                choices = {}
-                for field in settings.CATEGORICAL:
-                    current = settings.value(field, fields, text)
-                    choices[field] = (1 + int(round(current * 4))) if field.endswith("Unison") else int(round(current))
-                audible, failure = playable(renderer, path)
-                if not audible:
-                    skip(args.output, index, path, failure)
-                    skipped += 1
-                    continue
-                jobs = [(v, move_notes(notes, audible), velocity, [], {}, None)
-                        for v, (notes, velocity) in enumerate(base_notes())]
-                for variant in range(30):
-                    ops, changes, asset = variation(path, args.seed, index, variant, catalog)
-                    for p in range(2):
-                        notes, velocity = phrase(args.seed, index, variant, p, args.dense_fraction)
-                        jobs.append((12 + variant*2 + p, notes, velocity, ops, changes, asset))
+                upgraded = Path(lab.LAB) / "scratch" / (
+                    "factory-%d-%d.equatorpreset" % (os.getpid(), index))
+                state = inspect_preset(renderer, path, upgraded)
+                try:
+                    if not state["audible"]:
+                        skip(args.output, index, path, state["failure"])
+                        skipped += 1
+                        continue
+                    jobs = [(v, move_notes(notes, state["audible"]), velocity, [], {}, None)
+                            for v, (notes, velocity) in enumerate(base_notes())]
+                    for variant in range(30):
+                        ops, changes, asset = variation(state["path"], args.seed, index, variant, catalog)
+                        for p in range(2):
+                            notes, velocity = phrase(args.seed, index, variant, p, args.dense_fraction)
+                            jobs.append((12 + variant*2 + p, notes, velocity, ops, changes, asset))
+                    controls = state["controls"]
+                    slots = state["slots"]
+                    categorical = state["categorical"]
+                    choices = state["choices"]
+                finally:
+                    upgraded.unlink(missing_ok=True)
                 with ThreadPoolExecutor(max_workers=args.workers) as pool:
                     futures = [pool.submit(examples, renderer, path, *j, index, args.verify) for j in jobs]
                     results = []
@@ -550,8 +610,8 @@ def generate(args):
                             log_error(args.output, index, path, job[0], error)
                             if job[0] < 12:
                                 continue
-                            if str(error) == "silent render" and len(audible) < 3:
-                                moved = move_notes(job[1], audible)
+                            if str(error) == "silent render" and len(state["audible"]) < 3:
+                                moved = move_notes(job[1], state["audible"])
                                 if moved != job[1]:
                                     try:
                                         results.append(examples(renderer, path, job[0], moved, job[2],
@@ -578,8 +638,8 @@ def generate(args):
                         if field in choices:
                             actual[field] = choices[field] + int(delta)
                     result.update(original_sha256=original, preset_name=path.stem,
-                                  split=split(index, result["variant"], args.seed, classes[index]),
-                                  validation=split(index, result["variant"], args.seed, classes[index]) != "train",
+                                  split=split(index, result["variant"], args.seed),
+                                  validation=split(index, result["variant"], args.seed) != "train",
                                   controls=controls, categorical=categorical, choices=actual,
                                   slots=slots, class_id=classes[index],
                                   separation=separation(index, result["variant"], args.seed, args.separation_fraction))
@@ -588,11 +648,8 @@ def generate(args):
                         raw.mkdir(parents=True, exist_ok=True)
                         write_raw(raw / ("%d-%d.wav" % (index, result["variant"])), audio)
                     rows.append(result)
-            temporary = str(prefix) + ".tmp"
-            np.savez(temporary, features=np.asarray(features), grids=np.asarray(grids),
-                     pooled=np.asarray(pooled_features), pooled_grids=np.asarray(pooled_grids))
-            os.replace(temporary + ".npz", str(prefix) + ".npz")
-            write_json(str(prefix) + ".json", rows)
+            save_shard(prefix, rows, features, grids, pooled_features, pooled_grids,
+                       expected, not targets)
             produced += len(rows)
             print(json.dumps(dict(shard=shard, clips=len(rows), elapsed=time.monotonic()-started,
                                   clips_per_second=produced/max(time.monotonic()-started, 1e-9),

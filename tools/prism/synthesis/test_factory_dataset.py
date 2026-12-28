@@ -1,5 +1,7 @@
 import unittest
 import json
+import queue
+import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -53,6 +55,72 @@ class FactoryDataTests(unittest.TestCase):
         indices = train.shuffle_indices(list(range(100)), examples, np.random.default_rng(68))
         self.assertGreater(len({examples[i][1].shard for i in indices[:20]}), 5)
 
+    def test_training_preserves_noncontiguous_classes_and_requires_both_splits(self):
+        examples = [
+            ({"preset": 0, "variant": 0, "class_id": 0, "validation": False,
+              "preset_name": "A", "original_sha256": "aaa"}, None, None),
+            ({"preset": 0, "variant": 60, "class_id": 0, "validation": True,
+              "preset_name": "A", "original_sha256": "aaa"}, None, None),
+            ({"preset": 4, "variant": 0, "class_id": 2, "validation": False,
+              "preset_name": "B", "original_sha256": "bbb"}, None, None),
+            ({"preset": 4, "variant": 60, "class_id": 2, "validation": True,
+              "preset_name": "B", "original_sha256": "bbb"}, None, None),
+        ]
+        classes, presets = train.class_layout(examples, {"count": 3})
+        self.assertEqual(classes, 3)
+        self.assertEqual(list(presets), [0, 2])
+        exported = json.loads(json.dumps({"classes": classes, "presets": presets}))
+        self.assertEqual(exported["presets"]["2"]["sha256"], "bbb")
+        self.assertEqual(exported["presets"]["2"]["preset"], 4)
+        self.assertEqual([train.targets(row, {"keep": 0})[0] for row in examples],
+                         [0, 0, 2, 2])
+        train_rows, valid_rows = train.training_split(examples)
+        self.assertEqual(train_rows, [0, 2])
+        self.assertEqual(valid_rows, [1, 3])
+        examples[3][0]["validation"] = False
+        with self.assertRaisesRegex(ValueError, "every class"):
+            train.training_split(examples)
+
+    def test_class_layout_binds_the_first_rendered_duplicate(self):
+        examples = [
+            ({"preset": 1, "variant": 0, "class_id": 0, "validation": False,
+              "preset_name": "Standard", "original_sha256": "standard"}, None, None),
+            ({"preset": 2, "variant": 0, "class_id": 0, "validation": False,
+              "preset_name": "MPE", "original_sha256": "mpe"}, None, None),
+        ]
+        _, presets = train.class_layout(examples, {"count": 3})
+        self.assertEqual(
+            presets[0],
+            {"name": "Standard", "sha256": "standard", "preset": 1})
+
+    def test_renderer_serializes_path_save_target(self):
+        class Input:
+            def __init__(self):
+                self.request = None
+
+            def write(self, line):
+                self.request = json.loads(line)
+                np.zeros((2, 2), dtype=np.float32).tofile(self.request["out"])
+
+            def flush(self):
+                pass
+
+        class Output:
+            def readline(self):
+                return "ok\n"
+
+        renderer = lab.Renderer.__new__(lab.Renderer)
+        renderer.procs = queue.Queue()
+        input_ = Input()
+        renderer.procs.put((0, type("Process", (), {"stdin": input_, "stdout": Output()})()))
+        renderer.lock = lab.threading.Lock()
+        renderer.count = 0
+        target = Path("test-renderer-save.equatorpreset")
+        audio = renderer.render([], [[60, .1, .2]], 2, save=target)
+        self.assertEqual(input_.request["save"], str(target))
+        self.assertEqual(audio.shape, (2, 2))
+        Path(input_.request["out"]).unlink(missing_ok=True)
+
     def test_base_phrases_and_variation_notes(self):
         base = data.base_notes()
         self.assertEqual(len(base), 12)
@@ -92,6 +160,49 @@ class FactoryDataTests(unittest.TestCase):
         notes = [[48, .1, .5], [60, .6, 1.0]]
         self.assertEqual(data.move_notes(notes, {60, 72}), [[60, .1, .5], [60, .6, 1.0]])
         self.assertEqual(data.move_notes(notes, {48, 60, 72}), notes)
+
+    def test_labels_and_masks_come_from_the_saved_upgraded_preset(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            legacy = Path(temporary) / "legacy.equatorpreset"
+            upgraded = Path(temporary) / "upgraded.equatorpreset"
+            legacy.write_text('<PARAM id="Source 1 Enabled" value="1">'
+                              '<PARAM id="Source 1 Type" value="0">'
+                              '<PARAM id="Source 1 Wavetable Unison" value="0">'
+                              '<PARAM id="Source 1 Wavetable Detune" value="0">')
+            upgraded_text = ('<PARAM id="Source 1 Enabled" value="1">'
+                             '<PARAM id="Source 1 Type" value="0">'
+                             '<PARAM id="Source 1 Wavetable Unison" value=".5">'
+                             '<PARAM id="Source 1 Wavetable Detune" value=".25">')
+            def render(renderer, path, notes, frames, velocity=100, ops=None, save=None):
+                Path(save).write_text(upgraded_text)
+                return np.ones((frames, 2), dtype=np.float64) * .1
+
+            with patch.object(lab, "render_preset", side_effect=render):
+                state = data.inspect_preset(None, legacy, upgraded)
+            self.assertEqual(state["choices"]["Source 1 Wavetable Unison"], 3)
+            detune = data.FIELDS.index("Source 1 Wavetable Detune")
+            self.assertTrue(state["controls"][detune])
+            self.assertTrue(state["categorical"]["Source 1 Wavetable Unison"])
+
+    def test_partial_shard_resumes_and_interrupted_pair_rebuilds(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            prefix = Path(temporary) / "0000"
+            expected = [0, 1]
+            first = {"preset": 0, "variant": 0}
+            data.save_shard(prefix, [first], [np.zeros((1, 2, 3))], [np.zeros((1, 4))],
+                            [np.zeros((1, 2, 3))], [np.zeros((1, 4))], expected, False)
+            rows, features, grids, pooled, pooled_grids, complete = data.load_shard(prefix, expected)
+            self.assertFalse(complete)
+            self.assertEqual(data.pending_presets(expected, rows), [1])
+            data.save_shard(prefix, rows + [{"preset": 1, "variant": 0}],
+                            features + [np.zeros((1, 2, 3))], grids + [np.zeros((1, 4))],
+                            pooled + [np.zeros((1, 2, 3))],
+                            pooled_grids + [np.zeros((1, 4))], expected, True)
+            self.assertTrue(data.load_shard(prefix, expected)[5])
+            np.savez(prefix.with_suffix(".npz"), features=np.zeros((1, 1, 2, 3)))
+            rows, features, grids, pooled, pooled_grids, complete = data.load_shard(prefix, expected)
+            self.assertEqual(rows, [])
+            self.assertFalse(complete)
 
     def test_mpe_and_standard_share_one_class(self):
         paths = [Path("Presets/A/MPE/Sound.equatorpreset"),

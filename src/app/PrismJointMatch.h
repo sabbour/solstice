@@ -19,6 +19,24 @@ struct PrismJointModel
     std::filesystem::path labels;
 };
 
+/** Diagnostic output from one native matcher input pass. */
+struct PrismJointModelProbeResult
+{
+    std::vector<float> features;
+    std::vector<float> classLogits;
+};
+
+/**
+ * Extracts one matcher input and runs the exported ONNX model.
+ *
+ * The worker owns the files and audio for the call. It returns no result when
+ * the labels, feature format, model, or inference fails.
+ */
+[[nodiscard]] std::optional<PrismJointModelProbeResult>
+probePrismJointModel(
+    const PrismJointModel& model,
+    const PrismRenderAudio& audio);
+
 /** Finds local matcher weights. It checks the explicit environment override first. */
 [[nodiscard]] std::optional<PrismJointModel> findPrismJointModel(
     const std::filesystem::path& cacheRoot);

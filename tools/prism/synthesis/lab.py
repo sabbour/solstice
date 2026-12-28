@@ -304,7 +304,7 @@ class Renderer:
             request = {"ops": ops, "notes": notes, "frames": int(frames), "out": out,
                        "velocity": int(velocity)}
             if save:
-                request["save"] = save
+                request["save"] = str(save)
             if preset:
                 request["preset"] = str(preset)
             proc.stdin.write(json.dumps(request) + "\n")
@@ -360,5 +360,5 @@ def render_theta(renderer, theta, notes, frames):
     return renderer.render(ops_from(theta), notes, frames)
 
 
-def render_preset(renderer, preset, notes, frames, velocity=100, ops=None):
-    return renderer.render(ops or [], notes, frames, preset=preset, velocity=velocity)
+def render_preset(renderer, preset, notes, frames, velocity=100, ops=None, save=None):
+    return renderer.render(ops or [], notes, frames, save=save, preset=preset, velocity=velocity)

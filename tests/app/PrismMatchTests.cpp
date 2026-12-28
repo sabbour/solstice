@@ -18,7 +18,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -1392,6 +1394,70 @@ TEST_CASE("PRISM local matcher model renders a complete proposal")
         || result->status == app::PrismFieldMatchStatus::NoImprovement;
     CHECK(completed);
     CHECK(result->renders <= 44);
+}
+
+TEST_CASE("PRISM native matcher matches exported fine features and ONNX")
+{
+    const auto model = app::findPrismJointModel({});
+    const auto* expectedPath = std::getenv("SOLSTICE_PRISM_NATIVE_PROBE");
+    if (! model || expectedPath == nullptr || std::strlen(expectedPath) == 0)
+        return;
+    std::ifstream stream(expectedPath, std::ios::binary);
+    REQUIRE(stream.good());
+    const std::string bytes {
+        std::istreambuf_iterator<char>(stream),
+        std::istreambuf_iterator<char>()
+    };
+    const auto expected = juce::JSON::parse(bytes);
+    const auto* expectedFeatures = expected["features"].getArray();
+    const auto* expectedLogits = expected["class_logits"].getArray();
+    REQUIRE(expectedFeatures != nullptr);
+    REQUIRE(expectedLogits != nullptr);
+    app::PrismRenderAudio audio {
+        48000, 2, 168000, std::vector<float>(168000 * 2), {}
+    };
+    for (std::size_t frame = 0; frame < audio.frames; ++frame) {
+        const auto time = static_cast<double>(frame) / 48000.0;
+        audio.samples[frame * 2] = static_cast<float>(
+            0.2 * std::sin(
+                juce::MathConstants<double>::twoPi * 440.0 * time));
+        audio.samples[frame * 2 + 1] = static_cast<float>(
+            0.1 * std::sin(
+                juce::MathConstants<double>::twoPi * 660.0 * time));
+    }
+    const auto actual = app::probePrismJointModel(*model, audio);
+    REQUIRE(actual.has_value());
+    REQUIRE(actual->features.size() == expectedFeatures->size());
+    REQUIRE(actual->classLogits.size() == expectedLogits->size());
+    double featureError = 0.0;
+    std::size_t featureErrorIndex = 0;
+    double featureSumError = 0.0;
+    for (std::size_t index = 0; index < actual->features.size(); ++index) {
+        const auto difference = static_cast<double>(
+            actual->features[index]
+            - static_cast<float>((*expectedFeatures)[static_cast<int>(index)]));
+        featureSumError += difference;
+        if (std::abs(difference) > featureError) {
+            featureError = std::abs(difference);
+            featureErrorIndex = index;
+        }
+    }
+    INFO(
+        "feature max index=", featureErrorIndex,
+        " native=", actual->features[featureErrorIndex],
+        " python=", static_cast<float>(
+            (*expectedFeatures)[static_cast<int>(featureErrorIndex)]),
+        " mean difference=", featureSumError / actual->features.size());
+    CHECK(featureError < 5.0e-3);
+    double logitError = 0.0;
+    for (std::size_t index = 0; index < actual->classLogits.size(); ++index)
+        logitError = std::max(
+            logitError,
+            static_cast<double>(std::abs(
+                actual->classLogits[index]
+                - static_cast<float>(
+                    (*expectedLogits)[static_cast<int>(index)]))));
+    CHECK(logitError < 6.0e-2);
 }
 
 TEST_CASE("PRISM pair match keeps no candidate after a cancel or a stale input")

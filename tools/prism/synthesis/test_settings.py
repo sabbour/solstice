@@ -41,19 +41,10 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(settings.native("LFO 1 Rate", 1e-8, {}, ""),
                          [["param", "LFO 1 Frequency", "0.000000010000"]])
 
-    def test_held_presets_and_phrases_are_disjoint(self):
-        held = [i for i in range(100) if data.split(i, 0, 68) == "preset"]
-        self.assertTrue(5 <= len(held) <= 15)
-        self.assertTrue(all(data.split(i, 0, 68) == data.split(i, 71, 68) == "preset" for i in held))
-        self.assertEqual(data.split(next(i for i in range(100) if i not in held), 60, 68), "phrase")
-        self.assertEqual(data.split(next(i for i in range(100) if i not in held), 59, 68), "train")
-
-    def test_mpe_and_standard_copies_share_the_preset_split(self):
-        paths = [Path("Presets/A/MPE/Sound.equatorpreset"),
-                 Path("Presets/A/Standard/Sound.equatorpreset")]
-        classes = data.class_ids(paths)
-        self.assertEqual(data.split(0, 0, 68, classes[0]),
-                         data.split(1, 0, 68, classes[1]))
+    def test_each_preset_class_has_train_and_phrase_examples(self):
+        for index in range(100):
+            self.assertEqual(data.split(index, 59, 68), "train")
+            self.assertEqual(data.split(index, 60, 68), "phrase")
 
     def test_feature_parameters_change_bands_and_grid_resolution(self):
         old = data.BANDS, data.HOP, data.WINDOW
