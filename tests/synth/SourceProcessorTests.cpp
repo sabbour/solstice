@@ -2107,6 +2107,7 @@ using solstice::synth::StereoBlock;
 using solstice::synth::compileModulationCurve;
 using solstice::synth::evaluateModulationCurve;
 using solstice::synth::evaluateModulationRoute;
+using solstice::synth::portamentoSyncSeconds;
 
 constexpr auto granularId = "11111111-1111-1111-1111-111111111111";
 constexpr auto samplerId = "22222222-2222-2222-2222-222222222222";
@@ -3685,6 +3686,110 @@ TEST_CASE("mono Voice Mode plays the last held key on one voice")
     CHECK(std::equal (alone.left.begin(), alone.left.begin() + 200, moved.left.begin()));
     CHECK_FALSE(std::equal (moved.left.begin() + 200, moved.left.end(), restarted.left.begin() + 200));
     CHECK(hasAudio (moved.left));
+}
+
+TEST_CASE("Portamento Duration changes mono legato pitch motion")
+{
+    const GeneratedAssets assets;
+    const auto compile = [&] (const char* duration)
+    {
+        const auto document = graphDocument (0x01U, "1", "0", "0", {
+            {"Voice Mode", "2"},
+            {"Source 1 Pitch Keytracking Enabled", "1"},
+            {"Portamento Duration", duration}});
+        const auto compiled = compileRuntimePreset (*document, assets);
+        REQUIRE(compiled.preset);
+        return *compiled.preset;
+    };
+    const std::vector<MidiEvent> events {
+        {MidiEvent::Type::NoteOn, 0, 60, 100},
+        {MidiEvent::Type::NoteOn, 12000, 72, 100},
+        {MidiEvent::Type::NoteOff, 60000, 72, 0},
+        {MidiEvent::Type::NoteOff, 60001, 60, 0}};
+    const auto noGlide = routeTimeline (compile ("0"), 96000, events);
+    const auto glide = routeTimeline (compile ("0.5"), 96000, events);
+
+    CHECK_FALSE(noGlide.left == glide.left);
+}
+
+TEST_CASE("Portamento Duration changes mono retrigger pitch motion")
+{
+    const GeneratedAssets assets;
+    const auto compile = [&] (const char* duration)
+    {
+        const auto document = graphDocument (0x01U, "1", "0", "0", {
+            {"Voice Mode", "1"},
+            {"Source 1 Pitch Keytracking Enabled", "1"},
+            {"Portamento Duration", duration}});
+        const auto compiled = compileRuntimePreset (*document, assets);
+        REQUIRE(compiled.preset);
+        return *compiled.preset;
+    };
+    const std::vector<MidiEvent> events {
+        {MidiEvent::Type::NoteOn, 0, 60, 100},
+        {MidiEvent::Type::NoteOn, 12000, 72, 100},
+        {MidiEvent::Type::NoteOff, 60000, 72, 0},
+        {MidiEvent::Type::NoteOff, 60001, 60, 0}};
+    const auto noGlide = routeTimeline (compile ("0"), 96000, events);
+    const auto glide = routeTimeline (compile ("0.5"), 96000, events);
+
+    CHECK_FALSE(noGlide.left == glide.left);
+}
+
+TEST_CASE("Portamento Sync follows the host tempo")
+{
+    const GeneratedAssets assets;
+    const auto compile = [&] (const char* sync)
+    {
+        const auto document = graphDocument (0x01U, "1", "0", "0", {
+            {"Voice Mode", "2"},
+            {"Source 1 Pitch Keytracking Enabled", "1"},
+            {"Portamento Duration", "0.5"},
+            {"Portamento Sync", sync}});
+        const auto compiled = compileRuntimePreset (*document, assets);
+        REQUIRE(compiled.preset);
+        return *compiled.preset;
+    };
+    const auto synced = compile ("1");
+    const auto free = compile ("0");
+    const auto at120 = portamentoSyncSeconds (0.5, 120.0);
+    const auto at60 = portamentoSyncSeconds (0.5, 60.0);
+
+    CHECK(synced.sources[0].config.portamentoSync);
+    CHECK_FALSE(free.sources[0].config.portamentoSync);
+    CHECK(at60 == doctest::Approx (at120 * 2.0));
+    CHECK(at120 != doctest::Approx (10.0 * 0.5 * 0.5 * 0.5));
+    CHECK(portamentoSyncSeconds (0.0, 120.0) == doctest::Approx (60.0 / (120.0 * 32.0)));
+    CHECK(portamentoSyncSeconds (1.0, 120.0) == doctest::Approx (16.0 * 60.0 / 120.0));
+}
+
+TEST_CASE("Effect Modulation Mode selects the configured voice")
+{
+    const GeneratedAssets assets;
+    const auto compile = [&] (const char* mode)
+    {
+        const auto document = graphDocument (0x01U, "1", "0", "0", {
+            {"Effect Modulation Mode", mode},
+            {"Effect 1 Enabled", "1"},
+            {"Effect 1 Type", "16"},
+            {"Source 1 to FX 1 Mixer Gain", "1"}});
+        const auto routed = withRoute (
+            *document, "Press 1:0", "Effect 1:118", "0.5");
+        const auto compiled = compileRuntimePreset (*routed, assets);
+        REQUIRE(compiled.preset);
+        return *compiled.preset;
+    };
+    const std::vector<MidiEvent> events {
+        {MidiEvent::Type::NoteOn, 0, 60, 100, 2},
+        {MidiEvent::Type::ChannelPressure, 1, 60, 100, 2, 0, 20},
+        {MidiEvent::Type::NoteOn, 12000, 72, 100, 3},
+        {MidiEvent::Type::ChannelPressure, 12001, 72, 100, 3, 0, 120},
+        {MidiEvent::Type::NoteOff, 48000, 60, 0, 2},
+        {MidiEvent::Type::NoteOff, 48000, 72, 0, 3}};
+    const auto recent = routeTimeline (compile ("0"), 60000, events);
+    const auto lowest = routeTimeline (compile ("1"), 60000, events);
+
+    CHECK_FALSE(recent.left == lowest.left);
 }
 
 TEST_CASE("preset tuning adds to the source pitch without changing the note")

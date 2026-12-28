@@ -1316,21 +1316,25 @@ namespace
 struct GridPlayHead final : juce::AudioPlayHead
 {
     std::int64_t frame = 0;
+    double bpm = 120.0;
     bool playing = true;
 
     juce::Optional<PositionInfo> getPosition() const override
     {
         PositionInfo info;
-        info.setBpm (120.0);
+        info.setBpm (bpm);
         info.setIsPlaying (playing);
         info.setTimeInSamples (frame);
-        info.setPpqPosition (static_cast<double> (frame) / 24000.0);
+        info.setPpqPosition (
+            static_cast<double> (frame) * bpm / (60.0 * 48000.0));
         return info;
     }
 };
 
 // Plays one held key at keyFrame in host blocks of blockSize frames and returns the first audible frame.
-int firstSound (const solstice::synth::ArpStart start, const int keyFrame, const int blockSize, const bool playing = true)
+int firstSound (
+    const solstice::synth::ArpStart start, const int keyFrame,
+    const int blockSize, const bool playing = true, const double bpm = 120.0)
 {
     Processor processor;
     processor.prepareToPlay (48000.0, blockSize);
@@ -1340,10 +1344,11 @@ int firstSound (const solstice::synth::ArpStart start, const int keyFrame, const
     config.layers[0] = {24, 0, 8, solstice::synth::ArpFeel::Straight, -1, 1, solstice::synth::ArpOrder::Up, 50};
     REQUIRE(processor.setPerformanceConfig (config));
     GridPlayHead playHead;
+    playHead.bpm = bpm;
     playHead.playing = playing;
     processor.setPlayHead (&playHead);
     int first = -1;
-    for (int position = 0; position < 30000 && first < 0; position += blockSize)
+    for (int position = 0; position < 60000 && first < 0; position += blockSize)
     {
         juce::AudioBuffer<float> block (2, blockSize);
         juce::MidiBuffer midi;
@@ -1378,5 +1383,20 @@ TEST_CASE("plugin DAW grid uses the host beat of each 512-frame chunk")
         const auto stopped = firstSound (ArpStart::DawGrid, 12001, blockSize, false);
         CHECK(stopped >= 12001);
         CHECK(stopped < 12017);
+    }
+}
+
+TEST_CASE("plugin DAW grid follows the host tempo")
+{
+    using solstice::synth::ArpStart;
+    for (const int blockSize : {700, 1024})
+    {
+        CAPTURE(blockSize);
+        const auto at120 = firstSound (ArpStart::DawGrid, 24001, blockSize, true, 120.0);
+        const auto at60 = firstSound (ArpStart::DawGrid, 24001, blockSize, true, 60.0);
+        CHECK(at120 >= 36000);
+        CHECK(at120 < 36016);
+        CHECK(at60 >= 48000);
+        CHECK(at60 < 48016);
     }
 }

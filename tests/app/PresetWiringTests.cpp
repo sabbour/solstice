@@ -271,9 +271,11 @@ TEST_CASE("each field that the native synth cannot play is disabled with a reaso
         "Math 1 Mode", "Math 4 Lag Amount", "LFO 1 Frequency", "LFO 1 BPM Sync Enabled", "LFO 5 Wave Shape" };
     for (const auto* id : lanes)
         CHECK_MESSAGE(! locked(id), id);
-    // The engine plays the mono voice modes, so Voice Mode is active. Portamento Duration is not played yet.
+    // The native engine plays the global mono controls.
     CHECK_FALSE(locked("Voice Mode"));
-    CHECK(locked("Portamento Duration"));
+    CHECK_FALSE(locked("Portamento Duration"));
+    CHECK_FALSE(locked("Portamento Sync"));
+    CHECK_FALSE(locked("Effect Modulation Mode"));
 
     // A route changes compiler reads but not parameter names. The same fields stay editable with and without it.
     REQUIRE(wiring.setConnection("Math 1:0", "Source 1:0", 1.0).changed);
@@ -281,7 +283,9 @@ TEST_CASE("each field that the native synth cannot play is disabled with a reaso
     for (const auto* id : lanes)
         CHECK_MESSAGE(! locked(id), id);
     CHECK_FALSE(locked("Voice Mode"));
-    CHECK(locked("Portamento Duration"));
+    CHECK_FALSE(locked("Portamento Duration"));
+    CHECK_FALSE(locked("Portamento Sync"));
+    CHECK_FALSE(locked("Effect Modulation Mode"));
     const auto route = wiring.findConnection("Math 1:0", "Source 1:0");
     REQUIRE(route);
     REQUIRE(wiring.removeConnection(*route, wiring.documentGeneration()).changed);

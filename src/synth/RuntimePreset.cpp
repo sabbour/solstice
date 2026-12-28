@@ -2700,6 +2700,21 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         runtime.voiceMode = voiceMode == 1.0 ? VoiceMode::MonoRetrigger
             : voiceMode == 2.0 ? VoiceMode::MonoLegato : VoiceMode::Poly;
     }
+    const auto portamentoDuration = static_cast<float> (std::clamp (
+        number (parameters, "Portamento Duration"), 0.0, 1.0));
+    const auto portamentoSync = number (parameters, "Portamento Sync") >= 0.5;
+    for (auto& source : runtime.sources)
+    {
+        source.config.portamentoDuration = portamentoDuration;
+        source.config.portamentoSync = portamentoSync;
+    }
+    const auto effectModulationMode = number (
+        parameters, "Effect Modulation Mode");
+    runtime.effectModulationMode = effectModulationMode == 1.0
+        ? EffectModulationMode::LowestNote
+        : effectModulationMode == 2.0 ? EffectModulationMode::HighestNote
+        : effectModulationMode == 3.0 ? EffectModulationMode::Average
+                                      : EffectModulationMode::MostRecentNote;
     {
         ParameterReadLog effectReads;
         const ScopedParameterReads scope {effectReads};
@@ -5280,6 +5295,7 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
     mpeCurves = preset.mpeCurves;
     mpeSlideRelative = preset.mpeSlideRelative;
     voiceMode = preset.voiceMode;
+    effectModulationMode = preset.effectModulationMode;
     for (std::size_t lane = 0; lane < multiMods.size(); ++lane)
         multiModBipolar[lane] = multiMods[lane].bipolar;
     modulationRoutes =
@@ -5841,6 +5857,25 @@ void PresetProcessor::processBlock (
     for (const auto& preview : performance.previews)
         if (preview.type != EffectType::Empty)
             (void) effects->setSlotPreview (preview);
+    const std::array<float, 5> performanceValues {
+        std::isfinite (performance.macro1)
+            ? std::clamp (performance.macro1, 0.0F, 1.0F) : 0.0F,
+        std::isfinite (performance.macro2)
+            ? std::clamp (performance.macro2, 0.0F, 1.0F) : 0.0F,
+        std::isfinite (performance.macro3)
+            ? std::clamp (performance.macro3, 0.0F, 1.0F) : 0.0F,
+        std::isfinite (performance.x)
+            ? std::clamp (performance.x, 0.0F, 1.0F) : 0.0F,
+        std::isfinite (performance.y)
+            ? std::clamp (performance.y, 0.0F, 1.0F) : 0.0F};
+    std::array<std::size_t, 6> activeSources {};
+    std::size_t sourceCount = 0;
+    for (std::size_t source = 0; source < sources.size(); ++source)
+        if (sourceActive (source))
+        {
+            activeSources[sourceCount++] = source;
+            sources[source].beginPresetBlock (performanceValues, performance.tempoBpm);
+        }
     for (auto& bus : outputBuses)
         bus = {};
     output = {};
@@ -5979,17 +6014,6 @@ void PresetProcessor::processBlock (
         dispatchMidi (event);
     };    midiTransformer.beginBlock (rate, performance.tempoBpm, performance.config, performance.transport,
                                 performanceFrame, processMidi);
-    const std::array<float, 5> performanceValues {
-        std::isfinite (performance.macro1)
-            ? std::clamp (performance.macro1, 0.0F, 1.0F) : 0.0F,
-        std::isfinite (performance.macro2)
-            ? std::clamp (performance.macro2, 0.0F, 1.0F) : 0.0F,
-        std::isfinite (performance.macro3)
-            ? std::clamp (performance.macro3, 0.0F, 1.0F) : 0.0F,
-        std::isfinite (performance.x)
-            ? std::clamp (performance.x, 0.0F, 1.0F) : 0.0F,
-        std::isfinite (performance.y)
-            ? std::clamp (performance.y, 0.0F, 1.0F) : 0.0F};
     std::array<float, maxRuntimeRoutes> globalMacroOffsets {};
     for (std::size_t index = 0; index < modulationRouteCount; ++index)
     {
@@ -6005,14 +6029,6 @@ void PresetProcessor::processBlock (
         if (++globalRouteCache->change == 0)
             ++globalRouteCache->change;
     }
-    std::array<std::size_t, 6> activeSources {};
-    std::size_t sourceCount = 0;
-    for (std::size_t source = 0; source < sources.size(); ++source)
-        if (sourceActive (source))
-        {
-            activeSources[sourceCount++] = source;
-            sources[source].beginPresetBlock (performanceValues, performance.tempoBpm);
-        }
     const bool hasRoutes = std::any_of (outputModulation.routed.begin(), outputModulation.routed.end(),
                                         [] (bool routed) { return routed; });
     struct VoiceMix
@@ -6102,14 +6118,15 @@ void PresetProcessor::processBlock (
         }
         float selected = 0.0F;
         bool found = false, slideRoute = false;
-        float slide = 0.0F, selectedSlide = -1.0F;
+        float slide = 0.0F;
         std::uint64_t selectedSerial = 0;
+        int selectedNote = 60;
+        std::size_t selectedCount = 0;
         for (std::size_t voice = 0; voice < values.size(); ++voice)
         {
             if (! values[voice].active)
                 continue;
             float candidate = 0.0F;
-            bool voiceSlide = false;
             for (auto position = first; position < last; ++position)
             {
                 const auto& route = (*modulationRoutes)[routeGroups.route (position)];
@@ -6124,7 +6141,6 @@ void PresetProcessor::processBlock (
                     && destination == RuntimeModulationDestination::BigReverbMix)
                 {
                     slideRoute = true;
-                    voiceSlide = true;
                     slide = std::max (slide, std::max (source, 0.0F));
                 }
                 const auto input = route.source == RuntimeModulationSource::Slide
@@ -6139,17 +6155,33 @@ void PresetProcessor::processBlock (
             }
             const auto serial = noteModulation[voice].serial;
             const auto newer = serial >= selectedSerial;
-            const auto priority = slideRoute && voiceSlide ? values[voice].slide[0] : std::abs (candidate);
-            const auto previous = slideRoute && voiceSlide ? selectedSlide : std::abs (selected);
-            const auto prefer = roomSlideOnly ? newer : priority > previous || (priority == previous && newer);
-            if (! found || prefer)
+            bool prefer = ! found;
+            if (roomSlideOnly
+                || effectModulationMode == EffectModulationMode::MostRecentNote)
+                prefer = ! found || newer;
+            else if (effectModulationMode == EffectModulationMode::LowestNote)
+                prefer = ! found || noteModulation[voice].note < selectedNote
+                    || (noteModulation[voice].note == selectedNote && newer);
+            else if (effectModulationMode == EffectModulationMode::HighestNote)
+                prefer = ! found || noteModulation[voice].note > selectedNote
+                    || (noteModulation[voice].note == selectedNote && newer);
+            else
+            {
+                selected += candidate;
+                ++selectedCount;
+                found = true;
+            }
+            if (effectModulationMode != EffectModulationMode::Average && prefer)
             {
                 selected = candidate;
                 selectedSerial = serial;
-                if (voiceSlide) selectedSlide = values[voice].slide[0];
+                selectedNote = noteModulation[voice].note;
                 found = true;
             }
         }
+        if (effectModulationMode == EffectModulationMode::Average
+            && selectedCount > 0)
+            selected /= static_cast<float> (selectedCount);
         if (slideRoute)
         {
             if (found) lastSlide = slide;
