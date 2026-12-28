@@ -6,6 +6,11 @@ $ErrorActionPreference = "Stop"
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 Push-Location $repo
 try {
+    cmake -P tools/repo/test_cmake_architecture.cmake
+    if ($LASTEXITCODE -ne 0) {
+        throw "The CMake architecture tests failed."
+    }
+
     python tools/schema/compile_schema.py --check `
         --schema preset-schema/2.0.11.document.json `
         --matrix docs/specs/CONTROL_MATRIX.md `

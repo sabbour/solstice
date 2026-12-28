@@ -19,6 +19,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.x"
+      - name: Test target architecture selection
+        run: cmake -P tools/repo/test_cmake_architecture.cmake
       - name: Check generated schema views
         run: >-
           python tools/schema/compile_schema.py --check

@@ -166,13 +166,12 @@ FetchContent_Declare(
 
 FetchContent_MakeAvailable(JUCE doctest)
 
-if (NOT DEFINED SOLSTICE_ARCH)
-    if (CMAKE_SYSTEM_PROCESSOR STREQUAL "ARM64")
-        set(SOLSTICE_ARCH arm64)
-    else()
-        set(SOLSTICE_ARCH x64)
-    endif()
-endif()
+include(cmake/SolsticeArchitecture.cmake)
+solstice_select_architecture(
+    SOLSTICE_ARCH
+    "${SOLSTICE_ARCH}"
+    "${CMAKE_CXX_COMPILER_ARCHITECTURE_ID}"
+    "${CMAKE_SYSTEM_PROCESSOR}")
 if (SOLSTICE_ARCH STREQUAL "arm64")
     set(SOLSTICE_NATIVE_ARCH arm64)
     set(SOLSTICE_ONNX_ARCH arm64)
