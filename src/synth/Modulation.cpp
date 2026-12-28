@@ -64,6 +64,16 @@ double syncedEnvelopeSeconds (const double raw, const double requestedTempo) noe
     return envelopeBeats (raw) * 60.0 / tempo;
 }
 
+double portamentoSyncSeconds (const double raw, const double requestedTempo) noexcept
+{
+    const auto unit = detail::isFinite (raw) ? std::clamp (raw, 0.0, 1.0) : 0.0;
+    const auto tempo = detail::isFinite (requestedTempo) && requestedTempo > 0.0
+        ? requestedTempo : 120.0;
+    const auto index = std::size_t {1} + static_cast<std::size_t> (
+        std::round (unit * static_cast<double> (envelopeDivisions.size() - 2)));
+    return envelopeDivisions[index] * 60.0 / tempo;
+}
+
 double modulationSyncBeats (const double raw) noexcept
 {
     const auto value = detail::isFinite (raw) ? std::clamp (raw, 0.0, 1.0) : 0.0;

@@ -76,6 +76,9 @@ enum class FilterRouting { Serial, Parallel, Summed, Mixed };
 /** Voice Mode from the preset. The mono modes play only the last held note. */
 enum class VoiceMode { Poly, MonoRetrigger, MonoLegato };
 
+/** Selects which active voice drives a shared effect modulation route. */
+enum class EffectModulationMode { MostRecentNote, LowestNote, HighestNote, Average };
+
 /**
  * Copied source shapes and settings shared by RuntimePreset copies.
  * The control thread prepares this value before audio starts and never changes
@@ -115,6 +118,7 @@ struct RuntimePreset
     std::array<float, 5> ringModSendValues {};
     FilterRouting filterRouting = FilterRouting::Parallel;
     VoiceMode voiceMode = VoiceMode::Poly;
+    EffectModulationMode effectModulationMode = EffectModulationMode::MostRecentNote;
     std::array<float, 3> outputGains {};
     std::array<float, 3> outputValues {};
     float presetGain = 1.0F;
@@ -534,6 +538,7 @@ private:
     MidiTransformer midiTransformer;
     // Mono Voice Mode keeps the held notes in press order. The last one sounds on monoVoice.
     VoiceMode voiceMode = VoiceMode::Poly;
+    EffectModulationMode effectModulationMode = EffectModulationMode::MostRecentNote;
     std::array<MidiEvent, 16> monoHeld {};
     std::size_t monoHeldCount = 0;
     int monoVoice = -1;

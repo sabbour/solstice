@@ -423,6 +423,8 @@ public:
         EnvelopeRepeat envelopeRepeat = EnvelopeRepeat::AdsR;
         bool gate = false;
         int note = 0;
+        double portamentoOffsetSemitones = 0.0;
+        std::uint64_t portamentoFramesRemaining = 0;
         int channel = 1;
         float velocity = 0.0F;
         float velocityGain = 0.0F;
@@ -722,6 +724,7 @@ public:
         config.normalizedRelease = bounded (config.normalizedRelease, 0.0F, 1.0F);
         config.normalizedPluckWidth = bounded (config.normalizedPluckWidth, 0.0F, 1.0F, 0.1F);
         config.pitchSemitones = bounded (config.pitchSemitones, -97.0F, 97.0F);
+        config.portamentoDuration = bounded (config.portamentoDuration, 0.0F, 1.0F);
         config.coarseValue = bounded (config.coarseValue, -1.0F, 1.0F);
         config.wavetablePosition = bounded (config.wavetablePosition, 0.0F, 1.0F);
         config.wavetablePulseWidth = bounded (
@@ -809,6 +812,14 @@ public:
 
                 voice.noiseWidth = config.noiseWidth;
                 voice.noiseDensity = config.noiseDensity;
+                if (voice.portamentoFramesRemaining > 0)
+                {
+                    voice.portamentoOffsetSemitones *=
+                        static_cast<double> (voice.portamentoFramesRemaining - 1)
+                        / static_cast<double> (voice.portamentoFramesRemaining);
+                    --voice.portamentoFramesRemaining;
+                    updateVoicePitch (voice);
+                }
                 const double envelope = advanceAmpEnvelope (voice);
                 const double voiceLevel = ampEnvelopeLevel (voice);
                 const auto frame = renderFilteredVoice (voice, envelope > 0.0, static_cast<float> (envelope * voiceLevel));
@@ -1595,6 +1606,7 @@ private:
                 * static_cast<double> (config.mpe.glidePitchWeight)
                 * static_cast<double> (2.0F * routeValue - 1.0F);
         }
+        pitchBend += voice.portamentoOffsetSemitones;
         // Equator2 adds Fine routes as 99 cents per unit on top of the cubic stored Fine.
         const auto fineCents = 99.0 * (static_cast<double> (voice.fineValue)
             - static_cast<double> (config.fineValue));
@@ -1861,6 +1873,7 @@ private:
                     event.channel, event.note, event.velocity, event.local, event.performanceSerial);
             return;
         case MidiEvent::Type::NoteOn:
+        {
             if (event.note < 0 || event.note > 127
                 || event.velocity < 0 || event.velocity > 127)
                 return;
@@ -1877,11 +1890,25 @@ private:
                 moveVoice (voices[static_cast<std::size_t> (event.presetVoice)], event);
                 return;
             }
+            const auto transfersVoice = event.monoTransfer && event.presetVoice >= 0
+                && static_cast<std::size_t> (event.presetVoice) < voices.size()
+                && voices[static_cast<std::size_t> (event.presetVoice)].active;
+            const auto currentPitch = transfersVoice
+                ? static_cast<double> (voices[static_cast<std::size_t> (event.presetVoice)].note)
+                    + voices[static_cast<std::size_t> (event.presetVoice)].portamentoOffsetSemitones
+                : 0.0;
             noteOn (
                 event.channel, event.note, event.velocity, event.local, inPreset,
                 routedEnvelope, routedAttack, event.presetVoice, event.presetSerial,
                 event.tuningCents);
+            if (transfersVoice)
+            {
+                auto& voice = voices[static_cast<std::size_t> (event.presetVoice)];
+                if (voice.active && voice.channel == event.channel && voice.note == event.note)
+                    beginPortamento (voice, currentPitch);
+            }
             return;
+        }
         case MidiEvent::Type::PitchBend:
             if (event.value >= 0 && event.value <= 16383)
                 pitchBend (event.channel, event.value, event.performanceSerial);
@@ -1922,6 +1949,8 @@ private:
 
     void moveVoice (Voice& voice, const MidiEvent& event) noexcept
     {
+        const auto currentPitch =
+            static_cast<double> (voice.note) + voice.portamentoOffsetSemitones;
         voice.channel = event.channel;
         voice.note = event.note;
         voice.local = event.local;
@@ -1929,6 +1958,20 @@ private:
         voice.gate = true;
         if (filters)
             (*filters)[static_cast<std::size_t> (&voice - voices.data())]->moveNote (event.note);
+        beginPortamento (voice, currentPitch);
+    }
+
+    void beginPortamento (Voice& voice, const double currentPitch) noexcept
+    {
+        const auto durationSeconds = config.portamentoSync
+            ? portamentoSyncSeconds (config.portamentoDuration, currentTempoBpm)
+            : 10.0 * config.portamentoDuration * config.portamentoDuration
+                * config.portamentoDuration;
+        const auto frames = static_cast<std::uint64_t> (std::llround (
+            std::clamp (durationSeconds, 0.0, 60.0) * sampleRate));
+        voice.portamentoOffsetSemitones = frames > 0
+            ? currentPitch - static_cast<double> (voice.note) : 0.0;
+        voice.portamentoFramesRemaining = frames;
         updateVoicePitch (voice);
     }
 

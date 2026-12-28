@@ -162,6 +162,8 @@ struct SourceProcessorConfig
     const SampleRegion* sampleRegions = nullptr;
     std::size_t sampleRegionCount = 0;
     float pitchSemitones = 0.0F; // Source and preset tuning combined, -97 to 97.
+    float portamentoDuration = 0.0F; // Normalized Portamento Duration value (0 to 1).
+    bool portamentoSync = false; // Uses the tempo-synced duration when true.
     float coarseValue = 0.0F; // Stored Coarse value from -1 to 1.
     float fineValue = 0.0F; // Stored Fine value from -1 to 1.
     float wavetablePosition = 0.0F; // First to last cycle (0 to 1).
