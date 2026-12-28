@@ -1434,6 +1434,67 @@ TEST_CASE("The full-width PRISM page puts the source column beside the work area
     CHECK(panel.matchScoreLine().getY() > panel.noteLine(0).getBottom());
 }
 
+TEST_CASE("The PRISM header names the stage, the selected clip and stem, and the next action")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PrismPanel panel;
+    panel.setSize(tokens::canvas::width, tokens::canvas::height - tokens::editor::topBarHeight);
+    PrismPanelModel model;
+    panel.setModel(model);
+    CHECK(panel.stageLine().getText() == "STEP 1 OF 4: CHOOSE AUDIO");
+    CHECK(panel.selectionLine().getText() == "No audio selected");
+    CHECK(panel.nextStepLine().getText().startsWith("Next: Drop a WAV file"));
+
+    model.sourceId = "a1";
+    model.sourceName = "Lead.wav";
+    model.sampleRate = 44100.0;
+    model.frameCount = 48 * 44100;
+    panel.setModel(model);
+    CHECK(panel.stageLine().getText() == "STEP 2 OF 4: MARK A CLIP");
+    CHECK(panel.selectionLine().getText() == "Lead.wav, no clip marked");
+
+    model.clipStart = 12 * 44100;
+    model.clipEnd = model.clipStart + 44100;
+    model.pendingClips = 1;
+    panel.setModel(model);
+    CHECK(panel.stageLine().getText() == "STEP 3 OF 4: CHOOSE THE STEM");
+    CHECK(panel.nextStepLine().getText() == "Next: Select Separate to split the clip into stems.");
+
+    // A running job names its activity and asks the user to wait.
+    model.pendingClips = 0;
+    model.state = PrismImportState::Importing;
+    model.activity = "Separating 0:12.0 to 0:13.0";
+    panel.setModel(model);
+    CHECK(panel.stageLine().getText() == "STEP 3 OF 4: CHOOSE THE STEM, SEPARATING 0:12.0 TO 0:13.0");
+    CHECK(panel.nextStepLine().getText().startsWith("Next: Wait for this step"));
+
+    model.state = PrismImportState::Idle;
+    model.activity.clear();
+    model.stems = { { "other", "Other" } };
+    model.selectedStem = "other";
+    model.notesState = PrismNotesState::Ready;
+    model.notes = { { 69, 440.0, 12.1, 12.9 } };
+    model.match = { PrismMatchState::Improved, 48, 96, "Filter 1 Cutoff", "105 Hz", "1.5 kHz", "Filter 1" };
+    model.match.canSave = true;
+    model.match.canOpen = true;
+    panel.setModel(model);
+    CHECK(panel.stageLine().getText() == "STEP 4 OF 4: MATCH");
+    CHECK(panel.selectionLine().getText() == "Lead.wav, clip 0:12.0 to 0:13.0, Other stem");
+    CHECK(panel.nextStepLine().getText()
+          == "Next: Select Open Candidate to play it in the editor, or Save As to keep it in My presets.");
+    REQUIRE(panel.matchHelpLine().isVisible());
+    CHECK(panel.matchHelpLine().getText().startsWith("The reference is the Other stem of the clip."));
+    CHECK(panel.matchHelpLine().getY() >= panel.matchScoreLine().getBottom());
+    // The header sits above the work area beside the title, so it does not cover the waveform.
+    CHECK(panel.nextStepLine().getBottom() <= panel.waveformView().getY());
+    CHECK(panel.stageLine().getX() > tokens::space::xl + tokens::canvas::prism::sourceColumnWidth);
+
+    model.match.state = PrismMatchState::NoImprovement;
+    panel.setModel(model);
+    CHECK(panel.nextStepLine().getText() == "Next: Mark another clip or select another stem. PRISM then matches again.");
+    CHECK(panel.matchHelpLine().getText().endsWith("how close the editor preset sounds to it."));
+}
+
 TEST_CASE("The SAVE slot stays in a clean preset, so an edit moves no top bar control")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

@@ -18,7 +18,7 @@ constexpr int waveformHeight { tokens::canvas::prism::waveformHeight };
 constexpr int bannerHeight { tokens::size::controlHeight + tokens::space::sm };
 // The SEPARATOR values in the order of the segments.
 constexpr const char* separatorIds[] { "htdemucs", "deformer" };
-const juce::String subtitleText { "Recreate a sound from a song." };
+const juce::String subtitleText { "Match a clip of a song to a preset candidate that you can play." };
 const juce::String dropCaption { "WAV files only. Audio stays on this computer." };
 const juce::String emptyRecentText { "Sources that you open show here. They open again without a new import." };
 const juce::String emptyWaveformText { "Open a WAV file, import from YouTube, or select a recent source. Its waveform shows here." };
@@ -114,6 +114,113 @@ juce::Rectangle<int> takeSection(juce::Rectangle<int>& area)
     const auto title = area.removeFromTop(tokens::type::sectionTitle.lineHeight);
     area.removeFromTop(tokens::space::sm);
     return title;
+}
+
+// The name of the selected stem, or empty without a selected stem.
+juce::String selectedStemName(const PrismPanelModel& model)
+{
+    const auto selected = std::find_if(model.stems.begin(), model.stems.end(),
+                                       [&model](const PrismStemRow& stem) { return stem.id == model.selectedStem; });
+    return selected == model.stems.end() ? juce::String() : selected->name;
+}
+
+// The four stages of the work in the header. A match result keeps the last stage, also while a new job runs.
+constexpr int stageCount { 4 };
+constexpr const char* stageNames[stageCount] { "CHOOSE AUDIO", "MARK A CLIP", "CHOOSE THE STEM", "MATCH" };
+
+int stageIndex(const PrismPanelModel& model)
+{
+    if (model.sourceId.isEmpty())
+        return 0;
+    if (model.match.state != PrismMatchState::None)
+        return 3;
+    if (!clipMarked(model))
+        return 1;
+    if (selectedStemName(model).isNotEmpty() && model.notesState == PrismNotesState::Ready && !model.notes.empty())
+        return 3;
+    return 2;
+}
+
+// The selected source, clip, and stem in one line, for example "Song.wav, clip 0:12.0 to 0:13.8, Other stem".
+juce::String selectionText(const PrismPanelModel& model)
+{
+    if (model.sourceId.isEmpty())
+        return "No audio selected";
+    if (!clipMarked(model))
+        return model.sourceName + ", no clip marked";
+    juce::String text { model.sourceName + ", " };
+    if (model.match.pair && model.match.state != PrismMatchState::None)
+        text << "clips 1 and 2";
+    else
+    {
+        const auto start = static_cast<double>(model.clipStart) / model.sampleRate;
+        const auto end = static_cast<double>(model.clipEnd) / model.sampleRate;
+        text << (model.clips.size() > 1 ? "clip " + juce::String(static_cast<int>(model.selectedClip) + 1) + " "
+                                        : juce::String("clip "))
+             << tenthsText(start) << " to " << tenthsText(end);
+    }
+    const auto stem = selectedStemName(model);
+    if (stem.isNotEmpty())
+        text << ", " << stem << " stem";
+    return text;
+}
+
+// The next action for the match result of the selected stem.
+juce::String nextMatchText(const PrismPanelModel& model, const juce::String& stem)
+{
+    const auto& match = model.match;
+    const auto again = match.pair ? juce::String("Select Match both clips again")
+                                  : "Select " + (stem.isNotEmpty() ? stem : juce::String("the stem")) + " again";
+    switch (match.state)
+    {
+        case PrismMatchState::Improved:
+        {
+            if (match.savedName.isNotEmpty())
+                return "Open " + match.savedName + " from My presets, or mark another clip to match again.";
+            juce::String text;
+            if (match.canPlay)
+                text << "Compare Play Reference with Play Candidate. ";
+            if (match.canOpen)
+                text << "Select Open Candidate to play it in the editor, or Save As to keep it in My presets.";
+            else if (match.canSave)
+                text << "Select Save As to keep the candidate as a new preset in My presets.";
+            return text.isNotEmpty() ? text.trimEnd() : juce::String("Mark another clip to match again.");
+        }
+        case PrismMatchState::Opened:
+            return "Play the candidate on your keyboard. Select SAVE AS in the top bar to keep it, or Discard to go back.";
+        case PrismMatchState::NoImprovement: return "Mark another clip or select another stem. PRISM then matches again.";
+        case PrismMatchState::FieldOff:
+            return "Open a preset with " + match.owner + " on, then " + (match.pair ? juce::String("select Match both clips")
+                                                                                   : "select " + stem) + " again.";
+        case PrismMatchState::Stopped: return again + " to match.";
+        case PrismMatchState::Stale: return again + " to match the current editor preset.";
+        case PrismMatchState::None: break;
+    }
+    return again + " to match.";
+}
+
+// The next action for the user. A running job asks the user to wait, and each stage names its own action.
+juce::String nextText(const PrismPanelModel& model, bool busy)
+{
+    if (busy)
+        return "Wait for this step, or select Cancel. You can edit the preset while it runs.";
+    if (model.state == PrismImportState::Failed && model.error.isNotEmpty())
+        return "Read the message, then try again or choose other audio.";
+    const auto stem = selectedStemName(model);
+    switch (stageIndex(model))
+    {
+        case 0: return "Drop a WAV file, select Open file, search YouTube, or select a recent source.";
+        case 1: return "Drag across the waveform to mark up to 4 seconds of the synth. Space also marks a clip while the source plays.";
+        case 2:
+            if (model.pendingClips > 0)
+                return "Select Separate to split the clip into stems.";
+            if (stem.isEmpty())
+                return "Select the stem that holds the synth.";
+            if (model.notesState == PrismNotesState::Ready)
+                return "Mark another clip or select another stem.";
+            return "Select " + stem + " again to find the notes.";
+        default: return nextMatchText(model, stem);
+    }
 }
 } // namespace
 
@@ -492,6 +599,9 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
     setFocusContainerType(FocusContainerType::focusContainer);
     setWantsKeyboardFocus(false);
 
+    for (auto* line : { &stageLine_, &selectionLine_, &nextStep_ })
+        addAndMakeVisible(*line);
+
     open_.onClick = [this] { send({ PrismActionKind::OpenFile, {} }); };
     cancel_.setCompact(true);
     cancel_.onClick = [this] { send({ PrismActionKind::Cancel, {} }); };
@@ -641,6 +751,8 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
     addChildComponent(notesCaption_);
     addChildComponent(noNotes_);
     addChildComponent(matchScore_);
+    addChildComponent(matchHelp_);
+    matchHelp_.setMaximumLines(2);
     addChildComponent(matchChange_);
     for (int index = 0; index < maximumChangeRows; ++index)
     {
@@ -656,7 +768,7 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
     addChildComponent(matchClipScores_);
     addChildComponent(matchCaption_);
     matchCaption_.setMaximumLines(2);
-    saveCandidate_.setTitle("Save the candidate as a new preset");
+    saveCandidate_.setTitle("Save the candidate as a new preset in My presets. The editor preset does not change.");
     saveCandidate_.onClick = [this] { send({ PrismActionKind::SaveCandidate, {} }); };
     addChildComponent(saveCandidate_);
     openCandidate_.setTitle("Open the candidate in the editor as an unsaved preset");
@@ -913,8 +1025,20 @@ void PrismPanel::update()
         row.setModel(rowModel);
         row.setVisible(true);
     }
+    updateStatus(importing);
     resized();
     repaint();
+}
+
+void PrismPanel::updateStatus(bool busy)
+{
+    const auto stage = stageIndex(model_);
+    juce::String text { "STEP " + juce::String(stage + 1) + " OF " + juce::String(stageCount) + ": " + stageNames[stage] };
+    if (busy && model_.activity.isNotEmpty())
+        text << ", " << model_.activity.toUpperCase();
+    stageLine_.setText(text);
+    selectionLine_.setText(selectionText(model_));
+    nextStep_.setText("Next: " + nextText(model_, busy));
 }
 
 void PrismPanel::updateYouTube(bool busy)
@@ -1108,6 +1232,17 @@ void PrismPanel::updateMatch(bool shown, bool busy)
     matchClipScores_.setVisible(clipScores.isNotEmpty());
     matchScore_.setText(score);
     matchScore_.setVisible(score.isNotEmpty());
+    juce::String scoreHelp;
+    if (score.isNotEmpty())
+    {
+        const auto reference = "The reference is the " + name + " stem of " + (match.pair ? "both clips." : "the clip.");
+        scoreHelp = match.state == PrismMatchState::NoImprovement
+                        ? reference + " The score from 0 to 100 shows how close the editor preset sounds to it."
+                        : reference + " The candidate is a preset copy with the proposed changes."
+                              + " The score from 0 to 100 shows how close the two sound.";
+    }
+    matchHelp_.setText(scoreHelp);
+    matchHelp_.setVisible(scoreHelp.isNotEmpty());
     matchChange_.setText(change);
     matchChange_.setVisible(change.isNotEmpty());
     const auto listed = shown && (match.state == PrismMatchState::Improved || match.state == PrismMatchState::Opened);
@@ -1404,6 +1539,11 @@ void PrismPanel::layoutMatch(juce::Rectangle<int>& area)
     }
     if (matchClipScores_.isVisible())
         matchClipScores_.setBounds(area.removeFromTop(tokens::type::detail.lineHeight));
+    if (matchHelp_.isVisible())
+    {
+        const auto lines = textWidth(matchHelp_.getText(), tokens::type::caption) > static_cast<float>(area.getWidth()) ? 2 : 1;
+        matchHelp_.setBounds(area.removeFromTop(tokens::type::caption.lineHeight * lines));
+    }
     if (matchChange_.isVisible())
         matchChange_.setBounds(area.removeFromTop(tokens::type::detail.lineHeight));
     if (playReference_.isVisible())
@@ -1462,12 +1602,35 @@ void PrismPanel::layoutRecent(juce::Rectangle<int>& area)
     }
 }
 
+void PrismPanel::layoutStatus(juce::Rectangle<int>& area)
+{
+    stageLine_.setBounds(area.removeFromTop(tokens::type::sectionTitle.lineHeight));
+    selectionLine_.setBounds(area.removeFromTop(tokens::type::itemTitle.lineHeight));
+    const auto lines = textWidth(nextStep_.getText(), tokens::type::detail) > static_cast<float>(area.getWidth()) ? 2 : 1;
+    nextStep_.setMaximumLines(lines);
+    nextStep_.setBounds(area.removeFromTop(tokens::type::detail.lineHeight * lines));
+}
+
 void PrismPanel::resized()
 {
     auto area = getLocalBounds().reduced(margin, 0);
     area.removeFromTop(tokens::space::lg);
+    const auto narrow = area.getWidth() < tokens::size::workflowNarrowWidth;
+    const auto top = area.getY();
     title_ = area.removeFromTop(tokens::type::pageTitle.lineHeight);
     subtitle_ = area.removeFromTop(tokens::type::pageSubtitle.lineHeight);
+    if (narrow)
+    {
+        area.removeFromTop(tokens::space::md);
+        layoutStatus(area);
+    }
+    else
+    {
+        // The status shows above the work area, beside the title, so the stage and the next action stay in view.
+        auto status = area.withY(top).withTrimmedLeft(sourceColumnWidth + tokens::space::xxl * 2);
+        layoutStatus(status);
+        area.setTop(juce::jmax(area.getY(), status.getY()));
+    }
     area.removeFromTop(tokens::space::lg);
     area.removeFromBottom(tokens::space::lg);
     footer_ = area.removeFromBottom(tokens::type::caption.lineHeight);
