@@ -1753,6 +1753,20 @@ TEST_CASE("The Tuning button shows the mode and gives the full setting to the sc
     const auto description = button.button().getDescription();
     CHECK(description.contains("Tuning modes require the Solstice engine"));
     CHECK_FALSE(description.contains("Rast"));
+    // The help tells what happens: the card takes the focus, because Tuning mode is disabled.
+    CHECK(description.contains("Opens Audio and MIDI Settings. The card takes the focus and gives the reason."));
+    CHECK_FALSE(description.contains("with the focus on Tuning mode"));
+    const auto* target = dynamic_cast<const HelpTarget*>(&button.button());
+    REQUIRE(target != nullptr);
+    const auto help = target->helpModel();
+    REQUIRE(help.has_value());
+    CHECK(help->summary == "Opens Audio and MIDI Settings. The card takes the focus and gives the reason.");
+    CHECK(tooltipText(*help).contains("The card takes the focus"));
+
+    // When the Solstice engine plays again, the help names Tuning mode again.
+    button.setModel(tuningButtonModel({ TuningModeChoice::Maqam, 0, 0 }, "MIDI Settings"));
+    CHECK(button.button().getDescription().contains("Opens MIDI Settings with the focus on Tuning mode."));
+    button.setModel(model);
 
     // A click, Return, and Space each call the callback once.
     auto presses = 0;

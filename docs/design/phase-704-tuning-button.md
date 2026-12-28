@@ -31,7 +31,7 @@ The button text names the mode in a short form that fits in 100 px at the contro
 | Standard | `Standard` | `Tuning: Standard. Opens Audio and MIDI Settings.` |
 | Quarter-tone keys | `Quarter tones` | `Tuning: Quarter-tone keys. Opens Audio and MIDI Settings.` |
 | Maqam | `Maqam` | `Tuning: Maqam, Rast (Upper Rast), C. Opens Audio and MIDI Settings.` |
-| Hosted Studio Player plays | `Unavailable` | `Tuning modes require the Solstice engine. Opens Audio and MIDI Settings.` |
+| Hosted Studio Player plays | `Unavailable` | `Tuning modes require the Solstice engine. Opens Audio and MIDI Settings. The card takes the focus and gives the reason.` |
 
 In the plug-in, the text names `MIDI Settings`. The profile name comes from the same profile names that the card shows, so a profile from #705 shows without a change to the button. The button stays enabled while hosted Studio Player plays, because the card shows the reason and the user can change the engine from the menu.
 
