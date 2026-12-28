@@ -128,9 +128,11 @@ def asset_key(asset):
 
 
 def model_setup(classes, assets, control_count=None, categorical=None,
-                use_notes=False, encoder="baseline"):
+                use_notes=False, encoder="baseline", pool="exact-bin"):
     import torch
     from torch import nn
+    if pool not in ("adaptive", "exact-bin"):
+        raise ValueError("unknown pool: " + str(pool))
     control_count = len(data.FIELDS) if control_count is None else control_count
     categorical = settings.CATEGORICAL if categorical is None else categorical
 
@@ -152,6 +154,10 @@ def model_setup(classes, assets, control_count=None, categorical=None,
     class Model(nn.Module):
         def __init__(self):
             super().__init__()
+            rows = 4 if encoder == "deep" else 10
+            output_pool = (
+                ExactBinPool(rows) if pool == "exact-bin"
+                else nn.AdaptiveAvgPool2d((rows, 1)))
             if encoder == "deep":
                 self.encoder = nn.Sequential(
                     nn.Conv2d(2, 32, 3, padding=1), nn.BatchNorm2d(32),
@@ -161,13 +167,13 @@ def model_setup(classes, assets, control_count=None, categorical=None,
                     nn.Conv2d(64, 128, 3, padding=1), nn.BatchNorm2d(128),
                     nn.ReLU(), nn.MaxPool2d(2),
                     nn.Conv2d(128, 256, 3, padding=1), nn.BatchNorm2d(256),
-                    nn.ReLU(), ExactBinPool(4))
+                    nn.ReLU(), output_pool)
                 audio_size = 1024
             elif encoder == "baseline":
                 self.encoder = nn.Sequential(
                     nn.Conv2d(2, 16, 3, padding=1), nn.ReLU(),
                     nn.Conv2d(16, 32, 3, padding=1), nn.ReLU(),
-                    ExactBinPool(10))
+                    output_pool)
                 audio_size = 320
             else:
                 raise ValueError("unknown encoder: " + encoder)
