@@ -335,7 +335,7 @@ The four selectors show fixed MPE defaults and accept no edits. They do not read
 
 The expanded expression view covers the first and second rows of the lower workspace. It keeps the modulation tabs, mode tabs, gear, and curve controls. Larger graphs take the place of the small graphs. A collapse button takes the place of the expand button. The footer stays visible.
 
-Select a supported modulation source with its dot or handle. Then drag the outer ring of a destination control to set the amount. The dot marks the active source. The Random, Flip Flop, and Keytracking dots are disabled. [#725](https://github.com/sabbour/solstice/issues/725) tracks their selection behavior. [Field values](FIELD_VALUES.md#macros-math-and-random) defines Math choices and macro and Random values. The five macros respond to MIDI CC 107, 109, 111, 113, and 114 in order. The pad and `Macro X` and `Macro Y` show the same live positions.
+Select a supported modulation source with its dot or handle. Then drag the outer ring of a destination control to set the amount. The dot marks the active source. A second click on the active Random, Flip Flop, or Keytracking dot clears the source. A Random dot selects its numbered source. The Flip Flop dot selects the Flip Flop source. The Keytracking dot selects the shown curve instance. A curve change follows the active Keytracking source, and a missing curve disables the dot. Selection leaves preset bytes, the undo history, and the audio reload state unchanged. [#722](https://github.com/sabbour/solstice/issues/722) keeps the live Equator2 source-dot and destination-ring spot-check open, so the reference remains separate from the static 2.5.1 record. [Field values](FIELD_VALUES.md#macros-math-and-random) defines Math choices and macro and Random values. The five macros respond to MIDI CC 107, 109, 111, 113, and 114 in order. The pad and `Macro X` and `Macro Y` show the same live positions.
 
 #### Second row
 
@@ -366,7 +366,7 @@ The left footer tells you which voice and slide modes are active. The right foot
 | Section | Controls in order | Types and actions |
 | --- | --- | --- |
 | Info panel | `VOICE MODE`, `PRESET SLIDE MODE` | Read-only mode values. When you point to a control, the panel shows its help instead. |
-| `KEYTRACKING` | Source dot, four instance squares, mode selector, curve and piano | Select the curve instance. Edit the curve over the `C-2` to `C8` note span. Play the keys with the pointer or press Space on a focused key. The source dot and mode selector accept no edits. |
+| `KEYTRACKING` | Source dot, four instance squares, mode selector, curve and piano | Select the curve instance. Click the source dot to select that curve as the active modulation source. Click the active dot again to clear it. Edit the curve over the `C-2` to `C8` note span. Play the keys with the pointer or press Space on a focused key. The mode selector accepts no edits. |
 
 The [MPE piano](MPE_PIANO.md) defines note input and feedback. Its notes and gesture marks stay available in a read-only preset. A curve edit is separate from a piano gesture.
 
