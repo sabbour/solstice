@@ -25,7 +25,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--feature-mode", choices=("pooled",), default="pooled")
+    parser.add_argument("--feature-mode", choices=("fine",), default="fine")
     args, train_args = parser.parse_known_args(argv)
     code = Path(__file__).parent
     features = args.data / "factory-data"

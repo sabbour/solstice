@@ -122,7 +122,7 @@ def save(path, preset_roots, asset_root):
 def verify_privacy(value, saved):
     if value.get("binding") != saved.get("binding"):
         raise ValueError("dataset does not match the local render label map")
-    if value.get("artifact") != "prism-pooled-training":
+    if value.get("artifact") != "prism-training":
         raise ValueError("dataset is not a sanitized PRISM training dataset")
 
 

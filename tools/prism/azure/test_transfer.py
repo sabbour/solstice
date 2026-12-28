@@ -29,6 +29,15 @@ def generator_module():
     return module
 
 
+def fine_fields():
+    return {
+        "bands": 128,
+        "feature_frames": 200,
+        "feature_hop": 960,
+        "feature_window": 2048,
+    }
+
+
 class DummyRenderer:
     def close(self):
         pass
@@ -43,7 +52,7 @@ class TransferTests(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.root, ignore_errors=True)
 
-    def test_transfers_only_pooled_arrays_and_training_metadata(self):
+    def test_transfers_only_fine_arrays_and_training_metadata(self):
         source = self.root / "source"
         target = self.root / "target"
         source.mkdir()
@@ -58,7 +67,7 @@ class TransferTests(unittest.TestCase):
         save(map_path, [preset_root], asset_root)
         np.savez(
             source / "0000.npz",
-            features=np.ones((1, 2, 3), dtype=np.float16),
+            features=np.ones((1, 200, 2, 128), dtype=np.float16),
             grids=np.ones((1, 128), dtype=np.uint8),
             pooled=np.full((1, 40, 2, 64), 1.25, dtype=np.float16),
             pooled_grids=np.ones((1, 40, 128), dtype=np.uint8),
@@ -83,11 +92,11 @@ class TransferTests(unittest.TestCase):
             "asset_root": str(asset_root),
             "probe_sha256": "private-probe-hash",
             "bands": 64, "feature_hop": 4800, "feature_window": 2400,
-            "pooled_bands": 64, "pooled_hop": 4800,
-            "pooled_window": 2400, "count": 10, "controls": ["Filter 1 Cutoff"],
+            "count": 10, "controls": ["Filter 1 Cutoff"],
             "categorical": {"Filter 1 Type": [0, 1]},
             "class_count": 9, "duplicate_names": 1,
             "dataset_binding": json.loads(map_path.read_text())["binding"],
+            **fine_fields(),
         }))
         private_error = (
             r"err: render C:\Users\alice\Factory Library\Presets\Secret.equatorpreset "
@@ -110,7 +119,8 @@ class TransferTests(unittest.TestCase):
         sanitize(source, target, label_map=map_path)
 
         with np.load(target / "0000.npz") as archive:
-            self.assertEqual(["pooled", "pooled_grids"], archive.files)
+            self.assertEqual(["features", "grids"], archive.files)
+            self.assertEqual((1, 200, 2, 128), archive["features"].shape)
         transferred = json.loads((target / "0000.json").read_text())[0]
         for key in ("preset", "variant", "class_id", "notes", "velocity",
                     "changes", "split", "validation", "controls",
@@ -130,8 +140,19 @@ class TransferTests(unittest.TestCase):
             [json.loads(line) for line in
              (target / "errors.jsonl").read_text().splitlines()])
         self.assertEqual(
-            "prism-pooled-training",
+            "prism-training",
             json.loads((target / "privacy.json").read_text())["artifact"])
+        self.assertEqual(
+            {
+                "bands": 128,
+                "feature_frames": 200,
+                "feature_hop": 960,
+                "feature_window": 2048,
+                "feature_mode": "fine",
+            },
+            {key: manifest[key] for key in (
+                "bands", "feature_frames", "feature_hop",
+                "feature_window", "feature_mode")})
         self.assertEqual(
             json.loads(map_path.read_text())["binding"],
             json.loads((target / "privacy.json").read_text())["binding"])
@@ -160,7 +181,7 @@ class TransferTests(unittest.TestCase):
         map_path = self.root / "map.json"
         save(map_path, [preset_root], asset_root)
         rendered_hash = digest(preset)
-        np.savez(source / "0000.npz", pooled=np.ones((1, 40, 2, 64)))
+        np.savez(source / "0000.npz", features=np.ones((1, 200, 2, 128)))
         (source / "0000.json").write_text(json.dumps([{
             "preset": 0, "class_id": 0, "original_sha256": rendered_hash,
         }]))
@@ -168,6 +189,7 @@ class TransferTests(unittest.TestCase):
             "preset_root": str(preset_root),
             "asset_root": str(asset_root),
             "dataset_binding": json.loads(map_path.read_text())["binding"],
+            **fine_fields(),
         }))
         preset.write_bytes(b"changed A")
 
@@ -185,7 +207,7 @@ class TransferTests(unittest.TestCase):
         preset.write_bytes(b"rendered A")
         map_path = self.root / "map.json"
         save(map_path, [preset_root], asset_root)
-        np.savez(source / "0000.npz", pooled=np.ones((1, 40, 2, 64)))
+        np.savez(source / "0000.npz", features=np.ones((1, 200, 2, 128)))
         (source / "0000.json").write_text(json.dumps([{
             "preset": 0, "class_id": 0, "original_sha256": digest(preset),
         }]))
@@ -193,6 +215,7 @@ class TransferTests(unittest.TestCase):
             "preset_root": str(preset_root),
             "asset_root": str(asset_root),
             "dataset_binding": json.loads(map_path.read_text())["binding"],
+            **fine_fields(),
         }))
         preset.write_bytes(b"changed A")
 
@@ -220,7 +243,7 @@ class TransferTests(unittest.TestCase):
         wrong_map = self.root / "wrong-map.json"
         save(render_map, [preset_root], asset_root)
         save(wrong_map, [preset_root], asset_root)
-        np.savez(source / "0000.npz", pooled=np.ones((1, 40, 2, 64)))
+        np.savez(source / "0000.npz", features=np.ones((1, 200, 2, 128)))
         (source / "0000.json").write_text(json.dumps([{
             "preset": 0, "class_id": 0, "original_sha256": digest(preset),
         }]))
@@ -228,6 +251,7 @@ class TransferTests(unittest.TestCase):
             "preset_root": str(preset_root),
             "asset_root": str(asset_root),
             "dataset_binding": json.loads(render_map.read_text())["binding"],
+            **fine_fields(),
         }))
 
         with self.assertRaisesRegex(ValueError, "does not match"):
@@ -246,7 +270,7 @@ class TransferTests(unittest.TestCase):
         preset.write_bytes(b"A")
         map_path = self.root / "map.json"
         save(map_path, [preset_root], asset_root)
-        np.savez(source / "0000.npz", pooled=np.ones((1, 40, 2, 64)))
+        np.savez(source / "0000.npz", features=np.ones((1, 200, 2, 128)))
         (source / "0000.json").write_text(json.dumps([{
             "preset": 0, "class_id": 0, "original_sha256": "other-render",
         }]))
@@ -254,6 +278,7 @@ class TransferTests(unittest.TestCase):
             "preset_root": str(preset_root),
             "asset_root": str(asset_root),
             "dataset_binding": json.loads(map_path.read_text())["binding"],
+            **fine_fields(),
         }))
 
         with self.assertRaisesRegex(ValueError, "changed after"):
@@ -275,7 +300,7 @@ class TransferTests(unittest.TestCase):
         } for variant in range(72)]
         np.savez(
             data / "0000.npz",
-            features=np.ones((72, 2, 3)),
+            features=np.ones((72, 200, 2, 128)),
             grids=np.ones((72, 128)),
             pooled=np.ones((72, 40, 2, 64)),
             pooled_grids=np.ones((72, 40, 128)))
@@ -323,7 +348,7 @@ class TransferTests(unittest.TestCase):
             for variant in range(72)]
         np.savez(
             data / "0000.npz",
-            features=np.ones((144, 2, 3)),
+            features=np.ones((144, 200, 2, 128)),
             grids=np.ones((144, 128)),
             pooled=np.ones((144, 40, 2, 64)),
             pooled_grids=np.ones((144, 40, 128)))
@@ -383,11 +408,12 @@ class TransferTests(unittest.TestCase):
                 "original_sha256": digest(
                     root / f"{name}.equatorpreset"),
             })
-        np.savez(data / "0000.npz", pooled=np.ones((2, 40, 2, 64)))
+        np.savez(data / "0000.npz", features=np.ones((2, 200, 2, 128)))
         (data / "0000.json").write_text(json.dumps(rows))
         (data / "manifest.json").write_text(json.dumps({
             "preset_root": [str(root) for root in roots],
             "asset_root": str(asset_root),
+            **fine_fields(),
         }))
 
         sanitize(data, transfer, label_map=map_path,
@@ -419,6 +445,32 @@ class TransferTests(unittest.TestCase):
         self.assertEqual(
             saved["preset_files"]["2"]["sha256"],
             labels["2"]["sha256"])
+
+    def test_rejects_pooled_feature_contract(self):
+        preset_root = self.root / "presets"
+        asset_root = self.root / "assets"
+        source = self.root / "source"
+        preset_root.mkdir()
+        (asset_root / "Samples").mkdir(parents=True)
+        source.mkdir()
+        preset = preset_root / "A.equatorpreset"
+        preset.write_bytes(b"A")
+        map_path = self.root / "map.json"
+        save(map_path, [preset_root], asset_root)
+        np.savez(source / "0000.npz", pooled=np.ones((1, 40, 2, 64)))
+        (source / "0000.json").write_text(json.dumps([{
+            "preset": 0, "class_id": 0,
+            "original_sha256": digest(preset),
+        }]))
+        (source / "manifest.json").write_text(json.dumps({
+            "preset_root": str(preset_root),
+            "asset_root": str(asset_root),
+            "bands": 64, "feature_frames": 40,
+            "feature_hop": 4800, "feature_window": 1200,
+        }))
+
+        with self.assertRaisesRegex(ValueError, "no fine features"):
+            sanitize(source, self.root / "target", label_map=map_path)
 
 
 if __name__ == "__main__":

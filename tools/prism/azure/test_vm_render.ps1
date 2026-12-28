@@ -87,18 +87,18 @@ Describe 'final upload' {
         Should -Invoke Write-Log -Times 1 -Exactly
     }
 
-    It 'uploads pooled folders to the training account' {
+    It 'uploads fine folders to the training account' {
         $source = Get-Content (Join-Path $PSScriptRoot 'vm-render.ps1') -Raw
 
-        $source | Should -Match '\$root\\pooled\\factory-data\\\*'
-        $source | Should -Match '\$root\\pooled\\factory-separated\\\*'
+        $source | Should -Match '\$root\\transfer\\factory-data\\\*'
+        $source | Should -Match '\$root\\transfer\\factory-separated\\\*'
         $source | Should -Not -Match 'Copy-Out "\$root\\raw'
         $source | Should -Not -Match 'Copy-Out "\$root\\out\\\*" "\$\(\$config\.train\)'
     }
 
-    It 'checks the rendered and separated folder layout with pooled mode' {
+    It 'checks the rendered and separated folder layout with fine mode' {
         $pipeline = Get-Content (Join-Path $PSScriptRoot 'pipeline.py') -Raw
-        $pipeline | Should -Match '"--feature-mode", args\.feature_mode'
+        $pipeline | Should -Match 'choices=\("fine",\)'
         $pipeline | Should -Match 'optional_directory\(args\.data, "factory-separated"\)'
         $pipeline | Should -Not -Match 'require_directory'
     }

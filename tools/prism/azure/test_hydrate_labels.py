@@ -95,13 +95,13 @@ class HydrateLabelsTests(unittest.TestCase):
         saved = json.loads(self.map_path.read_text())
         current_or_fail(saved, self.roots, self.assets)
         verify_privacy({
-            "artifact": "prism-pooled-training",
+            "artifact": "prism-training",
             "binding": saved["binding"],
         }, saved)
 
         with self.assertRaisesRegex(ValueError, "does not match"):
             verify_privacy({
-                "artifact": "prism-pooled-training",
+                "artifact": "prism-training",
                 "binding": "wrong",
             }, saved)
 
