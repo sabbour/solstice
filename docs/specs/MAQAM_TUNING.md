@@ -40,7 +40,7 @@ On both views, Tab moves from the view switch to **Tuning**. The Seaboard view s
 
 ### Play a profile
 
-The profile selector currently offers Rast (Upper Rast) and Bayati (Nahawand). The [profile expansion](https://github.com/sabbour/solstice/issues/705) adds four choices in the same selector. Bayati (Rast) and Hijaz (Rast) select the Rast upper fragment in their source charts. Suznak and Nairuz use different upper fragments over a Rast root.
+The profile selector offers Rast (Upper Rast), Bayati (Nahawand), Hijaz (Rast), Suznak, Bayati (Rast), and Nairuz. Bayati (Rast) and Hijaz (Rast) select the Rast upper fragment in their source charts. Suznak and Nairuz use different upper fragments over a Rast root.
 
 The table gives the keys for each profile relative to its tonic. Each entry is `semitones from tonic / added cents`. A half-flat lowers the corresponding key by 50 cents on this grid. A written flat or sharp uses its existing key without an offset.
 
