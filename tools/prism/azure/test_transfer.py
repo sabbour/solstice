@@ -34,6 +34,30 @@ def generator_module():
     return module
 
 
+def train_module():
+    impl = Path(
+        os.environ.get(
+            "PRISM_IMPL_FOLDER",
+            Path(__file__).resolve().parents[3]))
+    path = impl / "tools" / "prism" / "synthesis" / "train.py"
+    spec = importlib.util.spec_from_file_location("prism_train", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.path.insert(0, str(path.parent))
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.pop(0)
+    return module
+
+
+train_available = (
+    Path(os.environ.get(
+        "PRISM_IMPL_FOLDER",
+        Path(__file__).resolve().parents[3])) /
+    "tools" / "prism" / "synthesis" / "train.py"
+).exists()
+
+
 def fine_fields():
     return {
         "bands": 128,
@@ -75,7 +99,10 @@ class TransferTests(unittest.TestCase):
             source / "0000.npz",
             features=np.ones((1, 200, 2, 128), dtype=np.float16),
             grids=np.ones((1, 128), dtype=np.uint8),
-            features_other=np.ones((1, 200, 2, 128), dtype=np.float16),
+            features_other=np.full(
+                (1, 200, 2, 128), 2, dtype=np.float16),
+            features_combined=np.full(
+                (1, 200, 2, 128), 3, dtype=np.float16),
             pooled=np.full((1, 40, 2, 64), 1.25, dtype=np.float16),
             pooled_grids=np.ones((1, 40, 128), dtype=np.uint8),
         )
@@ -126,8 +153,12 @@ class TransferTests(unittest.TestCase):
         sanitize(source, target, label_map=map_path)
 
         with np.load(target / "0000.npz") as archive:
-            self.assertEqual(["features", "grids"], archive.files)
+            self.assertEqual(
+                ["features", "grids", "features_other", "features_combined"],
+                archive.files)
             self.assertEqual((1, 200, 2, 128), archive["features"].shape)
+            self.assertTrue((archive["features_other"] == 2).all())
+            self.assertTrue((archive["features_combined"] == 3).all())
         transferred = json.loads((target / "0000.json").read_text())[0]
         for key in ("preset", "variant", "class_id", "notes", "velocity",
                     "changes", "split", "validation", "controls",
@@ -472,6 +503,137 @@ class TransferTests(unittest.TestCase):
         self.assertEqual(
             saved["preset_files"]["2"]["sha256"],
             labels["2"]["sha256"])
+
+    @unittest.skipUnless(
+        train_available, "requires the repository PRISM training source")
+    def test_distinct_stem_features_reach_actual_train_selection(self):
+        source = self.root / "source"
+        sanitized = self.root / "sanitized"
+        upload = self.root / "upload"
+        preset_root = self.root / "presets"
+        asset_root = self.root / "assets"
+        source.mkdir()
+        preset_root.mkdir()
+        (asset_root / "Samples").mkdir(parents=True)
+        preset = preset_root / "A.equatorpreset"
+        preset.write_bytes(b"A")
+        np.savez(
+            source / "0000.npz",
+            features=np.ones((1, 200, 2, 128), dtype=np.float16),
+            grids=np.ones((1, 128), dtype=np.uint8),
+            features_other=np.full(
+                (1, 200, 2, 128), 2, dtype=np.float16),
+            features_combined=np.full(
+                (1, 200, 2, 128), 3, dtype=np.float16),
+            pooled_other=np.full(
+                (1, 40, 2, 64), 4, dtype=np.float16),
+            pooled_combined=np.full(
+                (1, 40, 2, 64), 5, dtype=np.float16))
+        (source / "0000.json").write_text(json.dumps([{
+            "preset": 0, "class_id": 0, "variant": 0,
+            "original_sha256": digest(preset),
+        }]))
+        (source / "manifest.json").write_text(json.dumps({
+            "preset_root": str(preset_root),
+            "asset_root": str(asset_root),
+            **fine_fields(),
+        }))
+        map_path = self.root / "map.json"
+        save(map_path, [preset_root], asset_root)
+        record(map_path, source)
+        saved = json.loads(map_path.read_text())
+
+        sanitize(source, sanitized, label_map=map_path,
+                 binding=saved["binding"])
+        copy_sanitized(sanitized, upload, map_path)
+
+        module = train_module()
+        module.Shard.cache.clear()
+        other = module.rows(upload, stem_set="other")[0][1].get()
+        combined = module.rows(upload, stem_set="combined")[0][1].get()
+        np.testing.assert_array_equal(other, 2)
+        np.testing.assert_array_equal(combined, 3)
+        self.assertFalse(np.array_equal(other, combined))
+        with np.load(upload / "0000.npz") as archive:
+            self.assertEqual(
+                {"features", "grids", "features_other",
+                 "features_combined"},
+                set(archive.files))
+
+    @unittest.skipUnless(
+        train_available, "requires the repository PRISM training source")
+    def test_real_asset_round_trips_through_generated_labels(self):
+        source = self.root / "source"
+        sanitized = self.root / "sanitized"
+        upload = self.root / "upload"
+        preset_root = self.root / "presets"
+        asset_root = self.root / "assets"
+        source.mkdir()
+        preset_root.mkdir()
+        samples = asset_root / "Samples"
+        samples.mkdir(parents=True)
+        preset = preset_root / "A.equatorpreset"
+        preset.write_bytes(b"A")
+        raw_identity = "0123456789abcdef0123456789abcdef"
+        (samples / "Asset.roliinstrument").write_bytes(
+            b"ROLI" + b"\0" * 4 + raw_identity.encode())
+        np.savez(
+            source / "0000.npz",
+            features=np.ones((1, 200, 2, 128)),
+            grids=np.ones((1, 128)))
+        (source / "0000.json").write_text(json.dumps([{
+            "preset": 0, "class_id": 0, "variant": 0,
+            "original_sha256": digest(preset),
+            "asset": [
+                3, "sampler",
+                "01234567-89ab-cdef-0123-456789abcdef",
+                "Asset",
+            ],
+        }]))
+        (source / "manifest.json").write_text(json.dumps({
+            "preset_root": str(preset_root),
+            "asset_root": str(asset_root),
+            "count": 1, "controls": [],
+            **fine_fields(),
+        }))
+        map_path = self.root / "map.json"
+        save(map_path, [preset_root], asset_root)
+        record(map_path, source)
+        saved = json.loads(map_path.read_text())
+        sanitize(source, sanitized, label_map=map_path,
+                 binding=saved["binding"])
+        copy_sanitized(sanitized, upload, map_path)
+
+        module = train_module()
+        module.Shard.cache.clear()
+        examples = module.rows(upload)
+        classes, presets = module.class_layout(examples, {
+            "count": 1,
+        })
+        asset_ids = {"keep": 0}
+        for label, _, _ in examples:
+            asset_ids.setdefault(
+                module.asset_key(label.get("asset")), len(asset_ids))
+        labels_path = self.root / "labels.json"
+        labels_path.write_text(json.dumps({
+            "classes": classes,
+            "dataset_binding": json.loads(
+                (upload / "privacy.json").read_text())["binding"],
+            "presets": presets,
+            "assets": asset_ids,
+        }))
+
+        hydrate(labels_path, map_path, [preset_root], asset_root)
+
+        labels = json.loads(labels_path.read_text())
+        self.assertEqual("A", labels["presets"]["0"]["name"])
+        self.assertEqual(
+            digest(preset), labels["presets"]["0"]["sha256"])
+        self.assertEqual(
+            1,
+            labels["assets"][
+                "sampler:01234567-89ab-cdef-0123-456789abcdef"])
+        self.assertEqual(saved["binding"], labels["dataset_binding"])
 
     def test_vm_record_sanitize_collect_and_run_flow(self):
         source = self.root / "vm-out"
