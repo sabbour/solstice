@@ -3,6 +3,7 @@ import argparse
 from collections import OrderedDict
 import json
 from pathlib import Path
+import shutil
 import time
 
 import numpy as np
@@ -115,27 +116,67 @@ def asset_key(asset):
     return "%s:%s" % (asset[1], asset[2]) if asset else "keep"
 
 
-def model_setup(classes, assets, control_count=None, categorical=None, use_notes=False):
+def model_setup(classes, assets, control_count=None, categorical=None,
+                use_notes=False, encoder="baseline"):
     import torch
     from torch import nn
     control_count = len(data.FIELDS) if control_count is None else control_count
     categorical = settings.CATEGORICAL if categorical is None else categorical
 
+    class ExactBinPool(nn.Module):
+        def __init__(self, rows):
+            super().__init__()
+            self.rows = rows
+
+        def forward(self, value):
+            pooled = []
+            height = value.shape[-2]
+            for index in range(self.rows):
+                start = index * height // self.rows
+                end = ((index + 1) * height + self.rows - 1) // self.rows
+                pooled.append(value[..., start:end, :].mean(
+                    dim=(-2, -1), keepdim=True))
+            return torch.cat(pooled, dim=-2)
+
     class Model(nn.Module):
         def __init__(self):
             super().__init__()
-            self.encoder = nn.Sequential(nn.Conv2d(2, 16, 3, padding=1), nn.ReLU(),
-                                         nn.Conv2d(16, 32, 3, padding=1), nn.ReLU(),
-                                         nn.AdaptiveAvgPool2d((10, 1)))
+            if encoder == "deep":
+                self.encoder = nn.Sequential(
+                    nn.Conv2d(2, 32, 3, padding=1), nn.BatchNorm2d(32),
+                    nn.ReLU(), nn.MaxPool2d(2),
+                    nn.Conv2d(32, 64, 3, padding=1), nn.BatchNorm2d(64),
+                    nn.ReLU(), nn.MaxPool2d(2),
+                    nn.Conv2d(64, 128, 3, padding=1), nn.BatchNorm2d(128),
+                    nn.ReLU(), nn.MaxPool2d(2),
+                    nn.Conv2d(128, 256, 3, padding=1), nn.BatchNorm2d(256),
+                    nn.ReLU(), ExactBinPool(4))
+                audio_size = 1024
+            elif encoder == "baseline":
+                self.encoder = nn.Sequential(
+                    nn.Conv2d(2, 16, 3, padding=1), nn.ReLU(),
+                    nn.Conv2d(16, 32, 3, padding=1), nn.ReLU(),
+                    ExactBinPool(10))
+                audio_size = 320
+            else:
+                raise ValueError("unknown encoder: " + encoder)
             self.notes = nn.Linear(128, 32)
-            self.class_head = nn.Linear(352, classes)
+            self.class_head = (
+                nn.Sequential(
+                    nn.Dropout(.3), nn.Linear(audio_size + 32, classes))
+                if encoder == "deep" else
+                nn.Linear(audio_size + 32, classes))
             self.class_embedding = nn.Embedding(classes, 16)
-            self.slot = nn.Linear(368, 7)
-            self.asset = nn.Linear(368, assets)
-            self.edits = nn.Linear(368, control_count)
+            context_size = audio_size + 48
+            self.slot = nn.Linear(context_size, 7)
+            self.asset = nn.Linear(context_size, assets)
+            self.edits = nn.Linear(context_size, control_count)
             self.register_buffer("limits", torch.tensor([min(.8, .2 * (settings.bounds(f)[1]-settings.bounds(f)[0]))
                                                          for f in data.FIELDS[:control_count]]))
-            self.choices = nn.Linear(368, len(categorical) * max([len(v) for v in categorical.values()] or [1]))
+            self.choices = nn.Linear(
+                context_size,
+                len(categorical) *
+                max([len(v) for v in categorical.values()] or [1]))
 
         def forward(self, features, grid, proposed):
             audio = self.encoder(features.transpose(1, 2)).flatten(1)
@@ -278,6 +319,8 @@ def main():
     parser.add_argument("--augmentation", type=Path)
     parser.add_argument("--feature-mode", choices=("fine", "pooled"), default="fine")
     parser.add_argument("--stem-set", choices=("other", "combined"), default="other")
+    parser.add_argument("--encoder", choices=("baseline", "deep"),
+                        default="baseline")
     parser.add_argument("--shard-cache", type=int, default=384)
     parser.add_argument("--time-limit", type=float, help="maximum minutes including ONNX export")
     args = parser.parse_args()
@@ -316,11 +359,14 @@ def main():
     for label, _, _ in examples:
         if label.get("asset"):
             asset_ids.setdefault(asset_key(label["asset"]), len(asset_ids))
-    model = model_setup(classes, len(asset_ids), control_count).to(device)
+    model = model_setup(
+        classes, len(asset_ids), control_count,
+        encoder=args.encoder).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.learning_rate)
     args.output.mkdir(parents=True, exist_ok=True)
     train, valid = training_split(examples)
     epoch_seconds = None
+    best_top4 = -1.0
     for epoch in range(args.epochs):
         started = time.monotonic()
         model.train()
@@ -359,15 +405,34 @@ def main():
         with (args.output / "metrics.jsonl").open("a") as f:
             f.write(json.dumps(record) + "\n")
         print(json.dumps(record), flush=True)
-        torch.save(dict(model=model.state_dict(), epoch=epoch+1, classes=classes, assets=asset_ids,
-                        presets=presets, controls=data.FIELDS[:control_count], categorical=settings.CATEGORICAL,
-                        feature_mode=args.feature_mode, notes="off", stem_set=args.stem_set), args.output / "checkpoint.pt")
+        state = dict(
+            model=model.state_dict(), epoch=epoch+1, classes=classes,
+            assets=asset_ids, presets=presets,
+            controls=data.FIELDS[:control_count],
+            categorical=settings.CATEGORICAL,
+            feature_mode=args.feature_mode, notes="off",
+            stem_set=args.stem_set, encoder=args.encoder,
+            pool="exact-bin")
+        torch.save(state, args.output / "checkpoint.pt")
+        if record["main_top4"] >= best_top4:
+            best_top4 = record["main_top4"]
+            torch.save(state, args.output / "best_checkpoint.pt")
+            (args.output / "best_metrics.json").write_text(
+                json.dumps(record))
         duration = time.monotonic() - started
         epoch_seconds = duration if epoch_seconds is None else max(epoch_seconds, duration)
         if time_limit_reached(time.monotonic()-run_started, args.time_limit, epoch_seconds):
             print(json.dumps(dict(time_limit_reached=True, epoch=epoch+1, elapsed_seconds=time.monotonic()-run_started)),
                   flush=True)
             break
+    if (args.output / "best_checkpoint.pt").exists():
+        shutil.copyfile(
+            args.output / "best_checkpoint.pt",
+            args.output / "checkpoint.pt")
+        checkpoint = torch.load(
+            args.output / "best_checkpoint.pt", map_location="cpu",
+            weights_only=False)
+        model.load_state_dict(checkpoint["model"])
     model.cpu().eval()
     bands = data.BANDS if args.feature_mode == "fine" else data.POOLED_BANDS
     hop = data.HOP if args.feature_mode == "fine" else data.POOLED_HOP
@@ -380,10 +445,12 @@ def main():
                                                  "asset_logits", "edits", "choices")},
                       opset_version=17, dynamo=False)
     (args.output / "labels.json").write_text(json.dumps(dict(classes=classes, assets=asset_ids,
+                                                              dataset_binding=metadata["dataset_binding"],
                                                               presets=presets, controls=data.FIELDS[:control_count],
                                                               categorical=settings.CATEGORICAL, feature_bands=bands,
                                                               feature_hop=hop, feature_window=data.WINDOW if args.feature_mode == "fine" else data.POOLED_WINDOW,
-                                                              feature_mode=args.feature_mode, notes="off", stem_set=args.stem_set)))
+                                                              feature_mode=args.feature_mode, notes="off", stem_set=args.stem_set,
+                                                              encoder=args.encoder, pool="exact-bin")))
 
 
 if __name__ == "__main__":

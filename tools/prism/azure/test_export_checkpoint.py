@@ -1,5 +1,7 @@
 import importlib.util
 import json
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -47,6 +49,78 @@ class ExportCheckpointTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "no feature shards"):
                 self.export.sample_inputs(
                     fake, Path(__file__).parent)
+
+    def test_exact_pool_exports_both_encoders_with_parity(self):
+        import onnxruntime as ort
+        import torch
+
+        synthesis = Path(__file__).parents[1] / "synthesis"
+        sys.path.insert(0, str(synthesis))
+        try:
+            import train
+            for encoder in ("baseline", "deep"):
+                model = train.model_setup(
+                    4, 1, encoder=encoder).eval()
+                features = torch.zeros(1, 200, 2, 128)
+                notes = torch.zeros(1, 1, 128)
+                proposed = torch.zeros(1, dtype=torch.long)
+                with torch.no_grad():
+                    expected = model(features, notes, proposed)
+                with tempfile.TemporaryDirectory(
+                        dir=Path(__file__).parent) as directory:
+                    path = Path(directory) / "model.onnx"
+                    torch.onnx.export(
+                        model, (features, notes, proposed), path,
+                        input_names=[
+                            "features", "notes", "proposed_class"],
+                        output_names=[
+                            "class_logits", "slot_logits",
+                            "asset_logits", "edits", "choices"],
+                        opset_version=17, dynamo=False)
+                    session = ort.InferenceSession(
+                        str(path),
+                        providers=["CPUExecutionProvider"])
+                    actual = session.run(None, {
+                        "features": features.numpy(),
+                        "notes": notes.numpy(),
+                        "proposed_class": proposed.numpy(),
+                    })
+                difference = self.export.max_difference(
+                    self.export.to_numpy(expected), actual)
+                self.assertLess(
+                    difference, 1e-4,
+                    f"{encoder} export differs by {difference}")
+        finally:
+            sys.path.remove(str(synthesis))
+            sys.modules.pop("train", None)
+
+    def test_labels_keep_render_binding_and_preset_index(self):
+        import types
+
+        train = types.SimpleNamespace(data=types.SimpleNamespace(
+            BANDS=128, POOLED_BANDS=64, HOP=960, POOLED_HOP=4800,
+            WINDOW=2048, POOLED_WINDOW=1200))
+        checkpoint = {
+            "classes": 3,
+            "assets": {"keep": 0},
+            "presets": {2: {"preset": 17, "name": None, "sha256": None}},
+            "controls": ["Cut"],
+            "categorical": {"Type": [0, 1]},
+            "feature_mode": "fine",
+            "stem_set": "other",
+            "encoder": "deep",
+            "pool": "exact-bin",
+        }
+        with tempfile.TemporaryDirectory(
+                dir=Path(__file__).parent) as directory:
+            with mock.patch.dict(sys.modules, {"train": train}):
+                self.export.write_labels(
+                    checkpoint, Path(directory),
+                    {"dataset_binding": "render-binding"})
+            labels = json.loads(
+                (Path(directory) / "labels.json").read_text())
+        self.assertEqual("render-binding", labels["dataset_binding"])
+        self.assertEqual(17, labels["presets"]["2"]["preset"])
 
 
 if __name__ == "__main__":
