@@ -781,6 +781,24 @@ TEST_CASE("CP07: with structural edits, the wavetable choice and the source type
     if (type->model().help.has_value())
         for (const auto& notice : type->model().help->notices)
             CHECK(notice.kind != ui::HelpNoticeKind::Unsupported);
+
+    // The Pitch Bend or Glide switch shows the stored connection and sends a commit with the new state.
+    model = synth.model();
+    model.structure.sourceGlide = { true, false };
+    synth.setModel(model);
+    auto& bend = synth.source(0).pitchBend();
+    REQUIRE(bend.model().enabled);
+    CHECK(bend.isOn());
+    CHECK_FALSE(synth.source(1).pitchBend().isOn());
+    CHECK_FALSE(bend.getDescription().contains("cannot change"));
+    canvas.edits.clear();
+    bend.clicked();
+    REQUIRE(canvas.edits.size() == 1);
+    const auto* sent = std::get_if<ui::ControlEvent>(&canvas.edits.front());
+    REQUIRE(sent != nullptr);
+    CHECK(sent->id == "Source 1 Pitch Bend");
+    CHECK(sent->gesture == ui::ControlGesture::Commit);
+    CHECK(sent->value == 0.0);
 }
 
 TEST_CASE("A Noise source has no pitch controls and no content arrows in its row or in the center")
@@ -911,8 +929,7 @@ TEST_CASE("HELP-SYNTH: source and filter parts give the topic of the field that 
           == juce::String(std::string(ui::findHelp("Source 1 Filter Tone Post Mode Enabled")->id)));
     CHECK(helpAt(canvas, synth.expanded(0).moreHelp()).id == "synth.source-more");
 
-    // The preset format has no Pitch Bend field, so the switch has its own topic, and the tooltip says why it cannot
-    // change.
+    // The fixture is not editable, so the switch has its own topic, and the tooltip says why it cannot change.
     const auto bend = helpAt(canvas, synth.source(0).pitchBend());
     CHECK(bend.id == "synth.pitch-bend");
     REQUIRE(bend.notices.size() == 1);

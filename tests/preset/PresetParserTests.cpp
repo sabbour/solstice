@@ -842,6 +842,13 @@ TEST_CASE("route planner blocks unproven destinations and settings")
         *parsed.document, "LFO 1:0", "Source 1:27").valid());
     CHECK_FALSE(solstice::preset::planModMatrixAdd(
         *parsed.document, "LFO 1:0", "Source 2:0").valid());
+    // Only the Glidetracking connection of the Pitch Bend or Glide switch reaches Source 2 to 6 Coarse.
+    CHECK_FALSE(solstice::preset::planModMatrixAdd(
+        *parsed.document, "LFO 1:0", "Source 2:1").valid());
+    CHECK(solstice::preset::planModMatrixAdd(
+        *parsed.document, "Glidetracking:0", "Source 6:1").valid());
+    CHECK_FALSE(solstice::preset::planModMatrixAdd(
+        *parsed.document, "Glidetracking:0", "Source 7:1").valid());
     CHECK(hasDiagnostic(solstice::preset::apply(*parsed.document,
         {parsed.document->revision() + 1, {}}), "stale-revision"));
 }

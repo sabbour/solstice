@@ -59,6 +59,9 @@ struct SynthStructure
     // The index in wavetableSlots of the stored wavetable of each source: index 0 is Source 1. -1 or a missing entry:
     // the page finds the wavetable by its sourceContent name.
     std::vector<int> sourceWavetable;
+    // True when the preset routes Glidetracking (Pitch Bend or Glide) to the coarse pitch of the source: index 0 is
+    // Source 1. A missing entry is false.
+    std::vector<bool> sourceGlide;
     // The user content folders that the content browser shows. Empty: the browser shows no user folder.
     juce::String userWavetableFolder;
     juce::String userInstrumentFolder;

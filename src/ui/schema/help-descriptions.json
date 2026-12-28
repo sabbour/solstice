@@ -904,8 +904,8 @@
     {
       "id": "synth.pitch-bend",
       "title": "Pitch Bend or Glide",
-      "summary": "Equator2 uses this switch to select pitch bend or glide for this source. The preset format has no field for it, so Solstice cannot change it.",
-      "detail": "Set the glide time in GLOBAL. Pitch keytracking, the keyboard switch, sets if the source pitch follows the keys.",
+      "summary": "When this switch is on, pitch bend and glide change the pitch of this source. Equator2 sets the bend range in the Note Configuration menu.",
+      "detail": "The preset keeps the switch as a Pitch Bend or Glide connection to the Coarse pitch of the source in the Mod Matrix. Set the glide time in GLOBAL. Pitch keytracking, the keyboard switch, sets if the source pitch follows the keys.",
       "related": ["Source 1 Pitch Keytracking Enabled", "dialog.global"]
     },
     {

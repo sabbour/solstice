@@ -14,7 +14,7 @@ While a note plays through the Solstice engine, the graph of each powered-on sou
 
 Power starts or stops the source. `M` mutes its direct sound. `S` isolates its direct sound while FM and ring modulation connections stay active. `Level` scales its signal before the mix. `Pan` sets its position between the left and right outputs.
 
-Pitch Keytracking makes the source follow the keyboard. With Pitch Keytracking off, the source keeps the same base pitch across keys. `Coarse` shifts the pitch by semitones. `Fine` shifts it by cents, with 100 cents per semitone. The `Pitch Bend or Glide` icon represents a per-source switch, separate from the automatic portamento setting in [Global settings](/guide/global-settings).
+Pitch Keytracking makes the source follow the keyboard. With Pitch Keytracking off, the source keeps the same base pitch across keys. `Coarse` shifts the pitch by semitones. `Fine` shifts it by cents, with 100 cents per semitone. The `Pitch Bend or Glide` icon is a per-source switch. When it is on, pitch bend and glide change the pitch of the source. It is separate from the automatic portamento setting in [Global settings](/guide/global-settings).
 
 The source `FILTER` shapes this layer before it reaches the shared paths. Its controls work like the controls on [Filters](/guide/filters).
 
@@ -83,7 +83,7 @@ The noise type sets the character of the signal. `White` has equal average power
 - **Editable in an editable preset:** Source type, and the wavetable or sample set in the content browser.
 - **Read-only:** Pulse Width.
 - **Live:** Controls such as macros affect playback and leave the preset file unchanged.
-- **Disabled:** The `Pitch Bend or Glide` switch and dimmed controls for inactive modes.
+- **Disabled:** Dimmed controls for inactive modes. In a read-only preset, the `Pitch Bend or Glide` switch is also disabled.
 
 If a factory preset has the sound you want, make an editable copy with [`SAVE AS`](/guide/find-and-save-presets). The copy keeps the same read-only controls.
 
