@@ -365,13 +365,13 @@ TEST_CASE("comb mixes a fractional stereo delay and signed feedback")
     }
 }
 
-TEST_CASE("a filter starts each note without a step at the end of the startup silence")
+TEST_CASE("a filter fades in each note without a startup silence or step")
 {
     for (auto type : {FilterType::LP12, FilterType::LP24, FilterType::Notch, FilterType::SvLP12, FilterType::SvLP24})
     {
         CAPTURE(static_cast<int> (type));
         FilterProcessor filter (enabled (type), sampleRate);
-        // At 93.75 Hz, frame 128 is a quarter cycle, so the input is at its peak there.
+        // The fade begins at the first frame, then reaches the steady response.
         std::array<float, 1024> left {}, right {};
         for (int note = 0; note < 2; ++note)
         {
@@ -379,7 +379,9 @@ TEST_CASE("a filter starts each note without a step at the end of the startup si
                 left[i] = static_cast<float> (0.5 * std::sin (2.0 * pi * 93.75 * static_cast<double> (i) / sampleRate));
             filter.startNote (60);
             filter.processBlock (left.data(), right.data(), left.size());
-            CHECK(std::all_of (left.begin(), left.begin() + 128, [] (float value) { return value == 0.0F; }));
+            CHECK(std::any_of (left.begin(), left.begin() + 128,
+                               [] (float value) { return value != 0.0F; }));
+            CHECK(left[127] != 0.0F);
             float largestStep = 0.0F;
             for (std::size_t i = 1; i < left.size(); ++i)
                 largestStep = std::max (largestStep, std::abs (left[i] - left[i - 1]));

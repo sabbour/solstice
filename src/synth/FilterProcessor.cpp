@@ -14,9 +14,7 @@ namespace
 {
 constexpr double butterworth = 0.70710678118654752;
 constexpr double combOutputGain = 1.41421356237309505;
-// Some filter types are silent at the start of each note, as Equator2 is.
-// The output then fades in over startupFadeFrames.
-constexpr std::size_t startupSilenceFrames = 128;
+// These filter types fade in over the first note segment to avoid a step.
 constexpr std::size_t startupFadeFrames = 128;
 // Below this offset, the cutoff changes by less than 0.33 percent.
 constexpr double controlEpsilon = 1.0 / 2048.0;
@@ -239,7 +237,7 @@ struct FilterProcessor::State
         validFrames = 0;
         startupFrames = noteStart && (type == FilterType::LP12 || type == FilterType::LP24
             || type == FilterType::Notch || type == FilterType::SvLP12
-            || type == FilterType::SvLP24) ? startupSilenceFrames + startupFadeFrames : 0;
+            || type == FilterType::SvLP24) ? startupFadeFrames : 0;
         const bool tunedResonance = resonanceOffset != 0.0;
         if (cutoffOffset != 0.0 || tunedResonance
             || (keytracking != 0.0 && note != tunedNote))
@@ -481,8 +479,6 @@ struct FilterProcessor::State
         if (toneEnabled && tonePost)
             value = tone (value, channel);
         constexpr double limit = 4.0;
-        if (startupFrames > startupFadeFrames)
-            return 0.0F;
         const double cleaned = std::clamp (clean (value), -limit, limit);
         if (startupFrames == 0)
             return static_cast<float> (cleaned);
