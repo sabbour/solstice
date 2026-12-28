@@ -584,6 +584,20 @@ public:
     juce::String timeText() const;
     /** Handles Space, P, and Escape that come from the waveform or the page. JUCE calls it on the message thread. */
     bool keyPressed(const juce::KeyPress& key) override;
+    /**
+     * Returns the stage line of the header, for example "STEP 2 OF 4: MARK A CLIP". It always shows. The
+     * panel owns it.
+     */
+    TextLine& stageLine() noexcept { return stageLine_; }
+    /** Returns the line of the header with the selected source, clip, and stem. It always shows. The panel owns it. */
+    TextLine& selectionLine() noexcept { return selectionLine_; }
+    /** Returns the line of the header that tells the next action. It always shows. The panel owns it. */
+    TextLine& nextStepLine() noexcept { return nextStep_; }
+    /**
+     * Returns the line below the match score that tells what the reference, the candidate, and the score are.
+     * It shows with the score. The panel owns it.
+     */
+    TextLine& matchHelpLine() noexcept { return matchHelp_; }
     /** Returns the note line at an index below maximumNoteRows. It shows only with notes. The panel owns it. */
     TextLine& noteLine(std::size_t index) noexcept { return *notes_[index]; }
     /** Returns the caption of the notes. It shows with notes and after a stopped analysis. The panel owns it. */
@@ -641,6 +655,8 @@ private:
     void updateYouTube(bool busy);
     void updateNotes(bool shown);
     void updateMatch(bool shown, bool busy);
+    void updateStatus(bool busy);
+    void layoutStatus(juce::Rectangle<int>& area);
     void layoutSource(juce::Rectangle<int>& area);
     void layoutYouTube(juce::Rectangle<int>& area);
     void layoutWaveform(juce::Rectangle<int>& area);
@@ -679,6 +695,10 @@ private:
     std::vector<std::unique_ptr<TextLine>> notes_;
     TextLine notesCaption_ { tokens::type::caption };
     MessageBanner noNotes_;
+    TextLine stageLine_ { tokens::type::sectionTitle };
+    TextLine selectionLine_ { tokens::type::itemTitle };
+    TextLine nextStep_ { tokens::type::detail };
+    TextLine matchHelp_ { tokens::type::caption };
     TextLine matchScore_ { tokens::type::itemTitle };
     TextLine matchChange_ { tokens::type::detail };
     std::vector<std::unique_ptr<ListRow>> changes_;

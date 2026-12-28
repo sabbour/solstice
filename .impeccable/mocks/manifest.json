@@ -3410,23 +3410,26 @@
       "file": "79-prism-full-page.png",
       "issue": 561,
       "relatedIssues": [
-        68
+        68,
+        694
       ],
       "mode": "operate",
-      "goal": "Open PRISM as a full page from the top bar, so the editor pages keep their full width.",
+      "goal": "Open PRISM as a full page from the top bar, so the editor pages keep their full width. The header tells the goal, the current step, the selected clip and stem, and the next action.",
       "regions": [
         "top bar PRISM entry (selected)",
-        "PRISM title",
+        "PRISM title and goal",
+        "step, selection, and next action lines",
         "source column with drop target and RECENT SOURCES",
         "SOURCE WAVEFORM with the marked clip",
         "STEMS",
         "NOTES",
-        "MATCH",
+        "MATCH with the score help",
+        "CHANGES",
         "audio stays local note"
       ],
       "states": [
-        "full canvas with a match",
-        "narrow page in one column"
+        "full canvas with a match, step 4 of 4",
+        "narrow page in one column, step 2 of 4"
       ],
       "sharedHeader": [
         "SOLSTICE",
