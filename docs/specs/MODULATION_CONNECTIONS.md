@@ -94,7 +94,9 @@ The [live destination design](../design/phase-470-live-modulation.md) and the [l
 
 Source Level uses the normalized value before gain conversion. Source Pan uses the raw value before stereo gain conversion. Wavetable Position uses the normalized position that cycle selection consumes. Wavetable Symmetry uses the phase-warp value converted to dial coordinates. Disabled, unrouted, type-mismatched, and unavailable controls show no dot. The dots do not show envelope amplitude or post-fader volume.
 
-Other routed knobs, including `ROUTING` sends, do not all show a live dot. [#237](https://github.com/sabbour/solstice/issues/237) tracks the remaining markers. Each marker must follow the selected voice during its note and release. It must clear after the voice ends. A marker must stay within the static range and keep the base tick in place.
+Other routed knobs, including `ROUTING` sends, do not all show a live dot. [#237](https://github.com/sabbour/solstice/issues/237) tracks the remaining markers.
+
+Every other routed knob must also show the dot, as in Equator2. Examples are source Coarse and Fine, envelope times and levels, LFO Rate and Level, Math and Multi-mod controls, and the other effect settings. The engine sends the current value of each route source for the most recent voice that still renders. The editor puts each value through the curve and amount of its route and adds the results in the same dial units as the static range. Thus the dot moves inside the range that the knob already shows. A bipolar source, for example a bipolar LFO or Glide, moves the dot and the range on both sides of the base. It moves during the note and its release, and it disappears when that voice ends. A source that has no value without a voice, for example a Macro, shows no dot while no note sounds. A knob that has an applied value from the list above uses that value and not the route sum.
 
 ### Apply the curve and amount
 

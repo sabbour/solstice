@@ -327,7 +327,7 @@ The four selectors show fixed MPE defaults and accept no edits. They do not read
 
 The expanded expression view covers the first and second rows of the lower workspace. It keeps the modulation tabs, mode tabs, gear, and curve controls. Larger graphs take the place of the small graphs. A collapse button takes the place of the expand button. The footer stays visible.
 
-Select a supported modulation source with its dot or handle. Then drag the outer ring of a destination control to set the amount. The dot marks the active source. The Random, Flip Flop, and Keytracking dots are disabled. [Field values](FIELD_VALUES.md#macros-math-and-random) defines Math choices and macro and Random values. The five macros respond to MIDI CC 107, 109, 111, 113, and 114 in order. The pad and `Macro X` and `Macro Y` show the same live positions.
+Select a supported modulation source with its dot or handle. Then drag the outer ring of a destination control to set the amount. The dot marks the active source. The Random, Flip Flop, and Keytracking dots are disabled. [#722](https://github.com/sabbour/solstice/issues/722) tracks the reference gestures for these dots. [Field values](FIELD_VALUES.md#macros-math-and-random) defines Math choices and macro and Random values. The five macros respond to MIDI CC 107, 109, 111, 113, and 114 in order. The pad and `Macro X` and `Macro Y` show the same live positions.
 
 #### Second row
 
