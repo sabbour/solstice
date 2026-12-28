@@ -375,12 +375,28 @@ private:
         parts_.shell.showModal(&midi_, &parts_.shell.menuButton());
     }
 
+    // The Tuning button opens the same settings as the menu, with the focus on Tuning mode or on the card.
+    void showTuning(juce::Component& opener)
+    {
+        if (parts_.openTuningSettings)
+        {
+            parts_.openTuningSettings(opener);
+            return;
+        }
+        midi_.setModel(midiModel());
+        parts_.shell.showModal(&midi_, &opener, &midi_.tuningFocusTarget());
+    }
+
     ui::MidiSettingsModel midiModel() const
     {
         const auto layout = parts_.engine.mpe();
         ui::MidiSettingsModel model;
         model.mpe = { layout.enabled, layout.upperZone, layout.memberChannels };
         model.tuning = tuningModel(parts_.engine.tuning());
+        // The plug-in always plays its own engine. An engine without native audio keeps its usual pitch.
+        model.tuning.available = parts_.engine.nativeAudio();
+        if (!model.tuning.available)
+            model.tuning.unavailableText = "Tuning modes require the Solstice engine";
         return model;
     }
 
@@ -480,6 +496,7 @@ void registerTopBar(EditorParts& parts)
             parts.updateBrowserModel();
     });
     parts.updateTopBar = [controller] { controller->update(); };
+    parts.showTuning = [controller](juce::Component& opener) { controller->showTuning(opener); };
     parts.modelUpdates.push_back([controller] { controller->update(); });
 }
 } // namespace solstice::editor

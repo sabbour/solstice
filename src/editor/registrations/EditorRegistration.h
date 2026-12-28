@@ -150,6 +150,10 @@ struct EditorParts
     ShellProfile profile { ShellProfile::Desktop };
     // Opens the audio device settings of the product. Empty: the menu command opens the MIDI settings.
     std::function<void()> openDeviceSettings;
+    // Opens the audio device settings with the focus on Tuning mode. Empty: showTuning opens the MIDI settings.
+    std::function<void(juce::Component& opener)> openTuningSettings;
+    // Set by the top bar. Opens the tuning settings for the Tuning button. The opener gets the focus back on close.
+    std::function<void(juce::Component& opener)> showTuning;
     // Desktop opens optional ROLI setup. Plugin leaves this empty.
     std::function<void()> openRoliSetup;
     // Opens the Windows Touch settings page. Empty: the menu has no Touch Settings row.

@@ -388,6 +388,7 @@ private:
     {
         editor::EditorPlatform platform;
         platform.openDeviceSettings = [this] { audioSettings_.show(); };
+        platform.openTuningSettings = [this](juce::Component& opener) { audioSettings_.showTuning(opener); };
         platform.openInstall = [this] { showEditorPage(ui::EditorTab::Install); };
         platform.openRoliSetup = [this] { showRoliSetup(); };
         platform.editorShown = [this] { startEditorHost(); scheduleUpdateCheck(); };

@@ -24,7 +24,7 @@ ui::PerformancePanelModel fixtureModel(PerformanceView view)
         model.macroDescriptions = { { "Macro 1", "Swell" }, { "Macro 4", "Tilt" } };
 
     model.quarterTones = view == PerformanceView::QuarterTones;
-    if (view == PerformanceView::Maqam)
+    if (view == PerformanceView::Maqam || view == PerformanceView::PerformTuning)
         model.keyCents = { 0, 0, 0, 0, -50, 0, 0, 0, 0, 0, 0, -50 };
     auto& settings = model.settings;
     const auto collapsed = view == PerformanceView::Collapsed;
@@ -125,7 +125,9 @@ const std::vector<PerformanceViewEntry>& performanceViews()
                                                            { "perform-collapsed", PerformanceView::Collapsed },
                                                            { "perform-compact", PerformanceView::Compact },
                                                            { "perform-quarter-tones", PerformanceView::QuarterTones },
-                                                           { "perform-maqam", PerformanceView::Maqam } };
+                                                           { "perform-maqam", PerformanceView::Maqam },
+                                                           { "seaboard-tuning-button", PerformanceView::SeaboardTuning },
+                                                           { "perform-tuning-button", PerformanceView::PerformTuning } };
     return views;
 }
 
@@ -141,11 +143,31 @@ PerformanceFixture::PerformanceFixture(PerformanceView view) : strip_(std::make_
     seaboard_.surface().setDisplayClock([] { return 0.0; });
     seaboard_.setPresets({ { { "Factory/Glass Keys", "Glass Keys" } }, {}, "init MPE" });
 
-    const auto instrument = view == PerformanceView::Seaboard || view == PerformanceView::Compact;
+    // The Tuning states show the button in C Rast, as the editor does with a Tuning callback.
+    const auto tuning = view == PerformanceView::SeaboardTuning || view == PerformanceView::PerformTuning;
+    if (tuning)
+    {
+        ui::TuningModel maqam;
+        maqam.mode = ui::TuningModeChoice::Maqam;
+        const auto button = ui::tuningButtonModel(maqam, "Audio and MIDI Settings");
+        seaboard_.setTuningCallback([] {});
+        seaboard_.setTuningButton(button);
+        perform_.setTuningCallback([] {});
+        perform_.setTuningButton(button);
+    }
+
+    const auto instrument = view == PerformanceView::Seaboard || view == PerformanceView::Compact
+                         || view == PerformanceView::SeaboardTuning;
     if (instrument)
     {
         // The paired view shows the switch. The compact preview replaces it with the strip under the body.
-        if (view == PerformanceView::Seaboard)
+        if (view == PerformanceView::SeaboardTuning)
+        {
+            auto model = seaboard_.model();
+            model.keyCents = { 0, 0, 0, 0, -50, 0, 0, 0, 0, 0, 0, -50 };
+            seaboard_.setModel(model);
+        }
+        if (view != PerformanceView::Compact)
             seaboard_.setPerformCallback([] {});
         else
             seaboard_.addAndMakeVisible(*strip_);

@@ -158,12 +158,12 @@ SeaboardPage::SeaboardPage()
     addAndMakeVisible(*frame_);
     addAndMakeVisible(octaveUp_);
     addChildComponent(strip_);
-    presetFrame_->setExplicitFocusOrder(2);
-    octaveDown_.setExplicitFocusOrder(3);
-    frame_->setExplicitFocusOrder(4);
+    presetFrame_->setExplicitFocusOrder(3);
+    octaveDown_.setExplicitFocusOrder(4);
+    frame_->setExplicitFocusOrder(5);
     surface_.setExplicitFocusOrder(1);
-    octaveUp_.setExplicitFocusOrder(5);
-    strip_.setExplicitFocusOrder(6);
+    octaveUp_.setExplicitFocusOrder(6);
+    strip_.setExplicitFocusOrder(7);
     // The switch comes first in the reading order. It is hidden until the owner sets its callback.
     viewSwitch_.setOptions({ "Seaboard", "Perform" });
     viewSwitch_.setExplicitFocusOrder(1);
@@ -174,6 +174,9 @@ SeaboardPage::SeaboardPage()
             performCallback_();
         showViewSwitch();
     });
+    // The Tuning button follows the switch. It is hidden until the owner sets its callback.
+    tuning_.setExplicitFocusOrder(2);
+    addChildComponent(tuning_);
     octaveDown_.setEventCallback([this](const ItemEvent&) { stepOctave(-1); });
     octaveUp_.setEventCallback([this](const ItemEvent&) { stepOctave(1); });
     presetSelector_.setEventCallback([this](const ControlEvent& event) { choosePreset(event); });
@@ -338,6 +341,8 @@ void SeaboardPage::resized()
     updateStrip();
     const auto switchArea = pageArea(tokens::canvas::seaboard::viewSwitch);
     viewSwitch_.setBounds(switchArea.withHeight(viewSwitch_.preferredHeight()));
+    const auto tuningArea = pageArea(tokens::canvas::seaboard::tuningButton);
+    tuning_.setBounds(tuningArea.withHeight(tuning_.preferredHeight()));
 }
 
 void SeaboardPage::updateStrip()
@@ -367,6 +372,17 @@ void SeaboardPage::setPerformCallback(std::function<void()> callback)
 {
     performCallback_ = std::move(callback);
     showViewSwitch();
+}
+
+void SeaboardPage::setTuningCallback(std::function<void()> callback)
+{
+    tuning_.setVisible(static_cast<bool>(callback));
+    tuning_.setCallback(std::move(callback));
+}
+
+void SeaboardPage::setTuningButton(TuningButtonModel model)
+{
+    tuning_.setModel(std::move(model));
 }
 
 void SeaboardPage::showViewSwitch()

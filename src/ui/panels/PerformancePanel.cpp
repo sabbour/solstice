@@ -373,6 +373,7 @@ class PerformancePanel::Parts
 {
 public:
     SegmentedSelector viewSwitch;
+    TuningButton tuning;
 
     SectionTile macros { "Macros" };
     std::array<VerticalSlider, 3> faders;
@@ -439,6 +440,8 @@ PerformancePanel::PerformancePanel() : parts_(std::make_unique<Parts>())
         update();
     });
     addAndMakeVisible(p.viewSwitch);
+    // The Tuning button follows the switch in the reading order. It is hidden until the owner sets its callback.
+    addChildComponent(p.tuning);
 
     // MACROS: Macro 1 to 3 as faders and Macro X and Y as the pad. Each drag sends one gesture ID.
     addAndMakeVisible(p.macros);
@@ -784,6 +787,18 @@ void PerformancePanel::selectEffect(int row)
 }
 
 SegmentedSelector& PerformancePanel::viewSwitch() noexcept { return parts_->viewSwitch; }
+TuningButton& PerformancePanel::tuningButton() noexcept { return parts_->tuning; }
+
+void PerformancePanel::setTuningCallback(std::function<void()> callback)
+{
+    parts_->tuning.setVisible(static_cast<bool>(callback));
+    parts_->tuning.setCallback(std::move(callback));
+}
+
+void PerformancePanel::setTuningButton(TuningButtonModel model)
+{
+    parts_->tuning.setModel(std::move(model));
+}
 PianoKeyboard& PerformancePanel::piano() noexcept { return parts_->piano; }
 TabButton& PerformancePanel::layerTab(int layer) noexcept { return parts_->layerTabs.tabs[static_cast<std::size_t>(juce::jlimit(0, 2, layer))]; }
 Knob& PerformancePanel::hits() noexcept { return parts_->hits; }
@@ -1084,6 +1099,8 @@ void PerformancePanel::resized()
     // The switch sits where the SEABOARD page shows it.
     const auto switchArea = pageArea(tokens::canvas::seaboard::viewSwitch);
     p.viewSwitch.setBounds(switchArea.withHeight(p.viewSwitch.preferredHeight()));
+    const auto tuningArea = pageArea(tokens::canvas::seaboard::tuningButton);
+    p.tuning.setBounds(tuningArea.withHeight(p.tuning.preferredHeight()));
     auto strip = area.removeFromTop(p.root.preferredHeight());
     area.removeFromTop(gap);
 

@@ -5,6 +5,7 @@
 #include "LiveCurveMarkers.h"
 #include "PresetDocumentModel.h"
 #include "PresetFolder.h"
+#include "TuningView.h"
 #include "ContentImport.h"
 #include "InstrumentCatalog.h"
 #include "WavetableCatalog.h"
@@ -413,6 +414,9 @@ void EditorController::attach(EditorView& view)
         [this](const ui::PianoGestureAction& action) { static_cast<void>(engine_.pianoGesture(action)); });
     // The PERFORM view and the SEABOARD instrument share the SEABOARD tab. The switch on each view moves to the other.
     view.seaboard().setPerformCallback([this] { showPerform(); });
+    // The Tuning button on each view opens the tuning settings. Their close gives the focus back to that button.
+    view.seaboard().setTuningCallback([this, &view] { openTuning(view.seaboard().tuningButton().button()); });
+    view.perform().setTuningCallback([this, &view] { openTuning(view.perform().tuningButton().button()); });
     view.perform().setPianoCallback(
         [this](const ui::PianoGestureAction& action) { static_cast<void>(engine_.pianoGesture(action)); });
     view.perform().setActionCallback(
@@ -625,6 +629,8 @@ void EditorController::detach() noexcept
     engine_.setStatusCallback({});
     attachment_->view.perform().setActionCallback({});
     attachment_->view.seaboard().setPerformCallback({});
+    attachment_->view.seaboard().setTuningCallback({});
+    attachment_->view.perform().setTuningCallback({});
     *attachment_->alive = false;
     attachment_.reset();
 }
@@ -695,6 +701,12 @@ void EditorController::showPage(const ui::EditorTab tab)
     }
 }
 
+void EditorController::openTuning(juce::Component& opener)
+{
+    if (attachment_ != nullptr && attachment_->parts.showTuning)
+        attachment_->parts.showTuning(opener);
+}
+
 void EditorController::showPerform()
 {
     if (attachment_ == nullptr)
@@ -741,6 +753,9 @@ void EditorController::refresh()
     perform.keyCents = keyTuning_.keyCents;
     perform.macroDescriptions = state_.synth.macroDescriptions;
     view.perform().setModel(std::move(perform));
+    const auto tuningButton = ui::tuningButtonModel(keyTuning_.settings, plugin ? "MIDI Settings" : "Audio and MIDI Settings");
+    view.seaboard().setTuningButton(tuningButton);
+    view.perform().setTuningButton(tuningButton);
     view.routing().setModel({ state_.values, true });
     view.effects().setModel({ state_.values, true, session_.editable() });
     view.global().setModel({ state_.values, true });
@@ -752,9 +767,15 @@ void EditorController::refresh()
 EditorController::KeyTuning EditorController::keyTuning() const
 {
     KeyTuning result;
-    if (!engine_.nativeAudio())
-        return result;
     const auto tuning = engine_.tuning();
+    // The Tuning button shows the stored setting, and Unavailable while hosted Studio Player plays.
+    result.settings = tuningModel(tuning);
+    result.settings.available = engine_.nativeAudio();
+    if (!result.settings.available)
+    {
+        result.settings.unavailableText = "Tuning modes require the Solstice engine";
+        return result;
+    }
     result.quarterToneKeys = tuning.mode == synth::TuningMode::QuarterToneKeys;
     if (tuning.mode == synth::TuningMode::Maqam)
         std::copy(tuning.cents.begin(), tuning.cents.end(), result.keyCents.begin());

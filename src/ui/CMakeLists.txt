@@ -187,6 +187,7 @@ add_library(solstice_ui STATIC
     panels/SourceCard.cpp
     panels/SourcePanel.cpp
     panels/SynthPage.cpp
+    panels/TuningButton.cpp
     panels/UnsavedDialog.cpp
     schema/ControlValue.cpp
     schema/SourceControls.cpp

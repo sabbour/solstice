@@ -62,6 +62,7 @@ struct Fixture
         shell.setDocumentCallback([this](ui::DocumentCommand command) { documents.push_back(command); });
         app::editor::registerPanelState(parts);
         parts.openDeviceSettings = [this] { audioSettings.show(); };
+        parts.openTuningSettings = [this](juce::Component& opener) { audioSettings.showTuning(opener); };
         parts.openRoliSetup = [this] { ++roliSetupOpens; };
         if (touchScreen)
             parts.openTouchSettings = [this] { ++touchSettingsOpens; };
@@ -402,6 +403,33 @@ TEST_CASE("Audio and MIDI Settings sets one MPE layout for all inputs")
     CHECK(layout.enabled);
     CHECK(layout.upperZone);
     CHECK(layout.memberChannels == 14);
+}
+
+TEST_CASE("The Tuning button opens Audio and MIDI Settings, and Done gives the focus back to the button")
+{
+    Fixture fixture;
+    REQUIRE(fixture.parts.showTuning != nullptr);
+    juce::TextButton opener("Tuning");
+    fixture.shell.canvas().addAndMakeVisible(opener);
+    fixture.parts.showTuning(opener);
+    auto* settings = dynamic_cast<ui::AudioMidiSettings*>(fixture.shell.modal());
+    REQUIRE(settings != nullptr);
+    // The desktop plays the Solstice engine, so Tuning mode is the focus target.
+    CHECK(settings->model().tuning.available);
+    CHECK(&settings->tuningFocusTarget() == &settings->tuningModeSelector());
+    CHECK_FALSE(settings->getWantsKeyboardFocus());
+    settings->doneButton().onClick();
+    CHECK(fixture.shell.modal() == nullptr);
+
+    // The app menu opens the same card as before.
+    fixture.shell.menuButton().press();
+    auto* menu = dynamic_cast<ui::AppMenu*>(fixture.shell.modal());
+    REQUIRE(menu != nullptr);
+    menu->row(ui::AppMenuCommand::AudioMidiSettings).onClick();
+    CHECK(fixture.shell.modal() == settings);
+    CHECK_FALSE(settings->getWantsKeyboardFocus());
+    fixture.shell.closeModal();
+    fixture.shell.canvas().removeChildComponent(&opener);
 }
 
 TEST_CASE("Audio and MIDI Settings stores the tuning in the app settings, and Reset to Defaults restores Standard")

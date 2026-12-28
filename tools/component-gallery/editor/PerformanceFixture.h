@@ -23,7 +23,9 @@ enum class PerformanceView
     Collapsed, // Arpeggiator collapsed and playing, Smart Chords and Audio Effects off and dimmed
     Compact,   // preview: the instrument with one compact performance strip under the body
     QuarterTones, // Multi with Quarter tones on: the piano shows its +50 cent row, and A3 sounds with its raised neighbour
-    Maqam         // Multi with Maqam, Rast (Upper Rast), and C: E and B show -50 cents, and A2, A3, and E4 sound
+    Maqam,        // Multi with Maqam, Rast (Upper Rast), and C: E and B show -50 cents, and A2, A3, and E4 sound
+    SeaboardTuning, // the instrument in C Rast with the switch and the Tuning button
+    PerformTuning   // Maqam with the Tuning button beside the switch
 };
 
 /** One snapshot stem and its view. */
