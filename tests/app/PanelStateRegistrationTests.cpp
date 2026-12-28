@@ -1,5 +1,6 @@
 #include "editor/EditorRegistration.h"
 #include "DesktopEditorEngine.h"
+#include "StructureProjection.h"
 
 #include "panels/ModulationPopup.h"
 
@@ -221,7 +222,9 @@ TEST_CASE("The app pop-up reads the document connections and writes only an amou
     auto* popup = fixture.popup();
     REQUIRE(popup != nullptr);
     REQUIRE(popup->model().rows.size() == 1);
-    CHECK(popup->model().rows[0].source == "Glidetracking");
+    CHECK(popup->model().rows[0].source == "Glide");
+    REQUIRE(popup->model().rows[0].id.has_value());
+    CHECK(app::routeSourceText(*popup->model().rows[0].id) == "Glidetracking:0");
     CHECK(popup->model().rows[0].amount == doctest::Approx(50.0));
     CHECK(popup->destinationText(0).getText() == "Source 1 - Coarse");
 
