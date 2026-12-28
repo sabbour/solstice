@@ -1311,7 +1311,7 @@
       "id": "midi.maqamProfile",
       "title": "Maqam profile",
       "summary": "Selects the keys that Maqam plays 50 cents lower.",
-      "detail": "Rast (Upper Rast) lowers degrees 3 and 7. Bayati (Nahawand) lowers degree 2. These are fixed 50-cent approximations. Other keys play at their usual pitch."
+      "detail": "Select Rast (Upper Rast), Bayati (Nahawand), Hijaz (Rast), Suznak, Bayati (Rast), or Nairuz. Each profile is a fixed 50-cent approximation. Other keys play at their usual pitch."
     },
     {
       "id": "midi.maqamTonic",

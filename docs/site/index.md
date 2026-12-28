@@ -95,7 +95,7 @@ The on-screen piano sends Strike, Glide, Slide, Press, and Lift on separate MIDI
 
 ## Play with Maqam tuning
 
-Set **Tuning mode** to **Maqam** in `Audio and MIDI Settings`. Then select a **Maqam profile** and a **Tonic**. Solstice gives **Rast (Upper Rast)** and **Bayati (Nahawand)** in a 50-cent approximation.
+Set **Tuning mode** to **Maqam** in `Audio and MIDI Settings`. Then select a **Maqam profile** and a **Tonic**. Solstice gives six fixed profiles in a 50-cent approximation: Rast (Upper Rast), Bayati (Nahawand), Hijaz (Rast), Suznak, Bayati (Rast), and Nairuz.
 
 The piano labels show the offset on each tuned key, so you can see the maqam while you play. Select **Quarter-tone keys** to play the quarter-tone layout on screen.
 
