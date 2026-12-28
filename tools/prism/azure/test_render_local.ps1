@@ -74,7 +74,9 @@ np.savez(
     "feature_window": 2048,
     "count": 2,
 }))
-(args.raw_output / "0000.wav").write_bytes(b"RIFF-local-audio")
+raw_shard = args.raw_output / "0000"
+raw_shard.mkdir(parents=True, exist_ok=True)
+(raw_shard / "0-8.wav").write_bytes(b"RIFF-local-audio")
 '@ | Set-Content (Join-Path $script:synthesis 'factory_dataset.py')
 
         @'
@@ -93,7 +95,7 @@ parser.add_argument("--device")
 parser.add_argument("--threads", type=int)
 args = parser.parse_args()
 assert args.input.joinpath("0000.complete.json").exists()
-assert args.raw.joinpath("0000.wav").exists()
+assert args.raw.joinpath("0000", "0-8.wav").exists()
 args.output.mkdir(parents=True, exist_ok=True)
 row = json.loads((args.input / "0000.json").read_text())
 row[0]["separated"] = True
@@ -154,7 +156,7 @@ np.savez(
             ) -Raw | ConvertFrom-Json
             $record.binding | Should -Be $binding
         }
-        Test-Path (Join-Path $script:data 'raw\0000.wav') | Should -BeTrue
+        Test-Path (Join-Path $script:data 'raw\0000\0-8.wav') | Should -BeTrue
 
         & $entrypoint `
             -DataFolder $script:data -PresetRoot $script:presets `
@@ -195,5 +197,25 @@ np.savez(
                 -DataFolder $caseData -PresetRoot $script:presets `
                 -AssetRoot $script:assets -ImplFolder $script:impl
         } | Should -Throw '*no local render label map*'
+    }
+
+    It 'rejects stale raw clips before creating a map or running generation' {
+        $caseData = Join-Path $TestDrive 'raw-only'
+        $rawShard = Join-Path $caseData 'raw\0000'
+        New-Item -ItemType Directory $rawShard -Force | Out-Null
+        Set-Content (Join-Path $rawShard '0-8.wav') 'stale raw audio'
+        $map = Join-Path $caseData 'render-label-map.json'
+
+        {
+            & (Join-Path $PSScriptRoot 'render-local.ps1') `
+                -DataFolder $caseData -PresetRoot $script:presets `
+                -AssetRoot $script:assets -ImplFolder $script:impl
+        } | Should -Throw '*no local render label map*'
+
+        Test-Path $map | Should -BeFalse
+        Test-Path (Join-Path $caseData 'factory-data\render-binding.json') |
+            Should -BeFalse
+        Get-Content (Join-Path $rawShard '0-8.wav') |
+            Should -Be 'stale raw audio'
     }
 }
