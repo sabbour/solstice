@@ -38,17 +38,26 @@ struct PrismModelInstallResult
     std::filesystem::path path;
 };
 
+enum class PrismModelDownload
+{
+    Allowed,
+    Refused
+};
+
 /**
  * Downloads and verifies one pinned model below the PRISM cache.
  *
  * Worker code can call this function. The cache must outlive the call. A valid
  * cached model is reused. A new model is staged, size-checked, hashed, and
  * atomically published. Download, pin, hash, I/O, and cancellation failures
- * leave no newly activated model.
+ * leave no newly activated model. A download error names the server and
+ * explains DNS, TLS, timeout, connection, and HTTP failures. With download
+ * Refused, a missing or invalid model returns Unavailable without a request.
  */
 [[nodiscard]] PrismModelInstallResult ensurePrismModel(
     PrismCache& cache,
     const PrismModelPin& pin,
-    const std::function<bool()>& cancellation = {});
+    const std::function<bool()>& cancellation = {},
+    PrismModelDownload download = PrismModelDownload::Allowed);
 
 } // namespace solstice::app

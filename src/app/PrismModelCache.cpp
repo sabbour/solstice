@@ -91,6 +91,24 @@ PrismModelInstallResult failure(
     return { status, std::move(error), {} };
 }
 
+std::string requestError(const std::string& host, DWORD code)
+{
+    switch (code) {
+    case ERROR_WINHTTP_SECURE_FAILURE:
+        return host + " refused the secure connection. A network filter or a firewall can block this server.";
+    case ERROR_WINHTTP_NAME_NOT_RESOLVED:
+        return host + " cannot be found.";
+    case ERROR_WINHTTP_TIMEOUT:
+        return host + " did not answer before the request timed out.";
+    case ERROR_WINHTTP_CANNOT_CONNECT:
+        return host + " did not accept the connection.";
+    case ERROR_WINHTTP_CONNECTION_ERROR:
+        return "The connection to " + host + " failed.";
+    default:
+        return "The request to " + host + " failed (" + std::to_string(code) + ").";
+    }
+}
+
 bool download(
     const PrismModelPin& pin,
     const std::filesystem::path& target,
@@ -111,6 +129,8 @@ bool download(
         errorText = "The PRISM model URL is invalid.";
         return false;
     }
+    const auto hostName =
+        juce::String(parts.lpszHostName, parts.dwHostNameLength).toStdString();
 
     const std::unique_ptr<
         std::remove_pointer_t<HINTERNET>,
@@ -131,8 +151,7 @@ bool download(
             WinHttpConnect(session.get(), parts.lpszHostName, parts.nPort, 0),
             &WinHttpCloseHandle);
     if (! connection) {
-        errorText = "The PRISM model host cannot be reached ("
-            + std::to_string(GetLastError()) + ").";
+        errorText = requestError(hostName, GetLastError());
         return false;
     }
     const std::unique_ptr<
@@ -152,8 +171,7 @@ bool download(
             request.get(), WINHTTP_NO_ADDITIONAL_HEADERS, 0,
             WINHTTP_NO_REQUEST_DATA, 0, 0, 0)
         || ! WinHttpReceiveResponse(request.get(), nullptr)) {
-        errorText = "The PRISM model request cannot complete ("
-            + std::to_string(GetLastError()) + ").";
+        errorText = requestError(hostName, GetLastError());
         return false;
     }
 
@@ -166,9 +184,8 @@ bool download(
             WINHTTP_NO_HEADER_INDEX)
         || status != 200) {
         errorText = status == 0
-            ? "The PRISM model HTTP status cannot be read."
-            : "The PRISM model server returned HTTP "
-                + std::to_string(status) + ".";
+            ? hostName + " did not return a readable HTTP status."
+            : hostName + " returned HTTP " + std::to_string(status) + ".";
         return false;
     }
 
@@ -196,22 +213,22 @@ bool download(
         }
         DWORD available = 0;
         if (! WinHttpQueryDataAvailable(request.get(), &available)) {
-            errorText = "The PRISM model response cannot be read ("
-                + std::to_string(GetLastError()) + ").";
+            errorText = requestError(hostName, GetLastError());
             return false;
         }
         if (available == 0)
             break;
-        if (written + available > pin.sizeBytes)
+        if (written + available > pin.sizeBytes) {
+            errorText = hostName + " sent more data than the pinned size.";
             return false;
+        }
         DWORD read = 0;
         if (! WinHttpReadData(
                 request.get(), buffer.data(),
                 static_cast<DWORD>(std::min<std::size_t>(
                     available, buffer.size())), &read)
             || read == 0) {
-            errorText = "A PRISM model download block cannot be read ("
-                + std::to_string(GetLastError()) + ").";
+            errorText = requestError(hostName, GetLastError());
             return false;
         }
         output.write(
@@ -225,7 +242,7 @@ bool download(
     }
     output.close();
     if (! output.good() || written != pin.sizeBytes) {
-        errorText = "The PRISM model download is incomplete.";
+        errorText = "The download from " + hostName + " is incomplete.";
         return false;
     }
     return true;
@@ -236,7 +253,8 @@ bool download(
 PrismModelInstallResult ensurePrismModel(
     PrismCache& cache,
     const PrismModelPin& pin,
-    const std::function<bool()>& cancellation)
+    const std::function<bool()>& cancellation,
+    PrismModelDownload network)
 {
     if (cancelled(cancellation))
         return failure(PrismModelInstallStatus::Cancelled);
@@ -248,6 +266,10 @@ PrismModelInstallResult ensurePrismModel(
     const auto target = modelPath(cache, pin);
     if (verifiedModel(pin, target))
         return { PrismModelInstallStatus::Ready, {}, target };
+    if (network == PrismModelDownload::Refused)
+        return failure(
+            PrismModelInstallStatus::Unavailable,
+            "The PRISM model is not in the cache, and the download is refused.");
 
     const auto staged = temporaryPath(target);
     std::error_code error;

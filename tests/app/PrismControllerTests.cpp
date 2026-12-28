@@ -1137,7 +1137,8 @@ TEST_CASE("PRISM cancels a running separation, shows a separation error, and sto
         markAndSeparate(prism, "1200-3600");
         waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
         CHECK(model.state == ui::PrismImportState::Failed);
-        CHECK(model.error == "The separation model did not download. Make sure that you are online, then mark the clip again.");
+        CHECK(model.error
+              == "The separation model did not download. Select Separate to try again.");
         CHECK(prism.panel().errorBanner().isVisible());
         CHECK(model.stems.empty());
 
