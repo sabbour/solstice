@@ -1,7 +1,6 @@
 #include "PrismSeparation.h"
+#include "PrismModelCache.h"
 #include "PrismSeparationOutput.h"
-
-#include "Win.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -26,9 +25,6 @@
 #include <string_view>
 #include <thread>
 #include <vector>
-
-#include <windows.h>
-#include <winhttp.h>
 
 namespace solstice::app {
 namespace {
@@ -183,181 +179,9 @@ std::optional<ModelPin> parseModelPin(const std::filesystem::path& path)
     return pin;
 }
 
-std::filesystem::path modelPath(const PrismCache& cache, const ModelPin& pin)
-{
-    return cache.root() / "models" / pin.id / pin.version / pin.fileName;
-}
-
-std::filesystem::path temporaryPath(const std::filesystem::path& target)
-{
-    return target.parent_path()
-        / (target.filename().u8string() + ".partial");
-}
-
 bool cancelled(const std::function<bool()>& cancellation)
 {
     return cancellation && cancellation();
-}
-
-std::string upperDigest(std::string value)
-{
-    std::transform(value.begin(), value.end(), value.begin(),
-                   [](const unsigned char part) {
-                       return static_cast<char>(std::toupper(part));
-                   });
-    return value;
-}
-
-bool verifiedModel(const ModelPin& pin, const std::filesystem::path& path)
-{
-    std::error_code error;
-    if (! std::filesystem::is_regular_file(path, error)
-        || error
-        || std::filesystem::file_size(path, error) != pin.sizeBytes
-        || error)
-        return false;
-    const auto digest = win::sha256File(path);
-    return digest.status.ok && digest.sha256 == upperDigest(pin.sha256);
-}
-
-bool downloadModel(
-    const ModelPin& pin,
-    const std::filesystem::path& target,
-    const std::function<bool()>& cancellation,
-    std::string& errorText)
-{
-    URL_COMPONENTS parts {};
-    parts.dwStructSize = sizeof(parts);
-    std::array<wchar_t, 256> host {};
-    std::array<wchar_t, 8192> path {};
-    parts.lpszHostName = host.data();
-    parts.dwHostNameLength = static_cast<DWORD>(host.size());
-    parts.lpszUrlPath = path.data();
-    parts.dwUrlPathLength = static_cast<DWORD>(path.size());
-    const juce::String urlText(pin.url);
-    if (! WinHttpCrackUrl(urlText.toWideCharPointer(), 0, 0, &parts)
-        || parts.nScheme != INTERNET_SCHEME_HTTPS) {
-        errorText = "The PRISM separation model URL is invalid.";
-        return false;
-    }
-
-    const std::unique_ptr<
-        std::remove_pointer_t<HINTERNET>,
-        decltype(&WinHttpCloseHandle)> session(
-            WinHttpOpen(
-                L"Solstice PRISM", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
-                WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0),
-            &WinHttpCloseHandle);
-    if (! session) {
-        errorText = "The PRISM model HTTPS session cannot start ("
-            + std::to_string(GetLastError()) + ").";
-        return false;
-    }
-    WinHttpSetTimeouts(session.get(), 30000, 30000, 30000, 30000);
-    const std::unique_ptr<
-        std::remove_pointer_t<HINTERNET>,
-        decltype(&WinHttpCloseHandle)> connection(
-            WinHttpConnect(session.get(), parts.lpszHostName, parts.nPort, 0),
-            &WinHttpCloseHandle);
-    if (! connection) {
-        errorText = "The PRISM model host cannot be reached ("
-            + std::to_string(GetLastError()) + ").";
-        return false;
-    }
-    const std::unique_ptr<
-        std::remove_pointer_t<HINTERNET>,
-        decltype(&WinHttpCloseHandle)> request(
-            WinHttpOpenRequest(
-                connection.get(), L"GET", parts.lpszUrlPath, nullptr,
-                WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
-                WINHTTP_FLAG_SECURE),
-            &WinHttpCloseHandle);
-    DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
-    if (! request
-        || ! WinHttpSetOption(
-            request.get(), WINHTTP_OPTION_REDIRECT_POLICY,
-            &redirectPolicy, sizeof(redirectPolicy))
-        || ! WinHttpSendRequest(
-            request.get(), WINHTTP_NO_ADDITIONAL_HEADERS, 0,
-            WINHTTP_NO_REQUEST_DATA, 0, 0, 0)
-        || ! WinHttpReceiveResponse(request.get(), nullptr)) {
-        errorText = "The PRISM model request cannot complete ("
-            + std::to_string(GetLastError()) + ").";
-        return false;
-    }
-
-    DWORD status = 0;
-    DWORD statusSize = sizeof(status);
-    if (! WinHttpQueryHeaders(
-            request.get(),
-            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-            WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize,
-            WINHTTP_NO_HEADER_INDEX)
-        || status != 200) {
-        errorText = status == 0
-            ? "The PRISM model HTTP status cannot be read."
-            : "The PRISM model server returned HTTP "
-                + std::to_string(status) + ".";
-        return false;
-    }
-
-    std::error_code error;
-    std::filesystem::create_directories(target.parent_path(), error);
-    if (error) {
-        errorText = "The PRISM model cache directory cannot be created: "
-            + error.message();
-        return false;
-    }
-    std::filesystem::remove(target, error);
-    std::ofstream output(target, std::ios::binary | std::ios::trunc);
-    if (! output) {
-        errorText = "The staged PRISM model file cannot be created.";
-        return false;
-    }
-
-    std::array<std::byte, 256 * 1024> buffer {};
-    std::uint64_t written = 0;
-    for (;;) {
-        if (cancelled(cancellation)) {
-            output.close();
-            std::filesystem::remove(target, error);
-            return false;
-        }
-        DWORD available = 0;
-        if (! WinHttpQueryDataAvailable(request.get(), &available)) {
-            errorText = "The PRISM model response cannot be read ("
-                + std::to_string(GetLastError()) + ").";
-            return false;
-        }
-        if (available == 0)
-            break;
-        if (written + available > pin.sizeBytes)
-            return false;
-        DWORD read = 0;
-        if (! WinHttpReadData(
-                request.get(), buffer.data(),
-                static_cast<DWORD>(std::min<std::size_t>(
-                    available, buffer.size())), &read)
-            || read == 0) {
-            errorText = "A PRISM model download block cannot be read ("
-                + std::to_string(GetLastError()) + ").";
-            return false;
-        }
-        output.write(
-            reinterpret_cast<const char*>(buffer.data()),
-            static_cast<std::streamsize>(read));
-        if (! output) {
-            errorText = "The staged PRISM model file cannot be written.";
-            return false;
-        }
-        written += read;
-    }
-    output.close();
-    if (! output.good() || written != pin.sizeBytes) {
-        errorText = "The PRISM model download is incomplete.";
-        return false;
-    }
-    return true;
 }
 
 PrismSeparationResult failure(
@@ -599,55 +423,31 @@ PrismSeparationResult ensurePrismSeparationModel(
         return failure(
             PrismSeparationStatus::InvalidManifest,
             "The PRISM separation model manifest is invalid.");
-    const auto target = modelPath(cache, *pin);
-    if (verifiedModel(*pin, target))
-        return { PrismSeparationStatus::Ready, {}, target, {} };
-    if (download == PrismModelDownload::Refused)
+    const PrismModelPin model { pin->id, pin->version, pin->fileName,
+                                 pin->url, pin->sha256, pin->sizeBytes };
+    const auto installed =
+        ensurePrismModel(cache, model, cancellation, download);
+    switch (installed.status) {
+    case PrismModelInstallStatus::Ready:
+        return { PrismSeparationStatus::Ready, {}, installed.path, {} };
+    case PrismModelInstallStatus::Cancelled:
+        return failure(PrismSeparationStatus::Cancelled);
+    case PrismModelInstallStatus::InvalidPin:
+        return failure(
+            PrismSeparationStatus::InvalidManifest,
+            "The PRISM separation model manifest is invalid.");
+    case PrismModelInstallStatus::Unavailable:
         return failure(
             PrismSeparationStatus::ModelUnavailable,
-            "The PRISM separation model is not in the cache, and the download is refused.");
-
-    const auto staged = temporaryPath(target);
-    std::error_code error;
-    std::filesystem::remove(target, error);
-    std::string downloadError;
-    if (! downloadModel(*pin, staged, cancellation, downloadError)) {
-        error.clear();
-        std::filesystem::remove(staged, error);
-        return failure(
-            cancelled(cancellation)
-                ? PrismSeparationStatus::Cancelled
-                : PrismSeparationStatus::ModelUnavailable,
-            cancelled(cancellation)
-                ? std::string {}
-                : downloadError);
-    }
-    if (cancelled(cancellation)) {
-        error.clear();
-        std::filesystem::remove(staged, error);
-        return failure(PrismSeparationStatus::Cancelled);
-    }
-    if (! verifiedModel(*pin, staged)) {
-        std::error_code cleanupError;
-        std::filesystem::remove(staged, cleanupError);
+            "HTDemucs needs " + model.fileName + ". " + installed.error);
+    case PrismModelInstallStatus::HashMismatch:
         return failure(
             PrismSeparationStatus::ModelHashMismatch,
-            "The PRISM separation model checksum does not match the manifest.");
+            "The HTDemucs download does not match its pinned hash.");
+    case PrismModelInstallStatus::IoError:
+        return failure(PrismSeparationStatus::IoError, installed.error);
     }
-    std::filesystem::create_directories(target.parent_path(), error);
-    if (error)
-        return failure(PrismSeparationStatus::IoError, error.message());
-    std::filesystem::rename(staged, target, error);
-    if (error) {
-        if (error == std::errc::file_exists && verifiedModel(*pin, target)) {
-            std::filesystem::remove(staged, error);
-            return { PrismSeparationStatus::Ready, {}, target, {} };
-        }
-        return failure(
-            PrismSeparationStatus::IoError,
-            "The verified PRISM separation model cannot be activated.");
-    }
-    return { PrismSeparationStatus::Ready, {}, target, {} };
+    return failure(PrismSeparationStatus::IoError, installed.error);
 }
 
 PrismSeparationResult separatePrismClipWith(

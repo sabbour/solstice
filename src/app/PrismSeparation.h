@@ -1,6 +1,6 @@
 #pragma once
 
-#include "PrismCache.h"
+#include "PrismModelCache.h"
 #include "PrismSeparationInput.h"
 
 #include <array>
@@ -60,13 +60,6 @@ inline constexpr std::string_view prismSeparationRecipe { "v1" };
  * manifest returns an empty string.
  */
 [[nodiscard]] std::string prismSeparationModelId(const std::filesystem::path& manifestPath);
-
-/** Controls model download after the local model check. Any thread can read it. */
-enum class PrismModelDownload
-{
-    Allowed,
-    Refused
-};
 
 /**
  * Downloads and verifies the pinned HTDemucs model below the PRISM cache.
