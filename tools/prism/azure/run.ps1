@@ -10,7 +10,8 @@ param(
     [string]$ResourceGroup = 'rg-solstice-prism-train',
     # Reuse a marked sanitized dataset that an earlier run uploaded.
     [string]$DatasetPrefix = '',
-    [string]$LabelMap = ''
+    [string]$LabelMap = '',
+    [string]$ResumePrefix = ''
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -135,11 +136,24 @@ if ($DatasetPrefix) {
 az storage blob upload-batch --account-name $storage --auth-mode login -d code --destination-path $codePrefix -s $CodeFolder --pattern '*.py' --overwrite -o none --only-show-errors
 # pipeline.py trains from local-render feature folders. Hydrate labels locally.
 az storage blob upload --account-name $storage --auth-mode login -c code -n "$codePrefix/pipeline.py" -f (Join-Path $PSScriptRoot 'pipeline.py') --overwrite -o none --only-show-errors
+az storage blob upload --account-name $storage --auth-mode login -c code -n "$codePrefix/export_checkpoint.py" -f (Join-Path $PSScriptRoot 'export_checkpoint.py') --overwrite -o none --only-show-errors
+az storage blob upload --account-name $storage --auth-mode login -c code -n "$codePrefix/train_and_export.py" -f (Join-Path $PSScriptRoot 'train_and_export.py') --overwrite -o none --only-show-errors
 # A start override replaces the container env, so pass the fixed values too.
+$environment = @(
+    "AZURE_CLIENT_ID=$clientId"
+    "PRISM_STORAGE_ACCOUNT=$storage"
+    "PRISM_RUN_ID=$RunId"
+    "PRISM_DATASET=$dataPrefix"
+    "PRISM_CODE=$codePrefix"
+    "PRISM_ENTRY=$Entry"
+    "PRISM_ARGS=$Arguments"
+)
+if ($ResumePrefix) {
+    $environment += "PRISM_RESUME=$ResumePrefix"
+}
 $execution = az containerapp job start -g $ResourceGroup -n $job --image $container.image `
     --cpu $container.resources.cpu --memory $container.resources.memory `
-    --env-vars "AZURE_CLIENT_ID=$clientId" "PRISM_STORAGE_ACCOUNT=$storage" "PRISM_RUN_ID=$RunId" `
-    "PRISM_DATASET=$dataPrefix" "PRISM_CODE=$codePrefix" "PRISM_ENTRY=$Entry" "PRISM_ARGS=$Arguments" `
+    --env-vars $environment `
     --query name -o tsv
 Write-Host "Started $execution. Outputs go to models/$RunId in $storage."
 Write-Host "Follow: az containerapp job logs show -g $ResourceGroup -n $job --execution $execution --container $($container.name) --follow"

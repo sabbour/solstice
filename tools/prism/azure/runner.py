@@ -27,7 +27,8 @@ from azure.identity import ManagedIdentityCredential
 from azure.storage.blob import BlobServiceClient
 
 WORK = Path("/work")
-DATA, CODE, OUT = WORK / "data", WORK / "code", WORK / "out"
+DATA, CODE, RESUME, OUT = (
+    WORK / "data", WORK / "code", WORK / "resume", WORK / "out")
 # Each sync uploads only changed files, so metrics.jsonl in blob storage shows each epoch soon after it ends.
 SYNC_SECONDS = int(os.environ.get("PRISM_SYNC_SECONDS", "60"))
 
@@ -85,11 +86,13 @@ def gpu_name():
 def main():
     run_id = os.environ["PRISM_RUN_ID"]
     client = service()
-    for d in (DATA, CODE, OUT):
+    for d in (DATA, CODE, RESUME, OUT):
         d.mkdir(parents=True, exist_ok=True)
     started = time.time()
     download(client, "code", os.environ["PRISM_CODE"], CODE)
     download(client, "data", os.environ["PRISM_DATASET"], DATA)
+    if resume := os.environ.get("PRISM_RESUME"):
+        download(client, "models", resume, RESUME)
 
     stop = threading.Event()
 
@@ -104,8 +107,13 @@ def main():
     # PRISM_ARGS can place the folders with {data} and {out}. Otherwise the
     # runner adds --data and --out.
     arguments = os.environ.get("PRISM_ARGS", "")
-    if "{data}" in arguments or "{out}" in arguments:
-        extra = [a.replace("{data}", str(DATA)).replace("{out}", str(OUT)) for a in shlex.split(arguments)]
+    if "{data}" in arguments or "{out}" in arguments or "{resume}" in arguments:
+        extra = [
+            argument.replace("{data}", str(DATA))
+                    .replace("{out}", str(OUT))
+                    .replace("{resume}", str(RESUME))
+            for argument in shlex.split(arguments)
+        ]
     else:
         extra = ["--data", str(DATA), "--out", str(OUT), *shlex.split(arguments)]
     command = [sys.executable, "-u", str(CODE / os.environ["PRISM_ENTRY"]), *extra]
