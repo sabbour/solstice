@@ -24,6 +24,7 @@ struct KeytrackingCurve
     juce::String id;
     juce::String name;
     std::vector<GraphPoint> points;
+    int instance { 0 }; // zero-based stored curve instance
 };
 
 /**

@@ -273,7 +273,20 @@ const std::vector<WorkspaceState>& workspaceStates()
           } },
         { "mod-panels-expanded",
           [](WorkspaceFixture& fixture) { fixture.send(ui::ToggleExpansion { ui::WorkspaceExpansion::Expression }); } },
-        { "mod-random", [](WorkspaceFixture& fixture) { fixture.send(ui::SelectMathTab { ui::MathTab::Random }); } },
+        { "mod-random",
+          [](WorkspaceFixture& fixture)
+          {
+              fixture.send(ui::SelectMathTab { ui::MathTab::Random });
+              fixture.send(ui::SelectModulator { { ui::ModulatorKind::Random, 0 } });
+          } },
+        { "mod-keytracking-source",
+          [](WorkspaceFixture& fixture)
+          {
+              auto view = fixture.workspace().view();
+              view.keytrackingCurve = 0;
+              fixture.workspace().setView(view);
+              fixture.send(ui::SelectModulator { { ui::ModulatorKind::Keytracking, 0 } });
+          } },
         { "envelope-expanded",
           [](WorkspaceFixture& fixture) { fixture.send(ui::ToggleExpansion { ui::WorkspaceExpansion::Envelopes }); } },
         { "lfo-expanded",

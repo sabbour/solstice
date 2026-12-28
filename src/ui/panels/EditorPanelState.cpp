@@ -14,7 +14,15 @@ bool inRange(int index, int count) noexcept
 
 int modulatorCount(ModulatorKind kind) noexcept
 {
-    return kind == ModulatorKind::Envelope ? editorEnvelopeCount : editorLfoTabCount;
+    switch (kind)
+    {
+        case ModulatorKind::Envelope: return editorEnvelopeCount;
+        case ModulatorKind::Lfo: return editorLfoTabCount;
+        case ModulatorKind::Random:
+        case ModulatorKind::Keytracking: return 4;
+        case ModulatorKind::FlipFlop: return 1;
+        default: return 0;
+    }
 }
 
 template <typename Value>
@@ -54,10 +62,9 @@ EditorPanelResult apply(EditorPanelState& state, const SelectSource& action)
 EditorPanelResult apply(EditorPanelState& state, const SelectModulator& action)
 {
     const auto& modulator = action.modulator;
-    // In Equator2 only an envelope or LFO tab makes an active source. A macro dot or an expression source has no effect.
-    if (modulator.kind != ModulatorKind::Envelope && modulator.kind != ModulatorKind::Lfo)
-        return {};
     if (!inRange(modulator.index, modulatorCount(modulator.kind)))
+        return {};
+    if (modulator.lane)
         return {};
 
     if (state.activeSource == modulator)
@@ -66,10 +73,21 @@ EditorPanelResult apply(EditorPanelState& state, const SelectModulator& action)
         return { true, {} };
     }
 
-    auto& tab = modulator.kind == ModulatorKind::Envelope ? state.envelope : state.lfo;
-    tab = modulator.index;
+    if (modulator.kind == ModulatorKind::Envelope)
+        state.envelope = modulator.index;
+    else if (modulator.kind == ModulatorKind::Lfo)
+        state.lfo = modulator.index;
     state.activeSource = modulator;
     return { true, {} };
+}
+
+EditorPanelResult apply(EditorPanelState& state, const SelectKeytrackingCurve& action)
+{
+    if (!inRange(action.curve, 4) || !state.activeSource
+        || state.activeSource->kind != ModulatorKind::Keytracking)
+        return {};
+    const auto source = ModulationSourceId { ModulatorKind::Keytracking, action.curve };
+    return setField(state.activeSource, std::optional<ModulationSourceId> { source });
 }
 
 EditorPanelResult apply(EditorPanelState& state, const SelectPage& action)
@@ -159,6 +177,7 @@ EditorPanelResult applyPanelAction(EditorPanelState& state, const EditorPanelAct
         {
             using Action = std::decay_t<decltype(value)>;
             if constexpr (std::is_same_v<Action, SelectSource> || std::is_same_v<Action, SelectModulator>
+                          || std::is_same_v<Action, SelectKeytrackingCurve>
                           || std::is_same_v<Action, SelectPage> || std::is_same_v<Action, RingDrag>)
             {
                 return apply(state, value);

@@ -69,8 +69,9 @@ std::vector<ModulationSourceCategory> makeCategories()
 {
     return {
         { "Envelope", instances(ModulatorKind::Envelope, 0, 5) },
+        { "Flip Flop", instances(ModulatorKind::FlipFlop, 0, 1) },
         { "Glide", instances(ModulatorKind::Expression, 1, 1) },
-        { "Keytracking", instances(ModulatorKind::Keytracking, 0, 1) },
+        { "Keytracking", instances(ModulatorKind::Keytracking, 0, 4) },
         { "LFO", instances(ModulatorKind::Lfo, 0, 5) },
         { "Lift", instances(ModulatorKind::Expression, 4, 1) },
         { "Macro", instances(ModulatorKind::Macro, 0, 5) },
@@ -439,8 +440,10 @@ juce::String modulationSourceName(const ModulationSourceId& source)
             return source.index >= 0 && source.index < 4 ? "Math " + number : juce::String();
         case ModulatorKind::Random:
             return source.index >= 0 && source.index < 4 ? "Random " + number : juce::String();
+        case ModulatorKind::FlipFlop:
+            return source.index == 0 ? "Flip Flop" : juce::String();
         case ModulatorKind::Keytracking:
-            return source.index == 0 ? "Keytracking" : juce::String();
+            return source.index >= 0 && source.index < 4 ? "Keytracking " + number : juce::String();
     }
     return {};
 }

@@ -28,6 +28,11 @@ std::vector<std::string> knownSources()
         result.push_back("Math " + std::to_string(index) + ":0");
     result.push_back("Strike 1:0");
     result.push_back("Glidetracking:0");
+    for (int index = 1; index <= 4; ++index)
+        result.push_back("Note On Randomise " + std::to_string(index) + ":0");
+    result.push_back("Note On Flip Flop 1:0");
+    for (int index = 1; index <= 4; ++index)
+        result.push_back("Keytracking " + std::to_string(index) + ":0");
     return result;
 }
 
@@ -83,6 +88,10 @@ juce::String sourceName(const std::string& text)
         return "Glide";
     if (name == "Strike 1")
         return "Strike";
+    if (name.startsWith("Note On Randomise "))
+        return "Random " + name.fromLastOccurrenceOf(" ", false, false);
+    if (name == "Note On Flip Flop 1")
+        return "Flip Flop";
     return name;
 }
 
@@ -321,7 +330,9 @@ void projectKeytracking(const preset::PresetDocument& document, ui::SynthStructu
     for (auto& [curve, points] : curves)
     {
         const auto number = juce::String(static_cast<int>(curve));
-        structure.keytracking.push_back({ "keytracking." + number, "Curve " + number, std::move(points) });
+        const auto instance = static_cast<int>(curve) - 1;
+        structure.keytracking.push_back(
+            { "keytracking." + number, "Curve " + number, std::move(points), instance });
     }
 }
 
@@ -632,6 +643,8 @@ std::vector<ui::GraphPoint> curveTrace(const std::vector<ui::GraphPoint>& points
 
 std::optional<std::string> routeSourceText(const ui::ModulationSourceId& source)
 {
+    if (source.lane && source.kind != ui::ModulatorKind::Expression)
+        return std::nullopt;
     const auto index = source.index;
     switch (source.kind)
     {
@@ -680,9 +693,13 @@ std::optional<std::string> routeSourceText(const ui::ModulationSourceId& source)
             if (index >= 0 && index <= 3)
                 return "Note On Randomise " + std::to_string(index + 1) + ":0";
             break;
-        case ui::ModulatorKind::Keytracking:
+        case ui::ModulatorKind::FlipFlop:
             if (index == 0)
-                return "Keytracking 1:0";
+                return "Note On Flip Flop 1:0";
+            break;
+        case ui::ModulatorKind::Keytracking:
+            if (index >= 0 && index <= 3)
+                return "Keytracking " + std::to_string(index + 1) + ":0";
             break;
     }
     return std::nullopt;

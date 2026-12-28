@@ -276,6 +276,65 @@ TEST_CASE("CP06 the active source tab is marked and highlights its known destina
     }
 }
 
+TEST_CASE("Random, Flip Flop, and Keytracking dots select and clear the active ring source")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    auto fixture = makeFixture();
+    click(*fixture, "workspace.random");
+    const std::array<std::pair<const char*, ui::ModulationSourceId>, 5> sources { {
+        { "workspace.random.dot.0", { ui::ModulatorKind::Random, 0 } },
+        { "workspace.random.dot.1", { ui::ModulatorKind::Random, 1 } },
+        { "workspace.random.dot.2", { ui::ModulatorKind::Random, 2 } },
+        { "workspace.random.dot.3", { ui::ModulatorKind::Random, 3 } },
+        { "workspace.random.dot.4", { ui::ModulatorKind::FlipFlop, 0 } },
+    } };
+    for (const auto& [id, source] : sources)
+    {
+        CAPTURE(id);
+        click(*fixture, id);
+        REQUIRE(fixture->state().activeSource.has_value());
+        CHECK(*fixture->state().activeSource == source);
+        CHECK(isActive(control(*fixture, id)));
+        click(*fixture, id);
+        CHECK_FALSE(fixture->state().activeSource.has_value());
+        CHECK_FALSE(isActive(control(*fixture, id)));
+    }
+
+    click(*fixture, "workspace.keytracking.curve.2");
+    click(*fixture, "workspace.keytracking.dot");
+    REQUIRE(fixture->state().activeSource.has_value());
+    CHECK(*fixture->state().activeSource == ui::ModulationSourceId { ui::ModulatorKind::Keytracking, 1 });
+    click(*fixture, "workspace.keytracking.curve.3");
+    REQUIRE(fixture->state().activeSource.has_value());
+    CHECK(*fixture->state().activeSource == ui::ModulationSourceId { ui::ModulatorKind::Keytracking, 2 });
+    click(*fixture, "workspace.keytracking.dot");
+    CHECK_FALSE(fixture->state().activeSource.has_value());
+    CHECK(fixture->presetWrites() == 0);
+    CHECK(fixture->edits().empty());
+}
+
+TEST_CASE("A sparse Keytracking projection keeps its stored source identity and a missing curve clears it")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    auto fixture = makeFixture();
+    auto model = fixture->workspace().model();
+    model.structure.keytracking = { { "keytracking.3", "Curve 3",
+                                      { { 0.0, 0.0 }, { 1.0, 1.0 } }, 2 } };
+    fixture->workspace().setModel(model);
+    auto view = fixture->workspace().view();
+    view.keytrackingCurve = 0;
+    fixture->workspace().setView(view);
+    click(*fixture, "workspace.keytracking.dot");
+    REQUIRE(fixture->state().activeSource.has_value());
+    CHECK(*fixture->state().activeSource == ui::ModulationSourceId { ui::ModulatorKind::Keytracking, 2 });
+
+    model.structure.keytracking.clear();
+    fixture->workspace().setModel(std::move(model));
+    CHECK_FALSE(fixture->state().activeSource.has_value());
+    CHECK_FALSE(control(*fixture, "workspace.keytracking.dot").isEnabled());
+    CHECK(fixture->presetWrites() == 0);
+}
+
 TEST_CASE("CP08 an expanded view replaces its rows, collapse restores the tabs, and the footer stays in place")
 {
     juce::ScopedJuceInitialiser_GUI initialiser;

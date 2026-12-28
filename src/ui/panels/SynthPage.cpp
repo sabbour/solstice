@@ -154,10 +154,11 @@ SynthStructure synthStructureFixture()
     structure.macroPad.xLabel = "X";
     structure.macroPad.yLabel = "Y";
     structure.modulation = modulationFixture();
-    structure.keytracking = { { "Keytracking Curve 1", "Curve 1", { { 0.0, 0.0 }, { 1.0, 1.0 } } },
-                              { "Keytracking Curve 2", "Curve 2", { { 0.0, 0.5 }, { 0.5, 0.5 }, { 1.0, 0.9 } } },
-                              { "Keytracking Curve 3", "Curve 3", { { 0.0, 1.0 }, { 0.4, 0.6 }, { 1.0, 0.2 } } },
-                              { "Keytracking Curve 4", "Curve 4", { { 0.0, 0.2 }, { 0.3, 0.3 }, { 0.7, 0.75 }, { 1.0, 0.8 } } } };
+    structure.keytracking = { { "Keytracking Curve 1", "Curve 1", { { 0.0, 0.0 }, { 1.0, 1.0 } }, 0 },
+                              { "Keytracking Curve 2", "Curve 2", { { 0.0, 0.5 }, { 0.5, 0.5 }, { 1.0, 0.9 } }, 1 },
+                              { "Keytracking Curve 3", "Curve 3", { { 0.0, 1.0 }, { 0.4, 0.6 }, { 1.0, 0.2 } }, 2 },
+                              { "Keytracking Curve 4", "Curve 4",
+                                { { 0.0, 0.2 }, { 0.3, 0.3 }, { 0.7, 0.75 }, { 1.0, 0.8 } }, 3 } };
     return structure;
 }
 
