@@ -379,8 +379,9 @@ def examples(renderer, path, variant, notes, velocity, ops, changes, asset, inde
                 replayed=verify), audio
 
 
-def split(index, variant, seed):
-    if int(hashlib.sha256(("%d:%d:preset" % (seed, index)).encode()).hexdigest()[:8], 16) % 10 == 0:
+def split(index, variant, seed, class_id=None):
+    preset_id = index if class_id is None else class_id
+    if int(hashlib.sha256(("%d:%d:preset" % (seed, preset_id)).encode()).hexdigest()[:8], 16) % 10 == 0:
         return "preset"
     if variant >= 60:
         return "phrase"
@@ -577,8 +578,8 @@ def generate(args):
                         if field in choices:
                             actual[field] = choices[field] + int(delta)
                     result.update(original_sha256=original, preset_name=path.stem,
-                                  split=split(index, result["variant"], args.seed),
-                                  validation=split(index, result["variant"], args.seed) != "train",
+                                  split=split(index, result["variant"], args.seed, classes[index]),
+                                  validation=split(index, result["variant"], args.seed, classes[index]) != "train",
                                   controls=controls, categorical=categorical, choices=actual,
                                   slots=slots, class_id=classes[index],
                                   separation=separation(index, result["variant"], args.seed, args.separation_fraction))

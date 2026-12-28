@@ -72,6 +72,11 @@ class ListeningTests(unittest.TestCase):
         self.assertEqual(ops, [["sampler", 1, "id", "name"], ["param", "Filter 1 Cutoff", "1.0000000"],
                                ["param", "Amp Envelope Attack", "0.0000000"]])
 
+    def test_lfo_edit_preserves_the_preset_route(self):
+        text = '<CONNECTION source="LFO 1:0" dest="Filter 2:0" weight=".3">'
+        ops = listening.ops_for({}, {"edits": {"LFO 1 Depth": .2}}, text=text)
+        self.assertEqual(ops, [["route", "LFO 1:0", "Filter 2:0", "0.500000000000"]])
+
     def test_prediction_masks_unavailable_slots_and_keeps_compatible_asset(self):
         class Session:
             keep = 10
@@ -112,6 +117,16 @@ class ListeningTests(unittest.TestCase):
         labels = {"assets": {"keep": 0}, "controls": [], "categorical": dict(listening.settings.CATEGORICAL)}
         result = listening.prediction(Session(), (None, None), 0, fields, {}, labels)
         self.assertEqual(result["choices"], {"Filter 1 Type": 0, "Source 1 Wavetable Unison": 1})
+
+    def test_prediction_uses_preset_routes_for_lfo_control_mask(self):
+        class Session:
+            def run(self, names, inputs):
+                return None, np.zeros((1, 7)), np.zeros((1, 1)), np.array([[.4]])
+        fields = {"Source 1 Enabled": "1"}
+        labels = {"assets": {"keep": 0}, "controls": ["LFO 2 Depth"]}
+        text = '<CONNECTION source="LFO 2:0" dest="Filter 2:0" weight=".3">'
+        result = listening.prediction(Session(), (None, None), 0, fields, {}, labels, text)
+        self.assertEqual(result["edits"], {"LFO 2 Depth": .4})
 
     def test_heldout_fine_pads_tail_and_repeats_the_grid(self):
         labels = dict(feature_mode="fine", feature_hop=960, feature_bands=128)

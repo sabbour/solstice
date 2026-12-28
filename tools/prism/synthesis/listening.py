@@ -163,11 +163,11 @@ def predict(session, feature, grid, presets):
     return [(i, float(values[i])) for i in ranked[:4]], (feature, grid)
 
 
-def prediction(session, inputs, ident, fields, catalog, labels):
+def prediction(session, inputs, ident, fields, catalog, labels, text=""):
     outputs = session.run(None, dict(features=inputs[0], notes=inputs[1],
                                      proposed_class=np.asarray([ident], dtype=np.int64)))
     _, slot_logits, asset_logits, edits = outputs[:4]
-    available, slots = masks(fields, controls=labels["controls"])
+    available, slots = masks(fields, text, controls=labels["controls"])
     slot_logits = slot_logits[0].copy()
     for slot in range(1, 7):
         if slot not in slots:
@@ -189,7 +189,7 @@ def prediction(session, inputs, ident, fields, catalog, labels):
             asset = [slot, choice, ident, name]
     choices = {}
     if len(outputs) > 4:
-        active = settings.active(fields, "")
+        active = settings.active(fields, text)
         for i, (field, options) in enumerate(settings.CATEGORICAL.items()):
             if field in labels.get("categorical", {}) and active.get(field, False):
                 choice = int(np.argmax(outputs[4][0, i, :len(options)]))
@@ -199,7 +199,7 @@ def prediction(session, inputs, ident, fields, catalog, labels):
                        in zip(labels["controls"], edits[0], available) if active})
 
 
-def ops_for(fields, prediction, values=None):
+def ops_for(fields, prediction, values=None, text=""):
     values = prediction["edits"] if values is None else values
     ops = []
     asset = prediction.get("asset")
@@ -212,19 +212,19 @@ def ops_for(fields, prediction, values=None):
     for field, delta in values.items():
         if field not in fields and field not in data.FIELDS:
             continue
-        old = settings.value(field, fields, "")
+        old = settings.value(field, fields, text)
         low, high = settings.bounds(field)
         new = float(np.clip(old + delta, low, high))
         if abs(new - old) > 1e-8:
             if field in data.BASE_FIELDS:
                 ops.append(["param", field, "%.7f" % new])
             else:
-                ops.extend(settings.native(field, new, fields, ""))
+                ops.extend(settings.native(field, new, fields, text))
     for field, value in prediction.get("choices", {}).items():
         old = settings.value(field, fields, "")
         old = 1 + round(old * 4) if field.endswith("Unison") else round(old)
         if old != value:
-            ops.extend(settings.native(field, value, fields, ""))
+            ops.extend(settings.native(field, value, fields, text))
     return ops
 
 
@@ -361,7 +361,8 @@ def distance(ref, cand, notes):
 
 def refine(renderer, path, notes, reference, prediction, baseline):
     fields = data.params(path)
-    active = masks(fields, controls=prediction.get("controls", data.BASE_FIELDS))[0]
+    text = Path(path).read_text(encoding="utf-8", errors="replace")
+    active = masks(fields, text, controls=prediction.get("controls", data.BASE_FIELDS))[0]
     current = dict(prediction["edits"])
     best = baseline
     operations = []
@@ -385,7 +386,7 @@ def refine(renderer, path, notes, reference, prediction, baseline):
                 jobs.append(values)
             def trial(values):
                 try:
-                    audio = renderer.render(ops_for(fields, prediction, values), notes, len(reference), preset=path)
+                    audio = renderer.render(ops_for(fields, prediction, values, text), notes, len(reference), preset=path)
                     if np.max(np.abs(audio)) <= 1e-5:
                         return None
                     loss, parts = distance(reference, audio, notes)
@@ -455,9 +456,10 @@ def run(args):
             for ident, class_score in top:
                 path = presets[ident]
                 fields = data.params(path)
-                predicted = prediction(session, inputs, ident, fields, catalog, labels)
+                text = path.read_text(encoding="utf-8", errors="replace")
+                predicted = prediction(session, inputs, ident, fields, catalog, labels, text)
                 for mode in ("original", "predicted"):
-                    ops = [] if mode == "original" else ops_for(fields, predicted)
+                    ops = [] if mode == "original" else ops_for(fields, predicted, text=text)
                     jobs.append((path, ident, class_score, predicted, mode, ops))
             def trial(job):
                 path, ident, class_score, predicted, mode, ops = job
@@ -493,7 +495,8 @@ def run(args):
             if chosen["mode"] == "original" and not moves:
                 values = {}
             final_prediction = dict(initial, edits=values)
-            final_ops = ops_for(chosen_fields, final_prediction)
+            chosen_text = Path(chosen["path"]).read_text(encoding="utf-8", errors="replace")
+            final_ops = ops_for(chosen_fields, final_prediction, text=chosen_text)
             if chosen["mode"] == "original" and not moves:
                 final_ops = []
             save = folder / "4-match.equatorpreset"
@@ -502,7 +505,9 @@ def run(args):
                 raise ValueError("saved preset replay differs: " + target)
             publish_preset(save, chosen["path"], target, "match")
             if before["mode"] == "predicted":
-                before_ops = ops_for(data.params(before["path"]), before["prediction"])
+                before_path = Path(before["path"])
+                before_ops = ops_for(data.params(before_path), before["prediction"],
+                                     text=before_path.read_text(encoding="utf-8", errors="replace"))
             else:
                 before_ops = []
             before_path = folder / "5-predicted.equatorpreset"
@@ -520,7 +525,9 @@ def run(args):
             for row in candidates:
                 lines.append("%s | %s | class %.5f | loss %.6f | %s | %s" %
                              (row["name"], row["mode"], row["class_score"], row["loss"], json.dumps(row["parts"]),
-                              json.dumps(ops_for(data.params(row["path"]), row["prediction"]) if row["mode"] == "predicted" else [])))
+                              json.dumps(ops_for(data.params(row["path"]), row["prediction"],
+                                                 text=Path(row["path"]).read_text(encoding="utf-8", errors="replace"))
+                                        if row["mode"] == "predicted" else [])))
             (folder / "results.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
             serial = [{key: value for key, value in row.items() if key != "audio"} for row in candidates]
             (folder / "evidence.json").write_text(json.dumps(dict(target=target, notes=notes, trials=serial,
