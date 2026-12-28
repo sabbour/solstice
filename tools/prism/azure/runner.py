@@ -110,8 +110,9 @@ def main():
         extra = ["--data", str(DATA), "--out", str(OUT), *shlex.split(arguments)]
     command = [sys.executable, "-u", str(CODE / os.environ["PRISM_ENTRY"]), *extra]
     print("running:", " ".join(command), flush=True)
-    with open(OUT / "train.log", "wb") as log:
-        process = subprocess.Popen(command, cwd=CODE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    with open(OUT / "train.log", "wb") as log, subprocess.Popen(
+            command, cwd=CODE, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT) as process:
         for line in process.stdout:
             sys.stdout.buffer.write(line)
             sys.stdout.flush()

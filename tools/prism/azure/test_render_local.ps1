@@ -142,7 +142,7 @@ np.savez(
             -GeneratorArgs '--workers 1' -Separate `
             -SeparationModel (Join-Path $script:root 'models\stem model.onnx') `
             -SeparateArgs '--threads 1' -Upload `
-            -CodeFolder $script:code -Entry 'train.py' `
+            -CodeFolder $script:code `
             -TrainingArguments '--epochs 1' -RunId 'entrypoint-test'
 
         $map = Join-Path $script:data 'render-label-map.json'
@@ -165,5 +165,35 @@ np.savez(
 
         [IO.File]::ReadAllBytes($map) | Should -Be $mapBytes
         Should -Invoke az -Times 6 -Exactly
+    }
+
+    It 'rejects unbound existing render shards' {
+        foreach ($folder in 'factory-data', 'factory-separated') {
+            $caseData = Join-Path $TestDrive "unbound $folder"
+            $featureFolder = Join-Path $caseData $folder
+            New-Item -ItemType Directory $featureFolder -Force | Out-Null
+            Set-Content (Join-Path $featureFolder '0000.npz') 'existing shard'
+
+            {
+                & (Join-Path $PSScriptRoot 'render-local.ps1') `
+                    -DataFolder $caseData -PresetRoot $script:presets `
+                    -AssetRoot $script:assets -ImplFolder $script:impl
+            } | Should -Throw '*no render binding*'
+        }
+    }
+
+    It 'rejects a binding from a removed local map' {
+        $caseData = Join-Path $TestDrive 'missing map'
+        $featureFolder = Join-Path $caseData 'factory-data'
+        New-Item -ItemType Directory $featureFolder -Force | Out-Null
+        Set-Content (Join-Path $featureFolder '0000.npz') 'existing shard'
+        Set-Content (Join-Path $featureFolder 'render-binding.json') `
+            '{"binding":"old","map_sha256":"old"}'
+
+        {
+            & (Join-Path $PSScriptRoot 'render-local.ps1') `
+                -DataFolder $caseData -PresetRoot $script:presets `
+                -AssetRoot $script:assets -ImplFolder $script:impl
+        } | Should -Throw '*no local render label map*'
     }
 }
