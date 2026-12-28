@@ -3,6 +3,7 @@ import argparse
 from collections import OrderedDict
 import json
 from pathlib import Path
+import shutil
 import time
 
 import numpy as np
@@ -350,6 +351,7 @@ def main():
         raise ValueError(
             "every represented class needs training and validation clips")
     epoch_seconds = None
+    best_top4 = -1.0
     for epoch in range(args.epochs):
         started = time.monotonic()
         model.train()
@@ -390,16 +392,29 @@ def main():
         with (args.output / "metrics.jsonl").open("a") as f:
             f.write(json.dumps(record) + "\n")
         print(json.dumps(record), flush=True)
-        torch.save(dict(model=model.state_dict(), epoch=epoch+1, classes=classes, assets=asset_ids,
-                        presets=presets, controls=data.FIELDS[:control_count], categorical=settings.CATEGORICAL,
-                        feature_mode=args.feature_mode, notes="off", stem_set=args.stem_set, encoder=args.encoder),
-                   args.output / "checkpoint.pt")
+        state = dict(
+            model=model.state_dict(), epoch=epoch+1, classes=classes,
+            assets=asset_ids, presets=presets,
+            controls=data.FIELDS[:control_count],
+            categorical=settings.CATEGORICAL,
+            feature_mode=args.feature_mode, notes="off",
+            stem_set=args.stem_set, encoder=args.encoder)
+        torch.save(state, args.output / "checkpoint.pt")
+        if record["main_top4"] >= best_top4:
+            best_top4 = record["main_top4"]
+            torch.save(state, args.output / "best_checkpoint.pt")
+            (args.output / "best_metrics.json").write_text(
+                json.dumps(record))
         duration = time.monotonic() - started
         epoch_seconds = duration if epoch_seconds is None else max(epoch_seconds, duration)
         if time_limit_reached(time.monotonic()-run_started, args.time_limit, epoch_seconds):
             print(json.dumps(dict(time_limit_reached=True, epoch=epoch+1, elapsed_seconds=time.monotonic()-run_started)),
                   flush=True)
             break
+    if (args.output / "best_checkpoint.pt").exists():
+        shutil.copyfile(
+            args.output / "best_checkpoint.pt",
+            args.output / "checkpoint.pt")
     model.cpu().eval()
     bands = data.BANDS if args.feature_mode == "fine" else data.POOLED_BANDS
     hop = data.HOP if args.feature_mode == "fine" else data.POOLED_HOP
