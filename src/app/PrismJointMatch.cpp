@@ -1,0 +1,1404 @@
+#include "PrismJointMatch.h"
+
+#include "Preset.h"
+#include "RuntimePreset.h"
+#include "Win.h"
+#include "schema/ControlCatalog.h"
+
+#include <juce_audio_formats/juce_audio_formats.h>
+#include <juce_core/juce_core.h>
+#include <juce_dsp/juce_dsp.h>
+#include <onnxruntime_cxx_api.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+namespace solstice::app
+{
+namespace
+{
+
+constexpr double kSampleRate = 48000.0;
+constexpr std::array<double, 3> kRefineSteps { 0.1, 0.05, 0.02 };
+constexpr std::size_t kMaximumLabelsBytes = 2 * 1024 * 1024;
+
+bool stopped(const std::function<bool()>& callback)
+{
+    return callback && callback();
+}
+
+std::optional<std::string> readBytes(const std::filesystem::path& path)
+{
+    std::error_code error;
+    const auto size = std::filesystem::file_size(path, error);
+    if (error || size == 0 || size > kMaximumLabelsBytes)
+        return std::nullopt;
+    std::ifstream stream(path, std::ios::binary);
+    if (! stream)
+        return std::nullopt;
+    std::string bytes(static_cast<std::size_t>(size), '\0');
+    stream.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    return stream ? std::optional<std::string>(std::move(bytes)) : std::nullopt;
+}
+
+std::optional<std::filesystem::path> environmentPath()
+{
+#ifdef _WIN32
+    constexpr auto name = L"SOLSTICE_PRISM_MATCH_MODEL";
+    const auto length = GetEnvironmentVariableW(name, nullptr, 0);
+    if (length == 0 || length > 32767)
+        return std::nullopt;
+    std::vector<wchar_t> buffer(static_cast<std::size_t>(length));
+    if (GetEnvironmentVariableW(name, buffer.data(), length) == 0)
+        return std::nullopt;
+    return std::filesystem::path(buffer.data());
+#else
+    const auto* value = std::getenv("SOLSTICE_PRISM_MATCH_MODEL");
+    return value == nullptr ? std::nullopt
+                            : std::optional<std::filesystem::path>(value);
+#endif
+}
+
+std::string rawValue(const double value)
+{
+    std::ostringstream output;
+    output.precision(17);
+    output << value;
+    return output.str();
+}
+
+const preset::ParameterRecord* storedField(
+    const preset::PresetDocument& document, const std::string& fieldId)
+{
+    const auto& parameters = document.parameters();
+    const auto found = std::find_if(
+        parameters.begin(), parameters.end(),
+        [&](const auto& parameter) { return parameter.id == fieldId; });
+    return found == parameters.end() ? nullptr : &*found;
+}
+
+std::optional<double> number(const preset::PresetDocument& document,
+                             const std::string& fieldId)
+{
+    const auto* field = storedField(document, fieldId);
+    if (field == nullptr)
+        return std::nullopt;
+    char* end = nullptr;
+    const auto value = std::strtod(field->value.value.c_str(), &end);
+    if (end == field->value.value.c_str() || *end != '\0'
+        || ! std::isfinite(value))
+        return std::nullopt;
+    return value;
+}
+
+bool startsWith(const std::string& value, const std::string_view prefix)
+{
+    return value.size() >= prefix.size()
+        && value.compare(0, prefix.size(), prefix) == 0;
+}
+
+bool endsWith(const std::string& value, const std::string_view suffix)
+{
+    return value.size() >= suffix.size()
+        && value.compare(
+               value.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+std::shared_ptr<const preset::PresetDocument> pinDocument(
+    const preset::PresetDocument& document,
+    const preset::PresetDocument& source,
+    const std::vector<std::string>& pinned)
+{
+    std::shared_ptr<const preset::PresetDocument> current =
+        std::shared_ptr<const preset::PresetDocument>(
+            &document, [](const preset::PresetDocument*) {});
+    for (const auto& field : pinned) {
+        const auto value = number(source, field);
+        if (! value || storedField(*current, field) == nullptr)
+            return {};
+        auto planned =
+            preset::planParamValue(*current, field, rawValue(*value));
+        if (! planned.valid())
+            return {};
+        auto applied = preset::apply(*current, planned.plan);
+        if (! applied.valid())
+            return {};
+        current = applied.document;
+    }
+    return current;
+}
+
+struct MatchClip
+{
+    const PrismRenderAudio* reference = nullptr;
+    PrismRenderRequest render;
+};
+
+bool prepareClip(const PrismPairMatchClip& input, MatchClip& output)
+{
+    if (! input.reference.ok()
+        || input.reference.sampleRate != 48000
+        || input.reference.frames > prismMaximumMatchFrames)
+        return false;
+    const auto lastTime =
+        static_cast<double>(input.reference.frames - 1) / kSampleRate;
+    std::vector<PrismNote> notes;
+    for (auto note : input.notes) {
+        note.endSeconds = std::min(note.endSeconds, lastTime);
+        if (note.midiNote >= 0 && note.midiNote <= 127
+            && std::isfinite(note.startSeconds)
+            && std::isfinite(note.endSeconds)
+            && note.startSeconds >= 0.0
+            && note.endSeconds > note.startSeconds)
+            notes.push_back(note);
+    }
+    if (notes.empty())
+        return false;
+    output.reference = &input.reference;
+    output.render = {
+        std::move(notes), 0, 48000, input.reference.frames
+    };
+    return true;
+}
+
+PrismAudioScore meanScore(const std::vector<PrismAudioScore>& scores)
+{
+    double loss = 0.0;
+    for (const auto& score : scores)
+        loss += score.loss;
+    loss /= static_cast<double>(scores.size());
+    return { true, loss, std::floor(100.0 / (1.0 + loss)) };
+}
+
+bool improvesAll(
+    const std::vector<PrismAudioScore>& candidate,
+    const std::vector<PrismAudioScore>& baseline)
+{
+    if (candidate.size() != baseline.size())
+        return false;
+    for (std::size_t index = 0; index < candidate.size(); ++index)
+        if (candidate[index].loss > baseline[index].loss)
+            return false;
+    return true;
+}
+
+PrismPairMatchResult failure(
+    const PrismFieldMatchStatus status, std::string error = {})
+{
+    PrismPairMatchResult result;
+    result.status = status;
+    result.error = std::move(error);
+    return result;
+}
+
+struct ScoredDocument
+{
+    std::shared_ptr<const preset::PresetDocument> document;
+    std::vector<PrismAudioScore> clips;
+    PrismAudioScore mean;
+    std::vector<PrismFieldChange> changes;
+    std::vector<std::string> searchFields;
+};
+
+class Search
+{
+public:
+    Search(std::vector<MatchClip> clips,
+           const PrismCandidateRenderer& renderer,
+           const std::function<bool()>& current,
+           const std::function<bool()>& cancelled,
+           const std::size_t maximumRenders)
+        : clips_(std::move(clips)),
+          renderer_(renderer),
+          current_(current),
+          cancelled_(cancelled),
+          maximumRenders_(maximumRenders)
+    {
+    }
+
+    std::size_t renders = 0;
+    std::optional<std::pair<PrismFieldMatchStatus, std::string>> problem;
+
+    bool score(const std::shared_ptr<const preset::PresetDocument>& document,
+               const std::vector<PrismFieldChange>& changes,
+               const std::vector<std::string>& searchFields,
+               ScoredDocument& result)
+    {
+        if (stopped(cancelled_))
+            return fail(PrismFieldMatchStatus::Cancelled);
+        if (! current_())
+            return fail(PrismFieldMatchStatus::Stale);
+        if (renders + clips_.size() > maximumRenders_)
+            return false;
+        result.document = document;
+        result.changes = changes;
+        result.searchFields = searchFields;
+        result.clips.clear();
+        for (const auto& clip : clips_) {
+            const auto audio = renderer_(*document, clip.render, cancelled_);
+            ++renders;
+            if (stopped(cancelled_))
+                return fail(PrismFieldMatchStatus::Cancelled);
+            if (! current_())
+                return fail(PrismFieldMatchStatus::Stale);
+            if (! audio.ok())
+                return fail(
+                    PrismFieldMatchStatus::RenderFailed,
+                    audio.error.empty()
+                        ? "The PRISM candidate render is invalid."
+                        : audio.error);
+            const auto score = scorePrismAudio(*clip.reference, audio);
+            if (! score.valid)
+                return fail(
+                    PrismFieldMatchStatus::RenderFailed,
+                    "The PRISM candidate score is invalid.");
+            result.clips.push_back(score);
+        }
+        result.mean = meanScore(result.clips);
+        return true;
+    }
+
+    std::optional<ScoredDocument> refine(
+        const ScoredDocument& selected,
+        const std::vector<std::string>& pinned)
+    {
+        ScoredDocument best = selected;
+        for (const auto step : kRefineSteps) {
+            for (const auto& field : selected.searchFields) {
+                if (std::find(pinned.begin(), pinned.end(), field) != pinned.end())
+                    continue;
+                const auto* spec = ui::findControl(field);
+                const auto value = number(*best.document, field);
+                if (spec == nullptr || ! spec->rangeKnown
+                    || spec->maximum <= spec->minimum
+                    || spec->editability != ui::Editability::Editable
+                    || ! value)
+                    continue;
+                for (const auto direction : { 1.0, -1.0 }) {
+                    if (renders + clips_.size() > maximumRenders_)
+                        return best;
+                    const auto next = std::clamp(
+                        *value + direction * step
+                            * (spec->maximum - spec->minimum),
+                        spec->minimum, spec->maximum);
+                    if (next == *value)
+                        continue;
+                    const auto planned = preset::planParamValue(
+                        *best.document, field, rawValue(next));
+                    if (! planned.valid())
+                        continue;
+                    const auto applied =
+                        preset::apply(*best.document, planned.plan);
+                    if (! applied.valid())
+                        continue;
+                    ScoredDocument point;
+                    if (! score(
+                            applied.document, best.changes,
+                            best.searchFields, point)) {
+                        if (problem)
+                            return std::nullopt;
+                        return best;
+                    }
+                    if (point.mean.loss < best.mean.loss
+                        && improvesAll(point.clips, best.clips)) {
+                        point.changes = best.changes;
+                        const auto existing = std::find_if(
+                            point.changes.begin(), point.changes.end(),
+                            [&](const auto& change) {
+                                return change.fieldId == field;
+                            });
+                        if (existing == point.changes.end()) {
+                            point.changes.push_back(
+                                { field, *value, next,
+                                  "This value scores closer to the reference.",
+                                  false });
+                        } else {
+                            existing->value = next;
+                        }
+                        best = std::move(point);
+                        break;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+private:
+    bool fail(const PrismFieldMatchStatus status, std::string error = {})
+    {
+        problem.emplace(status, std::move(error));
+        return false;
+    }
+
+    std::vector<MatchClip> clips_;
+    const PrismCandidateRenderer& renderer_;
+    const std::function<bool()>& current_;
+    const std::function<bool()>& cancelled_;
+    std::size_t maximumRenders_;
+};
+
+} // namespace
+
+std::optional<PrismJointModel> findPrismJointModel(
+    const std::filesystem::path& cacheRoot)
+{
+    std::vector<std::filesystem::path> folders;
+    if (const auto overridePath = environmentPath())
+        folders.push_back(*overridePath);
+    if (! cacheRoot.empty()) {
+        folders.push_back(cacheRoot / "models" / "prism-joint" / "current");
+    }
+    for (const auto& folder : folders) {
+        const PrismJointModel candidate {
+            folder / "model.onnx", folder / "labels.json"
+        };
+        std::error_code error;
+        if (std::filesystem::is_regular_file(candidate.onnx, error)
+            && ! error
+            && std::filesystem::is_regular_file(candidate.labels, error)
+            && ! error)
+            return candidate;
+    }
+    return std::nullopt;
+}
+
+PrismPairMatchResult runPrismProposalMatch(
+    const PrismProposalMatchRequest& request,
+    const PrismCandidateRenderer& renderer,
+    const std::function<bool()>& current,
+    const std::function<bool()>& cancelled)
+{
+    if (stopped(cancelled))
+        return failure(PrismFieldMatchStatus::Cancelled);
+    if (! current || ! current())
+        return failure(PrismFieldMatchStatus::Stale);
+    if (! request.document || ! renderer
+        || request.clipCount == 0 || request.clipCount > request.clips.size()
+        || request.maximumRenders == 0 || request.proposals.empty())
+        return failure(
+            PrismFieldMatchStatus::InvalidInput,
+            "The PRISM joint match inputs are invalid.");
+
+    std::vector<MatchClip> clips;
+    for (std::size_t index = 0; index < request.clipCount; ++index) {
+        MatchClip clip;
+        if (! prepareClip(request.clips[index], clip))
+            return failure(
+                PrismFieldMatchStatus::InvalidInput,
+                "The PRISM joint match clip is invalid.");
+        clips.push_back(std::move(clip));
+    }
+    for (std::size_t index = 0; index < request.clipCount; ++index)
+        clips[index].render.seed = static_cast<std::uint32_t>(index);
+
+    Search search(
+        clips, renderer, current, cancelled, request.maximumRenders);
+    ScoredDocument baseline;
+    if (! search.score(
+            request.document, {}, {}, baseline)) {
+        if (search.problem)
+            return failure(search.problem->first, search.problem->second);
+        return failure(
+            PrismFieldMatchStatus::InvalidInput,
+            "The PRISM render budget is too small.");
+    }
+
+    ScoredDocument selected = baseline;
+    bool found = false;
+    for (const auto& proposal : request.proposals) {
+        if (proposal.document == nullptr)
+            continue;
+        const auto pinned = request.pinned.empty()
+            ? proposal.document
+            : pinDocument(
+                  *proposal.document, *request.document, request.pinned);
+        if (pinned == nullptr)
+            continue;
+        auto changes = proposal.changes;
+        changes.erase(
+            std::remove_if(
+                changes.begin(), changes.end(),
+                [&](const auto& change) {
+                    return std::find(
+                        request.pinned.begin(), request.pinned.end(),
+                        change.fieldId) != request.pinned.end();
+                }),
+            changes.end());
+        ScoredDocument point;
+        if (! search.score(
+                pinned, changes, proposal.searchFields, point)) {
+            if (search.problem)
+                return failure(search.problem->first, search.problem->second);
+            break;
+        }
+        if (point.mean.loss < selected.mean.loss
+            && improvesAll(point.clips, baseline.clips)) {
+            selected = std::move(point);
+            found = true;
+        }
+    }
+    if (found) {
+        const auto refined =
+            search.refine(selected, request.pinned);
+        if (! refined)
+            return failure(
+                search.problem->first, search.problem->second);
+        selected = *refined;
+    }
+
+    PrismPairMatchResult result;
+    result.before = baseline.mean;
+    result.after = selected.mean;
+    result.renders = search.renders;
+    for (std::size_t index = 0; index < clips.size(); ++index) {
+        result.clipBefore[index] = baseline.clips[index];
+        result.clipAfter[index] = selected.clips[index];
+        result.render[index] = clips[index].render;
+    }
+    if (! found) {
+        result.status = PrismFieldMatchStatus::NoImprovement;
+        return result;
+    }
+    result.status = PrismFieldMatchStatus::Improved;
+    result.candidateDocument = selected.document;
+    result.changes = std::move(selected.changes);
+    if (! result.changes.empty()) {
+        result.fieldId = result.changes.front().fieldId;
+        result.startValue = result.changes.front().startValue;
+        result.value = result.changes.front().value;
+    }
+    return result;
+}
+
+namespace
+{
+
+struct ClassLabel
+{
+    int id = 0;
+    std::string name;
+    std::string sha256;
+};
+
+struct ModelLabels
+{
+    int classes = 0;
+    std::size_t frames = 0;
+    std::size_t bands = 0;
+    std::size_t hop = 0;
+    std::size_t window = 0;
+    std::vector<std::string> controls;
+    std::vector<int> categorical { 15, 15, 5, 5 };
+    std::unordered_map<int, ClassLabel> presets;
+    std::unordered_map<int, std::string> assets;
+};
+
+std::string text(const juce::var& value)
+{
+    return value.isString() ? value.toString().toStdString() : std::string {};
+}
+
+std::optional<ModelLabels> parseLabels(const std::filesystem::path& path)
+{
+    const auto bytes = readBytes(path);
+    if (! bytes)
+        return std::nullopt;
+    const auto json = juce::JSON::parse(
+        juce::String::fromUTF8(bytes->data(), static_cast<int>(bytes->size())));
+    if (json.getDynamicObject() == nullptr
+        || ! json["classes"].isInt()
+        || ! json["feature_bands"].isInt()
+        || ! json["feature_hop"].isInt()
+        || ! json["feature_window"].isInt()
+        || text(json["feature_mode"]) != "fine")
+        return std::nullopt;
+    ModelLabels labels;
+    labels.classes = static_cast<int>(json["classes"]);
+    labels.bands = static_cast<std::size_t>(static_cast<int>(json["feature_bands"]));
+    labels.hop = static_cast<std::size_t>(static_cast<int>(json["feature_hop"]));
+    labels.window = static_cast<std::size_t>(static_cast<int>(json["feature_window"]));
+    if (labels.classes <= 0 || labels.bands == 0 || labels.hop == 0
+        || labels.window == 0)
+        return std::nullopt;
+    labels.frames = (4 * 48000 + labels.hop - 1) / labels.hop;
+    const auto* controls = json["controls"].getArray();
+    if (controls == nullptr || controls->isEmpty())
+        return std::nullopt;
+    for (const auto& control : *controls) {
+        if (! control.isString())
+            return std::nullopt;
+        labels.controls.push_back(control.toString().toStdString());
+    }
+    const auto* presetObject = json["presets"].getDynamicObject();
+    if (presetObject == nullptr)
+        return std::nullopt;
+    for (const auto& property : presetObject->getProperties()) {
+        const auto* row = property.value.getDynamicObject();
+        if (row == nullptr)
+            return std::nullopt;
+        char* end = nullptr;
+        const auto key = property.name.toString().toStdString();
+        const auto classId = std::strtol(key.c_str(), &end, 10);
+        if (end == key.c_str() || *end != '\0'
+            || classId < 0 || classId >= labels.classes)
+            return std::nullopt;
+        ClassLabel label {
+            static_cast<int>(classId),
+            text(property.value["name"]),
+            text(property.value["sha256"])
+        };
+        if (label.name.empty() || label.sha256.size() != 64)
+            return std::nullopt;
+        labels.presets.emplace(label.id, std::move(label));
+    }
+    const auto* assetObject = json["assets"].getDynamicObject();
+    if (assetObject == nullptr)
+        return std::nullopt;
+    for (const auto& property : assetObject->getProperties()) {
+        if (! property.value.isInt())
+            continue;
+        labels.assets.emplace(
+            static_cast<int>(property.value),
+            property.name.toString().toStdString());
+    }
+    return labels;
+}
+
+std::string lower(std::string value)
+{
+    std::transform(
+        value.begin(), value.end(), value.begin(),
+        [](const unsigned char character) {
+            return static_cast<char>(std::tolower(character));
+        });
+    return value;
+}
+
+std::optional<std::filesystem::path> resolvePreset(
+    const ClassLabel& label,
+    const std::vector<std::filesystem::path>& factoryPresets)
+{
+    std::optional<std::filesystem::path> named;
+    const auto expectedName = lower(label.name);
+    const auto expectedHash = lower(label.sha256);
+    for (const auto& path : factoryPresets) {
+        if (lower(path.stem().u8string()) != expectedName)
+            continue;
+        if (! named)
+            named = path;
+        const auto digest = win::sha256File(path);
+        if (digest.status.ok && lower(digest.sha256) == expectedHash)
+            return path;
+    }
+    return named;
+}
+
+std::shared_ptr<const preset::PresetDocument> readPreset(
+    const std::filesystem::path& path)
+{
+    std::ifstream stream(path, std::ios::binary);
+    if (! stream)
+        return {};
+    const std::string bytes {
+        std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()
+    };
+    if (stream.bad())
+        return {};
+    const auto parsed = preset::parse(bytes);
+    if (parsed.valid())
+        return parsed.document;
+    if (! parsed.document || ! preset::playable(*parsed.document))
+        return {};
+    if (! preset::canUpgradeTo2011(*parsed.document))
+        return parsed.document;
+    const auto upgraded = preset::upgradeTo2011(*parsed.document);
+    return upgraded.valid() ? upgraded.document : nullptr;
+}
+
+std::vector<double> melEdges(const std::size_t bands)
+{
+    const auto hzToMel = [](const double hz) {
+        return 2595.0 * std::log10(1.0 + hz / 700.0);
+    };
+    const auto melToHz = [](const double mel) {
+        return 700.0 * (std::pow(10.0, mel / 2595.0) - 1.0);
+    };
+    std::vector<double> edges(bands + 2);
+    const auto low = hzToMel(30.0);
+    const auto high = hzToMel(16000.0);
+    for (std::size_t index = 0; index < edges.size(); ++index) {
+        edges[index] = melToHz(
+            low + (high - low) * static_cast<double>(index)
+                / static_cast<double>(bands + 1));
+    }
+    return edges;
+}
+
+std::vector<float> logMelFeatures(
+    const PrismRenderAudio& audio,
+    const ModelLabels& labels)
+{
+    std::vector<float> features(labels.frames * 2 * labels.bands,
+                                std::log(1.0e-5F));
+    if (! audio.ok() || audio.channels != 2 || audio.sampleRate != 48000
+        || labels.window < 2 || labels.window > 8192)
+        return {};
+    const auto subHop = labels.hop / 2;
+    const auto substeps = std::max<std::size_t>(1, labels.hop / subHop);
+    const auto order = static_cast<int>(
+        std::ceil(std::log2(static_cast<double>(labels.window))));
+    if (order < 4 || order > 14 || (std::size_t {1} << order) != labels.window)
+        return {};
+    const juce::dsp::FFT fft(order);
+    const auto edges = melEdges(labels.bands);
+    std::vector<float> buffer(labels.window * 2, 0.0F);
+    for (std::size_t frame = 0; frame < labels.frames; ++frame) {
+        for (std::size_t channel = 0; channel < 2; ++channel) {
+            for (std::size_t band = 0; band < labels.bands; ++band) {
+                double sum = 0.0;
+                std::size_t used = 0;
+                for (std::size_t step = 0; step < substeps; ++step) {
+                    const auto start =
+                        frame * labels.hop + step * subHop;
+                    std::fill(buffer.begin(), buffer.end(), 0.0F);
+                    for (std::size_t sample = 0;
+                         sample < labels.window; ++sample) {
+                        const auto input = start + sample;
+                        if (input >= audio.frames)
+                            break;
+                        const auto left =
+                            static_cast<double>(audio.samples[input * 2]);
+                        const auto right =
+                            static_cast<double>(audio.samples[input * 2 + 1]);
+                        const auto value = channel == 0
+                            ? 0.5 * (left + right)
+                            : 0.5 * (left - right);
+                        const auto hann = 0.5 - 0.5 * std::cos(
+                            juce::MathConstants<double>::twoPi
+                            * static_cast<double>(sample)
+                            / static_cast<double>(labels.window - 1));
+                        buffer[sample] = static_cast<float>(value * hann);
+                    }
+                    fft.performRealOnlyForwardTransform(buffer.data());
+                    double power = 0.0;
+                    for (std::size_t bin = 0;
+                         bin <= labels.window / 2; ++bin) {
+                        const auto frequency =
+                            static_cast<double>(bin) * kSampleRate
+                            / static_cast<double>(labels.window);
+                        if (frequency < edges[band]
+                            || frequency > edges[band + 2])
+                            continue;
+                        const auto real = static_cast<double>(
+                            buffer[bin * 2]);
+                        const auto imaginary = bin == 0
+                                || bin == labels.window / 2
+                            ? 0.0
+                            : static_cast<double>(buffer[bin * 2 + 1]);
+                        const auto magnitude =
+                            std::hypot(real, imaginary);
+                        const auto weight = frequency < edges[band + 1]
+                            ? (frequency - edges[band])
+                                / std::max(
+                                    edges[band + 1] - edges[band], 1.0e-12)
+                            : (edges[band + 2] - frequency)
+                                / std::max(
+                                    edges[band + 2] - edges[band + 1],
+                                    1.0e-12);
+                        power += magnitude * std::max(0.0, weight);
+                    }
+                    sum += std::log(power + 1.0e-5);
+                    ++used;
+                }
+                features[
+                    (frame * 2 + channel) * labels.bands + band] =
+                    used == 0 ? std::log(1.0e-5F)
+                              : static_cast<float>(sum / used);
+            }
+        }
+    }
+    return features;
+}
+
+struct ModelPrediction
+{
+    std::vector<float> classLogits;
+    std::vector<float> slotLogits;
+    std::vector<float> assetLogits;
+    std::vector<float> edits;
+    std::vector<float> choices;
+};
+
+Ort::Value makeFloatTensor(
+    Ort::MemoryInfo& memory,
+    std::vector<float>& values,
+    const std::vector<std::int64_t>& shape)
+{
+    return Ort::Value::CreateTensor<float>(
+        memory, values.data(), values.size(),
+        shape.data(), shape.size());
+}
+
+Ort::Value makeIntTensor(
+    Ort::MemoryInfo& memory,
+    std::int64_t& value)
+{
+    constexpr std::array<std::int64_t, 1> shape { 1 };
+    return Ort::Value::CreateTensor<std::int64_t>(
+        memory, &value, 1, shape.data(), shape.size());
+}
+
+void copyTensor(const Ort::Value& tensor, std::vector<float>& output)
+{
+    const auto count =
+        tensor.GetTensorTypeAndShapeInfo().GetElementCount();
+    if (! tensor.IsTensor() || count == 0)
+        throw Ort::Exception("PRISM returned an empty tensor.", ORT_FAIL);
+    const auto* values = tensor.GetTensorData<float>();
+    output.assign(values, values + static_cast<std::size_t>(count));
+    if (! std::all_of(
+            output.begin(), output.end(),
+            [](const float value) {
+                return ! std::isnan(value)
+                    && value != std::numeric_limits<float>::infinity();
+            }))
+        throw Ort::Exception(
+            "PRISM returned a non-finite tensor.", ORT_FAIL);
+}
+
+std::optional<ModelPrediction> predictClass(
+    Ort::Session& session,
+    Ort::MemoryInfo& memory,
+    const ModelLabels& labels,
+    std::vector<float> features,
+    const std::int64_t classId,
+    const bool classOnly,
+    const std::function<bool()>& cancellation)
+{
+    if (stopped(cancellation))
+        return std::nullopt;
+    std::vector<float> notes(40 * 128, 0.0F);
+    auto classValue = classId;
+    const std::vector<std::int64_t> featureShape {
+        1, static_cast<std::int64_t>(labels.frames), 2,
+        static_cast<std::int64_t>(labels.bands)
+    };
+    const std::vector<std::int64_t> noteShape { 1, 40, 128 };
+    auto featureTensor = makeFloatTensor(memory, features, featureShape);
+    auto noteTensor = makeFloatTensor(memory, notes, noteShape);
+    auto classTensor = makeIntTensor(memory, classValue);
+    std::array<Ort::Value, 3> inputs {
+        std::move(featureTensor), std::move(noteTensor),
+        std::move(classTensor)
+    };
+    const std::array<const char*, 3> inputNames {
+        "features", "notes", "proposed_class"
+    };
+    std::array<const char*, 5> outputNames {
+        "class_logits", "slot_logits", "asset_logits", "edits", "choices"
+    };
+    Ort::RunOptions run;
+    auto output = session.Run(
+        run, inputNames.data(), inputs.data(), inputs.size(),
+        outputNames.data(), classOnly ? 1 : outputNames.size());
+    if (output.empty() || ! output.front().IsTensor())
+        return std::nullopt;
+    ModelPrediction prediction;
+    copyTensor(output[0], prediction.classLogits);
+    if (! classOnly) {
+        if (output.size() != outputNames.size())
+            return std::nullopt;
+        copyTensor(output[1], prediction.slotLogits);
+        copyTensor(output[2], prediction.assetLogits);
+        copyTensor(output[3], prediction.edits);
+        copyTensor(output[4], prediction.choices);
+    }
+    return stopped(cancellation)
+        ? std::nullopt
+        : std::optional<ModelPrediction>(std::move(prediction));
+}
+
+std::shared_ptr<const preset::PresetDocument> applyPlan(
+    std::shared_ptr<const preset::PresetDocument> document,
+    const preset::PlanResult& planned)
+{
+    if (! document || ! planned.valid())
+        return {};
+    const auto applied = preset::apply(*document, planned.plan);
+    return applied.valid() ? applied.document : nullptr;
+}
+
+std::shared_ptr<const preset::PresetDocument> setParam(
+    std::shared_ptr<const preset::PresetDocument> document,
+    const std::string& field,
+    const double target,
+    std::vector<PrismFieldChange>& changes,
+    std::vector<std::string>& searchable)
+{
+    const auto old = number(*document, field);
+    if (! old)
+        return document;
+    const auto* spec = ui::findControl(field);
+    if (spec == nullptr || spec->editability != ui::Editability::Editable)
+        return document;
+    const auto value = spec->rangeKnown
+        ? std::clamp(target, spec->minimum, spec->maximum)
+        : target;
+    if (std::abs(value - *old) < 1.0e-8)
+        return document;
+    const auto next =
+        applyPlan(document, preset::planParamValue(*document, field, rawValue(value)));
+    if (! next)
+        return document;
+    changes.push_back(
+        { field, *old, value, "This joint value scores closer to the reference.", false });
+    if (std::find(searchable.begin(), searchable.end(), field)
+        == searchable.end())
+        searchable.push_back(field);
+    return next;
+}
+
+int effectType(const preset::PresetDocument& document, const std::size_t slot)
+{
+    const auto field = "Effect " + std::to_string(slot) + " Type";
+    const auto value = number(document, field);
+    return value ? static_cast<int>(std::lround(*value)) : -1;
+}
+
+std::pair<std::string, double> routeValue(
+    const preset::PresetDocument& document,
+    const std::string& source,
+    const std::string& destination)
+{
+    const auto& connections = document.connections();
+    const auto found = std::find_if(
+        connections.begin(), connections.end(),
+        [&](const auto& connection) {
+            return connection.source == source
+                && connection.destination == destination;
+        });
+    if (found == connections.end())
+        return { {}, 0.0 };
+    char* end = nullptr;
+    const auto weight = std::strtod(found->weight.value.c_str(), &end);
+    if (end == found->weight.value.c_str() || *end != '\0'
+        || ! std::isfinite(weight))
+        return { {}, 0.0 };
+    return { rawValue(weight), weight };
+}
+
+std::shared_ptr<const preset::PresetDocument> setRoute(
+    std::shared_ptr<const preset::PresetDocument> document,
+    const std::string& source,
+    const std::string& destination,
+    const double target)
+{
+    const auto& connections = document->connections();
+    const auto found = std::find_if(
+        connections.begin(), connections.end(),
+        [&](const auto& connection) {
+            return connection.source == source
+                && connection.destination == destination;
+        });
+    const auto value = std::clamp(target, -2.0, 2.0);
+    return found == connections.end()
+        ? applyPlan(
+            document,
+            preset::planModMatrixAdd(
+                *document, source, destination, rawValue(value)))
+        : applyPlan(
+            document,
+            preset::planModMatrixWeight(
+                *document,
+                static_cast<std::size_t>(
+                    std::distance(connections.begin(), found)),
+                rawValue(value)));
+}
+
+std::vector<std::string> effectMixFields(
+    const preset::PresetDocument& document,
+    const std::size_t slot)
+{
+    const auto type = effectType(document, slot);
+    const auto prefix = "Effect " + std::to_string(slot) + " ";
+    if (type == 4)
+        return { prefix + "Chorus Dry / Wet" };
+    if (type == 5)
+        return {
+            prefix + "Simple Delay Left Wet",
+            prefix + "Simple Delay Right Wet"
+        };
+    if (type == 6)
+        return { prefix + "Model Delay Dry / Wet" };
+    if (type == 8)
+        return { prefix + "Room Reverb Dry / Wet" };
+    if (type == 9)
+        return { prefix + "Big Reverb Dry / Wet" };
+    return {};
+}
+
+std::optional<preset::EffectType> effectKind(const std::string& kind)
+{
+    if (kind == "Chorus")
+        return preset::EffectType::Chorus;
+    if (kind == "Delay")
+        return preset::EffectType::SimpleDelay;
+    if (kind == "Reverb")
+        return preset::EffectType::RoomReverb;
+    return std::nullopt;
+}
+
+std::shared_ptr<const preset::PresetDocument> applyPrediction(
+    std::shared_ptr<const preset::PresetDocument> document,
+    const ModelLabels& labels,
+    const ModelPrediction& prediction,
+    const std::vector<std::string>& pinned,
+    const std::vector<PrismFieldChange>&,
+    std::vector<std::string>& searchable,
+    std::vector<PrismFieldChange>& changes)
+{
+    const auto skip = [&](const std::string& field) {
+        return std::find(pinned.begin(), pinned.end(), field) != pinned.end();
+    };
+    for (std::size_t index = 0; index < labels.controls.size()
+         && index < prediction.edits.size(); ++index) {
+        const auto& field = labels.controls[index];
+        const auto delta = static_cast<double>(prediction.edits[index]);
+        if (std::abs(delta) < 1.0e-7 || skip(field))
+            continue;
+        if (startsWith(field, "Filter ") && field.find(" Envelope ")
+               != std::string::npos) {
+            const auto filter = std::stoul(field.substr(7, 1));
+            const auto envelope =
+                "Envelope " + std::to_string(filter + 1) + ":0";
+            const auto destination =
+                "Filter " + std::to_string(filter) + ":0";
+            const auto old = routeValue(*document, envelope, destination).second;
+            const auto current = endsWith(field, " Amount") ? old : number(
+                *document,
+                "Envelope " + std::to_string(filter + 1) + " "
+                    + field.substr(field.find_last_of(' ') + 1));
+            if (! current)
+                continue;
+            if (endsWith(field, " Amount")) {
+                const auto target = std::clamp(*current + delta, -2.0, 2.0);
+                const auto next =
+                    setRoute(document, envelope, destination, target);
+                if (next) {
+                    document = next;
+                    changes.push_back(
+                        { field, *current, target,
+                          "The joint filter envelope movement scores closer.",
+                          false });
+                }
+            } else {
+                const auto actual =
+                    "Envelope " + std::to_string(filter + 1) + " "
+                    + field.substr(field.find_last_of(' ') + 1);
+                document = setParam(
+                    document, actual, *current + delta,
+                    changes, searchable);
+            }
+            continue;
+        }
+        if (startsWith(field, "LFO ")) {
+            const auto lfo = std::stoul(field.substr(4, 1));
+            if (endsWith(field, " Rate")) {
+                const auto actual =
+                    "LFO " + std::to_string(lfo) + " Frequency";
+                const auto old = number(*document, actual);
+                if (old)
+                    document = setParam(
+                        document, actual, *old + delta,
+                        changes, searchable);
+                continue;
+            }
+            if (endsWith(field, " Depth")) {
+                const auto source =
+                    "LFO " + std::to_string(lfo) + ":0";
+                const auto destination = "Source 1:2";
+                const auto current = routeValue(
+                    *document, source, destination).second;
+                const auto target = std::clamp(current + delta, -2.0, 2.0);
+                const auto next = setRoute(
+                    document, source, destination, target);
+                if (next) {
+                    document = next;
+                    changes.push_back(
+                        { field, current, target,
+                          "The joint LFO movement scores closer.", false });
+                }
+                continue;
+            }
+        }
+        if (startsWith(field, "Effect ")) {
+            const auto parts = field;
+            const auto slotEnd = parts.find(' ', 7);
+            if (slotEnd == std::string::npos)
+                continue;
+            const auto slot = static_cast<std::size_t>(
+                std::stoul(parts.substr(7, slotEnd - 7)));
+            if (slot < 1 || slot > 12)
+                continue;
+            const auto kind = parts.substr(slotEnd + 1);
+            auto actual = effectMixFields(*document, slot);
+            if (actual.empty()) {
+                const auto plannedKind = effectKind(kind);
+                if (! plannedKind || effectType(*document, slot) != 0)
+                    continue;
+                document = applyPlan(
+                    document,
+                    preset::planEffectType(*document, slot, *plannedKind));
+                if (! document)
+                    return {};
+                document = setParam(
+                    document, "Effect " + std::to_string(slot) + " Enabled",
+                    1.0, changes, searchable);
+                actual = effectMixFields(*document, slot);
+            }
+            for (const auto& mix : actual) {
+                const auto old = number(*document, mix);
+                if (old)
+                    document = setParam(
+                        document, mix, *old + delta,
+                        changes, searchable);
+            }
+            continue;
+        }
+        const auto old = number(*document, field);
+        if (old)
+            document = setParam(
+                document, field, *old + delta,
+                changes, searchable);
+    }
+
+    constexpr std::array<const char*, 4> categorical {
+        "Filter 1 Type", "Filter 2 Type",
+        "Source 1 Wavetable Unison", "Source 2 Wavetable Unison"
+    };
+    for (std::size_t index = 0; index < categorical.size()
+         && index * labels.categorical.back()
+             < prediction.choices.size(); ++index) {
+        const auto field = std::string(categorical[index]);
+        if (skip(field) || storedField(*document, field) == nullptr)
+            continue;
+        const auto width =
+            index < labels.categorical.size() ? labels.categorical[index] : 0;
+        if (width == 0)
+            continue;
+        const auto begin = prediction.choices.begin()
+            + static_cast<std::ptrdiff_t>(index * 15);
+        const auto best = std::max_element(begin, begin + width);
+        if (best == begin + width)
+            continue;
+        auto choice = static_cast<double>(
+            std::distance(begin, best));
+        if (endsWith(field, " Unison"))
+            choice = (choice + 1.0 - 1.0) / 4.0;
+        if (number(*document, field))
+            document = setParam(document, field, choice, changes, searchable);
+    }
+
+    int slot = 0;
+    float slotScore = -std::numeric_limits<float>::infinity();
+    for (std::size_t index = 1; index < prediction.slotLogits.size()
+         && index <= 6; ++index) {
+        const auto enabled = number(
+            *document, "Source " + std::to_string(index) + " Enabled");
+        const auto type = number(
+            *document, "Source " + std::to_string(index) + " Type");
+        if (enabled && *enabled > 0.5 && type && std::lround(*type) == 0
+            && prediction.slotLogits[index] > slotScore) {
+            slot = static_cast<int>(index);
+            slotScore = prediction.slotLogits[index];
+        }
+    }
+    if (slot > 0) {
+        const auto type = number(
+            *document, "Source " + std::to_string(slot) + " Type");
+        if (type && std::lround(*type) == 0) {
+            std::vector<std::pair<float, std::string>> choices;
+            for (std::size_t index = 0;
+                 index < prediction.assetLogits.size(); ++index) {
+                const auto found = labels.assets.find(static_cast<int>(index));
+                if (found != labels.assets.end()
+                    && startsWith(found->second, "wavetable:"))
+                    choices.emplace_back(
+                        prediction.assetLogits[index], found->second);
+            }
+            std::sort(
+                choices.begin(), choices.end(),
+                [](const auto& left, const auto& right) {
+                    return left.first > right.first;
+                });
+            const auto keep = prediction.assetLogits.empty()
+                ? -std::numeric_limits<float>::infinity()
+                : prediction.assetLogits.front();
+            if (! choices.empty() && keep >= choices.front().first)
+                return document;
+            for (const auto& choice : choices) {
+                const auto identifier = choice.second.substr(10);
+                const auto planned = preset::planWavetableChoice(
+                    *document, static_cast<std::size_t>(slot),
+                    identifier, std::nullopt);
+                const auto next = applyPlan(document, planned);
+                if (next) {
+                    document = next;
+                    changes.push_back(
+                        { "Source " + std::to_string(slot) + " Wavetable",
+                          0.0, 0.0,
+                          "The selected wavetable scores closer to the reference.",
+                          false });
+                    break;
+                }
+            }
+        }
+    }
+    return document;
+}
+
+std::optional<std::vector<PrismMatchProposal>> propose(
+    const std::vector<MatchClip>& clips,
+    const std::vector<std::filesystem::path>& factoryPresets,
+    const ModelLabels& labels,
+    const PrismJointModel& model,
+    const std::shared_ptr<const preset::PresetDocument>& current,
+    const std::vector<std::string>& pinned,
+    const std::function<bool()>& cancellation)
+{
+    try {
+        if (Ort::GetVersionString() != "1.32.0")
+            return std::nullopt;
+        Ort::Env environment(
+            ORT_LOGGING_LEVEL_WARNING, "solstice-prism-match");
+        Ort::SessionOptions options;
+        options.SetIntraOpNumThreads(2);
+        options.SetInterOpNumThreads(1);
+        options.SetExecutionMode(ORT_SEQUENTIAL);
+        options.SetGraphOptimizationLevel(
+            GraphOptimizationLevel::ORT_ENABLE_EXTENDED);
+        options.DisableMemPattern();
+        Ort::Session session(environment, model.onnx.c_str(), options);
+        Ort::MemoryInfo memory = Ort::MemoryInfo::CreateCpu(
+            OrtArenaAllocator, OrtMemTypeDefault);
+        std::vector<float> ranks(
+            static_cast<std::size_t>(labels.classes), 0.0F);
+        for (const auto& clip : clips) {
+            auto features = logMelFeatures(*clip.reference, labels);
+            if (features.empty())
+                return std::nullopt;
+            const auto predicted =
+                predictClass(
+                    session, memory, labels, std::move(features),
+                    0, true, cancellation);
+            if (! predicted || predicted->classLogits.size() != ranks.size())
+                return std::nullopt;
+            for (std::size_t index = 0; index < ranks.size(); ++index)
+                ranks[index] += predicted->classLogits[index];
+        }
+        std::vector<std::pair<float, int>> ranked;
+        ranked.reserve(ranks.size());
+        for (std::size_t index = 0; index < ranks.size(); ++index) {
+            if (labels.presets.find(static_cast<int>(index))
+                != labels.presets.end())
+                ranked.emplace_back(
+                    ranks[index] / static_cast<float>(clips.size()),
+                    static_cast<int>(index));
+        }
+        std::sort(
+            ranked.begin(), ranked.end(),
+            [](const auto& left, const auto& right) {
+                return left.first > right.first;
+            });
+        std::vector<PrismMatchProposal> proposals;
+        for (const auto& row : ranked) {
+            if (proposals.size() >= 8)
+                break;
+            const auto label = labels.presets.find(row.second);
+            if (label == labels.presets.end())
+                continue;
+            const auto path = resolvePreset(label->second, factoryPresets);
+            if (! path) {
+                continue;
+            }
+            auto document = readPreset(*path);
+            if (! document)
+                continue;
+            const auto pinnedDocument = pinned.empty()
+                ? document
+                : pinDocument(*document, *current, pinned);
+            if (! pinnedDocument)
+                continue;
+            document = pinnedDocument;
+            proposals.push_back({ document, {}, {}, path->stem().u8string() });
+            ModelPrediction average;
+            average.slotLogits.resize(7, 0.0F);
+            average.assetLogits.resize(
+                std::max_element(
+                    labels.assets.begin(), labels.assets.end(),
+                    [](const auto& left, const auto& right) {
+                        return left.first < right.first;
+                    })->first + 1,
+                0.0F);
+            average.edits.resize(labels.controls.size(), 0.0F);
+            average.choices.resize(4 * 15, 0.0F);
+            for (const auto& clip : clips) {
+                auto features = logMelFeatures(*clip.reference, labels);
+                const auto predicted = predictClass(
+                    session, memory, labels, std::move(features),
+                    row.second, false, cancellation);
+                if (! predicted
+                    || predicted->slotLogits.size() != average.slotLogits.size()
+                    || predicted->assetLogits.size() != average.assetLogits.size()
+                    || predicted->edits.size() != average.edits.size()
+                    || predicted->choices.size() != average.choices.size())
+                    return std::nullopt;
+                for (std::size_t index = 0;
+                     index < average.slotLogits.size(); ++index)
+                    average.slotLogits[index] += predicted->slotLogits[index];
+                for (std::size_t index = 0;
+                     index < average.assetLogits.size(); ++index)
+                    average.assetLogits[index] += predicted->assetLogits[index];
+                for (std::size_t index = 0;
+                     index < average.edits.size(); ++index)
+                    average.edits[index] += predicted->edits[index];
+                for (std::size_t index = 0;
+                     index < average.choices.size(); ++index)
+                    average.choices[index] += predicted->choices[index];
+            }
+            const auto divisor = static_cast<float>(clips.size());
+            for (auto& value : average.slotLogits)
+                value /= divisor;
+            for (auto& value : average.assetLogits)
+                value /= divisor;
+            for (auto& value : average.edits)
+                value /= divisor;
+            for (auto& value : average.choices)
+                value /= divisor;
+            std::vector<std::string> searchable;
+            std::vector<PrismFieldChange> changes;
+            auto predictedDocument = applyPrediction(
+                document, labels, average, pinned, {}, searchable, changes);
+            if (! predictedDocument)
+                continue;
+            if (! pinned.empty())
+                predictedDocument = pinDocument(
+                    *predictedDocument, *current, pinned);
+            if (predictedDocument) {
+                proposals.push_back(
+                    { predictedDocument, searchable, changes,
+                      path->stem().u8string() });
+            }
+        }
+        return proposals.empty()
+            ? std::nullopt
+            : std::optional<std::vector<PrismMatchProposal>>(
+                  std::move(proposals));
+    } catch (const Ort::Exception&) {
+        return std::nullopt;
+    }
+}
+
+PrismFieldMatchResult fieldResult(const PrismPairMatchResult& pair)
+{
+    PrismFieldMatchResult result;
+    result.status = pair.status;
+    result.error = pair.error;
+    result.fieldId = pair.fieldId;
+    result.startValue = pair.startValue;
+    result.value = pair.value;
+    result.changes = pair.changes;
+    result.before = pair.before;
+    result.after = pair.after;
+    result.renders = pair.renders;
+    result.candidateDocument = pair.candidateDocument;
+    result.render = pair.render.front();
+    return result;
+}
+
+} // namespace
+
+std::optional<PrismFieldMatchResult> runPrismJointFieldMatch(
+    const PrismFieldMatchRequest& request,
+    const std::vector<std::filesystem::path>& factoryPresets,
+    const PrismJointModel& model,
+    const PrismCandidateRenderer& renderer,
+    const std::function<bool()>& current,
+    const std::function<bool()>& cancelled)
+{
+    const auto labels = parseLabels(model.labels);
+    if (! labels || ! request.document || ! request.reference.ok())
+        return std::nullopt;
+    PrismProposalMatchRequest search;
+    search.document = request.document;
+    search.clips[0] = { request.reference, request.notes };
+    search.pinned = request.pinned;
+    search.clipCount = 1;
+    std::vector<MatchClip> prepared;
+    MatchClip clip;
+    if (! prepareClip(search.clips[0], clip))
+        return std::nullopt;
+    prepared.push_back(std::move(clip));
+    const auto proposals = propose(
+        prepared, factoryPresets, *labels, model,
+        request.document, request.pinned, cancelled);
+    if (! proposals)
+        return std::nullopt;
+    search.proposals = *proposals;
+    return fieldResult(runPrismProposalMatch(
+        search, renderer, current, cancelled));
+}
+
+std::optional<PrismPairMatchResult> runPrismJointPairMatch(
+    const PrismPairMatchRequest& request,
+    const std::vector<std::filesystem::path>& factoryPresets,
+    const PrismJointModel& model,
+    const PrismCandidateRenderer& renderer,
+    const std::function<bool()>& current,
+    const std::function<bool()>& cancelled)
+{
+    const auto labels = parseLabels(model.labels);
+    if (! labels || ! request.document)
+        return std::nullopt;
+    PrismProposalMatchRequest search;
+    search.document = request.document;
+    search.clips = request.clips;
+    search.clipCount = 2;
+    search.pinned = request.pinned;
+    search.maximumRenders = 88;
+    std::vector<MatchClip> prepared;
+    for (const auto& input : request.clips) {
+        MatchClip clip;
+        if (! prepareClip(input, clip))
+            return std::nullopt;
+        prepared.push_back(std::move(clip));
+    }
+    const auto proposals = propose(
+        prepared, factoryPresets, *labels, model,
+        request.document, request.pinned, cancelled);
+    if (! proposals)
+        return std::nullopt;
+    search.proposals = *proposals;
+    return runPrismProposalMatch(
+        search, renderer, current, cancelled);
+}
+
+} // namespace solstice::app

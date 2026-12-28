@@ -4,6 +4,7 @@
 #include "PrismCache.h"
 #include "PrismJobRecords.h"
 #include "PrismJobRunner.h"
+#include "PrismJointMatch.h"
 #include "PrismLocalImport.h"
 #include "PrismMatch.h"
 #include "PrismNoteAnalysis.h"
@@ -91,6 +92,32 @@ struct PrismStartingPreset
  * session. An empty function, or a null document, starts no match.
  */
 using PrismPresetSource = std::function<PrismStartingPreset()>;
+
+/** Gives the worker a value-owned snapshot of Factory Library preset paths. */
+using PrismFactoryPresetSource =
+    std::function<std::vector<std::filesystem::path>()>;
+
+/**
+ * Optional local-model match entry points.
+ *
+ * A null optional result means the controller can use the old bounded field
+ * matcher. The callbacks own their model state and run only on a job worker.
+ */
+struct PrismJointMatchers
+{
+    std::function<std::optional<PrismFieldMatchResult>(
+        const PrismFieldMatchRequest&,
+        const std::vector<std::filesystem::path>&,
+        const PrismCandidateRenderer&,
+        const std::function<bool()>&,
+        const std::function<bool()>&)> field;
+    std::function<std::optional<PrismPairMatchResult>(
+        const PrismPairMatchRequest&,
+        const std::vector<std::filesystem::path>&,
+        const PrismCandidateRenderer&,
+        const std::function<bool()>&,
+        const std::function<bool()>&)> pair;
+};
 
 /**
  * Opens Save As for a candidate document. The controller calls it on the
@@ -354,7 +381,9 @@ public:
                     PrismStemChooser chooser = {}, PrismCandidateEditor editor = {},
                     PrismJobOwner owner = {}, PrismSeparationModelId separationModel = {},
                     PrismYouTubeHttpsTransport httpsTransport = {}, PrismYouTubeBrowser browser = {},
-                    PrismSeparator deformerSeparator = {}, PrismSeparationModelId deformerModel = {});
+                    PrismSeparator deformerSeparator = {}, PrismSeparationModelId deformerModel = {},
+                    PrismFactoryPresetSource factoryPresets = {},
+                    PrismJointMatchers jointMatchers = {});
     ~PrismController() override;
 
     PrismController(const PrismController&) = delete;
@@ -566,6 +595,8 @@ private:
     PrismSeparationModelId separationModel_;
     PrismSeparator deformerSeparator_;
     PrismSeparationModelId deformerModel_;
+    PrismFactoryPresetSource factoryPresets_;
+    PrismJointMatchers jointMatchers_;
     // The editor attachment of the candidate that Open Candidate opened for the selected clip, or zero.
     std::uint64_t opened_ = 0;
     // The editor attachment of the last candidate that PRISM opened. A new match keeps it, so Open Candidate can

@@ -1,6 +1,7 @@
 #include "Preset.h"
 #include "PrismAudition.h"
 #include "PrismJobRunner.h"
+#include "PrismJointMatch.h"
 #include "PrismMatch.h"
 #include "RuntimePreset.h"
 
@@ -14,6 +15,8 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -1267,6 +1270,128 @@ TEST_CASE("PRISM pair match keeps no candidate that makes one clip worse")
     CHECK(result.candidateDocument == nullptr);
     CHECK(result.changes.empty());
     CHECK(result.renders <= app::prismMaximumPairRenders);
+}
+
+TEST_CASE("PRISM joint search chooses the complete audio proposal")
+{
+    const auto starting = proofDocument(0.25, 0.01);
+    const auto target = proofDocument(0.65, 0.11);
+    const std::vector<app::PrismNote> notes {
+        {0.10, 0.80, 60, 261.6256, 0.95F}
+    };
+    const app::PrismRenderRequest render {
+        notes, 0, 48000, 50400
+    };
+    const auto reference = renderNative(*target, render, {});
+    REQUIRE(reference.ok());
+    app::PrismProposalMatchRequest request;
+    request.document = starting;
+    request.clips[0] = { reference, notes };
+    request.maximumRenders = 8;
+    request.proposals = {
+        { proofDocument(0.65, 0.01), {}, {
+            { "Filter 1 Cutoff", 0.25, 0.65, "proposal", false } }, {} },
+        { proofDocument(0.25, 0.11), {}, {
+            { "Amp Envelope Release", 0.01, 0.11, "proposal", false } }, {} },
+        { target, {}, {
+            { "Filter 1 Cutoff", 0.25, 0.65, "proposal", false },
+            { "Amp Envelope Release", 0.01, 0.11, "proposal", false } }, {} }
+    };
+
+    const auto result = app::runPrismProposalMatch(
+        request, renderNative, [] { return true; });
+    REQUIRE_MESSAGE(
+        result.status == app::PrismFieldMatchStatus::Improved,
+        result.error);
+    REQUIRE(result.candidateDocument != nullptr);
+    CHECK(std::stod(value(
+              *result.candidateDocument, "Filter 1 Cutoff"))
+          == doctest::Approx(0.65));
+    CHECK(std::stod(value(
+              *result.candidateDocument, "Amp Envelope Release"))
+          == doctest::Approx(0.11));
+    CHECK(result.after.loss == doctest::Approx(0.0).epsilon(1.0e-12));
+    CHECK(result.changes.size() == 2);
+    CHECK(result.renders == 4);
+}
+
+TEST_CASE("PRISM joint search keeps a pinned control")
+{
+    const auto starting = proofDocument(0.25, 0.01);
+    const auto target = proofDocument(0.65, 0.11);
+    const std::vector<app::PrismNote> notes {
+        {0.10, 0.80, 60, 261.6256, 0.95F}
+    };
+    const auto reference = renderNative(
+        *target, {notes, 0, 48000, 50400}, {});
+    REQUIRE(reference.ok());
+    app::PrismProposalMatchRequest request;
+    request.document = starting;
+    request.clips[0] = { reference, notes };
+    request.pinned = { "Amp Envelope Release" };
+    request.maximumRenders = 4;
+    request.proposals = {
+        { target, { "Filter 1 Cutoff", "Amp Envelope Release" }, {
+            { "Filter 1 Cutoff", 0.25, 0.65, "proposal", false },
+            { "Amp Envelope Release", 0.01, 0.11, "proposal", false } }, {} }
+    };
+
+    const auto result = app::runPrismProposalMatch(
+        request, renderNative, [] { return true; });
+    REQUIRE_MESSAGE(
+        result.status == app::PrismFieldMatchStatus::Improved,
+        result.error);
+    REQUIRE(result.candidateDocument != nullptr);
+    CHECK(std::stod(value(
+              *result.candidateDocument, "Amp Envelope Release"))
+          == doctest::Approx(0.01));
+    CHECK(std::all_of(
+        result.changes.begin(), result.changes.end(),
+        [](const auto& change) {
+            return change.fieldId != "Amp Envelope Release";
+        }));
+}
+
+TEST_CASE("PRISM local matcher model renders a complete proposal")
+{
+    const auto model = app::findPrismJointModel({});
+    const auto* root = std::getenv("SOLSTICE_PRISM_FACTORY_ROOT");
+    if (! model || root == nullptr || std::strlen(root) == 0)
+        return;
+    std::vector<std::filesystem::path> factory;
+    std::error_code error;
+    for (std::filesystem::recursive_directory_iterator iterator(
+             std::filesystem::path(root),
+             std::filesystem::directory_options::skip_permission_denied,
+             error),
+         end;
+         iterator != end && ! error; iterator.increment(error)) {
+        if (iterator->is_regular_file(error)
+            && iterator->path().extension() == ".equatorpreset")
+            factory.push_back(iterator->path());
+    }
+    REQUIRE(error.value() == 0);
+    REQUIRE(factory.size() > 100);
+
+    const auto starting = proofDocument(0.25, 0.01);
+    const auto target = proofDocument(0.65, 0.11);
+    const std::vector<app::PrismNote> notes {
+        {0.10, 0.80, 60, 261.6256, 0.95F}
+    };
+    app::PrismFieldMatchRequest request;
+    request.document = starting;
+    request.notes = notes;
+    request.reference = renderNative(
+        *target, {notes, 0, 48000, 50400}, {});
+    REQUIRE(request.reference.ok());
+    const auto result = app::runPrismJointFieldMatch(
+        request, factory, *model, renderNative, [] { return true; });
+    REQUIRE(result.has_value());
+    const auto completed =
+        result->status == app::PrismFieldMatchStatus::Improved
+        || result->status == app::PrismFieldMatchStatus::NoImprovement;
+    CHECK(completed);
+    CHECK(result->renders <= 44);
 }
 
 TEST_CASE("PRISM pair match keeps no candidate after a cancel or a stale input")
