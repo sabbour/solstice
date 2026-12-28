@@ -51,6 +51,21 @@ class FactoryDataTests(unittest.TestCase):
         self.assertFalse(train.time_limit_reached(100, None, 1000))
         self.assertFalse(train.time_limit_reached(100, 3, None))
 
+    def test_main_metrics_uses_only_nonempty_separated_validation(self):
+        validation = {"class_top4": .4}
+        separated = {"class_top4": 0.0}
+        examples = [
+            ({"separated": True}, None, None),
+            ({}, None, None),
+            ({"separated": True}, None, None),
+        ]
+        self.assertEqual(
+            (validation, "validation"),
+            train.main_metrics(validation, separated, examples, [1]))
+        self.assertEqual(
+            (separated, "separated"),
+            train.main_metrics(validation, separated, examples, [1, 2]))
+
     def test_best_checkpoint_keeps_score_and_uses_latest_tie(self):
         with tempfile.TemporaryDirectory(
                 dir=Path(__file__).parent) as temporary:

@@ -123,6 +123,12 @@ def save_epoch_checkpoints(output, state, record, best_top4):
     return best_top4
 
 
+def main_metrics(metrics, separated, examples, valid):
+    if any(examples[index][0].get("separated") for index in valid):
+        return separated, "separated"
+    return metrics, "validation"
+
+
 def asset_key(asset):
     return "%s:%s" % (asset[1], asset[2]) if asset else "keep"
 
@@ -410,13 +416,17 @@ def main():
             metrics = evaluate(model, examples, valid, asset_ids, device, args.batch_size)
             held = {"phrase": evaluate(model, examples, [i for i in valid if examples[i][0].get("split") == "phrase"],
                                      asset_ids, device, args.batch_size)}
-            separated = evaluate(model, examples, [i for i in valid if examples[i][0].get("separated")],
-                                 asset_ids, device, args.batch_size)
-        main = separated if any(row[0].get("separated") for row in examples) else metrics
+            separated_valid = [
+                i for i in valid if examples[i][0].get("separated")]
+            separated = evaluate(
+                model, examples, separated_valid, asset_ids,
+                device, args.batch_size)
+        main, main_split = main_metrics(
+            metrics, separated, examples, valid)
         ended = time.monotonic()
         record = dict(epoch=epoch+1, train=totals.tolist(), validation=metrics, held=held, separated=separated,
                       main_metric=main["class_accuracy"], main_top4=main["class_top4"],
-                      main_split="separated" if main is separated else "validation",
+                      main_split=main_split,
                       train_seconds=trained-started, validation_seconds=ended-trained,
                       clips_per_second=len(train)/max(trained-started, 1e-9))
         with (args.output / "metrics.jsonl").open("a") as f:
