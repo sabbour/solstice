@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <complex>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -667,9 +668,40 @@ std::vector<float> logMelFeatures(
         std::ceil(std::log2(static_cast<double>(labels.window))));
     if (order < 4 || order > 14 || (std::size_t {1} << order) != labels.window)
         return {};
-    const juce::dsp::FFT fft(order);
     const auto edges = melEdges(labels.bands);
-    std::vector<float> buffer(labels.window * 2, 0.0F);
+    std::vector<std::complex<double>> buffer(labels.window);
+    const auto bitReverse = [&](std::size_t value) {
+        std::size_t result = 0;
+        for (int bit = 0; bit < order; ++bit) {
+            result = (result << 1) | (value & 1U);
+            value >>= 1;
+        }
+        return result;
+    };
+    const auto transform = [&] {
+        for (std::size_t index = 0; index < buffer.size(); ++index) {
+            const auto reversed = bitReverse(index);
+            if (index < reversed)
+                std::swap(buffer[index], buffer[reversed]);
+        }
+        for (std::size_t size = 2; size <= buffer.size(); size *= 2) {
+            const auto step = std::complex<double>(
+                std::cos(-juce::MathConstants<double>::twoPi / size),
+                std::sin(-juce::MathConstants<double>::twoPi / size));
+            for (std::size_t start = 0; start < buffer.size();
+                 start += size) {
+                std::complex<double> weight(1.0, 0.0);
+                for (std::size_t offset = 0; offset < size / 2; ++offset) {
+                    const auto even = buffer[start + offset];
+                    const auto odd =
+                        buffer[start + offset + size / 2] * weight;
+                    buffer[start + offset] = even + odd;
+                    buffer[start + offset + size / 2] = even - odd;
+                    weight *= step;
+                }
+            }
+        }
+    };
     for (std::size_t frame = 0; frame < labels.frames; ++frame) {
         for (std::size_t channel = 0; channel < 2; ++channel) {
             std::vector<double> sums(labels.bands, 0.0);
@@ -677,7 +709,7 @@ std::vector<float> logMelFeatures(
             for (std::size_t step = 0; step < substeps; ++step) {
                 const auto start =
                     frame * labels.hop + step * subHop;
-                std::fill(buffer.begin(), buffer.end(), 0.0F);
+                std::fill(buffer.begin(), buffer.end(), std::complex<double>{});
                 for (std::size_t sample = 0;
                      sample < labels.window; ++sample) {
                     const auto input = start + sample;
@@ -694,9 +726,9 @@ std::vector<float> logMelFeatures(
                         juce::MathConstants<double>::twoPi
                         * static_cast<double>(sample)
                         / static_cast<double>(labels.window - 1));
-                    buffer[sample] = static_cast<float>(value * hann);
+                    buffer[sample] = value * hann;
                 }
-                fft.performRealOnlyForwardTransform(buffer.data());
+                transform();
                 for (std::size_t band = 0; band < labels.bands; ++band) {
                     double power = 0.0;
                     for (std::size_t bin = 0;
@@ -707,14 +739,7 @@ std::vector<float> logMelFeatures(
                         if (frequency < edges[band]
                             || frequency > edges[band + 2])
                             continue;
-                        const auto real = static_cast<double>(
-                            buffer[bin * 2]);
-                        const auto imaginary = bin == 0
-                                || bin == labels.window / 2
-                            ? 0.0
-                            : static_cast<double>(buffer[bin * 2 + 1]);
-                        const auto magnitude =
-                            std::hypot(real, imaginary);
+                        const auto magnitude = std::abs(buffer[bin]);
                         const auto weight = frequency < edges[band + 1]
                             ? (frequency - edges[band])
                                 / std::max(
@@ -1337,6 +1362,46 @@ PrismFieldMatchResult fieldResult(const PrismPairMatchResult& pair)
 }
 
 } // namespace
+
+std::optional<PrismJointModelProbeResult> probePrismJointModel(
+    const PrismJointModel& model,
+    const PrismRenderAudio& audio)
+{
+    const auto labels = parseLabels(model.labels);
+    if (! labels)
+        return std::nullopt;
+    auto features = logMelFeatures(audio, *labels);
+    if (features.empty())
+        return std::nullopt;
+    try {
+        if (Ort::GetVersionString() != "1.32.0")
+            return std::nullopt;
+        Ort::Env environment(
+            ORT_LOGGING_LEVEL_WARNING, "solstice-prism-model-probe");
+        Ort::SessionOptions options;
+        options.SetIntraOpNumThreads(2);
+        options.SetInterOpNumThreads(1);
+        options.SetExecutionMode(ORT_SEQUENTIAL);
+        options.SetGraphOptimizationLevel(
+            GraphOptimizationLevel::ORT_ENABLE_EXTENDED);
+        options.DisableMemPattern();
+        Ort::Session session(environment, model.onnx.c_str(), options);
+        Ort::MemoryInfo memory = Ort::MemoryInfo::CreateCpu(
+            OrtArenaAllocator, OrtMemTypeDefault);
+        const auto extracted = features;
+        const auto predicted = predictClass(
+            session, memory, *labels, std::move(features), 0, true, {});
+        if (! predicted
+            || predicted->classLogits.size()
+                != static_cast<std::size_t>(labels->classes))
+            return std::nullopt;
+        return PrismJointModelProbeResult {
+            extracted, predicted->classLogits
+        };
+    } catch (const Ort::Exception&) {
+        return std::nullopt;
+    }
+}
 
 std::optional<PrismFieldMatchResult> runPrismJointFieldMatch(
     const PrismFieldMatchRequest& request,

@@ -75,6 +75,37 @@ def shuffle_indices(indices, examples, rng):
     return [indices[i] for i in rng.permutation(len(indices))]
 
 
+def training_split(examples):
+    separated = {(row[0]["preset"], row[0]["variant"]) for row in examples
+                 if row[0].get("separated")}
+    train = [index for index, row in enumerate(examples) if not row[0]["validation"] and
+             (row[0].get("separated") or
+              (row[0]["preset"], row[0]["variant"]) not in separated)]
+    valid = [index for index, row in enumerate(examples) if row[0]["validation"]]
+    train_classes = {examples[index][0].get("class_id", examples[index][0]["preset"])
+                     for index in train}
+    valid_classes = {examples[index][0].get("class_id", examples[index][0]["preset"])
+                     for index in valid}
+    all_classes = {row[0].get("class_id", row[0]["preset"]) for row in examples}
+    if train_classes != all_classes or valid_classes != all_classes:
+        raise ValueError("every class requires training and validation clips")
+    return train, valid
+
+
+def class_layout(examples, metadata):
+    classes = max(metadata.get("count", 0),
+                  max(row[0].get("class_id", row[0]["preset"]) for row in examples) + 1)
+    presets = {}
+    for label, _, _ in examples:
+        class_id = label.get("class_id", label["preset"])
+        value = dict(name=label.get("preset_name"),
+                     sha256=label.get("original_sha256"),
+                     preset=label["preset"])
+        if class_id not in presets or value["preset"] < presets[class_id]["preset"]:
+            presets[class_id] = value
+    return classes, presets
+
+
 def time_limit_reached(elapsed, limit_minutes, epoch_seconds, reserve_seconds=60):
     return limit_minutes is not None and epoch_seconds is not None and (
         elapsed + epoch_seconds + reserve_seconds >= limit_minutes * 60)
@@ -279,25 +310,16 @@ def main():
     manifest = args.dataset / "manifest.json"
     metadata = json.loads(manifest.read_text()) if manifest.exists() else {}
     data.configure(metadata.get("bands"), metadata.get("feature_hop"), metadata.get("feature_window"))
-    count = metadata.get("count", 0)
-    classes = max(count, max(row[0]["preset"] for row in examples) + 1)
+    classes, presets = class_layout(examples, metadata)
     control_count = len(metadata.get("controls", data.FIELDS))
     asset_ids = {"keep": 0}
-    presets = {}
     for label, _, _ in examples:
-        class_id = label.get("class_id", label["preset"])
-        presets.setdefault(class_id, dict(name=label.get("preset_name"), sha256=label.get("original_sha256")))
         if label.get("asset"):
             asset_ids.setdefault(asset_key(label["asset"]), len(asset_ids))
     model = model_setup(classes, len(asset_ids), control_count).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.learning_rate)
     args.output.mkdir(parents=True, exist_ok=True)
-    separated_keys = {(r[0]["preset"], r[0]["variant"]) for r in examples if r[0].get("separated")}
-    train = [i for i, row in enumerate(examples) if not row[0]["validation"] and
-             (row[0].get("separated") or (row[0]["preset"], row[0]["variant"]) not in separated_keys)]
-    valid = [i for i, row in enumerate(examples) if row[0]["validation"]]
-    if not train or not valid:
-        raise ValueError("both training and validation clips are required")
+    train, valid = training_split(examples)
     epoch_seconds = None
     for epoch in range(args.epochs):
         started = time.monotonic()
@@ -323,8 +345,8 @@ def main():
         model.eval()
         with torch.no_grad():
             metrics = evaluate(model, examples, valid, asset_ids, device, args.batch_size)
-            held = {split: evaluate(model, examples, [i for i in valid if examples[i][0].get("split") == split],
-                                    asset_ids, device, args.batch_size) for split in ("preset", "phrase")}
+            held = {"phrase": evaluate(model, examples, [i for i in valid if examples[i][0].get("split") == "phrase"],
+                                     asset_ids, device, args.batch_size)}
             separated = evaluate(model, examples, [i for i in valid if examples[i][0].get("separated")],
                                  asset_ids, device, args.batch_size)
         main = separated if any(row[0].get("separated") for row in examples) else metrics

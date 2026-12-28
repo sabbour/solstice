@@ -55,16 +55,25 @@ cmake --build build/arm64-release --target solstice_prism_render_probe -j 2
 ```
 
 Each shard holds ten presets and up to 72 clips per preset. The last six
-variations per preset are reserved for validation. Shards do not overlap across
-machines; give each machine an exclusive range and the same seed.
-Ten percent of presets are held out entirely. The last six variations of other
-presets are held out with new note patterns. The generator includes Equator 1
-presets under the Equator2 factory root.
+variations of every preset use different phrases and form the validation set.
+This gives every classifier class positive training and validation examples.
+Shards do not overlap across machines; give each machine an exclusive range
+and the same seed. The generator includes Equator 1 presets under the Equator2
+factory root.
 The script records the seed, source roots, and probe version in its manifest.
+The native probe saves the upgraded document that it renders. Labels, active
+masks, categorical values, and variation plans come from that document.
 Factory files and generated audio stay outside Git.
 MPE and Standard copies share one class ID. The generator scans the installed
 factory files with the current native probe and writes skipped presets to
 `skipped.json` and `skipped.jsonl`.
+
+`--preset-index` writes an incomplete shard. A later full generation reloads
+the existing rows and fills the missing presets. A full shard gets a
+`.complete.json` marker only after it writes its labels and feature archive.
+The generator ignores a missing or invalid marker and rebuilds the shard pair.
+The manifest version stays explicit so old label formats need a new output
+folder.
 
 Use `--bands 128 --hop 960 --window 2048` to set the fine feature shape. The
 hop is the number of 48 kHz samples in one frame. The default stores 200 frames
@@ -83,8 +92,9 @@ weight when an edit changes it.
 
 Half of clips are selected by a stable hash by default. Set
 `--separation-fraction 1` when the budget allows all clips. Their raw stereo
-48 kHz float32 WAVs stay under `--raw-output` in Azure storage. Run the app's
-pinned HTDemucs 6s ONNX model and pool each stem set to the same feature shape:
+48 kHz float32 WAVs stay under `--raw-output` on the render machine. Run the
+app's pinned HTDemucs 6s ONNX model there and pool each stem set to the same
+feature shape. Upload only features and labels to training storage:
 
 ```bash
 python -m pip install scipy onnxruntime
@@ -92,7 +102,8 @@ python tools/prism/synthesis/separate.py --input /data/factory-data --raw /data/
 ```
 
 The separator mixes another rendered preset and synthetic drums at a target
-level from -15 to +4 dB. Held-out clips use held-out presets for their beds.
+level from -15 to +4 dB. Validation clips use validation clips for their beds.
+Training clips use training clips for their beds.
 The output stores Other and Other+Guitar+Piano. The trainer selects one with
 `--stem-set other` or `--stem-set combined`. The default is Other.
 The trainer replaces selected training clips with their separated copies and
@@ -109,7 +120,7 @@ python tools/prism/synthesis/train.py --dataset /data/factory-data --augmentatio
 The output contains a checkpoint, metrics, `model.onnx`, and the class and asset
 label map. The trainer uses CUDA when available. Set `--device cpu` to force CPU.
 Metrics include per-field mean absolute error, categorical accuracy, held-out
-preset results, held-out phrase results, and separated validation results.
+phrase results, and separated validation results.
 The main metric is top-1 accuracy on separated validation. The trainer also
 reports separated top-4. It applies random gain from -15 to +15 dB.
 The trainer loads only the selected feature array and caches up to 384 shards.
@@ -117,6 +128,22 @@ The default keeps all factory shards in memory, about 20 GB for round 2.
 It shuffles clips across all shards so each batch sees many preset classes.
 Set `--time-limit 200` to cap training at 200 minutes. The trainer finishes
 the current epoch, then exports ONNX and labels before the limit.
+
+The cloud pipeline and native matcher use the fine feature format. It has
+128 bands, 200 frames, a 960-sample hop, and a 2,048-sample window. Generate a
+local native parity fixture from an exported model:
+
+```powershell
+python tools/prism/synthesis/export_native_probe.py `
+    --model <model-folder>/model.onnx `
+    --labels <model-folder>/labels.json `
+    --output <local-folder>/native-probe.json
+```
+
+Set `SOLSTICE_PRISM_MATCH_MODEL` to the model folder and
+`SOLSTICE_PRISM_NATIVE_PROBE` to the JSON fixture. The PRISM match test then
+loads the real ONNX model and compares native features and class logits with
+Python.
 
 Run a trained-model listening test on local references:
 
