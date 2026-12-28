@@ -672,32 +672,32 @@ std::vector<float> logMelFeatures(
     std::vector<float> buffer(labels.window * 2, 0.0F);
     for (std::size_t frame = 0; frame < labels.frames; ++frame) {
         for (std::size_t channel = 0; channel < 2; ++channel) {
-            for (std::size_t band = 0; band < labels.bands; ++band) {
-                double sum = 0.0;
-                std::size_t used = 0;
-                for (std::size_t step = 0; step < substeps; ++step) {
-                    const auto start =
-                        frame * labels.hop + step * subHop;
-                    std::fill(buffer.begin(), buffer.end(), 0.0F);
-                    for (std::size_t sample = 0;
-                         sample < labels.window; ++sample) {
-                        const auto input = start + sample;
-                        if (input >= audio.frames)
-                            break;
-                        const auto left =
-                            static_cast<double>(audio.samples[input * 2]);
-                        const auto right =
-                            static_cast<double>(audio.samples[input * 2 + 1]);
-                        const auto value = channel == 0
-                            ? 0.5 * (left + right)
-                            : 0.5 * (left - right);
-                        const auto hann = 0.5 - 0.5 * std::cos(
-                            juce::MathConstants<double>::twoPi
-                            * static_cast<double>(sample)
-                            / static_cast<double>(labels.window - 1));
-                        buffer[sample] = static_cast<float>(value * hann);
-                    }
-                    fft.performRealOnlyForwardTransform(buffer.data());
+            std::vector<double> sums(labels.bands, 0.0);
+            std::size_t used = 0;
+            for (std::size_t step = 0; step < substeps; ++step) {
+                const auto start =
+                    frame * labels.hop + step * subHop;
+                std::fill(buffer.begin(), buffer.end(), 0.0F);
+                for (std::size_t sample = 0;
+                     sample < labels.window; ++sample) {
+                    const auto input = start + sample;
+                    if (input >= audio.frames)
+                        break;
+                    const auto left =
+                        static_cast<double>(audio.samples[input * 2]);
+                    const auto right =
+                        static_cast<double>(audio.samples[input * 2 + 1]);
+                    const auto value = channel == 0
+                        ? 0.5 * (left + right)
+                        : 0.5 * (left - right);
+                    const auto hann = 0.5 - 0.5 * std::cos(
+                        juce::MathConstants<double>::twoPi
+                        * static_cast<double>(sample)
+                        / static_cast<double>(labels.window - 1));
+                    buffer[sample] = static_cast<float>(value * hann);
+                }
+                fft.performRealOnlyForwardTransform(buffer.data());
+                for (std::size_t band = 0; band < labels.bands; ++band) {
                     double power = 0.0;
                     for (std::size_t bin = 0;
                          bin <= labels.window / 2; ++bin) {
@@ -725,13 +725,15 @@ std::vector<float> logMelFeatures(
                                     1.0e-12);
                         power += magnitude * std::max(0.0, weight);
                     }
-                    sum += std::log(power + 1.0e-5);
-                    ++used;
+                    sums[band] += std::log(power + 1.0e-5);
                 }
+                ++used;
+            }
+            for (std::size_t band = 0; band < labels.bands; ++band) {
                 features[
                     (frame * 2 + channel) * labels.bands + band] =
                     used == 0 ? std::log(1.0e-5F)
-                              : static_cast<float>(sum / used);
+                              : static_cast<float>(sums[band] / used);
             }
         }
     }
