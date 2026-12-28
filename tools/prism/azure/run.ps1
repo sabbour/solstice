@@ -15,11 +15,6 @@ param(
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $allowed = '.npz', '.npy', '.json', '.jsonl'
-$blocked = Get-ChildItem $DataFolder -Recurse -File | Where-Object { $allowed -notcontains $_.Extension.ToLower() }
-if ($blocked) {
-    $blocked | Select-Object -First 20 | ForEach-Object { Write-Host "Not allowed: $($_.FullName)" }
-    throw 'The data folder holds files that must stay local. Move them out and run again.'
-}
 $codeBlocked = Get-ChildItem $CodeFolder -Recurse -File | Where-Object { '.py', '.json', '.txt' -notcontains $_.Extension.ToLower() -and $_.FullName -notmatch '__pycache__' }
 if ($codeBlocked) { $codeBlocked | ForEach-Object { Write-Host "Not allowed: $($_.FullName)" }; throw 'The code folder holds files that are not code.' }
 $storage = az storage account list -g $ResourceGroup --query "[0].name" -o tsv
@@ -69,9 +64,18 @@ if ($DatasetPrefix) {
         throw 'A render-time -LabelMap is required for a new dataset upload.'
     }
     $sources = if (Test-Path (Join-Path $DataFolder 'factory-data')) {
-        @(Join-Path $DataFolder 'factory-data')
+        @('factory-data', 'factory-separated') |
+            ForEach-Object { Join-Path $DataFolder $_ } |
+            Where-Object { Test-Path $_ }
     } else {
         @($DataFolder)
+    }
+    $blocked = Get-ChildItem $sources -Recurse -File |
+        Where-Object { $allowed -notcontains $_.Extension.ToLower() }
+    if ($blocked) {
+        $blocked | Select-Object -First 20 |
+            ForEach-Object { Write-Host "Not allowed: $($_.FullName)" }
+        throw 'The selected feature folders hold files that must stay local.'
     }
     foreach ($source in $sources) {
         & $python -c "import sys; sys.path.insert(0, r'$PSScriptRoot'); import local_label_map as m; m.validate_record(r'$LabelMap', r'$source')"
@@ -129,7 +133,7 @@ if ($DatasetPrefix) {
     }
 }
 az storage blob upload-batch --account-name $storage --auth-mode login -d code --destination-path $codePrefix -s $CodeFolder --pattern '*.py' --overwrite -o none --only-show-errors
-# pipeline.py trains from VM feature folders. Hydrate downloaded labels locally.
+# pipeline.py trains from local-render feature folders. Hydrate labels locally.
 az storage blob upload --account-name $storage --auth-mode login -c code -n "$codePrefix/pipeline.py" -f (Join-Path $PSScriptRoot 'pipeline.py') --overwrite -o none --only-show-errors
 # A start override replaces the container env, so pass the fixed values too.
 $execution = az containerapp job start -g $ResourceGroup -n $job --image $container.image `

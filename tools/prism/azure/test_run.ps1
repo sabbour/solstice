@@ -19,10 +19,17 @@ Describe 'local training upload boundary' {
 
     It 'requires a local render map for new and reused datasets' {
         $run = Get-Content (Join-Path $PSScriptRoot 'run.ps1') -Raw
+        $render = Get-Content (
+            Join-Path $PSScriptRoot 'render-local.ps1'
+        ) -Raw
 
         $run | Should -Match 'DatasetPrefix requires the local -LabelMap'
         $run | Should -Match 'local_label_map\.py'
         $run | Should -Match 'privacy\.json'
+        $render | Should -Match 'local_label_map\.py.*snapshot'
+        $render | Should -Match 'Invoke-Map ''record'''
+        $render | Should -Match 'Invoke-Map ''validate-record'''
+        $render | Should -Match 'run\.ps1'
     }
 
     It 'limits uploads to sanitized data and Python or JSON code' {
