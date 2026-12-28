@@ -1451,7 +1451,7 @@ TEST_CASE("The PRISM header names the stage, the selected clip and stem, and the
     model.frameCount = 48 * 44100;
     panel.setModel(model);
     CHECK(panel.stageLine().getText() == "STEP 2 OF 4: MARK A CLIP");
-    CHECK(panel.selectionLine().getText() == "Lead.wav, no clip marked");
+    CHECK(panel.selectionLine().getText() == "No clip marked in Lead.wav");
 
     model.clipStart = 12 * 44100;
     model.clipEnd = model.clipStart + 44100;
@@ -1479,7 +1479,7 @@ TEST_CASE("The PRISM header names the stage, the selected clip and stem, and the
     model.match.canOpen = true;
     panel.setModel(model);
     CHECK(panel.stageLine().getText() == "STEP 4 OF 4: MATCH");
-    CHECK(panel.selectionLine().getText() == "Lead.wav, clip 0:12.0 to 0:13.0, Other stem");
+    CHECK(panel.selectionLine().getText() == "Clip 0:12.0 to 0:13.0, Other stem, in Lead.wav");
     CHECK(panel.nextStepLine().getText()
           == "Next: Select Open Candidate to play it in the editor, or Save As to keep it in My presets.");
     REQUIRE(panel.matchHelpLine().isVisible());
@@ -1493,6 +1493,17 @@ TEST_CASE("The PRISM header names the stage, the selected clip and stem, and the
     panel.setModel(model);
     CHECK(panel.nextStepLine().getText() == "Next: Mark another clip or select another stem. PRISM then matches again.");
     CHECK(panel.matchHelpLine().getText().endsWith("how close the editor preset sounds to it."));
+
+    // On a narrow page, a long source name is the part that the line cuts. The clip and the stem stay in view.
+    model.sourceName = "Midnight Arpeggio extended club remix final master version 3.wav";
+    panel.setSize(600, tokens::canvas::height - tokens::editor::topBarHeight);
+    panel.setModel(model);
+    const auto selection = panel.selectionLine().getText();
+    const juce::String clipAndStem { "Clip 0:12.0 to 0:13.0, Other stem" };
+    CHECK(selection.startsWith(clipAndStem + ", in "));
+    CHECK(textWidth(selection, tokens::type::itemTitle) > static_cast<float>(panel.selectionLine().getWidth()));
+    CHECK(textWidth(clipAndStem + ", in ", tokens::type::itemTitle)
+          < static_cast<float>(panel.selectionLine().getWidth()));
 }
 
 TEST_CASE("The SAVE slot stays in a clean preset, so an edit moves no top bar control")
