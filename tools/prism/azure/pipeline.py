@@ -15,23 +15,27 @@ def run(*command):
                    cwd=Path(__file__).parent, check=True)
 
 
-def require_directory(root, name):
+def optional_directory(root, name):
     path = root / name
-    if not path.is_dir():
-        raise SystemExit(f"missing required dataset folder: {name}")
-    return path
+    return path if path.is_dir() else None
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--feature-mode", choices=("pooled",), default="pooled")
     args, train_args = parser.parse_known_args(argv)
     code = Path(__file__).parent
-    features = require_directory(args.data, "factory-data")
-    separated = require_directory(args.data, "factory-separated")
-    run(code / "train.py", "--dataset", features, "--augmentation", separated,
-        "--output", args.out, *train_args)
+    features = args.data / "factory-data"
+    if not features.is_dir():
+        raise SystemExit("missing required dataset folder: factory-data")
+    command = [code / "train.py", "--dataset", features,
+               "--feature-mode", args.feature_mode, "--output", args.out]
+    separated = optional_directory(args.data, "factory-separated")
+    if separated:
+        command.extend(("--augmentation", separated))
+    run(*command, *train_args)
 
 
 if __name__ == "__main__":

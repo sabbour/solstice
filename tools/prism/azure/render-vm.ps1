@@ -252,10 +252,10 @@ Get-ChildItem C:\prism\render-*.err | Where-Object Length | ForEach-Object { Get
             & $azcopy copy (Get-Url 'out/*') $vmOut --recursive --include-pattern '*.npz;*.json;*.jsonl' --log-level ERROR
             if ($LASTEXITCODE) { throw 'azcopy download failed' }
         }
-        # A render with -TrainPrefix sends only pooled copies, in factory-data and
-        # factory-separated folders. Those stay in the -vm folder without a merge.
+        # A render with -TrainPrefix sends pooled transfer folders here and to
+        # training storage. Collect does not merge them with local fine features.
         if (Test-Path "$vmOut\factory-data") {
-            Write-Host "Pooled copies are in $vmOut. The full features are in the training account."
+            Write-Host "Pooled transfer folders are in $vmOut and in the training account."
             return
         }
         @'

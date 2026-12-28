@@ -1,4 +1,4 @@
-# Uploads one feature folder and one code folder, then starts the training job.
+# Uploads one training dataset and one code folder, then starts the training job.
 # It refuses a data folder that holds anything other than feature, label, or
 # metadata files, so audio, presets, wavetables, and samples stay local.
 param(
@@ -32,7 +32,7 @@ $dataPrefix = if ($DatasetPrefix) { $DatasetPrefix } else { $RunId }
 $codePrefix = "$RunId"
 if (-not $DatasetPrefix) { az storage blob upload-batch --account-name $storage --auth-mode login -d data --destination-path $dataPrefix -s $DataFolder --overwrite -o none --only-show-errors }
 az storage blob upload-batch --account-name $storage --auth-mode login -d code --destination-path $codePrefix -s $CodeFolder --pattern '*.py' --overwrite -o none --only-show-errors
-# pipeline.py runs separation and training in one job. Use -Entry pipeline.py for it.
+# pipeline.py trains from VM feature folders. Hydrate downloaded labels locally.
 az storage blob upload --account-name $storage --auth-mode login -c code -n "$codePrefix/pipeline.py" -f (Join-Path $PSScriptRoot 'pipeline.py') --overwrite -o none --only-show-errors
 
 # A start override replaces the container env, so pass the fixed values too.
@@ -44,3 +44,4 @@ $execution = az containerapp job start -g $ResourceGroup -n $job --image $contai
 Write-Host "Started $execution. Outputs go to models/$RunId in $storage."
 Write-Host "Follow: az containerapp job logs show -g $ResourceGroup -n $job --execution $execution --container $($container.name) --follow"
 Write-Host "Fetch:  az storage blob download-batch --account-name $storage --auth-mode login -s models --pattern '$RunId/*' -d <folder>"
+Write-Host "Hydrate: python '$PSScriptRoot\hydrate_labels.py' --labels <folder>\$RunId\labels.json --preset-root <factory-presets> --asset-root <factory-library>"
