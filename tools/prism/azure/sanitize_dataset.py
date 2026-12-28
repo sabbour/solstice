@@ -154,7 +154,10 @@ def sanitize(source, target, manifest_path=None, label_map=None, binding=None):
 
 
 def sanitize_arrays(archive, strict=False):
-    arrays = {key: archive[key] for key in ("features", "grids")
+    known = (
+        "features", "grids", "features_other", "features_combined",
+    )
+    arrays = {key: archive[key] for key in known
               if key in archive.files}
     if "features" not in arrays:
         raise ValueError("feature archive has no fine features")
