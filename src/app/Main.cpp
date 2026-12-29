@@ -14,6 +14,7 @@
 #include "PresetSession.h"
 #include "PrismController.h"
 #include "PrismDeFormer.h"
+#include "PrismHeadless.h"
 #include "SetupService.h"
 #include "SoundpackController.h"
 #include "UpdateCheck.h"
@@ -37,12 +38,15 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <thread>
 #include <utility>
+
+#include <windows.h>
 
 namespace
 {
@@ -54,6 +58,17 @@ namespace preset = solstice::preset;
 namespace setup = solstice::setup;
 namespace soundpacks = solstice::soundpacks;
 namespace ui = solstice::ui;
+
+std::atomic<bool> headlessCancelled { false };
+
+BOOL WINAPI headlessConsoleControl(DWORD control)
+{
+    if (control != CTRL_C_EVENT && control != CTRL_BREAK_EVENT && control != CTRL_CLOSE_EVENT
+        && control != CTRL_LOGOFF_EVENT && control != CTRL_SHUTDOWN_EVENT)
+        return FALSE;
+    headlessCancelled.store(true);
+    return TRUE;
+}
 
 // PRISM keeps its local source cache in LocalAppData\Solstice\prism. An unknown folder gives an empty root.
 std::filesystem::path prismCacheRoot()
@@ -71,46 +86,81 @@ std::filesystem::path prismToolManifest()
 
 // The build and the installer put the pinned separation model list next to the YouTube tool list. The model
 // itself downloads to the PRISM cache on first use.
-app::PrismSeparator prismSeparator()
+app::PrismSeparator prismSeparator(app::PrismModelDownload download = app::PrismModelDownload::Allowed)
 {
     const auto manifest = prismToolManifest().parent_path() / "separation-model.json";
-    return [manifest](app::PrismCache& cache, std::string_view sourceId, app::PrismSeparationClip clip,
+    return [manifest, download](app::PrismCache& cache, std::string_view sourceId, app::PrismSeparationClip clip,
                       const std::function<bool()>& cancelled, const app::PrismProgress&) {
-        return app::separatePrismClip(cache, manifest, sourceId, clip, cancelled);
+        return app::separatePrismClip(cache, manifest, sourceId, clip, cancelled, download);
     };
 }
 
 // DeFormer downloads its pinned runtime on first use and runs the worker script that ships beside its manifest.
-app::PrismSeparator prismDeFormerSeparator()
+app::PrismSeparator prismDeFormerSeparator(app::PrismModelDownload download = app::PrismModelDownload::Allowed)
 {
     const auto folder = prismToolManifest().parent_path();
-    return [manifest = folder / "deformer-runtime.json", worker = folder / "deformer_worker.py"](
+    return [manifest = folder / "deformer-runtime.json", worker = folder / "deformer_worker.py", download](
                app::PrismCache& cache, std::string_view sourceId, app::PrismSeparationClip clip,
                const std::function<bool()>& cancelled, const app::PrismProgress& progress) {
         return app::separatePrismClipWithDeFormer(
-            cache, manifest, worker, sourceId, clip, cancelled, app::PrismModelDownload::Allowed, {}, progress);
+            cache, manifest, worker, sourceId, clip, cancelled, download, {}, progress);
     };
 }
 
-app::PrismNoteAnalyzer prismNoteAnalyzer()
+app::PrismNoteAnalyzer prismNoteAnalyzer(app::PrismModelDownload download = app::PrismModelDownload::Allowed)
 {
     const auto manifest = prismToolManifest().parent_path() / "note-model.json";
-    return [manifest](app::PrismCache& cache, std::string_view sourceId,
+    return [manifest, download](app::PrismCache& cache, std::string_view sourceId,
                       const app::PrismNoteAnalysisInput& input,
                       const std::function<bool()>& cancelled) {
         return app::analyzePrismStem(
-            cache, manifest, sourceId, input, cancelled);
+            cache, manifest, sourceId, input, cancelled, download);
     };
 }
 
 // The stem choice finds the pitches of the clip mix with the same note analyzer.
-app::PrismStemChooser prismStemChooser()
+app::PrismStemChooser prismStemChooser(app::PrismModelDownload download = app::PrismModelDownload::Allowed)
 {
-    return [analyze = prismNoteAnalyzer()](app::PrismCache& cache, std::string_view sourceId,
+    return [analyze = prismNoteAnalyzer(download)](app::PrismCache& cache, std::string_view sourceId,
                                            app::PrismSeparationClip clip,
                                            const std::vector<std::filesystem::path>& stems,
                                            const std::function<bool()>& cancelled) {
         return app::choosePrismStemForClip(cache, sourceId, clip, stems, analyze, cancelled);
+    };
+}
+
+app::PrismJointMatchers prismJointMatchers()
+{
+    const auto manifest = prismToolManifest().parent_path() / "factory-match-model.json";
+    return {
+        [manifest](const app::PrismFieldMatchRequest& request,
+                   const std::vector<std::filesystem::path>& factory,
+                   const app::PrismCandidateRenderer& renderer,
+                   const std::function<bool()>& current,
+                   const std::function<bool()>& cancelled) {
+            const auto model = app::ensurePrismJointModel(manifest, cancelled);
+            return app::runPrismJointFieldMatch(request, factory, model, renderer, current, cancelled);
+        },
+        [manifest](const app::PrismPairMatchRequest& request,
+                   const std::vector<std::filesystem::path>& factory,
+                   const app::PrismCandidateRenderer& renderer,
+                   const std::function<bool()>& current,
+                   const std::function<bool()>& cancelled) {
+            const auto model = app::ensurePrismJointModel(manifest, cancelled);
+            return app::runPrismJointPairMatch(request, factory, model, renderer, current, cancelled);
+        }
+    };
+}
+
+app::PrismHeadlessServices prismHeadlessServices(const app::PrismLaunchArguments& command)
+{
+    const auto download = command.offline ? app::PrismModelDownload::Refused : app::PrismModelDownload::Allowed;
+    const auto manifest = prismToolManifest().parent_path() / "factory-match-model.json";
+    return {
+        command.separator == "deformer" ? prismDeFormerSeparator(download) : prismSeparator(download),
+        prismNoteAnalyzer(download), prismStemChooser(download), prismJointMatchers(),
+        [manifest](const std::function<bool()>& cancelled) { return app::ensurePrismJointModel(manifest, cancelled); },
+        app::prismHeadlessFactory
     };
 }
 
@@ -1041,28 +1091,7 @@ private:
                 paths.emplace_back(std::filesystem::u8path(row.id));
             return paths;
         },
-        {
-            [manifest = prismToolManifest().parent_path() / "factory-match-model.json"]
-            (const app::PrismFieldMatchRequest& request,
-               const std::vector<std::filesystem::path>& factory,
-               const app::PrismCandidateRenderer& renderer,
-               const std::function<bool()>& current,
-               const std::function<bool()>& cancelled) {
-                const auto model = app::ensurePrismJointModel(manifest, cancelled);
-                return app::runPrismJointFieldMatch(
-                    request, factory, model, renderer, current, cancelled);
-            },
-            [manifest = prismToolManifest().parent_path() / "factory-match-model.json"]
-            (const app::PrismPairMatchRequest& request,
-               const std::vector<std::filesystem::path>& factory,
-               const app::PrismCandidateRenderer& renderer,
-               const std::function<bool()>& current,
-               const std::function<bool()>& cancelled) {
-                const auto model = app::ensurePrismJointModel(manifest, cancelled);
-                return app::runPrismJointPairMatch(
-                    request, factory, model, renderer, current, cancelled);
-            }
-        }
+        prismJointMatchers()
     };
     std::unique_ptr<juce::FileChooser> soundpackChooser_;
     bool updateCheckScheduled_ { false };
@@ -1132,6 +1161,45 @@ public:
 
     void initialise(const juce::String& commandLine) override
     {
+        const auto launch = app::parseLaunchArguments(commandLine);
+        if (launch.prism) {
+            const auto command = *launch.prism;
+            if (!command.cacheRoot.empty())
+                headlessCache_ = app::PrismCache(command.cacheRoot);
+            if (app::prismHeadlessOutputConflicts(command)) {
+                auto safe = command;
+                safe.error = "The output and candidate must not replace an input.";
+                safe.output.clear();
+                safe.candidate.clear();
+                const auto result = app::runPrismHeadless(safe, headlessCache_, {});
+                setApplicationReturnValue(app::publishPrismHeadless(result, {}));
+                systemRequestedQuit();
+                return;
+            }
+            if (!command.error.empty() || command.help) {
+                if (command.help) {
+                    app::PrismHeadlessResult result { 0, app::prismHeadlessHelp() };
+                    setApplicationReturnValue(app::publishPrismHeadless(result, command.output));
+                } else {
+                    const auto result = app::runPrismHeadless(command, headlessCache_, {});
+                    setApplicationReturnValue(app::publishPrismHeadless(result, command.output));
+                }
+                systemRequestedQuit();
+                return;
+            }
+            headlessConsole_ = SetConsoleCtrlHandler(headlessConsoleControl, TRUE) != 0;
+            const auto services = prismHeadlessServices(command);
+            headlessWorker_ = std::thread([this, command, services] {
+                const auto result = app::runPrismHeadless(command, headlessCache_, services,
+                    [] { return headlessCancelled.load(); });
+                juce::MessageManager::callAsync([this, result] {
+                    setApplicationReturnValue(app::publishPrismHeadless(result, headlessOutput_));
+                    systemRequestedQuit();
+                });
+            });
+            headlessOutput_ = command.output;
+            return;
+        }
         const auto arguments = juce::StringArray::fromTokens(commandLine, " \t", "\"");
         const auto versionIndex = arguments.indexOf("--version-file");
         if (versionIndex >= 0)
@@ -1185,7 +1253,7 @@ public:
         window_ = std::make_unique<MainWindow>(*log_);
         window_->showLargestFit();
         window_->start();
-        if (const auto launch = app::parseLaunchArguments(commandLine); launch.preset)
+        if (launch.preset)
             window_->openPresetFile(*launch.preset);
     }
 
@@ -1201,6 +1269,10 @@ public:
 
     void shutdown() override
     {
+        if (headlessWorker_.joinable())
+            headlessWorker_.join();
+        if (headlessConsole_)
+            SetConsoleCtrlHandler(headlessConsoleControl, FALSE);
         window_.reset();
         if (crashMonitor_ != nullptr)
             crashMonitor_->stop();
@@ -1214,6 +1286,10 @@ private:
     std::unique_ptr<win::RuntimeLog> log_;
     std::unique_ptr<win::CrashMonitor> crashMonitor_;
     std::unique_ptr<MainWindow> window_;
+    app::PrismCache headlessCache_ { prismCacheRoot() };
+    std::filesystem::path headlessOutput_;
+    std::thread headlessWorker_;
+    bool headlessConsole_ = false;
 };
 
 START_JUCE_APPLICATION(SolsticeApplication)

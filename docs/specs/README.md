@@ -40,6 +40,8 @@ The [MPE gesture connections](EDITOR_UI.md#connect-an-mpe-gesture) and [transfer
 
 [PRISM](PRISM.md) describes how you mark a synth sound in a song and match it with a new Equator2 preset. The PRISM panel compares the sounds and explains the changes. You can refine the match in the editor before you save it to **My presets**.
 
+[Headless PRISM](PRISM.md#run-without-the-desktop-ui) runs the shipped separation and matching flow without a window.
+
 [Soundpack installation](SOUNDPACKS.md) describes how you build and install packs from a persistent library. It owns validation, collision handling, and recovery for each pack.
 
 [Product website and user guide](WEBSITE.md) defines the public landing page and 0.1.0 end-user guide at `https://sabbour.me/solstice/`. It owns site navigation, search, capture rules, and release-link gating.

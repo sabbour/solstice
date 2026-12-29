@@ -12,6 +12,7 @@ add_library(solstice_app STATIC
     PrismAudition.cpp
     PrismCache.cpp
     PrismController.cpp
+    PrismHeadless.cpp
     PrismJobRecords.cpp
     PrismJobRunner.cpp
     PrismJointMatch.cpp
