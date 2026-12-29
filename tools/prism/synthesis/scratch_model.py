@@ -893,6 +893,14 @@ def decode(continuous, categorical, topology, active_logits, contract):
                 masks[ident] = False
             if output.get("depends_any") and not any(matches(item) for item in output["depends_any"]):
                 masks[ident] = False
+    for output in contract["outputs"]:
+            ident = output["id"]
+            if ident.startswith("route:enabled:") and selected[ident] == "1":
+                # The topology choice owns the route; its weight is a continuous tensor.
+                route = ident[len("route:enabled:"):]
+                if not any(item["id"] == route and item["kind"] == "continuous" for item in contract["outputs"]):
+                    raise ValueError("missing active route weight: " + route)
+                masks[route] = True
     return {ident: value for ident, value in result.items() if masks[ident]}, masks
 
 
