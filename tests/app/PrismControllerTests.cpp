@@ -818,6 +818,7 @@ struct FakeSeparator
     std::atomic<bool> sawCancel { false };
     std::atomic<bool> returned { false };
     app::PrismSeparationStatus failure { app::PrismSeparationStatus::Ready };
+    std::string error;
 
     app::PrismSeparator separator()
     {
@@ -840,6 +841,7 @@ struct FakeSeparator
             else if (failure != app::PrismSeparationStatus::Ready)
             {
                 result.status = failure;
+                result.error = error;
             }
             else
             {
@@ -1141,6 +1143,20 @@ TEST_CASE("PRISM cancels a running separation, shows a separation error, and sto
               == "The separation model did not download. Select Separate to try again.");
         CHECK(prism.panel().errorBanner().isVisible());
         CHECK(model.stems.empty());
+
+        // A blocked download names the file and the server, and Separate tries again.
+        fake.error = "DeFormer needs numpy.whl. files.pythonhosted.org refused the secure connection.";
+        prism.act({ ui::PrismActionKind::SeparateClips, {} });
+        waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+        CHECK(model.error == "The separation model did not download. DeFormer needs numpy.whl. "
+                             "files.pythonhosted.org refused the secure connection. Select Separate to try again.");
+        CHECK(model.pendingClips == 1);
+        CHECK(prism.panel().separateButton().isVisible());
+        fake.failure = app::PrismSeparationStatus::Ready;
+        prism.act({ ui::PrismActionKind::SeparateClips, {} });
+        waitFor(prism, [&model] { return !model.stems.empty() && model.state != ui::PrismImportState::Importing; });
+        CHECK(model.error.isEmpty());
+        CHECK(model.pendingClips == 0);
 
         // Destruction with a running separation cancels it and waits for the worker.
         fake.failure = app::PrismSeparationStatus::Ready;
@@ -4318,6 +4334,27 @@ TEST_CASE("PRISM DeFormer places its window around the clip and runs the worker 
     CHECK(reused.status == app::PrismSeparationStatus::Ready);
     CHECK(reused.stems == result.stems);
     CHECK(runs == 1);
+}
+
+TEST_CASE("PRISM DeFormer names the file and the server when a download fails")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    std::ifstream pinned(std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "deformer-runtime.json",
+                         std::ios::binary);
+    auto text = std::string((std::istreambuf_iterator<char>(pinned)), std::istreambuf_iterator<char>());
+    const std::string python = "https://www.python.org/ftp/python/3.12.10/";
+    const auto at = text.find(python);
+    REQUIRE(at != std::string::npos);
+    text.replace(at, python.size(), "https://solstice.invalid/");
+    const auto manifest = directory.path() / "deformer-runtime.json";
+    std::ofstream(manifest, std::ios::binary) << text;
+    app::PrismCache cache(directory.path() / "cache");
+
+    const auto result = app::ensurePrismDeFormerRuntime(cache, manifest);
+    CHECK(result.status == app::PrismSeparationStatus::ModelUnavailable);
+    CHECK(result.error == "DeFormer needs python-3.12.10-embed-amd64.zip. solstice.invalid cannot be found.");
+    CHECK_FALSE(std::filesystem::exists(cache.root() / "deformer" / "deformer-s-cpu-x64-1" / "active.json"));
 }
 TEST_CASE("PRISM separates only after Separate and then only the clips that changed")
 {

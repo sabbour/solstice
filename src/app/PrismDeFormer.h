@@ -67,7 +67,9 @@ inline constexpr std::array<std::string_view, 12> prismDeFormerStemIds {
  * Python must pass before the folder becomes active. The marker goes last.
  * modelPath of a Ready result is the runtime folder. With download Refused, a
  * missing runtime returns ModelUnavailable. Download, hash, unpack, and smoke
- * failures leave no active runtime and return an error. progress gets the
+ * failures leave no active runtime and return an error. A download error names
+ * the pinned file and the server. Files that downloaded stay in the cache, so a
+ * later call gets only the missing files. progress gets the
  * downloaded fraction of the pinned bytes after each file. Tests can give a
  * runner, so no process starts.
  */
