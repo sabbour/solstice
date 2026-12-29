@@ -1,13 +1,14 @@
 import gzip
 import json
 import importlib.util
+import os
 from pathlib import Path
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import contextmanager, redirect_stdout
 from io import StringIO
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from unittest.mock import patch
 
 import lab
@@ -90,6 +91,36 @@ class RemoteStore:
 
     def get(self, path):
         return self.store.get(path)
+
+
+class FakeBlobClient:
+    def __init__(self, payloads):
+        self.payloads, self.names = payloads, []
+
+    def get_container_client(self, name):
+        return self
+
+    def download_blob(self, name, max_concurrency):
+        self.names.append(name)
+        payload = self.payloads[name]
+        class Blob:
+            def readinto(self, stream):
+                stream.write(payload)
+        return Blob()
+
+
+@contextmanager
+def fake_azure(clients):
+    azure, identity, storage, blob = (ModuleType(name) for name in
+                                      ("azure", "azure.identity", "azure.storage", "azure.storage.blob"))
+    azure.__path__ = storage.__path__ = []
+    azure.identity, azure.storage, storage.blob = identity, storage, blob
+    identity.ManagedIdentityCredential = lambda **kwargs: "credential"
+    blob.BlobServiceClient = lambda *args, **kwargs: clients[os.environ["PRISM_DATASET"]]
+    with patch.dict(sys.modules, {"azure": azure, "azure.identity": identity, "azure.storage": storage,
+                                  "azure.storage.blob": blob}), \
+         patch.dict(os.environ, {"PRISM_STORAGE_ACCOUNT": "fake", "AZURE_CLIENT_ID": "fake"}):
+        yield
 
 
 class ScratchSupplementTests(unittest.TestCase):
@@ -436,6 +467,45 @@ class ScratchSupplementTests(unittest.TestCase):
             self.assertEqual((remote / "000000.npz").read_bytes(), original[remote][Path("000000.npz")])
             self.assertEqual(len(supplement.baseline_fingerprints(base_package, [base], contract)), 15)
 
+    def test_stream_stores_isolate_sibling_outputs_and_eviction(self):
+        import scratch_transfer as transfer
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            datasets, outputs, clients, metadata = [], [], {}, {}
+            prefixes = ("000000", "000001", "000002")
+            for name in ("first", "second"):
+                dataset = root / (name + "-dataset")
+                dataset.mkdir()
+                (dataset / "transfer.json").write_text("{}")
+                datasets.append(dataset)
+                outputs.append(root / name)
+                payloads = {f"{name}/{prefix}.npz": (b"shared-000000" if prefix == "000000" else
+                                                     f"{name}-{prefix}".encode()) for prefix in prefixes}
+                clients[name] = FakeBlobClient(payloads)
+                metadata[dataset] = {"shards": {prefix: {"npz_sha256": data.digest(payloads[f"{name}/{prefix}.npz"])}
+                                                for prefix in prefixes}}
+            with fake_azure(clients), patch.object(transfer, "read_transfer", side_effect=lambda dataset, contract: metadata[dataset]):
+                stores = []
+                for name, dataset, output in zip(("first", "second"), datasets, outputs):
+                    with patch.dict(os.environ, {"PRISM_DATASET": name}):
+                        stores.append(supplement.stream_store(dataset, output, None))
+            first, second = stores
+            for prefix in prefixes[:2]:
+                self.assertEqual(first.get(Path(prefix + ".npz")).read_bytes(),
+                                 clients["first"].payloads[f"first/{prefix}.npz"])
+                self.assertEqual(second.get(Path(prefix + ".npz")).read_bytes(),
+                                 clients["second"].payloads[f"second/{prefix}.npz"])
+            self.assertEqual(first.get(Path("000002.npz")).read_bytes(), b"first-000002")
+            self.assertFalse((first.directory / "000000.npz").exists())
+            self.assertTrue((second.directory / "000000.npz").exists())
+            self.assertEqual(second.get(Path("000000.npz")).read_bytes(), b"shared-000000")
+            self.assertEqual(clients["second"].names, ["second/000000.npz", "second/000001.npz"])
+            self.assertEqual(second.get(Path("000002.npz")).read_bytes(), b"second-000002")
+            self.assertEqual((first.directory / "000002.npz").read_bytes(), b"first-000002")
+            self.assertFalse((second.directory / "000001.npz").exists())
+            self.assertEqual(first.directory, root / ".scratch-shards-first")
+            self.assertEqual(second.directory, root / ".scratch-shards-second")
+
     def test_stream_requires_complete_and_consistent_v2_provenance(self):
         import scratch_model as model
         import scratch_transfer as transfer
@@ -598,6 +668,56 @@ class ScratchSupplementTests(unittest.TestCase):
         self.assertEqual(result["train"]["sawtooth"]["precision"], None)
         with self.assertRaisesRegex(ValueError, "predictions differ"):
             supplement.waveform_results(examples, ["pulse"], contract)
+
+    @unittest.skipUnless(all(importlib.util.find_spec(name) for name in ("torch", "onnx", "onnxruntime")),
+                         "requires PyTorch, ONNX and ONNX Runtime")
+    def test_actual_streamed_v2_train_evaluate_export(self):
+        import torch
+        import scratch_model as model
+        import scratch_transfer as transfer
+        previous = torch.get_num_threads()
+        torch.set_num_threads(1)
+        self.addCleanup(torch.set_num_threads, previous)
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            base, pulse = rendered(root)
+            contract = model.vocabulary()
+            base_package, pulse_package = root / "base-package", root / "pulse-package"
+            cloud_package(base, base_package, contract, retained=True)
+            supplement.package(pulse, pulse_package, contract, 500000, 500002)
+            archive = base_package / "000000.npz"
+            client = FakeBlobClient({"baseline/000000.npz": archive.read_bytes()})
+            archive.unlink()
+            (base / "000000.npz").unlink()
+            original = {path: snapshot(path) for path in (base, pulse, base_package, pulse_package)}
+            output = root / "output"
+            arguments = ["--dataset", str(base_package), "--supplement", str(pulse_package),
+                         "--base", str(base), "--output", str(output), "--stream", "--batch-size", "8",
+                         "--device", "cpu"]
+            trained_metrics, evaluated = StringIO(), StringIO()
+            with fake_azure({"baseline": client}), patch.dict(os.environ, {"PRISM_DATASET": "baseline"}):
+                with redirect_stdout(trained_metrics), patch.object(sys, "argv", [
+                        "scratch_supplement.py", "train", *arguments, "--epochs", "1"]):
+                    supplement.main()
+                self.assertTrue((output / "checkpoint.pt").is_file())
+                self.assertTrue((output / "model.onnx").is_file())
+                self.assertTrue((output / "manifest.json").is_file())
+                with redirect_stdout(evaluated), patch.object(sys, "argv", [
+                        "scratch_supplement.py", "evaluate", *arguments]):
+                    supplement.main()
+            metrics = json.loads(trained_metrics.getvalue())
+            self.assertEqual(metrics["validation"]["pulse"]["actual"], 3)
+            self.assertEqual(metrics["train"]["pulse"]["actual"], 6)
+            self.assertEqual(json.loads(evaluated.getvalue()), metrics)
+            self.assertEqual(client.names, ["baseline/000000.npz", "baseline/000000.npz"])
+            self.assertEqual((root / ".scratch-shards-output" / "000000.npz").read_bytes(),
+                             client.payloads["baseline/000000.npz"])
+            self.assertEqual({path.name for path in output.iterdir()},
+                             {"checkpoint.pt", "coverage.json", "metrics.jsonl", "model.onnx", "manifest.json"})
+            manifest = data.read_json(output / "manifest.json")
+            self.assertEqual(manifest["model"]["sha256"], model.digest(output / "model.onnx"))
+            self.assertEqual(manifest["checkpoint_sha256"], model.digest(output / "checkpoint.pt"))
+            self.assertEqual({path: snapshot(path) for path in (base, pulse, base_package, pulse_package)}, original)
 
     @unittest.skipUnless(all(importlib.util.find_spec(name) for name in ("torch", "onnx", "onnxruntime")),
                          "requires PyTorch, ONNX and ONNX Runtime")

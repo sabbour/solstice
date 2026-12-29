@@ -380,8 +380,9 @@ def stream_store(dataset, output, contract):
     account = os.environ["PRISM_STORAGE_ACCOUNT"]
     client = BlobServiceClient(f"https://{account}.blob.core.windows.net",
                                credential=ManagedIdentityCredential(client_id=os.environ["AZURE_CLIENT_ID"]))
+    output = Path(output).resolve()
     return transfer.BlobStore(client, "data", os.environ["PRISM_DATASET"], metadata,
-                              Path(output).parent / ".scratch-shards")
+                              output.parent / (".scratch-shards-" + output.name))
 
 
 def merge_training(dataset, pulse, target, contract, bases=(), store=None):
