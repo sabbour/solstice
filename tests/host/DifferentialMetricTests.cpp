@@ -270,7 +270,81 @@ TEST_CASE("differential audible change compares Equator2 case and control output
     CHECK(change->difference() > change->tolerance());
     CHECK(audibleChange (louder, pair ({silence(), silence()}, {silence(), silence()}), {})
           .value().name == "audibleSignal");
+    CHECK_FALSE(audibleChange (louder, pair ({silence(), silence()}, {silence(), silence()}),
+                               {}, false).has_value());
+    CHECK_FALSE(audibleChange (pair ({silence(), silence()}, {silence(), silence()}),
+                               louder, {}, false).has_value());
     CHECK_FALSE(audibleChange (louder, pair ({quiet.equator2.front(), silence()}, {}), {}).has_value());
+}
+
+TEST_CASE("source matrix separates expected silence from audible field evidence")
+{
+    const auto definition = [] (const std::string& id, bool expected, const std::string& control = "")
+    {
+        DifferentialCase item {id, CaseFamily::Sources, CaseSource::Wavetable,
+                               CaseEffect::None, MidiFixture::Velocity, {"Field"}};
+        item.sourceFixture.emplace();
+        item.sourceFixture->expectedSilence = expected;
+        item.controlCaseId = control;
+        return item;
+    };
+    const auto measure = [] (bool reference, bool native)
+    {
+        return pair ({reference ? silence() : tone(), reference ? silence() : tone()},
+                     {native ? silence() : tone(), native ? silence() : tone()});
+    };
+    const std::vector<DifferentialCase> manifest {
+        definition ("source-matrix/expected", true),
+        definition ("source-matrix/unexpected", false),
+        definition ("source-matrix/reference-silent", false),
+        definition ("source-matrix/native-silent", false),
+        definition ("source-matrix/expected-audible", true),
+        definition ("source-matrix/control", true),
+        definition ("source-matrix/target", false, "source-matrix/control")
+    };
+    const auto batch = executeBatch (manifest, [&] (const DifferentialCase& item)
+    {
+        CaseResult result {CaseStatus::Blocked, {}, {}, {}, {}};
+        if (item.id == anchorCase().id)
+            result.measurement = measure (false, false);
+        else if (item.id == "source-matrix/expected" || item.id == "source-matrix/control")
+            result.measurement = measure (true, true);
+        else if (item.id == "source-matrix/unexpected")
+            result.measurement = measure (true, true);
+        else if (item.id == "source-matrix/reference-silent")
+            result.measurement = measure (true, false);
+        else if (item.id == "source-matrix/native-silent")
+            result.measurement = measure (false, true);
+        else
+            result.measurement = measure (false, false);
+        return result;
+    });
+    const auto evidence = campaignEvidence (batch);
+    const auto row = [&] (int index) { return evidence["cases"][index]; };
+    CHECK(row (0)["status"].toString() == "silence-pass");
+    CHECK(static_cast<bool> (row (0)["expectedSilence"]));
+    CHECK_FALSE(row (0)["audibleChange"].isObject());
+    for (int index = 1; index <= 4; ++index)
+    {
+        CHECK(row (index)["status"].toString() == "mismatch");
+        CHECK(row (index)["firstFailure"]["stage"].toString() == "silence");
+        CHECK_FALSE(static_cast<bool> (row (index)["sourceClose"]["pass"]));
+    }
+    CHECK_FALSE(static_cast<bool> (row (1)["expectedSilence"]));
+    CHECK(row (6)["status"].toString() == "metric-pass");
+    CHECK(row (6)["audibleChange"]["reason"].toString() == "The source matrix control is silent.");
+    CHECK_FALSE(row (6)["audibleChange"]["metric"].isString());
+
+    const auto ordinary = executeBatch ({DifferentialCase {"ordinary", CaseFamily::Sources}},
+        [&] (const DifferentialCase& item)
+        {
+            CaseResult result {CaseStatus::Blocked, {}, {}, {}, {}};
+            result.measurement = item.id == anchorCase().id
+                ? measure (false, false) : measure (true, true);
+            return result;
+        });
+    CHECK(ordinary.cases.front().result.status == CaseStatus::SilencePass);
+    CHECK_FALSE(campaignEvidence (ordinary)["cases"][0]["expectedSilence"].isBool());
 }
 
 TEST_CASE("differential scalar evidence records every tolerance term")
