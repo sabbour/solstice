@@ -348,7 +348,9 @@ class ScratchModelTests(unittest.TestCase):
             plain = [indices[start:start+4] for indices in order for start in range(0, len(indices), 4)]
             if steps is not None:
                 plain = plain[:steps]
+            state = generator.get_state().clone()
             mixed = scratch.family_mixed_batches(training, order, generator, 4, steps)
+            self.assertTrue(torch.equal(generator.get_state(), state))
             return plain, mixed
         plain, mixed = orders(68)
         self.assertEqual(mixed, orders(68)[1])
@@ -422,6 +424,51 @@ class ScratchModelTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "family-mixed does not support streaming"):
                 scratch.train(streamed, data, root / "streamed", family_mixed=True)
             self.assertFalse((root / "streamed").exists())
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
+    def test_family_mixed_keeps_default_rows_across_epochs_and_capped_partial_epoch(self):
+        import torch
+        data = contract()
+        previous = torch.get_num_threads()
+        torch.set_num_threads(1)
+        self.addCleanup(torch.set_num_threads, previous)
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            root = Path(folder)
+            examples = []
+            for shard, (count, families) in enumerate(((5, ("sine", "triangle")),
+                                                        (7, ("sine", "triangle")),
+                                                        (6, ("pulse",)))):
+                path = root / f"{shard}.npz"
+                np.savez(path, features=np.zeros((count, 200, 2, 128), dtype=np.float16))
+                for index in range(count):
+                    ident = len(examples)
+                    examples.append((wave_row(ident, families[index % len(families)]),
+                                     scratch.Feature(path, index), 100))
+            examples.append((wave_row(99, "pulse", "validation"), np.zeros((200, 2, 128)), 100))
+            def run(name, mixed):
+                batches = {"train": [], "validation": []}
+                original = scratch.batch
+                def capture(rows, contract):
+                    split = "train" if torch.is_grad_enabled() else "validation"
+                    batches[split].append([row["patch"] for row, _, _ in rows])
+                    return original(rows, contract)
+                with patch.object(scratch, "batch", side_effect=capture):
+                    scratch.train(examples, data, root / name, epochs=3, batch_size=4, max_steps=8,
+                                  **({"family_mixed": True} if mixed else {}))
+                records = [json.loads(line) for line in (root / name / "metrics.jsonl").read_text().splitlines()]
+                self.assertEqual([(item["epoch_steps"], item["train_examples"]) for item in records],
+                                 [(6, 18), (2, 5)])
+                self.assertEqual(records[-1]["optimizer_steps"], 8)
+                return batches
+            plain, mixed = run("plain", False), run("mixed", True)
+            self.assertEqual(mixed["validation"], plain["validation"])
+            self.assertEqual(mixed["validation"], [[99], [99]])
+            self.assertEqual([len(batch) for batch in mixed["train"]], [len(batch) for batch in plain["train"]])
+            for start, end in ((0, 6), (6, 8)):
+                plain_rows = [ident for batch in plain["train"][start:end] for ident in batch]
+                mixed_rows = [ident for batch in mixed["train"][start:end] for ident in batch]
+                self.assertEqual(Counter(mixed_rows), Counter(plain_rows))
+            self.assertEqual(mixed["train"], run("again", True)["train"])
 
     def test_feature_cache_keeps_only_bounded_shards(self):
         scratch.Feature.cache.clear()

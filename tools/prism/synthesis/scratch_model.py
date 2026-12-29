@@ -559,7 +559,9 @@ def family_mixed_batches(examples, order, generator, batch_size, steps=None):
     if len(queues) < 2:
         return batches
     families = sorted(queues)
-    shuffled = [families[index] for index in torch.randperm(len(families), generator=generator).tolist()]
+    # Clone the seeded state so mixing cannot change future shard or row permutations.
+    mix_generator = torch.Generator().set_state(generator.get_state())
+    shuffled = [families[index] for index in torch.randperm(len(families), generator=mix_generator).tolist()]
     priority = {family: index for index, family in enumerate(shuffled)}
     counts = {family: len(queues[family]) for family in families}
     used = dict.fromkeys(families, 0)
