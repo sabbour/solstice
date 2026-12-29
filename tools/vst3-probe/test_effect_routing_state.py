@@ -43,10 +43,8 @@ class EffectRoutingStateTests(unittest.TestCase):
     def test_restore_uses_a_fresh_process_and_baseline(self):
         initial, restored = probe.commands(Path("probe"), Path("baseline"), Path("preset"),
                                            Path("initial"), Path("restored"))
-        self.assertEqual(initial, ["probe", "--load-preset", "preset", "--pump-ms", "2000",
-                                   "--dump-state", "initial"])
-        self.assertEqual(restored, ["probe", "--load-preset", "baseline", "--pump-ms", "2000",
-                                    "--set-state-file", "initial", "--pump-ms", "2000",
+        self.assertEqual(initial, ["probe", "--load-preset", "preset", "--dump-state", "initial"])
+        self.assertEqual(restored, ["probe", "--load-preset", "baseline", "--set-state-file", "initial",
                                     "--dump-state", "restored"])
 
     def test_accepts_four_choices_and_unrelated_fixture_settings(self):
@@ -84,24 +82,31 @@ class EffectRoutingStateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Duplicate PARAM"):
             probe.params(children)
 
-    def test_stable_output_allows_teardown_to_hang(self):
+    def test_waits_for_the_probe_to_exit_without_killing_on_file_size(self):
         output, log = MagicMock(), MagicMock()
         output.stat.return_value.st_size = 10
-        process = MagicMock()
-        process.poll.return_value = None
-        with patch.object(probe.subprocess, "Popen", return_value=process), patch.object(probe.time, "sleep"):
+        with patch.object(probe.subprocess, "run") as run, patch.object(probe.subprocess, "Popen") as popen:
             probe.invoke(["probe"], output, log)
-        process.kill.assert_called_once()
-        process.wait.assert_called_once()
+        run.assert_called_once_with(["probe"], stdout=log.open.return_value.__enter__.return_value,
+                                    stderr=probe.subprocess.STDOUT, cwd=probe.ROOT, timeout=600, check=True)
+        popen.assert_not_called()
 
     def test_exited_probe_must_write_state(self):
         output, log = MagicMock(), MagicMock()
         output.exists.return_value = False
-        process = MagicMock()
-        process.poll.return_value = 0
-        with patch.object(probe.subprocess, "Popen", return_value=process):
+        with patch.object(probe.subprocess, "run"):
             with self.assertRaisesRegex(RuntimeError, "no state"):
                 probe.invoke(["probe"], output, log)
+
+    def test_rejects_empty_restored_preset_after_a_successful_exit(self):
+        fixture = dict(probe.fixture_params(probe.INIT.read_bytes()))
+        initial = tree("2.0")
+        restored = ({}, [("MPEConfiguration", {}, []), ("GUIState", {}, [])])
+        self.assertEqual(probe.state_errors(restored, 2, "abc", fixture),
+                         ["The state UUID is None, expected abc."])
+        self.assertEqual(probe.roundtrip_errors(initial, restored),
+                         ["The restored root attributes changed.",
+                          "The restored state changed unrelated preset data."])
 
 
 if __name__ == "__main__":
