@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from hydrate_labels import hydrate
 from local_label_map import current_or_fail, save, verify_privacy
@@ -85,6 +86,17 @@ class HydrateLabelsTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "labels do not match"):
             hydrate(labels_path, self.map_path, self.roots, self.assets)
+
+    def test_rejects_missing_binding_before_scanning_the_library(self):
+        labels_path = self.labels()
+        labels = json.loads(labels_path.read_text())
+        labels.pop("dataset_binding")
+        labels_path.write_text(json.dumps(labels))
+
+        with mock.patch("hydrate_labels.current_or_fail") as scan:
+            with self.assertRaisesRegex(ValueError, "labels do not match"):
+                hydrate(labels_path, self.map_path, self.roots, self.assets)
+        scan.assert_not_called()
 
     def test_rejects_wrong_roots_for_same_files(self):
         with self.assertRaisesRegex(ValueError, "roots differ"):
