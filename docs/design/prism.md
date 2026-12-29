@@ -206,7 +206,7 @@ The [scratch data tool](../../tools/prism/synthesis/README.md) implements the fi
 
 The scratch probe opts in to seeded Noise for replay. Production matching keeps the fixed native Noise stream. Clip order never changes that stream or the selected candidate.
 
-The installer ships pinned metadata for each match model, not ONNX weights. The metadata pins the Hugging Face repository, revision, weight file, SHA-256 hash, size, model version, license, tensor contract, schema vocabulary, and normalization. The build checks that the metadata and the installed copy agree. Distribute weights with the rights required by their training data and license.
+The installer ships pinned metadata for each match model, not ONNX weights. The metadata pins the Hugging Face repository, revision, weight file, SHA-256 hash, size, model version, license, tensor contract, schema vocabulary, and normalization. The build checks that the metadata and the installed copy agree.
 
 The selected model downloads from its pinned Hugging Face URL on first use. The job streams it to a temporary file in the PRISM model cache and checks its exact size and SHA-256 hash. It then loads the model and compares its tensor names, shapes, and types with the pinned metadata contract. It also checks that the contract matches the model metadata and supported schema vocabulary. Only a valid model and metadata pair can publish to the cache by atomic rename. A failed or cancelled download leaves no partial model active. On later use, Solstice checks the cached file against the same pins and contract before inference and uses it offline without a download. A missing or corrupt cache entry starts a new download. **Retry** reuses a verified cache entry without another download.
 
