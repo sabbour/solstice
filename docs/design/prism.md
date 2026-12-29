@@ -227,6 +227,7 @@ The baseline command and live 200k job stay unchanged. The trainer reports wavef
 Compare Pulse alongside the other waveform results before choosing a full run.
 Both pilot commands accept `--max-steps` to compare the same total optimizer updates, not equal epochs.
 The cap stops within an epoch and reports the exact step count and rows used for its training loss.
+The trainer counts each shard's batches separately and rejects unreachable caps before it creates the output folder.
 The pilot cap does not support resume. The checkpoint and resume contract stay unchanged for runs without a cap.
 
 The scratch tool adds a synthetic eight-cycle wavetable for initial Wavetable Position. Position varies only on that asset, with Morph fixed on. Filter 1 Drive varies on LP12, LP24, HP12, HP24, Saturation, and Wavefolder. Other filter types mask Drive as inactive.
