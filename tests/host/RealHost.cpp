@@ -2427,7 +2427,8 @@ solstice::host::LoadedPreset restoreKeytrackingState (
                 matches = 0;
         }
     }
-    CHECK_MESSAGE(last.error.empty() && last.engineNode == "Equator2" && last.uuid == uuid,
+    const auto restored = last.error.empty() && last.engineNode == "Equator2" && last.uuid == uuid;
+    CHECK_MESSAGE(restored,
                   "The fresh instance did not keep the dumped preset UUID: " << uuid
                       << "; last UUID: " << last.uuid << "; last error: " << last.error);
     return last;
