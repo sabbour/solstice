@@ -112,6 +112,29 @@ if ($LASTEXITCODE) { throw 'first shard check failed' }
 
 The first command writes native shard `005100` with 100 patches and 300 plans.
 The `package` command produces a sanitized transfer package for that first shard.
+The standalone generic training loader rejects a train-only package with
+`training and validation rows required`. It still requires both splits.
+Use `preflight` to validate a standalone supplement without changing that loader.
+It checks the exact `transfer.json` SHA-256, the transfer file hashes, completion
+and ranges, schema and vocabulary, feature shapes and masks, and Pulse source
+coverage. It rejects validation rows, held-out patch IDs, missing hashes and
+wrong versions. It reports the 300 rows and 100 patches without reading raw data.
+
+Rerun only the preflight for the already rendered first 100 on the VM:
+
+```powershell
+& $python "$root\tools\prism\synthesis\scratch_supplement.py" preflight --dataset $package --supplement pulse-v2 --start 510000 --end 510100 --shard-size 100 --transfer-sha256 95f457eb82523386173a6187016f7f9d85c6409f81a28a483b8ebdcedc8c4407
+```
+
+The supplied hash identifies the unpublished numeric transfer. The command
+does not render, package or publish anything. A changed transfer needs its
+exact new hash. For a later package, compute it with
+`(Get-FileHash (Join-Path $package 'transfer.json') -Algorithm SHA256).Hash.ToLower()`.
+The generic failure comes from `scratch_model.py` loading a standalone
+supplement, for example `python tools/prism/synthesis/scratch_model.py --dataset <package> --output <new-empty-folder>`.
+The supplement preflight is not a fit or evaluation command. Use the existing
+supplement `train` action with a frozen baseline to fit the model.
+
 Use this separate command for the full 10,000 patches:
 
 ```powershell

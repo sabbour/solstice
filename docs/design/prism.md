@@ -238,6 +238,8 @@ Each v2 plan must replay sample-identically on the native probe, and the check a
 The [scale commands](../../tools/prism/synthesis/README.md#scale-pulse-training-data-pulse-v2) use a separate CPU VM and publish a sanitized first shard.
 The optional overlap check needs native baseline provenance; the full 200k package alone lacks that proof.
 The existing 200k job and frozen holdouts stay unchanged. A separate six-family product holdout is not part of this data slice.
+The generic trainer still requires training and validation rows together. The explicit supplement preflight validates a standalone train-only package and its exact transfer hash.
+It checks transfer bytes, schema, source, masks and patch coverage, then rejects validation rows and held-out patch IDs. It does not fit or evaluate a model.
 
 The scratch tool adds a synthetic eight-cycle wavetable for initial Wavetable Position. Position varies only on that asset, with Morph fixed on. Filter 1 Drive varies on LP12, LP24, HP12, HP24, Saturation, and Wavefolder. Other filter types mask Drive as inactive.
 

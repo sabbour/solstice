@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from contextlib import contextmanager, redirect_stdout
+from contextlib import contextmanager, nullcontext, redirect_stdout
 from io import StringIO
 from types import ModuleType, SimpleNamespace
 from unittest.mock import patch
@@ -27,6 +27,8 @@ def generate(output, start, count, plans=True, supplement_name=None, verify=Fals
 def fake_verified_render(renderer, row, output, verify):
     result = fake_render(renderer, row, output, verify)
     if verify:
+        row["document"] = f"native patch {row['patch']}"
+        row["document_sha256"] = data.digest(row["document"].encode())
         for plan in row["plans"]:
             plan["native_replay_verified"] = True
     return result
@@ -125,10 +127,19 @@ def fake_azure(clients):
     azure.identity, azure.storage, storage.blob = identity, storage, blob
     identity.ManagedIdentityCredential = lambda **kwargs: "credential"
     blob.BlobServiceClient = lambda *args, **kwargs: clients[os.environ["PRISM_DATASET"]]
-    with patch.dict(sys.modules, {"azure": azure, "azure.identity": identity, "azure.storage": storage,
-                                  "azure.storage.blob": blob}), \
-         patch.dict(os.environ, {"PRISM_STORAGE_ACCOUNT": "fake", "AZURE_CLIENT_ID": "fake"}):
-        yield
+    modules = {"azure": azure, "azure.identity": identity, "azure.storage": storage, "azure.storage.blob": blob}
+    missing = object()
+    previous = {name: sys.modules.get(name, missing) for name in modules}
+    sys.modules.update(modules)
+    try:
+        with patch.dict(os.environ, {"PRISM_STORAGE_ACCOUNT": "fake", "AZURE_CLIENT_ID": "fake"}):
+            yield
+    finally:
+        for name, value in previous.items():
+            if value is missing:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = value
 
 
 class ScratchSupplementTests(unittest.TestCase):
@@ -260,6 +271,117 @@ class ScratchSupplementTests(unittest.TestCase):
             data.write_json(documents, rows)
             with self.assertRaisesRegex(ValueError, "base and supplement parameters overlap: 0 and 510000"):
                 supplement.check(pulse, [base])
+
+    def test_preflight_first_100_shape_and_generic_trainer_boundary(self):
+        import scratch_model as model
+        import scratch_transfer as transfer
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            native, package = root / "native", root / "package"
+            with patch.object(data, "ROOT", root / "repo"), patch.object(lab, "PROBE", str(data.SCHEMA)), \
+                 patch.object(lab, "Renderer", return_value=FakeRenderer()), \
+                 patch.object(data, "render", side_effect=fake_verified_render):
+                generate(native, 510000, 100, plans=False, supplement_name="pulse-v2", verify=True)
+            supplement.package(native, package, model.vocabulary(), 510000, 510100)
+            transfer_hash = model.digest(package / "transfer.json")
+            result = supplement.preflight(package, model.vocabulary(), "pulse-v2", 510000, 510100, transfer_hash)
+            self.assertEqual(result, {"supplement": "pulse-v2", "split": "train", "start": 510000, "end": 510100,
+                                      "patches": 100, "rows": 300, "shards": 1, "plans": {"0": 100, "1": 100, "2": 100},
+                                      "sources": result["sources"], "transfer_sha256": transfer_hash,
+                                      "manifest_sha256": model.digest(package / "manifest.json")})
+            self.assertEqual(sum(result["sources"].values()), 300)
+            self.assertTrue(all(value >= 0 for value in result["sources"].values()))
+            with self.assertRaisesRegex(ValueError, "training and validation rows required"):
+                model.rows(package, model.vocabulary())
+            with patch.object(sys, "argv", ["scratch_supplement.py", "preflight", "--dataset", str(package),
+                                            "--supplement", "pulse-v2", "--start", "510000", "--end", "510100",
+                                            "--transfer-sha256", transfer_hash]), redirect_stdout(StringIO()) as stdout:
+                supplement.main()
+            self.assertEqual(json.loads(stdout.getvalue()), result)
+            self.assertEqual(transfer.read_transfer(package, model.vocabulary())["shards"]["005100"]["rows"], 300)
+
+    def test_preflight_rejects_holdout_wrong_version_coverage_and_hashes(self):
+        import scratch_model as model
+        import scratch_transfer as transfer
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            native, package = root / "native", root / "package"
+            with patch.object(data, "ROOT", root / "repo"), patch.object(lab, "PROBE", str(data.SCHEMA)), \
+                 patch.object(lab, "Renderer", return_value=FakeRenderer()), \
+                 patch.object(data, "render", side_effect=fake_verified_render):
+                generate(native, 510000, 2, plans=False, supplement_name="pulse-v2", verify=True)
+            supplement.package(native, package, model.vocabulary(), 510000, 510002)
+            manifest = package / "transfer.json"
+            labels = package / "005100.json.gz"
+            archive = package / "005100.npz"
+            fingerprints = package / "parameter-fingerprints.json"
+            original = {path: path.read_bytes() for path in (manifest, labels, archive, fingerprints)}
+            def pin():
+                return model.digest(manifest)
+            def restore():
+                for path, value in original.items():
+                    path.write_bytes(value)
+            def update_labels(mutator):
+                rows = model.read_json(labels)
+                mutator(rows)
+                transfer.write(labels, rows)
+                value = model.read_json(manifest)
+                value["shards"]["005100"]["labels_sha256"] = model.digest(labels)
+                transfer.write(manifest, value)
+            def run(version="pulse-v2", start=510000, end=510002, expected=None):
+                return supplement.preflight(package, model.vocabulary(), version, start, end, expected or pin())
+            with self.assertRaisesRegex(ValueError, "SHA-256 is required"):
+                supplement.preflight(package, model.vocabulary(), "pulse-v2", 510000, 510002, None)
+            with patch.object(sys, "argv", ["scratch_supplement.py", "preflight", "--dataset", str(package),
+                                            "--supplement", "pulse-v2", "--start", "510000", "--end", "510002"]), \
+                 patch("sys.stderr"), self.assertRaisesRegex(SystemExit, "2"):
+                supplement.main()
+            with self.assertRaisesRegex(ValueError, "SHA-256 differs"):
+                run(expected="0" * 64)
+            with self.assertRaisesRegex(ValueError, "not the requested train-only Pulse"):
+                run(version="pulse-v1")
+            with self.assertRaisesRegex(ValueError, "outside the requested version"):
+                run(start=14, end=16)
+            with self.assertRaisesRegex(ValueError, "fingerprint coverage differs"):
+                run(end=510003)
+            for mutator, expected in (
+                    (lambda rows: rows[0].update(split=1), "not train-only Pulse"),
+                    (lambda rows: rows[0].update(patch=14), "patch or plan coverage"),
+                    (lambda rows: rows[0].update(plan=3), "patch or plan coverage"),
+                    (lambda rows: rows[0].update(family=0), "not train-only Pulse"),
+                    (lambda rows: rows[0]["values"].update({"Source 1 Wavetable Asset": 0}), "source differs"),
+                    (lambda rows: (rows[0]["values"].update({"Source 2 Enabled": 1, "Source 2 Type": 0}),
+                                    rows[0]["active"].update({"Source 2 Type": True})), "source differs"),
+                    (lambda rows: rows[0].update(valid=99), "numeric identities|frame masks"),
+                    (lambda rows: rows.pop(), "row coverage differs")):
+                restore()
+                update_labels(mutator)
+                with self.subTest(expected=expected), self.assertRaisesRegex(ValueError, expected):
+                    run()
+            restore()
+            fingerprints.unlink()
+            with self.assertRaisesRegex(ValueError, "requires parameter fingerprints"):
+                run()
+            restore()
+            labels.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "label hash differs"):
+                run()
+            restore()
+            value = model.read_json(manifest)
+            del value["shards"]["005100"]["npz_sha256"]
+            transfer.write(manifest, value)
+            with self.assertRaisesRegex(ValueError, "invalid scratch transfer shard"):
+                run()
+            restore()
+            value = model.read_json(manifest)
+            value["shards"]["005100"]["npz_sha256"] = "0" * 64
+            transfer.write(manifest, value)
+            with self.assertRaisesRegex(ValueError, "shard hash differs"):
+                run()
+            restore()
+            archive.unlink()
+            with self.assertRaisesRegex(ValueError, "feature hash is missing"):
+                run()
 
     def test_reserved_identity_and_frozen_base_split(self):
         self.assertEqual(data.SUPPLEMENTS["pulse-v1"]["start"], 500000)
@@ -827,7 +949,8 @@ class ScratchSupplementTests(unittest.TestCase):
             with patch.object(sys, "argv", ["scratch_supplement.py", "train", "--dataset", str(base),
                                             "--supplement", str(pulse), "--output", str(output),
                                             "--max-steps", "1000"]), \
-                 patch.dict(sys.modules, {"torch": ModuleType("torch")}):
+                 (nullcontext() if importlib.util.find_spec("torch") else
+                  patch.dict(sys.modules, {"torch": ModuleType("torch")})):
                 with self.assertRaisesRegex(ValueError, "max-steps 1000 exceeds 1 epoch"):
                     supplement.main()
             self.assertFalse(output.exists())
