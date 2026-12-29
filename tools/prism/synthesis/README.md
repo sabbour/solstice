@@ -91,6 +91,24 @@ validation. The supplement adds only Pulse training rows. The action rejects
 overlapping IDs or incompatible contracts. It reports waveform precision and
 recall by split as JSON. The `evaluate` action reports the same metrics from
 an existing checkpoint. Omit `--supplement` to evaluate a baseline alone.
+Use `--max-steps` on both training commands to give the pilot arms equal
+optimizer updates. Set the same seed and batch size and give each arm its own
+empty output folder:
+
+```powershell
+python tools/prism/synthesis/scratch_model.py --dataset <frozen-7500> --output <baseline-output> --epochs 40 --batch-size 8 --seed 68 --device cuda --max-steps 90000
+python tools/prism/synthesis/scratch_supplement.py train --dataset <frozen-7500> --supplement <pulse-package> --base <native-frozen-7500> --output <pulse-output> --epochs 40 --batch-size 8 --seed 68 --device cuda --max-steps 90000
+```
+
+Omit `--base` when the baseline is native. For a packaged baseline, repeat
+`--base` for each native root that covers its shards. The example cap is a
+total across epochs, not a cap per epoch. The trainer still evaluates after
+each epoch and at the cap, then writes the checkpoint and exports ONNX.
+The last `metrics.jsonl` record and `checkpoint.pt` report `optimizer_steps`.
+`epoch_steps` and `train_examples` report the updates and rows in that epoch.
+The training loss averages only those rows, including a short final batch.
+If `--epochs` ends first, the run reports fewer steps than the cap.
+The pilot cap does not support resume. Use a new output folder for a new run.
 If the baseline is a transfer package, pass `--base <native-baseline>` for
 each native root that covers its shards. The trainer checks the native
 completion, document and label hashes against the transfer provenance.
@@ -338,6 +356,7 @@ Use `--export-output` to write to a separate empty folder.
 The feature cache holds two shards. Each epoch shuffles shards and their rows
 separately, then saves model, optimizer and shuffle state. Resume uses the same
 manifest, completed shard list, file hashes and training settings.
+The optional `--max-steps` cap stops across epochs and does not support resume.
 The export manifest pins the model hash and the offset of each stable output ID.
 The input `valid_frames` masks padding. Continuous outputs are normalized from
 zero to one and decode to schema ranges. Categorical and topology logits decode

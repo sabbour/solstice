@@ -650,8 +650,8 @@ class ScratchSupplementTests(unittest.TestCase):
             base, pulse = rendered(root)
             output = root / "output"
             calls = {}
-            def train(examples, contract, destination, *args):
-                calls.update(examples=examples, contract=contract, destination=destination, args=args)
+            def train(examples, contract, destination, *args, **kwargs):
+                calls.update(examples=examples, contract=contract, destination=destination, args=args, kwargs=kwargs)
                 return "trained"
             def export(trained, contract, destination, **kwargs):
                 calls.update(trained=trained, export=destination, options=kwargs)
@@ -659,7 +659,8 @@ class ScratchSupplementTests(unittest.TestCase):
                  patch.object(supplement, "evaluate_waveforms", return_value={"validation": {}}), \
                  patch.object(sys, "argv", ["scratch_supplement.py", "train", "--dataset", str(base),
                                             "--supplement", str(pulse), "--output", str(output),
-                                            "--epochs", "2", "--batch-size", "3", "--shard-cache", "4"]):
+                                            "--epochs", "2", "--batch-size", "3", "--shard-cache", "4",
+                                            "--max-steps", "5"]):
                 supplement.main()
             self.assertEqual(len(calls["examples"]), 51)
             self.assertEqual(calls["destination"], output)
@@ -667,6 +668,7 @@ class ScratchSupplementTests(unittest.TestCase):
             self.assertEqual(calls["trained"], "trained")
             self.assertEqual(calls["args"][:2], (2, 3))
             self.assertEqual(calls["args"][-1], calls["examples"].binding)
+            self.assertEqual(calls["kwargs"], {"max_steps": 5})
             self.assertEqual(calls["options"]["coverage_path"], output / "coverage.json")
             self.assertEqual(model.Feature.capacity, 4)
             model.Feature.capacity = 2
@@ -678,6 +680,12 @@ class ScratchSupplementTests(unittest.TestCase):
                     supplement.main()
             self.assertFalse(unsafe.exists())
             train.assert_not_called()
+            for flags in (["--max-steps", "0"], ["--max-steps", "5", "--resume"]):
+                with patch.object(sys, "argv", ["scratch_supplement.py", "train", "--dataset", str(base),
+                                                "--supplement", str(pulse), "--output", str(output), *flags]), \
+                     patch("sys.stderr"):
+                    with self.assertRaisesRegex(SystemExit, "2"):
+                        supplement.main()
 
     def test_stream_cli_passes_only_baseline_store_to_existing_trainer(self):
         import scratch_model as model
