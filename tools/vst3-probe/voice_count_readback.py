@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Record VST3 Voice Count readback for explicitly supplied integer candidates.
 
-Run from any directory:
+Run from the worktree root:
     python tools/vst3-probe/voice_count_readback.py --probe PATH --output NEW_DIR 2 16
 
 NEW_DIR must be a new directory inside this worktree. The script writes copied
