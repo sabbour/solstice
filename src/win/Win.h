@@ -55,6 +55,10 @@ struct ReparseResult {
 // Resolves a process-independent Known Folder. The caller owns the returned path.
 // Code on any thread can call. Failure returns the Windows error and an empty path.
 PathResult knownFolder(KnownFolder folder);
+// Returns an extended Windows path when the absolute path reaches MAX_PATH.
+// The caller owns the path. Any thread can call. Short and device paths stay
+// unchanged. If absolute resolution fails, the original path stays unchanged.
+[[nodiscard]] std::filesystem::path extendedPath(const std::filesystem::path& path);
 // Reads one file with BCrypt SHA-256. The caller owns the hash. Code on any
 // thread can call. Failure returns a Windows error and an empty hash.
 // The input file stays unchanged.

@@ -66,7 +66,7 @@ PrismCacheWriteResult PrismCache::publish(
 
     const auto target = root_ / relativePath;
     std::error_code error;
-    std::filesystem::create_directories(target.parent_path(), error);
+    std::filesystem::create_directories(win::extendedPath(target.parent_path()), error);
     if (error)
         return { PrismCacheWrite::IoError, target,
                  pathFailure("create_directories", target.parent_path(), error.value(), error.message())
@@ -99,9 +99,10 @@ PrismCacheReadResult PrismCache::read(
     if (! safeRelativePath(relativePath))
         return { false, true, {} };
 
-    std::ifstream stream(root_ / relativePath, std::ios::binary);
+    const auto target = root_ / relativePath;
+    std::ifstream stream(win::extendedPath(target), std::ios::binary);
     if (! stream) {
-        const bool missing = ! std::filesystem::exists(root_ / relativePath);
+        const bool missing = ! std::filesystem::exists(win::extendedPath(target));
         return { false, ! missing, {} };
     }
     std::vector<char> values {
