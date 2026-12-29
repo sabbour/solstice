@@ -6,6 +6,38 @@ Use this inventory to find the mock, spec, and gallery snapshots for a Solstice 
 
 Snapshot names omit `.png`. For #66 editor rows, replace the legacy `-1024` and `-600` suffixes with `-canvas` and `-75` when the slice adds fixed-canvas snapshots. Workflow rows keep their 1024 and 600 logical px pairs. **Planned** marks names that do not exist in the gallery yet.
 
+## Editor page golden comparison: #739
+
+The 18 captures below are the gallery output from the Windows ARM64 `x64-debug` run. The existing goldens matched the corresponding PNGs from before [#634](https://github.com/sabbour/solstice/issues/634) and [#725](https://github.com/sabbour/solstice/issues/725). The captures change only the dimmed `FILTER 2` strip and the brighter outline of the inactive `KEYTRACKING` source dot. The dot stays an outline, not a filled active dot. The Filter 2 power switch stays unchanged.
+
+| Gallery snapshots | Different pixels at canvas / 75% |
+| --- | --- |
+| `page-synth`, `page-synth-noise`, `page-synth-sampler`, `page-synth-granular`, `page-synth-analyzer` | 10360 / 4166 each |
+| `preset-unsaved` | 1888 / 1064 |
+| `content-browser` | 8760 / 3695 |
+| `modulation-popup` | 1692 / 955 |
+| `modulation-source-popup` | 1109 / 594 |
+
+Each name above has `-canvas` and `-75` snapshots. At canvas size, the Filter 2 changes are inside `(731, 369)` to `(1460, 481)`. The dot changes are inside `(263, 916)` to `(270, 923)`. At 75%, the regions are `(557, 281)` to `(1088, 351)` and `(197, 687)` to `(202, 692)`. The modal scrim covers parts of both regions in the unsaved and modulation captures. The 75% unsaved and modulation captures show no dot pixels above the gallery tolerance. The tolerance stays unchanged.
+
+The older mocks [01](01-synth.png), [09](09-modulation-popup.png), [09b](09b-modulation-source-popup.png), [13](13-source-expanded.png), [13b](13b-source-granular.png), [25](25-content-browser.png), and [59](59-analyzer.png) show the earlier Filter 2 and dot state. They need a UI specialist to update those two regions. The [modern mock 85](85-live-source-trace.png) shows the dim Filter 2 and an outlined Keytracking dot. It is a separate live-trace state: Source 1 shows a sine and Source 2 shows a saw, not the static `page-synth` shapes. It is not a replacement for the static gallery capture.
+
+The captures also keep these exact mock differences outside the two changed regions:
+
+| Gallery snapshot | Mock difference |
+| --- | --- |
+| `page-synth` | Mock 01 shows the hover value `1.0 kHz` on Filter 1 `Cut`. The gallery shows `Cut` and has no hover. The 111 pixels at `(176, 402)` to `(209, 429)` are unchanged from the previous golden. |
+| `page-synth-noise` | Mock 13 is a Sampler capture, not a Noise capture. The gallery expands Source 6 Noise and shows its noise graph, `White`, `Width`, `Density`, and source filter. The mock still shows Source 4 Sampler. |
+| `page-synth-sampler` | Mock 13 is the Sampler capture and matches the previous golden exactly. Its read-only description in the gallery README does not describe the stored editable controls in the PNG. |
+| `page-synth-granular` | Mock 13b matches the previous golden exactly. Its `Position` dial is compact and the three columns have no joining lines. |
+| `page-synth-analyzer`, `modulation-popup`, `modulation-source-popup` | The mocks retain the older top-bar text and icons at `(501, 3)` to `(738, 26)`, tracked in [#733](https://github.com/sabbour/solstice/issues/733). The gallery LFO preview has two cycles and the mocks show one cycle. The envelope node symbols and LFO axis labels also differ. The analyzer mock still shows `dB` after the spectrum numbers, while the gallery shows only the numbers. |
+| `modulation-popup` | Mock 09 and the gallery use Source 1 `Pan`, `LFO 1`, and a `50 %` amount. The card matches the previous golden outside the top bar and lower workspace differences above. |
+| `modulation-source-popup` | Mock 09b and the gallery use `Press 1` and the open transfer card for `Amp Envelope - Attack`. The card matches the previous golden outside the top bar and lower workspace differences above. |
+| `preset-unsaved` | Mock 08 still shows a discard-only `CHANGES WILL BE UNSAVED` warning, `IGNORE WARNINGS`, `CANCEL`, and `OK` over the preset browser. The gallery shows `Unsaved preset`, `Save the current preset before this action?`, and `Save`, `Discard`, `Cancel` over SYNTH. The mock needs the current dialog and background from the spec. |
+| `content-browser` | Mock 25 is a 1.5x image of the Source 1 browser with the earlier Filter 2 and dot state. The gallery uses the fixed canvas and 75% scale. The fixture keeps `FACTORY`, `Digital`, and the drop target from mock 25. |
+
+The eight section goldens `graphs-1024`, `graphs-600`, `routing-1024`, `routing-600`, `source-1024`, `source-600`, `modulation-1024`, and `modulation-600` still need fresh native captures. They are not part of this slice.
+
 **Obsolete** marks a retained image that no longer defines the editor. These rows record where the fixed canvas replaces the old layouts:
 
 | Mock | Affected screen rows | Status |
