@@ -6,7 +6,6 @@ import json
 import re
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -42,10 +41,8 @@ def case_preset(source, choice):
 def commands(probe, baseline, preset, initial, restored):
     """Returns the preset-load and fresh-process raw-state-restore commands."""
     return (
-        [str(probe), "--load-preset", str(preset), "--pump-ms", "2000",
-         "--dump-state", str(initial)],
-        [str(probe), "--load-preset", str(baseline), "--pump-ms", "2000",
-         "--set-state-file", str(initial), "--pump-ms", "2000",
+        [str(probe), "--load-preset", str(preset), "--dump-state", str(initial)],
+        [str(probe), "--load-preset", str(baseline), "--set-state-file", str(initial),
          "--dump-state", str(restored)],
     )
 
@@ -109,30 +106,12 @@ def roundtrip_errors(initial, restored):
 
 
 def invoke(command, output, log):
-    """Runs a probe and allows a stable final state when plugin teardown hangs."""
+    """Waits for a probe to exit, as in the proven hosted Global controls."""
     with log.open("w") as stream:
-        process = subprocess.Popen(command, stdout=stream, stderr=subprocess.STDOUT, cwd=ROOT)
-        deadline = time.monotonic() + 600
-        previous = None
-        stable = 0
-        try:
-            while process.poll() is None and time.monotonic() < deadline:
-                size = output.stat().st_size if output.exists() else 0
-                stable = stable + 1 if size and size == previous else 0
-                previous = size
-                if stable >= 3:
-                    break
-                time.sleep(1)
-            if process.poll() not in (None, 0):
-                raise RuntimeError(f"The probe failed. Read {log}.")
-            if process.poll() is None and stable < 3:
-                raise RuntimeError(f"The probe timed out. Read {log}.")
-            if not output.exists() or not output.stat().st_size:
-                raise RuntimeError(f"The probe produced no state. Read {log}.")
-        finally:
-            if process.poll() is None:
-                process.kill()
-                process.wait()
+        subprocess.run(command, stdout=stream, stderr=subprocess.STDOUT, cwd=ROOT,
+                       timeout=600, check=True)
+    if not output.exists() or not output.stat().st_size:
+        raise RuntimeError(f"The probe produced no state. Read {log}.")
 
 
 def run_case(probe, work, choice, source, execute=True):

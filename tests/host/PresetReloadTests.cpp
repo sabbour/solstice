@@ -4,6 +4,7 @@
 #include "Preset.h"
 #include "PresetReload.h"
 #include "PresetStateAdapter.h"
+#include "../../tools/vst3-probe/RawStateWait.h"
 
 #include <juce_core/juce_core.h>
 #include <juce_data_structures/juce_data_structures.h>
@@ -238,6 +239,37 @@ void advanceUnsettled (PresetReload& reload,
               == PresetReloadAction::Kind::Poll);
 }
 } // namespace
+
+TEST_CASE("raw VST3 restore waits for UUID and all expected preset fields")
+{
+    solstice::host::LoadedPreset expected;
+    expected.engineNode = "Equator2";
+    expected.uuid = "expected";
+    expected.version = "2.0.16";
+    expected.values = {{"PARAM.Effect Routing Type.value", "2.0"},
+                       {"PARAM.Source 1 Level.value", "0.5"}};
+    auto actual = expected;
+    actual.values["PARAM.Effect Routing Type.value"] = "1.0";
+    CHECK(solstice::host::rawStateMatches (expected, actual));
+    actual.values.erase ("PARAM.Source 1 Level.value");
+    CHECK_FALSE(solstice::host::rawStateMatches (expected, actual));
+    actual = expected;
+    actual.uuid.clear();
+    CHECK_FALSE(solstice::host::rawStateMatches (expected, actual));
+    actual = expected;
+    actual.engineNode = "Equator";
+    CHECK_FALSE(solstice::host::rawStateMatches (expected, actual));
+    actual = expected;
+    actual.version = "2.0.11";
+    CHECK_FALSE(solstice::host::rawStateMatches (expected, actual));
+    actual = expected;
+    actual.error = "transient";
+    actual.transient = true;
+    CHECK_FALSE(solstice::host::rawStateMatches (expected, actual));
+    actual = expected;
+    expected.values.clear();
+    CHECK_FALSE(solstice::host::rawStateMatches (expected, actual));
+}
 
 TEST_CASE("preset reload completes on the first matching readback")
 {
