@@ -69,13 +69,20 @@ double portamentoSyncSeconds (const double raw, const double requestedTempo) noe
     const auto unit = detail::isFinite (raw) ? std::clamp (raw, 0.0, 1.0) : 0.0;
     const auto tempo = detail::isFinite (requestedTempo) && requestedTempo > 0.0
         ? requestedTempo : 120.0;
-    const auto position = unit * static_cast<double> (envelopeDivisions.size() - 1);
-    const auto lower = static_cast<std::size_t> (position);
-    const auto fraction = position - static_cast<double> (lower);
-    // The even index wins ties, independent of the process rounding mode.
-    const auto index = lower + (fraction > 0.5
-        || (fraction == 0.5 && (lower & 1U) != 0U) ? 1U : 0U);
-    return envelopeDivisions[index] * 60.0 / tempo;
+    if (unit < 1.0 / 64.0)
+        return 0.0;
+    // 2^58 is exact for all doubles from 1/64 to 1. Compare 56 * raw to 2i+1
+    // as integers, so boundary neighbors never depend on the process rounding mode.
+    constexpr auto scale = std::uint64_t {1} << 58;
+    constexpr auto denominator = 2U * (envelopeDivisions.size() - 1);
+    const auto scaled = static_cast<std::uint64_t> (std::ldexp (unit, 58)) * denominator;
+    for (std::size_t index = 0; index + 1 < envelopeDivisions.size(); ++index)
+    {
+        const auto boundary = (2U * index + 1U) * scale;
+        if (scaled < boundary || (scaled == boundary && (index & 1U) == 0U))
+            return envelopeDivisions[index] * 60.0 / tempo;
+    }
+    return envelopeDivisions.back() * 60.0 / tempo;
 }
 
 double modulationSyncBeats (const double raw) noexcept
