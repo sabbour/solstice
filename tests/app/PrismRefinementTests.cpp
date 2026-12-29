@@ -191,8 +191,8 @@ TEST_CASE("PRISM refinement preserves completed pairs on cancellation, stale inp
 {
     auto input = request(2);
     std::size_t calls = 0;
-    auto renderer = [&](const preset::PresetDocument& doc, const app::PrismRenderRequest& render,
-                        const std::function<bool()>& cancelled) {
+    app::PrismCandidateRenderer renderer = [&](const preset::PresetDocument& doc, const app::PrismRenderRequest& render,
+                                               const std::function<bool()>& cancelled) {
         ++calls;
         return fake()(doc, render, cancelled);
     };
