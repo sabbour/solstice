@@ -26,8 +26,10 @@ $oldRecord = 'Previous dev record'
 $oldName = 'Previous Dev release name'
 $output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 New-Item -ItemType Directory -Path $output -Force | Out-Null
+$script:caseCount = 0
 
 function New-Fixture([string] $Case, [switch] $First) {
+    ++$script:caseCount
     $script:casePath = Join-Path $output $Case
     New-Item -ItemType Directory -Path $script:casePath -Force | Out-Null
     $env:MOCK_GH_STATE_FILE = Join-Path $script:casePath 'gh.json'
@@ -36,7 +38,10 @@ function New-Fixture([string] $Case, [switch] $First) {
     $env:MOCK_GIT_LOG = Join-Path $script:casePath 'git.log'
     Remove-Item -LiteralPath "$env:MOCK_GH_STATE_FILE.failure", "$env:MOCK_GIT_STATE_FILE.failure",
         $env:MOCK_GH_LOG, $env:MOCK_GIT_LOG -Force -ErrorAction SilentlyContinue
+    Get-ChildItem -LiteralPath $script:casePath -Filter 'gh.json.transport-*' |
+        Remove-Item -Force
     $env:MOCK_GH_FAILURE = ''
+    $env:MOCK_GH_TRANSPORT = ''
     $env:MOCK_GH_BAD_DIGEST = ''
     $env:MOCK_GIT_FAILURE = ''
     $env:MOCK_GH_FAILURE_WHEN = 'before'
@@ -228,6 +233,29 @@ function Add-PriorJournal {
     [IO.File]::WriteAllText($env:MOCK_GIT_STATE_FILE, (@{ main = $commit; tag = $priorCommit } | ConvertTo-Json -Compress))
 }
 
+function Set-TransportFailures {
+    param([object[]] $Rules)
+    $env:MOCK_GH_TRANSPORT = ConvertTo-Json -InputObject @($Rules) -Depth 5 -Compress
+}
+
+function Get-LogCount {
+    param([string] $Pattern)
+    return @((Get-Content -LiteralPath $env:MOCK_GH_LOG) |
+        Where-Object { $_ -match $Pattern }).Count
+}
+
+function Get-ReadsAfterRename {
+    $log = @(Get-Content -LiteralPath $env:MOCK_GH_LOG)
+    $index = [Array]::FindIndex($log, [Predicate[string]] {
+        param($Line)
+        $Line -match 'api --method PATCH .* -f name=Solstice-dev-windows-x64-setup\.exe$'
+    })
+    if ($index -lt 0) { return 0 }
+    if ($index -ge $log.Count - 1) { return 0 }
+    return @($log[($index + 1)..($log.Count - 1)] |
+        Where-Object { $_ -ceq 'api repos/sabbour/solstice/releases/1234' }).Count
+}
+
 try {
     $script:expectPrevious = $true
     $script:sentinels = @{}
@@ -279,6 +307,130 @@ try {
         $env:MOCK_GH_FAILURE = ''
         Invoke-Publish
         Assert-New
+        Assert-Sentinels
+    }
+    $installerPatch = 'api --method PATCH .* -f name=Solstice-dev-windows-x64-setup\.exe$'
+    $installerIdPatch = 'api --method PATCH repos/sabbour/solstice/releases/assets/201 -f name=Solstice-dev-windows-x64-setup\.exe$'
+    foreach ($when in @('before', 'after')) {
+        foreach ($getFailure in @($false, $true)) {
+            New-Fixture "transport-$when-get-$getFailure"
+            Add-Sentinels
+            $rules = @(@{ operation = 'rename'; key = $names[0]; when = $when; count = 1
+                message = 'gh: error connecting to api.github.com: unexpected EOF' })
+            if ($getFailure) {
+                $rules += @{ operation = 'get'; key = 'release'; when = 'before'; count = 1
+                    after = $installerPatch; message = 'gh: error connecting to api.github.com: EOF' }
+            }
+            Set-TransportFailures -Rules $rules
+            Invoke-Publish
+            Assert-New
+            Assert-Sentinels
+            $patches = Get-LogCount -Pattern $installerIdPatch
+            $expected = if ($when -ceq 'before') { 2 } else { 1 }
+            if ($patches -ne $expected) { throw "Transport $when retried $patches installer renames; expected $expected." }
+            if ($getFailure -and (Get-ReadsAfterRename) -lt 2) { throw 'Transient state read was not retried.' }
+        }
+    }
+
+    New-Fixture 'transport-exhausted-recovery'
+    Add-Sentinels
+    Set-TransportFailures -Rules @(
+        @{ operation = 'rename'; key = $names[0]; when = 'before'; count = 1; message = 'original installer PATCH: EOF' },
+        @{ operation = 'get'; key = 'release'; when = 'before'; count = 6; after = $installerPatch
+            message = 'recovery state GET: EOF' }
+    )
+    $failureMessage = ''
+    try { Invoke-Publish } catch { $failureMessage = $_.Exception.Message }
+    if ($failureMessage -notmatch 'original installer PATCH: EOF' `
+            -or $failureMessage -notmatch 'Recovery failed: Cannot read dev release 1234.*recovery state GET: EOF') {
+        throw "The original rename error or exhausted recovery was lost: $failureMessage"
+    }
+    if ((Get-LogCount -Pattern $installerIdPatch) -ne 1) { throw 'Exhausted recovery repeated an ambiguous rename.' }
+    if ((Get-ReadsAfterRename) -ne 6) { throw 'Recovery did not bound transient reads at three attempts each.' }
+    $state = Read-Fixture
+    $journal = @($state.release.assets | Where-Object { $_.name -ceq "Solstice-dev-transaction-$commit.json" })
+    $backup = @($state.release.assets | Where-Object { $_.id -eq 101 -and $_.name -ceq "$($names[0]).previous-101" })
+    $canonical = Get-DevAsset -Release $state.release -Name $names[0]
+    if ($journal.Count -ne 1 -or $journal[0].state -cne 'uploaded' `
+            -or $backup.Count -ne 1 -or $null -ne $canonical) {
+        throw 'Exhausted recovery lost the journal or changed the previous installer.'
+    }
+    Assert-Sentinels
+    $env:MOCK_GH_TRANSPORT = ''
+    Invoke-Publish
+    Assert-New
+    Assert-Sentinels
+
+    New-Fixture 'transport-reread-failed'
+    Add-Sentinels
+    Set-TransportFailures -Rules @(
+        @{ operation = 'rename'; key = $names[0]; when = 'before'; count = 1; message = 'original installer PATCH: EOF' },
+        @{ operation = 'get'; key = 'release'; when = 'before'; count = 1; after = $installerPatch
+            message = 'HTTP 403: denied recovery read' }
+    )
+    $failureMessage = ''
+    try { Invoke-Publish } catch { $failureMessage = $_.Exception.Message }
+    if ($failureMessage -notmatch 'original installer PATCH: EOF' -or $failureMessage -match 'denied recovery read') {
+        throw "A failed reread replaced the original rename error: $failureMessage"
+    }
+    Assert-Previous
+    Assert-Sentinels
+
+    New-Fixture 'transport-exhausted-rename'
+    Add-Sentinels
+    Set-TransportFailures -Rules @(
+        @{ operation = 'rename'; key = $names[0]; when = 'before'; count = 3; message = 'installer PATCH: EOF' }
+    )
+    $failed = $false
+    try { Invoke-Publish } catch { $failed = $true }
+    if (-not $failed -or (Get-LogCount -Pattern $installerIdPatch) -ne 3) {
+        throw 'A permanently interrupted rename did not stop after three attempts.'
+    }
+    Assert-Previous
+    Assert-Sentinels
+
+    foreach ($message in @('HTTP 401: authentication denied', 'HTTP 403: denied', 'HTTP 409: conflict',
+            'HTTP 422: validation failed', 'HTTP 429: rate limit')) {
+        New-Fixture "transport-no-retry-$($message.Substring(5, 3))"
+        $asset = Get-DevAsset -Release (Read-Fixture).release -Id 101
+        Set-TransportFailures -Rules @(
+            @{ operation = 'rename'; key = 'rename-target'; when = 'before'; count = 3; message = $message }
+        )
+        $failureMessage = ''
+        try { Set-DevAssetName -ReleaseId 1234 -Asset $asset -Name 'rename-target' } catch { $failureMessage = $_.Exception.Message }
+        if ($failureMessage -notmatch [regex]::Escape($message) `
+                -or (Get-LogCount -Pattern 'api --method PATCH .* -f name=rename-target$') -ne 1) {
+            throw "A nontransport rename failure retried: $failureMessage"
+        }
+    }
+
+    New-Fixture 'transport-unknown-name'
+    $asset = Get-DevAsset -Release (Read-Fixture).release -Id 101
+    Set-TransportFailures -Rules @(
+        @{ operation = 'rename'; key = 'rename-target'; when = 'after'; count = 3
+            message = 'rename response: EOF'; resultName = 'unexpected-name' }
+    )
+    $failureMessage = ''
+    try { Set-DevAssetName -ReleaseId 1234 -Asset $asset -Name 'rename-target' } catch { $failureMessage = $_.Exception.Message }
+    if ($failureMessage -notmatch 'unexpected name' `
+            -or (Get-LogCount -Pattern 'api --method PATCH .* -f name=rename-target$') -ne 1) {
+        throw "An unknown rename state retried: $failureMessage"
+    }
+
+    foreach ($operation in @('upload', 'edit')) {
+        New-Fixture "transport-no-retry-$operation"
+        Add-Sentinels
+        $key = if ($operation -ceq 'upload') { $names[0] -replace '(\.exe)$', "-$commit`$1" } else { 'final' }
+        Set-TransportFailures -Rules @(
+            @{ operation = $operation; key = $key; when = 'before'; count = 3; message = 'unrelated write: EOF' }
+        )
+        $failed = $false
+        try { Invoke-Publish } catch { $failed = $true }
+        $pattern = if ($operation -ceq 'upload') { 'release upload dev .*' + [regex]::Escape($key) + '$' } else {
+            'release edit dev .*--notes-file .*Solstice-dev-release-notes-final\.md '
+        }
+        if (-not $failed -or (Get-LogCount -Pattern $pattern) -ne 1) { throw "Unrelated $operation retried." }
+        Assert-Previous
         Assert-Sentinels
     }
     New-Fixture 'staged-digest'
@@ -478,10 +630,11 @@ try {
     $env:MOCK_GH_FAILURE = ''
     Invoke-Publish
     Assert-New
+    Write-Host "Passed $script:caseCount Dev publication fixture cases."
 } finally {
     foreach ($key in @('MOCK_GH_STATE_FILE', 'MOCK_GIT_STATE_FILE', 'MOCK_GH_LOG', 'MOCK_GIT_LOG',
             'MOCK_GH_FAILURE', 'MOCK_GIT_FAILURE', 'MOCK_GH_FAILURE_WHEN', 'MOCK_GIT_FAILURE_WHEN',
-            'MOCK_GH_BAD_DIGEST', 'SOLSTICE_TEST_FIXTURE_LOAD_ONLY')) {
+            'MOCK_GH_BAD_DIGEST', 'MOCK_GH_TRANSPORT', 'SOLSTICE_TEST_FIXTURE_LOAD_ONLY')) {
         Remove-Item "Env:$key" -ErrorAction SilentlyContinue
     }
 }
