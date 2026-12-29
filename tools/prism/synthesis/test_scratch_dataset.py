@@ -2,6 +2,7 @@ import gzip
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -36,6 +37,22 @@ def fake_render(renderer, row, output, verify):
     row["document_sha256"] = data.digest(b"generated")
     return [(np.zeros((200, 2, 128), dtype=np.float16), np.zeros((200, 16), dtype=np.uint8),
              np.arange(200) < 100) for _ in row["plans"]]
+
+
+def document_for(row):
+    document = (data.ROOT / "test-data/equator2-2.0.11/init-mpe.equatorpreset").read_text()
+    document = document.replace('<SLOT0 id="51e4c29db49544c3970d13482978978b" name="Digital"/>',
+                                f'<SLOT0 id="{row["theta"]["wave"]}"/>')
+    values = {"Source 1 Wavetable Unison": (row["theta"]["unison"] - 1) / 4,
+              "Source 1 Wavetable Position": row["theta"]["position"],
+              "Filter 1 Enabled": int(row["theta"]["filter"] != "off"),
+              "Filter 1 Drive": row["theta"]["drive"]}
+    if row["theta"]["filter"] != "off":
+        values["Filter 1 Type"] = next(item["raw"] for item in data.schema()["Filter 1 Type"]["enum"]
+                                        if item["label"] == row["theta"]["filter"])
+    for name, value in values.items():
+        document = re.sub(rf'(<PARAM id="{name}" value=")[^"]*', lambda match: match[1] + str(value), document)
+    return document
 
 
 class ScratchDataTests(unittest.TestCase):
@@ -104,6 +121,100 @@ class ScratchDataTests(unittest.TestCase):
         self.assertFalse(set(data.PITCHES["train"]) & set(data.PITCHES["validation"]))
         self.assertFalse(set(data.VELOCITIES["train"]) & set(data.VELOCITIES["validation"]))
         self.assertEqual(rows, [data.label(68, index, .1) for index in range(200)])
+
+    def test_note_energy_rejects_transients_but_accepts_sustained_audio(self):
+        notes = [[60, .1, 1.0]]
+        audio = np.zeros((data.FRAMES, 2), dtype=np.float32)
+        audio[10000:10007] = 6e-6
+        peak, rms = data.audio_energy(audio, notes)
+        self.assertGreater(peak, data.MIN_PEAK)
+        self.assertLess(rms, data.MIN_NOTE_RMS)
+        audio[4800:48000] = 2e-4
+        peak, rms = data.audio_energy(audio, notes)
+        self.assertGreater(peak, data.MIN_PEAK)
+        self.assertGreater(rms, data.MIN_NOTE_RMS)
+
+    def test_redraws_all_plans_keep_ids_splits_seeds_and_saved_labels(self):
+        for failed_plan in range(3):
+            with self.subTest(plan=failed_plan), tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+                output = Path(temporary)
+                (output / "probe").mkdir()
+                sentinel = output / "probe" / "003641.equatorpreset"
+                sentinel.write_bytes(b"user preset")
+                attempts = []
+                class Renderer:
+                    def render(self, ops, notes, frames, **kwargs):
+                        if kwargs.get("save"):
+                            attempt = len(attempts)
+                            attempts.append(attempt)
+                            row = data.label(68, 3641, .1, attempt)
+                            kwargs["save"].write_text(document_for(row))
+                        attempt = attempts[-1]
+                        plan = next(i for i, pitch in enumerate(data.PITCHES["train"]) if pitch == notes[0][0])
+                        audio = np.full((frames, 2), .01, dtype=np.float32)
+                        if attempt == 0 and plan == failed_plan:
+                            audio.fill(0)
+                            audio[10000:10007] = 6e-6
+                        return audio
+                initial = data.label(68, 3641, .1)
+                row, arrays = data.render_patch(Renderer(), initial, output, True, 68, .1)
+                self.assertEqual(attempts, [0, 1])
+                self.assertEqual(row["patch"], 3641)
+                self.assertEqual(row["draw_attempt"], 1)
+                self.assertEqual(row["draw_rejections"][0]["attempt"], 0)
+                self.assertEqual(row["draw_rejections"][0]["plan"], failed_plan)
+                self.assertEqual(row["draw_rejections"][0]["reason"], "quiet")
+                self.assertAlmostEqual(row["draw_rejections"][0]["peak"], 6e-6, places=12)
+                self.assertLess(row["draw_rejections"][0]["note_rms"], data.MIN_NOTE_RMS)
+                self.assertEqual(row["split"], initial["split"])
+                self.assertEqual([p["seed"] for p in row["plans"]], [p["seed"] for p in initial["plans"]])
+                self.assertEqual(row["theta"]["filter"], "SV LP12")
+                self.assertTrue(all(p["audio_note_rms"] >= data.MIN_NOTE_RMS for p in row["plans"]))
+                self.assertEqual(len(arrays), 3)
+                self.assertEqual(data.model_rows([row])[0]["draw_attempt"], 1)
+                self.assertEqual(sentinel.read_bytes(), b"user preset")
+
+    def test_redraw_limit_and_silence_remain_bounded(self):
+        row = data.label(68, 3641, .1)
+        attempts = []
+        def reject(renderer, candidate, output, verify):
+            attempts.append(candidate["draw_attempt"])
+            raise data.UnusableAudio(candidate, 0, "silent", 0.0, 0.0)
+        with patch.object(data, "render", side_effect=reject):
+            with self.assertRaisesRegex(ValueError, "patch 3641 has no usable draw after 3 attempts"):
+                data.render_patch(None, row, Path("."), False, 68, .1, max_attempts=3)
+        self.assertEqual(attempts, [0, 1, 2])
+        with self.assertRaisesRegex(ValueError, "draw attempts must be positive"):
+            data.render_patch(None, row, Path("."), False, 68, .1, max_attempts=0)
+
+    def test_native_silence_stays_rejected_and_invalid_audio_is_not_resampled(self):
+        row = data.label(68, 3641, .1)
+        class Renderer:
+            def render(self, ops, notes, frames, **kwargs):
+                if kwargs.get("save"):
+                    kwargs["save"].write_text(document_for(row))
+                return np.zeros((frames, 2), dtype=np.float32)
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            with self.assertRaisesRegex(data.UnusableAudio, "silent native render"):
+                data.render(Renderer(), row, Path(temporary), False)
+        attempts = []
+        def invalid(renderer, candidate, output, verify):
+            attempts.append(candidate["draw_attempt"])
+            raise ValueError("invalid native render")
+        with patch.object(data, "render", side_effect=invalid):
+            with self.assertRaisesRegex(ValueError, "invalid native render"):
+                data.render_patch(None, row, Path("."), False, 68, .1)
+        self.assertEqual(attempts, [0])
+
+    def test_redraws_preserve_held_out_pulse_and_nonpulse_splits(self):
+        pulse = next(index for index in range(100) if data.label(68, index, .1)["theta"]["wave"] == "pulse")
+        for index in (pulse, 3641):
+            initial = data.label(68, index, .1)
+            for attempt in range(8):
+                row = data.label(68, index, .1, attempt)
+                self.assertEqual(row["split"], initial["split"])
+                self.assertEqual(row["theta"]["wave"] == "pulse", initial["theta"]["wave"] == "pulse")
+                self.assertEqual([p["seed"] for p in row["plans"]], [p["seed"] for p in initial["plans"]])
 
     def test_masks_and_fixed_effect_slots(self):
         theta = lab.default_theta()
@@ -432,6 +543,28 @@ class ScratchDataTests(unittest.TestCase):
             self.assertTrue(data.completed(output, prefix, "render", 0, 4, 68, data.file_digest(data.SCHEMA)))
             with np.load(data.suffix(prefix, ".npz")) as archive:
                 self.assertEqual(archive["features"].shape, (12, 200, 2, 128))
+
+    def test_completed_shard_skips_redraws_and_preserves_old_rows(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            output = root / "outside"
+            renderer = FakeRenderer()
+            with patch.object(data, "ROOT", root / "repo"), patch.object(lab, "PROBE", str(data.SCHEMA)), \
+                 patch.object(lab, "Renderer", return_value=renderer), patch.object(lab, "LAB", lab.LAB), \
+                 patch.object(data, "render", side_effect=fake_render):
+                data.generate(args(output, count=2))
+            prefix = data.shard(output, 0, 100)
+            marker = data.completion_path(prefix)
+            original = marker.read_bytes()
+            document_path = output / "documents" / "000000.json.gz"
+            rows = data.read_json(document_path)
+            self.assertTrue(all(row["draw_attempt"] == 0 for row in rows))
+            with patch.object(data, "ROOT", root / "repo"), patch.object(lab, "PROBE", str(data.SCHEMA)), \
+                 patch.object(lab, "Renderer", return_value=renderer), patch.object(lab, "LAB", lab.LAB), \
+                 patch.object(data, "render_patch", side_effect=AssertionError("completed shard rerendered")):
+                data.generate(args(output, count=2))
+            self.assertEqual(marker.read_bytes(), original)
+            self.assertEqual(data.read_json(document_path), rows)
 
     def test_changed_file_identity_invalidates_completion(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
