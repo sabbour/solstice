@@ -40,6 +40,18 @@ std::vector<std::byte> bytes(std::string text)
     return result;
 }
 
+struct OwnedProcess final {
+    HANDLE handle;
+
+    ~OwnedProcess()
+    {
+        if (WaitForSingleObject(handle, 0) == WAIT_TIMEOUT)
+            TerminateProcess(handle, 1);
+        WaitForSingleObject(handle, 5000);
+        CloseHandle(handle);
+    }
+};
+
 } // namespace
 
 TEST_CASE("sha256File hashes known bytes")
@@ -201,26 +213,32 @@ TEST_CASE("replaceFile classifies a running copied image as busy")
     REQUIRE(CreateProcessW(running.c_str(), nullptr, nullptr, nullptr, FALSE,
                            CREATE_NO_WINDOW, nullptr, directory.c_str(), &startup, &process));
     CloseHandle(process.hThread);
-    Sleep(200);
-    DWORD exitCode = 0;
-    REQUIRE(GetExitCodeProcess(process.hProcess, &exitCode));
-    REQUIRE(exitCode == STILL_ACTIVE);
+    {
+        const OwnedProcess child { process.hProcess };
+        REQUIRE(WaitForSingleObject(child.handle, 0) == WAIT_TIMEOUT);
 
-    // Inspection must still read a running image, and Windows names the process that holds it.
-    CHECK(solstice::win::sha256File(running).status.ok);
-    const auto holders = solstice::win::processesUsing({ running });
-    // Another process, such as a virus scanner, can also hold the file.
-    CHECK_FALSE(holders.empty());
+        // Inspection must still read a running image, and Windows names the process that holds it.
+        const auto original = solstice::win::sha256File(running);
+        REQUIRE(original.status.ok);
+        const auto holders = solstice::win::processesUsing({ running });
+        // Another process, such as a virus scanner, can also hold the file.
+        CHECK_FALSE(holders.empty());
 
-    const auto replacement = solstice::win::writeTempFile(running, bytes("new"));
-    REQUIRE(replacement.status.ok);
-    const auto result = solstice::win::replaceFile(replacement.path, running);
-    CHECK_FALSE(result.ok);
-    CHECK(result.busy());
-    solstice::win::removeCreatedTemp(replacement.path);
+        const auto replacement = solstice::win::writeTempFile(running, bytes("new"));
+        REQUIRE(replacement.status.ok);
+        const auto result = solstice::win::replaceFile(replacement.path, running);
+        CHECK(WaitForSingleObject(child.handle, 0) == WAIT_TIMEOUT);
+        CHECK_FALSE(result.ok);
+        CHECK(result.busy());
+        const auto unchanged = solstice::win::sha256File(running);
+        REQUIRE(unchanged.status.ok);
+        CHECK(unchanged.sha256 == original.sha256);
+        CHECK(std::filesystem::exists(replacement.path));
+        CHECK(solstice::win::sha256File(replacement.path).sha256
+              == solstice::win::sha256Bytes("new").sha256);
+        solstice::win::removeCreatedTemp(replacement.path);
+    }
 
-    WaitForSingleObject(process.hProcess, 5000);
-    CloseHandle(process.hProcess);
     for (int attempt = 0; attempt < 10; ++attempt) {
         std::error_code error;
         std::filesystem::remove_all(directory, error);
