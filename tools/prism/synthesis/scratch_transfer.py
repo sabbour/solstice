@@ -246,6 +246,9 @@ def read_transfer(dataset, contract):
             raise ValueError("scratch transfer completion hash differs: " + prefix)
         if not labels.is_file() or model.digest(labels) != shard["labels_sha256"]:
             raise ValueError("scratch transfer label hash differs: " + prefix)
+        archive = dataset / (prefix + ".npz")
+        if archive.is_file() and model.digest(archive) != shard["npz_sha256"]:
+            raise ValueError("scratch transfer shard hash differs: " + prefix)
         record = model.read_json(marker)
         if set(record) != {"version", "mode", "start", "end", "seed", "schema_sha256", "feature_contract", "probe_sha256", "files"} or record["files"] != shard["native"]:
             raise ValueError("scratch transfer native completion differs: " + prefix)
