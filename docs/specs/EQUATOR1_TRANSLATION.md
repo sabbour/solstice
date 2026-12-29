@@ -18,7 +18,7 @@ With **Solstice** selected, you can choose a factory preset from the [preset lib
 
 Solstice reads the version from the file. The supported formats are `1.9.0`, `1.9.1`, `1.9.3`, `1.9.4`, `1.9.6`, `1.9.7`, `1.10.2`, `1.11.0` and `1.12.1`. The folder name does not determine the format.
 
-The editor shows the original preset name, version and play-only status. The SYNTH page shows each source with its fixed Equator 1 type: Source 1 to 3 are Wavetable, Source 4 and 5 are Sampler, and Source 6 is Noise. Preset controls and modulation edits stay disabled. **Save** and **Save As** are unavailable. The piano, MIDI input and live performance controls remain available. Playing a note or moving a live macro leaves the preset clean.
+The editor shows the original preset name, version and play-only status. The SYNTH page shows each source with its fixed Equator 1 type: Source 1 to 3 are Wavetable, Source 4 and 5 are Sampler, and Source 6 is Noise. A source power shows the stored Equator 1 switch, for example `OSC 1Enabled`. A missing switch shows off, as the engine plays it. Preset controls and modulation edits stay disabled. **Save** and **Save As** are unavailable. The piano, MIDI input and live performance controls remain available. Playing a note or moving a live macro leaves the preset clean.
 
 ### Play the translated sound
 

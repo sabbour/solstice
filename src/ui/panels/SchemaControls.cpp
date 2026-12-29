@@ -42,14 +42,23 @@ ControlValues documentControlValues(const solstice::preset::PresetDocument& docu
     for (const auto& parameter : document.parameters())
         parameters.emplace(parameter.id, &parameter);
 
-    // An Equator 1 document stores no source type. Each source has the fixed type that the engine plays.
+    // Equator 1 has six fixed sources with other field names. The engine translation gives each source its fixed
+    // type and reads its power from "<prefix>Enabled" with off as the default. The editor shows the same values.
     const auto legacy = solstice::preset::isEquator1Version(document.version().value);
-    const auto legacyType = [&](std::string_view id) -> std::optional<int>
+    const auto legacyToken = [&](std::string_view id) -> std::optional<std::string>
     {
         for (int source = 1; legacy && source <= 6; ++source)
-            if (id == "Source " + std::to_string(source) + " Type")
-                if (const auto type = solstice::preset::equator1SourceType(source))
-                    return static_cast<int>(*type);
+        {
+            const auto name = "Source " + std::to_string(source) + " ";
+            if (id == name + "Type")
+                return std::to_string(static_cast<int>(*solstice::preset::equator1SourceType(source)));
+            if (id == name + "Enabled")
+            {
+                const auto power = std::string(*solstice::preset::equator1SourcePrefix(source)) + "Enabled";
+                const auto stored = parameters.find(power);
+                return stored != parameters.end() ? std::string(stored->second->value.value) : std::string("0");
+            }
+        }
         return std::nullopt;
     };
 
@@ -59,10 +68,10 @@ ControlValues documentControlValues(const solstice::preset::PresetDocument& docu
         FieldValue field;
         const auto found = parameters.find(spec.schemaId);
 
-        if (const auto type = found == parameters.end() ? legacyType(spec.schemaId) : std::nullopt)
+        if (const auto token = legacyToken(spec.schemaId))
         {
-            field.token = juce::String(*type);
-            field.raw = *type;
+            field.token = specText(*token);
+            field.raw = field.token.getDoubleValue();
         }
         else if (found == parameters.end())
         {
@@ -89,8 +98,9 @@ ControlValues documentControlValues(const solstice::preset::PresetDocument& docu
     {
         const auto id = "Source " + std::to_string(source) + " Type";
         const auto type = parameters.find(id);
-        const auto index = type != parameters.end() ? specText(type->second->value.value).getIntValue()
-                                                    : legacyType(id).value_or(0);
+        const auto fixed = legacyToken(id);
+        const auto index = fixed ? specText(*fixed).getIntValue()
+            : type != parameters.end() ? specText(type->second->value.value).getIntValue() : 0;
         if (index >= 1 && index <= 3)
             for (const auto* spec : sourceTypeControls(source, typeNames[index]))
                 add(*spec);

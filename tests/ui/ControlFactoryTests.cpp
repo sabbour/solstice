@@ -7,6 +7,7 @@
 #include "panels/ControlFactory.h"
 #include "panels/SchemaControls.h"
 #include "panels/SourceParts.h"
+#include "panels/SourcePanel.h"
 #include "schema/ControlValue.h"
 
 #include <filesystem>
@@ -316,11 +317,13 @@ TEST_CASE("A document field gets the editable, read-only, or absent control stat
     CHECK_FALSE(absent->getBounds().intersects(editable->getBounds()));
 }
 
-TEST_CASE("An Equator 1 source gets its fixed type, and an unknown stored type stays unknown")
+TEST_CASE("An Equator 1 source shows the type and power that the engine plays")
 {
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
     const std::string legacy =
         "<EQUATOR_PRESET version=\"1.9.0\" uuid=\"00000000000000000000000000000749\" tags=\"fixture\">\n"
         "  <PARAM id=\"OSC 1Enabled\" value=\"1\"/>\n"
+        "  <PARAM id=\"Sampler 1Enabled\" value=\"0\"/>\n"
         "  <PARAM id=\"Sampler 1Level\" value=\"0.7\"/>\n"
         "  <PARAM id=\"NoiseWaveform\" value=\"1\"/>\n"
         "</EQUATOR_PRESET>\n";
@@ -338,12 +341,28 @@ TEST_CASE("An Equator 1 source gets its fixed type, and an unknown stored type s
         CHECK(sourceKind(values, source) == expected[source - 1]);
     }
 
-    // A stored type value wins over the fixed type.
+    // The engine reads "<prefix>Enabled", and a missing field is off.
+    const std::pair<int, bool> powered[] { { 1, true }, { 4, false }, { 6, false } };
+    for (const auto& [source, on] : powered)
+    {
+        CAPTURE(source);
+        const auto& power = values.at("Source " + juce::String(source) + " Enabled");
+        CHECK(power.present);
+        CHECK(power.raw == (on ? 1.0 : 0.0));
+        SourcePanel panel(source);
+        panel.setModel({ values, {}, {}, true });
+        CHECK(panel.isPoweredOff() == !on);
+    }
+
+    // The engine ignores a type field in an Equator 1 file, so the display ignores it too.
     auto stored = legacy;
-    stored.insert(stored.find("  <PARAM"), "  <PARAM id=\"Source 1 Type\" value=\"7\"/>\n");
+    stored.insert(stored.find("  <PARAM"), "  <PARAM id=\"Source 1 Type\" value=\"7\"/>\n"
+                                           "  <PARAM id=\"Source 4 Enabled\" value=\"1\"/>\n");
     const auto storedParsed = solstice::preset::parse(stored);
     REQUIRE(storedParsed.document);
-    CHECK(sourceKind(documentControlValues(*storedParsed.document), 1) == SourceKind::Unknown);
+    const auto storedValues = documentControlValues(*storedParsed.document);
+    CHECK(sourceKind(storedValues, 1) == SourceKind::Wavetable);
+    CHECK(storedValues.at("Source 4 Enabled").raw == 0.0);
 
     // An Equator2 document gets no fixed type. A missing or unknown type stays unknown.
     const auto missing = solstice::preset::parse(withoutField(initMpe(), "Source 1 Type"));
@@ -351,6 +370,15 @@ TEST_CASE("An Equator 1 source gets its fixed type, and an unknown stored type s
     const auto missingValues = documentControlValues(*missing.document);
     CHECK_FALSE(missingValues.at("Source 1 Type").present);
     CHECK(sourceKind(missingValues, 1) == SourceKind::Unknown);
+
+    // An Equator2 source with no power field shows on.
+    const auto noPower = solstice::preset::parse(withoutField(initMpe(), "Source 1 Enabled"));
+    REQUIRE(noPower.document);
+    const auto noPowerValues = documentControlValues(*noPower.document);
+    CHECK_FALSE(noPowerValues.at("Source 1 Enabled").present);
+    SourcePanel modern(1);
+    modern.setModel({ noPowerValues, {}, {}, true });
+    CHECK_FALSE(modern.isPoweredOff());
 
     auto unknownBytes = initMpe();
     const std::string typeLine = "<PARAM id=\"Source 1 Type\" value=\"0.0\"/>";
