@@ -199,7 +199,7 @@ std::unique_ptr<PreparedPreset> compilePreset (
             std::vector<std::filesystem::path>{},
             std::vector<std::filesystem::path>{});
         auto compiled = synth::compileRuntimePreset (
-            *parsed.document, *resolver);
+            *parsed.document, *resolver, sampleRate);
         const auto needsCatalog = ! compiled.preset
             && std::any_of (
                 compiled.diagnostics.begin(),
@@ -213,7 +213,7 @@ std::unique_ptr<PreparedPreset> compilePreset (
         {
             resolver = std::make_unique<synth::LocalAssetResolver>();
             compiled = synth::compileRuntimePreset (
-                *parsed.document, *resolver);
+                *parsed.document, *resolver, sampleRate);
         }
         if (! compiled.preset)
         {

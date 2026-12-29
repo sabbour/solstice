@@ -315,6 +315,7 @@ public:
 
     std::size_t renders = 0;
     std::optional<std::pair<PrismFieldMatchStatus, std::string>> problem;
+    std::optional<std::string> candidateError;
 
     bool score(const std::shared_ptr<const preset::PresetDocument>& document,
                const std::vector<PrismFieldChange>& changes,
@@ -339,18 +340,21 @@ public:
                 return fail(PrismFieldMatchStatus::Cancelled);
             if (! current_())
                 return fail(PrismFieldMatchStatus::Stale);
+            if (audio.error == "cancelled")
+                return fail(PrismFieldMatchStatus::Cancelled);
             if (! audio.ok())
-                return fail(
-                    PrismFieldMatchStatus::RenderFailed,
-                    audio.error.empty()
-                        ? "The PRISM candidate render is invalid."
-                        : audio.error);
+            {
+                candidateError = audio.error.empty()
+                    ? "The PRISM candidate render is invalid." : audio.error;
+                return false;
+            }
             const auto score = native_ ? scorePrismRefinementAudio(*clip.reference, audio)
                                        : scorePrismAudio(*clip.reference, audio);
             if (! score.valid)
-                return fail(
-                    PrismFieldMatchStatus::RenderFailed,
-                    "The PRISM candidate score is invalid.");
+            {
+                candidateError = "The PRISM candidate score is invalid.";
+                return false;
+            }
             result.clips.push_back(score);
             if (native_)
                 result.audio.push_back(audio);
@@ -398,7 +402,9 @@ public:
                             best.searchFields, point)) {
                         if (problem)
                             return std::nullopt;
-                        return best;
+                        if (renders + clips_.size() > maximumRenders_)
+                            return best;
+                        continue;
                     }
                     if (point.mean.loss < best.mean.loss
                         && improvesAll(point.clips, best.clips)) {
@@ -724,7 +730,9 @@ PrismPairMatchResult runPrismProposalMatch(
                 pinned, changes, proposal.searchFields, point)) {
             if (search.problem)
                 return failure(search.problem->first, search.problem->second);
-            break;
+            if (search.renders + clips.size() > request.maximumRenders)
+                break;
+            continue;
         }
         if (proposal.original) {
             originals.emplace(proposal.classId, point);
@@ -741,10 +749,13 @@ PrismPairMatchResult runPrismProposalMatch(
             edited = true;
         }
     }
-    if (! selected || ! selectedOriginal)
+    if (! selected || ! selectedOriginal) {
+        if (search.candidateError)
+            return failure(PrismFieldMatchStatus::RenderFailed, *search.candidateError);
         return failure(
             PrismFieldMatchStatus::InvalidInput,
             "PRISM found no usable factory candidate.");
+    }
     if (request.refinementGenerations != 0) {
         if (progress)
             progress(proposalResult(*selectedOriginal, *selected, clips, search.renders, edited));

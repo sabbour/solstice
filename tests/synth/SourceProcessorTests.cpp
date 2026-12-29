@@ -2445,6 +2445,43 @@ Render routeTimeline (const solstice::synth::RuntimePreset& preset,
 }
 } // namespace
 
+TEST_CASE("synced Grain Delay compiles at 48 kHz and keeps the true 384 kHz storage limit")
+{
+    const GeneratedAssets assets;
+    auto document = graphDocument (0x01U, "0", "0", "0", {
+        {"Source 1 Type", "2"}, {"Source 1 to Dry Mixer Gain", "1"}});
+    document = graphEffect (*document, 9, preset::EffectType::GrainDelay);
+    document = graphEdit (*document, "Effect 9 Delay BPM Sync Enabled", "1");
+    document = graphEdit (*document, "Effect 9 Grain Delay Time", "1");
+    const auto accepted = compileRuntimePreset (*document, assets, 48000.0);
+    REQUIRE_MESSAGE(accepted.preset, accepted.errorMessage (*document));
+    const auto& slot = accepted.preset->effects.slots[8];
+    CHECK(slot.type == solstice::synth::EffectType::GrainDelay);
+    CHECK(slot.delay.sync);
+    const auto storage = solstice::synth::planSimpleDelayStorage (accepted.preset->effects, 48000.0);
+    CHECK(storage.valid);
+    CHECK(storage.totalFrames == 2239824);
+    const auto worstStorage = solstice::synth::planSimpleDelayStorage (accepted.preset->effects, 384000.0);
+    CHECK_FALSE(worstStorage.valid);
+    CHECK(worstStorage.exceededSlot == 9);
+    CHECK(worstStorage.totalFrames == 0);
+    const auto limit = compileRuntimePreset (*document, assets, 384000.0);
+    REQUIRE_FALSE(limit.preset);
+    REQUIRE(limit.diagnostics.size() == 1);
+    CHECK(limit.diagnostics.front().error == RuntimePresetError::EffectStorageLimitExceeded);
+    CHECK(limit.diagnostics.front().effectSlot == 9);
+    CHECK(limit.errorMessage (*document).find ("Effect 9 (Grain Delay)") != std::string::npos);
+    const auto worstCase = compileRuntimePreset (*document, assets);
+    CHECK_FALSE(worstCase.preset);
+    const auto invalidRate = compileRuntimePreset (*document, assets, 0.0);
+    CHECK(invalidRate.preset.has_value());
+
+    document = graphEdit (*document, "Effect 9 Delay BPM Sync Enabled", "0");
+    const auto unsynced = compileRuntimePreset (*document, assets, 384000.0);
+    REQUIRE(unsynced.preset);
+    CHECK(solstice::synth::planSimpleDelayStorage (unsynced.preset->effects, 384000.0).valid);
+}
+
 TEST_CASE("a voice keeps playing after its Amp Envelope on a bus without an envelope route")
 {
     const GeneratedAssets assets;

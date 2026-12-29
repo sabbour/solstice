@@ -1972,7 +1972,7 @@ float utilityGain (double raw)
 }
 
 void compileEffects (RuntimeEffectChain& effects, const Parameters& parameters,
-                     RuntimePresetResult& result)
+                     RuntimePresetResult& result, double sampleRate)
 {
     for (std::size_t row = 0; row < effects.performance.size(); ++row)
         effects.performance[row] = performancePadSlot (performancePadEffects[row]);
@@ -2282,7 +2282,7 @@ void compileEffects (RuntimeEffectChain& effects, const Parameters& parameters,
             result.diagnostics.push_back ({
                 RuntimePresetError::UnsupportedEffectSetting, 0, {}, i + 1, 0, prefix + rejected});
     }
-    const auto storage = planSimpleDelayStorage (effects, maximumEffectSampleRate);
+    const auto storage = planSimpleDelayStorage (effects, sampleRate);
     if (! storage.valid)
         result.diagnostics.push_back ({
             RuntimePresetError::EffectStorageLimitExceeded, 0, {}, storage.exceededSlot});
@@ -2597,7 +2597,8 @@ bool compileModulationOrder (
 }
 
 static RuntimePresetResult compileParameters (const preset::PresetDocument& document,
-                                       const Parameters& parameters, const AssetResolver* assets)
+                                       const Parameters& parameters, const AssetResolver* assets,
+                                       double sampleRate)
 {
     const bool legacy = preset::isEquator1Version (document.version().value);
     RuntimePreset runtime;
@@ -2718,7 +2719,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
     {
         ParameterReadLog effectReads;
         const ScopedParameterReads scope {effectReads};
-        compileEffects (runtime.effects, parameters, result);
+        compileEffects (runtime.effects, parameters, result, sampleRate);
         runtime.effectsIdentity = effectReads.hash;
     }
     runtime.mpeSlideRelative =
@@ -4018,7 +4019,8 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
     return result;
 }
 
-RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document, const AssetResolver& assets)
+RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document,
+                                         const AssetResolver& assets, double sampleRate)
 {
     if (preset::isEquator1Version (document.version().value))
     {
@@ -4040,7 +4042,7 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
         if (! legacySound)
             return {std::nullopt, {{RuntimePresetError::InvalidDocument, 0, {}}}};
         return compileParameters (
-            document, legacyParameters (document), &assets);
+            document, legacyParameters (document), &assets, sampleRate);
     }
     if (! document.valid())
     {
@@ -4058,13 +4060,13 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
                 upgraded.diagnostics.front().message,
                 ModulationCurveError::None}}};
         }
-        return compileRuntimePreset (*upgraded.document, assets);
+        return compileRuntimePreset (*upgraded.document, assets, sampleRate);
     }
 
     Parameters parameters;
     for (const auto& parameter : document.parameters())
         parameters.emplace (parameter.id, parameter.value.value);
-    return compileParameters (document, parameters, &assets);
+    return compileParameters (document, parameters, &assets, sampleRate);
 }
 
 bool runtimeFilterEnabled (const preset::PresetDocument& document, std::size_t filter)
@@ -4113,7 +4115,7 @@ std::vector<std::string> runtimePresetParameterIds (const preset::PresetDocument
         ParameterReadLog log;
         log.names = &names;
         const ScopedParameterReads scope {log};
-        static_cast<void> (compileParameters (document, parameters, nullptr));
+        static_cast<void> (compileParameters (document, parameters, nullptr, maximumEffectSampleRate));
         // The compiler reads a modulator lane only when a route uses it. A new route makes the lane audible, so its fields stay editable.
         for (std::size_t lane = 0; lane < 5; ++lane)
         {

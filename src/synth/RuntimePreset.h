@@ -219,11 +219,14 @@ struct RuntimePresetResult
  * Equator 1 formats translate in memory. Equator2 formats supported by
  * preset::upgradeTo2011 compile from their 2.0.11 copy. Other formats give InvalidDocument.
  * The compiler applies mute and solo before it resolves assets on audible paths.
+ * The sample rate bounds delay storage; omit it only for a worst-case, rate-independent check.
+ * The processor uses 48 kHz for an invalid rate. The same rule applies to this check.
  * If compilation reports an error, the result has no runtime preset.
  * Allocation and resolver exceptions propagate.
  */
 [[nodiscard]] RuntimePresetResult compileRuntimePreset (
-    const preset::PresetDocument& document, const AssetResolver& assets);
+    const preset::PresetDocument& document, const AssetResolver& assets,
+    double sampleRate = maximumEffectSampleRate);
 
 /**
  * Lists, in sorted order, the parameter IDs that the runtime compiler can read for this document.

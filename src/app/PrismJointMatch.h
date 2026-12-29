@@ -105,7 +105,8 @@ struct PrismMatchProposal
  * values and is not a starting candidate. Each edit keeps pins and cannot
  * worsen a clip against its factory original. Native refinement reports each
  * complete improvement through progress. The caller owns the callback and
- * must not call back into the search.
+ * must not call back into the search. A rejected candidate does not stop other
+ * candidates. If no candidate scores, render failures are returned.
  */
 struct PrismProposalMatchRequest
 {

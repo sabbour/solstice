@@ -344,7 +344,7 @@ Output Config keeps both channels (0), copies the left channel to both outputs (
 
 Simple Delay adds the wet signal to the unchanged dry signal. The reference host returns the right time, feedback, and wet values for both channels. Solstice uses those values with Link on or off. Delay tails continue across blocks. Reset discards the tails without reallocating the delay lines.
 
-The rack caps one Simple Delay ring at 12,288,003 frames. It caps the total ring storage at the same frame count. This range covers 16 beats at 30 BPM and 384 kHz. The compiler and processor preflight the complete rack before delay allocation.
+The rack caps one Simple Delay ring at 12,288,003 frames. It caps the total ring storage at the same frame count. This range covers 16 beats at 30 BPM and 384 kHz. The compiler and processor preflight the complete rack before delay allocation. The compiler uses the playback sample rate. A rate-independent check uses 384 kHz.
 
 Model Delay uses the stored Link rule for its times. All three models start with a short delay and move to the selected time. The minimum target is 5 ms. Each model filters the return from earlier blocks. The filters continue to ring after the tap reaches the current block.
 
