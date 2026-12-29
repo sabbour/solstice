@@ -16,6 +16,7 @@ param(
     [string]$Image = '',
     [switch]$Pilot,
     [string]$JobName = '',
+    [string]$StorageAccount = '',
     [int]$MaxSteps = 0,
     [string]$TransferSha256 = '',
     [string]$CodeManifest = '',
@@ -41,10 +42,11 @@ function Assert-Empty($storage, $container, $prefix) {
         '-c', $container, '--prefix', "$prefix/", '--query', '[].name', '-o', 'json')
     if (@($items).Count) { throw "$container/$prefix is not empty." }
 }
-if (-not $Pilot -and ($JobName -or $MaxSteps -or $TransferSha256 -or $CodeManifest -or $CodeManifestSha256)) { throw 'Bounded launch parameters require -Pilot.' }
+if (-not $Pilot -and ($JobName -or $StorageAccount -or $MaxSteps -or $TransferSha256 -or $CodeManifest -or $CodeManifestSha256)) { throw 'Bounded launch parameters require -Pilot.' }
 if ($Pilot) {
     if (-not $Scratch -or -not $DatasetPrefix -or $Resume) { throw 'Pilot requires Scratch, an immutable DatasetPrefix and no Resume.' }
     if ($JobName -notmatch '^[a-z][a-z0-9-]{1,30}[a-z0-9]$' -or $JobName -in @('job-prism-train', 'job-prism-scratch-200k', 'job-prism-train-200k', 'job-prism-200k')) { throw 'Pilot requires a separately provisioned JobName, not the shared or baseline job.' }
+    if ($StorageAccount -notmatch '^[a-z0-9]{3,24}$') { throw 'Pilot requires an explicit valid StorageAccount.' }
     if ($DatasetPrefix -notmatch '^[a-z0-9][a-z0-9-]*$' -or $RunId -notmatch '^[a-z0-9][a-z0-9-]*$' -or $RunId -eq $DatasetPrefix) { throw 'Pilot requires distinct safe immutable dataset and run prefixes.' }
     if ($Image -notmatch '^[^/@\s]+/[^\s@]+@sha256:[0-9a-f]{64}$') { throw 'Pilot requires an immutable image digest (name@sha256:<64 lowercase hex>).' }
     if ($MaxSteps -le 0) { throw 'Pilot requires a positive MaxSteps.' }
@@ -72,7 +74,13 @@ if ($Scratch) {
 }
 $codeBlocked = Get-ChildItem $CodeFolder -Recurse -File | Where-Object { '.py', '.json', '.txt' -notcontains $_.Extension.ToLower() -and $_.FullName -notmatch '__pycache__' }
 if ($codeBlocked) { $codeBlocked | ForEach-Object { Write-Host "Not allowed: $($_.FullName)" }; throw 'The code folder holds files that are not code.' }
-$storage = az storage account list -g $ResourceGroup --query "[0].name" -o tsv
+$storage = if ($Pilot) {
+    $found = az storage account show -g $ResourceGroup -n $StorageAccount --query name -o tsv
+    if ($LASTEXITCODE -or $found -ne $StorageAccount) { throw "Pilot storage account $StorageAccount is not in resource group $ResourceGroup in the selected subscription." }
+    $found
+} else {
+    az storage account list -g $ResourceGroup --query "[0].name" -o tsv
+}
 $job = if ($Pilot) { $JobName } else { 'job-prism-train' }
 if ($Pilot) {
     $definition = az containerapp job show -g $ResourceGroup -n $job -o json | ConvertFrom-Json -AsHashtable
@@ -83,6 +91,8 @@ if ($Pilot) {
     $assigned = @($identity.userAssignedIdentities.Keys)
     $client = @($container.env | Where-Object name -eq 'AZURE_CLIENT_ID')
     if ($identity.type -notmatch 'UserAssigned' -or $assigned.Count -ne 1 -or $client.Count -ne 1 -or -not $client[0].value -or $identity.userAssignedIdentities[$assigned[0]].clientId -ne $client[0].value) { throw 'Pilot job must own its configured user-assigned identity.' }
+    $configuredStorage = @($container.env | Where-Object name -eq 'PRISM_STORAGE_ACCOUNT')
+    if ($configuredStorage.Count -gt 1 -or ($configuredStorage.Count -eq 1 -and $configuredStorage[0].value -ne $StorageAccount)) { throw 'Pilot job storage account differs from the explicit StorageAccount.' }
     $executions = Azure-List @('containerapp', 'job', 'execution', 'list', '-g', $ResourceGroup, '-n', $job, '--query', '[].properties.status', '-o', 'json')
     foreach ($status in $executions) {
         if ($status -notin @('Succeeded', 'Failed', 'Stopped', 'Cancelled', 'Canceled', 'Completed')) { throw "Pilot job has an active or unknown execution: $status" }

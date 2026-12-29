@@ -86,7 +86,10 @@ the same run ID.
 
 The opt-in pilot leaves the shared `job-prism-train` and its defaults unchanged.
 It requires a separately provisioned Manual ACA job, an empty output run ID,
-an immutable dataset prefix, and a full image digest.
+an immutable dataset prefix, an explicit storage account, and a full image digest.
+The launcher checks that exact account in the selected resource group and
+Azure subscription. It never selects the first account for a pilot.
+If the job names a storage account, it must match the explicit account.
 It refuses an active or unknown job execution and any existing code or output
 under the run ID. It also refuses an output ID equal to the dataset prefix.
 The job must use a user-assigned managed identity with storage access.
@@ -104,6 +107,7 @@ No data upload is part of this launch.
 
 ```powershell
 $pilotJob = 'job-prism-pilot-829-unique'
+$storageAccount = '<approved-storage-account>'
 $runId = 'scratch-pilot-829-unique'
 $code = Join-Path $work 'pilot-public-code'
 $codeManifest = Join-Path $work 'public-code-manifest.json'
@@ -113,7 +117,7 @@ $codeSha = (Get-FileHash $codeManifest -Algorithm SHA256).Hash.ToLowerInvariant(
 # Resolve the separately built image tag to its immutable digest before launch.
 $image = az acr repository show -n $registry --image "prism-train:$imageTag" --query digest -o tsv
 $image = "$registry.azurecr.io/prism-train@$image"
-& "$root\tools\prism\azure\scratch-cloud.ps1" -Action launch -Pilot -JobName $pilotJob -Package $package -Code $code -Prefix $prefix -RunId $runId -ResourceGroup $resourceGroup -Image $image -MaxSteps 2500 -TransferSha256 $transferSha -CodeManifest $codeManifest -CodeManifestSha256 $codeSha -Epochs 1 -BatchSize 8
+& "$root\tools\prism\azure\scratch-cloud.ps1" -Action launch -Pilot -JobName $pilotJob -StorageAccount $storageAccount -Package $package -Code $code -Prefix $prefix -RunId $runId -ResourceGroup $resourceGroup -Image $image -MaxSteps 2500 -TransferSha256 $transferSha -CodeManifest $codeManifest -CodeManifestSha256 $codeSha -Epochs 1 -BatchSize 8
 ```
 
 Build the pilot image from this candidate's `tools/prism/azure` folder and pin

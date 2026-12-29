@@ -12,6 +12,7 @@ param(
     [string]$Image = '',
     [switch]$Pilot,
     [string]$JobName = '',
+    [string]$StorageAccount = '',
     [int]$MaxSteps = 0,
     [string]$TransferSha256 = '',
     [string]$CodeManifest = '',
@@ -21,7 +22,7 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $files = @('tools/prism/scratch-model.json', 'tools/prism/synthesis/scratch_model.py', 'tools/prism/synthesis/scratch_energy.py', 'tools/prism/synthesis/scratch_transfer.py', 'tools/prism/azure/runner.py', 'preset-schema/2.0.11.document.json', 'preset-schema/2.0.11.field-values.json')
 if ($Action -eq 'code') {
-    if ($Pilot -or $JobName -or $MaxSteps -or $TransferSha256 -or $CodeManifestSha256) { throw 'Pilot parameters require -Action launch.' }
+    if ($Pilot -or $JobName -or $StorageAccount -or $MaxSteps -or $TransferSha256 -or $CodeManifestSha256) { throw 'Pilot parameters require -Action launch.' }
     if (-not $Code) { throw 'code requires -Code.' }
     if (Test-Path $Code) { throw 'Code destination already exists.' }
     if ($CodeManifest -and (Test-Path $CodeManifest)) { throw 'Code manifest destination already exists.' }
@@ -43,6 +44,7 @@ if ($Action -eq 'code') {
     exit
 }
 if ($Pilot -and $Action -ne 'launch') { throw 'Pilot parameters require -Action launch.' }
+if ($StorageAccount -and $Action -ne 'launch') { throw 'StorageAccount requires -Action launch with -Pilot.' }
 if (-not $Prefix -or $Prefix -notmatch '^[a-z0-9][a-z0-9-]*$') { throw 'A safe immutable prefix is required.' }
 if ($Action -eq 'upload') {
     if (-not $Package) { throw 'upload requires -Package.' }
@@ -62,9 +64,9 @@ if ($Action -eq 'upload') {
     exit
 }
 if (-not $RunId -or -not $Code -or -not $Package) { throw 'launch requires -RunId, -Code and -Package.' }
-if (-not $Pilot -and ($JobName -or $MaxSteps -or $TransferSha256 -or $CodeManifest -or $CodeManifestSha256)) { throw 'Bounded launch parameters require -Pilot.' }
+if (-not $Pilot -and ($JobName -or $StorageAccount -or $MaxSteps -or $TransferSha256 -or $CodeManifest -or $CodeManifestSha256)) { throw 'Bounded launch parameters require -Pilot.' }
 $resumeArgs = if ($Resume) { ' --resume' } else { '' }
 & (Join-Path $PSScriptRoot 'run.ps1') -DataFolder $Package -CodeFolder $Code -Entry 'tools/prism/synthesis/scratch_model.py' `
     -DatasetPrefix $Prefix -LabelMap (Join-Path $Package 'transfer.json') -RunId $RunId -ResourceGroup $ResourceGroup -Scratch -Resume:$Resume -Image $Image `
-    -Pilot:$Pilot -JobName $JobName -MaxSteps $MaxSteps -TransferSha256 $TransferSha256 -CodeManifest $CodeManifest -CodeManifestSha256 $CodeManifestSha256 `
+    -Pilot:$Pilot -JobName $JobName -StorageAccount $StorageAccount -MaxSteps $MaxSteps -TransferSha256 $TransferSha256 -CodeManifest $CodeManifest -CodeManifestSha256 $CodeManifestSha256 `
     -Arguments "--dataset {data} --output {out} --device cuda --stream --epochs $Epochs --batch-size $BatchSize$resumeArgs"
