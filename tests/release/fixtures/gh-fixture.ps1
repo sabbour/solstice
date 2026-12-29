@@ -71,8 +71,14 @@ function Invoke-MockGh {
             $item = @($state.release.assets | Where-Object { [int64] $_.id -eq $id }) |
                 Select-Object -First 1
             if ($Arguments[2] -ceq 'DELETE') {
+                $fail = & $failure 'delete' $item.name
+                if ($fail -and $env:MOCK_GH_FAILURE_WHEN -ceq 'before') {
+                    $global:LASTEXITCODE = 95
+                    return
+                }
                 $state.release.assets = @($state.release.assets | Where-Object { [int64] $_.id -ne $id })
                 & $save
+                if ($fail) { $global:LASTEXITCODE = 95 }
                 return
             }
             $name = ($Arguments | Where-Object { $_ -like 'name=*' }) -replace '^name=', ''

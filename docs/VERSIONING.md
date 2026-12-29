@@ -116,6 +116,7 @@ It recovers any interrupted publication before it stages a newer commit. It keep
 It renames previous assets to permanent backup names and restores the canonical names before it moves the tag and writes one final record.
 If a mutation fails, the publisher reads GitHub and Git again. It finishes a verified publication or restores the prior assets, tag, and record.
 The previous asset IDs and bytes remain available. The publisher removes the journal after it verifies the result.
+If journal cleanup fails after publication, a retry keeps the completed release and removes the journal before it starts a newer commit.
 
 ## Prerelease versions
 
