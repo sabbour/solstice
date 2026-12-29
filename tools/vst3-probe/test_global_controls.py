@@ -3,10 +3,9 @@
 
 import math
 import re
-import shutil
 import sys
+import tempfile
 import unittest
-import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -122,19 +121,50 @@ class GlobalControlProbeTests(unittest.TestCase):
             probe.check_work(probe.ROOT / "probe-output")
 
     def test_work_folder_must_be_new_or_empty(self):
-        # A different root lets this scratch folder stand for a folder outside the repository.
-        scratch = Path(__file__).resolve().parent / f"_work_{uuid.uuid4().hex}"
-        other_root = Path(__file__).resolve().parent / "other-root"
-        try:
-            self.assertEqual(probe.check_work(scratch, other_root), scratch)
-            scratch.mkdir()
-            self.assertEqual(probe.check_work(scratch, other_root), scratch)
-            (scratch / "summary.json").write_text("{}", encoding="utf-8")
+        # The owned folder stands for a folder outside the repository, so the test passes a different root.
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as owned:
+            owned = Path(owned)
+            other_root = owned / "other-root"
+            self.assertEqual(probe.check_work(owned / "new", other_root), (owned / "new").resolve())
+            self.assertEqual(probe.check_work(owned, other_root), owned.resolve())
+            (owned / "summary.json").write_text("{}", encoding="utf-8")
             with self.assertRaises(SystemExit):
-                probe.check_work(scratch, other_root)
-            self.assertEqual((scratch / "summary.json").read_text(encoding="utf-8"), "{}")
-        finally:
-            shutil.rmtree(scratch, ignore_errors=True)
+                probe.check_work(owned, other_root)
+            self.assertEqual((owned / "summary.json").read_text(encoding="utf-8"), "{}")
+
+    def test_silent_or_unfinished_glide_fails(self):
+        import numpy
+
+        silent = numpy.zeros(probe.GLIDE_END)
+        track = probe.pitch_track(silent, probe.GLIDE_START - 4800, probe.GLIDE_END)
+        self.assertEqual(probe.glide_errors(track, probe.glide_metrics(track)),
+                         ["The glide render has no pitch. It is silent or not periodic."])
+        stuck = [(probe.GLIDE_START + 480 * index, 60.0) for index in range(-10, 100)]
+        self.assertEqual(probe.glide_errors(stuck, probe.glide_metrics(stuck)), [
+            "The glide does not reach the halfway pitch.",
+            "The glide does not settle on the target note in the render."])
+        wrong_start = [(probe.GLIDE_START - 480, 64.0), (probe.GLIDE_START, 72.0)]
+        self.assertEqual(probe.glide_errors(wrong_start, probe.glide_metrics(wrong_start)),
+                         ["The glide starts at note 64.00, expected 60."])
+        good = [(probe.GLIDE_START - 480, 60.0), (probe.GLIDE_START, 72.0)]
+        self.assertEqual(probe.glide_errors(good, probe.glide_metrics(good)), [])
+
+    def test_silent_or_non_finite_level_fails(self):
+        self.assertEqual(probe.level_errors(0.0), ["The FX MOD render is silent."])
+        self.assertEqual(probe.level_errors(float("nan")), ["The FX MOD level is not finite."])
+        self.assertEqual(probe.level_errors(float("inf")), ["The FX MOD level is not finite."])
+        self.assertEqual(probe.level_errors(0.05), [])
+
+    def test_glides_need_the_voice_preflight(self):
+        chosen = list(probe.selected_cases(probe.plan(), "^sync-legato-0.5-60$"))
+        self.assertEqual(chosen, ["voices-poly", "voices-retrigger", "voices-legato", "sync-legato-0.5-60"])
+        self.assertEqual(list(probe.selected_cases(probe.plan(), "^fxmod-1")), ["fxmod-1.0"])
+        passed = {f"voices-{m}": {"measure": m2, "errors": []}
+                  for m, m2 in (("poly", "poly"), ("retrigger", "mono"), ("legato", "mono"))}
+        self.assertEqual(probe.preflight_errors(passed), [])
+        failed = dict(passed, **{"voices-legato": {"measure": "mono", "errors": ["two voices"]}})
+        self.assertEqual(len(probe.preflight_errors(failed)), 1)
+        self.assertEqual(len(probe.preflight_errors({})), 1)
 
 
 if __name__ == "__main__":

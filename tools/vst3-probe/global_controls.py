@@ -6,8 +6,10 @@ solstice-vst3-probe, reads back the plugin state, and renders overlapping notes.
 process at a time. The presets, states, and renders stay in the work folder, which must be a new
 or empty folder outside the repository. The summary goes to summary.json in the same folder.
 
-A case fails if the plugin did not keep a written value or route. The voice cases prove that the
-member-channel notes share one voice in the mono modes and sound as two voices in Poly.
+A case fails if the plugin did not keep a written value or route, if a glide has no usable pitch
+path, or if an FX MOD level is silent or not finite. The voice cases run before any glide. They
+prove that the member-channel notes share one voice in the mono modes and sound as two voices in
+Poly. A glide fails when a voice case fails.
 """
 
 import argparse
@@ -201,6 +203,49 @@ def glide_metrics(track, start=GLIDE_START, origin=GLIDE_FROM, target=GLIDE_TO, 
     }
 
 
+def glide_errors(track, metrics, start=GLIDE_START, origin=GLIDE_FROM, tolerance=0.25):
+    """Returns the reasons that a glide measurement is not usable. An empty list accepts it."""
+    before = [note for frame, note in track if frame < start]
+    if not before or not any(frame >= start for frame, _ in track):
+        return ["The glide render has no pitch. It is silent or not periodic."]
+    errors = []
+    if any(not math.isfinite(note) for _, note in track):
+        errors.append("The glide pitch is not finite.")
+    elif abs(before[-1] - origin) > tolerance:
+        errors.append(f"The glide starts at note {before[-1]:.2f}, expected {origin}.")
+    if metrics["halfSeconds"] is None:
+        errors.append("The glide does not reach the halfway pitch.")
+    if metrics["settleSeconds"] is None:
+        errors.append("The glide does not settle on the target note in the render.")
+    return errors
+
+
+def level_errors(rms, floor=1e-5):
+    """Returns the reasons that an FX MOD level is not usable. An empty list accepts it."""
+    if not math.isfinite(rms):
+        return ["The FX MOD level is not finite."]
+    if rms < floor:
+        return ["The FX MOD render is silent."]
+    return []
+
+
+def selected_cases(cases, pattern):
+    """Returns the selected cases. Glide cases bring the voice cases, which run first."""
+    chosen = {name: case for name, case in cases.items() if not pattern or re.search(pattern, name)}
+    if any(case["measure"] == "glide" for case in chosen.values()):
+        voices = {name: case for name, case in cases.items() if case["measure"] in ("mono", "poly")}
+        chosen = {**voices, **{name: case for name, case in chosen.items() if name not in voices}}
+    return chosen
+
+
+def preflight_errors(summary):
+    """Returns an error for glide results when a voice case did not pass."""
+    voices = [record for record in summary.values() if record.get("measure") in ("mono", "poly")]
+    if not voices or any(record.get("errors") for record in voices):
+        return ["The voice preflight did not pass, so this glide does not show mono portamento."]
+    return []
+
+
 def check_work(work, root=ROOT):
     """Returns the resolved work folder. It must be outside the repository and new or empty."""
     work = work.resolve()
@@ -215,7 +260,7 @@ def run_case(probe, work, name, case, source, run=True):
     preset, state, render = (work / f"{name}{suffix}" for suffix in (".equatorpreset", ".state", ".wav"))
     preset.write_bytes(make_variant(source, case["writes"], connections=case.get("connections", ())))
     command = probe_arguments(probe, preset, state, render, case)
-    record = {"writes": case["writes"], "tempo": case["tempo"], "command": command}
+    record = {"writes": case["writes"], "tempo": case["tempo"], "measure": case["measure"], "command": command}
     if not run:
         return record
     with (work / f"{name}.log").open("w") as log:
@@ -227,10 +272,13 @@ def run_case(probe, work, name, case, source, run=True):
         return record
     samples = read_mono(render)
     if case["measure"] == "glide":
-        record.update(glide_metrics(pitch_track(samples, GLIDE_START - 4800, GLIDE_END)))
+        track = pitch_track(samples, GLIDE_START - 4800, GLIDE_END)
+        record.update(glide_metrics(track))
+        record["errors"] += glide_errors(track, record)
     elif case["measure"] == "level":
         block = samples[FX_WINDOW[0]:FX_WINDOW[1]]
         record["rms"] = float((block * block).mean() ** 0.5)
+        record["errors"] += level_errors(record["rms"])
     else:
         record["voices"] = voice_check(samples, case["measure"])
         if not record["voices"]["pass"]:
@@ -250,10 +298,10 @@ def main():
     source = INIT.read_bytes()
 
     summary = {}
-    for name, case in plan().items():
-        if arguments.cases and not re.search(arguments.cases, name):
-            continue
+    for name, case in selected_cases(plan(), arguments.cases).items():
         summary[name] = run_case(arguments.probe, work, name, case, source, not arguments.plan_only)
+        if case["measure"] == "glide" and not arguments.plan_only:
+            summary[name]["errors"] += preflight_errors(summary)
         print(name, {key: value for key, value in summary[name].items() if key != "command"})
     (work / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     failed = [name for name, record in summary.items() if record.get("errors")]
