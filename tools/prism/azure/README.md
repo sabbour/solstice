@@ -34,7 +34,7 @@ It retains native completion and document hashes, plus exact public schema
 bytes and the native manifest. The package encodes categorical IDs, family and
 split as integers. The trainer restores the public IDs and fixed split.
 
-Run the package command from the worktree root. Set `--patch-count 7500` for
+Run the package command from the repository root. Set `--patch-count 7500` for
 the 7,500-patch run, or to the number of fully completed 100-patch shards
 available when Azure is ready. The command refuses incomplete or changed shards.
 Use `--available` instead of `--patch-count 7500` to freeze all contiguous
@@ -42,26 +42,41 @@ completed shards if Azure is ready sooner.
 Use a new immutable prefix for each frozen dataset. Keep the final full-corpus
 run separate and use a different output run ID.
 
+Replace the path placeholders with your local folders. Keep the native corpus
+and output folders outside Git. Choose a new, empty output folder and unique
+dataset and run IDs. The code folder must not exist.
+
 ```powershell
-$root = 'C:\Users\asabbour\Git\roli-soundpack-research\.worktrees\819-azure-scratch'
-$native = 'C:\Users\asabbour\SolsticeLocal\prism-scratch-68-v3-corpus-1cbafd07-20261229T081300Z'
-$package = 'C:\Users\asabbour\SolsticeLocal\prism-azure-819-frozen-7500'
-$code = 'C:\Users\asabbour\SolsticeLocal\prism-azure-819-public-code'
-$python = 'C:\Users\asabbour\AppData\Local\Programs\Python\Python314\python.exe'
+$root = (git rev-parse --show-toplevel)
+$native = 'C:\path\to\native-corpus'
+$work = 'C:\path\to\empty-run-folder'
+$package = Join-Path $work 'frozen-package'
+$code = Join-Path $work 'public-code'
+$python = 'python'
+$resourceGroup = 'rg-solstice-prism-train'
+$prefix = 'scratch-frozen-7500-unique-prefix'
+$runId = 'scratch-7500-unique-run'
+$registry = az acr list -g $resourceGroup --query '[0].name' -o tsv
+$imageTag = 'scratch-unique-image-tag'
+$image = "$registry.azurecr.io/prism-train:$imageTag"
 & $python "$root\tools\prism\synthesis\scratch_transfer.py" package --dataset $native --output $package --patch-count 7500
 & $python "$root\tools\prism\synthesis\scratch_transfer.py" validate --dataset $package
 & "$root\tools\prism\azure\scratch-cloud.ps1" -Action code -Root $root -Code $code
-& "$root\tools\prism\azure\scratch-cloud.ps1" -Action upload -Package $package -Prefix scratch-819-frozen-7500
-& "$root\tools\prism\azure\scratch-cloud.ps1" -Action launch -Package $package -Code $code -Prefix scratch-819-frozen-7500 -RunId scratch-819-7500 -Epochs 40 -BatchSize 8
+az acr build -r $registry -t "prism-train:$imageTag" --no-logs "$root\tools\prism\azure"
+& "$root\tools\prism\azure\scratch-cloud.ps1" -Action upload -Package $package -Prefix $prefix -ResourceGroup $resourceGroup
+& "$root\tools\prism\azure\scratch-cloud.ps1" -Action launch -Package $package -Code $code -Prefix $prefix -RunId $runId -ResourceGroup $resourceGroup -Image $image -Epochs 40 -BatchSize 8
 ```
+
+To reuse an image, list tags with `az acr repository show-tags -n $registry --repository prism-train -o tsv`.
+Select an image built from this branch with `scratch_bootstrap.py`. The existing
+job image does not include that file. Use the full image name for `-Image`.
 
 The runner downloads metadata and compressed numeric labels, not feature shards.
 It downloads FP16 shards on demand and verifies each blob hash before loading.
 The cache keeps two shards on disk and two in memory. The job writes
 `checkpoint.pt`, `metrics.jsonl`, `coverage.json`, `model.onnx` and `manifest.json`.
 The launch overrides the command to load the public runner from the code prefix.
-Build a unique image tag from this folder, then pass `-Image` to the launch.
-It does not update the shared job definition.
+The launch does not update the shared job definition.
 Use the same immutable prefix and run ID to resume; use a new run ID for a
 different frozen dataset. The 7,500-patch run is not full-corpus proof.
 Add `-Resume` to the launch command to restore the checkpoint and metrics from
