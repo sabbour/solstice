@@ -330,15 +330,19 @@ PrismCmaEsResult runPrismCmaEs(
                 result.bestValues = values;
                 result.bestLosses = losses;
             }
-            if (index + 1 < population && stopped(cancelled)) {
+            if (stopped(cancelled)) {
                 result.status = PrismCmaEsStatus::Cancelled;
                 return result;
             }
             if (! valid) {
-                result.status = stopped(cancelled) ? PrismCmaEsStatus::Cancelled : PrismCmaEsStatus::EvaluationFailed;
+                result.status = PrismCmaEsStatus::EvaluationFailed;
                 return result;
             }
             candidates.push_back({std::move(point), std::move(losses)});
+        }
+        if (stopped(cancelled)) {
+            result.status = PrismCmaEsStatus::Cancelled;
+            return result;
         }
         std::stable_sort(candidates.begin(), candidates.end(),
             [](const Candidate& a, const Candidate& b) { return mean(a.losses) < mean(b.losses); });

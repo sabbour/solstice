@@ -44,7 +44,11 @@ enum class PrismCmaEsStatus
     Completed
 };
 
-/** All values are owned. Evaluations include a baseline only if it was evaluated. */
+/**
+ * All values are owned. Evaluations include a baseline only if it was
+ * evaluated. Generations count only full populations that updated the
+ * distribution.
+ */
 struct PrismCmaEsResult
 {
     PrismCmaEsStatus status = PrismCmaEsStatus::InvalidInput;
@@ -74,7 +78,7 @@ using PrismCmaEsCancellation = std::function<bool()>;
  * partial population. A 150–300 generation request is required. The best
  * candidate improves mean loss and does not worsen any clip relative to the
  * previous best. Cancellation observed during the last evaluation still
- * returns Cancelled, with the completed generation count.
+ * returns Cancelled. That generation is not counted if it did not update.
  */
 [[nodiscard]] PrismCmaEsResult runPrismCmaEs(
     const PrismCmaEsRequest& request,
