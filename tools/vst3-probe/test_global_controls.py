@@ -57,6 +57,40 @@ class GlobalControlProbeTests(unittest.TestCase):
                     self.assertLess(on, off)
                     self.assertLess(off, case["frames"])
 
+    def test_glide_notes_hold_through_the_longest_glide(self):
+        cases = probe.plan()
+        free = [float(case["writes"]["Portamento Duration"]) for case in cases.values()
+                if case["measure"] == "glide" and "Portamento Sync" not in case["writes"]]
+        longest = int(10.0 * max(free) ** 3 * probe.RATE)
+        delay = int(0.02 * probe.RATE)
+        for name, case in cases.items():
+            if case["measure"] != "glide":
+                continue
+            with self.subTest(name):
+                (first_on, first_off, *_), (second_on, second_off, *_) = case["notes"]
+                self.assertLess(first_on, second_on)
+                self.assertEqual(second_on, probe.GLIDE_START)
+                # Note 60 goes up only after the longest glide settles and the last pitch window ends.
+                self.assertGreater(probe.GLIDE_MEASURE_END, second_on + delay + longest + probe.PITCH_WINDOW)
+                self.assertLessEqual(probe.GLIDE_MEASURE_END + probe.PITCH_WINDOW, first_off)
+                self.assertGreater(second_off, first_off)
+                self.assertLess(second_off, case["frames"])
+
+    def test_longest_glide_settles_inside_the_measurement(self):
+        import numpy
+
+        seconds, delay = 10.0 * 0.7 ** 3, 0.02
+        frames = numpy.arange(probe.GLIDE_FRAMES)
+        begin = probe.GLIDE_START + delay * probe.RATE
+        note = 60.0 + 12.0 * numpy.clip((frames - begin) / (seconds * probe.RATE), 0.0, 1.0)
+        phase = numpy.cumsum(440.0 * 2.0 ** ((note - 69.0) / 12.0)) / probe.RATE
+        saw = 2.0 * (phase % 1.0) - 1.0
+        track = probe.pitch_track(saw, probe.GLIDE_START - 4800, probe.GLIDE_MEASURE_END)
+        metrics = probe.glide_metrics(track)
+        self.assertEqual(probe.glide_errors(track, metrics), [])
+        self.assertAlmostEqual(metrics["settleSeconds"], seconds + delay, delta=0.05)
+        self.assertAlmostEqual(metrics["halfSeconds"], seconds / 2.0 + delay, delta=0.05)
+
     def test_cases_use_overlapping_notes_and_each_tempo(self):
         cases = probe.plan()
         glide = cases["glide-legato-0.5"]["notes"]

@@ -31,12 +31,20 @@ RATE = 48000
 # A render with a tempo has no silent first block, and the plugin drops MIDI in its first block.
 LEAD = 4800
 GLIDE_FROM, GLIDE_TO = 60, 72
-GLIDE_START, FIRST_OFF, GLIDE_END = LEAD + 24000, 120000, 216000
+PITCH_WINDOW = 2048
+GLIDE_START = LEAD + 24000
+# The VST3 restarts a glide when another held key goes up, so note 60 stays down until the
+# measurement ends. 4.5 s holds the longest free glide, 10 x 0.7^3 = 3.43 s, and its 20 ms start delay.
+GLIDE_SPAN = int(4.5 * RATE)
+FIRST_OFF = GLIDE_START + GLIDE_SPAN
+GLIDE_END = FIRST_OFF + 24000
 GLIDE_FRAMES = GLIDE_END + 24000
+# The last pitch window ends before note 60 goes up.
+GLIDE_MEASURE_END = FIRST_OFF - PITCH_WINDOW
 # Notes 60 and 72 are on MPE member channels 2 and 3, as a player sends them.
 GLIDE_NOTES = [(LEAD, FIRST_OFF, GLIDE_FROM, 2, 100), (GLIDE_START, GLIDE_END, GLIDE_TO, 3, 100)]
 # Both keys are down in this window. Note 72 has no partial at the note 60 frequency.
-VOICE_WINDOW = (GLIDE_START + 24000, FIRST_OFF)
+VOICE_WINDOW = (GLIDE_START + 24000, GLIDE_START + 120000)
 MONO_MARGIN_DB, POLY_MARGIN_DB = 30.0, 20.0
 # Three notes with different keys and velocities give a different Strike value for each mode:
 # Most Recent 64, Lowest 20, Highest 110, Average near 65.
@@ -89,7 +97,7 @@ def plan():
             "notes": GLIDE_NOTES, "tempo": 0.0, "frames": GLIDE_FRAMES,
             "measure": "poly" if label == "poly" else "mono"}
     for mode, label in (("1.0", "retrigger"), ("2.0", "legato")):
-        # 0.7 gives 3.43 s, the longest of these glides, and it ends while note 72 is down.
+        # 0.7 gives 3.43 s, the longest of these glides. It settles before note 60 goes up.
         for duration in ("0.0", "0.25", "0.5", "0.7"):
             cases[f"glide-{label}-{duration}"] = {
                 "writes": {"Voice Mode": mode, "Portamento Duration": duration},
@@ -164,9 +172,6 @@ def voice_check(samples, measure):
     gap = target - origin
     passed = gap >= MONO_MARGIN_DB if measure == "mono" else gap <= POLY_MARGIN_DB and origin > -60.0
     return {"originDb": origin, "targetDb": target, "pass": passed}
-
-
-PITCH_WINDOW = 2048
 
 
 def pitch_track(samples, start, end, window=PITCH_WINDOW, hop=480, low=100.0, high=1200.0):
@@ -283,7 +288,7 @@ def run_case(probe, work, name, case, source, run=True):
         return record
     samples = read_mono(render)
     if case["measure"] == "glide":
-        track = pitch_track(samples, GLIDE_START - 4800, GLIDE_END)
+        track = pitch_track(samples, GLIDE_START - 4800, GLIDE_MEASURE_END)
         record.update(glide_metrics(track))
         record["errors"] += glide_errors(track, record)
     elif case["measure"] == "level":
